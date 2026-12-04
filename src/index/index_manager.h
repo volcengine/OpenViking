@@ -16,9 +16,6 @@ class IndexManager {
 
   virtual int search(const SearchRequest& req, SearchResult& result) = 0;
 
-  virtual std::string search_items(const SearchRequest& req, const ItemRoots& roots,
-                                   const ItemSearchOptions& options) = 0;
-
   virtual int search_with_filter_token(const SearchRequest& req,
                                        uint64_t filter_token,
                                        SearchResult& result,
@@ -48,5 +45,8 @@ class IndexManager {
   virtual int64_t dump(const std::string& dir) = 0;
 
   virtual int get_state(StateResult& state_result) = 0;
+
+  virtual std::string search_items(const SearchRequest& req, const ItemRoots& roots,
+                                   const ItemSearchOptions& options) = 0;
 };
 }  // namespace vectordb

@@ -115,6 +115,24 @@ async def test_local_item_search_aggregates_members_and_returns_root_attrs(clien
         for hit in filtered["resources"]
     } == {root: (0.0, 2), child: (0.0, 1)}
 
+    # Both attributes have the same eligible files, but belong to different roots.
+    both_attrs = await _post(
+        client,
+        "search/find",
+        query="",
+        target_uri=root,
+        level=[2],
+        search_as_item=True,
+        filter={
+            "op": "and",
+            "conds": [
+                {"op": "must", "field": "item_attrs", "conds": ["asset_id=V1"]},
+                {"op": "must", "field": "item_attrs", "conds": ["asset_id=V2"]},
+            ],
+        },
+    )
+    assert both_attrs["resources"] == []
+
 
 async def test_local_item_directory_move_and_delete_preserve_declaration_lifecycle(client):
     root = "viking://resources/item"

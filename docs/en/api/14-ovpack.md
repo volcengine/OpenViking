@@ -2,6 +2,11 @@
 
 The OVPack API imports, exports, backs up, and restores OpenViking data.
 
+OVPack restores files and optional vector snapshots. Explicit Item declarations,
+including root UUIDs and attributes, stay in the source collection. When an OVPack
+is imported or restored into an empty collection, these directories are restored
+as ordinary directories.
+
 ## Asynchronous operations
 
 By default, the four endpoints return the file or URI in the original response. Set

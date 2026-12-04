@@ -95,9 +95,6 @@ class IndexManagerImpl : public IndexManager {
   std::shared_ptr<ManagerMeta> manager_meta_;
   std::shared_ptr<ScalarIndex> scalar_index_;
   std::shared_ptr<VectorIndexAdapter> vector_index_;
-  // Entries point to the URI field's existing posting keys. Dense slots move
-  // with Flat's swap-delete and are protected by the same index lock.
-  std::optional<std::vector<const std::string*>> item_paths_;
   std::vector<uint32_t> filter_layout_offsets_;
   std::vector<uint32_t> filter_layout_rows_by_offset_;
   uint32_t filter_layout_inverse_base_ = 0;
@@ -106,6 +103,10 @@ class IndexManagerImpl : public IndexManager {
   uint64_t next_filter_token_ = 1;
   std::deque<uint64_t> filter_token_order_;
   std::unordered_map<uint64_t, BitmapPtr> filter_token_cache_;
+
+  // Entries point to the URI field's existing posting keys. Dense slots move
+  // with Flat's swap-delete and are protected by the same index lock.
+  std::optional<std::vector<const std::string*>> item_paths_;
 };
 
 }  // namespace vectordb

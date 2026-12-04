@@ -11,6 +11,7 @@ namespace {
 using GroupPredicate = std::function<bool(const ItemDeclaration&, uint32_t)>;
 
 struct ItemFilter {
+  // Null means this part of the filter does not constrain member candidates.
   BitmapPtr candidates;
   GroupPredicate matches;
 };
@@ -44,8 +45,8 @@ BitmapPtr member_bitmap(const JsonValue& filter, const FieldBitmapGroupSetPtr& f
 // The bitmap is a candidate-level approximation. Evaluating the same tree
 // against a particular group preserves the meaning of OR with member filters,
 // or multiple attribute conditions on a nested candidate.
-ItemFilter compile_item_filter(const JsonValue& filter, const ItemRoots& roots,
-                               const FieldBitmapGroupSetPtr& fields) {
+ItemFilter compile_item_filter(const JsonValue& filter, const FieldBitmapGroupSetPtr& fields,
+                               const ItemRoots* bitmap_roots) {
   if (!contains_attrs(filter)) {
     auto bitmap = member_bitmap(filter, fields);
     return {bitmap, [bitmap](const ItemDeclaration&, uint32_t offset) {
@@ -57,18 +58,25 @@ ItemFilter compile_item_filter(const JsonValue& filter, const ItemRoots& roots,
   if (op == "and" || op == "or") {
     const bool conjunction = op == "and";
     std::vector<GroupPredicate> tests;
-    auto candidates = std::make_shared<Bitmap>();
-    bool first = true;
+    BitmapPtr candidates;
+    bool unrestricted = false;
     for (const auto& child : filter["conds"].GetArray()) {
-      auto compiled = compile_item_filter(child, roots, fields);
-      if (first || !conjunction) {
-        candidates->Union(*compiled.candidates);
-      } else {
-        candidates->Intersect(*compiled.candidates);
+      auto compiled = compile_item_filter(child, fields, bitmap_roots);
+      if (!compiled.candidates) {
+        unrestricted = unrestricted || !conjunction;
+      } else if (!unrestricted) {
+        if (!candidates) {
+          candidates = std::make_shared<Bitmap>();
+          candidates->Union(*compiled.candidates);
+        } else if (conjunction) {
+          candidates->Intersect(*compiled.candidates);
+        } else {
+          candidates->Union(*compiled.candidates);
+        }
       }
-      first = false;
       tests.push_back(std::move(compiled.matches));
     }
+    if (unrestricted) candidates.reset();
     return {std::move(candidates),
             [tests = std::move(tests), conjunction](const ItemDeclaration& root, uint32_t offset) {
       auto match = [&](const auto& test) { return test(root, offset); };
@@ -86,14 +94,20 @@ ItemFilter compile_item_filter(const JsonValue& filter, const ItemRoots& roots,
     if (!attr.IsString()) throw std::invalid_argument("item_attrs filter values must be strings");
     attrs.emplace_back(attr.GetString(), attr.GetStringLength());
   }
-  std::vector<std::string> paths;
-  std::unordered_set<const ItemDeclaration*> matches;
-  for (const auto& [uri, declaration] : roots) {
+  auto matches_attrs = [attrs = std::move(attrs), required = op == "must"](
+                           const ItemDeclaration& declaration, uint32_t) {
     const auto has_attr = std::any_of(attrs.begin(), attrs.end(), [&](auto attr) {
       return std::binary_search(declaration.attrs.begin(), declaration.attrs.end(), attr,
                                 std::less<>{});
     });
-    if (has_attr == (op == "must")) {
+    return has_attr == required;
+  };
+  if (!bitmap_roots) return {nullptr, std::move(matches_attrs)};
+
+  std::vector<std::string> paths;
+  std::unordered_set<const ItemDeclaration*> matches;
+  for (const auto& [uri, declaration] : *bitmap_roots) {
+    if (matches_attrs(declaration, 0)) {
       matches.insert(&declaration);
       paths.push_back(uri);
       // The collection adapter uses absolute paths. Low-level callers can also
@@ -144,7 +158,12 @@ struct ItemGroup {
   }
 };
 
-JsonValue text(const std::string& value, JsonAllocator& alloc) {
+struct ItemGroupLocation {
+  const ItemRoots::value_type* root;
+  std::optional<size_t> group_index;
+};
+
+JsonValue text(std::string_view value, JsonAllocator& alloc) {
   return JsonValue(value.data(), value.size(), alloc);
 }
 
@@ -182,7 +201,10 @@ std::string render(std::vector<ItemGroup>& groups, const ItemSearchOptions& opti
     std::sort(group.members.begin(), group.members.end(), better);
     JsonValue members(rapidjson::kArrayType);
     for (const auto& hit : group.members) {
-      members.PushBack(text(*hit.uri, alloc), alloc);
+      auto uri = std::string_view(*hit.uri);
+      // The URI path index can prefix legacy scheme-bearing values with a slash.
+      if (uri.compare(0, 10, "/viking://") == 0) uri.remove_prefix(1);
+      members.PushBack(text(uri, alloc), alloc);
     }
     item.AddMember("candidate_members_uri", std::move(members), alloc);
     output.PushBack(std::move(item), alloc);
@@ -255,23 +277,38 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req, const ItemR
   GroupPredicate matches;
   if (!predicate.ObjectEmpty()) {
     if (contains_attrs(predicate)) {
-      auto plan = compile_item_filter(predicate, roots, fields);
+      auto plan = compile_item_filter(predicate, fields, nullptr);
+      if (plan.candidates) plan.candidates->Intersect(*candidates);
+      const auto& possible = plan.candidates ? *plan.candidates : *candidates;
+      if (possible.empty()) return render(groups, options, req.query.empty());
+
+      // A selective member filter can be cheaper than expanding attribute
+      // matches across all declarations. Preserve attribute pushdown for
+      // scans at least as large as the declaration set.
+      if (possible.nbit() >= roots.size()) {
+        plan = compile_item_filter(predicate, fields, &roots);
+        if (plan.candidates) plan.candidates->Intersect(*candidates);
+      }
       filtered = std::move(plan.candidates);
       matches = std::move(plan.matches);
     } else {
       filtered = member_bitmap(predicate, fields);
+      filtered->Intersect(*candidates);
     }
-    filtered->Intersect(*candidates);
-    candidates = filtered.get();
+    if (filtered) candidates = filtered.get();
+  }
+  if (candidates->empty()) return render(groups, options, req.query.empty());
+
+  std::unordered_map<std::string_view, ItemGroupLocation> root_lookup;
+  const bool wide = candidates->nbit() > roots.size();
+  if (wide) {
+    // A wide scan reuses the same ancestor lookups across many members.
+    root_lookup.reserve(roots.size());
+    for (const auto& root : roots) {
+      root_lookup.emplace(root.first, ItemGroupLocation{&root, std::nullopt});
+    }
   }
 
-  std::unordered_map<std::string_view, size_t> group_ids;
-  groups.reserve(roots.size());
-  group_ids.reserve(roots.size());
-  for (const auto& root : roots) {
-    group_ids.emplace(root.first, groups.size());
-    groups.push_back({&root, 0, 0, {}});
-  }
   VectorRecallRequest request{
       .dense_vector = req.query.empty() ? nullptr : req.query.data(),
       .topk = 0,
@@ -283,11 +320,21 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req, const ItemR
     if (!uri || !std::isfinite(score)) return;
     auto path = item_path(*uri);
     while (!path.empty()) {
-      const auto id = group_ids.find(path);
-      if (id != group_ids.end()) {
-        auto& group = groups[id->second];
-        if (!matches || matches(group.root->second, offset)) {
-          group.add({score, label, uri}, options.sum);
+      auto found = root_lookup.find(path);
+      if (found == root_lookup.end() && !wide) {
+        const auto root = roots.find(path);
+        if (root != roots.end()) {
+          found = root_lookup.emplace(root->first, ItemGroupLocation{&*root, std::nullopt}).first;
+        }
+      }
+      if (found != root_lookup.end()) {
+        auto& [root, group_index] = found->second;
+        if (!matches || matches(root->second, offset)) {
+          if (!group_index) {
+            group_index = groups.size();
+            groups.push_back({root, 0, 0, {}});
+          }
+          groups[*group_index].add({score, label, uri}, options.sum);
         }
       }
       const auto slash = path.rfind('/');

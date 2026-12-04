@@ -132,6 +132,21 @@ def test_item_search_opens_ordinary_snapshot_and_keeps_declarations_across_rebui
         declaration(adapter, ROOT, "retry-id", ["project=changed"])
 
 
+def test_item_search_preserves_member_uris_from_older_indexes(adapter):
+    declaration(adapter, ROOT, "root-id")
+    modern_uri = f"{ROOT}/modern.md"
+    legacy_uri = f"{ROOT}/legacy.md"
+    adapter.upsert([record("modern", modern_uri)])
+    assert groups(adapter)[0]["candidate_members_uri"] == [modern_uri]
+
+    # Earlier indexes can contain the full URI instead of the encoded path.
+    adapter.get_collection().upsert_data([record("legacy", legacy_uri)])
+    assert set(groups(adapter)[0]["candidate_members_uri"]) == {modern_uri, legacy_uri}
+
+    adapter.close()
+    assert set(groups(adapter)[0]["candidate_members_uri"]) == {modern_uri, legacy_uri}
+
+
 def test_item_catalog_moves_and_restores_declarations_in_account_scope(adapter):
     declaration(adapter, ROOT, "root-id")
     declaration(adapter, CHILD, "child-id")

@@ -210,25 +210,62 @@ class BruteforceSearch {
     auto dist_func = space_->get_metric_function();
     void* dist_params = space_->get_metric_params();
 
-    visit_rows(filter_bitmap, [&](size_t row) {
-      const char* ptr = data_buffer_ + row * element_byte_size_;
-      const float dist = compute_score(encoded_query.data(), ptr, query_sparse_view,
-                                       row, dist_func, dist_params);
-      uint64_t label;
-      std::memcpy(&label, ptr + vector_byte_size_, sizeof(label));
-      if (pq.size() < k) {
-        pq.emplace(dist, label);
-      } else if (dist > pq.top().first) {
-        pq.pop();
-        pq.emplace(dist, label);
+    if (!filter_bitmap) {
+      for (size_t i = 0; i < current_count_; ++i) {
+        char* ptr = data_buffer_ + (i * element_byte_size_);
+
+        float dist = compute_score(encoded_query.data(), ptr, query_sparse_view,
+                                   i, dist_func, dist_params);
+
+        uint64_t label;
+        std::memcpy(&label, ptr + vector_byte_size_, sizeof(uint64_t));
+
+        if (pq.size() < k) {
+          pq.emplace(dist, label);
+        } else if (dist > pq.top().first) {
+          pq.pop();
+          pq.emplace(dist, label);
+        }
       }
-    });
+    } else {
+      if (filter_bitmap->empty()) {
+        labels.clear();
+        scores.clear();
+        return;
+      }
+      std::vector<uint32_t> offsets;
+      filter_bitmap->get_set_list(offsets);
+      for (uint32_t offset : offsets) {
+        auto it = offset_map_.find(offset);
+        if (it == offset_map_.end()) {
+          continue;
+        }
+
+        int idx = it->second;
+        char* ptr = data_buffer_ + (idx * element_byte_size_);
+
+        float dist = compute_score(encoded_query.data(), ptr, query_sparse_view,
+                                   idx, dist_func, dist_params);
+
+        uint64_t label;
+        std::memcpy(&label, ptr + vector_byte_size_, sizeof(uint64_t));
+
+        if (pq.size() < k) {
+          pq.emplace(dist, label);
+        } else if (dist > pq.top().first) {
+          pq.pop();
+          pq.emplace(dist, label);
+        }
+      }
+    }
 
     size_t result_size = pq.size();
     labels.resize(result_size);
     scores.resize(result_size);
 
-    const bool cosine_score = use_cosine_score(query_sparse_view);
+    const bool cosine_score =
+        meta_->distance_type == "ip" && meta_->normalize_vector &&
+        (!query_sparse_view || meta_->search_with_sparse_logit_alpha <= 0.0f);
     for (int i = static_cast<int>(result_size) - 1; i >= 0; --i) {
       const auto& top = pq.top();
       // Map after ranking so clamping quantization error cannot change top-k.
@@ -239,7 +276,6 @@ class BruteforceSearch {
       pq.pop();
     }
   }
-
 
   using ScoreVisitor = std::function<void(size_t, uint64_t, uint32_t, float)>;
 
