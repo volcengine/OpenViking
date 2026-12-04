@@ -1,0 +1,15 @@
+{
+  "what": "emit: UserPromptSubmit context goes out as hookSpecificOutput.additionalContext",
+  "emit": {
+    "event": "UserPromptSubmit",
+    "output": {
+      "context": "<openviking-context source=\"recall\">memory</openviking-context>"
+    }
+  },
+  "expect": {
+    "hookSpecificOutput": {
+      "hookEventName": "UserPromptSubmit",
+      "additionalContext": "<openviking-context source=\"recall\">memory</openviking-context>"
+    }
+  }
+}

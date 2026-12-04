@@ -1,0 +1,15 @@
+{
+  "what": "emit: SessionStart context goes out as hookSpecificOutput.additionalContext",
+  "emit": {
+    "event": "SessionStart",
+    "output": {
+      "context": "<openviking-context source=\"session-start\">profile</openviking-context>"
+    }
+  },
+  "expect": {
+    "hookSpecificOutput": {
+      "hookEventName": "SessionStart",
+      "additionalContext": "<openviking-context source=\"session-start\">profile</openviking-context>"
+    }
+  }
+}

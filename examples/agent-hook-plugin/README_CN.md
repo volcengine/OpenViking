@@ -1,6 +1,6 @@
 # OpenViking 上下文：Hook 宿主插件
 
-本目录是所有运行 hook 脚本的宿主共用的 OpenViking 上下文插件：Claude Code、Codex、Cursor、TRAE / TRAE CN、Antigravity、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI 和 GitHub Copilot。每个宿主都运行 `lib/flow/` 里的同一套流程：每次 prompt 召回，会话开始注入画像和 skill 清单，回合结束捕获，压缩时和会话结束时 commit，服务端没接收的写入进入离线队列。宿主只提供一个小模块，描述自己的事件、payload 和输出格式。共享行为与配置见[能力参考](../../docs/zh/agent-integrations/16-capability-reference.md)。
+本目录是所有运行 hook 脚本的宿主共用的 OpenViking 上下文插件：Claude Code、Codex、Cursor、TRAE / TRAE CN、Antigravity、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、GitHub Copilot 和 Qwen Code。每个宿主都运行 `lib/flow/` 里的同一套流程：每次 prompt 召回，会话开始注入画像和 skill 清单，回合结束捕获，压缩时和会话结束时 commit，服务端没接收的写入进入离线队列。宿主只提供一个小模块，描述自己的事件、payload 和输出格式。共享行为与配置见[能力参考](../../docs/zh/agent-integrations/16-capability-reference.md)。
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
@@ -40,6 +40,7 @@ agent-hook-plugin/
 | CodeBuddy Code | [20-codebuddy.md](../../docs/zh/agent-integrations/20-codebuddy.md) |
 | Qoder CLI | [21-qoder.md](../../docs/zh/agent-integrations/21-qoder.md) |
 | GitHub Copilot | [22-copilot.md](../../docs/zh/agent-integrations/22-copilot.md) |
+| Qwen Code | [26-qwen.md](../../docs/zh/agent-integrations/26-qwen.md) |
 | ZCode、Kimi Code、Antigravity | [08-community-plugins.md](../../docs/zh/agent-integrations/08-community-plugins.md) |
 
 各宿主的事件列在能力参考中；如何接入新宿主见 [18-plugin-development.md](../../docs/zh/agent-integrations/18-plugin-development.md)。

@@ -17,6 +17,7 @@ These hosts run the same OpenViking plugin flow. Once installed, each one recall
 | **CodeBuddy Code** | [CodeBuddy Code Integration](./20-codebuddy.md) — installed as a native plugin |
 | **Qoder CLI** | [Qoder CLI Integration](./21-qoder.md) — installed as a native plugin, including the CN build `qoderclicn` |
 | **GitHub Copilot** | [GitHub Copilot Integration](./22-copilot.md) — writes Copilot's user hooks, MCP config, and skills |
+| **Qwen Code** | [Qwen Code Integration](./26-qwen.md) — one extension with hooks, the MCP server, and skills |
 | **ZCode** | [ZCode Integration](./23-zcode.md) — merged into ZCode's config file |
 | **Kimi Code** | [Kimi Code Integration](./24-kimicode.md) — a native managed Kimi Code plugin |
 | **Antigravity** | [Antigravity Integration](./25-antigravity.md) — one plugin for the desktop app and the `agy` CLI |

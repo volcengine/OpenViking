@@ -9,7 +9,7 @@
  * config may have lost the OpenViking entries, the assembled runtime beside the
  * integration may be missing or stale, or the client may simply never have
  * been installed.
- * Antigravity, Kimi Code, CodeBuddy Code and Qoder CLI load a plugin directory
+ * Antigravity, Qwen Code, Kimi Code, CodeBuddy Code and Qoder CLI load a plugin directory
  * instead, where the equivalent failure is a plugin the host never registered.
  * The configuration and connection sections are the ones every harness shares.
  * Claude Code and Codex have doctors of their own, and this script hands over
@@ -57,6 +57,7 @@ const SKILLS = ["openviking-memory", "openviking-skills", "ov-experience-memory"
 const hostPlugin = (...rest) => resolvePath(PLUGIN_ROOT, "..", "..", ...rest);
 const antigravityPlugin = (...rest) => join(homedir(), ".gemini", "config", "plugins", "openviking-memory", ...rest);
 const copilotHome = (...rest) => join(process.env.COPILOT_HOME || join(homedir(), ".copilot"), ...rest);
+const qwenExtension = (...rest) => join(process.env.QWEN_HOME || join(homedir(), ".qwen"), "extensions", "openviking-memory", ...rest);
 // CodeBuddy Code and Qoder CLI run an installed plugin from a versioned copy in
 // their cache. Uninstalling marks that copy orphaned instead of deleting it,
 // and disabling only flips the plugin's enabledPlugins entry.
@@ -127,6 +128,13 @@ const CLIENTS = {
     hooks: () => copilotHome("hooks", "openviking-copilot.json"),
     mcp: () => copilotHome("mcp-config.json"),
     skills: () => copilotHome("skills"),
+  },
+  qwen: {
+    cliName: "qwen",
+    launcherHint: "Qwen Code",
+    hooks: () => qwenExtension("hooks", "hooks.json"),
+    mcp: () => qwenExtension("qwen-extension.json"),
+    skills: () => qwenExtension("skills"),
   },
   kimicode: {
     cliName: "kimi",

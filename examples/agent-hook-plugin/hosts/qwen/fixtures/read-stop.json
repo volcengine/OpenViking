@@ -1,0 +1,27 @@
+{
+  "what": "read: Stop names the transcript the turn was flushed to",
+  "read": {
+    "event": "Stop",
+    "payload": {
+      "session_id": "0ae27dcb-d73d-4c33-be43-cc6edca6e13f",
+      "transcript_path": "/tmp/h/.qwen/projects/-tmp-h-proj/chats/0ae27dcb-d73d-4c33-be43-cc6edca6e13f.jsonl",
+      "cwd": "/tmp/h/proj",
+      "hook_event_name": "Stop",
+      "timestamp": "2026-12-04T21:38:04.058Z",
+      "permission_mode": "yolo",
+      "prompt_id": "0ae27dcb-d73d-4c33-be43-cc6edca6e13f########0",
+      "stop_hook_active": false,
+      "last_assistant_message": "stub reply after tool call_mcp_1",
+      "background_tasks": [],
+      "crons": [],
+      "context_usage": 0.00005,
+      "context_limit": 200000,
+      "input_tokens": 10
+    }
+  },
+  "expect": {
+    "prompt": "",
+    "transcript": "/tmp/h/.qwen/projects/-tmp-h-proj/chats/0ae27dcb-d73d-4c33-be43-cc6edca6e13f.jsonl",
+    "resumed": ""
+  }
+}

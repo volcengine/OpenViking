@@ -112,6 +112,7 @@ export const sections: DocSection[] = [
         p('agent-integrations/20-codebuddy'),
         p('agent-integrations/21-qoder'),
         p('agent-integrations/22-copilot'),
+        p('agent-integrations/26-qwen'),
         p('agent-integrations/23-zcode'),
         p('agent-integrations/24-kimicode'),
         p('agent-integrations/25-antigravity'),

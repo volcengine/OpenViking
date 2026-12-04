@@ -92,7 +92,7 @@ examples/agent-hook-plugin/
 examples/memory-plugin-shared/ 安装器（install.sh）、sync.mjs、发布工具及其测试
 ```
 
-宿主目录：`claude-code`、`codex`、`cursor`、`trae`（同时服务 `trae-cn`）、`antigravity`、`zcode`、`kimicode`、`codebuddy`、`qoder`、`copilot`。Claude Code 目录还包含 statusline 状态、压缩器、doctor、seal 和 skill-experience 代码；Codex 目录包含压缩器、usage 和 doctor 代码。
+宿主目录：`claude-code`、`codex`、`cursor`、`trae`（同时服务 `trae-cn`）、`antigravity`、`zcode`、`kimicode`、`codebuddy`、`qoder`、`copilot`、`qwen`。Claude Code 目录还包含 statusline 状态、压缩器、doctor、seal 和 skill-experience 代码；Codex 目录包含压缩器、usage 和 doctor 代码。
 
 `hook.mjs` 加载宿主、解析配置、判断写事件能否脱离进程（`mayDetach`）、读取 stdin、调用 `runStage(host, event, payload)`，再输出 `host.emit(...)` 的结果。没有按宿主划分的 dispatcher。
 

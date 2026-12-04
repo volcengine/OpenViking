@@ -1,0 +1,89 @@
+{
+  "what": "decode: a resumed session appends to the same file, and the cursor reads on after the last captured record",
+  "decode": {
+    "transcript": "resumed.jsonl",
+    "cursor": {
+      "lastTurnId": "fb26f3a4-886a-4de4-a183-a2919d4097c0",
+      "capturedTurnIds": []
+    }
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "second prompt"
+        }
+      ],
+      "turn_id": "fdf741e6-e2ba-4d3d-8f71-04dcf99d9acb",
+      "created_at": "2026-12-04T21:38:04.923Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "stub reply 4"
+        }
+      ],
+      "turn_id": "bcddafb4-4df1-4a53-ba5b-cc8cac249d6d",
+      "created_at": "2026-12-04T21:38:05.066Z"
+    },
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "/compact"
+        }
+      ],
+      "turn_id": "2b19531c-394e-4c66-a6ee-7981d9006a02",
+      "created_at": "2026-12-04T21:38:05.928Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "stub reply 6"
+        }
+      ],
+      "turn_id": "3a1fc11c-63cd-4e84-bc23-68f7e803434e",
+      "created_at": "2026-12-04T21:38:06.080Z"
+    },
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "fourth prompt"
+        }
+      ],
+      "turn_id": "0360f857-c5dd-4aac-9a8f-343b39728da2",
+      "created_at": "2026-12-04T21:38:06.951Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "stub reply 8"
+        }
+      ],
+      "turn_id": "b113f901-bc6c-41fe-9f58-20648217b94e",
+      "created_at": "2026-12-04T21:38:07.103Z"
+    }
+  ],
+  "cursor": {
+    "lastTurnId": "b113f901-bc6c-41fe-9f58-20648217b94e",
+    "capturedTurnIds": [
+      "fdf741e6-e2ba-4d3d-8f71-04dcf99d9acb:user",
+      "bcddafb4-4df1-4a53-ba5b-cc8cac249d6d:assistant",
+      "2b19531c-394e-4c66-a6ee-7981d9006a02:user",
+      "3a1fc11c-63cd-4e84-bc23-68f7e803434e:assistant",
+      "0360f857-c5dd-4aac-9a8f-343b39728da2:user",
+      "b113f901-bc6c-41fe-9f58-20648217b94e:assistant"
+    ]
+  }
+}

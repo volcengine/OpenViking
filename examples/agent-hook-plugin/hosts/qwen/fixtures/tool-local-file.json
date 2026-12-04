@@ -1,0 +1,21 @@
+{
+  "what": "tool: read_file of a local path prints nothing",
+  "tool": {
+    "payload": {
+      "session_id": "0ae27dcb-d73d-4c33-be43-cc6edca6e13f",
+      "transcript_path": "/tmp/h/.qwen/projects/-tmp-h-proj/chats/0ae27dcb-d73d-4c33-be43-cc6edca6e13f.jsonl",
+      "cwd": "/tmp/h/proj",
+      "hook_event_name": "PreToolUse",
+      "timestamp": "2026-12-04T21:38:03.801Z",
+      "permission_mode": "yolo",
+      "prompt_id": "0ae27dcb-d73d-4c33-be43-cc6edca6e13f########0",
+      "tool_name": "read_file",
+      "tool_input": {
+        "file_path": "/tmp/h/local.txt"
+      },
+      "tool_use_id": "toolu_1796420283801_cmuqhno15",
+      "tool_call_id": "call_rl_1"
+    }
+  },
+  "expect": null
+}
