@@ -3,6 +3,7 @@ import { appendFileSync, chmodSync, mkdirSync, readdirSync, readFileSync, rmSync
 import { join } from "node:path";
 import test from "node:test";
 
+import { postRecall } from "../agent-hook-plugin/lib/recall-core.mjs";
 import { loadAgentHookConfig } from "../agent-hook-plugin/lib/agent-hook-runtime.mjs";
 import { turnMessages } from "../agent-hook-plugin/lib/flow/capture.mjs";
 import { mayDetach, runStage, toolCall } from "../agent-hook-plugin/lib/flow/index.mjs";
@@ -68,7 +69,7 @@ async function withFlow(t, answers, fn, { env = {}, as = host } = {}) {
     const body = await readRequestBody(req);
     seen.push({ call: `${req.method} ${path}`, body, headers: req.headers, url: req.url });
     const key = Object.keys(answers).find((entry) => `${req.method} ${path}`.endsWith(entry));
-    const answer = typeof answers[key] === "function" ? answers[key](body) : answers[key];
+    const answer = typeof answers[key] === "function" ? answers[key](body, req) : answers[key];
     if (typeof answer === "function") return answer(res);
     if (typeof answer === "number") return writeJson(res, { status: "error", error: { message: "no" } }, answer);
     return writeJson(res, { status: "ok", result: answer ?? {} });
@@ -612,4 +613,85 @@ test("hook and in-process hosts keep their peer headers and message peers across
       });
     }
   }
+});
+
+const counterpartHost = {
+  ...host,
+  facts: { peer: "counterpart", compactionDropsProfile: true },
+  read: (event, payload, io) => ({ ...host.read(event, payload, io), peer: payload.peer, eventId: payload.event_id }),
+  decode: ({ text, cursor }) => resumeTurns(
+    parseJsonl(text).map((record, index) => ({ ...record, content: record.text, turnId: String(index) })), cursor,
+  ),
+};
+
+test("counterpart reads never derive a peer, and each turn names its own sender", async (t) => {
+  await withFlow(t, { "/search/search": { rendered: "root memory" } }, async ({ run, seen, calls, dir, transcript }) => {
+    mkdirSync(join(dir, ".git"));
+    writeFileSync(join(dir, ".git", "config"), '[remote "origin"]\n url = https://github.com/example/chat.git\n');
+    writeFileSync(join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
+    await run("start");
+    await run("prompt", { prompt: "what do we know without a sender?" });
+    assert.ok(seen.every(({ headers }) => headers["x-openviking-actor-peer"] === undefined));
+    assert.equal(calls("/search/search").length, 1, "no legacy peer read");
+    writeFileSync(transcript, [
+      { role: "user", text: "Alice's question", peer: "alice" },
+      { role: "assistant", text: "answer", peer: "agent" },
+      { role: "user", text: "sender unknown" },
+    ].map(JSON.stringify).join("\n"));
+    await run("stop", { peer: "reader" });
+    assert.deepEqual(calls("/messages/batch")[0].body.messages.map((message) => message.peer_id), ["alice", "agent", undefined]);
+    assert.equal(calls("/messages/batch")[0].headers["x-openviking-actor-peer"], "reader");
+  }, { as: counterpartHost, env: { OPENVIKING_PEER_ID: "must-not-leak", OPENVIKING_RECALL_PEER_SCOPE: "actor" } });
+});
+
+test("counterpart recall and prompt dedup include the peer, and each profile is injected once until compaction", async (t) => {
+  await withFlow(t, {
+    "/content/read": (_body, req) => `profile ${decodeURIComponent(req.url).match(/peers\/([^/]+)/)?.[1] || "root"}`,
+    "/search/search": (_body, req) => ({ rendered: `memory for ${req.headers["x-openviking-actor-peer"]}` }),
+  }, async ({ run, calls, seen }) => {
+    const start = await run("start", { peer: "alice" });
+    assert.match(start.context, /profile root/);
+    assert.doesNotMatch(start.context, /profile alice/);
+    const prompt = "what preferences should we follow?";
+    const alice = await run("prompt", { prompt, peer: "alice", event_id: "one" });
+    const bob = await run("prompt", { prompt, peer: "bob", event_id: "one" });
+    assert.match(alice.context, /profile alice[\s\S]*memory for alice/);
+    assert.match(bob.context, /profile bob[\s\S]*memory for bob/);
+    assert.doesNotMatch(bob.context, /profile root|profile alice/);
+    assert.equal(calls("/search/search").length, 2);
+    const again = await run("prompt", { prompt, peer: "alice", event_id: "two" });
+    assert.doesNotMatch(again.context, /profile alice/);
+    assert.equal(seen.filter(({ url }) => decodeURIComponent(url).includes("/peers/alice/memories/profile.md")).length, 1);
+    await run("compact");
+    const compacted = await run("prompt", { prompt: "after compaction", peer: "alice", event_id: "three" });
+    assert.match(compacted.context, /profile root[\s\S]*profile alice/);
+  }, { as: counterpartHost, env: { OPENVIKING_RECALL_PEER_SCOPE: "actor" } });
+});
+
+test("actor-scoped counterpart recall fails closed for every server failure", async (t) => {
+  for (const status of [422, 404, 500]) {
+    await withFlow(t, { "/search/search": status }, async ({ run, seen, calls }) => {
+      assert.deepEqual(await run("prompt", { prompt: "private memory for Alice", peer: "alice" }), {});
+      assert.equal(seen.filter(({ call }) => call.includes("/search/")).length, 1);
+      assert.equal(calls("/search/search")[0].body.peer_scope, "actor");
+    }, { as: counterpartHost, env: { OPENVIKING_RECALL_PEER_SCOPE: "actor" } });
+  }
+});
+
+
+test("strict actor recall ignores old downgrade memos and never retries without scope", async (t) => {
+  await withFlow(t, {}, async ({ dir }) => {
+    const peerScopeMemoPath = join(dir, "peer-scope.json");
+    const memo = JSON.stringify({ legacyUntil: Date.now() + 60000 });
+    writeFileSync(peerScopeMemoPath, memo);
+    for (const status of [422, 404, 500, 0]) {
+      const requests = [];
+      await postRecall(async (path, init) => {
+        requests.push(JSON.parse(init.body));
+        return { ok: false, status, error: { message: "unknown field peer_scope" } };
+      }, { query: "private memory", peer_scope: "actor" }, { strictPeerScope: true, peerScopeMemoPath });
+      assert.deepEqual(requests, [{ query: "private memory", peer_scope: "actor" }]);
+      assert.equal(readFileSync(peerScopeMemoPath, "utf8"), memo);
+    }
+  });
 });

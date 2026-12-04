@@ -425,7 +425,8 @@ function formatSkillCatalog(groups, budgetTokens) {
  *   Counts are summed across both roots; profileChars covers both raw profiles.
  */
 export async function buildProfileBlock(fetchJSON, totalBudgetTokens, actorPeerId = "", options = {}) {
-  const { skillCatalog = false, skillCatalogTokenBudget = 0, sessionStartMaxBytes = 0 } = options;
+  const { skillCatalog = false, skillCatalogTokenBudget = 0, sessionStartMaxBytes = 0, peerOnly = false, userOnly = false } = options;
+  if (peerOnly && !actorPeerId) return null;
   // Hosts that spill (Claude Code, Codex) or drop (ZCode) oversized hook output
   // get a byte cap. An estimated token is about 4 UTF-8 bytes at most, so the
   // token budgets shrink to fit under it.
@@ -439,7 +440,7 @@ export async function buildProfileBlock(fetchJSON, totalBudgetTokens, actorPeerI
   // writes the user's own facts to the user root even inside a peer session:
   // with an actor peer both roots hold memories, and both are read.
   const roots = [`viking://user/${space}/memories`];
-  if (actorPeerId) roots.push(`viking://user/${space}/peers/${actorPeerId}/memories`);
+  if (actorPeerId && !userOnly) roots.push(`viking://user/${space}/peers/${actorPeerId}/memories`);
   const scopes = roots.map((root) => ({
     profileUri: `${root}/profile.md`,
     prefUri: `${root}/preferences`,
@@ -449,12 +450,12 @@ export async function buildProfileBlock(fetchJSON, totalBudgetTokens, actorPeerI
   // Every read is independent, and a hook on the SessionStart path pays for
   // every round trip.
   const reads = await Promise.all([
-    ...scopes.flatMap((s) => [
+    ...scopes.flatMap((s, i) => peerOnly && i === 0 ? [null, [], []] : [
       readProfile(fetchJSON, s.profileUri, actorPeerId),
       lsDir(fetchJSON, s.prefUri, actorPeerId),
       lsDir(fetchJSON, s.entUri, actorPeerId),
     ]),
-    skillCatalog && skillBudget > 0
+    !peerOnly && skillCatalog && skillBudget > 0
       ? fetchSkillCatalog(fetchJSON, actorPeerId)
       : [],
   ]);

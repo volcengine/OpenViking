@@ -24,6 +24,8 @@ export type Stage =
   | "toolResult";
 
 export interface HostFacts {
+  /** Workspace peer by default; counterpart uses only EventRead.peer and Turn.peer. */
+  peer?: "workspace" | "counterpart";
   /** Where the profile is injected. Default "start"; "firstPrompt" where only a prompt's answer reaches the model. */
   profileAt?: "start" | "firstPrompt";
   /** The host's compaction drops the profile the session started with. */
@@ -59,6 +61,8 @@ export interface EventRead {
   child?: string;
   /** The session's directory; the payload's usual spellings are tried when absent. */
   cwd?: string;
+  /** Counterpart actor for reads; absent means no peer, with no configured fallback. */
+  peer?: string;
   /** Leave this event alone, with the reason to log. */
   skip?: string;
   /** The user's prompt, cleaned of host markup. */
@@ -81,6 +85,8 @@ export interface EventRead {
 
 export interface Turn {
   role: string;
+  /** Counterpart sender, written to this message alone as peer_id. */
+  peer?: string;
   /** The turn's text. */
   content: string;
   /** The host's id for the turn, sent as `turn_id`. */

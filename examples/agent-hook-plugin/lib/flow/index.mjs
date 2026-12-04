@@ -95,7 +95,12 @@ export async function runStage(host, event, payload = {}, { detached = false, cf
   // A write would rather be retried than settled by an answer that is not the
   // server's (a proxy's HTML page), and gets the longer of the two timeouts.
   const writes = isWriteStage(stage);
-  const agent = makeAgentFetchJSON(cfg, cwd, { requireJsonBody: writes });
+  const counterpart = host.facts?.peer === "counterpart";
+  const peer = counterpart ? { peerId: String(read.peer || ""), legacyPeerId: "" } : undefined;
+  const agent = makeAgentFetchJSON(cfg, cwd, {
+    requireJsonBody: writes,
+    ...(counterpart ? { getActorPeerId: () => peer.peerId } : {}),
+  });
   const ctx = {
     host,
     event,
@@ -114,7 +119,8 @@ export async function runStage(host, event, payload = {}, { detached = false, cf
     fetchJSON: withRequestBudget(agent.fetchJSON, host.budgets?.[event], writes ? cfg.captureTimeoutMs : cfg.timeoutMs),
     // The peer the actor-peer header already carries, stamped into captured
     // messages because session writes read it from the body only.
-    get peerId() { return agent.effectivePeer.peerId; },
+    get peerId() { return counterpart ? "" : agent.effectivePeer.peerId; },
+    peer,
     log,
     logError,
     // What the event did, for `host.observe` and an in-process caller.

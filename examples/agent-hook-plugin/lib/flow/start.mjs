@@ -23,15 +23,17 @@ export const contextBlock = (source, body) => (
   body ? `<openviking-context source="${source}">\n${body}\n</openviking-context>` : ""
 );
 
-async function profile(ctx, cfg = ctx.cfg) {
-  return buildAgentProfile(ctx.fetchJSON, cfg, ctx.cwd).catch((error) => {
+async function profile(ctx, cfg = ctx.cfg, options = {}) {
+  return buildAgentProfile(ctx.fetchJSON, cfg, ctx.cwd, {
+    peer: ctx.peer, userOnly: ctx.host.facts?.peer === "counterpart", ...options,
+  }).catch((error) => {
     ctx.logError("profile", error);
     return null;
   });
 }
 
-export async function profileBlock(ctx) {
-  return contextBlock("session-start", await profile(ctx));
+export async function profileBlock(ctx, options = {}) {
+  return contextBlock("session-start", await profile(ctx, ctx.cfg, options));
 }
 
 /**
@@ -85,7 +87,9 @@ export async function sessionStart(ctx) {
       if (next !== state) await writeHookState(host.id, ctx.stateKey, next);
       return delivered.pointer;
     }
-    next = { ...next, lastSessionStartAt: now };
+    next = { ...next, lastSessionStartAt: now,
+      ...(answersCompaction && host.facts?.peer === "counterpart" ? { profiledPeers: [] } : {}),
+    };
     await writeHookState(host.id, ctx.stateKey, next);
     // Replay is a write, so it stays behind the capture switch; the queue waits on disk.
     if (isCaptureEnabled(ctx.cfg)) {

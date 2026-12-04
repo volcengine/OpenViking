@@ -364,10 +364,11 @@ export async function recallDetailsForPrompt(fetchJSON, cfg, prompt, cwd, log = 
   if (!isRecallEnabled(cfg)) return { block: "", stage: "disabled" };
   const query = recallQuery(cfg, prompt, log);
   if (!query) return { block: "", stage: "no_query" };
-  const peer = resolveEffectivePeerId({ cfg, cwd });
+  const peer = options.peer ?? resolveEffectivePeerId({ cfg, cwd });
   const details = await buildRecallBlockDetailed(fetchJSON, cfg, query, {
     actorPeerId: peer.peerId,
     legacyPeerId: peer.legacyPeerId,
+    strictPeerScope: options.strictPeerScope,
     // Passing the OV session id is what turns on server-side query expansion
     // and the cross-turn dedup ledger for these thin harnesses.
     sessionId: options.sessionId || "",
@@ -383,10 +384,10 @@ export async function recallForPrompt(fetchJSON, cfg, prompt, cwd, log = () => {
   return (await recallDetailsForPrompt(fetchJSON, cfg, prompt, cwd, log, options)).block || null;
 }
 
-export async function buildAgentProfile(fetchJSON, cfg, cwd) {
+export async function buildAgentProfile(fetchJSON, cfg, cwd, options = {}) {
   if (cfg.noAutoInject) return null;
-  const peer = resolveEffectivePeerId({ cfg, cwd });
-  const profile = await buildProfileBlock(fetchJSON, cfg.profileTokenBudget, peer.peerId, cfg);
+  const peer = options.peer ?? resolveEffectivePeerId({ cfg, cwd });
+  const profile = await buildProfileBlock(fetchJSON, cfg.profileTokenBudget, peer.peerId, { ...cfg, ...options });
   return profile?.block || null;
 }
 

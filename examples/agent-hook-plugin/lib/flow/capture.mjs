@@ -69,6 +69,7 @@ export function turnMessages(decoded, cfg) {
     return {
       ...message,
       ...(turn.turnId ? { turn_id: turn.turnId } : {}),
+      ...(turn.peer ? { peer_id: turn.peer } : {}),
       ...(turn.createdAt ? { created_at: turn.createdAt } : {}),
     };
   });

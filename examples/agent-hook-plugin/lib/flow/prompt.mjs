@@ -23,10 +23,12 @@ export async function promptSubmit(ctx) {
   if (!prompt) return {};
   const context = await withAgentHookLock(host.id, ctx.stateKey, async (stateFile) => {
     const state = await readHookState(host.id, ctx.stateKey);
-    const promptHash = stableHash(prompt);
+    const counterpart = host.facts?.peer === "counterpart";
+    const peerId = ctx.peer?.peerId || "";
+    const promptHash = stableHash(counterpart ? `${peerId}\0${prompt}` : prompt);
     const now = Date.now();
     const duplicate = read.eventId
-      ? state.promptEventId === read.eventId
+      ? state.promptEventId === read.eventId && (!counterpart || state.promptPeer === peerId)
       : state.promptHash === promptHash && now - Number(state.promptAt || 0) < DUPLICATE_PROMPT_MS;
     if (duplicate) return "";
 
@@ -37,6 +39,7 @@ export async function promptSubmit(ctx) {
     const { compaction } = read;
     let profileStale = Boolean(state.profileStale)
       || (compaction !== undefined && compaction !== state.profileCompaction);
+    const profiledPeers = new Set(profileStale ? [] : state.profiledPeers || []);
     if (profileStale || (firstPrompt && !profileInjected)) {
       const profile = await profileBlock(ctx);
       if (profile) {
@@ -44,6 +47,12 @@ export async function promptSubmit(ctx) {
         profileInjected = true;
         profileStale = false;
       }
+    }
+
+    if (counterpart && peerId && !profiledPeers.has(peerId)) {
+      const profile = await profileBlock(ctx, { peerOnly: true, userOnly: false });
+      if (profile) parts.push(profile);
+      profiledPeers.add(peerId);
     }
 
     if (state.archivePending) {
@@ -56,6 +65,8 @@ export async function promptSubmit(ctx) {
     if (!recallBlock) {
       const recall = await recallDetailsForPrompt(ctx.fetchJSON, ctx.cfg, prompt, ctx.cwd, ctx.log, {
         sessionId: ctx.sessionId,
+        peer: ctx.peer,
+        strictPeerScope: counterpart,
         runCompressor: await host.compress?.(ctx.cfg, ctx.log, ctx),
       }).catch((error) => {
         logError("recall", error);
@@ -75,6 +86,7 @@ export async function promptSubmit(ctx) {
       promptHash,
       promptEventId: read.eventId || "",
       promptAt: now,
+      ...(counterpart ? { promptPeer: peerId, profiledPeers: [...profiledPeers] } : {}),
       recallBlock,
       profileStale,
       archivePending: undefined,
