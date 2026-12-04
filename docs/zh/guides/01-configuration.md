@@ -1373,8 +1373,16 @@ Grep 引擎配置，用于内容模式搜索。这些设置为服务端配置，
 
 | 参数 | 类型 | 说明 | 默认值 |
 |------|------|------|--------|
-| `engine` | str | 搜索引擎模式：`"auto"` 在可用时使用 VikingDB BM25 召回，不可用时回退到本地文件系统搜索；`"fs"` 强制仅使用本地文件系统搜索。 | `"auto"` |
-| `switch_to_remote_threshold` | int | 切换到 VikingDB BM25 召回的 L2 记录数阈值。当搜索范围内的 L2 文件数达到此阈值时，使用 VikingDB BM25 进行第一阶段召回；否则使用本地文件系统搜索。设为 `0` 表示始终使用 VikingDB BM25。必须 ≥ 0。 | `10000` |
+| `engine` | str | `"fs"` 使用文件系统搜索；`"auto"` 在范围内记录数达到阈值且全文检索可用时使用全文候选；`"fulltext"` 跳过数量判断，优先尝试可用的全文检索。`"auto"` 和 `"fulltext"` 在全文能力不可用或召回失败时回退文件系统搜索。 | `"auto"` |
+| `switch_to_remote_threshold` | int | `"auto"` 模式的记录数阈值，统计当前账户、搜索 URI 及其子树范围内的记录，不限定 L2。计数大于等于阈值时选择可用的全文检索。设为 `0` 跳过计数，必须 ≥ 0；在 `"fs"` 和 `"fulltext"` 模式下不生效。 | `10000` |
+
+希望小范围搜索也尝试全文检索时，可以配置：
+
+```json
+{"grep": {"engine": "fulltext"}}
+```
+
+Session 搜索、需要内容投影或受委托数据访问范围约束的请求仍走文件系统。全文检索只提供候选文件，grep 最终仍对文件原文执行正则匹配。
 
 对于 VikingDB / Volcengine FullText grep，OpenViking 会写入 `content` text 字段用于 BM25 召回。源上下文中保留完整内容，仅在最终写入向量库 adapter payload 时将该字段截断到 **1 MB**，以满足后端 payload 限制。SQL 后端（`opengauss`、`pgvector`）也存储 `content`，其中 pgvector 的 grep 使用文件系统回退；`local`、`cuvs`、`http` 不写入该字段。
 

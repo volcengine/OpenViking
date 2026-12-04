@@ -199,7 +199,7 @@ class _GrepMixin:
         if engine == "fs":
             return "fs"
 
-        # auto mode: check vikingdb availability
+        # Check backend availability before selecting full-text recall.
         vector_store = self._get_vector_store()
         if not vector_store:
             return "fs"
@@ -219,8 +219,8 @@ class _GrepMixin:
         if not await self._collection_has_fulltext(vector_store, ctx):
             return fallback_engine
 
-        # switch_to_remote_threshold=0 means always use vikingdb
-        if switch_to_remote_threshold == 0:
+        # Explicit fulltext mode and auto with threshold=0 skip the count check.
+        if engine == "fulltext" or switch_to_remote_threshold == 0:
             return "opengauss_then_fs" if backend_type == "opengauss" else "vikingdb_then_fs"
 
         # Check data volume threshold
@@ -264,7 +264,7 @@ class _GrepMixin:
             getattr(probe_backend, "_mode", getattr(probe_backend, "_backend_type", None))
             == "bytedviking"
         ):
-            # The station adapter checks enable_fulltext_read before its cached probe.
+            # The station adapter owns the serving capability probe and its cache.
             try:
                 return await probe_backend.fulltext_available()
             except Exception:

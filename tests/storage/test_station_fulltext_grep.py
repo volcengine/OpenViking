@@ -39,7 +39,6 @@ def station_fs(monkeypatch):
         _mode="bytedviking",
         collection_name="context",
         index_name="default",
-        _adapter=SimpleNamespace(config={"enable_fulltext_read": True}),
     )
     store = SimpleNamespace(
         backend=backend,
@@ -50,7 +49,7 @@ def station_fs(monkeypatch):
     )
     backend.fulltext_available = store.fulltext_available
     fs = VikingFS(agfs=SimpleNamespace())
-    fs.grep_config = GrepConfig(engine="auto", switch_to_remote_threshold=0)
+    fs.grep_config = GrepConfig(engine="fulltext")
     monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
     monkeypatch.setattr(fs, "_ensure_traversable", AsyncMock())
     monkeypatch.setattr(fs, "stat", AsyncMock(return_value={"isDir": True}))
@@ -60,34 +59,60 @@ def station_fs(monkeypatch):
 
 
 @pytest.mark.parametrize("change", ["unavailable", "probe_error"])
-async def test_station_availability_and_rollback(station_fs, change):
+@pytest.mark.parametrize("mode", ["auto", "fulltext"])
+async def test_station_availability_and_rollback(station_fs, change, mode):
     fs, store = station_fs
-    assert await fs._resolve_grep_engine("auto", ROOT, CTX, 0) == "vikingdb_then_fs"
+    assert await fs._resolve_grep_engine(mode, ROOT, CTX, 0) == "vikingdb_then_fs"
     assert store.fulltext_available.await_count == 1
     if change == "probe_error":
         store.fulltext_available.side_effect = RuntimeError("serving unavailable")
     else:
         store.fulltext_available.return_value = False
-    assert await fs._resolve_grep_engine("auto", ROOT, CTX, 0) == "fs"
+    assert await fs._resolve_grep_engine(mode, ROOT, CTX, 0) == "fs"
 
 
 @pytest.mark.parametrize(
-    "count,threshold,engine",
+    "mode,count,threshold,engine",
     [
-        (9999, 10000, "fs"),
-        (10000, 10000, "vikingdb_then_fs"),
-        (10001, 10000, "vikingdb_then_fs"),
-        (0, 0, "vikingdb_then_fs"),
+        ("auto", 9999, 10000, "fs"),
+        ("auto", 10000, 10000, "vikingdb_then_fs"),
+        ("auto", 10001, 10000, "vikingdb_then_fs"),
+        ("auto", 0, 0, "vikingdb_then_fs"),
+        ("fulltext", 0, 10000, "vikingdb_then_fs"),
+        ("fulltext", 0, 100000, "vikingdb_then_fs"),
+        ("fs", 10001, 10000, "fs"),
     ],
 )
-async def test_station_count_threshold_selects_existing_route(station_fs, count, threshold, engine):
+async def test_station_count_threshold_selects_existing_route(
+    station_fs, mode, count, threshold, engine
+):
     fs, store = station_fs
     store.count = AsyncMock(return_value=count)
-    assert await fs._resolve_grep_engine("auto", ROOT, CTX, threshold) == engine
-    if threshold == 0:
+    assert await fs._resolve_grep_engine(mode, ROOT, CTX, threshold) == engine
+    if mode != "auto" or threshold == 0:
         store.count.assert_not_awaited()
     else:
         store.count.assert_awaited_once_with(filter=PathScope("uri", ROOT, depth=-1), ctx=CTX)
+
+
+@pytest.mark.parametrize(
+    "backend_type", ["bytedviking", "vikingdb", "volcengine", "opengauss"]
+)
+async def test_fulltext_mode_uses_supported_backend_without_count(station_fs, backend_type):
+    fs, store = station_fs
+    fs.grep_config = GrepConfig(engine="fulltext")
+    store.backend._mode = backend_type
+    store.get_collection_meta = AsyncMock(
+        return_value={
+            "Fields": [{"FieldName": "content", "FieldType": "text"}],
+            "FullText": [{"Field": "content"}],
+        }
+    )
+    store.count = AsyncMock(side_effect=AssertionError("fulltext must not query count"))
+    result = await fs.grep(ROOT, "needle", ctx=CTX)
+    assert result["matches"] == [{"uri": FILE, "line": 2, "content": "needle"}]
+    fs._grep_fs.assert_not_awaited()
+    store.count.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
@@ -170,8 +195,10 @@ async def test_recall_error_uses_existing_fs_fallback(station_fs):
         "session",
     ],
 )
-async def test_fs_overrides(station_fs, case):
+@pytest.mark.parametrize("mode", ["auto", "fulltext"])
+async def test_fs_overrides(station_fs, case, mode):
     fs, store = station_fs
+    fs.grep_config = GrepConfig(engine=mode, switch_to_remote_threshold=0)
     kwargs, uri, pattern = {"ctx": CTX}, ROOT, case
     if case in {"force_fs", "projection", "session"}:
         pattern = "needle"
