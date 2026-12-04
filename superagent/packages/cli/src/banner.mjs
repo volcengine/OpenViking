@@ -1,14 +1,16 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { RESET, bgCode, colorDepth, fgCode, mix, styler } from './ui.mjs';
+import { RESET, bgCode, colorDepth, fgCode, mix, scale, styler } from './ui.mjs';
 
-// The OpenViking SuperAgent banner (Halftone Dither Fade):
-// an "OPENVIKING ━━━" header above a 7-row "SUPERAGENT" display
-// wordmark carved in vertical █ -> ▓ -> ▒ -> ░ risograph shade bands with a
-// slate cast shadow and dual-theme calibrated colors (for both dark and light
-// terminals). Uses 88 columns when wide enough, a 78-column compact layout on
-// standard 80-column terminals, and a single title line on narrow/plain/CI runs.
+// The OpenViking SuperAgent banner: an "OPENVIKING ━━━" header above the
+// SUPERAGENT wordmark in the Vika wordmark's style: solid █ letters
+// with a shadow down and to the right, in the sail gradient (pink -> violet
+// -> sky and back to pink), the shadow the same colour at 62%. Terminals of
+// 85 columns or more get the "ANSI Shadow" font Vika was drawn in (6 rows; its
+// ╗║╝ strokes are the shadow); 80-column ones a 79-column half-block version
+// (4 rows) whose shadow is the letters again, one pixel right and down.
+// Narrow, plain and CI runs get a single title line.
 
 const ESC = '\x1b[';
 const PRODUCT_NAME = 'OpenViking SuperAgent';
@@ -16,29 +18,30 @@ const HEADER_LEFT = 'OPENVIKING';
 const CHANNELS_FULL = 'Lark · WeChat · Slack · Telegram · QQ · Email';
 const CHANNELS_SHORT = 'Lark · WeChat · Slack · TG · QQ · Mail';
 
-// Dual-theme calibrated stops (strong contrast on both #0d1117 and #ffffff):
-// crimson (#D42A56) -> coral (#E04E30) -> burnt amber (#CC6C0A).
-const HALFTONE_STOPS = Object.freeze([[212, 42, 86], [224, 78, 48], [204, 108, 10]]);
-const SHADOW_RGB = Object.freeze([107, 118, 136]);
+// Vika's sail: pink -> orchid -> violet -> periwinkle -> sky.
+const SAIL_STOPS = Object.freeze([[255, 106, 213], [199, 116, 232], [173, 140, 255], [135, 149, 232], [148, 208, 255]]);
+const SHADOW_SHADE = 0.62;
+const MUTED_RGB = Object.freeze([107, 118, 136]);
 const RULE_RGB = Object.freeze([122, 133, 150]);
 
-const SHADE_BY_ROW = ['█', '█', '█', '▓', '▓', '▒', '░'];
-const GAP = 2;
+// The colour at column x, row y of a wordmark `span` columns wide: one trip
+// round the sail across it, leaning a little with each row.
+const sail = (x, y, span) => mix(SAIL_STOPS, x / span + y * 0.03, { cycle: true });
 
-// 7 wide x 7 tall display glyphs (full 88-col wordmark).
-const FONT_WIDE = Object.freeze({
-  S: ['.#####.', '##...##', '##.....', '.#####.', '.....##', '##...##', '.#####.'],
-  U: ['##...##', '##...##', '##...##', '##...##', '##...##', '##...##', '.#####.'],
-  P: ['######.', '##...##', '##...##', '######.', '##.....', '##.....', '##.....'],
-  E: ['#######', '##.....', '##.....', '#####..', '##.....', '##.....', '#######'],
-  R: ['######.', '##...##', '##...##', '######.', '##.##..', '##..##.', '##...##'],
-  A: ['..###..', '.##.##.', '##...##', '#######', '##...##', '##...##', '##...##'],
-  G: ['.#####.', '##...##', '##.....', '##.###.', '##...##', '##...##', '.#####.'],
-  N: ['##...##', '###..##', '####.##', '##.####', '##..###', '##...##', '##...##'],
-  T: ['#######', '..###..', '..###..', '..###..', '..###..', '..###..', '..###..'],
+// "ANSI Shadow" letters, 6 rows; together 85 columns.
+const FONT_SHADOW = Object.freeze({
+  S: ['███████╗', '██╔════╝', '███████╗', '╚════██║', '███████║', '╚══════╝'],
+  U: ['██╗   ██╗', '██║   ██║', '██║   ██║', '██║   ██║', '╚██████╔╝', ' ╚═════╝ '],
+  P: ['██████╗ ', '██╔══██╗', '██████╔╝', '██╔═══╝ ', '██║     ', '╚═╝     '],
+  E: ['███████╗', '██╔════╝', '█████╗  ', '██╔══╝  ', '███████╗', '╚══════╝'],
+  R: ['██████╗ ', '██╔══██╗', '██████╔╝', '██╔══██╗', '██║  ██║', '╚═╝  ╚═╝'],
+  A: [' █████╗ ', '██╔══██╗', '███████║', '██╔══██║', '██║  ██║', '╚═╝  ╚═╝'],
+  G: [' ██████╗ ', '██╔════╝ ', '██║  ███╗', '██║   ██║', '╚██████╔╝', ' ╚═════╝ '],
+  N: ['███╗   ██╗', '████╗  ██║', '██╔██╗ ██║', '██║╚██╗██║', '██║ ╚████║', '╚═╝  ╚═══╝'],
+  T: ['████████╗', '╚══██╔══╝', '   ██║   ', '   ██║   ', '   ██║   ', '   ╚═╝   '],
 });
 
-// 6 wide x 7 tall display glyphs (compact 78-col wordmark for 80-col terminals).
+// 6 wide x 7 tall pixel letters for the half-block wordmark (two pixels a row).
 const FONT_COMPACT = Object.freeze({
   S: ['.####.', '##..##', '##....', '.####.', '....##', '##..##', '.####.'],
   U: ['##..##', '##..##', '##..##', '##..##', '##..##', '##..##', '.####.'],
@@ -51,41 +54,43 @@ const FONT_COMPACT = Object.freeze({
   T: ['######', '..##..', '..##..', '..##..', '..##..', '..##..', '..##..'],
 });
 
-function buildMask(font) {
-  const rows = Array.from({ length: 7 }, () => '');
-  [...'SUPERAGENT'].forEach((ch, index, all) => {
-    font[ch].forEach((row, y) => {
-      rows[y] += row + (index < all.length - 1 ? '.'.repeat(GAP) : '');
-    });
-  });
-  return rows;
-}
+const WORD = [...'SUPERAGENT'];
+const SHADOW_ROWS = WORD.reduce((rows, ch) => rows.map((row, y) => row + FONT_SHADOW[ch][y]), Array(6).fill(''));
+const PIXEL_ROWS = WORD.reduce((rows, ch, index) => rows.map((row, y) => row + FONT_COMPACT[ch][y] + (index < WORD.length - 1 ? '..' : '')), Array(7).fill(''));
 
-const MASK_WIDE = buildMask(FONT_WIDE);
-const MASK_COMPACT = buildMask(FONT_COMPACT);
-
-export const BANNER_WIDTH = MASK_WIDE[0].length;
-export const COMPACT_BANNER_WIDTH = MASK_COMPACT[0].length;
-export const BANNER_ROWS = 11;
+export const BANNER_WIDTH = [...SHADOW_ROWS[0]].length;
+export const COMPACT_BANNER_WIDTH = PIXEL_ROWS[0].length + 1;
+export const BANNER_ROWS = SHADOW_ROWS.length + 4;
 
 const text = (value, { rgb = null, bold = false } = {}) => [...value].map((ch) => ({ ch, rgb, bold }));
 const blank = (n) => Array.from({ length: Math.max(0, n) }, () => ({ ch: ' ' }));
 
-function halftoneCells(mask) {
-  const span = Math.max(1, mask[0].length - 1);
-  return mask.map((line, y) => {
-    const shade = SHADE_BY_ROW[y];
-    return [...line].map((ch, x) => {
-      if (ch === '#') {
-        const t = (x / span) * 0.75 + (y / 6) * 0.25;
-        return { ch: shade, rgb: mix(HALFTONE_STOPS, t) };
-      }
-      if (y > 0 && x > 0 && mask[y - 1][x - 1] === '#') {
-        return { ch: '░', rgb: SHADOW_RGB };
-      }
-      return { ch: ' ' };
-    });
-  });
+// The 85-column wordmark: █ in the sail, the font's own ╗║╝ strokes darker.
+function shadowFontCells() {
+  return SHADOW_ROWS.map((line, y) => [...line].map((ch, x) => {
+    if (ch === ' ') return { ch };
+    const rgb = sail(x, y, BANNER_WIDTH);
+    return { ch, rgb: ch === '█' ? rgb : scale(rgb, SHADOW_SHADE) };
+  }));
+}
+
+// The 79-column wordmark: square pixels, two to a cell (▀ over its
+// background), the letters drawn over a darker copy one pixel right and down.
+function halfBlockCells() {
+  const lit = (x, y) => PIXEL_ROWS[y]?.[x] === '#';
+  const pixel = (x, y) => {
+    if (lit(x, y)) return sail(x, y / 2, COMPACT_BANNER_WIDTH);
+    if (lit(x - 1, y - 1)) return scale(sail(x, y / 2, COMPACT_BANNER_WIDTH), SHADOW_SHADE);
+    return null;
+  };
+  return Array.from({ length: (PIXEL_ROWS.length + 1) / 2 }, (_, row) => Array.from({ length: COMPACT_BANNER_WIDTH }, (_, x) => {
+    const top = pixel(x, 2 * row);
+    const bottom = pixel(x, 2 * row + 1);
+    if (!top && !bottom) return { ch: ' ' };
+    if (!top) return { ch: '▄', rgb: bottom };
+    if (!bottom || top.join() === bottom.join()) return { ch: bottom ? '█' : '▀', rgb: top };
+    return { ch: '▀', rgb: top, bg: bottom };
+  }));
 }
 
 // Cell rows as strings, emitting ANSI codes only where style changes.
@@ -109,8 +114,8 @@ function render(rows, depth) {
 
 // The full banner's rows, coloured for `depth` and sized for `columns`.
 export function bannerLines({ depth = 24, version = '', columns = BANNER_WIDTH } = {}) {
-  const mask = columns >= BANNER_WIDTH ? MASK_WIDE : MASK_COMPACT;
-  const widthCols = mask[0].length;
+  const wide = columns >= BANNER_WIDTH;
+  const widthCols = wide ? BANNER_WIDTH : COMPACT_BANNER_WIDTH;
   // The name and a rule out to the wordmark's right edge; nothing after it.
   const ruleWidth = Math.max(1, widthCols - HEADER_LEFT.length - 1);
   const header = [
@@ -124,13 +129,13 @@ export function bannerLines({ depth = 24, version = '', columns = BANNER_WIDTH }
     : CHANNELS_FULL;
   const footerPad = versionText ? Math.max(1, widthCols - channelLabel.length - versionText.length) : 0;
   const footer = versionText
-    ? [...text(channelLabel), ...blank(footerPad), ...text(versionText, { rgb: SHADOW_RGB })]
+    ? [...text(channelLabel), ...blank(footerPad), ...text(versionText, { rgb: MUTED_RGB })]
     : text(channelLabel);
 
   return render([
     header,
     [],
-    ...halftoneCells(mask),
+    ...(wide ? shadowFontCells() : halfBlockCells()),
     [],
     footer,
   ], depth);
@@ -139,8 +144,8 @@ export function bannerLines({ depth = 24, version = '', columns = BANNER_WIDTH }
 // The one-line title: `▲ OpenViking SuperAgent  vX`.
 export function titleLine({ output = process.stdout, env = process.env, version = '' } = {}) {
   const s = styler(output, env);
-  let line = `${s.paint('▲', HALFTONE_STOPS[1])} ${s.bold(s.gradient(PRODUCT_NAME, HALFTONE_STOPS))}`;
-  if (version) line += s.paint(`  v${version}`, SHADOW_RGB);
+  let line = `${s.paint('▲', SAIL_STOPS[0])} ${s.bold(s.gradient(PRODUCT_NAME, SAIL_STOPS, { cycle: true }))}`;
+  if (version) line += s.paint(`  v${version}`, MUTED_RGB);
   return line;
 }
 
