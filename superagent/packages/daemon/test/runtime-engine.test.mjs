@@ -70,10 +70,10 @@ function makeStore({ published = {}, runtime = 'agy' } = {}) {
   return store;
 }
 
-function newRuntime({ store = makeStore(), id, preflight, runtimeTraceFile, ...options } = {}) {
+function newRuntime({ store = makeStore(), id, preflight, startHint, runtimeTraceFile, ...options } = {}) {
   const env = {
     store,
-    script: scriptDriver({ id, preflight }),
+    script: scriptDriver({ id, preflight, startHint }),
     spawns: [],
     children: [],
     succeeded: [],
@@ -166,12 +166,37 @@ describe('SessionRuntime: launch and start', () => {
     assert.equal(dying.script.count('detach'), 1);
     assert.equal(dying.runtime.state.connected, false);
 
+    // How the stderr began, with secrets redacted, and the driver's own hint.
+    const hinted = newRuntime({ startHint: 'requires a scripted-cli with serve support' });
+    const failing = hinted.runtime.start();
+    await hinted.script.next('connect');
+    hinted.children[0].stderr.emit('data', 'unknown subcommand serve; api_key=sup');
+    hinted.children[0].stderr.emit('data', `er-secret\n${'x'.repeat(10_000)}`);
+    hinted.children[0].exit(1, null);
+    await assert.rejects(failing, (error) => {
+      assert.match(error.message, /stderr: unknown subcommand serve; api_key=\[REDACTED\][^]*; requires a scripted-cli with serve support$/);
+      assert.doesNotMatch(error.message, /super-secret/);
+      assert.ok(error.message.length < 2_500);
+      return true;
+    });
+
     const silent = newRuntime({ startTimeoutMs: 5 });
     // The start timer is unref'd, as in the daemon; something else has to keep the loop alive.
     const keepAlive = setTimeout(() => {}, 1_000);
     await assert.rejects(silent.runtime.start(), /agy start timed out/);
     clearTimeout(keepAlive);
     assert.equal(silent.children[0].exitCode, 137);
+  });
+
+  it('gives the policy the runtime it is for', async () => {
+    const env = newRuntime({ id: 'traex', store: makeStore({ runtime: 'traex' }) });
+    await start(env);
+    assert.match((await env.script.next('launch')).args[0].systemPrompt, /## Internal turn completion/);
+    await env.runtime.stop();
+    const other = newRuntime();
+    await start(other);
+    assert.doesNotMatch((await other.script.next('launch')).args[0].systemPrompt, /## Internal turn completion/);
+    await other.runtime.stop();
   });
 
   it('resumes the published session, which owes no catch-up', async () => {
@@ -448,7 +473,9 @@ describe('SessionRuntime: turns', () => {
     const { host } = env.script;
     env.runtime.submit([{ text: 'run it', seq: 5 }]);
     const { turn } = await env.script.next('prompt');
-    host.text('First.');
+    host.text('Fir');
+    host.note('A whole message.');
+    host.note('First.');
     host.thinking('weighing it');
     host.thinking('');
     host.toolCalled({ id: 'tool-1', name: 'rg', title: 'run · rg', label: 'run · rg', server: 'shell', input: 'rg x' });
@@ -457,9 +484,10 @@ describe('SessionRuntime: turns', () => {
     host.openVikingLoaded(['openviking-memory']);
     turn.ended({});
     assert.deepEqual(env.store.activities.map((row) => row.kind), [
-      'agent.turn_started', 'agent.note', 'agent.thinking', 'agent.thinking', 'agent.tool_called', 'agent.tool_completed',
+      'agent.turn_started', 'agent.note', 'agent.note', 'agent.note', 'agent.thinking', 'agent.thinking', 'agent.tool_called', 'agent.tool_completed',
       'agent.ov_plugin_loaded', 'agent.turn_completed',
     ]);
+    assert.deepEqual(rows(env, 'agent.note').map((row) => row.summary), ['Fir', 'A whole message.', 'First.']);
     assert.deepEqual(rows(env, 'agent.thinking').map((row) => [row.inboundSeq, row.metadata]), [
       [5, { runtime: 'agy', thinking: 'weighing it' }], [5, { runtime: 'agy', thinking: undefined }],
     ]);
@@ -746,6 +774,26 @@ describe('SessionRuntime: input during a live turn', () => {
     assert.equal(next.body, 'two');
     next.turn.ended({});
     assert.deepEqual(env.succeeded[1], { inboundSeqs: [2] });
+    await env.runtime.stop();
+  });
+
+  it('steers what waited for the turn to take input once the CLI has acknowledged it', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.script.steerable = false;
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const { turn } = await env.script.next('prompt');
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    env.runtime.submit([{ text: 'three', seq: 3 }]);
+    assert.equal(env.runtime.state.queued, 2);
+    env.script.steerable = true;
+    turn.acknowledged();
+    const { body, steer } = await env.script.next('steer');
+    assert.equal(body, 'two\nthree');
+    assert.equal(env.runtime.state.queued, 0);
+    steer.taken();
+    turn.ended({});
+    assert.deepEqual(env.succeeded, [{ inboundSeqs: [1, 2, 3] }]);
     await env.runtime.stop();
   });
 

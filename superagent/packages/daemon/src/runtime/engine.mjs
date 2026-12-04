@@ -64,6 +64,8 @@ function outcomeOf(items, error = null) {
  * @typedef {object} Driver
  * @property {string} id  catalog id
  * @property {string} policyVersion  part of the policy hash: a new one retires stored sessions
+ * @property {string} [startHint]  what a start that fails most likely means for this CLI, added
+ *   to its error
  * @property {() => Promise<void>} [preflight]  before the first launch: what a run of the CLI
  *   by itself can tell (`probe`): its version, its flags, the sign-in. Rejects with why it
  *   cannot be used
@@ -178,7 +180,8 @@ export class SessionRuntime {
     this.runtime = this.definition.id;
     this.trace = frameTrace(config.runtimeTraceFile, this.runtime, logger, () => this.ledger.authorityToken);
     this.capabilities = this.definition.capabilities;
-    this.systemPrompt = assembleConversationPolicy(config, { logger });
+    // The policy names the runtime where its shell or its turns have rules of their own.
+    this.systemPrompt = assembleConversationPolicy(config, { runtime: this.runtime, logger });
     this.ledger = new SessionLedger({
       runtime: this.runtime,
       store,
@@ -365,6 +368,7 @@ export class SessionRuntime {
         this.process = null;
         this.driver.detach(new Error(`${this.runtime} connection lost`));
       }
+      if (this.driver.startHint && !error.relaunch) error.message += `; ${this.driver.startHint}`;
       throw error;
     }
     return opened;
@@ -574,9 +578,13 @@ export class SessionRuntime {
     });
   }
 
+  // The CLI has the turn: its session has a transcript now, and what waited
+  // for the turn to take input (Codex steers by the turn's id) is written
+  // into it.
   _acknowledged(turn) {
     turn.acknowledged = true;
     this.ledger.acknowledged();
+    if (this.queue.length > 0 && this._canSteer()) this._steer(this.queue.splice(0));
   }
 
   _canSteer() {
@@ -794,6 +802,9 @@ export class SessionRuntime {
       modelWorking: inTurn((on) => this.telemetry.working(on)),
       // (delta): the model's text; one note row per message.
       text: inTurn((delta) => this.telemetry.text(delta)),
+      // (text): a whole message of the model's, from a CLI that does not
+      // stream it; a note row of its own.
+      note: inTurn((text) => this.telemetry.note(text)),
       // (text): one finished block of the model's reasoning; '' when the CLI
       // only says that there was one.
       thinking: inTurn((text) => this.telemetry.thinking(text)),

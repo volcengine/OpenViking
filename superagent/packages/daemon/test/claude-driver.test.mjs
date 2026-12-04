@@ -29,7 +29,7 @@ const HELP = [
   '--append-system-prompt', '--no-chrome', '--model', '--print', '--permission-prompts', '--settings',
 ].join('\n');
 const HOST_EVENTS = [
-  'modelWorking', 'text', 'thinking', 'toolCalled', 'toolEnded', 'usage', 'interactionDeclined', 'settingsChanged',
+  'modelWorking', 'text', 'note', 'thinking', 'toolCalled', 'toolEnded', 'usage', 'interactionDeclined', 'settingsChanged',
   'openVikingLoaded', 'fatal',
 ];
 const LAUNCH = { authorityToken: 'token', systemPrompt: 'POLICY', resume: null, model: 'sonnet', effort: 'medium' };
@@ -285,7 +285,7 @@ describe('Claude driver: a turn', () => {
       ['modelWorking', true],
       ['thinking', 'hm'],
       ['modelWorking', true],
-      ['text', 'Looking.'],
+      ['note', 'Looking.'],
       ['modelWorking', false],
       ['toolCalled', { id: 'toolu_1', name: 'Bash', input: { command: 'ls' } }],
       ['toolEnded', { id: 'toolu_1', failed: false, output: 'a.txt' }],

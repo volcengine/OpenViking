@@ -127,6 +127,13 @@ export class Telemetry {
     this.turn.note += delta;
   }
 
+  // A whole message, from a CLI that reports each one when it is finished.
+  note(text) {
+    this._flushNote();
+    this.turn.note = text;
+    this._flushNote();
+  }
+
   // A finished block of the model's reasoning, for a CLI that shows it. The
   // row is kept without the text too: it says the model was thinking.
   thinking(text) {

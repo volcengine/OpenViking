@@ -295,7 +295,8 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe, plat
       host.thinking(block.thinking ?? '');
     } else if (block.type === 'text' && block.text) {
       host.modelWorking(true);
-      host.text(String(block.text));
+      // Telemetry only: Claude reaches a person through a delivery tool.
+      host.note(String(block.text));
     } else if (block.type === 'tool_use') {
       host.modelWorking(false);
       host.toolCalled({ id: block.id, name: String(block.name ?? 'unknown tool'), input: block.input });

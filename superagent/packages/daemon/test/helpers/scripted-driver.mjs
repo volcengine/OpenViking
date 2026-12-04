@@ -38,7 +38,7 @@ export class FakeChild extends EventEmitter {
 // default, agy, declares `activeInput: 'steer'` and no effort control.
 // `preflight: true` gives the driver the optional preflight, scripted like
 // the other asynchronous calls.
-export function scriptDriver({ id = 'agy', policyVersion = 'scripted-v1', preflight = false } = {}) {
+export function scriptDriver({ id = 'agy', policyVersion = 'scripted-v1', preflight = false, startHint } = {}) {
   const untaken = new Map();
   const waiting = new Map();
   const unsettled = new Set();
@@ -111,5 +111,6 @@ export function scriptDriver({ id = 'agy', policyVersion = 'scripted-v1', prefli
     canSteer: () => script.steerable,
   };
   if (preflight) driver.preflight = pending('preflight');
+  if (startHint) driver.startHint = startHint;
   return script;
 }
