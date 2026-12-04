@@ -437,9 +437,11 @@ describe('SessionRuntime: turns', () => {
 describe('SessionRuntime: input during a live turn', () => {
   it('steers into the live turn; the steer\'s inputs end with it once the CLI has taken it', async () => {
     const env = newRuntime();
-    await start(env);
+    await start(env, 'ses-1', { model: 'model-a' });
     env.runtime.submit([{ text: 'one', seq: 1 }]);
     const { turn } = await env.script.next('prompt');
+    // A /model choice waits for the next turn; the steer runs on the live one's.
+    env.runtime.applySettings({ model: 'model-b' });
     env.runtime.setTurnNotice('[daemon notice] for the next prompt of any kind');
     assert.deepEqual(env.runtime.submit([{ text: 'two', seq: 2 }]), { accepted: true, disposition: 'enqueued' });
     const { body, steer } = await env.script.next('steer');
@@ -447,9 +449,10 @@ describe('SessionRuntime: input during a live turn', () => {
     assert.equal(env.runtime.state.queued, 0);
     assert.equal(rows(env, 'agent.steered').length, 0, 'not before the CLI is seen to have it');
     steer.taken();
-    assert.deepEqual(rows(env, 'agent.steered').map((row) => [row.summary, row.inboundSeq, row.metadata.inboundSeqs]), [
-      ['two', 2, [2]],
+    assert.deepEqual(rows(env, 'agent.steered').map((row) => [row.summary, row.inboundSeq, row.metadata.inboundSeqs, row.metadata.model]), [
+      ['two', 2, [2], 'model-a'],
     ]);
+    assert.equal(env.script.count('applySettings'), 0);
     turn.ended({});
     assert.deepEqual(env.succeeded, [{ inboundSeqs: [1, 2] }]);
     assert.equal(env.store.published.syncedThroughSeq, 2);

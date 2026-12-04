@@ -13,7 +13,7 @@ import { sanitizeClaudeEnv } from './claude.mjs';
 import { sanitizeCodexEnv } from './codex.mjs';
 import { sanitizeTraexEnv } from './traex.mjs';
 import { sanitizeRuntimeEnv } from './runtime/child-env.mjs';
-import { AGENT_TERMINATED } from './agy.mjs';
+import { AGENT_TERMINATED } from './agy-runtime.mjs';
 import { PI_MCP_EXTENSION, PI_SHELL_MAX_S, piCommand, piShellTimeoutEnv, piToolArgs } from './pi-runtime.mjs';
 import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs, prepareAgyGeminiDir, traexConfigFile } from './ov-isolation.mjs';
 import { safeError } from './logger.mjs';
@@ -357,7 +357,7 @@ const RUNTIMES = {
           if (!result) return;
           state.text = String(result.response ?? '').trim();
           state.error = result.status === 'SUCCESS' ? null : String(result.error || result.finished_reason || 'agy turn failed');
-          // A failed agent loop may end with only this line (agy.mjs).
+          // A failed agent loop may end with only this line (agy-runtime.mjs).
           if (!state.error && state.text.endsWith(AGENT_TERMINATED)) state.error = 'agy agent execution terminated due to error';
           state.usage.inputTokens += Number(result.usage?.input_tokens ?? 0);
           state.usage.cachedInputTokens += Number(result.usage?.cache_read_tokens ?? 0);

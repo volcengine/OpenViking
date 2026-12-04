@@ -6,13 +6,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { AGENT_TERMINATED } from '../src/agy-runtime.mjs';
 import { createAcpDriver } from '../src/runtime/drivers/acp.mjs';
+import { agyDialect } from '../src/runtime/drivers/agy.mjs';
 import { opencodeDialect } from '../src/runtime/drivers/opencode.mjs';
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {} };
 
 const config = {
   opencodeBin: 'opencode',
+  agyBin: '/opt/agy',
   workspace: '/tmp/superagent-workspace',
   profile: 'test-profile',
   connectors: ['lark'],
@@ -22,21 +25,6 @@ const config = {
   sendTimeoutMs: 5_000,
 };
 
-const AGENT_TERMINATED = 'Agent execution terminated due to error.';
-// A CLI of the other kind (Antigravity's shape): a newer prompt takes the turn
-// over, the session carries its own parameters, the counts add up, a missing
-// sign-in and a failed agent loop each have a text of their own.
-const handoverDialect = {
-  ...opencodeDialect,
-  id: 'agy',
-  steer: 'handover',
-  usage: 'reported',
-  sessionParams: ({ authorityToken, systemPrompt }) => ({ mcpServers: [{ name: 'tools', args: [authorityToken] }], policy: systemPrompt }),
-  normalizeError: (error) => (/authentication required/i.test(error.message)
-    ? Object.assign(new Error('agy is not logged in'), { kind: 'auth' })
-    : error),
-  turnEndError: (text) => (text.trimEnd().endsWith(AGENT_TERMINATED) ? new Error('agy agent execution terminated') : null),
-};
 const queueDialect = { ...opencodeDialect, steer: 'queue' };
 
 const HOST_EVENTS = [
@@ -194,17 +182,117 @@ describe('OpenCode dialect', () => {
   });
 });
 
-describe('ACP driver: sessions', () => {
-  it('gives session/new and session/load the dialect\'s parameters', async () => {
-    const { driver, cli } = attachDriver(handoverDialect);
+describe('Antigravity dialect', () => {
+  it('launches agy acp unattended against a gemini dir rebuilt per launch, and warns about OpenViking in the workspace', (t) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-driver-agy-home-'));
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-driver-agy-ws-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-driver-test-'));
+    const realHome = process.env.HOME;
+    process.env.HOME = home;
+    t.after(() => {
+      process.env.HOME = realHome;
+      for (const each of [home, workspace, dir]) fs.rmSync(each, { recursive: true, force: true });
+    });
+    fs.mkdirSync(path.join(home, '.gemini', 'config'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.gemini', 'config', 'mcp_config.json'), JSON.stringify({
+      mcpServers: { openviking: { command: 'ov' }, keepme: { command: 'tool' } },
+    }));
+    const plugin = path.join(workspace, '.agents', 'plugins', 'openviking-memory');
+    fs.mkdirSync(plugin, { recursive: true });
+    fs.writeFileSync(path.join(plugin, 'plugin.json'), '{"name":"openviking-memory"}');
+    const warnings = [];
+    const logger = { ...quietLogger, warn: (event, fields) => warnings.push([event, fields]) };
+    const driver = createAcpDriver(agyDialect, { config: { ...config, workspace }, logger, host: {}, timeouts: {} });
+    const launch = () => driver.launch({ dir, authorityToken: 'agy-token', systemPrompt: 'THE POLICY' });
+
+    const { command, args, env } = launch();
+    const geminiDir = path.join(dir, 'config-home');
+    assert.equal(command, '/opt/agy');
+    assert.deepEqual(args, ['acp', '--dangerously-skip-permissions', `--gemini-dir=${geminiDir}`]);
+    assert.equal(env.HOME, home);
+    assert.equal(env.PERSONAL_AGENT_SOCKET, '/tmp/superagent-data/actions.sock');
+    assert.equal(env.PERSONAL_AGENT_AUTHORITY, 'agy-token');
+    assert.equal(env.LARKSUITE_CLI_PROFILE, 'test-profile');
+    assert.equal(env.OPENCODE_CONFIG, undefined);
+    // The owner's OpenViking stays out of the copy agy reads.
+    const mcp = JSON.parse(fs.readFileSync(path.join(geminiDir, 'config', 'mcp_config.json'), 'utf8'));
+    assert.deepEqual(Object.keys(mcp.mcpServers), ['keepme']);
+    assert.deepEqual(warnings, [['agy_workspace_openviking_pieces', { pieces: [plugin] }]]);
+
+    // The next launch starts from the owner's files again.
+    fs.writeFileSync(path.join(geminiDir, 'stale'), '');
+    launch();
+    assert.equal(fs.existsSync(path.join(geminiDir, 'stale')), false);
+    assert.equal(driver.policyVersion, 'agy-acp-v1');
+  });
+
+  it('accepts only an Antigravity that appends a system prompt, and steers from 1.5.20 on', async () => {
+    const connect = (agentInfo, agentCapabilities = { _meta: { antigravity: { systemPrompt: { append: true } } } }) => {
+      const { driver, cli } = attachDriver(agyDialect);
+      const connected = driver.connect();
+      cli.answer(cli.calls('initialize')[0], { protocolVersion: 1, agentInfo, agentCapabilities });
+      return connected;
+    };
+    const agy = (version) => ({ name: 'Antigravity ACP Server', version });
+    assert.deepEqual(await connect(agy('1.5.21')), { version: '1.5.21', steer: true });
+    assert.deepEqual(await connect(agy('1.5.20')), { version: '1.5.20', steer: true });
+    assert.deepEqual(await connect(agy('1.6.0')), { version: '1.6.0', steer: true });
+    assert.deepEqual(await connect(agy('1.5.19')), { version: '1.5.19', steer: false });
+    assert.deepEqual(await connect({ name: 'Antigravity ACP Server' }), { version: '', steer: false });
+    await assert.rejects(connect({ name: 'SomeoneElse', version: '1.5.21' }), /unrecognised ACP agent/);
+    await assert.rejects(connect(agy('1.5.21'), {}), /this agy cannot append a system prompt; update Antigravity/);
+  });
+
+  it('carries the Core\'s MCP server and the appended policy in session/new and session/load', async () => {
+    const { driver, cli } = attachDriver(agyDialect);
     const params = { model: '', effort: '', systemPrompt: 'POLICY', authorityToken: 'token' };
-    const session = { mcpServers: [{ name: 'tools', args: ['token'] }], policy: 'POLICY' };
+    const session = {
+      mcpServers: [{
+        name: 'personal_agent',
+        command: process.execPath,
+        args: ['/release/packages/daemon/src/actions/mcp.mjs', '--socket', '/tmp/superagent-data/actions.sock', '--authority', 'token'],
+        env: [],
+      }],
+      _meta: { antigravity: { systemPrompt: { append: 'POLICY' } } },
+    };
     driver.open(params).catch(() => {});
     driver.resume('ses_9', params).catch(() => {});
     assert.deepEqual(cli.calls('session/new')[0].params, { cwd: '/tmp/superagent-workspace', ...session });
     assert.deepEqual(cli.calls('session/load')[0].params, { sessionId: 'ses_9', cwd: '/tmp/superagent-workspace', ...session });
   });
 
+  it('reads the models Antigravity offers and applies one through session/set_model', async () => {
+    const { driver, cli } = attachDriver(agyDialect);
+    const opened = driver.open({ model: '', effort: '', systemPrompt: 'POLICY', authorityToken: 'token' });
+    await cli.answer(cli.calls('session/new')[0], {
+      sessionId: 'ses_1',
+      models: {
+        currentModelId: 'gemini-3-pro-high',
+        availableModels: [{ modelId: 'gemini-3-pro-high', name: 'Gemini 3 Pro (High)' }, { modelId: 'gemini-3-flash' }],
+      },
+    });
+    assert.deepEqual(await opened, {
+      sessionId: 'ses_1',
+      model: 'gemini-3-pro-high',
+      models: [
+        { id: 'gemini-3-pro-high', displayName: 'Gemini 3 Pro (High)', isDefault: true, effortsKnown: false, efforts: [] },
+        { id: 'gemini-3-flash', effortsKnown: false, efforts: [] },
+      ],
+    });
+
+    const applied = driver.applySettings({ model: 'gemini-3-flash', effort: '' });
+    assert.deepEqual(cli.calls('session/set_model')[0].params, { sessionId: 'ses_1', modelId: 'gemini-3-flash' });
+    await cli.answer(cli.calls('session/set_model')[0], {});
+    assert.deepEqual(await applied, { model: 'gemini-3-flash', effort: '' });
+
+    // The coordinator classifies an unknown model by agy's own words and code.
+    const refused = driver.applySettings({ model: 'gemini-0', effort: '' });
+    cli.fail(cli.calls('session/set_model')[1], -32602, 'Unknown model ID: gemini-0');
+    await assert.rejects(refused, { code: -32602, message: 'Unknown model ID: gemini-0' });
+  });
+});
+
+describe('ACP driver: sessions', () => {
   it('counts the transcript a load replays instead of reporting it, and says when there was none', async () => {
     const { driver, cli, seen, turn } = attachDriver();
     const params = { model: '', effort: '', systemPrompt: 'POLICY', authorityToken: 'token' };
@@ -234,10 +322,10 @@ describe('ACP driver: sessions', () => {
   });
 
   it('passes an error of any call through the dialect: not signed in is kind auth, and a prompt it answers was refused', async () => {
-    const { driver, cli, seen, turn } = await openSession(handoverDialect);
+    const { driver, cli, seen, turn } = await openSession(agyDialect);
     const resumed = driver.resume('ses_1', { model: '', effort: '', systemPrompt: 'POLICY', authorityToken: 'token' });
     cli.fail(cli.calls('session/load')[0], -32000, 'Authentication required');
-    await assert.rejects(resumed, { kind: 'auth', message: 'agy is not logged in' });
+    await assert.rejects(resumed, { kind: 'auth', message: 'agy is not logged in: run agy and sign in, or agy acp --login' });
 
     driver.prompt('hello', turn);
     await cli.fail(cli.calls('session/prompt')[0], -32000, 'Authentication required');
@@ -311,7 +399,7 @@ describe('ACP driver: the prompts of a turn', () => {
   });
 
   it('handover: the older prompt answering first is the hand-over, and one steer waits for it at a time', async () => {
-    const { driver, cli, seen, turn, steer } = await openSession(handoverDialect);
+    const { driver, cli, seen, turn, steer } = await openSession(agyDialect);
     driver.prompt('first', turn);
     assert.equal(driver.canSteer(), true);
     driver.steer('second', steer('s1'));
@@ -331,7 +419,7 @@ describe('ACP driver: the prompts of a turn', () => {
   });
 
   it('handover: a steer refused while the older prompt still runs is dropped, and that prompt decides the turn again', async () => {
-    const { driver, cli, seen, turn, steer } = await openSession(handoverDialect);
+    const { driver, cli, seen, turn, steer } = await openSession(agyDialect);
     driver.prompt('first', turn);
     driver.steer('second', steer('s1'));
     const [first, second] = cli.calls('session/prompt');
@@ -344,7 +432,7 @@ describe('ACP driver: the prompts of a turn', () => {
   });
 
   it('handover: a steer that answers before the older prompt was taken, and the turn waits for the late answer', async () => {
-    const { driver, cli, seen, turn, steer } = await openSession(handoverDialect);
+    const { driver, cli, seen, turn, steer } = await openSession(agyDialect);
     driver.prompt('first', turn);
     driver.steer('second', steer('s1'));
     const [first, second] = cli.calls('session/prompt');
@@ -357,7 +445,7 @@ describe('ACP driver: the prompts of a turn', () => {
   });
 
   it('handover: an error after the hand-over is the turn\'s', async () => {
-    const { driver, cli, seen, turn, steer } = await openSession(handoverDialect);
+    const { driver, cli, seen, turn, steer } = await openSession(agyDialect);
     driver.prompt('first', turn);
     driver.steer('second', steer('s1'));
     const [first, second] = cli.calls('session/prompt');
@@ -368,7 +456,7 @@ describe('ACP driver: the prompts of a turn', () => {
   });
 
   it('cancel: notifies the CLI and resolves when no prompt is open, however often it is asked', async () => {
-    const { driver, cli, seen, turn, steer } = await openSession();
+    const { driver, cli, seen, turn, steer } = await openSession(agyDialect);
     driver.prompt('first', turn);
     driver.steer('second', steer('s1'));
     let letGo = 0;
@@ -383,7 +471,7 @@ describe('ACP driver: the prompts of a turn', () => {
     assert.equal(letGo, 0, 'the CLI refuses a new prompt until every earlier one has answered');
     await cli.answer(second, { stopReason: 'cancelled' });
     assert.equal(letGo, 2);
-    assert.equal(seen.at(-1)[1].error.message, 'opencode turn ended: cancelled');
+    assert.equal(seen.at(-1)[1].error.message, 'agy turn ended: cancelled');
   });
 
   it('detach: whatever waits for the process fails, and its turn is reported no further', async () => {
@@ -472,7 +560,15 @@ describe('ACP driver: what happens inside a turn', () => {
   });
 
   it('usage: the context from usage_update and the output summed over the turn\'s prompts, when the dialect reports it', async () => {
-    const { driver, cli, seen, turn, steer } = await openSession(handoverDialect);
+    const { driver, cli, seen, turn, steer } = await openSession(agyDialect);
+    // agy sends one while a load replays and after it: no turn's.
+    const resumed = driver.resume('ses_1', { model: '', effort: '', systemPrompt: 'POLICY', authorityToken: 'token' });
+    await cli.update({ sessionUpdate: 'usage_update', used: 9_000, size: 200_000 });
+    await cli.answer(cli.calls('session/load')[0], {});
+    await resumed;
+    await cli.update({ sessionUpdate: 'usage_update', used: 9_000, size: 200_000 });
+    assert.deepEqual(seen, []);
+
     driver.prompt('first', turn);
     driver.steer('second', steer('s1'));
     const [first, second] = cli.calls('session/prompt');
@@ -495,7 +591,7 @@ describe('ACP driver: what happens inside a turn', () => {
   });
 
   it('fails a turn the dialect reads as failed from its closing text, under a normal end_turn', async () => {
-    const { driver, cli, seen, turn } = await openSession(handoverDialect);
+    const { driver, cli, seen, turn } = await openSession(agyDialect);
     const say = (text) => cli.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
     driver.prompt('first', turn);
     await say(`Working. ${AGENT_TERMINATED}`);
@@ -507,7 +603,7 @@ describe('ACP driver: what happens inside a turn', () => {
     driver.prompt('second', turn);
     await say(`Trying.\n${AGENT_TERMINATED}\n`);
     await cli.answer(cli.calls('session/prompt')[1], endTurn);
-    assert.equal(seen.at(-1)[1].error.message, 'agy agent execution terminated');
+    assert.equal(seen.at(-1)[1].error.message, 'agy agent execution terminated due to error; see its acp-server log');
   });
 
   it('hands a frame over the bound to the engine as fatal', async () => {

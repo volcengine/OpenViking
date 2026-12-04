@@ -326,10 +326,10 @@ describe('runtime catalog dependency direction', () => {
     assert.doesNotMatch(commands, /\.(?:setModel|setEffort|rotateSession|interruptTurn|deliverBatch)\s*\(/);
     assert.doesNotMatch(coordinator, /\b(?:TRAE?X|CLAUDE|VOLC|PI|DURABLE|OPENCODE|AGY)_(?:MODELS|EFFORTS)\b/);
     assert.doesNotMatch(coordinator, /from ['"]\.\/(?:codex|traex|claude|volc|pi|durable|opencode|agy)\.mjs['"]/);
-    for (const adapter of ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'agy', 'runtime/drivers/opencode']) {
+    for (const adapter of ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'runtime/drivers/opencode', 'runtime/drivers/agy']) {
       assert.match(compositionRoot, new RegExp(`from ['"]\\./${adapter}\\.mjs['"]`));
     }
-    for (const adapter of ['codex.mjs', 'traex.mjs', 'claude.mjs', 'volc.mjs', 'pi.mjs', 'durable.mjs', 'agy.mjs', 'runtime/engine.mjs']) {
+    for (const adapter of ['codex.mjs', 'traex.mjs', 'claude.mjs', 'volc.mjs', 'pi.mjs', 'durable.mjs', 'runtime/engine.mjs']) {
       assert.match(source(adapter), /from ['"](?:\.|\.\.)\/runtime-catalog\.mjs['"]/, adapter);
     }
   });

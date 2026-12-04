@@ -10,7 +10,7 @@ import { EventEmitter } from 'node:events';
 import { AgentRuntime } from '../src/agent-runtime.mjs';
 import { SessionRuntime } from '../src/runtime/engine.mjs';
 import { createOpencodeDriver } from '../src/runtime/drivers/opencode.mjs';
-import { AgyAgent } from '../src/agy.mjs';
+import { createAgyDriver } from '../src/runtime/drivers/agy.mjs';
 import { resolveRuntimeModelTarget as parseRuntimeModelTarget } from '../src/runtime-catalog.mjs';
 import { fakeRuntime } from './helpers/fake-runtime.mjs';
 import { ActionService } from '../src/actions/service.mjs';
@@ -126,9 +126,9 @@ function agySwitchRuntime(directory, store, spawns) {
   };
   return new AgentRuntime(config, store, quietLogger, {
     codexFactory: (options) => fakeRuntime('codex', options),
-    agyFactory: (options) => new AgyAgent(config, store, quietLogger, {
+    agyFactory: (options) => new SessionRuntime(config, store, quietLogger, {
       ...options, spawn: autoAnsweringAgy(spawns), startStabilityMs: 1,
-    }),
+    }, createAgyDriver),
   });
 }
 

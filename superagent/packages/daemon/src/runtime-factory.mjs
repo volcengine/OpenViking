@@ -25,7 +25,6 @@ export function createRuntimeFactories(config, store, logger, overrides = {}) {
     volc: VolcAgent,
     pi: PiAgent,
     durable: DurableAgent,
-    agy: AgyAgent,
     dsh: DshAgent,
   };
   // The runtimes on the shared engine (runtime/engine.mjs): one driver each.

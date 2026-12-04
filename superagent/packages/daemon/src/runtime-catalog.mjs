@@ -293,7 +293,8 @@ export const RUNTIME_CATALOG = Object.freeze({
     // Antigravity encodes the effort in the model id suffix (see `agy models`),
     // so there is no separate effort control. A session/prompt sent during a
     // live turn takes that turn over, so input arriving mid-turn goes straight
-    // in; an agy older than 1.5.20 gets it as the next turn (agy.mjs).
+    // in; an agy older than 1.5.20 gets it as the next turn
+    // (runtime/drivers/agy.mjs).
     capabilities: {
       modelCatalog: 'dynamic',
       effortControl: 'unsupported',
