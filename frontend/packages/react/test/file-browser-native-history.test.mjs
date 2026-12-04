@@ -56,7 +56,7 @@ test('compile file history uses retained versions and their snapshot paths; lang
       path: `${target}/original.md`,
       raw: 'false',
     });
-    await click(button('Markdown', workflow()));
+    await click(button('Source', workflow()));
     assert.equal(
       workflow().querySelector('pre').textContent,
       'historical body',
@@ -151,6 +151,32 @@ test('Compile directory history renders native log committer dates', async () =>
       workflow().querySelector('[aria-label="Select historical version"]')
         .textContent,
       /2027-11-10/,
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('directory history uses an illustrated empty state when the directory contains no history files', async () => {
+  const fetch = fixture(
+    target,
+    true,
+    (call) => {
+      if (call.path.endsWith('/fs/ls') && call.uri === target) {
+        return ok([{ uri: `${target}/image.png`, isDir: false }]);
+      }
+    },
+    [{ to: target }],
+  );
+  const view = await mount(tree(fetch, target));
+  try {
+    await openAction('Version history');
+    const empty = workflow().querySelector('[data-illustration="tray"]');
+    assert.match(empty?.textContent ?? '', /No version history yet/);
+    assert.equal(workflow().querySelector('[role="alert"]'), null);
+    assert.equal(
+      fetch.calls.some((call) => call.path.includes('/snapshot/')),
+      false,
     );
   } finally {
     await view.unmount();

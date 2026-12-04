@@ -1,4 +1,5 @@
-import { Select, SelectOption } from '../../shared/primitives/select/index.js';
+import { Select } from '@arco-design/web-react';
+
 import { SEARCH_MODES } from './search-types.js';
 import type { SearchMode } from './search-types.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
@@ -11,35 +12,37 @@ export function FileBrowserSearchModeMenu({
 }: {
   value: SearchMode;
   text: ResolvedLabels;
-  onSelect: (mode: SearchMode) => void;
+  onSelect: (_mode: SearchMode) => void;
 }) {
   const label = `${text.searchSwitchMode} (${value})`;
   return (
-    <Select<SearchMode>
-      variant="simple"
-      value={[value]}
+    <Select
+      value={value}
       aria-label={label}
-      onChange={([mode]) => {
-        if (mode) onSelect(mode);
+      onChange={(mode) => {
+        if (mode) {
+          onSelect(mode);
+        }
       }}
-      popupClassName="ov-file-browser-search__menu"
-      renderValue={() => label}
-      renderTrigger={({ triggerRef, triggerProps, content }) => (
+      triggerProps={{
+        className: 'ov-file-browser-search__menu',
+        position: 'bottom',
+        autoAlignPopupWidth: false,
+      }}
+      triggerElement={
         <button
-          {...triggerProps}
-          ref={triggerRef}
           type="button"
+          aria-label={label}
           className="ov-file-browser-search__switch"
         >
-          {content}
+          {label}
         </button>
-      )}
+      }
     >
       {SEARCH_MODES.map((mode) => (
-        <SelectOption
+        <Select.Option
           key={mode}
           value={mode}
-          label={mode}
           className="ov-file-browser-search__menu-item"
         >
           <span className="ov-file-browser-search__menu-text">
@@ -48,7 +51,7 @@ export function FileBrowserSearchModeMenu({
               {text.searchModeHints[mode]}
             </span>
           </span>
-        </SelectOption>
+        </Select.Option>
       ))}
     </Select>
   );

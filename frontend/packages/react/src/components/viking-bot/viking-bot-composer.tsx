@@ -1,16 +1,19 @@
 import { useLocale } from '../../shared/locale-context.js';
 import { Sender } from '@ark-design/ui/sender';
 import type { SenderInstance } from '@ark-design/ui/sender';
-import { forwardRef, useCallback, useRef } from 'react';
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+} from 'react';
 
 import { resolveVikingBotLabels } from './labels.js';
 import { VikingBotSubmitActions } from './composer-controls.js';
 import { composerEvents } from './composer-events.js';
 import { ComposerHeader } from './composer-header.js';
-import {
-  attachmentSendTip,
-  attachmentsAreReady,
-} from './composer-attachments.js';
+import { attachmentsAreReady } from './composer-attachments.js';
 import {
   ComposerReferenceContext,
   composerMention,
@@ -22,7 +25,6 @@ import {
   composerCaret,
   toPlainText,
   toRichText,
-  useComposerHandle,
   useSyncComposerValue,
   writeComposerText,
 } from './composer-text.js';
@@ -52,6 +54,7 @@ export const VikingBotComposerView = forwardRef<
     actions,
     quickInputs,
     onQuickInputSelect,
+    renderQuickInputTooltip,
     references,
     onValueChange,
     onFilesAdded,
@@ -64,9 +67,38 @@ export const VikingBotComposerView = forwardRef<
   ref,
 ) {
   const locale = useLocale(localeProp);
-  const labels = resolveVikingBotLabels(locale, overrides);
+  const labels = resolveVikingBotLabels(overrides);
   const senderRef = useRef<SenderInstance>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
   const writing = useRef(false);
+
+  // Smoothly animate chatbox height changes on multiline input, attachment changes, or clear.
+  useEffect(() => {
+    const shell = shellRef.current;
+    const sender = shell?.firstElementChild as HTMLElement | null;
+    if (!shell || !sender || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const syncHeight = (nextHeight: number) => {
+      if (nextHeight <= 0) {
+        return;
+      }
+      shell.style.height = `${Math.ceil(nextHeight)}px`;
+    };
+    syncHeight(sender.getBoundingClientRect().height);
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      const nextHeight =
+        entry?.borderBoxSize?.[0]?.blockSize ??
+        sender.getBoundingClientRect().height;
+      syncHeight(nextHeight);
+    });
+    observer.observe(sender);
+    return () => {
+      observer.disconnect();
+      shell.style.height = '';
+    };
+  }, []);
   const locked = Boolean(
     disabled ||
     !onValueChange ||
@@ -79,7 +111,22 @@ export const VikingBotComposerView = forwardRef<
   const canSubmit = hasContent && attachmentsAreReady(attachments);
   const isSubmitMode = !isSending || canSendWhileStreaming;
   const remaining = Math.max(0, maxAttachments - attachments.length);
-  const sendTip = attachmentSendTip(attachments, labels);
+  // Name the step that blocks sending, so a disabled send button explains itself instead
+  // of leaving the person to guess. A failed attachment and an in-flight upload are
+  // different problems with different fixes.
+  //
+  // 说清是卡在哪一步，而不是让按钮只是变灰。上传失败与上传中处理方式不同。
+  const blockedAttachment = attachments.find(
+    ({ status = 'ready' }) => status === 'error',
+  );
+  const uploadingAttachment = attachments.find(
+    ({ status = 'ready' }) => status === 'pending' || status === 'uploading',
+  );
+  const sendTip = blockedAttachment
+    ? labels.sendBlockedByAttachment
+    : uploadingAttachment
+      ? labels.sendBlockedByUpload
+      : undefined;
 
   const setText = useCallback(
     (text: string) => {
@@ -95,16 +142,26 @@ export const VikingBotComposerView = forwardRef<
   /** 按剩余额度截断并上报文件。 */
   const reportFiles = useCallback(
     (files: readonly File[]) => {
-      if (!locked && files.length && remaining)
+      if (!locked && files.length && remaining) {
         onFilesAdded?.(files.slice(0, remaining));
+      }
     },
     [locked, onFilesAdded, remaining],
   );
 
-  useComposerHandle(ref, senderRef, value, setText, reportFiles, remaining);
+  useImperativeHandle(ref, () => ({
+    setText,
+    appendText: (text: string) => setText(`${value}${text}`),
+    addFiles: (files: readonly File[]) => reportFiles(files),
+    isAttachmentLimitReached: () => remaining === 0,
+    clear: () => setText(''),
+    focus: () => senderRef.current?.getEditor()?.commands.focus('end'),
+  }));
 
   const submit = () => {
-    if (!onSend || locked || !canSubmit) return;
+    if (!onSend || locked || !canSubmit) {
+      return;
+    }
     const text = toPlainText(
       senderRef.current?.getValue() ?? toRichText(value),
     ).trim();
@@ -138,6 +195,7 @@ export const VikingBotComposerView = forwardRef<
       ) : null}
       <QuickInputs
         items={quickInputs}
+        renderQuickInputTooltip={renderQuickInputTooltip}
         disabled={locked}
         onSelect={(item) => {
           shortcuts.select(item);
@@ -147,66 +205,72 @@ export const VikingBotComposerView = forwardRef<
       <ComposerReferenceContext.Provider
         value={{ config: references, disabled: locked, labels, locale }}
       >
-        <Sender
-          ref={senderRef}
-          className="ov-viking-bot__sender"
-          defaultContent={toRichText(value)}
-          sending={isSending && !canSendWhileStreaming}
-          sendDisabled={isSubmitMode ? locked || !canSubmit || !onSend : false}
-          sendTip={sendTip}
-          onContentChange={(content) => {
-            if (!onValueChange || writing.current) return;
-            const next = toPlainText(content);
-            shortcuts.tracker.edit(next, composerCaret(senderRef.current));
-            onValueChange?.(next);
-          }}
-          onSend={submit}
-          onStop={() => onCancel?.()}
-          renderHeader={() => (
-            <ComposerHeader
-              references={references}
-              labels={labels}
-              onOpenUri={onOpenUri}
-              attachments={attachments}
-              onAttachmentRemove={onAttachmentRemove}
-              disabled={locked}
-              referenceRemovalDisabled={disabled}
-            />
-          )}
-          renderSubmit={(props) => (
-            <VikingBotSubmitActions
-              props={props}
-              streaming={isSending}
-              canSteer={canSendWhileStreaming}
-              onCancel={onCancel}
-              labels={labels}
-            />
-          )}
-          richTextAreaProps={{
-            mentionConfig: composerMention(references, locked),
-            placeholder: labels.placeholder,
-            disabled,
-            minRows: 1,
-            maxRows: 6,
-            lineHeight: 22,
-            style: { minHeight: 44 },
-          }}
-          renderFooter={({ components }) => (
-            <ComposerFooter
-              locale={locale}
-              references={references}
-              senderRef={senderRef}
-              labels={labels}
-              disabled={locked}
-              filesDisabled={Boolean(locked || remaining === 0)}
-              attachmentLimit={remaining === 0 ? maxAttachments : undefined}
-              accept={accept}
-              onFiles={onFilesAdded ? reportFiles : undefined}
-              actions={actions}
-              submit={components.sendBtnComponent}
-            />
-          )}
-        />
+        <div ref={shellRef} className="ov-viking-bot__sender-shell">
+          <Sender
+            ref={senderRef}
+            className="ov-viking-bot__sender"
+            defaultContent={toRichText(value)}
+            sending={isSending && !canSendWhileStreaming}
+            sendDisabled={
+              isSubmitMode ? locked || !canSubmit || !onSend : false
+            }
+            sendTip={sendTip}
+            onContentChange={(content) => {
+              if (!onValueChange || writing.current) {
+                return;
+              }
+              const next = toPlainText(content);
+              shortcuts.tracker.edit(next, composerCaret(senderRef.current));
+              onValueChange?.(next);
+            }}
+            onSend={submit}
+            onStop={() => onCancel?.()}
+            renderHeader={() => (
+              <ComposerHeader
+                references={references}
+                labels={labels}
+                onOpenUri={onOpenUri}
+                attachments={attachments}
+                onAttachmentRemove={onAttachmentRemove}
+                disabled={locked}
+                referenceRemovalDisabled={disabled}
+              />
+            )}
+            renderSubmit={(props) => (
+              <VikingBotSubmitActions
+                props={props}
+                streaming={isSending}
+                canSteer={canSendWhileStreaming}
+                onCancel={onCancel}
+                labels={labels}
+              />
+            )}
+            richTextAreaProps={{
+              mentionConfig: composerMention(references, locked),
+              placeholder: labels.placeholder,
+              disabled,
+              minRows: 1,
+              maxRows: 6,
+              lineHeight: 22,
+              style: { minHeight: 44 },
+            }}
+            renderFooter={({ components }) => (
+              <ComposerFooter
+                locale={locale}
+                references={references}
+                senderRef={senderRef}
+                labels={labels}
+                disabled={locked}
+                filesDisabled={Boolean(locked || remaining === 0)}
+                attachmentLimit={remaining === 0 ? maxAttachments : undefined}
+                accept={accept}
+                onFiles={onFilesAdded ? reportFiles : undefined}
+                actions={actions}
+                submit={components.sendBtnComponent}
+              />
+            )}
+          />
+        </div>
       </ComposerReferenceContext.Provider>
     </div>
   );

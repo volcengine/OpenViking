@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import { act, createElement, StrictMode } from 'react';
-import { mount, ok } from './helpers/module-dom.mjs';
+import { mount, ok, settle } from './helpers/module-dom.mjs';
+import { mockAgentConnectCatalog } from './helpers/agent-connect-catalog.mjs';
 import { FileBrowserActionBar } from '@openviking/react/components/file-browser-action-bar';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import { OpenVikingProvider } from '@openviking/react/client';
@@ -10,6 +11,10 @@ import { OpenVikingProvider } from '@openviking/react/client';
 for (const name of ['MutationObserver', 'HTMLIFrameElement', 'SVGElement'])
   globalThis[name] = window[name];
 globalThis.getComputedStyle = window.getComputedStyle.bind(window);
+
+beforeEach((t) => {
+  mockAgentConnectCatalog(t);
+});
 
 const drawer = () =>
   document.querySelector('[role="dialog"][aria-modal="true"]');
@@ -27,7 +32,7 @@ const assertScrollLocked = () => {
 const entry = (props = {}) =>
   createElement(FileBrowserActionBar, {
     locale: 'en-US',
-    agentConnect: { apiKey: 'drawer-demo-key', locale: 'en-US', ...props },
+    agentConnect: { apiKey: 'drawer-demo-key', ...props },
   });
 const moduleEntry = () =>
   createElement(
@@ -35,7 +40,7 @@ const moduleEntry = () =>
     { fetch: () => ok([]) },
     createElement(FileBrowser, {
       locale: 'en-US',
-      agentConnect: { apiKey: 'drawer-demo-key', locale: 'en-US' },
+      agentConnect: { apiKey: 'drawer-demo-key' },
     }),
   );
 
@@ -164,8 +169,13 @@ for (const handling of ['preventDefault', 'stopPropagation', 'unhandled']) {
     );
     try {
       await click(host.container.querySelector('button'));
+      await settle();
+      const selectedTab = drawer()?.querySelector(
+        '.ov-agent-connect [role="tab"][aria-selected="true"]',
+      );
+      assert.ok(selectedTab, 'the AgentConnect catalog has rendered its tabs');
       await act(() =>
-        document.querySelector('.ov-agent-connect button').dispatchEvent(
+        selectedTab.dispatchEvent(
           new window.KeyboardEvent('keydown', {
             key: 'Escape',
             bubbles: true,

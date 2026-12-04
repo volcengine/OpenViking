@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   act,
   button,
@@ -25,10 +26,13 @@ const transcript = JSON.stringify({
   ],
 });
 
-function videoFixture(readMetadata) {
+function videoFixture(
+  readMetadata,
+  listArtifacts = () => ok([videoUri, metadata, frame].map((uri) => ({ uri }))),
+) {
   return fixture(videoUri, false, (call) => {
     if (call.path.endsWith('/fs/ls') && call.uri === folder) {
-      return ok([videoUri, metadata, frame].map((uri) => ({ uri })));
+      return listArtifacts(call);
     }
     if (call.path.endsWith('/content/read') && call.uri === metadata) {
       return readMetadata(call);
@@ -41,11 +45,27 @@ function videoFixture(readMetadata) {
 
 test('processed video shows playback before metadata, seeks by transcript, and requests frames on demand', async () => {
   const pending = deferred();
-  const fetch = videoFixture(() => pending.promise);
+  const artifacts = deferred();
+  const fetch = videoFixture(
+    () => pending.promise,
+    () => artifacts.promise,
+  );
   const view = await mount(tree(fetch, videoUri, {}, { userId: 'alice' }));
   try {
+    assert.ok(
+      fetch.calls.find(
+        (call) =>
+          call.uri === videoUri && call.path.endsWith('/content/download'),
+      ),
+    );
+    assert.equal(view.container.querySelector('video'), null);
+    artifacts.resolve(
+      await ok([videoUri, metadata, frame].map((uri) => ({ uri }))),
+    );
+    await settle();
     const video = view.container.querySelector('video');
     assert.ok(video);
+    await act(async () => video.dispatchEvent(new window.Event('loadeddata')));
     assert.ok(button('Transcript', view.container));
     assert.equal(
       fetch.calls.some((call) => call.uri === frame),
@@ -53,9 +73,6 @@ test('processed video shows playback before metadata, seeks by transcript, and r
     );
     await click(button('Extracted frames (1)', view.container));
     assert.ok(fetch.calls.find((call) => call.uri === frame));
-    await act(async () =>
-      video.dispatchEvent(new window.Event('loadedmetadata')),
-    );
     pending.resolve(await ok(transcript));
     await settle();
     assert.equal(view.container.querySelector('video'), video);
@@ -146,6 +163,60 @@ test('a plain video does not request a transcript or display artifact tabs', asy
       fetch.calls.some((call) => call.uri === metadata),
       false,
     );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('a failed artifact lookup still opens the video with native controls', async () => {
+  const fetch = videoFixture(
+    () => ok(transcript),
+    () =>
+      Promise.resolve(new Response('Artifacts unavailable', { status: 503 })),
+  );
+  const view = await mount(tree(fetch, videoUri));
+  try {
+    const video = view.container.querySelector('video');
+    assert.ok(video?.controls);
+    assert.equal(video.getAttribute('controlslist'), 'nodownload');
+    assert.equal(button('Transcript', view.container), undefined);
+    assert.ok(!fetch.calls.some((call) => call.uri === metadata));
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('a hanging artifact page falls back to native playback and ignores late results', async () => {
+  const pending = deferred();
+  const fetch = videoFixture(
+    () => ok(transcript),
+    (call) =>
+      call.query.offset === '0'
+        ? ok([{ uri: videoUri }, { uri: metadata }], true)
+        : pending.promise,
+  );
+  const view = await mount(tree(fetch, videoUri));
+  try {
+    const page = fetch.calls.find(
+      (call) =>
+        call.path.endsWith('/fs/ls') &&
+        call.uri === folder &&
+        call.query.offset === '2',
+    );
+    assert.ok(page);
+    assert.equal(view.container.querySelector('video'), null);
+
+    await act(async () => delay(1_600));
+    const video = view.container.querySelector('video');
+    assert.ok(video?.controls);
+    assert.equal(video.getAttribute('controlslist'), 'nodownload');
+    assert.equal(page.init.signal.aborted, true);
+
+    pending.resolve(await ok([{ uri: frame }]));
+    await settle();
+    assert.equal(view.container.querySelector('video'), video);
+    assert.equal(button('Transcript', view.container), undefined);
+    assert.ok(!fetch.calls.some((call) => call.uri === metadata));
   } finally {
     await view.unmount();
   }

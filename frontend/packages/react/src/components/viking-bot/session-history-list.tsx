@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { LoadingIcon } from '../../shared/primitives/loading-icon/loading-icon.js';
+import { IconLoading } from '@arco-design/web-react/icon/index.js';
+
 import { renderSessionHistoryRows } from './session-history-rows.js';
 
 export function SessionHistoryList(
@@ -43,7 +44,7 @@ export function SessionHistoryList(
               : 'ov-viking-bot__history-placeholder'
           }
         >
-          {hasSessions ? null : <LoadingIcon />}
+          {hasSessions ? null : <IconLoading />}
           {labels.loading}
         </div>
       ) : null}

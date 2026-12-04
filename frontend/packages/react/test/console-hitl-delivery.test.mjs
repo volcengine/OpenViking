@@ -2,14 +2,39 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act } from 'react';
 import {
+  initHitlI18n,
   card,
   click,
   mountHitl,
   input,
+  openManualTarget,
   submit,
   settle,
 } from './helpers/console-hitl.mjs';
 import { deferred } from './helpers/module-dom.mjs';
+
+test('local clarification steps preserve the message history until transport changes it', async () => {
+  const view = await mountHitl([
+    card('compile_name', 'Name'),
+    card('compile_schedule', 'Schedule', {
+      initial_value: { frequency: 'disabled' },
+    }),
+  ]);
+  try {
+    await view.start();
+    const history = view.props.messages;
+    await input(view.container.querySelector('[name=answer]'), 'Draft');
+    await submit(view);
+    assert.equal(view.props.messages, history);
+    await view.rerender();
+    assert.equal(view.props.messages, history);
+    await submit(view);
+    assert.notEqual(view.props.messages, history);
+    assert.ok(view.props.messages.some((message) => message.answerSummary));
+  } finally {
+    await view.unmount();
+  }
+});
 
 test('HITL closes when the bot resumes and stays closed if that reply later fails', async () => {
   const start = deferred();
@@ -199,6 +224,63 @@ test('a failed send keeps the form through "previous", and the retry carries the
     await settle();
     assert.equal(attempts, 2, 'the retry must reach the service');
     assert.match(view.requests.at(-1).text, /renamed/);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('retrying a failed group replaces removed source directories before target validation', async () => {
+  await initHitlI18n('en');
+  let attempts = 0;
+  const view = await mountHitl(
+    [card('compile_source', 'Source'), card('compile_target', 'Target')],
+    {
+      locale: 'en-US',
+      async *answerEvents() {
+        attempts += 1;
+        if (attempts === 1) throw new Error('Send failed');
+        yield* [];
+      },
+    },
+  );
+  try {
+    await view.start();
+    await input(
+      view.container.querySelector('textarea[name=answer]'),
+      'viking://resources/docs',
+    );
+    await submit(view);
+    await openManualTarget(view);
+    await input(
+      view.container.querySelector('input[name=custom-answer]'),
+      'viking://resources/output',
+    );
+    await submit(view);
+    await settle();
+    assert.equal(attempts, 1);
+
+    await click(
+      [...view.container.querySelectorAll('button')].find(
+        (node) => node.textContent === 'Previous',
+      ),
+    );
+    await input(
+      view.container.querySelector('textarea[name=answer]'),
+      'viking://resources/other',
+    );
+    await submit(view);
+    await openManualTarget(view);
+    await input(
+      view.container.querySelector('input[name=custom-answer]'),
+      'viking://resources/docs',
+    );
+    await submit(view);
+    await settle();
+    assert.equal(attempts, 2);
+    assert.deepEqual(
+      JSON.parse(view.requests.at(-1).text).answers.map(({ value }) => value),
+      [['viking://resources/other'], 'viking://resources/docs'],
+    );
   } finally {
     await view.unmount();
   }

@@ -1,4 +1,4 @@
-import { Checkbox, Select, SelectOption } from '#demo-controls';
+import { Checkbox, Select } from '@arco-design/web-react';
 
 import { useLang } from '@rspress/core/runtime';
 import { useState } from 'react';
@@ -43,22 +43,22 @@ export default function FileBrowserAclDemo() {
           }}
         >
           {zh ? '当前权限 ' : 'Current permission '}
-          <Select<'read' | 'write' | 'manage'>
-            defaultValue={['manage']}
-            onChange={([value]) => {
+          <Select
+            defaultValue={'manage'}
+            onChange={(value) => {
               if (value === undefined) return;
               demo.setLevel(value);
             }}
           >
-            <SelectOption value="manage">
+            <Select.Option value="manage">
               {zh ? '可管理' : 'Can manage'}
-            </SelectOption>
-            <SelectOption value="write">
+            </Select.Option>
+            <Select.Option value="write">
               {zh ? '可编辑' : 'Can edit'}
-            </SelectOption>
-            <SelectOption value="read">
+            </Select.Option>
+            <Select.Option value="read">
               {zh ? '可阅读' : 'Can read'}
-            </SelectOption>
+            </Select.Option>
           </Select>
         </label>
       </div>

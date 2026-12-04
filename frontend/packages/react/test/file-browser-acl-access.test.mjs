@@ -172,7 +172,7 @@ test('permission lookup failures remain retryable instead of silently hiding ACL
     );
     assert.ok(document.querySelector('.ov-file-browser-acl__tag'));
     await open();
-    assert.ok(document.querySelector('.ov-file-browser-acl [role="dialog"]'));
+    assert.ok(document.querySelector('.ov-file-browser-acl[role="dialog"]'));
   } finally {
     await view.unmount();
   }

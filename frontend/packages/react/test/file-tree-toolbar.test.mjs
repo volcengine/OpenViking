@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderMarkup } from './helpers/csr-render.mjs';
 import { FileTree } from '@openviking/react/components/file-tree';
+import { getI18n, initI18n } from '@openviking/react/i18n';
 
 const render = (props = {}) =>
   renderMarkup(
@@ -66,7 +67,8 @@ test('custom toolbar remains available above the built-in controls', () => {
   assert.ok(html.indexOf('Import') < html.indexOf('ov-file-tree__search'));
 });
 
-test('built-in toolbar copy follows locale and preserves individual host overrides', () => {
+test('built-in toolbar copy follows the shared language and preserves individual host overrides', async () => {
+  await initI18n('zh');
   const chinese = render({
     locale: 'zh-CN',
     search: true,
@@ -75,9 +77,11 @@ test('built-in toolbar copy follows locale and preserves individual host overrid
   });
   assert.match(chinese, /搜索文件 ⌘\+K\.\.\./);
   assert.match(chinese, /aria-label="刷新文件树"/);
+  await getI18n().changeLanguage('en');
   const english = render({ search: true, refresh: true, operations });
   assert.match(english, /Search files ⌘\+K\.\.\./);
   assert.match(english, /aria-label="Refresh file tree"/);
+  await getI18n().changeLanguage('zh');
   const overridden = render({
     locale: 'zh-CN',
     search: true,

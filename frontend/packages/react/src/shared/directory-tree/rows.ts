@@ -9,6 +9,7 @@ export interface DirectoryEntryRow {
   name: string;
   type: 'directory' | 'file';
   expanded?: boolean;
+  hasChildren?: boolean;
   disabled?: boolean;
   selectable?: boolean;
   access?: 'read-only' | 'denied' | 'container';
@@ -107,7 +108,20 @@ export function flattenTree(
     // 该目录的子节点正在加载：展开态但还没有结果。
     // The directory's children are loading: expanded, but no result yet.
     const loadingChildren = isOpen && dirs[entry.uri]?.loading === true;
-    rows.push(toEntryRow(entry, depth, isOpen, undefined, loadingChildren));
+    const row = toEntryRow(entry, depth, isOpen, undefined, loadingChildren);
+    const childrenState = dirs[entry.uri];
+    if (entry.isDir && childrenState) {
+      if (childrenState.entries.length || childrenState.hasMore) {
+        row.hasChildren = true;
+      } else if (
+        childrenState.ready &&
+        !childrenState.loading &&
+        !childrenState.error
+      ) {
+        row.hasChildren = false;
+      }
+    }
+    rows.push(row);
     if (isOpen) {
       const children = flattenTree(
         entry.uri,

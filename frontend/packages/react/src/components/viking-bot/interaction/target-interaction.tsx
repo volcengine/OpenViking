@@ -1,8 +1,9 @@
+import { Button } from '@arco-design/web-react';
 import { useId, useRef, useState } from 'react';
 import { ErrorNotification } from '../../../shared/feedback/error-notification.js';
-import { useToast } from '../../../shared/primitives/toast/use-toast.js';
+import { useMessage } from '../../../shared/feedback/use-message.js';
 import { useValidationLifetime } from './use-validation-lifetime.js';
-import { Button } from '../../../shared/primitives/button/button.js';
+
 import { focusError } from './focus-error.js';
 import { InteractionActions } from './interaction-actions.js';
 import { InteractionField } from './interaction-field.js';
@@ -39,7 +40,7 @@ export function TargetInteraction({
   locale: Locale;
 }) {
   const id = useId();
-  const [toast, toastHolder] = useToast({ locale });
+  const [showMessage, toastHolder, clearMessages] = useMessage();
   const { validationRequest, mounted } = useValidationLifetime();
   const formRef = useRef<HTMLFormElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -54,7 +55,7 @@ export function TargetInteraction({
   const change = (value: string) => {
     request.directoryPicker.onSelectionChange?.(value);
     setUri(value);
-    toast.clear();
+    clearMessages();
     setError(undefined);
     setFieldError(undefined);
   };
@@ -64,9 +65,11 @@ export function TargetInteraction({
     request.directoryPicker.permission,
   );
   const submit = async () => {
-    if (blocked || busy.current) return;
+    if (blocked || busy.current) {
+      return;
+    }
     if (!uri.trim()) {
-      toast.error({
+      showMessage('error', {
         id: 'target-directory-required',
         content: labels.directoryUnavailable,
       });
@@ -77,7 +80,7 @@ export function TargetInteraction({
       trigger.current?.focus();
       return;
     }
-    toast.clear();
+    clearMessages();
     busy.current = true;
     setPending(true);
     setError(undefined);
@@ -88,7 +91,9 @@ export function TargetInteraction({
         answer,
         validationRequest.current.signal,
       );
-      if (!mounted.current) return;
+      if (!mounted.current) {
+        return;
+      }
       setFieldError(errors.value);
       if (errors.value) {
         window.requestAnimationFrame(() => focusError(formRef.current));
@@ -96,10 +101,14 @@ export function TargetInteraction({
       }
       await onSubmit?.(answer);
     } catch (cause) {
-      if (mounted.current) setError({ code: 'submitFailed', cause });
+      if (mounted.current) {
+        setError({ code: 'submitFailed', cause });
+      }
     } finally {
       busy.current = false;
-      if (mounted.current) setPending(false);
+      if (mounted.current) {
+        setPending(false);
+      }
     }
   };
   const failure =
@@ -168,9 +177,17 @@ export function TargetInteraction({
                     disabled={blocked}
                     onClick={show}
                   >
-                    <FolderIcon width={14} height={14} />
-                    <span title={uri}>{uri || labels.directoryPickerHint}</span>
-                    <ChevronRightIcon width={18} height={18} />
+                    <span className="ov-viking-bot__directory-trigger-content">
+                      <FolderIcon width={14} height={14} aria-hidden="true" />
+                      <span title={uri}>
+                        {uri || labels.directoryPickerHint}
+                      </span>
+                      <ChevronRightIcon
+                        width={18}
+                        height={18}
+                        aria-hidden="true"
+                      />
+                    </span>
                   </Button>
                 )}
               </DirectoryPickerTrigger>

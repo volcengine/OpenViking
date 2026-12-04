@@ -21,6 +21,80 @@ const config = {
   auto_update: true,
   update_schedule: { frequency: 'weekly', hour: 9, minute: 30, weekday: 2 },
 };
+
+for (const { name, frequency, savedWeekday, expectedWeekday, label } of [
+  {
+    name: 'switches daily to Monday',
+    frequency: 'daily',
+    expectedWeekday: 1,
+    label: /Mon/,
+  },
+  {
+    name: 'defaults a missing saved weekday to Monday',
+    frequency: 'weekly',
+    expectedWeekday: 1,
+    label: /Mon/,
+  },
+  {
+    name: 'preserves a saved Tuesday',
+    frequency: 'weekly',
+    savedWeekday: 2,
+    expectedWeekday: 2,
+    label: /Tue/,
+  },
+]) {
+  test(`weekly compile schedule ${name} and submits the selected day`, async () => {
+    const fetch = fixture(
+      target,
+      true,
+      ({ path, body }) => {
+        if (path.endsWith('/compile/config')) {
+          return ok({
+            ...config,
+            update_schedule: {
+              frequency,
+              hour: 9,
+              minute: 30,
+              weekday: savedWeekday,
+            },
+          });
+        }
+        if (path.endsWith('/compile/config/update')) return ok(body);
+      },
+      [{ to: target }],
+    );
+    const view = await mount(tree(fetch, target));
+    try {
+      await openAction('Compile configuration');
+      await click(document.querySelector('[aria-label="Update schedule"]'));
+      if (frequency === 'daily') {
+        await click(
+          document.querySelector('.ov-compile-schedule input[value="weekly"]'),
+        );
+      }
+      const editor = document.querySelector(
+        '[role="dialog"]:has(.ov-compile-schedule)',
+      );
+      assert.match(
+        editor.querySelector('.ov-compile-schedule .arco-select').textContent,
+        label,
+      );
+      await click(button('Save', editor));
+      const write = fetch.calls.find(({ path }) =>
+        path.endsWith('/compile/config/update'),
+      );
+      assert.deepEqual(write?.body.update_schedule, {
+        frequency: 'weekly',
+        hour: 9,
+        minute: 30,
+        weekday: expectedWeekday,
+      });
+    } finally {
+      await view.unmount();
+    }
+  });
+}
+
 test('compile configuration uses the nearest registered root and preserves draft/schedule across failed saves and locale changes', async () => {
   const uri = `${target}/nested`;
   let fail = true;
@@ -166,13 +240,13 @@ test('read-only compile paths and instructions expose their complete text throug
     const expected = [config.from[0], target, config.skill, config.instruction];
     assert.equal(values.length, expected.length);
     for (const [index, value] of values.entries()) {
-      await act(async () => {
-        value.focus();
-        await new Promise((resolve) => setTimeout(resolve, 350));
-      });
-      assert.equal(
-        document.querySelector('[role="tooltip"]').textContent,
-        expected[index],
+      await act(() => value.focus());
+      await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
+      assert.ok(
+        [...document.querySelectorAll('[role="tooltip"]')].some(
+          (tooltip) => tooltip.textContent === expected[index],
+        ),
+        `Focusing the row reveals ${expected[index]}`,
       );
     }
     assert.equal(fetch.countOf('/api/v1/compile/config/update'), 0);

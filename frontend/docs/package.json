@@ -9,11 +9,13 @@
     "preview": "rspress preview --host 0.0.0.0"
   },
   "dependencies": {
+    "@arco-design/web-react": "2.66.15",
     "@openviking/react": "0.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@ark-design/ui": "0.0.0-beta.7",
     "@rspress/core": "~2.1.0",
     "@rspress/plugin-preview": "~2.1.0",
     "rsbuild-plugin-workspace-dev": "^1.0.0"
@@ -35,7 +37,6 @@
     "#file-browser-acl-data": "./docs/_demos/file-browser-acl-data.ts",
     "#file-tree-basic-data": "./docs/_demos/file-tree-basic-data.ts",
     "#file-tree-basic-icons": "./docs/_demos/file-tree-basic-icons.tsx",
-    "#demo-controls": "./internal-controls.ts",
     "#render-failure": "./docs/_demos/render-failure.tsx",
     "#file-browser-preview-controls": "./docs/_demos/file-browser-preview-controls.tsx",
     "#file-browser-basic-data": "./docs/_demos/file-browser-basic-data.ts",
@@ -44,8 +45,6 @@
     "#file-preview-actions.css": "./docs/_demos/file-preview-actions.css",
     "#file-browser-native-demo": "./docs/_demos/file-browser-native-demo.ts",
     "#file-preview-code-data": "./docs/_demos/file-preview-code-data.ts",
-    "#toast-style.css": "./toast-preview.css",
-    "#notification-style.css": "./notification-preview.css",
     "#console-tasks-service": "./docs/_demos/console-tasks-service.ts",
     "#viking-bot-directory": "./docs/_demos/use-viking-bot-directory.ts",
     "#context-picker-demo": "./docs/_demos/use-context-picker-demo.ts",

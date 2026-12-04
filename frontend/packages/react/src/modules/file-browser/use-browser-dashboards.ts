@@ -3,7 +3,6 @@ import type { FileBrowserExperienceDataSource } from './experience-data-source.j
 import { useDashboardTab } from './use-dashboard-tab.js';
 import type { FileBrowserDashboardLabels } from './types.js';
 import { readCompileTargets } from './dashboard-data.js';
-import { isMemoryUri } from './fs-memory-fields.js';
 import { type ReactNode, useCallback, useState } from 'react';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import { isOvClientError } from '../../client/errors.js';
@@ -12,7 +11,7 @@ import { useDashboardQuery } from './use-dashboard-query.js';
 import { useWikiConflictIndicators } from './wiki-conflict-indicators.js';
 import {
   useWikiConflictIndex,
-  useDashboardHint,
+  type useDashboardHint,
   usePreviewDashboardHint,
 } from './use-dashboard-metadata.js';
 import {
@@ -22,8 +21,7 @@ import {
 
 export function useBrowserDashboards({
   rows,
-  metadataRows,
-  resourceType,
+  dashboardHint,
   uri,
   rootUri,
   identifyUri,
@@ -32,20 +30,25 @@ export function useBrowserDashboards({
   requestOptions,
   onOpenUri,
   dashboardKinds,
+  canViewWiki,
+  wikiDashboardRequiresWrite,
+  listedWritableUris,
   experienceDataSource,
   experienceDashboardSlots,
   renderDashboard,
   dashboardLabels,
 }: {
   rows: readonly FileTreeRow[];
-  metadataRows: readonly FileTreeRow[];
-  resourceType: 'directory' | 'file' | 'unknown';
+  dashboardHint: ReturnType<typeof useDashboardHint>;
   uri: string | null;
   rootUri: string;
   identifyUri: (uri: string) => string;
   generation: number;
   dashboardLabels?: FileBrowserDashboardLabels;
   dashboardKinds?: readonly FileBrowserDashboard['kind'][];
+  canViewWiki: boolean;
+  wikiDashboardRequiresWrite?: (uri: string) => boolean;
+  listedWritableUris?: ReadonlySet<string>;
   experienceDataSource?: FileBrowserExperienceDataSource;
   experienceDashboardSlots?: ExperienceDashboardProps['slots'];
   renderDashboard?: (dashboard: FileBrowserDashboard) => ReactNode;
@@ -62,7 +65,9 @@ export function useBrowserDashboards({
   const [previousUri, setPreviousUri] = useState(uri);
   if (previousUri !== uri) {
     setPreviousUri(uri);
-    if (opened !== uri) setOpened(null);
+    if (opened !== uri) {
+      setOpened(null);
+    }
   }
   const load = useCallback(
     (client: OvClient, options: OvRequestOptions) =>
@@ -71,18 +76,12 @@ export function useBrowserDashboards({
   );
   const wikiEnabled =
     dashboardKinds === undefined || dashboardKinds.includes('wiki');
-  const { hint, canonicalUri, knownRows, isFile } = useDashboardHint({
-    uri,
-    rows: metadataRows.filter((row) => row.kind !== 'entry' || !row.disabled),
-    enabled:
-      wikiEnabled && !(uri && resourceType !== 'directory' && isMemoryUri(uri)),
-    generation,
-    requestOptions,
-  });
+  const { hint, canonicalUri, knownRows, isFile } = dashboardHint;
   // Tree tags and scoped attrs advertise boards without querying Compile.
   // The registry only enriches an explicitly opened Wiki board.
   const wantsWiki =
     wikiEnabled &&
+    canViewWiki &&
     uri !== null &&
     opened === uri &&
     resolveDashboard(canonicalUri ?? uri, knownRows, [])?.kind !== 'experience';
@@ -96,6 +95,7 @@ export function useBrowserDashboards({
   const unsupported =
     isOvClientError(catalog.error) && catalog.error.statusCode === 404;
   const targets = catalog.data ?? [];
+  const currentUriKey = canonicalUri ? identifyUri(canonicalUri) : undefined;
   const resolve = (target: string, indexedConflict?: boolean) => {
     const match = resolveDashboard(
       target === uri ? (canonicalUri ?? target) : target,
@@ -111,7 +111,13 @@ export function useBrowserDashboards({
       .filter((row) => !row.disabled && row.selectable !== false)
       .flatMap((row) => {
         const dashboard = resolve(row.uri);
+        const rowUri = identifyUri(row.uri);
         return dashboard &&
+          (dashboard.kind !== 'wiki' ||
+            !wikiDashboardRequiresWrite?.(rowUri) ||
+            (rowUri === currentUriKey
+              ? canViewWiki
+              : listedWritableUris?.has(rowUri))) &&
           (dashboardKinds === undefined ||
             dashboardKinds.includes(dashboard.kind))
           ? [[row.uri, dashboard] as const]
@@ -121,6 +127,7 @@ export function useBrowserDashboards({
   const resolved = uri ? resolve(uri) : undefined;
   const current =
     resolved &&
+    (resolved.kind !== 'wiki' || canViewWiki) &&
     (dashboardKinds === undefined || dashboardKinds.includes(resolved.kind))
       ? resolved
       : undefined;
@@ -146,7 +153,9 @@ export function useBrowserDashboards({
     requestOptions,
   });
   const markConflicts = (dashboard: FileBrowserDashboard) => {
-    if (dashboard.kind !== 'wiki') return;
+    if (dashboard.kind !== 'wiki') {
+      return;
+    }
     const presence = searchConflicts.presence(dashboard.uri);
     const indexed = conflicts.presence(identifyUri(dashboard.uri));
     dashboard.pendingConflicts =
@@ -155,8 +164,12 @@ export function useBrowserDashboards({
         ? dashboard.pendingConflicts
         : resolve(dashboard.uri, indexed)?.pendingConflicts);
   };
-  for (const dashboard of dashboards.values()) markConflicts(dashboard);
-  if (current) markConflicts(current);
+  for (const dashboard of dashboards.values()) {
+    markConflicts(dashboard);
+  }
+  if (current) {
+    markConflicts(current);
+  }
   const open = useCallback(
     (target: string) => {
       setOpened(target);
@@ -189,6 +202,7 @@ export function useBrowserDashboards({
     tab,
     isOpen: uri !== null && opened === uri && Boolean(current),
     open,
+    selectDashboard: setOpened,
     close,
     refreshConflicts,
     error: (unsupported ? null : catalog.error) ?? conflicts.error,

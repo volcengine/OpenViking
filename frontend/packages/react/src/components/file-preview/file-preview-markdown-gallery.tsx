@@ -1,12 +1,10 @@
+import { Button } from '@arco-design/web-react';
 import { useCallback, useRef, useState, type MouseEvent } from 'react';
-import type { Locale } from '../../shared/locale.js';
-import { Button } from '../../shared/primitives/button/button.js';
+
+import { FilePreviewImageDialogClose } from './image-dialog/close.js';
 import type { FilePreviewLabels } from './types.js';
 
-export function useMarkdownImageGallery(
-  text: Required<FilePreviewLabels>,
-  locale?: Locale,
-) {
+export function useMarkdownImageGallery(text: Required<FilePreviewLabels>) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [images, setImages] = useState<HTMLImageElement[]>([]);
   const [index, setIndex] = useState(0);
@@ -70,32 +68,31 @@ export function useMarkdownImageGallery(
             )}
           />
         )}
-        <div className="ov-file-preview__markdown-gallery-actions">
-          {images.length > 1 && (
-            <>
-              <Button
-                size="small"
-                disabled={index === 0}
-                onClick={() => step(-1)}
-              >
-                {locale === 'zh-CN' ? '上一张' : 'Previous image'}
-              </Button>
-              <span aria-live="polite">
-                {index + 1} / {images.length}
-              </span>
-              <Button
-                size="small"
-                disabled={index === images.length - 1}
-                onClick={() => step(1)}
-              >
-                {locale === 'zh-CN' ? '下一张' : 'Next image'}
-              </Button>
-            </>
-          )}
-          <Button size="small" onClick={() => dialog.current?.close()}>
-            {text.closePreview}
-          </Button>
-        </div>
+        {images.length > 1 && (
+          <div className="ov-file-preview__markdown-gallery-actions">
+            <Button
+              size="small"
+              disabled={index === 0}
+              onClick={() => step(-1)}
+            >
+              {text.previousImage}
+            </Button>
+            <span aria-live="polite">
+              {index + 1} / {images.length}
+            </span>
+            <Button
+              size="small"
+              disabled={index === images.length - 1}
+              onClick={() => step(1)}
+            >
+              {text.nextImage}
+            </Button>
+          </div>
+        )}
+        <FilePreviewImageDialogClose
+          label={text.closePreview}
+          onClose={() => dialog.current?.close()}
+        />
       </dialog>
     ),
   };

@@ -1,18 +1,22 @@
 import { useCallback, useId, useState } from 'react';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
-import { TabList } from '../../shared/primitives/tabs/tab-list.js';
+import { Tabs } from '@arco-design/web-react';
 import { normalizeResourceUri } from '../../shared/resource-uri.js';
 import { resolveDashboardUri } from './dashboard-resource.js';
 import { readCompileCatalog } from './dashboard-data.js';
 import { useDashboardQuery } from './use-dashboard-query.js';
 import { PreviewQueryState } from './preview-query-state.js';
 import { PreviewCompileDetails } from './preview-compile-details.js';
-import type { PreviewWorkflowProps } from './preview-workflow-types.js';
+import type {
+  CanEditCompileSkill,
+  PreviewWorkflowProps,
+} from './preview-workflow-types.js';
 export type { CompileField } from './preview-compile-details.js';
 
 export function PreviewCompileConfig(
   props: PreviewWorkflowProps & {
     canWrite: boolean;
+    canEditCompileSkill?: CanEditCompileSkill;
     loadingText: string;
     retryText: string;
   },
@@ -52,18 +56,23 @@ export function PreviewCompileConfig(
         }}
       />
       {choices.length > 1 ? (
-        <TabList
-          id={tabsId}
-          label={props.text.configuration}
+        <Tabs
+          aria-label={props.text.configuration}
           className="ov-compile-config__tabs"
-          activeKey={choice!.compile_name!}
-          items={choices.map((item) => ({
-            key: item.compile_name!,
-            label: item.compile_name,
-          }))}
-          manual
+          activeTab={choice!.compile_name!}
           onChange={setSelected}
-        />
+        >
+          {choices.map((item) => (
+            <Tabs.TabPane
+              key={item.compile_name!}
+              title={
+                <span id={`${tabsId}-${item.compile_name!}`}>
+                  {item.compile_name}
+                </span>
+              }
+            />
+          ))}
+        </Tabs>
       ) : null}
       {query.data && !choices.length ? (
         <p role="status">{props.text.configurationEmpty}</p>

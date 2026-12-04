@@ -1,7 +1,8 @@
-import { Button } from '../../shared/primitives/button/button.js';
+import { Button, Tooltip } from '@arco-design/web-react';
+
 import SearchIcon from '../../../../icons/svg/scope-switcher/search.svg?react';
 import type { ResolvedLabels } from './file-tree-row-context.js';
-import { Tooltip } from '../../shared/primitives/tooltip/index.js';
+
 import type { FileTreeProps } from './types.js';
 
 type ToolbarProps = Pick<
@@ -44,7 +45,7 @@ export function FileTreeToolbar({
           size="default"
           type="default"
           htmlType="button"
-          className="ov-file-tree__search"
+          className="ov-file-tree__search ov-inline-button"
           disabled={Boolean(searchDisabled)}
           onClick={onSearch}
           title={text.search}
@@ -55,8 +56,9 @@ export function FileTreeToolbar({
       ) : null}
       {refresh ? (
         <Tooltip
-          content={text.refresh}
-          disabled={Boolean(refreshDisabled || busy)}
+          trigger={['hover', 'focus']}
+          escToClose
+          content={refreshDisabled || busy ? null : text.refresh}
         >
           <Button
             className="ov-file-tree__refresh"

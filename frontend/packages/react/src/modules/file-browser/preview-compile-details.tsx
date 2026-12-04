@@ -1,7 +1,8 @@
+import { Tooltip, Button } from '@arco-design/web-react';
 import { useCallback, useState } from 'react';
+import { resolveCompileScheduleWeekday } from '../../client/compile-schedule.js';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
-import { Tooltip } from '../../shared/primitives/tooltip/tooltip.js';
-import { Button } from '../../shared/primitives/button/button.js';
+
 import ChevronIcon from '../../../../icons/svg/chevron-right.svg?react';
 import { FolderIcon } from '../../icons/index.js';
 import { readCompileConfig } from './preview-native.js';
@@ -9,6 +10,7 @@ import { useDashboardQuery } from './use-dashboard-query.js';
 import { PreviewQueryState } from './preview-query-state.js';
 import { PreviewCompileEdit } from './preview-compile-edit.js';
 import type {
+  CanEditCompileSkill,
   CompileConfig,
   PreviewWorkflowProps,
 } from './preview-workflow-types.js';
@@ -16,6 +18,7 @@ import type {
 export type CompileField = 'from' | 'skill' | 'update_schedule' | 'instruction';
 type Props = PreviewWorkflowProps & {
   canWrite: boolean;
+  canEditCompileSkill?: CanEditCompileSkill;
   loadingText: string;
   retryText: string;
 };
@@ -31,8 +34,14 @@ export function PreviewCompileDetails(props: Props & { compileName?: string }) {
   );
   const [saved, setSaved] = useState<CompileConfig>();
   const [editing, setEditing] = useState<CompileField>();
-  if (editing && !props.canWrite) setEditing(undefined);
   const config = saved ?? query.data;
+  const skillReadOnly =
+    config && props.canEditCompileSkill?.(config.skill) === false;
+  const canEditField =
+    props.canWrite && !(editing === 'skill' && skillReadOnly);
+  if (editing && !canEditField) {
+    setEditing(undefined);
+  }
   const { text } = props;
   const rule = config?.auto_update ? config.update_schedule : null;
   const time = rule
@@ -43,14 +52,20 @@ export function PreviewCompileDetails(props: Props & { compileName?: string }) {
       ? new Intl.DateTimeFormat(props.locale, {
           weekday: 'long',
           timeZone: 'UTC',
-        }).format(new Date(Date.UTC(2024, 0, rule.weekday ?? 1)))
+        }).format(
+          new Date(
+            Date.UTC(2024, 0, resolveCompileScheduleWeekday(rule.weekday)),
+          ),
+        )
       : '';
   const row = (label: string, value: string, field?: CompileField) => (
     <div className="ov-compile-config__row">
       <span>{label}</span>
       <Tooltip
+        trigger={field === 'update_schedule' ? 'hover' : ['hover', 'focus']}
+        escToClose
         content={
-          field === 'from' ? (
+          field === 'update_schedule' ? null : field === 'from' ? (
             <div className="ov-compile-config__paths">
               {config?.from.map((path) => (
                 <div key={path}>{path}</div>
@@ -60,9 +75,8 @@ export function PreviewCompileDetails(props: Props & { compileName?: string }) {
             value
           )
         }
-        disabled={field === 'update_schedule'}
       >
-        {/* eslint-disable jsx-a11y/no-noninteractive-tabindex -- Read-only paths expose their full text on focus. */}
+        {/* Read-only paths expose their full text on focus. */}
         <span
           className="ov-compile-config__value"
           tabIndex={
@@ -74,6 +88,7 @@ export function PreviewCompileDetails(props: Props & { compileName?: string }) {
           {field ? (
             <Button
               type="outline"
+              className="ov-inline-button"
               disabled={!props.canWrite}
               aria-label={label}
               onClick={() => setEditing(field)}
@@ -96,7 +111,6 @@ export function PreviewCompileDetails(props: Props & { compileName?: string }) {
             </span>
           )}
         </span>
-        {/* eslint-enable jsx-a11y/no-noninteractive-tabindex */}
       </Tooltip>
     </div>
   );
@@ -112,7 +126,7 @@ export function PreviewCompileDetails(props: Props & { compileName?: string }) {
           <div className="ov-compile-config__rows">
             {row(text.sources, config.from.join('、'), 'from')}
             {row(text.target, config.to)}
-            {row(text.skill, config.skill, 'skill')}
+            {row(text.skill, config.skill, skillReadOnly ? undefined : 'skill')}
             {row(text.instruction, config.instruction || '—', 'instruction')}
             {row(
               text.schedule,
@@ -128,7 +142,7 @@ export function PreviewCompileDetails(props: Props & { compileName?: string }) {
             )}
           </div>
           <p className="ov-compile-config__hint">{text.configurationHint}</p>
-          {editing && props.canWrite ? (
+          {editing && canEditField ? (
             <PreviewCompileEdit
               {...props}
               initial={config}

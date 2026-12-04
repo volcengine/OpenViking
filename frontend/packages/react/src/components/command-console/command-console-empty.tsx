@@ -1,4 +1,4 @@
-import { Tooltip } from '../../shared/primitives/tooltip/index.js';
+import { Tooltip } from '@arco-design/web-react';
 import CliTitle from '../../../../icons/svg/command-console/cli-title.svg?react';
 import { ArrowRightIcon } from '../../icons/index.js';
 import type { ReactNode } from 'react';
@@ -126,7 +126,7 @@ export function CommandConsoleEmptyRegion({
           // truncated by the single-line ellipsis. Only then does the Tooltip add
           // something the row does not already show.
           //
-          // The Tooltip stays mounted and only toggles `disabled` instead of being
+          // The Tooltip stays mounted and only changes its content instead of being
           // added on demand: adding it replaces the whole subtree, so the
           // description node unmounts while the measurement still watches the
           // detached old node, whose zero width then switches the Tooltip back off.
@@ -136,10 +136,10 @@ export function CommandConsoleEmptyRegion({
           return (
             <li key={command.name} className="ov-command-console__empty-item">
               <Tooltip
-                content={command.description}
-                placement="top"
-                disabled={disabled || !hasTooltip}
-                className="ov-command-console__quick-tooltip"
+                trigger={['hover', 'focus']}
+                escToClose
+                content={disabled || !hasTooltip ? null : command.description}
+                position="top"
               >
                 {action}
               </Tooltip>

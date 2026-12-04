@@ -5,6 +5,7 @@ import { useTrack } from '../../shared/analytics/use-track.js';
 import { useTaskTracking } from '../../shared/task-tracking/context.js';
 import { projectConsoleTasks } from './task-records.js';
 import { useLocale } from '../../shared/locale-context.js';
+import { getI18nRevision } from '../../i18n/instance.js';
 import { localizeConsoleRecords } from './localize-records.js';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createOvClient } from '../../client/client.js';
@@ -34,6 +35,7 @@ export function useConsole(
 ): ConsoleResult {
   const event = useTrack();
   const locale = useLocale(localeProp);
+  const copyRevision = getI18nRevision();
   const tracking = useTaskTracking({
     requestOptions,
     scopeKey,
@@ -111,7 +113,7 @@ export function useConsole(
         locale,
         commandOptions,
       ),
-    [state.records, tracking.tasks, locale, commandOptions],
+    [state.records, tracking.tasks, locale, commandOptions, copyRevision],
   );
   // Format library errors at read time; server errors keep their original identity.
   const error = useMemo(
@@ -124,7 +126,7 @@ export function useConsole(
             locale,
           )
         : state.error,
-    [state.error, locale],
+    [state.error, locale, copyRevision],
   );
   tagData(
     bindingOf(client),
@@ -153,6 +155,6 @@ export function useConsole(
       controller.execute(command, locale, commandOptions),
     retry: () => controller.retry(locale, commandOptions),
     cancel: controller.cancel,
-    clear: controller.clear,
+    clear: () => controller.clear(commandOptions?.preserveHistoryOnNewSession),
   };
 }

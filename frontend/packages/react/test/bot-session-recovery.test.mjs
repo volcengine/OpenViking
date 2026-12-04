@@ -135,3 +135,97 @@ test('reset discards undelivered context and late creation failures cannot leak 
     stop();
   }
 });
+
+test('subscribing to running history keeps chat busy and never submits a second prompt', async () => {
+  let finish;
+  let submits = 0;
+  const history = [
+    {
+      id: 'question',
+      role: 'user',
+      parts: [{ type: 'text', text: 'Question' }],
+    },
+  ];
+  const final = [
+    ...history,
+    {
+      id: 'answer',
+      role: 'assistant',
+      parts: [{ type: 'text', text: 'Answer' }],
+    },
+  ];
+  const controller = createChatController(
+    {
+      createSession: async () => ({ id: 'session', title: 'Session' }),
+      loadMessages: async () => {
+        throw new Error('watch owns the history read');
+      },
+      async *watchMessages() {
+        yield { status: 'streaming', messages: history };
+        await new Promise((resolve) => {
+          finish = resolve;
+        });
+        yield { status: 'idle', responseComplete: true, messages: final };
+      },
+      async *stream() {
+        submits++;
+      },
+    },
+    { sessionId: 'session' },
+  );
+  const stop = controller.start();
+  try {
+    await tick();
+    assert.equal(controller.getSnapshot().status, 'streaming');
+    assert.equal(await controller.send('Duplicate question'), false);
+    assert.equal(submits, 0);
+    finish();
+    await tick();
+    assert.equal(controller.getSnapshot().status, 'idle');
+    assert.deepEqual(controller.getSnapshot().messages, final);
+  } finally {
+    stop();
+  }
+});
+
+test('an acknowledged reply recovered from persisted events replaces its live partial timeline', async () => {
+  let submits = 0;
+  const history = [
+    {
+      id: 'question',
+      role: 'user',
+      parts: [{ type: 'text', text: 'Question' }],
+    },
+    {
+      id: 'reply',
+      role: 'assistant',
+      parts: [{ type: 'text', text: 'Complete reply' }],
+    },
+  ];
+  const controller = createChatController(
+    {
+      createSession: async () => ({ id: 'session', title: 'Session' }),
+      loadMessages: async () => [],
+      async *stream() {
+        submits++;
+        yield { type: 'text', text: 'Partial reply', delta: false };
+        yield {
+          type: 'recovered-history',
+          messages: history,
+          outcome: 'completed',
+        };
+      },
+    },
+    { persist: false },
+  );
+  const stop = controller.start();
+  try {
+    assert.equal(await controller.send('Question'), true);
+    assert.equal(submits, 1);
+    assert.equal(controller.getSnapshot().status, 'idle');
+    assert.equal(controller.getSnapshot().responseComplete, true);
+    assert.deepEqual(controller.getSnapshot().messages, history);
+  } finally {
+    stop();
+  }
+});

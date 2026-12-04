@@ -1,22 +1,17 @@
 import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
 import { useTrack } from '../../shared/analytics/use-track.js';
 import { useExposure } from '../../shared/analytics/use-exposure.js';
-import { useRenderErrors } from './labels.js';
+import { useRenderErrors, wikiLabels } from './labels.js';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
-/* eslint-disable jsx-a11y/no-noninteractive-tabindex -- Labelled conflict region must support keyboard horizontal scrolling. */
 import { useState } from 'react';
-import { useLocale } from '../../shared/locale-context.js';
-import { Button } from '../../shared/primitives/button/button.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
 import { DashboardState } from '../../shared/dashboard/dashboard-state.js';
-import { wikiLabels } from './labels.js';
 import { WikiConflictCard } from './wiki-conflict-card.js';
-import { WikiActionButton } from './wiki-action-button.js';
-import { WikiFileIcon } from './wiki-file-icon.js';
+import { WikiDirectoryFiles } from './wiki-directory-files.js';
 import { WikiSeverityFilter } from './wiki-severity-filter.js';
+import { WikiStatusFilter } from './wiki-status-filter.js';
 import { WikiDashboardStatistics } from './wiki-dashboard-statistics.js';
 import type { WikiDashboardProps, WikiConflict } from './types.js';
-
-const conflictFilters = ['all', 'pendingLabel'] as const;
 
 function WikiDashboardContent(props: WikiDashboardProps) {
   const {
@@ -31,6 +26,7 @@ function WikiDashboardContent(props: WikiDashboardProps) {
     loading,
     error,
     onRetry,
+    slots,
     className,
     ...rest
   } = props;
@@ -39,18 +35,18 @@ function WikiDashboardContent(props: WikiDashboardProps) {
     'wiki_dashboard_show',
     kind === 'file' ? data?.path : kind,
   );
-  const locale = useLocale(localeProp);
-  const t = wikiLabels(locale, labels);
+  useI18nRevision();
+  const t = wikiLabels(labels);
   const [severity, setSeverity] = useState<WikiConflict['severity'] | 'all'>(
     'all',
   );
-  const [status, setStatus] = useState<(typeof conflictFilters)[number]>('all');
+  const [status, setStatus] = useState<WikiConflict['state'] | 'all'>('all');
   const conflicts =
     kind === 'file'
       ? (data?.conflicts.filter(
           (item) =>
             (severity === 'all' || item.severity === severity) &&
-            (status === 'all' || item.state === 'unfixed'),
+            (status === 'all' || item.state === status),
         ) ?? [])
       : [];
   const showConflictType =
@@ -64,7 +60,7 @@ function WikiDashboardContent(props: WikiDashboardProps) {
     <div
       ref={exposure}
       role="region"
-      aria-label={t.title.trim() ? t.title : wikiLabels(locale).title}
+      aria-label={t.title.trim() ? t.title : wikiLabels().title}
       {...rest}
       className={['ov-wiki-dashboard', className].filter(Boolean).join(' ')}
     >
@@ -72,39 +68,26 @@ function WikiDashboardContent(props: WikiDashboardProps) {
         <WikiDashboardStatistics
           kind={kind}
           count={count}
-          currentVersion={kind === 'file' ? data?.currentVersion : undefined}
           limited={kind === 'directory' && data?.limited}
           labels={t}
         />
         <div className="ov-wiki-dashboard__toolbar">
-          <h2>{t.conflicts}</h2>
+          <h2>{kind === 'directory' ? t.allConflictFiles : t.conflicts}</h2>
           {kind === 'file' ? (
             <div className="ov-wiki-dashboard__filters">
-              <div
-                role="group"
-                aria-label={t.conflictStatusFilter}
-                className="ov-wiki-dashboard__status-filter"
-              >
-                {conflictFilters.map((filter) => (
-                  <Button
-                    key={filter}
-                    type="text"
-                    size="mini"
-                    aria-pressed={status === filter}
-                    onClick={() => {
-                      track('wiki_dashboard_filter_change');
-                      setStatus(filter);
-                    }}
-                  >
-                    {t[filter]}
-                  </Button>
-                ))}
-              </div>
               <WikiSeverityFilter
                 value={severity}
                 onChange={(value) => {
                   track('wiki_dashboard_filter_change');
                   setSeverity(value);
+                }}
+                labels={t}
+              />
+              <WikiStatusFilter
+                value={status}
+                onChange={(value) => {
+                  track('wiki_dashboard_filter_change');
+                  setStatus(value);
                 }}
                 labels={t}
               />
@@ -135,39 +118,28 @@ function WikiDashboardContent(props: WikiDashboardProps) {
                     : undefined
                 }
                 actions={defineActions?.(conflict)}
+                details={
+                  conflict.state === 'unfixed'
+                    ? slots?.conflictDetails?.(conflict)
+                    : undefined
+                }
               />
             ))}
           </div>
         ) : kind === 'directory' && data?.files.length ? (
-          <ul className="ov-wiki-dashboard__files">
-            {data.files.map((file) => {
-              const actions = defineActions?.(file) ?? [];
-              return (
-                <li key={file}>
-                  <WikiFileIcon name={file} />
-                  <button
-                    type="button"
-                    className="ov-wiki-dashboard__link"
-                    disabled={!onOpenDashboard && !onOpenUri}
-                    onClick={() => {
-                      track('wiki_dashboard_dashboard_open_click');
-                      (onOpenDashboard ?? onOpenUri)?.(file);
-                    }}
-                  >
-                    <span>{file.split('/').pop()}</span>
-                    <span className="ov-wiki-dashboard__file-uri">{file}</span>
-                  </button>
-                  {actions.length > 0 ? (
-                    <div className="ov-wiki-dashboard__actions">
-                      {actions.map(({ key, ...action }) => (
-                        <WikiActionButton key={key} {...action} />
-                      ))}
-                    </div>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
+          <WikiDirectoryFiles
+            data={data}
+            labels={t}
+            onOpen={
+              (onOpenDashboard ?? onOpenUri)
+                ? (file) => {
+                    track('wiki_dashboard_dashboard_open_click');
+                    (onOpenDashboard ?? onOpenUri)?.(file);
+                  }
+                : undefined
+            }
+            defineActions={defineActions}
+          />
         ) : (
           <DashboardState
             illustration="documents"
@@ -187,15 +159,14 @@ function WikiDashboardContent(props: WikiDashboardProps) {
 }
 
 function WikiDashboardView(props: WikiDashboardProps) {
-  const { slots, ...contentProps } = props;
   return (
     <ErrorBoundary
-      fallback={slots?.errorFallback}
-      message={useRenderErrors(props.locale).dashboard}
+      fallback={props.slots?.errorFallback}
+      message={useRenderErrors().dashboard}
       locale={props.locale}
       resetKeys={[props.kind]}
     >
-      <WikiDashboardContent {...contentProps} />
+      <WikiDashboardContent {...props} />
     </ErrorBoundary>
   );
 }

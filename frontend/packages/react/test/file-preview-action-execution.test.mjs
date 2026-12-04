@@ -166,7 +166,7 @@ test('changing locale preserves pending execution and translates a rejected resu
       ),
     );
     assert.equal(
-      notificationError().querySelector('.ov-notification__title').textContent,
+      notificationError().querySelector('.arco-notification-title').textContent,
       'Run · Host failure',
     );
     assert.equal(button('Run').disabled, false);

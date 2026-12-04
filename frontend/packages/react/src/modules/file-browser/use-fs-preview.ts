@@ -1,9 +1,9 @@
-import { previewCharacterCount } from './preview-character-count.js';
+import { getFileChangedDuringEdit } from './built-in-labels.js';
 import {
   beginWorkflow,
   type Workflow,
 } from '../../shared/monitoring/workflow.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type {
   FilePreviewDirectoryTab,
@@ -17,7 +17,7 @@ import { readDirectory } from './fs-read-directory.js';
 import { loadingTab } from './fs-preview-loading-tab.js';
 import { toSystemDirectoryTab } from './fs-system-directory-tab.js';
 import { createPreviewImageResolver as previewImages } from './fs-preview-images.js';
-import { readFile, resolveWikiFileTab } from './fs-read-file.js';
+import { readFile } from './fs-read-file.js';
 import { loadVideoDetails } from './fs-video-details.js';
 import { abortError, toPreviewError } from './fs-stat.js';
 import { useWikiSaveFeedback } from './use-wiki-save-feedback.js';
@@ -42,6 +42,7 @@ export function useFsPreview({
   resourceType: treeType = 'file',
   listedUpdatedAt,
   readDashboardHint,
+  onStaleDraft,
   activeLevelKey = 'l0',
   onActiveLevelChange,
   labels = resolveSummaryLabels('en-US'),
@@ -51,6 +52,8 @@ export function useFsPreview({
   onWikiIndexingTask,
   requestOptions,
 }: UseFsPreviewOptions) {
+  const staleDraftError = useRef(onStaleDraft);
+  staleDraftError.current = onStaleDraft;
   const [monitoring, setMonitoring] =
     useState<Workflow<'file_browser_preview_load'>>();
   const [directory, setDirectory] = useState<{
@@ -98,7 +101,9 @@ export function useFsPreview({
   useEffect(() => {
     const { client, uri, wikiSave } = lookup;
     setResultLookup(lookup);
-    if (resourceType !== 'unknown') setStatType(undefined);
+    if (resourceType !== 'unknown') {
+      setStatType(undefined);
+    }
     setDirectory(null);
     setStat(undefined);
     wikiSave.reset();
@@ -123,7 +128,9 @@ export function useFsPreview({
       'file_browser_preview_load',
       signal,
     );
-    if (operation) operation.identity = uri;
+    if (operation) {
+      operation.identity = uri;
+    }
     setMonitoring(operation);
     const api = operation?.client(client) ?? client;
     const { metadata, bodyCache } = lookup.prepareFileRead(
@@ -133,8 +140,9 @@ export function useFsPreview({
       resourceType === 'unknown',
     );
     void metadata?.then((result) => {
-      if (!signal.aborted && result?.updatedAt)
+      if (!signal.aborted && result?.updatedAt) {
         setStat({ uri, updatedAt: result.updatedAt });
+      }
     });
 
     // 类型未知时先问一次 `fs/stat`。仅凭「不在已知目录集合里」就按文件处理是错的：
@@ -149,27 +157,34 @@ export function useFsPreview({
     const read = (async () => {
       const stat = resourceType === 'unknown' ? await metadata : undefined;
       const isDir = stat?.isDirectory ?? resourceType === 'directory';
-      if (signal.aborted) throw abortError();
-      if (resourceType === 'unknown' && stat?.isDirectory !== undefined) {
+      if (signal.aborted) {
+        throw abortError();
+      }
+      if (resourceType === 'unknown' && isDir !== undefined) {
         const type = isDir ? 'directory' : 'file';
         setStatType({ lookup, type });
         setTabs([loadingTab(uri, type)]);
       }
-      if (isDir)
+      if (isDir) {
         return isSystemUri(uri)
           ? { tab: toSystemDirectoryTab(uri, openParent) }
           : { summary: await readDirectory(api, uri, options) };
+      }
       return readFile(
         api,
         uri,
         options,
         openParent,
         () => {
-          if (!signal.aborted) setSaveGeneration((value) => value + 1);
+          if (!signal.aborted) {
+            setSaveGeneration((value) => value + 1);
+          }
         },
         onStatus,
         readDashboardHint,
         bodyCache ?? lookup.bodyCacheFor(uri, stat?.updatedAt),
+        () =>
+          staleDraftError.current?.() ?? new Error(getFileChangedDuringEdit()),
       );
     })();
 
@@ -186,7 +201,9 @@ export function useFsPreview({
     // no result may land after it.
     void read.then(
       (result) => {
-        if (signal.aborted) return;
+        if (signal.aborted) {
+          return;
+        }
         if ('summary' in result && result.summary) {
           setDirectory({
             uri,
@@ -195,15 +212,41 @@ export function useFsPreview({
           });
           return;
         }
-        const tab = result.tab;
-        setTabs([tab]);
-        resolveWikiFileTab(result, signal, setTabs, setError);
-        void loadVideoDetails(client, tab, options, (updatedTab) =>
-          setTabs([updatedTab]),
-        ).catch(() => undefined);
+        const { tab } = result;
+        if (
+          tab.kind === 'file' &&
+          'videoArtifacts' in result &&
+          result.videoArtifacts
+        ) {
+          void loadVideoDetails(
+            client,
+            tab,
+            result.videoArtifacts,
+            options,
+            (updatedTab) => setTabs([updatedTab]),
+          ).catch(() => undefined);
+        } else {
+          setTabs([tab]);
+        }
+        if ('resolveWikiTab' in result) {
+          void result.resolveWikiTab?.().then(
+            (updatedTab) => {
+              if (!signal.aborted && updatedTab) {
+                setTabs([updatedTab]);
+              }
+            },
+            (cause: unknown) => {
+              if (!signal.aborted) {
+                setError(toPreviewError(cause));
+              }
+            },
+          );
+        }
       },
       (cause: unknown) => {
-        if (isAbort(cause) || signal.aborted) return;
+        if (isAbort(cause) || signal.aborted) {
+          return;
+        }
         operation?.fail(cause, 'protocol', signal);
         setTabs([]);
         setError(toPreviewError(cause));
@@ -230,12 +273,11 @@ export function useFsPreview({
   const level = directoryTab?.levels.find(
     (item) => item.key === activeLevelKey,
   );
-  const count = previewCharacterCount(
-    level?.source.content,
-    Boolean(directoryTab),
-    current,
-    uri,
-  );
+  const count = directoryTab
+    ? (level?.source.content ?? '').length
+    : current?.key === uri && current.kind === 'file' && !current.loading
+      ? current.source.content?.length
+      : undefined;
   return {
     monitoring,
     tabs: directoryTab ? [directoryTab] : switching ? pendingTabs : tabs,

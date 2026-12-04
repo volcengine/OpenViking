@@ -21,7 +21,7 @@ function EmailLoginFormView({
   const track = useTrack();
   const exposure = useExposure('email_login_form_show');
   const id = useId();
-  const labels = useAuthLabels(locale, overrides);
+  const labels = useAuthLabels(overrides);
   const form = useForm({ email: defaultEmail, password: '' }, (values) => ({
     email: validEmail(values.email) ? undefined : { key: 'invalidEmail' },
     password: values.password ? undefined : { key: 'required' },

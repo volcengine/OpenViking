@@ -1,3 +1,4 @@
+import { getFileChangedDuringEdit } from './built-in-labels.js';
 import { useLocale } from '../../shared/locale-context.js';
 import { resolveLabels, resolveSummaryLabels } from './file-browser-labels.js';
 import { useMemo, useRef, useState } from 'react';
@@ -14,11 +15,13 @@ import { useStableCallback } from './use-stable-callback.js';
 import { findSelectedRowId } from './fs-uri.js';
 import { useWikiSaveIndexRefresh } from './use-wiki-save-index-refresh.js';
 import { useFileBrowserRootCheck } from './use-file-browser-root-check.js';
+import { useFileBrowserAcl } from './use-file-browser-acl.js';
+import { useDashboardHint } from './use-dashboard-metadata.js';
 import type {
   FileBrowserApi,
   UseFileBrowserOptions,
 } from './file-browser-state-types.js';
-import { usePreviewResourceOpening } from './use-preview-resource-opening.js';
+import type { FileBrowserOpenResourceOptions } from './resource-navigation-types.js';
 
 const allowLeave = () => true;
 
@@ -33,6 +36,9 @@ const allowLeave = () => true;
  */
 export function useFileBrowser({
   rootUri,
+  acl,
+  readOnly,
+  aclLabels,
   locale: localeProp,
   dashboardKinds,
   experienceDataSource,
@@ -49,7 +55,9 @@ export function useFileBrowser({
   confirmLeave = allowLeave,
   onSelect,
   ...expansionOptions
-}: UseFileBrowserOptions): FileBrowserApi {
+}: UseFileBrowserOptions): FileBrowserApi & {
+  permissions: ReturnType<typeof useFileBrowserAcl>;
+} {
   const locale = useLocale(localeProp);
   const text = resolveLabels(accessLabels, locale);
   const client = useOvClient('local');
@@ -97,10 +105,37 @@ export function useFileBrowser({
   // preview stuck on the initial resource. `pendingUri` is seeded from `currentUri`
   // anyway, so using it alone is correct.
   const activeUri = controlled ? currentUri : pendingUri;
-  const { requestUri, previewLevel, previewAnchor, setAnchor, consumeAnchor } =
-    useDirectoryPreviewLevels(activeUri);
   const { identifyUri } = tree;
   const blocked = tree.accessOf(activeUri);
+  const resourceType = tree.resourceTypeOf(activeUri);
+  const dashboardHint = useDashboardHint({
+    uri: blocked ? null : activeUri,
+    rows: tree.metadataRows,
+    dashboardKinds,
+    resourceType,
+    generation: refreshGeneration,
+    requestOptions,
+  });
+  const wikiDashboardRequiresWrite =
+    typeof acl === 'object' ? acl.wikiDashboardRequiresWrite : undefined;
+  const guardedWikiUri = [dashboardHint.canonicalUri, activeUri].find(
+    (uri) => uri && wikiDashboardRequiresWrite?.(identifyUri(uri)),
+  );
+  const permissionUri = guardedWikiUri
+    ? identifyUri(guardedWikiUri)
+    : activeUri;
+  const permissions = useFileBrowserAcl({
+    uri: permissionUri,
+    acl,
+    readOnly,
+    locale,
+    labels: aclLabels,
+    requestOptions,
+    refreshGeneration,
+    refresh: treeActions.refresh,
+  });
+  const { requestUri, previewLevel, previewAnchor, setAnchor, consumeAnchor } =
+    useDirectoryPreviewLevels(activeUri);
   // 三态而不是布尔：不在已知目录集合里既可能是文件，也可能是还没加载过的目录，
   // 两者要走的接口不同，不能合并成「不是目录」。
   //
@@ -148,7 +183,9 @@ export function useFileBrowser({
   const navigationSequence = useRef(0);
   const openParent = useStableCallback(async (uri: string) => {
     const leave = confirmNavigation(uri);
-    if (leave !== true && !(await leave)) return;
+    if (leave !== true && !(await leave)) {
+      return;
+    }
     // The preview's breadcrumb reaches here, not the actions object, so it has to
     // invalidate a pending link navigation itself.
     //
@@ -159,22 +196,41 @@ export function useFileBrowser({
     notifyUriChange.current(uri);
     await openTree(uri);
   });
-  const openResource = usePreviewResourceOpening({
-    requestUri,
-    identifyUri,
-    directoryUris: tree.directoryUris,
-    openPath,
-    setAnchor,
-    cancelReveal,
-    setPendingUri,
-    notifyUriChange,
-    navigationSequence,
-  });
+  const openResource = useMemo(
+    () =>
+      async (resource: string, options?: FileBrowserOpenResourceOptions) => {
+        const uri = requestUri(resource);
+        // The breadcrumb and the preview pane reach here directly, so this is where their
+        // navigation has to invalidate a pending link navigation.
+        //
+        // 面包屑与预览面板直接走这里，因此它们的导航也要在这里作废挂起的链接导航。
+        navigationSequence.current += 1;
+        setAnchor(uri, options?.anchor);
+        cancelReveal();
+        setPendingUri(uri);
+        notifyUriChange.current(uri);
+        const directory = tree.directoryUris.has(identifyUri(uri))
+          ? uri
+          : uri.slice(0, uri.lastIndexOf('/'));
+        await openPath(directory);
+      },
+    [
+      cancelReveal,
+      openPath,
+      setAnchor,
+      tree.directoryUris,
+      identifyUri,
+      requestUri,
+    ],
+  );
   // The actions object is what the preview pane actually calls, so the anchor must be
   // recorded there too; `openResource` above serves the host-facing handle.
   //
   // 预览面板实际调用的是 actions 对象，锚点也要在那里记录；上面的 `openResource`
   // 服务的是宿主句柄。
+  const recordAnchor = useStableCallback((uri: string, anchor?: string) => {
+    setAnchor(uri, anchor);
+  });
   const inRoot = useFileBrowserRootCheck({
     rootUri,
     requestOptions,
@@ -182,11 +238,9 @@ export function useFileBrowser({
     resolveHome: tree.resolveHome,
   });
 
-  const resourceType = tree.resourceTypeOf(activeUri);
   const boards = useBrowserDashboards({
     rows,
-    metadataRows: tree.metadataRows,
-    resourceType,
+    dashboardHint,
     uri: blocked ? null : activeUri,
     rootUri,
     identifyUri,
@@ -195,12 +249,15 @@ export function useFileBrowser({
     requestOptions,
     onOpenUri: openResource,
     dashboardKinds,
+    canViewWiki:
+      !guardedWikiUri || (!readOnly && permissions.hasConfirmedWrite),
+    wikiDashboardRequiresWrite,
+    listedWritableUris: readOnly ? undefined : tree.listedWritableUris,
     experienceDataSource,
     experienceDashboardSlots,
     renderDashboard,
     dashboardLabels,
   });
-
   const onWikiIndexingTask = useWikiSaveIndexRefresh({
     rootUri,
     requestOptions,
@@ -217,6 +274,7 @@ export function useFileBrowser({
     // two independent requests. The preview lookup owns cancellation and stale-result
     // isolation; the tree can still replace the unknown type once its listing lands.
     client,
+    onStaleDraft: () => new Error(getFileChangedDuringEdit()),
     // 非受控模式下 currentUri 是 null，真正选中的是 pendingUri；预览要跟着
     // 实际选中的资源走，否则内部维护的选中永远不会加载预览。
     //
@@ -246,7 +304,7 @@ export function useFileBrowser({
     navigationSequenceRef: navigationSequence,
     rootCheck,
     callerSignal: requestOptions?.signal ?? providerSignal,
-    onAnchorChange: setAnchor,
+    onAnchorChange: recordAnchor,
     inRoot,
     confirmLeave,
     setActiveKey,
@@ -262,6 +320,7 @@ export function useFileBrowser({
     : preview.error;
   return {
     rows,
+    permissions,
     confirmNavigation,
     selectedId: useMemo(
       () => findSelectedRowId(rows, activeUri, identifyUri),

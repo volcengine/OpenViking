@@ -1,7 +1,5 @@
-import {
-  Dropdown,
-  DropdownItem,
-} from '../../shared/primitives/dropdown/index.js';
+import { Dropdown, Menu } from '@arco-design/web-react';
+
 import MoreIcon from '../../../../icons/svg/file-preview/more.svg?react';
 
 export interface FilePreviewBreadcrumbMenuProps {
@@ -22,29 +20,33 @@ export function FilePreviewBreadcrumbMenu({
 }: FilePreviewBreadcrumbMenuProps) {
   return (
     <Dropdown
-      className="ov-file-preview__breadcrumb-menu-surface"
-      menuClassName="ov-file-preview__breadcrumb-menu"
-      alignment="center"
-      triggerMode="hover"
-      trigger={
-        <button
-          type="button"
-          className="ov-file-preview__breadcrumb-more"
-          aria-label={label}
-        >
-          <MoreIcon width={14} height={14} aria-hidden="true" />
-        </button>
+      position="bottom"
+      triggerProps={{
+        className: 'ov-file-preview__breadcrumb-menu-surface',
+        escToClose: true,
+      }}
+      trigger={['hover', 'click']}
+      droplist={
+        <Menu className="ov-file-preview__breadcrumb-menu">
+          {items.map((segment) => (
+            <Menu.Item
+              key={segment.uri}
+              disabled={!onOpen || disabled}
+              onClick={() => onOpen?.(segment.uri)}
+            >
+              <span title={segment.label}>{segment.label}/</span>
+            </Menu.Item>
+          ))}
+        </Menu>
       }
     >
-      {items.map((segment) => (
-        <DropdownItem
-          key={segment.uri}
-          disabled={!onOpen || disabled}
-          onClick={() => onOpen?.(segment.uri)}
-        >
-          <span title={segment.label}>{segment.label}/</span>
-        </DropdownItem>
-      ))}
+      <button
+        type="button"
+        className="ov-file-preview__breadcrumb-more"
+        aria-label={label}
+      >
+        <MoreIcon width={14} height={14} aria-hidden="true" />
+      </button>
     </Dropdown>
   );
 }

@@ -1,17 +1,21 @@
+import { installArcoDom } from './arco-dom.mjs';
 import { after } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { act, createElement, StrictMode, useState } from 'react';
-import { CommandConsole } from '@openviking/react/components/command-console';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', {
   pretendToBeVisual: true,
 });
+installArcoDom(dom.window);
 for (const name of [
   'window',
   'document',
   'Node',
   'Element',
   'HTMLElement',
+  'HTMLButtonElement',
+  'HTMLInputElement',
+  'HTMLTextAreaElement',
   'MutationObserver',
 ])
   globalThis[name] = name === 'window' ? dom.window : dom.window[name];
@@ -34,6 +38,8 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
   };
 }
 const { createRoot } = await import('react-dom/client');
+const { CommandConsole } =
+  await import('@openviking/react/components/command-console');
 after(() => dom.window.close());
 
 export const commands = [

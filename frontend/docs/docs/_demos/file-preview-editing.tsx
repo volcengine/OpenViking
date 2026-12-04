@@ -1,4 +1,4 @@
-import { Checkbox, Select, SelectOption } from '#demo-controls';
+import { Checkbox, Select } from '@arco-design/web-react';
 
 import { useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
@@ -38,17 +38,17 @@ export default function FilePreviewEditing() {
         <label>
           {text.file}
           <Select
-            value={[fileName]}
-            onChange={([value]) => {
+            value={fileName}
+            onChange={(value) => {
               if (value === undefined) return;
               setFileName(value);
               setSaved(false);
             }}
           >
             {codeFiles.map((item) => (
-              <SelectOption key={item.fileName} value={item.fileName}>
+              <Select.Option key={item.fileName} value={item.fileName}>
                 {item.fileName}
-              </SelectOption>
+              </Select.Option>
             ))}
           </Select>
         </label>

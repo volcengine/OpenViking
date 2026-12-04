@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { act, createElement as h } from 'react';
+import { act, createElement as h, createRef } from 'react';
 import { QueryClient } from '@tanstack/react-query';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
@@ -208,5 +208,35 @@ test('preserves a saved nested expansion when a later listing page fails', async
     assert.deepEqual(snapshots.at(-1), initial);
   } finally {
     await reloaded.unmount();
+  }
+});
+
+test('reveals an initial controlled resource and refreshes one directory on request', async () => {
+  const ref = createRef();
+  const fetch = recordingFetch(listing);
+  const view = await mount(
+    browser(fetch, {
+      ref,
+      uri: NESTED_FILE,
+      defaultExpandedUris: [ALPHA],
+      revealInitialUri: true,
+    }),
+  );
+  try {
+    assert.equal(expanded(view, ALPHA), 'true');
+    assert.equal(expanded(view, BETA), 'true');
+    assert.equal(expanded(view, NESTED), 'true');
+    assert.equal(row(view, NESTED_FILE)?.getAttribute('aria-selected'), 'true');
+
+    const afterReveal = fetch.calls.length;
+    await act(() => ref.current.refresh(NESTED));
+    await settle();
+    const afterRefresh = fetch.calls.slice(afterReveal);
+    assert.deepEqual(
+      afterRefresh.map(({ path, uri }) => [path, uri]),
+      [[listPath, NESTED]],
+    );
+  } finally {
+    await view.unmount();
   }
 });

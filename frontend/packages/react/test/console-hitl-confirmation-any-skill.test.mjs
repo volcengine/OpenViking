@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import { ok, recordingFetch } from './helpers/module-dom.mjs';
-import { card, mountHitl, settle, submit } from './helpers/console-hitl.mjs';
+import {
+  card,
+  initHitlI18n,
+  mountHitl,
+  settle,
+  submit,
+} from './helpers/console-hitl.mjs';
+
+beforeEach(() => initHitlI18n('en'));
 
 // The same complete set of suggestions as the llm-wiki case, with another skill.
 const source = 'viking://resources/source';
@@ -82,7 +90,7 @@ test('a suggested output type is confirmed in one step, while an unsuggested one
     assert.equal(unsuggested.container.querySelector('dl'), null);
     assert.equal(
       unsuggested.container.querySelector('[aria-current=step]').textContent,
-      '1 / 7',
+      '1/7',
     );
   } finally {
     await unsuggested.unmount();

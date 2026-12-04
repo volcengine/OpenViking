@@ -1,14 +1,9 @@
-import PencilIcon from '../../../../icons/svg/file-preview/edit.svg?react';
-import DeleteIcon from '../../../../icons/svg/file-preview/delete.svg?react';
-import MoreIcon from '../../../../icons/svg/file-preview/more.svg?react';
-import {
-  Dropdown,
-  DropdownItem,
-} from '../../shared/primitives/dropdown/index.js';
-import { SelectOption } from '../../shared/primitives/select/index.js';
+import { Button } from '@arco-design/web-react';
+
 import type { Locale } from '../../shared/locale.js';
 import type { VikingBotSession, VikingBotSessions } from './capabilities.js';
 import type { VikingBotLabels } from './model.js';
+import { SessionHistoryMenu } from './session-history-menu.js';
 
 export type SessionHistoryAction = {
   kind: 'rename' | 'remove';
@@ -19,14 +14,14 @@ export function renderSessionHistoryRows({
   sessions,
   labels,
   locale,
-  managed,
+  onCopy,
   onSelect,
   onAction,
 }: {
   sessions: VikingBotSessions;
   labels: Required<VikingBotLabels>;
   locale: Locale;
-  managed: boolean;
+  onCopy?: (text: string) => void | Promise<void>;
   onSelect: (id: string) => void;
   onAction: (action: SessionHistoryAction) => void;
 }) {
@@ -54,7 +49,6 @@ export function renderSessionHistoryRows({
   return (
     <ul role="none">
       {sessions.items.map((session) => {
-        const canRename = sessions.onRename && session.canRename !== false;
         const date = new Date(session.updatedAt ?? '');
         const current = sessions.currentId === session.id || undefined;
         const content = (
@@ -67,61 +61,22 @@ export function renderSessionHistoryRows({
         );
         return (
           <li key={session.id} role="none">
-            {managed ? (
-              <>
-                <DropdownItem
-                  className="ov-viking-bot__history-option"
-                  aria-current={current}
-                  onClick={() => onSelect(session.id)}
-                >
-                  {content}
-                </DropdownItem>
-                {canRename || sessions.onRemove ? (
-                  <Dropdown
-                    className="ov-viking-bot__history-action-menu"
-                    trigger={
-                      <DropdownItem
-                        closeOnClick={false}
-                        className="ov-viking-bot__history-action"
-                        aria-label={`${labels.sessionActions} · ${session.title}`}
-                      >
-                        <MoreIcon aria-hidden="true" />
-                      </DropdownItem>
-                    }
-                  >
-                    {canRename ? (
-                      <DropdownItem
-                        onClick={() => onAction({ kind: 'rename', session })}
-                      >
-                        <PencilIcon width={14} height={14} aria-hidden="true" />
-                        {labels.renameSessionAction}
-                      </DropdownItem>
-                    ) : null}
-                    {sessions.onRemove ? (
-                      <DropdownItem
-                        className="ov-viking-bot__history-delete"
-                        onClick={() => onAction({ kind: 'remove', session })}
-                      >
-                        <DeleteIcon width={14} height={14} aria-hidden="true" />
-                        {labels.removeSessionAction}
-                      </DropdownItem>
-                    ) : null}
-                  </Dropdown>
-                ) : null}
-              </>
-            ) : (
-              <SelectOption
-                className="ov-viking-bot__history-option"
-                value={session.id}
-                label={session.title}
-                onClick={() => {
-                  if (current) onSelect(session.id);
-                }}
-                aria-current={current}
-              >
-                {content}
-              </SelectOption>
-            )}
+            <Button
+              type="text"
+              className="ov-viking-bot__history-option"
+              aria-current={current}
+              onClick={() => onSelect(session.id)}
+            >
+              {content}
+            </Button>
+            <SessionHistoryMenu
+              session={session}
+              sessions={sessions}
+              labels={labels}
+              locale={locale}
+              onCopy={onCopy}
+              onAction={onAction}
+            />
           </li>
         );
       })}

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createElement as h } from 'react';
+import { act, createElement as h } from 'react';
+import { getI18n, initI18n } from '@openviking/react/i18n';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { renderMarkup } from './helpers/csr-render.mjs';
-import { AgentConnect } from '@openviking/react/components/agent-connect';
 import { FileTree } from '@openviking/react/components/file-tree';
 import { FilePreview } from '@openviking/react/components/file-preview';
 import { FileBrowserActionBar } from '@openviking/react/components/file-browser-action-bar';
@@ -24,7 +24,6 @@ const previewTabs = [
   { kind: 'file', key: 'file', source: { content: '', fileName: 'empty.txt' } },
 ];
 const cases = [
-  [AgentConnect, { apiKey: 'demo-key' }, '连接 Agent', 'Connect Agent'],
   [FileTree, { rows: [] }, '暂无文件', 'No files yet'],
   [FilePreview, { tabs: previewTabs }, '该文件为空', 'This file is empty'],
   [
@@ -78,30 +77,25 @@ const cases = [
 ];
 
 for (const [Component, props, zh, en] of cases) {
-  test(`${typeof Component === 'function' ? Component.name : Component.render.name} ships Chinese and English copy`, () => {
-    const chinese = render(Component, { ...props, locale: 'zh-CN' });
-    const english = render(Component, { ...props, locale: 'en-US' });
+  test(`${typeof Component === 'function' ? Component.name : Component.render.name} follows the shared language`, async () => {
+    await initI18n();
+    const chinese = render(Component, { ...props, locale: 'en-US' });
     assert.ok(chinese.includes(zh), chinese);
-    assert.ok(english.includes(en), english);
     assert.ok(!chinese.includes(en), chinese);
-    const defaultEnglish = render(Component, props);
-    assert.ok(defaultEnglish.includes(en), defaultEnglish);
-    const inherited = renderMarkup(
-      h(OpenVikingProvider, { locale: 'zh-CN' }, h(Component, props)),
-    );
-    assert.ok(inherited.includes(zh), inherited);
-    const overridden = renderMarkup(
+    await getI18n().changeLanguage('en');
+    const english = renderMarkup(
       h(
         OpenVikingProvider,
         { locale: 'zh-CN' },
-        h(Component, { ...props, locale: 'en-US' }),
+        h(Component, { ...props, locale: 'zh-CN' }),
       ),
     );
-    assert.ok(overridden.includes(en), overridden);
+    assert.ok(english.includes(en), english);
   });
 }
 
-test('changing locale updates copy while preserving host overrides', async () => {
+test('changing the shared language updates copy while preserving host overrides', async () => {
+  await initI18n();
   const props = {
     onConnectAgent() {},
     onImportResources() {},
@@ -111,12 +105,13 @@ test('changing locale updates copy while preserving host overrides', async () =>
     h(FileBrowserActionBar, { ...props, locale: 'zh-CN' }),
   );
   assert.equal(view.container.textContent, 'Host agent导入资源');
-  await view.render(h(FileBrowserActionBar, { ...props, locale: 'en-US' }));
+  await act(() => getI18n().changeLanguage('en'));
   assert.equal(view.container.textContent, 'Host agentImport resources');
   await view.unmount();
 });
 
-test('tree directory descriptions and per-key overrides use the selected language', () => {
+test('tree directory descriptions and per-key overrides use the selected language', async () => {
+  await initI18n();
   const props = {
     locale: 'zh-CN',
     rows: [
@@ -145,7 +140,8 @@ test('tree directory descriptions and per-key overrides use the selected languag
   );
 });
 
-test('preview tab copy overrides outer labels while remaining fields follow locale', () => {
+test('preview tab copy overrides outer labels while remaining fields follow the shared language', async () => {
+  await initI18n();
   const html = render(FilePreview, {
     locale: 'zh-CN',
     labels: { fileEmpty: 'Outer empty' },
@@ -153,20 +149,30 @@ test('preview tab copy overrides outer labels while remaining fields follow loca
   });
   assert.match(html, /Tab empty/);
   assert.doesNotMatch(html, /Outer empty|This file is empty/);
-  const loading = render(FilePreview, {
-    locale: 'zh-CN',
-    tabs: [{ ...previewTabs[0], loading: true }],
-  });
-  assert.match(loading, /加载中/);
+  const loadingDelay = 200;
+  const view = await mount(
+    h(FilePreview, {
+      locale: 'zh-CN',
+      tabs: [{ ...previewTabs[0], loading: true }],
+    }),
+  );
+  try {
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, loadingDelay));
+    });
+    assert.match(view.container.textContent, /加载中/);
+  } finally {
+    await view.unmount();
+  }
 });
 
-test('undefined preview tab copy inherits outer or locale defaults, while empty strings remain explicit', () => {
-  for (const [locale, fallback] of [
-    ['zh-CN', '该文件为空'],
-    ['en-US', 'This file is empty'],
+test('undefined preview tab copy inherits outer or language defaults, while empty strings remain explicit', async () => {
+  for (const [language, fallback] of [
+    ['zh', '该文件为空'],
+    ['en', 'This file is empty'],
   ]) {
+    await initI18n(language);
     const props = {
-      locale,
       tabs: [{ ...previewTabs[0], labels: { fileEmpty: undefined } }],
     };
     assert.ok(render(FilePreview, props).includes(fallback));
@@ -184,7 +190,8 @@ test('undefined preview tab copy inherits outer or locale defaults, while empty 
   }
 });
 
-test('ScopeCascade forwards locale to each selector and updates default level names', () => {
+test('ScopeCascade uses the shared language for default level names', async () => {
+  await initI18n();
   const level = {
     getSnapshot: () => ({
       options: [],

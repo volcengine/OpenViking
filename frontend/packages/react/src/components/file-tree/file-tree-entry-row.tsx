@@ -1,3 +1,4 @@
+import { Popover } from '@arco-design/web-react';
 import { type MouseEvent, useRef, useState } from 'react';
 
 import {
@@ -6,7 +7,7 @@ import {
   FileTreeFolderIcon,
 } from './file-tree-icons.js';
 import { FileTreeEntryLabel } from './file-tree-entry-label.js';
-import { Popover } from '../../shared/primitives/popover/index.js';
+
 import { resolveFileTreeInfoCopy } from './file-tree-info-tooltip.js';
 import { FileTreeTooltipContent } from './file-tree-tooltip-surface.js';
 import type { FileTreeRowContext } from './file-tree-row-context.js';
@@ -53,9 +54,16 @@ export function FileTreeRowView({
   const {
     className: extraClassName,
     style: extraStyle,
+    title = row.name,
     ...extraAttributes
   } = extra;
   const trailing = renderRowTrailing?.(row) ?? null;
+  const customTooltip = renderRowTooltip?.(row);
+  const hasTooltip = renderRowTooltip
+    ? customTooltip !== null &&
+      customTooltip !== undefined &&
+      customTooltip !== false
+    : resolveFileTreeInfoCopy(row, ctx.infoLabels) !== null;
 
   const handleClick = (event: MouseEvent<HTMLDivElement>) => {
     // 点展开箭头时不再冒泡触发选中。The chevron handles its own click.
@@ -88,7 +96,7 @@ export function FileTreeRowView({
       aria-selected={row.selectable === false ? undefined : isSelected}
       aria-expanded={canExpand ? isExpanded : undefined}
       aria-disabled={row.disabled || undefined}
-      title={row.name}
+      title={hasTooltip ? undefined : title}
       {...extraAttributes}
       {...{ [FILE_TREE_ROW_ATTRIBUTE]: row.id }}
       className={['ov-file-tree__row', extraClassName]
@@ -192,37 +200,39 @@ export function FileTreeRowView({
     </div>
   );
 
-  // 有没有内容要先算出来，不能靠渲染后的元素判断——JSX 元素永远非空，那样
-  // 守卫会失效，每行都会挂一个空浮层。
-  //
-  // Whether there is content is decided up front rather than from the rendered
-  // element: a JSX element is never null, so that guard would never fire and every
-  // row would carry an empty surface.
-  const custom = renderRowTooltip?.(row);
-  const hasContent = renderRowTooltip
-    ? custom !== null && custom !== undefined && custom !== false
-    : resolveFileTreeInfoCopy(row, ctx.infoLabels) !== null;
-  if (!hasContent) {
+  if (!hasTooltip) {
     return rowNode;
   }
+
+  const tooltipContent = (
+    <FileTreeTooltipContent
+      row={row}
+      infoLabels={ctx.infoLabels}
+      renderRowTooltip={renderRowTooltip}
+    />
+  );
 
   // 悬停延迟、翻面与 portal 都由 Popover 负责：它渲染到 body，因此不会被树的
   // `overflow` 裁掉；方位固定在右侧，与设计稿一致。
   return (
     <Popover
+      escToClose
       className={renderRowTooltip ? undefined : 'ov-file-tree__info-popover'}
-      content={
-        <FileTreeTooltipContent
-          row={row}
-          infoLabels={ctx.infoLabels}
-          renderRowTooltip={renderRowTooltip}
-        />
+      style={
+        renderRowTooltip
+          ? undefined
+          : { maxWidth: 'min(480px, calc(100vw - 16px))' }
       }
-      placement="right"
-      anchorRef={anchorRef}
+      content={tooltipContent}
+      position="right"
       trigger="hover"
-      open={popoverOpen && !trailingHovered}
-      onOpenChange={setPopoverOpen}
+      triggerProps={{
+        showArrow: !renderRowTooltip,
+        // Trigger measures the mounted row, including its sticky anchor.
+        getTargetDOMNode: () => anchorRef.current!,
+      }}
+      popupVisible={popoverOpen && !trailingHovered}
+      onVisibleChange={setPopoverOpen}
     >
       {rowNode}
     </Popover>

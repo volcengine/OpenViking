@@ -4,20 +4,23 @@ import type {
 } from '../../../components/viking-bot/index.js';
 import type { VikingBotInteractionFieldContext } from '../../../components/viking-bot/interaction/field-types.js';
 import { retainInactiveFieldRenderer } from '../../../components/viking-bot/interaction/field-renderer.js';
-import {
-  FieldError,
-  SourceUriHint,
-  TargetPermissionHint,
-} from './field-hints.js';
 import type { Locale } from '../../../shared/locale.js';
 import type { HitlCard } from './types.js';
-import { hitlLabels, type CompileCardType } from './locales.js';
+import { compileCardTitle, hitlLabels } from './locales.js';
+import { FieldError, SourceUriHint } from './field-errors.js';
 import { SourceField, type CompilePickerScope } from './picker-fields.js';
 import { SkillField } from './skill-field.js';
-import { TargetField } from './target-field.js';
+import {
+  TargetField,
+  type BlockedTargetRecommendation,
+} from './target-field.js';
+import { CompileTextField } from './text-field.js';
 import { checkDestination } from './directory-validation.js';
+import { checkCompileSelection } from './selection-validation.js';
 import {
   compileTargetError,
+  findSourceOverlap,
+  formatCompileUriLabel,
   overlapsSource,
   parseCompileUri,
   parseSourceUris,
@@ -31,7 +34,9 @@ function cardFields(
   title: string,
   suggested: readonly string[],
   sources: readonly string[],
+  recommendations: readonly string[],
   userId?: string,
+  blockedRecommendation?: BlockedTargetRecommendation,
 ): VikingBotInteractionFields | undefined {
   const fields = card.options?.fields;
   if (card.options?.createRequest || card.request.kind === 'schedule') {
@@ -54,19 +59,46 @@ function cardFields(
   const render =
     cardType === 'compile_source' && request.kind === 'text' && scope.client
       ? (field: VikingBotInteractionFieldContext<string>) => (
-          <SourceField field={field} scope={scope} suggested={suggested} />
+          <SourceField
+            field={field}
+            scope={scope}
+            suggested={suggested}
+            question={title}
+          />
         )
       : cardType === 'compile_target' && request.kind === 'text'
         ? (field: VikingBotInteractionFieldContext<string>) => (
-            <TargetField field={field} scope={scope} />
+            <TargetField
+              field={field}
+              scope={scope}
+              question={title}
+              recommendations={recommendations}
+              blockedRecommendation={blockedRecommendation}
+            />
           )
         : cardType === 'compile_skill' &&
             request.kind === 'choice' &&
             scope.client
           ? (field: VikingBotInteractionFieldContext<string>) => (
-              <SkillField field={field} scope={scope} request={request} />
+              <SkillField
+                field={field}
+                scope={scope}
+                request={request}
+                question={title}
+              />
             )
-          : undefined;
+          : (cardType === 'compile_name' ||
+                cardType === 'compile_instruction') &&
+              request.kind === 'text'
+            ? (field: VikingBotInteractionFieldContext<string>) => (
+                <CompileTextField
+                  field={field}
+                  question={title}
+                  description={request.description}
+                  multiline={cardType === 'compile_instruction'}
+                />
+              )
+            : undefined;
   return {
     ...fields,
     value: {
@@ -83,9 +115,6 @@ function cardFields(
             description: <SourceUriHint />,
           }
         : {}),
-      ...(cardType === 'compile_target'
-        ? { description: <TargetPermissionHint /> }
-        : {}),
       ...fields?.value,
       validate: async (value, answer, context) => {
         if (required && !value.trim()) {
@@ -100,8 +129,18 @@ function cardFields(
         const singleUri =
           cardType === 'compile_target' || cardType === 'compile_skill';
         const path = singleUri ? parseCompileUri(value) : undefined;
-        if (singleUri && !path) {
-          return <FieldError code="uriInvalid" />;
+        if (singleUri && !path) return <FieldError code="uriInvalid" />;
+        if (
+          scope.client &&
+          (cardType === 'compile_source' || cardType === 'compile_skill')
+        ) {
+          const code = await checkCompileSelection(
+            scope,
+            cardType,
+            value,
+            context.signal,
+          );
+          if (code) return <FieldError code={code} />;
         }
         if (cardType === 'compile_target' && path) {
           const namespaceError = compileTargetError(path);
@@ -139,24 +178,22 @@ function cardFields(
 
 export function presentCard(
   card: HitlCard,
-  locale: Locale,
+  _locale: Locale,
   scope: CompilePickerScope,
   recommendations: readonly string[],
   suggested: readonly string[],
   sources: readonly string[],
   /** `kept`: the value came back from "previous", so it is the user's own and stays. */
-  { userId, kept = false }: { userId?: string; kept?: boolean } = {},
+  {
+    userId,
+    kept = false,
+    output,
+  }: { userId?: string; kept?: boolean; output?: string } = {},
 ): Pick<VikingBotInteractionProps, 'request' | 'fields' | 'className'> {
   if (card.options?.createRequest) {
     return { request: card.request, fields: card.options.fields };
   }
-  const labels = hitlLabels(locale);
-  const title =
-    card.cardType === 'compile_schedule'
-      ? labels.wikiScheduleTitle
-      : card.cardType === 'compile_skill' && scope.client
-        ? labels.wikiSkillPickerTitle
-        : (labels.titles[card.cardType as CompileCardType] ?? card.title);
+  const title = compileCardTitle(card.cardType, card.title, output);
   const request =
     card.request.kind === 'steps'
       ? card.request
@@ -167,36 +204,70 @@ export function presentCard(
     !kept &&
     scope.client
   ) {
-    request.initialValue =
-      request.options.find(
-        ({ value }) => value === card.payload.suggested_value,
-      )?.value ??
-      (request.options.length === 1 ? request.options[0]?.value : undefined);
+    request.initialValue = request.options.find(
+      ({ value }) => value === card.payload.suggested_value,
+    )?.value;
   }
+  if (
+    request.kind === 'text' &&
+    ((scope.client && card.cardType === 'compile_source') ||
+      ['compile_name', 'compile_instruction', 'compile_target'].includes(
+        card.cardType,
+      ))
+  )
+    request.description = undefined;
+  let availableRecommendations = recommendations;
+  let blockedRecommendation: BlockedTargetRecommendation | undefined;
   if (card.cardType === 'compile_target' && request.kind === 'text') {
     // A value the user picked stays when they step back to it, even outside the
-    // recommendations; otherwise the card follows the recommended directory, which
-    // is what changes when the output type does.
+    // recommendations; a fresh card defaults to the first available recommendation.
     const suggested = parseCompileUri(request.initialValue ?? '');
     const validSuggested =
       suggested && !compileTargetError(suggested) ? suggested : undefined;
-    const recommended = recommendations.find((value) => {
+    const validRecommendations = recommendations.filter((value) => {
       const uri = parseCompileUri(value);
       return uri && !compileTargetError(uri);
     });
+    availableRecommendations = validRecommendations.filter(
+      (uri) => !overlapsSource(uri, sources, userId),
+    );
+    // When every recommendation overlaps a source, keep the best hint visible
+    // without treating it as an answer the user can select or submit.
+    if (!availableRecommendations.length) {
+      const uri =
+        !kept && validSuggested && validRecommendations.includes(validSuggested)
+          ? validSuggested
+          : validRecommendations[0];
+      const overlap = uri && findSourceOverlap(uri, sources, userId);
+      if (uri && overlap) {
+        blockedRecommendation = {
+          uri,
+          description: hitlLabels().blockedTargetSuggestion(
+            formatCompileUriLabel(overlap.source),
+            overlap.relation,
+          ),
+        };
+      }
+    }
     request.initialValue = kept
-      ? validSuggested || recommended
-      : validSuggested && recommendations.includes(validSuggested)
-        ? validSuggested
-        : recommended;
-    request.description = undefined;
+      ? validSuggested || availableRecommendations[0]
+      : availableRecommendations[0];
   }
   if (card.cardType === 'compile_source' && request.kind === 'text') {
     request.initialValue = withoutSystemSourceUris(request.initialValue ?? '');
   }
   return {
     request,
-    fields: cardFields(card, scope, title, suggested, sources, userId),
+    fields: cardFields(
+      card,
+      scope,
+      title,
+      suggested,
+      sources,
+      availableRecommendations,
+      userId,
+      blockedRecommendation,
+    ),
     className: `ov-viking-bot__compile-card ov-viking-bot__compile-card--${card.cardType}`,
   };
 }

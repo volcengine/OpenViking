@@ -1,12 +1,13 @@
-import { useToast } from '../../shared/primitives/toast/use-toast.js';
+import { Input, Button } from '@arco-design/web-react';
+import { resolveCompileScheduleWeekday } from '../../client/compile-schedule.js';
+import { useMessage } from '../../shared/feedback/use-message.js';
 import { PreviewLoading, PreviewMutationError } from './preview-query-state.js';
 import { useRef, useState } from 'react';
 import { updateCompileConfig } from './preview-native.js';
 import { PreviewCompilePicker } from './preview-compile-picker.js';
 import type { ContextPickerEntry } from '../../components/context-picker/types.js';
-import { Modal } from '../../shared/primitives/modal/modal.js';
-import { TextArea } from '../../shared/primitives/input/input.js';
-import { Button } from '../../shared/primitives/button/button.js';
+import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
+
 import { usePreviewMutation } from './use-preview-mutation.js';
 import { displayNameFromUri } from '../../shared/directory-tree/rows.js';
 import {
@@ -32,17 +33,20 @@ export function PreviewCompileEdit({
   loadingText: string;
   field: CompileField;
   onCancel: () => void;
-  onSaved: (value: CompileConfig) => void;
+  onSaved: (_value: CompileConfig) => void;
 }) {
   const { text } = props;
-  const [toast, toastHolder] = useToast({ locale: props.locale });
+  const [showMessage, toastHolder, clearMessages] = useMessage();
   const initialSchedule = initial.auto_update ? initial.update_schedule : null;
   const [schedule, setSchedule] = useState<CompileScheduleDraft>({
     mode: initialSchedule?.frequency ?? 'none',
     time: initialSchedule
       ? `${String(initialSchedule.hour).padStart(2, '0')}:${String(initialSchedule.minute).padStart(2, '0')}`
       : '',
-    weekday: initialSchedule?.weekday,
+    weekday:
+      initialSchedule?.frequency === 'weekly'
+        ? resolveCompileScheduleWeekday(initialSchedule.weekday)
+        : undefined,
   });
   const [invalidWeekday, setInvalidWeekday] = useState(false);
   const [instruction, setInstruction] = useState(initial.instruction ?? '');
@@ -56,7 +60,9 @@ export function PreviewCompileEdit({
   const anchor = useRef<HTMLElement>(null);
   const mutation = usePreviewMutation(props.uri, props.requestOptions);
   const save = (items = selection) => {
-    if (!props.canWrite) return;
+    if (!props.canWrite) {
+      return;
+    }
     const next = {
       ...initial,
       ...(field === 'from' ? { from: items.map((item) => item.uri) } : {}),
@@ -69,13 +75,13 @@ export function PreviewCompileEdit({
       ...(field === 'update_schedule' ? compileScheduleFields(schedule) : {}),
     };
     if (!next.from.length || !next.skill.trim()) {
-      toast.warning({
+      showMessage('warning', {
         id: 'compile-validation',
         content: !next.from.length ? text.sourcesRequired : text.skillRequired,
       });
       return;
     }
-    toast.clear();
+    clearMessages();
     void mutation.run(
       (api, options) => updateCompileConfig(api, options, next),
       () => onSaved(next),
@@ -102,7 +108,7 @@ export function PreviewCompileEdit({
       {' '}
       {toastHolder}{' '}
       {field === 'update_schedule' || field === 'instruction' ? (
-        <Modal
+        <ScopedModal
           open
           title={title}
           locale={props.locale}
@@ -126,14 +132,15 @@ export function PreviewCompileEdit({
             }}
           >
             {field === 'instruction' ? (
-              <TextArea
+              <Input.TextArea
+                className="ov-compile-config__instruction"
                 aria-label={text.instruction}
                 data-autofocus
                 value={instruction}
                 rows={4}
                 disabled={mutation.pending}
-                onChange={(event) => {
-                  setInstruction(event.target.value);
+                onChange={(value) => {
+                  setInstruction(value);
                   mutation.reset();
                 }}
               />
@@ -170,7 +177,7 @@ export function PreviewCompileEdit({
               </Button>
             </div>
           </form>
-        </Modal>
+        </ScopedModal>
       ) : (
         <PreviewCompilePicker
           open

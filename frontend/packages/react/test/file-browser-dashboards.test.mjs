@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
+import { OpenVikingProvider as BrowserProvider } from '@openviking/react/client';
+import { FileBrowser } from '@openviking/react/modules/file-browser';
 import { OpenVikingProvider } from './helpers/internal-hooks.mjs';
 import { useFileBrowser } from './helpers/internal-hooks.mjs';
 import {
@@ -13,6 +15,96 @@ import {
 
 const root = 'viking://user/alice/resources';
 const wiki = `${root}/wiki`;
+
+test('Wiki dashboard requires edit or manage access to the shared resource, including direct navigation', async () => {
+  const sharedRoot = 'viking://resources';
+  const target = `${sharedRoot}/team-experiences`;
+  const directLink = `${target}/`;
+  for (const access of ['read', 'write', 'manage']) {
+    const fetch = recordingFetch(({ path, uri }) => {
+      if (path.endsWith('/ls'))
+        return ok(
+          uri === sharedRoot
+            ? [
+                {
+                  uri: target,
+                  isDir: true,
+                  access,
+                  tags: ['compile_target=true'],
+                },
+              ]
+            : [],
+        );
+      if (path.endsWith('/stat')) return ok({ uri, isDir: true, access });
+      if (path.endsWith('/attrs')) {
+        return ok({ uri: target, attrs: { tags: ['compile_target=true'] } });
+      }
+      if (path.endsWith('/configs')) return ok({ configs: [] });
+      return ok('Summary');
+    });
+    const permission = deferred();
+    const checkedUris = [];
+    const ref = { current: null };
+    const view = await mount(
+      h(
+        BrowserProvider,
+        { fetch },
+        h(FileBrowser, {
+          ref,
+          rootUri: sharedRoot,
+          defaultUri: directLink,
+          acl: {
+            wikiDashboardRequiresWrite: (uri) => uri === target,
+            resolvePermission(uri) {
+              checkedUris.push(uri);
+              return permission.promise;
+            },
+          },
+          renderDashboard: () => h('p', null, 'Conflict dashboard content'),
+        }),
+      ),
+    );
+    try {
+      await settle();
+      const allowed = access !== 'read';
+      const hasTab = () =>
+        [...view.container.querySelectorAll('[role="tab"]')].some((tab) =>
+          tab.textContent.includes('Dashboard'),
+        );
+      await act(async () => {
+        await ref.current.openResource(directLink, {
+          view: 'dashboard',
+          reveal: false,
+        });
+      });
+      await settle();
+      assert.ok(checkedUris.length > 0);
+      assert.deepEqual([...new Set(checkedUris)], [target]);
+      assert.equal(hasTab(), false);
+      assert.equal(
+        view.container.textContent.includes('Conflict dashboard content'),
+        false,
+      );
+      await act(async () => {
+        permission.resolve(access);
+      });
+      await settle();
+      assert.equal(hasTab(), allowed);
+      assert.equal(
+        view.container.textContent.includes('Conflict dashboard content'),
+        allowed,
+      );
+      if (!allowed)
+        assert.equal(
+          fetch.calls.some(({ path }) => path.endsWith('/configs')),
+          false,
+        );
+    } finally {
+      await view.unmount();
+    }
+  }
+});
+
 let browser;
 function Probe({ kinds, renderDashboard, currentUri = wiki }) {
   browser = useFileBrowser({

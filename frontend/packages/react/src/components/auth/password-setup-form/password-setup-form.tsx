@@ -20,7 +20,7 @@ function PasswordSetupFormView({
   const track = useTrack();
   const exposure = useExposure('password_setup_form_show');
   const id = useId();
-  const labels = useAuthLabels(locale, overrides);
+  const labels = useAuthLabels(overrides);
   const form = useForm(
     { password: '', confirmation: '' },
     ({ password, confirmation }) => {

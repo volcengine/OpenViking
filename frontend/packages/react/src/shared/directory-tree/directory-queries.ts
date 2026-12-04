@@ -193,8 +193,16 @@ export class DirectoryQueries {
     this.publish();
   };
 
-  refresh = async () => {
+  refresh = async (directoryUri?: string) => {
     if (this.request.signal?.aborted) return;
+    if (directoryUri) {
+      await this.request.queryClient.invalidateQueries({
+        queryKey: this.options(directoryUri).queryKey,
+        exact: true,
+        refetchType: 'all',
+      });
+      return;
+    }
     await Promise.all(
       [...this.observers.values()].map(({ observer }) =>
         observer.refetch({ cancelRefetch: false }),

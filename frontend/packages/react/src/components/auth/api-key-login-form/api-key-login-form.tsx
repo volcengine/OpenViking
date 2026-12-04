@@ -18,7 +18,7 @@ function ApiKeyLoginFormView({
   const track = useTrack();
   const exposure = useExposure('api_key_login_form_show');
   const id = useId();
-  const labels = useAuthLabels(locale, overrides);
+  const labels = useAuthLabels(overrides);
   const form = useForm({ apiKey: '' }, ({ apiKey }) => ({
     apiKey: apiKey.trim() ? undefined : { key: 'required' },
   }));

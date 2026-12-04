@@ -68,7 +68,7 @@ export function useDirectoryTree({
     defaultExpandedUris,
     defaultExpansionSnapshot,
   });
-  const { expanded, isExpanded, edit } = expansion;
+  const { expanded, isExpanded, edit, identifyUri } = expansion;
   const {
     initialLoad,
     initializing,
@@ -125,9 +125,17 @@ export function useDirectoryTree({
       },
       retry: async (uri: string) =>
         activeSession.current ? retryDirectory(uri) : retryScope(),
-      refresh: async () => {
+      refresh: async (directoryUri?: string) => {
         const current = activeSession.current;
         if (!current) return retryScope();
+        if (directoryUri) {
+          const canonical = identifyUri(directoryUri);
+          const observed = Object.keys(current.dirs.current).find(
+            (uri) => identifyUri(uri) === canonical,
+          );
+          await current.refresh(observed ?? directoryUri);
+          return;
+        }
         await current.refresh();
         if (activeSession.current === current) retryExpansion();
       },
@@ -137,6 +145,7 @@ export function useDirectoryTree({
       rootUri,
       isExpanded,
       edit,
+      identifyUri,
       fetchPage,
       retryScope,
       retryDirectory,

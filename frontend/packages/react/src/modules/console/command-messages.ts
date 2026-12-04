@@ -19,8 +19,8 @@ export type ConsoleRecord = CommandConsoleRecord & {
   telemetry?: Record<string, unknown>;
 };
 
-export function formatConsoleMessage(message: ConsoleMessage, locale: Locale) {
-  const format = resolveConsoleLocale(locale).messages[message.code];
+export function formatConsoleMessage(message: ConsoleMessage, _locale: Locale) {
+  const format = resolveConsoleLocale().messages[message.code];
   const text = format(message.value ?? '');
   return message.usage ? `${text}\n${message.usage}` : text;
 }

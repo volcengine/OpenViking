@@ -1,3 +1,4 @@
+import { installArcoDom } from './arco-dom.mjs';
 import { after } from 'node:test';
 import { JSDOM } from 'jsdom';
 
@@ -7,6 +8,7 @@ if (typeof document === 'undefined') {
     pretendToBeVisual: true,
     url: 'http://localhost/',
   });
+  installArcoDom(dom.window);
   globalThis.window = dom.window;
   globalThis.document = dom.window.document;
   for (const name of [

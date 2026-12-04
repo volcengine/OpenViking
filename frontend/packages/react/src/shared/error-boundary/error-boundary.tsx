@@ -1,3 +1,5 @@
+import { getBuiltInLabels } from './built-in-labels.js';
+import { Button } from '@arco-design/web-react';
 import { useMonitoringFlow } from '../monitoring/flow-context.js';
 import type {
   ComponentName,
@@ -9,11 +11,10 @@ import { Component, createContext, useContext } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 
 import type { Locale } from '../locale.js';
-import { Button } from '../primitives/button/button.js';
-import { Empty } from '../primitives/empty/empty.js';
-import { useLocale } from '../locale-context.js';
-import { enUS } from './locales/en-US.js';
-import { zhCN } from './locales/zh-CN.js';
+
+import { IllustratedEmpty } from '../empty-state/illustrated-empty.js';
+
+import { useI18nRevision } from '../locale-context.js';
 import type { ErrorFallback } from './types.js';
 
 interface ErrorBoundaryProps {
@@ -89,8 +90,8 @@ export function ErrorBoundary({
   const inheritedFallback = useContext(FallbackContext);
   const resolvedFallback =
     fallback === undefined ? inheritedFallback : fallback;
-  const locale = useLocale(localeProp);
-  const labels = locale === 'zh-CN' ? zhCN : enUS;
+  useI18nRevision();
+  const labels = getBuiltInLabels();
   return (
     <FallbackContext.Provider value={resolvedFallback}>
       <RenderBoundary
@@ -108,7 +109,7 @@ export function ErrorBoundary({
         fallback={
           resolvedFallback === undefined
             ? (reset) => (
-                <Empty
+                <IllustratedEmpty
                   size="compact"
                   illustration="crash"
                   role="alert"

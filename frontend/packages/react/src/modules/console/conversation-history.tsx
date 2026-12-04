@@ -1,16 +1,15 @@
+import { getFeedbackCopy } from './feedback-copy.js';
+import { Button } from '@arco-design/web-react';
 import type { Locale } from '../../shared/locale.js';
-import { Button } from '../../shared/primitives/button/button.js';
+
 import { VikingBotMessageListLoading } from '../../components/viking-bot/viking-bot-message-list.js';
 import type { VikingBotChatResult } from './chat/types.js';
-import feedbackEn from './locales/feedback.en-US.js';
-import feedbackZh from './locales/feedback.zh-CN.js';
 
 export function renderConversationHistory(
   chat: VikingBotChatResult,
   switching: boolean,
-  locale: Locale,
 ) {
-  const copy = locale === 'zh-CN' ? feedbackZh : feedbackEn;
+  const copy = getFeedbackCopy();
   if (switching || (chat.status === 'loading' && !chat.messages.length)) {
     return <VikingBotMessageListLoading label={copy.historyLoading} />;
   }

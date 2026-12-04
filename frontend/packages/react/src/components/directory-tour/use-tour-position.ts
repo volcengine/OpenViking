@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { hasBlockingModal } from './modal-priority.js';
 
 type Edges = Pick<DOMRectReadOnly, 'left' | 'right' | 'top' | 'bottom'>;
 
@@ -59,6 +60,7 @@ interface Position {
   maxWidth: number;
   maxHeight: number;
   layoutHeight: number;
+  blocked: boolean;
 }
 
 export function useTourPosition(
@@ -66,6 +68,7 @@ export function useTourPosition(
   surface: HTMLDivElement | null,
   placement: 'right' | 'left',
   elements: readonly HTMLElement[],
+  alignToTargetTop = false,
 ) {
   const [position, setPosition] = useState<Position>();
   // Subscribe to external browser layout, scroll and DOM removal after both
@@ -74,8 +77,25 @@ export function useTourPosition(
   useEffect(() => {
     if (!surface) return;
     const frameElement = surface.parentElement;
-    frameElement?.showPopover?.();
+    let presented = false;
     const update = () => {
+      if (hasBlockingModal(surface.ownerDocument)) {
+        if (presented) {
+          frameElement?.hidePopover?.();
+          presented = false;
+        }
+        // Hide synchronously, including browsers without the Popover API.
+        if (frameElement && frameElement.style.visibility !== 'hidden')
+          frameElement.style.visibility = 'hidden';
+        setPosition((old) =>
+          old && !old.blocked ? { ...old, blocked: true } : old,
+        );
+        return;
+      }
+      if (!presented) {
+        frameElement?.showPopover?.();
+        presented = true;
+      }
       const a = anchor?.getBoundingClientRect();
       const bounds = elements
         .filter((node) => node.isConnected)
@@ -123,7 +143,7 @@ export function useTourPosition(
             fitsRight && (placement === 'right' || !fitsLeft)
               ? right
               : leftSide;
-          top = reference.top - 16;
+          top = alignToTargetTop ? highlight.top : reference.top - 16;
         } else {
           // On narrow screens, keep the visible highlight clear when possible.
           const row = highlight;
@@ -159,6 +179,7 @@ export function useTourPosition(
           : 0,
         visible,
         missing,
+        blocked: false,
       };
       setPosition((old) =>
         old &&
@@ -183,7 +204,19 @@ export function useTourPosition(
       resize.observe(node);
     for (const element of elements) resize.observe(element);
     const mutation = new MutationObserver(update);
-    mutation.observe(document.body, { childList: true, subtree: true });
+    mutation.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [
+        'class',
+        'style',
+        'hidden',
+        'open',
+        'role',
+        'aria-modal',
+      ],
+    });
     window.addEventListener('scroll', update, true);
     window.addEventListener('resize', update);
     window.visualViewport?.addEventListener('resize', update);
@@ -196,8 +229,8 @@ export function useTourPosition(
       window.removeEventListener('resize', update);
       window.visualViewport?.removeEventListener('resize', update);
       window.visualViewport?.removeEventListener('scroll', update);
-      if (frameElement?.isConnected) frameElement.hidePopover?.();
+      if (presented && frameElement?.isConnected) frameElement.hidePopover?.();
     };
-  }, [anchor, surface, placement, elements]);
+  }, [anchor, surface, placement, elements, alignToTargetTop]);
   return position;
 }

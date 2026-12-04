@@ -14,6 +14,7 @@ import {
   writes,
 } from './helpers/acl-dom.mjs';
 import { deferred } from './helpers/module-dom.mjs';
+import { toastContent } from './helpers/feedback-dom.mjs';
 
 test('equivalent request options preserve confirmation and requests during locale changes', async () => {
   const fetch = fixture();
@@ -79,10 +80,7 @@ test('equivalent request options do not cancel a pending save or lose its succes
     );
     await settle();
     assert.equal(notifications, 1);
-    assert.equal(
-      document.querySelector('.ov-toast--success .ov-toast__body')?.textContent,
-      '权限已保存',
-    );
+    assert.equal(toastContent()?.textContent, '权限已保存');
     assert.doesNotMatch(
       document.querySelector('.ov-file-browser-acl [role="status"]')
         .textContent,
@@ -92,10 +90,7 @@ test('equivalent request options do not cancel a pending save or lose its succes
       document.querySelector('[aria-label="关闭权限管理"]').click(),
     );
     await settle();
-    assert.match(
-      document.querySelector('.ov-toast--success').textContent,
-      /权限已保存/,
-    );
+    assert.match(toastContent()?.textContent, /权限已保存/);
   } finally {
     await view.unmount();
   }
@@ -147,7 +142,7 @@ test('a failed ACL save does not announce success', async () => {
     await open();
     await level('group:research', 'Can edit');
     assert.equal(writes(fetch).length, 1);
-    assert.equal(document.querySelector('.ov-toast--success'), null);
+    assert.equal(document.querySelector('.arco-message-success'), null);
     assert.doesNotMatch(
       document.querySelector('.ov-file-browser-acl').textContent,
       /Permissions saved/,
@@ -166,10 +161,7 @@ test('the ACL success toast respects host-provided copy', async () => {
   try {
     await open();
     await level('group:research', 'Can edit');
-    assert.equal(
-      document.querySelector('.ov-toast--success .ov-toast__body')?.textContent,
-      'Custom permissions saved',
-    );
+    assert.equal(toastContent()?.textContent, 'Custom permissions saved');
   } finally {
     await view.unmount();
   }

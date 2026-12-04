@@ -1,6 +1,7 @@
 import { notificationError } from './helpers/feedback-dom.mjs';
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
+import { getI18n, initI18n } from '@openviking/react/i18n';
 import {
   act,
   button,
@@ -17,6 +18,8 @@ import {
   writes,
   failure,
 } from './helpers/acl-dom.mjs';
+
+beforeEach(() => initI18n('en'));
 
 test('effective grant sources follow permission levels when direct and inherited grants overlap', async () => {
   const report = {
@@ -82,7 +85,7 @@ test('an increase retains inheritance; a decrease requires confirmation and lang
     assert.equal(document.activeElement.textContent, 'Cancel');
     assert.equal(writes(fetch).length, 1);
     const gets = fetch.countOf('/api/v1/acl');
-    await view.render(tree(fetch, { locale: 'zh-CN' }));
+    await act(() => getI18n().changeLanguage('zh'));
     assert.match(document.body.textContent, /停止继承上级权限/);
     assert.equal(fetch.countOf('/api/v1/acl'), gets);
     await click(button('取消'));
@@ -116,9 +119,9 @@ test('restore clears direct grants using PUT when the gateway blocks DELETE', as
     await click(button('Restore inheritance'));
     assert.match(
       document.querySelector('.ov-file-browser-acl__confirmation').textContent,
-      /user:bob/,
+      /bob.*Direct grant.*Can edit.*Remove permission/,
     );
-    await click(button('Confirm'));
+    await click(button('Restore inheritance'));
     assert.equal(writes(fetch)[0].init.method, 'PUT');
     assert.deepEqual(writes(fetch)[0].body, {
       uri: URI,

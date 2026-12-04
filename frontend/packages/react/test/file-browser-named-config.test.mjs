@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
+import { initI18n } from '@openviking/react/i18n';
 import {
   act,
   fixture,
@@ -12,6 +13,8 @@ import {
   button,
   ok,
 } from './helpers/preview-native-dom.mjs';
+
+beforeEach(() => initI18n('en'));
 
 const config = (name) => ({
   compile_name: name,
@@ -100,6 +103,42 @@ test('named configuration tabs select the first item, query by name and preserve
         { compile_name: 'beta' },
         { compile_name: 'alpha' },
       ],
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('Skill editing policy follows the selected configuration and preserves its Skill on other edits', async () => {
+  const team = {
+    ...config('team'),
+    skill: 'viking://system/compile/global/team-compile/SKILL.md',
+  };
+  const fetch = backend([team, config('personal')]);
+  const view = await mount(
+    tree(fetch, target, {
+      canEditCompileSkill: (skill) => skill !== team.skill,
+    }),
+  );
+  const skillButton = () =>
+    workflow().querySelector('button[aria-label="Compilation Skill"]');
+  try {
+    await openAction('Compile configuration');
+    assert.equal(skillButton(), null);
+    assert.ok(workflow().textContent.includes(team.skill));
+
+    await click(workflow().querySelector('[aria-label="Update schedule"]'));
+    await click(button('Save'));
+    const saved = fetch.calls.find((call) =>
+      call.path.endsWith('/compile/config/update'),
+    );
+    assert.deepEqual(saved.body, team);
+
+    await select('personal');
+    await click(skillButton());
+    assert.equal(
+      document.querySelector('.ov-context-picker__title')?.textContent,
+      'Select compilation Skill',
     );
   } finally {
     await view.unmount();

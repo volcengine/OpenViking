@@ -1,3 +1,4 @@
+import { Popover } from '@arco-design/web-react';
 import {
   cloneElement,
   useEffect,
@@ -9,10 +10,11 @@ import {
   type MouseEvent,
   type ReactElement,
 } from 'react';
-import { Popover } from '../primitives/popover/popover.js';
+
 import { useCopyFeedbackLayout } from './use-copy-feedback-layout.js';
 
-const layerSelector = '.ov-modal, [data-ov-popover-layer]';
+const layerSelector =
+  '.arco-modal, .arco-drawer, .arco-popover, [data-ov-popover-layer]';
 
 export function CopyFeedbackPopover({
   children,
@@ -26,12 +28,20 @@ export function CopyFeedbackPopover({
   disabled?: boolean;
 }) {
   const hasFeedback = feedback !== undefined;
-  const anchor = useRef<HTMLElement | null>(null);
   const statusRef = useRef<HTMLSpanElement>(null);
-  const contentRef = useCopyFeedbackLayout(anchor);
+  const contentRef = useCopyFeedbackLayout();
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const [hoverOpen, setHoverOpen] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const [previousFeedback, setPreviousFeedback] = useState(feedback);
+  if (previousFeedback !== feedback) {
+    setPreviousFeedback(feedback);
+    setDismissed(feedback === undefined);
+    if (feedback === undefined) {
+      setHoverOpen(false);
+      setKeyboardFocus(false);
+    }
+  }
   const popupVisible =
     !disabled && !dismissed && (hasFeedback || keyboardFocus || hoverOpen);
   // Escape cancels the hint before the owning dialog. Capture it at the layer
@@ -64,15 +74,13 @@ export function CopyFeedbackPopover({
         {feedback}
       </span>
       <Popover
-        placement="top"
-        role={hasFeedback ? undefined : 'tooltip'}
-        ariaHidden={hasFeedback}
-        portalWithinModal
-        open={
-          dismissed ? false : hasFeedback || keyboardFocus ? true : undefined
-        }
+        escToClose
+        trigger="hover"
+        triggerProps={{ mouseLeaveToClose: !hasFeedback }}
+        position="top"
+        popupVisible={popupVisible}
         disabled={disabled}
-        onOpenChange={setHoverOpen}
+        onVisibleChange={setHoverOpen}
         className={`ov-path-copy-popover ${hasFeedback ? 'ov-path-copy-feedback' : 'ov-path-copy-hint'}`}
         content={
           <span ref={contentRef} className="ov-path-copy-popover__text">
@@ -82,12 +90,10 @@ export function CopyFeedbackPopover({
       >
         {cloneElement(children, {
           onMouseEnter: (event: MouseEvent<HTMLElement>) => {
-            anchor.current = event.currentTarget;
             setDismissed(false);
             children.props.onMouseEnter?.(event);
           },
           onFocus: (event: FocusEvent<HTMLElement>) => {
-            anchor.current = event.currentTarget;
             setDismissed(false);
             setKeyboardFocus(event.currentTarget.matches(':focus-visible'));
             children.props.onFocus?.(event);
@@ -105,7 +111,6 @@ export function CopyFeedbackPopover({
             children.props.onKeyDown?.(event);
           },
           onClick: (event: MouseEvent<HTMLElement>) => {
-            anchor.current = event.currentTarget;
             setDismissed(false);
             children.props.onClick?.(event);
           },

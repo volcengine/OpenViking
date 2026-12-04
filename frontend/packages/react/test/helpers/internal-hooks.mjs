@@ -1,5 +1,17 @@
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
+import {
+  Button,
+  Input,
+  Modal,
+  Notification,
+  Message,
+} from '@arco-design/web-react';
+
+export { Button, Input, Modal };
+export const TextArea = Input.TextArea;
+export const useNotification = Notification.useNotification;
+export const useToast = Message.useMessage;
 
 const output = process.env.OV_UI_TEST_HOOKS;
 if (!output) throw new Error('Run private Hook tests with npm test.');
@@ -21,20 +33,5 @@ const experience = await import(
 );
 export const ExperienceDashboardPane = experience.ExperienceDashboardPane;
 
-const button = await import(pathToFileURL(join(output, 'button.js')));
-export const Button = button.Button;
-const input = await import(pathToFileURL(join(output, 'input.js')));
-export const Input = input.Input;
-export const TextArea = input.TextArea;
-const modal = await import(pathToFileURL(join(output, 'modal.js')));
-export const Modal = modal.Modal;
 const entries = await import(pathToFileURL(join(output, 'browser-entries.js')));
 export const FileBrowserActionBar = entries.FileBrowserActionBar;
-
-const notification = await import(
-  pathToFileURL(join(output, 'notification.js'))
-);
-export const useNotification = notification.useNotification;
-
-const toast = await import(pathToFileURL(join(output, 'toast.js')));
-export const useToast = toast.useToast;

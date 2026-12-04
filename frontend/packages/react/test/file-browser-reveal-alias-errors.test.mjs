@@ -186,3 +186,51 @@ for (const mode of ['tree selection', 'caller timeout']) {
     }
   });
 }
+
+for (const mode of ['tree selection', 'caller timeout']) {
+  test(`${mode} settles navigation while host identity is still pending`, async () => {
+    const controller = new AbortController();
+    const identity = Promise.withResolvers();
+    let blockIdentity = false;
+    let waitingForIdentity = false;
+    const { view, handle } = await browser(home, {
+      accountId: () => {
+        if (!blockIdentity) return 'demo';
+        waitingForIdentity = true;
+        return identity.promise;
+      },
+      signal: controller.signal,
+    });
+    try {
+      blockIdentity = true;
+      let pending;
+      await act(async () => {
+        pending = capture(handle, 'viking://user/default/resources/other.png');
+      });
+      assert.equal(waitingForIdentity, true);
+      const timeout = new DOMException('Navigation timed out', 'TimeoutError');
+      const row = view.container.querySelector(
+        `[data-file-tree-row-id="${alias}"]`,
+      );
+      await act(async () => {
+        if (mode === 'caller timeout') {
+          controller.abort(timeout);
+        } else {
+          assert.ok(row);
+          row.click();
+        }
+      });
+      const result = await Promise.race([pending, delay(250)]);
+      assert.ok(result, 'navigation did not settle before identity resolved');
+      if (mode === 'caller timeout') {
+        assert.equal(result.error, timeout);
+      } else {
+        assert.equal(row.getAttribute('aria-selected'), 'true');
+        assert.equal(result.result, false);
+      }
+    } finally {
+      identity.resolve('demo');
+      await view.unmount();
+    }
+  });
+}

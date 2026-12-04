@@ -1,4 +1,4 @@
-import { Button, Select, SelectOption } from '#demo-controls';
+import { Button, Select } from '@arco-design/web-react';
 
 import { useCallback, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
@@ -29,8 +29,8 @@ export default function DirectoryTourSizing() {
     <div className="ov-directory-tour-sizing">
       <Select
         aria-label={zh ? '尺寸约束' : 'Size constraints'}
-        value={[preset]}
-        onChange={([value]) => {
+        value={preset}
+        onChange={(value) => {
           if (value !== undefined) setPreset(value);
         }}
       >
@@ -39,9 +39,9 @@ export default function DirectoryTourSizing() {
           'class',
           ...Object.keys(limits).filter((name) => name !== 'percentage'),
         ].map((name) => (
-          <SelectOption key={name} value={name}>
+          <Select.Option key={name} value={name}>
             {name}
-          </SelectOption>
+          </Select.Option>
         ))}
       </Select>
       <Button ref={anchor} htmlType="button" onClick={() => setOpen(true)}>

@@ -1,5 +1,5 @@
+import { Checkbox, Button, Select } from '@arco-design/web-react';
 import { useMemo, useRef, useState } from 'react';
-import { Checkbox, Button, Select, SelectOption } from '#demo-controls';
 
 import { offlineFetch } from '#file-browser-basic-data';
 import type {
@@ -152,17 +152,17 @@ export function usePreviewControls(locale: 'zh-CN' | 'en-US') {
         <label>
           {text.actions}{' '}
           <Select
-            value={[mode]}
-            onChange={([value]) => {
+            value={mode}
+            onChange={(value) => {
               if (value !== undefined) setMode(value);
             }}
           >
             {(
               ['default', 'append', 'custom', 'hidden', 'limited'] as const
             ).map((value) => (
-              <SelectOption key={value} value={value}>
+              <Select.Option key={value} value={value}>
                 {text[value]}
-              </SelectOption>
+              </Select.Option>
             ))}
           </Select>
         </label>{' '}

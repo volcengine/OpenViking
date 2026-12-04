@@ -25,5 +25,18 @@ export function useHitlActions(
     canAct() &&
     current.current === confirmationState &&
     !confirmationState.validating;
-  return { canAct, canConfirm, confirmationState, current };
+  const confirm = async (
+    validate: () => Promise<void>,
+    deliver: () => Promise<unknown>,
+  ) => {
+    if (!canConfirm()) return;
+    confirmationState.validating = true;
+    try {
+      await validate();
+    } finally {
+      confirmationState.validating = false;
+    }
+    if (canConfirm()) await deliver();
+  };
+  return { canAct, canConfirm, confirm, current };
 }

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { act, createElement as h } from 'react';
-import {
-  OpenVikingProvider,
-  WikiDashboardPane,
-} from './helpers/internal-hooks.mjs';
 import { mount, ok, recordingFetch } from './helpers/module-dom.mjs';
+
+const loadHook = (name) =>
+  import(pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, `${name}.js`)));
+const { OpenVikingProvider } = await loadHook('provider');
+const { WikiDashboardPane } = await loadHook('wiki-pane');
 
 test('Wiki module binds operation URIs and resets local filters when the document changes', async () => {
   const record = {
@@ -66,7 +69,7 @@ test('Wiki module binds operation URIs and resets local filters when the documen
   await view.unmount();
 });
 
-test('File Wiki dashboard displays native version and conflict metadata and filters pending records', async () => {
+test('File Wiki dashboard shows conflict metadata without a version after switching files', async () => {
   const uri = 'viking://resources/team-experiences/approvals.md';
   const pending = {
     match_text: 'Two approvals.',
@@ -98,7 +101,9 @@ test('File Wiki dashboard displays native version and conflict metadata and filt
     if (path.endsWith('/snapshot/versions'))
       return ok({
         versions: [
-          resource === uri ? { version_number: 4 } : { oid: snapshot },
+          resource === uri
+            ? { version_number: 4 }
+            : { oid: snapshot, version_number: 4 },
         ],
       });
     return ok(
@@ -113,22 +118,33 @@ test('File Wiki dashboard displays native version and conflict metadata and filt
     );
   const view = await mount(render(uri));
   try {
-    assert.match(view.container.textContent, /当前版本V4/);
+    assert.doesNotMatch(view.container.textContent, /当前版本|V4/);
     assert.match(view.container.textContent, /事实冲突/);
     assert.match(view.container.textContent, /观点冲突/);
-    assert.match(view.container.textContent, /冲突处理方: reviewer/);
-    const pendingButton = [
-      ...view.container.querySelectorAll('button[aria-pressed]'),
-    ].find((button) => button.textContent === '待确认');
-    assert.ok(pendingButton);
-    await act(async () => pendingButton.click());
-    assert.equal(pendingButton.getAttribute('aria-pressed'), 'true');
-    assert.match(view.container.textContent, /Approval count differs/);
-    assert.doesNotMatch(view.container.textContent, /Review order differs/);
-    assert.equal(fetch.countOf('/api/v1/snapshot/versions'), 1);
+    assert.match(view.container.textContent, /reviewer 修复/);
+    assert.equal(
+      view.container.querySelector('.ov-user-avatar')?.textContent,
+      'Re',
+    );
+    const status = view.container.querySelector(
+      '.ov-wiki-dashboard__status-filter',
+    );
+    assert.ok(status);
+    await act(async () => status.click());
+    const option = [...document.querySelectorAll('[role="option"]')].find(
+      (node) => node.textContent === '已修复',
+    );
+    assert.ok(option);
+    await act(async () => option.click());
+    assert.match(view.container.textContent, /Review order differs/);
+    assert.doesNotMatch(view.container.textContent, /Approval count differs/);
+    assert.equal(fetch.countOf('/api/v1/snapshot/versions'), 0);
     await view.render(render(uri.replace('approvals.md', 'review.md')));
-    assert.match(view.container.textContent, /当前版本c285195f/);
-    assert.ok(view.container.querySelector(`[title="${snapshot}"]`));
+    assert.match(view.container.textContent, /Approval count differs/);
+    assert.doesNotMatch(view.container.textContent, /当前版本|V4/);
+    assert.ok(!view.container.textContent.includes(snapshot.slice(0, 8)));
+    assert.equal(view.container.querySelector(`[title="${snapshot}"]`), null);
+    assert.equal(fetch.countOf('/api/v1/snapshot/versions'), 0);
   } finally {
     await view.unmount();
   }

@@ -19,7 +19,7 @@ import '@openviking/react/components/wiki-dashboard/style.css';
 
 ### Basic usage
 
-Switch between the directory, file and no-conflict samples. Click a conflict title to expand its reason, times, fix plan and basis; the severity filter supports arrow keys, Home/End and Escape.
+Switch between the directory, file and no-conflict samples. Hover a conflict row to highlight it and replace the Pending label with an expand icon without shifting the layout. Click the row to expand its reason, times, fix plan and basis, separated from the header by a divider. File views combine severity and conflict status filters, with All, Pending and Fixed status options.
 
 ```tsx file="../../_demos/wiki-dashboard-basic.tsx" preview
 
@@ -39,29 +39,30 @@ When host content fails to render, the component shows the default fallback: an 
 
 ### WikiDashboard
 
-| Property         | Description                                                                                                                    | Type                                                                                                                               | Default                        |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| kind             | View mode, known even while data is loading                                                                                    | `'directory' \| 'file'`                                                                                                            | Required                       |
-| data             | Display data matching `kind`; loading or error states are shown when omitted                                                   | `WikiDirectoryData` (directory), `WikiFileData` (file)                                                                             | -                              |
-| loading          | Shows the loading state when the list is empty                                                                                 | `boolean`                                                                                                                          | `false`                        |
-| error            | Shows the error state when the list is empty                                                                                   | `Error \| null`                                                                                                                    | -                              |
-| onRetry          | Called when Retry is clicked; the component sends no requests itself                                                           | `() => void`                                                                                                                       | -                              |
-| onOpenUri        | Directory view calls with the selected file URI. File view calls when its open-file icon is clicked.                           | `(uri: string) => void` (directory), `() => void` (file)                                                                           | -                              |
-| onOpenDashboard  | Directory view: called to open that file's dashboard; falls back to `onOpenUri` when omitted                                   | `(uri: string) => void`                                                                                                            | -                              |
-| onEditConflict   | File view edit callback for pending conflicts. Pass null to show a disabled edit icon, or omit to retain the open-file action. | `((conflict: WikiConflict) => void) \| null`                                                                                       | -                              |
-| defineActions    | Defines extra action buttons for each row                                                                                      | `(uri: string) => readonly WikiDashboardAction[]` (directory), `(conflict: WikiConflict) => readonly WikiDashboardAction[]` (file) | -                              |
-| slots            | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display)                     | `{ errorFallback?: ReactNode \| ((reset: () => void) => ReactNode) }`                                                              | -                              |
-| labels           | Overrides interface text                                                                                                       | `Partial<WikiDashboardLabels>`                                                                                                     | -                              |
-| locale           | Interface language, see [Internationalization](../guide/i18n)                                                                  | `'zh-CN' \| 'en-US'`                                                                                                               | Inherited, otherwise `'en-US'` |
-| className, style | Appearance and layout; other HTML attributes are passed to the root element                                                    | HTML attributes                                                                                                                    | -                              |
+| Property         | Description                                                                                                                             | Type                                                                                                                               | Default                              |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| kind             | View mode, known even while data is loading                                                                                             | `'directory' \| 'file'`                                                                                                            | Required                             |
+| data             | Display data matching `kind`; loading or error states are shown when omitted                                                            | `WikiDirectoryData` (directory), `WikiFileData` (file)                                                                             | -                                    |
+| loading          | Shows the loading state when the list is empty                                                                                          | `boolean`                                                                                                                          | `false`                              |
+| error            | Shows the error state when the list is empty                                                                                            | `Error \| null`                                                                                                                    | -                                    |
+| onRetry          | Called when Retry is clicked; the component sends no requests itself                                                                    | `() => void`                                                                                                                       | -                                    |
+| onOpenUri        | Directory view calls with the selected file URI. File view calls when its open-file icon is clicked.                                    | `(uri: string) => void` (directory), `() => void` (file)                                                                           | -                                    |
+| onOpenDashboard  | Directory view: called to open that file's dashboard; falls back to `onOpenUri` when omitted                                            | `(uri: string) => void`                                                                                                            | -                                    |
+| onEditConflict   | File view edit callback for pending conflicts. Pass null to show a disabled edit icon, or omit to retain the open-file action.          | `((conflict: WikiConflict) => void) \| null`                                                                                       | -                                    |
+| defineActions    | Defines extra action buttons for each row                                                                                               | `(uri: string) => readonly WikiDashboardAction[]` (directory), `(conflict: WikiConflict) => readonly WikiDashboardAction[]` (file) | -                                    |
+| slots            | Replaces expanded conflict details or rendering-error content. See [error display slots](../guide/getting-started#custom-error-display) | `{ errorFallback?: ReactNode \| ((reset: () => void) => ReactNode), conflictDetails?: (conflict: WikiConflict) => ReactNode }`     | -                                    |
+| labels           | Overrides interface text                                                                                                                | `Partial<WikiDashboardLabels>`                                                                                                     | -                                    |
+| locale           | Formatting and layout only; copy follows [i18next](../guide/i18n)                                                                       | `'zh-CN' \| 'en-US'`                                                                                                               | Inherited, otherwise follows i18next |
+| className, style | Appearance and layout; other HTML attributes are passed to the root element                                                             | HTML attributes                                                                                                                    | -                                    |
 
 ### WikiDirectoryData
 
-| Property          | Description                                                                             | Type                | Default  |
-| ----------------- | --------------------------------------------------------------------------------------- | ------------------- | -------- |
-| files             | URIs of the files that have conflicts                                                   | `readonly string[]` | Required |
-| conflictFileCount | Number of conflicting files                                                             | `number`            | -        |
-| limited           | Whether the file list is truncated; when `true`, the count shows `+` and a limit notice | `boolean`           | -        |
+| Property          | Description                                                                             | Type                                             | Default  |
+| ----------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------ | -------- |
+| files             | URIs of the files that have conflicts                                                   | `readonly string[]`                              | Required |
+| fileStates        | States keyed by file URI; omitted entries show "Has conflicts"                          | `Readonly<Record<string, 'unfixed' \| 'fixed'>>` | -        |
+| conflictFileCount | Number of conflicting files                                                             | `number`                                         | -        |
+| limited           | Whether the file list is truncated; when `true`, the count shows `+` and a limit notice | `boolean`                                        | -        |
 
 ### WikiFileData
 
@@ -99,32 +100,38 @@ When host content fails to render, the component shows the default fallback: an 
 
 ### WikiDashboardLabels
 
-| Property      | Description                                               | Type                        | Default                               |
-| ------------- | --------------------------------------------------------- | --------------------------- | ------------------------------------- |
-| title         | Accessible name of the dashboard region                   | `string`                    | `Wiki dashboard`                      |
-| conflicts     | Title of the conflict list                                | `string`                    | `All conflicts`                       |
-| pending       | Label of the unfixed-conflict count in the file view      | `string`                    | `Pending conflicts`                   |
-| conflictFiles | Label of the conflicting-file count in the directory view | `string`                    | `Conflicting files`                   |
-| pendingLabel  | Status tag of an unfixed conflict                         | `string`                    | `Pending`                             |
-| fixed         | Status tag of a fixed conflict                            | `string`                    | `Fixed`                               |
-| severity      | Title of the severity filter                              | `string`                    | `Severity`                            |
-| all           | The "All" filter option                                   | `string`                    | `All`                                 |
-| high          | Name of the high severity                                 | `string`                    | `High`                                |
-| medium        | Name of the medium severity                               | `string`                    | `Medium`                              |
-| low           | Name of the low severity                                  | `string`                    | `Low`                                 |
-| reason        | Title of the reason in the expanded details               | `string`                    | `Reason`                              |
-| solution      | Title of the fix plan                                     | `string`                    | `Solution`                            |
-| occurred      | Title of the detection time                               | `string`                    | `Detected`                            |
-| fixedAt       | Title of the fix time                                     | `string`                    | `Resolved`                            |
-| evidence      | Title of the fix basis                                    | `string`                    | `Resolution basis`                    |
-| empty         | Message when no conflict matches the filter               | `string`                    | `No matching conflicts`               |
-| loading       | Loading message                                           | `string`                    | `Loading…`                            |
-| failed        | Error message                                             | `string`                    | `Could not load conflicts`            |
-| retry         | Retry button                                              | `string`                    | `Retry`                               |
-| limited       | Notice when the directory file list is truncated          | `string`                    | `Showing up to 100 conflicting files` |
-| file          | Not used in the current version                           | `string`                    | `File`                                |
-| open          | Accessible name and tooltip for the open-file icon        | `string`                    | `Open file`                           |
-| editConflict  | Accessible name and tooltip for the conflict edit icon    | `(title: string) => string` | `Edit conflict: {title}`              |
+| Property             | Description                                               | Type                        | Default                                                                                                                                          |
+| -------------------- | --------------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| title                | Accessible name of the dashboard region                   | `string`                    | `Wiki dashboard`                                                                                                                                 |
+| conflicts            | Title of the conflict list                                | `string`                    | `All conflicts`                                                                                                                                  |
+| allConflictFiles     | Title of the directory file list                          | `string`                    | `All conflicting files`                                                                                                                          |
+| hasConflict          | Status of an unfixed file                                 | `string`                    | `Has conflicts`                                                                                                                                  |
+| pending              | Label of the unfixed-conflict count in the file view      | `string`                    | `Pending conflicts`                                                                                                                              |
+| conflictFiles        | Label of the conflicting-file count in the directory view | `string`                    | `Conflicting files`                                                                                                                              |
+| pendingLabel         | Status tag of an unfixed conflict                         | `string`                    | `Pending`                                                                                                                                        |
+| fixed                | Status tag of a fixed conflict                            | `string`                    | `Fixed`                                                                                                                                          |
+| factDescription      | Hover explanation for a factual conflict                  | `string`                    | `Different factual accounts of the same matter can be checked against records or with people who know the facts to establish a single answer.`   |
+| opinionDescription   | Hover explanation for a difference of opinion             | `string`                    | `People disagree on how to handle the same matter, which standard to follow, or which option to choose. The responsible person needs to decide.` |
+| severity             | Title of the severity filter                              | `string`                    | `Severity`                                                                                                                                       |
+| conflictStatusFilter | Title of the conflict status filter                       | `string`                    | `Conflict status`                                                                                                                                |
+| all                  | The "All" filter option                                   | `string`                    | `All`                                                                                                                                            |
+| high                 | Name of the high severity                                 | `string`                    | `High`                                                                                                                                           |
+| medium               | Name of the medium severity                               | `string`                    | `Medium`                                                                                                                                         |
+| low                  | Name of the low severity                                  | `string`                    | `Low`                                                                                                                                            |
+| reason               | Title of the reason in the expanded details               | `string`                    | `Reason`                                                                                                                                         |
+| solution             | Title of the fix plan                                     | `string`                    | `Solution`                                                                                                                                       |
+| repairedBy           | Repairer text on a resolved conflict                      | `(name: string) => string`  | `Repaired by username`                                                                                                                           |
+| occurred             | Title of the detection time                               | `string`                    | `Detected`                                                                                                                                       |
+| fixedAt              | Title of the fix time                                     | `string`                    | `Resolved`                                                                                                                                       |
+| evidence             | Title of the fix basis                                    | `string`                    | `Resolution basis`                                                                                                                               |
+| empty                | Message when no conflict matches the filter               | `string`                    | `No matching conflicts`                                                                                                                          |
+| loading              | Loading message                                           | `string`                    | `Loading…`                                                                                                                                       |
+| failed               | Error message                                             | `string`                    | `Could not load conflicts`                                                                                                                       |
+| retry                | Retry button                                              | `string`                    | `Retry`                                                                                                                                          |
+| limited              | Notice when the directory file list is truncated          | `string`                    | `Showing up to 100 conflicting files`                                                                                                            |
+| file                 | Not used in the current version                           | `string`                    | `File`                                                                                                                                           |
+| open                 | Accessible name and tooltip for the open-file icon        | `string`                    | `Open file`                                                                                                                                      |
+| editConflict         | Accessible name and tooltip for the conflict edit icon    | `(title: string) => string` | `Edit conflict: {title}`                                                                                                                         |
 
 ## Notes
 

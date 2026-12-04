@@ -4,6 +4,8 @@ import { act } from 'react';
 import { ok, recordingFetch } from './helpers/module-dom.mjs';
 import {
   card,
+  changeHitlLanguage,
+  initHitlI18n,
   mountHitl,
   input,
   submit,
@@ -12,8 +14,8 @@ import {
 } from './helpers/console-hitl.mjs';
 
 test('HITL waits for completion, validates each card and sends one ordered response', async () => {
+  await initHitlI18n('zh');
   let complete;
-  let directoryRequested = false;
   const gate = new Promise((resolve) => {
     complete = resolve;
   });
@@ -23,7 +25,7 @@ test('HITL waits for completion, validates each card and sends one ordered respo
       card('compile_output_type', '产物', {
         options: [{ value: 'wiki', label: '知识库' }],
       }),
-      card('compile_source', '来源'),
+      card('compile_source', '来源', { suggested_values: [] }),
       card('compile_target', '目录', {
         suggested_value: 'viking://resources/output',
       }),
@@ -43,11 +45,10 @@ test('HITL waits for completion, validates each card and sends one ordered respo
       gate,
       fetch: recordingFetch(({ path, uri }) => {
         if (path === '/api/v1/fs/stat')
-          return uri === 'viking://resources'
-            ? ok({ uri, isDir: true })
-            : Promise.resolve(new Response(null, { status: 404 }));
+          return uri === 'viking://resources/output'
+            ? Promise.resolve(new Response(null, { status: 404 }))
+            : ok({ uri, isDir: true });
         assert.equal(path, '/api/v1/fs/ls');
-        directoryRequested = true;
         return ok([
           { uri: 'viking://resources/a', isDir: true },
           { uri: 'viking://resources/b', isDir: true },
@@ -84,20 +85,10 @@ test('HITL waits for completion, validates each card and sends one ordered respo
     await click(view.container.querySelector('input[value=wiki]'));
     await submit(view);
     assert.equal(view.container.querySelector('[name=answer]'), null);
-    await settle();
-    assert.equal(directoryRequested, true);
-    const defaultSource = view.container.querySelector(
-      '.ov-viking-bot__compile-source-tag',
-    );
-    assert.match(defaultSource.textContent, /viking:\/\/resources/);
-    await click(defaultSource.querySelector('button'));
-    assert.equal(
-      view.container.querySelector('.ov-viking-bot__compile-source-tag'),
-      null,
-    );
-    assert.equal(document.querySelector('.ov-context-picker'), null);
     await click(
-      view.container.querySelector('.ov-viking-bot__compile-source-trigger'),
+      view.container.querySelector(
+        '.ov-viking-bot__compile-source [aria-haspopup="dialog"]',
+      ),
     );
     await settle();
     const picker = document.querySelector('.ov-context-picker');
@@ -108,14 +99,22 @@ test('HITL waits for completion, validates each card and sends one ordered respo
     await click(
       picker.querySelector('.ov-context-picker__actions button:last-child'),
     );
-    assert.match(view.container.textContent, /viking:\/\/resources\/a/);
-    assert.match(view.container.textContent, /viking:\/\/resources\/b/);
+    assert.equal(
+      view.container.querySelector('.ov-viking-bot__compile-source-tag')
+        .textContent,
+      'viking://resources/a',
+    );
+    assert.equal(
+      view.container.querySelector('.ov-viking-bot__compile-source-count')
+        .textContent,
+      '+1',
+    );
     await submit(view);
     await submit(view);
     assert.match(
       view.container.querySelector('.ov-viking-bot__compile-skill button')
         .textContent,
-      /viking:\/\/skills\/wiki\/SKILL.md/,
+      /viking:\/\/skills\/\.\.\.\/SKILL.md/,
     );
     await submit(view);
     await submit(view);
@@ -133,7 +132,7 @@ test('HITL waits for completion, validates each card and sends one ordered respo
         'My-Wiki',
         'wiki',
         ['viking://resources/a', 'viking://resources/b'],
-        'viking://resources/output',
+        'viking://resources/My-Wiki_wiki',
         'viking://skills/wiki',
         'Keep citations',
         {
@@ -160,7 +159,7 @@ test('HITL waits for completion, validates each card and sends one ordered respo
       view.requests[1].text,
     );
     assert.equal(view.props.interaction, undefined);
-    await view.rerender({ language: 'en-US' });
+    await changeHitlLanguage('en');
     assert.match(
       view.props.messages
         .find((message) => message.answerSummary)
@@ -168,6 +167,48 @@ test('HITL waits for completion, validates each card and sends one ordered respo
       /Wed.*12:27/,
     );
     assert.equal(view.requests.length, 2);
+  } finally {
+    await view.unmount();
+  }
+});
+
+for (const terminal of ['interrupted', 'truncated']) {
+  test(`${terminal} streams never activate HITL`, async () => {
+    const view = await mountHitl([card('compile_name', 'Name')], { terminal });
+    try {
+      await view.start();
+      assert.equal(view.props.interaction, undefined);
+    } finally {
+      await view.unmount();
+    }
+  });
+}
+
+test('failed answer send retains the draft, clears errors on change and permits retry', async () => {
+  await initHitlI18n('zh');
+  let fail = true;
+  const view = await mountHitl([card('compile_name', 'Name')], {
+    onAnswer: async () => {
+      if (fail) throw new Error('Offline');
+    },
+  });
+  try {
+    await view.start();
+    await input(view.container.querySelector('[name=answer]'), 'Draft');
+    await submit(view);
+    await settle();
+    assert.equal(view.container.querySelector('[name=answer]').value, 'Draft');
+    assert.match(view.container.textContent, /提交失败/);
+    await input(view.container.querySelector('[name=answer]'), 'Updated');
+    assert.doesNotMatch(view.container.textContent, /提交失败/);
+    fail = false;
+    await submit(view);
+    await settle();
+    assert.equal(view.props.interaction, undefined);
+    assert.equal(
+      JSON.parse(view.requests.at(-1).text).answers[0].value,
+      'Updated',
+    );
   } finally {
     await view.unmount();
   }

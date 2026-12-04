@@ -1,8 +1,8 @@
+import { Checkbox, Radio } from '@arco-design/web-react';
 import { useId } from 'react';
 
 import type { OvRequestOptions } from '../../client/types.js';
-import { Checkbox } from '../../shared/primitives/checkbox/checkbox.js';
-import { Radio } from '../../shared/primitives/radio/radio.js';
+
 import { formatVikingUriLabel } from '../../shared/path-label.js';
 import { FileBrowserSearchScopePicker } from './file-browser-search-scope-picker.js';
 import { isSearchScopeAllowed, setSearchScope } from './search-model.js';
@@ -77,7 +77,6 @@ export function FileBrowserSearchScopes({
                 <li key={option.uri}>
                   {availability.scope === 'single' ? (
                     <Radio
-                      name={scopeName}
                       checked={selected}
                       onChange={() => toggle(option.uri)}
                     >

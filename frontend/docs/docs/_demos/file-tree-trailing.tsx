@@ -1,4 +1,5 @@
-import { Button, Select, SelectOption } from '#demo-controls';
+import { Button, Select } from '@arco-design/web-react';
+
 import { useLang } from '@rspress/core/runtime';
 import { useState } from 'react';
 import { FileTree } from '@openviking/react/components/file-tree';
@@ -50,14 +51,14 @@ export default function FileTreeTrailing() {
       <label>
         {text.position}{' '}
         <Select
-          value={[position]}
-          onChange={([next]) => {
+          value={position}
+          onChange={(next) => {
             if (next === 'row-end' || next === 'viewport-end')
               setPosition(next);
           }}
         >
-          <SelectOption value="viewport-end">{text.viewport}</SelectOption>
-          <SelectOption value="row-end">{text.row}</SelectOption>
+          <Select.Option value="viewport-end">{text.viewport}</Select.Option>
+          <Select.Option value="row-end">{text.row}</Select.Option>
         </Select>
       </label>
       <div style={{ height: 180, maxWidth: 360, marginTop: 12 }}>

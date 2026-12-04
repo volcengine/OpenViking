@@ -1,7 +1,7 @@
 import { VikingBotRegion } from './viking-bot-region.js';
 import { LocaleProvider, useLocale } from '../../shared/locale-context.js';
 import { useRef } from 'react';
-import { useViewActive } from '../../shared/view-activity.js';
+import { ViewActivity, useViewActive } from '../../shared/view-activity.js';
 import { resolveVikingBotLabels } from './labels.js';
 import { renderHeaderContent } from './header-content.js';
 import { useBotAnalytics } from './use-bot-analytics.js';
@@ -44,6 +44,7 @@ export function VikingBotContent({
   locale: localeProp,
   quickInputs,
   onQuickInputSelect,
+  renderQuickInputTooltip,
   references,
   footer,
   children,
@@ -67,7 +68,7 @@ export function VikingBotContent({
   const active = useViewActive();
   const analytics = useBotAnalytics(onSend);
   const locale = useLocale(localeProp);
-  const labels = resolveVikingBotLabels(locale, overrides);
+  const labels = resolveVikingBotLabels(overrides);
   const disabledReason = isAvailable
     ? undefined
     : (unavailableMessage ?? labels.unavailable);
@@ -142,6 +143,7 @@ export function VikingBotContent({
                 // The built-in composer always shows the quick inputs; the welcome
                 // keeps its own copy only when the host supplies the composer.
                 quickInputs={hasDefaultComposer ? undefined : quickInputs}
+                renderQuickInputTooltip={renderQuickInputTooltip}
                 onSelect={selectQuickInput}
                 disabled={
                   isSending ||
@@ -170,43 +172,54 @@ export function VikingBotContent({
             <VikingBotRegion name="footer">{footer}</VikingBotRegion>
           ) : null}
           <VikingBotRegion resetKey={listKey}>
-            {interaction ? (
-              interactionSlot != null ? (
-                active && interactionSlot
-              ) : (
-                <VikingBotInteraction
-                  {...interaction}
-                  locale={interaction.locale ?? locale}
-                />
-              )
-            ) : (
-              (composer ??
-              // 省略 draft 表示只读会话，此时不渲染默认输入区。
-              (draft !== undefined ? (
-                <VikingBotComposer
-                  locale={locale}
-                  ref={inputRef}
-                  value={draft}
-                  attachments={attachments}
-                  accept={accept}
-                  disabled={!isAvailable || !active}
-                  disabledReason={disabledReason}
-                  isSending={isSending}
-                  canSendWhileStreaming={canSendWhileStreaming}
-                  isSubmitting={isSubmitting}
-                  references={references}
-                  quickInputs={quickInputs}
-                  onQuickInputSelect={selectQuickInput}
-                  onValueChange={onDraftChange && updateDraft}
-                  onFilesAdded={onFilesAdded}
-                  onAttachmentRemove={onAttachmentRemove}
-                  onOpenUri={onOpenUri}
-                  onSend={analytics.send}
-                  onCancel={onCancel}
-                  labels={overrides}
-                />
-              ) : null))
-            )}
+            <div className="ov-viking-bot__input-region">
+              {interaction ? (
+                interactionSlot != null ? (
+                  active && interactionSlot
+                ) : (
+                  <VikingBotInteraction
+                    {...interaction}
+                    locale={interaction.locale ?? locale}
+                  />
+                )
+              ) : null}
+              <div
+                className="ov-viking-bot__composer-slot"
+                hidden={Boolean(interaction)}
+              >
+                <ViewActivity active={!interaction}>
+                  {composer ??
+                    // 省略 draft 表示只读会话，此时不渲染默认输入区。
+                    (draft !== undefined ? (
+                      <VikingBotComposer
+                        locale={locale}
+                        ref={inputRef}
+                        value={draft}
+                        attachments={attachments}
+                        accept={accept}
+                        disabled={
+                          !isAvailable || !active || Boolean(interaction)
+                        }
+                        disabledReason={disabledReason}
+                        isSending={isSending}
+                        canSendWhileStreaming={canSendWhileStreaming}
+                        isSubmitting={isSubmitting}
+                        references={references}
+                        quickInputs={quickInputs}
+                        renderQuickInputTooltip={renderQuickInputTooltip}
+                        onQuickInputSelect={selectQuickInput}
+                        onValueChange={onDraftChange && updateDraft}
+                        onFilesAdded={onFilesAdded}
+                        onAttachmentRemove={onAttachmentRemove}
+                        onOpenUri={onOpenUri}
+                        onSend={analytics.send}
+                        onCancel={onCancel}
+                        labels={overrides}
+                      />
+                    ) : null)}
+                </ViewActivity>
+              </div>
+            </div>
           </VikingBotRegion>
         </div>
       </LocaleProvider>

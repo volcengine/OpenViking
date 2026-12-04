@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
-
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { OvClientError } from '@openviking/react/client';
 import { FilePreview } from '@openviking/react/components/file-preview';
 import { mount } from './helpers/module-dom.mjs';
@@ -62,7 +63,9 @@ test('copy includes the full message and existing diagnostics, without response 
   );
   try {
     await click(button('Export'));
-    await click(button('Copy error details'));
+    const copy = button('Copy error details');
+    assert.ok(copy.closest('.arco-notification-btn-wrapper'));
+    await click(copy);
     assert.deepEqual(copied, [
       `Export · Operation failed\n${message}\nError code: SERVER_ERROR\nHTTP status: 503\nRequest ID: request-42`,
     ]);
@@ -83,7 +86,11 @@ test('copy includes the full message and existing diagnostics, without response 
     );
     assert.equal(copied.length, 3);
     assert.equal(copied[2], copied[0]);
-    assert.doesNotMatch(view.container.textContent, /Backend|SERVER_ERROR/);
+    assert.doesNotMatch(
+      view.container.querySelector('.ov-file-preview').textContent,
+      /Backend|SERVER_ERROR/,
+    );
+    assert.doesNotMatch(notificationError().textContent, /SERVER_ERROR/);
   } finally {
     await view.unmount();
   }
@@ -119,6 +126,70 @@ test('denied clipboard access reports an in-place failure and permits another co
   }
 });
 
+test('copy error details ignores a second click while a clipboard write is pending', async () => {
+  let complete;
+  let count = 0;
+  clipboard(() => {
+    count += 1;
+    return new Promise((resolve) => {
+      complete = resolve;
+    });
+  });
+  const view = await mount(tree(new Error('Server reason')));
+  try {
+    await click(button('Export'));
+    await click(button('Copy error details'));
+    await click(button('Copy error details'));
+    assert.equal(count, 1);
+    await act(async () => complete());
+    assert.equal(
+      notificationError().querySelector('[role="status"]').textContent,
+      'Copied',
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('replacing the error lets the same button copy new details while an old write is pending', async () => {
+  const { ErrorNotification } = await import(
+    pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'error-feedback.js'))
+  );
+  const notice = (message) =>
+    h(ErrorNotification, {
+      title: 'Operation failed',
+      identity: 'same-request',
+      error: new Error(message),
+      children: message,
+    });
+  const writes = [];
+  clipboard(
+    (value) =>
+      new Promise((resolve, reject) => writes.push({ value, resolve, reject })),
+  );
+  const view = await mount(notice('First reason'));
+  const status = () =>
+    notificationError().querySelector('[role="status"]').textContent;
+  try {
+    const copy = button('Copy error details');
+    await click(copy);
+    await view.render(notice('Second reason'));
+    assert.equal(status(), 'Copy error details');
+    assert.equal(button('Copy error details'), copy);
+    await click(copy);
+    assert.deepEqual(
+      writes.map(({ value }) => value),
+      ['Operation failed\nFirst reason', 'Operation failed\nSecond reason'],
+    );
+    await act(async () => writes[1].resolve());
+    assert.equal(status(), 'Copied');
+    await act(async () => writes[0].reject(new Error('Denied')));
+    assert.equal(status(), 'Copied');
+  } finally {
+    await view.unmount();
+  }
+});
+
 test('copy labels follow locale and each notification copies only its own failure', async () => {
   const copied = [];
   clipboard(async (value) => copied.push(value));
@@ -149,4 +220,21 @@ test('copy labels follow locale and each notification copies only its own failur
     await other?.unmount();
     await view.unmount();
   }
+});
+
+test('a clipboard write completing after the notice closes produces no late feedback', async () => {
+  let finish;
+  clipboard(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const view = await mount(tree(new Error('Server reason')));
+  await click(button('Export'));
+  await click(button('Copy error details'));
+  await view.unmount();
+  await act(async () => finish());
+  assert.equal(Boolean(document.querySelector('.ov-toast')), false);
+  assert.equal(notificationError(), null);
 });

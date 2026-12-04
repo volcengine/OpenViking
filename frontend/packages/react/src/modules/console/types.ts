@@ -24,6 +24,8 @@ import type {
 } from './chat/types.js';
 import type {
   CommandConsoleCommandDefinition,
+  CommandConsoleCommandGroup,
+  CommandConsoleRecordContent,
   CommandConsoleLabels,
   CommandConsoleQuickCommand,
   CommandConsoleRecord,
@@ -71,6 +73,8 @@ export interface ConsoleSlots {
   toolbar?: ReactNode;
   /** 替换 Bot 启用页的媒体、标题和说明，不含按钮；undefined 使用默认内容，null 隐藏介绍。Replaces activation media and copy, excluding actions; undefined uses the default, null hides the introduction. */
   activationIntro?: ReactNode;
+  /** Product-specific billing or prerequisite controls next to Enable. */
+  activationActions?: ReactNode;
   conversationContext?: ReactNode;
   commandHelp?: ReactNode;
 }
@@ -87,6 +91,8 @@ export interface ConsoleTaskNoticeAction {
   label: string;
   /** 主要操作用主色按钮。Primary actions use the filled button. */
   primary?: boolean;
+  /** 操作执行后关闭当前通知。Dismiss this notice after running the action. */
+  dismissOnClick?: boolean;
 }
 
 /**
@@ -103,6 +109,8 @@ export interface ConsoleTaskNoticeContent {
   description?: ReactNode;
   /** 操作按钮；返回空数组时不显示操作区。Actions; an empty array hides the action area. */
   actions?: readonly ConsoleTaskNoticeAction[];
+  /** Whether to show the resource URI in the notice body. Defaults to true. */
+  showResourceUri?: boolean;
 }
 
 export interface ConsoleTaskNoticeContext {
@@ -125,9 +133,14 @@ export interface ConsoleTaskNoticeContext {
  * actions the host declared.
  */
 export interface ConsoleTaskNoticeOptions {
+  /** Resolves a display key shared by equivalent task notices. */
+  getKey?: (task: TrackedTask) => string;
+  /** Return true when the host owns display of this task. */
+  delegate?: (task: TrackedTask) => boolean;
+  /** Return null to hide this notice while continuing to track its task. */
   content?: (
     context: ConsoleTaskNoticeContext,
-  ) => ConsoleTaskNoticeContent | undefined;
+  ) => ConsoleTaskNoticeContent | null | undefined;
   onAction?: (actionId: string, task: TrackedTask) => void;
 }
 
@@ -162,8 +175,20 @@ export type ConsoleChatOptions = Omit<
   'enabled' | 'sessionId' | 'initialMessages'
 > & {
   service?: VikingBotChatService & VikingBotSessionService;
+  /** Notify the host of a shortcut click while preserving the built-in draft filling. */
+  onQuickInputSelect?: VikingBotProps['onQuickInputSelect'];
   /** Gate chat on a host-managed Bot lifecycle. Keep the adapter stable for the current scope. */
   activation?: ConsoleBotActivation;
+  /** Disable the Enable action while a host prerequisite is incomplete. */
+  isActivationStartDisabled?: boolean;
+  /** Validate an Enable click without entering the activation state; return false to stop. */
+  onBeforeActivationStart?: () => boolean;
+  /** Report the ready-to-use session and composer state to the host. */
+  onSessionStateChange?: (state: {
+    id?: string;
+    isReady: boolean;
+    isBusy: boolean;
+  }) => void;
   hitl?: import('./hitl/types.js').ConsoleHitlOptions | false;
   /** Set false to hide the built-in session commit action. */
   memoryCommit?: false;
@@ -194,8 +219,20 @@ export interface ConsoleCommandFiles {
 }
 
 export interface ConsoleCommandOptions {
+  /** Commands implemented by the host for its own service. Built-in command names take precedence. */
+  hostCommands?: readonly (CommandConsoleCommandDefinition & {
+    execute: (
+      argumentsText: string,
+      signal?: AbortSignal,
+    ) => Promise<CommandConsoleRecordContent>;
+  })[];
+  hostCommandGroups?: readonly CommandConsoleCommandGroup[];
   /** Administrator commands require explicit opt-in and server-side authorization. */
   allowAdminCommands?: boolean;
+  /** Keep scoped command recall when starting a new terminal session. */
+  preserveHistoryOnNewSession?: boolean;
+  /** Limit the command palette and execution to commands available in the host. */
+  allowCommand?: (name: string) => boolean;
   /** The default uses the browser's file picker and downloads. */
   files?: ConsoleCommandFiles;
   /** Open the host's local upload page for add-resource without explicit flags. */
@@ -237,7 +274,7 @@ export interface ConsoleProps
   extends
     ConsoleOptions,
     Omit<HTMLAttributes<HTMLDivElement>, 'onSelect' | 'children'> {
-  /** 可选文案语言；继承上层，最终默认英文。Optional locale; inherits or defaults to en-US. */
+  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
   /**
    * 终端空态及有记录时输入框上方的快捷入口，按 name 从命令目录复用说明。

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
-import { FilePreview } from '@openviking/react/components/file-preview';
 import { mount, settle } from './helpers/module-dom.mjs';
+import { FilePreview } from '@openviking/react/components/file-preview';
 const action = (key, extra = {}) => ({
   key,
   label: key,

@@ -1,5 +1,6 @@
+import { Button } from '@arco-design/web-react';
 import type { ReactNode } from 'react';
-import { Button } from '../../../shared/primitives/button/button.js';
+
 import CloseIcon from '../../../../../icons/svg/viking-bot/context-close.svg?react';
 import type { InteractionLabels } from './labels.js';
 

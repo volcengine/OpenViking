@@ -39,6 +39,7 @@ const COMMAND_GROUPS = {
     'session commit',
     'session config set',
   ],
+  privacy: ['privacy fields', 'privacy scan'],
   status: [
     'help',
     'health',
@@ -51,12 +52,16 @@ const COMMAND_GROUPS = {
 } satisfies Record<string, readonly CommandSpec['name'][]>;
 
 export function consoleCommandGroups(
-  locale: Locale,
+  _locale: Locale,
+  options?: ConsoleCommandOptions,
 ): readonly CommandConsoleCommandGroup[] {
-  const labels = resolveConsoleLocale(locale).commandGroups;
-  return (Object.keys(COMMAND_GROUPS) as (keyof typeof COMMAND_GROUPS)[]).map(
-    (key) => ({ key, label: labels[key] }),
-  );
+  const labels = resolveConsoleLocale().commandGroups;
+  return [
+    ...(Object.keys(COMMAND_GROUPS) as (keyof typeof COMMAND_GROUPS)[]).map(
+      (key) => ({ key, label: labels[key] }),
+    ),
+    ...(options?.hostCommandGroups ?? []),
+  ];
 }
 
 const DEFAULT_QUICK_COMMAND_NAMES = [
@@ -68,9 +73,9 @@ const DEFAULT_QUICK_COMMAND_NAMES = [
 ] as const;
 
 export function consoleQuickCommands(
-  locale: Locale,
+  _locale: Locale,
 ): readonly CommandConsoleQuickCommand[] {
-  const guides = resolveConsoleLocale(locale).commandGuides;
+  const guides = resolveConsoleLocale().commandGuides;
   return DEFAULT_QUICK_COMMAND_NAMES.map((name) => ({
     name,
     value: guides[name].examples[0],
@@ -78,16 +83,18 @@ export function consoleQuickCommands(
 }
 
 export function consoleCommands(
-  locale: Locale,
+  _locale: Locale,
   options?: ConsoleCommandOptions,
 ): readonly CommandConsoleCommandDefinition[] {
-  const text = resolveConsoleLocale(locale);
+  const text = resolveConsoleLocale();
   const guides: Partial<Record<CommandSpec['name'], ConsoleCommandGuide>> =
     text.commandGuides;
   const descriptions: Record<string, string> = text.parameters;
   const catalog = new Map<string, CommandConsoleCommandDefinition>(
     COMMAND_SPECS.filter(
-      (spec) => !spec.admin || options?.allowAdminCommands,
+      (spec) =>
+        (!spec.admin || options?.allowAdminCommands) &&
+        options?.allowCommand?.(spec.name) !== false,
     ).map((spec) => {
       const guide = guides[spec.name];
       const description =
@@ -157,16 +164,25 @@ export function consoleCommands(
     };
   }
 
-  return Object.entries(COMMAND_GROUPS).flatMap(([group, names]) =>
-    names.flatMap((name) => {
-      const command = catalog.get(name);
-      return command ? [{ ...command, group }] : [];
-    }),
-  );
+  return [
+    ...Object.entries(COMMAND_GROUPS).flatMap(([group, names]) =>
+      names.flatMap((name) => {
+        const command = catalog.get(name);
+        return command ? [{ ...command, group }] : [];
+      }),
+    ),
+    ...(options?.hostCommands ?? []).filter(
+      ({ name }) =>
+        !COMMAND_SPECS.some((spec) => spec.name === name) &&
+        options?.allowCommand?.(name) !== false,
+    ),
+  ];
 }
 
 function parameterValue(flag: Argument) {
-  if (flag.kind === 'boolean') return '';
+  if (flag.kind === 'boolean') {
+    return '';
+  }
   const value = `<${flag.placeholder ?? flag.name}>`;
   return flag.kind === 'boolean-or-json' ? ` [${value}]` : ` ${value}`;
 }
@@ -179,17 +195,20 @@ export function createCommandHelp(
   locale: Locale,
   options?: ConsoleCommandOptions,
 ): CommandConsoleRecordContent {
-  const text = resolveConsoleLocale(locale);
+  const text = resolveConsoleLocale();
   const commands = consoleCommands(locale, options);
   return {
     variant: 'command-help',
-    sections: consoleCommandGroups(locale)
+    sections: consoleCommandGroups(locale, options)
       .filter(({ key }) => commands.some((command) => command.group === key))
       .map(({ key, label }) => ({
         key,
         label,
         items: commands
-          .filter((command) => command.group === key)
+          .filter(
+            (command) =>
+              command.group === key && !command.hiddenFromSuggestions,
+          )
           .map((item) => ({
             key: item.name,
             name: item.inputText ?? `ov ${item.name}`,

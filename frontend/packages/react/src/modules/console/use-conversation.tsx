@@ -3,10 +3,11 @@ import { renderConversationFeedback } from './conversation-feedback.js';
 import { renderConversationHistory } from './conversation-history.js';
 import { useLocale } from '../../shared/locale-context.js';
 import type { ReactNode, SetStateAction } from 'react';
+import { useEffect } from 'react';
 import { useVikingBotChat } from './chat/use-viking-bot-chat.js';
 import { useHitl } from './hitl/use-hitl.js';
 import { useAttachmentUpload } from './chat/use-attachment-upload.js';
-import { compileQuickInputProps } from './compile-quick-inputs.js';
+import { useCompileQuickInputProps } from './compile-quick-inputs.js';
 import { useConversationReferences } from './use-conversation-references.js';
 import { useReplaceReference } from './references/use-reference-selection.js';
 import { useConversationSessions } from './use-conversation-sessions.js';
@@ -105,8 +106,28 @@ export function useConversation(
   const isSending =
     switching || chat.status === 'streaming' || chat.status === 'loading';
   const busy = isSending || chat.isSubmitting;
+  const onSessionStateChange = chatOptions?.onSessionStateChange;
+  const sessionId = chat.sessionId;
+  // The host can sync an external composer handoff store, including when a reply
+  // creates a session or ends asynchronously. Report after commit, without a
+  // retained subscription or any pending work to clean up.
+  useEffect(() => {
+    onSessionStateChange?.({
+      id: enabled ? sessionId : undefined,
+      isReady: enabled,
+      isBusy: enabled && busy,
+    });
+  }, [busy, enabled, onSessionStateChange, sessionId]);
   const available = conversation?.isAvailable !== false;
   useReplaceReference(referenceSelection, !!references && available && !busy);
+  const quickInputProps = useCompileQuickInputProps({
+    conversation,
+    enabled,
+    managedDraft,
+    busy,
+    setDraft,
+    onSelect: chatOptions?.onQuickInputSelect,
+  });
   if (!enabled) {
     return { ...conversation, debugContext, sessions: hostOnlyProps };
   }
@@ -114,13 +135,7 @@ export function useConversation(
     ...conversation,
     debugContext,
     ...uploads.props,
-    ...compileQuickInputProps({
-      conversation,
-      locale: conversationLocale,
-      managedDraft,
-      busy,
-      setDraft,
-    }),
+    ...quickInputProps,
     leaveConversation: chat.leaveConversation,
     references: conversation?.references ?? references,
     messages: memoryCommit.messages,
@@ -131,7 +146,7 @@ export function useConversation(
     },
     messageList:
       conversation?.messageList === undefined
-        ? renderConversationHistory(chat, switching, conversationLocale)
+        ? renderConversationHistory(chat, switching)
         : conversation.messageList,
     interaction: conversation?.interaction ?? hitl.interaction,
     streaming: chat.streaming,

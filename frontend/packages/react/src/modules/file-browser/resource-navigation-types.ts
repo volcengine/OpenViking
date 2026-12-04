@@ -8,6 +8,8 @@ import type { FileBrowserProps } from './types.js';
 export interface FileBrowserOpenResourceOptions {
   /** Reveal the row, expanding and refreshing directory targets. Default: true. */
   reveal?: boolean;
+  /** Select the resource dashboard once discovered, falling back to the preview. */
+  view?: 'dashboard';
   /**
    * 跨文档链接的片段：打开目标后在正文里定位该锚点。与 URI 分开传递，因为目录名
    * 本身可以含 `#`。
@@ -20,9 +22,11 @@ export interface FileBrowserOpenResourceOptions {
 
 export interface FileBrowserHandle {
   /** Ask before leaving the current preview with an unsaved edit. */
-  confirmLeave: () => boolean | Promise<boolean>;
+  confirmLeave?: () => boolean | Promise<boolean>;
+  /** Reload the tree and preview, or only the given directory listing. */
+  refresh?: (directoryUri?: string) => Promise<void>;
   /** Open the OVPack import dialog at a URI and return the confirmed local file. */
-  choosePackFile: (
+  choosePackFile?: (
     uri: string,
     signal?: AbortSignal,
   ) => Promise<File | undefined>;

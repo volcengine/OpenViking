@@ -1,11 +1,7 @@
+import { Button, Popover, Tooltip } from '@arco-design/web-react';
 import { useRef, useState } from 'react';
-import { Button } from '../../shared/primitives/button/button.js';
-import {
-  Dropdown,
-  DropdownItem,
-} from '../../shared/primitives/dropdown/index.js';
-import { Select } from '../../shared/primitives/select/index.js';
-import { Tooltip } from '../../shared/primitives/tooltip/index.js';
+
+import { useViewActive } from '../../shared/view-activity.js';
 import type { Locale } from '../../shared/locale.js';
 import { VikingBotIcon } from '../../icons/viking-bot-icons.js';
 import type { VikingBotSessions } from './capabilities.js';
@@ -27,13 +23,16 @@ export function SessionHistory({
   sessions,
   labels,
   locale,
+  onCopy,
   onSelect,
 }: {
   sessions: VikingBotSessions;
   labels: Required<VikingBotLabels>;
   locale: Locale;
+  onCopy?: (text: string) => void | Promise<void>;
   onSelect: (id: string) => void;
 }) {
+  const active = useViewActive();
   const [open, setOpen] = useState(false);
   const [action, setAction] = useState<PendingAction>();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -51,7 +50,6 @@ export function SessionHistory({
       setAction(undefined);
     }
   }
-  const managed = Boolean(sessions.onRename || sessions.onRemove);
   const paging = useSessionHistoryPaging(open, sessions);
   const loading = sessions.isLoading || paging.loading;
   const changeOpen = (next: boolean) => {
@@ -79,8 +77,11 @@ export function SessionHistory({
       }}
       labels={labels}
       locale={locale}
-      managed={managed}
-      onSelect={onSelect}
+      onCopy={onCopy}
+      onSelect={(id) => {
+        setOpen(false);
+        onSelect(id);
+      }}
       onAction={(next) => {
         setOpen(false);
         setAction({ ...next, scopeKey, callback: actionCallback(next.kind) });
@@ -89,71 +90,34 @@ export function SessionHistory({
   );
   return (
     <>
-      <Tooltip content={labels.sessionHistory} disabled={open} focusVisibleOnly>
+      <Tooltip content={!active || open ? null : labels.sessionHistory}>
         <span className="ov-viking-bot__popover-anchor">
-          {managed ? (
-            <Dropdown
-              open={open}
-              onOpenChange={changeOpen}
-              className={popupClass}
-              menuClassName="ov-viking-bot__managed-session-history"
-              trigger={historyTrigger}
-            >
-              {list}
-              {paging.canLoad ? (
-                <DropdownItem
-                  className="ov-viking-bot__history-load-more"
-                  closeOnClick={false}
-                  disabled={loading}
-                  onClick={paging.loadMore}
-                >
-                  {paging.loading ? labels.loading : labels.loadMore}
-                </DropdownItem>
-              ) : null}
-            </Dropdown>
-          ) : (
-            <Select<string>
-              variant="simple"
-              alignment="end"
-              value={sessions.currentId ? [sessions.currentId] : []}
-              onChange={([id]) => {
-                if (id) onSelect(id);
-              }}
-              open={open}
-              onOpenChange={changeOpen}
-              popupClassName={popupClass}
-              renderValue={() => <VikingBotIcon name="history" />}
-              emptyContent={null}
-              renderTrigger={({ triggerRef, triggerProps, content }) => (
-                <Button
-                  {...triggerProps}
-                  ref={triggerRef}
-                  size="small"
-                  type="text"
-                  iconOnly
-                  className="ov-viking-bot__header-action"
-                  aria-label={labels.sessionHistory}
-                >
-                  {content}
-                </Button>
-              )}
-              popupFooter={
-                paging.canLoad ? (
+          <Popover
+            position="br"
+            trigger="click"
+            escToClose
+            triggerProps={{ showArrow: false }}
+            popupVisible={active && open}
+            onVisibleChange={changeOpen}
+            className={popupClass}
+            content={
+              <div className="ov-viking-bot__managed-session-history">
+                {list}
+                {paging.canLoad ? (
                   <Button
-                    type="text"
-                    size="small"
                     className="ov-viking-bot__history-load-more"
+                    type="text"
                     disabled={loading}
                     onClick={paging.loadMore}
                   >
                     {paging.loading ? labels.loading : labels.loadMore}
                   </Button>
-                ) : undefined
-              }
-            >
-              {list}
-            </Select>
-          )}
+                ) : null}
+              </div>
+            }
+          >
+            {historyTrigger}
+          </Popover>
         </span>
       </Tooltip>
       {action ? (

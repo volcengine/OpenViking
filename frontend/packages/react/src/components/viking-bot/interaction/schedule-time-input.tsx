@@ -1,4 +1,5 @@
-import { TimePicker } from '../../../shared/primitives/time-picker/time-picker.js';
+import { TimePicker } from '@arco-design/web-react';
+
 import type { InteractionLabels } from './labels.js';
 import type { VikingBotInteractionFieldContext } from './field-types.js';
 
@@ -25,18 +26,11 @@ export function ScheduleTimeInput({
 }) {
   return (
     <>
-      <TimePicker
-        {...controlProps}
+      <div
         id={id}
-        name="schedule-time"
-        value={value}
-        onChange={onChange}
-        disabled={disabled}
-        required
-        pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
+        role="group"
         aria-label={labels.scheduleTime}
-        hourLabel={labels.scheduleHour}
-        minuteLabel={labels.scheduleMinute}
+        aria-labelledby={controlProps?.['aria-labelledby']}
         aria-invalid={invalid || undefined}
         aria-describedby={
           [
@@ -46,7 +40,17 @@ export function ScheduleTimeInput({
             .filter(Boolean)
             .join(' ') || undefined
         }
-      />
+      >
+        <TimePicker
+          format="HH:mm"
+          disableConfirm
+          allowClear={false}
+          value={value}
+          onChange={(next) => onChange(next ?? '')}
+          disabled={disabled}
+          status={invalid ? 'error' : undefined}
+        />
+      </div>
       {timezone ? (
         <span id={`${id}-timezone`} className="ov-viking-bot__interaction-sr">
           {timezone}

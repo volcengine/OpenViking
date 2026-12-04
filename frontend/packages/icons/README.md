@@ -2,6 +2,11 @@
 
 React imports these SVG files directly during its build. This file records where each asset comes from and under which license it ships. `svg/agent-connect/`, `svg/dashboards/`, `svg/file-preview/` and `svg/file-type/` also have their own README.
 
+- `svg/notice/check-circle-fill.svg` — unchanged `IconCheckCircleFill` artwork
+  from `@arco-design/web-react` 2.66.15, used by the AML notification.
+  It retains the 48 × 48 viewBox and path and follows the MIT license in
+  [LICENSE.arco-design](../react/LICENSE.arco-design).
+
 - `svg/command-console/cli-title.svg` — the first-party OpenViking CLI title artwork.
   The 245 × 40 viewBox, paths and cursor are unchanged; fills use `currentColor`
   for the host theme. CommandConsole bundles it inline.

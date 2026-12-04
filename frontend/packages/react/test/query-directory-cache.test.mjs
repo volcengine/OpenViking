@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
-import { QueryCache, QueryClient } from '@tanstack/react-query';
+import { focusManager, QueryCache, QueryClient } from '@tanstack/react-query';
 import {
   mount,
   deferred,
@@ -110,6 +110,41 @@ test('resolved async identities isolate requests even when the identity function
   } finally {
     await view.unmount();
     state.queryClient.clear();
+  }
+});
+
+test('returning to the tab refreshes directory data only after 30 minutes', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const fetch = recordingFetch(() =>
+    ok([{ uri: `${ROOT}/docs`, isDir: true }]),
+  );
+  const state = setup(fetch);
+  const view = await mount(state.element());
+  const listings = () => fetch.countOf('/api/v1/fs/ls');
+  const returnToTab = async (elapsed) => {
+    focusManager.setFocused(false);
+    now += elapsed;
+    focusManager.setFocused(true);
+    await settle();
+  };
+  try {
+    assert.equal(listings(), 1);
+    await returnToTab(60_000);
+    assert.equal(listings(), 1);
+    await returnToTab(29 * 60_000);
+    assert.equal(listings(), 1);
+    await returnToTab(1);
+    assert.equal(listings(), 2);
+    await returnToTab(60_000);
+    assert.equal(listings(), 2);
+
+    await act(() => state.tree.refresh());
+    assert.equal(listings(), 3);
+  } finally {
+    await view.unmount();
+    state.queryClient.clear();
+    focusManager.setFocused(undefined);
   }
 });
 

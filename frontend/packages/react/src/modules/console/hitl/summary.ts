@@ -31,7 +31,7 @@ function readable(value: unknown): string {
 function answerRows(
   raw: string,
   groups: Map<string, HitlGroup>,
-  locale: Locale,
+  _locale: Locale,
   options?: ConsoleHitlOptions,
 ) {
   const body = object(parse(raw));
@@ -44,8 +44,8 @@ function answerRows(
   )
     return;
   const group = groups.get(body.tool_call_id);
-  const labels = hitlLabels(locale);
-  const interaction = resolveInteractionLabels(locale);
+  const labels = hitlLabels();
+  const interaction = resolveInteractionLabels();
   const rows: { label: string; value: string }[] = [];
   for (const [index, value] of body.answers.entries()) {
     const answer = object(value);

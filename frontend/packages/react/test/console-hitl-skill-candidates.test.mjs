@@ -25,11 +25,15 @@ test('the Skill tree applies the selected candidate URI', async () => {
       }),
     ],
     {
-      fetch: async () =>
-        Response.json({
+      fetch: async (input) => {
+        const url = new URL(input);
+        return Response.json({
           status: 'ok',
-          result: [{ uri: skills[1], isDir: false }],
-        }),
+          result: url.pathname.endsWith('/stat')
+            ? { uri: url.searchParams.get('uri'), isDir: false }
+            : [{ uri: skills[1], isDir: false }],
+        });
+      },
     },
   );
   try {
@@ -47,7 +51,7 @@ test('the Skill tree applies the selected candidate URI', async () => {
       picker.querySelector('.ov-context-picker__actions button:last-child'),
     );
     await view.rerender({ language: 'en-US' });
-    assert.equal(trigger.textContent, skills[1]);
+    assert.equal(trigger.textContent, 'viking://system/.../SKILL.md');
     await submit(view);
     assert.equal(JSON.parse(view.requests[1].text).answers[0].value, skills[1]);
   } finally {

@@ -1,6 +1,6 @@
+import { Button, Tooltip } from '@arco-design/web-react';
 import { usePreviewActionExposure } from '../../shared/analytics/preview-actions.js';
-import { Button } from '../../shared/primitives/button/button.js';
-import { Tooltip } from '../../shared/primitives/tooltip/tooltip.js';
+
 import { CheckIcon } from '../../icons/index.js';
 import { CopyFeedbackPopover } from '../../shared/path-copy-button/copy-feedback-popover.js';
 import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';
@@ -78,7 +78,7 @@ export function FilePreviewActionList({
   return (
     <>
       {count === 1 ? (
-        <Tooltip content={action.label}>
+        <Tooltip trigger={['hover', 'focus']} escToClose content={action.label}>
           <Button
             ref={exposure}
             size="small"

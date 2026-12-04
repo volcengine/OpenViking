@@ -16,7 +16,7 @@ interface Options extends Pick<UseFileBrowserOptions, 'onSelect'> {
   activeUri: string | null;
   boards: Pick<
     ReturnType<typeof useBrowserDashboards>,
-    'open' | 'close' | 'isOpen' | 'dashboards' | 'current'
+    'open' | 'selectDashboard' | 'close' | 'isOpen' | 'dashboards' | 'current'
   >;
   tree: Pick<
     ReturnType<typeof useFsTree>,
@@ -41,6 +41,7 @@ export function useFileBrowserResourceActions({
   activeUri,
   boards: {
     open: openDashboard,
+    selectDashboard,
     close: closeDashboard,
     isOpen,
     dashboards,
@@ -61,6 +62,7 @@ export function useFileBrowserResourceActions({
   onSelect,
 }: Options) {
   const chooseUri = useStableCallback(selectUri);
+  const isActiveUri = useStableCallback((uri: string) => uri === activeUri);
   const notifySelect = useStableCallback(
     (row: Parameters<FileBrowserActions['select']>[0]) => onSelect?.(row),
   );
@@ -68,7 +70,9 @@ export function useFileBrowserResourceActions({
     rows.find((row) => row.id === id),
   );
   const openConfirmedDashboard = useStableCallback((uri: string) => {
-    if (dashboards.has(uri) || current?.uri === uri) openDashboard(uri);
+    if (dashboards.has(uri) || current?.uri === uri) {
+      openDashboard(uri);
+    }
   });
   // Shared with the owner so every navigation entry point advances the same counter. The
   // root check may await a home lookup, and the user can pick another resource meanwhile —
@@ -90,9 +94,7 @@ export function useFileBrowserResourceActions({
     return () => {
       mounted.current = false;
       navigationSequence.current += 1;
-      const pending = rootCheck.current;
-      rootCheck.current = null;
-      pending?.abort();
+      rootCheck.current?.abort();
     };
   }, [navigationSequence, rootCheck]);
   const navigateResource = useCallback<FileBrowserActions['openResource']>(
@@ -117,8 +119,14 @@ export function useFileBrowserResourceActions({
       //
       // 锚点属于这个目标，因此在实际选择资源的分支记录；切换到别的目标时清除。
       onAnchorChange?.(uri, options?.anchor);
-      closeDashboard();
-      chooseUri(uri);
+      if (options?.view === 'dashboard') {
+        selectDashboard(uri);
+      } else {
+        closeDashboard();
+      }
+      if (options?.view !== 'dashboard' || !isActiveUri(uri)) {
+        chooseUri(uri);
+      }
       return options?.reveal === false ? true : reveal(uri);
     },
     [
@@ -127,35 +135,42 @@ export function useFileBrowserResourceActions({
       chooseUri,
       closeDashboard,
       inRoot,
+      isActiveUri,
       navigationSequence,
       onAnchorChange,
       requestUri,
       reveal,
       rootCheck,
+      selectDashboard,
     ],
   );
   return useMemo<FileBrowserActions>(
     () => ({
       select: async (row) => {
-        if (row.disabled || row.selectable === false) return;
+        if (row.disabled || row.selectable === false) {
+          return;
+        }
+        if (row.uri === activeUri && isOpen) {
+          notifySelect(row);
+          return;
+        }
+        const sequence = ++navigationSequence.current;
         const leave = row.uri === activeUri || confirmLeave();
         const target =
           leave === true ? row : (await leave) && findCurrentRow(row.id);
         if (
+          !mounted.current ||
+          sequence !== navigationSequence.current ||
           !target ||
           target.kind !== 'entry' ||
           target.uri !== row.uri ||
           target.disabled ||
           target.selectable === false
-        )
+        ) {
           return;
+        }
         cancelReveal();
         closeDashboard();
-        // A tree or breadcrumb selection supersedes any link navigation still waiting on
-        // its root check.
-        //
-        // 树或面包屑的选择会取代任何仍在等待根校验的链接导航。
-        navigationSequence.current += 1;
         // A tree or breadcrumb selection is a navigation of its own, so any fragment left
         // over from a previous link no longer applies. Clearing it here (after the leave
         // confirmation, before the URI moves) keeps a link's own fragment intact, because
@@ -168,7 +183,9 @@ export function useFileBrowserResourceActions({
         // Report the user's selection before an asynchronous tree expansion.
         chooseUri(target.uri);
         notifySelect(target);
-        if (target.type === 'directory') void openTree(target.uri);
+        if (target.type === 'directory') {
+          void openTree(target.uri);
+        }
       },
       toggleExpand,
       ...treeActions,
@@ -186,7 +203,7 @@ export function useFileBrowserResourceActions({
           cancelReveal();
           navigationSequence.current += 1;
           openDashboard(uri);
-        } else if (leave)
+        } else if (leave) {
           void leave.then((confirmed) => {
             if (confirmed) {
               cancelReveal();
@@ -194,11 +211,12 @@ export function useFileBrowserResourceActions({
               openConfirmedDashboard(uri);
             }
           });
+        }
       },
       setPreviewKey: (key) => {
-        if (activeUri && key === dashboardKey(activeUri))
+        if (activeUri && key === dashboardKey(activeUri)) {
           openDashboard(activeUri);
-        else {
+        } else {
           closeDashboard();
           setActiveKey(key);
         }
@@ -213,7 +231,6 @@ export function useFileBrowserResourceActions({
       findCurrentRow,
       isOpen,
       navigateResource,
-      navigationSequence,
       notifySelect,
       onAnchorChange,
       openConfirmedDashboard,

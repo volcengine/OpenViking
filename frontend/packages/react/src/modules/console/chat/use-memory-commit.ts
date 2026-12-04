@@ -1,14 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { createElement, useEffect, useMemo, useRef, useState } from 'react';
+import { isAbortError } from '../../../client/response.js';
 import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
 import type { Locale } from '../../../shared/locale.js';
 import { useMonitoringBinding } from '../../../shared/monitoring/context.js';
 import { readData, tagData } from '../../../shared/monitoring/data.js';
+import { Button, Notification } from '@arco-design/web-react';
 import { useTaskTracking } from '../../../shared/task-tracking/context.js';
 import { isTaskTerminal } from '../../../shared/task-tracking/types.js';
-import {
-  useSubmitMemoryCommit,
-  type MemoryCommitSubmissions,
-} from './use-submit-memory-commit.js';
+import { resolveConsoleLocale } from '../labels.js';
 import type { UseVikingBotChatOptions, VikingBotChatResult } from './types.js';
 import {
   memoryCommitAction,
@@ -43,11 +42,18 @@ export function useMemoryCommit({
     ...options,
     origin: 'memory-commit',
   });
+  const [notification, feedback] = Notification.useNotification();
+  const copy = resolveConsoleLocale().memoryCommit;
+  const currentCopy = useRef(copy);
+  currentCopy.current = copy;
   const owner = useMemo(
     () => ({ commit, track, requests: new Map<string, AbortController>() }),
     [commit, track],
   );
-  const [submissions, setSubmissions] = useState<MemoryCommitSubmissions>();
+  const [submissions, setSubmissions] = useState<{
+    owner: typeof owner;
+    bySession: Map<string, Submission>;
+  }>();
   // The requests belong to the current client and identity. Cleanup aborts
   // their waits on owner replacement or unmount, which submit handlers cannot observe.
   useEffect(
@@ -142,41 +148,143 @@ export function useMemoryCommit({
       ? status
       : 'idle';
 
-  const { run, feedback } = useSubmitMemoryCommit({
-    locale,
-    chat,
-    owner,
-    sessionId,
-    messageId,
-    restoring,
-    busy,
-    actionStatus,
-    automaticTaskId,
-    automaticTask,
-    setSubmissions,
-  });
+  const retry = useRef(
+    (_owner: typeof owner, _session: string, _message: string) => {},
+  );
+  retry.current = (confirmedOwner, confirmedSession, message) => {
+    if (confirmedOwner === owner && confirmedSession === sessionId) {
+      run(message, true);
+    }
+  };
 
-  const projected =
-    messageId && !restoring
-      ? messages.map((message) => {
-          if (message.id !== messageId) {
-            return message;
+  function run(message: string, retryUnconfirmed = false) {
+    const submit = owner.commit;
+    if (
+      !submit ||
+      !sessionId ||
+      message !== messageId ||
+      restoring ||
+      busy ||
+      actionStatus === 'success'
+    ) {
+      return;
+    }
+    if (owner.requests.has(sessionId)) {
+      return;
+    }
+    const request = new AbortController();
+    owner.requests.set(sessionId, request);
+    const signal = chat.signal
+      ? AbortSignal.any([request.signal, chat.signal])
+      : request.signal;
+    const update = (next?: Submission) =>
+      setSubmissions((previous) => {
+        const bySession = new Map(
+          previous?.owner === owner ? previous.bySession : undefined,
+        );
+        if (next) {
+          bySession.set(sessionId, next);
+        } else {
+          bySession.delete(sessionId);
+        }
+        return { owner, bySession };
+      });
+    update({ messageId: message, status: 'pending' });
+    void (async () => {
+      try {
+        if (
+          automaticTaskId &&
+          (automaticTask?.status === 'failed' ||
+            automaticTask?.status === 'cancelled')
+        ) {
+          await chat.retryMemoryCommit?.(automaticTaskId);
+        }
+        const result = await submit(sessionId, signal, { retryUnconfirmed });
+        if (signal.aborted) {
+          return;
+        }
+        if (result.status === 'skipped') {
+          const empty = result.reason === 'no_messages';
+          update(empty ? { messageId: message, status: 'success' } : undefined);
+          const labels = currentCopy.current;
+          if (result.reason === 'submission_unconfirmed') {
+            const noticeId = `memory-commit-${owner}-${sessionId}`;
+            notification.info?.({
+              id: noticeId,
+              content: labels.unconfirmed,
+              duration: 0,
+              btn: createElement(
+                Button,
+                {
+                  size: 'small',
+                  onClick: () => {
+                    notification.remove?.(noticeId);
+                    retry.current(owner, sessionId, message);
+                  },
+                },
+                labels.retryUnconfirmed,
+              ),
+            });
+          } else {
+            notification.info?.({
+              content:
+                result.reason === 'storage_unavailable'
+                  ? labels.storageUnavailable
+                  : empty
+                    ? labels.empty
+                    : labels.skipped,
+            });
           }
-          const actions =
-            message.actions ??
-            (message.action ? [{ messageId, action: message.action }] : []);
-          return {
-            ...message,
-            actions: [
-              ...actions,
-              {
-                messageId,
-                action: memoryCommitAction(locale, actionStatus),
-              },
-            ],
-          };
-        })
-      : messages;
+        } else {
+          if (typeof result.taskId !== 'string' || !result.taskId.trim()) {
+            throw new Error('Invalid session commit task ID');
+          }
+          const taskKey = owner.track({ id: result.taskId, kind: 'memory' });
+          update({ messageId: message, status: 'submitted', taskKey });
+        }
+      } catch (error) {
+        if (signal.aborted) {
+          return;
+        }
+        update();
+        if (!isAbortError(error)) {
+          notification.error?.({
+            title: currentCopy.current.failed,
+            content: error instanceof Error ? error.message : String(error),
+          });
+        }
+      } finally {
+        if (owner.requests.get(sessionId) === request) {
+          owner.requests.delete(sessionId);
+        }
+      }
+    })();
+  }
+
+  const projected = useMemo(
+    () =>
+      messageId && !restoring
+        ? messages.map((message) => {
+            if (message.id !== messageId) {
+              return message;
+            }
+            const actions =
+              message.actions ??
+              (message.action ? [{ messageId, action: message.action }] : []);
+            return {
+              ...message,
+              actions: [
+                ...actions,
+                {
+                  messageId,
+                  action: memoryCommitAction(locale, actionStatus),
+                },
+              ],
+            };
+          })
+        : messages,
+    [messageId, restoring, messages, locale, actionStatus, copy],
+  );
   tagData(monitoring, projected, readData(monitoring, [messages]));
   return {
     messages: projected,

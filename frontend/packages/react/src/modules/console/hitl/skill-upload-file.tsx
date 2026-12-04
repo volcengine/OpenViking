@@ -1,7 +1,8 @@
+import { Button } from '@arco-design/web-react';
 import MarkdownIcon from '../../../../../icons/svg/skill-upload-markdown.svg?react';
 import RemoveIcon from '../../../../../icons/svg/viking-bot/remove.svg?react';
-import { useLocale } from '../../../shared/locale-context.js';
-import { Button } from '../../../shared/primitives/button/button.js';
+import { useI18nRevision } from '../../../shared/locale-context.js';
+
 import { hitlLabels } from './locales.js';
 
 const bytesPerKilobyte = 1024;
@@ -26,7 +27,8 @@ export function SkillUploadFile({
   busy: boolean;
   onRemove: () => void;
 }) {
-  const labels = hitlLabels(useLocale());
+  useI18nRevision();
+  const labels = hitlLabels();
 
   return (
     <div className="ov-viking-bot__compile-skill-file">

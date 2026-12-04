@@ -9,19 +9,19 @@ export function nextCard(
   flow: ReturnType<typeof clarificationFlow> | undefined,
   answers: Answers,
   manual: boolean,
-  locale: Locale,
 ) {
   const pendingCard = flow?.cards.find(({ id }) => !answers[id]);
   return !manual &&
     flow?.output === 'wiki' &&
     pendingCard?.cardType === 'compile_name' &&
     !pendingCard.options?.createRequest &&
-    pendingCard.request.kind === 'text'
+    pendingCard.request.kind === 'text' &&
+    !pendingCard.request.initialValue
     ? {
         ...pendingCard,
         request: {
           ...pendingCard.request,
-          initialValue: hitlLabels(locale).wikiTaskName,
+          initialValue: hitlLabels().wikiTaskName,
         },
       }
     : pendingCard;

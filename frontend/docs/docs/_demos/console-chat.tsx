@@ -1,4 +1,5 @@
-import { Select, SelectOption } from '#demo-controls';
+import { Select } from '@arco-design/web-react';
+
 import { useMemo, useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
 import { OpenVikingProvider } from '@openviking/react/client';
@@ -18,19 +19,19 @@ export default function ConsoleChat() {
       <label>
         {zh ? '模拟服务：' : 'Simulated service: '}
         <Select
-          value={[edition]}
-          onChange={([value]) => {
+          value={edition}
+          onChange={(value) => {
             if (value !== undefined) setEdition(value);
           }}
         >
-          <SelectOption value="native">
+          <Select.Option value="native">
             {zh ? '开源协议（中断与追问）' : 'Native (interrupt and follow-up)'}
-          </SelectOption>
-          <SelectOption value="commercial">
+          </Select.Option>
+          <Select.Option value="commercial">
             {zh
               ? '火山协议（不提供这两项能力）'
               : 'Commercial (neither capability)'}
-          </SelectOption>
+          </Select.Option>
         </Select>
       </label>
       <OpenVikingProvider fetch={transport}>

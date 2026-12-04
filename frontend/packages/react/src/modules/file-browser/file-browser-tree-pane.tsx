@@ -1,3 +1,4 @@
+import { Button } from '@arco-design/web-react';
 import {
   displayNameFromUri,
   nameFromUri,
@@ -6,8 +7,8 @@ import { tagData } from '../../shared/monitoring/data.js';
 import { MonitoringFlow } from '../../shared/monitoring/flow-context.js';
 import { useRenderErrors } from './file-browser-labels.js';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
-import { Button } from '../../shared/primitives/button/button.js';
-import { useMemo, type Ref } from 'react';
+
+import { useMemo, type ReactNode, type Ref } from 'react';
 import type { Locale } from '../../shared/locale.js';
 import { dashboardLabels as resolveDashboardLabels } from './dashboard-labels.js';
 
@@ -18,6 +19,7 @@ import type {
   FileTreeEntryRow,
   FileTreeHandle,
   FileTreeLabels,
+  FileTreeProps,
 } from '../../components/file-tree/index.js';
 import { FileBrowserToolbar } from './file-browser-toolbar.js';
 import { WikiBookIcon } from '../../icons/index.js';
@@ -29,14 +31,12 @@ import type { FileBrowserDashboardLabels } from './types.js';
 /**
  * 左栏：内置操作栏、搜索行与目录树。
  *
- * 宽度由外层的可拖拽分隔条决定，因此这里只铺满自己的盒子，不设宽度；树内容
- * 比栏宽时横向滚动，而不是把名称截成省略号。
+ * 宽度由外层的可拖拽分隔条决定，长名称在行尾图标前省略，悬停展示全文。
  *
  * The left column: the built-in entries, the search row and the tree.
  *
- * The width comes from the draggable divider outside, so this only fills its own
- * box. When the tree is wider than the column it scrolls sideways rather than
- * truncating names into ellipses.
+ * The draggable divider sets the width. Long names truncate before trailing
+ * icons and reveal their full text on hover.
  */
 export interface FileBrowserTreePaneProps {
   treeRef?: Ref<FileTreeHandle>;
@@ -46,6 +46,8 @@ export interface FileBrowserTreePaneProps {
     | 'agentConnect'
     | 'agentConnectOpen'
     | 'onAgentConnectOpenChange'
+    | 'onConnectAgent'
+    | 'onConnectAgentIntent'
     | 'onImportResources'
     | 'renderImportResources'
     | 'labels'
@@ -58,6 +60,8 @@ export interface FileBrowserTreePaneProps {
   browser: FileBrowserApi;
   rootUri: string;
   treeLabels: FileTreeLabels | undefined;
+  getTreeRowAttributes?: FileTreeProps['getRowAttributes'];
+  footer?: ReactNode;
   searchPlaceholder: string;
   advancedLabel: string;
   refreshLabel: string;
@@ -77,6 +81,7 @@ function FileBrowserTreePaneContent({
   browser,
   rootUri,
   treeLabels,
+  getTreeRowAttributes,
   searchPlaceholder,
   advancedLabel,
   refreshLabel,
@@ -117,7 +122,7 @@ function FileBrowserTreePaneContent({
             aria-live="polite"
           >
             <p>
-              {resolveDashboardLabels(locale, dashboardLabels).failed}:{' '}
+              {resolveDashboardLabels(dashboardLabels).failed}:{' '}
               {browser.dashboardError.message}
             </p>
             <Button
@@ -140,6 +145,7 @@ function FileBrowserTreePaneContent({
           selectedId={browser.selectedId}
           isReady={browser.isReady}
           labels={treeLabels}
+          getRowAttributes={getTreeRowAttributes}
           renderRowIcon={(row: FileTreeEntryRow) =>
             browser.dashboards.get(row.uri)?.isRoot ? (
               <WikiBookIcon width={14} height={14} />
@@ -175,12 +181,15 @@ export function FileBrowserTreePane(props: FileBrowserTreePaneProps) {
     <MonitoringFlow operation={props.browser.treeMonitoring}>
       <ErrorBoundary
         monitoringRegion="directory"
-        message={useRenderErrors(props.locale).tree}
+        message={useRenderErrors().tree}
         locale={props.locale}
         resetKeys={[props.rootUri]}
       >
         <FileBrowserTreePaneContent {...props} />
       </ErrorBoundary>
+      {props.footer != null && (
+        <div className="ov-file-browser__tree-footer">{props.footer}</div>
+      )}
     </MonitoringFlow>
   );
 }

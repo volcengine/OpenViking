@@ -24,6 +24,15 @@ test('ordinary JSON uses formatted line numbers and preserves nested fold state'
       '#json-preview [data-file-preview-json]',
     );
     assert.ok(structured);
+    assert.equal(
+      structured.querySelector('.ov-file-preview__token--property')
+        ?.textContent,
+      '"outer"',
+    );
+    assert.equal(
+      structured.querySelector('.ov-file-preview__token--number')?.textContent,
+      '1',
+    );
     assert.deepEqual(
       [...structured.querySelectorAll('[data-line]')].map((line) =>
         Number(line.dataset.line),

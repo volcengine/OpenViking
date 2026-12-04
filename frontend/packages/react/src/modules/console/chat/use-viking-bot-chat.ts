@@ -8,6 +8,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { createChatController } from './chat-controller.js';
 import { useBotService } from './use-service.js';
 import { useLocale } from '../../../shared/locale-context.js';
+import { getI18nRevision } from '../../../i18n/instance.js';
 import { localizeBotError } from './errors.js';
 import type { UseVikingBotChatOptions, VikingBotChatResult } from './types.js';
 
@@ -28,6 +29,7 @@ export function useVikingBotChat(
       : undefined;
   }, [options.service, native, hasProvider]);
   const locale = useLocale(options.locale);
+  const copyRevision = getI18nRevision();
   const { track, tasks, source, tracker } = useTaskTracking(options);
   const {
     service = native,
@@ -159,21 +161,28 @@ export function useVikingBotChat(
       controller.refreshMemoryCommit?.();
     }
   }, [controller, toolTaskId, toolTaskStatus]);
-  const error = localizeBotError(state.error, locale);
-  const messages = projected.messages.map((message) => {
-    if (!message.clientError) {
-      return message;
-    }
-    const clientError =
-      message.clientError === state.error
-        ? error!
-        : localizeBotError(message.clientError, locale)!;
-    return {
-      ...message,
-      clientError,
-      parts: [{ type: 'text' as const, text: clientError.message }],
-    };
-  });
+  const error = useMemo(
+    () => localizeBotError(state.error),
+    [state.error, locale, copyRevision],
+  );
+  const messages = useMemo(
+    () =>
+      projected.messages.map((message) => {
+        if (!message.clientError) {
+          return message;
+        }
+        const clientError =
+          message.clientError === state.error
+            ? error!
+            : localizeBotError(message.clientError)!;
+        return {
+          ...message,
+          clientError,
+          parts: [{ type: 'text' as const, text: clientError.message }],
+        };
+      }),
+    [projected.messages, state.error, error, locale, copyRevision],
+  );
   tagData(monitoring, messages, readData(monitoring, [state.messages]));
   tagData(
     monitoring,

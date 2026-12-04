@@ -1,9 +1,10 @@
 import { nextCard } from './next-card.js';
 import { sourceSuggestions } from './directory-validation.js';
 import { useHitlActions } from './use-hitl-actions.js';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { VikingBotInteractionProps } from '../../../components/viking-bot/index.js';
 import type { Locale } from '../../../shared/locale.js';
+import { getI18nRevision } from '../../../i18n/instance.js';
 import { useMonitoringBinding } from '../../../shared/monitoring/context.js';
 import { readData, tagData } from '../../../shared/monitoring/data.js';
 import type { VikingBotChatResult } from '../chat/types.js';
@@ -16,10 +17,10 @@ import {
   type HitlDraft,
 } from './delivery.js';
 import { validateWikiConfirmation, wikiConfirmation } from './confirmation.js';
-import { hitlLabels } from './locales.js';
+import { compileInteractionLabels, hitlLabels } from './locales.js';
 import { confirmationInteraction } from '../../../components/viking-bot/confirmation/viking-bot-confirmation.js';
-import { resolveInteractionLabels } from '../../../components/viking-bot/interaction/labels.js';
 import { presentCard } from './fields.js';
+import { previousCompileContext } from './compile-context.js';
 import type { CompilePickerScope } from './picker-fields.js';
 import { summarizeMessages } from './summary.js';
 import {
@@ -43,39 +44,47 @@ export function useHitl(
   pickerScope: CompilePickerScope & { customChat?: boolean } = {},
 ) {
   const monitoring = useMonitoringBinding();
-  const { requestOptions } = pickerScope;
-  const { client, owner, userId } = useHitlScope(
-    chat,
-    requestOptions,
-    pickerScope.customChat,
-  );
+  const requestOptions = pickerScope.requestOptions;
+  const scope = useHitlScope(chat, requestOptions, pickerScope.customChat);
+  const { client, owner, userId } = scope;
   const [draft, setDraft] = useState<HitlDraft>();
   const config = options === false ? undefined : options;
-  const lastUser = [...chat.messages]
-    .reverse()
-    .find((message) => message.role === 'user');
+  const lastUser = useMemo(
+    () =>
+      [...chat.messages].reverse().find((message) => message.role === 'user'),
+    [chat.messages],
+  );
   const raw =
     lastUser?.parts[0]?.type === 'text' ? lastUser.parts[0].text : undefined;
-  const detected = pendingGroup(chat.messages, config);
+  const detected = useMemo(
+    () => pendingGroup(chat.messages, config),
+    [chat.messages, config],
+  );
   const retry = retryGroup(draft, owner, raw);
   const group = detected ?? retry;
   const same = draft?.owner === owner && draft.group.id === group?.id;
   const answers = same ? draft.answers : {};
   const earlier = same ? draft.earlier : undefined;
   const turnUser = retry ? draft?.turnUser : lastUser;
-  const flow = group && clarificationFlow(group, answers);
-  const card = nextCard(flow, answers, Boolean(same && draft.manual), locale);
+  const previous = useMemo(
+    () => previousCompileContext(chat.messages, group?.id),
+    [chat.messages, group?.id],
+  );
+  const flow = group && clarificationFlow(group, answers, previous);
+  const card = nextCard(flow, answers, Boolean(same && draft.manual));
   const answered = answeredCards(flow?.cards, answers);
   const recommendations =
     group && card
-      ? outputDirectories(card, group, answers, flow?.output, userId)
+      ? outputDirectories(card, group, answers, flow?.output, userId, previous)
       : [];
   const active =
     enabled &&
     options !== false &&
     Boolean(group && card) &&
     !(same && draft.closed) &&
-    (Boolean(retry) || (chat.status === 'idle' && chat.responseComplete));
+    (Boolean(retry) ||
+      (chat.status === 'idle' &&
+        (chat.responseComplete ?? chat.restoredResponseComplete)));
   const draftState = group && {
     owner,
     group,
@@ -91,14 +100,14 @@ export function useHitl(
   const total = flow?.cards.length ?? 0;
   const wikiDefaults =
     active && group && client
-      ? wikiConfirmation(group, turnUser, locale, userId)
+      ? wikiConfirmation(group, turnUser, { userId })
       : undefined;
   const defaults =
     !draftState?.manual && index === 0 ? wikiDefaults : undefined;
   const key = JSON.stringify([scopeKey, lastUser?.id, group?.id, card?.id]);
   const confirmationKey =
     defaults && JSON.stringify([defaults.answers, userId]);
-  const { canAct, canConfirm, confirmationState, current } = useHitlActions(
+  const { canAct, canConfirm, confirm, current } = useHitlActions(
     owner,
     key,
     client,
@@ -116,37 +125,24 @@ export function useHitl(
     defaults && draftState && client && deliver
       ? confirmationInteraction({
           requestKey: JSON.stringify({ requestKey, confirmationKey }),
-          title: hitlLabels(locale).confirmationTitle,
+          title: hitlLabels().confirmationTitle(flow?.output),
           rows: defaults.rows,
           locale,
           onEdit: () => {
-            if (canConfirm()) {
-              setDraft({ ...draftState, manual: true });
-            }
+            if (!canConfirm()) return;
+            setDraft({ ...draftState, manual: true });
           },
-          onConfirm: async () => {
-            if (!canConfirm()) {
-              return;
-            }
-            confirmationState.validating = true;
-            try {
-              const signal =
-                requestOptions?.signal ?? new AbortController().signal;
-              await validateWikiConfirmation(
-                defaults,
-                client,
-                requestOptions,
-                signal,
-                locale,
-                userId,
-              );
-            } finally {
-              confirmationState.validating = false;
-            }
-            if (canConfirm()) {
-              await withDeliveryLock(owner, () => deliver(defaults.answers));
-            }
-          },
+          onConfirm: () =>
+            confirm(
+              () =>
+                validateWikiConfirmation(defaults, client, {
+                  requestOptions,
+                  signal:
+                    requestOptions?.signal ?? new AbortController().signal,
+                  userId,
+                }),
+              () => withDeliveryLock(owner, () => deliver(defaults.answers)),
+            ),
         })
       : undefined;
   const interaction: VikingBotInteractionProps | undefined =
@@ -157,21 +153,26 @@ export function useHitl(
           ...presentCard(
             withEarlierAnswer(card, earlier),
             locale,
-            { ...pickerScope, client },
+            {
+              ...pickerScope,
+              client,
+              renderSourceTag: config?.renderSourceTag,
+            },
             recommendations,
-            card.cardType === 'compile_source' &&
-              draftState.manual &&
-              wikiDefaults
-              ? wikiDefaults.sources
-              : sourceSuggestions(card, turnUser),
-            confirmedSources(group, answers),
-            { userId, kept: earlier?.id === card.id },
+            sourceSuggestions(card, turnUser, previous.prompt),
+            group.cards.some(
+              ({ id, cardType }) =>
+                cardType === 'compile_source' && answers[id],
+            )
+              ? confirmedSources(group, answers)
+              : (previous.sources ?? []),
+            { userId, kept: earlier?.id === card.id, output: flow?.output },
           ),
           index,
           total,
-          ...(!card.options?.createRequest && index < total - 1
-            ? { labels: { submit: resolveInteractionLabels(locale).next } }
-            : {}),
+          labels: card.options?.createRequest
+            ? undefined
+            : compileInteractionLabels(locale, index, total),
           onCancel: () => canAct() && setDraft({ ...draftState, closed: true }),
           onPrevious: answered.length
             ? () => {
@@ -193,7 +194,10 @@ export function useHitl(
             await withDeliveryLock(owner, () => deliver(next));
           },
         };
-  const messages = summarizeMessages(chat.messages, locale, config);
+  const messages = useMemo(
+    () => summarizeMessages(chat.messages, locale, config),
+    [chat.messages, locale, config, getI18nRevision()],
+  );
   tagData(monitoring, messages, readData(monitoring, [chat.messages]));
   return { interaction: confirmation ?? interaction, messages };
 }

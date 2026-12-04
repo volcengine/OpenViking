@@ -167,7 +167,10 @@
   background: var(--ov-ui-color-border-1, var(--ov-ui-border-1-default));
 }
 
-.ov-file-preview__toolbar-button.ov-button {
+.ov-file-preview__toolbar-button.arco-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 28px;
   gap: 6px;
   border-color: var(--ov-ui-color-border-1, var(--ov-ui-border-1-default));
@@ -203,11 +206,12 @@
   flex: none;
 }
 
-.ov-file-preview__edit-action.ov-button {
+.ov-file-preview__edit-action.arco-btn {
+  --ov-ui-inline-button-gap: 4px;
+
   height: 28px;
   border-radius: 8px;
   padding-inline: 12px;
-  gap: 4px;
   font-size: 13px;
 }
 
@@ -265,12 +269,12 @@
   color: inherit;
 }
 
-.ov-file-preview__toolbar-button.ov-button {
+.ov-file-preview__toolbar-button.arco-btn {
   border-radius: 6px;
 }
 
-.ov-file-preview__toolbar-button.ov-button:hover:not(:disabled),
-.ov-file-preview__toolbar-button.ov-button:focus-visible {
+.ov-file-preview__toolbar-button.arco-btn:hover:not(:disabled),
+.ov-file-preview__toolbar-button.arco-btn:focus-visible {
   border-color: var(--ov-ui-file-preview-focus-ring);
 }
 

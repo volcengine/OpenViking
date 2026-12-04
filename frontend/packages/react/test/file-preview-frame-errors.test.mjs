@@ -7,6 +7,8 @@ const frame = { id: 'frame-1', name: 'Frame 1', src: '/frame.jpg' };
 const text = {
   previewImage: 'Enlarge image',
   closePreview: 'Close',
+  previousImage: 'Previous image',
+  nextImage: 'Next image',
   expandVideo: 'Expand video',
   videoTranscript: 'Transcript',
   videoFrames: () => 'Frames',
@@ -126,6 +128,37 @@ test('closing an enlarged frame leaves focus on the thumbnail', async () => {
       thumbnail.matches(':focus'),
       'Focus should stay on the thumbnail',
     );
+  } finally {
+    await app.dispose();
+  }
+});
+
+test('the frame dialog navigates readable frames without reopening or wrapping', async () => {
+  const last = { id: 'last', name: 'Last frame', src: '/last.jpg' };
+  const app = await mount(
+    media({ frames: [frame, { id: 'pending', name: 'Pending frame' }, last] }),
+  );
+  try {
+    await openFrames(app);
+    await app.event(frameImage(app).closest('button'), 'click');
+    const dialog = app.container.querySelector('dialog[open]');
+    const previous = dialog.querySelector('[aria-label="Previous image"]');
+    const next = dialog.querySelector('[aria-label="Next image"]');
+
+    assert.equal(previous.getAttribute('aria-disabled'), 'true');
+    await app.event(next, 'click');
+    assert.equal(app.container.querySelector('dialog[open]'), dialog);
+    assert.equal(dialog.querySelector('img').alt, last.name);
+    assert.equal(next.getAttribute('aria-disabled'), 'true');
+    await act(() =>
+      dialog.dispatchEvent(
+        new window.KeyboardEvent('keydown', {
+          key: 'ArrowLeft',
+          bubbles: true,
+        }),
+      ),
+    );
+    assert.equal(dialog.querySelector('img').alt, frame.name);
   } finally {
     await app.dispose();
   }
