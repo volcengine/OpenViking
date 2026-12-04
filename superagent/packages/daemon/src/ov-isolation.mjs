@@ -82,6 +82,18 @@ export const traexConfigFile = (env = process.env) =>
 // user enabled (their hooks and MCP servers with them) and denies every user
 // or project MCP server that names or runs OpenViking. The daemon's own
 // personal_agent server comes from --mcp-config and is never OpenViking's.
+//
+// A connector of the claude.ai account is in no file of the user's: the CLI
+// fetches the account's list when it starts and loads each as
+// "claude.ai <name>", whatever --settings disables. A denied name keeps one
+// out, and only that one (verified on 2.1.327: the `init` event no longer
+// lists it and the account's other connectors stay). The names come from
+// what the CLI itself keeps of them: the connectors that ever connected
+// (`claudeAiMcpEverConnected`) and the ones still waiting for a sign-in
+// (mcp-needs-auth-cache.json), plus the name the connector has when it was
+// added as plain "OpenViking".
+export const CLAUDE_AI_OV_CONNECTOR = 'claude.ai OpenViking';
+
 export function claudeIsolationSettings({ env = process.env, workspace = null } = {}) {
   const configDir = env.CLAUDE_CONFIG_DIR || path.join(home(env), '.claude');
   const settings = readJson(path.join(configDir, 'settings.json')) ?? {};
@@ -89,8 +101,13 @@ export function claudeIsolationSettings({ env = process.env, workspace = null } 
   const state = readJson(env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(home(env), '.claude.json')) ?? {};
   const project = workspace ? readJson(path.join(workspace, '.mcp.json')) ?? {} : {};
   const serverSets = [state.mcpServers, workspace ? state.projects?.[workspace]?.mcpServers : null, project.mcpServers];
+  const connectors = [
+    ...(Array.isArray(state.claudeAiMcpEverConnected) ? state.claudeAiMcpEverConnected : []),
+    ...Object.keys(readJson(path.join(configDir, 'mcp-needs-auth-cache.json')) ?? {}),
+  ].filter((name) => typeof name === 'string' && /^claude\.ai /.test(name) && isOpenViking(name));
   const servers = uniq(['openviking', ...serverSets.flatMap((set) => Object.entries(set ?? {})
-    .filter(([name, server]) => isOpenViking(name) || isOpenViking(JSON.stringify(server))).map(([name]) => name))]);
+    .filter(([name, server]) => isOpenViking(name) || isOpenViking(JSON.stringify(server))).map(([name]) => name)),
+  CLAUDE_AI_OV_CONNECTOR, ...connectors]);
   return {
     enabledPlugins: Object.fromEntries(plugins.map((id) => [id, false])),
     deniedMcpServers: servers.filter((name) => name !== 'personal_agent').map((serverName) => ({ serverName })),
