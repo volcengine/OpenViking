@@ -607,7 +607,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 共享流程的宿主都从 `examples/agent-hook-plugin/` 发布（插件版本均为 1.0.1），共用一个 hook 入口、一个 MCP 代理和同一组 skill。它们与基线的差异见[宿主差异](#host-differences)，差异的原因写在各自的页面上。
 
-<a id="claude-code"></a><a id="codex"></a><a id="trae-cli-traecode-cli-2-0"></a><a id="cursor"></a><a id="trae-trae-cn-ide-editions"></a><a id="zcode"></a><a id="kimicode"></a><a id="codebuddy-code"></a><a id="qoder-cli"></a><a id="github-copilot"></a><a id="antigravity"></a><a id="opencode"></a><a id="dsh-deepseek-harness"></a><a id="dsh"></a><a id="pi-pi-coding-agent-extension"></a><a id="pi"></a>
+<a id="claude-code"></a><a id="codex"></a><a id="codex-与-traecode-cli-2-0"></a><a id="trae-cli-traecode-cli-2-0"></a><a id="cursor"></a><a id="trae-与-trae-cn"></a><a id="trae-trae-cn-ide-editions"></a><a id="zcode"></a><a id="kimi-code"></a><a id="kimicode"></a><a id="codebuddy-code"></a><a id="qoder-cli"></a><a id="github-copilot"></a><a id="antigravity"></a><a id="opencode"></a><a id="dsh-deepseek-harness"></a><a id="dsh"></a><a id="pi-pi-coding-agent-extension"></a><a id="pi"></a>
 
 | 宿主 | 安装形式 |
 |---|---|
