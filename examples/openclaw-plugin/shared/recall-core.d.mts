@@ -49,6 +49,7 @@ export type RecallFetchJSON = (
 
 export type RecallOptions = {
   actorPeerId?: string;
+  strictPeerScope?: boolean;
   legacyPeerId?: string;
   sessionId?: string;
   log?: (stage: string, data?: any) => void;

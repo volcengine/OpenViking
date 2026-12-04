@@ -94,7 +94,7 @@ examples/memory-plugin-shared/ Installer (install.sh), sync.mjs, release tooling
 
 Host directories: `claude-code`, `codex`, `cursor`, `trae` (also serves `trae-cn`), `antigravity`, `zcode`, `kimicode`, `codebuddy`, `qoder`, `copilot`. Claude Code's directory also holds its statusline state, compressor, doctor, seal, and skill-experience code; Codex's holds its compressor, usage, and doctor code.
 
-`hook.mjs` loads the host, resolves the config, decides whether a write event may detach (`mayDetach`), reads stdin, calls `runStage(host, event, payload)`, and prints `host.emit(...)`. There is no per-host dispatcher.
+`hook.mjs` loads a host and delegates process handling to `runHookProcess(host)` in `lib/flow/entry.mjs`: the event is `argv[2]`, the payload comes from stdin, and output uses `host.emit(...)`. Hermes calls this entry from its Node.js bridge without detached writes. The process entry is separate from `flow/index.mjs`, so in-process hosts do not import subprocess handling.
 
 ### 3.2 The host contract
 
@@ -105,13 +105,14 @@ Host directories: `claude-code`, `codex`, `cursor`, `trae` (also serves `trae-cn
 | `id`, `sessionPrefix` | Client id; prefix of the OpenViking session id a host session is captured into |
 | `events` | Host event name, as the hook entry passes it, to stage: `start`, `prompt`, `turnEnd`, `compactSoon`, `end`, `compacted`, `toolCall`, `toolResult` |
 | `budgets` | Milliseconds every request of one event shares |
+| `minRequestMs` | Minimum remaining time to start a request; defaults to 1,000 ms, lowered to 100 ms by magpie |
 | `canDetach`, `syncEvents`, `detachEvents` | Whether write events may answer first and work in a detached process; which must stay in the hook; which always detach because the host gives too little time |
-| `facts` | `profileAt` (`"start"` or `"firstPrompt"`), `compactionDropsProfile`, `resumeDropsStart`, `compactionDropsTranscript`, `historySession`, `historyTool`, `transcript` (`false` or `"optional"`), `replayLimit` |
+| `facts` | `peer` (`"workspace"` or `"counterpart"`), `profileAt` (`"start"` or `"firstPrompt"`), `compactionDropsProfile`, `resumeDropsStart`, `compactionDropsTranscript`, `historySession`, `historyTool`, `transcript` (`false` or `"optional"`), `replayLimit` |
 | `config` | `logFile` where it is not `<id>-hooks.log`; `rootKeyFallback` |
 | `toolHints` | Replacement tools and example calls the URI guard names |
-| `read(event, payload, io)` | What one event's payload says: session, cwd, prompt, transcript reference, `resumed`, `defer`, `child`, `skip`, `note`. Pure; `io.text` is the only way to look at a file |
+| `read(event, payload, io)` | What one event's payload says: session, cwd (`null` means no workspace), peer for reads, prompt, transcript reference, `resumed`, `defer`, `child`, `skip`, `note`. Pure; `io.text` is the only way to look at a file |
 | `locate(ref)` | The transcript's path; synchronous |
-| `decode(input)` | Turns not yet acknowledged and `cursorAfter(count)`. Pure |
+| `decode(input)` | Turns not yet acknowledged, each with an optional `peer`, and `cursorAfter(count)`. Pure |
 | `emit(event, output, payload)` | The value to print for `{ context }`, `{ deny }`, `{ notice }`, `{ input }`, or nothing |
 | `tool`, `mcpSession`, `legacyCursor`, `present`, `compress` | Tool-call payload shape; session id in an MCP call's `_meta`; an earlier version's cursor; host-specific presentation; a local recall compressor |
 | `observe(ctx, outcome)` | Told after every event what it did, for files the host keeps for its own UI. Cannot change the answer; a failure is only logged |
@@ -120,7 +121,7 @@ Host directories: `claude-code`, `codex`, `cursor`, `trae` (also serves `trae-cn
 
 ### 3.3 What a host may and may not do
 
-A host module does no network requests, touches no offline queue, and writes no state files: the flow owns them. `read` and `decode` are pure functions of their input, so they can be tested from fixtures. Cursors, locks, the offline queue under `~/.openviking/pending`, commits, and the session's auto-commit policy belong to the flow.
+A host module does no network requests, touches no offline queue, and writes no state files: the flow owns them. `read` and `decode` are pure functions of their input, so they can be tested from fixtures. Cursors, locks, offline queues, commits, and the session's auto-commit policy belong to the flow. Hosts can supply their own state and queue directories through `cfg`, including `cfg.stateDir` for recall caches, to separate them from other connections; OpenClaw, Hermes, and magpie do so.
 
 A host may keep files for its own interface (a statusline snapshot, a session binding) through `observe`, and may run a local compressor through `compress`. Neither may change what the flow sends or answers.
 
@@ -128,7 +129,11 @@ Shared code must not import a host directory or branch on a host id. When a host
 
 ### 3.4 In-process hosts
 
-OpenCode, DSH, and pi run inside their harness's process. Each has its own `host.mjs` and calls `runStage(host, event, payload, { cfg, outcome })` from the library's `flow/index.mjs`, which it gets as a generated `shared/` copy (`lib/shared/` for OpenCode). It passes the config it resolved as `cfg`, and an `outcome` object when it needs to know what the event did. The host module still decides nothing; the extension code only turns SDK callbacks into events and payloads, and places the returned context where the harness expects it.
+OpenCode, DSH, pi, OpenClaw, and magpie run inside their harness's process. Each has its own `host.mjs` and calls `runStage(host, event, payload, { cfg, outcome })` from the library's `flow/index.mjs`, which it gets as a generated `shared/` copy (`lib/shared/` for OpenCode). It passes the config it resolved as `cfg`, and an `outcome` object when it needs to know what the event did. The host module still decides nothing; the extension code only turns SDK callbacks into events and payloads, and places the returned context where the harness expects it.
+
+For a `counterpart` host, `Turn.peer` is the sole source of message attribution and `EventRead.peer` is the sole source of the read identity. An absent peer must not fall back to the process directory or configuration. Actor-scoped recall returns no context after a scoped request fails, rather than retrying a broader search. Profile injection and recall caches track peers separately.
+
+`Outcome.error` reports work the flow could not accept, including capture lock failure or an unavailable transcript. OpenClaw acknowledges `commitTurn` only when there is no error and no held capture. Delivery remains at least once: a stable turn ID is metadata, not server-side idempotency.
 
 ## 4. Configuration, credentials, and identity
 
@@ -197,9 +202,9 @@ Do not register an empty handler for an event the host does not have.
 
 ## 6. MCP and model-visible tools
 
-Hooks automate lifecycle behavior; MCP exposes tools the model chooses to call. Both connect through the same configuration and identity. Document what is injected automatically, which operations require model calls, and which MCP tools remain usable when automatic behavior is disabled.
+Hooks automate lifecycle behavior; MCP exposes tools the model chooses to call. Both use the host's resolved connection. Workspace hosts normally share the same identity; counterpart hosts must document where tool identity differs from per-message capture or per-request recall identity. Document what is injected automatically, which operations require model calls, and which MCP tools remain usable when automatic behavior is disabled.
 
-Hosts with stdio MCP support use the one proxy, `servers/mcp-proxy.mjs`: it resolves configuration, shapes it with `buildMcpProxyConfig()`, and passes it to `createOpenVikingMcpProxy()`. A host whose MCP calls name the host session in `_meta` supplies `mcpSession`, so `session_history` defaults to the current session. Treat server `tools/list` and `tools/call` as authoritative instead of maintaining a second tool catalog. Necessary local tools use the shared `localToolProvider` interface and must not shadow server tools.
+OpenClaw and Hermes use host-managed HTTP MCP connections; magpie bridges the server catalog into Magpie tools at load time. Hosts with stdio MCP support use the one proxy, `servers/mcp-proxy.mjs`: it resolves configuration, shapes it with `buildMcpProxyConfig()`, and passes it to `createOpenVikingMcpProxy()`. A host whose MCP calls name the host session in `_meta` supplies `mcpSession`, so `session_history` defaults to the current session. Treat server `tools/list` and `tools/call` as authoritative instead of maintaining a second tool catalog. Necessary local tools use the shared `localToolProvider` interface and must not shadow server tools.
 
 For each new host, verify:
 
@@ -226,7 +231,7 @@ The library lives in `examples/agent-hook-plugin/lib/`. Hook hosts import it in 
 
 - Each entry in `TARGETS` names only where a plugin's own code lives, where its copies go, and whether the copies are `committed`. The file set is the transitive closure of what that code imports (static imports, literal dynamic imports, and JSON files read through `new URL("./x.json", import.meta.url)`), plus `.d.mts` declarations when the plugin's TypeScript imports the copies.
 - Copies carry the header `// GENERATED FROM examples/agent-hook-plugin/lib. DO NOT EDIT.`; JSON data files are copied byte-identical.
-- `committed: true` is for plugins a host installs by pointing at a directory in this repository (Agent Plugins, OpenClaw); a bot regenerates them on main. `committed: false` is for plugins built into a package or tarball (OpenCode, DSH, pi), which generate their copies at pack time.
+- `committed: true` is for plugins a host installs by pointing at a directory in this repository (Agent Plugins, OpenClaw, Hermes); a bot regenerates them on main. `committed: false` is for plugins built into a package or tarball (OpenCode, DSH, pi), which generate their copies at pack time.
 - `DATA_TARGETS` copies lib data files outside the plugins (the gateway's `server-features.json`); `SKILL_TARGETS` copies skills verbatim: committed into `agent-hook-plugin/skills/` (the one copy every hook host installs from), OpenClaw and Agent Plugins, generated at pack time for OpenCode, DSH and pi.
 - The script reports a copy nothing imports any more (`stale`) and a lib module no target imports (`unused`).
 

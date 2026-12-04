@@ -10,9 +10,9 @@
 
 ## 三种集成方式
 
-**共享流程的宿主**。OpenViking 只有一套插件流程，每个宿主只是把自己的事件接到这套流程上。下面这些宿主都运行它：[Claude Code](./02-claude-code.md)、[Codex 与 TraeCode CLI 2.0](./04-codex.md)、[Cursor](./12-cursor.md)、[TRAE 与 TRAE CN](./13-trae.md)、[ZCode](./23-zcode.md)、[Kimi Code](./24-kimicode.md)、[CodeBuddy Code](./20-codebuddy.md)、[Qoder CLI](./21-qoder.md)、[GitHub Copilot](./22-copilot.md)、[Antigravity](./25-antigravity.md)、[OpenCode](./10-opencode.md)、[DSH](./17-dsh.md) 和 [pi](./11-pi.md)。
+**共享流程的宿主**。一套 OpenViking flow 处理召回、profile、采集、提交和离线投递。编码宿主包括 [Claude Code](./02-claude-code.md)、[Codex 与 TraeCode CLI 2.0](./04-codex.md)、[Cursor](./12-cursor.md)、[TRAE 与 TRAE CN](./13-trae.md)、[ZCode](./23-zcode.md)、[Kimi Code](./24-kimicode.md)、[CodeBuddy Code](./20-codebuddy.md)、[Qoder CLI](./21-qoder.md)、[GitHub Copilot](./22-copilot.md)、[Antigravity](./25-antigravity.md)、[OpenCode](./10-opencode.md)、[DSH](./17-dsh.md) 和 [pi](./11-pi.md)。[OpenClaw](./03-openclaw.md)、[Hermes 目录插件](./05-hermes.md) 和 [magpie](#magpie) 也运行这套流程，保留各自的安装、身份和工具连接方式。
 
-**自带实现的集成**。[OpenClaw](./03-openclaw.md)、[Hermes](./05-hermes.md)、[VikingBot](../guides/17-vikingbot.md) 和 [LangChain / LangGraph](./07-langchain-langgraph.md) 有各自的代码和生命周期，行为分别说明。
+**自带实现的集成**。[VikingBot](../guides/17-vikingbot.md)、[LangChain / LangGraph](./07-langchain-langgraph.md) 和 OpenViking 网关使用独立实现。旧版 Hermes 内置 provider 保留旧行为；本页描述当前目录插件。
 
 **只提供工具**。[MCP 客户端](./06-mcp-clients.md)、[Agent Plugins 插件包](./15-agent-plugins.md)和 [ov CLI](#ov-cli) 让模型或你自己调用 OpenViking，没有自动召回和捕获。
 
@@ -39,7 +39,7 @@
 | 会话结束 | 捕获并提交 | 开启 |
 | 写入失败 | 存进本地离线队列，下次会话开始时重放 | 保留 7 天 |
 | 文件工具访问 `viking://` | 拒绝，并提示改用 OpenViking 工具；shell 命令只附加提示 | 开启 |
-| 随时可用 | 服务端全部 MCP 工具、5 个 skill、`ov-memory-doctor` 体检、一份共享配置 | — |
+| 工具与 skill | 服务端 MCP 工具；可用范围、随插件安装的 skill 和配置因宿主而异 | 见下文 |
 
 会话中的自动提交依赖服务端版本和一项服务端配置，见[服务端会话与提交机制](#服务端会话与提交机制)。
 
@@ -50,22 +50,25 @@
 空白表示与基线相同。本表由各宿主模块及其 hook 清单生成（`node examples/memory-plugin-shared/host-table.mjs --deltas --lang zh`）。
 
 <!-- host-deltas:start -->
-| 宿主 | 会话结束时提交 | 压缩前提交 | profile 注入 | `session_history` | `viking://` 防护 |
-| --- | --- | --- | --- | --- | --- |
-| Claude Code |  |  |  |  |  |
-| Codex |  |  |  |  | 无 |
-| Cursor | 实际不触发 |  |  |  | 仅拦读取 |
-| TRAE | 无结束事件 | 无，只有压缩后事件 |  | 需指定会话 | 不拦写入 |
-| TRAE CN | 无结束事件 | 无，只有压缩后事件 |  | 需指定会话 | 不拦写入 |
-| Antigravity | 无结束事件 | 无压缩事件 |  |  | 无 shell 提示 |
-| ZCode | 无结束事件 | 无压缩事件 |  |  | 仅拦读取 |
-| Kimi Code |  |  | 首次提问时 | 需指定会话 | 仅拦读取 |
-| CodeBuddy Code |  |  |  |  | 无 shell 提示 |
-| Qoder CLI |  |  |  |  |  |
-| GitHub Copilot |  |  |  | 需指定会话 |  |
-| OpenCode |  |  | 首次提问时 |  | 不拦写入 |
-| DSH |  |  |  |  |  |
-| pi |  |  |  |  |  |
+| 宿主 | 会话结束时提交 | 压缩前提交 | profile 注入 | `session_history` | Peer | `viking://` 防护 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Claude Code |  |  |  |  |  |  |
+| Codex |  |  |  |  |  | 无 |
+| Cursor | 实际不触发 |  |  |  |  | 仅拦读取 |
+| TRAE | 无结束事件 | 无，只有压缩后事件 |  | 需指定会话 |  | 不拦写入 |
+| TRAE CN | 无结束事件 | 无，只有压缩后事件 |  | 需指定会话 |  | 不拦写入 |
+| Antigravity | 无结束事件 | 无压缩事件 |  |  |  | 无 shell 提示 |
+| ZCode | 无结束事件 | 无压缩事件 |  |  |  | 仅拦读取 |
+| Kimi Code |  |  | 首次提问时 | 需指定会话 |  | 仅拦读取 |
+| CodeBuddy Code |  |  |  |  |  | 无 shell 提示 |
+| Qoder CLI |  |  |  |  |  |  |
+| GitHub Copilot |  |  |  | 需指定会话 |  |  |
+| OpenCode |  |  | 首次提问时 |  |  | 不拦写入 |
+| DSH |  |  |  |  |  |  |
+| pi |  |  |  |  |  |  |
+| Magpie | 无结束事件 | 无压缩事件 | 首次提问时 | 需指定会话 |  | 无 |
+| OpenClaw |  |  | 首次提问时 | 需指定会话 | 对话对象 | 无 |
+| Hermes |  |  | 首次提问时 | 需指定会话 | 对话对象 | 无 |
 <!-- host-deltas:end -->
 
 表格表达不了的差异：
@@ -75,7 +78,10 @@
 - **CodeBuddy Code**：headless `-p` 运行不触发 `SessionEnd`。
 - **GitHub Copilot**：`--acp` 下每次提问后都触发 `sessionEnd`，所以每次提问都会提交。
 - **OpenCode**：关闭插件自己的 MCP 服务时，`session_history` 也需指定会话。
-- **子代理**：只有 Claude Code、OpenCode 和 DSH 捕获子代理，见[子代理](#子代理)。
+- **OpenClaw** 召回需要对话访问授权；工具需要发送者，且 CLI 后端不可用。
+- **Hermes** 自动行为需要 Node.js，HTTP MCP 工具无需 Node.js；服务端提交阈值默认 20,000 token。
+- **magpie** 没有会话结束和压缩事件；工具在插件加载时发现，发现失败后需重载插件。
+- **子代理** 因宿主而异，见[子代理](#subagents)。
 
 会话结束或压缩前不提交的宿主由服务端的空闲提交兜底，见[退出时会发生什么](#退出时会发生什么)。
 
@@ -85,8 +91,6 @@
 
 | 集成 | 工具 | 召回 | 开场上下文 | 提交 | 宿主压缩 |
 |---|---|---|---|---|---|
-| [OpenClaw](#openclaw) | 16 个原生工具，默认启用 15 个 | 每轮，放进 system prompt | 每轮放入 profile | 达到 token 预算的一半（默认 64,000）；`/new`、`/reset` | 插件接管 |
-| [Hermes](#hermes) | 7 个 `viking_*` 工具 | 每次模型调用前 | profile 与记忆清单 | 会话边界；外部插件另在 20,000 token 时提交 | 压缩时提交 |
 | [OpenViking 网关](../guides/15-gateway.md) | 服务端 MCP 工具，名为 `openviking_<tool>` | 每条新消息 | soul 与 profile | 100,000 token 或空闲 30 分钟 | 网关写摘要 |
 | [LangChain / LangGraph](./07-langchain-langgraph.md) | 默认 12 个 `viking_*` 工具 | middleware，每次模型调用前 | 无 | 按 `CommitPolicy`，默认不提交 | 不适用 |
 | [MCP 客户端、Agent Plugins](#其他集成) | 服务端 MCP 工具 | 无 | 无 | 只有 `remember` | 不适用 |
@@ -108,7 +112,7 @@
 
 ### 服务端 MCP 工具
 
-所有基于 MCP 的集成都暴露同一组由服务端定义的工具，自己不维护工具目录。本地代理（pi 则是内置 MCP 客户端）读取 `~/.openviking/ovcli.conf`，连接服务端的 `/mcp`，原样转发 `tools/list` 的结果。服务端升级可以直接增加工具，不需要插件发版；客户端重新连接后即可看到。当前服务端有 28 个工具，各工具的参数见 [MCP 工具与协议](../guides/06-mcp-integration.md#可用的-mcp-工具)。
+所有 MCP 集成都使用服务端定义的工具，不再维护各自的工具列表。多数编码宿主通过本地代理读取 `~/.openviking/ovcli.conf`；OpenClaw 为每个请求者解析 HTTP 连接，Hermes 使用 profile 中的 HTTP MCP 配置，magpie 在加载时将服务端工具列表桥接为 Magpie 工具。服务端升级可增加工具，无需插件发版；重新连接或重载客户端即可发现。当前服务端有 28 个工具，参数见 [MCP 工具与协议](../guides/06-mcp-integration.md#available-mcp-tools)。
 
 | 分组 | 工具 |
 |---|---|
@@ -147,8 +151,9 @@
 | pi | 名为 `openviking_<tool>`，MCP 握手成功后注册 |
 | GitHub Copilot | 名为 `openviking-<tool>` |
 | Qoder CLI | 通过 `mcp_call` 懒加载 |
-| [OpenClaw](#openclaw-工具) | 16 个原生工具，默认启用 15 个 |
-| [Hermes](#hermes-工具) | 外部插件 7 个 `viking_*` 工具；旧版内置 provider 6 个 |
+| [OpenClaw](#openclaw-工具) | 服务端工具名为 `openviking__<tool>`；需要带发送者的请求者，CLI 后端不可用 |
+| [Hermes](#hermes-工具) | 向导写入 MCP 连接后提供 `mcp__openviking__<tool>` 服务端工具 |
+| [magpie](#magpie) | 插件加载时桥接服务端工具；前缀随安装方式变化 |
 | OpenViking 网关 | 服务端 MCP 工具，名为 `openviking_<tool>`，由网关执行 |
 | MCP 客户端、Agent Plugins | 服务端 MCP 工具 |
 | ov CLI | 每个操作都是显式命令，不经过 Agent |
@@ -170,30 +175,25 @@ Rule Search 是执行受约束的操作或回复前，由模型按需调用的�
 | OpenCode、pi、VikingBot | `openviking_rule_search` |
 | VikingBot 通过 MCP | `mcp_<server_name>_rule_search` |
 | Microsoft Agent Framework 通过 MCP | 动态发现的 `rule_search`，可带配置的前缀 |
-| OpenClaw、Open WebUI | `ov_rule_search` |
-| Hermes 外部插件、LangChain / LangGraph | `viking_rule_search` |
-| Magpie | `magpie-plugin_rule_search`，源码安装使用目录名前缀 |
+| OpenClaw | `openviking__rule_search` |
+| Hermes 目录插件 | `mcp__openviking__rule_search` |
+| Open WebUI | `ov_rule_search` |
+| LangChain / LangGraph | `viking_rule_search` |
+| Magpie | 服务端 `rule_search`，前缀随 Magpie 安装方式变化 |
 
-先升级到会发布 `rule_search` 的服务端版本，再重连 MCP 客户端。使用独立 REST 工具的接入端需要升级插件。共享 `openviking-rule-search` skill 随每个共享流程的宿主、OpenClaw 和 Agent Plugins 分发；没有附带 skill 的宿主仍可发现工具。沿用现有 MCP 开关与工具白名单。新增的是按需查询入口，没有增加每轮自动检查或强制拦截 hook。
+升级到提供 `rule_search` 的服务端后，重新连接 MCP 客户端。编码宿主插件、OpenClaw 和 Agent Plugins 随包提供共享的 `openviking-rule-search` skill；没有随包 skill 的宿主仍能发现工具。宿主工具权限仍然生效。Rule search 是按需调用的工具，不会自动逐轮检查。
 
 Hermes 的 catalog 安装固定在指定 commit，需要更新 catalog pin 才能收到新插件；旧版内置 provider 保留原工具集。
 
 ### OpenClaw 工具
 
-OpenClaw 注册自己的工具，不转发 MCP 工具。
+OpenClaw 2026.8.1 或更高版本直接连接 `/mcp`，工具使用 `openviking__` 前缀。插件不再注册旧原生工具、归档工具或调试工具。通过 `openviking__session_history` 读取已存会话，通过宿主的 `tools.deny` 或 `mcp.servers.openviking.toolFilter` 控制工具列表。
 
-| 分组 | 工具 | 说明 |
-|---|---|---|
-| 记忆 | `memory_recall`、`memory_store`、`memory_forget` | `memory_recall` 检索记忆；`memory_store` 通过临时会话提交 |
-| Rule | `ov_rule_search` | 返回完整适用约束；默认启用，也可用 `rules` 分组选择 |
-| 资源与 skill | `ov_search`、`ov_read`、`ov_multi_read`、`ov_list`、`add_skill`、`add_resource` | `ov_search` 默认检索资源和用户的 skill。`add_resource` 默认关闭，还需要开启 `enableAddResourceTool` |
-| 会话归档 | `ov_archive_search`、`ov_archive_expand` | 检索并展开已归档的历史 |
-| 大块工具输出 | `openviking_tool_result_read`、`openviking_tool_result_search`、`openviking_tool_result_list` | 读取服务端单独存放的工具输出 |
-| 诊断 | `ov_recall_trace` | 查看自动召回是如何构建的 |
+连接解析器需要带发送者 ID 的请求者；无发送者的运行和 CLI 后端没有工具。`sender` 模式下工具带当前发送者 peer，`assistant` 和 `none` 模式下不带。见 [OpenClaw 升级说明](./03-openclaw.md#升级说明)。
 
 ### Hermes 工具
 
-更新后的 Hermes 外部插件有 7 个工具：`viking_search`、`viking_rule_search`、`viking_read`、`viking_browse`、`viking_remember`、`viking_forget` 和 `viking_add_resource`，没有 skill 安装工具。`viking_remember` 通过独立会话提交一条事实，在抽取完成前就返回；抽取可能新增、合并或跳过这条事实。旧版内置 provider 保留原来的 6 个工具。分发方式的区别见 [Hermes](#hermes)。
+Hermes 目录插件使用当前 profile 的 `config.yaml` 中的 `mcp_servers.openviking`。升级后运行 `hermes memory setup openviking` 创建该连接。工具名为 `mcp__openviking__<tool>`，包括服务端写入和删除工具，在各平台、定时任务和子代理中都可用。HTTP MCP 不需要 Node.js，自动召回和采集需要。工具调用携带配置的 agent peer，与按 actor 限定召回时的当前发送者身份独立。见 [Hermes 迁移说明](./05-hermes.md#upgrade-notes)。
 
 <a id="_3-5-type-boundaries-for-writes-and-deletes"></a><a id="_3-5-1-write-boundary"></a><a id="_3-5-2-delete-boundary"></a>
 
@@ -212,16 +212,13 @@ OpenClaw 注册自己的工具，不转发 MCP 工具。
 | MCP `forget`（所有 MCP 集成，包括共享流程的宿主） | 传入的任意 URI | 除非 `recursive=true`，否则不递归；不检查类型或分数 |
 | `ov rm` | 任意 URI | 不确认；`-r` 递归删除 |
 | `ov tui` 的 `d` 键 | 根目录和 scope 目录以外的任意 URI | 需要确认 |
-| OpenClaw `memory_forget` | 只能删记忆文件 | 不递归；按搜索删除需唯一高分候选 |
-| Hermes `viking_forget` | 一个用户记忆 `.md` 文件 | 拒绝目录和自动生成的摘要文件 |
 | LangChain `viking_forget` | 任意 URI | 默认不提供 |
 | Open WebUI | 无 | 没有删除工具 |
 
-- **OpenClaw `memory_forget`**：URI 必须匹配用户、peer 或 agent 的记忆路径。按搜索删除时，只有唯一候选且分数不低于 0.85 才执行，否则列出候选。
-- **Hermes `viking_forget`**：拒绝目录、非 `.md` 文件、自动生成的 `.abstract.md` 和 `.overview.md`，以及带 query 或 fragment 的 URI。
+- **OpenClaw 和 Hermes** 现在使用服务端 MCP `forget`。旧客户端对特定上下文文件或高分搜索结果的限制不再适用；遵循宿主工具权限和服务端访问检查。
 - **LangChain `viking_forget`**：只在 `profile="admin"` 或 `allow_forget=True` 时提供；`recursive` 由模型决定。
 
-skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` 工具、OpenClaw 的 `add_skill`、`ov add-skill` 或 `POST /api/v1/skills`；`add_resource` 拒绝 skill URI。删除 skill 用 `ov skills remove` 或 `DELETE /api/v1/skills/{name}`。MCP `forget` 和 `ov rm` 也能删掉 skill 目录，但会留下该 skill 的 privacy 配置。见[技能](../api/04-skills.md)。
+创建、安装或替换 skill 使用 MCP `add_skill`、`ov add-skill` 或 `POST /api/v1/skills`；`add_resource` 拒绝 skill URI。删除 skill 使用 `ov skills remove` 或 `DELETE /api/v1/skills/{name}`。MCP `forget` 和 `ov rm` 可以删除 skill 目录，但会留下其 privacy 配置。见[技能](../api/04-skills.md)。
 
 <a id="_3-dimensions-in-detail"></a><a id="_3-2-automatic-recall-and-injection"></a>
 
@@ -231,25 +228,25 @@ skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` �
 
 ### 召回请求如何到达服务端
 
-共享流程的宿主最多依次尝试三种请求：
+共享流程的宿主依次尝试最多三种请求。对聊天对象类型的宿主（OpenClaw 和 Hermes），按 actor 限定的召回不会回退到更宽范围：任何限定请求失败，包括 400、422、404、服务端错误和超时，都返回空上下文。
 
 1. **context 检索**。`POST /api/v1/search/search`，带 `mode: "context"`、`purpose: "coding"` 和会话 ID。预算、配额、查询扩写和摘要选项只在你配置后才发送；否则使用服务端默认值，包括 1,600 token 的注入预算（`max_tokens`）。
 2. **旧版 recall**。Context 检索不可用时，插件可回退到 `/api/v1/search/recall`。Context 请求返回 HTTP `400` 或 `422` 时，本轮召回结束。Codex 和 Claude Code 会在 hook 提示中显示服务端错误，其他宿主将错误写入 stderr。
 3. **普通 find**。最后一步，插件对 `viking://~/memories` 和 `viking://~/skills` 执行 `find`，在本地排序，并按自己的 token 预算装填。`recallTokenBudget`、`recallMaxContentChars` 和 `recallPreferAbstract` 只在这一步生效。
 
-共享流程默认的 context 检索返回记忆、资源和 skill，资源只给摘要，需要全文时由模型自己读取；旧版 recall 只返回记忆，普通 find 只查记忆和 skill。Hermes 开启资源召回选项后可以包含资源，网关默认检索记忆、资源和 skill。
+共享流程默认的 context 检索从已存事实、资源和 skill 中返回上下文；资源以摘要呈现，模型按需读取全文。OpenClaw、Hermes 和 magpie 同样如此。Hermes 已退役的 `recall_resources` 开关不再控制该范围，网关默认也检索这些类别。
 
 服务端对会话 ID 有两种处理方式：
 
 - **context 模式**（context 检索和旧版 recall）根据对话扩写查询，并为每个会话维护一份已注入记忆的台账。扩写需要同时满足：`retrieval.enable_intent` 开启（默认开启）、会话中已有消息、存在归档概览或当前消息。原始查询始终排第一，后面最多追加三条规划出的查询。
-- **list 模式**（不传 `mode` 时的默认值）由意图分析替换查询，原始查询不一定保留，也不使用台账。Hermes 的 `viking_search(mode="deep")` 以及 Hermes 召回的首选路径都走这里。它们会发送会话 ID，但得不到扩写和去重。
+- **List 模式**（未传 `mode` 时的默认值）允许意图分析替换查询，不使用上下文注入账本。显式 MCP 搜索按工具参数执行；共享流程的自动召回使用 context 模式。
 
 跨轮去重（`dedup_turns`）：
 
 - 服务端在 context 模式下的默认值是 **0**，即关闭。共享流程发送 5（`recallDedupTurns`）。直接调用 API 时必须自己发送 `dedup_turns`，只带会话 ID 不会开启去重。
 - 窗口按消息条数计算，不按对话轮。同时捕获用户和助手消息时，5 大约覆盖两轮。
 - 关闭自动捕获但开启召回时，消息数不会增长，已注入过的记忆会在整个会话里一直被抑制。设置 `OPENVIKING_RECALL_DEDUP_TURNS=0` 可以关闭去重。
-- OpenClaw 用 context 检索并发送会话 ID，但在上下文组装时关闭去重，因为它注入的上下文每轮重建，不写入历史。
+- OpenClaw 现在从 `before_prompt_build` 调用共享流程，使用相同的跨轮去重，并为本轮重试缓存已接纳的上下文块。聊天对象类型的宿主将当前 peer 纳入召回缓存和重复提问判定，不同发送者的相同提问会分别查询。
 
 <a id="_3-2-2-decision-matrix"></a>
 
@@ -264,8 +261,9 @@ skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` �
 | OpenCode | 每次提问一次 | 存进消息 metadata，每个模型 step 复用，不发新请求 |
 | DSH | 每个 `agent/pre-step` | 追加为一条用户消息 |
 | pi | 每个 `context` 事件 | 前置到最后一条真实用户消息，本轮提问拿到本轮的记忆 |
-| OpenClaw | 每次上下文组装 | system prompt 中的 `<relevant-memories>`，每轮重建；提问截到 4,000 字符 |
-| Hermes | 每次模型调用前，5 个字符及以上的输入 | `<memory-context>`，只追加到本次请求中的当前用户消息，不写入存储 |
+| OpenClaw | `before_prompt_build`，每次提问一次 | 通过 `prependContext` 返回 `<openviking-context>`；重建本轮提示词时复用 |
+| Hermes | `prefetch` | 将共享 `<openviking-context>` 返回给 Hermes，用于当前请求 |
+| magpie | `onRequest` 中符合条件的新用户轮次 | 附加到用户消息，并在后续请求中于原位置重放 |
 | OpenViking 网关 | 每条新的用户消息 | 附加在这条消息末尾 |
 
 <a id="_3-2-3-profile-opening-injection"></a>
@@ -288,7 +286,7 @@ skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` �
 </openviking-context>
 ```
 
-会话开始的答复到不了模型的宿主（Kimi Code、OpenCode）改在首次提问时注入。压缩或恢复会话丢掉了这个块时，下一次提问会重新发送。pi 把它放进 system prompt，pi 每轮重建 system prompt。OpenClaw 每轮把 `<user-profile>` 放进 system prompt，不注入记忆索引和 skill 清单。Hermes 用自己的读取逻辑加载 profile 及 preferences、entities 清单，默认预算 6,000 token。网关在新对话开头放入 soul（`soul.md`）和 profile。
+开始事件无法向模型传递上下文的宿主（Kimi Code、OpenCode、OpenClaw、Hermes 和 magpie）在首次提问时注入。压缩导致上下文丢失后，下次提问重新发送。聊天对象类型的宿主共享用户根目录上下文，每个 peer 首次出现时补充其 profile；压缩后清空已注入 peer 的记录。profile 和召回请求并发执行。pi 将 profile 放入 system prompt；网关在新对话开头放入 soul（`soul.md`）和 profile。
 
 预算与限制：
 
@@ -307,7 +305,7 @@ skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` �
 
 同一个宿主事件的所有请求共用一个截止时间，它按事件写在宿主的 `host.mjs`（`budgets`）中，以落在宿主的 hook 超时之内，所以各请求的超时加起来不会超出它。提问事件的预算：Claude Code 20 秒，Codex 125 秒（包含本地压缩器），pi 25 秒，其他 hook 宿主 17 秒。
 
-OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有一次 500 ms 健康检查。Hermes 总计 4 秒，单请求 3 秒。两者都把注入的召回内容限制在 4,000 字符，放不下的条目整条跳过，不截断。
+OpenClaw 将召回超时映射为 flow 的 prompt 预算。Hermes 保留 4 秒召回设置，并将每个 Node.js 事件进程的时限设在宿主 8 秒 prefetch 上限以内。magpie 将 prompt 工作限制在网关 hook 预算内（默认 1 秒），单次请求最低时限为 100 ms。这些宿主不再使用旧 OpenClaw/Hermes 的 4,000 字符注入上限。
 
 <a id="_3-2-5-recall-digest"></a>
 
@@ -326,7 +324,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 | `client` | 使用本地压缩器；仅 Claude Code 和 Codex |
 | `auto` | Claude Code 和 Codex 有本地压缩器时使用它，否则发送 `rewrite: "auto"`。其他集成发送 `rewrite: "auto"` |
 
-所有集成默认 `off`。每个共享流程的宿主、OpenClaw 和 Hermes 外部插件都支持服务端摘要，且需要服务端支持 context-search rewrite。Hermes 内置 provider 不支持召回摘要。旧值 `1` 和 `0` 分别等同于 `auto` 和 `off`。`no_relevant` 结果会取消本轮注入，插件不能回退到原始块。
+所有集成默认 `off`。共享流程的宿主，包括 OpenClaw、Hermes 目录插件和 magpie，在服务端支持 context-search rewrite 且宿主预算允许时支持服务端摘要；旧 Hermes 内置 provider 不支持。旧值 `1` 和 `0` 分别等同于 `auto` 和 `off`。`no_relevant` 结果会取消注入，不回退到原始块。
 
 本地压缩器（`client` 和 `auto` 使用）：
 
@@ -340,7 +338,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 ### 避免注入内容被重复捕获
 
-注入的上下文用固定标签包裹，例如 `<openviking-context>`。捕获时先去掉这些块再发送，召回的记忆就不会被当成新对话再次存储。共享捕获代码还会去掉摘要块、元数据围栏和时间戳前缀。TRAE 和 ZCode 使用各自的清理函数，ZCode 的清理函数会去掉三类注入块。OpenClaw 在捕获一轮对话和构造下一次召回查询时都会去掉 `<relevant-memories>`。Hermes 从捕获批次中丢弃三个只读工具的调用和结果，保留写入类工具的调用。
+注入上下文使用 `<openviking-context>` 等固定标签，共享采集在保存轮次前去掉这些块，也去掉摘要块、元数据围栏和时间戳前缀。OpenClaw 还清洗自己的发送者包装和压缩器消息。Hermes 现在与其他共享流程宿主一样采集自身工具调用和结果，旧的只读工具过滤已移除。
 
 <a id="_3-3-session-and-commit-lifecycle"></a>
 
@@ -352,7 +350,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 - **会话隐式创建**。服务端收到某个会话的第一条消息时创建该会话；带该会话 ID 的第一次 context 模式召回也会创建。
 - **提交分两个阶段**。`POST /api/v1/sessions/{id}/commit` 在第一阶段归档消息后返回。响应中带有第二阶段（记忆抽取）的 `task_id`，抽取在后台运行。提交请求成功不代表抽取已经完成。
-- **`keep_recent_count`** 决定提交后会话中保留多少条最近的消息。服务端默认 0，即全部归档。共享流程和 Hermes 都发送 0，只有 takeover 模式下的 pi 发送最近 3 个用户轮对应的确切消息数；OpenClaw 在阈值提交时发送 10，在 reset、`memory_store` 和压缩时发送 0。
+- **`keep_recent_count`** 控制提交后保留的近期消息数。服务端和共享流程默认 0，包括 OpenClaw、Hermes 和 magpie。pi takeover 发送最近 3 个用户轮对应的消息数。OpenClaw 原有的保留策略配置已退役。
 - **自动提交策略**。会话可以带一个自动提交策略：服务端在每次写入消息时以及设置策略时检查的待提交 token 阈值，以及一个空闲超时。策略可以通过 `POST /api/v1/sessions`、`PATCH /api/v1/sessions/{id}/config`、SDK、`ov session new --auto-commit-policy-json` 与 `ov session config set` 设置，也可以通过 `server.user_config_defaults.auto_commit_policy` 为所有新会话设置。策略需要 OpenViking 服务端 0.4.13 或更高版本，为已有会话设置策略需要 0.4.14。共享流程在会话第一次写入后才设置策略，所以服务端早于 0.4.14 时，会话只在压缩或会话结束时提交。空闲超时还需要服务端开启 `memory.session_auto_commit.enabled=true`：它默认 `false`，关闭时空闲扫描器不会启动；火山引擎托管的 OpenViking 服务默认已开启。
 - **批量写入**。共享流程每次 `POST /messages/batch` 最多发送 100 条消息，与服务端上限一致；批量接口返回 404 或 405 时改为逐条发送。
 - **大块工具输出单独存放**。服务端把超过 20,000 字符的工具输出移到单独的记录中，留下 `tool_output_ref`。插件把自己的上限（`captureToolMaxChars`）提高到 1,000,000，只作为兜底。
@@ -378,8 +376,9 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 | Kimi Code | `Interrupt`（Kimi Code 在取消的轮次后触发它而不是 `Stop`）像 `SessionEnd` 一样捕获并提交，在 hook 内运行，预算 2 秒 |
 | GitHub Copilot | Copilot 在 `agentStop` 之后稍晚才把每一轮写进 transcript：交互式 TUI 中分离的捕获进程仍能读到它；headless `-p` 运行中回复随 `sessionEnd` 的捕获发出 |
 | pi | `/viking commit` 立即提交。开启 takeover 时由 takeover 负责提交：插件不设服务端策略，takeover 按自己的 token 阈值提交 |
-| OpenClaw | 每轮结束后达到 `tokenBudget × commitTokenThresholdRatio`（默认 128,000 × 0.5）。`/new`、`/reset` 和 `memory_store` 提交并等待。`compact()` 提交，并最多等待 5 分钟完成抽取 |
-| Hermes（内置） | 会话中不提交。会话结束、会话切换（`/new`、`/resume`、`/branch`、fork 型压缩）、gateway 缓存驱逐，以及退出处理器会提交；`/undo` 和原地压缩不提交 |
+| OpenClaw | 会话中执行服务端策略；`before_compaction`、重置和 `session_end` 提交。压缩由 OpenClaw 管理。 |
+| Hermes 目录插件 | 服务端策略默认阈值 20,000 token；压缩前和会话结束时提交；重置、分支和恢复会话时结束旧会话。非主上下文跳过自动写入。 |
+| magpie | 仅服务端 token 和空闲策略；没有会话结束事件，不再每轮提交。短对话依赖服务端开启空闲提交。 |
 | OpenViking 网关 | 待提交 100,000 token 时提交，保留最近 10 条消息；空闲 30 分钟提交。也可以改由服务端提交 |
 | ov CLI | `ov session commit`；`ov add-memory` 会创建、写入并提交自己的会话 |
 
@@ -400,8 +399,9 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 | OpenCode | 删除会话时提交 |
 | DSH | `session/dispose` 给每个会话一次 3 秒预算内的提交。第二次 Ctrl+C 会强制退出，跳过提交。Web 形态下关闭浏览器标签页不会触发 teardown |
 | pi | `session_shutdown` 在 3 秒预算内提交，takeover 开启时除外 |
-| OpenClaw | `session_end` 处理器不提交。归档依赖 `/new`、`/reset` 和阈值 |
-| Hermes（内置） | 退出处理器最多用 10 秒等待上传完成，然后提交；上传没有完成就跳过提交，不提交半个会话。SIGTERM 和 SIGHUP 默认有 1.5 秒宽限期，Hermes 的退出看门狗可能中断较慢的提交 |
+| OpenClaw | `session_end` 采集并提交；压缩由单独事件处理 |
+| Hermes 目录插件 | 会话结束回调通过共享流程采集并提交 |
+| magpie | 没有结束事件；已采集消息等待服务端策略 |
 | LangChain、Open WebUI、Agent Plugins、MCP 客户端 | 没有会话 hook。MCP 代理退出时发送的 `DELETE /mcp` 只关闭协议会话。LangChain 依赖调用方的 `close()` |
 
 <a id="_3-3-4-pending-queue-offline-compensation-comparison"></a>
@@ -411,15 +411,17 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 | 集成 | 写入失败时 |
 |---|---|
 | 共享流程的宿主 | 磁盘队列，会话开始时重放，保留 7 天 |
-| OpenClaw | 没有队列，失败的轮次不会重发 |
-| Hermes（内置） | 上传在进程内线程中运行，不从磁盘重放。`$HERMES_HOME/openviking/pending_sessions/` 下的待提交标记让之后的启动能提交已退出进程留下的会话（仅 POSIX） |
+| OpenClaw | 插件独立离线队列；轮次既未发送也未持久化入队时，`commitTurn` 让宿主重试 |
+| Hermes 目录插件 | `$HERMES_HOME/openviking/` 下按 profile 隔离的队列；保留一个迁移版本恢复旧待提交标记 |
+| magpie | 独立离线队列；后续请求补采集漏掉的回复或重启前未完成的工作 |
 | OpenViking 网关 | 不重试；结束的轮次保存失败时，由下一轮结束时补上 |
 | LangChain | 提交失败时在下一次 record 时重试，只保存在内存中。部分写入会抛出 `OpenVikingPartialWriteError`，附带计数，调用方可据此重试剩余消息 |
 | 日志导入 | SQLite 游标库，崩溃后核对服务端消息数 |
 
 共享流程的离线队列：
 
-- 队列在 `~/.openviking/pending`。每次会话开始最多重放 50 条（Kimi Code 为 2 条），每条最多试 3 次；某条重放失败时停止，以保证顺序。
+- 编码宿主默认使用 `~/.openviking/pending`。OpenClaw、Hermes 和 magpie 使用各自的状态与队列目录，也隔离召回缓存。每次会话开始最多重放 50 条（Kimi Code 为 2 条），每条最多尝试 3 次；某条失败时停止重放以保证顺序。
+- 投递保证为**至少一次**。服务端接受写入但确认丢失时，重试可能重复一条消息；稳定的 `turn_id` 元数据不提供服务端幂等保证。
 - 网络错误、408、429、5xx，以及不是服务端应答的 2xx（如网关的登录页）入队；其他 4xx 不入队，服务端拒绝的内容不再发送。
 - 因凭据被拒或无法入队的写入留给下一次捕获。
 
@@ -432,9 +434,9 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 | Claude Code | 每个子代理有自己的会话 `cc-<id>__subagent-<agent_id>`。`SubagentStop` 发送它的 transcript 并提交 |
 | OpenCode | 子代理使用 `oc-<parent>__subagent-<child>` 会话 |
 | DSH | 子代理的事件进入它自己的子会话 |
-| 其他共享流程的宿主 | 不捕获子代理；GitHub Copilot 也不给子代理注入召回 |
-| Hermes | 委派任务以 `skip_memory=True` 运行，子代理没有 OpenViking 会话、召回或工具，输出也不会被捕获 |
-| OpenClaw | 有独立会话 ID 的子代理有自己的会话。可以用 `bypassSessionPatterns` 排除会话 |
+| 其他编码宿主 | 不采集子代理；GitHub Copilot 也不给子代理注入召回 |
+| Hermes 目录插件 | 定时任务、子代理和 flush 上下文可召回并使用已配置的 MCP 工具，包括写入；跳过自动采集、提交和原生上下文镜像 |
+| OpenClaw | 独立会话 ID 使用独立 flow 状态，可通过 `bypassSessionPatterns` 排除；没有发送者的运行没有 MCP 工具 |
 | 日志导入 | Claude Code 适配器跳过 sidechain 和 meta 记录，子代理对话不会导入 |
 
 `skipSubagentSessions` 在支持子代理捕获的集成上关闭它。
@@ -443,13 +445,13 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 ## 宿主压缩
 
-宿主缩减上下文时，共享流程在压缩前捕获并提交，摘要由宿主生成；没有压缩前事件的宿主见[宿主差异](#host-differences)。压缩之后，会话历史提示把模型指向完整会话；压缩丢掉了开场上下文时，下一次提问重新发送 profile。pi 和 OpenClaw 可以用 OpenViking 的归档替换宿主的摘要，网关则自己写摘要。
+宿主缩减上下文时，共享流程先采集并提交，由宿主生成摘要；缺少事件的情况见[宿主差异](#host-differences)。压缩后向模型提示 `session_history`，并按需重新注入 profile 上下文。OpenClaw 和 Hermes 使用该行为。pi 仍可通过可选 takeover 替换宿主摘要，网关则自己生成摘要。
 
 | 集成 | 差异 |
 |---|---|
 | pi | 开启 takeover 时，提交并等待归档概览，用它替换 pi 的摘要；失败时 pi 照常压缩 |
-| OpenClaw | 插件接管压缩：`compact()` 提交并等待，下一次上下文组装从服务端重建历史 |
-| Hermes（内置） | fork 型压缩提交旧会话；原地压缩不做任何处理 |
+| OpenClaw | 宿主原生压缩；之前由共享流程提交，之后重新注入 profile |
+| Hermes 目录插件 | 压缩前提交；压缩后的会话携带恢复标记开始 |
 | OpenViking 网关 | 对话用到模型上下文窗口的 90% 时，让同一个模型写摘要替换较早的内容，任何客户端都适用 |
 
 <a id="_3-4-2-pi-takeover"></a>
@@ -466,24 +468,15 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 ### OpenClaw 上下文引擎
 
-- OpenClaw 把插件注册为上下文引擎，并设置 `ownsCompaction: true`，宿主不再自己生成摘要。
-- 上下文组装分两部分。`transformContext` 只添加召回，前面有五道 passthrough 检查。主组装调用 `getSessionContext(tokenBudget)`，用服务端的返回替换宿主的实时历史，按四档预算切分，前面有三道 passthrough 检查和一个消息清洗步骤。
-- `compact()` 以 `keep_recent_count` 0 提交，每 500 ms 轮询一次，最多 5 分钟，然后把归档概览作为摘要返回。
-- `ingest()` 和 `ingestBatch()` 有意不做任何事；对话在每轮结束后捕获。
-- 存在归档时，system prompt 会加入一段简短指引，要求模型在回答“没有相关信息”之前先重读摘要，并用 `ov_archive_search` 至少尝试两组关键词。
+插件保留 context-engine 槽位以接收可靠的轮次投递。`assemble()` 原样返回 OpenClaw 消息，`compact()` 委托宿主。召回仅通过需要对话访问授权的 `before_prompt_build` 运行。`commitTurn` 确认成功发送或持久化入队的轮次，其他情况抛出以便 OpenClaw 重试。独立 runner 仍可使用 `afterTurn`。
+
+迁移期间仍接受 `contextManagementMode=openviking`，但按 native 模式运行并提示。通过 `openviking__session_history` 读取已存会话；插件不再替换历史或轮询归档摘要。
 
 <a id="_3-4-4-pi-vs-openclaw-takeover"></a>
 
-### pi 与 OpenClaw 接管对比
+### pi takeover 与 OpenClaw
 
-| | pi takeover | OpenClaw 上下文引擎 |
-|---|---|---|
-| 宿主契约 | 在 `context` 事件中改写消息 | 上下文引擎，`ownsCompaction: true` |
-| 历史来源 | pi 本地的 branch | 服务端的会话上下文 |
-| 触发 | 客户端 token 阈值（30,000，保留最近 3 个用户轮） | 宿主每次调用 assemble 或 compact |
-| 结果 | 一条合成用户消息，最多 3,000 token | 重建的消息列表，加上压缩摘要 |
-| 失败时 | 完整历史 | 宿主的实时消息 |
-| 召回 | 带会话 ID 的 context 检索，跨轮去重 | 带会话 ID 的 context 检索，组装时不去重 |
+pi 保留可选的归档接管功能。OpenClaw 将历史和压缩交给宿主，context-engine 注册用于可靠采集，不接管上下文。
 
 <a id="_3-6-degradation-and-fault-tolerance"></a><a id="_3-6-1-decision-matrix"></a>
 
@@ -494,14 +487,15 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 | 集成 | 服务端不可达 | 等待 |
 |---|---|---|
 | 共享流程的宿主 | 不注入，捕获进入离线队列 | 最多到事件预算 |
-| OpenClaw | 500 ms 健康检查失败时跳过召回 | 只有 `memory_store` 的错误会返回给模型；`compact()` 最多可能等 5 分钟 |
-| Hermes（内置） | 失败的连接在 30 秒内不重试，除非连接设置改变 | 召回在 4 秒总预算内等待，然后不带上下文继续 |
+| OpenClaw | 召回返回空上下文；可重试写入进入离线队列 | 事件预算；宿主重试未确认的 `commitTurn` 投递 |
+| Hermes 目录插件 | 召回返回空上下文；可重试写入进入 profile 队列 | 事件进程在宿主 8 秒 prefetch 上限前结束 |
+| magpie | 模型请求继续；工具发现失败后需重载才重新获得工具 | prompt 工作受网关 hook 预算限制 |
 | OpenViking 网关 | 请求照常转发，只是不带记忆 | 召回最多等 2 秒 |
 | ov CLI | 多数命令以状态码 1 退出；表格模式的 `ov status` 和 `ov health` 即使不健康也退出 0 | 不适用 |
 
 共享流程的细节：
 
-- 每个事件自己捕获错误，宿主照常继续。召回或捕获前不做健康检查。
+- flow 报告错误而不阻断模型请求；OpenClaw 将未成功接收的采集转换为 `commitTurn` 错误，让宿主重试投递。召回不先执行健康检查。
 - 召回等待自己的请求，最多到该事件的预算；不支持 context 检索的服务端会被记住，之后直接走回退路径。
 - 安装后从未配置的插件（没有 `ovcli.conf`、没有 `ov.conf`，环境中也没有服务端）什么都不做。
 
@@ -509,7 +503,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 ### 共享超时与锁
 
-共享流程的 HTTP 超时为 15 秒（最小 1 秒）。MCP 代理请求 15 秒超时，退出时发送的 `DELETE /mcp` 为 2 秒。每个会话一把锁，为同一会话的事件排序；它等待 5 秒，60 秒后视为过期，会话结束或压缩时的捕获会等它更久，以免丢掉最后一次提交。正在重放的队列条目 10 分钟后被回收。MCP 代理不处理 SIGHUP，关闭终端时不会发送 `DELETE /mcp`；服务端以无状态方式运行 MCP，不会留下残留状态。
+共享 HTTP 超时默认 15 秒，最低 1 秒；宿主可调低最低值，例如 magpie 使用 100 ms。事件整体截止时间仍生效。每会话的锁为事件排序；采集拿不到锁时报告失败。MCP 代理请求 15 秒超时，退出时的 `DELETE /mcp` 为 2 秒，服务端以无状态方式运行 MCP。OpenClaw 和 Hermes 使用宿主管理的 HTTP MCP 连接，无需独立 stdio 代理。
 
 <a id="_3-1-integration-forms-installation-and-configuration"></a><a id="_3-1-1-decision-matrix"></a>
 
@@ -519,13 +513,14 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 | 集成 | 安装方式 | 会话 ID | 配置来源 |
 |---|---|---|---|
-| 共享流程的宿主 | [统一安装器](#统一安装器) | `<前缀><会话 id>`，前缀见下文 | 共享配置，`plugin.<宿主>` |
+| 共享流程的编码宿主 | [统一安装器](#统一安装器) | `<前缀><会话 id>`，前缀见下文 | 共享配置，`plugin.<宿主>` |
 | Claude Code | 也可以用插件市场 | 子代理 `cc-<id>__subagent-<agent_id>` | |
 | Codex、TraeCode CLI 2.0 | 也可以用 `codex plugin marketplace add`；TraeCode CLI 用 `--harness trae-cli` | TraeCode CLI 同 Codex | |
 | OpenCode | 也可以用 npm（`@openviking/opencode-plugin`）或源码 | 子代理 `oc-<parent>__subagent-<child>` | |
 | DSH | 也可以用 `dsh plugin add @openviking/dsh-memory-plugin` 或 Desktop 的插件页 | | 之后是 Cordis patch |
 | OpenClaw | ClawHub、npm 安装器或离线包；之后运行 `openclaw openviking setup` | 会话 UUID，或会话 key 的 SHA-256 | `openclaw.json` 和少量环境变量 |
-| Hermes（内置） | 随 Hermes 发布；运行 `hermes memory setup openviking` | Hermes 自己的会话 ID | `.env`、关联的 `ovcli.conf` 和 Hermes `config.yaml` |
+| Hermes 目录插件 | `hermes plugins install openviking --enable`，再运行 `hermes memory setup openviking` | Hermes 自身会话 ID，保持不变 | profile 的 `.env`、关联的 `ovcli.conf` 和 `config.yaml` |
+| magpie | Magpie 插件安装 | `magpie-<scope>`，保留已有服务端会话 | Magpie 插件配置 |
 | OpenViking 网关 | 不装客户端：改 Base URL 和 API Key | 网关识别出的每段对话一个会话 | Studio 中的上下文配置 |
 | ov CLI | npm、`uv tool install`、cargo 或 GitHub Releases | 不管理 | `ovcli.conf` profile |
 
@@ -537,7 +532,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 ### 统一安装器
 
-`examples/memory-plugin-shared/install.sh` 安装全部共享流程的宿主：Claude Code、Codex、TraeCode CLI 2.0、Cursor、TRAE、TRAE CN、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、GitHub Copilot、Antigravity、OpenCode、pi 和 DSH，也可以安装 ov CLI。OpenClaw 和 Hermes 有各自的安装渠道。需要知道的几点：
+`examples/memory-plugin-shared/install.sh` 安装共享流程的编码宿主：Claude Code、Codex、TraeCode CLI 2.0、Cursor、TRAE、TRAE CN、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、GitHub Copilot、Antigravity、OpenCode、pi 和 DSH，也可以安装 ov CLI。OpenClaw、Hermes 和 magpie 保留各自的安装渠道。注意：
 
 - 不带 `--harness` 时显示多选菜单。各插件自带的 setup 脚本会替你传入 `--harness`。通过 `curl` 管道执行时，从 `/dev/tty` 读取输入。
 - 从文档站下载；在仓库 checkout 中运行时，使用本地 checkout。
@@ -550,16 +545,17 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 ### 凭据来源
 
-一共有四套凭据体系，各自使用不同的变量名和请求头。连接失败时，先确认集成用的是哪一套。
+生命周期使用共享流程后，凭据来源仍由宿主决定。排查连接时，应检查对应集成的配置。
 
 | 使用方 | 服务端 URL | API key | 身份 | 认证头 |
 |---|---|---|---|---|
-| 共享流程的宿主、Agent Plugins | `OPENVIKING_URL`，其次 `OPENVIKING_BASE_URL` | `OPENVIKING_BEARER_TOKEN`，其次 `OPENVIKING_API_KEY` | `OPENVIKING_ACCOUNT`、`OPENVIKING_USER`、`OPENVIKING_PEER_ID` | 只有 `Authorization: Bearer` |
-| OpenClaw | `OPENVIKING_BASE_URL`，其次 `OPENVIKING_URL` | `OPENVIKING_API_KEY` 或 SecretRef | `OPENVIKING_ACCOUNT_ID`、`OPENVIKING_USER_ID` | `X-API-Key` |
-| Hermes | `OPENVIKING_ENDPOINT` | `OPENVIKING_API_KEY` | `OPENVIKING_ACCOUNT`、`OPENVIKING_USER`、`OPENVIKING_AGENT` | 同时发送 `X-API-Key` 和 `Bearer`。有 key 时不发租户头，服务端要求时补发并重试一次 |
+| 共享流程的编码宿主、Agent Plugins | `OPENVIKING_URL`，其次 `OPENVIKING_BASE_URL` | `OPENVIKING_BEARER_TOKEN`，其次 `OPENVIKING_API_KEY` | `OPENVIKING_ACCOUNT`、`OPENVIKING_USER`、`OPENVIKING_PEER_ID` | 共享 Bearer 请求头 |
+| OpenClaw | `openclaw.json`、`OPENVIKING_BASE_URL`、`OPENVIKING_URL` | 配置的 key、`OPENVIKING_API_KEY` 或 SecretRef | 配置的账号和用户；peer 来自宿主事件或请求者 | flow 和 MCP 使用共享请求头构造器 |
+| Hermes | `OPENVIKING_ENDPOINT` 或关联配置 | `OPENVIKING_API_KEY` 或关联配置；MCP 引用 profile `.env` | 受信模式下的账号和用户；MCP 用配置的 agent，按 actor 召回用发送者 | 向导写入 HTTP MCP 请求头 |
+| magpie | 插件配置 | API Key 或配置的 authorization | 配置的身份和额外请求头 | 配置的 LDAP/OIDC authorization 优先于 API Key |
 | ov CLI | `ovcli.conf` | `ovcli.conf` | `--account`、`--user`、`--actor-peer-id` | `X-API-Key`；按 `auth_mode` 使用 Basic 或 Bearer。含两个及以上点号的 key 也会以 Bearer 发送 |
 
-共享流程的规则：
+使用共享配置加载器的编码宿主遵循：
 
 - `OPENVIKING_CREDENTIAL_SOURCE`（`env`、`cli` 或 `auto`，默认 `auto`）决定凭据来源。`auto` 下，环境中只要有任一凭据变量就以环境为准；只有一个都没设、且 `ovcli.conf` 中有凭据时，插件才改用该文件。`env` 不读任何文件，URL 默认为 `http://127.0.0.1:1933`。
 - hook 和 MCP 代理用同一个函数解析连接，且都不读取工作目录，所以从插件目录启动的代理与 hook 连到同一个服务端，使用同一身份。
@@ -571,16 +567,20 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 ### 配置与工作区文件
 
-共享流程的宿主按以下优先级（从高到低）读取行为配置：`OPENVIKING_*` 环境变量、每机工作区注册表、仓库的 `.openviking/config.local.json` 和 `.openviking/config.json`、`ovcli.conf` 的 `plugin.<harness>`、`ovcli.conf` 的 `plugin`，以及 `ov.conf` 中旧的 harness 段。工作区文件不能设置 URL、key 或其他凭据。见[插件配置](../configuration/02-client.md#插件配置)和[工作区配置](../configuration/02-client.md#工作区配置)。OpenClaw 读取 `openclaw.json`，Hermes 读取自己的 `.env` 和 `config.yaml`。
+编码宿主按以下优先级（从高到低）读取行为配置：`OPENVIKING_*` 环境变量、每机工作区注册表、`.openviking/config.local.json` 和 `.openviking/config.json`、`ovcli.conf` 的 `plugin.<harness>`、`ovcli.conf` 的 `plugin`，以及 `ov.conf` 旧 harness 段。工作区文件不能设置凭据。见[插件配置](../configuration/02-client.md#插件配置)。
 
-**工作区 peer**。共享流程默认用仓库规范化后的 `origin` URL 推导一个 peer 来标记记忆，所以同一仓库的所有 clone 共用一个 peer。不在仓库中时不发送 peer，记忆进入用户自己的空间。可以用 `peer.source` 和 `.openviking/config.json` 修改，见[工作区 peer](../configuration/02-client.md#工作区-peer)。OpenClaw 根据 `peer_role` 和 `peer_prefix` 推导 peer；`peer_role=sender` 时，如果宿主没有提供发送者，工具调用会失败。Hermes 默认不设助手 peer，除非由 `OPENVIKING_AGENT`、关联的 OpenViking peer 或 YAML 的 `agent` 键设置。Agent Plugins 不发送 peer。
+OpenClaw 保留 `openclaw.json` 及自身环境变量，不读取 `ovcli.conf` 的 plugin 配置或工作区层。Hermes 保留 profile 配置，将解析好的连接传给 flow，不提供工作区目录。magpie 保留自身配置。它们的状态、队列和缓存目录与编码宿主默认目录分开。
+
+**工作区 peer**。编码宿主及拿到可用客户端目录的 magpie 从仓库规范化的 `origin` URL 推导 peer。显式配置的 peer 优先；目录缺失时不推导。见[工作区 peer](../configuration/02-client.md#工作区-peer)。
+
+**聊天对象 peer**。OpenClaw 和 Hermes 从对话获取身份，不从插件进程目录推导。采集使用每条消息的 peer，按 actor 限定的召回使用当前请求者。OpenClaw 默认 `sender`，主人也一样，助手和工具消息不带 peer；不同渠道的发送者 ID 保持分离。`assistant` 模式下召回和采集使用 agent peer，工具不带。Hermes 平台用户使用 `<平台>.<发送者>`，助手使用配置的 agent peer，CLI 轮次不带。`recall_scope: peer` 为按 actor 限定召回，`shared` 或未设置时跨 peer 检索。peer 用于组织同一已认证用户内的上下文，不承担用户间授权。
 
 只对部分集成生效的设置：
 
 - `OPENVIKING_WRITE_PATH_ASYNC`：写入可以在后台完成的宿主，即[宿主事件参考](#host-events)中“写入可脱离进程”为“是”的宿主。
 - `OPENVIKING_RECALL_COMPRESS=client`：Claude Code 和 Codex。`server` 和 `auto` 适用于[召回摘要](#召回摘要)中列出的所有集成。
 - `OPENVIKING_SEAL_SECRETS`（`sealSecrets`）：Claude Code 和 pi，见 [Claude Code 的封存密钥](./02-claude-code.md#seal-secrets)和 [pi 的封存密钥](./11-pi.md#seal-secrets)。
-- 工作区文件、`ovcli.conf` 的 `plugin` 段、`OPENVIKING_RECALL_DEDUP_TURNS`、`OPENVIKING_RECALL_QUERY_EXPANSION`、`OPENVIKING_PEER_SOURCE`、提交策略相关设置和 skill 清单相关设置：所有共享流程的宿主，不包括 OpenClaw 和 Hermes。
+- 工作区及 `ovcli.conf` plugin 配置层适用于编码宿主。OpenClaw、Hermes 和 magpie 将自身设置映射到 flow；共享生命周期不意味着宿主支持所有共享环境变量。
 
 <a id="_3-7-additional-ux-comparison"></a>
 
@@ -588,15 +588,16 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 | 集成 | 附带的 skill | 额外功能 |
 |---|---|---|
-| 共享流程的宿主 | 5 个：`openviking-memory`、`openviking-skills`、`ov-experience-memory`、`openviking-rule-search`、`ov-memory-doctor` | `viking://` 防护；`ov-memory-doctor` 体检 |
+| 共享流程的编码宿主 | 5 个：`openviking-memory`、`openviking-skills`、`ov-experience-memory`、`openviking-rule-search`、`ov-memory-doctor` | 宿主支持的 `viking://` guard；`ov-memory-doctor` 体检 |
 | Claude Code | 同上 | 状态栏；`/openviking-memory:ov` 显示服务端状态、身份和注入内容的来源；配置向导；本地召回压缩器；[封存密钥](./02-claude-code.md#seal-secrets)（`sealSecrets`） |
 | Codex、TraeCode CLI 2.0 | 同上 | 配置向导；本地召回压缩器 |
 | Cursor | 同上，外加一条常驻 rule | |
 | Antigravity | 同上，每个也可以用 `/<name>` 调用 | |
 | OpenCode、DSH | 同上；关闭插件自己的 MCP 服务时不提供 | |
 | pi | 同上；`mcpEnabled` 为 `false` 时不提供 | 状态栏；`/viking`、`/viking commit`；[封存密钥](./11-pi.md#seal-secrets)（`sealSecrets`） |
-| OpenClaw | 四个插件 skill，含 `openviking-rule-search` | `/add-resource`、`/add-skill`、`/ov-search`、`/ov-query-config`、`/ov-recall-trace`；配置向导检查 key 的角色和版本兼容性 |
-| Hermes（内置） | 无 | 配置向导；`hermes memory status` 列出环境变量覆盖项 |
+| OpenClaw | 插件 skill 已更新为服务端 MCP 名称 | setup 和 status 命令；使用 `debug` 日志替代已删除的召回 trace 和 query-config 功能 |
+| Hermes 目录插件 | 无本地随包 skill 清单；flow 可读取服务端清单 | 向导、原生上下文镜像、Quick Local、`hermes memory status` |
+| magpie | 从服务端发现工具 | 在原位置重放上下文；Magpie Library 按 agent 控制工具 |
 | ov CLI | 无 | CLI 本身；`ov config` |
 
 `viking://` 防护：文件工具的路径是 `viking://` URI 时，调用被拒绝，并提示改用 OpenViking 工具；shell 命令中包含这种 URI 时照常执行，只附带一条提示。各宿主检查的范围见[宿主差异](#host-differences)中的“`viking://` 防护”一列。
@@ -605,7 +606,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 ## 各集成说明
 
-共享流程的宿主都从 `examples/agent-hook-plugin/` 发布（插件版本均为 1.0.1），共用一个 hook 入口、一个 MCP 代理和同一组 skill。它们与基线的差异见[宿主差异](#host-differences)，差异的原因写在各自的页面上。
+编码 hook 宿主从 `examples/agent-hook-plugin/` 发布，共用 hook 入口、MCP 代理和 skill。进程内宿主、OpenClaw、Hermes 和 magpie 通过各自的打包方式将事件接入同一 flow。宿主限制见[宿主差异](#host-differences)。
 
 <a id="claude-code"></a><a id="codex"></a><a id="codex-与-traecode-cli-2-0"></a><a id="trae-cli-traecode-cli-2-0"></a><a id="cursor"></a><a id="trae-与-trae-cn"></a><a id="trae-trae-cn-ide-editions"></a><a id="zcode"></a><a id="kimi-code"></a><a id="kimicode"></a><a id="codebuddy-code"></a><a id="qoder-cli"></a><a id="github-copilot"></a><a id="antigravity"></a><a id="opencode"></a><a id="dsh-deepseek-harness"></a><a id="dsh"></a><a id="pi-pi-coding-agent-extension"></a><a id="pi"></a>
 
@@ -625,47 +626,37 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 | [DSH](./17-dsh.md) | 同进程 Cordis 插件 |
 | [pi](./11-pi.md) | 原生扩展 |
 
-下面三个集成不运行共享流程，行为分别说明。
+以下集成保留各自的安装方式和身份行为。
 
 ### OpenClaw
 
-[OpenClaw 插件](./03-openclaw.md)。接管压缩的 context-engine 插件，包含 16 个工具（默认启用 15 个）、5 个斜杠命令、生命周期 hook、Gateway HTTP 路由，以及受功能开关控制的 RPC 方法。
+[OpenClaw 插件](./03-openclaw.md) 要求 OpenClaw 2026.8.1 或更高版本。context-engine 槽位提供可靠投递，历史和压缩由 OpenClaw 原生管理。共享 flow 召回需要 setup 写入的对话访问授权。
 
-- `memory_recall` 检索记忆，`ov_search` 检索资源和用户的 skill；通过显式参数，两个工具都能查另一类内容。
-- 自动召回走带会话 ID 的 context 检索；上下文组装时不做跨轮去重，因为注入内容每轮重建。默认每条召回的记忆多一次 read（`recallPreferAbstract=false`）。
-- 退出不提交。归档依赖 `/new`、`/reset` 和阈值。没有离线队列，失败的轮次不会重发。
-- `compact()` 最多可能阻塞 5 分钟。
-- 配置严格校验：有未知键或非法值时，插件进入 setup-only 模式。
-- 提交阈值是 `tokenBudget`（默认 128,000）乘以 `commitTokenThresholdRatio`（默认 0.5）。
+服务端 MCP 工具使用 `openviking__<tool>`，需要发送者；CLI 后端和无发送者运行不可用。`peer_role` 默认 `sender`，主人也一样，跨渠道发送者 ID 保持分离。`assistant` 模式下工具不带 agent peer。
+
+会话 ID 保持稳定。写入使用独立离线队列，投递为至少一次，确认丢失可能造成重复。[升级说明](./03-openclaw.md#升级说明) 列出已退役的工具控制、托管上下文模式、提交保留设置、trace/query-config 功能和客户端本地上传打包。
 
 <a id="hermes-nous-research"></a>
 
 ### Hermes
 
-[Hermes Agent](./05-hermes.md)。根据版本不同，Hermes 使用目录插件或名为 `openviking` 的内置 provider：
+[Hermes Agent](./05-hermes.md) 使用 [`examples/hermes-plugin`](https://github.com/volcengine/OpenViking/tree/main/examples/hermes-plugin) 目录插件。Python provider 负责向导、回调和原生上下文镜像，Node.js 为每个事件运行共享 flow。HTTP MCP 工具不依赖 Node.js。
 
-- **目录插件**在本仓库的 [`examples/hermes-plugin`](https://github.com/volcengine/OpenViking/tree/main/examples/hermes-plugin) 中维护。先运行 `hermes plugins install openviking --enable`，再运行 `hermes memory setup openviking`。
-- **内置 provider** 存在于旧版 Hermes 的 `plugins/memory/openviking` 中，无需安装。本页的 Hermes（内置）行描述 [Hermes 提交 `989798c`](https://github.com/NousResearch/hermes-agent/tree/989798cd5e691230b54b2ea72e5937b68133014c/plugins/memory/openviking) 时的内置 provider。
+升级到 3.0 后，重新运行 `hermes memory setup openviking` 创建 `mcp_servers.openviking`，Quick Local 也一样。在此之前没有工具，插件会注入运行向导的提示。工具名从 `viking_*` 改为 `mcp__openviking__*`，服务端提供完整列表，包括定时任务和子代理中的写入工具；这些上下文的自动写入仍关闭。
 
-仍包含内置 provider 的版本会优先加载内置副本。当更新从已配置 OpenViking 的 profile 中移除内置副本时，Hermes 会自动尝试安装目录插件。provider 名、配置和已存数据均保持不变。
+Quick Local 保留服务管理。启动期间的写入可排队到之后的会话；服务就绪后可能需要 `/reload-mcp`，本地端口变化后需要重跑向导。插件保留原生上下文镜像，并用一个版本恢复旧待提交标记。[迁移说明](./05-hermes.md#upgrade-notes) 列出退役的召回控制项、未设置 `recall_scope` 的含义变化和本地上传移除。
 
-两者是独立的代码库。行为差异如下：
+旧版 Hermes 如果包含内置 provider，会优先加载内置副本。Hermes 移除该副本时，会为已有 OpenViking profile 尝试安装目录插件。本页的共享 flow 行为不描述旧内置副本。
 
-| | 内置 provider（Hermes `989798c`） | 外部插件（本仓库） |
-|---|---|---|
-| 会话中的提交 | 只在会话边界 | 待提交 token 达到 20,000 时后台提交（`commit_token_threshold`） |
-| 召回摘要 | 不支持 | 可选的服务端摘要（`recall_compress`） |
-| 镜像 Hermes 内置记忆 | 只同步新增 | 同步新增、替换和删除，用 URI 注册表跟踪 |
-| `viking_forget` | 带明确用户 ID 的用户记忆文件 | 还接受 `viking://~/`，拒绝不带用户 ID 的路径，删除前检查归属 |
-| cron、子代理和 flush 上下文 | 该提交中没有说明 | 召回可用；跳过自动写入和镜像 |
+### magpie
 
-上述固定提交中内置 provider 的行为：
+[magpie 插件](https://github.com/volcengine/OpenViking/tree/main/examples/magpie-memory-plugin) 在 Magpie 模型请求链路中运行共享 flow 的召回和采集。保留位置账本，后续请求在原位置重放先前上下文。工作区 peer 来自可用的客户端目录；工具拿不到客户端目录，只使用显式配置的 peer。
 
-- 每次模型调用前召回，走带会话的 `search/search`，以 `/find` 作为回退。默认值：6 条结果、分数阈值 0.15、4,000 字符、总计 4 秒、单请求 3 秒。
-- `viking_remember` 把事实原样通过独立会话发送并提交，返回 `status: submitted`。
-- 提交不保留消息（`keep_recent_count` 0）。上传不持久化，但在 POSIX 上，待提交标记让之后的启动能提交已退出进程留下的会话。
-- 记忆写入 `viking://user/<uid>/memories/`；设置了 peer 时写入 `viking://user/<uid>/peers/<peer>/memories/`。
-- 关联 OpenViking 的 `ovcli.conf` profile 会清除 Hermes `.env` 中的 5 个连接变量。`hermes backup` 会包含 `$HOME` 下默认或由环境变量指定的 `ovcli.conf`；通过 YAML 关联的文件需要单独备份。
+- 工具**默认开启**，在插件加载时通过服务端 MCP 发现。`status`、`ls` 改为 `health`、`list`，参数和新增的写入工具均来自服务端。发现失败不影响 hook，但需重载插件才能恢复工具。
+- 不再每轮提交，而是设置服务端 token/空闲策略；短对话需要 `memory.session_auto_commit.enabled=true`，自托管服务默认关闭。
+- 投递为至少一次，确认丢失可能产生重复。接管已有采集游标并移除旧待发送快照；此后不再收到请求的对话可能丢失最后一个待发送轮次。召回账本格式保留。
+- 原生插件上下文块或 `nativeAgents` 名单会让插件在该会话停止召回和采集；只有 OpenViking MCP 工具不触发避让。Magpie 不提供请求头，所以无法使用 `X-OpenViking-Plugin` 信号。
+- 工具列表在加载时固定，插件不能按 agent 隐藏工具。某个 agent 还装有原生 OpenViking 插件或 MCP 连接时，应在 **Magpie Library** 中为它关闭重复工具。原生插件首次注入上下文块前，两边可能采集同一轮。见[网关与插件并用](../guides/15-gateway.md#when-both-are-in-use)。
 
 <a id="_5-ov-cli-command-reference"></a><a id="_5-1-command-tree"></a><a id="_5-2-global-options-and-unique-mechanisms"></a><a id="_5-3-capabilities-only-the-cli-has"></a>
 
@@ -764,22 +755,25 @@ CLI 提供而插件没有的能力：多个 `ovcli.conf` profile、账户与用�
 排查问题或开发宿主时需要知道：每个阶段由宿主的哪个事件启动。本表由各宿主模块生成（`node examples/memory-plugin-shared/host-table.mjs --lang zh`）。
 
 <!-- host-table:start -->
-| 宿主 | 会话开始 | 提问 | 轮次结束 | 压缩前 | 会话结束 | 工具调用 | 写入可脱离进程 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| claude-code | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd`, `SubagentStop` | `PreToolUse` | 是 |
-| codex | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd` | — | 是 |
-| cursor | `sessionStart` | `beforeSubmitPrompt` | `stop` | `preCompact` | `sessionEnd` | `beforeReadFile` | 否 |
-| trae | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (压缩后) | — | `PreToolUse` | 否 |
-| trae-cn | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (压缩后) | — | `PreToolUse` | 否 |
-| antigravity | `session-start` | `pre-invocation` | `stop` | — | — | `PreToolUse` | 是 |
-| zcode | `session-start` | `user-prompt-submit` | `stop` | — | — | `PreToolUse` | 是 |
-| kimicode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end`, `interrupt` | `PreToolUse` | 是 |
-| codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 是 |
-| qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 是 |
-| copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | 是 |
-| opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | 进程内 |
-| dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | 进程内 |
-| pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | 进程内 |
+| 宿主 | 会话开始 | 提问 | 轮次结束 | 压缩前 | 会话结束 | 工具调用 | Peer | 写入可脱离进程 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| claude-code | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd`, `SubagentStop` | `PreToolUse` | 工作区 | 是 |
+| codex | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd` | — | 工作区 | 是 |
+| cursor | `sessionStart` | `beforeSubmitPrompt` | `stop` | `preCompact` | `sessionEnd` | `beforeReadFile` | 工作区 | 否 |
+| trae | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (压缩后) | — | `PreToolUse` | 工作区 | 否 |
+| trae-cn | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (压缩后) | — | `PreToolUse` | 工作区 | 否 |
+| antigravity | `session-start` | `pre-invocation` | `stop` | — | — | `PreToolUse` | 工作区 | 是 |
+| zcode | `session-start` | `user-prompt-submit` | `stop` | — | — | `PreToolUse` | 工作区 | 是 |
+| kimicode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end`, `interrupt` | `PreToolUse` | 工作区 | 是 |
+| codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 工作区 | 是 |
+| qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 工作区 | 是 |
+| copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | 工作区 | 是 |
+| opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | 工作区 | 进程内 |
+| dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | 工作区 | 进程内 |
+| pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | 工作区 | 进程内 |
+| magpie | `open` | `prompt` | `reply` | — | — | — | 工作区 | 进程内 |
+| openclaw | `session_start` | `before_prompt_build` | `commitTurn`, `afterTurn` | `before_compaction` | `before_reset`, `session_end` | — | 对话对象 | 进程内 |
+| hermes | `start` | `prompt` | `turnEnd` | `compactSoon` | `end` | — | 对话对象 | 否 |
 <!-- host-table:end -->
 
 - “工具调用”列是实际运行 `viking://` 防护的事件。
@@ -796,8 +790,9 @@ CLI 提供而插件没有的能力：多个 `ovcli.conf` profile、账户与用�
 - 每个共享流程的宿主运行的流程：`examples/agent-hook-plugin/lib/flow/`，宿主契约在 `host.d.mts` 中。
 - 宿主：hook 宿主为 `examples/agent-hook-plugin/hosts/<host>/host.mjs` 及其 hook 清单，另有 `examples/opencode-plugin/`、`examples/dsh-memory-plugin/` 和 `examples/pi-coding-agent-extension/` 中的 `host.mjs`。[宿主差异](#host-differences)和[宿主事件参考](#host-events)两张表由 `examples/memory-plugin-shared/host-table.mjs` 根据它们生成。
 - pi takeover：`examples/pi-coding-agent-extension/lib/takeover-core.mjs`。
-- OpenClaw 工具和生命周期 hook：`examples/openclaw-plugin/registries/openviking-tools.ts` 和 `examples/openclaw-plugin/plugin/openviking-lifecycle-hooks.ts`。
-- Hermes：[Hermes](#hermes) 中链接的旧版内置 provider 固定提交，以及目录插件的 [README](https://github.com/volcengine/OpenViking/blob/main/examples/hermes-plugin/README.md)。
+- OpenClaw：`examples/openclaw-plugin/context-engine.ts`、宿主适配器和 `mcp-connection.ts`。
+- Hermes：`examples/hermes-plugin/__init__.py`、`_flow.py`、`node/` 和配置向导。
+- magpie：`examples/magpie-memory-plugin/host.mjs`、`decode.mjs` 和 MCP 工具桥接。
 - OpenViking 网关：`openviking_gateway/`，用户文档见 [OpenViking 网关](../guides/15-gateway.md)。
 
 ## 参见

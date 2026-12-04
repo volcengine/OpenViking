@@ -53,8 +53,8 @@ async function ensurePendingDir(dir) {
   }
 }
 
-function getPendingDir() {
-  return process.env.OPENVIKING_PENDING_DIR || DEFAULT_PENDING_DIR();
+function getPendingDir({ pendingDir } = {}) {
+  return pendingDir || process.env.OPENVIKING_PENDING_DIR || DEFAULT_PENDING_DIR();
 }
 
 function getMaxRetries() {
@@ -186,7 +186,7 @@ async function recoverStaleProcessing(dir) {
  * @param {number} options.createdAt - optional queue timestamp override
  */
 export async function enqueue(type, sessionId, payload, options = {}) {
-  const dir = getPendingDir();
+  const dir = getPendingDir(options);
   const now = Number.isFinite(options.createdAt) ? options.createdAt : Date.now();
   const dedupKey = makeDedupKey(type, sessionId, payload);
   const filename = pendingFilename(dedupKey, 0);
@@ -234,8 +234,8 @@ export async function enqueue(type, sessionId, payload, options = {}) {
  * List all pending queue entries.
  * Returns array of { filename, entry } sorted by createdAt ascending.
  */
-export async function listPending() {
-  const dir = getPendingDir();
+export async function listPending(options = {}) {
+  const dir = getPendingDir(options);
   let files;
   try {
     await recoverStaleProcessing(dir);
@@ -263,9 +263,9 @@ export async function listPending() {
  * Atomically claim a pending file for replay. Only the process that successfully
  * renames the file may send the HTTP replay.
  */
-export async function claimForReplay(filename) {
+export async function claimForReplay(filename, options = {}) {
   if (!filename.endsWith(".json")) return null;
-  const dir = getPendingDir();
+  const dir = getPendingDir(options);
   const claimed = processingFilename(filename);
   try {
     // Recovery measures claim age, not how long the item waited offline.
@@ -284,9 +284,9 @@ export async function claimForReplay(filename) {
  * entry keeps its original filename, retry count, and createdAt position, so a
  * later run retries it as if this attempt never happened.
  */
-export async function releaseClaim(claimedFilename) {
+export async function releaseClaim(claimedFilename, options = {}) {
   if (!claimedFilename.endsWith(".processing")) return null;
-  const dir = getPendingDir();
+  const dir = getPendingDir(options);
   const restored = pendingFromProcessingFilename(claimedFilename);
   try {
     await rename(join(dir, claimedFilename), join(dir, restored));
@@ -299,8 +299,8 @@ export async function releaseClaim(claimedFilename) {
 /**
  * Remove a pending entry after successful replay.
  */
-export async function dequeue(filename) {
-  const dir = getPendingDir();
+export async function dequeue(filename, options = {}) {
+  const dir = getPendingDir(options);
   try {
     await unlink(join(dir, filename));
     return true;
@@ -312,8 +312,8 @@ export async function dequeue(filename) {
 /**
  * Increment retry count on a pending entry. Returns false if max retries exceeded.
  */
-export async function incrementRetry(filename, entry) {
-  const dir = getPendingDir();
+export async function incrementRetry(filename, entry, options = {}) {
+  const dir = getPendingDir(options);
   const maxRetries = getMaxRetries();
   entry.retries = (entry.retries || 0) + 1;
 
@@ -349,16 +349,16 @@ export async function incrementRetry(filename, entry) {
 /**
  * Clean up stale entries older than TTL.
  */
-export async function cleanStale() {
+export async function cleanStale(options = {}) {
   const ttlMs = getTTLDays() * 24 * 60 * 60 * 1000;
   const now = Date.now();
-  const pending = await listPending();
+  const pending = await listPending(options);
   let cleaned = 0;
 
   for (const { filename, entry } of pending) {
     const age = now - (entry.createdAt || 0);
     if (age > ttlMs) {
-      await dequeue(filename);
+      await dequeue(filename, options);
       cleaned++;
     }
   }
@@ -382,7 +382,7 @@ export async function cleanStale() {
  */
 export async function replayPending(fetchJSON, log, options = {}) {
   const consumeRetries = options.consumeRetries !== false;
-  const pending = await listPending();
+  const pending = await listPending(options);
 
   if (pending.length === 0) {
     return { replayed: 0, failed: 0, skipped: 0, deferred: 0 };
@@ -404,12 +404,12 @@ export async function replayPending(fetchJSON, log, options = {}) {
     }
 
     if ((entry.retries || 0) >= getMaxRetries()) {
-      await dequeue(filename);
+      await dequeue(filename, options);
       skipped++;
       continue;
     }
 
-    const claimedFilename = await claimForReplay(filename);
+    const claimedFilename = await claimForReplay(filename, options);
     if (!claimedFilename) {
       skipped++;
       continue;
@@ -430,7 +430,7 @@ export async function replayPending(fetchJSON, log, options = {}) {
           body: JSON.stringify(entry.payload || {}),
         });
       } else {
-        await dequeue(claimedFilename);
+        await dequeue(claimedFilename, options);
         skipped++;
         continue;
       }
@@ -450,16 +450,16 @@ export async function replayPending(fetchJSON, log, options = {}) {
     }
 
     if (res?.ok) {
-      await dequeue(claimedFilename);
+      await dequeue(claimedFilename, options);
       replayed++;
     } else if (!isRetryableReplayFailure(res)) {
-      await dequeue(claimedFilename);
+      await dequeue(claimedFilename, options);
       skipped++;
     } else {
       if (consumeRetries) {
-        await incrementRetry(claimedFilename, entry);
+        await incrementRetry(claimedFilename, entry, options);
       } else {
-        const released = await releaseClaim(claimedFilename);
+        const released = await releaseClaim(claimedFilename, options);
         log("pending-queue", {
           action: released ? "replay-deferred" : "release-failed",
           sessionId: entry.sessionId,
@@ -476,7 +476,7 @@ export async function replayPending(fetchJSON, log, options = {}) {
     }
   }
 
-  const cleaned = await cleanStale();
+  const cleaned = await cleanStale(options);
 
   log("pending-queue", {
     action: "replay-done",
@@ -491,8 +491,8 @@ export async function replayPending(fetchJSON, log, options = {}) {
 }
 
 /** Whether the queue still holds messages for this session. */
-export async function hasPendingWrites(sessionId) {
-  return (await listPending()).some(
+export async function hasPendingWrites(sessionId, options = {}) {
+  return (await listPending(options)).some(
     ({ entry }) => entry.type === "addMessage" && entry.sessionId === sessionId,
   );
 }
@@ -503,14 +503,15 @@ export async function hasPendingWrites(sessionId) {
  * would keep an older queued commit at its earlier position, so the session's
  * queued commits are replaced rather than added to.
  */
-export async function enqueueCommitAfterWrites(sessionId, payload = {}) {
+export async function enqueueCommitAfterWrites(sessionId, payload = {}, options = {}) {
   let lastWrite = 0;
-  for (const { filename, entry } of await listPending()) {
+  for (const { filename, entry } of await listPending(options)) {
     if (entry.sessionId !== sessionId) continue;
     if (entry.type === "addMessage") lastWrite = Math.max(lastWrite, entry.createdAt || 0);
-    else if (entry.type === "commitSession") await dequeue(filename);
+    else if (entry.type === "commitSession") await dequeue(filename, options);
   }
   return enqueue("commitSession", sessionId, payload, {
+    pendingDir: options.pendingDir,
     createdAt: Math.max(Date.now(), lastWrite + 1),
   });
 }
@@ -525,20 +526,20 @@ export async function enqueueCommitAfterWrites(sessionId, payload = {}) {
  * @returns {Promise<null | {ok: boolean}>} null when the commit can be sent
  *   now, otherwise the result of queueing it.
  */
-export async function deferCommitBehindPendingWrites(fetchJSON, sessionId, payload = {}, log = () => {}) {
+export async function deferCommitBehindPendingWrites(fetchJSON, sessionId, payload = {}, log = () => {}, options = {}) {
   // One replay stops at the replay limit; the commit keeps going while the
   // queue moves, so a long queued capture is not left for later session starts.
-  while (await hasPendingWrites(sessionId)) {
+  while (await hasPendingWrites(sessionId, options)) {
     let round;
     try {
-      round = await replayPending(fetchJSON, log, { consumeRetries: false });
+      round = await replayPending(fetchJSON, log, { consumeRetries: false, pendingDir: options.pendingDir });
     } catch {
       break;
     }
     if (!(round.replayed > 0) || round.failed > 0) break;
   }
-  if (!(await hasPendingWrites(sessionId))) return null;
-  return enqueueCommitAfterWrites(sessionId, payload);
+  if (!(await hasPendingWrites(sessionId, options))) return null;
+  return enqueueCommitAfterWrites(sessionId, payload, options);
 }
 
 /**
@@ -550,9 +551,9 @@ export async function deferCommitBehindPendingWrites(fetchJSON, sessionId, paylo
  * parked; a commit parked behind queued writes without being sent comes back as
  * `{ ok: false, deferred: true }`.
  */
-export async function commitSession(fetchJSON, sessionId, body = {}, { queue = true, log = () => {} } = {}) {
+export async function commitSession(fetchJSON, sessionId, body = {}, { queue = true, log = () => {}, pendingDir } = {}) {
   if (queue) {
-    const deferred = await deferCommitBehindPendingWrites(fetchJSON, sessionId, body, log);
+    const deferred = await deferCommitBehindPendingWrites(fetchJSON, sessionId, body, log, { pendingDir });
     if (deferred) {
       return { ok: false, deferred: true, pendingQueued: deferred.ok, pendingEnqueueFailed: !deferred.ok };
     }
@@ -564,7 +565,7 @@ export async function commitSession(fetchJSON, sessionId, body = {}, { queue = t
   if (queue && !result.ok && isRetryableFailure(result)) {
     let parked = { ok: false };
     try {
-      parked = await enqueue("commitSession", sessionId, body);
+      parked = await enqueue("commitSession", sessionId, body, { pendingDir });
     } catch {
       // Reported through pendingEnqueueFailed.
     }

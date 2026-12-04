@@ -10,9 +10,9 @@ On a shared-flow host such as Claude Code, Codex, or Cursor? Read the [baseline]
 
 ## Three ways to integrate
 
-**Shared-flow hosts.** OpenViking has one plugin flow, and each host only connects its own events to it. These hosts all run it: [Claude Code](./02-claude-code.md), [Codex and TraeCode CLI 2.0](./04-codex.md), [Cursor](./12-cursor.md), [TRAE and TRAE CN](./13-trae.md), [ZCode](./23-zcode.md), [Kimi Code](./24-kimicode.md), [CodeBuddy Code](./20-codebuddy.md), [Qoder CLI](./21-qoder.md), [GitHub Copilot](./22-copilot.md), [Antigravity](./25-antigravity.md), [OpenCode](./10-opencode.md), [DSH](./17-dsh.md), and [pi](./11-pi.md).
+**Shared-flow hosts.** One OpenViking flow handles recall, profiles, capture, commits, and offline delivery. Coding hosts include [Claude Code](./02-claude-code.md), [Codex and TraeCode CLI 2.0](./04-codex.md), [Cursor](./12-cursor.md), [TRAE and TRAE CN](./13-trae.md), [ZCode](./23-zcode.md), [Kimi Code](./24-kimicode.md), [CodeBuddy Code](./20-codebuddy.md), [Qoder CLI](./21-qoder.md), [GitHub Copilot](./22-copilot.md), [Antigravity](./25-antigravity.md), [OpenCode](./10-opencode.md), [DSH](./17-dsh.md), and [pi](./11-pi.md). [OpenClaw](./03-openclaw.md), the [Hermes catalog plugin](./05-hermes.md), and [magpie](#magpie) also run this flow, with their own installation, identity, and tool connections.
 
-**Integrations with their own implementation.** [OpenClaw](./03-openclaw.md), [Hermes](./05-hermes.md), [VikingBot](../guides/17-vikingbot.md), and [LangChain / LangGraph](./07-langchain-langgraph.md) have their own code and lifecycle, described separately.
+**Integrations with their own implementation.** [VikingBot](../guides/17-vikingbot.md), [LangChain / LangGraph](./07-langchain-langgraph.md), and the OpenViking gateway have separate implementations. Older Hermes releases with a bundled provider retain their old behavior; this page describes the current catalog plugin.
 
 **Tools only.** [MCP clients](./06-mcp-clients.md), the [Agent Plugins package](./15-agent-plugins.md), and the [ov CLI](#ov-cli) let the model, or you, call OpenViking. There is no automatic recall or capture.
 
@@ -39,7 +39,7 @@ Every shared-flow host works like this:
 | Session end | Capture and commit | On |
 | A write fails | Keep it in a local offline queue and replay it at the next session start | Kept 7 days |
 | A file tool touches `viking://` | Deny it and point to the OpenViking tools; shell commands only get a notice | On |
-| Always available | Every server MCP tool, 5 skills, the `ov-memory-doctor` check, and one shared configuration | — |
+| Tools and skills | Server MCP tools; availability, installed skills, and configuration differ by host | See below |
 
 Auto-commit during a session depends on the server version and one server setting; see [How server sessions and commits work](#how-server-sessions-and-commits-work).
 
@@ -50,22 +50,25 @@ Auto-commit during a session depends on the server version and one server settin
 A blank cell means the same as the baseline. This table is generated from the host modules and their hook manifests (`node examples/memory-plugin-shared/host-table.mjs --deltas --lang en`).
 
 <!-- host-deltas:start -->
-| Host | Commit at session end | Commit before compaction | Profile injected | `session_history` | `viking://` guard |
-| --- | --- | --- | --- | --- | --- |
-| Claude Code |  |  |  |  |  |
-| Codex |  |  |  |  | none |
-| Cursor | never runs |  |  |  | file reads only |
-| TRAE | no end event | no, post-compaction event only |  | session required | no write guard |
-| TRAE CN | no end event | no, post-compaction event only |  | session required | no write guard |
-| Antigravity | no end event | no compaction event |  |  | no shell notice |
-| ZCode | no end event | no compaction event |  |  | file reads only |
-| Kimi Code |  |  | first prompt | session required | file reads only |
-| CodeBuddy Code |  |  |  |  | no shell notice |
-| Qoder CLI |  |  |  |  |  |
-| GitHub Copilot |  |  |  | session required |  |
-| OpenCode |  |  | first prompt |  | no write guard |
-| DSH |  |  |  |  |  |
-| pi |  |  |  |  |  |
+| Host | Commit at session end | Commit before compaction | Profile injected | `session_history` | Peer | `viking://` guard |
+| --- | --- | --- | --- | --- | --- | --- |
+| Claude Code |  |  |  |  |  |  |
+| Codex |  |  |  |  |  | none |
+| Cursor | never runs |  |  |  |  | file reads only |
+| TRAE | no end event | no, post-compaction event only |  | session required |  | no write guard |
+| TRAE CN | no end event | no, post-compaction event only |  | session required |  | no write guard |
+| Antigravity | no end event | no compaction event |  |  |  | no shell notice |
+| ZCode | no end event | no compaction event |  |  |  | file reads only |
+| Kimi Code |  |  | first prompt | session required |  | file reads only |
+| CodeBuddy Code |  |  |  |  |  | no shell notice |
+| Qoder CLI |  |  |  |  |  |  |
+| GitHub Copilot |  |  |  | session required |  |  |
+| OpenCode |  |  | first prompt |  |  | no write guard |
+| DSH |  |  |  |  |  |  |
+| pi |  |  |  |  |  |  |
+| Magpie | no end event | no compaction event | first prompt | session required |  | none |
+| OpenClaw |  |  | first prompt | session required | counterpart | none |
+| Hermes |  |  | first prompt | session required | counterpart | none |
 <!-- host-deltas:end -->
 
 What the table cannot show:
@@ -75,7 +78,10 @@ What the table cannot show:
 - **CodeBuddy Code**: headless `-p` runs do not fire `SessionEnd`.
 - **GitHub Copilot**: under `--acp`, `sessionEnd` fires after every prompt, so every prompt commits.
 - **OpenCode**: with the plugin's own MCP server turned off, `session_history` also needs the session.
-- **Subagents**: only Claude Code, OpenCode, and DSH capture subagents; see [Subagents](#subagents).
+- **OpenClaw** needs conversation-access permission for recall. Its tools require a sender and are unavailable in CLI backends.
+- **Hermes** needs Node.js for automatic behavior; HTTP MCP tools work without it. Its server commit threshold defaults to 20,000 tokens.
+- **magpie** has no session-end or compaction event. Tools are discovered at plugin load and need a reload after failed discovery.
+- **Subagents** differ by host; see [Subagents](#subagents).
 
 On hosts that do not commit at session end or before compaction, the server's idle commit is the safety net; see [What happens at exit](#what-happens-at-exit).
 
@@ -85,8 +91,6 @@ On hosts that do not commit at session end or before compaction, the server's id
 
 | Integration | Tools | Recall | Session-start context | Commits | Host compaction |
 |---|---|---|---|---|---|
-| [OpenClaw](#openclaw) | 16 native tools, 15 enabled by default | Every turn, in the system prompt | Profile, every turn | At half the token budget (64,000 by default); `/new`, `/reset` | Owned by the plugin |
-| [Hermes](#hermes) | 7 `viking_*` tools | Before every model call | Profile and memory listings | Session boundaries; the external plugin also at 20,000 tokens | Commits at compaction |
 | [OpenViking gateway](../guides/15-gateway.md) | Server MCP tools, named `openviking_<tool>` | Every new message | Soul and profile | 100,000 tokens or 30 idle minutes | The gateway writes a summary |
 | [LangChain / LangGraph](./07-langchain-langgraph.md) | 12 `viking_*` tools by default | Middleware, before every model call | None | By `CommitPolicy`; none by default | Not applicable |
 | [MCP clients, Agent Plugins](#other-integrations) | Server MCP tools | None | None | Only `remember` | Not applicable |
@@ -108,7 +112,7 @@ Long-term memories are extracted from a session only after a **commit**. Capture
 
 ### Server MCP tools
 
-Every MCP-based integration exposes the same server-defined tools and keeps no catalog of its own. A local proxy, or pi's built-in MCP client, reads `~/.openviking/ovcli.conf`, connects to the server's `/mcp` endpoint, and passes through what `tools/list` returns. A server upgrade can add tools without a plugin release; reconnect the client to see them. The current server has 28 tools. Parameters for each are in [MCP tools and protocol](../guides/06-mcp-integration.md#available-mcp-tools).
+Every MCP-based integration exposes server-defined tools and keeps no catalog of its own. Most coding hosts use a local proxy that reads `~/.openviking/ovcli.conf`; OpenClaw resolves an HTTP connection per requester, Hermes uses its profile's HTTP MCP configuration, and magpie bridges the server catalog into Magpie tools at load time. A server upgrade can add tools without a plugin release; reconnect or reload the client to see them. The current server has 28 tools. Parameters are in [MCP tools and protocol](../guides/06-mcp-integration.md#available-mcp-tools).
 
 | Group | Tools |
 |---|---|
@@ -147,8 +151,9 @@ Behavior to know before relying on a tool:
 | pi | Named `openviking_<tool>`, registered after the MCP handshake succeeds |
 | GitHub Copilot | Named `openviking-<tool>` |
 | Qoder CLI | Loaded lazily through `mcp_call` |
-| [OpenClaw](#openclaw-tools) | 16 native tools, 15 enabled by default |
-| [Hermes](#hermes-tools) | 7 `viking_*` tools in the external plugin; 6 in the older bundled provider |
+| [OpenClaw](#openclaw-tools) | Server tools named `openviking__<tool>`; requester with sender required, no CLI backend |
+| [Hermes](#hermes-tools) | Server tools named `mcp__openviking__<tool>` after setup writes the MCP connection |
+| [magpie](#magpie) | Server tools bridged at plugin load; prefix depends on the installation |
 | OpenViking gateway | Server MCP tools, named `openviking_<tool>`, run by the gateway |
 | MCP clients, Agent Plugins | Server MCP tools |
 | ov CLI | Every operation is an explicit command; no agent involved |
@@ -170,30 +175,25 @@ Rule search is a read-only check the model calls before an action or response th
 | OpenCode, pi, VikingBot | `openviking_rule_search` |
 | VikingBot through MCP | `mcp_<server_name>_rule_search` |
 | Microsoft Agent Framework through MCP | Dynamically discovered `rule_search`, with an optional configured prefix |
-| OpenClaw, Open WebUI | `ov_rule_search` |
-| Hermes external plugin, LangChain / LangGraph | `viking_rule_search` |
-| Magpie | `magpie-plugin_rule_search` (source installs use their folder prefix) |
+| OpenClaw | `openviking__rule_search` |
+| Hermes catalog plugin | `mcp__openviking__rule_search` |
+| Open WebUI | `ov_rule_search` |
+| LangChain / LangGraph | `viking_rule_search` |
+| Magpie | Server `rule_search` with Magpie's installation-dependent prefix |
 
-Upgrade the server to a build that advertises `rule_search`, then reconnect MCP clients. Integrations with their own REST tools need the updated plugin. The shared `openviking-rule-search` skill ships with every shared-flow host, OpenClaw, and Agent Plugins; hosts without a bundled skill still discover the tool. Existing MCP opt-in and tool allowlist settings still apply. This adds a tool to query on demand; it does not add an automatic per-turn check or an enforcement hook.
+Upgrade the server to a build that advertises `rule_search`, then reconnect MCP clients. The shared `openviking-rule-search` skill ships with coding-host plugins, OpenClaw, and Agent Plugins; hosts without a bundled skill still discover the tool. Host tool permissions still apply. Rule search is an on-demand tool, not an automatic per-turn check.
 
 Hermes catalog installs are pinned to a commit and need the catalog pin updated to receive the new plugin; the older bundled provider keeps its original tools.
 
 ### OpenClaw tools
 
-OpenClaw registers its own tools instead of passing MCP tools through.
+OpenClaw 2026.8.1 or later connects directly to `/mcp`; tools use the `openviking__` prefix. The plugin no longer registers its old native tools or archive/debug tools. Use `openviking__session_history` for saved conversations and the host's `tools.deny` or `mcp.servers.openviking.toolFilter` to control the catalog.
 
-| Group | Tools | Notes |
-|---|---|---|
-| Memory | `memory_recall`, `memory_store`, `memory_forget` | `memory_recall` searches memory; `memory_store` commits through a temporary session |
-| Rules | `ov_rule_search` | Returns the complete applicable constraints; enabled by default, selectable with the `rules` group |
-| Resources and skills | `ov_search`, `ov_read`, `ov_multi_read`, `ov_list`, `add_skill`, `add_resource` | `ov_search` covers resources and the user's skills by default. `add_resource` is off by default and also needs `enableAddResourceTool` |
-| Session archives | `ov_archive_search`, `ov_archive_expand` | Search and expand archived history |
-| Large tool output | `openviking_tool_result_read`, `openviking_tool_result_search`, `openviking_tool_result_list` | Read tool output the server stored separately |
-| Diagnostics | `ov_recall_trace` | Shows how automatic recall was built |
+The connection resolver needs a requester with a sender ID. Sender-less runs and CLI backends have no tools. In `sender` mode the tools carry that sender's peer; in `assistant` and `none` modes they carry none. See [OpenClaw migration](./03-openclaw.md#upgrade-notes).
 
 ### Hermes tools
 
-The updated Hermes external plugin has seven tools: `viking_search`, `viking_rule_search`, `viking_read`, `viking_browse`, `viking_remember`, `viking_forget`, and `viking_add_resource`. There is no skill installation tool. `viking_remember` submits a fact through its own session and returns before extraction finishes; extraction may add, merge, or skip the fact. The older bundled provider keeps the original six tools. See [Hermes](#hermes) for how the two are distributed.
+The Hermes catalog plugin uses `mcp_servers.openviking` in the active profile's `config.yaml`. Run `hermes memory setup openviking` after upgrading to create it. Tools use `mcp__openviking__<tool>`, including the server's write and delete tools, and are available across platforms, cron jobs, and subagents. HTTP MCP does not require Node.js; automatic recall and capture do. Tool calls carry the configured agent peer, independently of the current sender used for actor-scoped recall. See [Hermes migration](./05-hermes.md#upgrade-notes).
 
 <a id="_3-5-type-boundaries-for-writes-and-deletes"></a><a id="_3-5-1-write-boundary"></a><a id="_3-5-2-delete-boundary"></a>
 
@@ -212,16 +212,13 @@ These checks protect namespaces, not content types. Restrictions by type come fr
 | MCP `forget` (every MCP integration, shared-flow hosts included) | Any URI it is given | Non-recursive unless `recursive=true`; no type or score check |
 | `ov rm` | Any URI | No confirmation; `-r` deletes recursively |
 | `ov tui`, `d` key | Any URI except roots and scope directories | Asks for confirmation |
-| OpenClaw `memory_forget` | Memory files only | Non-recursive; a search-based delete needs one high-scoring candidate |
-| Hermes `viking_forget` | One user memory `.md` file | Rejects directories and generated summary files |
 | LangChain `viking_forget` | Any URI | Not offered by default |
 | Open WebUI | Nothing | No delete tool |
 
-- **OpenClaw `memory_forget`**: the URI must match a user, peer, or agent memory path. A search-based delete runs only for a single candidate scoring at least 0.85; otherwise the candidates are listed.
-- **Hermes `viking_forget`**: rejects directories, non-`.md` files, generated `.abstract.md` and `.overview.md` files, and URIs with a query or fragment.
+- **OpenClaw and Hermes** now use server MCP `forget`. Their old client restrictions to particular context files or high-scoring search results no longer apply; host tool permissions and server access checks apply.
 - **LangChain `viking_forget`**: offered only with `profile="admin"` or `allow_forget=True`; the model controls `recursive`.
 
-Skills follow their own path. Create, install, or replace them with the MCP `add_skill` tool, OpenClaw's `add_skill`, `ov add-skill`, or `POST /api/v1/skills`; `add_resource` refuses skill URIs. Remove a skill with `ov skills remove` or `DELETE /api/v1/skills/{name}`. MCP `forget` and `ov rm` can delete a skill directory, but they leave the skill's privacy configuration behind. See [Skills](../api/04-skills.md).
+Create, install, or replace skills with MCP `add_skill`, `ov add-skill`, or `POST /api/v1/skills`; `add_resource` refuses skill URIs. Remove a skill with `ov skills remove` or `DELETE /api/v1/skills/{name}`. MCP `forget` and `ov rm` can delete a skill directory, but leave its privacy configuration behind. See [Skills](../api/04-skills.md).
 
 <a id="_3-dimensions-in-detail"></a><a id="_3-2-automatic-recall-and-injection"></a>
 
@@ -231,25 +228,25 @@ Skills follow their own path. Create, install, or replace them with the MCP `add
 
 ### How recall reaches the server
 
-Shared-flow hosts try up to three requests, in order:
+Shared-flow hosts try up to three requests in order. For counterpart hosts (OpenClaw and Hermes), an actor-scoped recall never falls back to a broader query: any failed scoped request, including 400, 422, 404, server errors, and timeouts, returns no context.
 
 1. **Context search.** `POST /api/v1/search/search` with `mode: "context"`, `purpose: "coding"`, and the session ID. Budgets, quotas, query expansion, and digest options are sent only when you configure them; otherwise the server defaults apply, including a 1,600-token injection budget (`max_tokens`).
 2. **Legacy recall.** If context search is unavailable, the plugin can fall back to `/api/v1/search/recall`. A context request rejected with HTTP `400` or `422` ends recall for that turn. Codex and Claude Code show the server error as a hook warning; other hosts write it to stderr.
 3. **Plain find.** As a last resort the plugin runs `find` on `viking://~/memories` and `viking://~/skills`, ranks the results locally, and fills its own token budget. `recallTokenBudget`, `recallMaxContentChars`, and `recallPreferAbstract` apply only at this step.
 
-The shared flow's default context search returns memories, resources, and skills, with resources as summaries only; the model reads a full resource itself when it needs one. Legacy recall returns memories only, and plain find searches memories and skills. Hermes can include resources when its resource-recall option is on, and the gateway searches memories, resources, and skills by default.
+The shared flow's default context search returns context from stored facts, resources, and skills; resources are summaries, and the model reads full content when needed. This also applies to OpenClaw, Hermes, and magpie. The retired Hermes `recall_resources` switch no longer changes this scope. The gateway searches the same categories by default.
 
 The server handles a session ID in two ways:
 
 - **Context mode** (context search and legacy recall) expands the query from the conversation and keeps a per-session ledger of injected memories. Expansion needs `retrieval.enable_intent` (on by default), a session that already has messages, and either an archive overview or current messages. The original query stays first, followed by up to three planned queries.
-- **List mode** (the default when `mode` is omitted) lets intent analysis replace the query, so the original query may not survive, and it skips the ledger. Hermes's `viking_search(mode="deep")` and Hermes's preferred recall path land here. They send a session ID but get no expansion or deduplication.
+- **List mode** (the default when `mode` is omitted) lets intent analysis replace the query and skips the context injection ledger. Explicit MCP search calls follow their arguments; automatic shared-flow recall uses context mode.
 
 Cross-turn deduplication (`dedup_turns`):
 
 - The server default in context mode is **0**, which disables it. The shared flow sends 5 (`recallDedupTurns`). A direct API caller must send `dedup_turns` itself; a session ID alone does not turn deduplication on.
 - The window counts messages, not conversation rounds. When both user and assistant messages are captured, 5 covers about two rounds.
 - With automatic capture off and recall on, the message count never moves, so a memory already injected stays suppressed for the rest of the session. Set `OPENVIKING_RECALL_DEDUP_TURNS=0` to turn deduplication off.
-- OpenClaw uses context search and sends the session ID, but turns deduplication off during context assembly, because its injected context is rebuilt every turn and never stored in the history.
+- OpenClaw now uses the shared flow from `before_prompt_build`, with the same cross-turn deduplication. It caches the accepted block for retries of that prompt. Counterpart hosts include the current peer in recall cache and duplicate-prompt keys, so identical prompts from different senders are queried separately.
 
 <a id="_3-2-2-decision-matrix"></a>
 
@@ -264,8 +261,9 @@ The table shows the default path; turning on [recall digests](#recall-digest) ch
 | OpenCode | Once per prompt | Stored in message metadata and reused at each model step, without a new request |
 | DSH | Every `agent/pre-step` | Appended as a user message |
 | pi | Every `context` event | Prepended to the last real user message, so this turn's prompt gets this turn's memories |
-| OpenClaw | Every context assembly | `<relevant-memories>` in the system prompt, rebuilt every turn; the prompt is cut to 4,000 characters |
-| Hermes | Before every model call, for input of 5 characters or more | `<memory-context>`, appended to the current user message in the request only and never stored |
+| OpenClaw | `before_prompt_build`, once per prompt | `<openviking-context>` via `prependContext`, reused when that prompt is rebuilt |
+| Hermes | `prefetch` | Shared `<openviking-context>` returned to Hermes for the current request |
+| magpie | `onRequest`, for an eligible new user turn | Context is attached to the user message and replayed at the same position on later requests |
 | OpenViking gateway | Every new user message | Appended to the end of that message |
 
 <a id="_3-2-3-profile-opening-injection"></a>
@@ -288,7 +286,7 @@ Shared-flow hosts inject one `<openviking-context>` block at session start. It h
 </openviking-context>
 ```
 
-Where the session-start answer cannot reach the model (Kimi Code, OpenCode), the block goes with the first prompt instead. When a compaction or resume drops it, the next prompt sends it again. pi adds it to its system prompt, which pi rebuilds every turn. OpenClaw adds `<user-profile>` to the system prompt every turn, with no memory index or skill catalog. Hermes's own reader loads the profile and the preferences and entities listings, with a 6,000-token default budget. The gateway puts the soul (`soul.md`) and the profile at the start of a new conversation.
+Hosts whose start event cannot deliver context (Kimi Code, OpenCode, OpenClaw, Hermes, and magpie) inject it with the first prompt. After compaction drops it, the next prompt sends it again. For counterpart hosts, the user-root context is shared and each peer's profile is added on that peer's first appearance; the set of injected peers resets after compaction. Profile and recall requests run concurrently. pi adds its profile to the system prompt; the gateway puts the soul (`soul.md`) and profile at the start of a new conversation.
 
 Budgets and limits:
 
@@ -307,7 +305,7 @@ The server stops query expansion after 5 seconds (`retrieval.recall_intent_timeo
 
 All requests of one host event share one deadline. It is set per event in the host's `host.mjs` (`budgets`) to fit inside the host's hook timeout, so the request timeouts cannot add up past it. The prompt event's budget is 20 seconds for Claude Code, 125 seconds for Codex (it includes the local compressor), 25 seconds for pi, and 17 seconds for every other hook host.
 
-OpenClaw gives the context search 15 seconds by default (`autoRecallTimeoutMs`), after a 500 ms health check. Hermes uses 4 seconds in total and 3 seconds per request. Both limit injected recall to 4,000 characters and skip an entry that does not fit instead of cutting it.
+OpenClaw maps its recall timeout to the flow's prompt budget. Hermes retains its 4-second recall setting and limits each Node.js event process to less than the host's 8-second prefetch deadline. magpie fits prompt work into its gateway hook budget (1 second by default), with a 100 ms minimum per request. These hosts do not use the old OpenClaw/Hermes 4,000-character injection caps.
 
 <a id="_3-2-5-recall-digest"></a>
 
@@ -326,7 +324,7 @@ A recall digest asks a model to rewrite recall results into a short list of cite
 | `client` | Use a local compressor; Claude Code and Codex only |
 | `auto` | Claude Code and Codex use a local compressor when one is available and otherwise send `rewrite: "auto"`. Other integrations send `rewrite: "auto"` |
 
-Every integration defaults to `off`. Every shared-flow host, OpenClaw, and the Hermes external plugin support server digests, which need a server with context-search rewrite support. The bundled Hermes provider does not support recall digests. The legacy values `1` and `0` mean `auto` and `off`. A `no_relevant` result cancels that turn's injection; the plugin does not fall back to the raw block.
+Every integration defaults to `off`. Shared-flow hosts, including OpenClaw, the Hermes catalog plugin, and magpie, support server digests when the server supports context-search rewriting and the host budget permits it. The old bundled Hermes provider does not. Legacy `1` and `0` mean `auto` and `off`. A `no_relevant` result cancels injection rather than falling back to the raw block.
 
 Local compressors, used by `client` and `auto`:
 
@@ -340,7 +338,7 @@ These settings apply to automatic recall only. An explicit MCP `search` call use
 
 ### Keeping injected context out of capture
 
-Injected context is wrapped in fixed tags such as `<openviking-context>`, and capture removes those blocks before sending a turn, so recalled memories are not stored again as new conversation. The shared capture code also removes digest blocks, metadata fences, and timestamp prefixes. TRAE and ZCode use their own cleaning functions; ZCode's removes three kinds of injected block. OpenClaw removes `<relevant-memories>` both when it captures a turn and when it builds the next recall query. Hermes drops the calls and results of its three read-only tools from the captured batch and keeps write-tool calls.
+Injected context uses fixed tags such as `<openviking-context>`; shared capture removes these blocks before saving a turn. It also removes digest blocks, metadata fences, and timestamp prefixes. OpenClaw additionally cleans its sender envelopes and compactor messages. Hermes now captures its own tool calls and results as other shared-flow hosts do; its old read-tool filter has been removed.
 
 <a id="_3-3-session-and-commit-lifecycle"></a>
 
@@ -352,7 +350,7 @@ Injected context is wrapped in fixed tags such as `<openviking-context>`, and ca
 
 - **Sessions are created implicitly.** The server creates a session when it receives the first message for it, or on the first context-mode recall with that session ID.
 - **A commit has two phases.** `POST /api/v1/sessions/{id}/commit` returns after phase 1 archives the messages. Its response includes a `task_id` for phase 2, memory extraction, which runs in the background. A successful commit response does not mean extraction has finished.
-- **`keep_recent_count`** sets how many recent messages a commit leaves live in the session. The server default is 0, which archives everything. The shared flow and Hermes send 0, except pi in takeover mode, which sends the exact message count of its last 3 user turns; OpenClaw sends 10 on its threshold commit and 0 on reset, `memory_store`, and compaction.
+- **`keep_recent_count`** controls how many recent messages remain live after a commit. The server and shared flow default to 0, including OpenClaw, Hermes, and magpie. pi takeover sends the message count of its last 3 user turns. OpenClaw's former retention settings are retired.
 - **Auto-commit policies.** A session can carry an auto-commit policy: a pending-token threshold the server checks on every message write and when the policy is set, and an idle timeout. A policy is set through `POST /api/v1/sessions`, `PATCH /api/v1/sessions/{id}/config`, the SDK, `ov session new --auto-commit-policy-json` and `ov session config set`, or for every new session through `server.user_config_defaults.auto_commit_policy`. Policies need OpenViking server 0.4.13 or later, and setting one on an existing session needs 0.4.14. The shared flow sets its policy after the session's first write, so on a server older than 0.4.14 a session is committed only at a compaction or a session end. The idle timeout also needs `memory.session_auto_commit.enabled=true` on the server: it defaults to `false`, and while it is off the idle scanner does not start. The OpenViking managed service on Volcengine has it on by default.
 - **Writes are batched.** The shared flow sends up to 100 messages per `POST /messages/batch`, matching the server limit, and falls back to one message at a time when the batch endpoint returns 404 or 405.
 - **Large tool output is stored separately.** The server moves tool output above 20,000 characters into a separate record and leaves a `tool_output_ref`. The plugins raise their own limit (`captureToolMaxChars`) to 1,000,000 only as a safety net.
@@ -378,8 +376,9 @@ Which hosts lack a session-end or pre-compaction commit is in [Host differences]
 | Kimi Code | `Interrupt`, which Kimi Code fires instead of `Stop` after a cancelled turn, captures and commits like `SessionEnd`, inside the hook with a 2-second budget |
 | GitHub Copilot | Copilot writes each turn to its transcript a moment after `agentStop`: in the interactive TUI the detached capture still finds it; in a headless `-p` run the reply goes out with the `sessionEnd` capture |
 | pi | `/viking commit` commits at once. With takeover on, takeover owns the commits: the plugin sets no server policy, and takeover commits at its own token threshold |
-| OpenClaw | After a turn, at `tokenBudget × commitTokenThresholdRatio` (128,000 × 0.5 by default). `/new`, `/reset`, and `memory_store` commit and wait. `compact()` commits and waits up to 5 minutes for extraction |
-| Hermes (bundled) | No commits during a session. Session end, session switch (`/new`, `/resume`, `/branch`, fork-style compaction), gateway cache eviction, and an exit handler commit; `/undo` and in-place compaction do not |
+| OpenClaw | Server session policy during the conversation; `before_compaction`, reset, and `session_end` commit. OpenClaw owns compaction. |
+| Hermes catalog plugin | Server policy with a 20,000-token default; commits before compression and on session end. Reset, branch, and resume end the old session. Non-main contexts skip automatic writes. |
+| magpie | Server token and idle policy only; no session-end event and no per-turn commit. Short conversations require idle commits to be enabled on the server. |
 | OpenViking gateway | Commits at 100,000 pending tokens, keeping the last 10 messages, and after 30 idle minutes. Commits can also be left to the server |
 | ov CLI | `ov session commit`; `ov add-memory` creates, fills, and commits its own session |
 
@@ -400,8 +399,9 @@ No integration commits after `kill -9` or a crash; the idle commit is the only f
 | OpenCode | Session deletion commits |
 | DSH | `session/dispose` gives each session one commit within a 3-second budget. A second Ctrl+C force-quits without it. Closing a browser tab in the web form does not tear down |
 | pi | `session_shutdown` commits within a 3-second budget, unless takeover is on |
-| OpenClaw | The `session_end` handler does not commit. Archiving relies on `/new`, `/reset`, and the threshold |
-| Hermes (bundled) | The exit handler drains uploads for up to 10 seconds, then commits; if the drain does not finish, it skips the commit instead of committing half a session. SIGTERM and SIGHUP get a 1.5-second grace period by default, and the Hermes exit watchdog can cut a slow commit short |
+| OpenClaw | `session_end` captures and commits; compaction is handled through its separate events |
+| Hermes catalog plugin | The session-end callback captures and commits through the shared flow |
+| magpie | No end event; captured messages wait for the server policy |
 | LangChain, Open WebUI, Agent Plugins, MCP clients | No session hooks. The `DELETE /mcp` an MCP proxy sends on exit only closes the protocol session. LangChain relies on the caller's `close()` |
 
 <a id="_3-3-4-pending-queue-offline-compensation-comparison"></a>
@@ -411,15 +411,17 @@ No integration commits after `kill -9` or a crash; the idle commit is the only f
 | Integration | When a write fails |
 |---|---|
 | Shared-flow hosts | On-disk queue, replayed at session start, kept 7 days |
-| OpenClaw | No queue. A failed turn is not sent again |
-| Hermes (bundled) | Uploads run in in-process threads and are not replayed from disk. Pending-commit markers under `$HERMES_HOME/openviking/pending_sessions/` let a later start commit sessions left by a dead run (POSIX only) |
+| OpenClaw | Plugin-specific offline queue; `commitTurn` asks the host to retry if a turn is neither sent nor durably queued |
+| Hermes catalog plugin | Profile-specific queue under `$HERMES_HOME/openviking/`; old pending-commit markers are recovered for one migration version |
+| magpie | Own offline queue; a later request catches up a missing response or work left by a restart |
 | OpenViking gateway | No retries; if saving a finished turn fails, the next turn end catches up |
 | LangChain | A failed commit is retried on the next record, in memory only. A partial write raises `OpenVikingPartialWriteError` with counts that let the caller retry the remaining messages |
 | Log ingestion | SQLite cursor store; after a crash, checks the server's message count |
 
 The shared flow's offline queue:
 
-- The queue lives in `~/.openviking/pending`. Each session start replays up to 50 entries (2 for Kimi Code), with up to 3 attempts per entry; a failed entry stops the replay so order is kept.
+- Coding hosts default to `~/.openviking/pending`. OpenClaw, Hermes, and magpie use their own state and queue directories, including separate recall caches. Each session start replays up to 50 entries (2 for Kimi Code), with up to 3 attempts per entry; a failed entry stops replay to preserve order.
+- Delivery is **at least once**. If the server accepts a write but its acknowledgement is lost, retrying can duplicate a message. Stable `turn_id` metadata does not provide server-side idempotency.
 - Network errors, 408, 429, 5xx, and a 2xx that is not the server's answer (such as a gateway's login page) are queued; other 4xx responses are not, and content the server refused is not sent again.
 - A write refused for its credentials, or one that could not be queued, stays for the next capture.
 
@@ -432,9 +434,9 @@ The shared flow's offline queue:
 | Claude Code | Each subagent gets its own session, `cc-<id>__subagent-<agent_id>`. `SubagentStop` sends its transcript and commits |
 | OpenCode | Subagents get `oc-<parent>__subagent-<child>` sessions |
 | DSH | A subagent's events go to a child session of its own |
-| Other shared-flow hosts | Subagents are not captured; GitHub Copilot also does not inject recall into subagents |
-| Hermes | Delegated tasks run with `skip_memory=True`, so the subagent has no OpenViking session, recall, or tools, and its output is not captured |
-| OpenClaw | A subagent with its own session ID gets its own session. Sessions can be excluded with `bypassSessionPatterns` |
+| Other coding hosts | Subagents are not captured; GitHub Copilot also does not inject recall into them |
+| Hermes catalog plugin | Cron, subagent, and flush contexts can recall and use configured MCP tools, including writes; automatic capture, commits, and native context mirroring are skipped |
+| OpenClaw | Separate session IDs retain separate flow state, subject to `bypassSessionPatterns`; runs without a sender have no MCP tools |
 | Log ingestion | The Claude Code adapter skips sidechain and meta records, so subagent conversations are not imported |
 
 `skipSubagentSessions` turns subagent capture off where it exists.
@@ -443,13 +445,13 @@ The shared flow's offline queue:
 
 ## Host compaction
 
-When the host shortens its context, the shared flow captures and commits before it and leaves the summary to the host; for hosts without a pre-compaction event, see [Host differences](#host-differences). After it, the session-history note points the model at the full session, and if the compaction dropped the session-start context, the next prompt sends the profile again. pi and OpenClaw can replace the host's summary with OpenViking's archive, and the gateway writes its own summary.
+When the host shortens context, the shared flow captures and commits first and leaves the summary to the host; missing events are listed in [Host differences](#host-differences). After compaction it points the model to `session_history` and reinjects profile context when needed. OpenClaw and Hermes use this behavior. pi can still replace its host summary through optional takeover, and the gateway writes its own summary.
 
 | Integration | Difference |
 |---|---|
 | pi | With takeover on, commits and waits for the archive overview, which replaces pi's summary; on failure pi compacts as usual |
-| OpenClaw | The plugin owns compaction: `compact()` commits and waits, and the next context assembly rebuilds history from the server |
-| Hermes (bundled) | Fork-style compaction commits the old session; in-place compaction does nothing |
+| OpenClaw | Native host compaction; shared-flow commit before it, profile reinjection afterward |
+| Hermes catalog plugin | Commits before compression; a compressed session starts with the resume marker |
 | OpenViking gateway | When a conversation reaches 90% of the model's context window, the same model writes a summary that replaces the older part, for any client |
 
 <a id="_3-4-2-pi-takeover"></a>
@@ -466,24 +468,15 @@ When the host shortens its context, the shared flow captures and commits before 
 
 ### OpenClaw context engine
 
-- OpenClaw registers the plugin as its context engine with `ownsCompaction: true`, so the host no longer writes its own summary.
-- Context assembly has two parts. `transformContext` only adds recall, behind five passthrough checks. The main assembly calls `getSessionContext(tokenBudget)` and replaces the host's live history with the server's response, split across four budget tiers, behind three passthrough checks and a message-cleaning step.
-- `compact()` commits with `keep_recent_count` 0, polls every 500 ms for up to 5 minutes, and returns the archive overview as the summary.
-- `ingest()` and `ingestBatch()` do nothing on purpose; turns are captured after each turn.
-- When an archive exists, a short guide is added to the system prompt. It tells the model to reread the summary before saying it has no information, and to try at least two keyword sets with `ov_archive_search`.
+The plugin keeps its context-engine slot for reliable turn delivery. `assemble()` passes through OpenClaw's messages, and `compact()` delegates to the host. Recall runs only through `before_prompt_build`, which requires conversation-access permission. `commitTurn` acknowledges a sent or durably queued turn and throws otherwise so OpenClaw can retry. Standalone runners can still use `afterTurn`.
+
+`contextManagementMode=openviking` is accepted for migration, but runs in native mode with a notice. Read saved conversations with `openviking__session_history`. The plugin no longer replaces history or polls for an archive summary.
 
 <a id="_3-4-4-pi-vs-openclaw-takeover"></a>
 
-### Comparing pi and OpenClaw takeover
+### pi takeover and OpenClaw
 
-| | pi takeover | OpenClaw context engine |
-|---|---|---|
-| Host contract | Rewrites messages in the `context` event | Context engine with `ownsCompaction: true` |
-| Source of history | pi's local branch | The server's session context |
-| Trigger | Client token threshold (30,000, last 3 user turns kept) | Each host call to assemble or compact |
-| Result | One synthetic user message, up to 3,000 tokens | A rebuilt message list plus a compaction summary |
-| On failure | Full history | The host's live messages |
-| Recall | Context search with a session ID, deduplicated across turns | Context search with a session ID, no deduplication during assembly |
+pi retains its optional archive-based takeover. OpenClaw delegates history and compaction to its host; its context-engine registration supplies reliable capture, not context takeover.
 
 <a id="_3-6-degradation-and-fault-tolerance"></a><a id="_3-6-1-decision-matrix"></a>
 
@@ -494,14 +487,15 @@ Recall errors are handled so the host can continue without injected memories. A 
 | Integration | Server unreachable | Waiting |
 |---|---|---|
 | Shared-flow hosts | Nothing injected; captures go to the offline queue | Up to the event's budget |
-| OpenClaw | Recall is skipped if a 500 ms health check fails | Only `memory_store` errors reach the model; `compact()` can wait up to 5 minutes |
-| Hermes (bundled) | A failed connection is not retried for 30 seconds unless its settings change | Recall waits within its 4-second total budget, then continues without context |
+| OpenClaw | Recall returns no context; retryable writes enter its offline queue | Event budget; host retries unacknowledged `commitTurn` delivery |
+| Hermes catalog plugin | Recall returns no context; retryable writes enter its profile queue | Event process ends before the host's 8-second prefetch deadline |
+| magpie | Model traffic continues; failed tool discovery gives no tools until reload | Prompt work fits within the gateway hook budget |
 | OpenViking gateway | Requests are forwarded as usual, just without memories | Recall waits up to 2 seconds |
 | ov CLI | Most commands exit with status 1; `ov status` in table mode and `ov health` exit 0 even when unhealthy | Not applicable |
 
 In the shared flow:
 
-- Every event catches its own errors and the host carries on. There is no health check before recall or capture.
+- The flow reports errors without stopping model traffic. OpenClaw converts unsuccessful capture into a `commitTurn` error so the host retries delivery. Recall does not perform a preliminary health check.
 - Recall waits for its request, up to the event's budget; a server without context search is remembered, and later requests go straight to the fallback.
 - A plugin that was installed but never set up (no `ovcli.conf`, no `ov.conf`, and no server in the environment) does nothing.
 
@@ -509,7 +503,7 @@ In the shared flow:
 
 ### Shared timeouts and locks
 
-The shared flow uses a 15-second HTTP timeout (1-second minimum). MCP proxy requests time out after 15 seconds, and the `DELETE /mcp` sent on exit after 2 seconds. A per-session lock orders the events of one session; it waits 5 seconds and is considered stale after 60 seconds, and a session-end or compaction capture waits longer for it so the final commit is not dropped. Queue entries being replayed are reclaimed after 10 minutes. The MCP proxy does not handle SIGHUP, so closing a terminal sends no `DELETE /mcp`; the server runs MCP statelessly, so nothing is left behind.
+The shared HTTP timeout defaults to 15 seconds with a 1-second minimum; a host can lower that minimum, as magpie does to 100 ms. The overall event deadline still applies. A per-session lock orders events; capture reports failure when it cannot acquire the lock. MCP proxy requests time out after 15 seconds, and exit-time `DELETE /mcp` after 2 seconds. The server runs MCP statelessly. OpenClaw and Hermes use host-managed HTTP MCP connections instead of a separate stdio proxy.
 
 <a id="_3-1-integration-forms-installation-and-configuration"></a><a id="_3-1-1-decision-matrix"></a>
 
@@ -519,13 +513,14 @@ The session ID prefix tells you which integration wrote a session on the server.
 
 | Integration | Installed with | Session ID | Settings read from |
 |---|---|---|---|
-| Shared-flow hosts | The [unified installer](#unified-installer) | `<prefix><session id>`; prefixes below | Shared settings, `plugin.<host>` |
+| Coding shared-flow hosts | The [unified installer](#unified-installer) | `<prefix><session id>`; prefixes below | Shared settings, `plugin.<host>` |
 | Claude Code | Also the plugin marketplace | Subagents `cc-<id>__subagent-<agent_id>` | |
 | Codex, TraeCode CLI 2.0 | Also `codex plugin marketplace add`; TraeCode CLI uses `--harness trae-cli` | TraeCode CLI same as Codex | |
 | OpenCode | Also npm (`@openviking/opencode-plugin`) or source | Subagents `oc-<parent>__subagent-<child>` | |
 | DSH | Also `dsh plugin add @openviking/dsh-memory-plugin` or Desktop's Plugins page | | Then the Cordis patch |
 | OpenClaw | ClawHub, npm installer, or offline bundle; then `openclaw openviking setup` | The session UUID, or a SHA-256 of the session key | `openclaw.json` and a few environment variables |
-| Hermes (bundled) | Ships with Hermes; run `hermes memory setup openviking` | Hermes's own session ID | `.env`, a linked `ovcli.conf`, and Hermes `config.yaml` |
+| Hermes catalog plugin | `hermes plugins install openviking --enable`, then `hermes memory setup openviking` | Hermes's own session ID, unchanged | Profile `.env`, linked `ovcli.conf`, and `config.yaml` |
+| magpie | Magpie plugin installation | `magpie-<scope>`; existing server sessions retained | Magpie plugin configuration |
 | OpenViking gateway | No client install: change the base URL and API key | One session per conversation the gateway detects | Context settings in Studio |
 | ov CLI | npm, `uv tool install`, cargo, or GitHub Releases | Not managed | `ovcli.conf` profiles |
 
@@ -537,7 +532,7 @@ Session prefixes: `cc-` Claude Code, `cx-` Codex and TraeCode CLI, `cu-` Cursor,
 
 ### Unified installer
 
-`examples/memory-plugin-shared/install.sh` installs every shared-flow host: Claude Code, Codex, TraeCode CLI 2.0, Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, Antigravity, OpenCode, pi, and DSH. It can also install the ov CLI. OpenClaw and Hermes have their own channels. Things worth knowing:
+`examples/memory-plugin-shared/install.sh` installs the coding shared-flow hosts: Claude Code, Codex, TraeCode CLI 2.0, Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, Antigravity, OpenCode, pi, and DSH. It can also install the ov CLI. OpenClaw, Hermes, and magpie retain their own channels. Things worth knowing:
 
 - Without `--harness`, it shows a multi-select menu. The setup helpers bundled with each plugin pass `--harness` for you. When piped from `curl`, it reads answers from `/dev/tty`.
 - It downloads from the documentation site, or uses the local checkout when run from one.
@@ -550,16 +545,17 @@ Session prefixes: `cc-` Claude Code, `cx-` Codex and TraeCode CLI, `cu-` Cursor,
 
 ### Credential sources
 
-Four credential systems exist, each with its own variable names and headers. When a connection fails, first check which one the integration uses.
+Credential sources remain host-specific even when lifecycle behavior uses the shared flow. Check the integration's configuration when diagnosing a connection.
 
 | Used by | Server URL | API key | Identity | Auth header |
 |---|---|---|---|---|
-| Shared-flow hosts, Agent Plugins | `OPENVIKING_URL`, then `OPENVIKING_BASE_URL` | `OPENVIKING_BEARER_TOKEN`, then `OPENVIKING_API_KEY` | `OPENVIKING_ACCOUNT`, `OPENVIKING_USER`, `OPENVIKING_PEER_ID` | `Authorization: Bearer` only |
-| OpenClaw | `OPENVIKING_BASE_URL`, then `OPENVIKING_URL` | `OPENVIKING_API_KEY`, or a SecretRef | `OPENVIKING_ACCOUNT_ID`, `OPENVIKING_USER_ID` | `X-API-Key` |
-| Hermes | `OPENVIKING_ENDPOINT` | `OPENVIKING_API_KEY` | `OPENVIKING_ACCOUNT`, `OPENVIKING_USER`, `OPENVIKING_AGENT` | Both `X-API-Key` and `Bearer`. With a key, tenant headers are omitted unless the server asks for them, then retried once |
+| Coding shared-flow hosts, Agent Plugins | `OPENVIKING_URL`, then `OPENVIKING_BASE_URL` | `OPENVIKING_BEARER_TOKEN`, then `OPENVIKING_API_KEY` | `OPENVIKING_ACCOUNT`, `OPENVIKING_USER`, `OPENVIKING_PEER_ID` | Shared Bearer headers |
+| OpenClaw | `openclaw.json`, `OPENVIKING_BASE_URL`, `OPENVIKING_URL` | Configured key, `OPENVIKING_API_KEY`, or SecretRef | Account/user configuration; peer from the host event or requester | Shared header builder for flow and MCP |
+| Hermes | `OPENVIKING_ENDPOINT` or linked configuration | `OPENVIKING_API_KEY` or linked configuration; MCP uses profile `.env` references | Account/user in trusted mode; configured agent for MCP, sender for actor-scoped recall | Wizard writes HTTP MCP headers |
+| magpie | Plugin configuration | API key or configured authorization | Configured identity and extra headers | Configured LDAP/OIDC authorization takes precedence over API key |
 | ov CLI | `ovcli.conf` | `ovcli.conf` | `--account`, `--user`, `--actor-peer-id` | `X-API-Key`; Basic or Bearer depending on `auth_mode`. A key with two or more dots is also sent as Bearer |
 
-For the shared flow:
+For coding hosts using the shared configuration loader:
 
 - `OPENVIKING_CREDENTIAL_SOURCE` (`env`, `cli`, or `auto`, default `auto`) chooses where credentials come from. In `auto`, any credential variable in the environment wins; only when none is set and `ovcli.conf` has credentials does the plugin use that file instead. `env` reads no file and defaults the URL to `http://127.0.0.1:1933`.
 - Hooks and the MCP proxy resolve the connection with the same function and never read the working directory, so a proxy started from the plugin directory reaches the same server with the same identity as the hooks.
@@ -571,16 +567,20 @@ The full resolution order is in [Client configuration](../configuration/02-clien
 
 ### Settings and workspace files
 
-Shared-flow hosts read behavior settings from, highest first: `OPENVIKING_*` environment variables, a per-machine workspace registry, the repository's `.openviking/config.local.json` and `.openviking/config.json`, `ovcli.conf` `plugin.<harness>`, `ovcli.conf` `plugin`, and the legacy harness section of `ov.conf`. Workspace files cannot set URLs, keys, or other credentials. See [Plugin settings](../configuration/02-client.md#plugin-settings) and [Workspace configuration](../configuration/02-client.md#workspace-configuration). OpenClaw reads `openclaw.json`, and Hermes reads its own `.env` and `config.yaml`.
+Coding hosts read behavior settings from, highest first: `OPENVIKING_*` environment variables, the per-machine workspace registry, `.openviking/config.local.json` and `.openviking/config.json`, `ovcli.conf` `plugin.<harness>`, `ovcli.conf` `plugin`, and the legacy harness section of `ov.conf`. Workspace files cannot set credentials. See [Plugin settings](../configuration/02-client.md#plugin-settings).
 
-**Workspace peer.** By default, the shared flow tags memories with a peer derived from the repository's normalized `origin` URL, so every clone of a repository shares one peer. Outside a repository no peer is sent, and memories go to the user's own space. `peer.source` and `.openviking/config.json` change this; see [Workspace peer](../configuration/02-client.md#workspace-peer). OpenClaw derives its peer from `peer_role` and `peer_prefix`; with `peer_role=sender`, tool calls fail when the host provides no sender. Hermes sets no assistant peer unless `OPENVIKING_AGENT`, a linked OpenViking peer, or the YAML `agent` key sets one. Agent Plugins sends no peer.
+OpenClaw keeps `openclaw.json` and its own environment variables; it does not read `ovcli.conf` plugin settings or workspace layers. Hermes keeps its profile configuration and passes an explicit connection to the flow with no workspace directory. magpie retains its own configuration. Their state, queue, and cache directories are separate from coding-host defaults.
+
+**Workspace peer.** Coding hosts, and magpie when a usable client directory is available, resolve a peer from the repository's normalized `origin` URL. Explicit configured peers take precedence; a missing directory produces no inferred peer. See [Workspace peer](../configuration/02-client.md#workspace-peer).
+
+**Counterpart peer.** OpenClaw and Hermes take identities from the conversation, never from the plugin's working directory. Capture uses each message's peer; actor-scoped recall uses the current requester. OpenClaw defaults to `sender`, including the owner, with assistant/tool messages untagged; different channel sender IDs remain separate. `assistant` mode uses an agent peer for recall/capture but not tools. Hermes tags platform users as `<platform>.<sender>` and assistants with the configured agent peer; CLI turns have none. `recall_scope: peer` means actor-scoped recall, while `shared` or an unset scope means all peers. Peers organize context within one authenticated user and are not an authorization boundary.
 
 Settings that apply only to some integrations:
 
 - `OPENVIKING_WRITE_PATH_ASYNC`: hosts whose writes can finish in the background, that is, those marked "yes" under "Writes may detach" in the [Host event reference](#host-events).
 - `OPENVIKING_RECALL_COMPRESS=client`: Claude Code and Codex. `server` and `auto` work for every integration listed under [Recall digest](#recall-digest).
 - `OPENVIKING_SEAL_SECRETS` (`sealSecrets`): Claude Code and pi; see [seal secrets for Claude Code](./02-claude-code.md#seal-secrets) and [for pi](./11-pi.md#seal-secrets).
-- The workspace files, the `ovcli.conf` `plugin` section, `OPENVIKING_RECALL_DEDUP_TURNS`, `OPENVIKING_RECALL_QUERY_EXPANSION`, `OPENVIKING_PEER_SOURCE`, the commit policy settings, and the skill catalog settings: every shared-flow host, not OpenClaw or Hermes.
+- Workspace and `ovcli.conf` plugin layers apply to coding hosts. OpenClaw, Hermes, and magpie map their own settings to the flow; shared lifecycle behavior does not make every shared environment variable a supported host setting.
 
 <a id="_3-7-additional-ux-comparison"></a>
 
@@ -588,15 +588,16 @@ Settings that apply only to some integrations:
 
 | Integration | Skills shipped | Extras |
 |---|---|---|
-| Shared-flow hosts | 5: `openviking-memory`, `openviking-skills`, `ov-experience-memory`, `openviking-rule-search`, `ov-memory-doctor` | `viking://` guard; `ov-memory-doctor` check |
+| Coding shared-flow hosts | 5: `openviking-memory`, `openviking-skills`, `ov-experience-memory`, `openviking-rule-search`, `ov-memory-doctor` | Host-supported `viking://` guard; `ov-memory-doctor` check |
 | Claude Code | Same | Status line; `/openviking-memory:ov` shows server status, identity, and where injected context came from; setup wizard; local recall compressor; [seal secrets](./02-claude-code.md#seal-secrets) (`sealSecrets`) |
 | Codex, TraeCode CLI 2.0 | Same | Setup wizard; local recall compressor |
 | Cursor | Same, plus an always-on rule | |
 | Antigravity | Same, each also invocable as `/<name>` | |
 | OpenCode, DSH | Same; not when the plugin's own MCP server is off | |
 | pi | Same; not when `mcpEnabled` is `false` | Status line; `/viking`, `/viking commit`; [seal secrets](./11-pi.md#seal-secrets) (`sealSecrets`) |
-| OpenClaw | Four plugin skills, including `openviking-rule-search` | `/add-resource`, `/add-skill`, `/ov-search`, `/ov-query-config`, `/ov-recall-trace`; setup wizard that checks the key's role and version compatibility |
-| Hermes (bundled) | None | Setup wizard; `hermes memory status` lists environment overrides |
+| OpenClaw | Plugin skills updated for server MCP names | Setup and status commands; use `debug` logs instead of removed recall-trace and query-config features |
+| Hermes catalog plugin | No bundled skill catalog on disk; server catalog is available to the flow | Setup wizard, native context mirror, Quick Local, `hermes memory status` |
+| magpie | Tools discovered from the server | Position-preserving replay; Magpie Library controls tools per agent |
 | ov CLI | None | The CLI itself; `ov config` |
 
 The `viking://` guard: a file tool whose path is a `viking://` URI is denied with a hint to use the OpenViking tools; a shell command that contains such a URI runs as usual, with a notice attached. What each host checks is in the "`viking://` guard" column of [Host differences](#host-differences).
@@ -605,7 +606,7 @@ The `viking://` guard: a file tool whose path is a `viking://` URI is denied wit
 
 ## Notes by integration
 
-The shared-flow hosts all ship from `examples/agent-hook-plugin/` (plugin version 1.0.1 for all of them), with one hook entry, one MCP proxy, and one set of skills. How each differs from the baseline is in [Host differences](#host-differences); why it differs is on the host's own page.
+Coding hook hosts ship from `examples/agent-hook-plugin/`, sharing a hook entry, MCP proxy, and skills. In-process hosts, OpenClaw, Hermes, and magpie connect their events to the same flow with their own packaging. Host limits are in [Host differences](#host-differences).
 
 <a id="claude-code"></a><a id="codex"></a><a id="codex-and-traecode-cli-2-0"></a><a id="trae-cli-traecode-cli-2-0"></a><a id="cursor"></a><a id="trae-and-trae-cn"></a><a id="trae-trae-cn-ide-editions"></a><a id="zcode"></a><a id="kimi-code"></a><a id="kimicode"></a><a id="codebuddy-code"></a><a id="qoder-cli"></a><a id="github-copilot"></a><a id="antigravity"></a><a id="opencode"></a><a id="dsh"></a><a id="dsh-deepseek-harness"></a><a id="pi"></a><a id="pi-pi-coding-agent-extension"></a>
 
@@ -625,47 +626,37 @@ The shared-flow hosts all ship from `examples/agent-hook-plugin/` (plugin versio
 | [DSH](./17-dsh.md) | In-process Cordis plugin |
 | [pi](./11-pi.md) | Native extension |
 
-The three integrations below do not run the shared flow, so each is described in full.
+The following integrations retain host-specific installation and identity behavior.
 
 ### OpenClaw
 
-[OpenClaw Plugin](./03-openclaw.md). A context-engine plugin that owns compaction, with 16 tools (15 enabled by default), 5 slash commands, lifecycle hooks, Gateway HTTP routes, and feature-gated RPC methods.
+[OpenClaw Plugin](./03-openclaw.md) requires OpenClaw 2026.8.1 or later. Its context-engine slot provides reliable delivery while native OpenClaw owns history and compaction. Shared-flow recall needs the conversation-access grant written by setup.
 
-- `memory_recall` searches memory and `ov_search` searches resources and the user's skills; explicit parameters let either reach the other.
-- Automatic recall uses context search with the session ID; there is no cross-turn deduplication during context assembly, because the injected context is rebuilt every turn. By default each recalled memory costs one extra read (`recallPreferAbstract=false`).
-- Exits do not commit. Archiving relies on `/new`, `/reset`, and the threshold. There is no offline queue, so a failed turn is not sent again.
-- `compact()` can block for up to 5 minutes.
-- Configuration is validated strictly: an unknown key or invalid value puts the plugin into setup-only mode.
-- The commit threshold is `tokenBudget` (default 128,000) times `commitTokenThresholdRatio` (default 0.5).
+Server MCP tools use `openviking__<tool>` and need a sender; CLI backends and sender-less runs have none. `peer_role` defaults to `sender`, including for the owner. Cross-channel sender IDs remain separate. In `assistant` mode, tools carry no agent peer.
+
+Session IDs remain stable. Writes use a separate offline queue and at-least-once delivery, so a lost acknowledgement can cause a duplicate. The [upgrade notes](./03-openclaw.md#upgrade-notes) list retired tool controls, managed-context mode, commit-retention settings, trace/query-config features, and client-local upload packaging.
 
 <a id="hermes-nous-research"></a>
 
 ### Hermes
 
-[Hermes Agent](./05-hermes.md). Depending on its version, Hermes uses the catalog plugin or the built-in provider named `openviking`:
+[Hermes Agent](./05-hermes.md) uses the catalog plugin in [`examples/hermes-plugin`](https://github.com/volcengine/OpenViking/tree/main/examples/hermes-plugin). Its Python provider handles setup, callbacks, and native context mirroring; Node.js runs the shared flow for each event. HTTP MCP tools do not depend on Node.js.
 
-- The **catalog plugin** is maintained in this repository under [`examples/hermes-plugin`](https://github.com/volcengine/OpenViking/tree/main/examples/hermes-plugin). Install it with `hermes plugins install openviking --enable`, then run `hermes memory setup openviking`.
-- The **bundled provider** exists in earlier Hermes releases under `plugins/memory/openviking` and needs no installation. The Hermes (bundled) rows on this page describe that provider at [Hermes commit `989798c`](https://github.com/NousResearch/hermes-agent/tree/989798cd5e691230b54b2ea72e5937b68133014c/plugins/memory/openviking).
+After upgrading to 3.0, rerun `hermes memory setup openviking`, including for Quick Local, to create `mcp_servers.openviking`. Until then tools are unavailable and the plugin injects a setup notice. Tool names change from `viking_*` to `mcp__openviking__*`; the server supplies the entire catalog, including writes for cron and subagent contexts. Automatic writes in those contexts remain off.
 
-A release that still includes the bundled provider loads it first. When an update removes the bundle from a profile already configured for OpenViking, Hermes attempts to install the catalog plugin automatically. The provider name, configuration, and stored data do not change.
+Quick Local retains its server management. Startup-time writes can queue for a later session; tools may need `/reload-mcp` after the server becomes ready, and a changed local port requires setup again. The plugin preserves native context mirroring and recovers old pending-commit markers for one version. The [migration guide](./05-hermes.md#upgrade-notes) covers retired recall controls, the changed unset `recall_scope`, and local-upload removal.
 
-The two are separate code bases. Where their behavior differs:
+Older Hermes releases with a bundled provider load that copy first. When Hermes removes it, it attempts to install the catalog plugin for existing OpenViking profiles. This page's shared-flow behavior does not describe the old bundled copy.
 
-| | Bundled provider (Hermes `989798c`) | External plugin (this repository) |
-|---|---|---|
-| Commits during a session | Only at session boundaries | A background commit at 20,000 pending tokens (`commit_token_threshold`) |
-| Recall digests | Not supported | Optional server digest (`recall_compress`) |
-| Mirroring Hermes's built-in memory | Additions only | Additions, replacements, and removals, tracked in a URI registry |
-| `viking_forget` | User memory files with an explicit user ID | Also accepts `viking://~/`, rejects user-ID-less layouts, and checks ownership before deleting |
-| Cron, subagent, and flush contexts | Not documented at that commit | Recall works; automatic writes and mirroring are skipped |
+### magpie
 
-Behavior of the pinned bundled provider:
+The [magpie plugin](https://github.com/volcengine/OpenViking/tree/main/examples/magpie-memory-plugin) runs shared-flow recall and capture in Magpie's model request path. It preserves its position ledger so earlier context is replayed unchanged. Workspace peers come from the client directory when available; tools have no client directory and use only an explicitly configured peer.
 
-- Recall runs before every model call, through session-aware `search/search`, with `/find` as a fallback. Defaults: 6 results, score threshold 0.15, 4,000 characters, 4 seconds in total and 3 seconds per request.
-- `viking_remember` sends the fact unchanged through its own session and commits it. It returns `status: submitted`.
-- Commits leave no live messages (`keep_recent_count` 0). Uploads are not durable, but on POSIX, pending-commit markers let a later start commit sessions from a dead run.
-- Memories are written under `viking://user/<uid>/memories/`, or `viking://user/<uid>/peers/<peer>/memories/` when a peer is set.
-- Linking an OpenViking `ovcli.conf` profile clears the five connection variables from the Hermes `.env`. `hermes backup` includes the default or environment-selected `ovcli.conf` under `$HOME`; back up a YAML-linked file separately.
+- Tools are **on by default**, discovered through server MCP at plugin load. `status` and `ls` become `health` and `list`; schemas and additional write tools come from the server. Discovery failure leaves hooks working but no tools until plugin reload.
+- The plugin no longer commits every turn. It sets the server token/idle policy; short conversations require `memory.session_auto_commit.enabled=true`, which defaults to false on self-hosted servers.
+- Delivery is at least once, so lost acknowledgements may produce duplicates. Existing capture cursors are adopted; old pending snapshots are removed on takeover. A conversation that never receives another request can lose its last pending turn. The recall ledger format is retained.
+- Native-plugin context blocks or `nativeAgents` cause the plugin to stop recall and capture for the session. OpenViking MCP tools alone do not. Magpie does not expose request headers, so `X-OpenViking-Plugin` is unavailable as a signal.
+- Tools are fixed at load time and cannot be hidden per agent by this plugin. When an agent also has its own OpenViking plugin or MCP connection, turn off the duplicate tools for that agent in **Magpie Library**. Before a native plugin emits its first context block, both integrations can capture the same turns. See [Gateway and plugin coexistence](../guides/15-gateway.md#when-both-are-in-use).
 
 <a id="_5-ov-cli-command-reference"></a><a id="_5-1-command-tree"></a><a id="_5-2-global-options-and-unique-mechanisms"></a><a id="_5-3-capabilities-only-the-cli-has"></a>
 
@@ -764,22 +755,25 @@ Log ingestion needs both `ingest.enabled` and each adapter's `enabled`. The adap
 When you debug or build a host, you need to know which host event starts each stage. This table is generated from the host modules (`node examples/memory-plugin-shared/host-table.mjs --lang en`).
 
 <!-- host-table:start -->
-| Host | Session start | Prompt | Turn end | Before compaction | Session end | Tool call | Writes may detach |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| claude-code | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd`, `SubagentStop` | `PreToolUse` | yes |
-| codex | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd` | — | yes |
-| cursor | `sessionStart` | `beforeSubmitPrompt` | `stop` | `preCompact` | `sessionEnd` | `beforeReadFile` | no |
-| trae | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (after compaction) | — | `PreToolUse` | no |
-| trae-cn | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (after compaction) | — | `PreToolUse` | no |
-| antigravity | `session-start` | `pre-invocation` | `stop` | — | — | `PreToolUse` | yes |
-| zcode | `session-start` | `user-prompt-submit` | `stop` | — | — | `PreToolUse` | yes |
-| kimicode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end`, `interrupt` | `PreToolUse` | yes |
-| codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | yes |
-| qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | yes |
-| copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | yes |
-| opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | in-process |
-| dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | in-process |
-| pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | in-process |
+| Host | Session start | Prompt | Turn end | Before compaction | Session end | Tool call | Peer | Writes may detach |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| claude-code | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd`, `SubagentStop` | `PreToolUse` | workspace | yes |
+| codex | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd` | — | workspace | yes |
+| cursor | `sessionStart` | `beforeSubmitPrompt` | `stop` | `preCompact` | `sessionEnd` | `beforeReadFile` | workspace | no |
+| trae | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (after compaction) | — | `PreToolUse` | workspace | no |
+| trae-cn | `session-start` | `user-prompt-submit` | `stop` | `post-compact` (after compaction) | — | `PreToolUse` | workspace | no |
+| antigravity | `session-start` | `pre-invocation` | `stop` | — | — | `PreToolUse` | workspace | yes |
+| zcode | `session-start` | `user-prompt-submit` | `stop` | — | — | `PreToolUse` | workspace | yes |
+| kimicode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end`, `interrupt` | `PreToolUse` | workspace | yes |
+| codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | workspace | yes |
+| qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | workspace | yes |
+| copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | workspace | yes |
+| opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | workspace | in-process |
+| dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | workspace | in-process |
+| pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | workspace | in-process |
+| magpie | `open` | `prompt` | `reply` | — | — | — | workspace | in-process |
+| openclaw | `session_start` | `before_prompt_build` | `commitTurn`, `afterTurn` | `before_compaction` | `before_reset`, `session_end` | — | counterpart | in-process |
+| hermes | `start` | `prompt` | `turnEnd` | `compactSoon` | `end` | — | counterpart | no |
 <!-- host-table:end -->
 
 - The "Tool call" column is the event that actually runs the `viking://` guard.
@@ -796,8 +790,9 @@ This page was checked against these locations. They help when you need to confir
 - The flow every shared-flow host runs: `examples/agent-hook-plugin/lib/flow/`, with the host contract in `host.d.mts`.
 - Hosts: `examples/agent-hook-plugin/hosts/<host>/host.mjs` and its hook manifest for the hook hosts, and `host.mjs` in `examples/opencode-plugin/`, `examples/dsh-memory-plugin/`, and `examples/pi-coding-agent-extension/`. The [host differences](#host-differences) and [host event reference](#host-events) tables are generated from them by `examples/memory-plugin-shared/host-table.mjs`.
 - pi takeover: `examples/pi-coding-agent-extension/lib/takeover-core.mjs`.
-- OpenClaw tools and lifecycle hooks: `examples/openclaw-plugin/registries/openviking-tools.ts` and `examples/openclaw-plugin/plugin/openviking-lifecycle-hooks.ts`.
-- Hermes: the bundled provider from earlier releases at the pinned commit linked in [Hermes](#hermes), and the catalog plugin's [README](https://github.com/volcengine/OpenViking/blob/main/examples/hermes-plugin/README.md).
+- OpenClaw: `examples/openclaw-plugin/context-engine.ts`, its host adapter, and `mcp-connection.ts`.
+- Hermes: `examples/hermes-plugin/__init__.py`, `_flow.py`, `node/`, and the setup wizard.
+- magpie: `examples/magpie-memory-plugin/host.mjs`, `decode.mjs`, and the MCP tool bridge.
 - OpenViking gateway: `openviking_gateway/`; user documentation in [OpenViking gateway](../guides/15-gateway.md).
 
 ## See also

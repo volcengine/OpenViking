@@ -28,8 +28,8 @@ These hosts run the same OpenViking plugin flow. Once installed, each one recall
 
 | If you use… | Use this |
 |-------------|----------|
-| **OpenClaw** | [OpenClaw Plugin](./03-openclaw.md) — a context-engine plugin that owns compaction |
-| **Hermes Agent** | [Hermes Agent](./05-hermes.md) — a memory provider plugin; older releases include a built-in provider |
+| **OpenClaw** | [OpenClaw Plugin](./03-openclaw.md) — shared-flow context with native OpenClaw history and compaction |
+| **Hermes Agent** | [Hermes Agent](./05-hermes.md) — a shared-flow provider with HTTP MCP tools and Quick Local |
 | **LangChain / LangGraph** | [LangChain and LangGraph](./07-langchain-langgraph.md) — retriever, tools, context backend, store, and middleware |
 | **VikingBot** | [VikingBot Installation and Configuration](../guides/17-vikingbot.md) — OpenViking's own agent, with the `openviking_rule_search` tool (Beta) |
 | **AstrBot / Open WebUI / …** | [Community Plugins](./08-community-plugins.md) — community-maintained integrations and more examples |
@@ -47,7 +47,7 @@ Agents that can install a plugin can also use the gateway. To decide between the
 
 ## How the integrations work
 
-The first group of hosts above shares one plugin flow: recall, session-start context, capture, commits, offline retries, and the `viking://` guard are all written once in that flow, and each host only connects its own events to it. That is why they behave almost the same, and why a new host gets all of this as soon as it is connected. They differ only where the host itself cannot do something, such as a host with no session-end event; those differences are listed in one place, [Host differences](./16-capability-reference.md#host-differences).
+The coding hosts above, OpenClaw, Hermes, and [magpie](./16-capability-reference.md#magpie) share one plugin flow for recall, session-start context, capture, commits, and offline retries. Each host connects its own events and uses the shared `viking://` guard when its tool hooks support it. Installation, identity, tools, and available lifecycle events still differ; see [Host differences](./16-capability-reference.md#host-differences).
 
 ## Compare integrations side by side
 

@@ -3,6 +3,8 @@ import { appendFileSync, chmodSync, mkdirSync, readdirSync, readFileSync, rmSync
 import { join } from "node:path";
 import test from "node:test";
 
+import { postRecall } from "../agent-hook-plugin/lib/recall-core.mjs";
+import { loadAgentHookConfig } from "../agent-hook-plugin/lib/agent-hook-runtime.mjs";
 import { turnMessages } from "../agent-hook-plugin/lib/flow/capture.mjs";
 import { mayDetach, runStage, toolCall } from "../agent-hook-plugin/lib/flow/index.mjs";
 import { parseJsonl, resumeTurns } from "../agent-hook-plugin/lib/flow/turns.mjs";
@@ -65,9 +67,9 @@ async function withFlow(t, answers, fn, { env = {}, as = host } = {}) {
   const handler = async (req, res) => {
     const path = new URL(req.url, "http://127.0.0.1").pathname;
     const body = await readRequestBody(req);
-    seen.push({ call: `${req.method} ${path}`, body });
+    seen.push({ call: `${req.method} ${path}`, body, headers: req.headers, url: req.url });
     const key = Object.keys(answers).find((entry) => `${req.method} ${path}`.endsWith(entry));
-    const answer = typeof answers[key] === "function" ? answers[key](body) : answers[key];
+    const answer = typeof answers[key] === "function" ? answers[key](body, req) : answers[key];
     if (typeof answer === "function") return answer(res);
     if (typeof answer === "number") return writeJson(res, { status: "error", error: { message: "no" } }, answer);
     return writeJson(res, { status: "ok", result: answer ?? {} });
@@ -81,12 +83,12 @@ async function withFlow(t, answers, fn, { env = {}, as = host } = {}) {
       ...env,
     });
     const say = (role, text) => appendFileSync(transcript, `${JSON.stringify({ role, text })}\n`);
-    const run = (event, extra = {}) => runStage(as, event, {
+    const run = (event, extra = {}, options = {}) => runStage(as, event, {
       session_id: "s1",
       cwd: files.dir,
       transcript_path: transcript,
       ...extra,
-    });
+    }, options);
     const calls = (suffix) => seen.filter((entry) => entry.call.endsWith(suffix));
     const sentTexts = () => calls("/messages/batch")
       .flatMap((entry) => entry.body.messages)
@@ -568,4 +570,336 @@ test("resumeTurns holds the cursor at a turn id until every message of it is ack
   // still keep its turns from being sent again.
   const done = first.cursorAfter(3);
   assert.deepEqual(resumeTurns(all.slice(0, 2), done).turns, []);
+});
+
+// Pin the workspace peer on the wire before counterpart support changes the flow.
+// Hook config loading and a host supplying cfg must remain equivalent.
+test("hook and in-process hosts keep their peer headers and message peers across all stages", async (t) => {
+  for (const inProcess of [false, true]) {
+    for (const mode of ["default", "explicit", "actor"]) {
+      await t.test(`${inProcess ? "in-process" : "hook"}: ${mode}`, async (t) => {
+        await withFlow(t, { "/search/search": { rendered: "a remembered build setting" } }, async ({ run, say, seen, calls, dir }) => {
+          mkdirSync(join(dir, ".git"));
+          writeFileSync(join(dir, ".git", "config"), '[remote "origin"]\n  url = https://github.com/example/flow-wire.git\n');
+          writeFileSync(join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
+          const cfg = loadAgentHookConfig(host.id, dir);
+          const options = inProcess ? { cfg } : {};
+          const peer = mode === "explicit" ? "configured-peer" : "github.com-example-flow-wire";
+          await run("start", {}, options);
+          const start = seen.splice(0);
+          assert.ok(start.length);
+          assert.ok(start.every(({ headers }) => headers["x-openviking-actor-peer"] === peer), JSON.stringify(start.map(({url,headers}) => [url,headers["x-openviking-actor-peer"]])));
+          await run("prompt", { prompt: "what build setting did we choose?" }, options);
+          const prompt = seen.splice(0);
+          assert.ok(prompt.length);
+          const primary = prompt[0];
+          assert.equal(primary.headers["x-openviking-actor-peer"], peer);
+          assert.equal(primary.body.peer_scope, mode === "actor" ? "actor" : undefined);
+          // Actor recall also checks the pre-git directory peer for existing memories.
+          if (mode === "actor") {
+            assert.equal(prompt.length, 2);
+            assert.equal(prompt[1].headers["x-openviking-actor-peer"], dir.replace(/[^A-Za-z0-9._-]/g, "-"));
+          } else assert.ok(prompt.every(({ headers }) => headers["x-openviking-actor-peer"] === peer));
+          say("user", "what build setting did we choose?");
+          say("assistant", "we chose the release build");
+          await run("stop", {}, options);
+          assert.ok(seen.length);
+          assert.ok(seen.every(({ headers }) => headers["x-openviking-actor-peer"] === peer));
+          assert.deepEqual(calls("/messages/batch").flatMap(({ body }) => body.messages.map((message) => message.peer_id)), [peer, peer]);
+        }, { env: {
+          ...(mode === "explicit" ? { OPENVIKING_PEER_ID: "configured-peer" } : {}),
+          ...(mode === "actor" ? { OPENVIKING_RECALL_PEER_SCOPE: "actor" } : {}),
+        } });
+      });
+    }
+  }
+});
+
+const counterpartHost = {
+  ...host,
+  facts: { peer: "counterpart", compactionDropsProfile: true },
+  read: (event, payload, io) => ({ ...host.read(event, payload, io), peer: payload.peer, eventId: payload.event_id }),
+  decode: ({ text, cursor }) => resumeTurns(
+    parseJsonl(text).map((record, index) => ({ ...record, content: record.text, turnId: String(index) })), cursor,
+  ),
+};
+
+test("counterpart reads never derive a peer, and each turn names its own sender", async (t) => {
+  await withFlow(t, { "/search/search": { rendered: "root memory" } }, async ({ run, seen, calls, dir, transcript }) => {
+    mkdirSync(join(dir, ".git"));
+    writeFileSync(join(dir, ".git", "config"), '[remote "origin"]\n url = https://github.com/example/chat.git\n');
+    writeFileSync(join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
+    await run("start");
+    await run("prompt", { prompt: "what do we know without a sender?" });
+    assert.ok(seen.every(({ headers }) => headers["x-openviking-actor-peer"] === undefined));
+    assert.equal(calls("/search/search").length, 1, "no legacy peer read");
+    writeFileSync(transcript, [
+      { role: "user", text: "Alice's question", peer: "alice" },
+      { role: "assistant", text: "answer", peer: "agent" },
+      { role: "user", text: "sender unknown" },
+    ].map(JSON.stringify).join("\n"));
+    await run("stop", { peer: "reader" });
+    assert.deepEqual(calls("/messages/batch")[0].body.messages.map((message) => message.peer_id), ["alice", "agent", undefined]);
+    assert.equal(calls("/messages/batch")[0].headers["x-openviking-actor-peer"], "reader");
+  }, { as: counterpartHost, env: { OPENVIKING_PEER_ID: "must-not-leak", OPENVIKING_RECALL_PEER_SCOPE: "actor" } });
+});
+
+test("counterpart recall and prompt dedup include the peer, and each profile is injected once until compaction", async (t) => {
+  await withFlow(t, {
+    "/content/read": (_body, req) => `profile ${decodeURIComponent(req.url).match(/peers\/([^/]+)/)?.[1] || "root"}`,
+    "/search/search": (_body, req) => ({ rendered: `memory for ${req.headers["x-openviking-actor-peer"]}` }),
+  }, async ({ run, calls, seen }) => {
+    const start = await run("start", { peer: "alice" });
+    assert.match(start.context, /profile root/);
+    assert.doesNotMatch(start.context, /profile alice/);
+    const prompt = "what preferences should we follow?";
+    const alice = await run("prompt", { prompt, peer: "alice", event_id: "one" });
+    const bob = await run("prompt", { prompt, peer: "bob", event_id: "one" });
+    assert.match(alice.context, /profile alice[\s\S]*memory for alice/);
+    assert.match(bob.context, /profile bob[\s\S]*memory for bob/);
+    assert.doesNotMatch(bob.context, /profile root|profile alice/);
+    assert.equal(calls("/search/search").length, 2);
+    const again = await run("prompt", { prompt, peer: "alice", event_id: "two" });
+    assert.doesNotMatch(again.context, /profile alice/);
+    assert.equal(seen.filter(({ url }) => decodeURIComponent(url).includes("/peers/alice/memories/profile.md")).length, 1);
+    await run("compact");
+    const compacted = await run("prompt", { prompt: "after compaction", peer: "alice", event_id: "three" });
+    assert.match(compacted.context, /profile root[\s\S]*profile alice/);
+  }, { as: counterpartHost, env: { OPENVIKING_RECALL_PEER_SCOPE: "actor" } });
+});
+
+test("actor-scoped counterpart recall fails closed for every server failure", async (t) => {
+  for (const status of [422, 404, 500]) {
+    await withFlow(t, { "/search/search": status }, async ({ run, seen, calls }) => {
+      assert.deepEqual(await run("prompt", { prompt: "private memory for Alice", peer: "alice" }), {});
+      assert.equal(seen.filter(({ call }) => call.includes("/search/")).length, 1);
+      assert.equal(calls("/search/search")[0].body.peer_scope, "actor");
+    }, { as: counterpartHost, env: { OPENVIKING_RECALL_PEER_SCOPE: "actor" } });
+  }
+});
+
+
+test("strict actor recall ignores old downgrade memos and never retries without scope", async (t) => {
+  await withFlow(t, {}, async ({ dir }) => {
+    const peerScopeMemoPath = join(dir, "peer-scope.json");
+    const memo = JSON.stringify({ legacyUntil: Date.now() + 60000 });
+    writeFileSync(peerScopeMemoPath, memo);
+    for (const status of [422, 404, 500, 0]) {
+      const requests = [];
+      await postRecall(async (path, init) => {
+        requests.push(JSON.parse(init.body));
+        return { ok: false, status, error: { message: "unknown field peer_scope" } };
+      }, { query: "private memory", peer_scope: "actor" }, { strictPeerScope: true, peerScopeMemoPath });
+      assert.deepEqual(requests, [{ query: "private memory", peer_scope: "actor" }]);
+      assert.equal(readFileSync(peerScopeMemoPath, "utf8"), memo);
+    }
+  });
+});
+
+test("cwd null skips the process workspace and directory bypass but preserves session bypass", async (t) => {
+  const as = { ...host, read: (event, payload, io) => ({ ...host.read(event, payload, io), cwd: null }) };
+  await withFlow(t, { "/search/search": { rendered: "root memory" } }, async ({ run, seen, dir }) => {
+    mkdirSync(join(dir, ".git"));
+    mkdirSync(join(dir, ".openviking"));
+    writeFileSync(join(dir, ".openviking", "config.json"), JSON.stringify({ version: 1, recall: { enabled: false } }));
+    const before = process.cwd();
+    process.chdir(dir);
+    try {
+      process.env.OPENVIKING_BYPASS_SESSION_PATTERNS = dir;
+      assert.equal(loadAgentHookConfig(host.id).autoRecall, false, "omitted cwd still reads workspace config");
+      const cfg = loadAgentHookConfig(host.id, null);
+      assert.equal(cfg.autoRecall, true, "explicit null cwd skips workspace config");
+      const output = await run("prompt", { prompt: "recall from outside any workspace" });
+      assert.match(output.context, /root memory/);
+      assert.ok(seen.every(({ headers }) => headers["x-openviking-actor-peer"] === undefined));
+      const outcome = {};
+      await run("prompt", { prompt: "a bypassed session" }, { cfg: { ...cfg, bypassSessionPatterns: ["s*"] }, outcome });
+      assert.equal(outcome.skip, "bypass");
+      assert.equal(seen.length, 1);
+    } finally {
+      process.chdir(before);
+    }
+  }, { as });
+});
+
+test("a 100 ms floor permits concurrent profile and recall within a 900 ms event budget", async (t) => {
+  let recallStarted;
+  const recalled = new Promise((resolve) => { recallStarted = resolve; });
+  await withFlow(t, {
+    "/content/read": () => async (res) => {
+      await recalled;
+      writeJson(res, { status: "ok", result: "profile arrived alongside recall" });
+    },
+    "/search/search": () => { recallStarted(); return { rendered: "recalled in time" }; },
+  }, async ({ run, calls }) => {
+    const output = await run("prompt", { prompt: "what settings did we choose?" });
+    assert.match(output.context, /profile arrived alongside recall[\s\S]*recalled in time/);
+    assert.equal(calls("/search/search").length, 1);
+  }, { as: { ...host, minRequestMs: 100, budgets: { prompt: 900 }, facts: { profileAt: "firstPrompt" } } });
+});
+
+test("host state and queue directories isolate capture, commit and replay from the environment", async (t) => {
+  let offline = true;
+  await withFlow(t, {
+    "/messages/batch": () => offline ? 503 : {},
+    "/messages": () => offline ? 503 : {},
+  }, async ({ run, say, calls, dir }) => {
+    const cfg = { ...loadAgentHookConfig(host.id, dir), hookStateDir: join(dir, "host-state"), pendingDir: join(dir, "host-pending"), stateDir: join(dir, "host-cache") };
+    const { enqueue } = await import("../agent-hook-plugin/lib/pending-queue.mjs");
+    await enqueue("addMessage", "foreign-session", { role: "user", parts: [{ type: "text", text: "foreign" }] });
+    say("user", "keep this in the host's queue");
+    await run("end", {}, { cfg });
+    assert.ok(readFileSync(join(cfg.hookStateDir, host.id, "s1.json"), "utf8"));
+    const entries = readdirSync(cfg.pendingDir).filter((name) => name.endsWith(".json")).map((name) => JSON.parse(readFileSync(join(cfg.pendingDir, name), "utf8")));
+    assert.deepEqual(entries.map((entry) => entry.type).sort(), ["addMessage", "commitSession"]);
+    assert.ok(entries.every((entry) => entry.sessionId === "ft-s1"));
+    offline = false;
+    await run("start", {}, { cfg });
+    assert.equal(readdirSync(cfg.pendingDir).length, 0);
+    assert.equal(readdirSync(process.env.OPENVIKING_PENDING_DIR).length, 1, "foreign queue never replayed");
+    assert.ok(calls("/messages").every(({ call }) => call.includes("/ft-s1/")));
+    assert.ok(readdirSync(cfg.stateDir).some((name) => name.startsWith("ws-identity-")));
+  });
+});
+
+
+test("capture reports missing and unreadable transcripts and an occupied session lock", async (t) => {
+  await withFlow(t, {}, async ({ run, dir, seen }) => {
+    for (const [transcript_path, error] of [[null, "transcript_missing"], [join(dir, "absent.jsonl"), "transcript_unreadable"]]) {
+      const outcome = {};
+      await run("stop", { transcript_path }, { outcome });
+      assert.deepEqual(outcome, { error });
+    }
+    const lock = join(process.env.OPENVIKING_HOOK_STATE_DIR, host.id, "s1.json.lock");
+    mkdirSync(lock, { recursive: true });
+    const outcome = {};
+    await run("stop", {}, { outcome });
+    assert.deepEqual(outcome, { error: "lock_timeout" });
+    assert.equal(seen.length, 0);
+  });
+});
+
+
+test("workspace hosts may require actor recall to fail closed without changing peer attribution", async (t) => {
+  for (const status of [404, 422]) {
+    await withFlow(t, { "/search/search": status }, async ({ run, seen }) => {
+      assert.deepEqual(await run("prompt", { prompt: "find memories for this workspace" }), {});
+      assert.equal(seen.length, 1);
+      assert.equal(seen[0].headers["x-openviking-actor-peer"], "workspace-a");
+      assert.equal(seen[0].body.peer_scope, "actor");
+    }, { as: { ...host, facts: { strictPeerScope: true } }, env: { OPENVIKING_RECALL_PEER_SCOPE: "actor", OPENVIKING_PEER_ID: "workspace-a" } });
+  }
+});
+
+
+test("an after-compaction event clears counterpart profiles before an identical prompt", async (t) => {
+  const as = { ...counterpartHost, events: { ...counterpartHost.events, compacted: "compacted" } };
+  await withFlow(t, { "/content/read": "profile text" }, async ({ run, seen }) => {
+    const payload = { prompt: "same prompt after compaction", peer: "alice", event_id: "same" };
+    await run("prompt", payload);
+    seen.length = 0;
+    await run("compacted");
+    await run("prompt", payload);
+    assert.ok(seen.some(({ url }) => decodeURIComponent(url).includes("/peers/alice/memories/profile.md")));
+  }, { as });
+});
+
+
+test("a failed peer profile read can recover on a later turn", async (t) => {
+  let failed = true;
+  await withFlow(t, { "/content/read": () => failed ? 503 : "Alice recovered profile" }, async ({ run }) => {
+    const first = await run("prompt", { prompt: "first query", peer: "alice" });
+    assert.doesNotMatch(first.context || "", /recovered profile/);
+    failed = false;
+    const second = await run("prompt", { prompt: "second query", peer: "alice" });
+    assert.match(second.context, /Alice recovered profile/);
+    const third = await run("prompt", { prompt: "third query", peer: "alice" });
+    assert.doesNotMatch(third.context || "", /recovered profile/);
+  }, { as: counterpartHost });
+});
+
+
+test("deferred starts replay immediately and a failed replay queues new turns in order", async (t) => {
+  let offline = false;
+  await withFlow(t, {
+    "/messages/batch": () => offline ? 503 : {},
+    "/messages": () => offline ? 503 : {},
+  }, async ({ run, say, seen, calls, dir }) => {
+    // First turn goes offline after start; the next start is within two seconds.
+    await run("start");
+    offline = true;
+    say("user", "first offline turn");
+    await run("stop");
+    offline = false;
+    seen.length = 0;
+    await run("start");
+    assert.equal(calls("/messages").length, 1, "duplicate start must still replay");
+    say("assistant", "second online turn");
+    await run("stop");
+    assert.deepEqual(seen.filter(({ call }) => /\/messages(?:\/batch)?$/.test(call)).flatMap(({ body }) => body.messages || [body]).map((message) => message.parts[0].text), ["first offline turn", "second online turn"]);
+
+    // A retry that still fails must not let a fresh capture overtake its queue.
+    offline = true;
+    say("user", "third offline turn");
+    await run("stop");
+    const pendingDir = process.env.OPENVIKING_PENDING_DIR;
+    const olderFile = join(pendingDir, readdirSync(pendingDir)[0]);
+    const older = JSON.parse(readFileSync(olderFile, "utf8"));
+    older.createdAt = Date.now() + 1000;
+    writeFileSync(olderFile, JSON.stringify(older));
+    await run("start");
+    offline = false;
+    say("assistant", "fourth queued behind third");
+    seen.length = 0;
+    await run("stop");
+    assert.equal(calls("/messages/batch").length, 0, "new capture waits in the queue");
+    const entries = readdirSync(pendingDir).map((name) => JSON.parse(readFileSync(join(pendingDir, name), "utf8"))).sort((a, b) => a.createdAt - b.createdAt);
+    assert.deepEqual(entries.map((entry) => entry.payload.parts[0].text), ["third offline turn", "fourth queued behind third"]);
+    assert.ok(entries[1].createdAt > entries[0].createdAt);
+    await run("start");
+    assert.deepEqual(calls("/messages").map(({ body }) => body.parts[0].text), ["third offline turn", "fourth queued behind third"]);
+  }, { as: { ...host, facts: { profileAt: "firstPrompt" } } });
+});
+
+
+test("an empty root profile after compaction does not repeat a successfully injected peer", async (t) => {
+  await withFlow(t, {
+    "/content/read": (_body, req) => decodeURIComponent(req.url).includes("/peers/alice/") ? "Alice profile" : "",
+  }, async ({ run }) => {
+    await run("compact");
+    const first = await run("prompt", { prompt: "first after compact", peer: "alice" });
+    assert.match(first.context, /Alice profile/);
+    const second = await run("prompt", { prompt: "second after compact", peer: "alice" });
+    assert.doesNotMatch(second.context || "", /Alice profile/);
+  }, { as: counterpartHost });
+});
+
+
+test("aborting an event awaiting its first batch ACK prevents the remaining batch", async (t) => {
+  for (const budgetMs of [0, 2000]) {
+    const controller = new AbortController();
+    let firstRequest;
+    const arrived = new Promise((resolve) => { firstRequest = resolve; });
+    let acknowledge;
+    const as = {
+      ...host,
+      budgets: { stop: budgetMs },
+      read: (event, payload, io) => ({ ...host.read(event, payload, io), signal: controller.signal }),
+    };
+    await withFlow(t, { "/messages/batch": () => (res) => {
+      acknowledge = () => writeJson(res, { status: "ok", result: {} });
+      firstRequest();
+    } }, async ({ run, say, calls }) => {
+      for (let index = 0; index < 120; index++) say("user", `captured message ${index}`);
+      const capture = run("stop");
+      await arrived;
+      controller.abort();
+      acknowledge();
+      await capture;
+      assert.equal(calls("/messages/batch").length, 1);
+      assert.equal(calls("/messages/batch")[0].body.messages.length, 100);
+      assert.equal(calls("/messages").length, 0);
+      assert.equal(calls("/config").length, 0);
+    }, { as });
+  }
 });

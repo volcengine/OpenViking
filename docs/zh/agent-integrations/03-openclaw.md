@@ -1,8 +1,8 @@
 # OpenClaw
 
-> **推荐通过 [OpenViking 网关](../guides/15-gateway.md) 接入。** 关掉下面的插件，把模型的 Base URL 指向网关、API Key 换成网关密钥，网关会为新用户消息召回记忆并保存对话。[上游](../gateway/07-upstreams.md#upstreams)要自带服务商 API Key，订阅登录无法走网关。配置见[把客户端接入 OpenViking 网关](../gateway/03-connect-clients.md#openclaw-and-hermes)，从零开始见[网关快速上手](../gateway/02-quickstart.md)，两种方式的取舍见[网关还是插件](../guides/15-gateway.md#gateway-or-plugin)，官网介绍见 [openviking.ai/gateway](https://openviking.ai/gateway)。
+> **推荐通过 [OpenViking 网关](../guides/15-gateway.md) 接入。** 关掉下面的插件，把模型的 Base URL 指向网关、API Key 换成网关密钥，网关会为新用户消息召回上下文并保存对话。[上游](../gateway/07-upstreams.md#upstreams)要自带服务商 API Key，订阅登录无法走网关。配置见[把客户端接入 OpenViking 网关](../gateway/03-connect-clients.md#openclaw-and-hermes)，从零开始见[网关快速上手](../gateway/02-quickstart.md)，两种方式的取舍见[网关还是插件](../guides/15-gateway.md#gateway-or-plugin)，官网介绍见 [openviking.ai/gateway](https://openviking.ai/gateway)。
 
-为 [OpenClaw](https://github.com/openclaw/openclaw) 添加持久上下文。安装完成后，OpenClaw 会自动记住对话中的重要信息，并在每次回复前召回相关上下文。
+为 [OpenClaw](https://github.com/openclaw/openclaw) 添加持久上下文。安装完成后，OpenClaw 会自动保存对话中的有用上下文，并在每次回复前召回相关上下文。
 
 源码：[examples/openclaw-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/openclaw-plugin)
 
@@ -11,7 +11,7 @@
 | 组件 | 版本要求 |
 | --- | --- |
 | Node.js | >= 22 |
-| OpenClaw | >= 2026.5.27 |
+| OpenClaw | >= 2026.8.1 |
 
 插件需要连接到一个正在运行的 OpenViking 服务——参见 [部署指南](../guides/03-deployment.md)。
 
@@ -35,7 +35,7 @@ openclaw openviking setup --base-url https://openviking.example.com --api-key sk
 openclaw gateway restart
 ```
 
-`setup` 向导写入配置并激活插件。安装完成后开始对话——OpenClaw 会自动记忆和召回。
+`setup` 向导写入配置并激活插件。安装完成后开始对话——OpenClaw 会自动采集和召回上下文。
 
 <details>
 <summary><b>备用方案：通过 <code>ov-install</code> 安装</b></summary>
@@ -55,92 +55,63 @@ ov-install --base-url https://openviking.example.com
 | `--plugin-version=VER` | 插件版本：npm 版本、dist-tag 或 Git ref |
 | `--base-url URL` | OpenViking 服务地址 |
 | `--api-key KEY` | OpenViking API Key |
-| `--peer-role ROLE` | 记忆归属：`none`、`assistant` 或 `sender` |
+| `--peer-role ROLE` | 上下文归属：`none`、`assistant` 或 `sender` |
 | `--uninstall` | 卸载插件 |
 
 完整参数列表见 [安装指南](https://github.com/volcengine/OpenViking/blob/main/examples/openclaw-plugin/INSTALL.md)。
 
 </details>
 
-## 选择记忆归属
+## 选择上下文归属
 
-`peer_role` 决定长期记忆是在 OpenViking user 层共享，还是归属到具体 peer：
+`peer_role` 决定对话关联谁的上下文。peer 用于组织同一已认证 OpenViking 用户内的上下文，不是不同用户之间的授权边界。
 
-| 值 | 记忆路径 | 适用场景 |
+| 值 | 上下文路径 | 行为 |
 | --- | --- | --- |
-| `none`（默认） | 共享记忆位于 `viking://user/<user_id>/memories/...`；不使用具体 peer 的记忆子树 | 通用场景：该 OpenViking 用户下的所有对话共享 user-level 记忆 |
-| `assistant` | assistant 归因的 peer 记忆位于 `viking://user/<user_id>/peers/<assistant_id>/memories/...` | **人是 OpenViking user**：让 `main`、`research` 等不同助手的 peer 记忆分开 |
-| `sender` | sender 归因的 peer 记忆位于 `viking://user/<user_id>/peers/<sender_id>/memories/...` | **Agent 是 OpenViking user**：让 `customer-42`、`customer-99` 等不同发送者的 peer 记忆分开 |
+| `sender`（默认） | `viking://user/<user_id>/peers/<sender_id>/memories/...` | 用户消息带发送者的 peer；助手和工具消息不带。召回和工具使用当前发送者身份。 |
+| `assistant` | `viking://user/<user_id>/peers/<assistant_id>/memories/...` | 助手消息和自动召回使用 agent peer。OpenClaw 的连接解析器不提供 agent ID，所以 MCP 工具不带 agent peer。 |
+| `none` | `viking://user/<user_id>/memories/...` | 不附加 peer。升级保留显式配置的 `none`。 |
 
 例如：
 
 ```bash
-# Alice 是 OpenViking user；按 OpenClaw 助手分开 peer 记忆。
-openclaw openviking setup --base-url https://openviking.example.com --api-key sk-xxx --peer-role assistant --json
-
-# support-agent 是 OpenViking user；按给它发消息的人分开 peer 记忆。
 openclaw openviking setup --base-url https://openviking.example.com --api-key sk-xxx --peer-role sender --json
 ```
 
-安装和 setup 只接受 `sender`；已有的 `peer_role=person` 配置仍兼容，并按 `sender` 处理。OpenViking 会为每个用户初始化受管的 `peers/` 容器，因此 `none` 的含义是不使用具体的 `peers/<peer_id>/memories` 子树。Actor-peer 召回同时包含用户共享记忆和当前 peer 记忆；切换 scope 不会搬迁已有记忆。
+旧值 `person` 仍作为 `sender` 的别名兼容；新配置使用 `sender`。`peer_prefix` 为 peer ID 添加配置的前缀。切换归属不会搬迁已有上下文。
 
-## assemble 如何组装上下文
+`sender` 模式下，主人的消息和其他发送者一样使用自己的发送者 ID。同一个人在不同渠道可能拥有不同 ID：一个渠道 peer 下的上下文不会被另一个渠道召回。召回始终包含用户共享根目录，插件不合并跨渠道身份。
 
-插件占用 OpenClaw 的 `contextEngine` 槽位。会话历史、长期记忆召回和本轮新输入分别处理；`assemble()` 返回供本次模型请求使用的上下文，不把组装出的摘要或召回内容持久化到 OpenClaw 的 session transcript，也不通过该调用向 OV session 追加消息。宿主可以用返回的 messages 更新本轮内存状态，这与写入持久化对话记录不同。
+## 自动行为
 
-主 assemble 在每轮新输入开始执行时准备历史上下文。插件通过参数中是否包含 `prompt`、`availableTools`、`citationsMode` 中任一字段识别该调用。
+OpenClaw 使用共享 OpenViking flow 处理召回、profile、采集、提交和离线队列。对话历史和压缩继续由 OpenClaw 管理。
 
-### 主 assemble：历史和当前输入分开
+- **提问前：** `before_prompt_build` 通过 `prependContext` 添加 `<openviking-context>`。首次提问包含用户 profile 和目录；某个 peer 首次出现时补充其 profile。OpenClaw 为重试重建本轮提示词时，插件复用同一上下文块。压缩后可重新注入 profile 上下文。
+- **每轮结束后：** 将新消息发送到 OpenViking 会话。受支持的 OpenClaw 宿主通过 `commitTurn` 投递已接纳的轮次；独立 runner 仍可使用 `afterTurn`。只有成功发送或持久化入队才确认该轮，否则 OpenClaw 可以重试。投递为至少一次：确认丢失可能产生重复消息，即使轮次 ID 稳定也一样。
+- **会话中：** 服务端按会话的 token 阈值和空闲策略提交。插件也在压缩前、重置和会话结束时提交。空闲提交需要服务端开启 `memory.session_auto_commit.enabled`；见[捕获与提交](./16-capability-reference.md#捕获与提交)。
+- **服务不可用时：** 召回不注入上下文；可重试的写入进入插件自己的离线队列，在会话开始时重放。
 
-主分支调用 `getSessionContext(tokenBudget)`，用返回的内容构造：
+自动召回需要 `plugins.entries.openviking.hooks.allowConversationAccess`，setup 会写入该授权。手工配置缺少授权时，重新运行 setup；`assemble()` 不再提供召回回退路径。
 
-```text
-summaryMessage = { role: "user", content: "[Session History Summary]\n" + latest_archive_overview }
-messages = [summaryMessage] + OV active messages
-systemPromptAddition = Session Context Guide（有归档时）+ 用户 profile（profile.md 存在时）
-```
+插件保留 `contextEngine` 槽位以接收可靠的轮次投递。`assemble()` 原样返回宿主消息，`compact()` 委托 OpenClaw。已保存的会话历史通过 `openviking__session_history` 读取；插件不再用 OpenViking 归档重建模型历史。
 
-插件拥有 `plugins.entries.openviking.hooks.allowConversationAccess` 授权（setup 会自动写入）时，召回不在 `assemble()` 中进行：`before_prompt_build` hook 每轮以当前请求查询一次，并把结果以 `prependContext` 返回；OpenClaw 将其冻结在本轮 user turn 上并原样重放，后续轮次的历史前缀缓存因此不受影响。未授权时，主分支仍把召回结果追加到 `systemPromptAddition`；这部分每轮变化，可能使其后历史的 provider prompt cache 失效。
+## 工具
 
-`latest_archive_overview` 是服务端返回的摘要正文，`[Session History Summary]` 是插件加在正文前的固定文本标题。仅在 overview 非空时插入这条合成 user 消息；active messages 保留近期未压缩对话。当前 `prompt` 由宿主加入本轮；插件只用它查询记忆，不把它重复追加到返回的历史中。召回结果属于本次请求的上下文，不直接作为新对话写回 OV。
+OpenClaw 直接连接服务端 `/mcp`，工具名和参数由服务端提供，例如 `openviking__search`、`openviking__read`、`openviking__remember`、`openviking__add_skill` 和 `openviking__session_history`。工具列表包含写入和删除能力；通过 OpenClaw 的 `tools.deny` 或 `mcp.servers.openviking.toolFilter` 选择工具。
 
-overview 由 OV 服务端的工作记忆流程生成，插件读取结果。服务端先为 active messages 分配预算，剩余空间不足时不返回 overview；`pre_archive_abstracts` 当前为空数组。因此返回结果不是完整归档索引，需要原始细节时通过 `ov_archive_search` 查询归档。
+只有 OpenClaw 提供带发送者 ID 的请求者时才有工具。没有发送者的运行（包括定时任务、心跳和子代理）以及 CLI 后端没有 OpenViking MCP 工具；自动召回和采集仍按插件的生命周期设置运行。
 
-插件为模型输出预留 token 空间，扣除使用指南和摘要的实际估算量，再从 active messages 头部裁掉超预算内容，并整理工具调用/结果等 provider 消息格式。摘要不会按插件计算出的 archive 预算硬截断，因此这些预算不能当作各层的严格配额；新增召回块若使总估算量超过 `tokenBudget`，该块会被省略。
+`add_resource` 的本地文件和目录打包已移除。仍可使用远程 URL 和服务端上传流程；仅提供本地路径不会上传客户端文件。
 
-OV 无数据、无归档且消息数少于宿主输入、转换后为空或读取失败时，历史分支回退到宿主 messages。即使历史透传，只要有合法 `prompt` 且启用了 `autoRecall`，主分支仍可尝试召回。召回无命中或失败不会阻止对话。
+## 升级说明
 
-### transformContext
-
-`transformContext` 在每次 LLM 调用前执行，无论最后一条消息是 user message 还是 tool response。该 hook 在 OV 集成中的最佳使用方式暂未明确。
-
-### 捕获和压缩
-
-- `ingest()` / `ingestBatch()` 不写入消息。常规捕获通过 `afterTurn`；插件对 OpenClaw 2026.9.3 及之后的稳定版本支持由 `commitTurn` 接收宿主交付的已结束轮次，旧版和独立 runner 使用 `afterTurn`。无法识别版本时，`commitTurn` 拒绝确认，避免确认未捕获的数据。
-- 捕获逻辑清洗注入内容、转换文本和工具消息，再写入 OV session。达到 `pending_tokens >= tokenBudget × commitTokenThresholdRatio` 时，发起异步 session commit；默认比例为 `0.5`，默认保留最近 `10` 条消息，也可选 `turn_budget` 保留策略。`pending_tokens` 是服务端按保留策略计算的待归档消息 token 数，不是整个模型请求的 token 数。
-- `ownsCompaction: true` 表示插件负责压缩。正常 `compact()` 提交 OV session（`wait=true`、保留数为 `0`），读取 overview 作为压缩摘要；下一次主 assemble 用摘要和 active messages 重建历史。被 bypass 的会话尝试委托宿主压缩器，宿主 bridge 不可用时返回跳过。
-
-这里的 **session commit** 负责会话归档和记忆处理，与保存资源文件版本的 [snapshot commit](../guides/15-snapshot.md) 是不同操作。
-
-## Agent experience 召回配置
-
-插件配置仍接受 `agentExperience`，默认值如下：
-
-```json
-{
-  "agentExperience": {
-    "enabled": false,
-    "recallLimit": 3,
-    "scoreThreshold": 0.35,
-    "maxInjectedChars": 6000,
-    "minQueryChars": 12
-  }
-}
-```
-
-这些字段仍在配置 Schema 中，但当前 assemble 链路不读取它们。召回使用统一的 `searchContext` 路径，以及通用的 `autoRecall`、`recallLimit`、`recallScoreThreshold` 和 `recallMaxInjectedChars` 配置。设置 `agentExperience.enabled` 不会启用独立的经验检索，也不会生成单独的经验区块。
-
-代码保留的 `shouldRecallAgentExperience` 函数会对执行、写操作、失败、工程对象等词，以及“经验”“踩坑”“best practice”“pitfall”等意图词打分，但当前召回链路没有调用它。不能把这些关键词规则和 `minQueryChars` 当作生效的召回控制项。注入内容使用 `<openviking-context>` 包裹；捕获用户文本时会剥离该标记及其内容，避免把召回材料再次当作用户输入保存。
+- 更新插件前先升级到 **OpenClaw 2026.8.1 或更高版本**。新装和未设置的 `peer_role` 默认使用 `sender`；显式设置的 `none` 保持不变。
+- 将提示词和 skill 中的旧工具名改为服务端 MCP 名称。例如，用 `openviking__search` 检索、`openviking__remember` 显式保存、`openviking__session_history` 读取已存会话。旧工具列表及 `/add-resource`、`/add-skill`、`/ov-search` 命令已删除。
+- `contextManagementMode=openviking` 仍可解析，但按 OpenClaw 原生历史和压缩运行，并给出迁移提示。`commitTokenThresholdRatio`、`commitRetentionMode` 和 `commitKeepRecentCount` 不再控制提交，改用服务端会话策略。
+- `enabledTools`、`disabledTools` 和 `enableAddResourceTool` 已退役，改用上述宿主工具控制项。插件解析器会接管已有的 `mcp.servers.openviking` 同名服务器；自行配置过该条目的用户应检查它。
+- `/ov-recall-trace`、`/ov-query-config`、`ov_recall_trace` 和 `/api/openviking/recall-traces*` 已删除。`runtimeQueryConfigPath` 文件中的覆盖不再生效，排查使用 `debug` 日志。
+- `recallTargetTypes`、`recallResources`、`recallMaxInjectedChars`、`ingestReplyAssist*`、`agentExperience`、`traceRecall*`、`runtimeQueryConfigPath`、`targetUri` 和 `logFindRequests` 也已退役。旧配置键保留解析并给出提示，确保已有配置可以加载。
+- 已有 OpenViking 会话 ID 保持不变；升级前等待在 OpenClaw outbox 中的轮次仍会交给新的 `commitTurn`。
 
 ## 验证
 
@@ -179,9 +150,9 @@ python examples/openclaw-plugin/health_check_tools/ov-healthcheck.py
 | --- | --- | --- |
 | `baseUrl` | `http://127.0.0.1:1933` | OpenViking 服务端点 |
 | `apiKey` | 空 | OpenViking API Key |
-| `peer_role` | `none` | `none`、`assistant` 或 `sender`；旧值 `person` 作为 `sender` 的别名兼容 |
-| `peer_prefix` | 空 | `peer_role=assistant` 时 assistant peer 身份的可选前缀 |
-| `autoRecallTimeoutMs` | `5000` | 整个 auto-recall 流程的外层超时（毫秒）；本地嵌入硬件较慢时可调大（取值范围 1000–300000） |
+| `peer_role` | `sender` | `none`、`assistant` 或 `sender`；旧值 `person` 作为 `sender` 的别名兼容 |
+| `peer_prefix` | 空 | 所选 peer 身份的可选前缀 |
+| `autoRecallTimeoutMs` | `15000` | 整个 auto-recall 流程的外层超时（毫秒）；本地嵌入硬件较慢时可调大（取值范围 1000–300000） |
 
 ```bash
 openclaw config set plugins.entries.openviking.config.baseUrl https://openviking.example.com

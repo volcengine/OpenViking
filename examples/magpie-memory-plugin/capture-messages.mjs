@@ -1,22 +1,23 @@
-import { shapeCapturePayload } from "./shared/capture-utils.mjs";
-import { recallAnchors } from "./recall-ledger.mjs";
-
-/** Adapt only host formats; shared shaping strips recall, reminders and filters. */
-export function captureMessages(messages, protocol, cfg) {
-  const out = [], calls = new Set(), results = new Set(), names = {};
-  const geminiCalls = new Map();
-  let ambiguous = false;
+/** Protocol normalization only. The flow owns filtering, OV parts and peer. */
+export function captureMessages(messages, protocol) {
+  const out = [], calls = new Set(), results = new Set(), geminiCalls = new Map();
   for (const [index, raw] of messages.entries()) {
     if (!raw || ["system", "developer"].includes(raw.role)) continue;
     let message = raw;
-    if (protocol === "chat" && (raw.tool_calls || raw.function_call)) {
-      if (raw.function_call) return null; // Legacy function calls have no stable call ID.
-      message = { role: raw.role, content: [
+    if (protocol === "chat") {
+      if (raw.function_call || raw.role === "function") return null;
+      if (raw.tool_calls) message = { role: raw.role, content: [
         ...(typeof raw.content === "string" ? [{ type: "text", text: raw.content }] : raw.content || []),
         ...raw.tool_calls.map((call) => ({ type: "tool_use", id: call.id, name: call.function?.name, input: call.function?.arguments })),
       ] };
+      else if (raw.role === "tool") message = { role: "user", content: [{ type: "tool_result", tool_use_id: raw.tool_call_id, content: raw.content }] };
+    }
+    if (protocol === "responses") {
+      if (raw.type === "function_call") message = { role: "assistant", content: [{ type: "tool_use", id: raw.call_id, name: raw.name, input: raw.arguments }] };
+      if (raw.type === "function_call_output") message = { role: "user", content: [{ type: "tool_result", tool_use_id: raw.call_id, content: raw.output }] };
     }
     if (protocol === "gemini") {
+      let ambiguous = false;
       message = { role: raw.role === "model" ? "assistant" : raw.role, content: (raw.parts || []).flatMap((part, i) => {
         if (part.thought) return [];
         if (part.functionCall) {
@@ -36,25 +37,20 @@ export function captureMessages(messages, protocol, cfg) {
       }) };
       if (ambiguous) return null;
     }
-    const role = message.role === "assistant" || message.type === "function_call" ? "assistant" : "user";
-    if (!["assistant", "user", "tool", "function"].includes(message.role) && !["message", "function_call", "function_call_output"].includes(message.type)) continue;
-    const shaped = shapeCapturePayload(message, role, cfg, { toolNameById: names, faithful: true });
-    const parts = shaped.parts.length ? shaped.parts : shaped.text ? [{ type: "text", text: shaped.text }] : [];
-    if (!parts.length) continue;
-    for (const part of parts.filter((p) => p.type === "tool")) {
-      if (!part.tool_id) return null;
-      if (part.tool_status === "running") { calls.add(part.tool_id); names[part.tool_id] = part.tool_name; }
-      else results.add(part.tool_id);
+    if (!["assistant", "user"].includes(message.role)) continue;
+    for (const part of Array.isArray(message.content) ? message.content : []) {
+      if (part?.type === "tool_use") {
+        if (!part.id) return null;
+        calls.add(part.id);
+      } else if (part?.type === "tool_result") {
+        if (!part.tool_use_id) return null;
+        results.add(part.tool_use_id);
+      }
     }
-    out.push({ role, parts,
-      message_kind: parts.every((p) => p.type === "tool") ? "tool_transport" : role === "user" ? "user_query" : "assistant_step",
-      ...(cfg.peerId ? { peer_id: cfg.peerId } : {}),
-    });
+    out.push(message);
   }
-  // An incomplete or orphaned tool exchange must not become an idle commit.
   if ([...calls].some((id) => !results.has(id)) || [...results].some((id) => !calls.has(id))) return null;
-  const anchors = recallAnchors(out);
-  return out.map((message, index) => ({ ...message, source_message_ids: [`magpie:${anchors[index]}`] }));
+  return out;
 }
 
 export function completedReply(reply, protocol) {
@@ -79,17 +75,4 @@ export function completedReply(reply, protocol) {
       && !candidate.content.parts.some((p) => p.functionCall) ? [candidate.content] : null;
   }
   return null;
-}
-
-/** Tool continuations are not failures. Persist only known unsuccessful ends. */
-export function rejectedReply(reply, ctx) {
-  if (ctx.success === false) return true;
-  if (ctx.protocol === "chat") return ["length", "content_filter"].includes(reply?.choices?.[0]?.finish_reason);
-  if (ctx.protocol === "anthropic") return ["max_tokens", "refusal", "model_context_window_exceeded"].includes(reply?.stop_reason);
-  if (ctx.protocol === "responses") return ["failed", "incomplete", "cancelled"].includes(reply?.status);
-  if (ctx.protocol === "gemini") {
-    const reason = reply?.candidates?.[0]?.finishReason;
-    return Boolean(reason && !["STOP", "FINISH_REASON_UNSPECIFIED"].includes(reason));
-  }
-  return false;
 }

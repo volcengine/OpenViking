@@ -22,48 +22,66 @@ export async function promptSubmit(ctx) {
   const prompt = read.prompt || "";
   if (!prompt) return {};
   const context = await withAgentHookLock(host.id, ctx.stateKey, async (stateFile) => {
-    const state = await readHookState(host.id, ctx.stateKey);
-    const promptHash = stableHash(prompt);
+    const state = await readHookState(host.id, ctx.stateKey, ctx.cfg);
+    const counterpart = host.facts?.peer === "counterpart";
+    const peerId = ctx.peer?.peerId || "";
+    const promptHash = stableHash(counterpart ? `${peerId}\0${prompt}` : prompt);
     const now = Date.now();
     const duplicate = read.eventId
-      ? state.promptEventId === read.eventId
+      ? state.promptEventId === read.eventId && (!counterpart || state.promptPeer === peerId)
       : state.promptHash === promptHash && now - Number(state.promptAt || 0) < DUPLICATE_PROMPT_MS;
-    if (duplicate) return "";
+    const { compaction } = read;
+    const compacted = compaction !== undefined && compaction !== state.profileCompaction;
+    if (duplicate && !state.profileStale && !compacted) return "";
 
     const parts = [];
     const firstPrompt = host.facts?.profileAt === "firstPrompt";
     let profileInjected = Boolean(state.profileInjected);
     // A host without a compaction event names its latest compaction here.
-    const { compaction } = read;
-    let profileStale = Boolean(state.profileStale)
-      || (compaction !== undefined && compaction !== state.profileCompaction);
-    if (profileStale || (firstPrompt && !profileInjected)) {
-      const profile = await profileBlock(ctx);
-      if (profile) {
-        parts.push(profile);
-        profileInjected = true;
-        profileStale = false;
+    let profileStale = Boolean(state.profileStale) || compacted;
+    const profiledPeers = new Set(compacted ? [] : state.profiledPeers || []);
+    const profiles = async () => {
+      const blocks = [];
+      if (profileStale || (firstPrompt && !profileInjected)) {
+        const profile = await profileBlock(ctx);
+        if (profile) {
+          blocks.push(profile);
+          profileInjected = true;
+          profileStale = false;
+        }
       }
-    }
-
-    if (state.archivePending) {
-      const max = Number(ctx.cfg.sessionStartMaxBytes) || 0;
-      const archive = await archiveBlock(ctx, Math.floor(max / 2), true).catch(() => "");
-      if (archive) parts.push(contextBlock("session-start", archive));
-    }
-
-    let recallBlock = state.promptHash === promptHash ? state.recallBlock : "";
-    if (!recallBlock) {
-      const recall = await recallDetailsForPrompt(ctx.fetchJSON, ctx.cfg, prompt, ctx.cwd, ctx.log, {
+      if (counterpart && peerId && !profiledPeers.has(peerId)) {
+        const profile = await profileBlock(ctx, { peerOnly: true, userOnly: false });
+        if (profile) {
+          blocks.push(profile);
+          profiledPeers.add(peerId);
+        }
+      }
+      return blocks;
+    };
+    const recall = async () => {
+      if (state.promptHash === promptHash && state.recallBlock) return state.recallBlock;
+      const details = await recallDetailsForPrompt(ctx.fetchJSON, ctx.cfg, prompt, ctx.cwd, ctx.log, {
         sessionId: ctx.sessionId,
+        peer: ctx.peer,
+        strictPeerScope: counterpart || host.facts?.strictPeerScope,
         runCompressor: await host.compress?.(ctx.cfg, ctx.log, ctx),
       }).catch((error) => {
         logError("recall", error);
         return { block: "", stage: "error" };
       });
-      recallBlock = recall.block || null;
-      ctx.outcome.recall = { ...recall, block: undefined, latencyMs: Date.now() - now };
-    }
+      ctx.outcome.recall = { ...details, block: undefined, latencyMs: Date.now() - now };
+      return details.block || null;
+    };
+    const [profileBlocks, archive, recallBlock] = await Promise.all([
+      profiles(),
+      state.archivePending
+        ? archiveBlock(ctx, Math.floor((Number(ctx.cfg.sessionStartMaxBytes) || 0) / 2), true).catch(() => "")
+        : "",
+      recall(),
+    ]);
+    parts.push(...profileBlocks);
+    if (archive) parts.push(contextBlock("session-start", archive));
     if (recallBlock) parts.push(recallBlock);
 
     const delivered = deliverPointer(ctx, state);
@@ -75,13 +93,14 @@ export async function promptSubmit(ctx) {
       promptHash,
       promptEventId: read.eventId || "",
       promptAt: now,
+      ...(counterpart ? { promptPeer: peerId, profiledPeers: [...profiledPeers] } : {}),
       recallBlock,
       profileStale,
       archivePending: undefined,
       ...(compaction !== undefined ? { profileCompaction: compaction } : {}),
       ...(firstPrompt ? { profileInjected } : {}),
-    });
+    }, ctx.cfg);
     return parts.join("\n\n");
-  });
+  }, { hookStateDir: ctx.cfg.hookStateDir });
   return context ? { context } : {};
 }

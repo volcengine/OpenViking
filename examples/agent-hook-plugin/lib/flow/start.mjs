@@ -23,15 +23,17 @@ export const contextBlock = (source, body) => (
   body ? `<openviking-context source="${source}">\n${body}\n</openviking-context>` : ""
 );
 
-async function profile(ctx, cfg = ctx.cfg) {
-  return buildAgentProfile(ctx.fetchJSON, cfg, ctx.cwd).catch((error) => {
+async function profile(ctx, cfg = ctx.cfg, options = {}) {
+  return buildAgentProfile(ctx.fetchJSON, cfg, ctx.cwd, {
+    peer: ctx.peer, userOnly: ctx.host.facts?.peer === "counterpart", ...options,
+  }).catch((error) => {
     ctx.logError("profile", error);
     return null;
   });
 }
 
-export async function profileBlock(ctx) {
-  return contextBlock("session-start", await profile(ctx));
+export async function profileBlock(ctx, options = {}) {
+  return contextBlock("session-start", await profile(ctx, ctx.cfg, options));
 }
 
 /**
@@ -73,7 +75,7 @@ async function opening(ctx, pointer, sentHash) {
 export async function sessionStart(ctx) {
   const { host, log, logError } = ctx;
   const context = await withAgentHookLock(host.id, ctx.stateKey, async () => {
-    const state = await readHookState(host.id, ctx.stateKey);
+    const state = await readHookState(host.id, ctx.stateKey, ctx.cfg);
     const now = Date.now();
     const reaches = reachesModel(ctx);
     const delivered = reaches ? deliverPointer(ctx, state) : { pointer: "", state: deferContext(ctx, state) };
@@ -81,23 +83,36 @@ export async function sessionStart(ctx) {
     // A resume and the compaction it runs can start within the window. A start
     // that answers a compaction is the only profile after it, so it never skips.
     const answersCompaction = reaches && contextEvent(ctx) === "compact";
-    if (now - Number(state.lastSessionStartAt || 0) < DUPLICATE_START_MS && !answersCompaction) {
-      if (next !== state) await writeHookState(host.id, ctx.stateKey, next);
+    if (now - Number(state.lastSessionStartAt || 0) < DUPLICATE_START_MS && !answersCompaction && reaches) {
+      if (next !== state) await writeHookState(host.id, ctx.stateKey, next, ctx.cfg);
       return delivered.pointer;
     }
-    next = { ...next, lastSessionStartAt: now };
-    await writeHookState(host.id, ctx.stateKey, next);
+    next = { ...next, lastSessionStartAt: now,
+      ...(answersCompaction && host.facts?.peer === "counterpart" ? { profiledPeers: [] } : {}),
+    };
+    await writeHookState(host.id, ctx.stateKey, next, ctx.cfg);
     // Replay is a write, so it stays behind the capture switch; the queue waits on disk.
     if (isCaptureEnabled(ctx.cfg)) {
-      await replayAgentPending(ctx.fetchJSON, log, { limit: host.facts?.replayLimit })
+      await replayAgentPending(ctx.fetchJSON, log, { limit: host.facts?.replayLimit, pendingDir: ctx.cfg.pendingDir })
         .catch((error) => logError("pending", error));
     }
     if (!reaches) return "";
     const opened = await opening(ctx, delivered.pointer, next.profileHash);
     if (opened.profileHash !== next.profileHash || next.archivePending) {
-      await writeHookState(host.id, ctx.stateKey, { ...next, profileHash: opened.profileHash, archivePending: undefined });
+      await writeHookState(host.id, ctx.stateKey, { ...next, profileHash: opened.profileHash, archivePending: undefined }, ctx.cfg);
     }
     return [opened.block, delivered.pointer].filter(Boolean).join("\n\n");
-  });
+  }, { hookStateDir: ctx.cfg.hookStateDir });
+  return context ? { context } : {};
+}
+
+/** Persist the context reset even when a host reports only the after-compaction event. */
+export async function sessionCompacted(ctx) {
+  const context = await withAgentHookLock(ctx.host.id, ctx.stateKey, async () => {
+    const state = await readHookState(ctx.host.id, ctx.stateKey, ctx.cfg);
+    const delivered = deliverPointer(ctx, deferContext(ctx, state));
+    await writeHookState(ctx.host.id, ctx.stateKey, delivered.state, ctx.cfg);
+    return delivered.pointer;
+  }, { hookStateDir: ctx.cfg.hookStateDir });
   return context ? { context } : {};
 }

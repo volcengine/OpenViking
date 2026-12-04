@@ -22,6 +22,7 @@ def setup_state(external_provider, monkeypatch, *, route="local", line_ending=b"
     import hermes_cli.memory_setup as setup
 
     home, provider, module, _ = external_provider("setup-profile")
+    monkeypatch.setattr(module._setup, "_ensure_node", lambda: True)
     config = {
         "group_sessions_per_user": True,
         "thread_sessions_per_user": False,
@@ -105,6 +106,10 @@ def test_setup_persists_preset_and_real_gateway_session_boundaries(
     assert (other_home / "config.yaml").read_bytes() == other_before
     saved = yaml.safe_load((home / "config.yaml").read_text())
     settings = saved["memory"]["openviking"]
+    entry = saved["mcp_servers"]["openviking"]
+    assert entry["url"] == "http://127.0.0.1:1933/mcp"
+    assert "X-API-Key" not in entry["headers"]
+    assert "Authorization" not in entry["headers"]
     assert settings["recall_scope"] == ("peer" if profile == "personal" else "shared")
     assert settings["recall_limit"] == 9
     assert settings["use_ovcli_config"] == (route != "local")
@@ -302,12 +307,16 @@ def test_managed_provider_setup_saves_only_the_selected_connection(
         assert settings["ovcli_config_path"] == str(path)
         assert "OPENVIKING_API_KEY=" not in (home / ".env").read_text()
         assert "OPENVIKING_API_KEY" not in os.environ
+        assert "openviking" not in saved.get("mcp_servers", {})
     else:
         env_text = (home / ".env").read_text()
         assert f"OPENVIKING_ENDPOINT={endpoint}" in env_text
         assert "OPENVIKING_API_KEY=new-key" in env_text
         assert os.environ["OPENVIKING_API_KEY"] == "new-key"
         assert not settings["use_ovcli_config"]
+        assert saved["mcp_servers"]["openviking"]["url"] == endpoint + "/mcp"
+        assert saved["mcp_servers"]["openviking"]["headers"]["X-API-Key"] == "${OPENVIKING_API_KEY}"
+        assert "new-key" not in json.dumps(saved)
     assert "old-key" not in (home / ".env").read_text()
 
 

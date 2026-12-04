@@ -2,7 +2,7 @@
 
 This document records the install/package contract that the OpenViking OpenClaw plugin must keep stable.
 
-It intentionally documents the current package contract instead of the unpublished TOS shell-script flow from #2613. Current main does not contain those TOS publishing scripts, so the safe contract is the npm/openclaw package shape that is actually built and installed by this repository.
+This contract covers npm/ClawHub packages and the source manifest consumed by the backup installer.
 
 ## Required Package Entries
 
@@ -53,9 +53,11 @@ Required entries should include core runtime modules such as:
 - `index.ts`
 - `config.ts`
 - `context-engine.ts`
-- `client.ts`
-- `auto-recall.ts`
-- `recall-trace.ts`
+- `host.mjs`
+- `decode.mjs`
+- `flow-runtime.ts`
+- `mcp-connection.ts`
+- `shared/` (the committed transitive shared-flow modules)
 - `commands/setup.ts`
 - `package.json`
 - `openclaw.plugin.json`
@@ -83,6 +85,10 @@ The package contract test should verify:
 - runtime dependencies and overrides are present,
 - both release packaging paths strip `devDependencies` before `npm pack`.
 
-## Out Of Scope
+## Version and MCP contract
 
-The #2613 branch also contained draft TOS publishing/install notes. Those notes depend on release scripts and object-storage upload flow that are not present in current main. They should be added only with the corresponding scripts and CI/release process, not as standalone documentation.
+The package engine and OpenClaw compatibility metadata, install manifest, and generated release metadata must agree on the minimum OpenClaw version, 2026.8.1.
+
+The plugin manifest declares `mcpServers.openviking`; the runtime resolver supplies its URL and headers per requester. Do not embed credentials in that declaration. `contracts.tools` is empty because tool names and schemas are obtained from the server. Retired configuration keys remain in the config schema for upgrade compatibility.
+
+The build must copy `host.mjs`, `decode.mjs`, and their shared imports into the runtime package alongside compiled `flow-runtime.js`. Merely compiling TypeScript does not copy `.mjs` files. Keep generated `shared/` sources committed for source-ref installs.

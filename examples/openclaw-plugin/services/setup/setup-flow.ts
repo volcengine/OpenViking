@@ -45,8 +45,7 @@ export type SetupResult = {
     accountId?: string;
     userId?: string;
     headers?: OpenVikingRequestHeaders;
-    recallTargetTypes?: string[];
-  };
+    };
   health?: HealthResult;
   keyProbe?: ApiKeyProbeResult;
   slot: SlotActivationResult;
@@ -77,7 +76,6 @@ export type SetupParams = {
   peerPrefix?: string;
   accountId?: string;
   userId?: string;
-  recallTargetTypes?: string[];
   allowOffline?: boolean;
   forceSlot?: boolean;
 };
@@ -175,8 +173,7 @@ export function buildInteractiveRemotePluginConfig({
   };
   if (apiKey) pluginCfg.apiKey = apiKey;
   else delete pluginCfg.apiKey;
-  if (peerRole) pluginCfg.peer_role = peerRole;
-  else delete pluginCfg.peer_role;
+  pluginCfg.peer_role = peerRole === "person" ? "sender" : peerRole || "sender";
   if (peerPrefix) pluginCfg.peer_prefix = peerPrefix;
   else delete pluginCfg.peer_prefix;
   if (accountId) pluginCfg.accountId = accountId;
@@ -202,7 +199,7 @@ export function createOpenVikingSetupService({
   return {
     async setupNonInteractive(configPath: string, params: SetupParams): Promise<SetupResult> {
       try {
-        const { baseUrl, apiKey, peerRole, peerPrefix, accountId, userId, recallTargetTypes, allowOffline, forceSlot } = params;
+        const { baseUrl, apiKey, peerRole, peerPrefix, accountId, userId, allowOffline, forceSlot } = params;
         const headers = nonEmptyOpenVikingRequestHeaders(params.headers);
 
         const health = await callHealthProbe(checkServiceHealth, baseUrl, apiKey, headers);
@@ -242,11 +239,10 @@ export function createOpenVikingSetupService({
         const pluginCfg: Record<string, unknown> = { mode: "remote", baseUrl };
         if (apiKey) pluginCfg.apiKey = apiKey;
         if (headers && Object.keys(headers).length > 0) pluginCfg.headers = headers;
-        if (peerRole) pluginCfg.peer_role = peerRole;
+        pluginCfg.peer_role = peerRole === "person" ? "sender" : peerRole || "sender";
         if (peerPrefix) pluginCfg.peer_prefix = peerPrefix;
         if (accountId) pluginCfg.accountId = accountId;
         if (userId) pluginCfg.userId = userId;
-        if (recallTargetTypes && recallTargetTypes.length > 0) pluginCfg.recallTargetTypes = recallTargetTypes;
 
         writeOpenVikingConfig(configPath, pluginCfg, io);
         const slot = activateContextEngineSlot(configPath, !!forceSlot, io);
@@ -256,11 +252,10 @@ export function createOpenVikingSetupService({
           baseUrl,
           ...(apiKey ? { apiKey: maskKey(apiKey) } : {}),
           ...(headers && Object.keys(headers).length > 0 ? { headers } : {}),
-          ...(peerRole ? { peer_role: peerRole } : {}),
+          peer_role: pluginCfg.peer_role as SetupPeerRole,
           ...(peerPrefix ? { peer_prefix: peerPrefix } : {}),
           ...(accountId ? { accountId } : {}),
           ...(userId ? { userId } : {}),
-          ...(recallTargetTypes && recallTargetTypes.length > 0 ? { recallTargetTypes } : {}),
         };
 
         if (!slot.activated && slot.previousOwner) {

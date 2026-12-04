@@ -24,6 +24,10 @@ export type Stage =
   | "toolResult";
 
 export interface HostFacts {
+  /** Workspace peer by default; counterpart uses only EventRead.peer and Turn.peer. */
+  peer?: "workspace" | "counterpart";
+  /** Actor-scoped recall must not fall back to an unscoped request; implicit for counterpart. */
+  strictPeerScope?: boolean;
   /** Where the profile is injected. Default "start"; "firstPrompt" where only a prompt's answer reaches the model. */
   profileAt?: "start" | "firstPrompt";
   /** The host's compaction drops the profile the session started with. */
@@ -57,8 +61,12 @@ export interface EventRead {
    * its own, and not at all with `skipSubagentSessions`.
    */
   child?: string;
-  /** The session's directory; the payload's usual spellings are tried when absent. */
-  cwd?: string;
+  /** The session directory; null skips process.cwd(), workspace settings and workspace peers. */
+  cwd?: string | null;
+  /** Counterpart actor for reads; absent means no peer, with no configured fallback. */
+  peer?: string;
+  /** Cancel outstanding requests and prevent later requests from this event. */
+  signal?: AbortSignal;
   /** Leave this event alone, with the reason to log. */
   skip?: string;
   /** The user's prompt, cleaned of host markup. */
@@ -81,6 +89,8 @@ export interface EventRead {
 
 export interface Turn {
   role: string;
+  /** Counterpart sender, written to this message alone as peer_id. */
+  peer?: string;
   /** The turn's text. */
   content: string;
   /** The host's id for the turn, sent as `turn_id`. */
@@ -129,6 +139,8 @@ export interface Output {
 
 /** What an event did, as `observe` is told. */
 export interface Outcome {
+  /** Capture did not run; callers may retry. An absent capture and error means nothing to send. */
+  error?: "lock_timeout" | "transcript_missing" | "transcript_unreadable";
   /** The event was left alone: "disabled", "unconfigured", "bypass", "subagent", or the host's own reason. */
   skip?: string;
   /** The context the event answered with. */
@@ -164,6 +176,8 @@ export interface Host {
   events: Record<string, Stage>;
   /** Milliseconds every request of one event shares. */
   budgets?: Record<string, number>;
+  /** Minimum time left to start a request; default 1000 ms. */
+  minRequestMs?: number;
   /** Write events may answer first and do their work in a detached process. */
   canDetach?: boolean;
   /** Write events that must finish inside the hook all the same. */
