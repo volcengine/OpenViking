@@ -935,7 +935,7 @@ class _SingleAccountBackend:
     @_backend_operation
     async def fetch_by_uri(self, uri: str) -> Optional[Dict[str, Any]]:
         try:
-            records = await self.query(
+            records = await self.filter(
                 filter={"op": "must", "field": "uri", "conds": [uri]},
                 limit=2,
                 output_fields=FETCH_BY_URI_OUTPUT_FIELDS,
@@ -1044,6 +1044,8 @@ class _SingleAccountBackend:
         order_by: Optional[str] = None,
         order_desc: bool = False,
     ) -> List[Dict[str, Any]]:
+        if order_by is None:
+            order_by = "id" if self._mode in {"opengauss", "pgvector"} else "updated_at"
         return await self.query(
             filter=filter,
             limit=limit,
@@ -1804,14 +1806,14 @@ class VikingVectorIndexBackend:
         *,
         ctx: RequestContext,
     ) -> List[Dict[str, Any]]:
-        return await self.query(
+        backend = await self._get_backend_for_context(ctx)
+        return await backend.filter(
             filter=filter,
             limit=limit,
             offset=offset,
             output_fields=output_fields,
             order_by=order_by,
             order_desc=order_desc,
-            ctx=ctx,
         )
 
     async def remove_by_uri(self, uri: str, *, ctx: RequestContext) -> int:

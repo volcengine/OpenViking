@@ -9,7 +9,7 @@ import time
 import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Sequence, Union
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.core.context import ContextLevel
@@ -40,7 +40,7 @@ from openviking.storage.abstract_overview import (
     ABSTRACT_OVERVIEW_FILENAMES,
     rewrite_abstract_overview_for_transfer,
 )
-from openviking.storage.acl import AclAction, is_acl_uri
+from openviking.storage.acl import AclAction, AclLevel, is_acl_uri
 from openviking.storage.expr import And, Eq, PathScope, RawDSL
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
@@ -1184,6 +1184,8 @@ class _OpsMixin:
         skip_count: bool = False,
         include_lock_status: bool = False,
         include_vector_fields: bool = True,
+        *,
+        permission: Optional[AclLevel] = None,
     ) -> Dict[str, Any]:
         """
         File/directory information.
@@ -1222,7 +1224,8 @@ class _OpsMixin:
         uri = await self.resolve_uri(uri, real_ctx)
         ctx = self.authorize_read(real_ctx, [uri])
         real_ctx = ctx
-        permission = await self._ensure_traversable(uri, ctx)
+        if permission is None:
+            permission = await self._ensure_traversable(uri, ctx)
         path = self._uri_to_path(uri, ctx=ctx)
         try:
             result = await self._async_agfs.stat(path)
@@ -1287,14 +1290,24 @@ class _OpsMixin:
         return await self._agfs_path_exists(self._uri_to_path(uri, ctx=ctx))
 
     async def _validate_glob_scope(
-        self, uri: str, ctx: Optional[RequestContext]
-    ) -> tuple[RequestContext, str]:
-        ctx = self.authorize_read(self._ctx_or_default(ctx), [uri])
-        await self._ensure_traversable(uri, ctx)
-        path = self._uri_to_path(uri, ctx=ctx)
-        if not await self._agfs_path_exists(path):
-            raise NotFoundError(uri, "directory")
-        return ctx, path
+        self, target: str | Sequence[str], ctx: Optional[RequestContext]
+    ) -> tuple[RequestContext, Any]:
+        single = isinstance(target, str)
+        uris = [target] if single else list(dict.fromkeys(target))
+        ctx = self.authorize_read(self._ctx_or_default(ctx), uris)
+        await self._ensure_traversable(uris, ctx)
+        paths = [self._uri_to_path(u, ctx=ctx) for u in uris]
+        exists_list = (
+            [await self._agfs_path_exists(paths[0])]
+            if single
+            else await asyncio.gather(*(self._agfs_path_exists(p) for p in paths))
+        )
+        for u, exists in zip(uris, exists_list, strict=True):
+            if not exists:
+                raise NotFoundError(u, "directory")
+        if single:
+            return ctx, paths[0]
+        return ctx, dict(zip(uris, paths, strict=True))
 
     async def glob(
         self,
@@ -1305,6 +1318,8 @@ class _OpsMixin:
         extra_fields: Optional[List[str]] = None,
         tag_filter: Optional[Dict[str, Any]] = None,
         force_fs: bool = False,
+        *,
+        validated_path: Optional[str] = None,
     ) -> Dict:
         """File pattern matching, supports **/*.md recursive.
 
@@ -1314,7 +1329,11 @@ class _OpsMixin:
         (with name/uri/size/mode/mtime/isDir populated from stat) for CLI table rendering.
         """
         _ensure_non_empty_search_query(pattern)
-        ctx, path = await self._validate_glob_scope(uri, ctx)
+        if validated_path is not None:
+            ctx = self._ctx_or_default(ctx)
+            path = validated_path
+        else:
+            ctx, path = await self._validate_glob_scope(uri, ctx)
         return_entries = extra_fields is not None
         aug_fields = list(extra_fields) if extra_fields else []
 
@@ -1370,15 +1389,25 @@ class _OpsMixin:
                 match_uri = _glob_match_uri(entry_uri, entry.get("is_dir"))
                 page_matches.append((entry_uri, match_uri, entry))
 
-            access = await self._can_access_many(
+            permissions = await self._permissions_many(
                 [entry_uri for entry_uri, _, _ in page_matches], ctx
             )
-            for entry_uri, match_uri, entry in page_matches:
-                if not access.get(entry_uri, False):
-                    continue
-                if return_entries:
+            allowed_page = [
+                (entry_uri, match_uri, entry, permissions[entry_uri])
+                for entry_uri, match_uri, entry in page_matches
+                if permissions.get(entry_uri) is not None
+            ]
+            if fs_node_limit is not None and fs_node_limit > 0:
+                allowed_page = allowed_page[: max(0, fs_node_limit - len(matches))]
+            if return_entries and allowed_page:
+
+                async def _stat_entry(
+                    entry_uri: str, entry: Dict[str, Any], permission: AclLevel
+                ) -> Dict[str, Any]:
                     try:
-                        entry_stat = await self.stat(entry_uri, ctx=ctx, skip_count=True)
+                        entry_stat = await self.stat(
+                            entry_uri, ctx=ctx, skip_count=True, permission=permission
+                        )
                     except NotFoundError:
                         name = entry.get("name") or entry["path"].rsplit("/", 1)[-1]
                         entry_stat = {
@@ -1387,18 +1416,18 @@ class _OpsMixin:
                             "isDir": bool(entry.get("is_dir", False)),
                         }
                     entry_stat.setdefault("uri", entry_uri)
-                    matches.append(entry_stat)
-                else:
-                    matches.append(match_uri)
-                if (
-                    fs_node_limit is not None
-                    and fs_node_limit > 0
-                    and len(matches) >= fs_node_limit
-                ):
-                    if return_entries:
-                        await self._augment_entries_extra_fields(matches, aug_fields, ctx=ctx)
-                    return {"matches": matches, "count": len(matches)}
+                    return entry_stat
 
+                matches.extend(
+                    await asyncio.gather(
+                        *(
+                            _stat_entry(entry_uri, entry, permission)
+                            for entry_uri, _, entry, permission in allowed_page
+                        )
+                    )
+                )
+            else:
+                matches.extend(match_uri for _, match_uri, _, _ in allowed_page)
             if fs_node_limit is not None and fs_node_limit > 0 and len(matches) >= fs_node_limit:
                 if return_entries:
                     await self._augment_entries_extra_fields(matches, aug_fields, ctx=ctx)
@@ -1474,11 +1503,17 @@ class _OpsMixin:
             ctx=ctx,
         )
         entries.sort(key=lambda entry: _rel_path_sort_key(str(entry.get("uri", "")), uri))
-        access = await self._can_access_many(
-            [entry["uri"] for entry in entries],
-            ctx,
-        )
-        entries = [entry for entry in entries if access.get(entry["uri"], False)]
+        # search_by_random already enforced _tenant_filter (including acl_filter);
+        # only delegated data_access requires exact in-memory checks on non-ACL URIs.
+        if ctx.data_access is not None:
+            non_acl_uris = [
+                entry["uri"]
+                for entry in entries
+                if not (entry["uri"].startswith("viking://") and is_acl_uri(entry["uri"]))
+            ]
+            if non_acl_uris:
+                access = await self._can_access_many(non_acl_uris, ctx)
+                entries = [entry for entry in entries if access.get(entry["uri"], True)]
         if node_limit is not None and node_limit > 0:
             entries = entries[:node_limit]
 
@@ -1672,21 +1707,31 @@ class _OpsMixin:
         for entry in entries:
             entry.pop("level", None)
             entry.pop("_score", None)
+        missing = [
+            entry
+            for entry in entries
+            if not all(field in entry for field in required_fields) and entry.get("uri")
+        ]
+        if missing:
+            permissions = await self._permissions_many([entry["uri"] for entry in missing], ctx)
+
+            async def _stat_missing(entry: Dict[str, Any]) -> None:
+                entry_uri = entry["uri"]
+                try:
+                    stat = await self.stat(
+                        entry_uri,
+                        ctx=ctx,
+                        skip_count=True,
+                        permission=permissions.get(entry_uri),
+                    )
+                except Exception:
+                    return
+                stat.update({k: v for k, v in entry.items() if v is not None})
+                entry.clear()
+                entry.update(stat)
+
+            await asyncio.gather(*(_stat_missing(entry) for entry in missing))
         for entry in entries:
-            if all(field in entry for field in required_fields):
-                if entry.get("isDir"):
-                    entry.pop("id", None)
-                continue
-            entry_uri = entry.get("uri")
-            if not entry_uri:
-                continue
-            try:
-                stat = await self.stat(entry_uri, ctx=ctx, skip_count=True)
-            except Exception:
-                continue
-            stat.update({k: v for k, v in entry.items() if v is not None})
-            entry.clear()
-            entry.update(stat)
             if entry.get("isDir"):
                 entry.pop("id", None)
         if extra_fields:

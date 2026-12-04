@@ -77,9 +77,14 @@ class _RecordingAdapter:
 
     def __init__(self):
         self.filter = None
+        self.query_kwargs = None
 
     def search_by_random(self, *, filter, **kwargs):
         self.filter = filter
+        return []
+
+    def query(self, **kwargs):
+        self.query_kwargs = kwargs
         return []
 
 
@@ -666,3 +671,12 @@ async def test_search_by_random_reuses_account_filter_for_raw_dsl():
     await backend.search_by_random(filter=raw_filter)
 
     assert adapter.filter == And([Eq("account_id", "acct"), RawDSL(raw_filter)])
+
+    await backend.filter(filter=raw_filter)
+    assert adapter.query_kwargs["order_by"] == "updated_at"
+
+    og_adapter = _RecordingAdapter()
+    og_adapter.mode = "opengauss"
+    og_backend = _SingleAccountBackend(VectorDBBackendConfig(), "acct", og_adapter)
+    await og_backend.filter(filter=raw_filter)
+    assert og_adapter.query_kwargs["order_by"] == "id"

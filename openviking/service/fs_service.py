@@ -262,13 +262,22 @@ class FSService:
                 )
             )
             if uris:
-                records = await VikingDBManagerProxy(self._vikingdb, ctx).filter(
-                    filter=And(
-                        [Or([Eq("uri", item_uri) for item_uri in uris]), In("level", [0, 1, 2])]
-                    ),
-                    limit=max(len(uris) * 3, 1),
-                    output_fields=["uri", "level", "search_tags"],
-                )
+                proxy = VikingDBManagerProxy(self._vikingdb, ctx)
+                records: List[Dict[str, Any]] = []
+                for offset in range(0, len(uris), 100):
+                    chunk = uris[offset : offset + 100]
+                    records.extend(
+                        await proxy.filter(
+                            filter=And(
+                                [
+                                    Or([Eq("uri", item_uri) for item_uri in chunk]),
+                                    In("level", [0, 1, 2]),
+                                ]
+                            ),
+                            limit=max(len(chunk) * 3, 1),
+                            output_fields=["uri", "level", "search_tags"],
+                        )
+                    )
                 records_by_uri: Dict[str, List[Dict[str, Any]]] = {}
                 for record in records:
                     records_by_uri.setdefault(str(record.get("uri") or ""), []).append(record)
@@ -1610,11 +1619,12 @@ class FSService:
         ctx: RequestContext,
         run_for_scope: Callable[[str, RequestContext, bool], Awaitable[Dict]],
         *,
-        validate_scope: Callable[[str, RequestContext], Awaitable[object]],
+        validate_scope: Callable[[str | Sequence[str], RequestContext], Awaitable[object]],
         match_key: Callable[[Any], Hashable],
         node_limit: int | None,
         uses_tags: bool,
         unsupported_fields: set[str] | None = None,
+        prevalidated: bool = False,
     ) -> tuple[list[Dict], list[Any], bool]:
         viking_fs = self._ensure_initialized()
         scopes = list(dict.fromkeys([uri] if isinstance(uri, str) else uri))
@@ -1627,6 +1637,7 @@ class FSService:
         results = []
         matches_by_key = {}
         skipped_scopes = False
+        remaining_to_validate: list[str] = []
         for scope in scopes:
             try:
                 file_only = (
@@ -1643,7 +1654,8 @@ class FSService:
                             + ", ".join(sorted(unsupported_fields))
                         )
                 if limit is not None and len(matches_by_key) >= limit:
-                    await validate_scope(scope, ctx)
+                    if not prevalidated:
+                        remaining_to_validate.append(scope)
                     skipped_scopes = True
                     continue
                 result = await run_for_scope(scope, ctx, file_only)
@@ -1657,6 +1669,15 @@ class FSService:
             results.append(result)
             for match in result["matches"]:
                 matches_by_key.setdefault(match_key(match), match)
+
+        if remaining_to_validate:
+            try:
+                await validate_scope(remaining_to_validate, ctx)
+            except Exception as exc:
+                mapped = map_exception(exc, resource=remaining_to_validate[0], resource_type="file")
+                if mapped is None or mapped is exc:
+                    raise
+                raise mapped from exc
 
         matches = list(matches_by_key.values())
         if limit is not None and len(matches) > limit:
@@ -1696,22 +1717,47 @@ class FSService:
             "after_context": after_context,
         }
 
-        async def grep_scope(scope: str, scope_ctx: RequestContext, file_only: bool) -> Dict:
-            scope_kwargs = dict(kwargs, ctx=scope_ctx, force_fs=file_only)
-            if _may_include_memory_content(scope):
-                scope_kwargs["content_transform"] = _visible_grep_content
-            result = dict(await viking_fs.grep(scope, pattern, **scope_kwargs))
+        scopes = list(dict.fromkeys([uri] if isinstance(uri, str) else uri))
+        if not scopes:
+            raise InvalidArgumentError("uri must contain at least one search scope")
+
+        # When multiple scopes share the same non-file-only handling, dispatch them
+        # together so VikingFS batches scope ACLs, BM25/tag queries, and match ACLs.
+        memory_flags = [_may_include_memory_content(scope) for scope in scopes]
+        if (
+            len(scopes) > 1
+            and all(
+                namespace_policy_for_uri(scope).processing_mode
+                is not NamespaceProcessingMode.FILE_ONLY
+                for scope in scopes
+            )
+            and len(set(memory_flags)) == 1
+        ):
+            batch_kwargs = dict(kwargs, ctx=ctx, force_fs=False)
+            if memory_flags[0]:
+                batch_kwargs["content_transform"] = _visible_grep_content
+            try:
+                result = dict(await viking_fs.grep(scopes, pattern, **batch_kwargs))
+            except Exception as exc:
+                mapped = map_exception(exc, resource=scopes[0], resource_type="file")
+                if mapped is None or mapped is exc:
+                    raise
+                raise mapped from exc
             matches = result.get("matches", [])
             if include_tags and not normalized_tags and any("tags" not in m for m in matches):
-                matches = await self._attach_and_filter_tags(
-                    matches, scope_ctx, None, include_tags=True
-                )
+                matches = await self._attach_and_filter_tags(matches, ctx, None, include_tags=True)
             result["matches"] = matches
             result["count"] = len(matches)
             return result
 
+        async def grep_scope(scope: str, scope_ctx: RequestContext, file_only: bool) -> Dict:
+            scope_kwargs = dict(kwargs, ctx=scope_ctx, force_fs=file_only)
+            if _may_include_memory_content(scope):
+                scope_kwargs["content_transform"] = _visible_grep_content
+            return dict(await viking_fs.grep(scope, pattern, **scope_kwargs))
+
         results, matches, truncated = await self._search_pattern_scopes(
-            uri,
+            scopes,
             ctx,
             grep_scope,
             validate_scope=lambda scope, scope_ctx: viking_fs._validate_grep_scope(
@@ -1721,8 +1767,13 @@ class FSService:
             node_limit=node_limit,
             uses_tags=bool(tags or include_tags),
         )
+        if include_tags and not normalized_tags and any("tags" not in m for m in matches):
+            matches = await self._attach_and_filter_tags(matches, ctx, None, include_tags=True)
         if len(results) == 1 and not truncated:
-            return results[0]
+            result = dict(results[0])
+            result["matches"] = matches
+            result["count"] = len(matches)
+            return result
 
         result = {
             "matches": matches,
@@ -1761,44 +1812,64 @@ class FSService:
 
             tag_filter = build_search_tags_filter(normalized_tags)
 
+        scopes = list(dict.fromkeys([uri] if isinstance(uri, str) else uri))
+        if not scopes:
+            raise InvalidArgumentError("uri must contain at least one search scope")
+
+        validated_paths: Dict[str, str] = {}
+        prevalidated = False
+        if len(scopes) > 1 and all(
+            namespace_policy_for_uri(scope).processing_mode is not NamespaceProcessingMode.FILE_ONLY
+            for scope in scopes
+        ):
+            try:
+                ctx, validated_paths = await viking_fs._validate_glob_scope(scopes, ctx)
+                prevalidated = True
+            except Exception as exc:
+                mapped = map_exception(exc, resource=scopes[0], resource_type="file")
+                if mapped is None or mapped is exc:
+                    raise
+                raise mapped from exc
+
         async def glob_scope(scope: str, scope_ctx: RequestContext, file_only: bool) -> Dict:
-            result = dict(
-                await viking_fs.glob(
-                    pattern,
-                    uri=scope,
-                    node_limit=node_limit,
-                    ctx=scope_ctx,
-                    extra_fields=extra_fields
-                    if extra_fields is not None
-                    else ([] if project_tags else None),
-                    tag_filter=tag_filter,
-                    force_fs=file_only,
-                )
-            )
-            if project_tags:
-                matches = await self._attach_and_filter_tags(
-                    result.get("matches", []), scope_ctx, normalized_tags, include_tags=True
-                )
-                if node_limit is not None and node_limit > 0:
-                    matches = matches[:node_limit]
-                result["matches"] = matches
-                result["count"] = len(matches)
-            return result
+            glob_kwargs: Dict[str, Any] = {
+                "uri": scope,
+                "node_limit": node_limit,
+                "ctx": scope_ctx,
+                "extra_fields": extra_fields
+                if extra_fields is not None
+                else ([] if project_tags else None),
+                "tag_filter": tag_filter,
+                "force_fs": file_only,
+            }
+            if scope in validated_paths:
+                glob_kwargs["validated_path"] = validated_paths[scope]
+            return dict(await viking_fs.glob(pattern, **glob_kwargs))
 
         results, matches, truncated = await self._search_pattern_scopes(
-            uri,
+            scopes,
             ctx,
             glob_scope,
             validate_scope=lambda scope, scope_ctx: viking_fs._validate_glob_scope(
                 scope, scope_ctx
             ),
             match_key=lambda match: match if isinstance(match, str) else match["uri"],
-            node_limit=node_limit,
+            node_limit=None if normalized_tags else node_limit,
             uses_tags=bool(tags or include_tags),
             unsupported_fields=unsupported_fields,
+            prevalidated=prevalidated,
         )
+        if project_tags:
+            matches = await self._attach_and_filter_tags(
+                matches, ctx, normalized_tags, include_tags=True
+            )
+            if node_limit is not None and node_limit > 0:
+                matches = matches[:node_limit]
         if len(results) == 1 and not truncated:
-            return results[0]
+            result = dict(results[0])
+            result["matches"] = matches
+            result["count"] = len(matches)
+            return result
 
         return {"matches": matches, "count": len(matches)}
 

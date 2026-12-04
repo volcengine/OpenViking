@@ -141,7 +141,7 @@ async def test_grep_fallback_finds_last_file_at_directory_page_boundaries(
     stat = AsyncMock(return_value={"isDir": True})
     monkeypatch.setattr(viking_fs, "stat", stat)
     monkeypatch.setattr(viking_fs, "ls", fake_ls)
-    monkeypatch.setattr(viking_fs, "read", fake_read)
+    monkeypatch.setattr(viking_fs, "_read_bytes", fake_read)
 
     result = await viking_fs._grep_encrypted(root, pattern="needle", level_limit=1)
 
@@ -301,7 +301,7 @@ async def test_opengauss_auto_grep_only_matches_bm25_candidates(monkeypatch):
         grep_config=GrepConfig(switch_to_remote_threshold=0),
     )
     monkeypatch.setattr(fs, "stat", _fake_stat)
-    monkeypatch.setattr(fs, "read", AsyncMock(return_value=b"needle\nother"))
+    monkeypatch.setattr(fs, "_read_bytes", AsyncMock(return_value=b"needle\nother"))
     monkeypatch.setattr(
         fs, "_grep_fs", AsyncMock(side_effect=AssertionError("successful recall must not scan FS"))
     )
@@ -316,14 +316,14 @@ async def test_opengauss_auto_grep_only_matches_bm25_candidates(monkeypatch):
     }
 
     store.search_by_keywords.return_value = []
-    fs.read.reset_mock()
+    fs._read_bytes.reset_mock()
     assert await fs.grep("viking://resources", "needle", ctx=ctx, node_limit=2) == {
         "matches": [],
         "count": 0,
         "match_count": 0,
         "files_scanned": 0,
     }
-    fs.read.assert_not_awaited()
+    fs._read_bytes.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -513,7 +513,7 @@ async def test_grep_vikingdb_preserves_candidate_limit_without_matches(
         results=[{"uri": f"viking://resources/{index}.md"} for index in range(remote_count)]
     )
     monkeypatch.setattr(fs, "_get_vector_store", lambda: vector_store)
-    monkeypatch.setattr(fs, "read", AsyncMock(return_value=b"no regex match"))
+    monkeypatch.setattr(fs, "_read_bytes", AsyncMock(return_value=b"no regex match"))
 
     result = await fs._grep_vikingdb_then_fs(
         uri="viking://resources",
@@ -704,11 +704,17 @@ async def test_remote_grep_requests_scoped_candidates_and_checks_actual_file_con
     )
     monkeypatch.setattr(fs, "stat", _fake_stat)
 
-    async def read(uri, ctx=None):
+    async def read_bytes(uri, ctx=None):
         assert uri != archived
         return {false_match: b"no match", match: b"heading\nneedle"}[uri]
 
-    monkeypatch.setattr(fs, "read", read)
+    ensure_access_calls: list[str] = []
+
+    async def record_ensure_access(uri, ctx=None, **_kwargs):
+        ensure_access_calls.append(uri)
+
+    monkeypatch.setattr(fs, "_read_bytes", read_bytes)
+    monkeypatch.setattr(fs, "_ensure_access", record_ensure_access)
     ctx = RequestContext(user=UserIdentifier("account", "user"), role=Role.USER)
     result = await fs.grep(
         root,
@@ -739,6 +745,7 @@ async def test_remote_grep_requests_scoped_candidates_and_checks_actual_file_con
         {"uri": match, "line": 2, "content": "needle", "tags": ["env=prod"]}
     ]
     assert result["files_scanned"] == 2
+    assert ensure_access_calls == [excluded]
 
 
 @pytest.mark.asyncio
@@ -818,10 +825,7 @@ async def test_grep_allowed_uris_filters_before_node_limit(monkeypatch):
         return {"isDir": True}
 
     async def fake_ls(uri, ctx=None, **kwargs):
-        return [
-            {"name": "untagged.md", "isDir": False},
-            {"name": "tagged.md", "isDir": False},
-        ]
+        raise AssertionError("allowed_uris should skip directory traversal")
 
     def fake_agfs_read(path, offset=0, size=-1):
         return b"match"
@@ -898,8 +902,8 @@ async def test_grep_applies_content_transform_before_matching(monkeypatch):
 @pytest.mark.asyncio
 async def test_grep_in_files_generates_context_from_single_read(monkeypatch):
     fs = VikingFS(agfs=_DummyAgfs())
-    read = AsyncMock(return_value=b"first\nbefore\nmatch\nafter\nlast")
-    monkeypatch.setattr(fs, "read", read)
+    read_bytes = AsyncMock(return_value=b"first\nbefore\nmatch\nafter\nlast")
+    monkeypatch.setattr(fs, "_read_bytes", read_bytes)
 
     result = await fs._grep_in_files(
         ["viking://resources/a.md"],
@@ -923,7 +927,8 @@ async def test_grep_in_files_generates_context_from_single_read(monkeypatch):
             "after_context": [{"line": 4, "content": "after"}],
         }
     ]
-    read.assert_awaited_once_with("viking://resources/a.md", ctx=None)
+    read_bytes.assert_awaited_once()
+    assert read_bytes.await_args.args[0] == "viking://resources/a.md"
 
 
 @pytest.mark.asyncio

@@ -625,8 +625,12 @@ async def test_grep_projects_tags_for_each_match(request_context):
     ]
     viking_fs = SimpleNamespace(grep=AsyncMock(return_value={"matches": matches, "count": 2}))
 
+    filter_calls = 0
+
     class FakeVikingDB:
         async def filter(self, **_kwargs):
+            nonlocal filter_calls
+            filter_calls += 1
             return [
                 {
                     "uri": "viking://resources/a.md",
@@ -642,9 +646,18 @@ async def test_grep_projects_tags_for_each_match(request_context):
 
     service = FSService(viking_fs=viking_fs, vikingdb=FakeVikingDB())
     result = await service.grep(
-        "viking://resources", "needle", ctx=request_context, include_tags=True
+        ["viking://resources/team-a", "viking://resources/team-b"],
+        "needle",
+        ctx=request_context,
+        include_tags=True,
     )
 
+    viking_fs.grep.assert_awaited_once()
+    assert viking_fs.grep.await_args.args[0] == [
+        "viking://resources/team-a",
+        "viking://resources/team-b",
+    ]
+    assert filter_calls == 1
     assert result["matches"] == [
         {
             "uri": "viking://resources/a.md",
