@@ -46,12 +46,13 @@ const FLAGS = ['runtime', 'model', 'effort', 'case', 'report', 'other', 'superag
 const LAYERS = ['runtime', 'rules', 'all'];
 // Where each suite's cases and catalogue are.
 const SUITES = { runtime: { dir: 'cases', catalog: 'CASES.md' }, rules: { dir: path.join('rules', 'cases'), catalog: path.join('rules', 'CASES.md') } };
-// The runtime suite's scenarios, in run order. S comes last on the main
+// The runtime suite's scenarios, in run order. S comes last on the shared
 // instance (its cases restart, kill and switch), and within it S12: a changed
 // soul starts a new session at the next restart or harness start, which S7C
-// and S10C would take for a lost one. W1 and the last two rules cases need
-// another scheduler, so each such Core boots once.
-const SCENARIOS = ['M', 'L', 'U', 'T', 'S', 'W'];
+// and S10C would take for a lost one. F runs after it because its case needs
+// an instance of its own, as do U4C, W1 and the last two rules cases: each
+// such Core boots once, in this order.
+const SCENARIOS = ['M', 'L', 'U', 'O', 'T', 'S', 'F', 'W'];
 const ID = { runtime: new RegExp(`^[${SCENARIOS.join('')}]\\d+C?$`), rules: /^P\d+$/ };
 const layerOf = (item) => item.layer;
 const isCore = (item) => item.layer === 'runtime' && item.id.endsWith('C');

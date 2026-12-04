@@ -5,9 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-// The Core's OpenViking tools (src/ov-tools.mjs, src/actions/tools.mjs).
-const CORE_OV_TOOLS = ['openviking_find', 'openviking_search', 'openviking_read', 'openviking_list', 'openviking_add_resource',
-  'openviking_remember', 'openviking_write', 'read_openviking_session_context'];
+import { CORE_OV_TOOLS } from '../support/ov-standin.mjs';
 
 // Whether the host's own harness config mentions OpenViking at all: without
 // such a plugin U4 cannot tell isolation from absence. Read-only, a yes or no,

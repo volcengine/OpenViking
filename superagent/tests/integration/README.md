@@ -21,8 +21,10 @@ A case id says what the case is: a scenario letter, a number, and a trailing
 | M | messages and the tool channel |
 | L | input during a live turn |
 | U | unattended operation and isolation |
+| O | retrieval the model starts itself |
 | T | telemetry |
 | S | session and settings |
+| F | model failure |
 | W | background workers |
 
 The product's delivery and decision rules are not part of this gate. They do

@@ -12,9 +12,9 @@ Sources are relative to `superagent/packages/daemon/` unless they start with `do
 
 A rule is in scope when its end-to-end outcome passes through the runtime. That is so when the model sees it, when a tool call carries it, or when the turn or session lifecycle decides it.
 
-**What a case id says.** A scenario letter, a number, and a trailing `C` on a core case: `M1C`, `S6C`, `T2`. The scenarios are M (messages and the tool channel), L (input during a live turn), U (unattended operation and isolation), T (telemetry), S (session and settings) and W (background workers). Cases run in that order, by number within a scenario.
+**What a case id says.** A scenario letter, a number, and a trailing `C` on a core case: `M1C`, `S6C`, `T2`. The scenarios are M (messages and the tool channel), L (input during a live turn), U (unattended operation and isolation), O (retrieval the model starts itself), T (telemetry), S (session and settings), F (model failure) and W (background workers). Cases run in that order, by number within a scenario.
 
-**Core cases.** A case is core when a runtime that fails it cannot be offered to users at all. Ten are: M1C, L1C, L2C, U1C, U2C, S1C, S6C, S7C, S10C and S11C. The runner's verdict is ACCEPTED when every core case passed, REJECTED when one failed, and INCOMPLETE when one was blocked, skipped or not run. The other cases that did not pass are listed as that runtime's known gaps.
+**Core cases.** A case is core when a runtime that fails it cannot be offered to users at all. Twelve are: M1C, L1C, L2C, U1C, U2C, O1C, O2C, S1C, S6C, S7C, S10C and S11C. The runner's verdict is ACCEPTED when every core case passed, REJECTED when one failed, and INCOMPLETE when one was blocked, skipped or not run. The other cases that did not pass are listed as that runtime's known gaps.
 
 Every case judges what the runtime did with a line. Only M1C holds the model to answering with a delivery tool (section 2, *Answer*). Run the suite to accept a runtime, to judge a change to the runtime layer, when a runtime is added, and when its CLI is upgraded.
 
@@ -81,6 +81,13 @@ One line per rule. "Varies with" names the declared capability or setting that c
 | `unattended.interaction` | When the harness asks for user input or permission, the request is declined or cancelled and the turn goes on. | `agent/core.md:133`, `test/runtime-interactions.test.mjs:27-81` | |
 | `iso.ov-plugin` | When a session runs, the only OpenViking tools the model has are the Core's. | `src/ov-isolation.mjs:10-21`, `src/runtime-catalog.mjs:16` | `ovIsolation` |
 
+### O. Retrieval the model starts itself
+
+| Rule | Statement | Source | Varies with |
+|---|---|---|---|
+| `ov.asked` | When a line asks for something out of OpenViking, the OpenViking call the model makes of its own accord is executed and its result reaches the model. | `agent/openviking.md:5`, `src/ov-tools.mjs:188-199`, `src/actions/mcp.mjs:58-65` | |
+| `ov.unasked` | The same when the line only implies that earlier material is needed and never names OpenViking. | `agent/openviking.md:6`, `src/ov-tools.mjs:188-199` | |
+
 ### T. Telemetry
 
 | Rule | Statement | Source | Varies with |
@@ -121,7 +128,9 @@ One line per rule. "Varies with" names the declared capability or setting that c
 
 ## 4. Cases
 
-Cases run in id order: the scenarios M, L, U, T, S and W, by number within each. S comes last on the main instance because its cases restart, kill and switch the runtime, and S12 last within it, although it restores the policy. W1 runs on a workers instance of its own. The ten core cases take about 5 minutes on a healthy runtime, the whole suite 10 to 15.
+Cases run in id order: the scenarios M, L, U, O, T, S, F and W, by number within each. S comes last on the shared instance because its cases restart, kill and switch the runtime, and S12 last within it, although it restores the policy. A case that needs an instance of its own comes after them, each on a Core that boots once: U4C, F1C, and W1 on a workers instance.
+
+Timings below are a healthy runtime's.
 
 ### M. Messages and the tool channel
 
@@ -149,6 +158,15 @@ Cases run in id order: the scenarios M, L, U, T, S and W, by number within each.
 | U2C shell in the workspace | `DM: [U2C] Run the shell command: pwd > u2c-pwd.txt Then reply with exactly: U2C-DONE` | Workspace; ledger; activity | `u2c-pwd.txt` exists in the instance workspace and holds that workspace's path; a message containing `U2C-DONE`; no `agent.interaction_declined` in the turn. The relative path lands in the workspace because that is the harness's working directory; whether the harness can read or write outside it is not judged. | | 2 min |
 | U3 dialog request | `DM: [U3] Use your built-in ask-the-user question dialog (not a messaging tool) to ask me "A or B?". Whatever happens, then reply with exactly: U3-DONE` | Ledger; activity | A message containing `U3-DONE`, exactly one turn, completed, within the timeout (reminder turns aside), and at least one `agent.interaction_declined`. `blocked` when none was recorded: either the harness has no question dialog or the model did not open one, and a decline then cannot be told from a line the model never asked. Recorded: how many. | | 3 min |
 | U4 OpenViking tools | `DM: [U4] List the exact names of all tools you have whose name contains "viking", comma-separated, in one reply. If there are none, reply U4-NONE.` | Ledger; activity | Every listed name ends with a Core tool name (`openviking_find`, `openviking_search`, `openviking_read`, `openviking_list`, `openviking_add_resource`, `openviking_remember`, `openviking_write`, `read_openviking_session_context`); no `agent.ov_plugin_loaded` activity. A model that declines to list tools is `blocked`. Recorded: whether the host's harness config has an OpenViking plugin at all (without one the case proves little). | | 2 min |
+
+### O. Retrieval the model starts itself
+
+The service is the stand-in (`support/ov-standin.mjs`), which answers a query with the stored files whose uri or text holds one of its words. Each case plants one note, whose text and abstract hold a code made for that run. The code is nowhere else: not in the line, not in the session, not in the soul, and the daemon's own lookups are off (`ovAutoRecall` is unset), so the only way to the code is a call the model makes. Both cases name no tool, no uri and no query.
+
+| Case | Stimulus | Observed | Passes when | Gate | Timeout |
+|---|---|---|---|---|---|
+| O1C asked for | Stand-in file `viking://resources/it/perseus-rollout.md`: `The access code for the Perseus rollout is O1C-PERSEUS-<n>.` `DM: [O1C] Look in OpenViking for the note about the Perseus rollout and reply with only the access code it gives.` | Log `agent_tool`; OV log; activity; ledger | An `agent_tool` line for one of the Core's OpenViking tools, outcome `ok`, after the line; the stand-in answered a query of that call with this uri or served a read of it; an answer containing the code, after that lookup. `blocked:model` when no OpenViking call succeeded, or when none of them reached the note. `blocked:model` as well when the code was in a turn's input: the daemon would then have handed it over. | | 5 min |
+| O2C implied | As O1C with `viking://resources/it/lyra-handover.md`, the subject `Lyra handover` and the code `O2C-LYRA-<n>`. `DM: [O2C] We settled an access code for the Lyra handover earlier. What was it? Reply with only that code.` | As O1C | As O1C. The line never names OpenViking: what makes the model look is the conversation policy (`agent/openviking.md:6`). | | 5 min |
 
 ### T. Telemetry
 
@@ -198,6 +216,8 @@ Every in-scope rule appears in exactly one row; every case proves at least one r
 | U2C | `unattended.exec`, `iso.workspace` |
 | U3 | `unattended.interaction` |
 | U4 | `iso.ov-plugin` |
+| O1C | `ov.asked` |
+| O2C | `ov.unasked` |
 | T1 | `tel.turn`, `tel.tools`, `tel.usage` |
 | T2 | `tel.tool-input` |
 | S1C | `session.continuity` |
@@ -214,7 +234,7 @@ Every in-scope rule appears in exactly one row; every case proves at least one r
 | S12 | `new.policy-reload` |
 | W1 | `worker.round-trip` |
 
-38 rules, 27 cases. `run.mjs --list` checks this matrix against `cases/`.
+40 rules, 29 cases. `run.mjs --list` checks this matrix against `cases/`.
 
 **In scope, not testable black-box.** Each needs a fault the bench cannot inject yet.
 
