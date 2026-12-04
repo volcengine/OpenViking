@@ -608,6 +608,8 @@ export class PiAgent extends LegacyRuntime {
       summary: wasActive ? input : undefined,
       metadata: {
         runtime: PI_RUNTIME.id,
+        model: this.appliedModel || this.resolvedModel || undefined,
+        effort: this.appliedEffort || undefined,
         input,
         historyChars: Math.max(0, prepared.body.length - input.length),
         inboundSeqs: prepared.seqs,
