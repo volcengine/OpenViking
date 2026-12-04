@@ -11,6 +11,7 @@ import re
 from typing import Any, Dict
 
 from openviking.session.memory.dataclass import MemoryFile, MemoryTypeSchema
+from openviking.session.memory.merge_op import FieldType
 from openviking.session.memory.utils.model import model_to_dict
 from openviking.session.memory.utils.template_utils import TemplateUtils
 
@@ -216,9 +217,16 @@ def memory_matches_uri_ignoring_case(
     if not card.uri or card.memory_type != schema.memory_type:
         return False
     fields = card.extra_fields
-    keys = ("user", "topic") if card.memory_type == "preferences" else ("category", "name")
-    if any(not isinstance(fields.get(key), str) or not fields[key].strip() for key in keys):
-        return False
+    identity_fields = set(schema.identity_fields(include_peer_id=False))
+    for field in schema.fields:
+        if field.name not in identity_fields:
+            continue
+        value = fields.get(field.name)
+        if value is None or (
+            field.field_type == FieldType.STRING
+            and (not isinstance(value, str) or not value.strip())
+        ):
+            return False
     return (
         generate_uri(schema, fields, user_space, extract_context).casefold() == card.uri.casefold()
     )

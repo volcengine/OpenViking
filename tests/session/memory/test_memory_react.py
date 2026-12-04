@@ -69,15 +69,21 @@ class _DirectoryFS:
         self.listed = []
         self.add_card(_DM_SOURCE_CARD, _DM_PRELOADED)
 
-    def add_card(self, uri: str, content: str):
+    def add_card(
+        self, uri: str, content: str, *, memory_type: str = "entities", fields: dict | None = None
+    ):
         parent, filename = uri.rsplit("/", 1)
         self.directories.setdefault(parent, {})[filename] = False
         self.files[uri] = MemoryFileUtils.write(
             MemoryFile(
                 uri=uri,
-                memory_type="entities",
+                memory_type=memory_type,
                 content=content,
-                extra_fields={"category": parent.rsplit("/", 1)[-1], "name": filename[:-3]},
+                extra_fields=(
+                    fields
+                    if fields is not None
+                    else {"category": parent.rsplit("/", 1)[-1], "name": filename[:-3]}
+                ),
             )
         )
 
@@ -233,6 +239,7 @@ def _make_directory_extraction(monkeypatch, output_format="python", memory_types
 
     return SimpleNamespace(
         fs=fs,
+        registry=registry,
         search_files=provider.search_files,
         requests=requests,
         run=run,
@@ -293,6 +300,71 @@ class TestExtractLoopDirectoryMerge:
             migration = next(op for op in ops.upsert_operations if op.directory_migration)
             assert migration.old_memory_file_content.uri == _DM_SOURCE_CARD
             assert migration.memory_fields["category"] == "tools"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("fmt", ["python", "json"])
+    async def test_custom_directory_policy_uses_declared_type_and_grouping_field(
+        self, monkeypatch, tmp_path, fmt
+    ):
+        ex = _make_directory_extraction(monkeypatch, fmt, ("project_notes",))
+        template = tmp_path / "project_notes.yaml"
+        template.write_text(
+            """memory_type: project_notes
+directory: "viking://user/{{ user_space }}/memories/research_cards"
+filename_template: "{{ collection|lower }}/{{ key|lower }}.md"
+directory_maintenance:
+  field: collection
+  mode: semantic
+  instructions: Merge equivalent project note collections.
+fields:
+  - {name: collection, type: string, merge_op: replace}
+  - {name: key, type: string, merge_op: replace}
+  - {name: content, type: string, merge_op: patch}
+""",
+            encoding="utf-8",
+        )
+        ex.registry.load_from_yaml(str(template))
+        root = "viking://user/u1/memories/research_cards"
+        source, target = f"{root}/manual", f"{root}/manuals"
+        card = f"{source}/probe.md"
+        ex.fs.directories.update({root: {"manual": True, "manuals": True}, target: {}})
+        ex.fs.add_card(
+            card,
+            _DM_PRELOADED,
+            memory_type="project_notes",
+            fields={"collection": "manual", "key": "probe"},
+        )
+        ex.search_files.return_value = [card]
+        if fmt == "python":
+            proposal = f"sdk.merge_dirs(source_uri={source!r}, target_uri={target!r})\nsdk.commit()"
+        else:
+            proposal = json.dumps(
+                {"directory_merges": [{"source_uri": source, "target_uri": target}]}
+            )
+
+        operations, _ = await ex.run(proposal, _dm_tool("ls", source, target), proposal)
+
+        [merge] = operations.directory_merges
+        assert merge.memory_type == "project_notes"
+        [migration] = operations.upsert_operations
+        assert migration.directory_migration
+        assert migration.uris == [f"{target}/probe.md"]
+        assert migration.memory_fields == {"collection": "manuals"}
+        [(initial, _), (inspection, _), _] = ex.requests
+        assert "Merge equivalent project note collections." in initial[0]["content"]
+        assert "### entities directory rules" not in initial[0]["content"]
+        assert "### preferences directory rules" not in initial[0]["content"]
+        inventory = next(
+            message["content"].partition("\n")[2]
+            for message in initial
+            if message.get("content", "").startswith("## Prefetched Memory Directory Inventory")
+        )
+        assert json.loads(inventory)[root]["memory_type"] == "project_notes"
+        assert any(
+            "Selected Directory Operations" in message.get("content", "")
+            and source in message["content"]
+            for message in inspection
+        )
 
     @pytest.mark.asyncio
     async def test_directory_merge_collision_read_budget_revisions_and_case_only_guards(

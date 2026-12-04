@@ -56,23 +56,16 @@ class JsonExtractionOutputProtocol(ExtractionOutputProtocol):
             if unavailable
             else ""
         )
-        directory_types = context.directory_memory_types
-        directory_rules = (
-            "\n".join(
-                (
-                    "## Directory Operations",
-                    *(prompts.DIRECTORY_CATEGORY_RULES if "entities" in directory_types else ()),
-                    *(
-                        prompts.DIRECTORY_PREFERENCE_RULES
-                        if "preferences" in directory_types
-                        else ()
-                    ),
-                    "- Put directory operations in the directory_merges array.\n",
-                )
+        directory_rules = ""
+        if context.supports_directory_merges:
+            allowed_operations = " or ".join(
+                f"`{operation}`" for operation in context.directory_operations
             )
-            if directory_types
-            else ""
-        )
+            directory_rules = (
+                "## Directory Operations\n"
+                "- Put directory operations in the `directory_merges` array. "
+                f"Use {allowed_operations} as the operation.\n"
+            )
         return (
             creation_rule + directory_rules + "## Output Format\n"
             "The final output of the model must strictly follow the JSON Schema format shown below:\n"
@@ -143,13 +136,13 @@ class JsonExtractionOutputProtocol(ExtractionOutputProtocol):
     def render_resolution_repair(self, issues: list[dict[str, Any]]) -> str:
         details = json.dumps(issues, ensure_ascii=False, indent=2)
         return (
-            "Some event operations could not resolve a safe write target. "
-            "Return only corrected event operations for the failed items below; leave every "
+            "Some memory operations could not resolve a safe write target. "
+            "Return only corrected operations for the failed items below; leave every "
             "other memory-type field, delete_ids, and links empty. The server has preserved "
             "all successful operations from the previous response. "
-            "Reuse exactly the page_id shown for each failed event. "
-            "For event ranges, use valid in-bounds message indexes and include the user-role "
-            "message that establishes the event so its owner can be resolved. "
+            "Reuse exactly the page_id shown for each failed item. "
+            "For ranges, use valid in-bounds message indexes and include the user-role "
+            "message that establishes the memory so its owner can be resolved. "
             "Do not target a disallowed or ambiguous peer. Output ONLY one JSON object matching "
             "the required schema.\n\n"
             f"Resolution issues:\n{details}"

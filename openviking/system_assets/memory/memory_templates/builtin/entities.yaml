@@ -9,6 +9,26 @@ description: |
   even when they share a theme, owner, participants, appearance, or use.
 directory: "viking://user/{{ user_space }}/memories/entities"
 filename_template: "{{ category|lower }}/{{ name|lower }}.md"
+directory_maintenance:
+  field: category
+  mode: semantic
+  instructions: |
+    - Match category names that are synonyms, translations, or abbreviations, such as
+      deployment_instructions and deployment_guides. Merge case-only variants into the
+      existing lowercase directory, such as Tools into tools.
+    - Merge a clear subcategory into an existing specific parent, such as
+      accessible_campus_facilities into campus_facilities. Keep categories with distinct purposes,
+      partial overlap, or ambiguous scope separate, such as error_codes and service_errors. Use
+      an existing destination name that fits each source independently. Avoid catch-all categories.
+    - Keep the destination name by default. Only rename it if its name would mislead a reader
+      after the merge. Choose an unused sibling name of the same scope, and apply the rename
+      after all merges into that directory. A language change alone does not warrant a rename.
+    - For same-name cards, confirm they describe the same entity before combining them. Add
+      missing facts to the destination card if needed, and delete the duplicate with the surviving
+      card as its replacement. If only multiple source directories contain the duplicate, keep
+      one of those cards. Preserve the survivor's name and category in card edits.
+    - A directory operation alone moves cards without filename conflicts and sets their category.
+      Apply separate content edits at the cards' current paths.
 abstract_template: >-
   {% if subdirectory %}Remembered entities in the {{ subdirectory }} category.
   {% else %}Remembered people, projects, and other entities organized by category.{% endif %}

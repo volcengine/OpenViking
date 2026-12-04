@@ -41,70 +41,31 @@ DIRECTORY_SELECTION_RULES = (
     "first-level names in Prefetched Memory Directory Inventory. Consider only sibling "
     "directories. Build each URI from its root and directory name. Omit directory operations "
     "if no directories qualify. For several sources, propose one merge per source.\n"
-    "- For entities, merge equivalent category names such as synonyms, translations, or "
-    "abbreviations (deployment_instructions into deployment_guides). Merge case-only variants "
-    "into the existing lowercase directory, such as Tools into tools. Merge a clearly contained "
-    "subcategory into an existing specific parent, such as accessible_campus_facilities into "
-    "campus_facilities. Keep distinct purposes, partial overlap, and ambiguous scopes separate, "
-    "such as error_codes and service_errors. Use an existing destination name that fits every "
-    "source independently. Avoid catch-all categories. Keep the destination name by default. "
-    "Only propose a rename if the existing name would mislead a reader after the merge. "
-    "Use an unused sibling name with the same scope and place the rename after the merges into "
-    "that destination. A language change alone does not warrant a rename.\n"
-    "- For preferences, merge only user directory names that differ solely in letter case, "
-    "such as Alice into alice. Use the existing lowercase directory as the destination. "
-    "Keep nicknames, translations, transliterations, and other spelling variants separate. "
-    "Do not rename preferences directories.\n"
 )
 DIRECTORY_INSPECTION_RULES = (
     "\n- Inspect only the directory operations supplied in Selected Directory Operations. "
     "For each merge, use native `ls` on the source and existing destination, together when "
-    "possible. For a rename, list only its existing source. Propose candidates in your output "
+    "possible. Both endpoints must be full URIs of existing sibling directories. An `.md` URI "
+    "identifies a card. For a rename, list only its existing source and preserve its order "
+    "after any merges into that directory. Propose candidates in your output "
     "before inspecting them. "
     "Use the listings to check for filename collisions. Use any complete card bodies already "
     "in context. For directory maintenance, use `read` only for colliding cards whose complete "
     "body is missing from context, after you have listed both directories. Request all missing "
     "collision cards in one batch of `read` calls. "
-    "Compare both complete cards before replacing a source card. If they describe the "
-    "same entity or preference topic and the destination already preserves all facts "
-    "and relevant fields from the source, use only a replacement delete pointing to the "
-    "existing destination card. Keep any additional facts already in the destination. "
+    "Match each read card to its full URI. Compare both complete cards before replacing a "
+    "source card. If they describe the same record and the destination already preserves all "
+    "facts and relevant fields from the source, use only a replacement delete pointing to the "
+    "existing destination card. Keep any additional facts already in the destination. Leave "
+    "same-name cards in place when their identities differ or are uncertain. Use the directory "
+    "operation alone for cards without filename collisions. "
     "After inspection, return only confirmed directory operations and edits or replacement "
-    "deletes for their same-name card conflicts. Your ordinary changes are already kept. "
+    "deletes for their same-name card conflicts. Confirm applicable directory operations even "
+    "when no card edits are needed. Your ordinary changes are already kept. "
     "If you revise an earlier edit to a conflicting card, include its earlier changes in "
     "the final edit and use the stored card as the patch base. If a source will be replaced, "
     "carry its earlier changes into the surviving card too. Omit a directory operation if "
     "a required listing is missing, failed, or truncated."
-)
-DIRECTORY_CATEGORY_RULES = (
-    "- Both endpoints of a merge must be whole existing sibling directory URIs from the "
-    "directory inventory. An `.md` URI identifies a card. Handle duplicate cards in a single directory "
-    "with ordinary card edits and replacement deletes.",
-    "- Check whether the same-name cards describe the same entity. Match each read card "
-    "object to its full URI. When merging `A` into `B` and both contain `x.md` for the "
-    "same entity, add any missing facts to `B/x.md` in place if needed, then delete `A/x.md` "
-    "with `B/x.md` as its replacement. When only source directories have the duplicate, "
-    "choose one source card to keep and use it as the replacement for the others. Keep the "
-    "survivor's name and category unchanged in these edits. Leave same-name cards in place "
-    "when their identities differ or are uncertain.",
-    "- Use the directory operation alone to move existing cards without filename collisions. "
-    "It moves the files and sets their category. Apply separate content edits at the cards' "
-    "current paths.",
-    "- If the selected operations include a rename, preserve its order after merges into "
-    "the same destination.",
-    "- Include relevant directory operations even without card changes. When revising the "
-    "output after a read, keep the operations that still apply.",
-)
-DIRECTORY_PREFERENCE_RULES = (
-    "- For `preferences`, use the selected directories' listings to find same-topic cards by matching "
-    "filenames ignoring case. Compare complete bodies only for these collisions, reusing any "
-    "already in context. Call `read` only for a missing body. Verify each card's `user` against "
-    "its directory and verify both cards have the same `topic` ignoring case and surrounding "
-    "whitespace. If confirmed, add any missing valid facts to the destination card, "
-    "then delete the duplicate with that surviving card as its replacement. Leave uncertain collisions "
-    "untouched. Preserve the surviving card's stored `user` and `topic` fields.",
-    "- The directory merge alone transfers cards without collisions. Do not emit card creates or "
-    "deletes to transfer them. Submit the merge even when it is the only change needed.",
 )
 PYTHON_DIRECTORY_MERGE_RULE = "- Use sdk.merge_dirs(source_uri='...', target_uri='...') for merges."
 PYTHON_DIRECTORY_RENAME_RULE = (

@@ -235,6 +235,14 @@ class MemoryField(BaseModel):
     required: bool = Field(True, description="Required in complete Python SDK create/set calls")
 
 
+class DirectoryMaintenance(BaseModel):
+    """Deployment rules for a memory type's first-level directories."""
+
+    field: str = Field(min_length=1)
+    mode: Literal["semantic", "case_only"]
+    instructions: str
+
+
 class MemoryTypeSchema(BaseModel):
     """Memory type schema definition."""
 
@@ -269,6 +277,8 @@ class MemoryTypeSchema(BaseModel):
     abstract_template: Optional[str] = Field(
         None, exclude=True, description="Deployment template for the first directory abstract"
     )
+    directory_maintenance: DirectoryMaintenance | None = Field(default=None, exclude=True)
+    range_repair_identity: str | None = Field(default=None, exclude=True)
 
     def requires_messages(self) -> bool:
         """Whether rendering this type uses original conversation messages."""
@@ -294,6 +304,16 @@ class MemoryTypeSchema(BaseModel):
         referenced = TemplateUtils.referenced_variables(uri_template)
         identity.extend(field.name for field in self.fields if field.name in referenced)
         return tuple(dict.fromkeys(identity))
+
+    def directory_identity_updates(self, directory_name: str) -> dict[str, str]:
+        """Return the mutable grouping field to set when moving into a directory."""
+        policy = self.directory_maintenance
+        if policy and any(
+            field.name == policy.field and field.merge_op != MergeOp.IMMUTABLE
+            for field in self.fields
+        ):
+            return {policy.field: directory_name}
+        return {}
 
 
 class MemoryData(BaseModel):
@@ -374,7 +394,7 @@ class MemoryFile(BaseModel):
 class ResolvedOperation(BaseModel):
     old_memory_file_content: Optional[MemoryFile] = None
     memory_fields: Dict
-    memory_type: str  # The memory type (e.g., 'tools', 'skills', 'events')
+    memory_type: str
     uris: List[str]
     page_id: Optional[int] = None  # Temporary page_id for link resolution (not persisted)
     source: Optional[MemoryOperationSource] = None
@@ -405,24 +425,23 @@ class DirectoryOperation(BaseModel):
     _conflicts: list[str] = PrivateAttr(default_factory=list)
     _moved_sources: set[str] = PrivateAttr(default_factory=set)
     _replacement_targets: dict[str, MemoryFile] = PrivateAttr(default_factory=dict)
+    _memory_type: str | None = PrivateAttr(default=None)
 
     @property
     def memory_type(self) -> str:
-        """Return the type encoded in the validated source directory URI."""
+        """Return the registered type, defaulting to the conventional directory name."""
         parent, _, _ = self.source_uri.rpartition("/")
-        return parent.rsplit("/", 1)[-1]
+        return self._memory_type or parent.rsplit("/", 1)[-1]
 
     @property
     def is_case_only_merge(self) -> bool:
         source_root, _, source = self.source_uri.rpartition("/")
         target_root, _, target = self.target_uri.rpartition("/")
-        # Preference paths render user with |lower; moving a card must preserve that field.
-        normalize = str.lower if source_root.endswith("/memories/preferences") else str.casefold
         return (
             self.operation == "merge"
             and source_root == target_root
             and source != target
-            and normalize(source) == normalize(target)
+            and source.casefold() == target.casefold()
         )
 
 

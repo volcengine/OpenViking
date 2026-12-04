@@ -36,7 +36,7 @@ class ExtractionOutputContext:
     available_tools: tuple[str, ...] = ()
     template_context: dict[str, Any] = field(default_factory=dict)
     consolidation: bool = False
-    directory_memory_types: frozenset[str] = frozenset()
+    directory_operations: tuple[str, ...] = ()
 
     def validate_creates(self, payload: dict[str, Any]) -> None:
         """Reject a candidate before tolerant parsing can drop its replacement."""
@@ -67,7 +67,7 @@ class ExtractionOutputContext:
 
     @property
     def supports_directory_merges(self) -> bool:
-        return bool(self.directory_memory_types)
+        return bool(self.directory_operations)
 
     @property
     def add_only(self) -> bool:
@@ -132,10 +132,10 @@ class ExtractionOutputProtocol(ABC):
 
     @abstractmethod
     def render_resolution_repair(self, issues: list[dict[str, Any]]) -> str:
-        """Render guidance after event operations fail to resolve a write target.
+        """Render guidance after memory operations fail to resolve a write target.
 
         The loop preserves every already-successful operation and asks the model
-        to re-emit only the corrected event operations, so the wording MUST match
+        to re-emit only the corrected operations, so the wording must match
         this protocol's own output shape (JSON object vs restricted Python SDK).
         """
 

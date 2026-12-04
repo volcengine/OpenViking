@@ -129,20 +129,18 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
         link_rules = (
             prompts.PYTHON_LINK_RULES if context.link_enabled else prompts.PYTHON_LINKS_DISABLED
         )
-        directory_types = context.directory_memory_types
-        directory_rules = (
-            (
+        directory_rules: tuple[str, ...] = ()
+        if context.supports_directory_merges:
+            method_rules = {
+                "merge": prompts.PYTHON_DIRECTORY_MERGE_RULE,
+                "rename": prompts.PYTHON_DIRECTORY_RENAME_RULE,
+            }
+            directory_rules = (
                 "",
                 "## Directory Operations",
-                *(prompts.DIRECTORY_CATEGORY_RULES if "entities" in directory_types else ()),
-                *(prompts.DIRECTORY_PREFERENCE_RULES if "preferences" in directory_types else ()),
-                prompts.PYTHON_DIRECTORY_MERGE_RULE,
-                *((prompts.PYTHON_DIRECTORY_RENAME_RULE,) if "entities" in directory_types else ()),
+                *(method_rules[operation] for operation in context.directory_operations),
                 prompts.PYTHON_DIRECTORY_URI_RULE,
             )
-            if directory_types
-            else ()
-        )
         return "\n".join(
             (*self._render_contract_preamble(context), *schema_rules, *directory_rules, *link_rules)
         )
@@ -384,15 +382,19 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
 
     def render_resolution_repair(self, issues: list[dict[str, Any]]) -> str:
         details = json.dumps(issues, ensure_ascii=False, indent=2)
+        methods = ", ".join(
+            f"sdk.create_{_identifier_alias(memory_type)}(...)"
+            for memory_type in dict.fromkeys(issue["memory_type"] for issue in issues)
+        )
         return (
-            "Some sdk.create_events(...) calls could not resolve a safe write target. "
-            "Re-emit ONLY corrected create_events() calls for the failed items below; do not "
+            "Some memory creations could not resolve a safe write target. "
+            f"Re-emit ONLY corrected creation calls ({methods}) for the failed items below; do not "
             "emit any other memory type, delete, or link statements. The server has preserved "
             "all successful operations from the previous program. "
-            "For event ranges, pass ranges= with valid in-bounds message indexes that include the "
-            "user-role message establishing the event so its owner can be resolved (e.g. "
-            'ranges="3-5"). Do not target a disallowed or ambiguous peer. Keep the same event_name '
-            "shown for each failed item so it maps back to that event. Use triple-quoted strings "
+            "For ranges, pass ranges= with valid in-bounds message indexes that include the "
+            "user-role message establishing the memory so its owner can be resolved (e.g. "
+            'ranges="3-5"). Do not target a disallowed or ambiguous peer. Keep the same identity '
+            "fields shown for each failed item so it maps back to that record. Use triple-quoted strings "
             '("""...""") for every natural-language argument. Output only Python code.'
             "\n\nResolution issues:\n" + details
         )

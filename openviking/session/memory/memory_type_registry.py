@@ -166,6 +166,12 @@ class MemoryTypeRegistry:
 
         memory_type = self._parse_memory_type(data)
         if replace:
+            previous = self.get(memory_type.memory_type)
+            if previous is not None and previous.filename_template == memory_type.filename_template:
+                if "directory_maintenance" not in data:
+                    memory_type.directory_maintenance = previous.directory_maintenance
+                if "range_repair_identity" not in data:
+                    memory_type.range_repair_identity = previous.range_repair_identity
             self.replace(memory_type)
         else:
             self.register(memory_type)
@@ -262,6 +268,8 @@ class MemoryTypeRegistry:
             peer_enabled=data.get("peer_enabled", True),
             overview_template=data.get("overview_template"),
             abstract_template=data.get("abstract_template"),
+            directory_maintenance=data.get("directory_maintenance"),
+            range_repair_identity=data.get("range_repair_identity"),
         )
 
     async def initialize_memory_files(
@@ -273,7 +281,7 @@ class MemoryTypeRegistry:
         Initialize memory files with init_value for fields that have it.
 
         Only initializes single-file templates (filename_template doesn't require external fields).
-        Skip templates like entities.yaml where filename requires external parameters.
+        Skip templates whose filenames require record fields.
 
         Args:
             ctx: Request context.

@@ -115,14 +115,25 @@ class SessionExtractContextProvider(ExtractContextProvider):
         self._link_enabled = config.memory.link_enabled if config.memory else False
         self._vision_messages_prepared = False
         self._vision_vlm = None
-        self.directory_memory_types: frozenset[str] = frozenset()
-        self._directory_roots: set[str] = set()
+        self._directory_schemas: dict[str, MemoryTypeSchema] = {}
+        self._directory_roots: dict[str, MemoryTypeSchema] = {}
         self._directory_inventory: dict[str, dict[str, Any]] = {}
         self._selected_directory_operations: list[DirectoryOperation] = []
 
     @property
     def read_file_contents(self) -> Dict[str, MemoryFile]:
         return self._read_file_contents
+
+    @property
+    def directory_operations(self) -> tuple[str, ...]:
+        if not self._directory_schemas:
+            return ()
+        if any(
+            schema.directory_maintenance.mode == "semantic"
+            for schema in self._directory_schemas.values()
+        ):
+            return ("merge", "rename")
+        return ("merge",)
 
     def get_conversation_text(self) -> str:
         """Get the full conversation text for match_text validation."""
@@ -236,7 +247,7 @@ class SessionExtractContextProvider(ExtractContextProvider):
         edit_rule = (
             "Before editing ANY existing memory file, you MUST first read its complete content"
         )
-        directory_maintenance = bool(self.directory_memory_types)
+        directory_maintenance = bool(self._directory_schemas)
         directory_inspection = ""
         if directory_maintenance:
             tools = "the native tools supplied with this request"
@@ -246,6 +257,10 @@ class SessionExtractContextProvider(ExtractContextProvider):
                 "Use a complete pre-fetched record directly."
             )
             directory_inspection = DIRECTORY_SELECTION_RULES + DIRECTORY_INSPECTION_RULES
+            for schema in self._directory_schemas.values():
+                rules = schema.directory_maintenance.instructions.strip()
+                if rules:
+                    directory_inspection += f"\n\n### {schema.memory_type} directory rules\n{rules}"
         contains_resource_uri = self._conversation_contains_resource_uri()
         resource_uri_handling = (
             """
@@ -254,7 +269,7 @@ class SessionExtractContextProvider(ExtractContextProvider):
 - If the conversation contains a resource URI (`viking://resources/...`, `viking://user/{user_id}/resources/...`, or `viking://user/{user_id}/peers/{peer_id}/resources/...`) and the user says a durable fact, judgment, preference, or event about it, extract that memory into whichever enabled memory type its schema best fits.
 - Preserve resource references as markdown links in visible memory content when useful. Example: user said "The user saved a Ryoma Echizen photo viking://resources/images/ryoma" -> write "The user saved a [Ryoma Echizen photo](viking://resources/images/ryoma)".
 - For `## Resource Addition` blocks, use `User reason` as the user's intent and `Resource abstract` only as optional context. Do not copy raw fields such as `Resource URI`, `Added at`, `Resource abstract`, or `User reason` into visible memory content.
-- For `## Resource Deletion` blocks, update existing mutable memories that mention or depend on the deleted resource. Do not create a new event solely for this maintenance action.
+- For `## Resource Deletion` blocks, update existing mutable memories that mention or depend on the deleted resource. Keep this cleanup to changes in existing memories.
 - Use descriptive link text such as `[Ryoma Echizen photo](viking://resources/...)`; avoid visible wording like `resource URI is` or `Resource URI`.
 - If the user already wrote a markdown link to a resource URI, keep the same resource link intent.
 - Do NOT claim you inspected, summarized, OCRed, or opened the resource file unless the conversation explicitly provides that fact.
@@ -561,18 +576,17 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         self._directory_inventory[uri] = listing
         return listing
 
-    def _register_directory_root(self, uri: str) -> None:
+    def _register_directory_root(self, uri: str, schema: MemoryTypeSchema) -> None:
         scope = classify_uri(uri)
         if (
             scope.scope == "user"
             and scope.is_memory
             and scope.content_index is not None
             and len(scope.parts) == scope.content_index + 2
-            and scope.parts[-1] in {"entities", "preferences"}
             and scope.parts[1] == self._ctx.user.user_id
             and (scope.content_index != 4 or self._isolation_handler.peer_memory_enabled)
         ):
-            self._directory_roots.add(uri.rstrip("/"))
+            self._directory_roots[uri.rstrip("/")] = schema
 
     async def _build_directory_inventory(self) -> dict[str, Any]:
         inventory = {}
@@ -581,7 +595,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             if "error" in listing:
                 continue
             inventory[uri] = {
-                "memory_type": uri.rsplit("/", 1)[-1],
+                "memory_type": self._directory_roots[uri].memory_type,
                 "directories": [entry["name"] for entry in listing["entries"] if entry["isDir"]],
                 "truncated": listing["truncated"],
             }
@@ -668,12 +682,14 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             return None
         root = self._visible_directory_root(source)
         target_root, _, target_name = target.rpartition("/")
-        if not root or target_root != root or target_name.startswith("."):
+        if not root or target_root != root or target_name.startswith(".") or source == target:
             return None
+        schema = self._directory_roots[root]
         plan = operation.model_copy(update={"source_uri": source, "target_uri": target})
-        if source == target:
-            return None
-        if plan.memory_type == "preferences" and not plan.is_case_only_merge:
+        plan._memory_type = schema.memory_type
+        if schema.directory_maintenance.mode == "case_only" and (
+            plan.operation != "merge" or source.rsplit("/", 1)[-1].lower() != target_name
+        ):
             return None
         if plan.is_case_only_merge and target_name != target_name.lower():
             return None
@@ -794,11 +810,8 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             if schema.filename_has_variables():
                 for dir_path in schema_dirs:
                     ls_dirs.add(dir_path)
-                    if (
-                        self.directory_memory_types
-                        and schema.memory_type in self.directory_memory_types
-                    ):
-                        self._register_directory_root(dir_path)
+                    if self._directory_schemas and schema.memory_type in self._directory_schemas:
+                        self._register_directory_root(dir_path, schema)
             else:
                 for dir_path in schema_dirs:
                     file_uri = f"{dir_path}/{schema.filename_template}"
@@ -874,7 +887,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         self,
         tool_call,
     ) -> Any:
-        if tool_call.name == "ls" and self.directory_memory_types:
+        if tool_call.name == "ls" and self._directory_schemas:
             arguments = tool_call.arguments or {}
             if not isinstance(arguments, dict):
                 return {"error": "Directory tool arguments must be an object"}
@@ -889,7 +902,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         if (
             tool_call.name == "read"
             and tool_call.id
-            and self.directory_memory_types
+            and self._directory_schemas
             and (self._eager_prefetch or self._selected_directory_operations)
         ):
             if not isinstance(arguments, dict):
@@ -928,7 +941,7 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
     def extend_operations_model(
         self, operations_model: type[BaseModel], schemas: list[MemoryTypeSchema]
     ) -> type[BaseModel]:
-        self.directory_memory_types = frozenset()
+        self._directory_schemas.clear()
         # Specialized providers define their own tools and prefetch flows.
         if (
             type(self) is not SessionExtractContextProvider
@@ -936,14 +949,14 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             or "directory_merges" in operations_model.model_fields
         ):
             return operations_model
-        self.directory_memory_types = frozenset(
-            schema.memory_type
+        self._directory_schemas = {
+            schema.memory_type: schema
             for schema in schemas
-            if schema.memory_type in {"entities", "preferences"}
+            if schema.directory_maintenance is not None
             and schema.operation_mode != "add_only"
             and schema.filename_has_variables()
-        )
-        if not self.directory_memory_types:
+        }
+        if not self._directory_schemas:
             return operations_model
         extended_model = create_model(
             operations_model.__name__,

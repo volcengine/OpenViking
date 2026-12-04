@@ -1590,9 +1590,10 @@ class MemoryUpdater:
                 if source_moves:
                     if source_card.to_metadata() != op.old_memory_file_content.to_metadata():
                         continue
-                    fields = source_card.extra_fields
-                    if plan.memory_type == "entities" and "category" in op.memory_fields:
-                        fields = fields | {"category": op.memory_fields["category"]}
+                    updates = schema.directory_identity_updates(target_dir.rsplit("/", 1)[-1])
+                    fields = source_card.extra_fields | {
+                        name: op.memory_fields[name] for name in updates if name in op.memory_fields
+                    }
                     if generate_uri(schema, fields, user_space, extract_context) != target:
                         continue
                     try:
@@ -1952,6 +1953,11 @@ class MemoryUpdater:
                 )
             metadata.update(resolved_op.memory_fields)
             directory_migration = is_uri_migration and resolved_op.directory_migration
+            directory_identity = (
+                schema.directory_identity_updates(uri.rsplit("/", 2)[1])
+                if directory_migration
+                else {}
+            )
             source = getattr(resolved_op, "source", None)
             source_extraction_id = getattr(source, "extraction_id", None) if source else None
             if source_extraction_id:
@@ -1964,12 +1970,10 @@ class MemoryUpdater:
                 if field.name in resolved_op.memory_fields:
                     patch_value = resolved_op.memory_fields[field.name]
                     if (
-                        directory_migration
-                        and memory_type == "entities"
-                        and field.name == "category"
-                        and patch_value == uri.rsplit("/", 2)[1]
+                        field.name in directory_identity
+                        and patch_value == directory_identity[field.name]
                     ):
-                        # Directory migration sets category to the verified destination name.
+                        # Directory migration sets the identity field to the verified folder name.
                         continue
                     # Get current value for this URI
                     if old_content is None:

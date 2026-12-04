@@ -146,10 +146,10 @@ def memory_maintenance_notice(
         f"This memory is estimated at {estimated_tokens:,} tokens, above the "
         f"{review_after_tokens:,}-token readability target, so maintenance is required: do not "
         "leave it as one broad oversized memory. Preserve every distinct valid fact exactly once. "
-        "For a topic-keyed collection such as preferences, split different behavioral choice "
-        "dimensions into focused same-type memories. For an identity-keyed collection such as "
-        "entities, never invent multiple identities for one object; split only if distinct "
-        "identities were mixed. Compact only duplicate wording, never concrete facts. Aim for the "
+        "For a topic-keyed collection, split different behavioral choice dimensions into focused "
+        "same-type memories. For an identity-keyed collection, never invent multiple identities "
+        "for one object; split only if distinct identities were mixed. Compact only duplicate "
+        "wording, never concrete facts. Aim for the "
         f"{review_after_tokens:,}-token target, but fact integrity takes priority. Delete or replace "
         "the oversized source only after every fact has one clear destination."
     )
@@ -294,8 +294,7 @@ class MemoryReadTool(MemoryTool):
                 "uri": {
                     "type": "string",
                     "description": (
-                        "Memory URI to read. e.g., current user: "
-                        "'viking://~/memories/profile.md'"
+                        "Memory URI to read. e.g., current user: 'viking://~/memories/profile.md'"
                     ),
                 },
                 "offset": {
@@ -456,8 +455,7 @@ class MemoryLsTool(MemoryTool):
                 "uri": {
                     "type": "string",
                     "description": (
-                        "Directory URI to list. e.g., current user: "
-                        "'viking://~/memories'"
+                        "Directory URI to list. e.g., current user: 'viking://~/memories'"
                     ),
                 },
                 "recursive": {

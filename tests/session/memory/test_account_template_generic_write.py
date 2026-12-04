@@ -8,6 +8,7 @@ from openviking.session.memory.account_templates import (
     EDITABLE_MEMORY_TEMPLATE_FIELDS,
     memory_template_data,
     normalize_account_memory_template_write,
+    resolve_account_memory_registry,
     validate_account_memory_template_transfer,
 )
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
@@ -17,6 +18,30 @@ from openviking_cli.exceptions import InvalidArgumentError
 @pytest.fixture(scope="module")
 def registry() -> MemoryTypeRegistry:
     return MemoryTypeRegistry()
+
+
+@pytest.mark.parametrize(
+    ("memory_type", "capability"),
+    [("entities", "directory_maintenance"), ("events", "range_repair_identity")],
+)
+async def test_account_override_keeps_deployment_capability(
+    registry, monkeypatch, memory_type, capability
+):
+    schema = registry.get(memory_type)
+    stored = memory_template_data(schema)
+    assert capability not in stored
+    stored["description"] = "An existing account override."
+
+    async def read_template(_fs, _account, name):
+        return stored if name == memory_type else None
+
+    monkeypatch.setattr(
+        "openviking.session.memory.account_templates.read_account_memory_template", read_template
+    )
+    resolved = await resolve_account_memory_registry(None, "account", registry)
+
+    assert resolved.get(memory_type).description == stored["description"]
+    assert getattr(resolved.get(memory_type), capability) == getattr(schema, capability)
 
 
 @pytest.mark.parametrize("memory_type", EDITABLE_MEMORY_TEMPLATE_FIELDS)
