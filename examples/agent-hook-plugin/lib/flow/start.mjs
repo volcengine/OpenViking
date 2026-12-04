@@ -105,3 +105,14 @@ export async function sessionStart(ctx) {
   }, { hookStateDir: ctx.cfg.hookStateDir });
   return context ? { context } : {};
 }
+
+/** Persist the context reset even when a host reports only the after-compaction event. */
+export async function sessionCompacted(ctx) {
+  const context = await withAgentHookLock(ctx.host.id, ctx.stateKey, async () => {
+    const state = await readHookState(ctx.host.id, ctx.stateKey, ctx.cfg);
+    const delivered = deliverPointer(ctx, deferContext(ctx, state));
+    await writeHookState(ctx.host.id, ctx.stateKey, delivered.state, ctx.cfg);
+    return delivered.pointer;
+  }, { hookStateDir: ctx.cfg.hookStateDir });
+  return context ? { context } : {};
+}

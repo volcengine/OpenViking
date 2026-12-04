@@ -11,7 +11,7 @@ import { formatSessionHistoryPointer } from "../session-history-pointer.mjs";
 
 /** "compact", "resume" or "": what this event says happened to the context. */
 export function contextEvent(ctx) {
-  if (ctx.stage === "compactSoon") return "compact";
+  if (ctx.stage === "compactSoon" || ctx.stage === "compacted") return "compact";
   return ctx.read.resumed || "";
 }
 

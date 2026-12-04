@@ -790,3 +790,30 @@ test("workspace hosts may require actor recall to fail closed without changing p
     }, { as: { ...host, facts: { strictPeerScope: true } }, env: { OPENVIKING_RECALL_PEER_SCOPE: "actor", OPENVIKING_PEER_ID: "workspace-a" } });
   }
 });
+
+
+test("an after-compaction event clears counterpart profiles before an identical prompt", async (t) => {
+  const as = { ...counterpartHost, events: { ...counterpartHost.events, compacted: "compacted" } };
+  await withFlow(t, { "/content/read": "profile text" }, async ({ run, seen }) => {
+    const payload = { prompt: "same prompt after compaction", peer: "alice", event_id: "same" };
+    await run("prompt", payload);
+    seen.length = 0;
+    await run("compacted");
+    await run("prompt", payload);
+    assert.ok(seen.some(({ url }) => decodeURIComponent(url).includes("/peers/alice/memories/profile.md")));
+  }, { as });
+});
+
+
+test("a failed peer profile read can recover on a later turn", async (t) => {
+  let failed = true;
+  await withFlow(t, { "/content/read": () => failed ? 503 : "Alice recovered profile" }, async ({ run }) => {
+    const first = await run("prompt", { prompt: "first query", peer: "alice" });
+    assert.doesNotMatch(first.context || "", /recovered profile/);
+    failed = false;
+    const second = await run("prompt", { prompt: "second query", peer: "alice" });
+    assert.match(second.context, /Alice recovered profile/);
+    const third = await run("prompt", { prompt: "third query", peer: "alice" });
+    assert.doesNotMatch(third.context || "", /recovered profile/);
+  }, { as: counterpartHost });
+});

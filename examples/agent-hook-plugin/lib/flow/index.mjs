@@ -15,9 +15,8 @@ import {
 import { isCaptureEnabled } from "../capture-utils.mjs";
 import { isBypassed } from "../session-model.mjs";
 import { capture } from "./capture.mjs";
-import { deliverPointer } from "./pointer.mjs";
 import { promptSubmit } from "./prompt.mjs";
-import { sessionStart } from "./start.mjs";
+import { sessionCompacted, sessionStart } from "./start.mjs";
 import { eventSessionId, nativeSessionId, toolCall } from "./tool.mjs";
 
 export { toolCall };
@@ -137,10 +136,8 @@ export async function runStage(host, event, payload = {}, { detached = false, cf
     ctx.outcome.skip = skip;
   } else if (stage === "start") output = await sessionStart(ctx);
   else if (stage === "prompt") output = await promptSubmit(ctx);
-  else if (stage === "compacted") {
-    const { pointer } = deliverPointer(ctx, {});
-    if (pointer) output = { context: pointer };
-  } else output = await capture(ctx);
+  else if (stage === "compacted") output = await sessionCompacted(ctx);
+  else output = await capture(ctx);
 
   if (output.context && host.present) output = { ...output, context: host.present(ctx, output.context) };
   if (host.observe) {
