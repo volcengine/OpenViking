@@ -37,6 +37,7 @@ code, or a tool changes.
 
 ```sh
 cd superagent && npm ci
+node tests/integration/run.mjs --selftest
 node tests/integration/run.mjs --list
 node tests/integration/run.mjs --runtime pi --model openai-codex/gpt-6-luna --effort low --other codex --core
 node tests/integration/run.mjs --runtime pi --model openai-codex/gpt-6-luna --effort low --other codex
@@ -60,8 +61,10 @@ node tests/integration/run.mjs --runtime pi --model openai-codex/gpt-6-luna --ef
 | `--keep` | keep the instance directory (`/tmp/sa-it-*`, printed at the start): `logs/core.out.ndjson`, `ctl/ledger.ndjson`, `data/` |
 | `--trace` | implies `--keep`; each Core writes every protocol frame to and from the CLI to `logs/runtime-trace.ndjson` (`OV_SUPERAGENT_RUNTIME_TRACE`; prompts included, for debugging; a product without the trace ignores it) |
 | `--list` | list the cases and check each catalogue against its cases |
+| `--selftest` | check the suite's own machinery, and the catalogues: no CLI, no model, no Core (`support/selftest.mjs`) |
 
-Run `--core` first, and the whole runtime suite only once the core cases pass.
+Run `--selftest` after any change to the suite, `--core` first of the real
+runs, and the whole runtime suite only once the core cases pass.
 Every case spends the harness account's quota, and a run of both suites can
 use up a week of it.
 
@@ -192,6 +195,7 @@ evidence say which.
 | `support/ov-standin.mjs` | the local OpenViking stand-in |
 | `support/host-ov.mjs`, `support/fake-mcp.mjs` | U4C: where each runtime reads an MCP server from, and the servers the case plants there |
 | `support/fault.mjs` | F1C: the gateway that fails, and how to point each runtime's model requests at it |
+| `support/selftest.mjs` | what `--selftest` checks of all of the above |
 
 The suite imports two product modules, `runtime-catalog.mjs` and
 `worker-executor.mjs`, to learn what a runtime declares. Everything else is

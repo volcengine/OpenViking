@@ -68,10 +68,10 @@ const SWITCH_LAST = ['claude'];
 // --no-image-input: the host states that the configured model reads no pictures (M3 is then blocked).
 // --core: only the core cases, the ones the verdict depends on (a full run costs the harness account far more quota).
 // --trace: each Core writes every runtime protocol frame to <instance>/logs/runtime-trace.ndjson (implies --keep).
-const SWITCHES = ['list', 'keep', 'no-image-input', 'core', 'trace'];
+const SWITCHES = ['list', 'selftest', 'keep', 'no-image-input', 'core', 'trace'];
 
 function usage(problem) {
-  process.stderr.write(`${problem}\nusage: node tests/integration/run.mjs --runtime <id> [--model <m>] [--effort <e>] [--other <id>[:<model>]|none] [--layer runtime|rules|all | --core | --case <id,...>] [--list] [--report <file.json>] [--keep] [--trace] [--superagent <checkout>] [--no-image-input] [--baseline <report.json>] [--pass-env <NAME,...>]\n`);
+  process.stderr.write(`${problem}\nusage: node tests/integration/run.mjs --runtime <id> [--model <m>] [--effort <e>] [--other <id>[:<model>]|none] [--layer runtime|rules|all | --core | --case <id,...>] [--list] [--selftest] [--report <file.json>] [--keep] [--trace] [--superagent <checkout>] [--no-image-input] [--baseline <report.json>] [--pass-env <NAME,...>]\n`);
   process.exit(2);
 }
 
@@ -220,6 +220,17 @@ if (!fs.existsSync(path.join(productDir, 'packages', 'daemon', 'src', 'main.mjs'
 const { getRuntimeDefinition, RUNTIME_IDS } = await import(daemonSrc('runtime-catalog.mjs'));
 const WORKER_RUNTIMES = await import(daemonSrc('worker-executor.mjs')).then((module) => module.WORKER_RUNTIMES ?? [], () => []);
 const cases = await loadCases();
+// Everything the suite can check about itself without a CLI, a model or a
+// Core: the stand-in, the servers U4C plants, the outage F1C injects, and the
+// shape of every case (support/selftest.mjs).
+if (args.selftest) {
+  const { selfTest } = await import('./support/selftest.mjs');
+  const failed = await selfTest({ productDir, cases });
+  failOnCatalog(catalogProblems(cases));
+  console.log(failed.length ? `\n${failed.length} self-test(s) failed:\n${failed.map((line) => `  - ${line}`).join('\n')}`
+    : '\nThe suite\'s own machinery holds, and the catalogues and the cases agree.');
+  process.exit(failed.length ? 2 : 0);
+}
 if (args.list) {
   console.log(table([['CASE', 'LAYER', 'CORE', 'INSTANCE', 'TITLE', 'RULES'], ...cases.map((item) => [item.id, layerOf(item), isCore(item) ? 'core' : '', `${item.scheduler ?? 'legacy'}${item.instance ? ', its own' : ''}`, item.title, (item.rules ?? []).join(', ')])]));
   failOnCatalog(catalogProblems(cases));

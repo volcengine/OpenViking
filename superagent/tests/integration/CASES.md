@@ -254,7 +254,7 @@ Every in-scope rule appears in exactly one row; every case proves at least one r
 | F1C | `fallback.auto` |
 | W1 | `worker.round-trip` |
 
-44 rules, 32 cases. `run.mjs --list` checks this matrix against `cases/`.
+44 rules, 32 cases. `run.mjs --list` checks this matrix against `cases/`, and `run.mjs --selftest` checks that and the suite's own machinery, without a CLI, a model or a Core.
 
 **In scope, not testable black-box.** Each needs a fault the bench cannot inject yet.
 
