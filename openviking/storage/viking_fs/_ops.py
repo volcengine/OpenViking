@@ -9,7 +9,7 @@ import time
 import uuid
 from dataclasses import replace
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Any, Awaitable, Callable, Dict, List, Literal, Optional, Union
 
 from openviking.core.context import ContextLevel
 from openviking.core.namespace import (
@@ -763,6 +763,7 @@ class _OpsMixin:
         vector_mode: Literal["transfer", "delete_source", "none"] = "transfer",
         copy_semantic_sidecars: bool = True,
         restore_acl: Dict[str, Dict[str, Any]] | None = None,
+        before_copy: Callable[[], Awaitable[None]] | None = None,
     ) -> Dict[str, Any]:
         """Move file/directory while extending an optional outer pathlock lease.
 
@@ -848,6 +849,8 @@ class _OpsMixin:
             is_temp = old_uri.startswith("viking://temp/")
 
             # Copy source to destination. Source must stay intact until vector updates succeed.
+            if before_copy is not None:
+                await before_copy()
             try:
                 files_created = (
                     await self._copy_for_mv(

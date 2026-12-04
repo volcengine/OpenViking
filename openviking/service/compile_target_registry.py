@@ -63,7 +63,7 @@ class CompileTargetRegistry:
             await run_to_completion(lambda: self.agfs.pathlock_release(lease))
 
     @asynccontextmanager
-    async def _locked(self, ctx):
+    async def _locked(self, ctx, paths):
         path = f"/local/{ctx.account_id}/_system/compile_targets.json"
         await self.fs._ensure_identity_not_deleting(ctx)
         # 所有API进程共用短时登记锁；不依赖本进程任务缓存或索引可见性。
@@ -86,6 +86,12 @@ class CompileTargetRegistry:
                 raise ValueError("Invalid Compile target registry")
             moves = state.setdefault("moves", [])
             for move in list(moves):
+                if not any(
+                    _contains(p, endpoint) or _contains(endpoint, p)
+                    for p in paths
+                    for endpoint in (move["from"], move["to"])
+                ):
+                    continue
                 source_exists = await self._exists(move["from"])
                 target_exists = await self._exists(move["to"])
                 if not source_exists and target_exists:
@@ -97,7 +103,12 @@ class CompileTargetRegistry:
                 elif not source_exists and not target_exists:
                     moves.remove(move)
             # 删除已落盘而登记更新中断时，仅清理确实不存在的目标。
-            existing = [p for p in state["targets"] if await self._exists(p)]
+            existing = [
+                p
+                for p in state["targets"]
+                if not any(_contains(p, scope) or _contains(scope, p) for scope in paths)
+                or await self._exists(p)
+            ]
             state["targets"] = list(dict.fromkeys(existing))
             yield path, state, lease
         finally:
@@ -116,7 +127,7 @@ class CompileTargetRegistry:
                 error.details.update(uri=uri, conflict_type="compile_target_busy", retryable=True)
             raise error
 
-    async def admit(self, uri, sources, ctx, submit):
+    async def admit(self, uri, sources, ctx, submit, *, rejected=None):
         """Register before submission; release the account lock during queue I/O."""
         target = self._path(uri, ctx)
         if any(
@@ -127,7 +138,7 @@ class CompileTargetRegistry:
 
         async def execute():
             async with self._scoped(ctx, [target]):
-                async with self._locked(ctx) as (path, state, lease):
+                async with self._locked(ctx, [target]) as (path, state, lease):
                     self._check_moves(state, [target])
                     self._validate(state["targets"], target, uri)
                     added = target not in state["targets"]
@@ -140,28 +151,14 @@ class CompileTargetRegistry:
                 try:
                     return await submit()
                 except BaseException:
-                    # enqueue 后的读失败也会抛异常；只有持久记录明确不存在才撤销。
-                    if added and await self._submission_absent(target, ctx):
-                        async with self._locked(ctx) as (path, state, lease):
+                    # 只回撤本次已确认未入队的请求，不根据其他历史任务推断。
+                    if added and rejected is not None and rejected():
+                        async with self._locked(ctx, [target]) as (path, state, lease):
                             state["targets"] = [p for p in state["targets"] if p != target]
                             await self._save(path, state, lease)
                     raise
 
         return await run_to_completion(execute)
-
-    async def _submission_absent(self, target, ctx):
-        try:
-            tasks = await get_task_tracker().list_tasks(
-                task_type="compile", account_id=ctx.account_id, limit=None
-            )
-        except Exception:
-            # 存储不可读时不能证明未受理；保留登记，原提交错误仍向上传播。
-            return False
-        return not any(
-            self._path(uri, ctx) == target
-            for task in tasks
-            if (uri := (task.meta.get("request") or {}).get("to"))
-        )
 
     @staticmethod
     def _check_moves(state, paths, *, removal=False, source=None, target=None):
@@ -177,7 +174,8 @@ class CompileTargetRegistry:
             raise ConflictError("Interrupted Compile target move requires recovery")
 
     async def _check_active(self, source, ctx):
-        tasks = await get_task_tracker().list_tasks(
+        tracker = get_task_tracker()
+        tasks = await tracker.list_tasks(
             task_type="compile",
             account_id=ctx.account_id,
             limit=None,
@@ -189,7 +187,12 @@ class CompileTargetRegistry:
                 and target
                 and _contains(source, self._path(target, ctx))
             ):
-                raise ConflictError("Compile target still has unfinished work")
+                # FileTaskStore列表可能含旧缓存；只对关联任务核对持久状态。
+                status = await tracker.get_task_status(
+                    task.task_id, account_id=ctx.account_id, user_id=task.user_id, fresh=True
+                )
+                if status in ACTIVE_TASK_STATUSES:
+                    raise ConflictError("Compile target still has unfinished work")
 
     async def mutate(self, source_uri, target_uri, ctx, operation):
         """Keep persistent target identity consistent with removal and movement."""
@@ -202,7 +205,7 @@ class CompileTargetRegistry:
 
         async def execute():
             async with self._scoped(ctx, paths):
-                async with self._locked(ctx) as (path, state, lease):
+                async with self._locked(ctx, paths) as (path, state, lease):
                     self._check_moves(
                         state,
                         paths,
@@ -222,7 +225,6 @@ class CompileTargetRegistry:
                         )
                     ]
                     if target and affected:
-                        self._validate(retained, target)
                         for destination in moved:
                             self._validate(retained, destination)
                             if destination in retained:
@@ -236,20 +238,25 @@ class CompileTargetRegistry:
                 await self._check_active(source, ctx)
                 if target:
                     await self._check_active(target, ctx)
-                async with self._locked(ctx) as (path, state, lease):
-                    if target:
+
+                async def before_copy():
+                    # 原生mv的授权、类型和路径预检完成后，复制前才持久化意图。
+                    async with self._locked(ctx, paths) as (path, state, lease):
                         state["moves"] = [
                             m for m in state["moves"] if (m["from"], m["to"]) != (source, target)
                         ]
                         state["moves"].append({"from": source, "to": target, "targets": moved})
-                    await self._save(path, state, lease)
+                        await self._save(path, state, lease)
+
                 # 账号锁不覆盖长操作；路径锁阻止相关 Compile 准入和目录变更。
                 completed = False
                 try:
-                    result = await operation()
+                    result = (
+                        await operation(before_copy=before_copy) if target else await operation()
+                    )
                     completed = True
                 finally:
-                    async with self._locked(ctx) as (path, state, lease):
+                    async with self._locked(ctx, paths) as (path, state, lease):
                         if target:
                             if completed:
                                 state["targets"] = [

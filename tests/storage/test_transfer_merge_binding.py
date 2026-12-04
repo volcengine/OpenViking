@@ -175,7 +175,8 @@ async def test_partial_move_preserves_both_scopes_and_allows_standard_cleanup(
     source, target = "/local/default/resources/source", "/local/default/resources/target"
     await registry.admit("viking://resources/source/wiki", [], ctx, AsyncMock())
 
-    async def partial_copy():
+    async def partial_copy(*, before_copy):
+        await before_copy()
         await registry.agfs.mkdir(target)
         await registry.agfs.write(target + "/partial.md", b"partial")
         raise OSError("copy interrupted before source removal")
@@ -223,7 +224,8 @@ async def test_independent_moves_finalize_without_overwriting_each_other(binding
         await registry.admit(f"viking://resources/{name}/wiki", [], ctx, AsyncMock())
     entered, release = asyncio.Event(), asyncio.Event()
 
-    async def slow_move():
+    async def slow_move(*, before_copy):
+        await before_copy()
         entered.set()
         await release.wait()
         await registry.agfs.mv("/local/default/resources/one", "/local/default/resources/new-one")
@@ -237,15 +239,20 @@ async def test_independent_moves_finalize_without_overwriting_each_other(binding
         )
     )
     await asyncio.wait_for(entered.wait(), 5)
+
+    async def second_move(*, before_copy):
+        await before_copy()
+        return await registry.agfs.mv(
+            "/local/default/resources/two", "/local/default/resources/new-two"
+        )
+
     try:
         await asyncio.wait_for(
             registry.mutate(
                 "viking://resources/two",
                 "viking://resources/new-two",
                 ctx,
-                lambda: registry.agfs.mv(
-                    "/local/default/resources/two", "/local/default/resources/new-two"
-                ),
+                second_move,
             ),
             5,
         )
@@ -273,7 +280,8 @@ async def test_partial_move_can_resume_through_standard_move(binding_fs, monkeyp
         await registry.admit(f"viking://resources/source/{name}", [], ctx, AsyncMock())
     source, target = "/local/default/resources/source", "/local/default/resources/target"
 
-    async def partial_move():
+    async def partial_move(*, before_copy):
+        await before_copy()
         await registry.agfs.mkdir(target)
         await registry.agfs.mv(source + "/a", target + "/a")
         raise OSError("move interrupted")
@@ -283,7 +291,8 @@ async def test_partial_move_can_resume_through_standard_move(binding_fs, monkeyp
             "viking://resources/source", "viking://resources/target", ctx, partial_move
         )
 
-    async def finish_move():
+    async def finish_move(*, before_copy):
+        await before_copy()
         await registry.agfs.mv(source + "/b", target + "/b")
         await registry.agfs.rm(source, recursive=True)
 
@@ -318,6 +327,87 @@ async def test_failed_move_without_copy_leaves_source_usable(binding_fs, monkeyp
     state = json.loads(await registry.agfs.read("/local/default/_system/compile_targets.json"))
     assert not state["moves"]
     await registry.admit("viking://resources/source/wiki", [], ctx, AsyncMock())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("destination", ["destination/b", "destination/a", "destination/a/child"])
+async def test_service_move_preserves_disjoint_registered_targets(
+    binding_fs, monkeypatch, destination
+):
+    from openviking.service import compile_target_registry as module
+
+    registry, ctx = module.CompileTargetRegistry(binding_fs), root_ctx()
+    monkeypatch.setattr(
+        module, "get_task_tracker", lambda: SimpleNamespace(list_tasks=AsyncMock(return_value=[]))
+    )
+    await registry.admit("viking://resources/source/a", [], ctx, AsyncMock())
+    await registry.admit("viking://resources/" + destination, [], ctx, AsyncMock())
+    service = FSService(viking_fs=binding_fs)
+    monkeypatch.setattr(service, "_refresh_move_parents", AsyncMock())
+    # Preserve real Service/registry/native mv, bypassing only unrelated vector I/O.
+    monkeypatch.setattr(binding_fs, "_update_vector_store_uris", AsyncMock(return_value=None))
+    if destination != "destination/b":
+        with pytest.raises(ConflictError):
+            await service.mv("viking://resources/source", "viking://resources/destination", ctx)
+        assert await registry._exists("/local/default/resources/source/a")
+        return
+    await service.mv("viking://resources/source", "viking://resources/destination", ctx)
+    state = json.loads(await registry.agfs.read("/local/default/_system/compile_targets.json"))
+    assert set(state["targets"]) == {
+        "/local/default/resources/destination/a",
+        "/local/default/resources/destination/b",
+    }
+    assert not state["moves"]
+
+
+@pytest.mark.asyncio
+async def test_service_move_preflight_failure_does_not_fence_unchanged_source(
+    binding_fs, monkeypatch
+):
+    from openviking.service import compile_target_registry as module
+
+    registry, ctx = module.CompileTargetRegistry(binding_fs), root_ctx()
+    monkeypatch.setattr(
+        module, "get_task_tracker", lambda: SimpleNamespace(list_tasks=AsyncMock(return_value=[]))
+    )
+    await registry.admit("viking://resources/source/wiki", [], ctx, AsyncMock())
+    await binding_fs.write_file_bytes("viking://resources/existing.md", b"unchanged", ctx=ctx)
+    service = FSService(viking_fs=binding_fs)
+    with pytest.raises(InvalidArgumentError):
+        await service.mv("viking://resources/source", "viking://resources/existing.md", ctx)
+    await registry.admit("viking://resources/source/wiki", [], ctx, AsyncMock())
+    assert not json.loads(await registry.agfs.read("/local/default/_system/compile_targets.json"))[
+        "moves"
+    ]
+    assert (
+        await binding_fs.read_file_bytes("viking://resources/existing.md", ctx=ctx) == b"unchanged"
+    )
+
+
+@pytest.mark.asyncio
+async def test_service_watch_rollback_keeps_original_compile_target(binding_fs, monkeypatch):
+    from openviking.service import compile_target_registry as module
+
+    registry, ctx = module.CompileTargetRegistry(binding_fs), root_ctx()
+    monkeypatch.setattr(
+        module, "get_task_tracker", lambda: SimpleNamespace(list_tasks=AsyncMock(return_value=[]))
+    )
+    await registry.admit("viking://resources/source/wiki", [], ctx, AsyncMock())
+    service = FSService(viking_fs=binding_fs)
+    watch = SimpleNamespace(
+        validate_target_prefix_rewrite_internal=AsyncMock(),
+        rewrite_target_prefix_internal=AsyncMock(side_effect=RuntimeError("watch commit failed")),
+    )
+    monkeypatch.setattr(service, "_get_watch_manager", lambda: watch)
+    monkeypatch.setattr(binding_fs, "_update_vector_store_uris", AsyncMock(return_value=None))
+    with pytest.raises(RuntimeError, match="watch commit failed"):
+        await service.mv("viking://resources/source", "viking://resources/destination", ctx)
+    state = json.loads(await registry.agfs.read("/local/default/_system/compile_targets.json"))
+    assert state["targets"] == ["/local/default/resources/source/wiki"]
+    assert not state["moves"]
+    await registry.admit("viking://resources/source/wiki", [], ctx, AsyncMock())
+    with pytest.raises(ConflictError):
+        await registry.admit("viking://resources/source", [], ctx, AsyncMock())
 
 
 @pytest.mark.asyncio

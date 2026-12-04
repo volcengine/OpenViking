@@ -380,6 +380,11 @@ class CompileService:
             raise UnauthenticatedError("Compile requires a forwardable OpenViking API key")
         normalized = await self._normalize_request(request, ctx)
         payload, private_payload = self._split_payload(normalized)
+        rejected = False
+
+        def on_enqueue_failed():
+            nonlocal rejected
+            rejected = True
 
         async def submit():
             return await self._tasks.create(
@@ -389,11 +394,12 @@ class CompileService:
                 private_payload=private_payload,
                 connection=connection,
                 ctx=ctx,
+                on_enqueue_failed=on_enqueue_failed,
                 **({"idempotency_key": idempotency_key} if idempotency_key else {}),
             )
 
         return await CompileTargetRegistry(self._fs._ensure_initialized()).admit(
-            normalized.to, normalized.from_, ctx, submit
+            normalized.to, normalized.from_, ctx, submit, rejected=lambda: rejected
         )
 
     async def submit(

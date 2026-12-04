@@ -1004,7 +1004,7 @@ class FSService:
             from_uri,
             to_uri,
             ctx,
-            lambda: self._mv_content_and_refresh(from_uri, to_uri, ctx=ctx),
+            lambda **kwargs: self._mv_content_and_refresh(from_uri, to_uri, ctx=ctx, **kwargs),
         )
 
     async def _mv_content_and_refresh(
@@ -1013,6 +1013,7 @@ class FSService:
         to_uri: str,
         *,
         ctx: RequestContext,
+        before_copy=None,
     ) -> None:
         """Commit move/watch state and enqueue all affected parent refreshes."""
         viking_fs = self._ensure_initialized()
@@ -1046,6 +1047,8 @@ class FSService:
                     from_uri, to_uri, account_id=ctx.account_id
                 )
             options = {}
+            if before_copy is not None:
+                options["before_copy"] = before_copy
             if vector_mode != "transfer":
                 options.update(
                     vector_mode=vector_mode,
@@ -1058,6 +1061,8 @@ class FSService:
                 **options,
             )
             if use_watch_transaction:
+                # 回滚不能重复执行前向移动的登记回调。
+                options.pop("before_copy", None)
                 try:
                     await watch_manager.rewrite_target_prefix_internal(
                         from_uri, to_uri, account_id=ctx.account_id

@@ -606,6 +606,7 @@ async def test_compile_target_concurrent_admission_and_submit_failure(tmp_path, 
             [],
             ctx,
             AsyncMock(side_effect=RuntimeError("submit failed")),
+            rejected=lambda: True,
         )
     # Failed submission cannot leave a target blocking a later child request.
     await registries[1].admit("viking://resources/failed/child", [], ctx, AsyncMock())
@@ -623,11 +624,16 @@ async def test_compile_target_delete_move_and_interrupted_move_recovery(tmp_path
     monkeypatch.setattr(registry_module, "get_task_tracker", lambda: tracker)
     await registry.admit("viking://resources/old/wiki", [], ctx, AsyncMock())
     source, target = "/local/acme/resources/old", "/local/acme/resources/new"
+
+    async def move(*, before_copy):
+        await before_copy()
+        return await registry.agfs.mv(source, target)
+
     await registry.mutate(
         "viking://resources/old",
         "viking://resources/new",
         ctx,
-        lambda: registry.agfs.mv(source, target),
+        move,
     )
     with pytest.raises(ConflictError):
         await registry.admit("viking://resources/new", [], ctx, AsyncMock())
@@ -666,8 +672,15 @@ async def test_compile_target_mutation_waits_for_task_work(tmp_path, monkeypatch
         VikingFS(agfs=MockLocalAGFS(root_path=tmp_path))
     )
     await registry.admit("viking://resources/wiki", [], ctx, AsyncMock())
-    task = SimpleNamespace(status=status, meta={"request": {"to": "viking://resources/wiki"}})
-    tracker = SimpleNamespace(list_tasks=AsyncMock(return_value=[task]))
+    task = SimpleNamespace(
+        task_id="active",
+        user_id="alice",
+        status=status,
+        meta={"request": {"to": "viking://resources/wiki"}},
+    )
+    tracker = SimpleNamespace(
+        list_tasks=AsyncMock(return_value=[task]), get_task_status=AsyncMock(return_value=status)
+    )
     monkeypatch.setattr(registry_module, "get_task_tracker", lambda: tracker)
     operation = AsyncMock()
     with pytest.raises(ConflictError, match="unfinished work"):
@@ -765,6 +778,125 @@ async def test_compile_enqueue_read_failure_retains_target_and_retry_repairs_reg
     terminal = await service.create(request, ctx=ctx, connection={}, idempotency_key="fault-key")
     assert terminal.task_id == recovered.task_id and terminal.status == TaskStatus.COMPLETED
     assert enqueue.await_count == 2
+    assert not await registry._exists("/local/acme/resources/wiki")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure", ["rejected", "store_unavailable", "already_completed", "rejection_read_unavailable"]
+)
+async def test_rejected_enqueue_rolls_back_only_confirmed_submission(
+    tmp_path, monkeypatch, failure
+):
+    from openviking.service import compile_target_registry as registry_module
+    from openviking.service import external_task_service as external
+    from openviking.service.compile_service import CompileRequest, CompileService
+    from openviking.storage.viking_fs import VikingFS
+    from openviking_cli.utils.config.open_viking_config import CompileApiConfig
+
+    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    monkeypatch.setattr(external, "get_task_tracker", lambda: tracker)
+    monkeypatch.setattr(registry_module, "get_task_tracker", lambda: tracker)
+    fs = SimpleNamespace(
+        stat=AsyncMock(side_effect=lambda uri, ctx: {"isDir": not uri.endswith("SKILL.md")}),
+        ensure_write_access=AsyncMock(),
+        _ensure_initialized=lambda: VikingFS(agfs=MockLocalAGFS(root_path=tmp_path)),
+    )
+    tasks = ExternalTaskService()
+    service = CompileService(CompileApiConfig(), tasks, fs)
+    service.configure_local_backend("http://localhost:1", "")
+    tasks.register(service)
+    request = CompileRequest.model_validate(
+        {
+            "from": ["viking://resources/source"],
+            "to": "viking://resources/wiki",
+            "skill": "viking://system/compile/example-skills/llm-wiki",
+        }
+    )
+    ctx = RequestContext(UserIdentifier("acme", "alice"), Role.USER)
+    queue = SimpleNamespace(enqueue=AsyncMock(side_effect=OSError("enqueue rejected")))
+    monkeypatch.setattr(external, "get_queue_manager", lambda: queue)
+    if failure == "already_completed":
+
+        async def completed_before_error(_queue, payload):
+            await tracker.complete(payload["task_id"], {}, account_id="acme", user_id="alice")
+            raise OSError("completed before enqueue returned an error")
+
+        queue.enqueue.side_effect = completed_before_error
+    if failure == "store_unavailable":
+        monkeypatch.setattr(tracker, "fail", AsyncMock(side_effect=OSError("store unavailable")))
+    if failure == "rejection_read_unavailable":
+        monkeypatch.setattr(
+            tracker, "get_task_status", AsyncMock(side_effect=OSError("rejection read failed"))
+        )
+    message = {
+        "store_unavailable": "store unavailable",
+        "already_completed": "completed before",
+    }.get(failure, "enqueue rejected")
+    with pytest.raises(OSError, match=message):
+        await service.create(request, ctx=ctx, connection={}, idempotency_key="rejected-enqueue")
+    registry = registry_module.CompileTargetRegistry(fs._ensure_initialized())
+    if failure != "rejected":
+        with pytest.raises(ConflictError):
+            await registry.admit(request.to + "/child", [], ctx, AsyncMock())
+    else:
+        records = await tracker.list_tasks(account_id="acme", task_type="compile", limit=None)
+        assert len(records) == 1 and records[0].status == TaskStatus.FAILED
+        await registry.admit(request.to + "/child", [], ctx, AsyncMock())
+        # Reusing a previously registered target must never revoke that identity.
+        with pytest.raises(OSError):
+            await service.create(
+                request.model_copy(update={"to": request.to + "/child"}),
+                ctx=ctx,
+                connection={},
+            )
+        with pytest.raises(ConflictError):
+            await registry.admit(request.to, [], ctx, AsyncMock())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "terminal", [TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED]
+)
+async def test_target_mutation_reads_persisted_status_across_file_stores(
+    tmp_path, monkeypatch, terminal
+):
+    from openviking.service import compile_target_registry as registry_module
+    from openviking.storage.viking_fs import VikingFS
+
+    agfs = _FakeAgfs()
+    submitter = TaskTracker(PersistentTaskStore(agfs))
+    worker = TaskTracker(PersistentTaskStore(agfs))
+    ctx = RequestContext(UserIdentifier("acme", "alice"), Role.USER)
+    task = await submitter.create(
+        "compile",
+        account_id="acme",
+        user_id="alice",
+        task_id="cross-store",
+        meta={"request": {"to": "viking://resources/wiki"}},
+    )
+    monkeypatch.setattr(registry_module, "get_task_tracker", lambda: submitter)
+    registry = registry_module.CompileTargetRegistry(
+        VikingFS(agfs=MockLocalAGFS(root_path=tmp_path))
+    )
+    await registry.admit("viking://resources/wiki", [], ctx, AsyncMock())
+    with pytest.raises(ConflictError):
+        await registry.mutate("viking://resources/wiki", None, ctx, AsyncMock())
+    if terminal is TaskStatus.COMPLETED:
+        await worker.complete(task.task_id, {}, account_id="acme", user_id="alice")
+    elif terminal is TaskStatus.FAILED:
+        await worker.fail(task.task_id, "failed", account_id="acme", user_id="alice")
+    else:
+        await worker.mark_cancelled(task.task_id, account_id="acme", user_id="alice")
+    assert (
+        await submitter.get(task.task_id, account_id="acme", user_id="alice")
+    ).status == TaskStatus.PENDING
+    await registry.mutate(
+        "viking://resources/wiki",
+        None,
+        ctx,
+        lambda: registry.agfs.rm("/local/acme/resources/wiki", recursive=True),
+    )
     assert not await registry._exists("/local/acme/resources/wiki")
 
 

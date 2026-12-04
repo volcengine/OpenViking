@@ -1709,6 +1709,7 @@ class MySQLTaskWorkStore(TaskWorkStore):
         *,
         account_id: str,
         user_id: str,
+        fresh: bool = False,
     ) -> Optional[TaskStatus]:
         Task = self._models.Task
         async with self._session_factory() as session:
