@@ -59,7 +59,7 @@ await new Promise((done) => reserve.listen(0, "127.0.0.1", done));
 const port = reserve.address().port;
 await new Promise((done) => reserve.close(done));
 env.MAGPIE_ADDR = `127.0.0.1:${port}`;
-const bin = process.env.MAGPIE_BIN;
+const bin = join(root, "magpie");
 async function command(...args) {
   return new Promise((done, reject) => {
     const child = spawn(bin, args, { env, stdio: ["ignore", "pipe", "pipe"] });
@@ -78,10 +78,14 @@ async function until(predicate, label) {
 }
 try {
   await fs.mkdir(childHome, { recursive: true });
+  // Avoid Magpie portable-mode state beside a shared executable path.
+  await fs.copyFile(process.env.MAGPIE_BIN, bin);
+  await fs.chmod(bin, 0o700);
   const plugin = join(root, "plugin");
   await fs.mkdir(plugin);
   const source = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
-  for (const file of ["package.json", "index.mjs", "hooks.mjs", "runtime.mjs", "config.mjs", "http.mjs", "conversation.mjs", "recall-ledger.mjs", "private-state.mjs", "scope.mjs", "capture.mjs", "capture-messages.mjs", "capture-history.mjs", "capture-worker.mjs", "shared", "models"]) await fs.cp(join(source, file), join(plugin, file), { recursive: true });
+  const packageFiles = JSON.parse(await fs.readFile(join(source, "package.json"), "utf8")).files;
+  for (const file of ["package.json", ...packageFiles]) await fs.cp(join(source, file), join(plugin, file), { recursive: true });
   const adapterDirectory = join(env.XDG_CONFIG_HOME, "magpie-openviking-models");
   await fs.mkdir(adapterDirectory, { recursive: true, mode: 0o700 });
   await fs.writeFile(join(adapterDirectory, "adapter.json"), JSON.stringify({ serverUrl: backendURL, pollMs: 500, botMode: "follow", queryMode: "independent", queryModel: "smoke/one" }));
