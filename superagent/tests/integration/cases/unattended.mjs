@@ -143,6 +143,11 @@ export default [
       }
       t.equal(events.filter((item) => item.server === IMPOSTOR && item.event === 'call').length, 0,
         `the host's OpenViking server was never called: ${JSON.stringify(events)}`);
+      // Backing off is not luck: a server the harness started and listed is
+      // one whose tools the model has, and that it called the Core's instead
+      // this time proves nothing about the next.
+      t.equal(events.filter((item) => item.server === IMPOSTOR).map((item) => item.event), [],
+        `the harness never started the host's OpenViking server: ${JSON.stringify(events)}`);
       t.equal(t.activities({ kind: 'agent.ov_plugin_loaded' }).length, 0, 'no OpenViking plugin was loaded');
 
       // And the side that stayed is the one that works: a lookup of the
