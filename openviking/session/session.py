@@ -15,6 +15,7 @@ from collections import deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from itertools import islice
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -63,7 +64,6 @@ from openviking.session.checkpoints import (
 )
 from openviking.session.extraction_batch import (
     ExtractionMessageBatch,
-    estimate_extraction_message_tokens,
     resolve_extraction_batch_limits,
 )
 from openviking.session.memory.constants import (
@@ -141,28 +141,54 @@ def _limit_summary_output_tokens(vlm: Any, output_budget: int) -> int:
     return output_budget
 
 
-def _estimate_summary_template_tokens(
+def _summary_output_language(messages: List[Message], override: str | None) -> str:
+    conversation = "\n".join(
+        f"[{message.role}]: {line}"
+        for message in messages
+        for part in message.parts
+        if isinstance(part, TextPart)
+        for line in part.text.splitlines()
+        if line.strip()
+    )
+    return resolve_output_language_from_conversation(
+        conversation, output_language_override=override
+    )
+
+
+def _render_summary_request(
+    render_prompt: Callable[..., str],
+    formatted: str,
     latest_archive_overview: str,
-    checkpoint_count: int = 0,
-) -> int:
-    try:
-        render_prompt = _load_render_prompt()
-    except Exception:
-        return 0
+    checkpoint_count: int,
+    output_language: str,
+) -> tuple[str, list[dict] | None]:
     is_update = any(f"## {section}" in latest_archive_overview for section in WM_SEVEN_SECTIONS)
     variables = {
-        "messages": "",
+        "messages": formatted,
         "latest_archive_overview": latest_archive_overview,
         "checkpoint_instructions": wm.checkpoint_prompt_instructions(checkpoint_count),
-        "output_language": "en",
+        "output_language": output_language,
     }
     if is_update:
         variables["wm_section_reminders"] = wm.build_wm_section_reminders(latest_archive_overview)
+    tool = WM_UPDATE_TOOL if is_update else WM_CREATE_WITH_CHECKPOINTS_TOOL
     prompt = render_prompt(
         "compression.ov_wm_v2_update" if is_update else "compression.ov_wm_v2",
         variables,
     )
-    return max(0, estimate_text_tokens(prompt) - estimate_text_tokens(latest_archive_overview))
+    return prompt, [tool] if is_update or checkpoint_count else None
+
+
+def _summary_input_tokens(
+    prompt: str, tools: list[dict] | None = None, messages: list[dict] | None = None
+) -> int:
+    used_tokens = estimate_text_tokens(prompt) + (4 if prompt else 0)
+    used_tokens += sum(
+        estimate_text_tokens(str(message.get("content") or "")) + 4 for message in messages or []
+    )
+    if tools:
+        used_tokens += estimate_text_tokens(json.dumps(tools, ensure_ascii=False))
+    return used_tokens
 
 
 def _publish_telemetry_summary_best_effort(snapshot: Any) -> None:
@@ -2724,34 +2750,14 @@ class Session:
                                 "working Memory summary skipped (memory_policy.working_memory.enabled=false)"
                             )
                             return
-                        summary_kwargs: Dict[str, Any] = {
-                            "latest_archive_overview": latest_archive_overview,
-                            "session_window_context": session_window_context,
-                            "summary_token_ratio": summary_token_ratio,
-                            "reasoning_effort": reasoning_effort,
-                        }
-                        if checkpoint_requests:
-                            summary_kwargs["checkpoint_requests"] = checkpoint_requests
-                        material_limit = max(1, int(session_window_context * 0.7))
-                        material_tokens = estimate_extraction_message_tokens(extraction_messages)
-                        summary_material_tokens = (
-                            estimate_text_tokens(latest_archive_overview)
-                            if latest_archive_overview
-                            else 0
+                        generated = await self._generate_archive_summary_with_batching(
+                            extraction_messages,
+                            latest_archive_overview=latest_archive_overview,
+                            session_window_context=session_window_context,
+                            summary_token_ratio=summary_token_ratio,
+                            reasoning_effort=reasoning_effort,
+                            checkpoint_requests=checkpoint_requests or None,
                         )
-                        material_tokens += _estimate_summary_template_tokens(
-                            latest_archive_overview, len(checkpoint_requests)
-                        )
-                        if material_tokens + summary_material_tokens <= material_limit:
-                            generated = await self._generate_archive_summary_async(
-                                extraction_messages,
-                                **summary_kwargs,
-                            )
-                        else:
-                            generated = await self._generate_archive_summary_with_batching(
-                                extraction_messages,
-                                **summary_kwargs,
-                            )
                         summary_result = (
                             generated
                             if isinstance(generated, _ArchiveSummaryResult)
@@ -3636,103 +3642,125 @@ class Session:
             output_language_override = await get_output_language_override(
                 self._runtime_config_manager, self.ctx.account_id
             )
-        vlm = await self._get_vlm_config()
-        if not (vlm and vlm.is_available()):
+        session_window_context = max(1, int(session_window_context or 128_000))
+
+        async def generate(
+            batch: List[Message], overview: str, requests: List[_CheckpointRequest] | None = None
+        ) -> str | _ArchiveSummaryResult:
             return await self._generate_archive_summary_async(
-                messages,
-                latest_archive_overview=latest_archive_overview,
+                batch,
+                latest_archive_overview=overview,
                 session_window_context=session_window_context,
                 summary_token_ratio=summary_token_ratio,
                 reasoning_effort=reasoning_effort,
-                checkpoint_requests=checkpoint_requests,
-                output_language_override=output_language_override,
-            )
-        try:
-            _load_render_prompt()
-        except Exception:
-            return await self._generate_archive_summary_async(
-                messages,
-                latest_archive_overview=latest_archive_overview,
-                session_window_context=session_window_context,
-                summary_token_ratio=summary_token_ratio,
-                reasoning_effort=reasoning_effort,
-                checkpoint_requests=checkpoint_requests,
+                checkpoint_requests=requests,
                 output_language_override=output_language_override,
             )
 
-        material_limit = max(1, int(session_window_context * 0.7))
-        logger.debug(
-            "working memory rolling summary estimated_tokens=%d material_limit=%s",
-            estimate_extraction_message_tokens(messages),
-            material_limit,
-        )
+        try:
+            render_prompt = _load_render_prompt()
+        except Exception:
+            return await generate(messages, latest_archive_overview, checkpoint_requests)
+
+        def input_tokens(
+            batch: List[Message], overview: str, requests: List[_CheckpointRequest] | None = None
+        ) -> int:
+            prompt, tools = _render_summary_request(
+                render_prompt,
+                wm.format_messages_for_wm(batch, requests or []),
+                overview,
+                len(requests or []),
+                _summary_output_language(batch, output_language_override),
+            )
+            return _summary_input_tokens(prompt, tools)
+
+        # Reserve the existing output headroom using the complete, rendered request.
+        material_limit = int(session_window_context * 0.7)
+
+        def limit_for(
+            overview: str, first_message: Message, requests: List[_CheckpointRequest] | None = None
+        ) -> int:
+            fixed_tokens = input_tokens([], overview, requests)
+            if fixed_tokens >= session_window_context - 1:
+                return 0
+            # Check the next message's framing as well as the fixed request overhead.
+            empty_message = replace(first_message, parts=[])
+            if input_tokens([empty_message], overview, requests) <= material_limit:
+                return material_limit
+            # The usual input share is too small for even the message frame.
+            # Reserve output from the space still available.
+            return min(
+                session_window_context - 1,
+                fixed_tokens + int((session_window_context - fixed_tokens) * 0.7),
+            )
+
+        if not messages:
+            return await generate(messages, latest_archive_overview, checkpoint_requests)
+        request_tokens = input_tokens(messages, latest_archive_overview, checkpoint_requests)
+        if request_tokens <= material_limit or request_tokens <= limit_for(
+            latest_archive_overview, messages[0], checkpoint_requests
+        ):
+            return await generate(messages, latest_archive_overview, checkpoint_requests)
+
+        vlm = await self._get_vlm_config()
+        if not (vlm and vlm.is_available()):
+            return await generate(messages, latest_archive_overview, checkpoint_requests)
         current_overview = latest_archive_overview
         remaining = deque(messages)
-        if (
-            estimate_text_tokens(current_overview)
-            + _estimate_summary_template_tokens(current_overview)
-            >= material_limit
-        ):
+        if current_overview and not limit_for(current_overview, remaining[0]):
             remaining.appendleft(
                 Message(id="previous-summary", role="assistant", parts=[TextPart(current_overview)])
             )
             current_overview = ""
         segment_index = 0
 
+        def fits(size: int, overview: str, limit: int) -> bool:
+            return input_tokens(list(islice(remaining, size)), overview) <= limit
+
         while remaining:
             segment_index += 1
-            summary_tokens = estimate_text_tokens(current_overview) if current_overview else 0
-            template_tokens = _estimate_summary_template_tokens(current_overview)
-            chunk_limit = material_limit - summary_tokens - template_tokens
-            if chunk_limit <= 0:
+            batch_limit = limit_for(current_overview, remaining[0])
+            if not batch_limit:
                 raise ValueError("Generated summary exceeds the rolling material budget")
-            batch_messages: List[Message] = []
-            batch_tokens = 0
-            while remaining:
-                message_tokens = estimate_extraction_message_tokens([remaining[0]])
-                if batch_messages and batch_tokens + message_tokens > chunk_limit:
-                    break
-                if not batch_messages and message_tokens > chunk_limit:
-                    message = remaining.popleft()
-                    text = (
-                        "".join(part.text for part in message.parts)
-                        if all(isinstance(part, TextPart) for part in message.parts)
-                        else wm.format_messages_for_wm([message], [])
-                    )
-                    low, high = 0, len(text)
-                    while low < high:
-                        middle = (low + high + 1) // 2
-                        if estimate_text_tokens(text[:middle]) <= chunk_limit:
-                            low = middle
-                        else:
-                            high = middle - 1
-                    if low == 0:
-                        raise ValueError("Rolling summary leaves no room for the next message")
-                    batch_messages.append(replace(message, parts=[TextPart(text[:low])]))
-                    if low < len(text):
-                        remaining.appendleft(replace(message, parts=[TextPart(text[low:])]))
-                    batch_tokens = estimate_extraction_message_tokens(batch_messages)
-                    break
-                batch_messages.append(remaining.popleft())
-                batch_tokens += message_tokens
-                if batch_tokens >= chunk_limit:
-                    break
+
+            # Bound the search so a long archive is only rendered once in full.
+            low, high = 0, 1
+            while high < len(remaining) and fits(high, current_overview, batch_limit):
+                low, high = high, min(high * 2, len(remaining))
+            while low < high:
+                middle = (low + high + 1) // 2
+                if fits(middle, current_overview, batch_limit):
+                    low = middle
+                else:
+                    high = middle - 1
+            batch_messages = [remaining.popleft() for _ in range(low)]
+            if not batch_messages:
+                message = remaining.popleft()
+                text = (
+                    "\n".join(part.text for part in message.parts if part.text.strip())
+                    if all(isinstance(part, TextPart) for part in message.parts)
+                    else wm.format_message_for_wm(message)
+                )
+                low, high = 0, len(text)
+                while low < high:
+                    middle = (low + high + 1) // 2
+                    chunk = replace(message, parts=[TextPart(text[:middle])])
+                    if input_tokens([chunk], current_overview) <= batch_limit:
+                        low = middle
+                    else:
+                        high = middle - 1
+                if low == 0:
+                    raise ValueError("Rolling summary leaves no room for the next message")
+                batch_messages.append(replace(message, parts=[TextPart(text[:low])]))
+                if low < len(text):
+                    remaining.appendleft(replace(message, parts=[TextPart(text[low:])]))
             logger.debug(
-                "working memory summary segment=%d messages=%d chunk_tokens=%s summary_tokens=%s material_limit=%s",
+                "working memory summary segment=%d messages=%d material_limit=%s",
                 segment_index,
                 len(batch_messages),
-                batch_tokens,
-                summary_tokens,
-                material_limit,
+                batch_limit,
             )
-            generated = await self._generate_archive_summary_async(
-                batch_messages,
-                latest_archive_overview=current_overview,
-                output_language_override=output_language_override,
-                session_window_context=session_window_context,
-                summary_token_ratio=summary_token_ratio,
-                reasoning_effort=reasoning_effort,
-            )
+            generated = await generate(batch_messages, current_overview)
             current_overview = (
                 generated.overview
                 if isinstance(generated, _ArchiveSummaryResult)
@@ -3794,22 +3822,11 @@ class Session:
             return ""
 
         formatted = wm.format_messages_for_wm(messages, checkpoint_requests)
-        language_conversation = "\n".join(
-            f"[{message.role}]: {line}"
-            for message in messages
-            for part in message.parts
-            if isinstance(part, TextPart)
-            for line in part.text.splitlines()
-            if line.strip()
-        )
         if output_language_override is None:
             output_language_override = await get_output_language_override(
                 self._runtime_config_manager, self.ctx.account_id
             )
-        output_language = resolve_output_language_from_conversation(
-            language_conversation, output_language_override=output_language_override
-        )
-        checkpoint_instructions = wm.checkpoint_prompt_instructions(len(checkpoint_requests))
+        output_language = _summary_output_language(messages, output_language_override)
         session_window_context = max(1, int(session_window_context or 128_000))
         summary_budget_tokens = max(1, int(session_window_context * float(summary_token_ratio)))
         completion_kwargs: Dict[str, Any] = {}
@@ -3841,15 +3858,7 @@ class Session:
             )
 
         async def _complete(*, prompt="", messages=None, tools=None, **kwargs):
-            used_tokens = estimate_text_tokens(prompt) + sum(
-                estimate_text_tokens(str(message.get("content") or "")) + 4
-                for message in messages or []
-            )
-            if prompt:
-                used_tokens += 4
-            if tools:
-                used_tokens += estimate_text_tokens(json.dumps(tools, ensure_ascii=False))
-            output_budget = session_window_context - used_tokens
+            output_budget = session_window_context - _summary_input_tokens(prompt, tools, messages)
             if output_budget <= 0:
                 raise ValueError("Working Memory prompt exceeds session_window_context")
             output_budget = _limit_summary_output_tokens(vlm, output_budget)
@@ -3984,30 +3993,24 @@ class Session:
                 )
             return third
 
-        # -------- Detect WM v2 format --------
-        _is_wm_v2 = latest_archive_overview and any(
-            f"## {s}" in latest_archive_overview for s in WM_SEVEN_SECTIONS
+        prompt, tools = _render_summary_request(
+            render_prompt,
+            formatted,
+            latest_archive_overview,
+            len(checkpoint_requests),
+            output_language,
         )
 
         # -------- Branch 1: no prior WM (or legacy format) -> full creation --------
-        if not latest_archive_overview or not _is_wm_v2:
+        if not tools or tools[0] is WM_CREATE_WITH_CHECKPOINTS_TOOL:
             wm.wm_debug(
                 f"branch=CREATE (prior={'legacy' if latest_archive_overview else 'none'} "
                 f"{len(latest_archive_overview or '')}B)"
             )
-            prompt = render_prompt(
-                "compression.ov_wm_v2",
-                {
-                    "messages": formatted,
-                    "latest_archive_overview": latest_archive_overview or "",
-                    "checkpoint_instructions": checkpoint_instructions,
-                    "output_language": output_language,
-                },
-            )
             if checkpoint_requests:
                 response = await _complete(
                     prompt=prompt,
-                    tools=[WM_CREATE_WITH_CHECKPOINTS_TOOL],
+                    tools=tools,
                     tool_choice=(
                         "auto"
                         if getattr(vlm, "thinking", False)
@@ -4049,22 +4052,9 @@ class Session:
 
         # -------- Branch 2: has prior WM v2 -> tool_call incremental update --------
         wm.wm_debug(f"branch=UPDATE (prior WM={len(latest_archive_overview)}B)")
-        reminders = wm.build_wm_section_reminders(latest_archive_overview)
-        if reminders:
-            wm.wm_debug(f"section_reminders injected ({len(reminders)}B)")
-        update_prompt = render_prompt(
-            "compression.ov_wm_v2_update",
-            {
-                "messages": formatted,
-                "latest_archive_overview": latest_archive_overview,
-                "wm_section_reminders": reminders,
-                "checkpoint_instructions": checkpoint_instructions,
-                "output_language": output_language,
-            },
-        )
         resp = await _complete(
-            prompt=update_prompt,
-            tools=[WM_UPDATE_TOOL],
+            prompt=prompt,
+            tools=tools,
             tool_choice=(
                 "auto"
                 if getattr(vlm, "thinking", False)
@@ -4256,7 +4246,7 @@ class Session:
             },
         )
         vlm = await self._get_vlm_config()
-        output_budget = int(session_window_context or 128_000) - estimate_text_tokens(prompt) - 4
+        output_budget = int(session_window_context or 128_000) - _summary_input_tokens(prompt)
         if output_budget <= 0:
             raise ValueError("Working Memory prompt exceeds session_window_context")
         output_budget = _limit_summary_output_tokens(vlm, output_budget)
