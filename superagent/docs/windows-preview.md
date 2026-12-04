@@ -9,7 +9,7 @@ Manual and tag runs also publish it to the release bucket under
 `superagent/windows-preview/` (see [Download and install](#download-and-install));
 PR runs only keep the GitHub Actions artifact (sign-in required, expires after
 14 days). It is not an entry in the stable updater feed: `superagent/latest` is
-only for macOS/Linux releases, so a Windows `ov-superagent upgrade` follows this
+only for macOS/Linux releases, so a Windows `ovsa upgrade` follows this
 preview channel (see [Upgrade and rollback](installation-reference.md#upgrade-and-rollback))
 instead of the stable `latest` pointer.
 The package's `release.json` identifies the exact built commit (a PR run normally
@@ -44,7 +44,7 @@ The installer resolves `windows-preview/latest/version` once, downloads that
 version's ZIP and required SHA-256, verifies it, and uses the same install,
 self-check, PATH and first-run setup steps as the local installer. Download or
 verification failure leaves the installed release unchanged. Temporary downloads
-are removed on success and failure. The current terminal can run `ov-superagent` afterwards.
+are removed on success and failure. The current terminal can run `ovsa` afterwards.
 
 To pin a preview version or pass options without `iex`:
 
@@ -78,27 +78,27 @@ check), unpacks into a staging directory while rejecting unsafe entries, runs th
 package's own runtime check, and only then installs. The layout is the POSIX one
 under `~\.ov-superagent`: `releases\<version>`, the `current` link, the `rollback` link
 to the version installed before, `bin\ov-superagent.cmd`, and `~\.ov-superagent\bin` on the PATH of
-the terminal that ran the installer and of new ones. The release also carries `bin\pm2.cmd`, so `ov-superagent start`
+the terminal that ran the installer and of new ones. The release also carries `bin\pm2.cmd`, so `ovsa start`
 runs its PM2 with its own Node. Installing the same version again changes nothing;
 installing another one moves `current` and keeps the previous release.
 
 `-Lang en` picks the language for this run and saves it in `~\.ov-superagent\language`, as
-`ov-superagent --lang` does; `OV_SUPERAGENT_LANG` overrides it for one run and `NO_COLOR` turns the
+`ovsa --lang` does; `OV_SUPERAGENT_LANG` overrides it for one run and `NO_COLOR` turns the
 colours off. Colour and the unpacking spinner appear only on a terminal; piped
 output stays plain lines.
 
 OpenViking SuperAgent's home is `$env:HOME` when it is set, otherwise `%USERPROFILE%`: `ov-superagent`, the
 installer and the release link all resolve it that way, so a machine that points
 `HOME` elsewhere still gets one installation. `bin\ov-superagent.cmd` reads neither — it
-finds the `.ov-superagent` directory it was written into — so `ov-superagent` keeps working if `HOME`
+finds the `.ov-superagent` directory it was written into — so `ovsa` keeps working if `HOME`
 changes later; only a new install follows it.
 
 With no manifest yet and a terminal to ask in, the installer goes straight into
-`ov-superagent setup`, as the POSIX installer does. `~\.ov-superagent\bin` is on the PATH of the
-terminal that ran it, so `ov-superagent setup` works in that same window; keep it open until
+`ovsa setup`, as the POSIX installer does. `~\.ov-superagent\bin` is on the PATH of the
+terminal that ran it, so `ovsa setup` works in that same window; keep it open until
 setup finishes. A `cmd.exe` window opened before the install does not see the new
 PATH. `-NoSetup`, or a run with no terminal, stops after the install and prints
-`next: run ov-superagent setup`.
+`next: run ovsa setup`.
 
 The package does not carry OpenViking. When setup runs next it asks for the
 connection itself, as install.sh leaves that to setup; otherwise the installer
@@ -125,21 +125,21 @@ administrator rights and a machine-wide policy change are not required.
 
 ## Configure and test
 
-A first install is configured by `ov-superagent setup`, which the installer starts in the
+A first install is configured by `ovsa setup`, which the installer starts in the
 same terminal: it picks the runtime, records an existing OpenViking service and
-connects a channel. Afterwards start the release with `ov-superagent`, which runs that
+connects a channel. Afterwards start the release with `ovsa`, which runs that
 release and, through its own `bin\pm2.cmd`, that release's PM2 and Node; no global
 Node or PM2 is used. The shared Web port is 3737: stop any conflicting instance
 first.
 
 ```powershell
-ov-superagent start
-ov-superagent status
-ov-superagent logs primary
-ov-superagent stop
+ovsa start
+ovsa status
+ovsa logs primary
+ovsa stop
 ```
 
-An isolated copy is not under `~\.ov-superagent\current`, so `ov-superagent` cannot manage it: write
+An isolated copy is not under `~\.ov-superagent\current`, so `ovsa` cannot manage it: write
 its manifest from `config.example.json` as [windows.md](windows.md) describes (only
 the `primary` agent, absolute Windows paths, an existing OpenViking service), then
 start it with the `superagent-preview.ps1` inside the copy and an explicit `PM2_HOME`:
@@ -170,7 +170,7 @@ without global Node/PM2, and selected Windows regression tests. It does not
 authenticate to a model or connector. On your machine, verify
 actual PIDs, the configured `/ready` response and connector state, then one
 uniquely labelled message/reply with no duplicate delivery. Report the commit,
-Windows/PowerShell versions, results and sanitized errors. `ov-superagent upgrade <instance|all>`
+Windows/PowerShell versions, results and sanitized errors. `ovsa upgrade <instance|all>`
 installs the newest preview through the `install-preview.ps1` inside the installed
 release, restarts the instances and rolls a release back if it cannot start; see
 [Upgrade and rollback](installation-reference.md#upgrade-and-rollback). Only a
@@ -178,13 +178,13 @@ release that ships the updater can run this: an older preview install updates by
 running `install.ps1` once from a newer package, after which `upgrade` works. A default install keeps
 the version it replaced under `~\.ov-superagent\releases` and names it in
 `~\.ov-superagent\rollback`, so a manual rollback means installing that version again
-(`install.ps1 -Version <version>`) and running `ov-superagent restart`; an isolated
+(`install.ps1 -Version <version>`) and running `ovsa restart`; an isolated
 copy is rolled back by stopping it and starting the preserved installation with its
-own configuration. `ov-superagent autostart enable` writes a script into the current user's
+own configuration. `ovsa autostart enable` writes a script into the current user's
 own Startup folder — no service, no administrator, visible in Task Manager's
-Startup tab — which runs `ov-superagent start` hidden at logon and logs to
+Startup tab — which runs `ovsa start` hidden at logon and logs to
 `~\.ov-superagent\logs\autostart.log`; an isolated copy is not covered by it.
-`ov-superagent start` and `ov-superagent upgrade` need `current` to be a directory
+`ovsa start` and `ovsa upgrade` need `current` to be a directory
 link: on a volume without junctions the installer writes a pointer file instead, which
 runs `ov-superagent` but cannot be resolved as a release. Upgrade also needs the
 package's `scripts\windows\install-preview.ps1` and Windows PowerShell (5.1 is enough);

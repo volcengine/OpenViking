@@ -78,7 +78,7 @@ const DAEMON_ENV_FIELDS = Object.freeze([
 ]);
 // Read from the operator environment only: forwarded to the daemon and updater
 // processes, but never accepted from the deployment manifest. DSH owns its model
-// configuration (`ov-superagent dsh model`, the instance's DSH settings document), so a
+// configuration (`ovsa dsh model`, the instance's DSH settings document), so a
 // manifest copy would be a second source that only some callers ever read.
 // The binary path is *not* here: `DSH_BIN` is a deployment fact like every other
 // runtime's `*_BIN`, so it stays in DAEMON_ENV_FIELDS.
@@ -208,7 +208,7 @@ function resolveDeploymentManifestPath(env = process.env) {
 
 // Secrets (DAEMON_SECRET_ENV_FIELDS) are deliberately kept out of config.json
 // so they never land in a file meant to be inspected/versioned. This sibling file
-// is the deterministic fallback: whoever runs `pm2 restart`/`ov-superagent upgrade`
+// is the deterministic fallback: whoever runs `pm2 restart`/`ovsa upgrade`
 // no longer needs the secret exported in their own shell for it to take effect.
 function resolveSecretsFilePath(env = process.env) {
   env = env ?? process.env;

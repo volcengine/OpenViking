@@ -371,7 +371,7 @@ export function getConfig() {
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
     // Model routes are DSH's own settings document, not a daemon setting and not
     // a manifest field: DSH's own settings service is the only writer, and
-    // `ov-superagent dsh model` plus `/model` are the only callers. This is the effort a
+    // `ovsa dsh model` plus `/model` are the only callers. This is the effort a
     // fresh instance starts with; the union is what DSH understands for a route
     // (llm-pi-ai/src/catalog.ts).
     dshEffort: enumEnv(

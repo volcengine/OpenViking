@@ -13,7 +13,7 @@ ledger, outbox idempotency, decisions and the cognition journal stay in
 
 ## Choosing it
 
-- `ov-superagent setup` lists **Durable (built in)**; it can be chosen once at least one
+- `ovsa setup` lists **Durable (built in)**; it can be chosen once at least one
   model has credentials (see below). It ships with the release like Pi; there is
   no CLI to install or log in to.
 - `/runtime durable` (also `pi-durable`, `pidurable`) switches a running
@@ -32,8 +32,8 @@ offline at startup:
   endpoint), credentials saved by `/login` in `auth.json`, and the default model
   in `settings.json`.
 
-A model that works in `ov-superagent pi` therefore works in durable without a second
-configuration. Run `ov-superagent pi` and `/login`, or edit `~/.pi/agent/models.json`, to
+A model that works in `ovsa pi` therefore works in durable without a second
+configuration. Run `ovsa pi` and `/login`, or edit `~/.pi/agent/models.json`, to
 add one.
 
 Provider keys from the environment reach the host only through the daemon's

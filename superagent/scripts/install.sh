@@ -8,7 +8,7 @@
 #   sh scripts/install.sh --file dist/superagent-<version>-<platform>.tar.gz   # a local build
 #
 # Installs the release for this machine under ~/.ov-superagent (releases/<version>,
-# the `current` link, bin/ov-superagent) and then runs `ov-superagent setup` when the machine
+# the `current` link, bin/ovsa + bin/ov-superagent) and then runs `ovsa setup` when the machine
 # has no instance yet. Needs only sh, curl, tar and sha256sum or shasum: the
 # desktop release brings its own Node, pm2 and lark-cli. Native Termux arm64
 # reuses the linux-arm64 archive with Node >=22.19 and lark-cli from PATH;
@@ -431,7 +431,7 @@ else
   CHANGED=1
 fi
 
-# --lang is kept, as `ov-superagent --lang` keeps it.
+# --lang is kept, as `ovsa --lang` keeps it.
 if [ -n "$LANG_FLAG" ]; then printf '%s\n' "$LANG_FLAG" > "$OV_SUPERAGENT_HOME/language"; fi
 
 mkdir -p "$OV_SUPERAGENT_HOME/bin"
@@ -448,6 +448,9 @@ cat >> "$OV_SUPERAGENT_HOME/bin/ov-superagent" <<'LAUNCHER'
 exec "$HOME/.ov-superagent/current/node/bin/node" "$HOME/.ov-superagent/current/packages/cli/bin/ov-superagent.mjs" "$@"
 LAUNCHER
 chmod 755 "$OV_SUPERAGENT_HOME/bin/ov-superagent"
+# `ovsa` is the short name users type; `ov-superagent` stays as an alias.
+cp -f "$OV_SUPERAGENT_HOME/bin/ov-superagent" "$OV_SUPERAGENT_HOME/bin/ovsa"
+chmod 755 "$OV_SUPERAGENT_HOME/bin/ovsa"
 
 case ":$PATH:" in
   *":$OV_SUPERAGENT_HOME/bin:"*) ;;
@@ -459,9 +462,9 @@ case ":$PATH:" in
     esac
     if ! grep -q '/.ov-superagent/bin' "$RC" 2>/dev/null; then
       if { printf '\n# ov-superagent\nexport PATH="$HOME/.ov-superagent/bin:$PATH"\n' >> "$RC"; } 2>/dev/null; then
-        ok "$(m '命令' 'Command ')  ${GRAY}$(m "~/.ov-superagent/bin 已加进 $(short "$RC")，新开的终端里可以直接用 ov-superagent" "~/.ov-superagent/bin is added to $(short "$RC"); new terminals know ov-superagent")${RESET}"
+        ok "$(m '命令' 'Command ')  ${GRAY}$(m "~/.ov-superagent/bin 已加进 $(short "$RC")，新开的终端里可以直接用 ovsa" "~/.ov-superagent/bin is added to $(short "$RC"); new terminals know ovsa")${RESET}"
       else
-        warn "$(m "写不了 $(short "$RC")；OpenViking SuperAgent 已安装完成。新终端要直接用 ov-superagent，请手动加入：export PATH=\"\$HOME/.ov-superagent/bin:\$PATH\"" "Could not write $(short "$RC"); OpenViking SuperAgent is installed. To use ov-superagent directly in new terminals, add this yourself: export PATH=\"\$HOME/.ov-superagent/bin:\$PATH\"")"
+        warn "$(m "写不了 $(short "$RC")；OpenViking SuperAgent 已安装完成。新终端要直接用 ovsa，请手动加入：export PATH=\"\$HOME/.ov-superagent/bin:\$PATH\"" "Could not write $(short "$RC"); OpenViking SuperAgent is installed. To use ovsa directly in new terminals, add this yourself: export PATH=\"\$HOME/.ov-superagent/bin:\$PATH\"")"
       fi
     fi
     ;;
@@ -473,7 +476,7 @@ LOCK=""
 # however often the installer has run.
 if [ -f "$CONFIG_FILE" ]; then
   if [ "$CHANGED" = 1 ] && [ -n "$PREVIOUS" ]; then
-    note "$(m "运行中的实例还在旧版本上：执行 ${BOLD}ov-superagent restart${RESET} 换到 ${VERSION}" "running instances are on the old release: ${BOLD}ov-superagent restart${RESET} moves them to ${VERSION}")"
+    note "$(m "运行中的实例还在旧版本上：执行 ${BOLD}ovsa restart${RESET} 换到 ${VERSION}" "running instances are on the old release: ${BOLD}ovsa restart${RESET} moves them to ${VERSION}")"
   fi
 elif [ "$SETUP_NEXT" = 1 ]; then
   cleanup
@@ -481,5 +484,5 @@ elif [ "$SETUP_NEXT" = 1 ]; then
   if [ -n "$LANG_FLAG" ]; then exec "$OV_SUPERAGENT_HOME/bin/ov-superagent" setup --lang "$LANG_FLAG" </dev/tty; fi
   exec "$OV_SUPERAGENT_HOME/bin/ov-superagent" setup </dev/tty
 else
-  note "$(m '下一步：运行' 'next: run') $(short "$OV_SUPERAGENT_HOME/bin/ov-superagent") setup"
+  note "$(m '下一步：运行' 'next: run') $(short "$OV_SUPERAGENT_HOME/bin/ovsa") setup"
 fi

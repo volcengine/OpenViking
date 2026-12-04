@@ -14,6 +14,25 @@ import { ConnectorProcess } from '../src/connectors/process.mjs';
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {} };
 
+it('looks up changed Lark text with the unformatted millisecond timestamp', async () => {
+  const body = { content: JSON.stringify({ text: 'Updated line\nSecond line' }) };
+  const item = { message_id: 'om_edited', chat_id: 'oc_1', updated: true, update_time: '1796201234567',
+    msg_type: 'text', body, mentions: [{ key: '@_user_1', id: { open_id: 'ou_123' }, name: 'Alice' }] };
+  const client = new LarkClient({ profile: 'test', larkCliBin: '/fake/lark-cli', projectDir: '/tmp' }, {
+    async run(_command, args) {
+      assert.deepEqual(args, ['--profile', 'test', 'api', 'GET', '/open-apis/im/v1/messages/mget', '--as', 'bot',
+        '--params', '{"message_ids":["om_edited","om_deleted"]}', '--format', 'json']);
+      return { code: 0, stdout: JSON.stringify({ ok: true, data: { items: [
+        item, { ...item, message_id: 'om_deleted', deleted: true },
+      ] } }), stderr: '' };
+    },
+  }, quietLogger);
+  assert.deepEqual(await client.getMessageVersions({ message_ids: ['om_edited', 'om_deleted'] }), [{
+    id: 'om_edited', chatId: 'oc_1', updatedAt: 1796201234567, text: 'Updated line\nSecond line',
+    mentions: [{ key: '@_user_1', id: 'ou_123', name: 'Alice' }],
+  }]);
+});
+
 // A minimal Ogg Opus file: the Opus identification header alone on the first
 // page (RFC 7845) and a granule position on the last one, which is where Lark
 // reads a voice message's length.

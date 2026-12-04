@@ -19,7 +19,7 @@ Install OpenViking SuperAgent and verify that it can receive and answer messages
 | OpenCode | Install and sign in to **1.x**, version 1.15.7 or later; this release does not support 2.x |
 | Antigravity | Install the `agy` CLI and sign in; tested with 1.5.21. Input sent mid-turn needs 1.5.20 or later; older versions take it when the turn ends |
 | Qoder | Install and sign in to the `qoderclicn` CLI, and install the Qoder Agent SDK or set `QODER_SDK_PATH`; neither is bundled |
-| DeepSeek Harness | Install `dsh` **0.2.x**, 0.2.2-rc.1 or later, on Node 24.9+; model routes and credentials are managed with `ov-superagent dsh model` |
+| DeepSeek Harness | Install `dsh` **0.2.x**, 0.2.2-rc.1 or later, on Node 24.9+; model routes and credentials are managed with `ovsa dsh model` |
 
 See [runtime configuration](docs/installation-reference.md#prerequisites) for models, version detection, and environment variables. Do not put API keys in `config.json` or commit them to a repository.
 
@@ -88,7 +88,7 @@ Configuration defaults to `~/.ov-superagent/config.json`. For a custom location,
 | No runtime is available | CLI authentication, or configure the bundled model with `ov-superagent pi` |
 | Antigravity is not offered | `agy models` works for this user, and `AGY_BIN` points at the Antigravity CLI |
 | Qoder is not offered | `qoderclicn --version` works and is signed in (or a personal access token is set), and the Qoder Agent SDK resolves through `QODER_SDK_PATH` or the default import |
-| DeepSeek Harness is not offered, or a route is missing from `/model` | `dsh --version` is 0.2.x on Node 24.9+ and `DSH_BIN` points at it; `ov-superagent dsh model list` names unready routes and why |
+| DeepSeek Harness is not offered, or a route is missing from `/model` | `dsh --version` is 0.2.x on Node 24.9+ and `DSH_BIN` points at it; `ovsa dsh model list` names unready routes and why |
 | Feishu receives no messages | Long connection, message events, app publication / approval, and competing bot services |
 | Messages work but tools fail with permission errors | App permissions and user authorization; see [manual Feishu setup](docs/installation-reference.md#manual-feishu-setup) |
 | Startup or attachment operations fail | `ov-superagent logs primary`; see [attachment temporary directories](docs/installation-reference.md#attachment-temporary-directories) |

@@ -8,14 +8,14 @@ import { updateManifest } from '../../daemon/src/deployment-manifest.mjs';
 import { manifestPath } from './manifest.mjs';
 import { t } from './i18n.mjs';
 
-// `ov-superagent web auth`: saves the Web's API key to secrets.env and its bind
+// `ovsa web auth`: saves the Web's API key to secrets.env and its bind
 // host to config.json (`web.host`), then restarts the Web.
 
 const require = createRequire(import.meta.url);
 const { loadDeploymentManifest, loadSecretsFile, parseWebSettings, resolveSecretsFilePath } = require('../../../deployment-config.cjs');
 
 const KEY_NAME = 'OV_SUPERAGENT_WEB_API_KEY';
-const USAGE = 'ov-superagent web auth [--key <key>] [--host <address>] | --show';
+const USAGE = 'ovsa web auth [--key <key>] [--host <address>] | --show';
 
 function writeWebApiKey(env, key) {
   const file = resolveSecretsFilePath(env);

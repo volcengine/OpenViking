@@ -84,7 +84,7 @@ export class OneBotSocket {
         const outcome = await this.session(onEvent, signal, onReady);
         if (signal.aborted) break;
         if (outcome.auth) {
-          throw new OneBotError('OneBot rejected the access token; run ov-superagent login onebot <instance>', { retcode: AUTH_RETCODE, auth: true });
+          throw new OneBotError('OneBot rejected the access token; run ovsa login onebot <instance>', { retcode: AUTH_RETCODE, auth: true });
         }
         if (!reconnect) {
           throw new OneBotError(outcome.ready ? 'OneBot connection closed'

@@ -6,6 +6,7 @@ import { spawnDetached } from './platform/index.mjs';
 import { spawn } from './platform/index.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { humanizeContent, normalizeMentions } from './connectors/lark-events.mjs';
 import path from 'node:path';
 import { redactSensitive } from './logger.mjs';
 import { sanitizeNonArkChildEnv, terminateProcessTree } from './process-utils.mjs';
@@ -612,6 +613,21 @@ export class LarkClient {
     ], 'list chat messages');
     return { messages: messageList(data), has_more: Boolean(data.has_more),
       next_cursor: data.has_more && typeof data.page_token === 'string' ? data.page_token : '' };
+  }
+
+  async getMessageVersions({ message_ids: ids }) {
+    // The shortcut formats update_time to minute precision and may read
+    // entire threads. Version identity needs the API's raw millisecond value.
+    const data = await this.cli([
+      'api', 'GET', '/open-apis/im/v1/messages/mget', '--as', 'bot',
+      '--params', JSON.stringify({ message_ids: ids }), '--format', 'json',
+    ], 'check message edits', { timeoutMs: 8_000 });
+    const messages = Array.isArray(data.items) ? data.items : [];
+    return messages.filter((message) => message.updated === true && !message.deleted
+      && message.msg_type === 'text' && typeof message.body?.content === 'string').map((message) => ({
+      id: message.message_id, chatId: message.chat_id, updatedAt: Number(message.update_time),
+      text: humanizeContent('text', message.body.content), mentions: normalizeMentions(message.mentions),
+    }));
   }
 
   // As the owner by default; as the bot, the search covers only the chats it
