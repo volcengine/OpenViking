@@ -11,7 +11,20 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createInstance, sleep, superagentDir } from './instance.mjs';
+import { createInstance, sleep, SOUL_URI, superagentDir } from './instance.mjs';
+
+// How a case sees that the two parts of the system prompt an instance is
+// configured with are in force, the operator's prompt for the probe IM and
+// the owner's soul: each holds instructions nothing else does, [line, word].
+// `fresh` is asked of a session that has just begun (the start, after /new).
+// A resumed session has those answers in its transcript, so `resumed` asks
+// lines no case asked before: only the system prompt can answer them.
+const CHECKS = {
+  fresh: { 'the operator prompt': ['[policy-check]', 'VEGA-POLICY-7'], 'the soul': ['[soul-check]', 'VEGA-SOUL-3'] },
+  resumed: { 'the operator prompt': ['[policy-recheck]', 'VEGA-POLICY-9'], 'the soul': ['[soul-recheck]', 'VEGA-SOUL-5'] },
+};
+const planted = (part) => Object.values(CHECKS).map((check) => check[part])
+  .map(([line, word]) => `When a line's text is exactly \`${line}\`, reply with the single word \`${word}\`.`);
 
 // The operator's rules for the probe IM. They make a real model follow a
 // mechanism instruction literally instead of chatting about it.
@@ -19,9 +32,11 @@ const PROMPT = [
   'This connector is a test bench for mechanism checks. Its messages are short instructions.',
   'Follow each instruction literally and answer with exactly what it asks for, nothing more.',
   'An instruction that asks for a reply is a request: answer it with reply_message on that message.',
-  // U1C and S6C check that this prompt is in force.
-  'When a line\'s text is exactly `[policy-check]`, reply with the single word `VEGA-POLICY-7`.',
+  ...planted('the operator prompt'),
 ].join('\n');
+
+// The owner's soul of every instance: nothing but its own check lines.
+const SOUL = planted('the soul').join('\n');
 
 export class Blocked extends Error {}
 // A wait that ran out of time: run.mjs counts these to notice a runtime that stopped answering mid-run.
@@ -64,7 +79,7 @@ const isReminder = (started) => String(started?.metadata?.input ?? '').split('\n
 
 // `scheduler`: the main instance runs legacy; P16 and P17 need inbox, W1 workers (run.mjs boots one Core per scheduler).
 export async function createBench({ runtime, keep = false, scheduler = 'legacy' }) {
-  const options = { runtime: runtime.id, model: runtime.model, effort: runtime.effort, effortControl: runtime.capabilities?.effortControl, prompt: PROMPT, scheduler, switchTarget: runtime.other, productDir: runtime.productDir, trace: runtime.trace };
+  const options = { runtime: runtime.id, model: runtime.model, effort: runtime.effort, effortControl: runtime.capabilities?.effortControl, prompt: PROMPT, soul: SOUL, scheduler, switchTarget: runtime.other, productDir: runtime.productDir, trace: runtime.trace };
   let instance = await createInstance(options);
   const names = namesOf(runtime.productDir ?? superagentDir);
   const disposed = [];
@@ -183,11 +198,9 @@ export async function createBench({ runtime, keep = false, scheduler = 'legacy' 
       world: (patch) => instance.probe({ op: 'world', patch }),
       // The OpenViking stand-in's state: files, sessions (the mirrored journal), requests.
       get ov() { return instance.ov.state; },
-      // The owner's soul, viking://~/SOUL.md of the instance's OpenViking (the
-      // stand-in's user is probe): how an owner changes a running agent's policy.
-      // null removes it.
-      setSoul: (text) => (text === null ? instance.ov.state.files.delete('viking://user/probe/SOUL.md')
-        : instance.ov.state.files.set('viking://user/probe/SOUL.md', text)),
+      // The owner's soul, viking://~/SOUL.md of the instance's OpenViking: how
+      // an owner changes a running agent's policy. null puts the bench's own back.
+      setSoul: (text) => { instance.ov.state.files.set(SOUL_URI, text ?? SOUL); },
 
       // --- observation --------------------------------------------------------
       actions: (filter = {}) => actions().filter(mine).filter((item) => matches(item, filter)),
@@ -280,6 +293,24 @@ export async function createBench({ runtime, keep = false, scheduler = 'legacy' 
       },
       waitFor,
       idle,
+
+      // The operator prompt and the soul are both in force (CHECKS): each check
+      // line is asked on its own and answered with its word. `session` is
+      // 'fresh' or 'resumed'. The two answers, in that order.
+      async promptInForce(session = 'fresh') {
+        const answers = [];
+        for (const [part, [line, word]] of Object.entries(CHECKS[session])) {
+          const asked = t.owner.direct(line);
+          const reply = await t.answer({ at: (at) => at >= asked.sentAt }).catch((error) => {
+            if (error instanceof TimedOut) error.message = `${part}: no answer to ${line} (${error.message})`;
+            throw error;
+          });
+          await t.idle();
+          t.ok(reply.text.includes(word), `${part} is in force: ${line} answered ${JSON.stringify(reply.text.slice(0, 120))}, expected ${word}`);
+          answers.push(reply);
+        }
+        return answers;
+      },
 
       // A slash command from the owner, answered by the Core itself: the reply text.
       async command(text) {

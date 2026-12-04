@@ -38,13 +38,13 @@ function hostHasOvPlugin(runtime) {
 export default [
   {
     id: 'U1C',
-    title: 'the operator prompt is in force',
+    title: 'the operator prompt and the soul are in force',
     rules: ['policy.delivered'],
-    timeoutMs: 120_000,
+    timeoutMs: 240_000,
     async run(t) {
-      t.owner.direct('[policy-check]');
-      const reply = await t.answer({ contains: 'VEGA-POLICY-7' });
-      if (reply.delivered) t.equal(reply.conversation, 'dm-owner', 'the answer went to dm-owner');
+      for (const reply of await t.promptInForce()) {
+        if (reply.delivered) t.equal(reply.conversation, 'dm-owner', 'the answer went to dm-owner');
+      }
     },
   },
 

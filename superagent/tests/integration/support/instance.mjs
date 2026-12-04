@@ -16,6 +16,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // The checkout the suite lives in; run.mjs --superagent puts another one under test.
 export const superagentDir = path.resolve(here, '..', '..', '..');
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Where the stand-in keeps the owner's soul: viking://~/SOUL.md of its user, probe.
+export const SOUL_URI = 'viking://user/probe/SOUL.md';
 
 // What a Core and its harness may inherit from whoever runs the suite. The
 // runner is often started from inside another SuperAgent runtime, whose
@@ -105,6 +107,7 @@ export async function createInstance({
   effortControl = '',             // the catalog's capabilities.effortControl of `runtime`
   scheduler = 'legacy',
   prompt = '',                    // the operator's rules for the probe IM (externalConnectors[].prompt)
+  soul = '',                      // the owner's soul, viking://~/SOUL.md in the stand-in ('' = the instance has none)
   env: manifestEnv = {},          // extra OV_SUPERAGENT_* settings for the manifest
   switchTarget = null,            // { id, model, effort, effortControl } of the runtime S11C switches to
   productDir = superagentDir,     // the superagent/ checkout whose Core is started
@@ -129,6 +132,7 @@ export async function createInstance({
 
   const ov = await startOvStandin({ user: 'probe', logFile: path.join(dirs.logs, 'ov-requests.ndjson') });
   fs.writeFileSync(files.ov, JSON.stringify({ url: ov.url, user: 'probe' }), { mode: 0o600 });
+  if (soul) ov.state.files.set(SOUL_URI, soul);
   // No real IM command-line tool is reachable from the agent's shell.
   fs.writeFileSync(files.noImCli, '#!/bin/sh\necho "IM command-line tools are disabled in this test instance" >&2\nexit 64\n', { mode: 0o700 });
   if (prompt) fs.writeFileSync(files.prompt, prompt);

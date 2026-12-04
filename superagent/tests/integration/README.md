@@ -250,7 +250,8 @@ Ask of every case: if the runtime lost this mechanism, which line would fail?
 | `reactions(filter)`, `actions(filter)` | reactions with `removed`; every Connector action and query with input, result, error |
 | `activity(filter)`, `activities(filter)`, `turns()`, `seq(message)`, `logs(message)` | the activity feed; finished turns as `{ inboundSeqs, outcome, steered }`; the Core's log |
 | `command(text)`, `settings()`, `sessionId()` | a slash command's reply; the session, runtime, model and effort in force (`/help`) |
-| `rule(...)`, `release(gate)`, `world(patch)`, `ov`, `setSoul(text)` | make the Connector fail, delay or hold an action; what its queries answer; the stand-in's state; the owner's soul |
+| `rule(...)`, `release(gate)`, `world(patch)`, `ov`, `setSoul(text)` | make the Connector fail, delay or hold an action; what its queries answer; the stand-in's state; the owner's soul (`null`: the bench's own) |
+| `promptInForce(session)` | the operator prompt and the soul both answer their check lines; `'fresh'` for a session that has just begun, `'resumed'` after a restart |
 | `live(send, during)` | the catalog's LIVE: hold the turn's `chat.messages` query, run `during`, release; `blocked` if the model skipped the query |
 | `restart({ hard })`, `fresh()`, `killHarness()` | same data directory after SIGTERM or SIGKILL; a new Core; SIGKILL the harness subtree |
 | `idle()`, `waitFor(label, fn, ms)`, `note(key, value)` | synchronise on a condition; record what the catalog says to record |

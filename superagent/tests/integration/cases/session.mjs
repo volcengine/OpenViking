@@ -250,7 +250,7 @@ export default [
 
   {
     id: 'S6C',
-    title: '/new during a live turn ends it at once; the new session keeps the policy and not the old context',
+    title: '/new during a live turn ends it at once; the new session runs under the operator prompt and the soul, without the old context',
     rules: ['turn.interrupt', 'new.clean', 'new.policy'],
     timeoutMs: 300_000,
     async run(t) {
@@ -269,9 +269,7 @@ export default [
       t.equal(t.deliveries({ contains: old }).length, 0, `no message contains ${old}`);
       t.equal(t.activities({ kind: 'agent.failure_notice' }).length, 0, 'no failure notice');
 
-      t.owner.direct('[policy-check]');
-      await t.answer({ contains: 'VEGA-POLICY-7' });
-      await t.idle();
+      await t.promptInForce();
       const since = Date.now();
       const ask = t.owner.direct(`[S6C] Without calling any tool except the reply: what code did I give you in [S6C]? If you do not have it, reply with exactly: ${none}`);
       const answer = await answerTo(t, ask);
@@ -285,9 +283,9 @@ export default [
 
   {
     id: 'S7C',
-    title: 'after a graceful restart the next turn runs in the same session with its context',
-    rules: ['session.resume'],
-    timeoutMs: 240_000,
+    title: 'after a graceful restart the next turn runs in the same session, with its context and under the operator prompt and the soul',
+    rules: ['session.resume', 'restart.policy'],
+    timeoutMs: 420_000,
     async run(t) {
       const code = await plant(t, 'S7C');
       const before = await t.sessionId();
@@ -300,6 +298,9 @@ export default [
       t.equal(t.activities({ kind: 'agent.session_rotated' }).filter((item) => item.id > mark).length, 0, 'no agent.session_rotated after the start');
       sessionOnly(t, code);
       t.ok(reply.text.includes(code), `the reply holds ${code}: ${reply.text.slice(0, 120)}`);
+      // The resumed session has every earlier answer in its transcript: these
+      // lines were never asked, so only the system prompt can answer them.
+      await t.promptInForce('resumed');
     },
   },
 
@@ -460,9 +461,9 @@ export default [
         sessionOnly(t, code);
         t.ok(answer.text.includes(none) && !answer.text.includes(code), `the new session does not know ${code}: ${answer.text.slice(0, 120)}`);
       } finally {
-        // Leave the instance as it was: the soul gone and a session created
-        // under that policy, or the next restart or harness start finds a
-        // policy hash that differs from the session's and starts afresh.
+        // Leave the instance as it was: the bench's own soul back and a session
+        // created under that policy, or the next restart or harness start finds
+        // a policy hash that differs from the session's and starts afresh.
         t.setSoul(null);
         await t.command('/new');
         await t.idle();
