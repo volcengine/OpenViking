@@ -4,7 +4,6 @@
 @import '../../shared/error-boundary/error-boundary.css';
 @import '../../theme.css';
 @import '../../shared/path-copy-button/path-copy-button.css';
-@import '../../shared/primitives/tabs/tabs.css';
 @import './file-preview.css';
 @import './image-dialog/controls.css';
 @import './file-preview-editor.css';
