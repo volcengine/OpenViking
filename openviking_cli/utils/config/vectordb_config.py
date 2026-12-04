@@ -4,6 +4,7 @@ from typing import Any, Dict, Literal, Optional
 
 from pydantic import BaseModel, Field, StrictInt, model_validator
 
+from openviking.observability.log_safety import short_hash
 from openviking_cli.utils.logger import get_logger
 
 COLLECTION_NAME = "context"
@@ -34,6 +35,16 @@ class VolcengineConfig(BaseModel):
             "Optional VikingDB data API host. "
             "Used together with `api_key` for data-plane-only access."
         ),
+    )
+    console_host: Optional[str] = Field(
+        default=None, description="Optional AK/SK management API hostname, without a URL scheme"
+    )
+    data_host: Optional[str] = Field(
+        default=None, description="Optional AK/SK data API hostname, without a URL scheme"
+    )
+    collection_meta: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Pre-created collection schema supplied by the provisioning service",
     )
 
 
@@ -393,6 +404,51 @@ class CuVSConfig(BaseModel):
         return self
 
 
+class FilteredKnnOptions(BaseModel):
+    """Validated envelope-v1 request budgets; SQL is never configurable."""
+
+    mode: Literal["adaptive", "exact"] = "adaptive"
+    exact_threshold: int = Field(default=1000, ge=0, le=100000)
+    search_width: int = Field(default=100, ge=1, le=100000)
+    max_graph_visits: int = Field(default=20000, ge=1, le=1000000)
+    max_heap_fetches: int = Field(default=200000, ge=1, le=10000000)
+    eligible_memory_limit: int = Field(default=67108864, ge=1048576, le=4294967296)
+    recover: bool = False
+    model_config = {"extra": "forbid", "strict": True}
+
+
+class PgvectorConfig(BaseModel):
+    """PostgreSQL + pgvector. Credentials are resolved from a DSN environment variable."""
+
+    dsn_env: str = Field(default="OV_POSTGRES_DSN", min_length=1)
+    index_type: Literal["flat", "hnsw"] = "flat"
+    connection_pool_min_size: int = Field(default=1, ge=1)
+    connection_pool_max_size: int = Field(default=10, ge=1)
+    candidate_limit: int = Field(default=1000, ge=1, le=10000)
+    m: int = Field(default=16, ge=2, le=100)
+    ef_construction: int = Field(default=64, ge=4, le=1000)
+    ef_search: int = Field(default=100, ge=1, le=1000)
+    search_implementation: Literal["native", "enhanced"] = Field(
+        default="native",
+        description=(
+            "Dense search implementation: community pgvector SQL or ByteDance enhanced "
+            "search, independent of filters. Enhanced requires envelope v1 and a "
+            "supported HNSW index; unavailable capabilities raise an error."
+        ),
+    )
+    filtered_knn_options: FilteredKnnOptions = Field(default_factory=FilteredKnnOptions)
+
+    @model_validator(mode="after")
+    def validate_pool(self):
+        if self.connection_pool_min_size > self.connection_pool_max_size:
+            raise ValueError("pgvector pool minimum must not exceed maximum")
+        if self.ef_construction < 2 * self.m:
+            raise ValueError("pgvector ef_construction must be at least twice m")
+        return self
+
+    model_config = {"extra": "forbid"}
+
+
 class VectorDBBackendConfig(BaseModel):
     """
     Configuration for VectorDB backend.
@@ -406,7 +462,7 @@ class VectorDBBackendConfig(BaseModel):
         description=(
             "VectorDB backend type: 'local', 'cuvs', 'http', "
             "'volcengine' (AK/SK signed or API key data-plane only), "
-            "'vikingdb' (private deployment), or 'opengauss'"
+            "'vikingdb' (private deployment), 'opengauss', or 'pgvector'"
         ),
     )
 
@@ -484,6 +540,8 @@ class VectorDBBackendConfig(BaseModel):
         description="Custom parameters for custom backend adapters",
     )
 
+    pgvector: Optional[PgvectorConfig] = Field(default=None)
+
     @model_validator(mode="after")
     def validate_config(self):
         """Validate configuration completeness and consistency"""
@@ -494,11 +552,14 @@ class VectorDBBackendConfig(BaseModel):
             "volcengine",
             "vikingdb",
             "opengauss",
+            "pgvector",
         ]
 
         # Allow custom backend classes (containing dot) without standard validation
         if "." in self.backend:
-            logger.info("Using custom VectorDB backend: %s", self.backend)
+            logger.debug(
+                "custom vector backend selected backend_hash=%s", short_hash(str(self.backend))
+            )
             return self
 
         if self.backend not in standard_backends:
@@ -515,8 +576,11 @@ class VectorDBBackendConfig(BaseModel):
                 raise ValueError("VectorDB http backend requires 'url' to be set")
 
         elif self.backend == "volcengine":
-            if self.volcengine and self.volcengine.host:
-                self.volcengine.host = self.volcengine.host.strip().rstrip("/")
+            if self.volcengine:
+                for field_name in ("host", "console_host", "data_host"):
+                    host = getattr(self.volcengine, field_name)
+                    if host is not None:
+                        setattr(self.volcengine, field_name, host.strip().rstrip("/"))
 
             uses_api_key = bool(self.volcengine and self.volcengine.api_key)
             if uses_api_key:
@@ -533,16 +597,25 @@ class VectorDBBackendConfig(BaseModel):
                 if not self.volcengine.region:
                     raise ValueError("VectorDB volcengine backend requires 'region' to be set")
             if self.volcengine and self.volcengine.host and not uses_api_key:
-                logger.warning(
-                    "VectorDB volcengine backend: 'volcengine.host' is ignored in AK/SK mode. "
-                    "Using region-based console/data hosts for region='%s'.",
-                    self.volcengine.region or "",
+                logger.info(
+                    "vector backend custom host ignored; using region-based hosts region_hash=%s",
+                    short_hash(str(self.volcengine.region or "")),
+                    extra={"degraded": True},
                 )
 
         elif self.backend == "vikingdb":
             if not self.vikingdb or not self.vikingdb.host:
                 raise ValueError("VectorDB vikingdb backend requires 'host' to be set")
 
+        elif self.backend == "pgvector":
+            if self.pgvector is None:
+                raise ValueError("VectorDB pgvector backend requires 'pgvector' config")
+            if self.distance_metric not in {"cosine", "l2", "ip", "l1"}:
+                raise ValueError("pgvector distance_metric must be cosine, l2, ip or l1")
+            if self.dimension > 16000:
+                raise ValueError("pgvector vector supports at most 16000 dimensions")
+            if self.dimension > 2000 and self.pgvector.index_type == "hnsw":
+                raise ValueError("pgvector vector HNSW supports at most 2000 dimensions; use flat")
         elif self.backend == "opengauss":
             if not self.opengauss:
                 raise ValueError("VectorDB opengauss backend requires 'opengauss' config")

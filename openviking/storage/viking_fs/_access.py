@@ -35,6 +35,7 @@ from openviking.storage.acl import (
     EffectiveAcl,
     acl_allows,
     acl_ancestors,
+    acl_permission,
     has_implicit_manage,
     is_acl_uri,
     normalize_acl_level,
@@ -95,6 +96,15 @@ class _AccessMixin:
 
     def set_deletion_guard(self, guard: Optional[Callable[[str, str], bool]]) -> None:
         self._deletion_guard = guard
+
+    async def _ensure_file_changes_allowed(
+        self, uris: Sequence[str], ctx: Optional[RequestContext], *, recursive: bool = False
+    ) -> None:
+        service = getattr(self, "_data_policy_service", None)
+        if service is not None:
+            await service.ensure_file_changes_allowed(
+                uris, self._ctx_or_default(ctx), recursive=recursive
+            )
 
     @staticmethod
     def _default_ctx() -> RequestContext:
@@ -180,9 +190,16 @@ class _AccessMixin:
         canonical = tuple(
             dict.fromkeys((t if t == "viking://" else t.rstrip("/")) for t in targets)
         )
+        target_parts = [self._safe_uri_parts(target) for target in canonical]
+        # Trusted maintenance can bypass resource ACLs only for an explicit shared-resource scope.
+        if (
+            ctx.bypass_acl
+            and target_parts
+            and all(parts[:1] == ["resources"] for parts in target_parts)
+        ):
+            return ctx
         owners = set()
-        for target in canonical:
-            parts = self._safe_uri_parts(target)
+        for parts in target_parts:
             if parts[:1] == ["user"] and len(parts) >= 2:
                 owners.add(parts[1])
             elif parts == ["user"]:
@@ -198,7 +215,7 @@ class _AccessMixin:
         if not owners or owners == {ctx.user.user_id}:
             return ctx
         owner = next(iter(owners))
-        service = getattr(self, "_global_policy_service", None)
+        service = getattr(self, "_data_policy_service", None)
         policy = service.for_owner(ctx, owner) if service is not None else None
         from openviking.core.global_policy import (
             GlobalPolicyError,
@@ -260,29 +277,17 @@ class _AccessMixin:
     def _is_traversable(self, uri: str, ctx: RequestContext) -> bool:
         return self._access_decision(uri, ctx) is not AccessDecision.DENIED
 
-    async def _access_decision_many(
-        self, uris: Sequence[str], ctx: Optional[RequestContext]
-    ) -> Dict[str, AccessDecision]:
-        real_ctx = self._ctx_or_default(ctx)
-        access = await self._can_access_many(uris, real_ctx)
-        return {
-            uri: (
-                AccessDecision.ALLOWED
-                if access.get(uri, False)
-                else AccessDecision.CONTAINER
-                if real_ctx.data_access is not None
-                and self._access_decision(uri, real_ctx) is AccessDecision.CONTAINER
-                else AccessDecision.DENIED
+    async def _ensure_traversable(self, uri: str, ctx: RequestContext) -> AclLevel | None:
+        ctx = self.authorize_read(ctx, [uri])
+        permission = (await self._permissions_many([uri], ctx))[uri]
+        if permission is None and self._access_decision(uri, ctx) is not AccessDecision.CONTAINER:
+            raise PermissionDeniedError(
+                "GLOBAL_ACCESS_DENIED"
+                if ctx.data_access is not None and self._safe_uri_parts(uri)[:1] == ["user"]
+                else f"Access denied for {uri}: read permission required",
+                resource=uri,
             )
-            for uri in uris
-        }
-
-    async def _ensure_traversable(self, uri: str, ctx: RequestContext) -> None:
-        if ctx.data_access is not None and self._safe_uri_parts(uri)[:1] == ["user"]:
-            if not self._is_traversable(uri, ctx):
-                raise PermissionDeniedError("GLOBAL_ACCESS_DENIED", resource=uri)
-            return
-        await self._ensure_access(uri, ctx)
+        return permission
 
     @staticmethod
     def _system_permission_allows(
@@ -314,49 +319,63 @@ class _AccessMixin:
     ) -> Dict[str, bool]:
         if not isinstance(action, AclAction):
             raise TypeError(f"action must be AclAction, got {type(action).__name__}")
+        permissions = await self._permissions_many(uris, ctx)
+        return {
+            uri: permission is not None and permission.allows(action)
+            for uri, permission in permissions.items()
+        }
+
+    async def _permissions_many(
+        self, uris: Sequence[str], ctx: Optional[RequestContext]
+    ) -> Dict[str, AclLevel | None]:
+        """Resolve caller permissions once for both authorization and file metadata."""
         real_ctx = self._ctx_or_default(ctx)
-        if real_ctx.data_access is not None and action is not AclAction.READ:
-            return dict.fromkeys(uris, False)
-        result: Dict[str, bool] = {}
+        result: Dict[str, AclLevel | None] = {}
         valid: List[str] = []
         for uri in dict.fromkeys(uris):
             try:
                 self._safe_uri_parts(uri)
             except ValueError:
-                result[uri] = False
+                result[uri] = None
             else:
                 valid.append(uri)
 
         remaining: List[str] = []
         for uri in valid:
             if is_system_uri(uri):
-                result[uri] = self._system_permission_allows(uri, real_ctx, action)
+                result[uri] = next(
+                    (
+                        level
+                        for level in reversed(AclLevel)
+                        if self._system_permission_allows(uri, real_ctx, AclAction(level.value))
+                    ),
+                    None,
+                )
             else:
                 remaining.append(uri)
-        if not remaining:
-            return result
-
         acl_manager = self.acl_manager
-        if acl_manager is None or not await acl_manager.is_enabled(real_ctx.account_id):
-            result.update({uri: self._is_accessible(uri, real_ctx) for uri in remaining})
-            return result
-
         pending: List[str] = []
+        acl_enabled = (
+            bool(remaining)
+            and acl_manager is not None
+            and await acl_manager.is_enabled(real_ctx.account_id)
+        )
         for uri in remaining:
-            if is_watch_task_control_uri(uri):
-                result[uri] = self._is_accessible(uri, real_ctx)
-                continue
-            if not is_acl_uri(uri):
-                result[uri] = self._is_accessible(uri, real_ctx)
-                continue
-            if real_ctx.bypass_acl or has_implicit_manage(real_ctx, uri):
-                result[uri] = True
+            if not acl_enabled or not is_acl_uri(uri) or is_watch_task_control_uri(uri):
+                result[uri] = AclLevel.MANAGE if self._is_accessible(uri, real_ctx) else None
+            elif real_ctx.bypass_acl or has_implicit_manage(real_ctx, uri):
+                result[uri] = AclLevel.MANAGE
             else:
                 pending.append(uri)
 
         effective = await acl_manager.resolve_many(pending, real_ctx) if pending else {}
         for uri in pending:
-            result[uri] = acl_allows(effective[uri], real_ctx, action)
+            result[uri] = acl_permission(effective[uri], real_ctx)
+        if real_ctx.data_access is not None:
+            return {
+                uri: AclLevel.READ if permission is not None else None
+                for uri, permission in result.items()
+            }
         return result
 
     async def _ensure_access(
@@ -372,6 +391,7 @@ class _AccessMixin:
 
     async def _ensure_destination_access(self, uri: str, ctx: Optional[RequestContext]) -> bool:
         """Authorize copy/move/import destinations and return whether the target exists."""
+        await self._ensure_file_changes_allowed([uri], ctx)
         try:
             stat = await self._async_agfs.stat(self._uri_to_path(uri, ctx=ctx))
         except Exception as exc:
@@ -420,6 +440,7 @@ class _AccessMixin:
             return
 
         await self._ensure_identity_not_deleting(real_ctx)
+        await self._ensure_file_changes_allowed(uris, real_ctx)
         for uri in uris:
             self._safe_uri_parts(uri)
             if uri == "viking://" and real_ctx.role == Role.USER:
@@ -435,7 +456,7 @@ class _AccessMixin:
                 self._ensure_supported_delete_namespace(uri)
                 canonical_parts = self._safe_uri_parts(uri)
                 if real_ctx.role != Role.ROOT and (
-                    canonical_parts == ["resources"]
+                    canonical_parts in (["resources"], ["agent"])
                     or (canonical_parts[:1] == ["user"] and len(canonical_parts) == 2)
                 ):
                     raise PermissionDeniedError(
@@ -548,6 +569,8 @@ class _AccessMixin:
         if len(acl_ancestors(uri)) == 1:
             raise InvalidArgumentError("ACL cannot be set on viking://resources")
         await self._ensure_acl_manage(uri, ctx)
+        if spec.entries is not None:
+            await self.acl_manager.validate_principals((e.principal for e in spec.entries), ctx)
         return AclUpdate(uri=uri, acl=spec)
 
     async def set_acl(
@@ -599,6 +622,7 @@ class _AccessMixin:
         try:
             await self._ensure_acl_manage(uri, real_ctx)
             await self._ensure_acl_target_exists(uri, real_ctx)
+            await self.acl_manager.validate_principals([principal], real_ctx)
             direct = await self.acl_manager.get_direct(uri, real_ctx)
             entries = {entry.principal: entry for entry in direct.entries}
             if normalized_level is None:
@@ -631,12 +655,6 @@ class _AccessMixin:
             raise PermissionDeniedError(
                 "Deleting viking://user is not supported; use viking://~/... or an "
                 "explicit viking://user/{user_id}/... path instead.",
-                resource=normalized_uri,
-            )
-        if parts == ["agent"]:
-            raise PermissionDeniedError(
-                "Deleting viking://agent root is not supported; use a concrete "
-                "agent sub-path (e.g. viking://agent/skills/...) instead.",
                 resource=normalized_uri,
             )
 
@@ -825,30 +843,27 @@ class _AccessMixin:
                 ):
                     break
 
+            permissions = await self._permissions_many([u for _, u in candidates], real_ctx)
             if real_ctx.data_access is not None:
-                decisions = await self._access_decision_many([u for _, u in candidates], real_ctx)
                 visible = []
                 for entry, entry_uri in candidates:
-                    if decisions[entry_uri] is AccessDecision.ALLOWED:
+                    if permissions[entry_uri] is not None:
                         visible.append((entry, entry_uri))
                     elif (
                         entry.get("info", {}).get("isDir")
-                        and decisions[entry_uri] is AccessDecision.CONTAINER
+                        and self._access_decision(entry_uri, real_ctx) is AccessDecision.CONTAINER
                     ):
                         visible.append((dict(entry, access="container", extra={}), entry_uri))
             elif not acl_enabled:
                 visible = candidates
             else:
-                access = await self._can_access_many(
-                    [entry_uri for _, entry_uri in candidates], real_ctx
-                )
                 if expose_resource_names:
                     denied_directories.update(
                         {
                             entry["path"].rstrip("/")
                             for entry, entry_uri in candidates
                             if entry.get("info", {}).get("isDir", False)
-                            and not access.get(entry_uri, False)
+                            and permissions[entry_uri] is None
                         }
                     )
                     visible = []
@@ -863,20 +878,24 @@ class _AccessMixin:
                             parent = parent.rsplit("/", 1)[0]
                         if blocked:
                             continue
-                        if access.get(entry_uri, False):
+                        if permissions[entry_uri] is not None:
                             visible.append((entry, entry_uri))
                         else:
                             denied_entry = dict(entry)
                             denied_entry["access"] = "denied"
                             visible.append((denied_entry, entry_uri))
                 else:
-                    visible = [item for item in candidates if access.get(item[1], False)]
+                    visible = [item for item in candidates if permissions[item[1]] is not None]
 
-            for item in visible:
+            for entry, entry_uri in visible:
                 if remaining_offset:
                     remaining_offset -= 1
                     continue
-                yield item
+                permission = permissions[entry_uri]
+                yield (
+                    dict(entry, access=permission.value) if permission is not None else entry,
+                    entry_uri,
+                )
                 yielded += 1
                 if node_limit is not None and yielded >= node_limit:
                     return

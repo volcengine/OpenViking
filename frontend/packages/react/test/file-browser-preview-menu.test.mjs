@@ -75,9 +75,9 @@ test('menu keyboard navigation skips disabled commands and Escape restores the t
     await key(trigger, 'ArrowDown');
     assert.equal(document.activeElement, menuItem('Download'));
     await key(document.activeElement, 'End');
-    assert.equal(document.activeElement, menuItem('Delete document'));
+    assert.equal(document.activeElement, menuItem('Delete'));
     await key(document.activeElement, 'ArrowUp');
-    assert.equal(document.activeElement, menuItem('Export .ovpack'));
+    assert.equal(document.activeElement, menuItem('Download'));
     await key(document.activeElement, 'Escape');
     assert.equal(document.querySelector('[role="menu"]'), null);
     assert.equal(document.activeElement, trigger);

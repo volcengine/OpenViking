@@ -1,6 +1,42 @@
-.ov-file-preview__action-error {
-  color: var(--ov-ui-color-danger, var(--ov-ui-danger-default));
+.ov-dropdown.ov-popover.ov-file-preview__menu-surface {
+  box-sizing: border-box;
+  width: 180px;
+  border-radius: 8px;
+  box-shadow:
+    0 15px 35px -2px
+      color-mix(
+        in srgb,
+        var(--ov-ui-color-shadow, var(--ov-ui-shadow-default)) 5%,
+        transparent
+      ),
+    0 5px 15px
+      color-mix(
+        in srgb,
+        var(--ov-ui-color-shadow, var(--ov-ui-shadow-default)) 5%,
+        transparent
+      );
 }
+
+.ov-file-preview__menu.ov-dropdown__menu {
+  gap: 4px;
+}
+
+.ov-file-preview__menu-item.ov-dropdown__item {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 5px 12px;
+  gap: 6px;
+  border-radius: 6px;
+  letter-spacing: 0.003em;
+}
+
+.ov-file-preview__menu-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ov-file-preview__action-icon {
   display: inline-flex;
   align-items: center;
@@ -8,11 +44,23 @@
   width: 16px;
   height: 16px;
 }
+.ov-file-preview__menu-item .ov-file-preview__action-icon {
+  flex: none;
+}
+
+.ov-file-preview__menu-item .ov-file-preview__action-icon,
+.ov-file-preview__menu-item .ov-file-preview__action-icon > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.ov-file-preview__menu-item:not(:disabled) .ov-file-preview__action-icon {
+  color: var(
+    --color-fill-3,
+    var(--ov-ui-color-text-2, var(--ov-ui-text-2-default, #3f3f51))
+  );
+}
+
 .ov-file-preview__toolbar-button[aria-expanded='true'].ov-button {
   background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
-}
-.ov-file-preview__action-error {
-  max-width: 30ch;
-  font-size: 12px;
-  overflow-wrap: anywhere;
 }

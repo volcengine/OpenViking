@@ -46,7 +46,7 @@ Tool paths in local Skills are relative to the Workspace, for example `python3 s
 ### Setup
 
 1. Configure an available connection as described in [OpenViking Integration](./04-openviking-integration.md#connection-modes), and ensure the Bot's current identity can read the Skill.
-2. Upload the Skill to that OpenViking service. Upload the directory when it contains supporting files:
+2. Use the CLI to upload the Skill to that OpenViking service. Upload the directory when it contains supporting files:
 
    ```bash
    ov add-skill ./skills/report-summary/

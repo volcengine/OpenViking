@@ -1,4 +1,13 @@
+import {
+  displayNameFromUri,
+  nameFromUri,
+} from '../../shared/directory-tree/rows.js';
+import { tagData } from '../../shared/monitoring/data.js';
+import { MonitoringFlow } from '../../shared/monitoring/flow-context.js';
+import { useRenderErrors } from './file-browser-labels.js';
+import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 import { Button } from '../../shared/primitives/button/button.js';
+import { useMemo, type Ref } from 'react';
 import type { Locale } from '../../shared/locale.js';
 import { dashboardLabels as resolveDashboardLabels } from './dashboard-labels.js';
 
@@ -7,13 +16,15 @@ import type { FileBrowserActionBarProps } from '../../components/file-browser-ac
 import { FileTree } from '../../components/file-tree/index.js';
 import type {
   FileTreeEntryRow,
+  FileTreeHandle,
   FileTreeLabels,
 } from '../../components/file-tree/index.js';
 import { FileBrowserToolbar } from './file-browser-toolbar.js';
 import { WikiBookIcon } from '../../icons/index.js';
 import { DashboardIndicator } from './dashboard-indicator.js';
 import { fileTypeIcon } from './fs-icon.js';
-import type { FileBrowserApi, FileBrowserDashboardLabels } from './types.js';
+import type { FileBrowserApi } from './file-browser-state-types.js';
+import type { FileBrowserDashboardLabels } from './types.js';
 
 /**
  * 左栏：内置操作栏、搜索行与目录树。
@@ -28,9 +39,16 @@ import type { FileBrowserApi, FileBrowserDashboardLabels } from './types.js';
  * truncating names into ellipses.
  */
 export interface FileBrowserTreePaneProps {
+  treeRef?: Ref<FileTreeHandle>;
+  treeScrollRef?: Ref<HTMLDivElement>;
   entries: Pick<
     FileBrowserActionBarProps,
-    'agentConnect' | 'onImportResources' | 'renderImportResources' | 'labels'
+    | 'agentConnect'
+    | 'agentConnectOpen'
+    | 'onAgentConnectOpenChange'
+    | 'onImportResources'
+    | 'renderImportResources'
+    | 'labels'
   >;
   locale: Locale;
   dashboardLabels?: FileBrowserDashboardLabels;
@@ -47,7 +65,9 @@ export interface FileBrowserTreePaneProps {
   retryLabel: string;
 }
 
-export function FileBrowserTreePane({
+function FileBrowserTreePaneContent({
+  treeRef,
+  treeScrollRef,
   entries,
   locale,
   dashboardLabels,
@@ -62,6 +82,15 @@ export function FileBrowserTreePane({
   refreshLabel,
   retryLabel,
 }: FileBrowserTreePaneProps) {
+  const rows = useMemo(
+    () =>
+      browser.rows.map((row) =>
+        row.kind === 'entry' ? { ...row, name: nameFromUri(row.uri) } : row,
+      ),
+    [browser.rows],
+  );
+  const spans = browser.treeMonitoring.map((operation) => operation.span);
+  tagData(spans[0]?.binding, rows, spans);
   return (
     <>
       <FileBrowserActionBar
@@ -81,7 +110,7 @@ export function FileBrowserTreePane({
         refreshLabel={refreshLabel}
         onRefresh={() => void browser.actions.refresh()}
       />
-      <div className="ov-file-browser__tree-scroll">
+      <div ref={treeScrollRef} className="ov-file-browser__tree-scroll">
         {browser.dashboardError ? (
           <div
             className="ov-file-browser__hint ov-file-browser__hint--error"
@@ -102,10 +131,11 @@ export function FileBrowserTreePane({
           </div>
         ) : null}
         <FileTree
+          ref={treeRef}
           search={false}
           refresh={false}
           locale={locale}
-          rows={browser.rows}
+          rows={rows}
           rootOrder={rootUri === 'viking://' ? 'context' : 'input'}
           selectedId={browser.selectedId}
           isReady={browser.isReady}
@@ -114,10 +144,10 @@ export function FileBrowserTreePane({
             browser.dashboards.get(row.uri)?.isRoot ? (
               <WikiBookIcon width={14} height={14} />
             ) : (
-              fileTypeIcon(row.name)
+              fileTypeIcon(displayNameFromUri(row.uri))
             )
           }
-          renderDashboard={(row) => {
+          renderRowTrailing={(row) => {
             const dashboard = browser.dashboards.get(row.uri);
             return dashboard ? (
               <DashboardIndicator
@@ -128,14 +158,29 @@ export function FileBrowserTreePane({
               />
             ) : null;
           }}
+          onToggleExpand={(row) => void browser.actions.toggleExpand(row)}
           operations={{
             select: browser.actions.select,
-            toggleExpand: browser.actions.toggleExpand,
             loadMore: browser.actions.loadMore,
             retry: browser.actions.retry,
           }}
         />
       </div>
     </>
+  );
+}
+
+export function FileBrowserTreePane(props: FileBrowserTreePaneProps) {
+  return (
+    <MonitoringFlow operation={props.browser.treeMonitoring}>
+      <ErrorBoundary
+        monitoringRegion="directory"
+        message={useRenderErrors(props.locale).tree}
+        locale={props.locale}
+        resetKeys={[props.rootUri]}
+      >
+        <FileBrowserTreePaneContent {...props} />
+      </ErrorBoundary>
+    </MonitoringFlow>
   );
 }

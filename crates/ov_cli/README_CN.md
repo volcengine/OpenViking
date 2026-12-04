@@ -174,6 +174,8 @@ ov cp -r viking://resources/docs viking://resources/docs-backup
 
 `search --mode list`（默认）返回排序命中列表。`search --mode context` 按服务端默认配置组装上下文并输出文本；使用 `-o json` 可保留完整的 `entries`、`rendered`、`digest` 和 `stats` 结果。context 模式支持 `--events-time-decay-protection`，但拒绝 `--uri` 和 `--read-content`，服务端会忽略 `--level`。CLI 暂未提供 `max_tokens`、`detail` 等 context 专用选项。
 
+连接商业版 VikingDB 时，`find` 和 `search --mode list` 可用 `--search-as-item` 返回 [Item 根](../../docs/zh/api/06-retrieval.md#item-search-preview)。
+
 ### Session 与记忆
 
 - `session new` - 创建 session，并可设置事件记忆默认 tags 和自动提交策略。
@@ -304,6 +306,10 @@ ov write viking://resources/docs/api.md --content "# API" \
 ov ls viking://resources/docs --tags team=search,env=prod --fields tags
 ov grep "TODO" --uri viking://resources/docs --tags team=search,env=prod
 ov glob "**/*.md" --uri viking://resources/docs --tags team=search,env=prod
+
+# 先保存但不建索引，之后再显式处理
+ov write viking://resources/docs/draft.md --content "# Draft" --defer-processing
+ov reindex viking://resources/docs/draft.md --wait
 
 # 临时通过 CLI 参数覆盖身份
 ov --account acme --user alice ls viking://

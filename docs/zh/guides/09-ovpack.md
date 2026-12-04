@@ -24,11 +24,13 @@ checksum，保证包内容没有偏离 manifest；如果攻击者能同时篡改
 
 - `viking://resources/...`
 - `viking://user/...`
+- `viking://agent/...`
 
 全量迁移使用单独的 `backup/restore`，它会把支持的 scope root 一起打进备份包。这里指命名空间根，不表示内容对所有人公开：
 
 - `viking://resources`
 - 当前账号下所有 `viking://user/{user_id}` 内容
+- `viking://agent`
 
 `backup/restore` 仅允许 ROOT 或 ADMIN 调用，并以账号为边界访问所有用户内容。备份包不包含
 用户账号和服务端 API Key 注册表。用户文件仍属于内容树，包括可能存放外部凭证的 privacy 配置，因此需要保护归档。
@@ -144,6 +146,18 @@ curl -X POST http://localhost:1933/api/v1/system/consistency \
 
 ```bash
 ov backup ./backups/openviking.ovpack
+```
+
+当导出或备份数据超过单文件上限（默认 `256MB`，可通过服务端 `pack.max_single_file_bytes` 配置）时，服务端会拒绝单文件打包并提示使用多文件分片模式。`export` 和 `backup` 均支持传入 `--max-part-size` 输出 OVPack v3 多文件分片目录（`manifest.json` + `part-0001.ovpack`…），单个大于阈值的业务文件会独占一个分片：
+
+```bash
+# 多文件分片导出与备份（默认每片 256MB，也可指定如 128MB）
+ov export viking://resources/my-project ./exports/my-project --max-part-size 256MB
+ov backup ./backups/openviking --max-part-size 256MB
+
+# 导入与恢复自动识别单个 .ovpack 文件或多文件目录 / manifest.json
+ov import ./exports/my-project viking://resources/imported/
+ov restore ./backups/openviking --on-conflict overwrite
 ```
 
 备份包只能通过 `restore` 恢复，不能通过普通 `import` 导入到任意父目录。
@@ -341,7 +355,7 @@ curl -f -X POST http://localhost:1933/api/v1/pack/backup \
 
 上表描述普通 `import`。全量 `restore` 的 `overwrite` 使用合并覆盖：包内不存在的目标路径会
 创建，同路径内容会覆盖，目标环境中仅有而备份中没有的路径会保留。恢复不会删除整个
-`viking://resources` 或 `viking://user`，也不会创建或写入 `viking://user` 聚合目录本身。
+`viking://resources`、`viking://user` 或 `viking://agent`，也不会创建或写入 `viking://user` 聚合目录本身。
 向量只恢复或重建包内新增、覆盖的内容，目标环境独有内容的向量保持不变。
 
 无论使用哪种冲突策略，都会先完整校验 manifest、文件、checksum 和向量元数据。损坏的包
@@ -493,7 +507,7 @@ ov import ./exports/a.ovpack viking://resources/imported/
 viking://resources/imported/a
 ```
 
-顶级 scope 包只能导入到 `viking://`：
+顶级目录包只能导入到 `viking://`。覆盖已存在的 `resources` 或 `agent` 根需要 ROOT 权限。
 
 ```bash
 ov export viking://resources ./exports/resources.ovpack

@@ -4,16 +4,17 @@
 
 import asyncio
 import math
-from typing import Any, Dict, List, Literal, Optional, Sequence, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Sequence, Union
 
 from fastapi import APIRouter, Depends, Request
 from fastapi import Response as FastAPIResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from openviking.core.item_search import validate_item_search_request
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.retrieval_types import SearchType
+from openviking.core.search_args import validate_search_args
 from openviking.core.uri_validation import validate_request_viking_uri
-from openviking.pyagfs.exceptions import AGFSClientError, AGFSNotFoundError
 from openviking.retrieve.context_assembler import (
     CATEGORY_KEYS,
     DEFAULT_LIMIT,
@@ -32,7 +33,6 @@ from openviking.retrieve.context_assembler.recall_preset import (
 )
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
-from openviking.server.error_mapping import map_exception
 from openviking.server.identity import RequestContext
 from openviking.server.models import Response
 from openviking.server.telemetry import run_operation
@@ -46,7 +46,7 @@ from openviking.utils.search_filters import (
 )
 from openviking.utils.tags import build_search_tags_filter
 from openviking.utils.time_decay import validate_event_time_decay_request
-from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
+from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.retrieve import ContextType
 
 
@@ -71,7 +71,7 @@ def _resolve_search_limit(limit: int, node_limit: Optional[int]) -> int:
     return node_limit if node_limit is not None else limit
 
 
-def _resolve_search_filter(
+def resolve_search_filter(
     request_filter: Optional[Dict[str, Any]],
     context_type: Optional[SearchContextTypeInput],
     since: Optional[str],
@@ -102,14 +102,15 @@ def _resolve_search_filter(
 def _resolve_uri_or_uris(uri: Union[str, List[str]], ctx: RequestContext) -> Union[str, List[str]]:
     """Resolve path variables in a single URI or list of URIs."""
     if isinstance(uri, list):
-        return [validate_request_viking_uri(resolve_path_variables(u), ctx) for u in uri]
+        return _resolve_uri_list(uri, ctx)
     if not uri:
         return ""
     return validate_request_viking_uri(resolve_path_variables(uri), ctx)
 
 
 def _resolve_uri_list(uris: Sequence[str], ctx: RequestContext) -> list[str]:
-    return [validate_request_viking_uri(resolve_path_variables(uri), ctx) for uri in uris]
+    scopes = [uris] if isinstance(uris, str) else uris
+    return [validate_request_viking_uri(resolve_path_variables(uri), ctx) for uri in scopes]
 
 
 def _resolve_image_url(
@@ -147,6 +148,8 @@ class FindRequest(BaseModel):
     read_content: bool = False
     telemetry: TelemetryRequest = False
     events_time_decay_protection: Optional[str] = None
+    args: Optional[Dict[str, Any]] = None
+    search_as_item: bool = False
 
     @model_validator(mode="after")
     def _validate_time_decay(self) -> "FindRequest":
@@ -154,6 +157,18 @@ class FindRequest(BaseModel):
         if self.events_time_decay_protection is not None:
             if not self.query.strip() and not self.image_url:
                 raise ValueError("events_time_decay_protection requires a semantic query or image")
+        validate_item_search_request(
+            self.search_as_item,
+            read_content=self.read_content,
+            include_provenance=self.include_provenance,
+            events_time_decay_protection=self.events_time_decay_protection,
+        )
+        self.args = validate_search_args(
+            self.args,
+            search_type="semantic",
+            limit=self.limit or 10,
+            search_as_item=self.search_as_item,
+        )
         return self
 
 
@@ -224,6 +239,7 @@ class SearchRequest(BaseModel):
 
     query: str = ""
     search_type: SearchType = "semantic"
+    search_as_item: bool = False
     image_url: str | list[str] | None = None
     target_uri: Union[str, List[str]] = ""
     context_type: Optional[Union[str, List[str]]] = None
@@ -242,6 +258,7 @@ class SearchRequest(BaseModel):
     read_content: bool = False
     telemetry: TelemetryRequest = False
     events_time_decay_protection: Optional[str] = None
+    args: Optional[Dict[str, Any]] = None
 
     mode: Literal["list", "context"] = "list"
 
@@ -260,11 +277,27 @@ class SearchRequest(BaseModel):
     @model_validator(mode="after")
     def _validate_mode(self) -> "SearchRequest":
         validate_event_time_decay_request(self.events_time_decay_protection)
+        validate_item_search_request(
+            self.search_as_item,
+            mode=self.mode,
+            read_content=self.read_content,
+            include_provenance=self.include_provenance,
+            events_time_decay_protection=self.events_time_decay_protection,
+        )
         if self.search_type == "keywords":
             if not self.query.strip():
                 raise ValueError("query must not be empty when search_type='keywords'")
             if self.image_url:
                 raise ValueError("image_url is not supported when search_type='keywords'")
+        if self.args is not None:
+            if self.mode != "list":
+                raise ValueError("args are only supported in mode='list'")
+            self.args = validate_search_args(
+                self.args,
+                search_type=self.search_type,
+                search_as_item=self.search_as_item,
+                limit=_resolve_search_limit(self.limit, self.node_limit),
+            )
         if self.mode == "list":
             error = context_only_fields_error(self.model_fields_set)
             if error:
@@ -344,10 +377,13 @@ class RecallRequest(BaseModel):
         return self
 
 
+PatternSearchURI = Annotated[list[str], Field(min_length=1, max_length=10)] | str
+
+
 class GrepRequest(BaseModel):
     """Request model for grep."""
 
-    uri: str
+    uri: PatternSearchURI
     exclude_uri: Optional[str] = None
     pattern: str
     case_insensitive: bool = False
@@ -363,7 +399,7 @@ class GlobRequest(BaseModel):
     """Request model for glob."""
 
     pattern: str
-    uri: str = "viking://"
+    uri: PatternSearchURI = "viking://"
     node_limit: Optional[int] = 256
     extra_fields: Optional[list[str]] = None
     tags: Optional[List[str]] = None
@@ -379,13 +415,13 @@ async def find(
     """Semantic search without session context."""
     service = get_service()
     actual_limit = _resolve_search_limit(request.limit, request.node_limit)
-    effective_filter = _resolve_search_filter(
+    effective_filter = resolve_search_filter(
         request.filter,
         request.context_type,
         request.since,
         request.until,
         request.time_field,
-        request.tags,
+        None if request.search_as_item else request.tags,
     )
     resolved_target_uri = _resolve_uri_or_uris(request.target_uri, _ctx)
     resolved_image_url = _resolve_image_url(request.image_url, _ctx)
@@ -402,6 +438,11 @@ async def find(
             level=_resolve_levels(request.level) or None,
             image_url=resolved_image_url,
             events_time_decay_protection=request.events_time_decay_protection,
+            **(
+                {"search_as_item": True, "args": request.args, "item_tags": request.tags}
+                if request.search_as_item
+                else {}
+            ),
         ),
     )
     result = execution.result
@@ -487,13 +528,13 @@ async def search(
     """Semantic search with optional session context."""
     service = get_service()
     actual_limit = _resolve_search_limit(request.limit, request.node_limit)
-    effective_filter = _resolve_search_filter(
+    effective_filter = resolve_search_filter(
         request.filter,
         request.context_type,
         request.since,
         request.until,
         request.time_field,
-        request.tags,
+        None if request.search_as_item else request.tags,
     )
     if request.mode == "context":
         return await _search_context(
@@ -509,8 +550,7 @@ async def search(
 
     async def _search():
         session = None
-        # Intent off: skip session.load — SearchService will not scan session either.
-        if request.session_id and service.search.is_intent_enabled():
+        if not request.search_as_item and request.session_id and service.search.is_intent_enabled():
             session = service.sessions.session(_ctx, request.session_id)
             await session.load()
         return await service.search.search(
@@ -528,6 +568,12 @@ async def search(
             level=_resolve_levels(request.level) or None,
             image_url=resolved_image_url,
             events_time_decay_protection=request.events_time_decay_protection,
+            args=request.args,
+            **(
+                {"search_as_item": True, "item_tags": request.tags}
+                if request.search_as_item
+                else {}
+            ),
         )
 
     execution = await run_operation(
@@ -583,38 +629,25 @@ async def grep(
 ):
     """Content search with pattern."""
     service = get_service()
-    resolved_uri = validate_request_viking_uri(resolve_path_variables(request.uri), _ctx)
+    resolved_scopes = _resolve_uri_list(request.uri, _ctx)
     resolved_exclude_uri = None
     if request.exclude_uri:
         resolved_exclude_uri = validate_request_viking_uri(
             resolve_path_variables(request.exclude_uri), _ctx, field_name="exclude_uri"
         )
-    try:
-        result = await service.fs.grep(
-            resolved_uri,
-            request.pattern,
-            ctx=_ctx,
-            exclude_uri=resolved_exclude_uri,
-            case_insensitive=request.case_insensitive,
-            node_limit=request.node_limit,
-            level_limit=request.level_limit,
-            tags=request.tags,
-            include_tags=request.include_tags,
-            before_context=request.before_context,
-            after_context=request.after_context,
-        )
-    except AGFSNotFoundError:
-        raise NotFoundError(resolved_uri, "file")
-    except AGFSClientError as e:
-        mapped = map_exception(e, resource=resolved_uri, resource_type="file")
-        if mapped is not None:
-            raise mapped from e
-        raise
-    except Exception as exc:
-        mapped = map_exception(exc, resource=resolved_uri, resource_type="file")
-        if mapped is not None:
-            raise mapped from exc
-        raise
+    result = await service.fs.grep(
+        resolved_scopes,
+        request.pattern,
+        ctx=_ctx,
+        exclude_uri=resolved_exclude_uri,
+        case_insensitive=request.case_insensitive,
+        node_limit=request.node_limit,
+        level_limit=request.level_limit,
+        tags=request.tags,
+        include_tags=request.include_tags,
+        before_context=request.before_context,
+        after_context=request.after_context,
+    )
     return Response(status="ok", result=result)
 
 
@@ -625,27 +658,13 @@ async def glob(
 ):
     """File pattern matching."""
     service = get_service()
-    resolved_uri = validate_request_viking_uri(resolve_path_variables(request.uri), _ctx)
-    try:
-        result = await service.fs.glob(
-            request.pattern,
-            ctx=_ctx,
-            uri=resolved_uri,
-            node_limit=request.node_limit,
-            extra_fields=request.extra_fields,
-            tags=request.tags,
-            include_tags=request.include_tags,
-        )
-    except AGFSNotFoundError:
-        raise NotFoundError(resolved_uri or request.pattern, "file")
-    except AGFSClientError as e:
-        mapped = map_exception(e, resource=resolved_uri or request.pattern, resource_type="file")
-        if mapped is not None:
-            raise mapped from e
-        raise
-    except Exception as exc:
-        mapped = map_exception(exc, resource=request.uri, resource_type="file")
-        if mapped is not None:
-            raise mapped from exc
-        raise
+    result = await service.fs.glob(
+        request.pattern,
+        ctx=_ctx,
+        uri=_resolve_uri_list(request.uri, _ctx),
+        node_limit=request.node_limit,
+        extra_fields=request.extra_fields,
+        tags=request.tags,
+        include_tags=request.include_tags,
+    )
     return Response(status="ok", result=result)

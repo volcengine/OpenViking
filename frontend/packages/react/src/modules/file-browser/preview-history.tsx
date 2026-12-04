@@ -1,89 +1,88 @@
+import { Select, SelectOption } from '../../shared/primitives/select/index.js';
+import type { ReactNode } from 'react';
 import { useCallback, useState } from 'react';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
-import { Button } from '../../shared/primitives/button/button.js';
-import { readHistoricalText, readPreviewHistory } from './preview-native.js';
-import { useDashboardQuery } from './use-dashboard-query.js';
 import { PreviewQueryState } from './preview-query-state.js';
-import type {
-  PreviewHistoryEntry,
-  PreviewWorkflowProps,
-} from './preview-workflow-types.js';
+import { useDashboardQuery } from './use-dashboard-query.js';
+import { readHistoryFiles } from './preview-history-files.js';
+import { PreviewHistoryFile } from './preview-history-file.js';
+import type { PreviewWorkflowProps } from './preview-workflow-types.js';
 
-export function PreviewHistory({
-  uri,
-  versioned,
-  showContent,
-  text,
-  locale,
-  requestOptions,
-  loadingText,
-  retryText,
-}: PreviewWorkflowProps & {
+export type PreviewHistoryProps = PreviewWorkflowProps & {
+  canWrite: boolean;
   versioned: boolean;
   showContent: boolean;
+  directory: boolean;
   loadingText: string;
   retryText: string;
-}) {
-  const query = useDashboardQuery(
+  directoryFileSelector?: ReactNode;
+  directoryHeader?: ReactNode;
+};
+export function PreviewHistory(props: PreviewHistoryProps) {
+  const files = useDashboardQuery(
     useCallback(
       (client: OvClient, options: OvRequestOptions) =>
-        readPreviewHistory(client, uri, versioned, options),
-      [uri, versioned],
+        readHistoryFiles(client, props.uri, options),
+      [props.uri],
     ),
-    requestOptions,
+    props.requestOptions,
+    props.directory,
   );
-  const [selected, setSelected] = useState<PreviewHistoryEntry>();
-  const content = useDashboardQuery(
-    useCallback(
-      (client: OvClient, options: OvRequestOptions) =>
-        readHistoricalText(client, selected!, options),
-      [selected],
-    ),
-    requestOptions,
-    Boolean(selected),
-  );
-  const statusText = { ...text, loading: loadingText, retry: retryText };
-  const dates = new Intl.DateTimeFormat(locale, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
+  const [selectedFile, setSelectedFile] = useState<string>();
+  const file = props.directory
+    ? (files.data?.find((uri) => uri === selectedFile) ?? files.data?.[0])
+    : props.uri;
+  const text = {
+    ...props.text,
+    loading: props.loadingText,
+    retry: props.retryText,
+  };
   return (
-    <div className="ov-file-browser-workflow__history">
-      <PreviewQueryState query={query} text={statusText} />
-      {query.data?.length === 0 ? <p>{text.historyEmpty}</p> : null}
-      <ol className="ov-file-browser-workflow__versions">
-        {query.data?.map((entry) => (
-          <li key={entry.id}>
-            {showContent ? (
-              <Button
-                size="small"
-                aria-pressed={selected?.id === entry.id}
-                onClick={() => setSelected(entry)}
-              >
-                {versioned
-                  ? `${text.version} ${entry.title}`
-                  : entry.title || entry.id.slice(0, 12)}
-              </Button>
-            ) : (
-              <span>{entry.title || entry.id.slice(0, 12)}</span>
-            )}
-            {entry.timestamp && Number.isFinite(entry.timestamp) ? (
-              <time dateTime={new Date(entry.timestamp * 1000).toISOString()}>
-                {dates.format(entry.timestamp * 1000)}
-              </time>
-            ) : null}
-          </li>
-        ))}
-      </ol>
-      {!versioned && query.data?.length === 500 ? (
-        <p>{text.historyLimit}</p>
-      ) : null}
-      {selected ? (
-        <div className="ov-file-browser-workflow__revision">
-          <PreviewQueryState query={content} text={statusText} />
-          {content.data !== undefined ? <pre>{content.data}</pre> : null}
+    <>
+      {props.directory && !file ? (
+        <div className="ov-file-history__body ov-file-history__single-pane">
+          <PreviewQueryState query={files} text={text} />
+          {files.data?.length === 0 ? (
+            <p className="ov-file-history__state">{text.historyEmpty}</p>
+          ) : null}
         </div>
       ) : null}
-    </div>
+      {file ? (
+        <PreviewHistoryFile
+          directoryHeader={
+            props.directory ? (
+              <p className="ov-file-history__directory-path" title={props.uri}>
+                {props.uri}
+              </p>
+            ) : undefined
+          }
+          directoryFileSelector={
+            props.directory ? (
+              <div className="ov-file-history__file-navigation">
+                <Select<string>
+                  name="history-file"
+                  aria-label={text.selectFile}
+                  value={file ? [file] : []}
+                  locale={props.locale}
+                  disabled={!files.data?.length}
+                  onChange={(values) => setSelectedFile(values[0])}
+                >
+                  {files.data?.map((uri) => (
+                    <SelectOption key={uri} value={uri}>
+                      {uri}
+                    </SelectOption>
+                  ))}
+                </Select>
+              </div>
+            ) : undefined
+          }
+          key={file}
+          {...props}
+          uri={file}
+          showContent={props.directory || props.showContent}
+          versioned={props.directory || props.versioned}
+        />
+      ) : null}
+    </>
   );
 }

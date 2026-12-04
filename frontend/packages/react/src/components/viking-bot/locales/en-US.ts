@@ -9,8 +9,21 @@ const messages = {
   session: 'Session',
   locateSession: 'Locate session in the file browser',
   sessionHistory: 'Session history',
+  sessionActions: 'Session actions',
   newSession: 'New session',
   emptySessions: 'No sessions yet',
+  renameSessionAction: 'Rename',
+  removeSessionAction: 'Delete',
+  renameSession: 'Rename session',
+  removeSession: 'Delete session',
+  sessionName: 'Session name',
+  requiredSessionName: 'Enter a session name',
+  saveSessionName: 'Save',
+  cancelSessionAction: 'Cancel',
+  confirmSessionRemoval: 'Delete',
+  sessionRemovalNotice: 'This session will be permanently deleted.',
+  renameSessionFailed: 'Could not rename the session.',
+  removeSessionFailed: 'Could not delete the session.',
   loading: 'Loading…',
   loadMore: 'Load more',
   reference: 'Reference a file or directory',
@@ -23,13 +36,29 @@ const messages = {
   welcomeTitle: 'Welcome to VikingBot',
   welcomeDescription:
     'Connect your resources, memories and context to turn your data into usable knowledge.',
-  placeholder: 'Ask VikingBot anything',
+  placeholder: 'Ask questions about your directories',
   send: 'Send',
   stop: 'Stop',
-  attach: 'Attach files',
+  attach: 'Add resources',
+  attachmentLimit: (limit: number) =>
+    `Upload up to ${new Intl.NumberFormat('en-US').format(limit)} attachments per message`,
   removeAttachment: 'Remove attachment',
+  uploadingAttachment: 'Uploading…',
+  attachmentUploadFailed: 'Attachment upload failed',
+  sendBlockedByAttachment:
+    'Remove or re-upload the failed attachment before sending',
+  sendBlockedByUpload:
+    'Wait for the attachment to finish uploading before sending',
   copy: 'Copy',
   copied: 'Copied',
+  copySessionId: 'Copy session ID',
+  sessionIdCopied: 'Session ID copied',
+  copyMessage: 'Copy message',
+  messageCopied: 'Message copied',
+  copyMessageDebug: 'Copy message diagnostic information',
+  copySessionDebug: 'Copy diagnostic metadata for currently loaded messages',
+  debugCopied: 'Diagnostic information copied',
+  debugCopyFailed: 'Could not copy diagnostic information. Please retry.',
   reasoning: 'Reasoning',
   thinking: 'Thinking',
   tool: 'Tool call',
@@ -45,3 +74,13 @@ const messages = {
 } satisfies Required<VikingBotLabels>;
 
 export default messages;
+
+export const renderErrors = {
+  bot: 'Conversation could not be displayed.',
+  list: 'Message list could not be displayed.',
+  message: 'Message could not be displayed.',
+  composer: 'Input area could not be displayed.',
+  interaction: 'Interaction form could not be displayed.',
+  header: 'Conversation toolbar could not be displayed.',
+  footer: 'Conversation footer could not be displayed.',
+};

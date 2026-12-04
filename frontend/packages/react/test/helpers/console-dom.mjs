@@ -29,7 +29,11 @@ export async function mount(transport, props = {}, provider = {}) {
               fetch: transport,
               ...config,
             },
-            createElement(Console, { defaultMode: 'command', ...next }),
+            createElement(Console, {
+              defaultMode: 'command',
+              conversation: { messages: [] },
+              ...next,
+            }),
           ),
         ),
       ),
@@ -39,8 +43,9 @@ export async function mount(transport, props = {}, provider = {}) {
   const button = (name) =>
     [...container.querySelectorAll('button')].find(
       (element) =>
-        element.getAttribute('aria-label') === name ||
-        element.textContent === name,
+        !element.closest('[hidden]') &&
+        (element.getAttribute('aria-label') === name ||
+          element.textContent === name),
     );
   return {
     container,

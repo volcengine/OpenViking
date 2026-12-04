@@ -57,6 +57,9 @@
   display: inline-flex;
   flex: none;
   align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
 }
 
 .ov-file-browser-action-bar__label {
@@ -73,7 +76,6 @@
 
 .ov-file-browser-action-bar__drawer .ov-agent-connect__canvas {
   width: 100%;
-  min-width: 720px;
   min-height: 100%;
   box-shadow: none;
 }

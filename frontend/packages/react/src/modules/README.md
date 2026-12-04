@@ -16,9 +16,9 @@ Each block also has a stylesheet entry, `@openviking/react/modules/<block>/style
 
 ## Responsibilities
 
-- `useFileBrowser` and `useConsole` are internal. They call the native OpenViking API through the shared Client, inherit the Provider's request configuration, and manage loading, empty and error states, paging, refresh, retry and the cleanup of requests still in flight. `ScopeCascade` sends no request itself: its three loader functions come from the host. `Console` sends only command requests; its conversation view takes data and callbacks from the host through the `conversation` prop.
+- `useFileBrowser` and `useConsole` are internal. They call the native OpenViking API through the shared Client, inherit the Provider's request configuration, and manage loading, empty and error states, paging, refresh, retry and the cleanup of requests still in flight. `ScopeCascade` sends no request itself: its three loader functions come from the host. `Console` consumes the VikingBot module for native chat; hosts can take control through `conversation`.
 - A composite component hands the Hook's data and operations to `components/` views and coordinates the interactions inside the block.
-- Hosts use the composite component directly. No headless Hook or controller is exported.
+- Hosts use composite components; internal hooks and controllers are not exported.
 - Standard integration needs only a service address and credentials, with no per-block data adapter. A host adapts a nonstandard gateway once, at its request boundary. Sign-in, account scope, routing, permission enforcement, page layout and product-specific flows stay with the host.
 - Block granularity follows interactions that are completed together: directory, search and preview make up `file-browser`; conversation and commands make up `console`. A host composes blocks, not their internal views.
 

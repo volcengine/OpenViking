@@ -3,19 +3,45 @@
 """
 Pack Service for OpenViking.
 
-Provides ovpack export/import and backup/restore operations.
+Provides ovpack export/import and backup/restore operations (single-file and multi-part).
 """
 
-from typing import Optional
+from __future__ import annotations
+
+from typing import Any, AsyncContextManager, Awaitable, Callable, Optional
 
 from openviking.core.namespace import classify_uri, context_type_for_uri
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.acl import AclAction
 from openviking.storage.index_consistency import IndexConsistencyReport
-from openviking.storage.ovpack.operations import backup_ovpack as local_backup_ovpack
-from openviking.storage.ovpack.operations import export_ovpack as local_export_ovpack
-from openviking.storage.ovpack.operations import import_ovpack as local_import_ovpack
-from openviking.storage.ovpack.operations import restore_ovpack as local_restore_ovpack
+from openviking.storage.ovpack.format import (
+    OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
+    OVPACK_DEFAULT_PART_SIZE_BYTES,
+)
+from openviking.storage.ovpack.operations import (
+    backup_ovpack as local_backup_ovpack,
+)
+from openviking.storage.ovpack.operations import (
+    backup_ovpack_bundle as local_backup_ovpack_bundle,
+)
+from openviking.storage.ovpack.operations import (
+    export_ovpack as local_export_ovpack,
+)
+from openviking.storage.ovpack.operations import (
+    export_ovpack_bundle as local_export_ovpack_bundle,
+)
+from openviking.storage.ovpack.operations import (
+    import_ovpack as local_import_ovpack,
+)
+from openviking.storage.ovpack.operations import (
+    import_ovpack_bundle as local_import_ovpack_bundle,
+)
+from openviking.storage.ovpack.operations import (
+    restore_ovpack as local_restore_ovpack,
+)
+from openviking.storage.ovpack.operations import (
+    restore_ovpack_bundle as local_restore_ovpack_bundle,
+)
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import NotInitializedError, OpenVikingError, PermissionDeniedError
 from openviking_cli.utils import get_logger
@@ -31,10 +57,14 @@ class PackService:
         viking_fs: Optional[VikingFS] = None,
         vector_store=None,
         vector_config_resolver=None,
+        max_single_file_bytes: int = OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
+        default_part_size_bytes: int = OVPACK_DEFAULT_PART_SIZE_BYTES,
     ):
         self._viking_fs = viking_fs
         self._vector_store = vector_store
         self._vector_config_resolver = vector_config_resolver
+        self.max_single_file_bytes = max_single_file_bytes
+        self.default_part_size_bytes = default_part_size_bytes
 
     def set_viking_fs(self, viking_fs: VikingFS) -> None:
         """Set VikingFS instance (for deferred initialization)."""
@@ -50,6 +80,13 @@ class PackService:
         self._viking_fs = viking_fs
         self._vector_store = vector_store
         self._vector_config_resolver = vector_config_resolver
+
+    def set_pack_config(self, pack_config: Any) -> None:
+        """Apply PackConfig sizing thresholds."""
+        if pack_config is None:
+            return
+        self.max_single_file_bytes = pack_config.max_single_file_bytes
+        self.default_part_size_bytes = pack_config.default_part_size_bytes
 
     def _ensure_initialized(self) -> VikingFS:
         """Ensure VikingFS is initialized."""
@@ -79,15 +116,7 @@ class PackService:
         include_vectors: bool = False,
         fix: bool = False,
     ) -> str:
-        """Export specified context path as .ovpack file.
-
-        Args:
-            uri: Viking URI
-            to: Target file path
-
-        Returns:
-            Exported file path
-        """
+        """Export specified context path as a single .ovpack file."""
         viking_fs = self._ensure_initialized()
         return await local_export_ovpack(
             viking_fs,
@@ -99,6 +128,34 @@ class PackService:
             include_vectors=include_vectors,
             fix=fix,
             index_repair=self._repair_indexes,
+            max_single_file_bytes=self.max_single_file_bytes,
+        )
+
+    async def export_ovpack_bundle(
+        self,
+        uri: str,
+        ctx: RequestContext,
+        *,
+        max_part_size: Optional[int] = None,
+        include_vectors: bool = False,
+        fix: bool = False,
+        on_part_ready: Callable[[dict[str, Any], str], Awaitable[None]] | None = None,
+        output_dir: str | None = None,
+    ) -> dict[str, Any]:
+        """Export specified context path as a multi-part OVPack v3 bundle."""
+        viking_fs = self._ensure_initialized()
+        return await local_export_ovpack_bundle(
+            viking_fs,
+            uri,
+            ctx=ctx,
+            max_part_size=max_part_size or self.default_part_size_bytes,
+            vector_store=self._vector_store,
+            vector_config_resolver=self._vector_config_resolver,
+            include_vectors=include_vectors,
+            fix=fix,
+            index_repair=self._repair_indexes,
+            on_part_ready=on_part_ready,
+            output_dir=output_dir,
         )
 
     async def backup_ovpack(
@@ -108,7 +165,7 @@ class PackService:
         include_vectors: bool = False,
         fix: bool = False,
     ) -> str:
-        """Back up all public OpenViking scopes as a restore-only .ovpack file."""
+        """Back up the current account as a single restore-only .ovpack file."""
         viking_fs = self._ensure_initialized()
         maintenance_ctx = self._account_maintenance_ctx(ctx)
         return await local_backup_ovpack(
@@ -120,6 +177,33 @@ class PackService:
             include_vectors=include_vectors,
             fix=fix,
             index_repair=self._repair_indexes,
+            max_single_file_bytes=self.max_single_file_bytes,
+        )
+
+    async def backup_ovpack_bundle(
+        self,
+        ctx: RequestContext,
+        *,
+        max_part_size: Optional[int] = None,
+        include_vectors: bool = False,
+        fix: bool = False,
+        on_part_ready: Callable[[dict[str, Any], str], Awaitable[None]] | None = None,
+        output_dir: str | None = None,
+    ) -> dict[str, Any]:
+        """Back up the current account as a multi-part OVPack v3 bundle."""
+        viking_fs = self._ensure_initialized()
+        maintenance_ctx = self._account_maintenance_ctx(ctx)
+        return await local_backup_ovpack_bundle(
+            viking_fs,
+            ctx=maintenance_ctx,
+            max_part_size=max_part_size or self.default_part_size_bytes,
+            vector_store=self._vector_store,
+            vector_config_resolver=self._vector_config_resolver,
+            include_vectors=include_vectors,
+            fix=fix,
+            index_repair=self._repair_indexes,
+            on_part_ready=on_part_ready,
+            output_dir=output_dir,
         )
 
     async def _repair_indexes(self, report: IndexConsistencyReport, ctx: RequestContext) -> None:
@@ -134,9 +218,7 @@ class PackService:
         for uri in levels_by_uri:
             await viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
         for uri, levels in levels_by_uri.items():
-            # Use semantic convergence as well: a missing index can accompany
-            # missing/placeholder summaries. Memory files use their direct
-            # vectorization contract; directories can regenerate sidecars.
+            # Memory files use direct vectorization; other targets also regenerate summaries.
             mode = (
                 "vectors_only"
                 if 2 in levels and context_type_for_uri(uri) == "memory"
@@ -167,17 +249,9 @@ class PackService:
         ctx: RequestContext,
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
+        on_write: Callable[[str, bool], Awaitable[None]] | None = None,
     ) -> str:
-        """Import local .ovpack file to specified parent path.
-
-        Args:
-            file_path: Local .ovpack file path
-            parent: Target parent URI (e.g., viking://user/alice/resources/references/)
-            on_conflict: One of "fail", "overwrite", or "skip"
-
-        Returns:
-            Imported root resource URI
-        """
+        """Import local single .ovpack file to specified parent path."""
         viking_fs = self._ensure_initialized()
         return await local_import_ovpack(
             viking_fs,
@@ -188,6 +262,35 @@ class PackService:
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
             ctx=ctx,
+            on_write=on_write,
+        )
+
+    async def import_ovpack_bundle(
+        self,
+        manifest_path: str,
+        parent: str,
+        ctx: RequestContext,
+        *,
+        resolve_part: Callable[[int], AsyncContextManager[str]] | None = None,
+        expected_part_count: int | None = None,
+        on_conflict: Optional[str] = None,
+        vector_mode: Optional[str] = None,
+        on_write: Callable[[str, bool], Awaitable[None]] | None = None,
+    ) -> str:
+        """Import a multi-part OVPack v3 bundle to specified parent path."""
+        viking_fs = self._ensure_initialized()
+        return await local_import_ovpack_bundle(
+            viking_fs,
+            manifest_path,
+            parent,
+            ctx=ctx,
+            resolve_part=resolve_part,
+            expected_part_count=expected_part_count,
+            on_conflict=on_conflict,
+            vector_mode=vector_mode,
+            vector_store=self._vector_store,
+            vector_config_resolver=self._vector_config_resolver,
+            on_write=on_write,
         )
 
     async def restore_ovpack(
@@ -196,8 +299,9 @@ class PackService:
         ctx: RequestContext,
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
+        on_write: Callable[[str, bool], Awaitable[None]] | None = None,
     ) -> str:
-        """Restore a backup .ovpack file to its original public scope roots."""
+        """Restore a single backup .ovpack file to its original public scope roots."""
         viking_fs = self._ensure_initialized()
         maintenance_ctx = self._account_maintenance_ctx(ctx)
         return await local_restore_ovpack(
@@ -208,4 +312,32 @@ class PackService:
             vector_mode=vector_mode,
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
+            on_write=on_write,
+        )
+
+    async def restore_ovpack_bundle(
+        self,
+        manifest_path: str,
+        ctx: RequestContext,
+        *,
+        resolve_part: Callable[[int], AsyncContextManager[str]] | None = None,
+        expected_part_count: int | None = None,
+        on_conflict: Optional[str] = None,
+        vector_mode: Optional[str] = None,
+        on_write: Callable[[str, bool], Awaitable[None]] | None = None,
+    ) -> str:
+        """Restore a multi-part backup OVPack v3 bundle to its original public scope roots."""
+        viking_fs = self._ensure_initialized()
+        maintenance_ctx = self._account_maintenance_ctx(ctx)
+        return await local_restore_ovpack_bundle(
+            viking_fs,
+            manifest_path,
+            ctx=maintenance_ctx,
+            resolve_part=resolve_part,
+            expected_part_count=expected_part_count,
+            on_conflict=on_conflict,
+            vector_mode=vector_mode,
+            vector_store=self._vector_store,
+            vector_config_resolver=self._vector_config_resolver,
+            on_write=on_write,
         )

@@ -33,7 +33,11 @@ const load = (name) => import(pathToFileURL(join(output, `${name}.js`)));
 const groups = new Map();
 for (const [index, file] of files.entries()) {
   const languages = groups.get(dirname(file)) ?? {};
-  languages[basename(file, '.ts')] = (await load(`locale-${index}`)).default;
+  const resource = await load(`locale-${index}`);
+  languages[basename(file, '.ts')] = {
+    ...resource.default,
+    ...(resource.renderErrors ? { renderErrors: resource.renderErrors } : {}),
+  };
   groups.set(dirname(file), languages);
 }
 
@@ -48,6 +52,11 @@ function compare(english, chinese, key) {
       `${key}: formatter parameters`,
     );
   } else if (typeof english === 'string') {
+    if (key === 'modules/file-browser/locales.previewModelNotice') {
+      assert.equal(english, '', key);
+      assert.equal(chinese, '', key);
+      return;
+    }
     assert.ok(english.trim(), key);
     assert.ok(chinese.trim(), key);
     assert.deepEqual(
@@ -86,14 +95,14 @@ test('shared resolution preserves language defaults and explicit empty overrides
   const browser = groups.get(join('modules', 'file-browser', 'locales'));
   assert.equal(browser['en-US'].formatCharacterCount(1), '1 character');
   assert.equal(browser['en-US'].formatCharacterCount(1000), '1,000 characters');
-  assert.equal(browser['zh-CN'].formatCharacterCount(1000), '1,000 个字符');
+  assert.equal(browser['zh-CN'].formatCharacterCount(1000), '1,000 字符数');
 });
 
 test('regional UI locales preserve installer language flags and guide URLs', async () => {
   const { getInstallerInstructions } = await load('installer');
   for (const [locale, flag, heading] of [
     ['zh-CN', 'zh', '帮我为 Codex 安装'],
-    ['en-US', 'en', 'Install the OpenViking memory plugin'],
+    ['en-US', 'en', 'Install the OpenViking context plugin'],
   ]) {
     const text = getInstallerInstructions(
       'Codex',

@@ -16,9 +16,9 @@
 
 ## 职责
 
-- `useFileBrowser` 与 `useConsole` 是内部实现。它们通过共享 Client 调用 OpenViking 原生 API，继承 Provider 的请求配置，管理加载、空态、错误、分页、刷新、重试，并清理仍在进行的请求。`ScopeCascade` 自己不发请求：三个加载函数由宿主提供。`Console` 只发命令请求，对话视图的数据和回调由宿主通过 `conversation` 传入。
+- `useFileBrowser` 与 `useConsole` 是内部实现。它们通过共享 Client 调用 OpenViking 原生 API，继承 Provider 的请求配置，管理加载、空态、错误、分页、刷新、重试，并清理仍在进行的请求。`ScopeCascade` 自己不发请求：三个加载函数由宿主提供。`Console` 通过 VikingBot 模块发送原生对话请求，也允许宿主通过 `conversation` 接管。
 - 组合组件把 Hook 返回的数据和操作交给 `components/` 的视图，并协调区块内的交互。
-- 宿主直接使用组合组件，不导出无头 Hook 或控制器。
+- 宿主直接使用组合组件，不导出其内部 Hook 或控制器。
 - 标准接入只需要服务地址与鉴权，不要求逐区块实现数据 Adapter。非标准网关由宿主在请求接入层统一适配。登录、账号作用域、路由、权限执行、页面布局及产品专属流程由宿主负责。
 - 区块粒度以共同完成的交互流程为准：目录、搜索和预览组成 `file-browser`；对话与命令组成 `console`。宿主组合区块，不按内部视图分别接入。
 

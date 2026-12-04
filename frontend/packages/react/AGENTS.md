@@ -17,6 +17,12 @@
 
 由 lint 规则 `ov-ui/props-order` 检查，作用于 `packages/react/src/**/types.ts`。
 
+## 资源导航
+
+- 点击后打开指定文件、目录或会话资源的入口使用 [ResourceLink](src/shared/resource-link/resource-link.tsx)，传入资源 `uri` 和调用方已有的 `onOpenUri`。组件统一链接语义、可用状态和焦点样式，文本截断、图标和布局由调用方控制。
+- 在调用方的样式入口引入 [resource-link.css](src/shared/resource-link/resource-link.css)。交互测试通过链接角色或 `a[href]` 找到入口，验证打开的资源 URI。
+- 发送、移除、复制、打开选择器等操作使用按钮。资源链接与这些操作并列渲染，保持各自可以单独聚焦。
+
 ## useEffect 使用门槛
 
 - 新增或修改组件、自定义 Hook 时，非必要不使用 `useEffect`。只有需要在渲染提交后，将组件与明确的外部系统保持同步，且更直接的声明式 API、事件处理或已有专用 Hook 无法满足时，才允许使用。
@@ -57,6 +63,6 @@
 - 按 [`useEffect` 官方约定](https://react.dev/reference/react/useEffect) 声明完整依赖；不得靠省略依赖或关闭 Hooks lint 消除重跑。
 - 按 [Synchronizing with Effects](https://react.dev/learn/synchronizing-with-effects) 对称地建立和清理订阅、连接、定时器等资源；异步请求取消或忽略过期结果，避免旧结果覆盖新状态。
 - 保证开发环境 Strict Mode 的建立、清理、再建立过程正确；不得用“只执行一次”的 ref 标记或全局变量掩盖缺失清理的问题。
-- 浏览器 API 在客户端的必要阶段访问，保持模块导入和服务端渲染安全；不要把副作用搬进渲染函数或 `useMemo` 来规避 Effect。
+- 浏览器 API 在客户端的必要阶段访问；不要把副作用搬进渲染函数或 `useMemo` 来规避 Effect。
 
 业务 Hook 与控制器是区块内部实现，不从根入口或区块子路径导出；`components/` 保持纯 UI、接口无关。

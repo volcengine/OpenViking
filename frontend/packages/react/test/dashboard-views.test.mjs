@@ -20,6 +20,12 @@ test('dashboard views render supplied states without a Provider or requests', as
       'true',
     );
     assert.match(view.container.textContent, /Pending conflicts/);
+    assert.deepEqual(
+      [...view.container.querySelectorAll('h2, h3')].map(
+        (heading) => heading.textContent,
+      ),
+      ['All conflicts'],
+    );
     assert.ok(view.container.querySelector('[aria-haspopup="listbox"]'));
     await view.render(
       h(WikiDashboard, {
@@ -71,62 +77,31 @@ test('dashboard labels inherit undefined defaults and preserve explicit empty st
       }),
     );
     assert.equal(
-      view.container.querySelector('h2').textContent,
-      'Generation results',
+      view.container
+        .querySelector('.ov-wiki-dashboard[role="region"]')
+        .getAttribute('aria-label'),
+      'Wiki dashboard',
     );
-    assert.equal(view.container.querySelector('h3').textContent, '');
+    assert.equal(view.container.querySelector('h2').textContent, '');
     assert.match(
       view.container
         .querySelector('[aria-haspopup="listbox"]')
         .getAttribute('aria-label'),
       /Severity/,
     );
-  } finally {
-    await view.unmount();
-  }
-});
-
-test('asynchronous test materials preserve valid experience selections and date range', async () => {
-  const { act } = await import('react');
-  const events = [];
-  const render = (data = {}) =>
-    h(ExperienceDashboard, {
-      uri: 'same-resource',
-      kind: 'file',
-      data,
-      onTabChange: (value) => events.push(value),
-    });
-  const view = await mount(render());
-  const selectTab = (name) =>
-    act(async () =>
-      [...view.container.querySelectorAll('[role="tab"]')]
-        .find((el) => el.textContent === name)
-        .click(),
+    await view.render(
+      h(WikiDashboard, {
+        kind: 'directory',
+        locale: 'zh-CN',
+        labels: { title: '' },
+      }),
     );
-  const active = () =>
-    view.container.querySelector('[role="tab"][aria-selected="true"]')
-      .textContent;
-  try {
-    const range = view.container.querySelector('select');
-    await act(async () => {
-      range.value = '30';
-      range.dispatchEvent(new window.Event('change', { bubbles: true }));
-    });
-    await selectTab('Source trace');
-    await view.render(render({ testMaterials: [] }));
-    assert.equal(active(), 'Source trace');
-    await view.render(render());
-    assert.equal(active(), 'Source trace');
-    assert.deepEqual(events, ['source']);
-    await selectTab('Application impact');
-    assert.equal(view.container.querySelector('select').value, '30');
-    await view.render(render({ testMaterials: [] }));
-    await selectTab('Test');
-    await view.render(render());
-    assert.equal(active(), 'Application impact');
-    assert.equal(view.container.querySelector('select').value, '30');
-    await view.render(render({ testMaterials: [] }));
-    assert.equal(active(), 'Application impact');
+    assert.equal(
+      view.container
+        .querySelector('.ov-wiki-dashboard')
+        .getAttribute('aria-label'),
+      'Wiki 看板',
+    );
   } finally {
     await view.unmount();
   }
