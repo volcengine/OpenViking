@@ -58,6 +58,7 @@ def rewrite_vector_record(
     ctx: RequestContext,
     mode: Literal["copy", "move"],
     timestamp: Any,
+    source_alias: str | None = None,
 ) -> dict[str, Any]:
     """Build a target vector record while retaining its existing vector payload."""
     if mode not in {"copy", "move"}:
@@ -66,6 +67,8 @@ def rewrite_vector_record(
     if not isinstance(record_uri, str):
         raise ValueError("Vector record is missing a string URI")
 
+    if source_alias and uri_in_transfer_scope(record_uri, source_alias, recursive=True):
+        source_uri = source_alias
     rewritten_uri = rewrite_transfer_uri(record_uri, source_uri, target_uri)
     payload = {
         key: value

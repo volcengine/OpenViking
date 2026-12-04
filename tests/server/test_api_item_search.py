@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb.index.local_index import PersistentIndex
 from openviking.storage.vectordb_adapters.local_adapter import LocalCollectionAdapter
 
@@ -57,6 +58,13 @@ async def _write_searchable_file(client, uri, text="test content"):
     await _post(
         client, "content/write", uri=uri, content=text, wait=True, processing_mode="vectors_only"
     )
+
+
+async def _listed_child_uri(client, parent):
+    listing = await client.get("/api/v1/fs/ls", params={"uri": parent})
+    assert listing.status_code == 200, listing.text
+    (child,) = listing.json()["result"]
+    return child["uri"]
 
 
 async def test_local_item_search_aggregates_members_and_returns_root_attrs(client, service):
@@ -218,6 +226,104 @@ async def test_local_item_move_preserves_long_member_uri(client):
     (hit,) = found["resources"]
     assert hit["item_uuid"] == item["item_uuid"]
     assert hit["item_extra_info"]["candidate_members_uri"] == [f"{target}/{name}"]
+
+
+@pytest.mark.parametrize("operation", ["rm", "mv"])
+@pytest.mark.parametrize("indexed", ["vectors_only", "catalog_only", "item_with_members"])
+async def test_listed_short_uri_resolves_before_removing_or_moving(
+    client, service, operation, indexed
+):
+    parent = "viking://resources/short-name"
+    root = f"{parent}/" + "树" * 90
+    target = f"{parent}/moved"
+    attrs = {"kind": "short-name"}
+    as_item = indexed != "vectors_only"
+    await _post(client, "fs/mkdir", uri=parent)
+    creation = {"as_item": True, "item_attrs": attrs} if as_item else {}
+    item = await _post(client, "fs/mkdir", uri=root, **creation)
+    declared_items = {"": item["item_uuid"]} if as_item else {}
+    listed = await _listed_child_uri(client, parent)
+    assert listed != root
+
+    fs = service.viking_fs
+    store = fs._get_vector_store()
+    ctx = fs._ctx_or_default(None)
+    members = []
+    if indexed == "catalog_only":
+        await service.resources.wait_processed()
+        await store.delete_uris(ctx, [root], recursive=True)
+    else:
+        members.append("doc.md")
+        await _write_searchable_file(client, f"{root}/doc.md")
+    if indexed == "item_with_members":
+        # A legacy row under the listed spelling can share the physical file,
+        # or be the only index row for another file in the same directory.
+        await _write_searchable_file(client, f"{listed}/doc.md")
+        await _write_searchable_file(client, f"{listed}/legacy.md")
+        nested = await _post(client, "fs/mkdir", uri=f"{listed}/nested", **creation)
+        declared_items["/nested"] = nested["item_uuid"]
+        members.append("legacy.md")
+    await service.resources.wait_processed()
+    store._shared_adapter.close()
+
+    if operation == "rm":
+        response = await client.delete(
+            "/api/v1/fs", params={"uri": listed, "recursive": True, "wait": True}
+        )
+        assert response.status_code == 200, response.text
+    else:
+        await _post(client, "fs/mv", from_uri=listed, to_uri=target)
+    await service.resources.wait_processed()
+    store._shared_adapter.close()
+
+    def member_ids(uri):
+        return [vector_record_id(ctx.account_id, f"{uri}/{name}", level=2) for name in members]
+
+    assert not await fs.exists(root)
+    old_rows = await store.get_strict(member_ids(root) + member_ids(listed), ctx=ctx)
+    assert not old_rows
+    item_suffixes = list(declared_items) or [""]
+    for old_uri in (root, listed):
+        for suffix in item_suffixes:
+            assert not await store.catalog_execute(
+                {"op": "declare_item", "uri": old_uri + suffix}, ctx=ctx
+            )
+    if operation == "mv":
+        assert await fs.exists(target)
+        new_rows = await store.get_strict(member_ids(target), ctx=ctx)
+        assert {row["uri"] for row in new_rows} == {f"{target}/{name}" for name in members}
+        for suffix in item_suffixes:
+            declaration = await store.catalog_execute(
+                {"op": "declare_item", "uri": target + suffix}, ctx=ctx
+            )
+            if as_item:
+                assert declaration["item_uuid"] == declared_items[suffix]
+                assert declaration["item_attrs"] == ["kind=short-name"]
+            else:
+                assert declaration == {}
+
+
+async def test_local_item_move_replaces_indexed_short_destination_entry(client, service):
+    source, target = "viking://resources/from", "viking://resources/to"
+    name = "树" * 90
+    item = await _post(client, "fs/mkdir", uri=source, as_item=True)
+    await _post(client, "fs/mkdir", uri=f"{source}/{name}")
+    await _write_searchable_file(client, f"{source}/{name}/doc.md", "source evidence")
+    listed_leaf = (await _listed_child_uri(client, source)).rsplit("/", 1)[-1]
+    assert listed_leaf != name
+    await _post(client, "fs/mkdir", uri=f"{target}/{listed_leaf}")
+    await _write_searchable_file(client, f"{target}/{listed_leaf}/doc.md", "old evidence")
+
+    await _post(client, "fs/mv", from_uri=source, to_uri=target)
+    await service.resources.wait_processed()
+    service.viking_fs._get_vector_store()._shared_adapter.close()
+    found = await _post(
+        client, "search/find", query="evidence", target_uri=target, level=[2], search_as_item=True
+    )
+    (hit,) = found["resources"]
+    assert hit["item_uuid"] == item["item_uuid"]
+    assert hit["item_extra_info"]["candidate_members_count"] == 1
+    assert hit["item_extra_info"]["candidate_members_uri"] == [f"{target}/{name}/doc.md"]
 
 
 @pytest.mark.parametrize("entry", ["mkdir", "resource"])
@@ -443,13 +549,27 @@ async def test_local_item_move_survives_interruption_and_retry(
 
 
 @pytest.mark.parametrize(
-    "failure", ["source_rm", "partial_rm", "clear_receipt", "changed_source", "reindexed_source"]
+    ("failure", "short_name"),
+    [
+        ("source_rm", False),
+        ("partial_rm", False),
+        ("clear_receipt", False),
+        ("changed_source", False),
+        ("reindexed_source", False),
+        pytest.param("source_rm", True, id="short-name-source-rm"),
+        pytest.param("clear_receipt", True, id="short-name-clear-receipt"),
+    ],
 )
 async def test_local_item_cleanup_retry_preserves_later_writes(
-    client, service, monkeypatch, failure
+    client, service, monkeypatch, failure, short_name
 ):
     source, target = "viking://resources/from", "viking://resources/to"
+    if short_name:
+        parent = "viking://resources/short-cleanup"
+        await _post(client, "fs/mkdir", uri=parent)
+        source = f"{parent}/" + "树" * 90
     item = await _post(client, "fs/mkdir", uri=source, as_item=True)
+    from_uri = await _listed_child_uri(client, parent) if short_name else source
 
     async def write(root, text):
         await _post(
@@ -470,11 +590,12 @@ async def test_local_item_cleanup_retry_preserves_later_writes(
     await write(source, "original")
     fs = service.viking_fs
     storage = fs._get_vector_store()
+    source_path = fs._uri_to_path(source)
     rm = fs._async_agfs.rm
     maintain = storage.maintain_item_catalog
 
     async def fail_rm(path, *args, **kwargs):
-        if path.rstrip("/").endswith("/resources/from"):
+        if path.rstrip("/") == source_path:
             if failure == "partial_rm":
                 await rm(f"{path.rstrip('/')}/doc.md", fs_ctx=kwargs["fs_ctx"])
             raise OSError("injected source cleanup failure")
@@ -490,7 +611,7 @@ async def test_local_item_cleanup_retry_preserves_later_writes(
             patch.setattr(storage, "maintain_item_catalog", fail_clear)
         else:
             patch.setattr(fs._async_agfs, "rm", fail_rm)
-        response = await client.post("/api/v1/fs/mv", json={"from_uri": source, "to_uri": target})
+        response = await client.post("/api/v1/fs/mv", json={"from_uri": from_uri, "to_uri": target})
         assert response.status_code == 500, response.text
 
     await write(target, "acknowledged target update")
@@ -498,7 +619,7 @@ async def test_local_item_cleanup_retry_preserves_later_writes(
     if failure == "source_rm":
         other_target = "viking://resources/different-target"
         blocked = await client.post(
-            "/api/v1/fs/mv", json={"from_uri": source, "to_uri": other_target}
+            "/api/v1/fs/mv", json={"from_uri": from_uri, "to_uri": other_target}
         )
         assert blocked.status_code == 409, blocked.text
         assert await read(source) == "original"
@@ -511,9 +632,9 @@ async def test_local_item_cleanup_retry_preserves_later_writes(
         assert response.status_code == 409, response.text
         assert await read(source) == replacement
     else:
-        await _post(client, "fs/mv", from_uri=source, to_uri=target)
+        await _post(client, "fs/mv", from_uri=from_uri, to_uri=target)
         assert not await fs.exists(source)
-        repeated = await client.post("/api/v1/fs/mv", json={"from_uri": source, "to_uri": target})
+        repeated = await client.post("/api/v1/fs/mv", json={"from_uri": from_uri, "to_uri": target})
         assert repeated.status_code == 404
     assert await read(target) == "acknowledged target update"
     (hit,) = (

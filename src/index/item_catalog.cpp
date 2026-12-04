@@ -260,6 +260,27 @@ std::string ItemCatalog::execute(const std::string& request_json,
       result.CopyFrom(declaration_json(own->second, alloc), alloc);
       result.AddMember("uri", text(uri, alloc), alloc);
     }
+  } else if (op == "list_uri_prefix") {
+    const auto prefix = canonical_uri(required_string(request, "prefix"));
+    JsonValue uris(rapidjson::kArrayType);
+    for (auto it = account.roots.lower_bound(prefix); it != account.roots.end() &&
+         it->first.compare(0, prefix.size(), prefix) == 0; ++it) {
+      uris.PushBack(text(it->first, alloc), alloc);
+    }
+    // After commit the receipt can be the only reference to the source URI.
+    const auto move_scope = kMovePrefix + scope + '\0';
+    auto cursor = move_scope + prefix;
+    auto end = cursor;
+    ++end.back();
+    for (bool exclusive = false;; exclusive = true) {
+      const auto page = store_.seek_range_page(cursor, end, 64, 1024 * 1024, exclusive);
+      if (page.empty()) break;
+      for (const auto& entry : page) {
+        uris.PushBack(text(std::string_view(entry.first).substr(move_scope.size()), alloc), alloc);
+      }
+      cursor = page.back().first;
+    }
+    result.AddMember("uris", std::move(uris), alloc);
   } else if (op == "validate_resource_update") {
     const auto uri = canonical_uri(required_string(request, "uri"));
     if (account.roots.count(uri) && request.HasMember("node_type") &&
@@ -322,9 +343,22 @@ std::string ItemCatalog::execute(const std::string& request_json,
              op == "finish_move") {
     const auto source = canonical_uri(required_string(request, "from_uri"));
     const auto target = canonical_uri(required_string(request, "to_uri"));
-    if (within(source, target) || within(target, source) || within(source, "/system")) {
+    const auto source_alias = request.HasMember("from_uri_alias")
+        ? canonical_uri(required_string(request, "from_uri_alias")) : source;
+    const auto target_alias = request.HasMember("to_uri_alias")
+        ? canonical_uri(required_string(request, "to_uri_alias")) : target;
+    if (within(source, target) || within(target, source) || within(source, "/system") ||
+        within(source_alias, target_alias) || within(target_alias, source_alias) ||
+        within(source_alias, "/system")) {
       throw std::invalid_argument("Item move requires non-overlapping subtrees");
     }
+    const auto visit_source = [&](const auto& visit) {
+      visit_subtree(account.roots, source, [&](const auto& entry) { visit(entry, source); });
+      if (source_alias != source) {
+        visit_subtree(account.roots, source_alias,
+                      [&](const auto& entry) { visit(entry, source_alias); });
+      }
+    };
     const auto key = kMovePrefix + scope + '\0' + source;
     const auto saved = store_.seek_range_page(key, key + '\0', 1, 1, false);
     auto receipt = saved.empty() ? JsonDoc(rapidjson::kObjectType) : parse(saved.front().second);
@@ -342,7 +376,7 @@ std::string ItemCatalog::execute(const std::string& request_json,
       if (op == "pending_move" || op == "validate_move") {
         if (phase == "committed" && op == "validate_move") {
           bool source_redeclared = false;
-          visit_subtree(account.roots, source, [&](const auto&) { source_redeclared = true; });
+          visit_source([&](const auto&, const auto&) { source_redeclared = true; });
           if (source_redeclared && same_target) {
             throw std::invalid_argument("Item move source has new declarations");
           }
@@ -392,8 +426,10 @@ std::string ItemCatalog::execute(const std::string& request_json,
       throw std::invalid_argument("Item move is missing its preparation record");
     }
 
-    const bool touches_item = intersects_item(account.roots, source) ||
-                              intersects_item(account.roots, target);
+    const bool touches_item =
+        intersects_item(account.roots, source) || intersects_item(account.roots, target) ||
+        (source_alias != source && intersects_item(account.roots, source_alias)) ||
+        (target_alias != target && intersects_item(account.roots, target_alias));
     if (op == "begin_move") {
       if (!touches_item) throw std::invalid_argument("Move does not affect an Item");
       if (!request.HasMember("is_dir") || !request["is_dir"].IsBool()) {
@@ -413,9 +449,13 @@ std::string ItemCatalog::execute(const std::string& request_json,
 
     Changes changes;
     const bool target_indexed = !within(target, "/system");
-    visit_subtree(account.roots, source, [&](const auto& entry) {
-      const auto moved = target + entry.first.substr(source.size());
-      if (target_indexed && account.roots.count(moved)) {
+    visit_source([&](const auto& entry, const auto& base) {
+      const auto relative = entry.first.substr(base.size());
+      const auto moved = target + relative;
+      if (target_indexed &&
+          (account.roots.count(moved) ||
+           (target_alias != target && account.roots.count(target_alias + relative)) ||
+           (base != source && account.roots.count(source + relative)))) {
         throw std::invalid_argument("Item move target already has a declaration");
       }
       if (op == "validate_move") return;

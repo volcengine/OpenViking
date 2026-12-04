@@ -116,6 +116,9 @@ class _FakeVikingFS:
     async def exists(self, uri, ctx=None):
         return self.parent_exists
 
+    async def _resolve_indexed_uri(self, uri, ctx=None):
+        return uri
+
     async def stat(self, uri, ctx=None, **_kwargs):
         return {"isDir": self.is_dir}
 
@@ -1738,6 +1741,7 @@ async def test_system_rm_skips_vector_and_semantic_work(request_context):
     uri = "viking://system/memory/memory_templates/custom/demo.md"
     viking_fs = SimpleNamespace(
         _ensure_access=AsyncMock(),
+        _resolve_indexed_uri=AsyncMock(return_value=uri),
         rm=AsyncMock(return_value={"estimated_deleted_count": 0}),
     )
     service = FSService(viking_fs=viking_fs)
@@ -1801,7 +1805,10 @@ async def test_indexed_move_preserves_native_vector_transfer(request_context):
     source = "viking://resources/source/demo.md"
     target = "viking://resources/target/demo.md"
     viking_fs = SimpleNamespace(
-        _ensure_access=AsyncMock(), _ensure_destination_access=AsyncMock(), mv=AsyncMock()
+        _ensure_access=AsyncMock(),
+        _ensure_destination_access=AsyncMock(),
+        _resolve_indexed_uri=AsyncMock(side_effect=[source, target]),
+        mv=AsyncMock(),
     )
     _with_pathlock(viking_fs)
     service = FSService(viking_fs=viking_fs)
@@ -1849,7 +1856,10 @@ async def test_move_to_system_deletes_source_vectors_without_target_index(
     source = "viking://resources/project/demo.md"
     target = "viking://system/memory/memory_templates/custom/demo.md"
     viking_fs = SimpleNamespace(
-        _ensure_access=AsyncMock(), _ensure_destination_access=AsyncMock(), mv=AsyncMock()
+        _ensure_access=AsyncMock(),
+        _ensure_destination_access=AsyncMock(),
+        _resolve_indexed_uri=AsyncMock(side_effect=[source, target]),
+        mv=AsyncMock(),
     )
     _with_pathlock(viking_fs)
     service = FSService(viking_fs=viking_fs)

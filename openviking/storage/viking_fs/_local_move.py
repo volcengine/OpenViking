@@ -50,6 +50,8 @@ class LocalItemMove:
         self.fs_ctx = fs_ctx
         self.source_path = fs._uri_to_path(source, ctx=ctx)
         self.target_path = fs._uri_to_path(target, ctx=ctx)
+        self.source_alias = fs._path_to_uri(self.source_path, ctx=ctx)
+        self.target_alias = fs._path_to_uri(self.target_path, ctx=ctx)
         self.stage_path = _staging_path(fs, ctx, operation_id)
 
     async def catalog(self, op: str, **fields: Any) -> dict[str, Any]:
@@ -59,6 +61,8 @@ class LocalItemMove:
                 "op": op,
                 "from_uri": self.source,
                 "to_uri": self.target,
+                "from_uri_alias": self.source_alias,
+                "to_uri_alias": self.target_alias,
                 "operation_id": self.operation_id,
                 **fields,
             },
@@ -251,10 +255,11 @@ class LocalItemMove:
         store = self.fs._get_vector_store()
         if store is None:
             raise RuntimeError("Item move requires the original store")
-        if await store.has_local_move_source_records(self.source, self.is_dir, ctx=self.ctx):
-            raise ConflictError(
-                "Item move source was reindexed before cleanup", resource=self.source
-            )
+        for uri in dict.fromkeys((self.source.rstrip("/"), self.source_alias)):
+            if await store.has_local_move_source_records(uri, self.is_dir, ctx=self.ctx):
+                raise ConflictError(
+                    "Item move source was reindexed before cleanup", resource=self.source
+                )
         entries = await self.fs._prepare_transfer_entries(
             self.source,
             self.target,

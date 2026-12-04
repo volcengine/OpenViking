@@ -830,6 +830,7 @@ class FSService:
     ) -> Optional[Dict[str, Any]]:
         """Remove content and refresh derived data without changing Compile metadata."""
         viking_fs = self._ensure_initialized()
+        uri = await viking_fs._resolve_indexed_uri(uri, ctx)
         await viking_fs._ensure_access(uri, ctx, action=AclAction.MANAGE)
         delete_ctx = replace(ctx, bypass_acl=True)
         namespace_policy = namespace_policy_for_uri(uri)
@@ -1087,6 +1088,8 @@ class FSService:
     ) -> None:
         """Move content and Watch state, migrate exact-target Compile settings, and refresh parents."""
         viking_fs = self._ensure_initialized()
+        from_uri = await viking_fs._resolve_indexed_uri(from_uri, ctx)
+        to_uri = await viking_fs._resolve_indexed_uri(to_uri, ctx)
         await viking_fs._ensure_access(from_uri, ctx, action=AclAction.MANAGE)
         await viking_fs._ensure_destination_access(to_uri, ctx)
         move_ctx = replace(ctx, bypass_acl=True)

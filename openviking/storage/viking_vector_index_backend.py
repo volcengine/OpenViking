@@ -171,6 +171,19 @@ class _PreparedVectorTransfer:
     batches: int
     affected_target_ids: tuple[str, ...] = ()
     target_acl_fields: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    source_alias: str | None = None
+
+    def records_to_write(self) -> Iterable[Dict[str, Any]]:
+        if self.source_alias is None:
+            yield from self.source_records
+            return
+        indexed = {(record["uri"], record.get("level")) for record in self.source_records}
+        for record in self.source_records:
+            uri = record["uri"]
+            logical_uri = rewrite_transfer_uri(uri, self.source_alias, self.source_uri)
+            # The existing logical row takes precedence over its shorter alias.
+            if logical_uri == uri or (logical_uri, record.get("level")) not in indexed:
+                yield record
 
 
 @dataclass
@@ -1413,6 +1426,34 @@ class VikingVectorIndexBackend:
         if not getattr(getattr(backend, "_adapter", None), "manages_item_catalog", False):
             return {}
         return await self._execute_catalog(backend, request, ctx.account_id)
+
+    async def iter_local_uri_prefix(
+        self, prefix: str, *, ctx: RequestContext
+    ) -> AsyncIterator[str]:
+        """Look up URI spellings using the existing local indexes."""
+        if not await self.uses_local_index(ctx):
+            return
+        declarations = await self.maintain_item_catalog(
+            {"op": "list_uri_prefix", "prefix": prefix}, ctx=ctx
+        )
+        for uri in declarations.get("uris", ()):
+            yield "viking:/" + uri
+
+        scope = And(
+            [
+                Eq("account_id", ctx.account_id),
+                Or(
+                    [
+                        RawDSL({"op": "prefix", "field": "uri", "prefix": prefix}),
+                        RawDSL({"op": "prefix", "field": "uri", "prefix": "/" + prefix}),
+                    ]
+                ),
+            ]
+        )
+        async for record in self._strict_scan(
+            ctx, scope, output_fields=["uri"], batch_size=100, what="Logical URI lookup"
+        ):
+            yield record["uri"]
 
     async def list_local_item_moves(self) -> list[dict[str, Any]]:
         """Read local move records for startup before accepting account requests."""
@@ -3399,14 +3440,14 @@ class VikingVectorIndexBackend:
         source_uris: List[str] | None,
         target_entry_exists: Callable[[str], Awaitable[bool]] | None = None,
         source_expected_levels: Mapping[str, set[int]] | None = None,
-        listed_source_uri: Callable[[str], str] | None = None,
+        physical_uri: Callable[[str], str] | None = None,
     ) -> _PreparedVectorTransfer:
         """Read and validate a transfer without modifying files or vectors.
 
         ``source_uris`` selects entries; an explicit empty list is a no-op.
         Expected levels only guide inventory recovery for selected entries.
-        ``listed_source_uri`` matches a logical URI to its filesystem entry
-        when the local filesystem has shortened a path component.
+        ``physical_uri`` matches indexed URIs to listed filesystem entries
+        and includes old rows indexed under a shortened name.
         """
         source_uri = resolve_uri(source_uri).uri
         target_uri = resolve_uri(target_uri).uri
@@ -3426,20 +3467,37 @@ class VikingVectorIndexBackend:
             )
         use_entry_queries = source_uris is not None or not recursive
         use_manifest_scan = recursive and source_uris is not None
+        physical_source_uri = physical_uri(source_uri) if physical_uri else source_uri
+        source_alias = physical_source_uri if physical_source_uri != source_uri else None
 
         def listed_entry(uri: str) -> str:
-            if uri in selected_source_uris or listed_source_uri is None:
+            if uri in selected_source_uris or physical_uri is None:
                 return uri
-            return listed_source_uri(uri)
+            return rewrite_transfer_uri(physical_uri(uri), physical_source_uri, source_uri)
+
+        def source_entry(record: Dict[str, Any]) -> str:
+            uri = record["uri"]
+            if source_alias is not None:
+                uri = rewrite_transfer_uri(uri, source_alias, source_uri)
+            return self._vector_entry_uri(uri, selected_source_uris)
+
+        def destination_uri(uri: str) -> str:
+            if source_alias is not None:
+                uri = rewrite_transfer_uri(uri, source_alias, source_uri)
+            return rewrite_transfer_uri(uri, source_uri, target_uri)
 
         if source_expected_levels is not None:
             source_expected_levels = {
                 resolve_uri(uri).uri: levels for uri, levels in source_expected_levels.items()
             }
         if use_manifest_scan:
-            source_scope = And(
+            source_scope: FilterExpr = And(
                 [Eq("account_id", ctx.account_id), PathScope("uri", source_uri, depth=-1)]
             )
+            if source_alias is not None:
+                source_scope = Or(
+                    [source_scope, self._uri_transfer_filter(ctx, source_alias, recursive=True)]
+                )
             inventory = await self._read_transfer_inventory(
                 ctx,
                 source_scope,
@@ -3485,8 +3543,11 @@ class VikingVectorIndexBackend:
         else:
             # Filesystem transfers supply the actual entries under their locks.
             # Match legacy mv: do not discover independent #chunk_* records.
+            entry_uris = list(selected_source_uris)
+            if source_alias is not None:
+                entry_uris.append(source_alias)
             source_records, batches = await self._read_uri_transfer_entries(
-                ctx, list(selected_source_uris), include_full_records=True
+                ctx, entry_uris, include_full_records=True
             )
 
         # Match legacy mv: unindexed source entries leave old target records intact.
@@ -3499,10 +3560,7 @@ class VikingVectorIndexBackend:
                 source_records=(),
                 batches=batches,
             )
-        replacement_source_uris = {
-            self._vector_entry_uri(str(record["uri"]), selected_source_uris)
-            for record in source_records
-        }
+        replacement_source_uris = {source_entry(record) for record in source_records}
         replacement_target_uris = {
             rewrite_transfer_uri(uri, source_uri, target_uri) for uri in replacement_source_uris
         }
@@ -3511,12 +3569,16 @@ class VikingVectorIndexBackend:
             for uri in replacement_target_uris
         ):
             raise InvalidArgumentError("replacement entry is outside the target vector scope")
+        target_aliases = (
+            {uri: physical_uri(uri) for uri in replacement_target_uris} if physical_uri else {}
+        )
+        target_lookup_uris = replacement_target_uris | set(target_aliases.values())
         # URI spelling alone cannot distinguish a chunk from a real file whose
         # name ends in #chunk_*. Ask the filesystem only for ambiguous candidates.
         independent_targets: Dict[str, bool] = {}
 
         async def is_independent_target(uri: str) -> bool:
-            if target_entry_exists is None or uri in replacement_target_uris:
+            if target_entry_exists is None or uri in target_lookup_uris:
                 return False
             if self._vector_entry_uri(uri, replacement_target_uris) == uri:
                 return False
@@ -3525,7 +3587,7 @@ class VikingVectorIndexBackend:
             return independent_targets[uri]
 
         for record in source_records:
-            written_uri = rewrite_transfer_uri(str(record["uri"]), source_uri, target_uri)
+            written_uri = destination_uri(record["uri"])
             if await is_independent_target(written_uri):
                 raise InvalidArgumentError(
                     f"vector chunk conflicts with an existing filesystem entry: {written_uri}"
@@ -3534,31 +3596,28 @@ class VikingVectorIndexBackend:
         # when copy has no main record to replace it, accepting its stale content.
         preserved_acl_uris: set[str] = set()
         if self.acl_manager is not None:
-            written_uris = {
-                rewrite_transfer_uri(str(record["uri"]), source_uri, target_uri)
-                for record in source_records
-            }
+            written_uris = {destination_uri(record["uri"]) for record in source_records}
             preserved_acl_uris = {
                 uri for uri in replacement_target_uris - written_uris if is_acl_uri(uri)
             }
         # Query only overwritten entries, never destination-only subtrees.
         affected_target_ids: List[str] = []
         if use_manifest_scan:
-            target_entries = sorted(replacement_target_uris)
+            target_entries = sorted(target_lookup_uris)
             # Keep canonical L0/L1/L2 records below one page; overflow is then
             # visible even when the historical ID itself has not been read.
             target_batch_size = 100 // 3
             target_expected_levels: Dict[str, set[int]] = {}
             for record in source_records:
-                entry = self._vector_entry_uri(str(record["uri"]), selected_source_uris)
+                entry = source_entry(record)
                 try:
                     levels = {int(record.get("level"))}
                 except (TypeError, ValueError):
                     levels = set()
                 levels = (source_expected_levels or {}).get(listed_entry(entry), levels)
-                target_expected_levels.setdefault(
-                    rewrite_transfer_uri(entry, source_uri, target_uri), set()
-                ).update(levels)
+                uri = rewrite_transfer_uri(entry, source_uri, target_uri)
+                for spelling in {uri, target_aliases.get(uri, uri)}:
+                    target_expected_levels.setdefault(spelling, set()).update(levels)
 
             async def read_target(entries: List[str]) -> List[Dict[str, Any]]:
                 records = await self._read_transfer_inventory(
@@ -3583,7 +3642,7 @@ class VikingVectorIndexBackend:
             target_records = [record for page in target_pages for record in page]
         elif use_entry_queries:
             target_records, _ = await self._read_uri_transfer_entries(
-                ctx, list(replacement_target_uris), include_full_records=False
+                ctx, list(target_lookup_uris), include_full_records=False
             )
         else:
             target_records = []
@@ -3620,6 +3679,7 @@ class VikingVectorIndexBackend:
             batches=batches,
             affected_target_ids=tuple(affected_target_ids),
             target_acl_fields=target_acl_fields,
+            source_alias=source_alias,
         )
 
     async def copy_uri_mapping(
@@ -3663,8 +3723,9 @@ class VikingVectorIndexBackend:
                 ctx=ctx,
                 mode="copy",
                 timestamp=timestamp,
+                source_alias=prepared.source_alias,
             )
-            for record in source_records
+            for record in prepared.records_to_write()
         ]
         if target_acl_fields:
             for payload in target_payloads:
@@ -3773,7 +3834,7 @@ class VikingVectorIndexBackend:
 
         timestamp = get_current_timestamp()
         target_payloads: List[Dict[str, Any]] = []
-        for record in source_records:
+        for record in prepared.records_to_write():
             payload = rewrite_vector_record(
                 record,
                 source_uri=source_uri,
@@ -3781,6 +3842,7 @@ class VikingVectorIndexBackend:
                 ctx=ctx,
                 mode="move",
                 timestamp=timestamp,
+                source_alias=prepared.source_alias,
             )
             acl_fields = target_acl_fields.get(
                 self._vector_entry_uri(str(payload["uri"]), target_acl_fields)

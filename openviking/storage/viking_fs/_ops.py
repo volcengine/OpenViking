@@ -285,6 +285,8 @@ class _OpsMixin:
         from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 
         ctx = self._ctx_or_default(ctx)
+        if not no_vector:
+            uri = await self._resolve_indexed_uri(uri, ctx)
         guard_ctx = replace(ctx, bypass_acl=True)
         await self._ensure_access(uri, guard_ctx, action=AclAction.MANAGE)
         await self._ensure_access(uri, ctx, action=AclAction.WRITE)
@@ -825,9 +827,9 @@ class _OpsMixin:
         """
         from openviking.storage.viking_fs._local_move import LocalItemMove
 
-        old_uri = self._normalize_transfer_uri(old_uri)
-        new_uri = self._normalize_transfer_uri(new_uri)
         ctx = self._ctx_or_default(ctx)
+        old_uri = await self._resolve_indexed_uri(self._normalize_transfer_uri(old_uri), ctx)
+        new_uri = await self._resolve_indexed_uri(self._normalize_transfer_uri(new_uri), ctx)
         guard_ctx = replace(ctx, bypass_acl=True)
         await self._ensure_access(old_uri, guard_ctx, action=AclAction.MANAGE)
         await self._ensure_access(old_uri, ctx, action=AclAction.WRITE)
@@ -904,7 +906,12 @@ class _OpsMixin:
                 vector_mode == "delete_source" or is_system_uri(new_uri)
             )
             vector_store = self._get_vector_store()
-            move_paths = {"from_uri": old_uri, "to_uri": new_uri}
+            move_paths = {
+                "from_uri": old_uri,
+                "to_uri": new_uri,
+                "from_uri_alias": self._path_to_uri(old_path, ctx=ctx),
+                "to_uri_alias": self._path_to_uri(new_path, ctx=ctx),
+            }
             validation = (
                 await maintain_local_items(vector_store, {"op": "validate_move", **move_paths}, ctx)
                 if not is_system_uri(old_uri)

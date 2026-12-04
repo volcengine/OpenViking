@@ -43,6 +43,7 @@ from openviking.storage.acl import (
 )
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking_cli.exceptions import (
+    ConflictError,
     FailedPreconditionError,
     InvalidArgumentError,
     NotFoundError,
@@ -918,6 +919,45 @@ class _AccessMixin:
         while len(prefix.encode("utf-8")) > target and prefix:
             prefix = prefix[:-1]
         return f"{prefix}_{hash_suffix}"
+
+    async def _resolve_indexed_uri(self, uri: str, ctx: Optional[RequestContext] = None) -> str:
+        """Recover logical components of a URI returned by a filesystem listing."""
+        if not re.search(r"_[0-9a-f]{8}(?=/|$)", uri) or is_system_uri(uri):
+            return uri
+        parts = self._safe_uri_parts(uri)
+        limit = self._MAX_FILENAME_BYTES
+        aliases = {
+            index
+            for index, part in enumerate(parts)
+            if limit - 3 <= len(part.encode("utf-8")) <= limit and re.search(r"_[0-9a-f]{8}$", part)
+        }
+        if not aliases:
+            return uri
+        store = self._get_vector_store()  # type: ignore[attr-defined]
+        candidates = getattr(store, "iter_local_uri_prefix", None)
+        if candidates is None:
+            return uri
+
+        physical = [self._shorten_component(part, limit) for part in parts]
+        # Search from the first shortened component. Its retained prefix is
+        # shared by the full name and its physical spelling.
+        first = min(aliases)
+        start = next((i for i in range(first) if physical[i] != parts[i]), first)
+        prefix = "viking://" + "/".join([*parts[:start], physical[start][:-9]])
+        resolved = parts.copy()
+        async for candidate in candidates(prefix, ctx=self._ctx_or_default(ctx)):
+            common = zip(self._safe_uri_parts(candidate), physical, strict=False)
+            for index, (part, actual) in enumerate(common):
+                if self._shorten_component(part, limit) != actual:
+                    break
+                if index not in aliases or part == parts[index]:
+                    continue
+                if resolved[index] != parts[index] and resolved[index] != part:
+                    raise ConflictError("Shortened path has multiple logical URIs", resource=uri)
+                resolved[index] = part
+        if resolved == parts:
+            return uri
+        return "viking://" + "/".join(resolved) + ("/" if uri.endswith("/") else "")
 
     def _uri_to_path(self, uri: str, ctx: Optional[RequestContext] = None) -> str:
         """Map virtual URI to account-isolated AGFS path.
