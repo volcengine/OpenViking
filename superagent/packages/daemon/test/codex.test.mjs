@@ -1319,6 +1319,16 @@ describe('CodexAgent turn interruption and settings (slash commands)', () => {
       failure: { status: 429, code: 'RESPONSE_STREAM_DISCONNECTED' },
     }]);
     assert.deepEqual(turnErrorFailure({ message: 'limit', codexErrorInfo: 'usageLimitExceeded' }), { code: 'USAGE_LIMIT_EXCEEDED' });
+
+    // TraeX: the retries name the kind, the error the turn ends on says "other".
+    agent.deliver('again', 60);
+    child.feed({ method: 'turn/started', params: { turn: { id: 't-retried' } } });
+    child.feed({ method: 'error', params: { willRetry: true, turnId: 't-retried', error: {
+      message: 'Reconnecting… 1/5', codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: null } },
+    } } });
+    child.feed({ method: 'error', params: { willRetry: false, turnId: 't-retried', error: { message: 'stream disconnected before completion', codexErrorInfo: 'other' } } });
+    child.feed({ method: 'turn/completed', params: { turn: { id: 't-retried', status: 'failed', error: { message: 'stream disconnected before completion', codexErrorInfo: 'other' } } } });
+    assert.deepEqual(failures[1].failure, { code: 'RESPONSE_STREAM_DISCONNECTED' });
     assert.equal(turnErrorFailure({ message: 'failed' }), null);
   });
 

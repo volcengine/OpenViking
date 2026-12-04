@@ -612,6 +612,11 @@ export class CodexAgent extends LegacyRuntime {
     this.modelStartedAtMs = null;
     const failed = status === 'failed';
     const errorText = error ? turnErrorText(error) : '';
+    // A turn that failed after retries may end on an error that only says
+    // "other" (TraeX): what the app-server was retrying is then the cause.
+    const reported = turnErrorFailure(error);
+    const failure = reported && (reported.status || reported.code !== 'OTHER') ? reported : this.retryFailure ?? reported;
+    this.retryFailure = null;
     this._recordActivity('agent.turn_completed', {
       turnId,
       inboundSeq: inboundSeqs.at(-1) ?? null,
@@ -645,7 +650,7 @@ export class CodexAgent extends LegacyRuntime {
     if (failed && !wasPrime && this.onTurnFailed) {
       try {
         this.onTurnFailed(withReceiptIds(
-          withFailure({ inboundSeqs, error: errorText || '未知错误' }, { failure: turnErrorFailure(error) }),
+          withFailure({ inboundSeqs, error: errorText || '未知错误' }, { failure }),
           receipts,
         ));
       } catch (callbackError) {
@@ -814,7 +819,12 @@ export class CodexAgent extends LegacyRuntime {
     const threadId = params.threadId ?? params.turn?.threadId ?? null;
     if (threadId && this.threadId && threadId !== this.threadId) return;
     switch (method) {
+      case 'error':
+        // What the app-server is retrying, with its kind (`willRetry`).
+        if (params.willRetry === true) this.retryFailure = turnErrorFailure(params.error) ?? this.retryFailure;
+        break;
       case 'turn/started':
+        this.retryFailure = null;
         this._onTurnStarted(params.turn?.id ?? params.turnId ?? null);
         break;
       case 'turn/completed':
