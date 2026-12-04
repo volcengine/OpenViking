@@ -140,7 +140,7 @@ export async function createInstance({
   if (prompt) fs.writeFileSync(files.prompt, prompt);
   for (const file of [files.commands, files.ledger]) fs.writeFileSync(file, '', { flag: 'a' });
 
-  const port = await freePort();
+  let port = await freePort();
   const manifest = {
     version: 1,
     defaultInstance: 'sa-it',
@@ -204,11 +204,26 @@ export async function createInstance({
   const run = Date.now().toString(36).slice(-4);   // keeps message ids apart between instances
 
   const instance = {
-    root, dirs, files, port, ov,
+    root, dirs, files, ov,
+    get port() { return port; },
     get pid() { return child?.pid ?? null; },
     get generation() { return generation; },
 
-    async start({ timeoutMs = 90_000 } = {}) {
+    // The port was free when it was picked, and the Core listens on it a
+    // second or more later: another process may have been given it meanwhile.
+    // Such a start is tried again on a new port, twice at most.
+    async start(options = {}) {
+      for (let attempt = 1; ; attempt += 1) {
+        try { return await instance.startOnce(options); } catch (error) {
+          if (attempt === 3 || !/EADDRINUSE/.test(error.message)) throw error;
+          port = await freePort();
+          manifest.agents[0].port = port;
+          fs.writeFileSync(files.manifest, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
+        }
+      }
+    },
+
+    async startOnce({ timeoutMs = 90_000 } = {}) {
       if (child) throw new Error('core is already running');
       generation += 1;
       const out = fs.openSync(files.out, 'a');
