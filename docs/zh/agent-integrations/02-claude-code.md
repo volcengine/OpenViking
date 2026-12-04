@@ -59,6 +59,8 @@ Claude Code 具备插件用到的全部事件：会话开始、提交提示、�
 - **子 agent**：每个子 agent 结束时捕获到它自己的会话 `cc-<id>__subagent-<agent_id>`。见[子 agent](./16-capability-reference.md#子代理)。
 - **状态命令**：`/openviking-memory:ov` 显示插件状态。
 - **状态行**：输入框下方的 OpenViking 指示器显示连接、召回、捕获和会话状态。见 [STATUSLINE.md](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/claude-code/STATUSLINE.md)。
+- **`viking://` 防护**不读配置，插件自身的开关关闭时仍然运行。
+- **skill 经验 hook**（`PostToolUse:Read`，`skillExperience`）默认关闭。
 - **来源卡片**和**封存密钥**，见下文。
 
 ## 来源卡片

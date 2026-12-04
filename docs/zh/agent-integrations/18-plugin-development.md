@@ -191,7 +191,7 @@ Workspace 文件不得包含 URL、API key、用户凭据等禁止的连接或�
 3. **编写 `decode.mjs`**。把 transcript（`transcript: false` 时则是 payload 和 `notes`）转换成尚未确认的轮次和 `cursorAfter`。保留带 id 的工具调用和结果；合适时使用 `lib/flow/turns.mjs` 的 `parseJsonl` 和 `resumeTurns`。
 4. **添加注册文件**。`events` 中的生命周期事件和工具阶段默认调用 `node <plugin root>/scripts/hook.mjs <event> <client id>`。只有需要独立 URI guard 的宿主才使用 `scripts/uri-guard.mjs <client id>`；需要共享 `toolCall` 阶段输出（如 `updatedInput`）时必须走 `hook.mjs`，不要为同一个工具前事件注册两个入口。再加上宿主的 manifest 或 integration 文件，以及指向 `servers/mcp-proxy.mjs` 的 MCP 配置。
 5. **添加 `fixtures/`**。把真实 payload 和 transcript 记录为用例（见第 9 节）。
-6. **完成登记**。把宿主加入安装器；宿主从自己目录打包 skill 时加入 `sync.mjs` 的 `SKILL_TARGETS`；加入 `host-table.mjs` 的 `HOOK_HOSTS`；更新文档。
+6. **完成登记**。把宿主加入安装器；宿主从自己目录打包 skill 时加入 `sync.mjs` 的 `SKILL_TARGETS`；加入 `host-table.mjs` 的 `HOOK_HOSTS`；更新文档：新增宿主页面（`docs/{en,zh}/agent-integrations/<NN>-<host>.md`，只写与基线的差异及原因），在 `docs/.vitepress/theme/docs-sections.ts` 登记，并加进 `01-overview.md` 和能力参考中共享流程的宿主列表。
 
 不要为宿主没有的事件注册空处理器。
 
@@ -270,7 +270,7 @@ flow 只测一次，在 [`examples/memory-plugin-shared/flow.test.mjs`](https://
 OV_TEST_HOST=zcode node --test examples/memory-plugin-shared/hosts.test.mjs
 ```
 
-[16-capability-reference.md](./16-capability-reference.md) 中的宿主表（位于 `<!-- host-table:start -->` 与 `<!-- host-table:end -->` 之间）由 [`host-table.mjs`](https://github.com/volcengine/OpenViking/blob/main/examples/memory-plugin-shared/host-table.mjs) 从宿主模块生成，任一语言页面与之不一致时 `host-table.test.mjs` 失败。修改宿主的事件或 facts 后，把 `node examples/memory-plugin-shared/host-table.mjs --lang <lang>` 的输出粘贴到标记之间。进程内宿主 import 的是生成的 `shared/` 副本，所以新 checkout 上先运行 `sync.mjs`。
+[16-capability-reference.md](./16-capability-reference.md) 中的宿主事件表和宿主差异表（位于 `host-table` 与 `host-deltas` 标记之间）由 [`host-table.mjs`](https://github.com/volcengine/OpenViking/blob/main/examples/memory-plugin-shared/host-table.mjs) 从宿主模块及其 hook 清单生成，任一语言页面与之不一致时 `host-table.test.mjs` 失败。修改宿主的事件、facts 或 hook 清单后，把 `node examples/memory-plugin-shared/host-table.mjs --lang <lang>`（以及加 `--deltas` 的输出）粘贴到对应标记之间。`--json` 输出同样的数据，供官网使用。进程内宿主 import 的是生成的 `shared/` 副本，所以新 checkout 上先运行 `sync.mjs`。
 
 共享库测试（`plugin-config`、`credentials`、`mcp-proxy-*`、`pending-queue`、`recall-core`、`uri-guard` 等）也在 `examples/memory-plugin-shared/` 中。公共 helper 放在 [`testing/support.mjs`](https://github.com/volcengine/OpenViking/blob/main/examples/memory-plugin-shared/testing/support.mjs)。使用私有临时目录、隔离的配置和 pending 路径以及动态端口。安装器和 marketplace 测试会生成文件，要像 CI 一样串行运行：
 
@@ -321,7 +321,7 @@ git status --short --untracked-files=normal -- examples agent-plugins
 - [ ] `events` 中每个事件都以 `scripts/hook.mjs <event> <host>` 注册，没有注册宿主从不发出的事件。
 - [ ] fixture 用真实 payload 覆盖 `read`、`decode`、`emit` 和工具调用；该宿主的 `hosts.test.mjs` 通过。
 - [ ] 配置只声明一次，开关影响执行，实际的 hook/MCP 连接和身份已验证。
-- [ ] 能力参考中的宿主表在两种语言下都与 `host-table.mjs` 一致。
+- [ ] 能力参考中的两张宿主表在两种语言下都与 `host-table.mjs` 一致。
 - [ ] `sync.mjs` 输出、安装、卸载、归档和发布触发都完整；已测试最终产物。
 - [ ] 版本和相关 manifest 一致；未测试的平台和场景已写明。
 - [ ] 中英文文档描述最终行为。
