@@ -17,6 +17,7 @@ OpenViking 可以作为多种 Agent 运行时的上下文后端（记忆、资�
 | **CodeBuddy Code** | [CodeBuddy Code 集成](./20-codebuddy.md) — 以原生插件形式安装 |
 | **Qoder CLI** | [Qoder CLI 集成](./21-qoder.md) — 以原生插件形式安装，支持国内版 `qoderclicn` |
 | **GitHub Copilot** | [GitHub Copilot 集成](./22-copilot.md) — 写好 Copilot 的用户 Hook、MCP 配置与 Skill |
+| **Qwen Code** | [Qwen Code 集成](./26-qwen.md) — 一个扩展包含 Hook、MCP 服务与 Skill |
 | **ZCode** | [ZCode 集成](./23-zcode.md) — 合并进 ZCode 的配置文件 |
 | **Kimi Code** | [Kimi Code 集成](./24-kimicode.md) — Kimi Code 原生托管插件 |
 | **Antigravity** | [Antigravity 集成](./25-antigravity.md) — 桌面应用和 `agy` CLI 共用一个插件 |

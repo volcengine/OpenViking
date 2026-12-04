@@ -10,7 +10,7 @@
 
 ## 三种集成方式
 
-**共享流程的宿主**。OpenViking 只有一套插件流程，每个宿主只是把自己的事件接到这套流程上。下面这些宿主都运行它：[Claude Code](./02-claude-code.md)、[Codex 与 TraeCode CLI 2.0](./04-codex.md)、[Cursor](./12-cursor.md)、[TRAE 与 TRAE CN](./13-trae.md)、[ZCode](./23-zcode.md)、[Kimi Code](./24-kimicode.md)、[CodeBuddy Code](./20-codebuddy.md)、[Qoder CLI](./21-qoder.md)、[GitHub Copilot](./22-copilot.md)、[Antigravity](./25-antigravity.md)、[OpenCode](./10-opencode.md)、[DSH](./17-dsh.md) 和 [pi](./11-pi.md)。
+**共享流程的宿主**。OpenViking 只有一套插件流程，每个宿主只是把自己的事件接到这套流程上。下面这些宿主都运行它：[Claude Code](./02-claude-code.md)、[Codex 与 TraeCode CLI 2.0](./04-codex.md)、[Cursor](./12-cursor.md)、[TRAE 与 TRAE CN](./13-trae.md)、[ZCode](./23-zcode.md)、[Kimi Code](./24-kimicode.md)、[CodeBuddy Code](./20-codebuddy.md)、[Qoder CLI](./21-qoder.md)、[GitHub Copilot](./22-copilot.md)、[Qwen Code](./26-qwen.md)、[Antigravity](./25-antigravity.md)、[OpenCode](./10-opencode.md)、[DSH](./17-dsh.md) 和 [pi](./11-pi.md)。
 
 **自带实现的集成**。[OpenClaw](./03-openclaw.md)、[Hermes](./05-hermes.md)、[VikingBot](../guides/17-vikingbot.md) 和 [LangChain / LangGraph](./07-langchain-langgraph.md) 有各自的代码和生命周期，行为分别说明。
 
@@ -63,6 +63,7 @@
 | CodeBuddy Code |  |  |  |  | 无 shell 提示 |
 | Qoder CLI |  |  |  |  |  |
 | GitHub Copilot |  |  |  | 需指定会话 |  |
+| Qwen Code |  |  |  |  |  |
 | OpenCode |  |  | 首次提问时 |  | 不拦写入 |
 | DSH |  |  |  |  |  |
 | pi |  |  |  |  |  |
@@ -73,6 +74,7 @@
 - **Codex**：`SessionEnd` 需要 Codex 0.145 或更高版本。**TraeCode CLI 2.0** 运行 Codex 的宿主，版本不带 `SessionEnd` 时同样没有会话结束提交。
 - **Cursor**：`sessionEnd` 只在关闭窗口时触发，那时 Cursor 已经不再运行 hook。
 - **CodeBuddy Code**：headless `-p` 运行不触发 `SessionEnd`。
+- **Qwen Code**：headless 运行（`qwen -p`）不触发 `SessionEnd`。
 - **GitHub Copilot**：`--acp` 下每次提问后都触发 `sessionEnd`，所以每次提问都会提交。
 - **OpenCode**：关闭插件自己的 MCP 服务时，`session_history` 也需指定会话。
 - **子代理**：只有 Claude Code、OpenCode 和 DSH 捕获子代理，见[子代理](#子代理)。
@@ -397,6 +399,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 | Codex | 连按两次 Ctrl+C 属于正常退出，会触发 `SessionEnd`；只按一次不会 |
 | Qoder CLI | `SessionEnd` 在 `/exit` 和 headless `-p` 运行结束时触发 |
 | GitHub Copilot | `sessionEnd` 在 `/exit` 和 headless `-p` 运行结束时触发；在第一次提问前就关闭的会话没有 `sessionEnd` |
+| Qwen Code | `SessionEnd` 在 `/quit` 和 `/clear` 时触发，headless 运行结束时不触发 |
 | OpenCode | 删除会话时提交 |
 | DSH | `session/dispose` 给每个会话一次 3 秒预算内的提交。第二次 Ctrl+C 会强制退出，跳过提交。Web 形态下关闭浏览器标签页不会触发 teardown |
 | pi | `session_shutdown` 在 3 秒预算内提交，takeover 开启时除外 |
@@ -529,7 +532,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 | OpenViking 网关 | 不装客户端：改 Base URL 和 API Key | 网关识别出的每段对话一个会话 | Studio 中的上下文配置 |
 | ov CLI | npm、`uv tool install`、cargo 或 GitHub Releases | 不管理 | `ovcli.conf` profile |
 
-会话前缀：`cc-` Claude Code、`cx-` Codex 与 TraeCode CLI、`cu-` Cursor、`tr-` TRAE、`trcn-` TRAE CN、`zc-` ZCode、`kc-` Kimi Code、`cb-` CodeBuddy Code、`qd-` Qoder CLI、`cp-` GitHub Copilot、`ag-` Antigravity、`oc-` OpenCode、`dsh-` DSH、`pi-` pi。
+会话前缀：`cc-` Claude Code、`cx-` Codex 与 TraeCode CLI、`cu-` Cursor、`tr-` TRAE、`trcn-` TRAE CN、`zc-` ZCode、`kc-` Kimi Code、`cb-` CodeBuddy Code、`qd-` Qoder CLI、`cp-` GitHub Copilot、`qw-` Qwen Code、`ag-` Antigravity、`oc-` OpenCode、`dsh-` DSH、`pi-` pi。
 
 “共享配置”指[配置与工作区文件](#配置与工作区文件)中分层的插件配置。
 
@@ -537,13 +540,13 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 ### 统一安装器
 
-`examples/memory-plugin-shared/install.sh` 安装全部共享流程的宿主：Claude Code、Codex、TraeCode CLI 2.0、Cursor、TRAE、TRAE CN、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、GitHub Copilot、Antigravity、OpenCode、pi 和 DSH，也可以安装 ov CLI。OpenClaw 和 Hermes 有各自的安装渠道。需要知道的几点：
+`examples/memory-plugin-shared/install.sh` 安装全部共享流程的宿主：Claude Code、Codex、TraeCode CLI 2.0、Cursor、TRAE、TRAE CN、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、GitHub Copilot、Qwen Code、Antigravity、OpenCode、pi 和 DSH，也可以安装 ov CLI。OpenClaw 和 Hermes 有各自的安装渠道。需要知道的几点：
 
 - 不带 `--harness` 时显示多选菜单。各插件自带的 setup 脚本会替你传入 `--harness`。通过 `curl` 管道执行时，从 `/dev/tty` 读取输入。
 - 从文档站下载；在仓库 checkout 中运行时，使用本地 checkout。
 - hook 和 MCP 条目带有 `OPENVIKING_INTEGRATION_ID` 标记，重新运行只替换自己的条目，不动其他工具的条目。每个被修改的文件先备份为 `.bak`，再以 `0600` 权限原子替换。
 - 凭据步骤为本地服务端、OpenViking Service 或自定义 URL 写入 `~/.openviking/ovcli.conf`。已有配置会先显示当前值（API key 打码），再让你选择保留或修改。
-- `--uninstall` 支持 Cursor、TRAE、TRAE CN、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、GitHub Copilot 和 Antigravity。其他集成通过宿主自己的插件管理卸载，安装结束时会打印对应命令。
+- `--uninstall` 支持 Cursor、TRAE、TRAE CN、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、GitHub Copilot、Qwen Code 和 Antigravity。其他集成通过宿主自己的插件管理卸载，安装结束时会打印对应命令。
 - 需要 Node.js 18 或更高版本。
 
 <a id="_3-1-3-credential-systems"></a>
@@ -605,9 +608,9 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 ## 各集成说明
 
-共享流程的宿主都从 `examples/agent-hook-plugin/` 发布（插件版本均为 1.0.1），共用一个 hook 入口、一个 MCP 代理和同一组 skill。它们与基线的差异见[宿主差异](#host-differences)，差异的原因写在各自的页面上。
+共享流程的宿主都从 `examples/agent-hook-plugin/` 发布（插件版本均为 1.0.2），共用一个 hook 入口、一个 MCP 代理和同一组 skill。它们与基线的差异见[宿主差异](#host-differences)，差异的原因写在各自的页面上。
 
-<a id="claude-code"></a><a id="codex"></a><a id="codex-与-traecode-cli-2-0"></a><a id="trae-cli-traecode-cli-2-0"></a><a id="cursor"></a><a id="trae-与-trae-cn"></a><a id="trae-trae-cn-ide-editions"></a><a id="zcode"></a><a id="kimi-code"></a><a id="kimicode"></a><a id="codebuddy-code"></a><a id="qoder-cli"></a><a id="github-copilot"></a><a id="antigravity"></a><a id="opencode"></a><a id="dsh-deepseek-harness"></a><a id="dsh"></a><a id="pi-pi-coding-agent-extension"></a><a id="pi"></a>
+<a id="claude-code"></a><a id="codex"></a><a id="codex-与-traecode-cli-2-0"></a><a id="trae-cli-traecode-cli-2-0"></a><a id="cursor"></a><a id="trae-与-trae-cn"></a><a id="trae-trae-cn-ide-editions"></a><a id="zcode"></a><a id="kimi-code"></a><a id="kimicode"></a><a id="codebuddy-code"></a><a id="qoder-cli"></a><a id="github-copilot"></a><a id="qwen-code"></a><a id="antigravity"></a><a id="opencode"></a><a id="dsh-deepseek-harness"></a><a id="dsh"></a><a id="pi-pi-coding-agent-extension"></a><a id="pi"></a>
 
 | 宿主 | 安装形式 |
 |---|---|
@@ -620,6 +623,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 | [CodeBuddy Code](./20-codebuddy.md) | 本地 marketplace 插件 |
 | [Qoder CLI](./21-qoder.md) | 本地 marketplace 插件 |
 | [GitHub Copilot](./22-copilot.md) | 写入 `$COPILOT_HOME` 的 hook 与 MCP 配置 |
+| [Qwen Code](./26-qwen.md) | `$QWEN_HOME/extensions` 下的一个扩展 |
 | [Antigravity](./25-antigravity.md) | 桌面应用与 `agy` CLI 共用的插件 |
 | [OpenCode](./10-opencode.md) | npm 插件，在 OpenCode 进程内运行 |
 | [DSH](./17-dsh.md) | 同进程 Cordis 插件 |
@@ -777,6 +781,7 @@ CLI 提供而插件没有的能力：多个 `ovcli.conf` profile、账户与用�
 | codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 是 |
 | qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 是 |
 | copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | 是 |
+| qwen | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd` | `PreToolUse` | 是 |
 | opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | 进程内 |
 | dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | 进程内 |
 | pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | 进程内 |

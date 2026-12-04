@@ -2,8 +2,8 @@
 #
 # OpenViking Memory Plugin shared installer for Claude Code, Codex, Cursor,
 # TRAE / TRAE CN, TraeCode CLI 2.0, ZCode, Kimi Code, CodeBuddy Code,
-# Qoder CLI, GitHub Copilot CLI, OpenCode, pi, DeepSeek Harness (dsh) and
-# DeepSeek Harness Desktop.
+# Qoder CLI, GitHub Copilot CLI, Qwen Code, OpenCode, pi, DeepSeek Harness (dsh)
+# and DeepSeek Harness Desktop.
 #
 # In short:
 #   - Open source. This script and every OpenViking file it installs are
@@ -65,6 +65,7 @@
 #   antigravity ~/.gemini/config/plugins/openviking-memory (the Antigravity app and agy)
 #   copilot    $COPILOT_HOME (default ~/.copilot): hooks/openviking-copilot.json,
 #              mcp-config.json, skills
+#   qwen       $QWEN_HOME (default ~/.qwen): extensions/openviking-memory
 #   opencode   ~/.config/opencode/plugins/openviking, openviking.js, opencode.json(c)
 #   pi         ~/.pi/agent/extensions/openviking
 #   dsh        dsh plugin add into the chosen profile
@@ -72,7 +73,7 @@
 #              command inside DeepSeek Harness.app, while Desktop is quit
 #   cli        npm install -g @openviking/cli: ov in npm's global bin directory,
 #              or in ~/.local/bin when that needs sudo
-# Cursor, TRAE, TRAE CN, ZCode, Antigravity and GitHub Copilot run their hooks from
+# Cursor, TRAE, TRAE CN, ZCode, Antigravity, GitHub Copilot and Qwen Code run their hooks from
 # ~/.openviking/agent-integrations, where Kimi Code keeps its uninstall helper and
 # CodeBuddy Code and Qoder CLI their managed marketplaces.
 # The plugin bundle is unpacked to ~/.openviking/memory-plugin-marketplace when
@@ -90,8 +91,8 @@
 # neither a published build nor part of a checkout downloads and runs the
 # published copy of this script.
 #
-# Uninstall: Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI and
-# GitHub Copilot with
+# Uninstall: Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI,
+# GitHub Copilot and Qwen Code with
 #   curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness <list>
 # The other harnesses with the commands the install prints at the end, such as
 #   claude plugin uninstall openviking-memory@openviking && claude plugin marketplace remove openviking
@@ -247,7 +248,7 @@ usage() {
 Usage: install.sh [options]
 
 Options:
-  --harness LIST     Comma-separated harnesses: claude, codex, cursor, trae, trae-cn, trae-cli, zcode, kimicode, codebuddy, qoder, antigravity, copilot, opencode, pi, dsh, dsh-desktop, cli.
+  --harness LIST     Comma-separated harnesses: claude, codex, cursor, trae, trae-cn, trae-cli, zcode, kimicode, codebuddy, qoder, antigravity, copilot, qwen, opencode, pi, dsh, dsh-desktop, cli.
                      Use trae-cli for TraeCode CLI 2.0 (installed through its Codex-compatible plugin format).
                      dsh is the dsh CLI from npm; dsh-desktop is DeepSeek Harness Desktop (macOS only).
                      cli is the OpenViking CLI (ov), installed from npm. Without --harness: the detected ones and cli.
@@ -265,7 +266,7 @@ Options:
   --user ID          Optional OpenViking user.
   --statusline       Register the Claude Code statusline without asking.
   --no-statusline    Skip the statusline prompt.
-  --uninstall        Remove the Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, Antigravity and GitHub Copilot integrations,
+  --uninstall        Remove the Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, Antigravity, GitHub Copilot and Qwen Code integrations,
                      plus any legacy TraeCode CLI hook config. Claude Code, Codex, OpenCode,
                      pi, dsh and dsh-desktop are removed with the commands the install prints at the end.
   --yes, -y          Ask nothing: use defaults and install without asking for confirmation.
@@ -281,6 +282,7 @@ Environment:
                                         (default: found under /Applications, ~/Applications or on PATH).
   DSH_HOME                              DeepSeek Harness home holding Desktop's profile (default: ~/.dsh).
   COPILOT_HOME                          GitHub Copilot home for copilot (default: ~/.copilot).
+  QWEN_HOME                             Qwen Code home for qwen (default: ~/.qwen).
   OPENVIKING_DOWNLOAD_BASE              Download locations, separated by spaces; the first to answer is used
                                         (default: https://docs.openviking.net/dl https://docs.openviking.ai/dl).
                                         OPENVIKING_TOS_BASE is read as well.
@@ -620,8 +622,16 @@ copilot_skills_dir() {
   printf '%s' "$(copilot_home)/skills"
 }
 
+qwen_home() {
+  printf '%s' "${QWEN_HOME:-$HOME/.qwen}"
+}
+
+qwen_extension_dir() {
+  printf '%s' "$(qwen_home)/extensions/openviking-memory"
+}
+
 refresh_available_harnesses() {
-  HAVE_CLAUDE=0; HAVE_CODEX=0; HAVE_CURSOR=0; HAVE_TRAE=0; HAVE_TRAE_CN=0; HAVE_TRAE_CLI=0; HAVE_OPENCODE=0; HAVE_PI=0; HAVE_ZCODE=0; HAVE_KIMICODE=0; HAVE_CODEBUDDY=0; HAVE_QODER=0; HAVE_ANTIGRAVITY=0; HAVE_COPILOT=0; HAVE_DSH=0; HAVE_DSH_DESKTOP=0
+  HAVE_CLAUDE=0; HAVE_CODEX=0; HAVE_CURSOR=0; HAVE_TRAE=0; HAVE_TRAE_CN=0; HAVE_TRAE_CLI=0; HAVE_OPENCODE=0; HAVE_PI=0; HAVE_ZCODE=0; HAVE_KIMICODE=0; HAVE_CODEBUDDY=0; HAVE_QODER=0; HAVE_ANTIGRAVITY=0; HAVE_COPILOT=0; HAVE_QWEN=0; HAVE_DSH=0; HAVE_DSH_DESKTOP=0
   has_available_bin "$CLAUDE_BINS" && HAVE_CLAUDE=1
   has_available_bin "$CODEX_BINS" && HAVE_CODEX=1
   { command -v cursor >/dev/null 2>&1 || command -v cursor-agent >/dev/null 2>&1 || [ -d "/Applications/Cursor.app" ] || [ -d "$HOME/.cursor" ]; } && HAVE_CURSOR=1
@@ -641,6 +651,7 @@ refresh_available_harnesses() {
   { command -v agy >/dev/null 2>&1 || [ -d "$(antigravity_config_dir)" ]; } && HAVE_ANTIGRAVITY=1
   # Not `command -v copilot`: the AWS Copilot CLI has the same name.
   [ -d "$(copilot_home)" ] && HAVE_COPILOT=1
+  { command -v qwen >/dev/null 2>&1 || [ -d "$(qwen_home)" ]; } && HAVE_QWEN=1
   return 0
 }
 
@@ -808,7 +819,7 @@ NODE
 CLAUDE_BINS="$(normalize_bin_list "$CLAUDE_BINS_ARG" claude)"
 CODEX_BINS="$(normalize_bin_list "$CODEX_BINS_ARG" codex)"
 
-HAVE_CLAUDE=0; HAVE_CODEX=0; HAVE_CURSOR=0; HAVE_TRAE=0; HAVE_TRAE_CN=0; HAVE_TRAE_CLI=0; HAVE_OPENCODE=0; HAVE_PI=0; HAVE_ZCODE=0; HAVE_ANTIGRAVITY=0; HAVE_COPILOT=0; HAVE_DSH=0; HAVE_DSH_DESKTOP=0
+HAVE_CLAUDE=0; HAVE_CODEX=0; HAVE_CURSOR=0; HAVE_TRAE=0; HAVE_TRAE_CN=0; HAVE_TRAE_CLI=0; HAVE_OPENCODE=0; HAVE_PI=0; HAVE_ZCODE=0; HAVE_ANTIGRAVITY=0; HAVE_COPILOT=0; HAVE_QWEN=0; HAVE_DSH=0; HAVE_DSH_DESKTOP=0
 # DeepSeek Harness Desktop is released for macOS and Windows; of the systems
 # this script runs on, only macOS ever offers it.
 DSH_DESKTOP_OFFERED=0
@@ -834,6 +845,7 @@ SEL_CODEBUDDY=0
 SEL_QODER=0
 SEL_ANTIGRAVITY=0
 SEL_COPILOT=0
+SEL_QWEN=0
 SEL_CLI=0
 TUI_CURSOR=0; TUI_LINES=0
 
@@ -848,7 +860,7 @@ EOF
 }
 
 tui_selectable_count() {
-  printf '%s' $(( $(list_count "$TUI_CLAUDE_BINS") + $(list_count "$TUI_CODEX_BINS") + 13 + DSH_DESKTOP_OFFERED ))
+  printf '%s' $(( $(list_count "$TUI_CLAUDE_BINS") + $(list_count "$TUI_CODEX_BINS") + 14 + DSH_DESKTOP_OFFERED ))
 }
 
 tui_total_count() {
@@ -899,6 +911,8 @@ EOF
   i=$((i + 1))
   if [ "$i" -eq "$idx" ]; then printf 'copilot|copilot'; return 0; fi
   i=$((i + 1))
+  if [ "$i" -eq "$idx" ]; then printf 'qwen|qwen'; return 0; fi
+  i=$((i + 1))
   if [ "$i" -eq "$idx" ]; then printf 'cli|ov'; return 0; fi
   printf 'add|'
 }
@@ -938,6 +952,7 @@ tui_bin_label() {
     qoder:*) printf 'Qoder CLI' ;;
     antigravity:*) printf 'Antigravity' ;;
     copilot:*) printf 'GitHub Copilot' ;;
+    qwen:*) printf 'Qwen Code' ;;
     cli:*) printf 'CLI (ov)' ;;
     claude:*) printf '%s %s' "$bin" "$(t '(Claude-format)' '（Claude 格式）')" ;;
     codex:*) printf '%s %s' "$bin" "$(t '(Codex-format)' '（Codex 格式）')" ;;
@@ -976,6 +991,8 @@ tui_bin_selected() {
     [ "$SEL_ANTIGRAVITY" -eq 1 ]
   elif [ "$kind" = "copilot" ]; then
     [ "$SEL_COPILOT" -eq 1 ]
+  elif [ "$kind" = "qwen" ]; then
+    [ "$SEL_QWEN" -eq 1 ]
   elif [ "$kind" = "cli" ]; then
     [ "$SEL_CLI" -eq 1 ]
   else
@@ -994,6 +1011,7 @@ tui_bin_detected() { # tui_bin_detected <kind> <bin>
     qoder) [ "$HAVE_QODER" -eq 1 ] ;;
     antigravity) [ "$HAVE_ANTIGRAVITY" -eq 1 ] ;;
     copilot) [ "$HAVE_COPILOT" -eq 1 ] ;;
+    qwen) [ "$HAVE_QWEN" -eq 1 ] ;;
     dsh) [ "$HAVE_DSH" -eq 1 ] ;;
     dsh-desktop) [ "$HAVE_DSH_DESKTOP" -eq 1 ] ;;
     *) command -v "$2" >/dev/null 2>&1 ;;
@@ -1016,6 +1034,7 @@ tui_set_all_bins() {
   SEL_QODER=1
   SEL_ANTIGRAVITY=1
   SEL_COPILOT=1
+  SEL_QWEN=1
   SEL_CLI=1
 }
 
@@ -1054,6 +1073,8 @@ tui_toggle_bin() {
     SEL_ANTIGRAVITY=$((1 - SEL_ANTIGRAVITY)); return 0
   elif [ "$kind" = "copilot" ]; then
     SEL_COPILOT=$((1 - SEL_COPILOT)); return 0
+  elif [ "$kind" = "qwen" ]; then
+    SEL_QWEN=$((1 - SEL_QWEN)); return 0
   elif [ "$kind" = "cli" ]; then
     SEL_CLI=$((1 - SEL_CLI)); return 0
   else
@@ -1143,6 +1164,7 @@ tui_reset_bin_selection() {
   SEL_QODER=0
   SEL_ANTIGRAVITY=0
   SEL_COPILOT=0
+  SEL_QWEN=0
   SEL_CLI=$((1 - UNINSTALL))
   while IFS= read -r bin; do
     [ -n "$bin" ] || continue
@@ -1175,6 +1197,7 @@ EOF
   if [ "$HAVE_QODER" -eq 1 ]; then SEL_QODER=1; any=1; fi
   if [ "$HAVE_ANTIGRAVITY" -eq 1 ]; then SEL_ANTIGRAVITY=1; any=1; fi
   if [ "$HAVE_COPILOT" -eq 1 ]; then SEL_COPILOT=1; any=1; fi
+  if [ "$HAVE_QWEN" -eq 1 ]; then SEL_QWEN=1; any=1; fi
   if [ "$any" -ne 1 ]; then
     SEL_CLAUDE_BINS="$TUI_CLAUDE_BINS"
     SEL_CODEX_BINS="$TUI_CODEX_BINS"
@@ -1263,7 +1286,7 @@ tui_has_selection() {
   [ -n "$(list_words "$SEL_CLAUDE_BINS")" ] || [ -n "$(list_words "$SEL_CODEX_BINS")" ] \
     || [ "$SEL_OPENCODE" -eq 1 ] || [ "$SEL_PI" -eq 1 ] || [ "$SEL_DSH" -eq 1 ] || [ "$SEL_DSH_DESKTOP" -eq 1 ] || [ "$SEL_CURSOR_APP" -eq 1 ] \
     || [ "$SEL_TRAE" -eq 1 ] || [ "$SEL_TRAE_CN" -eq 1 ] || [ "$SEL_ZCODE" -eq 1 ] \
-    || [ "$SEL_KIMICODE" -eq 1 ] || [ "$SEL_CODEBUDDY" -eq 1 ] || [ "$SEL_QODER" -eq 1 ] || [ "$SEL_ANTIGRAVITY" -eq 1 ] || [ "$SEL_COPILOT" -eq 1 ] || [ "$SEL_CLI" -eq 1 ]
+    || [ "$SEL_KIMICODE" -eq 1 ] || [ "$SEL_CODEBUDDY" -eq 1 ] || [ "$SEL_QODER" -eq 1 ] || [ "$SEL_ANTIGRAVITY" -eq 1 ] || [ "$SEL_COPILOT" -eq 1 ] || [ "$SEL_QWEN" -eq 1 ] || [ "$SEL_CLI" -eq 1 ]
 }
 
 tui_finish_selection() {
@@ -1285,6 +1308,7 @@ tui_finish_selection() {
   [ "$SEL_QODER" -eq 1 ] && SELECTED_HARNESSES="${SELECTED_HARNESSES:+$SELECTED_HARNESSES,}qoder"
   [ "$SEL_ANTIGRAVITY" -eq 1 ] && SELECTED_HARNESSES="${SELECTED_HARNESSES:+$SELECTED_HARNESSES,}antigravity"
   [ "$SEL_COPILOT" -eq 1 ] && SELECTED_HARNESSES="${SELECTED_HARNESSES:+$SELECTED_HARNESSES,}copilot"
+  [ "$SEL_QWEN" -eq 1 ] && SELECTED_HARNESSES="${SELECTED_HARNESSES:+$SELECTED_HARNESSES,}qwen"
   [ "$SEL_CLI" -eq 1 ] && SELECTED_HARNESSES="${SELECTED_HARNESSES:+$SELECTED_HARNESSES,}cli"
   return 0
 }
@@ -1364,6 +1388,7 @@ select_harnesses() {
   [ "$HAVE_QODER" -eq 1 ] && detected="${detected:+$detected,}qoder"
   [ "$HAVE_ANTIGRAVITY" -eq 1 ] && detected="${detected:+$detected,}antigravity"
   [ "$HAVE_COPILOT" -eq 1 ] && detected="${detected:+$detected,}copilot"
+  [ "$HAVE_QWEN" -eq 1 ] && detected="${detected:+$detected,}qwen"
 
   if [ -n "$REQUESTED_HARNESSES" ]; then
     SELECTED_HARNESSES="$REQUESTED_HARNESSES"
@@ -1625,7 +1650,7 @@ validate_selected_harnesses() {
   local h bad=0
   while IFS= read -r h; do
     case "$h" in
-      claude|codex|cursor|trae|trae-cn|opencode|pi|zcode|kimicode|codebuddy|qoder|antigravity|copilot|dsh|cli) ;;
+      claude|codex|cursor|trae|trae-cn|opencode|pi|zcode|kimicode|codebuddy|qoder|antigravity|copilot|qwen|dsh|cli) ;;
       dsh-desktop)
         [ "$DSH_DESKTOP_OFFERED" -eq 1 ] || {
           err "$(t 'DeepSeek Harness Desktop (dsh-desktop) is installed by this script on macOS only; on Windows, add the plugin from its Plugins page.' '本脚本仅在 macOS 上安装 DeepSeek Harness Desktop（dsh-desktop）；Windows 上请在其“插件”页添加。')"
@@ -1674,7 +1699,7 @@ EOF
   if contains_harness cli; then ok=1; fi
   # Cursor and TRAE are config-driven integrations. They may be installed
   # before the desktop app itself, so a CLI in PATH is not required.
-  if contains_harness cursor || contains_harness trae || contains_harness trae-cn || contains_harness trae-cli || contains_harness zcode || contains_harness kimicode || contains_harness codebuddy || contains_harness qoder || contains_harness antigravity || contains_harness copilot; then ok=1; fi
+  if contains_harness cursor || contains_harness trae || contains_harness trae-cn || contains_harness trae-cli || contains_harness zcode || contains_harness kimicode || contains_harness codebuddy || contains_harness qoder || contains_harness antigravity || contains_harness copilot || contains_harness qwen; then ok=1; fi
   if [ "$ok" -ne 1 ]; then
     err "$(t 'No selected compatible CLI command was found in PATH.' '未在 PATH 中找到任何已选择的兼容 CLI 命令。')"
     exit 2
@@ -2601,7 +2626,8 @@ remove_legacy_trae_cli_integration() {
     && [ ! -d "$OV_HOME/agent-integrations/codebuddy" ] \
     && [ ! -d "$OV_HOME/agent-integrations/qoder" ] \
     && [ ! -d "$OV_HOME/agent-integrations/antigravity" ] \
-    && [ ! -d "$OV_HOME/agent-integrations/copilot" ]; then
+    && [ ! -d "$OV_HOME/agent-integrations/copilot" ] \
+    && [ ! -d "$OV_HOME/agent-integrations/qwen" ]; then
     rm -rf "$OV_HOME/agent-integrations/memory-plugin-shared"
   fi
 }
@@ -3039,6 +3065,27 @@ NODE
     rm -rf "$OV_HOME/agent-integrations/copilot"
     info "$(t 'Removed GitHub Copilot OpenViking hooks, MCP config and skills.' '已移除 GitHub Copilot OpenViking hooks、MCP 配置与 skill。')"
   fi
+  if contains_harness qwen; then
+    local qw_dir qw_lib
+    qw_dir="$(qwen_extension_dir)"
+    qw_lib="$(install_lib_dir)" || qw_lib=""
+    if [ -d "$qw_dir" ] && [ -n "$qw_lib" ] && ! "$NODE_BIN" --input-type=module - "$qw_dir/hooks/hooks.json" "$qw_lib/host-json-config.mjs" <<'NODE'
+import fs from "node:fs";
+import { pathToFileURL } from "node:url";
+const [hooksPath, helper] = process.argv.slice(2);
+const { readJson, ownsHook } = await import(pathToFileURL(helper).href);
+process.exit(fs.existsSync(hooksPath) && ownsHook(readJson(hooksPath)) ? 0 : 1);
+NODE
+    then
+      warn "$(t 'Left in place because OpenViking did not write it:' '不是 OpenViking 写入的，已保留：') $qw_dir"
+    elif [ -d "$qw_dir" ] && [ -z "$qw_lib" ]; then
+      warn "$(t 'Installer runtime not found; remove the extension by hand:' '未找到安装器运行时，请手动移除扩展：') rm -rf \"$qw_dir\""
+    else
+      rm -rf "$qw_dir"
+    fi
+    rm -rf "$OV_HOME/agent-integrations/qwen"
+    info "$(t 'Removed the Qwen Code OpenViking extension.' '已移除 Qwen Code OpenViking 扩展。')"
+  fi
   if [ ! -d "$OV_HOME/agent-integrations/cursor" ] \
     && [ ! -d "$OV_HOME/agent-integrations/trae" ] \
     && [ ! -d "$OV_HOME/agent-integrations/trae-cn" ] \
@@ -3048,7 +3095,8 @@ NODE
     && [ ! -d "$OV_HOME/agent-integrations/codebuddy" ] \
     && [ ! -d "$OV_HOME/agent-integrations/qoder" ] \
     && [ ! -d "$OV_HOME/agent-integrations/antigravity" ] \
-    && [ ! -d "$OV_HOME/agent-integrations/copilot" ]; then
+    && [ ! -d "$OV_HOME/agent-integrations/copilot" ] \
+    && [ ! -d "$OV_HOME/agent-integrations/qwen" ]; then
     rm -rf "$OV_HOME/agent-integrations/memory-plugin-shared"
   fi
   if contains_harness cli; then
@@ -3259,6 +3307,102 @@ NODE
   info "$(t 'Antigravity plugin installed:' 'Antigravity 插件已安装：') $plugin_dir"
   if [ ! -f "$plugin_dir/mcp_config.json" ]; then
     info "$(t 'Kept the openviking MCP server you already configured; the plugin adds no second one:' '保留你已配置的 openviking MCP 服务，插件不再重复添加：') $user_mcp"
+  fi
+}
+
+# Qwen Code loads an extension from a directory of its own under
+# $QWEN_HOME/extensions: qwen-extension.json (name, version, mcpServers),
+# hooks/hooks.json and a skills directory. Each hook command runs through a
+# shell. The directory is the installer's alone, so it is written whole instead
+# of merged into the user's settings.json.
+install_qwen() {
+  step_heading "$(t 'Qwen Code integration' 'Qwen Code 集成')"
+  local root ext_dir lib
+  ensure_bundle
+  root="$(assemble_agent_integration qwen qwen)" || return 1
+  ext_dir="$(qwen_extension_dir)"
+  lib="$(require_install_lib_dir)" || return 1
+  "$NODE_BIN" --input-type=module - "$root" "$ext_dir" "$NODE_BIN" "$SOURCE_MODE" "$lib" "$(qwen_home)/settings.json" <<'NODE' || return 1
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+const [root, extDir, nodeBin, sourceMode, lib, settingsPath] = process.argv.slice(2);
+const { readJson, ownsHook } = await import(pathToFileURL(path.join(lib, "host-json-config.mjs")).href);
+const { stripJsonc } = await import(pathToFileURL(path.join(lib, "jsonc-edit.mjs")).href);
+const hostDir = path.join(root, "hosts", "qwen");
+const version = readJson(path.join(root, "plugin.json")).version;
+const existing = path.join(extDir, "hooks", "hooks.json");
+// A directory of the same name that this installer did not write stays put.
+if (fs.existsSync(extDir) && !(fs.existsSync(existing) && ownsHook(readJson(existing)))) {
+  process.stderr.write(`${extDir} exists and is not an OpenViking extension; move it aside and re-run.\n`);
+  process.exit(1);
+}
+const quote = (value) => `'${String(value).replace(/'/g, `'"'"'`)}'`;
+const env = `OPENVIKING_INTEGRATION_ID='openviking-memory' OPENVIKING_INTEGRATION_VERSION=${quote(version)} OPENVIKING_HOOK_SOURCE='qwen'`;
+const render = (command) => {
+  const match = /^node\s+__OPENVIKING_PLUGIN_ROOT__\/(\S+)(\s.*)?$/u.exec(command);
+  if (!match) throw new Error(`Unsupported Qwen Code hook command template: ${command}`);
+  const args = (match[2] || "").replaceAll("__OPENVIKING_CLIENT_ID__", "qwen");
+  return `${env} ${quote(nodeBin)} ${quote(path.join(root, match[1]))}${args} # openviking-memory`;
+};
+const template = readJson(path.join(hostDir, "hooks.json")).hooks;
+const hooks = Object.fromEntries(Object.entries(template).map(([event, groups]) => [event,
+  groups.map((group) => ({ ...group, hooks: group.hooks.map((hook) => ({ ...hook, command: render(hook.command) })) })),
+]));
+// A server the user registered for OpenViking in settings.json stays the only
+// one: a second would hand the model every tool twice.
+let userHasServer = false;
+try {
+  const servers = JSON.parse(stripJsonc(fs.readFileSync(settingsPath, "utf8"))).mcpServers || {};
+  userHasServer = Object.keys(servers).some((name) => /openviking/iu.test(name));
+} catch {}
+const capabilities = userHasServer ? ["hooks", "skills"] : ["hooks", "mcp", "skills"];
+const manifest = { ...readJson(path.join(hostDir, "qwen-extension.json")), version };
+if (!userHasServer) {
+  // Written out in full: the server is started without a shell.
+  manifest.mcpServers = {
+    openviking: {
+      command: nodeBin,
+      args: [path.join(root, "servers", "mcp-proxy.mjs")],
+      env: {
+        OPENVIKING_INTEGRATION_ID: "openviking-memory",
+        OPENVIKING_INTEGRATION_VERSION: version,
+        OPENVIKING_HOOK_SOURCE: "qwen",
+      },
+    },
+  };
+}
+// Stage beside extensions/, not in it, so an interrupted run leaves no second
+// extension for Qwen Code to load; the rename stays on one filesystem.
+const tmp = path.join(path.dirname(path.dirname(extDir)), `.openviking-memory.${process.pid}.tmp`);
+fs.rmSync(tmp, { recursive: true, force: true });
+fs.mkdirSync(path.join(tmp, "hooks"), { recursive: true });
+fs.writeFileSync(path.join(tmp, "qwen-extension.json"), JSON.stringify(manifest, null, 2) + "\n", { mode: 0o600 });
+fs.writeFileSync(path.join(tmp, "hooks", "hooks.json"), JSON.stringify({ hooks }, null, 2) + "\n", { mode: 0o600 });
+fs.cpSync(path.join(root, "skills"), path.join(tmp, "skills"), { recursive: true });
+fs.rmSync(extDir, { recursive: true, force: true });
+fs.mkdirSync(path.dirname(extDir), { recursive: true });
+fs.renameSync(tmp, extDir);
+const manifestPath = path.join(root, "integration.json");
+const previous = fs.existsSync(manifestPath) ? readJson(manifestPath) : {};
+const now = new Date().toISOString();
+fs.writeFileSync(manifestPath, JSON.stringify({
+  schemaVersion: 1,
+  id: "openviking-memory",
+  version,
+  client: "qwen",
+  installMode: "managed-native",
+  source: sourceMode,
+  capabilities,
+  hooksConfig: path.join(extDir, "hooks", "hooks.json"),
+  ...(userHasServer ? {} : { mcpConfig: path.join(extDir, "qwen-extension.json") }),
+  installedAt: previous.installedAt || now,
+  updatedAt: now,
+}, null, 2) + "\n");
+NODE
+  info "$(t 'Qwen Code extension installed:' 'Qwen Code 扩展已安装：') $ext_dir"
+  if ! grep -q '"mcpServers"' "$ext_dir/qwen-extension.json"; then
+    info "$(t 'Kept the openviking MCP server you already configured; the extension adds no second one:' '保留你已配置的 openviking MCP 服务，扩展不再重复添加：') $(qwen_home)/settings.json"
   fi
 }
 
@@ -3762,6 +3906,38 @@ process.stdout.write(command);
       ok=0; agent_fatal=1
     fi
   fi
+  if contains_harness qwen; then
+    local qw_root="$OV_HOME/agent-integrations/qwen" qw_command
+    # The rendered command shell-quotes its paths, so it is checked by running
+    # it the way Qwen Code does, not by searching for the raw path.
+    qw_command="$("$NODE_BIN" -e '
+const hook = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).hooks;
+const command = hook?.SessionStart?.[0]?.hooks?.[0]?.command;
+if (typeof command !== "string" || !command.includes("OPENVIKING_INTEGRATION_ID=")) process.exit(1);
+process.stdout.write(command);
+' "$(qwen_extension_dir)/hooks/hooks.json" 2>/dev/null)" || qw_command=""
+    if [ -f "$(qwen_extension_dir)/qwen-extension.json" ] \
+      && [ -f "$(qwen_extension_dir)/skills/openviking-memory/SKILL.md" ] \
+      && [ -f "$qw_root/scripts/hook.mjs" ] \
+      && [ -f "$qw_root/scripts/uri-guard.mjs" ] \
+      && [ -f "$qw_root/servers/mcp-proxy.mjs" ] \
+      && [ -f "$qw_root/integration.json" ] \
+      && [ -f "$qw_root/lib/agent-hook-runtime.mjs" ] \
+      && [ -n "$qw_command" ]; then
+      "$NODE_BIN" --check "$qw_root/scripts/hook.mjs" \
+        && "$NODE_BIN" --check "$qw_root/scripts/uri-guard.mjs" \
+        && "$NODE_BIN" --check "$qw_root/servers/mcp-proxy.mjs" || { ok=0; agent_fatal=1; }
+      if ! printf '%s' '{}' | OPENVIKING_MEMORY_ENABLED=0 sh -c "$qw_command" >/dev/null; then
+        warn "qwen: $(t 'installed Hook runtime failed its smoke test' '已安装的 Hook 运行时 smoke test 失败')"
+        ok=0; agent_fatal=1
+      else
+        info "qwen: $(t 'extension installed' '扩展已安装')"
+      fi
+    else
+      warn "qwen: $(t 'extension installation is incomplete' '扩展安装不完整')"
+      ok=0; agent_fatal=1
+    fi
+  fi
   if contains_harness codebuddy; then validate_marketplace_host codebuddy codebuddy plugin openviking-memory; fi
   if contains_harness qoder; then validate_marketplace_host qoder "$(qoder_clis)" plugins openviking-memory@openviking; fi
   if contains_harness opencode; then
@@ -3937,7 +4113,7 @@ count_steps() {
   STEP_TOTAL=3
   if contains_harness claude; then STEP_TOTAL=$((STEP_TOTAL + $(list_count "$CLAUDE_BINS"))); fi
   if contains_harness codex; then STEP_TOTAL=$((STEP_TOTAL + $(list_count "$CODEX_BINS"))); fi
-  for h in cursor trae trae-cn zcode kimicode codebuddy qoder antigravity copilot opencode pi dsh dsh-desktop cli; do
+  for h in cursor trae trae-cn zcode kimicode codebuddy qoder antigravity copilot qwen opencode pi dsh dsh-desktop cli; do
     if contains_harness "$h"; then STEP_TOTAL=$((STEP_TOTAL + 1)); fi
   done
 }
@@ -4054,7 +4230,7 @@ $CODEX_BINS
 EOF
   fi
   if [ "$SOURCE_MODE" = "archive" ] && { contains_harness cursor || contains_harness trae || contains_harness trae-cn \
-    || contains_harness zcode || contains_harness kimicode || contains_harness codebuddy || contains_harness qoder || contains_harness antigravity || contains_harness copilot || contains_harness opencode || contains_harness pi; }; then
+    || contains_harness zcode || contains_harness kimicode || contains_harness codebuddy || contains_harness qoder || contains_harness antigravity || contains_harness copilot || contains_harness qwen || contains_harness opencode || contains_harness pi; }; then
     plan_item "$bundle ($(t 'plugin bundle download' '下载插件包'))"
   fi
   if contains_harness cursor; then
@@ -4080,7 +4256,10 @@ EOF
   if contains_harness antigravity; then
     plan_paths Antigravity "$(antigravity_plugin_dir)" "$OV_HOME/agent-integrations/antigravity"
   fi
-  if contains_harness cursor || contains_harness trae || contains_harness trae-cn || contains_harness zcode || contains_harness antigravity || contains_harness copilot; then
+  if contains_harness qwen; then
+    plan_paths "Qwen Code" "$(qwen_extension_dir)" "$OV_HOME/agent-integrations/qwen"
+  fi
+  if contains_harness cursor || contains_harness trae || contains_harness trae-cn || contains_harness zcode || contains_harness antigravity || contains_harness copilot || contains_harness qwen; then
     plan_paths "$(t 'Shared hook runtime' '共享 hook 运行时')" "$OV_HOME/agent-integrations/memory-plugin-shared"
   fi
   if contains_harness kimicode; then
@@ -4238,6 +4417,10 @@ EOF
     doctor="node $(short_path "$OV_HOME/agent-integrations/copilot/scripts/ov-memory-doctor.mjs")"
     next_steps "$(tui_bin_label copilot copilot)" "$(t 'start a new Copilot session' '新建一个 Copilot 会话')" "$rerun" "$doctor" "$uninstall copilot"
   fi
+  if contains_harness qwen; then
+    doctor="node $(short_path "$OV_HOME/agent-integrations/qwen/scripts/ov-memory-doctor.mjs")"
+    next_steps "Qwen Code" "$(t 'start a new qwen session' '新开一个 qwen 会话')" "$rerun" "$doctor" "$uninstall qwen"
+  fi
   if contains_harness codebuddy; then
     doctor="node $(short_path "$OV_HOME/agent-integrations/codebuddy/marketplace/openviking-memory/agent-integrations/codebuddy/scripts/ov-memory-doctor.mjs")"
     next_steps "CodeBuddy Code" "$(t 'run /reload-plugins or start a new session' '运行 /reload-plugins 或新建会话')" "$rerun" "$doctor" "$uninstall codebuddy"
@@ -4370,6 +4553,7 @@ if contains_harness kimicode; then install_kimicode; fi
 if contains_harness codebuddy; then install_marketplace_host codebuddy "CodeBuddy Code" codebuddy plugin; fi
 if contains_harness qoder; then install_marketplace_host qoder "Qoder CLI" "$(qoder_clis)" plugins; fi
 if contains_harness antigravity; then install_antigravity; fi
+if contains_harness qwen; then install_qwen; fi
 if contains_harness opencode; then install_opencode; fi
 if contains_harness pi; then install_pi; fi
 if contains_harness dsh; then install_dsh; fi

@@ -1108,3 +1108,137 @@ test("Antigravity leaves a plugin directory it did not write alone", () => {
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+// Qwen Code loads an extension from a directory of its own under
+// $QWEN_HOME/extensions and runs each hook command through a shell, so the
+// rendered command has to work as a shell line exactly as written.
+const qwenArgs = (harness) => ["--harness", harness, "--source", "dev", "--lang", "en", "--url", "http://127.0.0.1:9", "--api-key", "", "--yes"];
+
+test("Qwen Code installs its extension under QWEN_HOME and uninstalls cleanly", () => {
+  const home = mkdtempSync(join(tmpdir(), "openviking-qwen-install-"));
+  const qwenHome = join(home, "qwen-home");
+  const extDir = join(qwenHome, "extensions", "openviking-memory");
+  const runtime = join(home, ".openviking", "agent-integrations", "qwen");
+  try {
+    const installed = runInstaller(home, qwenArgs("qwen"), { QWEN_HOME: qwenHome });
+    assert.equal(installed.status, 0, `${installed.stdout}\n${installed.stderr}`);
+    assert.equal(existsSync(join(home, ".qwen")), false);
+
+    const { hooks } = JSON.parse(readFileSync(join(extDir, "hooks", "hooks.json"), "utf8"));
+    assert.deepEqual(Object.keys(hooks), ["SessionStart", "UserPromptSubmit", "PreToolUse", "Stop", "PreCompact", "SessionEnd"]);
+    const commands = hookCommands(hooks);
+    assert.equal(commands.length, 6);
+    for (const command of commands) {
+      assert.match(command, /OPENVIKING_HOOK_SOURCE='qwen'/);
+      assert.ok(command.includes(join(runtime, "scripts")), command);
+      assert.doesNotMatch(command, /__OPENVIKING_/);
+    }
+    // The guard keeps its matcher, and its rendered command denies a file tool
+    // aimed at a viking:// URI the way Qwen Code reads the answer.
+    const guard = hooks.PreToolUse[0];
+    assert.match(guard.matcher, /read_file/);
+    const denied = spawnSync("sh", ["-c", guard.hooks[0].command], {
+      env: { ...process.env, HOME: home },
+      input: JSON.stringify({ tool_name: "read_file", tool_input: { file_path: "viking://user/default/memories/profile.md" } }),
+      encoding: "utf8",
+    });
+    assert.equal(JSON.parse(denied.stdout).hookSpecificOutput.permissionDecision, "deny", denied.stderr);
+    const sessionStart = spawnSync("sh", ["-c", hooks.SessionStart[0].hooks[0].command], {
+      env: { ...process.env, HOME: home, OPENVIKING_MEMORY_ENABLED: "0" },
+      input: "{}",
+      encoding: "utf8",
+    });
+    assert.equal(sessionStart.status, 0, sessionStart.stderr);
+
+    const manifest = JSON.parse(readFileSync(join(extDir, "qwen-extension.json"), "utf8"));
+    assert.equal(manifest.name, "openviking-memory");
+    const mcp = manifest.mcpServers.openviking;
+    assert.equal(mcp.args[0], join(runtime, "servers", "mcp-proxy.mjs"));
+    assert.ok(existsSync(mcp.command), mcp.command);
+    assert.equal(mcp.env.OPENVIKING_HOOK_SOURCE, "qwen");
+    for (const skill of HOST_SKILLS) assert.ok(existsSync(join(extDir, "skills", skill, "SKILL.md")), skill);
+    assert.equal(JSON.parse(readFileSync(join(runtime, "integration.json"), "utf8")).client, "qwen");
+    const report = doctorInstall(home, join(runtime, "scripts", "ov-memory-doctor.mjs"), { QWEN_HOME: qwenHome });
+    assert.equal(report.client, "qwen");
+    assert.deepEqual(report.problems, []);
+
+    // Installing again replaces the extension it wrote.
+    const again = runInstaller(home, qwenArgs("qwen"), { QWEN_HOME: qwenHome });
+    assert.equal(again.status, 0, `${again.stdout}\n${again.stderr}`);
+
+    const removed = runInstaller(home, ["--harness", "qwen", "--uninstall", "--yes"], { QWEN_HOME: qwenHome });
+    assert.equal(removed.status, 0, `${removed.stdout}\n${removed.stderr}`);
+    assert.equal(existsSync(extDir), false);
+    assert.equal(existsSync(runtime), false);
+    assert.equal(existsSync(join(home, ".openviking", "agent-integrations", "memory-plugin-shared")), false);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Qwen Code adds no second MCP server beside one the user configured in settings.json", () => {
+  const home = mkdtempSync(join(tmpdir(), "openviking-qwen-mcp-"));
+  const settings = join(home, ".qwen", "settings.json");
+  const own = '{\n  "mcpServers": { "OpenViking": { "httpUrl": "https://ov.example/mcp" } }\n}\n';
+  try {
+    mkdirSync(dirname(settings), { recursive: true });
+    writeFileSync(settings, own);
+    const install = runInstaller(home, qwenArgs("qwen"));
+    assert.equal(install.status, 0, `${install.stdout}\n${install.stderr}`);
+    assert.match(install.stdout, /Kept the openviking MCP server you already configured/);
+    const manifest = JSON.parse(readFileSync(join(home, ".qwen", "extensions", "openviking-memory", "qwen-extension.json"), "utf8"));
+    assert.equal(manifest.mcpServers, undefined);
+    assert.equal(readFileSync(settings, "utf8"), own);
+    const report = doctorInstall(home, join(home, ".openviking", "agent-integrations", "qwen", "scripts", "ov-memory-doctor.mjs"));
+    assert.deepEqual(report.problems, []);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Qwen Code leaves an extension directory it did not write alone", () => {
+  const home = mkdtempSync(join(tmpdir(), "openviking-qwen-foreign-"));
+  const extDir = join(home, ".qwen", "extensions", "openviking-memory");
+  const foreign = { hooks: { Stop: [{ hooks: [{ type: "command", command: "echo mine" }] }] } };
+  try {
+    writeJson(join(extDir, "hooks", "hooks.json"), foreign);
+    const install = runInstaller(home, qwenArgs("qwen"));
+    assert.match(`${install.stdout}\n${install.stderr}`, /is not an OpenViking extension/);
+    assert.deepEqual(JSON.parse(readFileSync(join(extDir, "hooks", "hooks.json"), "utf8")), foreign);
+
+    runUninstall(home, "qwen");
+    assert.deepEqual(JSON.parse(readFileSync(join(extDir, "hooks", "hooks.json"), "utf8")), foreign);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// The renderer shell-quotes the runtime path, so the commands have to run as
+// written under a home with an apostrophe and a QWEN_HOME with a space.
+test("Qwen Code installs and validates under a home path containing an apostrophe", () => {
+  const base = mkdtempSync(join(tmpdir(), "openviking-qwen-quote-"));
+  const home = join(base, "Agent's Space");
+  const qwenHome = join(home, "qwen home");
+  const extDir = join(qwenHome, "extensions", "openviking-memory");
+  try {
+    mkdirSync(home, { recursive: true });
+    const installed = runInstaller(home, qwenArgs("qwen"), { QWEN_HOME: qwenHome });
+    assert.equal(installed.status, 0, `${installed.stdout}\n${installed.stderr}`);
+
+    const { hooks } = JSON.parse(readFileSync(join(extDir, "hooks", "hooks.json"), "utf8"));
+    for (const event of ["SessionStart", "Stop"]) {
+      const run = spawnSync("sh", ["-c", hooks[event][0].hooks[0].command], {
+        env: { ...process.env, HOME: home, OPENVIKING_MEMORY_ENABLED: "0" },
+        input: "{}",
+        encoding: "utf8",
+      });
+      assert.equal(run.status, 0, `${event}: ${run.stderr}`);
+    }
+
+    const removed = runInstaller(home, ["--harness", "qwen", "--uninstall", "--yes"], { QWEN_HOME: qwenHome });
+    assert.equal(removed.status, 0, `${removed.stdout}\n${removed.stderr}`);
+    assert.equal(existsSync(extDir), false);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});

@@ -194,7 +194,7 @@ Build your own integration with the [Python](sdk/python/README.md), [Go](sdk/go/
 
 ## Use it with your agent
 
-Connect your coding agent to OpenViking for cross-session context. The OpenViking plugin installer covers Claude Code, Codex, TraeCode CLI, Cursor, TRAE, CodeBuddy Code, Qoder CLI, GitHub Copilot, ZCode, Kimi Code, Antigravity, OpenCode, pi and DeepSeek Harness (DSH), and detects which ones you have. All of them run one shared plugin flow: each one recalls context before a prompt and captures every turn into memory. To connect a client with no plugin, point it at the [OpenViking gateway](https://docs.openviking.ai/en/guides/15-gateway) instead; nothing is installed in the client.
+Connect your coding agent to OpenViking for cross-session context. The OpenViking plugin installer covers Claude Code, Codex, TraeCode CLI, Cursor, TRAE, CodeBuddy Code, Qoder CLI, GitHub Copilot, Qwen Code, ZCode, Kimi Code, Antigravity, OpenCode, pi and DeepSeek Harness (DSH), and detects which ones you have. All of them run one shared plugin flow: each one recalls context before a prompt and captures every turn into memory. To connect a client with no plugin, point it at the [OpenViking gateway](https://docs.openviking.ai/en/guides/15-gateway) instead; nothing is installed in the client.
 
 <details open>
 <summary><strong>Let your agent install it</strong></summary>
@@ -302,7 +302,7 @@ Setup guides for each integration:
 </tbody>
 </table>
 
-The installer also sets up these coding agents, each with its own guide: [CodeBuddy Code](https://docs.openviking.ai/en/agent-integrations/20-codebuddy), [Qoder CLI](https://docs.openviking.ai/en/agent-integrations/21-qoder), [GitHub Copilot](https://docs.openviking.ai/en/agent-integrations/22-copilot), [ZCode](https://docs.openviking.ai/en/agent-integrations/23-zcode), [Kimi Code](https://docs.openviking.ai/en/agent-integrations/24-kimicode) and [Antigravity](https://docs.openviking.ai/en/agent-integrations/25-antigravity).
+The installer also sets up these coding agents, each with its own guide: [CodeBuddy Code](https://docs.openviking.ai/en/agent-integrations/20-codebuddy), [Qoder CLI](https://docs.openviking.ai/en/agent-integrations/21-qoder), [GitHub Copilot](https://docs.openviking.ai/en/agent-integrations/22-copilot), [ZCode](https://docs.openviking.ai/en/agent-integrations/23-zcode), [Kimi Code](https://docs.openviking.ai/en/agent-integrations/24-kimicode), [Antigravity](https://docs.openviking.ai/en/agent-integrations/25-antigravity) and [Qwen Code](https://docs.openviking.ai/en/agent-integrations/26-qwen).
 
 **General integrations**
 

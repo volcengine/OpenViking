@@ -1,0 +1,22 @@
+{
+  "what": "read: UserPromptSubmit carries the prompt as typed",
+  "read": {
+    "event": "UserPromptSubmit",
+    "payload": {
+      "session_id": "0ae27dcb-d73d-4c33-be43-cc6edca6e13f",
+      "transcript_path": "/tmp/h/.qwen/projects/-tmp-h-proj/chats/0ae27dcb-d73d-4c33-be43-cc6edca6e13f.jsonl",
+      "cwd": "/tmp/h/proj",
+      "hook_event_name": "UserPromptSubmit",
+      "timestamp": "2026-12-04T21:38:03.490Z",
+      "permission_mode": "yolo",
+      "prompt_id": "0ae27dcb-d73d-4c33-be43-cc6edca6e13f########0",
+      "prompt": "hello TOOLS SHELL READVIKING READLOCAL MCP",
+      "submitted_prompt": "hello TOOLS SHELL READVIKING READLOCAL MCP"
+    }
+  },
+  "expect": {
+    "prompt": "hello TOOLS SHELL READVIKING READLOCAL MCP",
+    "transcript": "/tmp/h/.qwen/projects/-tmp-h-proj/chats/0ae27dcb-d73d-4c33-be43-cc6edca6e13f.jsonl",
+    "resumed": ""
+  }
+}

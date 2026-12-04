@@ -361,7 +361,7 @@ test("the hook hosts' doctor reports no hook-budget overrun at any request timeo
       .map((finding) => `${finding.title} → ${finding.fix}`);
   };
   try {
-    for (const client of ["cursor", "trae", "trae-cn", "zcode", "antigravity", "kimicode", "codebuddy", "qoder", "copilot"]) {
+    for (const client of ["cursor", "trae", "trae-cn", "zcode", "antigravity", "kimicode", "codebuddy", "qoder", "copilot", "qwen"]) {
       assert.deepEqual(budgetWarnings(client), [], client);
       assert.deepEqual(budgetWarnings(client, { OPENVIKING_TIMEOUT_MS: "35000" }), [], client);
     }

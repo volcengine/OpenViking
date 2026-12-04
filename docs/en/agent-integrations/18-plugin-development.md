@@ -92,7 +92,7 @@ examples/agent-hook-plugin/
 examples/memory-plugin-shared/ Installer (install.sh), sync.mjs, release tooling, and their tests
 ```
 
-Host directories: `claude-code`, `codex`, `cursor`, `trae` (also serves `trae-cn`), `antigravity`, `zcode`, `kimicode`, `codebuddy`, `qoder`, `copilot`. Claude Code's directory also holds its statusline state, compressor, doctor, seal, and skill-experience code; Codex's holds its compressor, usage, and doctor code.
+Host directories: `claude-code`, `codex`, `cursor`, `trae` (also serves `trae-cn`), `antigravity`, `zcode`, `kimicode`, `codebuddy`, `qoder`, `copilot`, `qwen`. Claude Code's directory also holds its statusline state, compressor, doctor, seal, and skill-experience code; Codex's holds its compressor, usage, and doctor code.
 
 `hook.mjs` loads the host, resolves the config, decides whether a write event may detach (`mayDetach`), reads stdin, calls `runStage(host, event, payload)`, and prints `host.emit(...)`. There is no per-host dispatcher.
 

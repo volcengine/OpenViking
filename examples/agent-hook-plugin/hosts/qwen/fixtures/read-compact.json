@@ -1,0 +1,22 @@
+{
+  "what": "read: SessionStart(compact) after a compression that succeeded",
+  "read": {
+    "event": "SessionStart",
+    "payload": {
+      "session_id": "a6d7f45d-ef99-4836-b36a-048ab7fe9807",
+      "transcript_path": "/tmp/h/.qwen/projects/-tmp-h-proj/chats/a6d7f45d-ef99-4836-b36a-048ab7fe9807.jsonl",
+      "cwd": "/tmp/h/proj",
+      "hook_event_name": "SessionStart",
+      "timestamp": "2026-12-04T22:41:39.871Z",
+      "permission_mode": "yolo",
+      "prompt_id": "a6d7f45d-ef99-4836-b36a-048ab7fe9807########2",
+      "source": "compact",
+      "model": "stub-model"
+    }
+  },
+  "expect": {
+    "prompt": "",
+    "transcript": "/tmp/h/.qwen/projects/-tmp-h-proj/chats/a6d7f45d-ef99-4836-b36a-048ab7fe9807.jsonl",
+    "resumed": "compact"
+  }
+}

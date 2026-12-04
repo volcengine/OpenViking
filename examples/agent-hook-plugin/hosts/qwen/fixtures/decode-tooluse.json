@@ -1,0 +1,146 @@
+{
+  "what": "decode: a prompt, its tool calls, a denied read, an MCP call and the answer; hook context and system records are not the conversation",
+  "decode": {
+    "transcript": "tooluse.jsonl"
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "hello TOOLS SHELL READVIKING READLOCAL MCP"
+        }
+      ],
+      "turn_id": "fcdcc1d8-9b57-433b-9e86-e8e207c1ae13",
+      "created_at": "2026-12-04T21:38:03.530Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "calling tools"
+        },
+        {
+          "type": "tool",
+          "tool_id": "call_sh_1",
+          "tool_name": "run_shell_command",
+          "tool_status": "running",
+          "tool_input": {
+            "command": "echo hi viking://user/x",
+            "description": "echo"
+          }
+        },
+        {
+          "type": "tool",
+          "tool_id": "call_rv_1",
+          "tool_name": "read_file",
+          "tool_status": "running",
+          "tool_input": {
+            "file_path": "viking://user/memories/x.md"
+          }
+        },
+        {
+          "type": "tool",
+          "tool_id": "call_rl_1",
+          "tool_name": "read_file",
+          "tool_status": "running",
+          "tool_input": {
+            "file_path": "/tmp/h/local.txt"
+          }
+        },
+        {
+          "type": "tool",
+          "tool_id": "call_mcp_1",
+          "tool_name": "mcp__openviking__echo",
+          "tool_status": "running",
+          "tool_input": {
+            "text": "ping"
+          }
+        }
+      ],
+      "turn_id": "384eb4c7-6aac-4ab9-98cc-a2a3588025ce",
+      "created_at": "2026-12-04T21:38:03.705Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "call_sh_1",
+          "tool_name": "run_shell_command",
+          "tool_status": "completed",
+          "tool_output": "Command: echo hi viking://user/x\nDirectory: (root)\nOutput (stdout and stderr combined): hi viking://user/x\nExecution Error: (none)\nExit Code: 0\nSignal: (none)\nProcess Group PGID: (none)\n\nMARK_NOTICE"
+        }
+      ],
+      "turn_id": "a87b6ef0-7aad-4a2a-bc3a-3b9aefa24806",
+      "created_at": "2026-12-04T21:38:04.033Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "call_rv_1",
+          "tool_name": "read_file",
+          "tool_status": "error",
+          "tool_output": "MARK_DENY use mcp"
+        }
+      ],
+      "turn_id": "8556a976-c001-49dc-b289-1eb11d1c593e",
+      "created_at": "2026-12-04T21:38:04.033Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "call_rl_1",
+          "tool_name": "read_file",
+          "tool_status": "completed",
+          "tool_output": "local"
+        }
+      ],
+      "turn_id": "60c94806-2b02-4866-a602-827cd02845fc",
+      "created_at": "2026-12-04T21:38:04.033Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "call_mcp_1",
+          "tool_name": "mcp__openviking__echo",
+          "tool_status": "completed",
+          "tool_output": "echo:ping"
+        }
+      ],
+      "turn_id": "aa71f8a1-b409-44d0-966c-bc348c02b435",
+      "created_at": "2026-12-04T21:38:04.033Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "stub reply after tool call_mcp_1"
+        }
+      ],
+      "turn_id": "fb26f3a4-886a-4de4-a183-a2919d4097c0",
+      "created_at": "2026-12-04T21:38:04.057Z"
+    }
+  ],
+  "cursor": {
+    "lastTurnId": "fb26f3a4-886a-4de4-a183-a2919d4097c0",
+    "capturedTurnIds": [
+      "fcdcc1d8-9b57-433b-9e86-e8e207c1ae13:user",
+      "384eb4c7-6aac-4ab9-98cc-a2a3588025ce:assistant",
+      "a87b6ef0-7aad-4a2a-bc3a-3b9aefa24806:assistant",
+      "8556a976-c001-49dc-b289-1eb11d1c593e:assistant",
+      "60c94806-2b02-4866-a602-827cd02845fc:assistant",
+      "aa71f8a1-b409-44d0-966c-bc348c02b435:assistant",
+      "fb26f3a4-886a-4de4-a183-a2919d4097c0:assistant"
+    ]
+  }
+}

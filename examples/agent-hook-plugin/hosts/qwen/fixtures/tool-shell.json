@@ -1,0 +1,27 @@
+{
+  "what": "tool: run_shell_command carrying a viking:// URI runs with a notice",
+  "tool": {
+    "payload": {
+      "session_id": "0ae27dcb-d73d-4c33-be43-cc6edca6e13f",
+      "transcript_path": "/tmp/h/.qwen/projects/-tmp-h-proj/chats/0ae27dcb-d73d-4c33-be43-cc6edca6e13f.jsonl",
+      "cwd": "/tmp/h/proj",
+      "hook_event_name": "PreToolUse",
+      "timestamp": "2026-12-04T21:38:03.710Z",
+      "permission_mode": "yolo",
+      "prompt_id": "0ae27dcb-d73d-4c33-be43-cc6edca6e13f########0",
+      "tool_name": "run_shell_command",
+      "tool_input": {
+        "command": "echo hi viking://user/x",
+        "description": "echo"
+      },
+      "tool_use_id": "toolu_1796420283710_loig105nm",
+      "tool_call_id": "call_sh_1"
+    }
+  },
+  "expect": {
+    "hookSpecificOutput": {
+      "hookEventName": "PreToolUse",
+      "additionalContext": "[OpenViking context plugin] URI guard: this shell command contains the viking:// URI viking://user/x.\nviking:// URIs are OpenViking virtual paths, not local files, so cat, ls, grep and other file commands cannot open them.\nIf you meant to read or search OpenViking content, use OpenViking MCP read or search instead.\nExample: mcp__openviking__read(uri=\"viking://user/x\")\nIf the URI is intentional data (an ov CLI argument, an HTTP payload, a search pattern), ignore this notice."
+    }
+  }
+}

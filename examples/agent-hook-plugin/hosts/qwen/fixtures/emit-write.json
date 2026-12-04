@@ -1,0 +1,8 @@
+{
+  "what": "emit: a write event prints nothing",
+  "emit": {
+    "event": "Stop",
+    "output": {}
+  },
+  "expect": null
+}

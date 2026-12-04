@@ -65,7 +65,7 @@ import { toolCall } from "../agent-hook-plugin/lib/flow/index.mjs";
 
 const EXAMPLES = join(dirname(fileURLToPath(import.meta.url)), "..");
 const HOOK_PLUGIN = join(EXAMPLES, "agent-hook-plugin");
-const HOOK_HOSTS = ["claude-code", "codex", "cursor", "trae", "antigravity", "zcode", "kimicode", "codebuddy", "qoder", "copilot"];
+const HOOK_HOSTS = ["claude-code", "codex", "cursor", "trae", "antigravity", "zcode", "kimicode", "codebuddy", "qoder", "copilot", "qwen"];
 const IN_PROCESS = ["opencode-plugin", "dsh-memory-plugin", "pi-coding-agent-extension"];
 const MODULES = [
   ...HOOK_HOSTS.map((dir) => ({ path: join(HOOK_PLUGIN, "hosts", dir, "host.mjs"), dir })),
@@ -83,6 +83,7 @@ const NAMES = {
   codebuddy: "CodeBuddy Code",
   qoder: "Qoder CLI",
   copilot: "GitHub Copilot",
+  qwen: "Qwen Code",
   opencode: "OpenCode",
   dsh: "DSH",
   pi: "pi",
@@ -202,7 +203,7 @@ function hookEntries(host, dir) {
 const TOOL_NAMES = {
   reads: ["Read", "read", "view", "view_file", "read_file"],
   writes: ["Write", "write", "Edit", "edit", "create", "write_to_file"],
-  shell: ["Bash", "bash", "shell", "RunCommand", "run_command", "powershell", "pwsh"],
+  shell: ["Bash", "bash", "shell", "RunCommand", "run_command", "run_shell_command", "powershell", "pwsh"],
 };
 const URI = "viking://user/default/memories/profile.md";
 const FILE_ARGS = { file_path: URI, path: URI, filePath: URI, Path: URI, TargetFile: URI };

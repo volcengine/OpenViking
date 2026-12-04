@@ -10,7 +10,7 @@ On a shared-flow host such as Claude Code, Codex, or Cursor? Read the [baseline]
 
 ## Three ways to integrate
 
-**Shared-flow hosts.** OpenViking has one plugin flow, and each host only connects its own events to it. These hosts all run it: [Claude Code](./02-claude-code.md), [Codex and TraeCode CLI 2.0](./04-codex.md), [Cursor](./12-cursor.md), [TRAE and TRAE CN](./13-trae.md), [ZCode](./23-zcode.md), [Kimi Code](./24-kimicode.md), [CodeBuddy Code](./20-codebuddy.md), [Qoder CLI](./21-qoder.md), [GitHub Copilot](./22-copilot.md), [Antigravity](./25-antigravity.md), [OpenCode](./10-opencode.md), [DSH](./17-dsh.md), and [pi](./11-pi.md).
+**Shared-flow hosts.** OpenViking has one plugin flow, and each host only connects its own events to it. These hosts all run it: [Claude Code](./02-claude-code.md), [Codex and TraeCode CLI 2.0](./04-codex.md), [Cursor](./12-cursor.md), [TRAE and TRAE CN](./13-trae.md), [ZCode](./23-zcode.md), [Kimi Code](./24-kimicode.md), [CodeBuddy Code](./20-codebuddy.md), [Qoder CLI](./21-qoder.md), [GitHub Copilot](./22-copilot.md), [Qwen Code](./26-qwen.md), [Antigravity](./25-antigravity.md), [OpenCode](./10-opencode.md), [DSH](./17-dsh.md), and [pi](./11-pi.md).
 
 **Integrations with their own implementation.** [OpenClaw](./03-openclaw.md), [Hermes](./05-hermes.md), [VikingBot](../guides/17-vikingbot.md), and [LangChain / LangGraph](./07-langchain-langgraph.md) have their own code and lifecycle, described separately.
 
@@ -63,6 +63,7 @@ A blank cell means the same as the baseline. This table is generated from the ho
 | CodeBuddy Code |  |  |  |  | no shell notice |
 | Qoder CLI |  |  |  |  |  |
 | GitHub Copilot |  |  |  | session required |  |
+| Qwen Code |  |  |  |  |  |
 | OpenCode |  |  | first prompt |  | no write guard |
 | DSH |  |  |  |  |  |
 | pi |  |  |  |  |  |
@@ -74,6 +75,7 @@ What the table cannot show:
 - **Cursor**: `sessionEnd` fires only as the window closes, when Cursor no longer runs hooks.
 - **CodeBuddy Code**: headless `-p` runs do not fire `SessionEnd`.
 - **GitHub Copilot**: under `--acp`, `sessionEnd` fires after every prompt, so every prompt commits.
+- **Qwen Code**: headless runs (`qwen -p`) do not fire `SessionEnd`.
 - **OpenCode**: with the plugin's own MCP server turned off, `session_history` also needs the session.
 - **Subagents**: only Claude Code, OpenCode, and DSH capture subagents; see [Subagents](#subagents).
 
@@ -397,6 +399,7 @@ No integration commits after `kill -9` or a crash; the idle commit is the only f
 | Codex | A double Ctrl+C quits cleanly and fires `SessionEnd`; a single one does not |
 | Qoder CLI | `SessionEnd` fires on `/exit` and at the end of a headless `-p` run |
 | GitHub Copilot | `sessionEnd` fires on `/exit` and at the end of a headless `-p` run; a session that closes before its first prompt gets none |
+| Qwen Code | `SessionEnd` fires on `/quit` and `/clear`, not at the end of a headless run |
 | OpenCode | Session deletion commits |
 | DSH | `session/dispose` gives each session one commit within a 3-second budget. A second Ctrl+C force-quits without it. Closing a browser tab in the web form does not tear down |
 | pi | `session_shutdown` commits within a 3-second budget, unless takeover is on |
@@ -529,7 +532,7 @@ The session ID prefix tells you which integration wrote a session on the server.
 | OpenViking gateway | No client install: change the base URL and API key | One session per conversation the gateway detects | Context settings in Studio |
 | ov CLI | npm, `uv tool install`, cargo, or GitHub Releases | Not managed | `ovcli.conf` profiles |
 
-Session prefixes: `cc-` Claude Code, `cx-` Codex and TraeCode CLI, `cu-` Cursor, `tr-` TRAE, `trcn-` TRAE CN, `zc-` ZCode, `kc-` Kimi Code, `cb-` CodeBuddy Code, `qd-` Qoder CLI, `cp-` GitHub Copilot, `ag-` Antigravity, `oc-` OpenCode, `dsh-` DSH, `pi-` pi.
+Session prefixes: `cc-` Claude Code, `cx-` Codex and TraeCode CLI, `cu-` Cursor, `tr-` TRAE, `trcn-` TRAE CN, `zc-` ZCode, `kc-` Kimi Code, `cb-` CodeBuddy Code, `qd-` Qoder CLI, `cp-` GitHub Copilot, `qw-` Qwen Code, `ag-` Antigravity, `oc-` OpenCode, `dsh-` DSH, `pi-` pi.
 
 "Shared settings" means the layered plugin settings in [Settings and workspace files](#settings-and-workspace-files).
 
@@ -537,13 +540,13 @@ Session prefixes: `cc-` Claude Code, `cx-` Codex and TraeCode CLI, `cu-` Cursor,
 
 ### Unified installer
 
-`examples/memory-plugin-shared/install.sh` installs every shared-flow host: Claude Code, Codex, TraeCode CLI 2.0, Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, Antigravity, OpenCode, pi, and DSH. It can also install the ov CLI. OpenClaw and Hermes have their own channels. Things worth knowing:
+`examples/memory-plugin-shared/install.sh` installs every shared-flow host: Claude Code, Codex, TraeCode CLI 2.0, Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, Qwen Code, Antigravity, OpenCode, pi, and DSH. It can also install the ov CLI. OpenClaw and Hermes have their own channels. Things worth knowing:
 
 - Without `--harness`, it shows a multi-select menu. The setup helpers bundled with each plugin pass `--harness` for you. When piped from `curl`, it reads answers from `/dev/tty`.
 - It downloads from the documentation site, or uses the local checkout when run from one.
 - Hook and MCP entries carry an `OPENVIKING_INTEGRATION_ID` marker, so a rerun replaces its own entries and leaves other tools' entries alone. Each changed file is backed up to `.bak` and replaced atomically with mode `0600`.
 - The credential step writes `~/.openviking/ovcli.conf` for a local server, OpenViking Service, or a custom URL. Existing values are shown, with the API key masked, before you choose to keep or change them.
-- `--uninstall` covers Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, and Antigravity. Remove the others through the host's own plugin manager; the installer prints the command at the end.
+- `--uninstall` covers Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, Qwen Code, and Antigravity. Remove the others through the host's own plugin manager; the installer prints the command at the end.
 - Node.js 18 or later is required.
 
 <a id="_3-1-3-credential-systems"></a>
@@ -605,9 +608,9 @@ The `viking://` guard: a file tool whose path is a `viking://` URI is denied wit
 
 ## Notes by integration
 
-The shared-flow hosts all ship from `examples/agent-hook-plugin/` (plugin version 1.0.1 for all of them), with one hook entry, one MCP proxy, and one set of skills. How each differs from the baseline is in [Host differences](#host-differences); why it differs is on the host's own page.
+The shared-flow hosts all ship from `examples/agent-hook-plugin/` (plugin version 1.0.2 for all of them), with one hook entry, one MCP proxy, and one set of skills. How each differs from the baseline is in [Host differences](#host-differences); why it differs is on the host's own page.
 
-<a id="claude-code"></a><a id="codex"></a><a id="codex-and-traecode-cli-2-0"></a><a id="trae-cli-traecode-cli-2-0"></a><a id="cursor"></a><a id="trae-and-trae-cn"></a><a id="trae-trae-cn-ide-editions"></a><a id="zcode"></a><a id="kimi-code"></a><a id="kimicode"></a><a id="codebuddy-code"></a><a id="qoder-cli"></a><a id="github-copilot"></a><a id="antigravity"></a><a id="opencode"></a><a id="dsh"></a><a id="dsh-deepseek-harness"></a><a id="pi"></a><a id="pi-pi-coding-agent-extension"></a>
+<a id="claude-code"></a><a id="codex"></a><a id="codex-and-traecode-cli-2-0"></a><a id="trae-cli-traecode-cli-2-0"></a><a id="cursor"></a><a id="trae-and-trae-cn"></a><a id="trae-trae-cn-ide-editions"></a><a id="zcode"></a><a id="kimi-code"></a><a id="kimicode"></a><a id="codebuddy-code"></a><a id="qoder-cli"></a><a id="github-copilot"></a><a id="qwen-code"></a><a id="antigravity"></a><a id="opencode"></a><a id="dsh"></a><a id="dsh-deepseek-harness"></a><a id="pi"></a><a id="pi-pi-coding-agent-extension"></a>
 
 | Host | Installed as |
 |---|---|
@@ -620,6 +623,7 @@ The shared-flow hosts all ship from `examples/agent-hook-plugin/` (plugin versio
 | [CodeBuddy Code](./20-codebuddy.md) | Local marketplace plugin |
 | [Qoder CLI](./21-qoder.md) | Local marketplace plugin |
 | [GitHub Copilot](./22-copilot.md) | Hook and MCP configuration in `$COPILOT_HOME` |
+| [Qwen Code](./26-qwen.md) | One extension under `$QWEN_HOME/extensions` |
 | [Antigravity](./25-antigravity.md) | One plugin for the desktop app and the `agy` CLI |
 | [OpenCode](./10-opencode.md) | npm plugin, inside the OpenCode process |
 | [DSH](./17-dsh.md) | In-process Cordis plugin |
@@ -777,6 +781,7 @@ When you debug or build a host, you need to know which host event starts each st
 | codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | yes |
 | qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | yes |
 | copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | yes |
+| qwen | `SessionStart` | `UserPromptSubmit` | `Stop` | `PreCompact` | `SessionEnd` | `PreToolUse` | yes |
 | opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | in-process |
 | dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | in-process |
 | pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | in-process |
