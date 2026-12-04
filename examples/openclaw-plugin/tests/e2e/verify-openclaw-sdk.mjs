@@ -83,12 +83,11 @@ assert.equal(snapshot.messages[1].__openclaw, undefined, "synthetic input must s
 assert.match(read("src/agents/agent-bundle-mcp-materialize.ts"), /setPluginToolMeta\(agentTool, \{\s*pluginId: "bundle-mcp"/);
 assert.match(read("src/agents/tool-policy.ts"), /entry === "group:plugins" \? groups\.all/);
 assert.match(read("CHANGELOG/2026.8.1.md"), /per-requester OAuth credentials/);
-assert.match(read("CHANGELOG/2026.9.3.md"), /#140024/);
 assert.match(read("src/agents/harness/context-engine-lifecycle.ts"), /afterTurn\(\{[\s\S]*?messages: conversationSnapshot\.messages/);
 
 console.log(JSON.stringify({
   result: "passed",
-  checks: ["manifest declaration and native bundle loading accept no URL", "resolver partitions before transport creation", "anonymous requester fails closed", "resolved URL enables HTTP transport", "afterTurn snapshot preserves sender metadata", "MCP source classification and release notes match"],
+  checks: ["manifest declaration and native bundle loading accept no URL", "resolver partitions before transport creation", "anonymous requester fails closed", "resolved URL enables HTTP transport", "afterTurn snapshot preserves sender metadata", "MCP source classification and requester API release record match"],
   limits: "Executes selected upstream functions with a registry fixture; not full manifest-loader, Gateway, model, or live-server acceptance.",
   source: resolve(root), evidence,
 }, null, 2));

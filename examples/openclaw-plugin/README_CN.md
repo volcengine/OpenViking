@@ -18,7 +18,7 @@ setup 会选择 `openviking` context-engine 槽位，并为自动召回授予对
 | 时机 | 行为 |
 | --- | --- |
 | 回复之前 | 共享 flow 通过 `before_prompt_build` 召回记忆、资源和 profile。同一轮重建提示词时复用已得到的上下文。 |
-| 一轮结束 | `commitTurn`，或旧宿主及独立 runner 的 `afterTurn`，将新增消息发给 OpenViking 会话。 |
+| 一轮结束 | 主会话的 `commitTurn`，或独立 runner 的 `afterTurn`，将新增消息发给 OpenViking 会话。 |
 | 压缩、重置、会话结束之前 | 提交待处理消息；OpenClaw 继续负责自己的历史组装与压缩。 |
 | 模型主动用工具 | OpenClaw 使用当前请求者的身份连接服务端 `/mcp`。 |
 

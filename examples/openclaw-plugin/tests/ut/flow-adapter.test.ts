@@ -43,7 +43,7 @@ function fakeFlow(outcome: Record<string, unknown> = {}) {
 describe("durable context-engine shell", () => {
   it.each([{ capture: { sent: 2, queued: 0, held: 0 } }, { capture: { sent: 0, queued: 2, held: 0 } }, {}])("acknowledges sent, queued or empty turns: %j", async (outcome) => {
     const flow = fakeFlow(outcome);
-    const engine = createMemoryOpenVikingContextEngine({ hostVersion: "2026.9.3", flow, logger: { warn: vi.fn() } });
+    const engine = createMemoryOpenVikingContextEngine({ flow, logger: { warn: vi.fn() } });
     const input = { sessionId: "s", advancementKey: "k", messages };
     expect(await engine.commitTurn(input)).toEqual({ status: "committed" });
     expect(await engine.commitTurn(input)).toEqual({ status: "committed" });
@@ -51,23 +51,22 @@ describe("durable context-engine shell", () => {
     expect((await engine.assemble({ messages })).messages).toBe(messages);
   });
   it.each([{ error: "lock_timeout" }, { error: "transcript_unreadable" }, { capture: { held: 1 } }])("leaves unaccepted turns in the host outbox: %j", async (outcome) => {
-    const engine = createMemoryOpenVikingContextEngine({ hostVersion: "2026.9.3", flow: fakeFlow(outcome), logger: { warn: vi.fn() } });
+    const engine = createMemoryOpenVikingContextEngine({ flow: fakeFlow(outcome), logger: { warn: vi.fn() } });
     await expect(engine.commitTurn({ advancementKey: "k", messages })).rejects.toThrow("not accepted");
   });
-  it.each(["2026.8.1", "2026.9.2", "2026.9.3", "2026.12.1"])("routes admitted turns once and leaves standalone afterTurn enabled on %s", async (hostVersion) => {
+  it("honors durable delivery without a version hint and keeps independent-runner capture", async () => {
     const flow = fakeFlow();
-    const engine = createMemoryOpenVikingContextEngine({ hostVersion, flow, logger: { warn: vi.fn() } });
+    const engine = createMemoryOpenVikingContextEngine({ flow, logger: { warn: vi.fn() } });
     await engine.commitTurn({ advancementKey: "k", messages });
-    expect(flow.run).toHaveBeenCalledTimes(hostVersion === "2026.8.1" || hostVersion === "2026.9.2" ? 0 : 1);
+    expect(flow.run).toHaveBeenCalledExactlyOnceWith("commitTurn", { advancementKey: "k", messages });
     flow.run.mockClear();
     await engine.afterTurn({ messages, prePromptMessageCount: 2 });
     expect(flow.run).toHaveBeenCalledExactlyOnceWith("afterTurn", expect.objectContaining({ messages: messages.slice(2) }));
   });
-  it("rejects unknown capture ownership and logs independent-runner failure", async () => {
+  it("logs independent-runner failure", async () => {
     const flow = fakeFlow({ capture: { held: 1 } });
     const warn = vi.fn();
     const engine = createMemoryOpenVikingContextEngine({ flow, logger: { warn } });
-    await expect(engine.commitTurn({ messages })).rejects.toThrow("cannot select");
     await engine.afterTurn({ messages });
     expect(warn).toHaveBeenCalledOnce();
   });

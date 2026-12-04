@@ -52,7 +52,7 @@ Setup adds the grant unless it was explicitly denied. There is no fallback recal
 
 Profile injection happens at the first prompt. Each newly encountered sender gets its peer profile, and compaction clears profile injection state. Recall retries for the same admission reuse the first context block. Existing UUID/session-key-derived OpenViking session IDs remain stable.
 
-OpenClaw 2026.9.3 introduced deferred capture for the main session path. The context-engine slot is retained for reliable `commitTurn` delivery; independent runners still use `afterTurn`. A `commitTurn` is acknowledged only after capture succeeds or is durably queued. Held or failed capture throws for a host retry. A lost server acknowledgement can still produce duplicates on replay; delivery is at least once.
+The published OpenClaw 2026.8.1 package already delivers admitted turns through `commitTurn` and suppresses their `afterTurn` call. The plugin honors each durable callback without a version gate; independent runners still use `afterTurn`. The context-engine slot preserves this reliable delivery contract. A `commitTurn` is acknowledged only after capture succeeds or is durably queued. Held or failed capture throws for a host retry. A lost server acknowledgement can still produce duplicates on replay; delivery is at least once.
 
 The server applies the session's commit policy. Session end and compaction still trigger explicit commits. Server idle commits require `memory.session_auto_commit.enabled`. Extraction may complete after the triggering operation returns.
 

@@ -49,7 +49,7 @@ it("runs registered hooks and durable capture with per-message peers, then commi
   const commands: any[] = [];
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   plugin.register({
-    runtime: { version: "2026.9.3" }, logger,
+    runtime: { version: "2026.8.1" }, logger,
     config: { plugins: { entries: { openviking: { hooks: { allowConversationAccess: true } } } } },
     pluginConfig: { baseUrl: s.url, apiKey: "test-only", headers: { "X-Gateway": "openclaw" }, peer_role: "sender" },
     on: (event, callback) => { hooks.set(event, callback); },
@@ -89,7 +89,7 @@ it("acknowledges a durable offline queue, but retains an authentication failure 
   const cfg = toFlowConfig(memoryOpenVikingConfigSchema.parse({ baseUrl: s.url, peer_role: "sender" }), s.root);
   const logger = { warn: vi.fn(), debug: vi.fn() };
   const flow = createFlowRuntime(cfg, logger);
-  const engine = createMemoryOpenVikingContextEngine({ hostVersion: "2026.9.3", flow, logger });
+  const engine = createMemoryOpenVikingContextEngine({ flow, logger });
   s.mode.captureStatus = 503;
   await expect(engine.commitTurn({ sessionId: "queued", advancementKey: "q", messages })).resolves.toEqual({ status: "committed" });
   const queue = await readdir(cfg.pendingDir as string);
@@ -108,7 +108,7 @@ it("does not expose an ungranted recall hook, and warns while preserving capture
   const warn = vi.fn();
   const registerContextEngine = vi.fn();
   const registerCli = vi.fn();
-  plugin.register({ runtime: { version: "2026.9.3" }, logger: { warn, info: vi.fn(), error: vi.fn() }, pluginConfig: { peer_role: "none" }, on: (event) => { hooks.push(event); }, registerContextEngine, registerMcpServerConnectionResolver: vi.fn(), registerCli });
+  plugin.register({ runtime: { version: "2026.8.1" }, logger: { warn, info: vi.fn(), error: vi.fn() }, pluginConfig: { peer_role: "none" }, on: (event) => { hooks.push(event); }, registerContextEngine, registerMcpServerConnectionResolver: vi.fn(), registerCli });
   expect(hooks).not.toContain("before_prompt_build");
   expect(registerContextEngine).toHaveBeenCalledOnce();
   expect(registerCli).toHaveBeenCalledOnce();

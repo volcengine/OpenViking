@@ -20,7 +20,7 @@ The server must already be running. See [INSTALL.md](./INSTALL.md), [中文安�
 | When | Behavior |
 | --- | --- |
 | Before a reply | The shared flow recalls relevant context and profiles through `before_prompt_build`. The first result is reused when OpenClaw rebuilds the same admitted turn. |
-| After a turn | `commitTurn`, or `afterTurn` on older hosts and independent runners, sends new messages to an OpenViking session. |
+| After a turn | `commitTurn` for admitted turns, or `afterTurn` for independent runners, sends new messages to an OpenViking session. |
 | Before compaction, reset, or session end | Pending messages are committed. OpenClaw continues to assemble and compact its own history. |
 | When the model needs a tool | OpenClaw connects to the server's `/mcp` endpoint with the current requester's identity. |
 

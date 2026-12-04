@@ -34,7 +34,7 @@ export default {
     for (const notice of parsed.notices) api.logger.warn(`openviking: ${notice}`);
     const cfg = toFlowConfig(parsed);
     const flow = createFlowRuntime(cfg, api.logger);
-    api.registerContextEngine("openviking", () => createMemoryOpenVikingContextEngine({ hostVersion: api.runtime?.version, flow, logger: api.logger }));
+    api.registerContextEngine("openviking", () => createMemoryOpenVikingContextEngine({ flow, logger: api.logger }));
     api.registerMcpServerConnectionResolver(createMcpConnectionResolver(cfg));
     registerOpenVikingLifecycleHooks(api, flow, api.logger);
     if (promptRecallHookGranted(api.config, api.id || "openviking")) {

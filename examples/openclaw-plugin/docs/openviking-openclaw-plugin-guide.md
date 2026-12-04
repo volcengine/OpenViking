@@ -29,7 +29,7 @@ MCP 工具属于 `bundle-mcp` / `group:plugins`，受宿主 allow/deny、agent �
 
 `session_start` 对应 flow start；首个 prompt 注入 profile；`before_prompt_build` 召回；`commitTurn` / `afterTurn` 采集；压缩前后分别触发 `compactSoon` / `compacted`；重置和非压缩结束触发 end。同轮重试复用召回上下文，压缩后重新注入 profile。
 
-2026.9.3 起主会话使用延后投递的 `commitTurn`，独立 runner 仍用 `afterTurn`。消息已发出或存入本地持久队列才确认；否则抛错让宿主重试。确认丢失时可能重复，不能把 turn ID 当成已实现的服务端去重。
+实际发布的 OpenClaw 2026.8.1 已通过 `commitTurn` 投递主会话，且不会再调用该轮的 `afterTurn`。插件按收到的回调采集，不按版本号跳过；独立 runner 仍用 `afterTurn`。消息已发出或存入本地持久队列才确认；否则抛错让宿主重试。确认丢失时可能重复，不能把 turn ID 当成已实现的服务端去重。
 
 普通提交由服务端会话策略控制，空闲提交需服务端开启 `memory.session_auto_commit.enabled`。会话结束和压缩仍主动提交。配置只来自 OpenClaw 配置和插件原有环境变量，状态与离线队列保存在 OpenClaw 自己的状态目录，不与编码宿主共享。
 
