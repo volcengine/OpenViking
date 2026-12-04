@@ -241,7 +241,9 @@ npm pack ./examples/magpie-memory-plugin
 Unit/integration tests use temporary configuration and local recording HTTP
 fixtures. The optional `test:host` script runs the actual Magpie Bun plugin host;
 `test:cli` runs Claude Code through Magpie. See each script's required executable
-environment variables. Its recording OpenViking
+environment variables. Set `NATIVE_PLUGIN_DIR` to `examples/agent-hook-plugin`
+for the additional installed-native-hook lifecycle check; without it, the
+ownership scenario uses a marker. Its recording OpenViking
 fixture is not a real OpenViking deployment. Host and service acceptance evidence
 must distinguish these modes.
 

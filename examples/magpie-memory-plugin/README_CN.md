@@ -185,7 +185,9 @@ npm pack ./examples/magpie-memory-plugin
 ```
 
 单元/集成测试使用临时配置和本地 HTTP fixture。可选 `test:host` 脚本运行真实 Magpie
-Bun 插件宿主；`test:cli` 通过 Magpie 运行 Claude Code，环境变量见对应脚本。它的记录型 OpenViking fixture 不是真实 OpenViking
+Bun 插件宿主；`test:cli` 通过 Magpie 运行 Claude Code，环境变量见对应脚本。
+设置 `NATIVE_PLUGIN_DIR` 指向 `examples/agent-hook-plugin` 可额外验收实际原生钩子
+生命周期；未设置时使用归属标记场景。记录型 OpenViking fixture 不是真实 OpenViking
 部署，验收报告应分别说明宿主与服务端的真实性。
 
 [marketplace.json](marketplace.json) 提供建议的 middleware 分类条目；包同时声明

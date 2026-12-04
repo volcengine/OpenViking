@@ -5,6 +5,9 @@
 // MAGPIE_BIN=/path/to/magpie CLAUDE_BIN=/path/to/claude BUN_BIN=/path/to/bun \
 //   node examples/magpie-memory-plugin/tests/cli-acceptance.mjs
 // Optional: MAGPIE_PLUGIN_TARGET=/path/to/unpacked/plugin
+// Optional native lifecycle: NATIVE_PLUGIN_DIR=/checkout/examples/agent-hook-plugin
+// runs a third Claude session with --plugin-dir and verifies actual hook injection.
+// Optional: MAGPIE_ACCEPTANCE_EVIDENCE=/tmp/acceptance.json saves synthetic wire evidence.
 // The binary is copied into the disposable root because Magpie's portable
 // mode can otherwise choose a sibling data/ directory outside the test HOME.
 import assert from "node:assert/strict";
@@ -25,6 +28,9 @@ const claude = resolve(process.env.CLAUDE_BIN), bun = resolve(process.env.BUN_BI
 let service, logs = "";
 const ovCalls = [], captured = [], vendorCalls = [];
 const marker = "MAGPIE_CLAUDE_RECALL_MARKER";
+const nativeMarker = "NATIVE_PLUGIN_PROFILE_ACCEPTANCE";
+const nativePlugin = process.env.NATIVE_PLUGIN_DIR ? resolve(process.env.NATIVE_PLUGIN_DIR) : "";
+let nativeLifecycle;
 
 async function listen(server) {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -37,7 +43,8 @@ async function readBody(req) {
 }
 const ov = createServer(async (req, res) => {
   const body = await readBody(req);
-  ovCalls.push({ path: req.url, method: req.method, body });
+  const userAgent = String(req.headers["user-agent"] || "");
+  ovCalls.push({ path: req.url, method: req.method, body, userAgent });
   res.setHeader("content-type", "application/json");
   if (req.url === "/mcp") {
     if (body.method === "notifications/initialized") { res.statusCode = 202; return res.end(); }
@@ -49,8 +56,8 @@ const ov = createServer(async (req, res) => {
     return res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }));
   }
   let result = {};
-  if (req.url.startsWith("/api/v1/search/")) result = { rendered: marker, entries: [], stats: {} };
-  else if (req.url.startsWith("/api/v1/content/read")) result = "";
+  if (req.url.startsWith("/api/v1/search/")) result = { rendered: userAgent.includes("claude-code") ? "NATIVE_PLUGIN_RECALL_ACCEPTANCE" : marker, entries: [], stats: {} };
+  else if (req.url.startsWith("/api/v1/content/read")) result = userAgent.includes("claude-code") ? nativeMarker : "";
   else if (/\/messages(?:\/batch)?$/.test(req.url)) {
     captured.push(...(body.messages || [body]));
     result = { message_count: captured.length, pending_tokens: 10 };
@@ -127,17 +134,19 @@ async function until(predicate, label) {
   }
   throw new Error(`Timeout ${label}: ${logs.slice(-2500)}`);
 }
-async function ask(native = false) {
+async function ask(native = false, installedNative = false) {
   const prefix = native ? '<openviking-context source="native">Native plugin fixture</openviking-context>\n' : "";
   return command(claude, [
     "--print", "--dangerously-skip-permissions", "--strict-mcp-config", "--mcp-config", join(root, "mcp.json"),
     "--setting-sources", "", "--tools", "", "--max-turns", "3", "--model", "acceptance/fixture",
-    "--system-prompt", "Use the available search tool once, then finish.", "--no-session-persistence",
+    "--system-prompt", "Use the available search tool once, then finish.",
+    ...(installedNative ? ["--plugin-dir", nativePlugin] : ["--no-session-persistence"]),
     `${prefix}<cwd>${workspace}</cwd>\nRun the bridge acceptance search.`,
   ], {
     ANTHROPIC_BASE_URL: env.MAGPIE_URL, ANTHROPIC_AUTH_TOKEN: "fixture-only",
     ANTHROPIC_DEFAULT_SONNET_MODEL: "acceptance/fixture", ANTHROPIC_DEFAULT_HAIKU_MODEL: "acceptance/fixture",
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", CLAUDE_CONFIG_DIR: join(home, ".claude"),
+    ...(installedNative ? { OPENVIKING_WRITE_PATH_ASYNC: "false", OPENVIKING_SEAL_SECRETS: "0" } : {}),
   });
 }
 try {
@@ -188,17 +197,51 @@ try {
   assert.equal(captured.length, count, "Native marker prevented capture");
   assert.equal(ovCalls.filter((call) => call.path.startsWith("/api/v1/search/")).length, searches, "Native marker prevented recall");
   assert.ok(vendorCalls.slice(start).every((call) => !JSON.stringify(call.body).includes(marker)), "Native requests had no Magpie injection");
-  console.log(JSON.stringify({
+  if (nativePlugin) {
+    const callStart = ovCalls.length, requestStart = vendorCalls.length;
+    // No handcrafted native marker is supplied to this prompt. Claude loads
+    // the actual plugin directory and runs its SessionStart/UserPromptSubmit hooks.
+    assert.match(await ask(false, true), /Synthetic acceptance complete/);
+    await delay(300);
+    const nativeCalls = ovCalls.slice(callStart);
+    const nativeRequests = vendorCalls.slice(requestStart);
+    const profile = await fs.readFile(join(env.OPENVIKING_HOME, "last_inject.md"), "utf8");
+    assert.match(profile, new RegExp(nativeMarker), "Native SessionStart recorded its injected profile");
+    assert.ok(nativeCalls.some((call) => call.userAgent.includes("claude-code") && call.path.startsWith("/api/v1/content/read")), "Actual native hook fetched its profile");
+    assert.ok(nativeCalls.some((call) => call.userAgent.includes("claude-code") && call.path.startsWith("/api/v1/search/")), "Actual native prompt hook recalled context");
+    assert.ok(nativeRequests.some((call) => JSON.stringify(call.body).includes(nativeMarker)), "Native hook profile reached the model request");
+    assert.ok(nativeRequests.every((call) => !JSON.stringify(call.body).includes(marker)), "Magpie did not inject beside the installed native plugin");
+    const magpieAutomaticCalls = nativeCalls.filter((call) => call.userAgent.includes("magpie") && /^\/api\/v1\/(search|content|sessions)/.test(call.path));
+    assert.equal(magpieAutomaticCalls.length, 0, "Magpie yielded recall and capture to actual native hooks");
+    const nativeWrites = nativeCalls.filter((call) => /\/messages(?:\/batch)?$/.test(call.path));
+    assert.ok(nativeWrites.length > 0, "Actual native Stop/SessionEnd hooks captured the conversation");
+    assert.ok(nativeWrites.every((call) => call.userAgent.includes("claude-code") && call.path.split("/")[4].startsWith("cc-")), "Only native Claude sessions received this phase capture");
+    nativeLifecycle = {
+      passed: true, plugin: nativePlugin, mechanism: "Claude --plugin-dir, real SessionStart and UserPromptSubmit hooks",
+      vendorRequests: nativeRequests.length, nativeProfileRead: true, nativeRecall: true,
+      nativeCapturedMessages: nativeWrites.reduce((sum, call) => sum + (call.body.messages?.length || 1), 0),
+      nativeSessionWrites: nativeWrites.map((call) => call.path.split("/")[4]),
+      magpieAutomaticCalls: magpieAutomaticCalls.length, nativeProfileAuditMatched: true,
+    };
+  }
+  const summary = {
     passed: true, magpie: (await command(bin, ["--version"])).trim(), bun: (await command(bun, ["--version"])).trim(),
     agent: (await command(claude, ["--version"])).trim(), backend: "recording fixture, NOT real OV", vendor: "scripted Anthropic SSE, NOT real model",
     vendorRequests: vendorCalls.length, capturedMessages: captured.length, peer: captured[0].peer_id,
-    bridgeCalls: ovCalls.filter((call) => call.body?.method === "tools/call").length, nativeMarkerYield: true,
-    limits: ["Native ownership is tested with its marker, not by installing a second OV plugin", "This fixture does not test server turn_id dedup or Library switches"],
-  }, null, 2));
+    bridgeCalls: ovCalls.filter((call) => call.body?.method === "tools/call").length, nativeMarkerYield: true, nativeLifecycle,
+    limits: [...(nativePlugin ? [] : ["Native ownership is tested with its marker; set NATIVE_PLUGIN_DIR to load actual hooks"]), "This fixture does not test server turn_id dedup or Library switches"],
+  };
+  if (process.env.MAGPIE_ACCEPTANCE_EVIDENCE) {
+    await fs.writeFile(process.env.MAGPIE_ACCEPTANCE_EVIDENCE, JSON.stringify({ summary, vendorCalls, ovCalls, captured }, null, 2));
+  }
+  console.log(JSON.stringify(summary, null, 2));
 } catch (error) {
+  if (process.env.MAGPIE_ACCEPTANCE_EVIDENCE) {
+    await fs.writeFile(process.env.MAGPIE_ACCEPTANCE_EVIDENCE, JSON.stringify({ error: error.message, vendorCalls, ovCalls, captured }, null, 2));
+  }
   console.error(JSON.stringify({
     error: error.message, logs: logs.slice(-4000), vendorPaths: vendorCalls.map((call) => call.path),
-    ovPaths: ovCalls.map((call) => call.path), captured: captured.map((message) => ({ role: message.role, peer: message.peer_id })),
+    ovPaths: ovCalls.map((call) => ({ path: call.path, userAgent: call.userAgent })), captured: captured.map((message) => ({ role: message.role, peer: message.peer_id })),
   }, null, 2));
   process.exitCode = 1;
 } finally {
