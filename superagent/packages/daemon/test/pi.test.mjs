@@ -292,6 +292,9 @@ describe('Pi runtime: start', () => {
     assert.match(prompt, /earlier answer/);
     assert.match(prompt, /history above, new messages below/);
     assert.match(prompt, /current request$/);
+    // Which model and effort the turn runs on is in its first row.
+    const started = store.activities.find((activity) => activity.kind === 'agent.turn_started');
+    assert.deepEqual([started.metadata.model, started.metadata.effort], ['openai/gpt-4o', 'medium']);
     await agent.stop();
     assert.equal(fs.existsSync(promptPath), false, 'the policy file goes with the process');
   });
