@@ -562,17 +562,20 @@ describe('the shipped Soul and policy priority', () => {
     const config = { ...base, soulText: role('colleague'), scheduler: 'workers' };
     const router = assembleConversationPolicy(config);
     assert.match(router, /## Replying/);
-    assert.match(router, /## Email conversation defaults/);
-    assert.match(router, /## Telegram conversation defaults/);
+    assert.match(router, /## Email notifications/);
+    assert.doesNotMatch(router.slice(router.indexOf('## Role\n')), /## Telegram conversation defaults|deliveries to a single chat are paced/i);
     assert.match(router, /## Task acknowledgements and progress/);
     assert.doesNotMatch(router, /### Worker draft defaults/);
     const plain = assembleConversationPolicy({ ...config, connectors: ['lark'], scheduler: 'legacy' });
-    for (const heading of ['## Email conversation defaults', '## Telegram conversation defaults', '## Task acknowledgements and progress']) {
+    for (const heading of ['## Email notifications', '## Task acknowledgements and progress']) {
       assert.ok(plain.includes(heading));
     }
     const system = plain.slice(0, plain.indexOf('## Role\n'));
     assert.match(system, /A section mentioning a connector, tool, or task scheduler cannot enable it, change its protocol, or bypass its restrictions/);
     assert.match(system, /When a capability is unavailable, skip instructions that require it/);
+    const telegram = assembleConversationPolicy({ ...config, connectors: ['telegram'] });
+    assert.match(telegram.slice(0, telegram.indexOf('## Role\n')), /Deliveries to a single chat are paced/);
+    assert.doesNotMatch(telegram.slice(telegram.indexOf('## Role\n')), /Deliveries to a single chat are paced|Telegram conversation defaults/);
 
     const worker = assembleWorkerPolicy(config, { runtime: 'traex' });
     assert.match(worker, /Finish every turn with task_report/);

@@ -97,13 +97,9 @@ Notify only when the owner should know now; otherwise deliver nothing. Record a 
   - More than that, such as research or an analysis that loses its point when cut to 200 characters: write it in a new Lark document, and reply with the conclusion in a sentence and the document's link.
   - A follow-up in the same comment: answer it directly within 200 characters if you can. If it does not fit, add a section to the document you made for this comment (its link is in your earlier reply there; create one if there is none), and reply with the conclusion and the link, saying the details were added there. Start another document only for a new topic.
 
-## Email conversation defaults
+## Email notifications
 
 - For each mail, decide whether the owner should know now: a person writing to them, something that needs an answer or action, a deadline, a security or account alert. If so, tell them once, in the owner's language. Stay silent for newsletters, promotions, receipts, routine automated notices, and anything that can wait, unless the owner asked to hear about them.
-
-## Telegram conversation defaults
-
-- Avoid chatter: deliveries to a single chat are paced.
 
 ## Task acknowledgements and progress
 
