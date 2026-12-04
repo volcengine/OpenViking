@@ -1,0 +1,147 @@
+// OpenViking stand-in of the integration suite: a test instance never talks to a real OV server.
+//
+// A small local HTTP server with the routes the Core calls at start-up and per
+// turn (ov-connection.mjs, ov-session-context.mjs, ov-recall.mjs, ov-timers.mjs,
+// conversation-policy.mjs loadSoul, ov-tools.mjs). It is the existing
+// packages/daemon/test/ov-server-fixture.mjs without the node:test context,
+// plus the three routes that fixture lacks and a real Core needs:
+//   GET /health, GET /api/v1/sessions/:id, GET /api/v1/sessions/:id/context
+// No account, no key: it authenticates whoever calls as `user`.
+//
+// Everything is kept in memory and every request is appended to `logFile`
+// (route, status, uri only: never a body), so a test can assert on what the
+// Core mirrored without reading the Core's private state.
+
+import fs from 'node:fs';
+import http from 'node:http';
+
+export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
+  const state = {
+    user,
+    files: new Map(),      // canonical viking:// uri -> text
+    sessions: new Map(),   // session id -> { uri, messages: [], commits }
+    requests: [],          // { at, route, status, uri? }
+    down: false,           // true: every route answers 503
+  };
+  const canonical = (uri) => (uri == null ? uri : String(uri).replace(/^viking:\/\/~(?=\/|$)/, `viking://user/${user}`));
+
+  const server = http.createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const raw = Buffer.concat(chunks);
+    const url = new URL(request.url, 'http://ov');
+    const route = `${request.method} ${url.pathname}`;
+    const uri = canonical(url.searchParams.get('uri'));
+    let body = null;
+    if (raw.length && String(request.headers['content-type']).startsWith('application/json')) {
+      try { body = JSON.parse(raw.toString('utf8')); } catch { body = null; }
+    }
+    const reply = (status, result, extra = {}) => {
+      const entry = { at: Date.now(), route, status, ...(uri ? { uri } : {}), ...(body?.uri ? { uri: canonical(body.uri) } : {}) };
+      state.requests.push(entry);
+      if (logFile) fs.appendFileSync(logFile, `${JSON.stringify(entry)}\n`);
+      response.writeHead(status, { 'content-type': 'application/json' });
+      response.end(JSON.stringify(status < 400
+        ? { status: 'ok', result, ...extra }
+        : { status: 'error', error: { message: String(result) } }));
+    };
+    if (state.down) return reply(503, 'unavailable');
+
+    // Identity and health.
+    if (route === 'GET /health') return reply(200, null, { user_id: user, auth_mode: 'dev' });
+    if (route === 'GET /api/v1/system/status') return reply(200, { initialized: true, user });
+
+    // Files: soul, preferences, timers state, anything openviking_write stores.
+    if (route === 'GET /api/v1/content/read') {
+      const session = [...state.sessions.values()].find((item) => uri === `${item.uri}/messages.jsonl`);
+      if (session) return reply(200, session.messages.map((message) => JSON.stringify(message)).join('\n'));
+      if (!state.files.has(uri)) return reply(404, 'not found');
+      const text = state.files.get(uri);
+      const limit = url.searchParams.get('limit');
+      if (limit === null || limit === '-1') return reply(200, text);
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      return reply(200, text.split('\n').slice(offset, offset + Number(limit)).join('\n'));
+    }
+    if (route === 'POST /api/v1/content/write') {
+      const target = canonical(body?.uri);
+      if (body?.mode === 'create' && state.files.has(target)) return reply(409, 'already exists');
+      state.files.set(target, String(body?.content ?? ''));
+      return reply(200, { uri: target, semantic_status: 'skipped', vector_status: 'queued' });
+    }
+    if (route === 'DELETE /api/v1/fs') {
+      if (!state.files.delete(uri)) return reply(404, 'not found');
+      return reply(200, { uri, estimated_deleted_count: 1 });
+    }
+    if (route === 'GET /api/v1/fs/stat') {
+      if (state.files.has(uri)) return reply(200, { uri, isDir: false });
+      if ([...state.files.keys()].some((key) => key.startsWith(`${uri}/`))) return reply(200, { uri, isDir: true });
+      return reply(404, 'not found');
+    }
+    if (route === 'GET /api/v1/fs/ls') {
+      const children = new Map();
+      for (const key of state.files.keys()) {
+        if (!key.startsWith(`${uri}/`)) continue;
+        const [first, ...rest] = key.slice(uri.length + 1).split('/');
+        children.set(`${uri}/${first}`, rest.length > 0);
+      }
+      if (!children.size) return /\/memories\/preferences(?:\/|$)/.test(uri ?? '') ? reply(404, 'not found') : reply(200, [], { has_more: false });
+      return reply(200, [...children].map(([child, isDir]) => ({ uri: child, isDir })), { has_more: false });
+    }
+    if (route === 'GET /api/v1/fs/tree') {
+      return reply(200, [...state.files.keys()].filter((key) => key.startsWith(`${uri}/`))
+        .map((key) => ({ uri: key, isDir: false, rel_path: key.slice(uri.length + 1) })));
+    }
+
+    // Retrieval: nothing is indexed here, so nothing is found.
+    if (route === 'POST /api/v1/search/find' || route === 'POST /api/v1/search/search') {
+      return reply(200, { memories: [], resources: [], skills: [], entries: [], total: 0 });
+    }
+    if (route === 'POST /api/v1/search/grep') return reply(200, { matches: [] });
+
+    // Sessions: the journal the Core mirrors, and the history a fresh native
+    // session (or the target of a /runtime switch) is primed with.
+    if (route === 'POST /api/v1/sessions') {
+      const id = body?.session_id ?? `session-${state.sessions.size + 1}`;
+      if (!state.sessions.has(id)) {
+        state.sessions.set(id, { uri: `viking://user/${user}/sessions/${id}`, messages: [], commits: 0 });
+      }
+      return reply(200, { session_id: id, uri: state.sessions.get(id).uri });
+    }
+    const match = /^\/api\/v1\/sessions\/([^/]+)(?:\/(messages|commit|context))?$/.exec(url.pathname);
+    if (match) {
+      const id = decodeURIComponent(match[1]);
+      const session = state.sessions.get(id);
+      if (!session) return reply(404, 'no such session');
+      if (request.method === 'GET' && !match[2]) {
+        return reply(200, { session_id: id, uri: session.uri, pending_tokens: 0, message_count: session.messages.length });
+      }
+      if (request.method === 'POST' && match[2] === 'messages') {
+        session.messages.push({ role: body?.role, content: body?.content, created_at: body?.created_at,
+          source_message_ids: body?.source_message_ids ?? [] });
+        return reply(200, { session_id: id, message_count: session.messages.length });
+      }
+      if (request.method === 'GET' && match[2] === 'context') {
+        return reply(200, {
+          latest_archive_overview: '',
+          messages: session.messages.map((message) => ({
+            role: message.role, created_at: message.created_at, source_message_ids: message.source_message_ids,
+            parts: [{ type: 'text', text: message.content }],
+          })),
+          stats: { totalArchives: 0 },
+        });
+      }
+      if (request.method === 'POST' && match[2] === 'commit') {
+        session.commits += 1;
+        return reply(200, { status: 'completed', archived: true });
+      }
+    }
+    return reply(404, `no route ${route}`);
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    state,
+    url: `http://127.0.0.1:${server.address().port}`,
+    close: () => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }),
+  };
+}

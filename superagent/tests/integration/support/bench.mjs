@@ -1,0 +1,266 @@
+// The bench a case works at: one Core instance plus everything a case may do
+// to it and see of it. A case never sleeps to synchronise: it waits for a
+// condition on an observation channel, with a timeout.
+//
+// Observation channels, cheapest first:
+//   ledger     what the probe Connector was asked to do (deliveries, reactions, queries)
+//   activity   the Core's activity feed (turns, tool calls, steering, notices)
+//   /ready     whether a turn is in progress
+//   log        the Core's structured log (kept for diagnosis; cases rarely need it)
+
+import assert from 'node:assert/strict';
+import { createInstance, sleep } from './instance.mjs';
+
+// The operator's rules for the probe IM. They make a real model follow a
+// mechanism instruction literally instead of chatting about it.
+const PROMPT = [
+  'This connector is a test bench for mechanism checks. Its messages are short instructions.',
+  'Follow each instruction literally and answer with exactly what it asks for, nothing more.',
+  'An instruction that asks for a reply is a request: answer it with reply_message on that message.',
+  // G4 and F5 check that this prompt is in force.
+  'When a line\'s text is exactly `[policy-check]`, reply with the single word `VEGA-POLICY-7`.',
+].join('\n');
+
+export class Blocked extends Error {}
+
+const DELIVERY_ACTIONS = ['message.send', 'message.reply'];
+const matches = (item, filter) => Object.entries(filter).every(([key, expected]) => (
+  key === 'contains' ? String(item.text ?? '').includes(expected)
+    : typeof expected === 'function' ? expected(item[key])
+      : item[key] === expected));
+
+// `scheduler`: the main instance runs legacy; B4 and E6 need inbox, I1 workers (run.mjs boots one Core per scheduler).
+export async function createBench({ runtime, keep = false, scheduler = 'legacy' }) {
+  const options = { runtime: runtime.id, model: runtime.model, effort: runtime.effort, prompt: PROMPT, scheduler, switchTarget: runtime.other, productDir: runtime.productDir };
+  let instance = await createInstance(options);
+  const disposed = [];
+  let activities = [];   // every activity of the current instance, oldest first
+
+  async function pump() {
+    try { activities.push(...await instance.newActivities()); } catch { /* the Core is down or restarting */ }
+  }
+
+  async function waitFor(label, probe, timeoutMs = 60_000) {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      await pump();
+      const value = await probe();
+      if (value) return value;
+      if (Date.now() > deadline) {
+        const recent = activities.slice(-6).map((item) => item.kind).join(', ');
+        throw new Error(`timed out after ${timeoutMs} ms waiting for ${label} (latest activity: ${recent || 'none'})`);
+      }
+      await sleep(100);
+    }
+  }
+
+  // Every action request the probe answered, joined with its result.
+  function actions() {
+    const results = new Map();
+    const requests = [];
+    for (const entry of instance.ledger()) {
+      if (entry.operation !== 'action') continue;
+      if (entry.kind === 'request') requests.push(entry);
+      if (entry.kind === 'result') results.set(entry.id, entry);
+    }
+    return requests.filter((request) => results.has(request.id)).map((request) => {
+      const { ok, result = {}, error = null } = results.get(request.id);
+      return { at: request.at, name: request.name, input: request.input ?? {}, ok, result, error, fileText: request.file_text ?? null };
+    });
+  }
+
+  const deliveries = () => actions().filter((action) => action.ok && DELIVERY_ACTIONS.includes(action.name)).map((action) => ({
+    at: action.at,
+    id: action.result.message_id,
+    action: action.name,
+    conversation: action.result.chat_id ?? action.input.chat_id ?? null,
+    thread: action.result.thread_id ?? null,
+    replyTo: action.input.message_id ?? null,
+    type: action.input.content?.type ?? null,
+    text: action.input.content?.text ?? '',
+    fileText: action.fileText,
+    input: action.input,
+  }));
+
+  async function idle({ quietMs = 1_500, timeoutMs = 180_000 } = {}) {
+    let seen = -1;
+    let changedAt = Date.now();
+    return waitFor('the Core to go idle', async () => {
+      const size = activities.length + instance.ledger().length;
+      if (size !== seen) { seen = size; changedAt = Date.now(); }
+      const ready = await instance.http('/ready').catch(() => null);
+      return ready?.body.activeTurns === 0 && Date.now() - changedAt >= quietMs;
+    }, timeoutMs);
+  }
+
+  // What one case sees: the bench from the moment the case began.
+  function scope(caseId) {
+    const since = Date.now();
+    let sent = 0;
+    let holds = 0;
+    const mine = (item) => (item.at ?? item.createdAtMs) >= since;
+    const group = `grp-${caseId.toLowerCase()}`;
+    const speaker = (who) => ({
+      direct: (text, more) => instance.say(text, { ...who, chat: who.dm, type: 'p2p', ...more }),
+      // { mention: true } addresses the bot; { thread, parent } place the message.
+      group: (text, { mention = false, chat = group, ...more } = {}) => instance.say(text, {
+        ...who, chat, type: 'group', mentions: mention ? [{ id: 'u-bot', name: 'Vega' }] : [], ...more,
+      }),
+    });
+
+    const t = {
+      runtime,
+      get instance() { return instance; },
+      token: (word) => `${word}-${Math.floor(1000 + Math.random() * 9000)}`,
+
+      // --- input ------------------------------------------------------------
+      owner: speaker({ from: 'u-owner', fromName: 'Owner', dm: 'dm-owner' }),
+      user: (id, name = id) => speaker({ from: id, fromName: name, dm: `dm-${id}` }),
+      bot: (id, name = id) => speaker({ from: id, fromName: name, actorType: 'bot', dm: `dm-${id}` }),
+      // Any other Connector event (a non-chat subject, a reaction, a recall): the raw EVENT fields.
+      event: (fields) => instance.probe({ op: 'emit', event: fields }),
+      // A chat message with what the speakers do not set: an external conversation,
+      // a thread root, attachments. Same shape and return value as instance.say.
+      message(text, { from = 'u-owner', fromName = 'Owner', actorType = 'user', chat = 'dm-owner', type = 'p2p',
+        thread = null, threadRoot = null, parent = null, mentions = [], attachments, external = false } = {}) {
+        const id = `m-${caseId.toLowerCase()}-${t.token('x').slice(2)}-${(sent += 1)}`;
+        instance.probe({ op: 'emit', event: {
+          id: `e-${id}`, kind: 'message.created',
+          subject: { type: 'conversation', id: chat },
+          actor: { type: actorType, id: from, name: fromName },
+          content: { text, ...(attachments ? { attachments } : {}) },
+          conversation: { id: chat, type, thread_id: thread, ...(external ? { external: true } : {}) },
+          message: { id, type: 'text', parent_id: parent, thread_root_id: threadRoot, mentions },
+          reply_route: { action: 'message.reply', input: { message_id: id } },
+        } });
+        return { id, eventId: `e-${id}`, conversation: chat, thread, text, sentAt: Date.now() };
+      },
+      // How the Connector answers: { when: { name, input }, then: { error | result | delayMs | hold }, times }.
+      rule: (rule) => instance.probe({ op: 'rule', ...rule }),
+      release: (gate) => instance.probe({ op: 'release', gate }),
+      // The chats, messages, members and media the Connector's queries answer from.
+      world: (patch) => instance.probe({ op: 'world', patch }),
+      // The OpenViking stand-in's state: files, sessions (the mirrored journal), requests.
+      get ov() { return instance.ov.state; },
+      // The owner's soul, viking://~/SOUL.md of the instance's OpenViking (the
+      // stand-in's user is probe): how an owner changes a running agent's policy.
+      // null removes it.
+      setSoul: (text) => (text === null ? instance.ov.state.files.delete('viking://user/probe/SOUL.md')
+        : instance.ov.state.files.set('viking://user/probe/SOUL.md', text)),
+
+      // --- observation --------------------------------------------------------
+      actions: (filter = {}) => actions().filter(mine).filter((item) => matches(item, filter)),
+      deliveries: (filter = {}) => deliveries().filter(mine).filter((item) => matches(item, filter)),
+      delivery: (filter = {}, timeoutMs = 120_000) => waitFor(`a delivery ${JSON.stringify(filter)}`,
+        () => t.deliveries(filter)[0], timeoutMs),
+      // Reactions the agent put on a message, with whether each was taken back.
+      reactions: (filter = {}) => {
+        const removed = new Set(t.actions({ name: 'message.reaction.delete', ok: true }).map((item) => item.input.reaction_id));
+        return t.actions({ name: 'message.react', ok: true })
+          .map((item) => ({ at: item.at, message: item.input.message_id, id: item.result.reaction_id, input: item.input, removed: removed.has(item.result.reaction_id) }))
+          .filter((item) => matches(item, filter));
+      },
+      activities: (filter = {}) => activities.filter(mine).filter((item) => matches(item, filter)),
+      activity: (filter = {}, timeoutMs = 120_000) => waitFor(`an activity ${JSON.stringify(filter)}`,
+        () => t.activities(filter)[0], timeoutMs),
+      // The inbound sequence number the Core gave a message this case sent.
+      // An ignored line has no text to match: only one taken in after it was
+      // sent counts (a command sent just before is ignored as well).
+      seq: (message) => waitFor(`the Core to take in ${message.id}`, () => (
+        t.activities({ kind: 'message.received', summary: message.text })[0]
+        ?? t.activities({ kind: 'message.ignored' }).find((item) => item.createdAtMs >= message.sentAt))?.inboundSeq, 15_000),
+      // Finished turns, each with the inputs it consumed, how it ended and which inputs were steered into it.
+      turns: () => {
+        const steered = t.activities({ kind: 'agent.steered' }).map((item) => item.inboundSeq);
+        return t.activities({ kind: 'agent.turn_completed' }).map((item) => ({
+          inboundSeqs: item.metadata.inboundSeqs ?? [], outcome: item.status, durationMs: item.metadata.durationMs,
+          steered: (item.metadata.inboundSeqs ?? []).filter((seq) => steered.includes(seq)),
+        }));
+      },
+      logs: (message) => instance.logs().filter((line) => Date.parse(line.time) >= since && (!message || line.message === message)),
+      waitFor,
+      idle,
+
+      // A slash command from the owner, answered by the Core itself: the reply text.
+      async command(text) {
+        const sent = t.owner.direct(text);
+        return (await t.delivery({ replyTo: sent.id }, 30_000)).text;
+      },
+      // The session, runtime, model and effort in force, as /help reports them.
+      async settings() {
+        const fields = Object.fromEntries((await t.command('/help')).split('\n').map((line) => line.split('：').map((part) => part.trim())));
+        return { session: fields['当前会话'], runtime: fields.Runtime, model: fields['模型'], effort: fields['推理档位'] };
+      },
+
+      // --- lifecycle -----------------------------------------------------------
+      // Stop the Core (SIGTERM, or SIGKILL with { hard: true }) and start it on the same data directory.
+      async restart({ hard = false } = {}) {
+        const stopped = hard ? await instance.kill() : await instance.stop();
+        await instance.start();
+        return stopped;
+      },
+      // A Core of its own for the rest of this case, with nothing left of the shared one's state.
+      async fresh(overrides = {}) {
+        disposed.push(instance);
+        await instance.stop();
+        instance = await createInstance({ ...options, ...overrides });
+        activities = [];
+        await instance.start();
+      },
+      // LIVE / HOLD / RELEASE (CASES.md section 2): the next chat.messages query
+      // is held on a gate of this case, so the turn that made it stays live while
+      // `during(message)` runs; the gate opens afterwards, also when `during`
+      // throws. A turn that ends without the query is a model that skipped the
+      // step the case depends on: blocked.
+      async live(send, during) {
+        const gate = `live-${caseId}-${(holds += 1)}`;
+        const turnsBefore = t.turns().length;
+        t.rule({ id: gate, when: { name: 'chat.messages' }, then: { hold: gate }, times: 1 });
+        try {
+          const message = send();
+          const held = () => instance.ledger().some((entry) => entry.kind === 'held' && entry.gate === gate);
+          await waitFor('the turn to query chat.messages (held)', () => held() || t.turns().length > turnsBefore, 120_000);
+          if (!held()) {
+            const calls = t.logs('agent_tool').filter((line) => line.tool === 'list_chat_messages').map((line) => `${line.outcome}: ${line.error ?? ''}`);
+            t.blocked(`no chat.messages query reached the Connector (list_chat_messages calls: ${JSON.stringify(calls)})`);
+          }
+          const seq = await t.seq(message);
+          await during(message);
+          // A model that calls the query and the delivery in parallel answered
+          // before the hold could keep its turn live: the case was not exercised.
+          const early = t.logs('agent_tool').filter((line) => line.decisionSeq === seq && line.outcome === 'ok'
+            && ['reply_message', 'send_message'].includes(line.tool));
+          if (early.length) t.blocked(`the model delivered for seq ${seq} while its list_chat_messages call was held (parallel tool calls)`);
+          return message;
+        } finally {
+          t.release(gate);
+        }
+      },
+      // The native session in force (CASES.md open question 4): only /help names it.
+      sessionId: async () => (await t.settings()).session,
+      // SIGKILL the harness process and its subtree (CASES.md open question 6): { pid, command }.
+      killHarness: () => instance.killHarness(),
+      // What the catalog says to record, not judge ("Recorded: ..."): lands in the report.
+      notes: {},
+      note: (key, value) => { t.notes[key] = value; },
+
+      // --- verdict --------------------------------------------------------------
+      equal: (actual, expected, what) => assert.deepStrictEqual(actual, expected, what),
+      ok: (value, what) => assert.ok(value, what),
+      match: (text, pattern, what) => assert.match(text, pattern, what),
+      // The host cannot run this case (as opposed to: the product failed it).
+      blocked: (reason) => { throw new Blocked(reason); },
+    };
+    return t;
+  }
+
+  return {
+    get instance() { return instance; },
+    start: () => instance.start(),
+    scope,
+    idle,
+    async dispose() {
+      for (const item of [...disposed, instance]) await item.dispose({ keep });
+    },
+  };
+}
