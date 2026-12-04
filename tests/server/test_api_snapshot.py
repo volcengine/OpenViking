@@ -11,6 +11,8 @@ import pytest
 import pytest_asyncio
 
 import openviking.service.reindex_executor as reindex_mod
+from openviking.observability.events import register_event_subscriber, unregister_event_subscriber
+from openviking.observability.reporting import runtime
 from openviking.pyagfs.exceptions import AGFSNotFoundError
 from openviking.server.app import create_app
 from openviking.server.auth import get_request_context
@@ -766,7 +768,7 @@ async def test_restore_without_project_dir_restores_full_account_tree(
     assert missing_resp.status_code == 404
 
 
-async def test_restore_delete_removes_orphaned_vectors(client, service):
+async def test_restore_delete_removes_orphaned_vectors(client, service, monkeypatch):
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
     root = "viking://resources/snapshot-vectors"
     restored_uri = f"{root}/restored.md"
@@ -802,12 +804,28 @@ async def test_restore_delete_removes_orphaned_vectors(client, service):
     assert set(later_vectors) == {restored_uri, deleted_uri}
     assert later_vectors[restored_uri]["md5"] != initial_vectors[restored_uri]["md5"]
 
-    response = await client.post(
-        "/api/v1/snapshot/restore", json={"project_dir": root, "source_commit": oid}
-    )
+    monkeypatch.setattr(runtime, "is_reporting_enabled", lambda: True)
+    events = []
+    register_event_subscriber("snapshot-restoration", events.append)
+    try:
+        response = await client.post(
+            "/api/v1/snapshot/restore", json={"project_dir": root, "source_commit": oid}
+        )
+    finally:
+        unregister_event_subscriber("snapshot-restoration")
     assert response.status_code == 200, response.text
     result = response.json()["result"]
     assert result["result"] == "applied"
+    assert {
+        (event.payload["uri"], event.payload["change_type"], event.payload["task_id"])
+        for event in events
+        if event.event_name == "file_mutation"
+        and event.payload.get("operation") == "snapshot_restore"
+        and event.payload["uri"] in {restored_uri, deleted_uri}
+    } == {
+        (restored_uri, "modified", result["task_id"]),
+        (deleted_uri, "deleted", result["task_id"]),
+    }
     task = await _wait_task_terminal(client, result["task_id"])
     assert task["status"] == "completed", task
     assert task["resource_id"] == root

@@ -18,6 +18,7 @@ from typing_extensions import deprecated
 
 from openviking.concurrency import AsyncSemaphore
 from openviking.core.identifiers import validate_identifier_length
+from openviking.observability.reporting.facts import report_registry_change
 from openviking.pyagfs import AGFSAlreadyExistsError, AGFSNotFoundError, AsyncAGFSClient
 from openviking.pyagfs.async_client import fs_ctx_from_agfs_path
 from openviking.server.account_stores.base import AccountStore
@@ -662,13 +663,24 @@ class FileStore(AccountStore):
                 for account_id, user_ids in normalized.items()
                 if not (persisted_accounts.get(account_id) or {}).get("deletion")
             }
-            for account_id in normalized:
-                if account_id not in persisted_accounts:
-                    validate_file_account_id(account_id)
-                    persisted_accounts[account_id] = {"created_at": now}
-                    created_accounts += 1
-            if created_accounts:
+            new_accounts = [
+                account_id for account_id in normalized if account_id not in persisted_accounts
+            ]
+            for account_id in new_accounts:
+                validate_file_account_id(account_id)
+                persisted_accounts[account_id] = {"created_at": now}
+            if new_accounts:
                 await self._write_json(ACCOUNTS_PATH, accounts_data, lease_ref=accounts_lease)
+                created_accounts += len(new_accounts)
+                # Report each committed write before a later registry write can fail.
+                for account_id in new_accounts:
+                    report_registry_change(
+                        "space_change",
+                        account_id,
+                        "",
+                        "created",
+                        registration_source="trusted_auto",
+                    )
         finally:
             await self._async_agfs.pathlock_release(accounts_lease)
 
@@ -693,6 +705,15 @@ class FileStore(AccountStore):
                 if new_users:
                     await self._write_json(path, users_data, lease_ref=users_lease)
                     created_users += len(new_users)
+                    for user_id in new_users:
+                        report_registry_change(
+                            "membership_change",
+                            account_id,
+                            user_id,
+                            "created",
+                            role="user",
+                            registration_source="trusted_auto",
+                        )
                     logger.info(
                         "Trusted identities persisted",
                         extra={"account_id": account_id, "total": len(new_users)},
