@@ -27,7 +27,7 @@ from openviking.connector.auth import (
     is_external_feishu_auth,
     validate_feishu_auth_args,
 )
-from openviking.core.namespace import classify_uri, is_content_root_uri
+from openviking.core.namespace import is_content_root_uri
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.parse.backend import ParserBackend, normalize_parser_backend
 from openviking.parse.mode import ParseMode, normalize_parse_mode
@@ -69,7 +69,6 @@ from openviking.server.user_config import (
 )
 from openviking.service.task_domain import TaskPatch, collect_queue_work_errors
 from openviking.storage.acl import AclAction, AclSpec
-from openviking.storage.expr import And, Eq, In, Or, PathScope
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs import QueueManager, get_queue_manager
 from openviking.storage.queuefs.add_resource_msg import AddResourcePhase
@@ -88,7 +87,6 @@ from openviking.utils.git_auth import (
 from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.media_processor import _smart_stem
 from openviking.utils.network_guard import RequestValidator, ensure_public_remote_target
-from openviking.utils.path_safety import normalize_storage_target_uri
 from openviking.utils.resource_processor import ResourceProcessor
 from openviking.utils.skill_processor import SkillProcessingPreparation, SkillProcessor
 from openviking_cli.exceptions import (
@@ -156,7 +154,6 @@ _ADD_RESOURCE_ARGS_RESERVED_FIELDS = frozenset(
         "tag_mode",
         "acl",
         "internal_task",
-        "target_validator",
         "on_task_created",
         "task_id",
         "api_key",
@@ -183,7 +180,6 @@ _INTERNAL_INGESTION_FIELDS = frozenset(
         "parser_backend",
         "resolved_extension",
         "prepared_resource",
-        "target_validator",
         "on_task_created",
         "task_id",
     }
@@ -273,42 +269,6 @@ class ResourceService:
 
     def _get_watch_manager(self) -> Optional["WatchManager"]:
         return self._watch_manager
-
-    async def _ensure_resource_target_available(
-        self, uri: str, ctx: RequestContext, *, is_parent: bool = False
-    ) -> None:
-        """Reject ingestion overlapping tagged output nodes without reading compile configuration.
-
-        Parent destinations only test ancestors; exact destinations also protect tagged
-        descendants whose content an ingestion replacement could overwrite.
-        """
-        if not uri:
-            return
-        uri = normalize_storage_target_uri(uri)
-        await self._viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
-        store = self._viking_fs._get_vector_store()
-        if store is None:
-            return
-        namespace = classify_uri(uri)
-        boundary = (namespace.content_index or 0) + 1
-        ancestors = [
-            "viking://" + "/".join(namespace.parts[:length])
-            for length in range(boundary, len(namespace.parts) + 1)
-        ]
-        scope = Or([Eq("uri", ancestor) for ancestor in ancestors])
-        if not is_parent:
-            scope = Or([scope, PathScope("uri", uri)])
-        records, _ = await store.scroll(
-            filter=And([scope, In("level", [0, 1]), Eq("search_tags", "compile_target=true")]),
-            limit=1,
-            output_fields=["uri"],
-            ctx=ctx,
-        )
-        if records:
-            raise ConflictError(
-                "Add-resource destination overlaps a tagged Compile output directory.",
-                resource="COMPILE_TARGET",
-            )
 
     async def record_watch_execution(
         self,
@@ -1634,9 +1594,6 @@ class ResourceService:
             create_parent=create_parent,
         )
         if candidate_uri and defer_candidate_resolution:
-            await self._ensure_resource_target_available(
-                candidate_uri.rpartition("/")[0], ctx, is_parent=True
-            )
             await self._resource_processor.ensure_candidate_parent_write_access(
                 candidate_uri=candidate_uri,
                 ctx=ctx,
@@ -1646,11 +1603,9 @@ class ResourceService:
             root_uri, resource_lock = await self._resource_processor.reserve_unique_candidate(
                 candidate_uri=candidate_uri,
                 ctx=ctx,
-                target_validator=self._ensure_resource_target_available,
             )
             return root_uri, resource_lock, False, True
 
-        await self._ensure_resource_target_available(root_uri, ctx)
         await self._viking_fs._ensure_access(root_uri, ctx, action=AclAction.WRITE)
         # A tree lock may materialize an empty directory marker, so ownership
         # must be recorded immediately before acquiring it. The zero-timeout
@@ -2063,10 +2018,6 @@ class ResourceService:
         self._ensure_single_resource_target(to=to, parent=parent)
         target_to = to or ""
         target_parent = parent or ""
-        await self._ensure_resource_target_available(
-            target_to, ctx, is_parent=is_content_root_uri(target_to, kind="resource")
-        )
-        await self._ensure_resource_target_available(target_parent, ctx, is_parent=True)
         target_create_parent = bool(kwargs.get("create_parent", False))
         if acl is not None:
             acl = AclSpec.model_validate(acl)
@@ -2384,10 +2335,6 @@ class ResourceService:
             self._ensure_single_resource_target(to=to, parent=parent)
             target_to = to or ""
             target_parent = parent or ""
-            await self._ensure_resource_target_available(
-                target_to, ctx, is_parent=is_content_root_uri(target_to, kind="resource")
-            )
-            await self._ensure_resource_target_available(target_parent, ctx, is_parent=True)
             if to_is_directory is None:
                 to_is_directory = bool(target_to)
             watch_to_is_directory = to_is_directory
@@ -2412,7 +2359,6 @@ class ResourceService:
                 stage_callback=stage_callback,
                 allow_local_path_resolution=allow_local_path_resolution,
                 prepared_resource=prepared_resource,
-                target_validator=self._ensure_resource_target_available,
                 defer_post_processing=True,
                 tags=tags,
                 tag_mode=tag_mode,
