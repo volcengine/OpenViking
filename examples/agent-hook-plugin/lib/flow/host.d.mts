@@ -59,8 +59,8 @@ export interface EventRead {
    * its own, and not at all with `skipSubagentSessions`.
    */
   child?: string;
-  /** The session's directory; the payload's usual spellings are tried when absent. */
-  cwd?: string;
+  /** The session directory; null skips process.cwd(), workspace settings and workspace peers. */
+  cwd?: string | null;
   /** Counterpart actor for reads; absent means no peer, with no configured fallback. */
   peer?: string;
   /** Leave this event alone, with the reason to log. */
@@ -170,6 +170,8 @@ export interface Host {
   events: Record<string, Stage>;
   /** Milliseconds every request of one event shares. */
   budgets?: Record<string, number>;
+  /** Minimum time left to start a request; default 1000 ms. */
+  minRequestMs?: number;
   /** Write events may answer first and do their work in a detached process. */
   canDetach?: boolean;
   /** Write events that must finish inside the hook all the same. */

@@ -112,7 +112,7 @@ async function captureTurns(ctx, state, stateFile) {
   let captured = 0;
   let settled = messages.length;
   if (sends.length > 0) {
-    const result = await addAgentMessages(ctx.fetchJSON, ctx.sessionId, sends, ctx.peerId);
+    const result = await addAgentMessages(ctx.fetchJSON, ctx.sessionId, sends, ctx.peerId, cfg);
     sent = result.sent;
     captured = result.sent + result.queued;
     // Content the server refused will never land, so the request it refused
@@ -155,15 +155,15 @@ export async function capture(ctx) {
   const { host } = ctx;
   const enabled = isCaptureEnabled(ctx.cfg);
   const done = await withAgentHookLock(host.id, ctx.stateKey, async (stateFile) => {
-    const read = await readHookState(host.id, ctx.stateKey);
+    const read = await readHookState(host.id, ctx.stateKey, ctx.cfg);
     let state = deferContext(ctx, read);
     if (enabled) {
       if (ctx.read.note) await appendNote(stateFile, ctx.read.note);
       if (ctx.stage !== "toolResult") state = await captureTurns(ctx, state, stateFile);
     }
-    if (state !== read) await writeHookState(host.id, ctx.stateKey, state);
+    if (state !== read) await writeHookState(host.id, ctx.stateKey, state, ctx.cfg);
     return true;
-  }, { waitMs: enabled ? lockWaitMs(ctx) : LOCK_WAIT_MS, staleMs: STALE_LOCK_MS, heartbeatMs: LOCK_HEARTBEAT_MS });
+  }, { hookStateDir: ctx.cfg.hookStateDir, waitMs: enabled ? lockWaitMs(ctx) : LOCK_WAIT_MS, staleMs: STALE_LOCK_MS, heartbeatMs: LOCK_HEARTBEAT_MS });
   if (!done) ctx.log("capture_lock_timeout");
   return {};
 }

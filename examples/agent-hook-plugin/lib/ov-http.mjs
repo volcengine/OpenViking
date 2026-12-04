@@ -53,6 +53,7 @@ function responseTraceId(body) {
  */
 export function createOvHttp(cfg = {}, {
   defaultTimeoutMs = 0,
+  minTimeoutMs = MIN_TIMEOUT_MS,
   resolveActorPeerId = () => "",
   identityHeaders,
   extraHeaders,
@@ -67,7 +68,7 @@ export function createOvHttp(cfg = {}, {
   // harness by hand is how the header blocks drifted in the first place.
   const resolvedExtraHeaders = extraHeaders ?? parseExtraHeaders(process.env.OPENVIKING_EXTRA_HEADERS);
   return async function fetchJSON(path, init = {}, options = {}) {
-    const timeoutMs = Math.max(MIN_TIMEOUT_MS, Number(options.timeoutMs) || Number(defaultTimeoutMs) || 0);
+    const timeoutMs = Math.max(minTimeoutMs, Number(options.timeoutMs) || Number(defaultTimeoutMs) || 0);
     const controller = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {

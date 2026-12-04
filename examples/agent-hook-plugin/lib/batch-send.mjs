@@ -28,7 +28,7 @@ function recordFailure(result, res, retryable, requestSize) {
   if (!retryable) result.refused = requestSize;
 }
 
-async function enqueueRemainder(sessionId, payloads, startIndex, result, retryable, res, requestSize) {
+async function enqueueRemainder(sessionId, payloads, startIndex, result, retryable, res, requestSize, pendingDir) {
   recordFailure(result, res, retryable, requestSize);
 
   if (!retryable) {
@@ -39,6 +39,7 @@ async function enqueueRemainder(sessionId, payloads, startIndex, result, retryab
   const baseCreatedAt = Date.now();
   for (let i = startIndex; i < payloads.length; i++) {
     const queued = await enqueue("addMessage", sessionId, payloads[i], {
+      pendingDir,
       createdAt: baseCreatedAt + (i - startIndex),
     });
     if (!queued.ok) {
@@ -69,7 +70,7 @@ async function sendSerial(fetchJSON, sessionId, payloads, startIndex, opts, resu
 
     const retryable = isRetryableSendFailure(res);
     if (opts.enqueueOnRetryable) {
-      return enqueueRemainder(sessionId, payloads, i, result, retryable, res, 1);
+      return enqueueRemainder(sessionId, payloads, i, result, retryable, res, 1, opts.pendingDir);
     }
     recordFailure(result, res, retryable, 1);
     result.failed += payloads.length - i;
@@ -120,7 +121,7 @@ export async function sendSessionMessages(fetchJSON, sessionId, payloads, opts =
 
     const retryable = isRetryableSendFailure(res);
     if (opts.enqueueOnRetryable) {
-      return enqueueRemainder(sessionId, messages, start, result, retryable, res, chunk.length);
+      return enqueueRemainder(sessionId, messages, start, result, retryable, res, chunk.length, opts.pendingDir);
     }
     recordFailure(result, res, retryable, chunk.length);
     result.failed += messages.length - start;

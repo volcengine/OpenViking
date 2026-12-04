@@ -39,7 +39,7 @@ export async function commitWhenDue(ctx, state, { boundary, sent, captured }) {
   const next = { capturedSinceCommit: Number(state.capturedSinceCommit || 0) + captured };
   if (boundary) {
     if (next.capturedSinceCommit > 0 && (boundary !== "compact" || cfg.autoCommitOnCompact !== false)) {
-      const committed = await commitAgentSession(fetchJSON, sessionId, log, COMMIT_BODY);
+      const committed = await commitAgentSession(fetchJSON, sessionId, log, COMMIT_BODY, ctx.cfg);
       if (committed.ok || committed.pendingQueued) next.capturedSinceCommit = 0;
       if (committed.ok) ctx.outcome.committed = true;
     }

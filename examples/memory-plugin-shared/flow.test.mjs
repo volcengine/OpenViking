@@ -695,3 +695,69 @@ test("strict actor recall ignores old downgrade memos and never retries without 
     }
   });
 });
+
+test("cwd null skips the process workspace and directory bypass but preserves session bypass", async (t) => {
+  const as = { ...host, read: (event, payload, io) => ({ ...host.read(event, payload, io), cwd: null }) };
+  await withFlow(t, { "/search/search": { rendered: "root memory" } }, async ({ run, seen, dir }) => {
+    mkdirSync(join(dir, ".git"));
+    mkdirSync(join(dir, ".openviking"));
+    writeFileSync(join(dir, ".openviking", "config.json"), JSON.stringify({ version: 1, recall: { enabled: false } }));
+    const before = process.cwd();
+    process.chdir(dir);
+    try {
+      process.env.OPENVIKING_BYPASS_SESSION_PATTERNS = dir;
+      assert.equal(loadAgentHookConfig(host.id).autoRecall, false, "omitted cwd still reads workspace config");
+      const cfg = loadAgentHookConfig(host.id, null);
+      assert.equal(cfg.autoRecall, true, "explicit null cwd skips workspace config");
+      const output = await run("prompt", { prompt: "recall from outside any workspace" });
+      assert.match(output.context, /root memory/);
+      assert.ok(seen.every(({ headers }) => headers["x-openviking-actor-peer"] === undefined));
+      const outcome = {};
+      await run("prompt", { prompt: "a bypassed session" }, { cfg: { ...cfg, bypassSessionPatterns: ["s*"] }, outcome });
+      assert.equal(outcome.skip, "bypass");
+      assert.equal(seen.length, 1);
+    } finally {
+      process.chdir(before);
+    }
+  }, { as });
+});
+
+test("a 100 ms floor permits concurrent profile and recall within a 900 ms event budget", async (t) => {
+  let recallStarted;
+  const recalled = new Promise((resolve) => { recallStarted = resolve; });
+  await withFlow(t, {
+    "/content/read": () => async (res) => {
+      await recalled;
+      writeJson(res, { status: "ok", result: "profile arrived alongside recall" });
+    },
+    "/search/search": () => { recallStarted(); return { rendered: "recalled in time" }; },
+  }, async ({ run, calls }) => {
+    const output = await run("prompt", { prompt: "what settings did we choose?" });
+    assert.match(output.context, /profile arrived alongside recall[\s\S]*recalled in time/);
+    assert.equal(calls("/search/search").length, 1);
+  }, { as: { ...host, minRequestMs: 100, budgets: { prompt: 900 }, facts: { profileAt: "firstPrompt" } } });
+});
+
+test("host state and queue directories isolate capture, commit and replay from the environment", async (t) => {
+  let offline = true;
+  await withFlow(t, {
+    "/messages/batch": () => offline ? 503 : {},
+    "/messages": () => offline ? 503 : {},
+  }, async ({ run, say, calls, dir }) => {
+    const cfg = { ...loadAgentHookConfig(host.id, dir), hookStateDir: join(dir, "host-state"), pendingDir: join(dir, "host-pending"), stateDir: join(dir, "host-cache") };
+    const { enqueue } = await import("../agent-hook-plugin/lib/pending-queue.mjs");
+    await enqueue("addMessage", "foreign-session", { role: "user", parts: [{ type: "text", text: "foreign" }] });
+    say("user", "keep this in the host's queue");
+    await run("end", {}, { cfg });
+    assert.ok(readFileSync(join(cfg.hookStateDir, host.id, "s1.json"), "utf8"));
+    const entries = readdirSync(cfg.pendingDir).filter((name) => name.endsWith(".json")).map((name) => JSON.parse(readFileSync(join(cfg.pendingDir, name), "utf8")));
+    assert.deepEqual(entries.map((entry) => entry.type).sort(), ["addMessage", "commitSession"]);
+    assert.ok(entries.every((entry) => entry.sessionId === "ft-s1"));
+    offline = false;
+    await run("start", {}, { cfg });
+    assert.equal(readdirSync(cfg.pendingDir).length, 0);
+    assert.equal(readdirSync(process.env.OPENVIKING_PENDING_DIR).length, 1, "foreign queue never replayed");
+    assert.ok(calls("/messages").every(({ call }) => call.includes("/ft-s1/")));
+    assert.ok(readdirSync(cfg.stateDir).some((name) => name.startsWith("ws-identity-")));
+  });
+});

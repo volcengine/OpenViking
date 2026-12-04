@@ -413,8 +413,8 @@ function formatFallback(items, cfg, log = () => {}) {
 
 const LEGACY_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
-function stateFile(name) {
-  const override = String(process.env.OPENVIKING_STATE_DIR || "").trim();
+function stateFile(name, cfg = {}) {
+  const override = String(cfg.stateDir || process.env.OPENVIKING_STATE_DIR || "").trim();
   return override ? join(override, name) : join(homedir(), ".openviking", "state", name);
 }
 
@@ -579,7 +579,7 @@ async function finalizeRecall(result, cfg, query, options, log, shortContext) {
     const compression = await compressRecallContext({
       query, rendered: input, shortContext: shortContext ?? (rendered || fallback),
       entries, cfg, runCompressor: options.runCompressor,
-      cachePath: options.digestCachePath || stateFile("recall-digest.json"), now: Date.now(),
+      cachePath: options.digestCachePath || stateFile("recall-digest.json", cfg), now: Date.now(),
     });
     log("recall_local_compression", { status: compression.status });
     if (compression.status === "ok") return compression.context;
@@ -603,7 +603,7 @@ async function recallViaEndpoint(fetchJSON, cfg, query, options, log) {
   if (wantsLocalCompression(cfg, options)) {
     body.max_chars = Math.max(1000, Number(cfg.recallCompressMaxInputChars || 18000));
   }
-  const res = await postRecall(fetchJSON, body, { actorPeerId: options.actorPeerId, strictPeerScope: options.strictPeerScope, log });
+  const res = await postRecall(fetchJSON, body, { actorPeerId: options.actorPeerId, strictPeerScope: options.strictPeerScope, peerScopeMemoPath: options.peerScopeMemoPath || stateFile("peer-scope.json", cfg), log });
   if (!res.ok) {
     if (options.strictPeerScope && body.peer_scope === "actor") {
       return { error: `OpenViking actor recall failed (HTTP ${res.status || 0})` };
