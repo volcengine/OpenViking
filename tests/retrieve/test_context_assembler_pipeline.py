@@ -712,6 +712,58 @@ async def test_no_relevant_digest_keeps_uris_out_of_the_dedup_ledger(monkeypatch
     assert recorded == []
 
 
+async def test_recall_cooldown_counts_recalls_not_appended_messages():
+    """A tool-heavy turn must not expire the recall cooldown on its own."""
+    uri = f"{USER_ROOT}/memories/preferences/language.md"
+    ledger_files = {}
+
+    class _LedgerFS:
+        async def read_file(self, uri, **kwargs):
+            del kwargs
+            if uri not in ledger_files:
+                raise FileNotFoundError(uri)
+            return ledger_files[uri]
+
+        async def write_file(self, *, uri, content, **kwargs):
+            del kwargs
+            ledger_files[uri] = content
+
+    async def is_materialized():
+        return True
+
+    session = SimpleNamespace(
+        uri=f"{USER_ROOT}/sessions/recall-clock",
+        messages=[],
+        meta=SimpleNamespace(total_message_count=0),
+        is_materialized=is_materialized,
+    )
+    service = _service(hits=[_hit(uri, 0.8, "Prefers Python")], bodies={}, session=session)
+    service.viking_fs = _LedgerFS()
+
+    served = []
+    turns = []
+    for _ in range(4):
+        result = await assemble_context(
+            service=service,
+            ctx=_ctx(),
+            params=AssembleParams(
+                query="language",
+                session_id="recall-clock",
+                dedup_turns=5,
+                query_expansion="off",
+                peer_scope="actor",
+            ),
+        )
+        served.append([entry.uri for entry in result.entries])
+        turns.append(result.stats["dedup"]["turn"])
+        session.messages.extend(object() for _ in range(11))
+        session.meta.total_message_count += 11
+
+    assert served[0] == [uri]
+    assert served[1:] == [[], [], []]
+    assert [after - before for before, after in zip(turns, turns[1:], strict=False)] == [1, 1, 1]
+
+
 def _skill_hit(uri, score, abstract="hit abstract", level=2):
     return {"uri": uri, "score": score, "abstract": abstract, "level": level}
 

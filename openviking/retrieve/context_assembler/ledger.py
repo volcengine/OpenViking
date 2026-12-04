@@ -39,8 +39,18 @@ def _record_turn(record: Any) -> Optional[int]:
         return None
 
 
+def _stored_turn(data: Any) -> Optional[int]:
+    """Recall clock written by the previous ledger snapshot, if it is usable."""
+    if not isinstance(data, dict):
+        return None
+    try:
+        return int(data.get("updated_turn"))
+    except (TypeError, ValueError):
+        return None
+
+
 def _resolve_turn(session: Any) -> int:
-    """Monotonic message counter used as the turn clock."""
+    """Legacy message counter, used only to seed a ledger that has no clock."""
     meta = getattr(session, "meta", None)
     total = getattr(meta, "total_message_count", None) if meta is not None else None
     live = len(getattr(session, "messages", None) or [])
@@ -52,7 +62,7 @@ def _resolve_turn(session: Any) -> int:
 
 
 class RecallLedger:
-    """Turn-distance cooldown over URIs already served in this session."""
+    """Recall-distance cooldown over URIs already served in this session."""
 
     def __init__(
         self,
@@ -94,7 +104,7 @@ class RecallLedger:
             service=service,
             ctx=ctx,
             session_uri=session_uri,
-            turn=_resolve_turn(session),
+            turn=0,
             dedup_turns=dedup_turns,
         )
         try:
@@ -102,6 +112,8 @@ class RecallLedger:
             parsed = json.loads(raw) if raw else {}
             if isinstance(parsed, dict):
                 ledger._data = parsed
+            stored = _stored_turn(ledger._data)
+            ledger._turn = stored + 1 if stored is not None else max(1, _resolve_turn(session))
             ledger.status = "ok"
         except Exception as exc:
             logger.log(
@@ -116,6 +128,7 @@ class RecallLedger:
                 },
             )
             ledger._data = {}
+            ledger._turn = max(1, _resolve_turn(session))
             ledger.status = "new"
         return ledger
 
@@ -128,7 +141,7 @@ class RecallLedger:
         return entries if isinstance(entries, dict) else {}
 
     def cooled_uris(self) -> Set[str]:
-        """URIs served within the last ``dedup_turns`` turns."""
+        """URIs served within the last ``dedup_turns`` recalls."""
         cooled: Set[str] = set()
         for uri, record in self._entries().items():
             served_turn = _record_turn(record)
@@ -145,7 +158,12 @@ class RecallLedger:
         return cooled
 
     async def record(self, entries: Iterable[Any]) -> None:
-        """Upsert served URIs at the current turn; failures are non-fatal."""
+        """Persist the current recall turn and any served URIs.
+
+        Every recall calls this, even one that served nothing, so the clock
+        advances once per request instead of once per appended message.
+        Failures are non-fatal.
+        """
         viking_fs = getattr(self._service, "viking_fs", None)
         if viking_fs is None:
             return

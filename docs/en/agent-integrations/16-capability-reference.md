@@ -247,8 +247,8 @@ The server handles a session ID in two ways:
 Cross-turn deduplication (`dedup_turns`):
 
 - The server default in context mode is **0**, which disables it. The shared flow sends 5 (`recallDedupTurns`). A direct API caller must send `dedup_turns` itself; a session ID alone does not turn deduplication on.
-- The window counts messages, not conversation rounds. When both user and assistant messages are captured, 5 covers about two rounds.
-- With automatic capture off and recall on, the message count never moves, so a memory already injected stays suppressed for the rest of the session. Set `OPENVIKING_RECALL_DEDUP_TURNS=0` to turn deduplication off.
+- The window counts context recall requests for the session, not messages. Five covers the last five recalls regardless of how many messages a coding-agent turn appends.
+- Each recall advances the clock, even one that serves nothing, so recall cooldowns still work when automatic capture is off. Set `OPENVIKING_RECALL_DEDUP_TURNS=0` to turn deduplication off.
 - OpenClaw uses context search and sends the session ID, but turns deduplication off during context assembly, because its injected context is rebuilt every turn and never stored in the history.
 
 <a id="_3-2-2-decision-matrix"></a>
