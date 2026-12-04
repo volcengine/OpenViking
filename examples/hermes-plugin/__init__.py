@@ -1612,11 +1612,14 @@ class OpenVikingMemoryProvider(MemoryProvider):
         if not self._env_refresh_enabled:
             return self._client  # no baseline yet: keep whatever the caller wired up
         deadline = _PREFETCH_DEADLINE.get()
-        if deadline is not None and _is_local_openviking_url(self._endpoint):
+        if deadline is not None and (self._runtime_launch_thread is not None or _is_local_openviking_url(self._endpoint)):
             # Local readiness can block on setup locks, process exit or ownership
-            # probes. Reuse the lifecycle off the bounded prefetch thread.
-            if self._runtime_launch_thread and self._runtime_launch_thread.is_alive():
-                return self._client
+            # probes. Read connection fields only after that worker has finished.
+            if self._runtime_launch_thread is not None:
+                if self._runtime_launch_thread.is_alive():
+                    return None
+                self._runtime_launch_thread = None
+                return self._client  # consume a check completed since the last prompt
             def check_local():
                 token = _PREFETCH_DEADLINE.set(None)
                 try:
@@ -1626,7 +1629,10 @@ class OpenVikingMemoryProvider(MemoryProvider):
             self._runtime_launch_thread = spawn_context_thread(check_local, name="openviking-local-readiness")
             self._runtime_launch_thread.start()
             self._runtime_launch_thread.join(timeout=min(0.05, max(0, deadline - time.monotonic())))
-            return self._client  # warm clients remain usable while readiness is rechecked
+            if self._runtime_launch_thread.is_alive():
+                return None
+            self._runtime_launch_thread = None
+            return self._client
         wait = max(0, deadline - time.monotonic()) if deadline is not None else -1
         if not self._client_refresh_lock.acquire(timeout=wait):
             return None

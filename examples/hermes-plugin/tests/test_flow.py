@@ -217,18 +217,48 @@ def test_prefetch_does_not_wait_for_local_startup_lock(external_provider, monkey
         module._PREFETCH_DEADLINE.reset(token)
 
 
-def test_warm_context_remains_available_during_slow_readiness_check(external_provider, monkeypatch):
-    _, provider, _ = wired(external_provider)
+def test_prefetch_waits_for_readiness_before_reading_changed_credentials(external_provider, monkeypatch):
+    _, provider, bridge = wired(external_provider)
     provider._env_refresh_enabled = True
     provider._client = object()
-    release = threading.Event()
+    provider._account, provider._user = "old-tenant", "old-user"
+    started, release = threading.Event(), threading.Event()
+    captured = []
+    checks = []
+
+    def refresh(**_):
+        checks.append(True)
+        # Simulate a connection switch paused between field assignments.
+        provider._endpoint = "https://new.example"
+        started.set()
+        release.wait(3)
+        provider._api_key = "new-key"
+        provider._account, provider._user = "new-tenant", "new-user"
+        provider._client = object()
+        return provider._client
+
+    def run(*_args, **_kwargs):
+        captured.append(bridge.child_env(provider))
+        return "refreshed context"
+
     monkeypatch.setattr(provider, "_ensure_client", type(provider)._ensure_client.__get__(provider))
-    monkeypatch.setattr(provider, "_ensure_client_locked", lambda **_: release.wait(3))
-    monkeypatch.setattr(provider._flow, "run", lambda *_args, **_kwargs: "warm context")
+    monkeypatch.setattr(provider, "_ensure_client_locked", refresh)
+    monkeypatch.setattr(provider._flow, "run", run)
     begin = time.monotonic()
     try:
-        assert provider.prefetch("hello") == "warm context"
+        assert provider.prefetch("hello") == ""
+        assert started.wait(1)
+        assert provider.prefetch("retry while checking") == ""
         assert time.monotonic() - begin < 0.5
+        assert captured == []
     finally:
         release.set()
         provider._runtime_launch_thread.join(3)
+
+    assert provider.prefetch("retry after checking") == "refreshed context"
+    assert len(checks) == 1  # consume the completed check instead of starving on another one
+    assert len(captured) == 1
+    assert {key: captured[0]["OPENVIKING_" + key] for key in ("BASE_URL", "API_KEY", "ACCOUNT", "USER")} == {
+        "BASE_URL": "https://new.example", "API_KEY": "new-key",
+        "ACCOUNT": "new-tenant", "USER": "new-user",
+    }
