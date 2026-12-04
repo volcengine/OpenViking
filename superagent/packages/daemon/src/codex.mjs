@@ -13,7 +13,7 @@ import { captureStartupStderr } from './runtime-diagnostics.mjs';
 import { activityPayload } from './activity.mjs';
 import { cognitionHistoryPrefix, CognitionLimitError } from './cognition.mjs';
 import { assembleConversationPolicy, policyHashOf } from './conversation-policy.mjs';
-import { deliveryItem, receiptIds, unstartedInfo, withReceiptIds } from './runtime-input.mjs';
+import { deliveryItem, receiptIds, turnFailure, unstartedInfo, withFailure, withReceiptIds } from './runtime-input.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { codexConfigFile, codexIsolationArgs } from './ov-isolation.mjs';
 import { routerToolHookArgs } from './router-tool-hook.mjs';
@@ -38,6 +38,17 @@ const CODEX_APP_SERVER_CONFIG_ARGS = Object.freeze([
 
 // turn/completed carries error as an object whose .message is often a JSON blob
 // wrapping the upstream API error; unwrap to the innermost human-readable message.
+// The app-server names what a turn died on next to its message
+// (`codexErrorInfo`): a kind, and for the kinds that are an HTTP exchange the
+// status the provider answered with.
+export function turnErrorFailure(error) {
+  const info = error?.codexErrorInfo;
+  if (typeof info === 'string') return turnFailure({ code: info });
+  if (!info || typeof info !== 'object') return null;
+  const [code, detail] = Object.entries(info)[0] ?? [];
+  return turnFailure({ code, status: detail?.httpStatusCode });
+}
+
 export function turnErrorText(error) {
   if (error === null || error === undefined) return '';
   const raw = typeof error === 'string'
@@ -634,7 +645,7 @@ export class CodexAgent extends LegacyRuntime {
     if (failed && !wasPrime && this.onTurnFailed) {
       try {
         this.onTurnFailed(withReceiptIds(
-          { inboundSeqs, error: errorText || '未知错误' },
+          withFailure({ inboundSeqs, error: errorText || '未知错误' }, { failure: turnErrorFailure(error) }),
           receipts,
         ));
       } catch (callbackError) {

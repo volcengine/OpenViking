@@ -589,6 +589,24 @@ describe('ClaudeAgent persistent stream-json runtime', () => {
     await agent.stop();
   });
 
+  it('hands on the status and the error type the CLI names for a failed API request', async () => {
+    const { agent, persistent, failures } = harness();
+    await agent.start();
+    const child = persistent[0];
+    agent.deliver('please answer', 7);
+    child.feed({ type: 'system', subtype: 'init', session_id: agent.sessionId });
+    child.feed({
+      type: 'result', subtype: 'success', is_error: true, terminal_reason: 'api_error',
+      api_error_status: 429, api_error_type: 'rate_limit_error',
+      result: 'API Error: Request rejected (429) · request failed',
+    });
+    assert.deepEqual(failures, [{
+      inboundSeqs: [7], error: 'API Error: Request rejected (429) · request failed',
+      failure: { status: 429, code: 'RATE_LIMIT_ERROR' },
+    }]);
+    await agent.stop();
+  });
+
   it('still completes a turn when a tool result carried is_error but the run succeeded', async () => {
     const { agent, persistent, failures } = harness();
     await agent.start();

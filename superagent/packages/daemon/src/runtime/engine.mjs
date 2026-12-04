@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { assembleConversationPolicy, policyHashOf } from '../conversation-policy.mjs';
 import { safeError as safe } from '../logger.mjs';
 import { compatibleModelEffort, currentModelEntry, getRuntimeDefinition } from '../runtime-catalog.mjs';
-import { deliveryItem, receiptIds, unstartedInfo, withReceiptIds } from '../runtime-input.mjs';
+import { deliveryItem, receiptIds, unstartedInfo, withFailure, withReceiptIds } from '../runtime-input.mjs';
 import { RuntimeProcess } from './runtime-process.mjs';
 import { SessionLedger, inboundSeqsOf } from './session-ledger.mjs';
 import { Telemetry } from './telemetry.mjs';
@@ -50,7 +50,7 @@ function frameTrace(file, runtime, logger, authorityToken) {
 // What a turn-end callback reports for `items`.
 function outcomeOf(items, error = null) {
   return withReceiptIds(
-    { inboundSeqs: inboundSeqsOf(items), ...(error ? { error: safe(error) } : {}) },
+    withFailure({ inboundSeqs: inboundSeqsOf(items), ...(error ? { error: safe(error) } : {}) }, error),
     receiptIds(items),
   );
 }

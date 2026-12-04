@@ -9,6 +9,7 @@ import { describe, it } from 'node:test';
 import {
   CodexAgent,
   sanitizeCodexEnv,
+  turnErrorFailure,
 } from '../src/codex.mjs';
 import {
   formatInboundLine,
@@ -1301,6 +1302,24 @@ describe('CodexAgent turn interruption and settings (slash commands)', () => {
     const second = child.ofMethod('model/list').at(-1);
     child.feed({ id: second.id, error: { message: 'unsupported' } });
     assert.deepEqual(await failing, []);
+  });
+
+  it('hands on the kind and the HTTP status the app-server names for a failed turn', async () => {
+    const failures = [];
+    const { agent, children } = newAgent(makeStore(), { onTurnFailed: (info) => failures.push(info) });
+    const child = await handshake(agent, children);
+    agent.deliver('hi', 59);
+    child.feed({ method: 'turn/started', params: { turn: { id: 't-429' } } });
+    child.feed({ method: 'turn/completed', params: { turn: { id: 't-429', status: 'failed', error: {
+      message: 'stream disconnected before completion: request failed',
+      codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: 429 } },
+    } } } });
+    assert.deepEqual(failures, [{
+      inboundSeqs: [59], error: 'stream disconnected before completion: request failed',
+      failure: { status: 429, code: 'RESPONSE_STREAM_DISCONNECTED' },
+    }]);
+    assert.deepEqual(turnErrorFailure({ message: 'limit', codexErrorInfo: 'usageLimitExceeded' }), { code: 'USAGE_LIMIT_EXCEEDED' });
+    assert.equal(turnErrorFailure({ message: 'failed' }), null);
   });
 
   it('unwraps the API error of a failed turn and notifies the failure callback', async () => {

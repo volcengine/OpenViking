@@ -24,7 +24,8 @@
  * @property {string} [initialModel]
  * @property {boolean} [allowModelFallback=false]  may adopt a route the caller did not name
  * @property {(info: TurnInfo) => void} onTurnSucceeded
- * @property {(info: TurnInfo & {error: string}) => void} onTurnFailed  also for inputs that never reached a turn
+ * @property {(info: TurnInfo & {error: string, failure?: TurnFailure}) => void} onTurnFailed  also for
+ *   inputs that never reached a turn
  * @property {(info: TurnInfo | UnstartedInfo) => void} onTurnAbandoned
  * @property {() => void} onAvailable  connected, no turn, empty queue
  *
@@ -32,6 +33,9 @@
  * @typedef {{inboundSeqs: number[], receiptIds?: string[]}} TurnInfo  the inputs of one turn
  * @typedef {TurnInfo & {unstarted: true, items: DeliveryItem[]}} UnstartedInfo  inputs no turn had
  *   started, as they were submitted
+ * @typedef {{status?: number, code?: string}} TurnFailure  what the CLI reported of the model request
+ *   the turn died on: the provider's HTTP status and its error code (UPPER_SNAKE). The Core decides on
+ *   these whether the failure is an outage worth a retry elsewhere; `error` is for people to read.
  * @typedef {{connected: boolean, activeTurn: 0|1, queued: number}} RuntimeState
  * @typedef {{runtime: string, sessionId: string|null, policyHash: string, epoch: number,
  *   syncedThroughSeq: number, sessionReady: boolean, nativeSessionId?: string}} SessionDescriptor

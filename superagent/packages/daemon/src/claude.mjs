@@ -16,7 +16,7 @@ import { sanitizeAgentChildEnv, terminateProcessTree } from './process-utils.mjs
 import { agentCliCommands } from './agent-clis.mjs';
 import { agentToolEnv, agentToolServer } from './actions/api.mjs';
 import { assembleConversationPolicy, policyHashOf } from './conversation-policy.mjs';
-import { deliveryItem, receiptIds, unstartedInfo, withReceiptIds } from './runtime-input.mjs';
+import { deliveryItem, receiptIds, turnFailure, unstartedInfo, withFailure, withReceiptIds } from './runtime-input.mjs';
 import { getRuntimeDefinition, isModelUnavailableError } from './runtime-catalog.mjs';
 import { claudeIsolationSettings, isOpenViking } from './ov-isolation.mjs';
 import { BoundedLineReader, lineTypeFromPrefix, stringFieldFromPrefix } from './line-reader.mjs';
@@ -727,6 +727,12 @@ export class ClaudeAgent extends LegacyRuntime {
       if (!error && message.is_error === true) {
         error = new Error(String(message.result || 'Claude error result'));
       }
+      // The CLI names the API's answer next to the text it made of it
+      // ("API Error: Request rejected (429)"): the status and the error type.
+      if (error && typeof error === 'object' && !error.failure) {
+        const failure = turnFailure({ status: message.api_error_status, code: message.api_error_type });
+        if (failure) error.failure = failure;
+      }
       this.turnError = null;
       const usage = message.usage ?? {};
       this.turnUsage = {
@@ -775,7 +781,7 @@ export class ClaudeAgent extends LegacyRuntime {
     this.turnUsage = null;
     if (error && this.onTurnFailed) {
       try {
-        this.onTurnFailed(withReceiptIds({ inboundSeqs: seqs, error: safe(error) }, receipts));
+        this.onTurnFailed(withReceiptIds(withFailure({ inboundSeqs: seqs, error: safe(error) }, error), receipts));
       } catch {}
     }
     if (!error && this.onTurnSucceeded) {
@@ -818,7 +824,7 @@ export class ClaudeAgent extends LegacyRuntime {
     });
     if (this.onTurnFailed) {
       try {
-        this.onTurnFailed(withReceiptIds({ inboundSeqs: seqs, error: safe(error) }, receipts));
+        this.onTurnFailed(withReceiptIds(withFailure({ inboundSeqs: seqs, error: safe(error) }, error), receipts));
       } catch {}
     }
     this._notifyAvailable();

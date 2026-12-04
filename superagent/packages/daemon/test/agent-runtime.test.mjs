@@ -1365,6 +1365,27 @@ describe('a new session: a second instance of the same runtime', () => {
   }
 });
 
+describe('a failed turn', () => {
+  it('is classified by the status and code its runtime reported, not by the words of its error', async (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-failed-'));
+    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    const failed = [];
+    const runtime = new AgentRuntime({}, store, quietLogger, {
+      onTurnFailed: (info) => failed.push(info),
+      codexFactory: (backendOptions) => fakeRuntime('codex', backendOptions),
+    });
+    t.after(async () => { await runtime.stop(); store.close(); fs.rmSync(directory, { recursive: true, force: true }); });
+    await runtime.start();
+    const report = runtime.backend.options.onTurnFailed;
+    report({ inboundSeqs: [1], error: 'API Error: Request rejected (429)', failure: { status: 429, code: 'RATE_LIMIT_ERROR' } });
+    report({ inboundSeqs: [2], error: 'the limit was reached', failure: { code: 'USAGE_LIMIT_EXCEEDED' } });
+    report({ inboundSeqs: [3], error: 'request refused', failure: { status: 401 } });
+    report({ inboundSeqs: [4], error: 'API Error: Request rejected (429)' });
+    assert.deepEqual(failed.map((info) => [info.modelError?.kind, info.modelError?.retryable]),
+      [['transient', true], ['transient', true], ['no-permission', false], [undefined, undefined]]);
+  });
+});
+
 describe('loop breaker', () => {
   // Codex stand-ins; the first has a live turn. `ended(kind, info)` plays the
   // runtime in use reporting that turn's end through its callbacks. A reset

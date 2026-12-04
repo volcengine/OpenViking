@@ -73,6 +73,28 @@ export function withReceiptIds(fields, ids) {
   return ids.length > 0 ? { ...fields, receiptIds: ids } : fields;
 }
 
+// What a CLI said about the model request a turn died on, as a runtime hands
+// it to onTurnFailed (runtime/contract.mjs TurnFailure): the HTTP status the
+// provider answered with and the provider's or the CLI's own error code, the
+// code in one spelling (`rate_limit_error`, `usageLimitExceeded` ->
+// RATE_LIMIT_ERROR, USAGE_LIMIT_EXCEEDED). null when the CLI named neither:
+// the turn then failed on something that is not a model request, or on a CLI
+// that only has words for it.
+export function turnFailure({ status, code } = {}) {
+  const failure = {};
+  const number = Number(status);
+  if (Number.isInteger(number) && number >= 100 && number <= 599) failure.status = number;
+  const name = typeof code === 'string' ? code.trim() : '';
+  if (name) failure.code = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^A-Za-z0-9]+/g, '_').toUpperCase();
+  return Object.keys(failure).length ? failure : null;
+}
+
+// A driver hangs the TurnFailure on the error a turn ended with; this puts it
+// into the callback's info.
+export function withFailure(fields, error) {
+  return error?.failure ? { ...fields, failure: error.failure } : fields;
+}
+
 // What interruptTurn() reports through onTurnAbandoned for the inputs no turn
 // had started: the items as they were submitted, for the coordinator to hand
 // on (runtime/contract.mjs).
