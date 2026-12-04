@@ -241,8 +241,7 @@ class NamedQueue:
 
         Must be called after the dequeue handler finishes processing a message.
         Middleware can provisionally settle application state before deletion.
-        If not called (e.g. process crashes), the message will be automatically
-        re-queued on the next startup via RecoverStale.
+        The storage backend determines when unacknowledged deliveries are recovered.
         """
         if not msg_id:
             return
@@ -292,6 +291,19 @@ class NamedQueue:
             raw = str(content).encode("utf-8")
         return json.loads(raw.decode("utf-8"))
 
+    async def _poll_serial(self) -> bool:
+        """Claim and process at most one delivery, propagating poll errors to the worker."""
+        status = await self._read_backend_status()
+        if not (status["pending"] or status["processing"]):
+            return False
+        # Claiming can recover an expired delivery even when nothing is pending.
+        message = await self._read_queue_message()
+        if message is None:
+            return False
+        result = await self.process_dequeued(message)
+        await self.settle_dequeued(message, result)
+        return True
+
     async def dequeue(self) -> Optional[Dict[str, Any]]:
         """Dequeue and process a message, then ACK or retry its original delivery.
 
@@ -300,8 +312,8 @@ class NamedQueue:
           2. Call on_dequeue()   → actual processing
           3. Settle the result   → ACK deletes it; RETRY returns it to pending
 
-        If the process crashes between steps 1 and 3, the backend's RecoverStale
-        on the next startup resets the message back to 'pending' for retry.
+        If the process crashes between steps 1 and 3, the storage backend determines
+        when the in-flight message becomes eligible for redelivery.
         """
         await self._ensure_initialized()
         try:
@@ -322,7 +334,7 @@ class NamedQueue:
             return None
 
     async def dequeue_raw(self) -> Optional[Dict[str, Any]]:
-        """Get and remove message from queue without invoking the handler."""
+        """Claim a delivery without invoking the handler or settling it."""
         await self._ensure_initialized()
         try:
             return await self._read_queue_message()
