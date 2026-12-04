@@ -30,7 +30,7 @@ from openviking.storage.vector_ids import vector_record_id
 from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.log_correlation import log_correlation
 from openviking.utils.tags import normalize_search_tags
-from openviking_cli.exceptions import ConflictError
+from openviking_cli.exceptions import ConflictError, InvalidArgumentError
 from openviking_cli.utils import VikingURI
 
 logger = logging.getLogger(__name__)
@@ -578,13 +578,17 @@ def _field_patch(request: RequestIntent, record: VectorRecordSnapshot | None) ->
         existing_tags = normalize_search_tags(existing.get("search_tags"), discard_invalid=True)
         if (
             record is not None
+            and record.level in (0, 1)
             and intent.mode == "replace"
             and incoming
             and "compile_target=true" in existing_tags
             and not any(str(tag).startswith("compile_target=") for tag in incoming)
         ):
-            # Ordinary tag replacement must not silently drop the Compile output marker.
-            incoming = ("compile_target=true", *incoming)
+            raise InvalidArgumentError(
+                f"{record.uri} is a Compile target directory; "
+                "use tag_mode=append to keep compile_target=true, "
+                "or pass compile_target=false or tag_mode=clear to remove it."
+            )
         candidate = FieldPatch({intent.field: incoming}, {intent.field: intent.mode})
         desired = candidate.resolve(existing).get(intent.field)
         current = FieldPatch(
@@ -1251,17 +1255,50 @@ async def _reject_collateral_compile_target_deletion(
     root_uri: str,
     root_preexisting: bool,
 ) -> None:
-    """Reject an ancestor import that would delete a tagged Compile output subtree."""
-    destructive = {
+    """Reject an ancestor import that would change a tagged Compile output subtree."""
+    changes = {
         path
         for path, entry in diff.entries.items()
-        if entry.content_state in {ContentState.DELETED, ContentState.REPLACE_KIND}
+        if entry.content_state
+        in {
+            ContentState.ADDED,
+            ContentState.RESTORE,
+            ContentState.MODIFIED,
+            ContentState.DELETED,
+            ContentState.REPLACE_KIND,
+        }
     }
-    if not root_preexisting or vikingdb is None or not destructive:
+    if not root_preexisting or vikingdb is None or not changes:
         return
 
     base = root_uri.rstrip("/")
-    targets: list[str] = []
+
+    def reject_if_collateral(target: str) -> None:
+        if "" in changes:
+            raise ConflictError(
+                "Add-resource would replace the tagged Compile output directory.",
+                resource="COMPILE_TARGET",
+            )
+        if target == base:
+            return
+        if not target.startswith(base + "/"):
+            return
+        relative = target[len(base) + 1 :]
+        if any(
+            path
+            and (
+                path == relative
+                or path.startswith(relative + "/")
+                or relative.startswith(path + "/")
+            )
+            for path in changes
+        ):
+            raise ConflictError(
+                "Add-resource would modify a tagged Compile output directory; "
+                "target it directly or use parent.",
+                resource="COMPILE_TARGET",
+            )
+
     cursor: str | None = None
     while True:
         page, cursor = await vikingdb.scroll(
@@ -1277,35 +1314,10 @@ async def _reject_collateral_compile_target_deletion(
             output_fields=["uri"],
             ctx=ctx,
         )
-        targets.extend(str(record.get("uri") or "").rstrip("/") for record in page)
+        for record in page:
+            reject_if_collateral(str(record.get("uri") or "").rstrip("/"))
         if cursor is None:
             break
-
-    for target in targets:
-        if target == base:
-            if "" in destructive:  # Only replacing the target root is rejected.
-                raise ConflictError(
-                    "Add-resource would replace the tagged Compile output directory.",
-                    resource="COMPILE_TARGET",
-                )
-            continue
-        if not target.startswith(base + "/"):
-            continue
-        relative = target[len(base) + 1 :]
-        if any(
-            path
-            and (
-                path == relative
-                or path.startswith(relative + "/")
-                or relative.startswith(path + "/")
-            )
-            for path in destructive
-        ):
-            raise ConflictError(
-                "Add-resource would delete a tagged Compile output directory; "
-                "target it directly or use parent.",
-                resource="COMPILE_TARGET",
-            )
 
 
 async def build_context_update_plan_from_snapshot(
