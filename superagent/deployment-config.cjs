@@ -22,6 +22,9 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'TRAECLI_BIN',
   'CLAUDE_BIN',
   'PI_BIN',
+  'OMP_BIN',
+  'OMP_BINARY',
+  'OMP_SESSION_REGISTRY_DIR',
   'OPENCODE_BIN',
   'AGY_BIN',
   'DSH_BIN',
@@ -52,6 +55,8 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_CLAUDE_MODEL',
   'OV_SUPERAGENT_PI_EFFORT',
   'OV_SUPERAGENT_PI_MODEL',
+  'OV_SUPERAGENT_OMP_EFFORT',
+  'OV_SUPERAGENT_OMP_MODEL',
   'OV_SUPERAGENT_DURABLE_EFFORT',
   'OV_SUPERAGENT_DURABLE_MODEL',
   'OV_SUPERAGENT_OPENCODE_MODEL',
@@ -360,7 +365,7 @@ function parseAgent(value, index, ignored) {
     throw new Error(`${label}.port must be an integer between 1 and 65535`);
   }
   const model = manifestString(value.model, `${label}.model`);
-  const runtimeIds = ['codex', 'traex', 'claude', 'pi', 'durable', 'opencode', 'agy', 'dsh', 'volc'];
+  const runtimeIds = ['codex', 'traex', 'claude', 'pi', 'omp', 'durable', 'opencode', 'agy', 'dsh', 'volc'];
   for (const field of ['primaryRuntime', 'fallbackRuntime']) {
     if (value[field] !== undefined && !runtimeIds.includes(value[field])) throw new Error(`${label}.${field} must name a supported runtime`);
   }

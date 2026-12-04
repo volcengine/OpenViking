@@ -15,7 +15,8 @@ import { sanitizeTraexEnv } from './traex.mjs';
 import { sanitizeOpencodeEnv } from './opencode.mjs';
 import { AGENT_TERMINATED } from './agy.mjs';
 import { PI_MCP_EXTENSION, PI_SHELL_MAX_S, piCommand, piShellTimeoutEnv, piToolArgs } from './pi-runtime.mjs';
-import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs, prepareAgyGeminiDir, traexConfigFile } from './ov-isolation.mjs';
+import { OMP_LAUNCHER } from './omp.mjs';
+import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, ompIsolationArgs, piIsolationArgs, prepareAgyGeminiDir, traexConfigFile } from './ov-isolation.mjs';
 import { safeError } from './logger.mjs';
 import { TASK_INPUT_EVENTS, taskInputHookCommand } from './task-input-hook.mjs';
 
@@ -43,27 +44,35 @@ function codexTaskInputHookArgs() {
 // same MCP adapter as the router, with an authority that allows only its task
 // tools and reads (ActionService.workerTools).
 
-export const WORKER_RUNTIMES = Object.freeze(['pi', 'codex', 'traex', 'claude', 'agy']);
+export const WORKER_RUNTIMES = Object.freeze(['pi', 'omp', 'codex', 'traex', 'claude', 'agy']);
 const MAX_OUTPUT_BYTES = 20_000_000;
 const TRANSIENT = /\b(429|5\d\d)\b|rate.?limit|overloaded|ECONNRESET|ETIMEDOUT|ECONNREFUSED|socket hang up|timed? ?out|temporarily/i;
 // What Claude Code, Codex and agy say when the session a turn resumes is gone
 // (`claude --resume`, `codex exec resume`, `agy --conversation`): the task
 // starts a new session from its record instead of failing.
-const SESSION_LOST = /No conversation found with session ID|no rollout found for thread id|conversation "[^"]*" not found/i;
+const SESSION_LOST = /No conversation found with session ID|no rollout found for thread id|Session "[^"]*" not found|conversation "[^"]*" not found/i;
 
 function tail(text, chars = 1_500) {
   const value = String(text ?? '').trim();
   return value.length > chars ? value.slice(-chars) : value;
 }
 
-// Read a CLI's JSON-lines stdout as it arrives.
+// Read a CLI's JSON-lines stdout as it arrives. The cumulative limit bounds
+// retained data; once exceeded, drain the pipe and fail the turn on close rather
+// than silently dropping a later final answer or error frame.
 function jsonLines(stream, onLine) {
   let buffer = '';
   let bytes = 0;
+  let overflow = false;
   stream.setEncoding('utf8');
   stream.on('data', (chunk) => {
     bytes += Buffer.byteLength(chunk);
-    if (bytes > MAX_OUTPUT_BYTES) return;
+    if (overflow) return;
+    if (bytes > MAX_OUTPUT_BYTES) {
+      overflow = true;
+      buffer = '';
+      return;
+    }
     buffer += chunk;
     let index;
     while ((index = buffer.indexOf('\n')) >= 0) {
@@ -73,6 +82,7 @@ function jsonLines(stream, onLine) {
       try { onLine(JSON.parse(line)); } catch { /* not ours */ }
     }
   });
+  return () => overflow;
 }
 
 // A task that follows another starts from a copy of that task's own session
@@ -89,12 +99,53 @@ function jsonLines(stream, onLine) {
 // fork a conversation: its first turn starts from the brief.
 export const FORK_MAX_BYTES = 4 * 1024 * 1024;
 
-// A Pi worker session's file in its task's session directory, if it is there.
+// A Pi or OMP worker session's file in its task's session directory, if it is there.
 function piSessionFile(config, taskId, sessionId) {
   let names;
   try { names = fs.readdirSync(path.join(config.dataDir, 'workers', taskId)); } catch { return null; }
   const name = names.find((entry) => entry.endsWith(`_${sessionId}.jsonl`));
   return name ? path.join(config.dataDir, 'workers', taskId, name) : null;
+}
+
+// An OMP JSONL checkpoint must be complete and parseable before native resume
+// or a fork copy. Size alone accepts a truncated final write as resumable.
+function validNativeCheckpoint(file, maxBytes = FORK_MAX_BYTES) {
+  try {
+    const stat = fs.statSync(file);
+    if (!stat.isFile() || stat.size > maxBytes) return false;
+    const text = fs.readFileSync(file, 'utf8');
+    const entries = text.split('\n').filter((line) => line.trim()).map((line) => JSON.parse(line));
+    if (entries.length === 0 || entries.some((entry) => !entry || typeof entry !== 'object' || Array.isArray(entry))) return false;
+    // OMP's fixed-width title slot is optional; the next entry owns the
+    // session identity. A complete header-only session can be materialized.
+    const header = entries[0].type === 'title' ? entries[1] : entries[0];
+    return Boolean(header?.type === 'session' && typeof header.id === 'string' && header.id);
+  } catch {
+    return false;
+  }
+}
+
+function resumableSessionFile(file) {
+  return file && validNativeCheckpoint(file) ? file : null;
+}
+
+// OMP has no --fork: -r appends to the file it opens. Copy the parent into
+// this task's directory first, so following a task never mutates its session.
+function ompForkFile(config, task, fork) {
+  const parent = fork?.runtime === 'omp' && !task.native_session ? forkableSession(config, fork) : null;
+  if (!parent) return null;
+  const directory = path.join(config.dataDir, 'workers', task.id);
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const target = path.join(directory, path.basename(parent));
+  try { fs.copyFileSync(parent, target, fs.constants.COPYFILE_EXCL); } catch (error) {
+    if (error?.code !== 'EEXIST') throw error;
+    // A previous interrupted attempt may have left this path behind. Reuse it
+    // only when it is the complete parent checkpoint, never another session.
+    if (!validNativeCheckpoint(target) || !fs.readFileSync(target).equals(fs.readFileSync(parent))) {
+      return null;
+    }
+  }
+  return resumableSessionFile(target);
 }
 
 // Claude Code keeps a session as projects/<its directory, encoded>/<id>.jsonl.
@@ -171,7 +222,12 @@ export function forkableSession(config, fork, env = process.env) {
   if (!fork?.taskId || !fork.sessionId) return null;
   const file = sessionFile(config, env, fork.runtime, fork.taskId, fork.sessionId);
   if (!file) return null;
-  try { return fs.statSync(file).size <= FORK_MAX_BYTES ? file : null; } catch { return null; }
+  // Codex and Claude session stores keep their own format. Pi/OMP checkpoints
+  // share JSONL, but Pi forks its own files without opening them here.
+  if (fork.runtime !== 'omp') {
+    try { return fs.statSync(file).size <= FORK_MAX_BYTES ? file : null; } catch { return null; }
+  }
+  return resumableSessionFile(file);
 }
 
 // A turn of Codex or TraeX: `exec --json`, then `exec resume <thread>`; the
@@ -223,7 +279,7 @@ function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 
 // Each runtime: how to build one turn's command, and how to read its result.
 const RUNTIMES = {
   pi: {
-    async command({ config, task, prompt, authority, model, effort, policyFile, fork }) {
+    async command({ config, task, prompt, authority, model, effort, policyFile, fork, ompFreshSession = false, isolationArgs = piIsolationArgs }) {
       const env = sanitizePiEnv(process.env, config.profile, agentToolEnv(config, authority), config);
       env.PERSONAL_AGENT_MCP_CONFIG = JSON.stringify({
         ...agentToolServer(config, authority),
@@ -234,13 +290,14 @@ const RUNTIMES = {
       // A command that never ends must not hold the task (pi-runtime.mjs);
       // a worker is not capped like its router.
       Object.assign(env, piShellTimeoutEnv());
-      const isolation = await piIsolationArgs(env, task.workdir);
+      const isolation = await isolationArgs(env, task.workdir);
       const args = [
         '--mode', 'json', '-p',
         '--append-system-prompt', policyFile,
         ...(effort ? ['--thinking', effort] : []),
-        // The first turn of a task that follows a Pi task continues a copy of
-        // that task's session under this task's own id.
+        // A retried OMP turn without a native checkpoint must not reopen a
+        // partial transcript through OMP's directory auto-resume.
+        ...(ompFreshSession ? ['--fresh-session'] : []),
         ...(fork?.runtime === 'pi' && !task.native_session && forkableSession(config, fork) ? ['--fork', forkableSession(config, fork)] : []),
         '--session-id', task.session_id,
         '--session-dir', path.join(config.dataDir, 'workers', task.id),
@@ -272,6 +329,36 @@ const RUNTIMES = {
           state.usage.inputTokens += Number(message.usage?.input ?? 0);
           state.usage.cachedInputTokens += Number(message.usage?.cacheRead ?? 0);
           state.usage.outputTokens += Number(message.usage?.output ?? 0);
+        },
+      };
+    },
+  },
+  // OMP uses Pi's command and reader contracts through the bundled launcher.
+  omp: {
+    async command(input) {
+      const patchedConfig = { ...input.config, piBin: input.config.ompBin || OMP_LAUNCHER };
+      // A native checkpoint is resumed by its exact path. A failed or lost
+      // session has no eligible file, so do not let the shim infer one from
+      // the private worker directory. An explicit fork remains authoritative.
+      const ompResume = input.task.native_session
+        ? resumableSessionFile(piSessionFile(input.config, input.task.id, input.task.native_session))
+        : input.fork?.runtime === 'omp' ? ompForkFile(input.config, input.task, input.fork) : null;
+      const ompFreshSession = !ompResume;
+      const command = await RUNTIMES.pi.command({ ...input, config: patchedConfig, ompFreshSession, isolationArgs: input.isolationArgs ?? ompIsolationArgs });
+      if (ompResume) {
+        command.args.splice(command.args.indexOf('--mode'), 0, '-r', ompResume);
+      }
+      return command;
+    },
+    reader() {
+      const inner = RUNTIMES.pi.reader();
+      return {
+        state: inner.state,
+        line(event) {
+          // OMP opens its own session. Keep the id it reports so the next
+          // round can find the file OMP wrote, rather than a daemon uuid.
+          if (event.type === 'session' && event.id) inner.state.nativeSession = String(event.id);
+          inner.line(event);
         },
       };
     },
@@ -373,8 +460,8 @@ export class WorkerExecutor {
   // a model of its own follows on the router's runtime (tasks from before
   // workers had settings of their own). preferences(task): the owner's and
   // the requester's preferences for the turn's policy (daemon.mjs), or null.
-  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null }) {
-    Object.assign(this, { config, logger, settings, spawn, preferences });
+  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null, isolationArgs = null }) {
+    Object.assign(this, { config, logger, settings, spawn, preferences, isolationArgs });
   }
 
   // Read for every turn, so a preference changed while the task works counts
@@ -403,14 +490,17 @@ export class WorkerExecutor {
   }
 
   // Whether a task's last session can go on into a new round: 'kept',
-  // 'deleted' (no longer on disk) or 'large'. Pi's sessions are files the
-  // daemon keeps (and the sweep deletes); Claude Code and Codex keep their own,
-  // and clean them up themselves (Claude Code after 30 days by default).
+  // 'deleted' (no longer on disk), 'large' or 'corrupt'. OMP sessions are JSONL
+  // files the daemon keeps (and the sweep deletes); other runtimes keep their
+  // own formats and clean them up themselves.
   sessionState(task, { maxBytes = FORK_MAX_BYTES } = {}) {
     if (!task.native_session || !WORKER_RUNTIMES.includes(task.runtime)) return 'kept';
     const file = sessionFile(this.config, process.env, task.runtime, task.id, task.native_session);
     if (!file) return 'deleted';
-    try { return fs.statSync(file).size > maxBytes ? 'large' : 'kept'; } catch { return 'deleted'; }
+    try {
+      if (fs.statSync(file).size > maxBytes) return 'large';
+      return task.runtime === 'omp' && !validNativeCheckpoint(file, maxBytes) ? 'corrupt' : 'kept';
+    } catch { return 'deleted'; }
   }
 
   // The model and effort a task took when it started, reopened or moved to
@@ -439,6 +529,7 @@ export class WorkerExecutor {
       const { model, effort } = this.modelFor(task);
       const { command, args, env } = await definition.command({
         config: this.config, task, prompt, authority, model, effort, policy, policyFile, scratch, fork,
+        ...(task.runtime === 'omp' && this.isolationArgs ? { isolationArgs: this.isolationArgs } : {}),
       });
       if (stopped) return { text: '', error: 'stopped' };
       const reader = definition.reader();
@@ -447,17 +538,28 @@ export class WorkerExecutor {
         child = this.spawn(command, args, {
           cwd: task.workdir, env, shell: false, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'],
         });
-        jsonLines(child.stdout, (event) => reader.line(event));
+        const stdoutOverflowed = jsonLines(child.stdout, (event) => reader.line(event));
         child.stderr.setEncoding('utf8');
         child.stderr.on('data', (chunk) => { stderr = tail(stderr + chunk, 4_000); });
-        child.once('error', (error) => resolve({ ...reader.state, error: safeError(error), transient: false }));
+        const failure = (error) => {
+          if (stopped) return { error: 'stopped', transient: false };
+          const overflow = stdoutOverflowed();
+          const runtimeError = reader.state.error ?? error;
+          // A real terminal error keeps its retry/quota classification. Output
+          // overflow still makes an otherwise successful turn fail visibly.
+          const message = runtimeError ?? (overflow
+            ? `worker stdout exceeded ${MAX_OUTPUT_BYTES} bytes; the final result is incomplete` : null);
+          return {
+            error: message && overflow && runtimeError ? `${message}; worker stdout exceeded ${MAX_OUTPUT_BYTES} bytes` : message,
+            transient: Boolean(message && !stopped && TRANSIENT.test(message)),
+            ...(message && task.native_session && SESSION_LOST.test(`${message}\n${stderr}`) ? { sessionLost: true } : {}),
+          };
+        };
+        child.once('error', (error) => resolve({ ...reader.state, ...failure(safeError(error)) }));
         // exit can precede the last stdout/stderr data. Wait for both pipes
         // to close so the final result or model error is included.
-        child.once('close', (code, signal) => {
-          const failed = stopped ? 'stopped' : reader.state.error ?? (code === 0 ? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
-          const sessionLost = Boolean(failed && !stopped && task.native_session && SESSION_LOST.test(`${failed}\n${stderr}`));
-          resolve({ ...reader.state, error: failed, transient: Boolean(failed && !stopped && TRANSIENT.test(failed)), ...(sessionLost ? { sessionLost } : {}) });
-        });
+        child.once('close', (code, signal) => resolve({ ...reader.state,
+          ...failure(code === 0 ? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`) }));
       });
     })();
     return {

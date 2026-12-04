@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { TaskManager } from '../src/tasks.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
 import { WorkerSettings } from '../src/worker-settings.mjs';
-import { recentTranscript } from '../src/worker-transcript.mjs';
+import { recentTranscript, TRANSCRIPT_FORMATS } from '../src/worker-transcript.mjs';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const jsonl = (events) => `${events.map((event) => JSON.stringify(event)).join('\n')}\n`;
@@ -80,6 +80,25 @@ describe('recentTranscript', () => {
     assert.ok(entries.every((entry) => entry.role !== 'worker' || entry.text.length <= 1_201));
     assert.deepEqual(recentTranscript(path.join(dir, 'missing.jsonl'), 'pi'), []);
     assert.deepEqual(recentTranscript(pi, 'dsh'), []);
+  });
+
+  it('reads an OMP session through the Pi reader under OMP\'s own session id', (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'transcript-omp-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const omp = writeSession(dir, 'omp.jsonl', [
+      { type: 'session', version: 3, id: '01a22a3f-5dac-7035-afc6-b1badcf65bc1' },
+      { type: 'message', message: { role: 'user', content: [{ type: 'text', text: '[task t12] optimize OMP runtime' }] } },
+      { type: 'message', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'hidden' },
+        { type: 'text', text: 'Check the registry.' }, { type: 'toolCall', name: 'bash', arguments: { command: 'ls omp-session-map' } }] } },
+      { type: 'message', message: { role: 'toolResult', content: [{ type: 'text', text: 'ok' }] } },
+    ]);
+    assert.deepEqual(recentTranscript(omp, 'omp'), recentTranscript(omp, 'pi'));
+    assert.deepEqual(recentTranscript(omp, 'omp'), [
+      { role: 'input', text: '[task t12] optimize OMP runtime' },
+      { role: 'worker', text: 'Check the registry.' },
+      { role: 'tool', text: 'bash {"command":"ls omp-session-map"}' },
+    ]);
+    assert.match(TRANSCRIPT_FORMATS.omp, /OMP session JSONL/);
   });
 });
 

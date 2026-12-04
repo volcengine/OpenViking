@@ -1,0 +1,5 @@
+#!/bin/sh
+# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+# SPDX-License-Identifier: AGPL-3.0
+# Run the compatibility shim shipped next to this launcher.
+exec "$(dirname "$0")/omp-pi-shim" "$@"

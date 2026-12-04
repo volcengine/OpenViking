@@ -622,7 +622,7 @@ export function validateInput(definition, value, label = 'input') {
     if (definition.maxLength !== undefined && value.length > definition.maxLength) throw new Error(`${label} is too long`);
     if (definition.pattern && !new RegExp(definition.pattern).test(value)) throw new Error(`${label} has an invalid format`);
   }
-  if (actual === 'integer') {
+  if (actual === 'integer' || actual === 'number') {
     if (definition.minimum !== undefined && value < definition.minimum) throw new Error(`${label} must be at least ${definition.minimum}`);
     if (definition.maximum !== undefined && value > definition.maximum) throw new Error(`${label} must be at most ${definition.maximum}`);
   }

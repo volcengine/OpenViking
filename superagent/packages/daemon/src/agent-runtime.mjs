@@ -70,6 +70,7 @@ export class AgentRuntime {
     this.config = config;
     this.store = store;
     this.logger = logger;
+    this.onCommandOutput = options.onCommandOutput ?? null;
     this.onTurnFailed = options.onTurnFailed ?? null;
     this.onTurnSucceeded = options.onTurnSucceeded ?? null;
     this.onTurnAbandoned = options.onTurnAbandoned ?? null;
@@ -145,6 +146,7 @@ export class AgentRuntime {
   _backendOptions(overrides = {}, source = {}) {
     const cognition = this.store.getCognitionState();
     return {
+      onCommandOutput: this.onCommandOutput,
       onTurnFailed: (info) => this._turnEnded('failed', info, source.backend),
       onTurnSucceeded: (info) => this._turnEnded('succeeded', info, source.backend),
       onTurnAbandoned: (info) => this._turnEnded('abandoned', info, source.backend),

@@ -82,7 +82,7 @@ function modelsOf(runtime, snapshot) {
     return snapshot.models.filter((entry) => pattern.test(entry.id));
   }
   if (runtime === 'pi') {
-    // Pi's configured providers are available before any worker is started.
+    // Pi-compatible providers are available before any worker is started.
     const configured = process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), '.pi', 'agent');
     const directory = configured.replace(/^~(?=\/|$)/, os.homedir());
     try {

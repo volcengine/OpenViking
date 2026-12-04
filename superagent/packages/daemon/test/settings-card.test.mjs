@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import { applySettings, currentSettings, redrawn, settingsCard, settledCard } from '../src/settings-card.mjs';
 import { settingsModels } from '../src/settings-models.mjs';
@@ -57,6 +60,7 @@ const runtimeOptions = (card, name = 'router_runtime') => selects(card).find((se
 // runtimes plus DSH, which is what a fresh install looks like.
 const ONE_MACHINE = {
   pi: { available: true },
+  omp: { available: true },
   durable: { available: true },
   dsh: { available: true },
   codex: { available: false },
@@ -281,19 +285,19 @@ describe('runtime settings card', () => {
     const card = settingsCard({ snapshot: snapshotFor(), settings: settingsOn({ runtime: 'pi', model: 'pi', effort: 'max' }),
       availability: ONE_MACHINE });
 
-    // The catalogue has nine runtimes; this machine runs three, and the dropdown
-    // says so instead of offering five that would fail to start.
-    assert.deepEqual(runtimeOptions(card).options.map((option) => option.value), ['pi', 'durable', 'dsh']);
+    // The catalogue has ten runtimes; this machine runs four, and the dropdown
+    // says so instead of offering six that would fail to start.
+    assert.deepEqual(runtimeOptions(card).options.map((option) => option.value), ['pi', 'omp', 'durable', 'dsh']);
     // The workers run on a subset of the same catalogue; Pi is the router's runtime
-    // here, so the worker list offers following it.
-    assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['router']);
+    // here, so the worker list offers following it and the other supported worker runtime.
+    assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['router', 'omp']);
     // What was left out is not listed under the row either.
     assert.doesNotMatch(JSON.stringify(card.body), /codex|volc/);
 
     // Drawn without a probe (older callers), the card keeps the whole catalogue.
     const unprobed = settingsCard({ snapshot: snapshotFor() });
     assert.deepEqual(runtimeOptions(unprobed).options.map((option) => option.value),
-      ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'dsh', 'opencode', 'agy']);
+      ['codex', 'traex', 'claude', 'volc', 'pi', 'omp', 'durable', 'dsh', 'opencode', 'agy']);
   });
 
   it('keeps the runtimes in use listed even when the probe no longer finds them', () => {
@@ -307,10 +311,37 @@ describe('runtime settings card', () => {
       availability: ONE_MACHINE });
 
     // Catalogue order: the keep list is what the instance is set to, not where it is.
-    assert.deepEqual(runtimeOptions(card).options.map((option) => option.value), ['codex', 'claude', 'pi', 'durable', 'dsh']);
+    assert.deepEqual(runtimeOptions(card).options.map((option) => option.value), ['codex', 'claude', 'pi', 'omp', 'durable', 'dsh']);
     assert.equal(runtimeOptions(card).initial, 'claude');
-    assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['pi', 'codex', 'claude']);
+    assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['pi', 'omp', 'codex', 'claude']);
     assert.equal(runtimeOptions(card, 'worker_runtime').initial, 'codex');
+  });
+
+  it('uses only the OMP live catalog, never its models.json', (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'settings-card-omp-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(directory, 'models.json'), JSON.stringify({
+      providers: { legacy: { models: [{ id: 'from-file', reasoning: true }] } },
+    }));
+    const previous = process.env.PI_CODING_AGENT_DIR;
+    process.env.PI_CODING_AGENT_DIR = directory;
+    t.after(() => {
+      if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = previous;
+    });
+    const catalog = [{ id: 'acme/live', efforts: ['off', 'high'] }];
+    const snapshot = snapshotFor({ runtime: 'omp', model: 'omp', resolvedModel: '', catalogs: { omp: catalog } });
+    const settings = settingsOn({ runtime: 'omp', model: 'omp', effort: '' });
+
+    assert.deepEqual(routerModelOptions(settingsCard({ snapshot, settings })).options.map((option) => option.value),
+      ['default', 'acme/live']);
+    assert.deepEqual(workerModelOptions(settingsCard({ snapshot, settings })).options.map((option) => option.value),
+      ['default', 'acme/live']);
+
+    // Without a snapshot catalog OMP has no model choices; a stale Pi-compatible
+    // models.json must not leak into the card.
+    const empty = settingsCard({ snapshot: { ...snapshot, catalogs: {} }, settings });
+    assert.deepEqual(routerModelOptions(empty).options.map((option) => option.value), ['default']);
   });
 
   it('does not turn a submitted selector into a model change', async () => {

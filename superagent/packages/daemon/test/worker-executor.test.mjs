@@ -185,28 +185,91 @@ describe('WorkerExecutor', () => {
     const saved = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME, TRAE_HOME: process.env.TRAE_HOME, HOME: process.env.HOME };
     process.env.CLAUDE_CONFIG_DIR = path.join(dir, 'claude-home');
     process.env.CODEX_HOME = path.join(dir, 'codex-home');
-    process.env.TRAE_HOME = path.join(dir, 'trae-home');
+    process.env.TRAE_HOME = path.join(dir, 'traex-home');
     process.env.HOME = path.join(dir, 'home');
     t.after(() => { for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
     const executor = new WorkerExecutor({ config });
     const id = 'bbbbbbbb-0000-4000-8000-000000000001';
+    const ompId = '01a229cf-7ff3-73cf-8504-9bb3938980ac';
     const files = {
       pi: path.join(config.dataDir, 'workers', 't1', `2026-11-18T10-00-00-000Z_${id}.jsonl`),
+      omp: path.join(config.dataDir, 'workers', 't1', `2026-11-18T10-00-00-000Z_${ompId}.jsonl`),
       claude: path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', '-srv-workspace-tasks-t1', `${id}.jsonl`),
       codex: path.join(process.env.CODEX_HOME, 'sessions', '2026', '11', '18', `rollout-2026-11-18T10-00-00-${id}.jsonl`),
       traex: path.join(process.env.TRAE_HOME, 'cli', 'sessions', '2026', '11', '18', `rollout-2026-11-18T10-00-00-${id}.jsonl`),
       agy: path.join(process.env.HOME, '.gemini', 'antigravity-cli', 'brain', id, '.system_generated', 'logs', 'transcript_full.jsonl'),
     };
     for (const [runtime, file] of Object.entries(files)) {
-      const current = task({ runtime, native_session: id, turns: 1 });
+      const current = task({ runtime, native_session: runtime === 'omp' ? ompId : id, turns: 1 });
       assert.equal(executor.sessionState(current), 'deleted', `${runtime}: no file`);
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, '{"type":"session"}\n');
+      fs.writeFileSync(file, runtime === 'omp' ? `{"type":"session","id":"${ompId}"}\n` : '{"type":"session"}\n');
       assert.equal(executor.sessionState(current), 'kept', runtime);
       assert.equal(executor.sessionState(current, { maxBytes: 4 }), 'large', runtime);
     }
     assert.equal(executor.transcriptFile('agy', 't1', id), fs.realpathSync(files.agy), 'what a handover from agy names');
     assert.equal(executor.sessionState(task({ runtime: 'claude', native_session: null })), 'kept', 'no checkpoint: nothing to judge');
+  });
+
+  it('keeps the session id OMP reports for its own session, under the file it names', async (t) => {
+    const { dir, config, task } = setup(t);
+    const piExtensions = path.join(process.env.PI_CODING_AGENT_DIR, 'extensions');
+    fs.mkdirSync(piExtensions, { recursive: true });
+    fs.writeFileSync(path.join(piExtensions, 'pi-only.ts'), 'export default function (pi) {}\n');
+    config.ompBin = fakeCli(dir, 'omp', [
+      { type: 'session', version: 3, id: '01a229cf-7ff3-73cf-8504-9bb3938980ac', timestamp: '2026-11-30T00-16-34-291Z' },
+      { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'done' }], usage: { input: 10, output: 2 } } },
+      { type: 'agent_settled' },
+    ]);
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'omp', model: null, effort: null }), isolationArgs: async () => ['-ne'] });
+    const result = await executor.start({ task: task({ runtime: 'omp' }), prompt: 'p', authority: 'x' }).done;
+    assert.equal(result.nativeSession, '01a229cf-7ff3-73cf-8504-9bb3938980ac');
+    const argv = calls(dir, 'omp')[0].argv;
+    assert.deepEqual(argv.flatMap((arg, index) => (arg === '--extension' ? [argv[index + 1]] : [])),
+      [PI_MCP_EXTENSION],
+      'OMP discovery is off while the daemon bridge stays explicit');
+    assert.ok(argv.includes('-ne'), 'OMP disables its own extension discovery');
+    const file = path.join(config.dataDir, 'workers', 't1', '2026-11-18T10-00-00-000Z_01a229cf-7ff3-73cf-8504-9bb3938980ac.jsonl');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{"type":"session","id":"01a229cf-7ff3-73cf-8504-9bb3938980ac"}\n');
+    assert.equal(executor.sessionState(task({ runtime: 'omp', native_session: '01a229cf-7ff3-73cf-8504-9bb3938980ac', turns: 1 })), 'kept');
+    await executor.start({ task: task({ runtime: 'omp', native_session: '01a229cf-7ff3-73cf-8504-9bb3938980ac', turns: 1 }), prompt: 'continue', authority: 'x' }).done;
+    assert.equal(calls(dir, 'omp')[1].argv[calls(dir, 'omp')[1].argv.indexOf('-r') + 1], file,
+      'the normal next turn resumes the native checkpoint by path');
+    assert.equal(executor.sessionState(task({ runtime: 'omp', native_session: task().session_id, turns: 1 })), 'deleted',
+      'the daemon id names no OMP file');
+  });
+
+  it('starts an OMP native checkpoint that is too large fresh, without resuming its path', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.ompBin = fakeCli(dir, 'omp', [{ type: 'agent_settled' }]);
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'omp', model: null, effort: null }), isolationArgs: async () => ['-ne'] });
+    const nativeSession = '01a229cf-7ff3-73cf-8504-9bb3938980ac';
+    const checkpoint = path.join(config.dataDir, 'workers', 't1', `2026-11-30T00-00-00-000Z_${nativeSession}.jsonl`);
+    fs.mkdirSync(path.dirname(checkpoint), { recursive: true });
+    fs.writeFileSync(checkpoint, Buffer.alloc(FORK_MAX_BYTES + 1));
+    await executor.start({ task: task({ runtime: 'omp', native_session: nativeSession, turns: 2 }), prompt: 'retry', authority: 'x' }).done;
+    const [call] = calls(dir, 'omp');
+    assert.ok(call.argv.includes('--fresh-session'), 'an oversized checkpoint cannot be auto-resumed by the private-directory fallback');
+    assert.ok(!call.argv.includes('-r'), 'fresh recovery never passes the oversized checkpoint to OMP');
+    assert.ok(!call.argv.includes('--resume'));
+    assert.equal(call.argv.at(-1), 'retry');
+  });
+
+  it('classifies a truncated native checkpoint as corrupt and starts OMP fresh', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.ompBin = fakeCli(dir, 'omp', [{ type: 'agent_settled' }]);
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'omp', model: null, effort: null }), isolationArgs: async () => ['-ne'] });
+    const nativeSession = '01a229cf-7ff3-73cf-8504-9bb3938980ac';
+    const checkpoint = path.join(config.dataDir, 'workers', 't1', `2026-11-30T00-00-00-000Z_${nativeSession}.jsonl`);
+    fs.mkdirSync(path.dirname(checkpoint), { recursive: true });
+    fs.writeFileSync(checkpoint, '{"type":"session","id":"native"}\n{"type":"message","message":');
+    const current = task({ runtime: 'omp', native_session: nativeSession, turns: 2 });
+    assert.equal(executor.sessionState(current), 'corrupt');
+    await executor.start({ task: current, prompt: 'retry', authority: 'x' }).done;
+    const [call] = calls(dir, 'omp');
+    assert.ok(call.argv.includes('--fresh-session'));
+    assert.ok(!call.argv.includes('-r'));
   });
 
   it('says when the session a Claude Code or Codex turn resumed is gone, so the task starts a new one', async (t) => {
@@ -227,6 +290,72 @@ describe('WorkerExecutor', () => {
     assert.equal(traex.sessionLost, true);
     const fresh = await executor.start({ task: task({ runtime: 'codex', native_session: null, turns: 0 }), prompt: 'p', authority: 'x' }).done;
     assert.equal(fresh.sessionLost, undefined, 'only a turn that resumed a session lost it');
+  });
+
+  it('says when the session an OMP turn resumed is gone, from what OMP prints', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.ompBin = installNodeCommand(dir, 'omp', {
+      commonjs: true,
+      body: '#!/usr/bin/env node\nprocess.stderr.write(\'Error: Session "/tmp/gone.jsonl" not found.\\n\');\nprocess.exit(1);\n',
+    });
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'omp', model: null, effort: null }), isolationArgs: async () => ['-ne'] });
+    const lost = await executor.start({ task: task({ runtime: 'omp', native_session: '01a229cf-7ff3-73cf-8504-9bb3938980ac', turns: 2 }), prompt: 'p', authority: 'x' }).done;
+    assert.equal(lost.sessionLost, true);
+    const fresh = await executor.start({ task: task({ runtime: 'omp', native_session: null, turns: 0 }), prompt: 'p', authority: 'x' }).done;
+    assert.equal(fresh.sessionLost, undefined, 'only a turn that resumed a session lost it');
+  });
+
+  it('starts an OMP retry without a native checkpoint fresh, without resuming or forking', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.ompBin = fakeCli(dir, 'omp', [{ type: 'agent_settled' }]);
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'omp', model: null, effort: null }), isolationArgs: async () => ['-ne'] });
+    await executor.start({ task: task({ runtime: 'omp', turns: 2 }), prompt: 'retry', authority: 'x' }).done;
+    const retry = calls(dir, 'omp')[0].argv;
+    assert.ok(retry.includes('--fresh-session'), 'recovery bypasses OMP directory auto-resume');
+    assert.ok(!retry.includes('-r'), 'recovery does not resume a partial or private transcript');
+    assert.ok(!retry.includes('--fork'), 'recovery does not fork another session');
+
+    const checkpoint = path.join(config.dataDir, 'workers', 't1', '2026-11-30T00-00-00-000Z_01a229cf-7ff3-73cf-8504-9bb3938980ac.jsonl');
+    fs.writeFileSync(checkpoint, '{"type":"session","id":"01a229cf-7ff3-73cf-8504-9bb3938980ac"}\n');
+    await executor.start({ task: task({ runtime: 'omp', native_session: '01a229cf-7ff3-73cf-8504-9bb3938980ac', turns: 2 }), prompt: 'continue', authority: 'x' }).done;
+    const continuation = calls(dir, 'omp')[1].argv;
+    assert.ok(!continuation.includes('--fresh-session'), 'normal continuation keeps its native session');
+    assert.equal(continuation[continuation.indexOf('-r') + 1], checkpoint, 'normal continuation resumes its exact native checkpoint');
+  });
+
+  it('starts a task that follows another OMP task from a copy of that task\'s session, resumed by path', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.ompBin = fakeCli(dir, 'omp', [{ type: 'agent_settled' }]);
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'omp', model: null, effort: null }), isolationArgs: async () => ['-ne'] });
+    const parentDir = path.join(config.dataDir, 'workers', 't3');
+    fs.mkdirSync(parentDir, { recursive: true });
+    const parentFile = path.join(parentDir, '2026-11-16T09-00-00-000Z_01a229cf-7ff3-73cf-8504-9bb3938980ac.jsonl');
+    fs.writeFileSync(parentFile, '{"type":"session","id":"01a229cf-7ff3-73cf-8504-9bb3938980ac"}\n');
+    const fork = { taskId: 't3', runtime: 'omp', sessionId: '01a229cf-7ff3-73cf-8504-9bb3938980ac' };
+    await executor.start({ task: task({ runtime: 'omp' }), prompt: 'p', authority: 'x', fork }).done;
+    await executor.start({ task: task({ runtime: 'omp', native_session: '01a229cf-7ff3-73cf-8504-9bb3938980ac', turns: 2 }), prompt: 'p', authority: 'x', fork }).done;
+    const childFile = path.join(config.dataDir, 'workers', 't1', path.basename(parentFile));
+    assert.notEqual(childFile, parentFile, 'the child never opens the parent\'s file for append');
+    assert.deepEqual(fs.readFileSync(childFile), fs.readFileSync(parentFile), 'resumes a copy of the parent');
+    assert.equal(fs.readFileSync(parentFile, 'utf8'), '{"type":"session","id":"01a229cf-7ff3-73cf-8504-9bb3938980ac"}\n', 'the parent remains untouched');
+    await executor.start({ task: task({ runtime: 'omp' }), prompt: 'p', authority: 'x', fork: { ...fork, sessionId: 'missing' } }).done;
+    const copied = fs.readFileSync(childFile);
+    fs.writeFileSync(childFile, '{"type":"session","id":"unrelated-session"}\n');
+    await executor.start({ task: task({ runtime: 'omp' }), prompt: 'p', authority: 'x', fork }).done;
+    assert.equal(calls(dir, 'omp').at(-1).argv.includes('-r'), false,
+      'an unrelated existing checkpoint must not be accepted as this fork');
+    fs.writeFileSync(childFile, copied);
+    assert.deepEqual(fs.readFileSync(childFile), fs.readFileSync(parentFile), 'the restored target exactly matches the parent checkpoint');
+    await executor.start({ task: task({ runtime: 'omp' }), prompt: 'p', authority: 'x', fork }).done;
+    assert.equal(calls(dir, 'omp').at(-1).argv[calls(dir, 'omp').at(-1).argv.indexOf('-r') + 1], childFile,
+      'an exact checkpoint copy left by an interrupted attempt is reusable');
+    fs.writeFileSync(parentFile, Buffer.alloc(FORK_MAX_BYTES + 1));
+    await executor.start({ task: task({ runtime: 'omp' }), prompt: 'p', authority: 'x', fork }).done;
+    const resumes = calls(dir, 'omp').map((call) => (call.argv.includes('-r') ? call.argv[call.argv.indexOf('-r') + 1] : null));
+    assert.deepEqual(resumes, [childFile, childFile, null, null, childFile, null],
+      'an unrelated target is refused; an exact interrupted copy is reusable');
+    assert.deepEqual(calls(dir, 'omp').map((call) => call.argv.includes('--fresh-session')), [false, false, true, true, false, true],
+      'an unusable fork also bypasses private-directory recovery');
   });
 
   it('starts a task that follows a Claude Code or Codex task from a fork of that task\'s session, unless it is gone or too large', async (t) => {
@@ -265,6 +394,65 @@ describe('WorkerExecutor', () => {
     const codex = calls(dir, 'codex').map((call) => call.argv.slice(call.argv.lastIndexOf('-c') + 2, -1));
     assert.deepEqual(codex, [['fork', parent], ['resume', 'th_child'], [], []]);
     assert.ok(calls(dir, 'codex').every((call) => call.argv.includes('-C')), 'in its own directory');
+  });
+
+  for (const [name, filler] of [
+    ['one oversized line', 'x'.repeat(20_000_001)],
+    ['many lines', ('{"type":"message_update"}\n').repeat(1_000_001)],
+  ]) {
+    it(`fails visibly instead of returning an earlier answer after stdout overflow from ${name}`, async (t) => {
+      const { config, task } = setup(t);
+      const child = new EventEmitter();
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      child.exitCode = null;
+      child.kill = () => true;
+      const executor = new WorkerExecutor({ config, spawn: () => child, isolationArgs: async () => [] });
+      const done = executor.start({ task: task(), prompt: 'p', authority: 'x' }).done;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const answer = (text) => JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } }) + '\n';
+      child.stdout.write(answer('before'));
+      await new Promise((resolve) => setImmediate(resolve));
+      child.stdout.write(filler);
+      child.stdout.write(answer('after'));
+      setImmediate(() => {
+        child.exitCode = 0;
+        child.stderr.end();
+        child.stdout.end();
+        child.emit('exit', 0, null);
+        child.emit('close', 0, null);
+      });
+      const result = await done;
+      assert.match(result.error, /worker stdout exceeded 20000000 bytes/);
+      assert.equal(result.transient, false);
+      assert.equal(result.text, 'before', 'partial text is diagnostic only, never a successful answer');
+    });
+  }
+
+  it('keeps a terminal model error and its retry classification when stdout also overflows', async (t) => {
+    const { config, task } = setup(t);
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.exitCode = null;
+    child.kill = () => true;
+    const executor = new WorkerExecutor({ config, spawn: () => child });
+    const done = executor.start({ task: task(), prompt: 'p', authority: 'x' }).done;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    child.stdout.write(JSON.stringify({ type: 'message_end', message: {
+      role: 'assistant', content: [], stopReason: 'error', errorMessage: 'HTTP 429',
+    } }) + '\n');
+    await new Promise((resolve) => setImmediate(resolve));
+    child.stdout.write('x'.repeat(20_000_001));
+    setImmediate(() => {
+      child.exitCode = 0;
+      child.stderr.end();
+      child.stdout.end();
+      child.emit('close', 0, null);
+    });
+    const result = await done;
+    assert.match(result.error, /HTTP 429; worker stdout exceeded 20000000 bytes/);
+    assert.equal(result.transient, true);
   });
 
   it('reports a failed turn, and whether it is worth another try', async (t) => {
@@ -505,8 +693,8 @@ describe('WorkerExecutor', () => {
   it('runs only on the runtimes it knows, and a stopped turn ends as stopped', async (t) => {
     const { dir, config, task } = setup(t);
     const executor = new WorkerExecutor({ config });
-    assert.deepEqual(['pi', 'codex', 'claude', 'agy', 'durable', 'opencode', 'volc'].map((id) => executor.supports(id)),
-      [true, true, true, true, false, false, false]);
+    assert.deepEqual(['pi', 'omp', 'codex', 'claude', 'agy', 'durable', 'opencode', 'volc'].map((id) => executor.supports(id)),
+      [true, true, true, true, true, false, false, false]);
     assert.throws(() => executor.start({ task: task({ runtime: 'durable' }), prompt: 'p', authority: 'x' }), /workers do not run on durable/);
     const slow = installNodeCommand(dir, 'slow-pi', { commonjs: true, body: '#!/usr/bin/env node\nsetTimeout(() => {}, 60_000);\n' });
     config.piBin = slow;

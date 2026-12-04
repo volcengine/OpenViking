@@ -189,6 +189,8 @@ test('runtimes: installed and logged-in CLIs are offered, the rest say what is m
   const execFileImpl = async (command, args) => {
     if (command.endsWith('codex')) return { stdout: 'Logged in using ChatGPT\n' };
     if (command.endsWith('claude')) return { stdout: JSON.stringify({ loggedIn: false }) };
+    if (command.endsWith('omp-launch') && args[0] === '--version') return { stdout: '19.1.1\n' };
+    if (command.endsWith('omp-launch') && args[0] === 'models') return { stdout: '{"models":[]}\n' };
     if (command === process.execPath && args.includes('--list-models')) {
       return { stdout: 'provider        model    context\nvolcengine-ark  ep-1     1M\n' };
     }
@@ -200,6 +202,7 @@ test('runtimes: installed and logged-in CLIs are offered, the rest say what is m
     { id: 'codex', available: true, model: 'codex:' },
     { id: 'claude', available: false, model: 'claude:' },
     { id: 'pi', available: true, model: 'pi' },
+    { id: 'omp', available: false, model: 'omp' },
     { id: 'durable', available: false, model: 'durable' },
     { id: 'traex', available: false, model: 'traex' },
     { id: 'opencode', available: false, model: 'opencode' },
@@ -209,7 +212,8 @@ test('runtimes: installed and logged-in CLIs are offered, the rest say what is m
   assert.equal(runtimes[0].bin, path.join(bin, 'codex'));
   assert.match(runtimes[1].note, /claude auth login/);
   assert.match(runtimes[2].note, /volcengine-ark\/ep-1/);
-  assert.match(runtimes[3].note, /OPENAI_API_KEY/);
+  assert.match(runtimes[3].note, /运行 omp 后 \/login/);
+  assert.match(runtimes[4].note, /OPENAI_API_KEY/);
 });
 
 // Codex and Claude Code installed but signed in to neither OpenAI nor Anthropic.
@@ -313,7 +317,7 @@ test('runtimes: a Pi with no model points the user at ov-superagent pi', async (
     execFileImpl: async () => ({ stdout: 'No models available.\n' }),
   });
   assert.deepEqual(runtimes.map(({ id, available }) => [id, available]), [
-    ['codex', false], ['claude', false], ['pi', false], ['durable', false], ['traex', false], ['opencode', false], ['agy', false], ['dsh', false],
+    ['codex', false], ['claude', false], ['pi', false], ['omp', false], ['durable', false], ['traex', false], ['opencode', false], ['agy', false], ['dsh', false],
   ]);
   assert.match(runtimes[2].note, /ov-superagent pi/);
 });
