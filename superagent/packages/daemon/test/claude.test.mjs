@@ -272,7 +272,8 @@ describe('Claude runtime: start', () => {
     assert.equal(store.global().syncedThroughSeq, 3);
     assert.ok(store.activities.some((activity) => activity.metadata?.delivery === 'telemetry_only'));
     const started = store.activities.find((activity) => activity.kind === 'agent.turn_started');
-    assert.deepEqual([started.metadata.model, started.metadata.effort], ['claude-sonnet-5-5', 'medium']);
+    // The id that was asked for, not the version the catalogue has behind it.
+    assert.deepEqual([started.metadata.model, started.metadata.effort], ['sonnet', 'medium']);
     const mcpDir = argAfter(args, '--mcp-config');
     await agent.stop();
     assert.equal(fs.existsSync(mcpDir), false, 'its files go with the process');

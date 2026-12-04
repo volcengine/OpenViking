@@ -986,6 +986,32 @@ describe('SessionRuntime: model and effort', () => {
     await env.runtime.stop();
   });
 
+  it("records a turn's model as the id that was asked for, and what the CLI runs where none was", async () => {
+    // TraeX's catalogue: the id `/model` takes, and the CLI's own name for it.
+    const models = [
+      { id: 'the-default', isDefault: true, resolvedModel: 'The-Default', effortsKnown: false, efforts: [] },
+      { id: 'gpt-6-luna', resolvedModel: 'GPT-6-Luna', effortsKnown: false, efforts: [] },
+    ];
+    const env = newRuntime();
+    await start(env, 'ses-1', { model: 'the-default', models });
+    const turnOn = async (text, seq) => {
+      env.runtime.submit([{ text, seq }]);
+      const { turn } = await env.script.next('prompt');
+      turn.ended({});
+    };
+    await turnOn('one', 1);
+
+    env.runtime.applySettings({ model: 'gpt-6-luna' });
+    assert.equal(env.runtime.resolvedModel, 'GPT-6-Luna');
+    env.runtime.submit([{ text: 'two', seq: 2 }]);
+    const gate = await env.script.next('applySettings');
+    assert.deepEqual(gate.args, [{ model: 'gpt-6-luna', effort: '' }]);
+    gate.resolve({ model: 'gpt-6-luna', effort: '' });
+    (await env.script.next('prompt')).turn.ended({});
+    assert.deepEqual(rows(env, 'agent.turn_started').map((row) => row.metadata.model), ['the-default', 'gpt-6-luna']);
+    await env.runtime.stop();
+  });
+
   it('fails the inputs waiting behind settings that cannot be applied, and tries again for the next', async () => {
     const env = newRuntime();
     await start(env);

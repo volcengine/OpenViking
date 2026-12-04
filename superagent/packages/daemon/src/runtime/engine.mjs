@@ -571,8 +571,12 @@ export class SessionRuntime {
     const turn = { prompt, steers: [], acknowledged: false, cancelling: false };
     this.turn = turn;
     this.phase = 'turn';
-    // The effort is what the CLI said it runs once the gate applied it.
-    this.telemetry.turnStarted(prompt, this.resolvedModel, this.sessionEffort);
+    // The model is the id that was asked for, as `/model` takes it and the gate
+    // gave it to the session, not the name the catalogue or the CLI has for it
+    // (TraeX lists `gpt-6-luna` as `GPT-6-Luna`); with none asked for, what the
+    // CLI runs by itself. The effort is what the CLI said it runs once the gate
+    // applied it.
+    this.telemetry.turnStarted(prompt, this.model || this.resolvedModel, this.sessionEffort);
     // A handle outlives its turn in the driver; a call on a dead one is ignored.
     this.driver.prompt(prompt.body, {
       acknowledged: () => { if (this.turn === turn) this._acknowledged(turn); },
