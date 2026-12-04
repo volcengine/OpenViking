@@ -182,10 +182,14 @@ describe('WorkerExecutor', () => {
 
   it('says whether a task\'s last session can go on into a new round, on every runtime: kept, deleted or too large', (t) => {
     const { dir, config, task } = setup(t);
-    const saved = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME, TRAE_HOME: process.env.TRAE_HOME, HOME: process.env.HOME };
+    const saved = {
+      CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME,
+      TRAE_HOME: process.env.TRAE_HOME, QODERCN_CONFIG_DIR: process.env.QODERCN_CONFIG_DIR, HOME: process.env.HOME,
+    };
     process.env.CLAUDE_CONFIG_DIR = path.join(dir, 'claude-home');
     process.env.CODEX_HOME = path.join(dir, 'codex-home');
     process.env.TRAE_HOME = path.join(dir, 'trae-home');
+    process.env.QODERCN_CONFIG_DIR = path.join(dir, 'qoder-home');
     process.env.HOME = path.join(dir, 'home');
     t.after(() => { for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
     const executor = new WorkerExecutor({ config });
@@ -193,6 +197,7 @@ describe('WorkerExecutor', () => {
     const files = {
       pi: path.join(config.dataDir, 'workers', 't1', `2026-11-18T10-00-00-000Z_${id}.jsonl`),
       claude: path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', '-srv-workspace-tasks-t1', `${id}.jsonl`),
+      qoder: path.join(process.env.QODERCN_CONFIG_DIR, 'projects', '-srv-workspace-tasks-t1', `${id}.jsonl`),
       codex: path.join(process.env.CODEX_HOME, 'sessions', '2026', '11', '18', `rollout-2026-11-18T10-00-00-${id}.jsonl`),
       traex: path.join(process.env.TRAE_HOME, 'cli', 'sessions', '2026', '11', '18', `rollout-2026-11-18T10-00-00-${id}.jsonl`),
       agy: path.join(process.env.HOME, '.gemini', 'antigravity-cli', 'brain', id, '.system_generated', 'logs', 'transcript_full.jsonl'),
@@ -206,6 +211,7 @@ describe('WorkerExecutor', () => {
       assert.equal(executor.sessionState(current, { maxBytes: 4 }), 'large', runtime);
     }
     assert.equal(executor.transcriptFile('agy', 't1', id), fs.realpathSync(files.agy), 'what a handover from agy names');
+    assert.equal(executor.transcriptFile('qoder', 't1', id), fs.realpathSync(files.qoder), 'what a handover from qoder names');
     assert.equal(executor.sessionState(task({ runtime: 'claude', native_session: null })), 'kept', 'no checkpoint: nothing to judge');
   });
 
@@ -218,6 +224,7 @@ describe('WorkerExecutor', () => {
     config.claudeBin = cli('claude', [{ type: 'result', subtype: 'error_during_execution', is_error: true, num_turns: 0 }], 'No conversation found with session ID: x', 0);
     config.codexBin = cli('codex', [], 'Error: thread/resume: thread/resume failed: no rollout found for thread id th_gone (code -32600)', 1);
     config.traexBin = cli('traex', [], 'Error: thread/resume: thread/resume failed: no rollout found for thread id th_gone (code -32600)', 1);
+    config.qoderBin = cli('qoderclicn', [], 'Error resuming session: Invalid session identifier "gone".', 1);
     const executor = new WorkerExecutor({ config });
     const claude = await executor.start({ task: task({ runtime: 'claude', native_session: 'gone', turns: 2 }), prompt: 'p', authority: 'x' }).done;
     const codex = await executor.start({ task: task({ runtime: 'codex', native_session: 'th_gone', turns: 2 }), prompt: 'p', authority: 'x' }).done;
@@ -225,6 +232,8 @@ describe('WorkerExecutor', () => {
     assert.equal(codex.sessionLost, true);
     const traex = await executor.start({ task: task({ runtime: 'traex', native_session: 'th_gone', turns: 2 }), prompt: 'p', authority: 'x' }).done;
     assert.equal(traex.sessionLost, true);
+    const qoder = await executor.start({ task: task({ runtime: 'qoder', native_session: 'gone', turns: 2 }), prompt: 'p', authority: 'x' }).done;
+    assert.equal(qoder.sessionLost, true);
     const fresh = await executor.start({ task: task({ runtime: 'codex', native_session: null, turns: 0 }), prompt: 'p', authority: 'x' }).done;
     assert.equal(fresh.sessionLost, undefined, 'only a turn that resumed a session lost it');
   });
@@ -415,6 +424,46 @@ describe('WorkerExecutor', () => {
     assert.equal(call.argv.at(-1), 'replayed original');
   });
 
+  it('runs Qoder with --print, resuming its own session after the first turn, isolated to this turn\'s tools', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.qoderBin = fakeCli(dir, 'qoderclicn', [
+      { type: 'system', subtype: 'init', session_id: task().session_id, mcp_servers: [{ name: 'personal_agent', status: 'connected' }], plugins: [] },
+      { type: 'assistant', message: { content: [{ type: 'text', text: 'thinking aloud' }] } },
+      { type: 'result', subtype: 'success', result: '结果是 A', is_error: false,
+        usage: { input_tokens: 7, cache_read_input_tokens: 3, output_tokens: 1 } },
+    ]);
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'qoder', model: 'auto', effort: null }) });
+    assert.ok(executor.supports('qoder'));
+    const first = await executor.start({ task: task({ runtime: 'qoder', turns: 0 }), prompt: 'one', authority: 'tok' }).done;
+    assert.deepEqual(first, {
+      text: '结果是 A', usage: { inputTokens: 7, cachedInputTokens: 3, outputTokens: 1 },
+      error: null, nativeSession: task().session_id, transient: false,
+    });
+    // A fork never applies: the CLI resumes only a session of the current
+    // working directory, and another task's session is not there.
+    await executor.start({ task: task({ runtime: 'qoder', turns: 0 }), prompt: 'fresh', authority: 'tok',
+      fork: { taskId: 't3', runtime: 'qoder', sessionId: 'parent' } }).done;
+    await executor.start({ task: task({ runtime: 'qoder', native_session: task().session_id, turns: 1 }), prompt: 'two', authority: 'tok' }).done;
+    const [one, fresh, two] = calls(dir, 'qoderclicn');
+    const arg = (call, flag) => call.argv[call.argv.indexOf(flag) + 1];
+    assert.deepEqual(one.argv.slice(0, 3), ['--print', '--output-format', 'stream-json']);
+    assert.ok(one.argv.includes('--dangerously-skip-permissions'));
+    assert.equal(arg(one, '--disallowed-tools'), 'AskUserQuestion');
+    assert.equal(arg(one, '--setting-sources'), '', 'the SDK\'s empty settingSources: no owner plugin, skill or MCP server');
+    assert.ok(one.argv.includes('--strict-mcp-config'), 'only the server this turn configures');
+    assert.equal(arg(one, '--session-id'), task().session_id);
+    assert.equal(arg(one, '--model'), 'auto');
+    const mcp = JSON.parse(fs.readFileSync(arg(one, '--mcp-config'), 'utf8'));
+    assert.deepEqual(mcp.mcpServers.personal_agent.args.slice(-2), ['--authority', 'tok']);
+    assert.match(fs.readFileSync(arg(one, '--append-system-prompt-file'), 'utf8'), /^## Worker\n\nYou are a worker for Vika\./);
+    assert.equal(one.cwd, task().workdir);
+    assert.equal(one.authority, 'tok');
+    assert.equal(arg(fresh, '--session-id'), task().session_id);
+    assert.ok(!fresh.argv.includes('--resume'), 'no fork of a session another task\'s directory keeps');
+    assert.equal(arg(two, '--resume'), task().session_id);
+    assert.ok(!two.argv.includes('--session-id'), 'the session keeps the id its first turn was given');
+  });
+
   it('runs agy in print mode from a config home of its own, resuming the conversation it named on the first turn', async (t) => {
     const { dir, config, task } = setup(t);
     const gemini = agyHome(t, dir);
@@ -505,8 +554,8 @@ describe('WorkerExecutor', () => {
   it('runs only on the runtimes it knows, and a stopped turn ends as stopped', async (t) => {
     const { dir, config, task } = setup(t);
     const executor = new WorkerExecutor({ config });
-    assert.deepEqual(['pi', 'codex', 'claude', 'agy', 'durable', 'opencode', 'volc'].map((id) => executor.supports(id)),
-      [true, true, true, true, false, false, false]);
+    assert.deepEqual(['pi', 'codex', 'claude', 'agy', 'qoder', 'durable', 'opencode', 'volc'].map((id) => executor.supports(id)),
+      [true, true, true, true, true, false, false, false]);
     assert.throws(() => executor.start({ task: task({ runtime: 'durable' }), prompt: 'p', authority: 'x' }), /workers do not run on durable/);
     const slow = installNodeCommand(dir, 'slow-pi', { commonjs: true, body: '#!/usr/bin/env node\nsetTimeout(() => {}, 60_000);\n' });
     config.piBin = slow;

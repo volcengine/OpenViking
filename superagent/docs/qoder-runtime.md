@@ -65,6 +65,32 @@ compatibility.
   the instance store, so a restart resumes the same Qoder session when nothing
   that shapes the policy changed.
 
+## Workers
+
+With the workers scheduler, a task on `qoder` runs one
+`qoderclicn --print --output-format stream-json` turn per task turn,
+resuming the task's own session with `--resume`. A worker needs only the CLI,
+not the SDK; the daemon resolves it the same way (`QODER_BIN`,
+`QODERCLI_PATH`, then `qoderclicn`/`qodercli` on `PATH`).
+
+- The launch repeats the SDK session's isolation on the CLI:
+  `--setting-sources ""` loads no user or project settings, so neither the
+  owner's OpenViking plugin nor an MCP server of theirs joins the turn;
+  `--strict-mcp-config` with `--mcp-config` leaves only the turn's
+  `personal_agent`; and the worker policy arrives as an
+  `--append-system-prompt-file`. Permissions are bypassed
+  (`--dangerously-skip-permissions`) and `AskUserQuestion` is disallowed: no
+  terminal can answer it.
+- The CLI keeps the session as
+  `<QODERCN_CONFIG_DIR or ~/.qoder-cn>/projects/<working directory>/<id>.jsonl`
+  (`QODER_CONFIG_DIR` / `~/.qoder` for Global), which is what a round resumes
+  and what a handover to another runtime reads (Claude Code's JSONL format).
+- `--resume` searches only the current working directory's project, so a task
+  that follows one on Qoder cannot continue the parent's session: it starts
+  from the summary in its brief, as an Antigravity one does.
+- New task inputs reach a running Qoder worker when it calls `task_check`, or
+  on its next turn; the CLI gets no task-input hook.
+
 ## Configuration
 
 | Variable | Meaning |
@@ -99,10 +125,11 @@ Logs: `ov-superagent logs <instance>`; the adapter logs `qoder_version_probe_fai
 
 ## Tests
 
-Unit tests drive the adapter against a fake SDK:
+Unit tests drive the adapter against a fake SDK, and the worker (a fake CLI):
 
 ```bash
 node --test packages/daemon/test/qoder.test.mjs
+node --test packages/daemon/test/worker-executor.test.mjs
 node --test packages/daemon/test/runtime-availability.test.mjs
 ```
 

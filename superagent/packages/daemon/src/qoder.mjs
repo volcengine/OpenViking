@@ -35,6 +35,13 @@ const RECONNECT_BASE_MS = 1_000;
 const RECONNECT_CAP_MS = 30_000;
 const TOOL_TIMEOUT_MS = 1_800_000;
 
+// The environment the Qoder CLI runs in, for the daemon it starts and for a
+// worker turn: the owner's variables that are not the instance's, the bundled
+// CLIs on PATH, and this turn's Core tools.
+export function sanitizeQoderEnv(environment, profile = '', actions = null, config = {}) {
+  return sanitizeAgentChildEnv(environment, { profile, actions, cliBins: agentCliCommands(config).map(({ bin }) => bin) });
+}
+
 // The SDK consumes the prompt as an async iterable and stops at its end, so
 // the channel never ends until the Query is closed: a batch pushed later is
 // simply the next item `streamInput` is waiting for.
@@ -208,11 +215,10 @@ export class QoderAgent {
     this.authMode = auth.mode;
     const cli = qoderCliBin(this.config, process.env);
     const env = {
-      ...sanitizeAgentChildEnv(process.env, {
-        profile: this.config.connectors?.includes('lark') ? this.config.profile : '',
-        actions: agentToolEnv(this.config, this.authorityToken),
-        cliBins: agentCliCommands(this.config).map(({ bin }) => bin),
-      }),
+      ...sanitizeQoderEnv(process.env,
+        this.config.connectors?.includes('lark') ? this.config.profile : '',
+        agentToolEnv(this.config, this.authorityToken),
+        this.config),
       ...qoderLaunchEnv(this.config, process.env),
     };
     if (cli) {

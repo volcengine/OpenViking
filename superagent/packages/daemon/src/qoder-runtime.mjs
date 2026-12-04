@@ -55,6 +55,14 @@ export function qoderDefaultConfigDir(config = {}, env = process.env) {
   return path.join(home, qoderSite(config) === 'global' ? '.qoder' : '.qoder-cn');
 }
 
+// The CLI's config home: the instance's, the environment's, or the site's
+// default. Workers read their session files from its projects/ folder.
+export function qoderConfigHome(config = {}, env = process.env) {
+  return String(config.qoderConfigDir ?? '').trim()
+    || env[qoderConfigDirEnv(config)]
+    || qoderDefaultConfigDir(config, env);
+}
+
 export function parseQoderVersion(output) {
   const match = /(\d+)\.(\d+)\.(\d+)/.exec(String(output ?? ''));
   if (!match) return null;
@@ -202,11 +210,8 @@ export function qoderAuthOptions(sdk, config = {}, env = process.env) {
 
 export function qoderAuthConfigured(config = {}, env = process.env) {
   if (qoderToken(config, env)) return true;
-  const directory = String(config.qoderConfigDir ?? '').trim()
-    || env[qoderConfigDirEnv(config)]
-    || qoderDefaultConfigDir(config, env);
   try {
-    return fs.existsSync(path.join(directory, '.auth'));
+    return fs.existsSync(path.join(qoderConfigHome(config, env), '.auth'));
   } catch {
     return false;
   }
