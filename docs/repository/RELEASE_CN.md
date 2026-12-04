@@ -194,7 +194,7 @@ workflow 会先解析 channel 和 version，再打包 `examples/openclaw-plugin`
 
 **Plugin npm Release**（`plugin-npm-release.yml`）在相关改动合入 `main` 时或手动运行时发布 `@openviking/dsh-memory-plugin` 和 `@openviking/opencode-plugin`，跳过已发布的版本。
 
-有影响 Magpie 用户的改动时，在 `examples/magpie-memory-plugin/package.json` 设置发布版本并合入。在 `main` 上手动运行 **Plugin npm Release** 并填入一致的 `magpie_version`，例如 `gh workflow run plugin-npm-release.yml --ref main -f magpie_version=X.Y.Z`。workflow 从选中的 commit 发布 `@openviking/magpie-plugin`，跳过已发布的版本。共享库改动仍会跑 Magpie 测试，可以等到要发版时再升版本。
+有影响 Magpie 用户的改动时，在 `examples/magpie-memory-plugin/package.json` 设置发布版本并合入。在 `main` 上手动运行 **Plugin npm Release** 并填入一致的 `magpie_version`，例如 `gh workflow run plugin-npm-release.yml --ref main -f magpie_version=X.Y.Z`。workflow 从选中的 commit 发布 `@openviking/magpie-plugin`，跳过已发布的版本。待发布的版本必须高于 npm 当前的 `latest`。共享库改动仍会跑 Magpie 测试，可以等到要发版时再升版本。
 
 ## VikingBot 发布说明
 

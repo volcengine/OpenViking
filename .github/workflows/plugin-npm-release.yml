@@ -108,6 +108,21 @@ jobs:
         if: steps.package.outputs.published == 'false'
         run: npm pack --dry-run
 
+      - name: Require Magpie to advance the latest tag
+        if: matrix.package == '@openviking/magpie-plugin' && steps.package.outputs.published == 'false'
+        env:
+          PACKAGE_VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          if ! latest=$(npm view "@openviking/magpie-plugin@latest" version --prefer-online --registry=https://registry.npmjs.org) || [ -z "$latest" ]; then
+            echo "::error::Could not read the current Magpie latest version from npm."
+            exit 1
+          fi
+          if ! npm exec --yes --package=semver@7.8.5 --registry=https://registry.npmjs.org -- \
+            semver --include-prerelease --range ">$latest" "$PACKAGE_VERSION" >/dev/null; then
+            echo "::error::Magpie $PACKAGE_VERSION must be newer than npm latest ($latest)."
+            exit 1
+          fi
+
       - name: Publish package
         if: steps.package.outputs.published == 'false'
         env:
