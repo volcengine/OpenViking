@@ -258,6 +258,7 @@ export class PersonalAgentDaemon {
         meetingEnabled: this.connectorIds.includes('lark'),
         ovClient,
         timers: this.timers,
+        hasTurnInput: (seq) => this.agentRuntime?.hasTurnInput(seq) === true,
         onTimersChanged: () => this.timerConnector?.wake(),
         // A stored or removed preference shows from the person's next line.
         onPreferencesChanged: () => this.harness?.recall?.forgetPreferences(),

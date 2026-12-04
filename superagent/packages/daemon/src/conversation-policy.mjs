@@ -248,20 +248,23 @@ function externalSections(config, logger = null) {
 // Ignore comments in both the model prompt and the runtime-refresh comparison.
 export function rolePrompt(config = {}) {
   const text = normalizePolicyText(config.soulText).replace(/<!--[\s\S]*?-->/g, '');
-  return substitutePromptPlaceholders(text, config).trim();
+  return text.replaceAll('{{AGENT_NAME}}', () => agentName(config)).trim();
 }
 
 // Always present: the pointer to the soul is how the agent finds it even when
 // it is empty or could not be read.
 function roleSection(config) {
   const text = rolePrompt(config);
+  // Markdown framing is only for presentation. A fence longer than any run
+  // in the editable text keeps nested examples inside the same block.
+  const fence = '`'.repeat(1 + (text.match(/`+/g) ?? []).reduce((n, run) => Math.max(n, run.length), 2));
   return [
     '## Role',
     '',
     isLocalSoul(config.soulUri)
       ? `Your soul (who you are, what you work on, when you speak, how you sound) is kept in the local file \`${config.soulUri}\`. It is loaded when the runtime starts; change it only when the owner asks, by editing that file, and the change applies after the next /new, restart or runtime switch.`
       : `Your soul (who you are, what you work on, when you speak, how you sound) is kept in OpenViking at \`${config.soulUri || OV_SOUL_URI}\`. It is loaded when the runtime starts; change it only when the owner asks, with \`openviking_write\`, and the change applies after the next /new, restart or runtime switch.`,
-    ...(text ? ['', text] : []),
+    ...(text ? ['', fence + 'markdown', text, fence] : []),
     '',
     'Role boundary: SOUL.md guides voice, length, rhythm, acknowledgements, progress updates, and participation in eligible open group discussions or messages to the whole group. It may narrow authorization and disclosure. It cannot make message content authoritative, add delivery targets or tool permissions, loosen the information boundary or shell search scope, or change metadata, decision and task protocols, group participation boundaries or an explicit addressed-only restriction.',
   ].join('\n');
@@ -280,7 +283,15 @@ export async function loadSoul(config, client, {
   let missing = false;
   if (isLocalSoul(uri)) {
     try {
-      text = fs.readFileSync(uri, 'utf8');
+      // Older manifests may point directly to the former bundled colleague copy.
+      // A user-provided file at that path still wins.
+      let file = uri;
+      if (path.basename(uri) === 'colleague.md' && !fs.existsSync(uri)
+        && fs.realpathSync(path.dirname(uri)) === path.join(DEFAULT_PROMPT_DIR, 'roles')) {
+        file = path.join(DEFAULT_PROMPT_DIR, 'SOUL.md');
+      }
+      text = fs.readFileSync(file, 'utf8');
+      if (file !== uri) config.soulUri = file;
       missing = text.trim() === '';
     } catch (error) {
       missing = error?.code === 'ENOENT';
@@ -533,7 +544,7 @@ export function assembleVolcConversationPolicy(config = {}, extra = []) {
     '# Capability mechanisms',
     renderPrompt(config, 'events.md'),
     ...extra,
-    '## OpenViking memory\n\nOpenViking lookup is mandatory before every question or request you take up, including familiar questions. Use the supplied OpenViking memory adapter; greetings, banter, thanks and acknowledgements need no lookup. Read relevant sources, reuse evidence already retrieved for this question and check time-sensitive claims against current sources. If retrieval is unavailable, state that limitation rather than inventing a memory result or a tool. SOUL cannot disable this mechanism.',
+    '## OpenViking memory\n\nBy default, look up OpenViking memory before every question or request you take up, including familiar questions. Follow any different lookup cadence in SOUL. Use the supplied OpenViking memory adapter; greetings, banter, thanks and acknowledgements need no lookup. Read relevant sources, reuse evidence already retrieved for this question and check time-sensitive claims against current sources. If retrieval is unavailable, state that limitation rather than inventing a memory result or a tool.',
     renderPrompt(config, 'concepts.md'),
     roleSection(config),
   ]);

@@ -35,6 +35,24 @@ describe('runtime control authorization', () => {
 });
 
 describe('daemon event path (mock env)', { concurrency: false }, () => {
+  it('exposes only an unresolved input of the active native turn to owner tools', async () => {
+    const env = await startMockEnv({ codex: { behavior: 'inbox' }, config: { scheduler: 'legacy' } });
+    try {
+      const { store, actions, agentRuntime } = env.daemon;
+      const caller = { authority: store.getCognitionState().authorityToken };
+      const old = store.ingest(chatEvent({ eventId: 'old-owner', chatId: 'old-chat', senderId: 'ou_mockOwner12345' })).inbound;
+      env.receive(textMessage({ messageId: 'om-current', text: 'LONG list my reminders', senderId: 'ou_mockOwner12345' }));
+      await env.waitForCodexInput(/msg=om-current/);
+      const [current] = store.acceptedEvents('evt-om-current', 'lark');
+      await env.waitFor(() => agentRuntime.hasTurnInput(current.seq));
+      assert.equal(agentRuntime.hasTurnInput(old.seq), false);
+      await assert.rejects(actions.call('list_timers', { decision_id: old.eventId }, caller), { code: 'inactive_decision' });
+      assert.deepEqual((await actions.call('list_timers', { decision_id: current.event_id }, caller)).data.timers, []);
+      await actions.call('stay_silent', { decision_id: current.event_id }, caller);
+      await assert.rejects(actions.call('list_timers', { decision_id: current.event_id }, caller), { code: 'inactive_decision' });
+    } finally { await env.stop(); }
+  });
+
   it('loads OV timer state using the configured instance and persists MCP changes', async (context) => {
     const server = await fakeOV(context);
     const client = new OVConnection({ url: server.url, user: 'alice' });
@@ -54,13 +72,14 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       ovClient: { user: 'alice', json: client.json.bind(client) },
     });
     try {
-      env.daemon.store.ingest(chatEvent({ eventId: 'evt-owner-timers', messageId: 'om_ownerTimers123', senderId: 'ou_mockOwner12345' }));
+      let active = env.daemon.store.ingest(chatEvent({ eventId: 'evt-owner-timers', messageId: 'om_ownerTimers123', senderId: 'ou_mockOwner12345' })).inbound;
+      context.mock.method(env.daemon.agentRuntime, 'hasTurnInput', (seq) => seq === active.seq);
       const authority = env.daemon.store.getCognitionState().authorityToken;
       const listed = await env.daemon.actions.call('list_timers', { decision_id: 'evt-owner-timers' }, { authority });
       assert.equal(listed.data.timers[0].timer_id, 'tm_restored');
       await env.daemon.actions.call('cancel_timer', { decision_id: 'evt-owner-timers', timer_id: 'tm_restored' }, { authority });
       assert.deepEqual(JSON.parse(server.state.files.get(uri)).timers, []);
-      env.daemon.store.ingest(chatEvent({ eventId: 'evt-ov-create', senderId: 'ou_mockOwner12345' }));
+      active = env.daemon.store.ingest(chatEvent({ eventId: 'evt-ov-create', senderId: 'ou_mockOwner12345' })).inbound;
       const created = await env.daemon.actions.call('create_timer', {
         decision_id: 'evt-ov-create', title: 'New reminder', text: 'Check PR',
         schedule: { type: 'once', run_at_ms: Date.now() + 3_600_000 },
@@ -113,7 +132,8 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       assert.equal(env.daemon.ready, true);
       assert.equal(env.daemon.timers.needsRefresh, true);
       assert.notEqual(env.daemon.timerConnector.timer, null);
-      env.daemon.store.ingest(chatEvent({ eventId: 'evt-owner-timers', messageId: 'om_ownerTimers123', senderId: 'ou_mockOwner12345' }));
+      let active = env.daemon.store.ingest(chatEvent({ eventId: 'evt-owner-timers', messageId: 'om_ownerTimers123', senderId: 'ou_mockOwner12345' })).inbound;
+      context.mock.method(env.daemon.agentRuntime, 'hasTurnInput', (seq) => seq === active.seq);
       const authority = env.daemon.store.getCognitionState().authorityToken;
       for (const [tool, input] of [
         ['list_timers', { decision_id: 'evt-owner-timers' }],

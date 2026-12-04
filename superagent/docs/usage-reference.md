@@ -495,6 +495,6 @@ Subscriptions use raw events, not compact mode. Rich-text post images become ima
 The editable SOUL has two parts: **Identity and purpose**, then **Default behavior**.
 Change the first to define the agent's role and responsibilities; use the second
 for reply, progress, event and completed-work presentation. The headings are
-examples, not required configuration keys. Memory retrieval remains an internal
-OpenViking mechanism. Timer creation/listing/cancellation and raw OV writes require
-an authenticated owner request; a SOUL edit cannot authorize another person.
+examples, not required configuration keys. Lookup defaults to checking memory for each substantive request; SOUL may change that cadence.
+General timer management and raw OV writes need a live undecided owner input.
+A pending reminder may manage its own follow-up and write its occurrence record.

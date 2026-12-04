@@ -25,6 +25,26 @@ async function setup(context) {
 }
 
 describe('OV timer storage', () => {
+  it('persists exactly one deferred task and keeps the current receipt on self-cancel', async (t) => {
+    const { repository, client } = await setup(t);
+    await repository.create(input);
+    const connector = new TimerConnector({ repository, now: () => nowMs, autoStart: false, submitEvent: async () => {} });
+    await connector.fireDueOnce();
+    const occurrence = input.timerId + ':' + nowMs;
+    const followUp = { ...input, timerId: 'tm_next', createdFromSource: 'timer', createdFromEventId: 'timer:' + occurrence };
+    const [first, second] = await Promise.all([repository.defer(occurrence, followUp), repository.defer(occurrence, followUp)]);
+    assert.equal(first.duplicate, false);
+    assert.equal(second.duplicate, true);
+    await repository.cancel(followUp.timerId);
+    const restored = await new OVTimerRepository(client, 'primary').load();
+    assert.equal((await restored.defer(occurrence, followUp)).duplicate, true);
+    assert.equal(restored.get(followUp.timerId), null);
+    assert.equal(await restored.cancel(input.timerId, occurrence), true);
+    assert.equal(restored.getOccurrenceCheck(occurrence).status, 'pending');
+    await restored.markOccurrenceCompleted(occurrence);
+    await assert.rejects(restored.defer(occurrence, followUp), /no longer pending/);
+  });
+
   it('uses the key identity and keeps shared users separated by instance', async (context) => {
     const { state, url } = await fakeOV(context, { apiKeys: { 'asd-key': 'owner.asd', 'manbo-key': 'owner.manbo' } });
     const asd = new OVConnection({ url, api_key: 'asd-key', user: 'owner' });
@@ -219,11 +239,12 @@ describe('OV timer storage', () => {
     const store = new Store(':memory:', logger);
     context.after(() => store.close());
     store.initializeCognition('codex', 'token');
-    store.ingest(chatEvent({ eventId: 'evt-create' }));
+    const { inbound } = store.ingest(chatEvent({ eventId: 'evt-create' }));
     const connector = new TimerConnector({ repository, autoStart: false, submitEvent: async () => {} });
     context.after(() => connector.stop());
     const service = new ActionService({
       config: { channel: 'lark' }, store, logger, timers: repository,
+      hasTurnInput: (seq) => seq === inbound.seq,
       connectors: fakeConnectors({ owners: { lark: { id: 'ou-user', target: { user_id: 'ou-user' } } } }), onTimersChanged: () => connector.wake(),
     });
     const result = await service.call('create_timer', {
@@ -267,13 +288,14 @@ describe('OV timer storage', () => {
     const store = new Store(':memory:', logger);
     context.after(() => store.close());
     store.initializeCognition('codex', 'token');
-    store.ingest(chatEvent({ eventId: 'evt-create' }));
+    const { inbound } = store.ingest(chatEvent({ eventId: 'evt-create' }));
     const connector = new TimerConnector({ repository, autoStart: false, submitEvent: async () => {} });
     context.after(() => connector.stop());
     connector.wake();
     assert.equal(connector.timer, null);
     const service = new ActionService({
       config: { channel: 'lark' }, store, logger, timers: repository,
+      hasTurnInput: (seq) => seq === inbound.seq,
       connectors: fakeConnectors({ owners: { lark: { id: 'ou-user', target: { user_id: 'ou-user' } } } }), onTimersChanged: () => connector.wake(),
     });
     const json = client.json.bind(client);
@@ -385,7 +407,7 @@ describe('OV timer storage', () => {
     const store = new Store(':memory:', logger);
     context.after(() => store.close());
     store.initializeCognition('codex', 'token');
-    store.ingest(chatEvent({ eventId: 'evt-create' }));
+    const { inbound } = store.ingest(chatEvent({ eventId: 'evt-create' }));
     const submitted = [];
     const connector = new TimerConnector({
       repository, now: () => nowMs, autoStart: false,
@@ -394,6 +416,7 @@ describe('OV timer storage', () => {
     context.after(() => connector.stop());
     const service = new ActionService({
       config: { channel: 'lark' }, store, logger, timers: repository, clock: () => nowMs,
+      hasTurnInput: (seq) => seq === inbound.seq,
       connectors: fakeConnectors({ owners: { lark: { id: 'ou-user', target: { user_id: 'ou-user' } } } }), onTimersChanged: () => connector.wake(),
     });
     const json = client.json.bind(client);

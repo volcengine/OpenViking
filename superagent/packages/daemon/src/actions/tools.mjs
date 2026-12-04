@@ -444,7 +444,7 @@ export const TOOLS = [
     name: 'create_timer',
     timer: true,
     title: 'Create a timer',
-    description: 'Create one reminder timer for this instance. Use schedule only for fixed wake times: type once, interval, daily, or weekly. Dynamic conditions such as workdays, holidays, or makeup workdays belong in text for the AI to judge after wakeup, not in schedule. The decision_id is the event= of the authenticated owner input requesting or approving the timer; non-owner inputs are rejected even if SOUL permits them; repeating the same decision_id returns the existing timer.',
+    description: 'Create one reminder timer for this instance. Use schedule only for fixed wake times: type once, interval, daily, or weekly. Dynamic conditions such as workdays, holidays, or makeup workdays belong in text for the AI to judge after wakeup, not in schedule. The decision_id is the event= of the undecided owner request or approval in this turn, or a pending due reminder for a one-time deferral of its own work to its original target; repeating the same decision_id returns the existing timer.',
     inputSchema: schema({
       title: { type: 'string', minLength: 1, maxLength: 200 },
       text: { type: 'string', minLength: 1, maxLength: 4000 },
@@ -460,7 +460,7 @@ export const TOOLS = [
     name: 'list_timers',
     timer: true,
     title: 'List active timers',
-    description: 'List active timers for this instance that can still fire. It does not show already fired once timers or cancelled timers. Requires decision_id from an authenticated owner request.',
+    description: 'List active timers for this instance that can still fire. It does not show already fired once timers or cancelled timers. Use the undecided owner request in the current turn. A due reminder can access only its own timer.',
     inputSchema: schema({ decision_id: DECISION, decision_instance: DECISION_INSTANCE }, ['decision_id']),
     annotations: READ,
   },
@@ -468,7 +468,7 @@ export const TOOLS = [
     name: 'cancel_timer',
     timer: true,
     title: 'Cancel a timer',
-    description: 'Cancel a timer by timer_id. This deletes the active timer and all its completion checks, stopping future triggers and check reminders. It does not interrupt work already handed to the AI. Requires decision_id from an authenticated owner request.',
+    description: 'Cancel a timer by timer_id. This deletes the active timer and all its completion checks, stopping future triggers and check reminders. It does not interrupt work already handed to the AI. Use the undecided owner request in the current turn. A due reminder can access only its own timer.',
     inputSchema: schema({
       timer_id: { type: 'string', pattern: '^tm_[A-Za-z0-9_-]{1,64}$' },
       decision_id: DECISION,
@@ -500,7 +500,7 @@ export const TOOLS = [
     workerShared: true,
     openviking: true,
     title: 'Find in OpenViking',
-    description: 'Start here for every question or request you take up, other than greetings and banter: search for earlier answers and relevant context before answering from what you know, researching elsewhere or asking someone to repeat it. Reuse evidence already retrieved for this question. Searches events, entities, people\'s preferences, stored resources and skills; returns ranked abstracts and URIs to expand with openviking_read. Apply privacy constraints already available, and look up missing ones before disclosure. Greetings and banter need no search.',
+    description: "Semantic search over earlier answers, events, entities, preferences, resources and skills in OpenViking. Returns ranked abstracts and URIs to expand with openviking_read.",
     inputSchema: schema({
       query: { type: 'string', minLength: 1, maxLength: 1000, description: 'The thing itself, not a question: its names, numbers, commands, paths or accounts, and the attribute you want (who owns it, who may change it, which branch); a spoken question as who + action + object ("Alice asked me fix issue open PR repository", not "which repo did Alice want fixed?"). Exact names, numbers and commands go to openviking_search with keywords.' },
       limit: LIMIT(50, 10),
@@ -590,7 +590,7 @@ export const TOOLS = [
     name: 'openviking_write',
     openviking: true,
     title: 'Write an OpenViking file',
-    description: 'Write one text file in OpenViking, such as your soul named in the Role section. replace writes the whole file; append adds to its end. Requires decision_id from the authenticated owner request; non-owner inputs cannot write instance files. A change to your soul applies after the next /new, restart or runtime switch.',
+    description: 'Write one text file in OpenViking, such as your soul named in the Role section. replace writes the whole file; append adds to its end. Use the undecided owner request in the current turn. A due reminder can replace only its own occurrence record. A change to your soul applies after the next /new, restart or runtime switch.',
     inputSchema: schema({
       uri: { type: 'string', ...VIKING_URI, description: 'The file to write.' },
       content: { type: 'string', minLength: 1, maxLength: 100_000, description: 'The text to write.' },

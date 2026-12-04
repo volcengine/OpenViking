@@ -743,6 +743,8 @@ export class ClaudeAgent {
     }
   }
 
+  hasTurnInput(seq) { return this.turnActive && this.activeItems.some((item) => item.seq === seq); }
+
   _activeSeqs() {
     return [...new Set(
       this.activeItems.map((item) => item.seq).filter((seq) => seq != null),

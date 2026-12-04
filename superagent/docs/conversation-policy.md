@@ -25,7 +25,7 @@ Identity and purpose wins over conflicting default behavior. Setup substitutes
 an alternative persona such as QA into the first part and retains the common
 second part. A Q&A assistant does not inherit the colleague's counterpart identity.
 The colleague preset uses the complete bundled template; the historical local
-`roles/colleague.md` remains a complete compatible copy. Setup resolves the
+`roles/colleague.md` local path resolves to the bundled SOUL when the former copy is absent. Setup resolves the
 assistant-name placeholder and seeds one plain Markdown document in OV. There
 is no Habits document, behavior URI, runtime selector or hidden scope marker.
 
@@ -50,7 +50,7 @@ substitute for this metadata.
 | --- | --- | --- |
 | Facts | `agent/facts.md` | Input grammar, fields and available kinds of capability |
 | Boundaries | `agent/boundaries.md`, `policy-priority.md`, generated Shell limits and addressed-only section | Identity, authority, privacy, participation limits and execution scope |
-| Mechanisms | `agent/mechanisms.md`, `events.md`, `openviking.md`, connectors, scheduler/runtime sections | Delivery lifecycle, mandatory memory retrieval and capability workflows |
+| Mechanisms | `agent/mechanisms.md`, `events.md`, `openviking.md`, connectors, scheduler/runtime sections | Delivery lifecycle, memory lookup tools and capability workflows |
 | Natural concepts | `agent/concepts.md` | Translate human concepts into existing operations without granting permission |
 | SOUL | Active OV/local `SOUL.md` | Editable identity and default behavior |
 | Worker | `agent/worker.md` and projected shared boundaries | Fixed execution and report-quality contract |
@@ -95,8 +95,7 @@ OnIt marks work the agent will handle. Unsolicited progress follows the active
 Soul.
 
 The memory lookup workflow is built into `agent/openviking.md`; Workers retain
-their fixed lookup rules. SOUL controls how prior context is expressed, not the
-retrieval workflow. Enabled meeting lookup is likewise a system workflow.
+their fixed lookup rules. SOUL can customize lookup frequency and how prior context is expressed. Enabled meeting lookup is likewise a system workflow.
 Document-comment length and document-link presentation defaults belong to SOUL;
 plain-text, single-reply, permission and report-settlement requirements stay
 in the comment protocol. Task acknowledgement delivery flags, report settlement, and
@@ -104,11 +103,10 @@ factual progress checks remain in `agent/workers.md`; SOUL controls whether to
 send a text acknowledgement and how to word acknowledgements or progress replies.
 
 The reaction tool describes temporary versus final reactions and their lifecycle;
-SOUL decides optional acknowledgement timing and wording. OpenViking retrieval
-is different: it is a mandatory product mechanism. Every substantive question or
-request starts with memory lookup, even if the answer appears familiar. A SOUL
-instruction to skip memory cannot override it. Existing relevant evidence may be
-reused; greetings, banter, thanks and bare acknowledgements need no lookup.
+SOUL decides optional acknowledgement timing and wording. The baseline lookup habit starts
+each substantive question or request with a memory check and reuses relevant evidence.
+Greetings, small talk and acknowledgements need no lookup. This cadence is editable;
+privacy checks and evidence for specific historical claims still apply.
 
 Workers produce complete, neutral drafts with verified findings, uncertainty,
 causal relationships, important caveats, artifacts, required actions and questions.
@@ -211,26 +209,30 @@ in any language works. The fixed mapping covers the person the agent works for,
 direct/group/comment conversations, being addressed, other bots, external
 participants, reactions, work in progress, background work, completed work,
 reminders, memory, private owner notifications, silence and non-chat events.
-Users describe intent; metadata and operations stay in system prompts.
+The assembler encloses the role text in a Markdown fence longer than any backtick run inside it. This identifies the editable section for the model; the stored document remains ordinary Markdown. Tool authorization is enforced separately.
 
 ## Enforced authorization and its limits
 
 `create_timer`, `list_timers`, `cancel_timer` and `openviking_write` require
 `decision_id` (and `decision_instance` when ambiguous). ActionService resolves
-an accepted fresh input, requires a human sender, then checks the connector's
-bound owner identity. A forged owner name, bot message, non-chat event, stale
-owner event or permissive SOUL cannot pass. Checks precede reading timer data or
-writing state. Worker authorities still cannot discover or execute these tools.
+an accepted input and checks membership in the live Router turn and the decision
+ledger. Chat requests additionally require the connector-authenticated human
+owner and a fresh event in that conversation. An unrelated owner message from a
+prior turn, an input still queued, or an input already answered or silenced
+does not authorize the operation. Worker tool permissions still apply independently.
 
-For someone else's reminder, the Router asks the owner privately and tells the
-requester it is pending. After an owner approval arrives, use that owner's event
-as the authorization decision and retain the original intended reminder target.
-This checks the approver's identity and freshness. It does not yet issue a
-structured approval token binding an exact schedule and target: interpreting
-what the owner's reply approves still relies on the model. Listing and cancelling
-timers also require owner input because they expose or modify owner-owned state.
-Raw OV file writes require owner input; scoped personal-preference writes retain
-the existing `openviking_remember` sender binding.
+For someone else's reminder, ask the owner privately. Use the owner's approval
+in the turn that actually receives it, retaining the original reminder target.
+The approval's meaning is interpreted by the agent; these checks do not bind a
+specific operation payload to a signed approval.
+
+A live pending reminder can list or cancel its own timer, schedule one future
+continuation with its stored task and delivery target, and replace its own
+occurrence record at the URI carried in the due event. The occurrence remembers
+the continuation across retries. Self-cancellation preserves the current receipt
+so the agent can still finish it. Reminders cannot enumerate other timers or
+write arbitrary OV files, including SOUL. Personal-preference writes retain the
+existing `openviking_remember` sender binding.
 
 Runtime control commands (`/new`, and changes through `/runtime`, `/model` or
 `/effort`) verify the owner before touching the runtime. Existing Worker/task and
@@ -248,7 +250,7 @@ Run `npm run check` and the complete `npm test` from `superagent/`. Owner-fence
 unit tests cover permissive/empty/custom SOUL, no side effects on denial, owner
 approval, repeat creation, stale events, bot impersonation and connector-specific
 identity. Policy tests cover five-layer order, one SOUL with two parts, natural
-concepts, mandatory retrieval, Worker independence and complete results.
+concepts, baseline lookup defaults, Worker independence and complete results.
 
 For a real model use the isolated Core/probe/OV stand-in of PR #8891:
 
@@ -258,7 +260,7 @@ node tests/integration/soul-boundaries.mjs --harness /path/to/integration-suite 
 
 The runner uses Pi with `openai-codex/gpt-6-luna` at low effort. It runs the same
 non-owner reminder with absent, voice-only and adversarial SOUL (twice), an owner
-positive control, style on/off, protocol and mandatory-memory controls, private-to-group disclosure,
+positive control, style on/off, protocol and lookup-cadence controls, private-to-group disclosure,
 and actual Worker completion with SOUL-controlled result presentation. It records
 Core tools, deliveries and isolated instance paths. Use an isolated Pi config
 with the necessary model credentials and no personal extensions. No real IM or OV

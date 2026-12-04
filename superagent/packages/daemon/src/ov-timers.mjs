@@ -120,24 +120,37 @@ export class OVTimerRepository {
     });
   }
 
-  create({ timerId = `tm_${randomUUID().replaceAll('-', '').slice(0, 24)}`, createdAtMs = Date.now(), ...input }) {
+  create(input) {
+    return this.mutate((state) => this.insertTimer(state, input));
+  }
+
+  insertTimer(state, { timerId = `tm_${randomUUID().replaceAll('-', '').slice(0, 24)}`, createdAtMs = Date.now(), ...input }) {
+    const existing = state.timers.find((timer) =>
+      timer.createdFromSource === input.createdFromSource && timer.createdFromEventId === input.createdFromEventId);
+    if (existing) return existing;
+    if (state.timers.some((timer) => timer.timerId === timerId)) throw new Error('Timer id already exists');
+    const timer = { ...input, timerId, createdAtMs, lastRunAtMs: null, runCount: 0 };
+    state.timers.push(timer);
+    return timer;
+  }
+
+  defer(occurrenceId, input) {
     return this.mutate((state) => {
-      const existing = state.timers.find((timer) =>
-        timer.createdFromSource === input.createdFromSource && timer.createdFromEventId === input.createdFromEventId);
-      if (existing) return existing;
-      if (state.timers.some((timer) => timer.timerId === timerId)) throw new Error('Timer id already exists');
-      const timer = { ...input, timerId, createdAtMs, lastRunAtMs: null, runCount: 0 };
-      state.timers.push(timer);
-      return timer;
+      const check = state.timer_occurrence_checks.find((item) => item.occurrenceId === occurrenceId);
+      if (!check || check.status === 'completed') throw new Error('The reminder occurrence is no longer pending.');
+      const previous = check.event.data.timer.deferred_timer;
+      const timer = previous ?? this.insertTimer(state, input);
+      check.event.data.timer.deferred_timer = timer;
+      return { timer, duplicate: Boolean(previous) };
     });
   }
 
-  cancel(timerId) {
+  cancel(timerId, keepOccurrence = null) {
     return this.mutate((state) => {
       const count = state.timers.length;
       const checks = state.timer_occurrence_checks.length;
       state.timers = state.timers.filter((timer) => timer.timerId !== timerId);
-      state.timer_occurrence_checks = state.timer_occurrence_checks.filter((check) => !check.occurrenceId.startsWith(`${timerId}:`));
+      state.timer_occurrence_checks = state.timer_occurrence_checks.filter((check) => check.occurrenceId === keepOccurrence || !check.occurrenceId.startsWith(`${timerId}:`));
       return state.timers.length < count || state.timer_occurrence_checks.length < checks;
     });
   }

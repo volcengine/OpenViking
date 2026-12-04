@@ -46,7 +46,9 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   const connectors = given ?? fakeConnectors({ ids, run, owners });
   const logs = [];
   const record = (level) => (message, fields = {}) => logs.push({ level, message, ...fields });
+  let currentInput;
   const service = new ActionService({
+    hasTurnInput: (seq) => seq === currentInput,
     config: { workspace, tempDir: path.join(directory, 'tmp'), maxReplyChars: 1_000, channel, profile,
       larkMessageAccess, serverFence, ...(privacyConsent !== undefined ? { privacyConsent } : {}), ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
       ...(scheduler !== undefined ? { scheduler } : {}) },
@@ -55,7 +57,11 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   });
   t.after(() => { store.close(); fs.rmSync(directory, { recursive: true, force: true }); });
   const call = (tool, input, authority = TOKEN) => service.call(tool, input, { authority });
-  const inbound = (fields) => store.ingest(chatEvent({ chatType: 'group', ...fields })).inbound;
+  const inbound = (fields) => {
+    const row = store.ingest(chatEvent({ chatType: 'group', ...fields })).inbound;
+    currentInput = row.seq;
+    return row;
+  };
   return { directory, workspace, store, connectors, service, call, inbound, logs };
 }
 

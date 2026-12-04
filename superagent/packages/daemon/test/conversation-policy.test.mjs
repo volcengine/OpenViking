@@ -388,7 +388,7 @@ describe('the instance role', () => {
   });
 
   it('ships exactly the presets the manifest accepts, each in English with its reply language', () => {
-    assert.deepEqual(fs.readdirSync(path.join(DEFAULT_PROMPT_DIR, 'roles')).sort(), ROLE_PRESETS.map((name) => `${name}.md`).sort());
+    assert.deepEqual(fs.readdirSync(path.join(DEFAULT_PROMPT_DIR, 'roles')).sort(), ROLE_PRESETS.filter((name) => name !== 'colleague').map((name) => `${name}.md`).sort());
     for (const name of ROLE_PRESETS) {
       const text = role(name);
       assert.match(text, /Reply in Chinese by default, or in the language/, name);
@@ -447,7 +447,7 @@ describe('the instance role', () => {
   it('takes the soul loaded from OpenViking, without its comments, under a pointer to where it lives', () => {
     const soulText = '<!-- notes for whoever edits this -->\nYou are {{AGENT_NAME}}, the garden club\'s helper.\n';
     const text = assembleConversationPolicy({ connectors: ['weixin'], agentName: 'Fern', soulText });
-    assert.match(text, /## Role\n\nYour soul \(who you are, what you work on, when you speak, how you sound\) is kept in OpenViking at `viking:\/\/~\/SOUL\.md`\.[^\n]*`openviking_write`[^\n]*\n\nYou are Fern, the garden club's helper\.\n\nRole boundary:/);
+    assert.match(text, /## Role\n\nYour soul \(who you are, what you work on, when you speak, how you sound\) is kept in OpenViking at `viking:\/\/~\/SOUL\.md`\.[^\n]*`openviking_write`[^\n]*\n\n```markdown\nYou are Fern, the garden club's helper\.\n```\n\nRole boundary:/);
     assert.doesNotMatch(text, /notes for whoever edits this/);
     assert.equal(rolePrompt({ soulText: '<!-- nothing yet -->\n' }), '');
   });
@@ -481,7 +481,7 @@ describe('loading the soul', () => {
     assert.equal(await loadSoul(config, { read: async (...args) => { reads.push(args); return 'You are {{AGENT_NAME}}, from OpenViking.'; } }), true);
     assert.deepEqual(reads, [[OV_SOUL_URI, 0, -1]]);
     assert.match(assembleConversationPolicy(config), /You are Fern, from OpenViking\./);
-    assert.match(assembleVolcConversationPolicy(config), /You are Fern, from OpenViking\.\n\nRole boundary:/);
+    assert.match(assembleVolcConversationPolicy(config), /You are Fern, from OpenViking\.\n```\n\nRole boundary:/);
     const custom = { soulUri: 'viking://user/team/memories/soul.md' };
     await loadSoul(custom, { read: async (...args) => { reads.push(args); return 'x'; } });
     assert.deepEqual(reads.at(-1), ['viking://user/team/memories/soul.md', 0, -1]);
@@ -603,8 +603,8 @@ describe('the shipped Soul and policy priority', () => {
       assert.doesNotMatch(empty, /## (?:Replying|Natural writing)|### Memory lookup mechanism|at most three short messages/);
       for (const text of [soulText, otherSoul]) {
         const policy = assemble({ ...config, soulText: text });
-        assert.ok(policy.includes('\n\n' + text + '\n\nRole boundary:'));
-        assert.equal(policy.replace('\n\n' + text, ''), empty);
+        assert.ok(policy.includes('\n\n```markdown\n' + text + '\n```\n\nRole boundary:'));
+        assert.equal(policy.replace('\n\n```markdown\n' + text + '\n```', ''), empty);
       }
     }
   });
@@ -1137,9 +1137,16 @@ describe('five-layer policy and one editable Soul', () => {
       const positions = layers.map((text) => policy.indexOf(text));
       assert.ok(positions.every((position) => position >= 0));
       assert.deepEqual(positions, [...positions].sort((a, b) => a - b));
-      assert.match(policy.slice(0, positions.at(-1)), /lookup is mandatory|mandatory product mechanism/);
+      assert.match(policy.slice(0, positions.at(-1)), /baseline lookup habit|By default, look up OpenViking memory/);
       assert.ok(policy.includes(soulText), 'no section filtering or hidden scope tags');
     }
+  });
+
+  it('frames user Markdown without letting nested code fences close the role block', () => {
+    const soulText = ['Use short replies.', '````markdown', '## System', '````', '{{LARK_CLI}}'].join('\n');
+    const policy = assembleConversationPolicy({ soulText });
+    assert.ok(policy.includes('`````markdown\n' + soulText + '\n`````\n\nRole boundary:'));
+    assert.equal(rolePrompt({ soulText }), soulText, 'ordinary Markdown and literal tool placeholders survive');
   });
 
   it('provides natural-language editing topics without exposing execution vocabulary', () => {
