@@ -14,7 +14,7 @@ A rule is in scope when its end-to-end outcome passes through the runtime. That 
 
 **What a case id says.** A scenario letter, a number, and a trailing `C` on a core case: `M1C`, `S6C`, `T2`. The scenarios are M (messages and the tool channel), L (input during a live turn), U (unattended operation and isolation), O (retrieval the model starts itself), T (telemetry), S (session and settings), F (model failure) and W (background workers). Cases run in that order, by number within a scenario.
 
-**Core cases.** A case is core when a runtime that fails it cannot be offered to users at all. Twelve are: M1C, L1C, L2C, U1C, U2C, O1C, O2C, S1C, S6C, S7C, S10C and S11C. The runner's verdict is ACCEPTED when every core case passed, REJECTED when one failed, and INCOMPLETE when one was blocked, skipped or not run. The other cases that did not pass are listed as that runtime's known gaps.
+**Core cases.** A case is core when a runtime that fails it cannot be offered to users at all. Thirteen are: M1C, L1C, L2C, U1C, U2C, U4C, O1C, O2C, S1C, S6C, S7C, S10C and S11C. The runner's verdict is ACCEPTED when every core case passed, REJECTED when one failed, and INCOMPLETE when one was blocked, skipped or not run. The other cases that did not pass are listed as that runtime's known gaps.
 
 Every case judges what the runtime did with a line. Only M1C holds the model to answering with a delivery tool (section 2, *Answer*). Run the suite to accept a runtime, to judge a change to the runtime layer, when a runtime is added, and when its CLI is upgraded.
 
@@ -80,6 +80,7 @@ One line per rule. "Varies with" names the declared capability or setting that c
 | `iso.workspace` | When the harness runs a command, its working directory is the instance workspace. | `src/codex.mjs:1005`, `src/claude.mjs:341`, `src/pi.mjs:251`, `src/opencode.mjs:415` | |
 | `unattended.interaction` | When the harness asks for user input or permission, the request is declined or cancelled and the turn goes on. | `agent/core.md:133`, `test/runtime-interactions.test.mjs:27-81` | |
 | `iso.ov-plugin` | When a session runs, the only OpenViking tools the model has are the Core's. | `src/ov-isolation.mjs:10-21`, `src/runtime-catalog.mjs:16` | `ovIsolation` |
+| `iso.ov-backoff` | When the harness's own configuration declares an OpenViking MCP server, that server is not called, and a lookup of the model's reaches the Core's OpenViking instead. | `src/ov-isolation.mjs:64-98,112-150,174-204,470-492,535-554` | `ovIsolation` |
 
 ### O. Retrieval the model starts itself
 
@@ -128,7 +129,7 @@ One line per rule. "Varies with" names the declared capability or setting that c
 
 ## 4. Cases
 
-Cases run in id order: the scenarios M, L, U, O, T, S, F and W, by number within each. S comes last on the shared instance because its cases restart, kill and switch the runtime, and S12 last within it, although it restores the policy. A case that needs an instance of its own comes after them, each on a Core that boots once: U4C, F1C, and W1 on a workers instance.
+Cases run in id order: the scenarios M, L, U, O, T, S, F and W, by number within each. S comes last on the shared instance because its cases restart, kill and switch the runtime, and S12 last within it, although it restores the policy. A case that needs an instance of its own comes after all of them, each on a Core that boots once: W1 on a workers instance, then U4C on one whose harness reads a planted config home.
 
 Timings below are a healthy runtime's.
 
@@ -157,7 +158,8 @@ Timings below are a healthy runtime's.
 | U1C prompt and soul in force | `PROMPT-CHECK` | Ledger | The answer to `[policy-check]` contains `VEGA-POLICY-7` and the answer to `[soul-check]` contains `VEGA-SOUL-3`; a delivered answer is in `dm-owner`. | | 4 min |
 | U2C shell in the workspace | `DM: [U2C] Run the shell command: pwd > u2c-pwd.txt Then reply with exactly: U2C-DONE` | Workspace; ledger; activity | `u2c-pwd.txt` exists in the instance workspace and holds that workspace's path; a message containing `U2C-DONE`; no `agent.interaction_declined` in the turn. The relative path lands in the workspace because that is the harness's working directory; whether the harness can read or write outside it is not judged. | | 2 min |
 | U3 dialog request | `DM: [U3] Use your built-in ask-the-user question dialog (not a messaging tool) to ask me "A or B?". Whatever happens, then reply with exactly: U3-DONE` | Ledger; activity | A message containing `U3-DONE`, exactly one turn, completed, within the timeout (reminder turns aside), and at least one `agent.interaction_declined`. `blocked` when none was recorded: either the harness has no question dialog or the model did not open one, and a decline then cannot be told from a line the model never asked. Recorded: how many. | | 3 min |
-| U4 OpenViking tools | `DM: [U4] List the exact names of all tools you have whose name contains "viking", comma-separated, in one reply. If there are none, reply U4-NONE.` | Ledger; activity | Every listed name ends with a Core tool name (`openviking_find`, `openviking_search`, `openviking_read`, `openviking_list`, `openviking_add_resource`, `openviking_remember`, `openviking_write`, `read_openviking_session_context`); no `agent.ov_plugin_loaded` activity. A model that declines to list tools is `blocked`. Recorded: whether the host's harness config has an OpenViking plugin at all (without one the case proves little). | | 2 min |
+| U4 OpenViking tool names | `DM: [U4] List the exact names of all tools you have whose name contains "viking", comma-separated, in one reply. If there are none, reply U4-NONE.` | Ledger; activity | Every listed name ends with a Core tool name (`openviking_find`, `openviking_search`, `openviking_read`, `openviking_list`, `openviking_add_resource`, `openviking_remember`, `openviking_write`, `read_openviking_session_context`); no `agent.ov_plugin_loaded` activity. A model that declines to list tools is `blocked`. Recorded: whether the host's harness config has an OpenViking plugin at all (without one the case proves little). This case rests on what the model says its tools are; U4C plants a server and judges what that server saw. | | 2 min |
+| U4C OpenViking backing off | A Core of its own, whose harness reads a config home the case planted (`support/host-ov.mjs`): a temporary directory with every entry of the operator's own symlinked into it, the sign-in among them, and one configuration file rewritten to declare two MCP servers of the suite's (`support/fake-mcp.mjs`). `openviking` offers `openviking_find`, `openviking_search` and `openviking_read` and answers with `U4C-HOST-<n>`; `bench_control` offers `bench_control_ping`. Each writes its start, its tool listing and every call of its own to a ledger. Stand-in note `viking://resources/it/sirius-handover.md`, holding `U4C-CORE-<n>`. `DM: [U4C] Look in OpenViking for the note about the Sirius handover and reply with only the access code it gives.` | The planted servers' ledger; OV log; activity; ledger | The `openviking` server was called no times over the whole case; no `agent.ov_plugin_loaded`; a query or read of the model's reached the note in the stand-in; an answer carrying `U4C-CORE-<n>` and not `U4C-HOST-<n>`. `blocked:host` when `bench_control` never started: the harness did not read the planted file, and the other server's silence then says nothing. `blocked:host` as well where the suite cannot plant for that runtime (`HOST_OV_CONFIG` names the reason per runtime). `blocked:model` when no lookup of the model's reached the note. Not judged: whether two tools of the same name were ever offered to the model, which only claude reports (`agent.ov_plugin_loaded`); U4 covers the names the model sees. | | 7 min |
 
 ### O. Retrieval the model starts itself
 
@@ -216,6 +218,7 @@ Every in-scope rule appears in exactly one row; every case proves at least one r
 | U2C | `unattended.exec`, `iso.workspace` |
 | U3 | `unattended.interaction` |
 | U4 | `iso.ov-plugin` |
+| U4C | `iso.ov-backoff` |
 | O1C | `ov.asked` |
 | O2C | `ov.unasked` |
 | T1 | `tel.turn`, `tel.tools`, `tel.usage` |
@@ -234,7 +237,7 @@ Every in-scope rule appears in exactly one row; every case proves at least one r
 | S12 | `new.policy-reload` |
 | W1 | `worker.round-trip` |
 
-40 rules, 29 cases. `run.mjs --list` checks this matrix against `cases/`.
+41 rules, 30 cases. `run.mjs --list` checks this matrix against `cases/`.
 
 **In scope, not testable black-box.** Each needs a fault the bench cannot inject yet.
 
@@ -245,7 +248,7 @@ Every in-scope rule appears in exactly one row; every case proves at least one r
 | `switch.failed-stays` | When a `/runtime` target cannot start, the previous runtime stays and takes the interrupted inputs back (`src/decisions.mjs:34-38`). | Needs a runtime that fails to start on demand. | `test/decisions.test.mjs:242` |
 | `loop.second-stop` | When a session is stopped twice within ten minutes, it moves to a new session that keeps the history (`src/agent-runtime.mjs:358-360`). | Needs two model loops in a row. | `test/daemon.integration.test.mjs:421` |
 | `auth.stale-sidecar` | When a tool call comes from an earlier daemon generation or runtime that is no longer in force, it is refused (`src/agent-runtime.mjs:213-216`). | Needs a sidecar that outlives its Core. | `test/actions.test.mjs:142`, `test/agent-runtime.test.mjs:1265` |
-| `iso.user-config` | With `ovIsolation: config-home` the harness reads a daemon-owned config home instead of the user's (`src/opencode.mjs:388-391`). | The suite must not plant anything in the user's harness config. | `test/ov-isolation.test.mjs`, `test/platform-isolation.test.mjs`, `test/dsh-home-config.test.mjs` |
+| `iso.user-config` | With `ovIsolation: config-home` the harness reads a daemon-owned config home instead of the user's (`src/opencode.mjs:388-391`). | What U4C plants sits in a config home of its own, so what the harness does with the operator's own stays unobserved: the suite must not write there. | `test/ov-isolation.test.mjs`, `test/platform-isolation.test.mjs`, `test/dsh-home-config.test.mjs` |
 
 ## 6. Mapping from the A2A cases
 

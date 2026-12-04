@@ -221,7 +221,7 @@ const { getRuntimeDefinition, RUNTIME_IDS } = await import(daemonSrc('runtime-ca
 const WORKER_RUNTIMES = await import(daemonSrc('worker-executor.mjs')).then((module) => module.WORKER_RUNTIMES ?? [], () => []);
 const cases = await loadCases();
 if (args.list) {
-  console.log(table([['CASE', 'LAYER', 'CORE', 'SCHEDULER', 'TITLE', 'RULES'], ...cases.map((item) => [item.id, layerOf(item), isCore(item) ? 'core' : '', item.scheduler ?? 'legacy', item.title, (item.rules ?? []).join(', ')])]));
+  console.log(table([['CASE', 'LAYER', 'CORE', 'INSTANCE', 'TITLE', 'RULES'], ...cases.map((item) => [item.id, layerOf(item), isCore(item) ? 'core' : '', `${item.scheduler ?? 'legacy'}${item.instance ? ', its own' : ''}`, item.title, (item.rules ?? []).join(', ')])]));
   failOnCatalog(catalogProblems(cases));
   console.log('\nThe catalogues and the cases agree.');
   process.exit(0);
@@ -273,10 +273,15 @@ for (const item of selected) {
 // or whose harness reads a planted config home). Such a case gets a group to
 // itself, and whatever it set up is taken down with that Core.
 const groups = [];
-for (const item of runnable) {
+for (const item of runnable.filter((item) => !item.instance)) {
   const scheduler = item.scheduler ?? 'legacy';
-  if (!item.instance && groups.at(-1)?.scheduler === scheduler && !groups.at(-1).own) groups.at(-1).cases.push(item);
-  else groups.push({ scheduler, own: item.instance ? item : null, cases: [item] });
+  if (groups.at(-1)?.scheduler === scheduler) groups.at(-1).cases.push(item);
+  else groups.push({ scheduler, own: null, cases: [item] });
+}
+// They come last, whatever their id: the cases that share an instance are
+// then taken by one Core each, as before.
+for (const item of runnable.filter((item) => item.instance)) {
+  groups.push({ scheduler: item.scheduler ?? 'legacy', own: item, cases: [item] });
 }
 
 let unavailable = null;   // the shared instance's reason, or the first instance's
