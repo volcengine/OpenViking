@@ -423,10 +423,15 @@ function ownDirectories(config) {
 // until its timeout. On Pi a command without a timeout of its own is stopped
 // after PI_SHELL_DEFAULT_S (pi-mcp-extension.mjs), so the model must know to
 // give longer work its own; a workers router is capped shorter (workers.md).
+function searchToolRule(config) {
+  return `- Search file contents with ${cliCommandCode(ripgrepCommand(config))} rather than \`grep -r\`: it skips ignored files, hidden files and binaries (\`-uu\` adds ignored and hidden files).`;
+}
+
 function shellSection(config, { runtime = null, worker = false } = {}) {
   const lines = [
     `- Search only where the answer can be: ${worker ? 'your directory first, then the' : 'the'} repository or directory the request is about. Never search a whole home directory, \`/\`, or OpenViking SuperAgent's own installation and data (${ownDirectories(config).map((dir) => cliCommandCode(dir)).join(', ')}). Broad searches there can expose credentials and unrelated conversation data, and may run for many minutes. When the request is about one of them, search only the subdirectory it concerns. This restriction applies whatever the Soul says.`,
   ];
+  lines.push(searchToolRule(config));
   if (runtime === 'pi' && (worker || config.scheduler !== 'workers')) {
     lines.push(`- A shell command without a \`timeout\` of its own is stopped after ${PI_SHELL_DEFAULT_S / 60} minutes, and none runs longer than ${PI_SHELL_MAX_S / 60}: give a build, test run or install that needs more its own \`timeout\` (in seconds).`);
   }
@@ -511,9 +516,13 @@ export function localLarkCliDeliveryPolicy(config = {}, runtimeName = 'Agent') {
 // Ark shares the Core's information and group boundaries without gaining
 // Core tools. Reuse the system text and express delivery through its runtime.
 function volcBoundariesSection(config) {
-  return renderPrompt(config, 'core.md').split(/(?=^## )/m)
+  const boundaries = renderPrompt(config, 'core.md').split(/(?=^## )/m)
     .filter((section) => /^## (?:Group participation boundaries|Information boundary)\n/.test(section))
-    .join('\n\n')
+    .join('\n\n');
+  const work = projectedSections(config, 'core.md', 'worker')
+    .filter(({ heading }) => heading === '## Work and permissions')
+    .map(({ heading, lines }) => [heading, markdownBlock(lines)].join('\n\n'));
+  return [boundaries, ...work].join('\n\n')
     .replaceAll('`reply_message`', 'reply')
     .replaceAll('`notify_owner`', 'a private owner notification');
 }
@@ -524,6 +533,7 @@ export function assembleVolcConversationPolicy(config = {}, extra = []) {
     volcBoundariesSection(config),
     renderPrompt(config, 'events.md'),
     ...extra,
+    ['## Shell tools', '', searchToolRule(config)].join('\n'),
     groupAddressedOnlySection(config),
     policyPrioritySection(config),
     roleSection(config),

@@ -20,9 +20,10 @@ The bundled `agent/SOUL.md` contains the default colleague persona and editable
 conversation preferences, presented as peer `##` topics. `## Replying` begins
 the common preferences; there are no extra conversation-habits or defaults
 wrappers. Setup uses it directly for the colleague preset; another preset
-replaces the persona while reusing those preferences. Authenticated owner identity,
-the authority of owner requests, and public-only disclosure in external
-conversations live in the system policy rather than in the editable SOUL. The historical
+replaces the persona while reusing those preferences. The templates describe intent in ordinary language, without tool
+names, routing metadata, task roles or delivery parameters. Authenticated identity,
+authorization and information boundaries live in the system policy rather than
+in the editable SOUL. The historical
 `roles/colleague.md` path remains readable for existing local `soulUri` settings;
 setup does not use that compatibility copy for the default seed. It resolves the selected
 assistant name, then writes plain Markdown to
@@ -76,12 +77,22 @@ Existing comment wrappers are treated as ordinary comments: their enclosed
 text is retained, and they no longer select which runtime receives a section.
 This changes prompt assembly without rewriting an existing SOUL in OpenViking.
 
-Worker policy projects shared system lines marked `<!-- worker -->`.
+Worker policy projects shared system lines marked `<!-- worker -->`. Ark reuses
+the shared authorization and factual-reporting lines too, without gaining Core tools.
 Channel draft rules marked `<!-- draft -->` carry channel limits and
 rendering requirements into the task brief. They keep Lark text compatible
 with its renderer and email drafts editable during approval.
 
 ## Acknowledgements and worker drafts
+
+System policy translates natural-language intent into operations: private owner
+notifications use the authenticated owner route, reminders use timer tools,
+working indicators use temporary reactions, and progress or acknowledgements use
+interim deliveries. These mappings do not require the optional behaviour: its
+timing and wording follow SOUL within the fixed channel protocol. Required
+clarifications still end dependent work until a new authenticated answer arrives.
+Search commands and their flags stay in system shell instructions.
+
 
 Creating or routing a task is already the decision on its inputs. When the
 instance Soul calls for an acknowledgement, send at most one. The bundled Soul
@@ -99,7 +110,8 @@ factual progress checks remain in `agent/workers.md`; SOUL controls whether to
 send a text acknowledgement and how to word acknowledgements or progress replies.
 
 The `react_to_message` and `openviking_find` tool descriptions retain their
-original working-indicator and memory-first instructions. These are explicit
+required working-indicator and memory-first instructions. Reaction-versus-text
+style remains in SOUL rather than in the reaction tool description. These are explicit
 exceptions to consolidation: removing those preferences from SOUL does not
 remove the same instructions from the tool descriptions.
 
@@ -160,6 +172,22 @@ directory. Tool-token enforcement covers Core tools; policy constrains use of
 other CLI/API routes.
 
 ## Explicit participation restrictions
+
+Group rules distinguish authenticated addressing, fixed participation guardrails,
+and presentation preferences. Addressing is resolved from metadata and the current
+conversation; private context elsewhere cannot identify a group message's target.
+The current guardrails still leave other people's exchanges alone, allow only
+material verified corrections as an exception, prohibit starting a task solely
+for unsolicited correction, and remain silent on unclear group inputs. These are
+retained product choices, not consequences of the transport format. Changing them
+requires reviewing the participation priority rules too.
+
+Correction wording, quoting style, brevity and permission-request wording belong
+to SOUL. The information boundary still decides whether disclosure is authorized,
+which recipient may receive it, and when owner permission is required. A rule
+written in ordinary language can still be a binding privacy or authorization rule;
+the absence of implementation vocabulary does not make it an editable preference.
+
 
 `agents[].groupAddressedOnly: true` appears before the Soul and limits group
 replies to messages addressed to the agent. When the setting is off, the Soul

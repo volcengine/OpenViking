@@ -146,7 +146,7 @@ export const TOOLS = [
     name: 'react_to_message',
     action: 'message.react',
     title: 'React to a message',
-    description: 'Add one emoji reaction as the bot. Prefer it over a short text reply when acknowledgement is useful but you have nothing new to add; normally it is the final delivery for that decision. Set temporary=true (OnIt) when you take on a request that needs real work first: it shows you are on it and is not a final delivery; the daemon removes it after your final delivery in the same chat/thread, or when your turn ends.',
+    description: 'Add one emoji reaction as the bot. A non-temporary reaction is a final delivery for that decision. Set temporary=true (OnIt) when you take on a request that needs real work first: it shows you are on it and is not a final delivery; the daemon removes it after your final delivery in the same chat/thread, or when your turn ends.',
     inputSchema: schema({
       source: SOURCE,
       message_id: { type: 'string', pattern: ID, description: 'Full message id to react to.' },
