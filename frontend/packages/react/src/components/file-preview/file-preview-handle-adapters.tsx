@@ -9,18 +9,22 @@ import { useCallback, useRef } from 'react';
 import type { MarkdownAdapterOptions } from '@ark-design/ui/file-viewer/adapters/markdown';
 
 import { createFilePreviewAdapterList } from './file-preview-adapters.js';
-import type { DirectoryLinkMode } from './file-preview-adapters.js';
+import type {
+  DirectoryLinkMode,
+  MarkdownImageClick,
+} from './file-preview-adapters.js';
 
 export interface FilePreviewAdapterOptions {
   /** 底座交出或收回命令式句柄时调用。 */
-  onHandleChange: (handle: ViewerHandle | null) => void;
+  onHandleChange: (_handle: ViewerHandle | null) => void;
   /** 命中的 Adapter 加载完成时，上报它支持的视图模式。 */
-  onViewModesChange: (modes: readonly ViewerViewModeOption[]) => void;
+  onViewModesChange: (_modes: readonly ViewerViewModeOption[]) => void;
   /** Markdown 正文链接的点击回调；目录策略可限定接管范围。 */
   onLinkClick?: MarkdownAdapterOptions['onLinkClick'];
+  onImageClick?: MarkdownImageClick;
   directoryLinks?: DirectoryLinkMode;
   sessionMessages?: boolean;
-  resolveImage?: (src: string) => Promise<string>;
+  resolveImage?: (_src: string) => Promise<string>;
 }
 
 /**
@@ -42,12 +46,14 @@ export function createFilePreviewAdapters({
   onHandleChange,
   onViewModesChange,
   onLinkClick,
+  onImageClick,
   resolveImage,
   directoryLinks,
   sessionMessages,
 }: FilePreviewAdapterOptions): FileViewerCoreProps['adapters'] {
   return createFilePreviewAdapterList({
     onLinkClick,
+    onImageClick,
     resolveImage,
     directoryLinks,
     sessionMessages,
@@ -60,7 +66,7 @@ export function createFilePreviewAdapters({
           const { Component } = await descriptor.load(loadContext);
           onViewModesChange(descriptor.supportedViewModes ?? []);
           function HandleCapture(props: {
-            registerHandle?: (handle: ViewerHandle | null) => void;
+            registerHandle?: (_handle: ViewerHandle | null) => void;
           }) {
             // `proxy` 必须完全稳定：底座把 `registerHandle` 当依赖，每次渲染
             // 换一个新函数会让它重新 setState，我们的回调再 setState，形成

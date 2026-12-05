@@ -91,6 +91,21 @@ const results = await client.search("部署文档", {
 它与 Python、Go HTTP Client 使用相同的身份请求头和响应信封。更多示例见
 [`sdk/typescript/README_CN.md`](https://github.com/volcengine/OpenViking/blob/main/sdk/typescript/README_CN.md)。
 
+#### 请求关联
+
+三个 SDK 都可以从共享基础 client 派生请求级视图：
+
+```text
+Python:     client.with_options(request_id=business_request_id)
+Go:         client.WithOptions(openviking.ClientOptions{RequestID: businessRequestID})
+TypeScript: client.withOptions({ requestId: businessRequestId })
+```
+
+通过该视图发出的调用会携带 `X-Request-ID`，且不会修改基础 client。视图与基础
+client 共享 transport 和连接池，因此应用可以在并发请求中使用不同 ID，而不需要为
+每个业务请求新建网络 client。Request ID 未传、为空串或纯空白时，不设置请求级
+覆盖，并保留基础 client 的 Header。
+
 Python HTTP 客户端从 `ovcli.conf` 读取连接信息，显式传入的构造参数覆盖对应配置。`ovcli.conf` 是 HTTP 客户端和 CLI 共享的配置文件，默认路径 `~/.openviking/ovcli.conf`，也可通过环境变量指定：
 
 ```bash
@@ -498,6 +513,9 @@ JSON 输出 - 错误：
 | POST | `/api/v1/pack/import` | 导入 `.ovpack` |
 | POST | `/api/v1/pack/backup` | 备份公开作用域 |
 | POST | `/api/v1/pack/restore` | 恢复备份包 |
+| GET | `/api/v1/pack/download/{task_id}` | 下载异步导出或备份生成的 `.ovpack` |
+| GET | `/api/v1/pack/download/{task_id}/manifest` | 下载多文件分片导出或备份的 `manifest.json` |
+| GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | 下载多文件分片导出或备份的单个分片 `.ovpack` |
 
 ### [后台任务](17-tasks.md)、[运行观测](18-observer.md)与 [Metrics](09-metrics.md)
 
@@ -552,7 +570,7 @@ JSON 输出 - 错误：
 | PATCH | `/api/v1/user-settings/add-locations` | 更新当前用户的添加位置（deprecated） |
 | DELETE | `/api/v1/user-settings/add-locations` | 清除当前用户的添加位置设置（deprecated） |
 | DELETE | `/api/v1/admin/accounts/{account_id}/users/{user_id}` | 移除用户 |
-| GET | `/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file` | 查询路径是否在账号内冻结列表中；必填 query `path` |
+| GET | `/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file` | 查询路径是否在目标 user 的冻结列表中；必填 query `path` |
 | PUT | `/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file` | 冻结或解冻 USER 文件 |
 | PUT | `/api/v1/admin/accounts/{account_id}/users/{user_id}/role` | 在 USER 与 ADMIN 之间变更用户角色 |
 | POST | `/api/v1/admin/accounts/{account_id}/users/{user_id}/key` | 重新生成用户 Key |
@@ -597,6 +615,7 @@ JSON 输出 - 错误：
 | GET | `/gateway/admin/upstreams` | 列出本账号的上游 |
 | PUT / DELETE | `/gateway/admin/upstreams/{identifier}` | 创建/替换或删除上游 |
 | POST | `/gateway/admin/upstreams/{identifier}/test` | 测试上游连接或模型 |
+| POST | `/gateway/admin/upstreams/{identifier}/models` | 使用已保存的上游设置拉取模型 ID |
 | POST | `/gateway/admin/upstreams/import-vlm` | 把 Server 的 VLM 配置导入为上游（仅嵌入部署） |
 | GET | `/gateway/admin/policies` | 列出本账号的上下文配置 |
 | PUT / DELETE | `/gateway/admin/policies/{identifier}` | 创建/替换或删除上下文配置 |

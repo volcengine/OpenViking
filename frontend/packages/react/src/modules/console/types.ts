@@ -1,6 +1,8 @@
-import type { TaskService } from '../../shared/task-tracking/types.js';
-export type ConsoleTaskService = TaskService;
-export type { TaskSnapshot as ConsoleTaskSnapshot } from '../../shared/task-tracking/types.js';
+import type {
+  ConsoleTaskService,
+  ConsoleTaskTrackingHandle,
+  ConsoleTrackedTaskReference,
+} from './task-tracking-types.js';
 import type { ErrorFallback } from '../../shared/error-boundary/types.js';
 import type { Locale } from '../../shared/locale.js';
 import type { HTMLAttributes, ReactNode, Ref, SetStateAction } from 'react';
@@ -12,6 +14,8 @@ import type {
 } from './chat/types.js';
 import type {
   CommandConsoleCommandDefinition,
+  CommandConsoleCommandGroup,
+  CommandConsoleRecordContent,
   CommandConsoleLabels,
   CommandConsoleQuickCommand,
   CommandConsoleRecord,
@@ -22,6 +26,24 @@ import type {
   VikingBotReference,
   VikingBotReferences,
 } from '../../components/viking-bot/index.js';
+import { type ConsoleTaskNoticeOptions } from './task-notice-types.js';
+export {
+  type ConsoleTaskNoticeAction,
+  type ConsoleTaskNoticeContent,
+  type ConsoleTaskNoticeContext,
+  type ConsoleTaskNoticeOptions,
+} from './task-notice-types.js';
+
+export type {
+  ConsoleTaskService,
+  ConsoleTaskTrackingHandle,
+  ConsoleTrackedTaskReference,
+} from './task-tracking-types.js';
+
+export type {
+  TaskSnapshot as ConsoleTaskSnapshot,
+  TrackedTask as ConsoleTrackedTask,
+} from '../../shared/task-tracking/types.js';
 
 export type ConsoleMode = 'conversation' | 'command';
 
@@ -38,11 +60,11 @@ export interface ConsoleBotActivation {
    * Confirm whether the current scope allows Bot use. The tab stays visible while
    * checking or on failure; false hides it, while true proceeds to runtime readiness.
    */
-  isEligible(signal: AbortSignal): Promise<boolean>;
+  isEligible: (signal: AbortSignal) => Promise<boolean>;
   /** Read runtime readiness after the library has allowed access. */
-  getStatus(signal: AbortSignal): Promise<ConsoleBotActivationStatus>;
+  getStatus: (signal: AbortSignal) => Promise<ConsoleBotActivationStatus>;
   /** Start the Bot after the user selects Enable. Console checks status again after it resolves. */
-  start(signal: AbortSignal): Promise<void>;
+  start: (signal: AbortSignal) => Promise<void>;
   /** Optional introduction media. Console renders an illustration by default. */
   media?: ReactNode;
 }
@@ -59,9 +81,13 @@ export interface ConsoleSlots {
   toolbar?: ReactNode;
   /** 替换 Bot 启用页的媒体、标题和说明，不含按钮；undefined 使用默认内容，null 隐藏介绍。Replaces activation media and copy, excluding actions; undefined uses the default, null hides the introduction. */
   activationIntro?: ReactNode;
+  /** Product-specific billing or prerequisite controls next to Enable. */
+  activationActions?: ReactNode;
   conversationContext?: ReactNode;
   commandHelp?: ReactNode;
 }
+
+export type { ConsoleExternalTaskNotice } from './task-tracking-types.js';
 
 export interface ConsoleLabels {
   /** Conversation welcome description. */
@@ -92,8 +118,20 @@ export type ConsoleChatOptions = Omit<
   'enabled' | 'sessionId' | 'initialMessages'
 > & {
   service?: VikingBotChatService & VikingBotSessionService;
+  /** Notify the host of a shortcut click while preserving the built-in draft filling. */
+  onQuickInputSelect?: VikingBotProps['onQuickInputSelect'];
   /** Gate chat on a host-managed Bot lifecycle. Keep the adapter stable for the current scope. */
   activation?: ConsoleBotActivation;
+  /** Disable the Enable action while a host prerequisite is incomplete. */
+  isActivationStartDisabled?: boolean;
+  /** Validate an Enable click without entering the activation state; return false to stop. */
+  onBeforeActivationStart?: () => boolean;
+  /** Report the ready-to-use session and composer state to the host. */
+  onSessionStateChange?: (state: {
+    id?: string;
+    isReady: boolean;
+    isBusy: boolean;
+  }) => void;
   hitl?: import('./hitl/types.js').ConsoleHitlOptions | false;
   /** Set false to hide the built-in session commit action. */
   memoryCommit?: false;
@@ -115,17 +153,29 @@ export interface ConsoleCommandProps {
 }
 
 export interface ConsoleCommandFiles {
-  pickFile(options: {
+  pickFile: (options: {
     name: string;
     accept?: string;
     signal?: AbortSignal;
-  }): Promise<File | undefined>;
-  download(blob: Blob, filename: string): void | Promise<void>;
+  }) => Promise<File | undefined>;
+  download: (blob: Blob, filename: string) => void | Promise<void>;
 }
 
 export interface ConsoleCommandOptions {
+  /** Commands implemented by the host for its own service. Built-in command names take precedence. */
+  hostCommands?: readonly (CommandConsoleCommandDefinition & {
+    execute: (
+      argumentsText: string,
+      signal?: AbortSignal,
+    ) => Promise<CommandConsoleRecordContent>;
+  })[];
+  hostCommandGroups?: readonly CommandConsoleCommandGroup[];
   /** Administrator commands require explicit opt-in and server-side authorization. */
   allowAdminCommands?: boolean;
+  /** Keep scoped command recall when starting a new terminal session. */
+  preserveHistoryOnNewSession?: boolean;
+  /** Limit the command palette and execution to commands available in the host. */
+  allowCommand?: (name: string) => boolean;
   /** The default uses the browser's file picker and downloads. */
   files?: ConsoleCommandFiles;
   /** Open the host's local upload page for add-resource without explicit flags. */
@@ -167,7 +217,7 @@ export interface ConsoleProps
   extends
     ConsoleOptions,
     Omit<HTMLAttributes<HTMLDivElement>, 'onSelect' | 'children'> {
-  /** 可选文案语言；继承上层，最终默认英文。Optional locale; inherits or defaults to en-US. */
+  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
   /**
    * 终端空态及有记录时输入框上方的快捷入口，按 name 从命令目录复用说明。
@@ -182,14 +232,37 @@ export interface ConsoleProps
    * an empty array hides the shortcuts and the built-in empty state.
    */
   quickCommands?: readonly CommandConsoleQuickCommand[];
+  /** Suppress notifications for tasks first registered by a CLI command. */
+  hideCommandTaskNotifications?: boolean;
   /** Native chat by default. Supply a stable service to adapt a non-native backend. */
   chatOptions?: ConsoleChatOptions;
   /** Host-owned conversation state/capabilities. Omit draft callbacks to use Console's local draft. */
   conversation?: Partial<VikingBotProps>;
   /** 命令模式的覆盖项；省略时命令模式使用 Console 的 `onOpenUri`。 */
   command?: ConsoleCommandProps;
+  /** 任务通知定制；省略时按任务状态使用默认标题、说明和按钮。 Per-task notice overrides; omit for defaults. */
+  taskNotices?: ConsoleTaskNoticeOptions;
+  /**
+   * 宿主自己发起的任务，Console 会把它们登记进通知调度并按状态轮询。
+   * 与命令、工具调用产生的任务共用同一套去重与生命周期。
+   *
+   * Tasks the host starts itself. Console registers them with the notice scheduler and
+   * polls them by status, sharing de-duplication and lifecycle with command and tool tasks.
+   */
+  trackedTasks?: readonly ConsoleTrackedTaskReference[];
   /** 上报导航意图，由宿主打开资源；对话和命令模式各自可用 `conversation.onOpenUri`、`command.onOpenUri` 覆盖。 */
   onOpenUri?: (uri: string) => void;
+  /**
+   * 拿到通知调度的操作句柄，用于宿主自己维护进度的任务（例如批量上传）：
+   * 登记后用 `update` 推送快照，用 `untrack` 移除。
+   *
+   * Receives the notice scheduler's handle for tasks whose progress the host owns, such as
+   * batch uploads: register with `track`, push snapshots with `update`, remove with
+   * `untrack`.
+   */
+  onTaskTrackingChange?: (
+    handle: ConsoleTaskTrackingHandle | undefined,
+  ) => void;
   slots?: ConsoleSlots;
   labels?: ConsoleLabels;
 }

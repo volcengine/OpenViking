@@ -211,7 +211,8 @@ function UpstreamEditorForm({ stored, usedBy }: UpstreamEditorFormProps) {
           name: saved.name,
         }),
       )
-      await invalidate('upstreams')
+      // Cost estimates are computed from the upstream's current prices.
+      await invalidate('upstreams', 'overview', 'logs')
       await navigate({ to: '/admin/gateway/upstreams' })
     },
     onError: (error) => toastGatewayError(t, error),
@@ -275,6 +276,7 @@ function UpstreamEditorForm({ stored, usedBy }: UpstreamEditorFormProps) {
             <UpstreamForm
               draft={draft}
               stored={stored}
+              dirty={dirty}
               onChange={change}
               onFill={fill}
               onBlur={visit}

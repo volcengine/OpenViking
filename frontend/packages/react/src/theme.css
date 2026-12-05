@@ -36,41 +36,42 @@
  * `var(--ov-ui-color-primary, privateFallback)` — the host's value wins when set,
  * the fallback applies otherwise.
  */
-.ov-toast-stack,
+.ov-empty,
+.ov-dialog-content,
 .ov-notification-stack,
-.ov-time-picker,
-.ov-date-picker,
-.ov-pagination,
-.ov-button,
-.ov-input,
-.ov-select,
-.ov-textarea,
-.ov-checkbox,
-.ov-switch,
-.ov-radio,
-.ov-form-field,
+.ov-task-notice-stack,
+.ov-viking-bot__popover-content,
 .ov-directory-tour,
+.ov-team-experience-guide__video-cover,
 .ov-wiki-dashboard,
+.ov-wiki-dashboard__severity-popover,
+.ov-wiki-dashboard__repair-summary,
 .ov-experience-dashboard,
 .ov-auth,
 .ov-agent-connect,
 .ov-console,
 .ov-console-skeleton,
-.ov-divider,
 .ov-file-browser-action-bar,
-.ov-drawer,
-.ov-modal,
 .ov-file-browser,
+.ov-file-browser-search,
+.ov-file-browser-search__menu,
+.ov-file-browser-search__scope-popover,
+.ov-file-browser-acl-menu,
+.ov-file-browser-acl-picker,
+.ov-file-browser-acl-tag-detail,
+.arco-modal-mask:has(+ .arco-modal-wrapper .ov-file-browser-search),
 .ov-file-preview,
+.ov-file-preview__menu-surface,
 .ov-error-boundary,
 .ov-file-tree,
+.ov-file-tree__info-popover,
 .ov-module-placeholder,
-.ov-popover,
 .ov-scope-switcher,
-.ov-tooltip,
+.ov-console__history-content,
 .ov-command-console,
 .ov-viking-bot,
 .ov-viking-bot__popover,
+.ov-viking-bot__history-action-menu,
 .ov-viking-bot__reference-picker--mention,
 .ov-viking-bot__interaction {
   --ov-ui-tour-shadow-default:
@@ -79,6 +80,8 @@
   /* 紧凑浮层（下拉菜单、时间范围选择）的投影：比卡片浮层更收，托起一块小面板。 */
   /* The shadow of a compact surface such as a dropdown or range picker. */
   --ov-ui-overlay-shadow-default: 0 8px 24px rgb(0 0 0 / 10%);
+  --ov-ui-notification-shadow-default:
+    0 15px 35px rgb(0 0 0 / 5%), 0 5px 15px rgb(0 0 0 / 5%);
   --ov-ui-card-hover-shadow-default:
     0 5px 15px rgb(0 0 0 / 5%), 0 15px 35px -2px rgb(0 0 0 / 5%);
 
@@ -123,6 +126,15 @@
   --ov-ui-border-1-default: #f0f2fa;
   --ov-ui-border-2-default: #e1e4f2;
   --ov-ui-border-3-default: #d7daea;
+  --ov-ui-dialog-outline-default: #eaedf1;
+  --ov-ui-search-input-border-default: #d0d0e1;
+  --ov-ui-secondary-label-default: #787c91;
+  --ov-ui-user-avatar-bg-default: #edeffc;
+  --ov-ui-group-avatar-bg-default: #d9f1ff;
+  --ov-ui-group-avatar-text-default: #088ab2;
+  --ov-ui-admin-badge-bg-default: #f0f5ff;
+  --ov-ui-current-user-badge-bg-default: #effbf8;
+  --ov-ui-current-user-badge-text-default: #0da39e;
 
   /* 底色：面板、次级面板、选中、悬停。 */
   --ov-ui-bg-1-default: #ffffff;
@@ -161,11 +173,16 @@
 
   /* 浮层。 */
   --ov-ui-overlay-default: rgb(0 0 0 / 40%);
+  --ov-ui-lightbox-control-background-default: rgb(0 0 0 / 36%);
+  --ov-ui-lightbox-control-hover-default: rgb(0 0 0 / 28%);
+  --ov-ui-lightbox-control-text-default: rgb(255 255 255 / 92%);
   --ov-ui-video-background-default: #000000;
   --ov-ui-video-control-text-default: #ffffff;
   --ov-ui-video-control-hover-default: #303136;
-  --ov-ui-tooltip-bg-default: #1f2329;
-  --ov-ui-tooltip-text-default: #ffffff;
+  --ov-ui-video-play-background-default: rgb(5 15 41 / 36%);
+  --ov-ui-video-play-background-hover-default: rgb(5 15 41 / 50%);
+  --ov-ui-video-play-border-default: rgb(255 255 255 / 12%);
+  --ov-ui-video-play-shadow-default: 0 2px 2.8px rgb(10 24 50 / 4%);
 
   /*
    * 库图标的五组身份色。设计稿规定亮暗主题用同一套，所以暗色块里不重复声明；
@@ -217,42 +234,41 @@
   /* @generated library-swatches:end */
 }
 
-html.dark .ov-toast-stack,
-html.dark .ov-notification-stack,
-html.dark .ov-time-picker,
-html.dark .ov-pagination,
-html.dark .ov-button,
-html.dark .ov-input,
-html.dark .ov-select,
-html.dark .ov-textarea,
 .dark .ov-directory-tour,
 html.dark .ov-wiki-dashboard,
+html.dark .ov-wiki-dashboard__severity-popover,
+html.dark .ov-wiki-dashboard__repair-summary,
 html.dark .ov-experience-dashboard,
 .dark .ov-auth,
 .dark .ov-agent-connect,
 .dark .ov-console,
 .dark .ov-console-skeleton,
-.dark .ov-divider,
 .dark .ov-file-browser-action-bar,
-.dark .ov-drawer,
-.dark .ov-modal,
-.dark .ov-checkbox,
-.dark .ov-switch,
-.dark .ov-radio,
-html.dark .ov-form-field,
-.dark .ov-date-picker,
-.dark .ov-date-picker__popup,
+.dark .ov-empty,
+.dark .ov-dialog-content,
+html.dark .ov-notification-stack,
+.dark .ov-task-notice-stack,
+.dark .ov-viking-bot__popover-content,
 .dark .ov-file-browser,
+.dark .ov-file-browser-search,
+.dark .ov-file-browser-search__menu,
+.dark .ov-file-browser-search__scope-popover,
+.dark .ov-file-browser-acl-menu,
+.dark .ov-file-browser-acl-picker,
+.dark .ov-file-browser-acl-tag-detail,
+.dark .arco-modal-mask:has(+ .arco-modal-wrapper .ov-file-browser-search),
 .dark .ov-file-preview,
+.dark .ov-file-preview__menu-surface,
 html.dark .ov-error-boundary,
 .dark .ov-file-tree,
+.dark .ov-file-tree__info-popover,
 .dark .ov-module-placeholder,
-.dark .ov-popover,
 .dark .ov-scope-switcher,
-.dark .ov-tooltip,
+.dark .ov-console__history-content,
 .dark .ov-command-console,
 .dark .ov-viking-bot,
 .dark .ov-viking-bot__popover,
+.dark .ov-viking-bot__history-action-menu,
 .dark .ov-viking-bot__reference-picker--mention,
 .dark .ov-viking-bot__interaction {
   --ov-ui-primary-default: #5f5fff;
@@ -284,6 +300,19 @@ html.dark .ov-error-boundary,
   --ov-ui-border-1-default: #23252a;
   --ov-ui-border-2-default: #2e3138;
   --ov-ui-border-3-default: #3a3d45;
+  --ov-ui-dialog-outline-default: var(--ov-ui-border-1-default);
+  --ov-ui-search-input-border-default: var(--ov-ui-border-3-default);
+  --ov-ui-secondary-label-default: var(--ov-ui-text-3-default);
+  --ov-ui-user-avatar-bg-default: var(--ov-ui-primary-light-default);
+  --ov-ui-group-avatar-bg-default: #163849;
+  --ov-ui-group-avatar-text-default: #7ed4f2;
+  --ov-ui-admin-badge-bg-default: var(--ov-ui-primary-light-default);
+  --ov-ui-current-user-badge-bg-default: color-mix(
+    in srgb,
+    var(--ov-ui-color-status-success, var(--ov-ui-status-success-default)) 9%,
+    transparent
+  );
+  --ov-ui-current-user-badge-text-default: var(--ov-ui-status-success-default);
 
   --ov-ui-bg-1-default: #131416;
   --ov-ui-bg-2-default: #18191c;
@@ -307,23 +336,12 @@ html.dark .ov-error-boundary,
   --ov-ui-file-preview-badge-bg-default: var(--ov-ui-warning-light-default);
   --ov-ui-file-preview-badge-text-default: var(--ov-ui-warning-default);
 
-  --ov-ui-tooltip-bg-default: #2a2d33;
   --ov-ui-overlay-default: rgb(0 0 0 / 64%);
-  --ov-ui-tooltip-text-default: #f0f1f3;
 }
 
 /* Control palette from theme-ve-o-aml-design@0.0.36 theme.css (MIT).
  * Scoped separately: existing application surfaces retain their own palette.
  * Public --ov-ui-color-* values always take precedence in component styles. */
-.ov-button,
-.ov-input,
-.ov-select,
-.ov-textarea,
-.ov-checkbox,
-.ov-switch,
-.ov-radio,
-.ov-form-field,
-.ov-form-field__error,
 .ov-file-browser-workflow,
 .ov-file-history,
 .ov-time-picker__popup,
@@ -347,15 +365,6 @@ html.dark .ov-error-boundary,
   --ov-ui-error-bg-default: #ffecec;
   --ov-ui-error-border-default: #ffa3a0;
 }
-html.dark .ov-button,
-html.dark .ov-input,
-html.dark .ov-select,
-html.dark .ov-textarea,
-html.dark .ov-checkbox,
-.dark .ov-switch,
-html.dark .ov-radio,
-html.dark .ov-form-field,
-html.dark .ov-form-field__error,
 html.dark .ov-file-browser-workflow,
 html.dark .ov-file-history,
 html.dark .ov-time-picker__popup,
@@ -391,8 +400,7 @@ html.dark .ov-compile-picker {
 html.dark .ov-file-browser-workflow,
 html.dark .ov-file-history,
 html.dark .ov-time-picker__popup,
-html.dark .ov-compile-picker,
-html.dark .ov-switch {
+html.dark .ov-compile-picker {
   --ov-ui-bg-3-default: rgb(250 251 252 / 4%);
   --ov-ui-border-1-default: #353535;
 }
@@ -412,64 +420,49 @@ html.dark .ov-file-history {
   --ov-ui-file-history-legend-default: var(--ov-ui-bg-3-default);
 }
 
-.ov-switch {
-  --ov-ui-switch-off-default: #c9c9d4;
-  --ov-ui-switch-dot-default: var(
-    --ov-ui-color-bg-white,
-    var(--ov-ui-bg-white-default)
-  );
-  --ov-ui-switch-disabled-dot-default: var(--ov-ui-switch-dot-default);
-  --ov-ui-switch-unavailable-checked-default: var(
-    --ov-ui-primary-disabled-default
-  );
-  --ov-ui-switch-spinner-off-default: #e5e6eb;
-  --ov-ui-switch-spinner-disabled-default: #c9c9d4;
-  --ov-ui-switch-focus-default: #86909c;
-  --ov-ui-switch-track-shadow-default: inset 0 1px 1px rgb(0 0 0 / 8%);
-  --ov-ui-switch-dot-shadow-default:
-    0 1px 4px rgb(0 0 0 / 15%), 0 1.16667px 0 rgb(20 20 20 / 8%);
-}
-html.dark .ov-switch {
-  --ov-ui-switch-off-default: #42464e;
-  --ov-ui-switch-dot-default: var(
-    --ov-ui-color-text-on-primary,
-    var(--ov-ui-text-on-primary-default)
-  );
-  --ov-ui-switch-disabled-dot-default: rgb(246 248 250 / 20%);
-  --ov-ui-switch-unavailable-checked-default: color-mix(
-    in srgb,
-    var(--ov-ui-color-primary, var(--ov-ui-primary-default)) 50%,
-    transparent
-  );
-  --ov-ui-switch-spinner-off-default: #484849;
-  --ov-ui-switch-focus-default: #929293;
-}
-
-.ov-checkbox {
-  --ov-ui-checkbox-disabled-icon-default: var(
-    --ov-ui-color-text-on-primary,
-    var(--ov-ui-text-on-primary-default)
-  );
-}
-html.dark .ov-checkbox {
-  --ov-ui-checkbox-disabled-icon-default: rgb(246 248 250 / 20%);
-}
-
-.ov-radio {
-  --ov-ui-radio-disabled-dot-default: var(
-    --ov-ui-color-bg-4,
-    var(--ov-ui-bg-4-default)
-  );
-}
-html.dark .ov-radio {
-  --ov-ui-radio-disabled-dot-default: rgb(246 248 250 / 20%);
-}
-
 .dark .ov-viking-bot {
   --ov-ui-code-bg-default: var(--ov-ui-bg-3-default);
 }
 
 /* 接入设计稿的卡片、页签与说明语义；不改变其他组件的通用基线。 */
+.ov-viking-bot__compile-card {
+  --ov-ui-compile-progress-bg-default: #f7f7f9;
+  --ov-ui-compile-progress-border-default: #e1e3ea;
+  --ov-ui-compile-progress-text-default: #787c91;
+  --ov-ui-compile-selector-border-default: #c9cbd4;
+  --ov-ui-compile-selector-hover-border-default: #acb0c5;
+  --ov-ui-compile-selector-disabled-border-default: #e1e3ea;
+  --ov-ui-compile-selector-surface-default: #ffffff;
+  --ov-ui-compile-selector-text-default: #0b0b0f;
+  --ov-ui-compile-selector-disabled-surface-default: #f2f3f5;
+  --ov-ui-compile-selector-disabled-text-default: #b2b4c2;
+}
+.dark .ov-viking-bot__compile-card {
+  --ov-ui-compile-progress-bg-default: var(
+    --ov-ui-color-bg-3,
+    var(--ov-ui-bg-3-default)
+  );
+  --ov-ui-compile-progress-border-default: var(
+    --ov-ui-color-border-2,
+    var(--ov-ui-border-2-default)
+  );
+  --ov-ui-compile-progress-text-default: var(
+    --ov-ui-color-text-3,
+    var(--ov-ui-text-3-default)
+  );
+  --ov-ui-compile-selector-border-default: var(--ov-ui-border-3-default);
+  --ov-ui-compile-selector-hover-border-default: var(--ov-ui-border-4-default);
+  --ov-ui-compile-selector-disabled-border-default: var(
+    --ov-ui-border-2-default
+  );
+  --ov-ui-compile-selector-surface-default: var(--ov-ui-bg-1-default);
+  --ov-ui-compile-selector-text-default: var(--ov-ui-text-1-default);
+  --ov-ui-compile-selector-disabled-surface-default: var(--ov-ui-bg-4-default);
+  --ov-ui-compile-selector-disabled-text-default: var(
+    --ov-ui-text-disabled-default
+  );
+}
+
 .ov-agent-connect {
   --ov-ui-connect-card-default: #fbfbfc;
   --ov-ui-connect-tabs-default: #f7f7f9;
@@ -670,19 +663,6 @@ html.dark .ov-directory-tour {
 }
 
 /* Persistent notice surface from the console Arco theme (MIT). */
-.ov-notification-stack {
-  --ov-ui-console-task-completion-icon-default: #0ea39e;
-  --ov-ui-notification-bg-default: rgb(245 245 245 / 90%);
-  --ov-ui-notification-shadow-default:
-    0 15px 35px rgb(0 0 0 / 5%), 0 5px 15px rgb(0 0 0 / 5%);
-}
-html.dark .ov-notification-stack {
-  --ov-ui-notification-bg-default: var(--ov-ui-bg-3-default);
-}
-
-.ov-toast-stack {
-  --ov-ui-toast-shadow-default: var(--ov-ui-overlay-shadow-default);
-}
 
 /* VikingBot activation cover, shown when the host supplies no tutorial media. */
 .ov-console {
@@ -692,4 +672,46 @@ html.dark .ov-notification-stack {
 .dark .ov-console {
   --ov-ui-activation-preview-sky-default: #315b92;
   --ov-ui-activation-preview-haze-default: #292841;
+}
+
+/* Arco keeps icon-only content in inline layout. Center custom SVGs inside library surfaces. */
+:where(
+    .ov-console,
+    .ov-viking-bot,
+    .ov-viking-bot__session-history,
+    .ov-viking-bot__popover-content,
+    .ov-command-console,
+    .ov-file-preview,
+    .ov-file-browser,
+    .ov-file-browser-search,
+    .ov-file-history,
+    .ov-file-tree,
+    .ov-compile-picker,
+    .ov-context-picker,
+    .ov-directory-tour,
+    .ov-directory-selection-guide,
+    .ov-agent-connect,
+    .ov-wiki-dashboard,
+    .ov-request-notices,
+    .ov-task-notice-stack,
+    .arco-modal:has(.ov-dialog-name)
+  )
+  button.arco-btn.arco-btn-icon-only,
+.ov-inline-button.arco-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ov-inline-button.arco-btn {
+  gap: var(--ov-ui-inline-button-gap, 8px);
+}
+
+.ov-inline-button.arco-btn > svg {
+  flex: none;
+}
+
+/* The flex gap supplies the spacing that Arco normally adds to adjacent icons. */
+.ov-inline-button.arco-btn > :is(svg + span, span + svg) {
+  margin-inline: 0;
 }

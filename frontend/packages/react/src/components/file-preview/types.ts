@@ -1,3 +1,4 @@
+import type { FilePreviewBreadcrumbMenuProps } from './file-preview-breadcrumb-menu.js';
 import type { FilePreviewLabels } from './label-types.js';
 export type { FilePreviewLabels } from './label-types.js';
 import type { ErrorFallback } from '../../shared/error-boundary/types.js';
@@ -190,6 +191,14 @@ export interface FilePreviewFileTab extends FilePreviewTabBase {
    * textures of a 3D model.
    */
   resources?: readonly FileViewerResource[];
+  /** Load sibling image descriptors when the lightbox opens. */
+  loadImageGallery?: (signal: AbortSignal) => Promise<
+    readonly {
+      key: string;
+      name: string;
+      load: (signal: AbortSignal) => Promise<Blob>;
+    }[]
+  >;
   /** Optional transcript and extracted frames supplied by the video host. */
   videoDetails?: {
     segments: readonly {
@@ -433,6 +442,8 @@ export interface FilePreviewActions {
   /** Active source/path for host commands; changing levels updates these values. */
   source?: FilePreviewSource;
   path?: string;
+  /** Key of the active preview level, when the tab has levels. */
+  levelKey?: string;
   /** 当前视图模式。The current view mode. */
   viewMode: FilePreviewViewMode;
   /** 切换到指定视图模式。Switches to the given view mode. */
@@ -471,6 +482,10 @@ export interface FilePreviewActions {
  * body is the host's, so there is no component-provided header to fill.
  */
 export interface FilePreviewHeaderSlots {
+  /** Replaces the menu for collapsed URI ancestors with the host's design-system menu. */
+  hiddenPathMenu?: ComponentType<FilePreviewBreadcrumbMenuProps>;
+  /** Delays the path reveal while the host is still resolving adjacent controls. */
+  breadcrumbPending?: boolean;
   /** 替换默认工具栏。Replaces the default toolbar; use null to hide it. */
   actions?: ReactNode | ((actions: FilePreviewActions) => ReactNode);
   /** 追加到默认工具栏的宿主操作。Host actions appended to the default toolbar. */
@@ -496,6 +511,8 @@ export interface FilePreviewHeaderSlots {
  * unsupported formats.
  */
 export interface FilePreviewFileTabSlots extends FilePreviewHeaderSlots {
+  /** Replaces the body of an empty file or directory level. */
+  emptyFallback?: ReactNode;
   /**
    * 内容读取中的兜底内容。不传时使用内置加载态。
    * Fallback while the content is being read. A built-in loading state is used
@@ -553,13 +570,15 @@ export interface FilePreviewFileTabSlots extends FilePreviewHeaderSlots {
  */
 export interface FilePreviewHandle {
   /**
-   * 切到指定 key 的页签。该页签不存在或被禁用时返回 `false`。
+   * 切到指定 key 的页签。等待放弃草稿确认时返回 `false`，确认后继续切换。
    * Switches to the tab with the given key. Returns `false` when the tab does not
-   * exist or is disabled.
+   * exist, is disabled, or awaits discard confirmation. A confirmed discard resumes the switch.
    */
   setActiveTab: (key: string) => boolean;
   /** 取当前激活页签的 key。Returns the key of the active tab. */
   getActiveTab: () => string;
+  /** Ask before leaving a dirty draft. Returns false while a save is pending. */
+  confirmLeave: () => boolean | Promise<boolean>;
   /**
    * 取当前文件页签的底座句柄，用于翻页、搜索、缩放等命令式操作。
    * 当前页签不是文件页签、或底座尚未就绪时返回 `null`。
@@ -588,7 +607,7 @@ export interface FilePreviewProps extends Omit<
    * component for format rendering or renders fully custom `content`.
    */
   tabs: readonly [FilePreviewTab, ...FilePreviewTab[]];
-  /** 可选文案语言；继承上层，最终默认英文。Optional locale; inherits or defaults to en-US. */
+  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
   /**
    * 受控的当前页签 key。传入时由宿主决定当前页签，组件只上报切换意图。
@@ -609,6 +628,8 @@ export interface FilePreviewProps extends Omit<
    * Called after the active tab changes, with the new tab key.
    */
   onActiveKeyChange?: (key: string) => void;
+  /** Reports editing state to hosts that guard navigation outside this component. */
+  onEditingStateChange?: (editing: boolean, dirty: boolean) => void;
   /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
   slots?: { errorFallback?: ErrorFallback };
   /**

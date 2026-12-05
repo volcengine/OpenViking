@@ -12,12 +12,20 @@ from dataclasses import dataclass, field, replace
 import async_timeout
 import orjson
 
-from .blocks import RECALL_PROVENANCE_NOTE, block, gateway_note, history_hint, token_estimate
+from .blocks import (
+    RECALL_PROVENANCE_NOTE,
+    block,
+    database_line,
+    gateway_note,
+    history_hint,
+    token_estimate,
+)
 from .capture import CapturePipeline, lineage
 from .capture_store import Document
 from .client import VikingError, peer_argument
 from .compaction import (
     BACKOFF_SECONDS,
+    TOOLS_UNAVAILABLE,
     active_cut,
     apply_cut,
     cut_hint,
@@ -280,24 +288,34 @@ class MemoryKernel:
         upstream = next((u for u in upstreams if u["id"] == root["upstream_id"]), upstream)
         policy = Policy.model_validate(root["policy"])
         kind, anchor = classify(body, headers, messages)
-        if body.get("tools"):
-            if (K.CLIENT_TOOLS, "") not in records:
-                await self.store.replay.put(scope, sid, K.CLIENT_TOOLS, "", {})
-        elif (
-            kind == "user"
-            and (K.CLIENT_TOOLS, "") in records
-            and not any(adapter.is_reply(m) for m in messages)
-        ):
-            # Clients such as Claude Code send side requests, like summarizing a fetched
-            # page, under the conversation's session header: a fresh exchange without
-            # tools. A turn of the conversation itself resends its replies.
-            kind = "auxiliary"
+        # A count measures the client's prompt without changing the session. Registering
+        # its tools, or treating its empty tool list as a side request, would make later
+        # identical counts depend on what happened to be counted before.
+        if not counting:
+            if body.get("tools"):
+                if (K.CLIENT_TOOLS, "") not in records:
+                    await self.store.replay.put(scope, sid, K.CLIENT_TOOLS, "", {})
+            elif (
+                kind == "user"
+                and (K.CLIENT_TOOLS, "") in records
+                and not any(adapter.is_reply(m) for m in messages)
+            ):
+                # Clients such as Claude Code send side requests, like summarizing a fetched
+                # page, under the conversation's session header: a fresh exchange without
+                # tools. A turn of the conversation itself resends its replies.
+                kind = "auxiliary"
         disabled = (K.DISABLED, "") in records
         if plugin and not disabled:
             await self.store.replay.put(scope, sid, K.DISABLED, "", {"reason": "plugin_present"})
             disabled = True
-        # A token count gets gateway tools exactly when the request it measures would.
-        owner = not disabled and kind in {"user", "continuation"}
+        # A token count for a request with its own tools gets the gateway catalogue too.
+        # Tool-less counts measure context sections separately; each would otherwise
+        # repeat the whole catalogue, inflating client totals such as Claude Code /context.
+        owner = (
+            not disabled
+            and kind in {"user", "continuation"}
+            and (not counting or bool(body.get("tools")))
+        )
         root = await self.session_tools(
             records,
             scope,
@@ -666,7 +684,16 @@ class MemoryKernel:
                 credential["user_id"], lineage(request.capture.value), tools, policy.capture
             )
             note = gateway_note(
-                policy, tools, "soul" in profile["parts"], SESSION_NOTE if request.sealed else ""
+                policy,
+                tools,
+                "soul" in profile["parts"],
+                sealed=SESSION_NOTE if request.sealed else "",
+                database=database_line(
+                    self.viking.base_url,
+                    credential.get("openviking_account", credential["account"]),
+                    credential["user_id"],
+                    tools,
+                ),
             )
             text = block(
                 "gateway-session-start",
@@ -937,7 +964,12 @@ class MemoryKernel:
         """
         failed_at = request.observation.value.get("compaction", {}).get("failed_at", 0)
         cut = cut_point(request)
-        if cut <= active_cut(request) or time.time() - failed_at < BACKOFF_SECONDS:
+        if cut <= active_cut(request):
+            return
+        if time.time() - failed_at < BACKOFF_SECONDS:
+            # The full history goes out again; the backoff runs from the failure itself.
+            request.metrics["compaction_failed"] = "backoff"
+            degrade(request.metrics, "compaction_failed", keep=True)
             return
         adapter = tool_protocol(request.protocol)
         body, kept = self.assembled(request), request.body[adapter.field][cut + 1 :]
@@ -955,18 +987,25 @@ class MemoryKernel:
             )
             instruction = summary_instruction(policy.summary_max_tokens, in_progress, lookup)
             limit = policy.summary_max_tokens
+            ask = adapter.summary_request(body, span, instruction, limit)
             try:
-                response = await summarize(
-                    request, adapter.summary_request(body, span, instruction, limit)
-                )
+                response = await summarize(request, ask)
             except SummaryError as error:
                 # Models with a small output limit reject the headroom; ask for the bare cap.
                 if error.reason != "summary_http_400":
                     raise
-                response = await summarize(
-                    request, adapter.summary_request(body, span, instruction, limit, headroom=0)
-                )
-            summary = adapter.summary_text(response).strip()
+                ask = adapter.summary_request(body, span, instruction, limit, headroom=0)
+                response = await summarize(request, ask)
+            try:
+                summary = adapter.summary_text(response)
+            except SummaryError as error:
+                # Anthropic summaries keep the tool choice for the cache, so a model may still
+                # call a tool. Refusing its calls extends the request, which keeps the cache.
+                if error.reason != "summary_tool_call":
+                    raise
+                ask = adapter.refuse_calls(ask, response, TOOLS_UNAVAILABLE)
+                summary = adapter.summary_text(await summarize(request, ask))
+            summary = summary.strip()
             if not summary:
                 raise SummaryError("summary_empty")
         except SummaryError as error:
@@ -1008,6 +1047,8 @@ class MemoryKernel:
 
     async def compaction_failed(self, request, reason):
         request.metrics["compaction_failed"] = reason
+        # Kept behind an earlier degradation, which may explain a cache miss.
+        degrade(request.metrics, "compaction_failed", keep=True)
         failure = {"failed_at": time.time(), "reason": reason}
         await self.update_observation(request, lambda value: {**value, "compaction": failure})
 

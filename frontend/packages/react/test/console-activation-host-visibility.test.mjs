@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act } from './helpers/command-console-dom.mjs';
-import { mount } from './helpers/console-dom.mjs';
+import { changeLanguage, mount } from './helpers/console-activation-dom.mjs';
 
 const unexpected = async () =>
   assert.fail('Unexpected network or start request');
 const propsFor = (activation) => ({
-  locale: 'en-US',
   defaultMode: 'conversation',
   conversation: { messages: [], composer: false },
   chatOptions: { activation },
@@ -144,7 +143,7 @@ for (const [name, hide, show] of hiding) {
   });
 }
 
-test('hidden status and locale changes announce only the latest message and dispose pending work', async () => {
+test('hidden status and language changes announce only the latest message and dispose pending work', async () => {
   const frames = queuedFrames();
   let complete;
   let reads = 0;
@@ -163,7 +162,7 @@ test('hidden status and locale changes announce only the latest message and disp
     );
     const initialReads = reads;
     await mutate(() => (host.container.style.display = 'none'));
-    await host.render({ ...props, locale: 'zh-CN' });
+    await changeLanguage('zh');
     await act(() => complete('ready'));
     await frames.flush();
     assert.equal(status.textContent, '');
@@ -172,7 +171,7 @@ test('hidden status and locale changes announce only the latest message and disp
     assert.equal(status.textContent, 'VikingBot 已就绪。');
     assert.equal(reads, initialReads);
     await mutate(() => (host.container.hidden = true));
-    await host.render({ ...props, locale: 'zh-CN', scopeKey: 'replacement' });
+    await host.render({ ...props, scopeKey: 'replacement' });
     await mutate(() => (host.container.hidden = false));
     await frames.flush();
     assert.equal(status.textContent, '正在检查 VikingBot 状态…');

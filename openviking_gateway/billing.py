@@ -93,6 +93,7 @@ class UpstreamBilling:
         host = urlsplit(upstream["base_url"]).hostname or ""
         call = {
             "kind": kind,
+            "upstream_id": upstream.get("id"),
             "upstream_host": host if "{api_key}" not in host else "",
             "model": body.get("model") if isinstance(body.get("model"), str) else None,
             "auth_mode": "coding_plan"

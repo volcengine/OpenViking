@@ -1,0 +1,4 @@
+id: console
+name: 控制台
+scenarios:
+  - console.confirm_wiki

@@ -62,6 +62,8 @@ HISTORY_TOOL = mcp_tool(
 
 
 class FakeViking:
+    base_url = "http://ov.test"
+
     def __init__(self):
         self.catalog = copy.deepcopy(MCP_TOOLS)
         self.tool_keys = []
@@ -691,3 +693,19 @@ async def evict_state(store, scope, key):
         await store.run(remove, write=True)
     else:
         await store.client.execute_command("DEL", store.state_key(scope, key))
+
+
+@pytest.fixture
+async def resetting_server():
+    """A TCP server that reads a request and closes the connection without answering."""
+
+    async def accept(reader, writer):
+        await reader.readuntil(b"\r\n\r\n")
+        writer.close()
+
+    server = await asyncio.start_server(accept, "127.0.0.1", 0)
+    try:
+        yield f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/v1"
+    finally:
+        server.close()
+        await server.wait_closed()

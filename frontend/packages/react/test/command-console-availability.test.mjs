@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mount, key, click, record } from './helpers/command-console-dom.mjs';
+import { initI18n } from '@openviking/react/i18n';
+import {
+  act,
+  mount,
+  key,
+  click,
+  record,
+} from './helpers/command-console-dom.mjs';
 
 const help = record({
   variant: 'command-help',
@@ -20,7 +27,7 @@ test('busy locks quick commands, help, suggestions and submission without an una
   try {
     assert.equal(view.input.disabled, true);
     assert.equal(
-      view.container.querySelector('.ov-command-console__empty-action')
+      view.container.querySelector('button.ov-command-console__empty-action')
         .disabled,
       true,
     );
@@ -49,8 +56,10 @@ test('busy locks quick commands, help, suggestions and submission without an una
   }
 });
 
-test('explicit disabled state keeps unavailable copy, including when busy', async () => {
+test('explicit disabled state keeps unavailable copy, including when busy', async (t) => {
+  t.after(() => initI18n('en'));
   for (const busy of [false, true]) {
+    await initI18n('zh');
     const view = await mount({ disabled: true, busy, locale: 'zh-CN' });
     const message = () =>
       view.container.querySelector('.ov-command-console__unavailable')
@@ -62,6 +71,7 @@ test('explicit disabled state keeps unavailable copy, including when busy', asyn
       assert.equal(message(), 'Service stopped');
       await view.render({ labels: { unavailableMessage: '' } });
       assert.equal(message(), '');
+      await act(() => initI18n('en'));
       await view.render({
         locale: 'en-US',
         labels: { unavailableMessage: undefined },

@@ -17,6 +17,8 @@ openviking-server --config /path/to/ov.conf
 
 The server reads the file at startup. Restart the server after changing models, retrieval, storage, or `server` settings, then run `openviking-server doctor`.
 
+`${NAME}` in the file is replaced with the value of environment variable `NAME` when the file is read. If a referenced variable is not set, startup stops with an error that lists the variable names and their config keys; the error never includes values. `$NAME` without braces is left unchanged, and `${NAME:-default}` is not supported, so it is also left unchanged.
+
 Studio's **Server configuration** page offers **Save and restart** for a single-worker `openviking-server` process. The existing ROOT-only `GET /api/v1/admin/configuration?source=file` includes restart capability and instance identity. Only ROOT can request a restart (`POST /api/v1/admin/restart`, body `{"revision":"<saved file revision>"}`). The server validates the current file and its revision, returns HTTP 202, drains active requests, stops its managed Bot, then replaces itself using the original interpreter, arguments, environment and working directory. Studio waits for a new service instance before reporting success. **Save configuration** alone continues to save without restarting.
 
 Multi-worker or embedded ASGI applications report restart as unsupported; restart these through the deployment platform. Startup can still fail because of external dependencies even after schema validation. If the address, port or ROOT credential changes, update Studio's connection settings to reconnect. Account and cluster overrides continue to take precedence over file defaults.
@@ -245,6 +247,7 @@ discard source restrictions. Empty does not mean unknown or inapplicable.
 | Field | Type / values | Default | Purpose |
 |---|---|---|---|
 | `provider` | `vikingdb`, `cohere`, `openai`, `litellm`, `jev` / `null` | `null` | Rerank service; inferred from credentials when omitted |
+| `api_url` | string / `null` | `null` | Jev only: complete request URL, used unchanged and taking precedence over `api_base`; `null` retains the existing suffix behavior |
 | `model` | string / `null` | `null` | OpenAI-compatible, LiteLLM, or Jev rerank model |
 | `input` | `text`, `multimodal` | `text` | Explicit endpoint capability; multimodal input requires `provider: "openai"` |
 | `mode` | `noul`, `choice`, or `null` | `noul` | Jev rerank mode; `null` also uses `noul` |
@@ -255,6 +258,11 @@ discard source restrictions. Empty does not mean unknown or inapplicable.
 Rerank has no separate `enabled` field. It becomes available when the required provider credentials are configured.
 
 `jev` supports direct TypeSafe access (`https://api.typesafe.ai/v1/systemone`, model `jev-latest`) and Vercel AI Gateway's TypeSafe-compatible endpoint (`https://ai-gateway.vercel.sh/typesafe/v1/systemone`, model `typesafe-ai/jev`) through the existing `api_base` and `model` fields; both speak the same protocol. For rerank, `api_base` may be either the service root or the complete System One URL; `/v1/systemone` is appended when absent. Its default `noul` mode scores each candidate independently. The optional `choice` mode compares all candidates and returns relative probabilities; set `threshold` to `0` when using it. Setting `provider` explicitly requires the credentials that provider needs: `ak` and `sk` for `vikingdb`, `api_key` for `cohere` and `jev`, `api_key` and `api_base` for `openai`, `model` for `litellm`. An incomplete block is rejected when the configuration loads.
+
+For other System One-compatible paths, such as OpenRouter Decisions, explicitly
+set `"provider": "jev"` and use
+`"api_url": "https://openrouter.ai/api/alpha/decisions"` with the desired model.
+This avoids appending `/v1/systemone` to that endpoint.
 
 ## Retrieval Settings
 
@@ -840,3 +848,9 @@ Provider-, parser-, storage-, and encryption-specific fields are documented in [
   }
 }
 ```
+
+## Startup GC freeze
+
+`server.gc_freeze_on_startup` defaults to `true`. The server collects and freezes surviving initialization objects immediately before the application lifespan begins serving requests. Automatic GC and its thresholds are unchanged; new allocations still participate in collection. The server unfreezes on lifespan exit, including exceptional exit, before closing runtime resources. Set this option to `false` to disable startup freezing.
+
+GC freezing is process-global. If another enabled lifespan owns the freeze or frozen objects already exist, the server logs a warning and skips startup freezing while continuing startup. A skipped lifespan does not unfreeze the existing generation on exit. Do not combine it with external code that freezes or unfreezes GC while the owning lifespan is active. Frozen cycles, including transient startup objects, can retain objects until shutdown; their retained memory has not been quantified. Five-minute read-only measurements do not establish long-term memory safety or write/background-work behavior. Validate those workloads and restart with this option disabled to roll back.

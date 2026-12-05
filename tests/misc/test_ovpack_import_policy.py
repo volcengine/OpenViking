@@ -22,7 +22,9 @@ from openviking.storage.index_consistency import IndexConsistencyReport, IndexEx
 from openviking.storage.ovpack.operations import (
     backup_ovpack,
     export_ovpack,
+    export_ovpack_bundle,
     import_ovpack,
+    import_ovpack_bundle,
     restore_ovpack,
 )
 from openviking.system_assets import SYSTEM_ASSETS_DIR
@@ -91,12 +93,14 @@ class FakeExportVikingFS:
         show_all_hidden: bool = False,
         node_limit=None,
         level_limit=None,
+        sort_by=None,
         ctx=None,
     ):
         assert uri == "viking://resources/demo"
         assert show_all_hidden is True
         assert node_limit is None
-        assert level_limit is None
+        assert level_limit == 3
+        assert sort_by == "name"
         return [
             {
                 "rel_path": ".overview.md",
@@ -155,9 +159,12 @@ class ReservedPathExportVikingFS(FakeExportVikingFS):
         show_all_hidden: bool = False,
         node_limit=None,
         level_limit=None,
+        sort_by=None,
         ctx=None,
     ):
         assert uri == "viking://resources/demo"
+        assert level_limit == 3
+        assert sort_by == "name"
         return [
             {
                 "rel_path": ".ovpack",
@@ -204,11 +211,13 @@ class FakeBackupVikingFS:
         show_all_hidden: bool = False,
         node_limit=None,
         level_limit=None,
+        sort_by=None,
         ctx=None,
     ):
         assert show_all_hidden is True
         assert node_limit is None
-        assert level_limit is None
+        assert level_limit == 3
+        assert sort_by == "name"
         self.tree_contexts.append((uri, ctx))
         if uri == "viking://resources":
             return [
@@ -257,8 +266,11 @@ class FakeBackupVikingFS:
                     "isDir": True,
                     "size": 0,
                 },
+            ]
+        if uri == "viking://user/resources/sessions/sess_1":
+            return [
                 {
-                    "rel_path": "resources/sessions/sess_1/.meta.json",
+                    "rel_path": ".meta.json",
                     "uri": "viking://user/resources/sessions/sess_1/.meta.json",
                     "isDir": False,
                     "size": 23,
@@ -289,6 +301,7 @@ class MissingSidecarBackupVikingFS(FakeBackupVikingFS):
         show_all_hidden: bool = False,
         node_limit=None,
         level_limit=None,
+        sort_by=None,
         ctx=None,
     ):
         if uri == "viking://user":
@@ -305,6 +318,7 @@ class MissingSidecarBackupVikingFS(FakeBackupVikingFS):
             show_all_hidden=show_all_hidden,
             node_limit=node_limit,
             level_limit=level_limit,
+            sort_by=sort_by,
             ctx=ctx,
         )
 
@@ -596,7 +610,7 @@ def test_index_consistency_report_limits_public_and_error_records():
 
 @pytest.mark.asyncio
 async def test_export_ovpack_writes_v3_manifest_with_abstract_overviews(
-    temp_ovpack_path: Path, request_ctx: RequestContext
+    temp_ovpack_path: Path, request_ctx: RequestContext, monkeypatch: pytest.MonkeyPatch
 ):
     vector_store = FakeVectorStore()
     await export_ovpack(
@@ -637,6 +651,59 @@ async def test_export_ovpack_writes_v3_manifest_with_abstract_overviews(
     assert index_records[0]["text"] == "root abstract"
     note_record = next(record for record in index_records if record["path"] == "notes.txt")
     assert note_record["scalars"]["md5"] == "note-md5"
+
+    # Single-file export enforces max_single_file_bytes early and guides callers to max_part_size.
+    with pytest.raises(InvalidArgumentError, match=r"max_part_size") as limit_exc:
+        await export_ovpack(
+            FakeExportVikingFS(),
+            "viking://resources/demo",
+            str(temp_ovpack_path),
+            ctx=request_ctx,
+            vector_store=vector_store,
+            max_single_file_bytes=10,
+        )
+    assert limit_exc.value.details["reason"] == "single_file_size_limit_exceeded"
+
+    # Multi-part v3 bundle splits files across parts and allows oversized single files to occupy one part.
+    bundle_dir = temp_ovpack_path.parent / "demo-bundle"
+    bundle_manifest = await export_ovpack_bundle(
+        FakeExportVikingFS(),
+        "viking://resources/demo",
+        ctx=request_ctx,
+        max_part_size=10,
+        vector_store=vector_store,
+        output_dir=str(bundle_dir),
+    )
+    assert bundle_manifest["format_version"] == 3
+    assert bundle_manifest["kind"] == "openviking.ovpack.bundle"
+    assert bundle_manifest["total_parts"] == 2
+    # Standalone part archive must be rejected by single-file import (kind mismatch protects v3 servers).
+    with pytest.raises(InvalidArgumentError, match=r"Invalid ovpack manifest kind"):
+        await import_ovpack(
+            FakeVikingFS(),
+            str(bundle_dir / "part-0001.ovpack"),
+            "viking://resources/imported",
+            ctx=request_ctx,
+        )
+    # Multi-part bundle imports all files across parts cleanly.
+    monkeypatch.setattr(
+        "openviking.storage.ovpack.operations._enqueue_direct_vectorization",
+        AsyncMock(),
+    )
+    bundle_target_fs = FakeVikingFS()
+    assert (
+        await import_ovpack_bundle(
+            bundle_target_fs,
+            str(bundle_dir),
+            "viking://resources/imported",
+            ctx=request_ctx,
+        )
+        == "viking://resources/imported/demo"
+    )
+    assert set(bundle_target_fs.written_files) == {
+        "viking://resources/imported/demo/.overview.md",
+        "viking://resources/imported/demo/notes.txt",
+    }
 
 
 @pytest.mark.asyncio
@@ -739,6 +806,41 @@ async def test_backup_restore_contract(
     assert user_vector_ctx.user.user_id == "resources"
     assert user_vector_ctx.role == Role.ROOT
     assert "viking://user" not in fake_fs.created_dirs
+
+    # Multi-part backup bundle traverses depth > 3 recursively and restores across parts.
+    bundle_dir = temp_ovpack_path.parent / "backup-bundle"
+    bundle_manifest = await PackService(FakeBackupVikingFS()).backup_ovpack_bundle(
+        ctx=admin_ctx,
+        max_part_size=20,
+        output_dir=str(bundle_dir),
+    )
+    assert bundle_manifest["format_version"] == 3
+    assert bundle_manifest["kind"] == "openviking.ovpack.bundle"
+    assert bundle_manifest["total_parts"] >= 2
+
+    # Standalone backup part must be rejected by single-file restore.
+    with pytest.raises(InvalidArgumentError, match=r"Invalid ovpack manifest kind"):
+        await PackService(fake_fs).restore_ovpack(
+            str(bundle_dir / "part-0001.ovpack"),
+            ctx=admin_ctx,
+            on_conflict="overwrite",
+        )
+
+    bundle_restore_fs = FakeVikingFS()
+    bundle_restore_fs.ls = AsyncMock(return_value=[])
+    bundle_restore_fs.stat = AsyncMock(side_effect=FileNotFoundError())
+    bundle_restore_fs.rm = AsyncMock()
+    assert (
+        await PackService(bundle_restore_fs).restore_ovpack_bundle(
+            str(bundle_dir), ctx=admin_ctx, on_conflict="overwrite"
+        )
+        == "viking://"
+    )
+    assert set(bundle_restore_fs.written_files) == {
+        "viking://resources/README.md",
+        "viking://agent/skills/shared/SKILL.md",
+        "viking://user/resources/sessions/sess_1/.meta.json",
+    }
 
 
 @pytest.mark.asyncio

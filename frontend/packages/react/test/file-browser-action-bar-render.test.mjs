@@ -92,7 +92,7 @@ test('FileBrowser owns entry visibility and passes localized entry copy', async 
     assert.equal(imports, 1);
     await host.render(
       renderModule({
-        agentConnect: { apiKey: 'demo-api-key', locale: 'en-US' },
+        agentConnect: { apiKey: 'demo-api-key' },
         renderImportResources: () => null,
         labels: { actionBar: { connectAgent: '连接我的 Agent' } },
       }),

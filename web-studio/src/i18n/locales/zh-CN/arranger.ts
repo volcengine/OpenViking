@@ -1,7 +1,7 @@
 const arranger = {
   title: '编排',
   description:
-    '将业务知识与实时数据组织成 Agent 可直接读取的上下文，减少工具选择和参数推理中的试错。',
+    '将业务知识与实时数据组织成 Agent 可直接读取的上下文，减少工具选择和参数推理中的试错。适用于智能运维、智能投研等场景。',
   shortDescription: '组织静态知识与实时数据',
   pathLabel: '根 Viking URI',
   loading: '正在加载上下文',
@@ -11,7 +11,10 @@ const arranger = {
     liveDescription:
       '选择 MCP 工具并预置确定参数，Agent 读取节点时按需获取最新数据。',
     liveTitle: '实时上下文',
-    pathHint: '例如 viking://resources/arranger，路径会保留在 URL 中。',
+    pathHint:
+      '输入要编排的目录 URI，已输入的路径会保存在此浏览器中，方便下次选择。',
+    pathPlaceholder: '请输入 Viking URI，例如 viking://resources/arranger',
+    pathHistory: '选择历史路径',
     pathTitle: '选择要编排的目录',
     staticDescription:
       '直接组织目录、Markdown 和已有资源，确认后手动保存到 OpenViking。',
@@ -19,6 +22,7 @@ const arranger = {
   },
   actions: {
     cancel: '取消',
+    collapseDirectory: '收起“{{name}}”',
     confirm: '确认',
     connectionSettings: '连接设置',
     addResource: '添加资源',
@@ -26,23 +30,24 @@ const arranger = {
     createRoot: '创建此目录',
     delete: '删除',
     editMount: '编辑挂载',
+    expandDirectory: '展开“{{name}}”',
     fullscreen: '切换全屏',
     load: '加载',
     loadMore: '加载更多',
     mount: '挂载上下文',
+    move: '移动',
+    rename: '重命名',
     newDirectory: '新建目录',
     newFile: '新建文档',
     refresh: '刷新',
     save: '立即保存',
   },
-  views: {
-    graph: '结构图',
-    list: '列表',
-  },
   fields: {
     arguments: '预置参数',
     description: '描述',
-    mountNamePlaceholder: 'status.md',
+    descriptionPlaceholder: '可填写工具使用指引、查询说明或注意事项。',
+    fileName: '文件名称',
+    mountNamePlaceholder: 'status',
     name: '名称',
     optional: '选填',
     required: '必填',
@@ -52,12 +57,28 @@ const arranger = {
     tagsHint: '多个标签使用英文逗号分隔。',
     tagsPlaceholder: 'production, observability',
     targetUri: '目标 URI',
+    targetDirectory: '目标目录 URI',
     timeout: '超时（秒）',
     title: '标题',
     tool: '工具',
     toolUri: '工具 URI',
   },
   live: {
+    directoryWarning: '此目录下存在异常实时上下文节点，请展开目录检查节点状态。',
+    statusLabels: {
+      VALID: '正常',
+      REVIEW: '需复核',
+      INVALID: '参数失效',
+      REMOVED: '工具已移除',
+      UNKNOWN: '状态未知',
+    },
+    statusDescriptions: {
+      VALID: '工具输入定义与挂载时一致。',
+      REVIEW: '工具输入定义已变化，预置参数仍有效，请确认是否需要重新挂载。',
+      INVALID: '预置参数不再符合当前工具输入定义，请编辑挂载参数。',
+      REMOVED: '本地工具定义已不存在，请重新选择工具或移除此挂载。',
+      UNKNOWN: '无法确认挂载状态，请检查工具定义和读取权限。',
+    },
     badge: '实时',
     boundTool: '绑定工具',
     destructiveHint: '可能修改数据',
@@ -90,6 +111,11 @@ const arranger = {
     loadingTools: '正在加载服务',
     noArguments: '此工具不需要预置参数。',
     notSet: '不设置',
+    preview: '试运行',
+    previewDescription: '使用当前参数调用工具。',
+    previewResult: '查询结果',
+    previewRunning: '正在查询…',
+    previewStale: '参数已修改，请重新查询',
     removeItem: '删除条目',
     selectServer: '选择 MCP 服务',
     selectTool: '选择工具',
@@ -136,7 +162,17 @@ const arranger = {
     },
     mount: {
       title: '挂载实时上下文',
-      description: '将 MCP 工具绑定为 Markdown 上下文节点。',
+      description:
+        '将 MCP 工具挂载为实时上下文节点，可供实时查询，并为 Agent 使用 MCP 提供指引。',
+    },
+    move: {
+      title: '移动资源',
+      description:
+        '选择当前根目录内的已有目录。保留资源名称，实时上下文节点会重新挂载。',
+    },
+    rename: {
+      title: '重命名资源',
+      description: '输入新名称。目录内容会一起迁移，实时上下文节点会重新挂载。',
     },
   },
   apiResources: {
@@ -146,6 +182,20 @@ const arranger = {
     mcpToolCatalog: 'MCP 工具目录',
   },
   errors: {
+    resourceProcessing: '{{uri}} 仍在处理中，请等待处理完成后再复制或移动。',
+    processingCheckFailed: '无法确认处理状态，尚未执行复制或移动：{{detail}}',
+    invalidProcessingStatus: '处理状态响应无效或当前服务版本不支持。',
+    copyFailed:
+      '复制在 {{source}} → {{target}} 处停止，已复制 {{completed}} 个文件：{{detail}}。部分变更可能已生效，请刷新并检查目标内容后再操作。',
+    liveContextMoveRolledBack:
+      '卸载源节点 {{source}} 失败：{{detail}}。已卸载目标节点 {{target}}，回滚本次节点移动。',
+    liveContextRollbackFailed:
+      '卸载源节点 {{source}} 失败：{{detail}}；回滚卸载目标节点 {{target}} 也失败：{{rollbackDetail}}。请检查两处挂载状态。',
+    directoryChanged: '移动期间源目录新增了内容：{{uri}}，已停止清理。',
+    destinationExists: '目标位置已存在资源：{{uri}}',
+    destinationParentNotDirectory: '目标父路径必须是已有目录。',
+    relocationFailed:
+      '移动在 {{source}} → {{target}} 处停止，已移动 {{completed}} 个文件：{{detail}}。部分变更可能已生效，请刷新并检查两处内容后再操作。',
     destinationLiveContext: '目标位置已有实时上下文节点',
     directoryContainsLiveContext: '此目录包含实时上下文节点',
     invalidApiResponse: 'OpenViking 返回的{{resource}}响应无效',
@@ -166,7 +216,7 @@ const arranger = {
   validation: {
     invalidArguments: '请检查工具参数中的必填项和数据格式。',
     invalidTimeout: '超时必须是大于 0 的数字。',
-    mountRequired: '请填写名称、工具和标题。',
+    mountRequired: '请填写文件名称、工具和标题。',
     destinationInsideSource: '目标路径不能与源路径相同或位于源路径内部。',
     destinationOutsideRoot: '目标位置必须位于当前加载的根目录内。',
     noRelativePathSegments: '不允许使用相对路径段。',
