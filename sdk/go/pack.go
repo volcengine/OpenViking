@@ -21,34 +21,43 @@ import (
 // ExportOVPack exports a URI into a local .ovpack file or multi-part bundle directory.
 func (c *Client) ExportOVPack(ctx context.Context, uri, to string, opts *PackOptions) (string, error) {
 	includeVectors := opts != nil && opts.IncludeVectors
-	if opts != nil && opts.MaxPartSize > 0 {
-		return c.downloadPackBundle(ctx, "/api/v1/pack/export", map[string]any{
-			"uri":             NormalizeURI(uri),
-			"include_vectors": includeVectors,
-			"max_part_size":   opts.MaxPartSize,
-		}, to)
+	fix := opts != nil && opts.Fix
+	if fix && !includeVectors {
+		return "", errors.New("openviking: fix requires IncludeVectors")
 	}
-	outPath := packOutputPath(to, uri, "export")
-	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/export", map[string]any{
+	payload := map[string]any{
 		"uri":             NormalizeURI(uri),
 		"include_vectors": includeVectors,
-	}, outPath, "")
+	}
+	if fix {
+		payload["fix"] = true
+	}
+	if opts != nil && opts.MaxPartSize > 0 {
+		payload["max_part_size"] = opts.MaxPartSize
+		return c.downloadPackBundle(ctx, "/api/v1/pack/export", payload, to)
+	}
+	outPath := packOutputPath(to, uri, "export")
+	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/export", payload, outPath, "")
 	return outPath, err
 }
 
 // BackupOVPack backs up public scopes into a local restore-only .ovpack file or multi-part bundle directory.
 func (c *Client) BackupOVPack(ctx context.Context, to string, opts *PackOptions) (string, error) {
 	includeVectors := opts != nil && opts.IncludeVectors
+	fix := opts != nil && opts.Fix
+	if fix && !includeVectors {
+		return "", errors.New("openviking: fix requires IncludeVectors")
+	}
+	payload := map[string]any{"include_vectors": includeVectors}
+	if fix {
+		payload["fix"] = true
+	}
 	if opts != nil && opts.MaxPartSize > 0 {
-		return c.downloadPackBundle(ctx, "/api/v1/pack/backup", map[string]any{
-			"include_vectors": includeVectors,
-			"max_part_size":   opts.MaxPartSize,
-		}, to)
+		payload["max_part_size"] = opts.MaxPartSize
+		return c.downloadPackBundle(ctx, "/api/v1/pack/backup", payload, to)
 	}
 	outPath := packOutputPath(to, "", "openviking-backup")
-	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/backup", map[string]any{
-		"include_vectors": includeVectors,
-	}, outPath, "")
+	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/backup", payload, outPath, "")
 	return outPath, err
 }
 

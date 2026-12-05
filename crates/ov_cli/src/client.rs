@@ -1979,13 +1979,17 @@ impl HttpClient {
         uri: &str,
         to: Option<&str>,
         include_vectors: bool,
+        fix: bool,
         max_part_size: Option<u64>,
         show_progress: bool,
     ) -> Result<Value> {
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "uri": uri,
             "include_vectors": include_vectors,
         });
+        if fix {
+            body["fix"] = json!(true);
+        }
         let base_name = uri
             .trim_end_matches('/')
             .split('/')
@@ -2006,12 +2010,17 @@ impl HttpClient {
         &self,
         to: Option<&str>,
         include_vectors: bool,
+        fix: bool,
         max_part_size: Option<u64>,
         show_progress: bool,
     ) -> Result<Value> {
+        let mut body = json!({"include_vectors": include_vectors});
+        if fix {
+            body["fix"] = json!(true);
+        }
         self.request_pack(
             "/api/v1/pack/backup",
-            serde_json::json!({"include_vectors": include_vectors}),
+            body,
             to,
             "openviking-backup",
             max_part_size,
@@ -3105,6 +3114,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ovpack_omits_default_fix_and_preserves_explicit_fix() {
+        for backup in [false, true] {
+            for fix in [false, true] {
+                for multipart in [false, true] {
+                    let (base_url, request_rx) = spawn_request_capture_server().await;
+                    let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+                    let part_size = multipart.then_some(1024);
+                    if backup {
+                        client.backup_ovpack(None, true, fix, part_size, false).await.unwrap();
+                    } else {
+                        client
+                            .export_ovpack("viking://resources/docs", None, true, fix, part_size, false)
+                            .await
+                            .unwrap();
+                    }
+                    let request = request_rx.await.unwrap();
+                    let (_, body) = request.split_once("\r\n\r\n").unwrap();
+                    let body: serde_json::Value = serde_json::from_str(body).unwrap();
+                    assert_eq!(body.get("fix"), fix.then_some(&json!(true)));
+                    assert_eq!(body["include_vectors"], true);
+                    assert_eq!(body.get("max_part_size"), multipart.then_some(&json!(1024)));
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn export_retries_only_gateway_challenges_without_leaking_the_token() {
         let directory = tempfile::tempdir().unwrap();
         let destination = directory.path().join("backup.ovpack");
@@ -3118,6 +3154,7 @@ mod tests {
                 .export_ovpack(
                     "viking://resources",
                     Some(destination.to_str().unwrap()),
+                    false,
                     false,
                     None,
                     false,
@@ -3209,6 +3246,7 @@ mod tests {
             .export_ovpack(
                 "viking://resources/demo",
                 Some(destination.path().to_str().unwrap()),
+                false,
                 false,
                 None,
                 true,

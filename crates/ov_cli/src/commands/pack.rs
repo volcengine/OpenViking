@@ -19,6 +19,7 @@ pub async fn export(
     uri: &str,
     to: Option<&str>,
     include_vectors: bool,
+    fix: bool,
     max_part_size: Option<u64>,
     wait: bool,
     format: OutputFormat,
@@ -29,6 +30,7 @@ pub async fn export(
             uri,
             output_path(to, wait)?,
             include_vectors,
+            fix,
             max_part_size,
             matches!(format, OutputFormat::Table),
         )
@@ -50,6 +52,7 @@ pub async fn backup(
     client: &HttpClient,
     to: Option<&str>,
     include_vectors: bool,
+    fix: bool,
     max_part_size: Option<u64>,
     wait: bool,
     format: OutputFormat,
@@ -59,6 +62,7 @@ pub async fn backup(
         .backup_ovpack(
             output_path(to, wait)?,
             include_vectors,
+            fix,
             max_part_size,
             matches!(format, OutputFormat::Table),
         )

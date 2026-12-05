@@ -27,6 +27,7 @@ from openviking.server.models import Response
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service.pack_tasks import build_store_part_resolver
 from openviking.storage.ovpack.format import normalize_max_part_size
+from openviking.storage.ovpack.operations import _validate_export_fix
 from openviking_cli.exceptions import InvalidArgumentError
 
 router = APIRouter(prefix="/api/v1/pack", tags=["pack"])
@@ -39,6 +40,7 @@ class ExportRequest(BaseModel):
 
     uri: str
     include_vectors: bool = False
+    fix: bool = False
     wait: bool = True
     max_part_size: Optional[int] = None
 
@@ -49,6 +51,7 @@ class BackupRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     include_vectors: bool = False
+    fix: bool = False
     wait: bool = True
     max_part_size: Optional[int] = None
 
@@ -122,11 +125,13 @@ async def export_ovpack(
     service = get_service()
 
     uri = validate_request_viking_uri(resolve_path_variables(body.uri), ctx)
+    _validate_export_fix(body.include_vectors, body.fix)
     max_part_size = normalize_max_part_size(body.max_part_size)
     if max_part_size is not None:
         args = {
             "uri": uri,
             "include_vectors": body.include_vectors,
+            "fix": body.fix,
             "max_part_size": max_part_size,
         }
         if not body.wait:
@@ -137,7 +142,7 @@ async def export_ovpack(
 
     if not body.wait:
         result = await service.pack_tasks.submit(
-            "export", {"uri": uri, "include_vectors": body.include_vectors}, ctx
+            "export", {"uri": uri, "include_vectors": body.include_vectors, "fix": body.fix}, ctx
         )
         return Response(status="ok", result=result)
 
@@ -150,6 +155,7 @@ async def export_ovpack(
             temp_file,
             ctx=ctx,
             include_vectors=body.include_vectors,
+            fix=body.fix,
         )
 
         base_name = uri.strip().rstrip("/").split("/")[-1]
@@ -186,11 +192,13 @@ async def backup_ovpack(
     """Back up the current account as a single .ovpack stream or multi-part OVPack bundle."""
     service = get_service()
     include_vectors = bool(body.include_vectors) if body is not None else False
+    fix = body.fix if body is not None else False
+    _validate_export_fix(include_vectors, fix)
     wait = body.wait if body is not None else True
     max_part_size = normalize_max_part_size(body.max_part_size) if body is not None else None
 
     if max_part_size is not None:
-        args = {"include_vectors": include_vectors, "max_part_size": max_part_size}
+        args = {"include_vectors": include_vectors, "fix": fix, "max_part_size": max_part_size}
         if not wait:
             result = await service.pack_tasks.submit("backup", args, ctx)
             return Response(status="ok", result=result)
@@ -199,7 +207,7 @@ async def backup_ovpack(
 
     if not wait:
         result = await service.pack_tasks.submit(
-            "backup", {"include_vectors": include_vectors}, ctx
+            "backup", {"include_vectors": include_vectors, "fix": fix}, ctx
         )
         return Response(status="ok", result=result)
 
@@ -211,6 +219,7 @@ async def backup_ovpack(
             temp_file,
             ctx=ctx,
             include_vectors=include_vectors,
+            fix=fix,
         )
 
         def cleanup():

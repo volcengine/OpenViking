@@ -2446,7 +2446,11 @@ class AsyncHTTPClient:
         to: str,
         max_part_size: int,
     ) -> str:
-        if isinstance(max_part_size, bool) or not isinstance(max_part_size, int) or max_part_size <= 0:
+        if (
+            isinstance(max_part_size, bool)
+            or not isinstance(max_part_size, int)
+            or max_part_size <= 0
+        ):
             raise ValueError("max_part_size must be a positive integer")
         out_dir = Path(to)
         if out_dir.is_file():
@@ -2519,12 +2523,15 @@ class AsyncHTTPClient:
         to: str,
         include_vectors: bool = False,
         max_part_size: Optional[int] = None,
+        fix: bool = False,
     ) -> str:
+        if fix and not include_vectors:
+            raise ValueError("fix requires include_vectors=True")
         uri = VikingURI.normalize(uri)
         if max_part_size is not None:
             return await self._export_pack_bundle(
                 "/api/v1/pack/export",
-                {"uri": uri, "include_vectors": include_vectors},
+                {"uri": uri, "include_vectors": include_vectors, **({"fix": True} if fix else {})},
                 to,
                 max_part_size,
             )
@@ -2539,7 +2546,7 @@ class AsyncHTTPClient:
             "POST",
             "/api/v1/pack/export",
             to_path,
-            json={"uri": uri, "include_vectors": include_vectors},
+            json={"uri": uri, "include_vectors": include_vectors, **({"fix": True} if fix else {})},
         )
         return str(to_path)
 
@@ -2548,11 +2555,14 @@ class AsyncHTTPClient:
         to: str,
         include_vectors: bool = False,
         max_part_size: Optional[int] = None,
+        fix: bool = False,
     ) -> str:
+        if fix and not include_vectors:
+            raise ValueError("fix requires include_vectors=True")
         if max_part_size is not None:
             return await self._export_pack_bundle(
                 "/api/v1/pack/backup",
-                {"include_vectors": include_vectors},
+                {"include_vectors": include_vectors, **({"fix": True} if fix else {})},
                 to,
                 max_part_size,
             )
@@ -2566,7 +2576,7 @@ class AsyncHTTPClient:
             "POST",
             "/api/v1/pack/backup",
             to_path,
-            json={"include_vectors": include_vectors},
+            json={"include_vectors": include_vectors, **({"fix": True} if fix else {})},
         )
         return str(to_path)
 
@@ -4026,12 +4036,14 @@ class SyncHTTPClient:
         to: str,
         include_vectors: bool = False,
         max_part_size: Optional[int] = None,
+        fix: bool = False,
     ) -> str:
         return run_async(
             self._async_client.export_ovpack(
                 uri,
                 to,
                 include_vectors=include_vectors,
+                fix=fix,
                 max_part_size=max_part_size,
             )
         )
@@ -4041,11 +4053,13 @@ class SyncHTTPClient:
         to: str,
         include_vectors: bool = False,
         max_part_size: Optional[int] = None,
+        fix: bool = False,
     ) -> str:
         return run_async(
             self._async_client.backup_ovpack(
                 to,
                 include_vectors=include_vectors,
+                fix=fix,
                 max_part_size=max_part_size,
             )
         )

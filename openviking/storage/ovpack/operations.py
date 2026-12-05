@@ -14,7 +14,7 @@ import zipfile
 from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, AsyncContextManager, AsyncIterator, Awaitable, Callable, Optional
+from typing import Any, AsyncContextManager, AsyncIterator, Awaitable, Callable, NoReturn, Optional
 
 from openviking.core.namespace import (
     content_owner_context_for_uri,
@@ -26,7 +26,11 @@ from openviking.core.namespace import (
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.identity import RequestContext
-from openviking.storage.index_consistency import check_index_consistency, is_index_source_uri
+from openviking.storage.index_consistency import (
+    IndexConsistencyReport,
+    check_index_consistency,
+    is_index_source_uri,
+)
 from openviking.storage.ovpack.format import (
     OVPACK_BACKUP_NAME,
     OVPACK_BACKUP_TYPE,
@@ -108,6 +112,110 @@ logger = get_logger(__name__)
 
 OPTIONAL_ABSTRACT_OVERVIEW_FILES = frozenset({".abstract.md", ".overview.md"})
 _VECTORIZE_CONCURRENCY = 32
+IndexRepair = Callable[[IndexConsistencyReport, RequestContext], Awaitable[None]]
+
+
+def _validate_export_fix(include_vectors: bool, fix: bool) -> None:
+    if fix and not include_vectors:
+        raise InvalidArgumentError("fix requires include_vectors=true")
+
+
+def _raise_incomplete_export_index(report: IndexConsistencyReport, *, detailed: bool) -> NoReturn:
+    if detailed:
+        for record in report.missing_records:
+            logger.debug(
+                "ovpack fix left missing index uri=%s level=%d",
+                safe_uri_for_log(record.uri),
+                record.level,
+                extra={"operation": "ovpack.fix", "error_code": "MISSING_INDEX"},
+            )
+        logger.info(
+            "ovpack fix incomplete missing_records=%d",
+            len(report.missing_records),
+            extra={
+                "operation": "ovpack.fix",
+                "failed": len(report.missing_records),
+                "degraded": True,
+            },
+        )
+    raise InvalidArgumentError(
+        "Cannot export incomplete OpenViking vector index snapshot",
+        details=report.details(limit=len(report.missing_records)) if detailed else report.details(),
+    )
+
+
+async def _check_export_index(
+    viking_fs,
+    vector_store,
+    uri: str,
+    entries: list[dict[str, Any]],
+    ctx: RequestContext,
+    *,
+    fix: bool,
+    index_repair: Optional[IndexRepair],
+    include_root: bool = True,
+    detailed: bool = False,
+) -> bool:
+    """Repair once, if requested; callers refresh inventory and check again."""
+    report = await check_index_consistency(
+        viking_fs, vector_store, uri, entries, ctx, include_root=include_root
+    )
+    if report.ok:
+        return False
+    if fix and index_repair is not None:
+        await index_repair(report, ctx)
+        return True
+    return _raise_incomplete_export_index(report, detailed=fix or detailed)
+
+
+async def _prepare_bundle_index(
+    viking_fs,
+    vector_store,
+    uri: str,
+    entry_stream: Callable[[], AsyncIterator[dict[str, Any]]],
+    ctx: RequestContext,
+    index_repair: Optional[IndexRepair],
+) -> None:
+    """Collect all missing records before repair, with bounded inventory batches.
+
+    Only missing records survive a batch. No writes run until the whole tree
+    has been checked, so parent/child targets can be merged across batches.
+    Rewalk after repair to check generated sidecars before publishing any part.
+    """
+
+    async def scan() -> IndexConsistencyReport:
+        missing = {}
+        batch: list[dict[str, Any]] = []
+        include_root = uri != "viking://"
+
+        async def check_batch() -> None:
+            report = await check_index_consistency(
+                viking_fs, vector_store, uri, batch, ctx, include_root=include_root
+            )
+            for record in report.missing_records:
+                missing[(record.uri, record.level)] = record
+
+        async for entry in entry_stream():
+            batch.append(entry)
+            if len(batch) == 256:
+                await check_batch()
+                include_root = False
+                batch = []
+        if batch or include_root:
+            await check_batch()
+        records = tuple(missing.values())
+        # The repair callback needs only missing targets, not the full inventory.
+        return IndexConsistencyReport(expected=records, missing_records=records)
+
+    report = await scan()
+    if report.ok:
+        return
+    if index_repair is None:
+        _raise_incomplete_export_index(report, detailed=True)
+    await index_repair(report, ctx)
+    report = await scan()
+    if not report.ok:
+        _raise_incomplete_export_index(report, detailed=True)
 
 
 def _raise_single_file_limit_exceeded(observed_bytes: int, max_single_file_bytes: int) -> None:
@@ -740,8 +848,11 @@ async def export_ovpack(
     vector_config_resolver=None,
     include_vectors: bool = False,
     max_single_file_bytes: Optional[int] = OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
+    fix: bool = False,
+    index_repair: Optional[IndexRepair] = None,
 ) -> str:
     """Export the specified context path as a single .ovpack file."""
+    _validate_export_fix(include_vectors, fix)
     uri = strip_uri_trailing_slash(uri)
     validate_export_source_uri(uri)
 
@@ -757,17 +868,29 @@ async def export_ovpack(
     )
     if include_vectors:
         await ensure_dense_snapshot_supported(vector_store, vector_config_resolver, ctx)
-        report = await check_index_consistency(
+        repaired = await _check_export_index(
             viking_fs,
             vector_store,
             uri,
             entries,
             ctx,
+            fix=fix,
+            index_repair=index_repair,
         )
-        if not report.ok:
-            raise InvalidArgumentError(
-                "Cannot export incomplete OpenViking vector index snapshot",
-                details=report.details(),
+        if repaired:
+            entries = await _collect_bounded_entries(
+                _iter_tree_entries(viking_fs, uri, ctx),
+                max_single_file_bytes=max_single_file_bytes,
+            )
+            await _check_export_index(
+                viking_fs,
+                vector_store,
+                uri,
+                entries,
+                ctx,
+                fix=False,
+                index_repair=None,
+                detailed=True,
             )
     await _write_single_archive(
         viking_fs,
@@ -793,8 +916,11 @@ async def backup_ovpack(
     vector_config_resolver=None,
     include_vectors: bool = False,
     max_single_file_bytes: Optional[int] = OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
+    fix: bool = False,
+    index_repair: Optional[IndexRepair] = None,
 ) -> str:
     """Export account content as a single restore-only backup package."""
+    _validate_export_fix(include_vectors, fix)
     base_name = OVPACK_BACKUP_NAME
     if os.path.isdir(to):
         to = os.path.join(to, f"{base_name}.ovpack")
@@ -807,17 +933,29 @@ async def backup_ovpack(
     )
     if include_vectors:
         await ensure_dense_snapshot_supported(vector_store, vector_config_resolver, ctx)
-        report = await check_index_consistency(
+        repaired = await _check_export_index(
             viking_fs,
             vector_store,
             "viking://",
             entries,
             ctx,
+            fix=fix,
+            index_repair=index_repair,
         )
-        if not report.ok:
-            raise InvalidArgumentError(
-                "Cannot export incomplete OpenViking vector index snapshot",
-                details=report.details(),
+        if repaired:
+            entries = await _collect_bounded_entries(
+                _iter_backup_entries(viking_fs, ctx),
+                max_single_file_bytes=max_single_file_bytes,
+            )
+            await _check_export_index(
+                viking_fs,
+                vector_store,
+                "viking://",
+                entries,
+                ctx,
+                fix=False,
+                index_repair=None,
+                detailed=True,
             )
     await _write_single_archive(
         viking_fs,
@@ -924,7 +1062,9 @@ async def _write_bundle_archive(
                 if bundle_embedding is None:
                     bundle_embedding = part_embedding
                 elif bundle_embedding != part_embedding:
-                    raise InvalidArgumentError("Inconsistent embedding metadata across OVPack parts")
+                    raise InvalidArgumentError(
+                        "Inconsistent embedding metadata across OVPack parts"
+                    )
 
             part_record: dict[str, Any] = {
                 "part_index": index,
@@ -976,7 +1116,9 @@ async def _write_bundle_archive(
                     and current_builder.file_count > 0
                     and current_builder.payload_bytes + hint_size > part_limit
                 ):
-                    await seal_part(part_index, current_temp_dir, current_builder, current_part_path)
+                    await seal_part(
+                        part_index, current_temp_dir, current_builder, current_part_path
+                    )
                     part_index += 1
                     current_temp_dir, current_builder, current_part_path = open_part(part_index)
 
@@ -993,7 +1135,9 @@ async def _write_bundle_archive(
                     current_builder.file_count > 0
                     and current_builder.payload_bytes + len(data) > part_limit
                 ):
-                    await seal_part(part_index, current_temp_dir, current_builder, current_part_path)
+                    await seal_part(
+                        part_index, current_temp_dir, current_builder, current_part_path
+                    )
                     part_index += 1
                     current_temp_dir, current_builder, current_part_path = open_part(part_index)
 
@@ -1076,13 +1220,26 @@ async def export_ovpack_bundle(
     vector_store=None,
     vector_config_resolver=None,
     include_vectors: bool = False,
+    fix: bool = False,
+    index_repair: Optional[IndexRepair] = None,
     on_part_ready: Callable[[dict[str, Any], str], Awaitable[None]] | None = None,
     output_dir: str | None = None,
 ) -> dict[str, Any]:
     """Export the specified context path as a multi-part OVPack v3 bundle."""
+    _validate_export_fix(include_vectors, fix)
     uri = strip_uri_trailing_slash(uri)
     validate_export_source_uri(uri)
     base_name = leaf_name(uri) or "export"
+    if fix:
+        await ensure_dense_snapshot_supported(vector_store, vector_config_resolver, ctx)
+        await _prepare_bundle_index(
+            viking_fs,
+            vector_store,
+            uri,
+            lambda: _iter_tree_entries(viking_fs, uri, ctx),
+            ctx,
+            index_repair,
+        )
     return await _write_bundle_archive(
         viking_fs,
         uri,
@@ -1106,10 +1263,23 @@ async def backup_ovpack_bundle(
     vector_store=None,
     vector_config_resolver=None,
     include_vectors: bool = False,
+    fix: bool = False,
+    index_repair: Optional[IndexRepair] = None,
     on_part_ready: Callable[[dict[str, Any], str], Awaitable[None]] | None = None,
     output_dir: str | None = None,
 ) -> dict[str, Any]:
     """Back up the current account as a multi-part OVPack v3 bundle."""
+    _validate_export_fix(include_vectors, fix)
+    if fix:
+        await ensure_dense_snapshot_supported(vector_store, vector_config_resolver, ctx)
+        await _prepare_bundle_index(
+            viking_fs,
+            vector_store,
+            "viking://",
+            lambda: _iter_backup_entries(viking_fs, ctx),
+            ctx,
+            index_repair,
+        )
     return await _write_bundle_archive(
         viking_fs,
         "viking://",
@@ -1506,9 +1676,7 @@ async def _validate_bundle_parts(
                             "actual": base_name,
                         },
                     )
-                part_manifest = read_manifest(
-                    zf, base_name, expected_kinds=(OVPACK_PART_KIND,)
-                )
+                part_manifest = read_manifest(zf, base_name, expected_kinds=(OVPACK_PART_KIND,))
                 validate_manifest_root_matches_zip(part_manifest, base_name)
                 validate_part_manifest_against_bundle(part_manifest, bundle_manifest, part_index)
                 validated_import_members(infolist, base_name, root_uri)
@@ -1614,9 +1782,7 @@ async def import_ovpack_bundle(
         async with part_resolver(part_index) as part_path:
             with zipfile.ZipFile(part_path, "r") as zf:
                 infolist = zf.infolist()
-                part_manifest = read_manifest(
-                    zf, base_name, expected_kinds=(OVPACK_PART_KIND,)
-                )
+                part_manifest = read_manifest(zf, base_name, expected_kinds=(OVPACK_PART_KIND,))
                 manifest_entries = manifest_entries_by_path(part_manifest)
                 members = validated_import_members(infolist, base_name, root_uri)
                 written_entries = await _write_import_members(
@@ -1730,9 +1896,7 @@ async def restore_ovpack_bundle(
         async with part_resolver(part_index) as part_path:
             with zipfile.ZipFile(part_path, "r") as zf:
                 infolist = zf.infolist()
-                part_manifest = read_manifest(
-                    zf, base_name, expected_kinds=(OVPACK_PART_KIND,)
-                )
+                part_manifest = read_manifest(zf, base_name, expected_kinds=(OVPACK_PART_KIND,))
                 manifest_entries = manifest_entries_by_path(part_manifest)
                 members = validated_import_members(infolist, base_name, root_uri)
                 restored_entries = await _write_restore_members(

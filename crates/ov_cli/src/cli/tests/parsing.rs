@@ -3,6 +3,40 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
+fn cli_pack_fix_requires_vectors() {
+    for args in [
+        vec![
+            "ov",
+            "export",
+            "viking://resources/demo",
+            "demo.ovpack",
+            "--fix",
+        ],
+        vec!["ov", "backup", "backup.ovpack", "--fix"],
+    ] {
+        assert!(Cli::try_parse_from(args.clone()).is_err());
+        let mut with_vectors = args;
+        with_vectors.push("--include-vectors");
+        let cli = Cli::try_parse_from(with_vectors).expect("fix with vectors should parse");
+        match cli.command {
+            Commands::Export {
+                fix,
+                include_vectors,
+                ..
+            }
+            | Commands::Backup {
+                fix,
+                include_vectors,
+                ..
+            } => {
+                assert!(fix && include_vectors);
+            }
+            _ => panic!("expected pack command"),
+        }
+    }
+}
+
+#[test]
 fn cli_parses_global_identity_override_flags() {
     let cli = Cli::try_parse_from([
         "ov",

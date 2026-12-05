@@ -20,6 +20,22 @@ check the result. Omit the local output path for asynchronous export and backup,
 
 ## API Reference
 
+Export and backup accept `fix=true` together with `include_vectors=true`. Missing
+indexes are rebuilt through authorized, locked indexing operations before
+packaging. Write access is checked only when records are missing, including
+the skill root when missing skill files are merged into one package repair.
+L2-only file repairs use `vectors_only`; directory L0/L1 repairs embed saved
+markers without regenerating summaries or recursively rebuilding namespaces.
+Complete indexes are reused. This applies to single-file, multipart, and
+asynchronous exports. Multipart checking scans the whole tree before any
+repair and keeps only missing targets between inventory batches.
+
+Repair tries every authorized target, then refreshes the file inventory and
+rechecks indexes. Remaining missing records stop packaging and are listed in
+the error details. Logs include an INFO summary of successful/failed targets
+and DEBUG entries for every source, repair target, level and safe error code/type.
+URI locators are masked; raw model errors and content are never logged.
+
 Hidden files in the package scope are preserved. Vector checks, snapshots, and
 restore-time indexing skip dot-prefixed files and entire dot-prefixed
 directory trees. The `.abstract.md` and `.overview.md` files in regular
@@ -62,6 +78,7 @@ Packages all resources under the specified URI into a `.ovpack` file for backup 
 |-----------|------|----------|---------|-------------|
 | uri | string | Yes | - | Viking URI to export |
 | include_vectors | boolean | No | false | Include a pure-dense vector snapshot; hybrid index types are rejected |
+| fix | boolean | No | false | Repair missing indexes before export; requires `include_vectors=true` and write access |
 | max_part_size | integer | No | - | Maximum bytes per part for multi-part mode (e.g. `268435456`); omitted uses single-file mode and rejects payloads above `pack.max_single_file_bytes` (default 256MB) |
 | wait | boolean | No | true | Whether to wait for completion; set `false` to return `task_id` immediately |
 
@@ -335,6 +352,7 @@ excludes internal runtime data such as `temp` and `queue`, as well as user
 accounts and the keys used to authenticate to OpenViking. Files under user privacy-config directories are included and can contain external-service secrets. Only ROOT or ADMIN can call this endpoint. Set
 `include_vectors=true` to include compatible
 pure-dense vector snapshots; hybrid index types reject vector snapshot export.
+Set `fix=true` with `include_vectors=true` to repair missing indexes before backup.
 
 The ZIP contains the exported file contents without encryption. Restoring a backup
 that contains `agent` requires a server that supports that scope. The updated

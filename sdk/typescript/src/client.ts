@@ -1220,7 +1220,9 @@ export class OpenVikingClient {
         if (error instanceof OpenVikingError && error.statusCode) throw error;
         lastError = error;
         if (attempt < 2)
-          await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+          await new Promise((resolve) =>
+            setTimeout(resolve, 200 * (attempt + 1)),
+          );
       }
     }
     throw lastError;
@@ -1241,7 +1243,9 @@ export class OpenVikingClient {
           typeof task.error === "string" ? task.error : "OVPack task failed",
           {
             code: typeof result.code === "string" ? result.code : "INTERNAL",
-            ...(result.details && typeof result.details === "object" && !Array.isArray(result.details)
+            ...(result.details &&
+            typeof result.details === "object" &&
+            !Array.isArray(result.details)
               ? { details: result.details as JsonObject }
               : {}),
           },
@@ -1309,10 +1313,17 @@ export class OpenVikingClient {
     includeVectors = false,
     options: ExportPackOptions = {},
   ): Promise<string> {
+    if (options.fix && !includeVectors) {
+      throw new Error("fix requires includeVectors=true");
+    }
     if (options.maxPartSize !== undefined) {
       return this.downloadPackBundle(
         "/api/v1/pack/export",
-        { uri: normalizeURI(uri), include_vectors: includeVectors },
+        {
+          uri: normalizeURI(uri),
+          include_vectors: includeVectors,
+          ...(options.fix ? { fix: true } : {}),
+        },
         to,
         options.maxPartSize,
         options.signal,
@@ -1321,7 +1332,11 @@ export class OpenVikingClient {
     const output = await packOutputPath(to, uri, "export");
     return this.downloadToFile(
       "/api/v1/pack/export",
-      { uri: normalizeURI(uri), include_vectors: includeVectors },
+      {
+        uri: normalizeURI(uri),
+        include_vectors: includeVectors,
+        ...(options.fix ? { fix: true } : {}),
+      },
       output,
       options.signal,
     );
@@ -1332,10 +1347,16 @@ export class OpenVikingClient {
     includeVectors = false,
     options: ExportPackOptions = {},
   ): Promise<string> {
+    if (options.fix && !includeVectors) {
+      throw new Error("fix requires includeVectors=true");
+    }
     if (options.maxPartSize !== undefined) {
       return this.downloadPackBundle(
         "/api/v1/pack/backup",
-        { include_vectors: includeVectors },
+        {
+          include_vectors: includeVectors,
+          ...(options.fix ? { fix: true } : {}),
+        },
         to,
         options.maxPartSize,
         options.signal,
@@ -1344,7 +1365,10 @@ export class OpenVikingClient {
     const output = await packOutputPath(to, undefined, "openviking-backup");
     return this.downloadToFile(
       "/api/v1/pack/backup",
-      { include_vectors: includeVectors },
+      {
+        include_vectors: includeVectors,
+        ...(options.fix ? { fix: true } : {}),
+      },
       output,
       options.signal,
     );

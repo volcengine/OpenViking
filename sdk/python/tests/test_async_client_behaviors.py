@@ -1139,6 +1139,39 @@ async def test_export_and_backup_ovpack_append_default_suffixes(tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("backup", [False, True])
+@pytest.mark.parametrize("multipart", [False, True])
+@pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
+async def test_pack_fix_is_explicit_and_requires_vectors(tmp_path, backup, multipart, client_type):
+    client = client_type(url="http://localhost:1933")
+    async_client = client if client_type is AsyncHTTPClient else client._async_client
+    response = SimpleNamespace(is_success=True, content=b"pack")
+    async_client._http = SimpleNamespace(post=AsyncMock(return_value=response))
+    async_client._export_pack_bundle = AsyncMock(return_value=str(tmp_path / "bundle"))
+    args = (
+        (str(tmp_path / "pack"),) if backup else ("viking://resources/demo", str(tmp_path / "pack"))
+    )
+    method = client.backup_ovpack if backup else client.export_ovpack
+    options = {"max_part_size": 1024} if multipart else {}
+    with pytest.raises(ValueError, match="fix requires"):
+        result = method(*args, fix=True, **options)
+        if client_type is AsyncHTTPClient:
+            await result
+    async_client._http.post.assert_not_awaited()
+    async_client._export_pack_bundle.assert_not_awaited()
+    result = method(*args, include_vectors=True, fix=True, **options)
+    if client_type is AsyncHTTPClient:
+        await result
+    payload = (
+        async_client._export_pack_bundle.await_args.args[1]
+        if multipart
+        else async_client._http.post.await_args.kwargs["json"]
+    )
+    assert payload["fix"] is True
+    assert payload["include_vectors"] is True
+
+
+@pytest.mark.asyncio
 async def test_backup_ovpack_preserves_existing_file_when_replace_fails(tmp_path):
     client = AsyncHTTPClient(url="http://localhost:1933")
     client._http = SimpleNamespace(
