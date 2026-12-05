@@ -1100,6 +1100,29 @@ sdk.commit()
     ]
 
 
+def test_python_peer_only_scope_omits_self_singleton_rule_and_catches_implicit_duplicate():
+    context = _context(
+        [_profile_schema()],
+        role_scope=RoleScope(user_ids=["alice"], peer_ids=["bob"], allow_self=False),
+    )
+    protocol = create_extraction_output_protocol("python")
+
+    contract = protocol.render_contract(context)
+    assert "Current self identity:" not in contract
+    assert "Current identity peer_id='bob':" in contract
+
+    operations, error = protocol.parse(
+        """
+sdk.set_profile(content="Implicit peer")
+sdk.set_profile(peer_id="bob", content="Explicit peer")
+sdk.commit()
+""",
+        context,
+    )
+    assert operations is None
+    assert "duplicate profile identity (peer_id='bob')" in error
+
+
 def test_python_create_compiles_to_same_operations_as_json():
     context = _context([_preference_schema()])
     python_protocol = create_extraction_output_protocol("python")
