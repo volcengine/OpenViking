@@ -136,6 +136,12 @@ export const MODEL_FAULT = {
       return { env: { TRAE_HOME: dir, SA_IT_FAULT_KEY: 'sa-it-fault' } };
     },
   },
+  // Its model requests go to the vendor's own gateway: the CLI takes no base
+  // url from the environment, and a custom one exists only for a BYOK provider
+  // (`QODER_SDK_CUSTOM_BASE_URL_BYOK` gates an SDK path, and the provider is
+  // created through the daemon's `create_byok_config`, which the account's
+  // feature switch has to allow). Nothing the suite can write as a file.
+  qoder: { blocked: 'its model route is the vendor gateway and no file or variable of the operator\'s selects it; breaking it needs a BYOK provider created over the daemon protocol, which the account has to allow' },
   dsh: { blocked: 'its model routes live in a profile inside its own config home, written by `ovsa dsh model`, and the suite has not pinned the shape of that file' },
   opencode: { blocked: 'its provider options are copied into a daemon-owned config home, and whether a base url planted in the operator\'s survives that copy is unverified' },
   copilot: { blocked: 'the product\'s source shows no provider or base-url setting for it' },

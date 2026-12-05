@@ -60,6 +60,11 @@ const NO_DIALOG = {
   // glob, grep, read, skill, task, todowrite and webfetch; the `question`
   // tool of the TUI is not among them.
   opencode: 'OpenCode under `opencode acp` offers the model no question tool (no question among its tools)',
+  // 1.1.104: the session's worker is started with `--disallowed-tools
+  // AskUserQuestion` (src/runtime/drivers/qoder.mjs workerArgs), so the tool is
+  // not offered; what the daemon does ask is a permission request, which the
+  // driver declines and the Core records (that is U3's decline, seen elsewhere).
+  qoder: 'Qoder\'s worker is launched with --disallowed-tools AskUserQuestion, so the model is offered no question dialog to open',
 };
 
 export default [
