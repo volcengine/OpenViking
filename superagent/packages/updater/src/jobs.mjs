@@ -14,7 +14,8 @@ import { homeDir as platformHomeDir } from '../../daemon/src/platform/index.mjs'
 // reading this directory) finds how it ended.
 //
 // Only the updater writes <id>.json. A daemon that has shown a finished job to
-// its agent leaves an empty <id>.consumed.<instance> next to it, so two
+// its agent leaves an empty <id>.consumed.<instance> next to it, and the one
+// that told the owner about a failed job an empty <id>.owner-notified, so two
 // instances never rewrite the same file.
 
 export const JOB_KINDS = Object.freeze(['restart', 'upgrade']);
@@ -90,7 +91,7 @@ function removeJob(dir, id) {
   let names = [];
   try { names = fs.readdirSync(dir); } catch {}
   for (const name of names) {
-    if (name === `${id}.json` || name.startsWith(`${id}.consumed.`)) fs.rmSync(path.join(dir, name), { force: true });
+    if (name === `${id}.json` || name.startsWith(`${id}.consumed.`) || name === `${id}.owner-notified`) fs.rmSync(path.join(dir, name), { force: true });
   }
 }
 
@@ -160,4 +161,42 @@ export function unconsumedJobsFor(dir, instanceId) {
 export function markJobConsumed(dir, id, instanceId) {
   if (!isJobId(id) || !INSTANCE_ID.test(String(instanceId))) throw new Error('invalid job or instance id');
   fs.writeFileSync(consumedPath(dir, id, instanceId), '', { mode: 0o600 });
+}
+
+function ownerNoticePath(dir, id) {
+  return path.join(dir, `${id}.owner-notified`);
+}
+
+// One owner notice per failed job, whoever sends it. A daemon claims the job
+// (<id>.owner-notified, created exclusively) before it notifies, so several
+// instances that all see the failure do not all report it.
+export function claimOwnerNotice(dir, id) {
+  if (!isJobId(id)) return false;
+  try {
+    fs.writeFileSync(ownerNoticePath(dir, id), '', { mode: 0o600, flag: 'wx' });
+    return true;
+  } catch (error) {
+    if (error?.code === 'EEXIST') return false;
+    throw error;
+  }
+}
+
+// Gives the claim back when the notice could not be sent, so that another
+// instance (with a reachable owner) may still send it.
+export function releaseOwnerNotice(dir, id) {
+  if (isJobId(id)) fs.rmSync(ownerNoticePath(dir, id), { force: true });
+}
+
+// Failed jobs whose owner notice nobody has sent `graceMs` after they ended.
+// The instances a job names report it when they consume it; this is for the
+// jobs they could not: one that named only the Web, or an instance that stayed
+// down. Any running daemon may report these. Failures older than `maxAgeMs`
+// are history, not news.
+export function unreportedFailedJobs(dir, { now = Date.now(), graceMs = 120_000, maxAgeMs = 86_400_000 } = {}) {
+  return listJobs(dir).filter((job) => {
+    if (job.status !== 'failed') return false;
+    const finishedAt = Date.parse(job.finishedAt ?? '');
+    if (!Number.isFinite(finishedAt) || now - finishedAt < graceMs || now - finishedAt > maxAgeMs) return false;
+    return !fs.existsSync(ownerNoticePath(dir, job.id));
+  });
 }

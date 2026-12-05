@@ -11,11 +11,11 @@ import { updaterMode } from '../../updater/src/artifacts.mjs';
 import { acquireDeployLock } from '../../updater/src/deploy-lock.mjs';
 import { newRequestId } from '../../updater/src/jobs.mjs';
 import { isInside, pm2Processes, pm2StopTimeout } from '../../updater/src/pm2.mjs';
-import { prepareRelease, validateReleaseDir } from '../../updater/src/publisher.mjs';
+import { UPDATER_JOBS_MARKER, stageRelease, supportsUpdaterJobs, validateReleaseDir } from '../../updater/src/publisher.mjs';
 import {
   assertUpgradeTarget, defaultReleaseLink, defaultUpdaterEndpoint, readUpdaterToken, upgradeTargetNames,
 } from '../../updater/src/targets.mjs';
-import { pm2Defaults } from './control.mjs';
+import { pm2Defaults, submitUpdaterJob } from './control.mjs';
 import { t } from './i18n.mjs';
 import { reportJob, submitJob, updaterStatus, waitForJob } from './updater-client.mjs';
 
@@ -23,10 +23,11 @@ import { reportJob, submitJob, updaterStatus, waitForJob } from './updater-clien
 //
 // The updater rolls the instances, but it never replaces itself. So on macOS
 // and Linux this command, a separate process the updater does not own, first
-// puts the target release under releases/ (a download, or a copy of a local
-// build) and moves the updater onto it, both under the deploy lock. Only then
-// does it post the upgrade, which the updater runs as a job: the command
-// returns with the job id unless --wait asks it to follow the job.
+// downloads the target release (or copies a local build) into a temporary
+// directory, then, under the deploy lock, moves it into releases/ and moves
+// the updater onto it. Only then does it post the upgrade, which the updater
+// runs as a job: the command returns with the job id unless --wait asks it to
+// follow the job. If the job is not accepted, the updater is moved back.
 //
 // Windows releases are installed by the packaged installer inside the job, so
 // there is no release to move the updater to beforehand: this command only
@@ -55,10 +56,12 @@ export function parseUpgradeArgs(args) {
   return options;
 }
 
-// Puts a local build under releases/, which is where the updater and PM2 take
+// Readies a local build for releases/, which is where the updater and PM2 take
 // releases from (a release must resolve inside it, so a link is not enough).
-// A build that is already there is used in place.
-export async function installLocalRelease(directory, baseDir, { now = () => new Date() } = {}) {
+// The copy is made here, without the deploy lock; `install()` (under the lock)
+// only renames it into place, and `discard()` drops it. A build that already
+// is under releases/ is used in place.
+export async function stageLocalRelease(directory, baseDir, { now = () => new Date() } = {}) {
   const source = await realpath(path.resolve(directory)).catch(() => {
     throw new Error(`release directory does not exist: ${directory}`);
   });
@@ -66,24 +69,44 @@ export async function installLocalRelease(directory, baseDir, { now = () => new 
   const releasesRoot = path.join(baseDir, 'releases');
   await mkdir(releasesRoot, { recursive: true, mode: 0o700 });
   const root = await realpath(releasesRoot);
-  if (path.dirname(source) === root) return source;
+  if (path.dirname(source) === root) {
+    return { path: source, version, install: async () => source, discard: async () => {} };
+  }
   if (isInside(root, source) || isInside(source, root) || source === root) {
     throw new Error(`--release must be a release directory, not part of ${root}`);
   }
-  // The version's own directory when it is free; otherwise the copy is named
-  // apart, so a release that may be running is never overwritten.
-  const stamp = now().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-  const name = (await stat(path.join(root, version)).catch(() => null)) ? `${version}-local-${stamp}` : version;
-  const target = path.join(root, name);
-  if (await stat(target).catch(() => null)) throw new Error(`release ${name} already exists under ${root}`);
   const pending = await mkdtemp(path.join(root, '.pending-'));
+  const copy = path.join(pending, 'release');
+  const discard = () => rm(pending, { recursive: true, force: true });
   try {
-    await cp(source, path.join(pending, name), { recursive: true, verbatimSymlinks: true });
-    await rename(path.join(pending, name), target);
-  } finally {
-    await rm(pending, { recursive: true, force: true });
+    await cp(source, copy, { recursive: true, verbatimSymlinks: true });
+  } catch (error) {
+    await discard();
+    throw error;
   }
-  return target;
+  return {
+    path: copy,
+    version,
+    discard,
+    async install() {
+      try {
+        // The version's own directory when it is free; otherwise the copy is
+        // named apart, so a release that may be running is never overwritten.
+        const stamp = now().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+        const name = (await stat(path.join(root, version)).catch(() => null)) ? `${version}-local-${stamp}` : version;
+        const target = path.join(root, name);
+        if (await stat(target).catch(() => null)) throw new Error(`release ${name} already exists under ${root}`);
+        await rename(copy, target);
+        return target;
+      } finally {
+        await discard();
+      }
+    },
+  };
+}
+
+export async function installLocalRelease(directory, baseDir, options) {
+  return (await stageLocalRelease(directory, baseDir, options)).install();
 }
 
 async function waitForUpdater(socketPath, release, { attempts = 30, intervalMs = 1000 } = {}) {
@@ -181,7 +204,7 @@ export async function upgradeCommand(args, {
   pm2Env = pm2Defaults(env).pm2Env,
   execFileImpl = execFile,
   readyOptions,
-  prepareReleaseImpl = prepareRelease,
+  stageReleaseImpl = stageRelease,
   requestId = newRequestId(),
   pollIntervalMs,
 } = {}) {
@@ -197,6 +220,7 @@ export async function upgradeCommand(args, {
   const { target, wait } = options;
   assertUpgradeTarget(target);
   const body = { target, requestId };
+  let swap = null;
   if (mode === 'installer') {
     if (options.release) {
       stderr.write(t('Windows 上不支持 --release：Windows 版本只能由安装器安装。\n',
@@ -206,20 +230,59 @@ export async function upgradeCommand(args, {
     if (options.version) body.version = options.version;
   } else {
     const baseDir = path.dirname(path.resolve(releaseLink));
-    const unlock = await acquireDeployLock(baseDir);
+    // Downloading (or copying) and checking need no lock; only moving the
+    // release into place and moving the updater do.
+    const staged = options.release
+      ? await stageLocalRelease(options.release, baseDir)
+      : await stageReleaseImpl({ baseDir, env, ...(options.version ? { version: options.version } : {}) });
     try {
-      const release = options.release
-        ? await installLocalRelease(options.release, baseDir)
-        : (await prepareReleaseImpl({ baseDir, env, ...(options.version ? { version: options.version } : {}) })).release;
-      const { replaced } = await upgradeUpdater({ release, socketPath, pm2Bin, pm2Env, execFileImpl, readyOptions });
-      if (replaced) stdout.write(t(`升级服务已切换到 ${release}\n`, `The updater now runs from ${release}\n`));
-      body.release = path.basename(release);
-    } finally {
-      await unlock();
+      if (!await supportsUpdaterJobs(staged.path)) {
+        throw new Error(t(
+          `版本 ${staged.version} 早于“升级服务任务”机制（缺少 ${UPDATER_JOBS_MARKER}），这个 ovsa 不能升级或降级到它：它的升级服务接不了任务。要用这个版本，请用安装脚本安装它，再运行 ovsa restart。`,
+          `Release ${staged.version} predates updater jobs (it has no ${UPDATER_JOBS_MARKER}), so this ovsa cannot upgrade or downgrade to it: its updater could not take the job. To run that release, install it with the installer, then run ovsa restart.`,
+        ));
+      }
+      const unlock = await acquireDeployLock(baseDir);
+      try {
+        const release = await staged.install();
+        swap = { release, ...await upgradeUpdater({ release, socketPath, pm2Bin, pm2Env, execFileImpl, readyOptions }) };
+        if (swap.replaced) stdout.write(t(`升级服务已切换到 ${release}\n`, `The updater now runs from ${release}\n`));
+        body.release = path.basename(release);
+      } finally {
+        await unlock();
+      }
+    } catch (error) {
+      await staged.discard().catch(() => {});
+      throw error;
     }
   }
   const token = await readUpdaterToken(homeDir(env)).catch(() => '');
-  const submitted = await submitJob({ socketPath, kind: 'upgrade', body, token });
+  let submitted;
+  try {
+    // On Windows the updater is whatever release was installed last; one from
+    // before the job API is replaced from the installed release and asked again.
+    submitted = mode === 'installer'
+      ? await submitUpdaterJob({ env, socketPath, releaseLink, pm2Bin, pm2Env, execFileImpl, readyOptions, stdout, stderr }, { kind: 'upgrade', body, token })
+      : await submitJob({ socketPath, kind: 'upgrade', body, token });
+  } catch (error) {
+    // The updater was moved for an upgrade that was never accepted: put it
+    // back on the release it ran from, so it matches the instances again.
+    if (!swap?.replaced || !swap.previousRelease) throw error;
+    const baseDir = path.dirname(path.resolve(releaseLink));
+    const back = await acquireDeployLock(baseDir).then(async (unlock) => {
+      try {
+        await upgradeUpdater({ release: swap.previousRelease, socketPath, pm2Bin, pm2Env, execFileImpl, readyOptions });
+        return t(`升级服务已换回 ${swap.previousRelease}`, `the updater was moved back to ${swap.previousRelease}`);
+      } finally {
+        await unlock();
+      }
+    }).catch((restoreError) => t(
+      `升级服务没能换回 ${swap.previousRelease}（${restoreError.message}）；运行 ovsa restart updater`,
+      `the updater could not be moved back to ${swap.previousRelease} (${restoreError.message}); run ovsa restart updater`,
+    ));
+    throw new Error(t(`升级任务没有提交成功：${error.message}；${back}。没有升级任何实例。`,
+      `The upgrade was not accepted: ${error.message}; ${back}. No instance was upgraded.`), { cause: error });
+  }
   stdout.write(t(`升级任务 ${submitted.jobId} 已提交给升级服务：${target}\n`,
     `Upgrade job ${submitted.jobId} accepted by the updater: ${target}\n`));
   if (!wait) {

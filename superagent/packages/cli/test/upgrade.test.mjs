@@ -18,10 +18,12 @@ const { installLocalRelease, parseUpgradeArgs, upgradeCommand } = await import('
 
 const posixOnly = { skip: process.platform === 'win32' || !capabilities.updater };
 
-function builtRelease(directory, version = '0.6.0-test') {
+function builtRelease(directory, version = '0.6.0-test', { jobs = true } = {}) {
   for (const file of [
     'ecosystem.config.cjs', 'packages/daemon/src/main.mjs', 'packages/web/src/main.mjs',
     'packages/updater/src/main.mjs', 'packages/cli/bin/ov-superagent.mjs',
+    // What says the release's updater has the job API.
+    ...(jobs ? ['packages/updater/src/jobs.mjs'] : []),
   ]) {
     fs.mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
     fs.writeFileSync(path.join(directory, file), '');
@@ -63,6 +65,7 @@ async function fixture(t, { startsFrom = () => true } = {}) {
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       state.posts.push([request.url, body]);
       state.lockAtPost = fs.existsSync(lock);
+      if (state.refuse) return send(state.refuse, { error: 'not found' });
       const id = `job${state.posts.length}`;
       state.jobs.set(id, { id, kind: 'upgrade', status: 'running', apps: [], release: body.release, error: null });
       send(202, { jobId: id, kind: 'upgrade', status: 'queued' });
@@ -100,7 +103,7 @@ async function fixture(t, { startsFrom = () => true } = {}) {
     execFileImpl,
     readyOptions: { attempts: 2, intervalMs: 1 },
     pollIntervalMs: 2,
-    prepareReleaseImpl: async () => { throw new Error('the release host must not be asked'); },
+    stageReleaseImpl: async () => { throw new Error('the release host must not be asked'); },
     stdout: { write: (text) => { out += text; } },
     stderr: { write: (text) => { err += text; } },
   };
@@ -229,19 +232,81 @@ test('upgrade refuses to run beside another deploy, upgrade or job', posixOnly, 
   assert.deepEqual(fs.readdirSync(path.join(f.base, 'releases')), ['0.5.0']);
 });
 
-test('without --release the CLI downloads the named version (or the latest) before it moves the updater', posixOnly, async (t) => {
+test('without --release the CLI downloads the named version (or the latest) before it takes the lock', posixOnly, async (t) => {
   const f = await fixture(t);
   const asked = [];
-  const prepareReleaseImpl = async ({ baseDir, version }) => {
-    asked.push([baseDir, version, fs.existsSync(f.lock)]);
-    return { release: builtRelease(path.join(baseDir, 'releases', version ?? '0.7.0'), version ?? '0.7.0') };
+  const stageReleaseImpl = async ({ baseDir, version }) => {
+    // The slow part: no lock is held while it runs.
+    asked.push(['stage', baseDir, version, fs.existsSync(f.lock)]);
+    const name = version ?? '0.7.0';
+    const staged = builtRelease(path.join(baseDir, 'releases', '.pending-test', name), name);
+    return {
+      path: staged,
+      version: name,
+      install: async () => {
+        asked.push(['install', name, fs.existsSync(f.lock)]);
+        fs.renameSync(staged, path.join(baseDir, 'releases', name));
+        return path.join(baseDir, 'releases', name);
+      },
+      discard: async () => { asked.push(['discard', name]); },
+    };
   };
-  assert.equal(await upgradeCommand(['--version', '0.6.5'], { ...f.options, prepareReleaseImpl }), 0);
-  assert.equal(await upgradeCommand([], { ...f.options, prepareReleaseImpl }), 0);
-  assert.deepEqual(asked, [[f.base, '0.6.5', true], [f.base, undefined, true]]);
+  assert.equal(await upgradeCommand(['--version', '0.6.5'], { ...f.options, stageReleaseImpl }), 0);
+  assert.equal(await upgradeCommand([], { ...f.options, stageReleaseImpl }), 0);
+  assert.deepEqual(asked, [
+    ['stage', f.base, '0.6.5', false], ['install', '0.6.5', true],
+    ['stage', f.base, undefined, false], ['install', '0.7.0', true],
+  ]);
   assert.deepEqual(f.state.posts.map(([, body]) => [body.target, body.release, body.version]),
     [['all', '0.6.5', undefined], ['all', '0.7.0', undefined]]);
   assert.equal(f.state.updaterRelease, path.join(f.base, 'releases', '0.7.0'));
+
+  // A held lock is found only after the download; what was staged is dropped.
+  asked.length = 0;
+  fs.mkdirSync(f.lock);
+  await assert.rejects(upgradeCommand(['--version', '0.8.0'], { ...f.options, stageReleaseImpl }), /another ov-superagent deploy or upgrade is running/);
+  assert.deepEqual(asked, [['stage', f.base, '0.8.0', true], ['discard', '0.8.0']]);
+  fs.rmdirSync(f.lock);
+});
+
+test('a release from before updater jobs is refused before the updater is touched', posixOnly, async (t) => {
+  const f = await fixture(t);
+  const old = builtRelease(path.join(f.home, 'old-build'), '0.4.0', { jobs: false });
+  await assert.rejects(upgradeCommand(['alpha', '--release', old], f.options), /predates updater jobs|早于/);
+  const discarded = [];
+  const stageReleaseImpl = async () => ({
+    path: old, version: '0.4.0',
+    install: async () => { throw new Error('must not be installed'); },
+    discard: async () => { discarded.push('0.4.0'); },
+  });
+  await assert.rejects(upgradeCommand(['alpha', '--version', '0.4.0'], { ...f.options, stageReleaseImpl }), /predates updater jobs|早于/);
+  assert.deepEqual(discarded, ['0.4.0']);
+  assert.deepEqual(f.commands, []);
+  assert.deepEqual(f.state.posts, []);
+  assert.equal(f.state.updaterRelease, f.current);
+  assert.equal(fs.existsSync(f.lock), false);
+  assert.deepEqual(fs.readdirSync(path.join(f.base, 'releases')), ['0.5.0'], 'nothing was left under releases/');
+});
+
+test('when the upgrade is not accepted after the updater was moved, the updater is moved back', posixOnly, async (t) => {
+  const f = await fixture(t);
+  const build = builtRelease(path.join(f.home, 'build'));
+  f.state.refuse = 409;
+  await assert.rejects(upgradeCommand(['alpha', '--release', build], f.options),
+    /(was not accepted|没有提交成功).*(moved back to|已换回).*0\.5\.0/s);
+  const target = path.join(f.base, 'releases', '0.6.0-test');
+  assert.deepEqual(f.pm2().map(([verb, arg]) => [verb, arg]), [
+    ['delete', 'superagent-updater'],
+    ['start', path.join(target, 'ecosystem.config.cjs')],
+    ['save', undefined],
+    ['delete', 'superagent-updater'],
+    ['start', path.join(f.current, 'ecosystem.config.cjs')],
+    ['save', undefined],
+  ]);
+  assert.ok(f.pm2().every(([, , locked]) => locked), 'both moves under the deploy lock');
+  assert.equal(f.state.updaterRelease, f.current);
+  assert.equal(f.state.posts.length, 1);
+  assert.equal(fs.existsSync(f.lock), false);
 });
 
 test('upgrade fails when no updater can be reached to take the job', posixOnly, async (t) => {

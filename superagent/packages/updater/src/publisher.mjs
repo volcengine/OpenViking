@@ -88,32 +88,6 @@ export async function defaultSmokeTest(release, { execFileImpl = execFile } = {}
   });
 }
 
-// Unpacks `archive` into releasesRoot/<version>; the archive holds one
-// directory whose release.json names that version and platform.
-export async function unpackRelease(archive, { releasesRoot, version, platformId, keep = null, tarBin = 'tar', execFileImpl = execFile }) {
-  const target = path.join(releasesRoot, version);
-  // A running release is never replaced in place, even one without metadata.
-  if (keep && path.resolve(keep) === path.resolve(target)) {
-    throw new Error(`release ${version} is the one running; it cannot be reinstalled over itself`);
-  }
-  const pending = await mkdtemp(path.join(releasesRoot, '.pending-'));
-  try {
-    await execFileImpl(tarBin, ['-xzf', archive, '-C', pending], { timeout: 300_000 });
-    const entries = await readdir(pending);
-    if (entries.length !== 1) throw new Error('release archive must contain exactly one directory');
-    const unpacked = path.join(pending, entries[0]);
-    const metadata = await readReleaseMetadata(unpacked);
-    if (metadata?.version !== version || metadata?.platform !== platformId) {
-      throw new Error(`release archive is ${metadata?.version}/${metadata?.platform}, expected ${version}/${platformId}`);
-    }
-    await rm(target, { recursive: true, force: true });
-    await rename(unpacked, target);
-    return target;
-  } finally {
-    await rm(pending, { recursive: true, force: true });
-  }
-}
-
 export async function activateRelease(baseDir, release, previousRelease) {
   if (previousRelease && previousRelease !== release) {
     await atomicSymlink(previousRelease, path.join(baseDir, 'rollback'));
@@ -201,10 +175,24 @@ export async function publishPreparedRelease({
   return { release: resolved, version, commit, published: true, previousRelease };
 }
 
-// Downloads, verifies, unpacks and smoke-tests a published release under
-// releases/ without touching `current`: `version`, or the host's `latest`.
+// The file whose presence says a release's updater has the job API
+// (POST /v1/restart, POST /v1/upgrade, GET /v1/jobs/<id>). `ovsa upgrade` moves
+// the updater onto the target release before it posts the upgrade, so a release
+// from before the job API would leave it with an updater it cannot talk to.
+export const UPDATER_JOBS_MARKER = path.join('packages', 'updater', 'src', 'jobs.mjs');
+
+export async function supportsUpdaterJobs(release) {
+  return Boolean((await stat(path.join(release, UPDATER_JOBS_MARKER)).catch(() => null))?.isFile());
+}
+
+// Downloads, verifies, unpacks and smoke-tests a published release (`version`,
+// or the host's `latest`) in a temporary directory under releases/, touching
+// neither releases/<version> nor `current`. Nothing here needs the deploy
+// lock, so a slow download does not hold it. The result says where the files
+// are (`path`) and has two ends: `install()` moves them to releases/<version>
+// (call it under the lock) and returns that directory, `discard()` drops them.
 // A release already on disk with that version is reused as it is.
-export async function prepareRelease({
+export async function stageRelease({
   baseDir = path.join(os.homedir(), '.ov-superagent'),
   env = process.env,
   platformId = hostPlatform(),
@@ -218,8 +206,13 @@ export async function prepareRelease({
   const previousMetadata = await readReleaseMetadata(previousRelease);
   const base = downloadBase(env, previousMetadata);
   const version = assertVersion(wanted ?? (await fetchText(`${base}/latest`, { fetchImpl })).trim());
+  const installed = (release, commit) => ({
+    path: release, version, commit, downloaded: false, previousRelease,
+    install: async () => release,
+    discard: async () => {},
+  });
   if (previousMetadata?.version === version && previousMetadata?.platform === platformId) {
-    return { release: previousRelease, version, commit: previousMetadata.commit, downloaded: false, previousRelease };
+    return installed(previousRelease, previousMetadata.commit);
   }
 
   const releasesRoot = path.join(baseDir, 'releases');
@@ -227,11 +220,14 @@ export async function prepareRelease({
   // A release an earlier upgrade already verified and unpacked is used from
   // disk (a failed one is removed before it can be found here). The updater may
   // be running from it by now, so it must not be unpacked over.
-  const installed = path.join(releasesRoot, version);
-  const installedMetadata = await readReleaseMetadata(installed);
-  if (installedMetadata?.version === version && installedMetadata?.platform === platformId) {
-    return { release: await realpath(installed), version, commit: installedMetadata.commit, downloaded: false, previousRelease };
-  }
+  const onDisk = async () => {
+    const target = path.join(releasesRoot, version);
+    const metadata = await readReleaseMetadata(target);
+    return metadata?.version === version && metadata?.platform === platformId
+      ? { release: await realpath(target), commit: metadata.commit } : null;
+  };
+  const found = await onDisk();
+  if (found) return installed(found.release, found.commit);
 
   const urls = releaseUrls(base, version, platformId);
   const manifest = JSON.parse(await fetchText(urls.manifest, { fetchImpl }));
@@ -239,23 +235,60 @@ export async function prepareRelease({
   if (manifest?.version !== version || !file?.sha256) throw new Error(`release ${version} has no build for ${platformId}`);
 
   const archive = path.join(releasesRoot, `.download-${process.pid}-${Date.now()}.tar.gz`);
-  let release = null;
+  const pending = await mkdtemp(path.join(releasesRoot, '.pending-'));
+  let unpacked;
   try {
     await download(urls.artifact, archive, { fetchImpl });
     assertSha256(archive, file.sha256);
     if (Number.isInteger(file.size) && (await stat(archive)).size !== file.size) {
       throw new Error(`release archive size mismatch for ${version}`);
     }
-    release = await unpackRelease(archive, { releasesRoot, version, platformId, keep: previousRelease, tarBin, execFileImpl });
-    await smokeTestImpl(release, { execFileImpl });
+    await execFileImpl(tarBin, ['-xzf', archive, '-C', pending], { timeout: 300_000 });
+    const entries = await readdir(pending);
+    if (entries.length !== 1) throw new Error('release archive must contain exactly one directory');
+    unpacked = path.join(pending, entries[0]);
+    const metadata = await readReleaseMetadata(unpacked);
+    if (metadata?.version !== version || metadata?.platform !== platformId) {
+      throw new Error(`release archive is ${metadata?.version}/${metadata?.platform}, expected ${version}/${platformId}`);
+    }
+    await smokeTestImpl(unpacked, { execFileImpl });
   } catch (error) {
     // Never leave a half-checked release where `current` could later point.
-    if (release && release !== previousRelease) await rm(release, { recursive: true, force: true });
+    await rm(pending, { recursive: true, force: true });
     throw error;
   } finally {
     await rm(archive, { force: true });
   }
-  return { release, version, commit: manifest.commit, downloaded: true, previousRelease };
+  const discard = () => rm(pending, { recursive: true, force: true });
+  return {
+    path: unpacked, version, commit: manifest.commit, downloaded: true, previousRelease,
+    discard,
+    async install() {
+      try {
+        // Someone else may have installed the same version meanwhile.
+        const raced = await onDisk();
+        if (raced) return raced.release;
+        const target = path.join(releasesRoot, version);
+        // A running release is never replaced in place, even one without metadata.
+        const running = await currentRelease(baseDir);
+        if (running && path.resolve(running) === path.resolve(target)) {
+          throw new Error(`release ${version} is the one running; it cannot be reinstalled over itself`);
+        }
+        await rm(target, { recursive: true, force: true });
+        await rename(unpacked, target);
+        return target;
+      } finally {
+        await discard();
+      }
+    },
+  };
+}
+
+// Stages and installs in one go, for a caller that already holds the lock.
+export async function prepareRelease(options = {}) {
+  const staged = await stageRelease(options);
+  const release = await staged.install();
+  return { release, version: staged.version, commit: staged.commit, downloaded: staged.downloaded, previousRelease: staged.previousRelease };
 }
 
 export async function publishLatestRelease(options = {}) {

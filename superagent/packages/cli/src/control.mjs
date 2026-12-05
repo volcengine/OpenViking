@@ -259,6 +259,24 @@ export async function restartDirect(target, options) {
   }
 }
 
+// Posts a job to the updater. An updater left running from a release before
+// the job API (it answers 404) is replaced once, in this process and under the
+// deploy lock, from the installed release, and then asked again. If that one
+// does not take the job either, the error says what to run.
+export async function submitUpdaterJob(options, { kind, body, token }) {
+  const context = defaults(options);
+  const request = { socketPath: context.socketPath, kind, body, token };
+  try {
+    return await submitJob(request);
+  } catch (error) {
+    if (error?.code !== 'EUPDATEROLD') throw error;
+    context.stdout.write(t('正在运行的升级服务来自旧版本，先把它换到已安装的版本。\n',
+      'The running updater is from an older release; moving it to the installed release first.\n'));
+    await restartDirect('updater', options);
+    return submitJob(request);
+  }
+}
+
 // `ovsa restart [target] [--wait]`: the updater does the restart. The command
 // posts a job and returns once the updater has accepted it, so an agent can
 // restart its own instance; with `wait` it follows the job to its end. An
@@ -278,8 +296,7 @@ export async function restartCommand(target, options = {}) {
 
   const token = await readUpdaterToken(homeDir(context.env)).catch(() => '');
   const names = others.map((spec) => spec.app);
-  const submitted = await submitJob({
-    socketPath: context.socketPath,
+  const submitted = await submitUpdaterJob(options, {
     kind: 'restart',
     body: { apps: names, requestId: options.requestId ?? newRequestId() },
     token,
@@ -305,11 +322,13 @@ export async function restartCommand(target, options = {}) {
 
 // Restart for setup, login and `web auth`, which need the app back before they
 // go on. They run on a terminal, never under the app they restart: through the
-// updater when one answers, in this process when none is up yet (first setup
-// restarts the Web before the updater has ever been started).
+// updater when one with the job API answers; in this process when none is up
+// yet (first setup restarts the Web before the updater has ever been started)
+// or the one running is from a release before the job API.
 export async function restartManaged(target, options = {}) {
   const context = defaults(options);
-  if (capabilities.updater && target !== undefined && target !== 'updater' && await updaterStatus(context.socketPath)) {
+  if (capabilities.updater && target !== undefined && target !== 'updater'
+    && (await updaterStatus(context.socketPath))?.jobs === true) {
     let errors = '';
     const code = await restartCommand(target, { ...options, wait: true, stderr: { write: (chunk) => { errors += chunk; } } });
     if (code !== 0) throw new Error(errors.trim() || t(`${target} 没有重启成功`, `${target} did not restart`));

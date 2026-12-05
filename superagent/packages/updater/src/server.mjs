@@ -168,24 +168,29 @@ async function upgradeApp(spec, {
   try {
     await startApp(spec, { release, configPath, pm2Bin, execFileImpl, fetchImpl, readyOptions, pm2Env });
   } catch (error) {
-    await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: 30_000, env: appPm2Env }).catch(() => {});
-    if (previousConfig) {
-      await execFileImpl(pm2Bin, [
-        'start',
-        previousConfig,
-        '--only',
-        spec.app,
-        '--update-env',
-      ], { timeout: 60_000, env: appPm2Env }).catch(() => {});
-      if (previousWasOnline) {
-        await waitUntilReady(spec.readyUrl, fetchImpl, readyOptions).catch(() => {});
-      } else {
-        await execFileImpl(pm2Bin, ['stop', spec.app], { timeout: 30_000, env: appPm2Env }).catch(() => {});
-      }
-    }
+    await restoreApp(spec, { previousConfig, previousWasOnline, pm2Bin, execFileImpl, fetchImpl, readyOptions, pm2Env: appPm2Env });
     throw error;
   }
   return { skipped: false };
+}
+
+// Puts an app whose new start failed back on the ecosystem file it ran from
+// before, in the state it was in. Resolves to whether it answers /ready again.
+async function restoreApp(spec, { previousConfig, previousWasOnline, pm2Bin, execFileImpl, fetchImpl, readyOptions, pm2Env }) {
+  await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: 30_000, env: pm2Env }).catch(() => {});
+  if (!previousConfig) return false;
+  const started = await execFileImpl(pm2Bin, [
+    'start',
+    previousConfig,
+    '--only',
+    spec.app,
+    '--update-env',
+  ], { timeout: 60_000, env: pm2Env }).then(() => true, () => false);
+  if (previousWasOnline) {
+    return waitUntilReady(spec.readyUrl, fetchImpl, readyOptions).then(() => started, () => false);
+  }
+  await execFileImpl(pm2Bin, ['stop', spec.app], { timeout: 30_000, env: pm2Env }).catch(() => {});
+  return false;
 }
 
 function describeFailure(error) {
@@ -303,9 +308,10 @@ export async function restartApps(request, {
     const restarted = [];
     for (const spec of specs) {
       const appPm2Env = appControlEnv(spec.app, pm2Env);
+      let previous = null;
       try {
         const processes = await pm2Processes({ pm2Bin, execFileImpl, pm2Env: appPm2Env });
-        const previous = processes.find((processInfo) => processInfo?.name === spec.app);
+        previous = processes.find((processInfo) => processInfo?.name === spec.app) ?? null;
         if (previous) {
           await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: pm2StopTimeout(previous), env: appPm2Env });
         }
@@ -313,8 +319,23 @@ export async function restartApps(request, {
         restarted.push(spec.app);
         await onAppResult({ app: spec.app, status: 'restarted' });
       } catch (error) {
-        failures.push(`${spec.app}: ${describeFailure(error)}`);
-        await onAppResult({ app: spec.app, status: 'failed', error: describeFailure(error) });
+        // The app was deleted before the start that failed. One that ran from
+        // an older release (a restart is what moves it to the installed one)
+        // goes back to that release; otherwise it is down, and the error says
+        // how to bring it up.
+        const previousRelease = releaseOfProcess(baseDir, previous);
+        const previousConfig = previousRelease && previousRelease !== path.basename(release)
+          ? await realpath(path.join(baseDir, 'releases', previousRelease, 'ecosystem.config.cjs')).catch(() => null)
+          : null;
+        const restored = previousConfig && previous?.pm2_env?.status === 'online'
+          ? await restoreApp(spec, { previousConfig, previousWasOnline: true, pm2Bin, execFileImpl, fetchImpl, readyOptions, pm2Env: appPm2Env })
+          : false;
+        const hint = restored
+          ? `it is running again from the release it was on (${previousRelease})`
+          : `it may not be running: run ovsa start ${spec.app.replace(/^superagent-/, '')}`;
+        const message = `${describeFailure(error)}; ${hint}`;
+        failures.push(`${spec.app}: ${message}`);
+        await onAppResult({ app: spec.app, status: 'failed', error: message });
       }
     }
     await execFileImpl(pm2Bin, ['save'], { timeout: 30_000, env: pm2Env });
@@ -618,6 +639,8 @@ export async function createUpdaterServer({
         activeTarget: activeJob?.target ?? null,
         activeJob: activeJob?.id ?? null,
         release: SELF_RELEASE,
+        // The job API below. An updater from before it has no such field.
+        jobs: true,
       });
       return;
     }

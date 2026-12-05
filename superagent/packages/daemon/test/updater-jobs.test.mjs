@@ -67,6 +67,58 @@ test('a finished job of this instance is handed to the agent once, and a failure
   assert.equal((await other.deliver()).length, 2);
 });
 
+test('a failed job reaches the owner once, from a named instance or, after two minutes, from any running one', async (t) => {
+  const dir = jobsDir(t);
+  const daemon = (instanceId, notices, ok = true) => new UpdaterJobResults({
+    dir, instanceId, submitEvent: () => {},
+    notifyOwner: async (event, text) => { notices.push(text); return ok ? { ok: true } : { ok: false, stage: 'no-target' }; },
+    clock: () => now,
+  });
+  let now = Date.now();
+  const work = [];
+  const other = [];
+  // Both instances are named: whichever looks first tells the owner, the other does not repeat it.
+  finish(dir, createJob(dir, { kind: 'restart', target: 'all', apps: ['superagent-work', 'superagent-other'], requestId: 'both' }), 'failed', { error: 'boom' });
+  await daemon('work', work).deliver();
+  await daemon('other', other).deliver();
+  assert.deepEqual([work.length, other.length], [1, 0]);
+
+  // Only the Web is named: no instance consumes it, so nobody reports it at first...
+  const web = finish(dir, createJob(dir, { kind: 'restart', target: 'web', apps: ['superagent-web'], requestId: 'web' }, now + 1), 'failed', { error: 'web cannot start' });
+  // ...and a named instance that is down cannot report its own failure either.
+  finish(dir, createJob(dir, { kind: 'restart', target: 'down', apps: ['superagent-down'], requestId: 'down' }, now + 2), 'failed', { error: 'down stays down' });
+  const workDaemon = daemon('work', work);
+  const otherDaemon = daemon('other', other);
+  await workDaemon.deliver();
+  await otherDaemon.deliver();
+  assert.deepEqual([work.length, other.length], [1, 0], 'not before the grace period is over');
+  now += 121_000;
+  await otherDaemon.deliver();
+  await workDaemon.deliver();
+  assert.deepEqual([work.length, other.length], [1, 2], 'the first daemon to look reports both, once');
+  assert.equal(other[0], ownerFailureText(web));
+  assert.match(other[1], /superagent-down/);
+
+  // A daemon that cannot reach an owner leaves the notice to one that can, and does not keep trying.
+  now += 1;
+  finish(dir, createJob(dir, { kind: 'restart', target: 'web', apps: ['superagent-web'], requestId: 'web-2' }, now), 'failed', { error: 'again' });
+  now += 121_000;
+  const mute = [];
+  const muteDaemon = daemon('mute', mute, false);
+  await muteDaemon.deliver();
+  await muteDaemon.deliver();
+  assert.equal(mute.length, 1);
+  await workDaemon.deliver();
+  assert.equal(work.length, 2);
+
+  // An old failure is not news to a daemon that starts a day later.
+  now += 1;
+  finish(dir, createJob(dir, { kind: 'restart', target: 'web', apps: ['superagent-web'], requestId: 'web-3' }, now), 'failed', { error: 'long ago' });
+  now += 2 * 86_400_000;
+  await workDaemon.deliver();
+  assert.equal(work.length, 2);
+});
+
 test('a job that could not be handed over stays unconsumed for the next look', async (t) => {
   const dir = jobsDir(t);
   const job = finish(dir, createJob(dir, { kind: 'restart', target: 'work', apps: ['superagent-work'], requestId: 'a' }), 'succeeded');

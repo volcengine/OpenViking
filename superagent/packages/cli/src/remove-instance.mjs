@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { acquireDeployLock } from '../../updater/src/deploy-lock.mjs';
 import { removeManagedApps, restartManaged } from './control.mjs';
 import { readManifest, validateManifest, superagentCommand, superagentHome, writeManifest } from './manifest.mjs';
 import { t } from './i18n.mjs';
@@ -37,14 +38,11 @@ export async function removeInstance({ prompter, manifest, configPath, env, cont
   }
   prompter.navigable = false;
   const releaseLink = env.OV_SUPERAGENT_UPDATER_RELEASE_LINK || path.join(superagentHome(env), 'current');
-  const lock = path.join(path.dirname(releaseLink), 'deploy.lock');
-  fs.mkdirSync(path.dirname(lock), { recursive: true, mode: 0o700 });
-  try {
-    fs.mkdirSync(lock, { mode: 0o700 });
-  } catch (error) {
-    if (error.code === 'EEXIST') throw new Error(t('正在部署、升级或删除实例，完成后再试。', 'A deployment, upgrade or instance removal is running; try again when it finishes.'));
+  // The same lock as installs, upgrades and the updater's jobs.
+  const unlock = await acquireDeployLock(path.dirname(releaseLink)).catch((error) => {
+    if (error?.code === 'EDEPLOYLOCKED') throw new Error(t('正在部署、升级或删除实例，完成后再试。', 'A deployment, upgrade or instance removal is running; try again when it finishes.'));
     throw error;
-  }
+  });
   let saved = false;
   let failure = null;
   const cli = superagentCommand(env);
@@ -73,7 +71,7 @@ export async function removeInstance({ prompter, manifest, configPath, env, cont
   } catch (error) {
     failure = error;
   } finally {
-    fs.rmdirSync(lock);
+    await unlock();
   }
   // After the lock is released: the Web restart goes through the updater when
   // one is running, and the updater takes the same lock for it.

@@ -69,8 +69,9 @@ export async function submitJob({ socketPath, kind, body, token = '' }) {
   if (response.status !== 202 || typeof response.body?.jobId !== 'string') {
     // An updater from before the job API answers /v1/restart with 404.
     if (response.status === 404) {
-      throw new Error(t('正在运行的升级服务版本太旧，不支持这个请求；运行 ovsa restart updater 后重试。',
-        'The running updater is too old for this request; run ovsa restart updater and try again.'));
+      throw Object.assign(new Error(t('正在运行的升级服务来自旧版本，不支持重启/升级任务；先运行一次 ovsa restart updater，再重试。',
+        'The running updater is from an older release and has no restart/upgrade jobs; run ovsa restart updater once, then try again.')),
+      { code: 'EUPDATEROLD' });
     }
     throw new Error(response.body?.error || `updater returned ${response.status}`);
   }

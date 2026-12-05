@@ -926,6 +926,87 @@ test('restartApps replaces each app from the current release under the deploy lo
   fs.rmdirSync(lock);
 });
 
+test('a restart that fails says how to bring the app back, or puts it back on the release it ran from', { skip: process.platform === 'win32' }, async () => {
+  const fixture = await fixtureRelease();
+  const older = await fixtureAppRelease(fixture, '0.3.0-test', path.join('packages', 'daemon', 'src', 'main.mjs'));
+  const entry = path.join(fixture.release, 'packages', 'daemon', 'src', 'main.mjs');
+  await mkdir(path.dirname(entry), { recursive: true });
+  await writeFile(entry, '');
+  const currentConfig = path.join(fixture.release, 'ecosystem.config.cjs');
+  // alpha runs the installed release, beta still an older one.
+  const running = new Map([['superagent-alpha', entry], ['superagent-beta', older.entry]]);
+  const starts = [];
+  const options = {
+    releaseLink: fixture.releaseLink,
+    pm2Bin: 'pm2',
+    pm2Env: {},
+    readyOptions: { attempts: 1, intervalMs: 0 },
+    fetchImpl: async () => ({ ok: true }),
+    execFileImpl: async (_command, args) => {
+      if (args[0] === 'delete') running.delete(args[1]);
+      if (args[0] === 'start') {
+        starts.push([args[3], args[1]]);
+        if (args[1] === currentConfig) throw new Error('the installed release cannot start');
+        running.set(args[3], older.entry);
+      }
+      return { stdout: args[0] === 'jlist'
+        ? JSON.stringify([...running].map(([name, script]) => ({ name, pm2_env: { status: 'online', pm_exec_path: script } })))
+        : '' };
+    },
+  };
+  const results = [];
+  await assert.rejects(restartApps({ apps: ['superagent-alpha', 'superagent-beta'] }, { ...options, onAppResult: (result) => results.push(result) }),
+    /superagent-alpha: .*run ovsa start alpha; superagent-beta: .*running again from the release it was on \(0\.3\.0-test\)/);
+  assert.deepEqual(starts, [
+    ['superagent-alpha', currentConfig],
+    ['superagent-beta', currentConfig],
+    ['superagent-beta', older.config],
+  ]);
+  assert.deepEqual([...running.keys()], ['superagent-beta']);
+  // The job record carries the same hint per app, for --wait and for the owner.
+  assert.match(results[0].error, /the installed release cannot start; it may not be running: run ovsa start alpha/);
+  assert.match(results[1].error, /running again from the release it was on/);
+});
+
+test('a deploy lock left by a process that is gone is taken over; a live or unowned one is not', async () => {
+  const { acquireDeployLock, deployLockPath } = await import('../src/deploy-lock.mjs');
+  const base = await fixtureTempRoot('superagent-lock-');
+  const lock = deployLockPath(base);
+  const logs = [];
+  const log = (message) => logs.push(message);
+
+  const release = await acquireDeployLock(base, { log });
+  const owner = JSON.parse(await readFile(path.join(lock, 'owner.json'), 'utf8'));
+  assert.equal(owner.pid, process.pid);
+  assert.equal(owner.host, os.hostname());
+  assert.ok(Date.parse(owner.startedAt) > 0);
+  // Held by a live process (this one): an error that names the holder.
+  await assert.rejects(acquireDeployLock(base, { log }), (error) => error.code === 'EDEPLOYLOCKED' && error.message.includes(`pid ${process.pid}`));
+  await release();
+  assert.equal(fs.existsSync(lock), false);
+
+  // Left by a process that died: taken over, and said so.
+  await mkdir(lock);
+  await writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: 4_000_000, host: os.hostname(), startedAt: '2026-01-01T00:00:00.000Z' }));
+  const taken = await acquireDeployLock(base, { log, isAlive: (pid) => pid !== 4_000_000 });
+  assert.equal(JSON.parse(await readFile(path.join(lock, 'owner.json'), 'utf8')).pid, process.pid);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /left by pid 4000000.*taking it over/);
+  assert.deepEqual(fs.readdirSync(base), ['deploy.lock'], 'the stale lock is gone, not renamed aside');
+  await taken();
+
+  // A dead pid on another host proves nothing, and neither does a bare
+  // directory (the shell and PowerShell installers make one).
+  await mkdir(lock);
+  await writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: 4_000_000, host: 'another-host', startedAt: 'x' }));
+  await assert.rejects(acquireDeployLock(base, { log, isAlive: () => false }), { code: 'EDEPLOYLOCKED' });
+  fs.rmSync(lock, { recursive: true });
+  await mkdir(lock);
+  await assert.rejects(acquireDeployLock(base, { log, isAlive: () => false }), /another ov-superagent deploy or upgrade is running/);
+  assert.equal(logs.length, 1);
+  assert.equal(fs.existsSync(lock), true);
+});
+
 test('a job left open by an updater that stopped is failed when the next one starts', { skip: process.platform === 'win32' }, async (t) => {
   const root = await fixtureTempRoot('lud-');
   const jobsDir = path.join(root, 'jobs');
