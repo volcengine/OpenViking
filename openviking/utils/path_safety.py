@@ -3,6 +3,8 @@
 """Shared helpers for safe user-supplied path handling."""
 
 import re
+from collections.abc import Awaitable, Callable
+from typing import NamedTuple
 from urllib.parse import unquote
 
 from openviking_cli.utils.uri import VikingURI
@@ -17,9 +19,7 @@ def _reject_encoded_path_escape(path: str) -> None:
     # raw separator forms so encoded separators cannot create a new segment.
     for segment in path.replace("\\", "/").split("/"):
         decoded = unquote(segment)
-        if decoded != segment and (
-            decoded in {".", ".."} or "/" in decoded or "\\" in decoded
-        ):
+        if decoded != segment and (decoded in {".", ".."} or "/" in decoded or "\\" in decoded):
             raise ValueError(f"Unsafe relative path rejected: {path}")
 
 
@@ -72,6 +72,62 @@ def normalize_storage_target_uri(uri: str) -> str:
     prefix = f"{VikingURI.SCHEME}://"
     path = normalized[len(prefix) :]
     return f"{prefix}{normalize_storage_path_segments(path)}"
+
+
+class StorageWriteTarget(NamedTuple):
+    """Resolved canonical storage write target plus optional legacy source to rename."""
+
+    target_uri: str
+    rename_from_uri: str | None = None
+
+
+async def resolve_storage_write_target(
+    uri: str,
+    *,
+    exists: Callable[[str], Awaitable[bool]],
+) -> StorageWriteTarget:
+    """Keep existing parent directories literal and canonicalize leaf filenames on write."""
+    validated = validate_safe_viking_uri_path(uri)
+    canonical = normalize_storage_target_uri(validated)
+    if canonical == validated:
+        return StorageWriteTarget(validated)
+
+    prefix = f"{VikingURI.SCHEME}://"
+    segments = validated[len(prefix) :].split("/")
+    last_index = len(segments) - 1
+    resolved: list[str] = []
+    creating_new = False
+    rename_from_uri: str | None = None
+
+    for index, segment in enumerate(segments):
+        canonical_segment = normalize_storage_path_segments(segment)
+        if canonical_segment == segment:
+            resolved.append(segment)
+            continue
+        if creating_new:
+            resolved.append(canonical_segment)
+            continue
+
+        base = "/".join(resolved)
+        literal_uri = f"{prefix}{base}/{segment}" if base else f"{prefix}{segment}"
+        if index == last_index:
+            if await exists(literal_uri):
+                rename_from_uri = literal_uri
+            resolved.append(canonical_segment)
+            continue
+
+        if await exists(literal_uri):
+            resolved.append(segment)
+            continue
+
+        resolved.append(canonical_segment)
+        canonical_uri = (
+            f"{prefix}{base}/{canonical_segment}" if base else f"{prefix}{canonical_segment}"
+        )
+        if not await exists(canonical_uri):
+            creating_new = True
+
+    return StorageWriteTarget(f"{prefix}{'/'.join(resolved)}", rename_from_uri)
 
 
 def safe_join_viking_uri(base_uri: str, rel_path: str) -> str:

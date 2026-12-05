@@ -2601,6 +2601,53 @@ async def test_edit_user_root_file_via_canonical_uri(service):
     assert await read(uri=uri) == "after\n"
 
 
+async def test_edit_existing_whitespace_memory_returns_renamed_target(service):
+    from openviking.session.memory.dataclass import MemoryFile
+    from openviking.session.memory.utils import MemoryFileUtils
+
+    uri = f"viking://user/{DEFAULT_CTX.user.user_id}/memories/entities/ai/claude opus 5.5.md"
+    fork_uri = f"viking://user/{DEFAULT_CTX.user.user_id}/memories/entities/ai/claude_opus_5.5.md"
+    await service.viking_fs.write_file(
+        uri,
+        MemoryFileUtils.write(
+            MemoryFile(
+                uri=uri,
+                memory_type="entities",
+                content="model: opus 5.5\nstatus: draft\n",
+                extra_fields={"category": "ai", "name": "claude opus 5.5"},
+            )
+        ),
+        ctx=DEFAULT_CTX,
+    )
+
+    first_edit = await edit(uri=uri, old_string="status: draft", new_string="status: active")
+    assert f"Edited {fork_uri}" in first_edit
+    assert not await service.viking_fs.exists(uri, ctx=DEFAULT_CTX)
+    assert "status: active" in await service.fs.read_visible(fork_uri, ctx=DEFAULT_CTX)
+
+    second_edit = await edit(
+        uri=fork_uri, old_string="status: active", new_string="status: verified"
+    )
+    assert f"Edited {fork_uri}" in second_edit
+    assert "status: verified" in await service.fs.read_visible(fork_uri, ctx=DEFAULT_CTX)
+
+
+async def test_write_fresh_whitespace_uri_notes_canonicalized_target(service):
+    requested = "viking://resources/meeting notes/q4 summary.md"
+    canonical = "viking://resources/meeting_notes/q4_summary.md"
+    result = await write(uri=requested, content="# Q4\n", defer_processing=True)
+    assert canonical in result
+    assert f"Requested URI whitespace was normalized from {requested}." in result
+    assert await service.fs.read_visible(canonical, ctx=DEFAULT_CTX) == "# Q4\n"
+
+    slash_only = await write(
+        uri="viking://resources/meeting_notes//clean_summary.md",
+        content="# Clean\n",
+        defer_processing=True,
+    )
+    assert "Requested URI whitespace was normalized" not in slash_only
+
+
 async def test_write_user_managed_subtree_rejected(service):
     with pytest.raises(InvalidArgumentError, match="user root"):
         await write(uri="viking://user/test_user/sessions/fake-session.md", content="x")

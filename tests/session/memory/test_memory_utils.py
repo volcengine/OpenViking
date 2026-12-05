@@ -19,6 +19,7 @@ from openviking.session.memory.utils import (
 )
 from openviking.session.memory.utils.content_visibility import visible_content
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+from openviking.session.memory.utils.uri import generate_legacy_whitespace_uri
 
 
 class TestUriGeneration:
@@ -53,7 +54,15 @@ class TestUriGeneration:
             user_space="default",
         )
 
-        assert uri == "viking://user/default/memories/preferences/Python code style.md"
+        assert uri == "viking://user/default/memories/preferences/Python_code_style.md"
+        assert (
+            generate_legacy_whitespace_uri(
+                memory_type,
+                {"topic": "Python code style", "content": "..."},
+                user_space="default",
+            )
+            == "viking://user/default/memories/preferences/Python code style.md"
+        )
 
     def test_generate_uri_tools(self):
         """Test generating URI for tools memory type."""
@@ -191,6 +200,7 @@ class TestUriGeneration:
         [
             ("CON.md", "_CON~ov~ab20d2f97c036c47.md"),
             ("bad:name.md", "bad_name~ov~a5895459cfd9b57c.md"),
+            ("bad name:1.md", "bad_name_1~ov~f4b8074ec7c0fc80.md"),
         ],
     )
     def test_generate_uri_rewrites_other_windows_invalid_names_and_keeps_extension(

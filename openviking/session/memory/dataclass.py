@@ -371,6 +371,7 @@ class ResolvedOperation(BaseModel):
     # Runtime-only resolution decision. It is deliberately excluded from model
     # serialization so it cannot enter later LLM merge prompts or memory files.
     resolution_skip: Optional[MemoryOperationSkip] = Field(default=None, exclude=True)
+    legacy_source_uris: Dict[str, str] = Field(default_factory=dict, exclude=True)
     # Custom scalar tags (already normalized as "key=value") to attach to this
     # operation's memories in the vector index. None means "no tags"; used by
     # event-memory auto-tagging. Not persisted in the memory file content.
