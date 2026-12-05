@@ -66,7 +66,9 @@ test('installs the latest release, then reuses it until a newer one is published
   assert.equal(first.version, '0.5.0');
   assert.equal(first.commit, 'c-0.5.0');
   assert.equal(b.current(), path.join(b.baseDir, 'releases', '0.5.0'));
-  assert.deepEqual(b.smoked, [first.release]);
+  // Checked where it was unpacked, before it is moved to releases/<version>.
+  assert.equal(b.smoked.length, 1);
+  assert.match(b.smoked[0], /releases[\\/]\.pending-/);
   assert.deepEqual(fs.readdirSync(path.join(b.baseDir, 'releases')), ['0.5.0'], 'no download or pending directory is left');
 
   const again = await publishLatestRelease(b.options);

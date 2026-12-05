@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import {
   mkdir,
@@ -30,7 +29,6 @@ const test = (name, ...rest) => {
 // Windows makes a directory link a junction (no privilege needed), which is what
 // the installer writes for current/rollback; POSIX uses a plain directory symlink.
 const linkDir = (target, at) => symlink(target, at, process.platform === 'win32' ? 'junction' : 'dir');
-import { fileURLToPath } from 'node:url';
 
 process.env.OV_SUPERAGENT_UPDATER_TARGETS_JSON = JSON.stringify({
   alpha: {
@@ -44,13 +42,20 @@ process.env.OV_SUPERAGENT_UPDATER_TARGETS_JSON = JSON.stringify({
     upgradeSharedWeb: false,
   },
 });
+// No test may read or write the jobs of a real installation.
+process.env.OV_SUPERAGENT_UPDATER_JOBS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-updater-jobs-'));
+process.on('exit', () => fs.rmSync(process.env.OV_SUPERAGENT_UPDATER_JOBS_DIR, { recursive: true, force: true }));
 const {
   cleanPm2ControlEnv,
   cleanWebPm2ControlEnv,
   createUpdaterServer,
+  restartApps,
+  restartSpecs,
   scheduleUpdaterRestart,
   upgradeTarget,
 } = await import('../src/server.mjs');
+const { createJob, listJobs, markJobConsumed, readJob, unconsumedJobsFor } = await import('../src/jobs.mjs');
+const { publishPreparedRelease, validateReleaseDir } = await import('../src/publisher.mjs');
 
 async function fixtureTempRoot(prefix) {
   return realpath(await mkdtemp(path.join(os.tmpdir(), prefix)));
@@ -121,14 +126,14 @@ function replacePm2Harness({ app, initialEntry, entriesByConfig }) {
   };
 }
 
-function post(socketPath, body, extraHeaders = {}) {
-  const payload = JSON.stringify(body);
+function call(socketPath, method, requestPath, body = null, extraHeaders = {}) {
+  const payload = body === null ? null : JSON.stringify(body);
   return new Promise((resolve, reject) => {
     const request = http.request({
       socketPath,
-      path: '/v1/upgrade',
-      method: 'POST',
-      headers: { 'content-length': Buffer.byteLength(payload), ...extraHeaders },
+      path: requestPath,
+      method,
+      headers: { ...(payload === null ? {} : { 'content-length': Buffer.byteLength(payload) }), ...extraHeaders },
     }, (response) => {
       const chunks = [];
       response.on('data', (chunk) => chunks.push(chunk));
@@ -138,8 +143,28 @@ function post(socketPath, body, extraHeaders = {}) {
       }));
     });
     request.once('error', reject);
-    request.end(payload);
+    request.end(payload ?? undefined);
   });
+}
+
+const post = (socketPath, body, extraHeaders = {}) => call(socketPath, 'POST', '/v1/upgrade', body, extraHeaders);
+const postRestart = (socketPath, body) => call(socketPath, 'POST', '/v1/restart', body);
+const getJob = (socketPath, jobId, extraHeaders = {}) => call(socketPath, 'GET', `/v1/jobs/${jobId}`, null, extraHeaders);
+
+// A private socket and jobs directory for one server test.
+async function serverFixture(t, options) {
+  // Keep the Unix socket path below macOS's sockaddr_un limit. os.tmpdir()
+  // already expands to a long /private/var/folders path on developer Macs.
+  const root = await fixtureTempRoot('lud-');
+  const updater = await createUpdaterServer({
+    socketPath: path.join(root, 'updater.sock'),
+    jobsDir: path.join(root, 'jobs'),
+    upgrade: async () => { throw new Error('upgrade is not expected here'); },
+    restart: async () => { throw new Error('restart is not expected here'); },
+    ...options,
+  });
+  t.after(async () => { await updater.idle(); await updater.close(); });
+  return updater;
 }
 
 test('upgradeTarget cold-starts only the allowlisted Beta app from current release', async () => {
@@ -602,7 +627,7 @@ test('upgradeTarget publishes upstream before rolling the target', async () => {
   assert.equal(result.published, true);
 });
 
-test('the updater replaces itself after an upgrade that moved it to another release', async () => {
+test('the self-replacement hook (Windows only) fires when the updater runs from another release', async () => {
   const fixture = await fixtureRelease();
   const older = path.join(path.dirname(fixture.release), '0.3.0-test');
   const daemonEntry = path.join(older, 'packages', 'daemon', 'src', 'main.mjs');
@@ -642,23 +667,17 @@ test('the updater replaces itself after an upgrade that moved it to another rele
   assert.equal(restarts.length, 1);
 });
 
-test('the replacement shell outlives the updater and starts it from the new release', { skip: process.platform === 'win32' }, () => {
+test('the updater has no way to replace itself on macOS and Linux', async () => {
+  const posix = await import('../../daemon/src/platform/posix.mjs');
   const calls = [];
-  scheduleUpdaterRestart({
+  assert.throws(() => scheduleUpdaterRestart({
     release: '/superagent/releases/0.5.0',
     pm2Bin: '/superagent/releases/0.4.0/bin/pm2',
-    pm2Env: { HOME: '/home/u', PM2_HOME: '/home/u/.ov-superagent/pm2' },
-    spawnImpl: (command, args, options) => { calls.push({ command, args, options }); return { unref() {} }; },
-  });
-  const [{ command, args, options }] = calls;
-  assert.equal(command, '/bin/sh');
-  // Backgrounded inside the shell, so it is no longer in the updater's process tree.
-  assert.match(args[1], /^\(sleep 2; "\$PM2" delete superagent-updater .*\) .*&$/);
-  assert.match(args[1], /start "\$CONFIG" --only superagent-updater --update-env/);
-  assert.equal(options.detached, true);
-  assert.equal(options.env.CONFIG, '/superagent/releases/0.5.0/ecosystem.config.cjs');
-  assert.equal(options.env.PM2, '/superagent/releases/0.4.0/bin/pm2', 'falls back to the running pm2 when the release has none');
-  assert.equal(options.env.PM2_HOME, '/home/u/.ov-superagent/pm2');
+    pm2Env: {},
+    implementation: posix,
+    spawnImpl: (...args) => { calls.push(args); return { unref() {} }; },
+  }), /does not replace itself on this platform/);
+  assert.deepEqual(calls, []);
 });
 
 test('the Windows replacement is a detached batch file that outlives the updater', async (t) => {
@@ -722,189 +741,317 @@ test('the updater serves and closes a Windows named pipe', { skip: process.platf
   const refused = await post(socketPath, { target: 'beta' });
   assert.equal(refused.status, 403);
   const response = await post(socketPath, { target: 'beta' }, { 'x-superagent-token': token });
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 202);
+  // Reading a job needs the token as much as starting one.
+  assert.equal((await getJob(socketPath, response.body.jobId)).status, 403);
+  assert.equal((await getJob(socketPath, response.body.jobId, { 'x-superagent-token': token })).status, 200);
+  await first.idle();
   await first.close();
   const again = await createUpdaterServer({ socketPath, tokenPath, upgrade: async () => ({}) });
   await again.close();
 });
 
-test('server accepts one allowlisted upgrade over its private socket', { skip: process.platform === 'win32' }, async (t) => {
-  const root = await fixtureTempRoot('superagent-updater-socket-test-');
-  const socketPath = path.join(root, 'updater.sock');
+test('an upgrade is accepted with 202 and runs as a job that can be read back', { skip: process.platform === 'win32' }, async (t) => {
   const calls = [];
-  const updater = await createUpdaterServer({
-    socketPath,
-    upgrade: async (target) => {
-      calls.push(target);
-      return { target, app: `superagent-${target}`, release: '/release', status: 'ready' };
+  let finish;
+  const gate = new Promise((resolve) => { finish = resolve; });
+  const updater = await serverFixture(t, {
+    upgrade: async (target, options) => {
+      calls.push([target, options.release, options.version]);
+      await gate;
+      return { target, apps: ['superagent-beta'], skipped: [], release: '/release', status: 'ready' };
     },
   });
-  t.after(() => updater.close());
 
-  const response = await post(socketPath, { target: 'beta' });
-  assert.equal(response.status, 200);
-  assert.deepEqual(calls, ['beta']);
-  assert.equal(response.body.status, 'ready');
+  const response = await post(updater.socketPath, { target: 'beta', version: '0.6.0' });
+  assert.equal(response.status, 202);
+  assert.equal(response.body.kind, 'upgrade');
+  const { jobId } = response.body;
+  // Answered before the upgrade finished.
+  const running = await getJob(updater.socketPath, jobId);
+  assert.equal(running.status, 200);
+  assert.equal(running.body.status, 'running');
+  assert.equal((await call(updater.socketPath, 'GET', '/ready')).body.activeJob, jobId);
+  finish();
+  await updater.idle();
+
+  const done = (await getJob(updater.socketPath, jobId)).body;
+  assert.equal(done.status, 'succeeded');
+  assert.equal(done.kind, 'upgrade');
+  assert.equal(done.target, 'beta');
+  assert.equal(done.error, null);
+  assert.deepEqual(done.apps, ['superagent-beta']);
+  assert.equal(done.result.release, '/release');
+  assert.ok(done.createdAt && done.finishedAt);
+  assert.deepEqual(calls, [['beta', null, '0.6.0']]);
+  // The job is a file in the jobs directory, so it outlives the updater.
+  assert.deepEqual(readJob(updater.jobsDir, jobId), done);
+  assert.equal((await call(updater.socketPath, 'GET', '/ready')).body.activeJob, null);
+  assert.equal((await getJob(updater.socketPath, 'nope')).status, 404);
+  assert.equal((await getJob(updater.socketPath, '000000000-00000000')).status, 404);
 });
 
-test('request body timeout does not abort a long-running upgrade response', { skip: process.platform === 'win32' }, async (t) => {
-  const root = await fixtureTempRoot('superagent-updater-socket-test-');
-  const socketPath = path.join(root, 'updater.sock');
-  const updater = await createUpdaterServer({
-    socketPath,
+test('a job the work failed keeps its error, and the apps it meant to touch', { skip: process.platform === 'win32' }, async (t) => {
+  const updater = await serverFixture(t, {
+    upgrade: async () => { throw new Error('daemon did not become ready'); },
+  });
+  const { body } = await post(updater.socketPath, { target: 'all' });
+  await updater.idle();
+  const job = readJob(updater.jobsDir, body.jobId);
+  assert.equal(job.status, 'failed');
+  assert.equal(job.error, 'daemon did not become ready');
+  assert.deepEqual(job.apps, ['superagent-alpha', 'superagent-beta', 'superagent-web']);
+});
+
+test('a restart is a job too: POST /v1/restart with a target', { skip: process.platform === 'win32' }, async (t) => {
+  const targets = [];
+  const updater = await serverFixture(t, {
+    restart: async (target) => { targets.push(target); return { apps: restartSpecs(target).map(({ app }) => app), status: 'ready' }; },
+  });
+  const accepted = await postRestart(updater.socketPath, { target: 'beta' });
+  assert.equal(accepted.status, 202);
+  assert.equal(accepted.body.kind, 'restart');
+  await updater.idle();
+  const job = readJob(updater.jobsDir, accepted.body.jobId);
+  assert.equal(job.status, 'succeeded');
+  assert.deepEqual(job.apps, ['superagent-beta']);
+  assert.deepEqual(job.result.apps, ['superagent-beta']);
+
+  // Nothing outside the manifest, and never the updater itself.
+  for (const target of ['../../oops', 'gamma', 'updater', undefined]) {
+    assert.equal((await postRestart(updater.socketPath, { target })).status, 400, String(target));
+  }
+  assert.deepEqual(targets, ['beta']);
+  assert.equal(listJobs(updater.jobsDir).length, 1);
+});
+
+test('restartApps replaces each app from the current release under the deploy lock', { skip: process.platform === 'win32' }, async () => {
+  const fixture = await fixtureRelease();
+  const entry = path.join(fixture.release, 'packages', 'daemon', 'src', 'main.mjs');
+  await mkdir(path.dirname(entry), { recursive: true });
+  await writeFile(entry, '');
+  const lock = path.join(path.dirname(fixture.releaseLink), 'deploy.lock');
+  const online = new Set(['superagent-alpha']);
+  const events = [];
+  const options = {
+    releaseLink: fixture.releaseLink,
+    pm2Bin: 'pm2',
+    pm2Env: {},
+    readyOptions: { attempts: 1, intervalMs: 0 },
+    fetchImpl: async (url) => { events.push(['ready', url]); return { ok: true }; },
+    execFileImpl: async (_command, args) => {
+      if (args[0] !== 'jlist') events.push(['pm2', args[0], args[0] === 'start' ? args[3] : args[1], fs.existsSync(lock)]);
+      if (args[0] === 'delete') online.delete(args[1]);
+      if (args[0] === 'start') {
+        if (args[3] === 'superagent-beta') throw new Error('beta cannot start');
+        online.add(args[3]);
+      }
+      return { stdout: args[0] === 'jlist'
+        ? JSON.stringify([...online].map((name) => ({ name, pm2_env: { status: 'online', pm_exec_path: entry, kill_timeout: 30000 } })))
+        : '' };
+    },
+  };
+  const result = await restartApps('alpha', options);
+  assert.deepEqual(result.apps, ['superagent-alpha']);
+  assert.deepEqual(events, [
+    ['pm2', 'delete', 'superagent-alpha', true],
+    ['pm2', 'start', 'superagent-alpha', true],
+    ['ready', 'http://127.0.0.1:3738/ready'],
+    ['pm2', 'save', undefined, true],
+  ]);
+  assert.equal(fs.existsSync(lock), false);
+
+  // One app that cannot come back does not keep the others down, and the error
+  // says how to bring it up.
+  events.length = 0;
+  await assert.rejects(restartApps('all', options), /superagent-beta: beta cannot start; run ovsa start beta/);
+  assert.deepEqual(events.filter(([, verb]) => verb === 'start').map(([, , app]) => app),
+    ['superagent-alpha', 'superagent-beta', 'superagent-web']);
+  assert.equal(fs.existsSync(lock), false);
+
+  // Never alongside a deploy, an upgrade or the CLI replacing the updater.
+  fs.mkdirSync(lock);
+  events.length = 0;
+  await assert.rejects(restartApps('alpha', options), /another ov-superagent deploy or upgrade is running/);
+  assert.deepEqual(events, []);
+  fs.rmdirSync(lock);
+});
+
+test('a deploy lock left by a process that is gone is taken over; a live or unowned one is not', async () => {
+  const { acquireDeployLock } = await import('../src/deploy-lock.mjs');
+  const base = await fixtureTempRoot('superagent-lock-');
+  const lock = path.join(base, 'deploy.lock');
+  const logs = [];
+  const log = (message) => logs.push(message);
+  const owner = async () => JSON.parse(await readFile(path.join(lock, 'owner.json'), 'utf8'));
+
+  const release = await acquireDeployLock(base, { log });
+  assert.deepEqual(await owner(), { pid: process.pid, host: os.hostname() });
+  // Held by a live process (this one): an error that names the holder.
+  await assert.rejects(acquireDeployLock(base, { log }), (error) => error.code === 'EDEPLOYLOCKED' && error.message.includes(`pid ${process.pid}`));
+  await release();
+  assert.equal(fs.existsSync(lock), false);
+
+  // Left by a process that died: taken over, and said so.
+  await mkdir(lock);
+  await writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: 4_000_000, host: os.hostname() }));
+  const taken = await acquireDeployLock(base, { log, isAlive: (pid) => pid !== 4_000_000 });
+  assert.equal((await owner()).pid, process.pid);
+  assert.match(logs[0], /left by pid 4000000.*taking it over/);
+  await taken();
+
+  // A dead pid on another host proves nothing, and neither does a bare
+  // directory (the shell and PowerShell installers make one).
+  await mkdir(lock);
+  await writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: 4_000_000, host: 'another-host' }));
+  await assert.rejects(acquireDeployLock(base, { log, isAlive: () => false }), { code: 'EDEPLOYLOCKED' });
+  fs.rmSync(lock, { recursive: true });
+  await mkdir(lock);
+  await assert.rejects(acquireDeployLock(base, { log, isAlive: () => false }), /another ov-superagent deploy or upgrade is running/);
+  assert.equal(logs.length, 1);
+  assert.equal(fs.existsSync(lock), true);
+});
+
+test('a job left open by an updater that stopped is failed when the next one starts', { skip: process.platform === 'win32' }, async (t) => {
+  const root = await fixtureTempRoot('lud-');
+  const jobsDir = path.join(root, 'jobs');
+  const open = createJob(jobsDir, { kind: 'restart', target: 'alpha', apps: ['superagent-alpha'] });
+  const updater = await createUpdaterServer({ socketPath: path.join(root, 'updater.sock'), jobsDir });
+  t.after(() => updater.close());
+  const job = (await getJob(updater.socketPath, open.id)).body;
+  assert.equal(job.status, 'failed');
+  assert.match(job.error, /updater stopped before this job finished/);
+  // A daemon reads it once: finished, naming its app, not yet consumed.
+  assert.deepEqual(unconsumedJobsFor(jobsDir, 'alpha').map(({ id }) => id), [open.id]);
+  assert.deepEqual(unconsumedJobsFor(jobsDir, 'beta'), []);
+  markJobConsumed(jobsDir, open.id, 'alpha');
+  assert.deepEqual(unconsumedJobsFor(jobsDir, 'alpha'), []);
+});
+
+test('request body timeout does not cut a job short', { skip: process.platform === 'win32' }, async (t) => {
+  const updater = await serverFixture(t, {
     requestBodyTimeoutMs: 10,
     upgrade: async (target) => {
       await new Promise((resolve) => setTimeout(resolve, 30));
       return { target, app: 'superagent-beta', release: '/release/current', status: 'ready' };
     },
   });
-  t.after(() => updater.close());
-
-  const response = await post(socketPath, { target: 'beta' });
-  assert.equal(response.status, 200);
-  assert.equal(response.body.status, 'ready');
-});
-
-test('client disconnect does not cancel an upgrade already owned by the updater', { skip: process.platform === 'win32' }, async (t) => {
-  // Keep the Unix socket path below macOS's sockaddr_un limit. os.tmpdir()
-  // already expands to a long /private/var/folders path on developer Macs.
-  const root = await fixtureTempRoot('lud-');
-  const socketPath = path.join(root, 'updater.sock');
-  let markStarted;
-  let finishUpgrade;
-  let markCompleted;
-  const started = new Promise((resolve) => { markStarted = resolve; });
-  const finish = new Promise((resolve) => { finishUpgrade = resolve; });
-  const completed = new Promise((resolve) => { markCompleted = resolve; });
-  const updater = await createUpdaterServer({
-    socketPath,
-    upgrade: async (target) => {
-      markStarted();
-      await finish;
-      markCompleted(target);
-      return { target, app: 'superagent-alpha', release: '/release/current', status: 'ready' };
-    },
-  });
-  t.after(() => updater.close());
-
-  const payload = JSON.stringify({ target: 'alpha' });
-  const request = http.request({
-    socketPath,
-    path: '/v1/upgrade',
-    method: 'POST',
-    headers: { 'content-length': Buffer.byteLength(payload) },
-  });
-  request.once('error', () => {});
-  request.end(payload);
-  await started;
-  request.destroy();
-  finishUpgrade();
-
-  assert.equal(await completed, 'alpha');
+  const response = await post(updater.socketPath, { target: 'beta' });
+  assert.equal(response.status, 202);
+  await updater.idle();
+  assert.equal(readJob(updater.jobsDir, response.body.jobId).status, 'succeeded');
 });
 
 test('server rejects a non-allowlisted target without calling upgrade', { skip: process.platform === 'win32' }, async (t) => {
-  const root = await fixtureTempRoot('superagent-updater-reject-test-');
-  const socketPath = path.join(root, 'updater.sock');
   let called = false;
-  const updater = await createUpdaterServer({
-    socketPath,
-    upgrade: async () => { called = true; },
-  });
-  t.after(() => updater.close());
+  const updater = await serverFixture(t, { upgrade: async () => { called = true; } });
 
-  const response = await post(socketPath, { target: '../../oops' });
+  const response = await post(updater.socketPath, { target: '../../oops' });
   assert.equal(response.status, 400);
   assert.match(response.body.error, /target must be one of/);
+  const both = await post(updater.socketPath, { target: 'alpha', release: '0.6.0', version: '0.6.0' });
+  assert.equal(both.status, 400);
   assert.equal(called, false);
+  assert.deepEqual(listJobs(updater.jobsDir), []);
 });
 
-test('server serializes upgrade requests', { skip: process.platform === 'win32' }, async (t) => {
-  const root = await fixtureTempRoot('superagent-updater-busy-test-');
-  const socketPath = path.join(root, 'updater.sock');
+test('server runs one job at a time', { skip: process.platform === 'win32' }, async (t) => {
   let releaseFirst;
   const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
-  const updater = await createUpdaterServer({
-    socketPath,
+  const updater = await serverFixture(t, {
     upgrade: async (target) => {
       await firstGate;
       return { target, app: 'superagent', release: '/release', status: 'ready' };
     },
+    restart: async () => ({ status: 'ready' }),
   });
-  t.after(() => updater.close());
 
-  const first = post(socketPath, { target: 'alpha' });
-  await new Promise((resolve) => setImmediate(resolve));
-  const second = await post(socketPath, { target: 'beta' });
+  const first = await post(updater.socketPath, { target: 'alpha' });
+  assert.equal(first.status, 202);
+  const second = await post(updater.socketPath, { target: 'beta' });
   assert.equal(second.status, 409);
+  assert.equal(second.body.jobId, first.body.jobId);
+  // A restart does not slip in beside an upgrade either.
+  assert.equal((await postRestart(updater.socketPath, { target: 'beta' })).status, 409);
   releaseFirst();
-  assert.equal((await first).status, 200);
+  await updater.idle();
+  assert.equal(readJob(updater.jobsDir, first.body.jobId).status, 'succeeded');
+  assert.equal((await postRestart(updater.socketPath, { target: 'beta' })).status, 202);
 });
 
 test('a second updater cannot unlink the live updater socket', { skip: process.platform === 'win32' }, async (t) => {
-  const root = await fixtureTempRoot('superagent-updater-owner-test-');
-  const socketPath = path.join(root, 'updater.sock');
-  const first = await createUpdaterServer({
-    socketPath,
-    upgrade: async (target) => ({ target, status: 'ready' }),
-  });
-  // An unclosed server keeps the test process alive on the socket file.
-  t.after(() => first.close());
+  const first = await serverFixture(t, { upgrade: async (target) => ({ target, status: 'ready' }) });
 
   await assert.rejects(
-    createUpdaterServer({ socketPath, upgrade: async () => ({}) }),
+    createUpdaterServer({ socketPath: first.socketPath, jobsDir: first.jobsDir, upgrade: async () => ({}) }),
     /already listening/,
   );
-  const response = await post(socketPath, { target: 'alpha' });
-  assert.equal(response.status, 200);
+  const response = await post(first.socketPath, { target: 'alpha' });
+  assert.equal(response.status, 202);
 });
 
-test('CLI upgrade reaches the updater only on artifact-supported platforms', { skip: process.platform === 'win32' }, async (t) => {
-  const { capabilities } = await import('../../daemon/src/capabilities.mjs');
-  const root = await fixtureTempRoot('superagent-updater-cli-test-');
-  const socketPath = path.join(root, 'updater.sock');
-  let upgradeCalls = 0;
-  const updater = await createUpdaterServer({
-    socketPath,
-    upgrade: async (target) => {
-      upgradeCalls += 1;
-      return { target, app: 'superagent-beta', release: '/release/current', status: 'ready' };
-    },
-  });
-  t.after(() => updater.close());
+// ---- A release chosen by the caller ----------------------------------------
 
-  const bin = fileURLToPath(new URL('../../cli/bin/ov-superagent.mjs', import.meta.url));
-  const child = spawn(process.execPath, [bin, 'upgrade', 'beta'], {
-    env: {
-      ...process.env,
-      OV_SUPERAGENT_UPDATER_SOCKET: socketPath,
-      OV_SUPERAGENT_UPDATER_TARGETS_JSON: JSON.stringify({
-        beta: {
-          app: 'superagent-beta',
-          readyUrl: 'http://127.0.0.1:3740/ready',
-          upgradeSharedWeb: false,
-        },
-      }),
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
+async function builtRelease(directory, version = '0.6.0-test') {
+  for (const file of [
+    'ecosystem.config.cjs', 'packages/daemon/src/main.mjs', 'packages/web/src/main.mjs',
+    'packages/updater/src/main.mjs', 'packages/cli/bin/ov-superagent.mjs',
+  ]) {
+    await mkdir(path.dirname(path.join(directory, file)), { recursive: true });
+    await writeFile(path.join(directory, file), file.endsWith('.cjs') ? 'module.exports = {};\n' : '');
+  }
+  await writeFile(path.join(directory, 'package.json'), JSON.stringify({ name: 'superagent', version }));
+  return directory;
+}
+
+test('a release directory is checked before anything is started from it', async () => {
+  const root = await fixtureTempRoot('superagent-release-check-');
+  const release = await builtRelease(path.join(root, 'build'));
+  assert.deepEqual(await validateReleaseDir(release), { version: '0.6.0-test', commit: null });
+  await assert.rejects(validateReleaseDir(path.join(root, 'missing')), /is not a built release/);
+  for (const file of ['ecosystem.config.cjs', path.join('packages', 'updater', 'src', 'main.mjs'), path.join('packages', 'cli', 'bin', 'ov-superagent.mjs')]) {
+    const broken = await builtRelease(path.join(root, `no-${path.basename(file)}`));
+    fs.rmSync(path.join(broken, file));
+    await assert.rejects(validateReleaseDir(broken), new RegExp(`${path.basename(file).replace('.', '\\.')} is missing`));
+  }
+  const unversioned = await builtRelease(path.join(root, 'unversioned'));
+  await writeFile(path.join(unversioned, 'package.json'), '{}');
+  await assert.rejects(validateReleaseDir(unversioned), /package\.json has no version/);
+});
+
+test('upgrading to a prepared release switches current to it without asking the release host', { skip: process.platform === 'win32' }, async () => {
+  const fixture = await fixtureRelease();
+  const base = path.dirname(fixture.releaseLink);
+  const next = await builtRelease(path.join(base, 'releases', '0.6.0-test'));
+  const oldEntry = path.join(fixture.release, 'packages', 'daemon', 'src', 'main.mjs');
+  await mkdir(path.dirname(oldEntry), { recursive: true });
+  await writeFile(oldEntry, '');
+  const pm2 = replacePm2Harness({
+    app: 'superagent-beta',
+    initialEntry: oldEntry,
+    entriesByConfig: new Map([[path.join(next, 'ecosystem.config.cjs'), path.join(next, 'packages', 'daemon', 'src', 'main.mjs')]]),
   });
-  const stdout = [];
-  const stderr = [];
-  child.stdout.on('data', (chunk) => stdout.push(chunk));
-  child.stderr.on('data', (chunk) => stderr.push(chunk));
-  const exitCode = await new Promise((resolve, reject) => {
-    child.once('error', reject);
-    child.once('exit', resolve);
+  const result = await upgradeTarget('beta', {
+    releaseLink: fixture.releaseLink,
+    release: '0.6.0-test',
+    execFileImpl: pm2.execFileImpl,
+    fetchImpl: async () => ({ ok: true }),
+    readyOptions: { attempts: 1, intervalMs: 0 },
+    selfEntry: path.join(next, 'packages', 'updater', 'src', 'server.mjs'),
   });
-  assert.equal(upgradeCalls, capabilities.updater ? 1 : 0);
-  if (capabilities.updater) {
-    assert.equal(exitCode, 0, Buffer.concat(stderr).toString('utf8'));
-    assert.equal(Buffer.concat(stdout).toString('utf8'), 'superagent-beta is ready (/release/current)\n');
-  } else {
-    assert.equal(exitCode, 1);
-    assert.equal(Buffer.concat(stdout).toString('utf8'), '');
-    assert.equal(Buffer.concat(stderr).toString('utf8'),
-      'Automatic release upgrades are not available on this platform. Stop OpenViking SuperAgent and update the installation manually.\n');
+  assert.equal(result.release, next);
+  assert.equal(result.version, '0.6.0-test');
+  assert.equal(result.published, true);
+  assert.equal(result.restartsUpdater, false);
+  assert.equal(await realpath(fixture.releaseLink), next);
+  assert.equal(await realpath(path.join(base, 'rollback')), fixture.release);
+  assert.equal(pm2.activeEntry, path.join(next, 'packages', 'daemon', 'src', 'main.mjs'));
+
+  // Only a release directly under releases/ can be named: anything else, by
+  // name or by path, is looked for there and not found.
+  const outside = await builtRelease(path.join(fixture.root, 'elsewhere'));
+  for (const release of [outside, '../elsewhere', '9.9.9']) {
+    await assert.rejects(publishPreparedRelease({ baseDir: base, release }), /is not installed under/);
   }
 });
 

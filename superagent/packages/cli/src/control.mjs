@@ -19,12 +19,15 @@ import {
   cleanPm2ControlEnv,
   isInside,
   pm2Processes,
+  pm2StopTimeout,
   resolveRelease,
   startApp,
   verifyPm2App,
   waitUntilReady,
 } from '../../updater/src/pm2.mjs';
-import { SHARED_WEB, defaultReleaseLink, defaultUpdaterEndpoint, loadTargets } from '../../updater/src/targets.mjs';
+import { SHARED_WEB, defaultReleaseLink, defaultUpdaterEndpoint, loadTargets, readUpdaterToken } from '../../updater/src/targets.mjs';
+import { acquireDeployLock } from '../../updater/src/deploy-lock.mjs';
+import { reportJob, submitJob, waitForJob } from './updater-client.mjs';
 import { ignoredFieldsNotice, imList, loadInstances } from './instances.mjs';
 import { manifestPath } from './manifest.mjs';
 import { t } from './i18n.mjs';
@@ -36,16 +39,6 @@ import { padEnd, spinner, styler } from './ui.mjs';
 
 const execFile = promisify(execFileCallback);
 
-// pm2 delete/stop waits up to the app's kill_timeout for a graceful exit
-// (30s for daemons), so the CLI must wait longer than that or it reports a
-// failure while the app is still shutting down cleanly.
-const PM2_DEFAULT_KILL_TIMEOUT_MS = 30_000;
-const PM2_STOP_MARGIN_MS = 30_000;
-export function pm2StopTimeout(processInfo) {
-  const killTimeout = Number(processInfo?.pm2_env?.kill_timeout);
-  const base = Number.isFinite(killTimeout) && killTimeout > 0 ? killTimeout : PM2_DEFAULT_KILL_TIMEOUT_MS;
-  return base + PM2_STOP_MARGIN_MS;
-}
 const UPDATER_APP = 'superagent-updater';
 // This command's own release (or source checkout); bin/pm2 runs its pinned pm2.
 const RELEASE_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -232,21 +225,57 @@ export async function startCommand(target, options) {
   return 1;
 }
 
-export async function restartCommand(target, options) {
+// Restarts apps in this process: pm2 delete, start, wait for readiness. pm2
+// deletes an app with its process tree, so this must not run under an app it
+// restarts. It is how the updater itself is restarted (with the deploy lock,
+// so no job is cut short), what setup, login and `web auth` use from a
+// terminal, and what platforms without an updater use.
+export async function restartDirect(target, options) {
   const context = defaults(options);
   const apps = appsFor(target, loadTargets(context.env));
-  Object.assign(context, await installedRelease(context.releaseLink));
-  const running = new Map((await pm2Processes(context)).map((processInfo) => [processInfo?.name, processInfo]));
-  for (const spec of apps) {
-    await step(context, t(`重启 ${spec.app}`, `Restarting ${spec.app}`), t(`${spec.app} 已就绪`, `${spec.app} is ready`), async () => {
-      if (running.has(spec.app)) {
-        await context.execFileImpl(context.pm2Bin, ['delete', spec.app], { timeout: pm2StopTimeout(running.get(spec.app)), env: appControlEnv(spec.app, context.pm2Env) });
-      }
-      await startOne(spec, context);
-    });
+  const unlock = apps.some((spec) => spec.app === UPDATER_APP)
+    ? await acquireDeployLock(path.dirname(path.resolve(context.releaseLink)))
+    : async () => {};
+  try {
+    Object.assign(context, await installedRelease(context.releaseLink));
+    const running = new Map((await pm2Processes(context)).map((processInfo) => [processInfo?.name, processInfo]));
+    for (const spec of apps) {
+      await step(context, t(`重启 ${spec.app}`, `Restarting ${spec.app}`), t(`${spec.app} 已就绪`, `${spec.app} is ready`), async () => {
+        if (running.has(spec.app)) {
+          await context.execFileImpl(context.pm2Bin, ['delete', spec.app], { timeout: pm2StopTimeout(running.get(spec.app)), env: appControlEnv(spec.app, context.pm2Env) });
+        }
+        await startOne(spec, context);
+      });
+    }
+    await context.execFileImpl(context.pm2Bin, ['save'], { timeout: 30_000, env: context.pm2Env });
+    return 0;
+  } finally {
+    await unlock();
   }
-  await context.execFileImpl(context.pm2Bin, ['save'], { timeout: 30_000, env: context.pm2Env });
-  return 0;
+}
+
+// `ovsa restart [target] [--wait]`: posts a restart job to the updater and
+// returns once it is accepted, so an agent can restart its own instance;
+// `wait` follows the job. Only the updater, which cannot restart itself, is
+// restarted here, first, so a bare `ovsa restart` hands the rest to the
+// updater it has just brought up.
+export async function restartCommand(target, options = {}) {
+  if (!capabilities.updater) return restartDirect(target, options);
+  const context = defaults(options);
+  if (target === undefined || target === 'updater') await restartDirect('updater', options);
+  if (target === 'updater') return 0;
+  // Says `unknown instance x` here rather than after a round trip.
+  appsFor(target, loadTargets(context.env));
+  const token = await readUpdaterToken(homeDir(context.env)).catch(() => '');
+  const { jobId } = await submitJob({ socketPath: context.socketPath, kind: 'restart', body: { target: target ?? 'all' }, token });
+  context.stdout.write(t(`重启任务 ${jobId} 已提交给升级服务：${target ?? 'all'}\n`, `Restart job ${jobId} accepted by the updater: ${target ?? 'all'}\n`));
+  if (!options.wait) {
+    context.stdout.write(t('重启在后台进行；加 --wait 可等待结果。被重启的实例启动后会收到结果。\n',
+      'The restart runs in the background; pass --wait to follow it. A restarted instance is told the result once it is back.\n'));
+    return 0;
+  }
+  const job = await waitForJob({ socketPath: context.socketPath, jobId, token, ...(options.pollIntervalMs ? { intervalMs: options.pollIntervalMs } : {}) });
+  return reportJob(job, context);
 }
 
 export async function stopCommand(target, options) {

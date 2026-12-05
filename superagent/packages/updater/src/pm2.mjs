@@ -53,6 +53,17 @@ export function cleanWebPm2ControlEnv(source = {}) {
   )));
 }
 
+// pm2 delete/stop waits up to the app's kill_timeout for a graceful exit
+// (30s for daemons), so the caller must wait longer than that or it reports a
+// failure while the app is still shutting down cleanly.
+const PM2_DEFAULT_KILL_TIMEOUT_MS = 30_000;
+const PM2_STOP_MARGIN_MS = 30_000;
+export function pm2StopTimeout(processInfo) {
+  const killTimeout = Number(processInfo?.pm2_env?.kill_timeout);
+  const base = Number.isFinite(killTimeout) && killTimeout > 0 ? killTimeout : PM2_DEFAULT_KILL_TIMEOUT_MS;
+  return base + PM2_STOP_MARGIN_MS;
+}
+
 export async function waitUntilReady(url, fetchImpl, {
   attempts = 30,
   intervalMs = 1000,

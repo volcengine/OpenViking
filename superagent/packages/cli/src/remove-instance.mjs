@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { removeManagedApps, restartCommand } from './control.mjs';
+import { removeManagedApps, restartDirect } from './control.mjs';
 import { readManifest, validateManifest, superagentCommand, superagentHome, writeManifest } from './manifest.mjs';
 import { t } from './i18n.mjs';
 
@@ -69,7 +69,7 @@ export async function removeInstance({ prompter, manifest, configPath, env, cont
     saved = true;
     prompter.success(t(`实例 ${agent.id} 已删除，原配置备份在 ${configPath}.bak；数据和凭据已保留。`,
       `Instance ${agent.id} removed; previous configuration backed up at ${configPath}.bak. Data and credentials are kept.`));
-    if (!last) await (control.restart ?? restartCommand)('web', options);
+    if (!last) await (control.restart ?? restartDirect)('web', options);
     return 0;
   } catch (error) {
     prompter.info(saved

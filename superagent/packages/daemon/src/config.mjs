@@ -111,8 +111,9 @@ function jsonStringArrayEnv(name, fallback = []) {
 
 const BUILTIN_CONNECTORS = Object.freeze(['lark', 'weixin', 'email', 'telegram', 'slack', 'qq', 'onebot', 'dingtalk']);
 const BUILTIN_CHANNELS = Object.freeze(['lark', 'weixin', 'telegram', 'slack', 'qq', 'onebot']);
-// Internal event sources. `timer` is how a reminder is delivered.
-const RESERVED_CONNECTOR_IDS = Object.freeze(['timer']);
+// Internal event sources. `timer` is how a reminder is delivered, `updater`
+// how the result of a restart or upgrade job is (updater-jobs.mjs).
+const RESERVED_CONNECTOR_IDS = Object.freeze(['timer', 'updater']);
 const EXTERNAL_CONNECTOR_ID = /^[a-z][a-z0-9-]{0,63}$/;
 
 function readablePromptFile(filePath, label) {
@@ -313,6 +314,10 @@ export function getConfig() {
     instanceId: process.env.OV_SUPERAGENT_INSTANCE_ID || 'default',
     timerStorage: enumEnv('OV_SUPERAGENT_TIMER_STORAGE', 'ov', ['ov', 'sqlite']),
     upgradeTarget: process.env.OV_SUPERAGENT_UPGRADE_TARGET || process.env.OV_SUPERAGENT_INSTANCE_ID || '',
+    // Where the updater records its restart and upgrade jobs. Set by the
+    // ecosystem file for a managed instance; a daemon started by hand has no
+    // updater and reads none.
+    updaterJobsDir: process.env.OV_SUPERAGENT_UPDATER_JOBS_DIR || null,
     channel,
     connectors: Object.freeze(connectors),
     externalConnectors,

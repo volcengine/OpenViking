@@ -57,5 +57,5 @@ export async function webAuthCommand(args, { env = process.env, stdout = process
   updateManifest(manifestPath(env), (value) => { value.web = { host }; });
   stdout.write(t(`已保存到 ${secretsFile}\n`, `Saved to ${secretsFile}\n`));
   stdout.write(`${KEY_NAME}=${key}\nhost: ${host}\n`);
-  return (restart ?? (async () => (await import('./control.mjs')).restartCommand('web', { env, stdout })))();
+  return (restart ?? (async () => (await import('./control.mjs')).restartDirect('web', { env, stdout })))();
 }

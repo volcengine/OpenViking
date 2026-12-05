@@ -4,7 +4,7 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
-import { chmod, lstat, mkdir, readFile, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
@@ -22,8 +22,10 @@ import {
   shouldUpgradeSharedWeb,
   updaterTokenPath,
 } from './targets.mjs';
-import { publishLatestRelease } from './publisher.mjs';
-import { updaterMode } from './artifacts.mjs';
+import { publishLatestRelease, publishPreparedRelease } from './publisher.mjs';
+import { acquireDeployLock } from './deploy-lock.mjs';
+import { createJob, defaultJobsDir, failInterruptedJobs, finishJob, readJob } from './jobs.mjs';
+import { assertVersion, updaterMode } from './artifacts.mjs';
 import { pm2Bin as releasePm2Bin } from './pm2-platform.mjs';
 import { publishWithInstaller, republishPrevious } from './windows-installer.mjs';
 import {
@@ -31,6 +33,7 @@ import {
   cleanPm2ControlEnv,
   isInside,
   pm2Processes,
+  pm2StopTimeout,
   resolveRelease,
   startApp,
   waitUntilReady,
@@ -193,10 +196,16 @@ function releaseOfProcess(baseDir, processInfo) {
 
 
 
-// After an upgrade the updater still runs the old release. It cannot
-// replace itself from inside its own pm2 process (pm2 kills the process tree
-// on delete), so a detached shell outlives it: the inner subshell is orphaned
-// before the delete, then starts superagent-updater from the new release.
+// On macOS / Linux the updater never replaces itself: the `ovsa upgrade`
+// command, a separate process, moves it to the target release before it posts
+// the upgrade (cli/src/upgrade.mjs).
+//
+// Windows is the exception, because its release is only on disk once the
+// packaged installer has run inside the upgrade. There the updater still runs
+// the old release afterwards and cannot replace itself from inside its own pm2
+// process (pm2 deletes an app as a process tree), so the restart runs from a
+// batch file that `start` hands to a new process and that outlives the updater.
+// It is written with the paths it needs, so no environment has to survive.
 export function scheduleUpdaterRestart({
   release,
   pm2Bin,
@@ -204,54 +213,84 @@ export function scheduleUpdaterRestart({
   spawnImpl = spawn,
   implementation = platform,
 }) {
+  if (implementation.supportsShellScripts) {
+    throw new Error('the updater does not replace itself on this platform; ovsa upgrade does it before the upgrade');
+  }
   const configPath = path.join(release, 'ecosystem.config.cjs');
   const releasePm2 = releasePm2Bin(release, implementation);
   const pm2 = fs.existsSync(releasePm2) ? releasePm2 : pm2Bin;
-  if (!implementation.supportsShellScripts) {
-    // Windows has no `/bin/sh` and pm2 deletes an app as a process tree, so the
-    // restart runs from a batch file that `start` hands to a new process and
-    // that outlives the updater. It is written with the paths it needs, so no
-    // environment has to survive either.
-    const helper = path.join(os.tmpdir(), `superagent-updater-restart-${process.pid}-${Date.now()}.cmd`);
-    const script = [
-      '@echo off',
-      'rem Restart the updater from the release that was just installed.',
-      'ping -n 3 127.0.0.1 >nul',
-      // `call` is what keeps this batch going: without it cmd hands control to
-      // bin\pm2.cmd and the remaining lines never run.
-      `call "${pm2}" delete superagent-updater >nul 2>&1`,
-      `call "${pm2}" start "${configPath}" --only superagent-updater --update-env >nul 2>&1`,
-      `call "${pm2}" save >nul 2>&1`,
-      'del "%~f0" >nul 2>&1',
-    ].join('\r\n');
-    fs.writeFileSync(helper, `${script}\r\n`);
-    const child = spawnImpl(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `start "" /b "${helper}"`], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-      // Node quotes the command string itself, which turns `start "" /b "<path>"`
-      // into something cmd cannot parse: the helper is then never launched and the
-      // updater keeps running the release it just replaced. Hand cmd the line as
-      // written.
-      windowsVerbatimArguments: true,
-      env: { ...pm2Env },
-    });
-    child.unref();
-    return;
-  }
-  const shell = '(sleep 2; "$PM2" delete superagent-updater >/dev/null 2>&1; '
-    + '"$PM2" start "$CONFIG" --only superagent-updater --update-env >/dev/null 2>&1; '
-    + '"$PM2" save >/dev/null 2>&1) </dev/null >/dev/null 2>&1 &';
-  const child = spawnImpl('/bin/sh', ['-c', shell], {
+  const helper = path.join(os.tmpdir(), `superagent-updater-restart-${process.pid}-${Date.now()}.cmd`);
+  const script = [
+    '@echo off',
+    'rem Restart the updater from the release that was just installed.',
+    'ping -n 3 127.0.0.1 >nul',
+    // `call` is what keeps this batch going: without it cmd hands control to
+    // bin\pm2.cmd and the remaining lines never run.
+    `call "${pm2}" delete superagent-updater >nul 2>&1`,
+    `call "${pm2}" start "${configPath}" --only superagent-updater --update-env >nul 2>&1`,
+    `call "${pm2}" save >nul 2>&1`,
+    'del "%~f0" >nul 2>&1',
+  ].join('\r\n');
+  fs.writeFileSync(helper, `${script}\r\n`);
+  const child = spawnImpl(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `start "" /b "${helper}"`], {
     detached: true,
     stdio: 'ignore',
-    env: {
-      ...pm2Env,
-      PM2: pm2,
-      CONFIG: configPath,
-    },
+    windowsHide: true,
+    // Node quotes the command string itself, which turns `start "" /b "<path>"`
+    // into something cmd cannot parse: the helper is then never launched and the
+    // updater keeps running the release it just replaced. Hand cmd the line as
+    // written.
+    windowsVerbatimArguments: true,
+    env: { ...pm2Env },
   });
   child.unref();
+}
+
+// The apps a restart of `target` touches: an instance, `web`, or `all` (every
+// instance and the shared Web). Never the updater: `ovsa restart updater`
+// replaces it from the CLI.
+export function restartSpecs(target, targets = loadTargets()) {
+  if (target === 'all') return [...Object.values(targets), SHARED_WEB];
+  if (target === 'web') return [SHARED_WEB];
+  if (typeof target === 'string' && Object.hasOwn(targets, target)) return [targets[target]];
+  throw new Error(`target must be one of: ${[...Object.keys(targets), 'web', 'all'].join(', ')}`);
+}
+
+// Restarts apps from the installed release under the deploy lock: pm2 delete,
+// start, wait for /ready. Every app is tried, and the error names each one
+// that did not come back.
+export async function restartApps(target, {
+  releaseLink = process.env.OV_SUPERAGENT_UPDATER_RELEASE_LINK || defaultReleaseLink(),
+  pm2Bin = process.env.PM2_BIN || 'pm2',
+  execFileImpl = execFile,
+  fetchImpl = globalThis.fetch,
+  readyOptions,
+  pm2Env = cleanPm2ControlEnv(),
+} = {}) {
+  const unlock = await acquireDeployLock(path.dirname(path.resolve(releaseLink)));
+  try {
+    const specs = restartSpecs(target);
+    const release = await resolveRelease(releaseLink);
+    const configPath = await realpath(path.join(release, 'ecosystem.config.cjs'));
+    if (!isInside(release, configPath)) throw new Error('ecosystem config resolves outside the release');
+    const failures = [];
+    for (const spec of specs) {
+      const appPm2Env = appControlEnv(spec.app, pm2Env);
+      try {
+        const processes = await pm2Processes({ pm2Bin, execFileImpl, pm2Env: appPm2Env });
+        const previous = processes.find((processInfo) => processInfo?.name === spec.app);
+        if (previous) await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: pm2StopTimeout(previous), env: appPm2Env });
+        await startApp(spec, { release, configPath, pm2Bin, execFileImpl, fetchImpl, readyOptions, pm2Env });
+      } catch (error) {
+        failures.push(`${spec.app}: ${describeFailure(error)}; run ovsa start ${spec.app.replace(/^superagent-/, '')}`);
+      }
+    }
+    await execFileImpl(pm2Bin, ['save'], { timeout: 30_000, env: pm2Env });
+    if (failures.length > 0) throw new Error(failures.join('; '));
+    return { apps: specs.map((spec) => spec.app), release, status: 'ready' };
+  } finally {
+    await unlock();
+  }
 }
 
 export async function upgradeTarget(target, {
@@ -267,28 +306,26 @@ export async function upgradeTarget(target, {
   republishPreviousImpl = republishPrevious,
   restartSelfImpl = null,
   selfEntry = fileURLToPath(import.meta.url),
+  // A release `ovsa upgrade` already put under releases/ (its directory name),
+  // or a published version to install instead of the latest.
+  release: preparedRelease = null,
+  version = null,
 } = {}) {
   // The manifest is read on every request, so an instance added since the
   // updater started is already a valid target.
   assertUpgradeTarget(target, loadTargets());
   const baseDir = path.dirname(path.resolve(releaseLink));
-  const installerMode = mode === 'installer';
+  const installerMode = mode === 'installer' && !preparedRelease;
   // Windows publishes through the installer the release ships; it verifies,
   // unpacks and switches the release links itself (see windows-installer.mjs).
-  const publish = publishReleaseImpl ?? (installerMode
-    ? (options) => publishWithInstaller({ baseDir, env: process.env, execFileImpl, ...options })
-    : publishLatestRelease);
-  const deployLock = path.join(baseDir, 'deploy.lock');
+  const publish = publishReleaseImpl ?? (preparedRelease
+    ? (options) => publishPreparedRelease({ ...options, release: preparedRelease })
+    : installerMode
+      ? (options) => publishWithInstaller({ baseDir, env: process.env, execFileImpl, ...options, version })
+      : (options) => publishLatestRelease({ ...options, version }));
   // The Windows installer takes the same lock itself and refuses to start while
   // it is held, so the updater must not hold it for the publication.
-  if (!installerMode) {
-    try {
-      await mkdir(deployLock, { mode: 0o700 });
-    } catch (error) {
-      if (error?.code === 'EEXIST') throw new Error('another ov-superagent deploy or upgrade is running');
-      throw error;
-    }
-  }
+  const unlock = installerMode ? async () => {} : await acquireDeployLock(baseDir);
   try {
     // Setup may remove an instance while this request is acquiring the lock.
     // Use only the configuration observed after we own it.
@@ -400,11 +437,7 @@ export async function upgradeTarget(target, {
       status: 'ready',
     };
   } finally {
-    if (!installerMode) {
-      await rmdir(deployLock).catch((error) => {
-        if (error?.code !== 'ENOENT') throw error;
-      });
-    }
+    await unlock();
   }
 }
 
@@ -461,53 +494,94 @@ async function ensureUpdaterToken(file = updaterTokenPath()) {
   return token;
 }
 
+// This updater's own release directory, reported on /ready: `ovsa upgrade`
+// compares it with the release it installs to decide whether to move the
+// updater first.
+const SELF_RELEASE = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)));
+
+// The job a request asks for: what it targets and the apps it may restart.
+function jobFor(kind, body) {
+  if (kind === 'restart') {
+    return { kind, target: body.target, apps: restartSpecs(body.target).map((spec) => spec.app) };
+  }
+  const targets = loadTargets();
+  assertUpgradeTarget(body.target, targets);
+  if (body.release !== undefined && body.version !== undefined) throw new Error('give either release or version, not both');
+  if (body.release !== undefined && (typeof body.release !== 'string' || !body.release)) throw new Error('release must be a release directory name');
+  if (body.version !== undefined) assertVersion(body.version);
+  const apps = getUpgradeTargets(body.target, targets).map(([, spec]) => spec.app);
+  if (shouldUpgradeSharedWeb(body.target, targets)) apps.push(SHARED_WEB.app);
+  return { kind, target: body.target, apps, request: { release: body.release, version: body.version } };
+}
+
 export async function createUpdaterServer({
   socketPath = process.env.OV_SUPERAGENT_UPDATER_SOCKET || defaultUpdaterEndpoint(),
-  upgrade = (target) => upgradeTarget(target, { restartSelfImpl: scheduleUpdaterRestart }),
+  upgrade = (target, options) => upgradeTarget(target, {
+    ...options,
+    restartSelfImpl: updaterMode() === 'installer' ? scheduleUpdaterRestart : null,
+  }),
+  restart = (target) => restartApps(target),
+  jobsDir = defaultJobsDir(),
   requestBodyTimeoutMs = 5000,
   tokenPath = updaterTokenPath(),
 } = {}) {
-  let activeTarget = null;
+  // One job at a time; its promise, so close() can wait for it.
+  let active = null;
   // Filled in below for a named pipe; the handler only runs after listen.
   let pipeToken = '';
+
+  async function runJob(job) {
+    try {
+      const result = job.kind === 'restart'
+        ? await restart(job.target)
+        : await upgrade(job.target, { release: job.request.release ?? null, version: job.request.version ?? null });
+      finishJob(jobsDir, job, { result: result ?? null });
+    } catch (error) {
+      finishJob(jobsDir, job, { error: describeFailure(error) });
+    }
+  }
+
   const server = http.createServer(async (request, response) => {
     request.setTimeout(requestBodyTimeoutMs, () => request.destroy(new Error('request body timed out')));
-    if (request.method === 'GET' && request.url === '/ready') {
-      writeJson(response, 200, { status: 'ready', activeTarget });
+    const url = String(request.url || '');
+    if (request.method === 'GET' && url === '/ready') {
+      writeJson(response, 200, { status: 'ready', activeJob: active?.job.id ?? null, release: SELF_RELEASE });
       return;
     }
-    if (request.method !== 'POST' || request.url !== '/v1/upgrade') {
+    const jobId = request.method === 'GET' ? /^\/v1\/jobs\/([^/?#]+)$/.exec(url)?.[1] : null;
+    const kind = request.method === 'POST' ? { '/v1/upgrade': 'upgrade', '/v1/restart': 'restart' }[url] : null;
+    if (!jobId && !kind) {
       writeJson(response, 404, { error: 'not found' });
-      return;
-    }
-    if (activeTarget) {
-      writeJson(response, 409, { error: `upgrade already running for ${activeTarget}` });
       return;
     }
     if (pipeToken && request.headers['x-superagent-token'] !== pipeToken) {
       writeJson(response, 403, { error: 'updater token mismatch' });
       return;
     }
-    activeTarget = 'pending';
-    let body;
-    try {
-      body = await readJsonBody(request);
-      request.setTimeout(0);
-      assertUpgradeTarget(body.target);
-    } catch (error) {
-      writeJson(response, 400, { error: error.message });
-      activeTarget = null;
+    if (jobId) {
+      const job = readJob(jobsDir, jobId);
+      writeJson(response, job ? 200 : 404, job ?? { error: 'no such job' });
       return;
     }
-    activeTarget = body.target;
-    try {
-      const result = await upgrade(body.target);
-      writeJson(response, 200, result);
-    } catch (error) {
-      writeJson(response, 502, { error: error.message });
-    } finally {
-      activeTarget = null;
+    if (active) {
+      writeJson(response, 409, { error: `${active.job.kind} job ${active.job.id} is already running`, jobId: active.job.id });
+      return;
     }
+    // Claimed before the body is read, so two requests cannot both start a job.
+    active = { job: { kind, id: 'pending' } };
+    let job;
+    try {
+      const body = await readJsonBody(request);
+      request.setTimeout(0);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('request body must be a JSON object');
+      job = createJob(jobsDir, jobFor(kind, body));
+    } catch (error) {
+      active = null;
+      writeJson(response, 400, { error: error.message });
+      return;
+    }
+    writeJson(response, 202, { jobId: job.id, kind: job.kind, status: job.status });
+    active = { job, done: runJob(job).finally(() => { active = null; }) };
   });
 
   // A Windows endpoint is a named pipe: nothing to create, check or remove on
@@ -527,11 +601,19 @@ export async function createUpdaterServer({
     });
   });
   if (!namedPipe) await chmod(resolvedSocketPath, 0o600);
+  // Only once the endpoint is ours: a second updater that fails to listen must
+  // not close the jobs of the one that is running.
+  failInterruptedJobs(jobsDir);
   const socketIdentity = namedPipe ? null : await lstat(resolvedSocketPath);
 
   return {
     server,
     socketPath: resolvedSocketPath,
+    jobsDir,
+    // Resolves when no job is running.
+    async idle() {
+      await active?.done;
+    },
     async close() {
       await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
       if (namedPipe) return;

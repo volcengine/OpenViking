@@ -56,6 +56,7 @@ function buildEcosystem(sourceEnv = process.env) {
   if (deployment.agents.some((agent) => agent.port === 3737)) {
     throw new Error('agent port 3737 conflicts with the shared Web port');
   }
+  const updaterJobsDir = path.join(baseDir, 'updater-jobs');
   const sharedDaemonEnv = resolvedDeploymentDaemonEnv(deployment, sourceEnv);
   const systemDaemonEnvOverrides = deploymentDaemonEnvOverrides(sourceEnv);
 
@@ -75,6 +76,9 @@ function buildEcosystem(sourceEnv = process.env) {
       OV_SUPERAGENT_CONFIG: deployment.manifestPath,
       OV_SUPERAGENT_INSTANCE_ID: agent.id,
       OV_SUPERAGENT_UPGRADE_TARGET: agent.id,
+      // Where the updater leaves the result of the restart and upgrade jobs
+      // this instance is told about once it is back.
+      OV_SUPERAGENT_UPDATER_JOBS_DIR: updaterJobsDir,
       OV_SUPERAGENT_HOST: '127.0.0.1',
       OV_SUPERAGENT_HTTP_ENABLED: 'true',
       OV_SUPERAGENT_CHANNEL: agent.channel,
@@ -161,6 +165,7 @@ function buildEcosystem(sourceEnv = process.env) {
           OV_SUPERAGENT_CONFIG: deployment.manifestPath,
           OV_SUPERAGENT_UPDATER_RELEASE_LINK: path.join(baseDir, 'current'),
           OV_SUPERAGENT_UPDATER_SOCKET: defaultUpdaterEndpoint(homeDir),
+          OV_SUPERAGENT_UPDATER_JOBS_DIR: updaterJobsDir,
           // The updater drives the same pm2 daemon the ov-superagent command uses.
           PM2_HOME: sourceEnv.PM2_HOME || path.join(baseDir, 'pm2'),
           // bin\pm2 on POSIX, bin\pm2.cmd on Windows: the updater's PM2 comes

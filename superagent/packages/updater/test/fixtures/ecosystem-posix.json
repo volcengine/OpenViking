@@ -24,6 +24,7 @@
         "OV_SUPERAGENT_CONFIG": "<HOME>/config.json",
         "OV_SUPERAGENT_INSTANCE_ID": "primary",
         "OV_SUPERAGENT_UPGRADE_TARGET": "primary",
+        "OV_SUPERAGENT_UPDATER_JOBS_DIR": "<HOME>/.ov-superagent/updater-jobs",
         "OV_SUPERAGENT_HOST": "127.0.0.1",
         "OV_SUPERAGENT_HTTP_ENABLED": "true",
         "OV_SUPERAGENT_CHANNEL": "lark",
@@ -113,6 +114,7 @@
         "OV_SUPERAGENT_CONFIG": "<HOME>/config.json",
         "OV_SUPERAGENT_UPDATER_RELEASE_LINK": "<HOME>/.ov-superagent/current",
         "OV_SUPERAGENT_UPDATER_SOCKET": "<HOME>/.ov-superagent/updater.sock",
+        "OV_SUPERAGENT_UPDATER_JOBS_DIR": "<HOME>/.ov-superagent/updater-jobs",
         "PM2_HOME": "<HOME>/.ov-superagent/pm2",
         "PM2_BIN": "<RELEASE>/bin/pm2",
         "PATH": "/fixture/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
