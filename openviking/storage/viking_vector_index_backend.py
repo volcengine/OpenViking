@@ -504,7 +504,10 @@ class _SingleAccountBackend:
         # that doesn't need ``content`` requires no extra code.
         if self._adapter.USE_CONTENT_FIELD:
             content = result.get("content")
-            if isinstance(content, (str, bytes)):
+            prepare_content = getattr(self._adapter, "prepare_content_for_write", None)
+            if callable(prepare_content) and "content" in result:
+                result["content"] = prepare_content(content)
+            elif isinstance(content, (str, bytes)):
                 result["content"] = content[:VIKINGDB_CONTENT_MAX_SIZE]
         else:
             result.pop("content", None)
@@ -527,7 +530,10 @@ class _SingleAccountBackend:
             )
         if self._adapter.USE_CONTENT_FIELD:
             content = payload.get("content")
-            if isinstance(content, (str, bytes)):
+            prepare_content = getattr(self._adapter, "prepare_content_for_write", None)
+            if callable(prepare_content) and "content" in payload:
+                payload["content"] = prepare_content(content)
+            elif isinstance(content, (str, bytes)):
                 payload["content"] = content[:VIKINGDB_CONTENT_MAX_SIZE]
         else:
             payload.pop("content", None)
@@ -665,6 +671,12 @@ class _SingleAccountBackend:
                 else "backend_defined"
             ),
         }
+
+    @_backend_operation
+    async def fulltext_available(self) -> bool:
+        """Probe actual full-text capability through the account-bound adapter."""
+        probe = getattr(self._adapter, "fulltext_available", None)
+        return bool(await self._async_adapter.run(probe)) if callable(probe) else False
 
     @_backend_operation
     async def get_collection_meta(
@@ -1487,6 +1499,11 @@ class VikingVectorIndexBackend:
 
     async def get_collection_info(self) -> Optional[Dict[str, Any]]:
         return await self._get_default_backend().get_collection_info()
+
+    async def fulltext_available(self, *, ctx: Optional[RequestContext] = None) -> bool:
+        """Use the effective account's data-plane probe, never expected schema."""
+        backend = await self._get_backend_for_context(ctx) if ctx else self._get_default_backend()
+        return await backend.fulltext_available()
 
     async def get_collection_meta(
         self,

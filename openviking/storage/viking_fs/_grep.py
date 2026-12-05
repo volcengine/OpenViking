@@ -199,7 +199,7 @@ class _GrepMixin:
         if engine == "fs":
             return "fs"
 
-        # auto mode: check vikingdb availability
+        # Check backend availability before selecting full-text recall.
         vector_store = self._get_vector_store()
         if not vector_store:
             return "fs"
@@ -211,7 +211,7 @@ class _GrepMixin:
             backend_type = getattr(vector_store, "_backend_type", "unknown")
         # Keep this set consistent with ``CollectionAdapter.USE_CONTENT_FIELD``:
         # only these backends store the ``content`` field required for full-text grep.
-        if backend_type not in ("volcengine", "vikingdb", "opengauss"):
+        if backend_type not in ("volcengine", "vikingdb", "opengauss", "bytedviking"):
             return "fs"
 
         fallback_engine = "opengauss_fs" if backend_type == "opengauss" else "fs"
@@ -219,8 +219,8 @@ class _GrepMixin:
         if not await self._collection_has_fulltext(vector_store, ctx):
             return fallback_engine
 
-        # switch_to_remote_threshold=0 means always use vikingdb
-        if switch_to_remote_threshold == 0:
+        # Explicit fulltext mode and auto with threshold=0 skip the count check.
+        if engine == "fulltext" or switch_to_remote_threshold == 0:
             return "opengauss_then_fs" if backend_type == "opengauss" else "vikingdb_then_fs"
 
         # Check data volume threshold
@@ -259,6 +259,18 @@ class _GrepMixin:
         )
         if supported_modes is not None and getattr(backend, "_mode", None) not in supported_modes:
             return False
+        probe_backend = backend if backend is not None else vector_store
+        if (
+            getattr(probe_backend, "_mode", getattr(probe_backend, "_backend_type", None))
+            == "bytedviking"
+        ):
+            # The station adapter owns the serving capability probe and its cache.
+            try:
+                return await probe_backend.fulltext_available()
+            except Exception:
+                if raise_on_error:
+                    raise
+                return False
         cached = self._fulltext_available.get(cache_key)
         if cached is not None:
             supported, expires_at = cached
@@ -424,6 +436,14 @@ class _GrepMixin:
         # while capping at VikingDB's max limit. If node_limit is unset,
         # use the maximum limit to avoid truncation.
         remote_return_limit = min(node_limit * 5, 100000) if node_limit else 100000
+        account_id = getattr(ctx, "account_id", None)
+        backend = (
+            await vector_store.get_account_backend(account_id)
+            if account_id and hasattr(vector_store, "get_account_backend")
+            else vector_store
+        )
+        if getattr(backend, "_mode", getattr(backend, "_backend_type", None)) == "bytedviking":
+            remote_return_limit = min(remote_return_limit, 10000)
 
         # Step 1: vikingdb recall candidate files
         try:

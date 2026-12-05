@@ -45,8 +45,8 @@ from .collectors.resource import ResourceIngestionCollector
 from .collectors.retrieval import RetrievalCollector
 from .collectors.session import SessionCollector
 from .collectors.telemetry_bridge import TelemetryBridgeCollector
-from .collectors.vlm import VLMCollector
 from .collectors.vikingdb_operations import VikingDBOperationCollector
+from .collectors.vlm import VLMCollector
 from .core.registry import MetricRegistry
 from .core.runtime import EventCollectorRouter
 from .exporters.otel import OTelMetricExporter
@@ -103,7 +103,7 @@ def init_metrics_from_server_config(
 
     When metrics are enabled:
     - Creates a MetricRegistry (or uses provided one)
-    - Registers default collectors (State/Probe/DomainStats)
+    - Registers default collectors when an exporter is enabled
     - Builds the in-process event router for Event-style metrics
     - Creates configured exporters and stores them in app.state.metrics_exporters
     When metrics are disabled:
@@ -135,9 +135,12 @@ def init_metrics_from_server_config(
             max_active_accounts=int(account_dimension.max_active_accounts),
         )
         _registry = registry or MetricRegistry()
-        collector_manager = create_default_collector_manager(
-            app=app, service=service, config=config
-        )
+        exporters_config = config.observability.metrics.exporters
+        collector_manager = None
+        if exporters_config.prometheus.enabled or exporters_config.otel.enabled:
+            collector_manager = create_default_collector_manager(
+                app=app, service=service, config=config
+            )
         _event_router = _build_event_router(_registry)
         register_event_subscriber(
             _METRICS_EVENT_SUBSCRIBER,
@@ -145,7 +148,6 @@ def init_metrics_from_server_config(
         )
 
         _exporters = []
-        exporters_config = config.observability.metrics.exporters
 
         # Initialize Prometheus exporter if enabled
         if exporters_config.prometheus.enabled:

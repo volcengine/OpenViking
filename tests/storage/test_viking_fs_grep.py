@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 
 import time
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -37,6 +38,62 @@ class _DummyVectorStore:
 class _FailingVectorStore:
     async def search_by_keywords(self, **kwargs):
         raise RuntimeError("remote keyword search failed")
+
+
+class _StationFulltextStore(_DummyVectorStore):
+    def __init__(self, results=None):
+        super().__init__(results)
+        self.backend = SimpleNamespace(
+            _mode="bytedviking",
+            fulltext_available=AsyncMock(return_value=True),
+        )
+
+    async def get_account_backend(self, account_id):
+        return self.backend
+
+
+@pytest.mark.asyncio
+async def test_grep_station_uses_existing_keyword_route(monkeypatch, fs):
+    store = _StationFulltextStore()
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+    assert await fs._resolve_grep_engine("auto", "viking://resources", ctx, 0) == "vikingdb_then_fs"
+    store.backend.fulltext_available.return_value = False
+    assert await fs._resolve_grep_engine("auto", "viking://resources", ctx, 0) == "fs"
+    assert store.backend.fulltext_available.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("candidate_count,matched", [(0, False), (1, False), (10000, True)])
+async def test_grep_station_does_not_rescan_empty_or_capped_results(
+    monkeypatch, fs, candidate_count, matched
+):
+    records = [{"uri": f"viking://resources/{i}.md"} for i in range(candidate_count)]
+    store = _StationFulltextStore(records)
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
+    monkeypatch.setattr(fs, "_ensure_traversable", AsyncMock())
+    fs.grep_config = GrepConfig(engine="auto", switch_to_remote_threshold=0)
+    matches = [{"uri": records[0]["uri"], "line": 1, "content": "needle"}] if matched else []
+    monkeypatch.setattr(
+        fs,
+        "_grep_in_files",
+        AsyncMock(
+            return_value={
+                "matches": matches,
+                "count": len(matches),
+                "match_count": len(matches),
+                "files_scanned": candidate_count,
+            }
+        ),
+    )
+    filesystem = AsyncMock(return_value={"matches": [], "count": 0, "files_scanned": 99})
+    monkeypatch.setattr(fs, "_grep_fs", filesystem)
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+    result = await fs.grep("viking://resources", "needle", ctx=ctx)
+    assert not filesystem.called
+    assert store.calls[0]["limit"] == 10000
+    assert result["matches"] == matches
+    assert result.get("candidate_limit_reached", False) is (candidate_count == 10000)
 
 
 class _FulltextMetaFailureStore:
