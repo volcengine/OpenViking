@@ -1829,7 +1829,7 @@ class Session:
 
                 phase1_stage = "phase1_persist"
                 self._messages = retained_messages
-                await self._write_to_agfs_async(messages=self._messages)
+                await self._write_to_agfs_async(messages=self._messages, allow_preview_failure=True)
                 self._meta.message_count = len(self._messages)
                 self._meta.pending_tokens = 0
                 self._remember_retention_policy(
@@ -4272,8 +4272,10 @@ class Session:
         self,
         messages: List[Message],
         lease_ref: Optional[Any] = None,
+        *,
+        allow_preview_failure: bool = False,
     ) -> None:
-        """Write messages.jsonl to AGFS using an optional held PathLock lease."""
+        """Write root messages and previews to AGFS using an optional held PathLock lease."""
         if not self._viking_fs:
             return
 
@@ -4310,7 +4312,7 @@ class Session:
             },
         )
 
-        root_write_results = await asyncio.gather(
+        messages_result, abstract_result, overview_result = await asyncio.gather(
             viking_fs.write_file(
                 uri=f"{self._session_uri}/messages.jsonl",
                 content=content.encode("utf-8"),
@@ -4331,9 +4333,24 @@ class Session:
             ),
             return_exceptions=True,
         )
-        for result in root_write_results:
+        if isinstance(messages_result, BaseException):
+            raise messages_result
+
+        preview_failures = []
+        for filename, result in (
+            (".abstract.md", abstract_result),
+            (".overview.md", overview_result),
+        ):
             if isinstance(result, BaseException):
-                raise result
+                if not allow_preview_failure or not isinstance(result, Exception):
+                    raise result
+                preview_failures.append(f"{filename}:{type(result).__name__}")
+        if preview_failures:
+            logger.info(
+                "continuing archive publication after root preview write failures preview_errors=%s",
+                ", ".join(preview_failures),
+                extra={"degraded": True},
+            )
 
     def _generate_abstract(self) -> str:
         """Generate one-sentence summary for session."""
