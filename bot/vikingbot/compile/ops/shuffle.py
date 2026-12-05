@@ -44,8 +44,13 @@ def embedding_unavailable(error: Exception) -> bool:
     """Fall back only for transport failures or a confirmed provider-chain outage."""
     if not isinstance(error, OpenVikingError):
         return service_unavailable(error)
-    return error.details.get("upstream_error_type") == "AllCredentialsFailedError" and error.code in {
-        "UNAVAILABLE", "DEADLINE_EXCEEDED", "RESOURCE_EXHAUSTED", "CONFLICT",
+    return error.details.get(
+        "upstream_error_type"
+    ) == "AllCredentialsFailedError" and error.code in {
+        "UNAVAILABLE",
+        "DEADLINE_EXCEEDED",
+        "RESOURCE_EXHAUSTED",
+        "CONFLICT",
     }
 
 

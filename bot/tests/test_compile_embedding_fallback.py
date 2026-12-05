@@ -1,13 +1,13 @@
 from unittest.mock import AsyncMock
 
 import pytest
-
-from openviking_cli.exceptions import OpenVikingError
 from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.plan import parse_plan
 from vikingbot.compile.results import Document
 
-from bot.tests.test_compile_markdown import MERGE, contract, pipeline as pipeline
+from bot.tests.test_compile_markdown import MERGE, contract
+from bot.tests.test_compile_markdown import pipeline as pipeline
+from openviking_cli.exceptions import OpenVikingError
 
 
 async def test_shuffle_keeps_vector_candidates_when_one_batch_fails(pipeline):
@@ -21,11 +21,13 @@ async def test_shuffle_keeps_vector_candidates_when_one_batch_fails(pipeline):
         code="CONFLICT",
         details={"upstream_error_type": "AllCredentialsFailedError"},
     )
-    pipeline.client.compile_embeddings = AsyncMock(side_effect=[
-        {"model": "test"},
-        {"model": "test", "vectors": [[1, 0], [1, 0]] + [[0, 1]] * 30},
-        outage,
-    ])
+    pipeline.client.compile_embeddings = AsyncMock(
+        side_effect=[
+            {"model": "test"},
+            {"model": "test", "vectors": [[1, 0], [1, 0]] + [[0, 1]] * 30},
+            outage,
+        ]
+    )
     captured = []
 
     async def route(stage, system, data, schema, validate, **kwargs):
@@ -47,7 +49,9 @@ async def test_shuffle_propagates_unclassified_errors(pipeline, code):
     doc = Document("topic.md", "drafts/topic.md")
     await pipeline.files.sandbox.write_file(doc.workspace_path, "Topic")
     pipeline.client.compile_embeddings = AsyncMock(
-        side_effect=OpenVikingError("Request failed", code=code, details={"upstream_status_code": 451})
+        side_effect=OpenVikingError(
+            "Request failed", code=code, details={"upstream_status_code": 451}
+        )
     )
     node = parse_plan(MERGE, pipeline.contract)[1]
     with pytest.raises(OpenVikingError):
