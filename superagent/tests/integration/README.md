@@ -222,9 +222,12 @@ declares the runtime, run `--runtime <id>`:
   S13C, and the fallback of F1C (`--other <id>[:<model>]`). Without `--other`,
   the first one whose CLI is on `PATH` is taken.
 - Two cases need to know something about the runtime that the catalog does not
-  declare, and each has a table with one entry per runtime. A runtime without
-  an entry is `blocked:host`, with that entry's reason, and the case is never
-  a pass on a guess:
+  declare, and each has a table with one entry per runtime, kept in a file
+  under `support/`: `HOST_OV_CONFIG` in `support/host-ov.mjs` for U4C and
+  `MODEL_FAULT` in `support/fault.mjs` for F1C. They are the only place that
+  says on which runtimes the two cases can run at all. A runtime without an
+  entry is `blocked:host`, with that entry's reason, and the case is never a
+  pass on a guess:
   - U4C plants an OpenViking MCP server in the configuration that runtime
     reads (`support/host-ov.mjs` `HOST_OV_CONFIG`): which file that is, and
     which environment variable names the directory it is in, so the suite can
