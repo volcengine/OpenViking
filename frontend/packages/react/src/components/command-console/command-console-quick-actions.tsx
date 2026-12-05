@@ -1,4 +1,4 @@
-import { Tooltip } from '../../shared/primitives/tooltip/index.js';
+import { Tooltip } from '@arco-design/web-react';
 import type { pickCommandConsoleCommands } from './command-console-empty.js';
 
 export function CommandConsoleQuickActions({
@@ -20,11 +20,11 @@ export function CommandConsoleQuickActions({
     >
       {commands.map((command) => (
         <Tooltip
+          trigger={['hover', 'focus']}
+          escToClose
           key={command.name}
-          content={command.description}
-          placement="top"
-          disabled={disabled}
-          className="ov-command-console__quick-tooltip"
+          content={disabled ? null : command.description}
+          position="top"
         >
           <button
             className="ov-command-console__quick-action"

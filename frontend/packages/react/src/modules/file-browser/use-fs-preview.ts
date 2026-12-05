@@ -1,8 +1,11 @@
+import { previewPresentation } from './preview-presentation.js';
+import { publishFilePreview } from './publish-file-preview.js';
+import { getFileChangedDuringEdit } from './built-in-labels.js';
 import {
   beginWorkflow,
   type Workflow,
 } from '../../shared/monitoring/workflow.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type {
   FilePreviewDirectoryTab,
@@ -10,14 +13,13 @@ import type {
 } from '../../components/file-preview/index.js';
 import { resolveLabels, resolveSummaryLabels } from './file-browser-labels.js';
 import { isAbort } from '../../shared/request/fs-errors.js';
-import { toDirectoryTab, type DirectorySummary } from './fs-model.js';
+import type { DirectorySummary } from './fs-model.js';
 import { isSystemUri } from '../../shared/resource-uri.js';
 import { readDirectory } from './fs-read-directory.js';
 import { loadingTab } from './fs-preview-loading-tab.js';
 import { toSystemDirectoryTab } from './fs-system-directory-tab.js';
 import { createPreviewImageResolver as previewImages } from './fs-preview-images.js';
 import { readFile } from './fs-read-file.js';
-import { loadVideoDetails } from './fs-video-details.js';
 import { abortError, toPreviewError } from './fs-stat.js';
 import { useWikiSaveFeedback } from './use-wiki-save-feedback.js';
 import type { UseFsPreviewOptions } from './preview-types.js';
@@ -41,14 +43,18 @@ export function useFsPreview({
   resourceType: treeType = 'file',
   listedUpdatedAt,
   readDashboardHint,
+  onStaleDraft,
   activeLevelKey = 'l0',
   onActiveLevelChange,
   labels = resolveSummaryLabels('en-US'),
   formatCharacterCount = resolveLabels(undefined, 'en-US').formatCharacterCount,
   openParent,
   generation = 0,
+  onWikiIndexingTask,
   requestOptions,
 }: UseFsPreviewOptions) {
+  const staleDraftError = useRef(onStaleDraft);
+  staleDraftError.current = onStaleDraft;
   const [monitoring, setMonitoring] =
     useState<Workflow<'file_browser_preview_load'>>();
   const [directory, setDirectory] = useState<{
@@ -67,6 +73,7 @@ export function useFsPreview({
     client,
     uri,
     requestOptions,
+    onWikiIndexingTask,
   );
   const lookup = usePreviewLookup({
     client,
@@ -77,6 +84,7 @@ export function useFsPreview({
     wikiSave,
     listedUpdatedAt,
   });
+  const [resultLookup, setResultLookup] = useState(lookup);
   const [statType, setStatType] = useState<{
     lookup: typeof lookup;
     type: 'directory' | 'file';
@@ -93,6 +101,7 @@ export function useFsPreview({
   // 依赖变化与卸载中止请求并忽略过期结果。
   useEffect(() => {
     const { client, uri, wikiSave } = lookup;
+    setResultLookup(lookup);
     if (resourceType !== 'unknown') setStatType(undefined);
     setDirectory(null);
     setStat(undefined);
@@ -128,8 +137,9 @@ export function useFsPreview({
       resourceType === 'unknown',
     );
     void metadata?.then((result) => {
-      if (!signal.aborted && result?.updatedAt)
+      if (!signal.aborted && result?.updatedAt) {
         setStat({ uri, updatedAt: result.updatedAt });
+      }
     });
 
     // 类型未知时先问一次 `fs/stat`。仅凭「不在已知目录集合里」就按文件处理是错的：
@@ -145,15 +155,16 @@ export function useFsPreview({
       const stat = resourceType === 'unknown' ? await metadata : undefined;
       const isDir = stat?.isDirectory ?? resourceType === 'directory';
       if (signal.aborted) throw abortError();
-      if (resourceType === 'unknown' && isDir !== undefined) {
+      if (resourceType === 'unknown' && stat?.isDirectory !== undefined) {
         const type = isDir ? 'directory' : 'file';
         setStatType({ lookup, type });
         setTabs([loadingTab(uri, type)]);
       }
-      if (isDir)
+      if (isDir) {
         return isSystemUri(uri)
           ? { tab: toSystemDirectoryTab(uri, openParent) }
           : { summary: await readDirectory(api, uri, options) };
+      }
       return readFile(
         api,
         uri,
@@ -165,6 +176,8 @@ export function useFsPreview({
         onStatus,
         readDashboardHint,
         bodyCache ?? lookup.bodyCacheFor(uri, stat?.updatedAt),
+        () =>
+          staleDraftError.current?.() ?? new Error(getFileChangedDuringEdit()),
       );
     })();
 
@@ -190,20 +203,13 @@ export function useFsPreview({
           });
           return;
         }
-        const tab = result.tab;
-        setTabs([tab]);
-        if ('resolveWikiTab' in result)
-          void result.resolveWikiTab?.().then(
-            (updatedTab) => {
-              if (!signal.aborted && updatedTab) setTabs([updatedTab]);
-            },
-            (cause: unknown) => {
-              if (!signal.aborted) setError(toPreviewError(cause));
-            },
-          );
-        void loadVideoDetails(client, tab, options, (updatedTab) =>
-          setTabs([updatedTab]),
-        ).catch(() => undefined);
+        publishFilePreview(
+          result,
+          client,
+          options,
+          (tab) => setTabs([tab]),
+          setError,
+        );
       },
       (cause: unknown) => {
         if (isAbort(cause) || signal.aborted) return;
@@ -216,28 +222,25 @@ export function useFsPreview({
     return () => controller.abort();
   }, [lookup, resourceType, readDashboardHint, openParent]);
 
-  const directoryTab =
-    directory?.uri === uri
-      ? toDirectoryTab(directory.uri, directory.summary, labels, openParent, {
-          resolveImage: directory.resolveImage,
-          activeLevelKey,
-          onActiveLevelChange,
-        })
-      : undefined;
-  const current = tabs?.[0];
-  const level = directoryTab?.levels.find(
-    (item) => item.key === activeLevelKey,
-  );
-  const count = directoryTab
-    ? (level?.source.content ?? '').length
-    : current?.key === uri && current.kind === 'file' && !current.loading
-      ? current.source.content?.length
-      : undefined;
+  // The selection can change a render before its loading effect starts. Give
+  // that render the new URI rather than exposing the outgoing tab or error.
+  const switching = resultLookup !== lookup;
+  const { previewTabs, current, level, count } = previewPresentation({
+    switching,
+    uri: client ? uri : null,
+    treeType,
+    directory,
+    labels,
+    openParent,
+    activeLevelKey,
+    onActiveLevelChange,
+    tabs,
+  });
   return {
     monitoring,
-    tabs: directoryTab ? [directoryTab] : tabs,
-    activeKey,
-    error,
+    tabs: previewTabs,
+    activeKey: switching ? (client ? uri : null) : activeKey,
+    error: switching ? null : error,
     wikiSaveFeedback,
     hasDirectorySummary: Boolean(level?.hasSummary),
     isCompileOutput: current?.key === uri && Boolean(current.compileOutput),

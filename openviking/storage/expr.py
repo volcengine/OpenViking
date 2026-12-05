@@ -68,3 +68,22 @@ class PathScope:
 
 
 FilterExpr = Union[And, Or, Eq, In, Range, Contains, TimeRange, RawDSL, PathScope]
+
+
+def required_account_ids(condition: Any) -> set[str]:
+    """Only unconditional equality predicates can establish the account scope."""
+    if not isinstance(condition, dict):
+        return set()
+    values = condition.get("conds")
+    if condition.get("op") == "and" and isinstance(values, (list, tuple)):
+        return set().union(*(required_account_ids(child) for child in values))
+    if (
+        condition.get("op") == "must"
+        and condition.get("field") == "account_id"
+        and isinstance(values, list)
+        and len(values) == 1
+        and isinstance(values[0], str)
+        and values[0]
+    ):
+        return {values[0]}
+    return set()

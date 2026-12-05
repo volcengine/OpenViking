@@ -23,14 +23,21 @@ export function builtinRequest(
     const values = options.map((item) => ({
       label: item!.label as string,
       value: item![skill ? 'uri' : 'value'] as string,
+      ...(skill && typeof item!.description === 'string'
+        ? { description: item!.description }
+        : {}),
     }));
     if (new Set(values.map((item) => item.value)).size !== values.length)
       return;
+    const suggestion = skill
+      ? undefined
+      : values.find(({ value }) => value === p.suggested_value)?.value;
     return {
       kind: 'choice',
       question,
       options: values,
       allowCustomInput: skill,
+      ...(suggestion === undefined ? {} : { initialValue: suggestion }),
     };
   }
   if (

@@ -1,0 +1,19 @@
+{
+  "what": "view of a viking:// path is denied at the top level, naming the openviking-read tool",
+  "tool": {
+    "payload": {
+      "sessionId": "c285a019-a144-4f74-8b8f-fb04514beea2",
+      "timestamp": 1796272265200,
+      "cwd": "/home/dev/proj",
+      "toolCallId": "call_4",
+      "toolName": "view",
+      "toolArgs": {
+        "path": "viking://user/me/memories/x.md"
+      }
+    }
+  },
+  "expect": {
+    "permissionDecision": "deny",
+    "permissionDecisionReason": "viking:// URIs are OpenViking virtual paths, not local filesystem paths.\nUse OpenViking MCP read instead.\nExample: openviking-read(uri=\"viking://user/me/memories/x.md\")"
+  }
+}

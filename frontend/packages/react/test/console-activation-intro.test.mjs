@@ -2,12 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement as h } from 'react';
 import { act } from './helpers/command-console-dom.mjs';
-import { mount } from './helpers/console-dom.mjs';
+import { mount } from './helpers/console-activation-dom.mjs';
 
 const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 10)));
 const noRequests = async () => assert.fail('Controlled chat must not fetch');
 const propsFor = (activation, extra = {}) => ({
-  locale: 'en-US',
   defaultMode: 'conversation',
   conversation: { messages: [], composer: false },
   chatOptions: { activation },
@@ -86,7 +85,7 @@ test('introduction overrides restore defaults without new checks or losing the d
       await host.render({ ...props, ...extra });
       await tick();
       assert.deepEqual(calls, baseline);
-      assert.ok(host.button('Enable VikingBot'));
+      assert.ok(host.button('Start using VikingBot'));
       if (expected === 'text') {
         assert.equal(title().textContent, 'Host title');
         assert.equal(description().textContent, 'Host description');
@@ -109,7 +108,7 @@ test('introduction overrides restore defaults without new checks or losing the d
         !['custom', 'hidden'].includes(expected),
       );
     }
-    await host.press('Enable VikingBot');
+    await host.press('Start using VikingBot');
     await tick();
     await host.press('First draft');
     // Release quick-input ownership via the public takeover callback so the
@@ -175,7 +174,7 @@ test('custom or hidden introductions keep checking, Enable and Retry lifecycle c
     await act(() => eligible.resolve(true));
     await tick();
     assert.ok(host.container.querySelector('[data-intro]'));
-    await host.press('Enable VikingBot');
+    await host.press('Start using VikingBot');
     await tick();
     assert.ok(host.button('Retry'));
     assert.ok(host.container.querySelector('[data-intro]'));

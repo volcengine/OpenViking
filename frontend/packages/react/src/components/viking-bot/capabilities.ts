@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactElement, ReactNode } from 'react';
 import type { FileTreeRow } from '../file-tree/index.js';
 
 /** A host-provided prompt. Selecting it fills the draft; it never sends it. */
@@ -7,6 +7,8 @@ export interface VikingBotQuickInput {
   label: string;
   prompt: string;
   icon?: ReactNode;
+  /** Secondary text shown when the shortcut is hovered or focused. */
+  description?: string;
 }
 
 /** A selected reference, kept separately from the editable text. */
@@ -73,4 +75,9 @@ export interface VikingBotInputFeatures {
   /** Override the default draft filling behavior. */
   onQuickInputSelect?: (input: VikingBotQuickInput) => void;
   references?: VikingBotReferences;
+  /** Wrap the shortcut button with the host's tooltip for its description. */
+  renderQuickInputTooltip?: (
+    description: string,
+    button: ReactElement<ComponentProps<'button'>>,
+  ) => ReactNode;
 }
