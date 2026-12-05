@@ -11,7 +11,7 @@ function frozenStrings(values) {
 // docs/openviking-ownership.md):
 // - launch-args: the launcher passes arguments that switch the plugin off;
 // - config-home: the launcher points the runtime at an OpenViking SuperAgent-owned config home;
-// - closed: the runtime loads no plugins at all (Durable's own registry);
+// - closed: the runtime loads no plugins at all;
 // - remote: the runtime runs elsewhere and loads nothing from this machine.
 export const OV_ISOLATION = Object.freeze(['launch-args', 'config-home', 'closed', 'remote']);
 
@@ -126,6 +126,14 @@ export function modelIdProblem(value, runtimeOrAlias) {
   return modelIdPattern(runtimeOrAlias).test(raw) ? null : 'characters';
 }
 
+// Capabilities declare behaviour; no other place decides it by runtime name.
+// - activeInput: 'steer' writes input arriving mid-turn into the live turn,
+//   'queue-next-turn' holds it for the next one;
+// - turnCancel: 'in-place' ends the live turn in the same process and session,
+//   'none' leaves the loop breaker a fresh session instead;
+// - usage: 'reported' when agent.turn_completed carries the turn's token counts;
+// - worker: whether workers run on this runtime's CLI (worker-executor.mjs).
+// An instance may narrow its declaration once it knows the CLI's version.
 export const RUNTIME_CATALOG = Object.freeze({
   codex: runtimeDefinition({
     id: 'codex',
@@ -141,8 +149,9 @@ export const RUNTIME_CATALOG = Object.freeze({
       effortControl: 'selectable',
       activeInput: 'steer',
       scopePolicy: 'any',
-      outputOwnership: 'runtime',
-      sessionAuthority: 'preserve-process',
+      turnCancel: 'in-place',
+      usage: 'reported',
+      worker: true,
       // Where model actions go: the Core agent tools (MCP), or the Worker's lark-cli.
       agentTools: 'core',
     },
@@ -159,8 +168,9 @@ export const RUNTIME_CATALOG = Object.freeze({
       effortControl: 'selectable',
       activeInput: 'steer',
       scopePolicy: 'any',
-      outputOwnership: 'runtime',
-      sessionAuthority: 'preserve-process',
+      turnCancel: 'in-place',
+      usage: 'reported',
+      worker: true,
       agentTools: 'core',
     },
   }),
@@ -176,8 +186,9 @@ export const RUNTIME_CATALOG = Object.freeze({
       effortControl: 'selectable',
       activeInput: 'steer',
       scopePolicy: 'any',
-      outputOwnership: 'runtime',
-      sessionAuthority: 'preserve-process',
+      turnCancel: 'in-place',
+      usage: 'reported',
+      worker: true,
       agentTools: 'core',
     },
   }),
@@ -194,8 +205,9 @@ export const RUNTIME_CATALOG = Object.freeze({
       effortControl: 'remote-managed',
       activeInput: 'queue-next-turn',
       scopePolicy: 'single-conversation',
-      outputOwnership: 'runtime',
-      sessionAuthority: 'rotate',
+      turnCancel: 'none',
+      usage: 'none',
+      worker: false,
       agentTools: 'lark-cli',
     },
   }),
@@ -211,28 +223,9 @@ export const RUNTIME_CATALOG = Object.freeze({
       effortControl: 'selectable',
       activeInput: 'steer',
       scopePolicy: 'any',
-      outputOwnership: 'runtime',
-      sessionAuthority: 'preserve-process',
-      agentTools: 'core',
-    },
-  }),
-  // Durable agent harness on @earendil-works/pi-durable. A host child process
-  // owns one SQLite storage; sessions are durable conversations and the host
-  // resumes a run the previous daemon generation left unfinished.
-  durable: runtimeDefinition({
-    id: 'durable',
-    ovIsolation: 'closed',
-    aliases: ['durable', 'pi-durable', 'pidurable'],
-    directAliases: ['durable', 'pi-durable', 'pidurable'],
-    canonicalDefault: 'durable',
-    efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
-    capabilities: {
-      modelCatalog: 'dynamic',
-      effortControl: 'selectable',
-      activeInput: 'steer',
-      scopePolicy: 'any',
-      outputOwnership: 'runtime',
-      sessionAuthority: 'preserve-process',
+      turnCancel: 'in-place',
+      usage: 'reported',
+      worker: true,
       agentTools: 'core',
     },
   }),
@@ -260,7 +253,8 @@ export const RUNTIME_CATALOG = Object.freeze({
     efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
     capabilities: {
       modelCatalog: 'dynamic', effortControl: 'selectable', activeInput: 'steer',
-      scopePolicy: 'any', outputOwnership: 'runtime', sessionAuthority: 'preserve-process',
+      scopePolicy: 'any',
+      turnCancel: 'in-place', usage: 'reported', worker: false,
       agentTools: 'core',
     },
   }),
@@ -271,15 +265,17 @@ export const RUNTIME_CATALOG = Object.freeze({
     directAliases: ['opencode'],
     canonicalDefault: 'opencode',
     // OpenCode 1 ACP exposes no daemon-side reasoning-effort API; reasoning is
-    // selected per model variant. Its session/prompt serializes turns, so
-    // messages arriving mid-turn run on the next one.
+    // selected per model variant. A session/prompt sent during a live turn
+    // joins that turn, so input arriving mid-turn goes straight in
+    // (runtime/drivers/opencode.mjs).
     capabilities: {
       modelCatalog: 'dynamic',
       effortControl: 'unsupported',
-      activeInput: 'queue-next-turn',
+      activeInput: 'steer',
       scopePolicy: 'any',
-      outputOwnership: 'runtime',
-      sessionAuthority: 'preserve-process',
+      turnCancel: 'in-place',
+      usage: 'none',
+      worker: false,
       agentTools: 'core',
     },
   }),
@@ -292,14 +288,61 @@ export const RUNTIME_CATALOG = Object.freeze({
     // Antigravity encodes the effort in the model id suffix (see `agy models`),
     // so there is no separate effort control. A session/prompt sent during a
     // live turn takes that turn over, so input arriving mid-turn goes straight
-    // in; an agy older than 1.5.20 gets it as the next turn (agy.mjs).
+    // in; an agy older than 1.5.20 gets it as the next turn
+    // (runtime/drivers/agy.mjs).
     capabilities: {
       modelCatalog: 'dynamic',
       effortControl: 'unsupported',
       activeInput: 'steer',
       scopePolicy: 'any',
-      outputOwnership: 'runtime',
-      sessionAuthority: 'preserve-process',
+      turnCancel: 'in-place',
+      usage: 'reported',
+      worker: true,
+      agentTools: 'core',
+    },
+  }),
+  copilot: runtimeDefinition({
+    id: 'copilot',
+    ovIsolation: 'config-home',
+    aliases: ['copilot', 'github-copilot'],
+    directAliases: ['copilot', 'github-copilot'],
+    canonicalDefault: 'copilot',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    // Copilot runs as its headless JSON-RPC server, not over ACP: an ACP
+    // session/prompt sent during a live turn cancels the running tool call,
+    // while the headless session.send has an `immediate` mode that joins the
+    // run (runtime/drivers/copilot.mjs). Reasoning efforts come per model
+    // from its model list.
+    capabilities: {
+      modelCatalog: 'dynamic',
+      effortControl: 'selectable',
+      activeInput: 'steer',
+      scopePolicy: 'any',
+      turnCancel: 'in-place',
+      usage: 'reported',
+      worker: false,
+      agentTools: 'core',
+    },
+  }),
+  droid: runtimeDefinition({
+    id: 'droid',
+    ovIsolation: 'config-home',
+    aliases: ['droid', 'factory-droid'],
+    directAliases: ['droid', 'factory-droid'],
+    canonicalDefault: 'droid',
+    efforts: ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+    // Factory Droid runs over stream-jsonrpc with per-model reasoning efforts.
+    // A droid.add_user_message placed `end_of_turn` during a running loop is
+    // read by that loop before its next model request, so input arriving
+    // mid-turn goes straight in (runtime/drivers/droid.mjs).
+    capabilities: {
+      modelCatalog: 'dynamic',
+      effortControl: 'selectable',
+      activeInput: 'steer',
+      scopePolicy: 'any',
+      turnCancel: 'in-place',
+      usage: 'reported',
+      worker: false,
       agentTools: 'core',
     },
   }),
@@ -396,6 +439,21 @@ const MODEL_ERROR_CODES = Object.freeze({
   'GATEWAY_ERROR': MODEL_ERROR_KINDS.GATEWAY_ERROR,
   'BAD_GATEWAY': MODEL_ERROR_KINDS.GATEWAY_ERROR,
   'UPSTREAM_ERROR': MODEL_ERROR_KINDS.GATEWAY_ERROR,
+  'AUTHENTICATION_ERROR': MODEL_ERROR_KINDS.NO_PERMISSION,
+  'PERMISSION_ERROR': MODEL_ERROR_KINDS.NO_PERMISSION,
+  // A provider's or a CLI's own name for an outage, where no HTTP status
+  // came with it (runtime-input.mjs turnFailure).
+  'RATE_LIMIT': MODEL_ERROR_KINDS.TRANSIENT,
+  'RATE_LIMIT_ERROR': MODEL_ERROR_KINDS.TRANSIENT,
+  'RATE_LIMIT_EXCEEDED': MODEL_ERROR_KINDS.TRANSIENT,
+  'USAGE_LIMIT_EXCEEDED': MODEL_ERROR_KINDS.TRANSIENT,
+  'OVERLOADED_ERROR': MODEL_ERROR_KINDS.TRANSIENT,
+  'SERVER_OVERLOADED': MODEL_ERROR_KINDS.TRANSIENT,
+  'INTERNAL_SERVER_ERROR': MODEL_ERROR_KINDS.TRANSIENT,
+  'HTTP_CONNECTION_FAILED': MODEL_ERROR_KINDS.TRANSIENT,
+  'RESPONSE_STREAM_CONNECTION_FAILED': MODEL_ERROR_KINDS.TRANSIENT,
+  'RESPONSE_STREAM_DISCONNECTED': MODEL_ERROR_KINDS.TRANSIENT,
+  'RESPONSE_TOO_MANY_FAILED_ATTEMPTS': MODEL_ERROR_KINDS.TRANSIENT,
   'ECONNRESET': MODEL_ERROR_KINDS.TRANSIENT,
   'ECONNREFUSED': MODEL_ERROR_KINDS.TRANSIENT,
   'ETIMEDOUT': MODEL_ERROR_KINDS.TRANSIENT,

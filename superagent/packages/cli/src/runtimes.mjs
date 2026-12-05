@@ -14,7 +14,7 @@ import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
 import { assertSupportedOpencodeVersion } from '../../daemon/src/opencode-runtime.mjs';
 import { DSH_DEFAULT_MODEL, assertSupportedDshVersion, dshVersionText } from '../../daemon/src/dsh-runtime.mjs';
 import { t } from './i18n.mjs';
-import { probeAcp, probeAgyAcp, probeAppServer, probeDsh } from './runtime-probe.mjs';
+import { probeAcp, probeAgyAcp, probeAppServer, probeCopilotHeadless, probeDroidJsonRpc, probeDsh } from './runtime-probe.mjs';
 
 // Setup only checks the agent runtimes; installing and logging in to them is
 // the user's business. Pi ships with OpenViking SuperAgent and reuses the user's ~/.pi/agent.
@@ -161,6 +161,8 @@ export async function detectRuntimes({
   acpProbe = probeAcp,
   agyProbe = probeAgyAcp,
   dshProbe = probeDsh,
+  copilotProbe = probeCopilotHeadless,
+  droidProbe = probeDroidJsonRpc,
 } = {}) {
   // Codex and Claude Code read their login and endpoint from the environment, so
   // they are judged in the one the daemon will start them in.
@@ -177,9 +179,6 @@ export async function detectRuntimes({
       : t('没有可用模型：运行 ovsa pi 后 /login，或编辑 ~/.pi/agent/models.json', 'no model yet: run ovsa pi and /login, or edit ~/.pi/agent/models.json'),
   });
 
-  const durable = await detectDurable({ env, execFileImpl });
-  if (durable) runtimes.push(durable);
-
   const traex = await detectTraex({ env, execFileImpl, probe });
   runtimes.push(traex);
   const opencode = await detectOpencode({ env, execFileImpl, probe: acpProbe });
@@ -187,38 +186,9 @@ export async function detectRuntimes({
   runtimes.push(await detectAgy({ env, execFileImpl, probe: agyProbe }));
   const dsh = await detectDsh({ env, execFileImpl, probe: dshProbe });
   runtimes.push(dsh);
+  runtimes.push(await detectCopilot({ env, execFileImpl, probe: copilotProbe }));
+  runtimes.push(await detectDroid({ env, execFileImpl, probe: droidProbe }));
   return runtimes;
-}
-
-// The durable runtime ships with OpenViking SuperAgent (like Pi) and talks to provider APIs
-// directly, so availability is "the bundled host loads and one provider has
-// credentials", not a login on PATH. It reads the same models as the host:
-// pi-ai's built-in providers plus Pi's ~/.pi/agent, Pi's default model first.
-const DURABLE_PROBE = `
-import { availableChatModels, loadDurableModels } from ${JSON.stringify(new URL('../../daemon/src/durable-models.mjs', import.meta.url).href)};
-const { models } = await loadDurableModels();
-const chat = await availableChatModels(models);
-process.stdout.write(JSON.stringify(chat.map((model) => \`\${model.provider}/\${model.id}\`)));
-`;
-
-async function detectDurable({ env, execFileImpl }) {
-  const secrets = daemonSecrets(env);
-  const probe = await run(execFileImpl, process.execPath, ['--input-type=module', '-e', DURABLE_PROBE], {
-    ...env,
-    ...Object.fromEntries(Object.entries(secrets).filter(([key]) => !env[key])),
-    PI_OFFLINE: '1',
-  });
-  let models = [];
-  if (probe.ok) {
-    try { models = JSON.parse(probe.stdout || '[]'); } catch { models = []; }
-  }
-  return {
-    id: 'durable', label: t('Durable（内置）', 'Durable (built in)'), model: 'durable', bin: null, binEnv: null,
-    available: models.length > 0,
-    note: models.length > 0 ? t(`自托管 durable harness，用 ${models[0]}（和 Pi 共用 ~/.pi/agent 的模型）`, `self-hosted durable harness, uses ${models[0]} (models shared with Pi in ~/.pi/agent)`)
-      : t('有可用模型才可选：运行 ovsa pi 后 /login 或编辑 ~/.pi/agent/models.json，或配置 OPENAI_API_KEY 等 provider 密钥',
-        'needs a model: run ovsa pi and /login, edit ~/.pi/agent/models.json, or set a provider key such as OPENAI_API_KEY'),
-  };
 }
 
 // TraeX installs under any of these names; the first one that passes is used.
@@ -467,5 +437,76 @@ async function detectAgy({ env, execFileImpl, probe }) {
   const versionLabel = version.stdout.trim();
   result.note = t(`protocol 兼容（${versionLabel}），已登录`,
     `ACP compatible (${versionLabel}), logged in`);
+  return result;
+}
+
+// The start of detecting a CLI: an explicit `binEnv` is authoritative, else
+// `command` is looked up on PATH; then it must run `--version`. Returns the
+// result to report and the version's first line, or no version when the note
+// already says why the CLI cannot be used.
+async function locateCli({ id, label, command, binEnv, env, execFileImpl }) {
+  const explicit = env[binEnv]?.trim();
+  const bin = explicit ? locateBinary(explicit, env) : which(command, env);
+  const result = { id, label, model: id, bin: bin ?? null, binEnv, installed: Boolean(bin), available: false, note: '' };
+  if (!bin) {
+    result.note = explicit
+      ? t(`找不到可执行文件：${explicit}（既不是绝对路径，也不在 PATH 里）`,
+        `Cannot find the executable ${explicit}: it is neither an absolute path nor on PATH`)
+      : t('未安装', 'not installed');
+    return { result };
+  }
+  const version = await run(execFileImpl, bin, ['--version'], env);
+  if (!version.ok) {
+    result.note = t(`无法执行：${bin}`, `Cannot execute: ${bin}`);
+    return { result };
+  }
+  return { result, version: version.stdout.trim().split(/\r?\n/)[0] || 'unknown' };
+}
+
+// GitHub Copilot runs as its headless server; the probe also reads the login.
+export async function detectCopilot({ env = process.env, execFileImpl = execFile, probe = probeCopilotHeadless } = {}) {
+  const { result, version } = await locateCli({
+    id: 'copilot', label: 'GitHub Copilot', command: 'copilot', binEnv: 'COPILOT_BIN', env, execFileImpl,
+  });
+  if (!version) return result;
+  const handshake = await probe(result.bin, { env });
+  if (!handshake.compatible) {
+    result.note = t(`headless 握手失败：${handshake.reason}`, `Headless handshake failed: ${handshake.reason}`);
+  } else if (!handshake.loggedIn) {
+    result.note = t('未登录：先运行 copilot login', 'not logged in: run copilot login first');
+  } else {
+    result.available = true;
+    result.note = t(`protocol 兼容（${version}），已登录`, `Headless protocol compatible (${version}), logged in`);
+  }
+  return result;
+}
+
+// Droid's login is a FACTORY_API_KEY or one of these files in the Factory
+// home; their contents are opaque (on macOS a keychain-encrypted blob).
+const DROID_AUTH_FILES = ['auth.v2.loginkeychain', 'auth.v2.keyring', 'auth.v2.file', 'auth.v2.key', 'auth.json'];
+
+function hasDroidLogin(env) {
+  if (env.FACTORY_API_KEY?.trim()) return true;
+  const root = env.FACTORY_HOME_OVERRIDE?.trim() || env.HOME?.trim() || env.USERPROFILE?.trim() || os.homedir();
+  return DROID_AUTH_FILES.some((name) => fs.existsSync(path.join(root, '.factory', name)));
+}
+
+// Factory Droid runs in stream-jsonrpc mode. Nothing shows that its session
+// call proves a login (not measured signed out), so the login is read from
+// the environment and the Factory home instead.
+export async function detectDroid({ env = process.env, execFileImpl = execFile, probe = probeDroidJsonRpc } = {}) {
+  const { result, version } = await locateCli({
+    id: 'droid', label: 'Factory Droid', command: 'droid', binEnv: 'DROID_BIN', env, execFileImpl,
+  });
+  if (!version) return result;
+  const handshake = await probe(result.bin, { env });
+  if (!handshake.compatible) {
+    result.note = t(`stream-jsonrpc 握手失败：${handshake.reason}`, `stream-jsonrpc handshake failed: ${handshake.reason}`);
+  } else if (!hasDroidLogin(env)) {
+    result.note = t('未登录：先运行 droid 登录或设置 FACTORY_API_KEY', 'not logged in: run droid and sign in or set FACTORY_API_KEY');
+  } else {
+    result.available = true;
+    result.note = t(`protocol 兼容（${version}），已登录`, `stream-jsonrpc compatible (${version}), logged in`);
+  }
   return result;
 }

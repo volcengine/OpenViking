@@ -8,15 +8,15 @@ import { spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
 import { terminateProcessTree } from './process-utils.mjs';
 import { agentToolEnv, agentToolServer } from './actions/api.mjs';
 import { assembleWorkerPolicy } from './conversation-policy.mjs';
-import { sanitizePiEnv } from './pi.mjs';
-import { sanitizeClaudeEnv } from './claude.mjs';
-import { sanitizeCodexEnv } from './codex.mjs';
-import { sanitizeTraexEnv } from './traex.mjs';
-import { sanitizeOpencodeEnv } from './opencode.mjs';
-import { AGENT_TERMINATED } from './agy.mjs';
+import { sanitizePiEnv } from './pi-runtime.mjs';
+import { sanitizeClaudeEnv } from './claude-runtime.mjs';
+import { sanitizeCodexEnv, sanitizeTraexEnv } from './codex-runtime.mjs';
+import { sanitizeRuntimeEnv } from './runtime/child-env.mjs';
+import { AGENT_TERMINATED } from './agy-runtime.mjs';
 import { PI_MCP_EXTENSION, PI_SHELL_MAX_S, piCommand, piShellTimeoutEnv, piToolArgs } from './pi-runtime.mjs';
 import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs, prepareAgyGeminiDir, traexConfigFile } from './ov-isolation.mjs';
 import { safeError } from './logger.mjs';
+import { RUNTIME_CATALOG, RUNTIME_IDS } from './runtime-catalog.mjs';
 import { TASK_INPUT_EVENTS, taskInputHookCommand } from './task-input-hook.mjs';
 
 // The hooks that bring new task inputs into a running Claude Code or Codex
@@ -43,7 +43,7 @@ function codexTaskInputHookArgs() {
 // same MCP adapter as the router, with an authority that allows only its task
 // tools and reads (ActionService.workerTools).
 
-export const WORKER_RUNTIMES = Object.freeze(['pi', 'codex', 'traex', 'claude', 'agy']);
+export const WORKER_RUNTIMES = Object.freeze(RUNTIME_IDS.filter((id) => RUNTIME_CATALOG[id].capabilities.worker));
 const MAX_OUTPUT_BYTES = 20_000_000;
 const TRANSIENT = /\b(429|5\d\d)\b|rate.?limit|overloaded|ECONNRESET|ETIMEDOUT|ECONNREFUSED|socket hang up|timed? ?out|temporarily/i;
 // What Claude Code, Codex and agy say when the session a turn resumes is gone
@@ -345,7 +345,7 @@ const RUNTIMES = {
         ...(task.native_session ? ['--conversation', task.native_session] : []),
         '-p', prompt,
       ];
-      return { command: config.agyBin, args, env: sanitizeOpencodeEnv(process.env, config.profile, agentToolEnv(config, authority), config) };
+      return { command: config.agyBin, args, env: sanitizeRuntimeEnv(process.env, config.profile, agentToolEnv(config, authority), config) };
     },
     reader() {
       const state = { text: '', usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 }, error: null, nativeSession: null };
@@ -357,7 +357,7 @@ const RUNTIMES = {
           if (!result) return;
           state.text = String(result.response ?? '').trim();
           state.error = result.status === 'SUCCESS' ? null : String(result.error || result.finished_reason || 'agy turn failed');
-          // A failed agent loop may end with only this line (agy.mjs).
+          // A failed agent loop may end with only this line (agy-runtime.mjs).
           if (!state.error && state.text.endsWith(AGENT_TERMINATED)) state.error = 'agy agent execution terminated due to error';
           state.usage.inputTokens += Number(result.usage?.input_tokens ?? 0);
           state.usage.cachedInputTokens += Number(result.usage?.cache_read_tokens ?? 0);

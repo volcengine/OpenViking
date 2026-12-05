@@ -505,9 +505,9 @@ describe('WorkerExecutor', () => {
   it('runs only on the runtimes it knows, and a stopped turn ends as stopped', async (t) => {
     const { dir, config, task } = setup(t);
     const executor = new WorkerExecutor({ config });
-    assert.deepEqual(['pi', 'codex', 'claude', 'agy', 'durable', 'opencode', 'volc'].map((id) => executor.supports(id)),
+    assert.deepEqual(['pi', 'codex', 'claude', 'agy', 'dsh', 'opencode', 'volc'].map((id) => executor.supports(id)),
       [true, true, true, true, false, false, false]);
-    assert.throws(() => executor.start({ task: task({ runtime: 'durable' }), prompt: 'p', authority: 'x' }), /workers do not run on durable/);
+    assert.throws(() => executor.start({ task: task({ runtime: 'dsh' }), prompt: 'p', authority: 'x' }), /workers do not run on dsh/);
     const slow = installNodeCommand(dir, 'slow-pi', { commonjs: true, body: '#!/usr/bin/env node\nsetTimeout(() => {}, 60_000);\n' });
     config.piBin = slow;
     const handle = executor.start({ task: task(), prompt: 'p', authority: 'x' });

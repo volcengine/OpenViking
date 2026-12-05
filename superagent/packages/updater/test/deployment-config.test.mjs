@@ -89,15 +89,15 @@ function withManifest(value, callback) {
 
 test('loads any number of agents from one absolute deployment manifest', () => {
   const value = validManifest();
-  value.agents[0].primaryRuntime = 'traex';
-  value.agents[0].fallbackRuntime = 'pi';
+  value.agents[0].primaryRuntime = 'copilot';
+  value.agents[0].fallbackRuntime = 'droid';
   value.agents[0].fallbackReturnAfterMs = 600_000;
   withManifest(value, (manifestPath) => {
     const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
     const env = { OV_SUPERAGENT_PRIMARY_RUNTIME: 'claude' };
     applyDeploymentAgentEnv(env, deployment, 'alpha');
-    assert.equal(env.OV_SUPERAGENT_PRIMARY_RUNTIME, 'traex');
-    assert.equal(env.OV_SUPERAGENT_FALLBACK_RUNTIME, 'pi');
+    assert.equal(env.OV_SUPERAGENT_PRIMARY_RUNTIME, 'copilot');
+    assert.equal(env.OV_SUPERAGENT_FALLBACK_RUNTIME, 'droid');
     assert.equal(env.OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS, '600000');
     applyDeploymentAgentEnv(env, deployment, 'beta');
     assert.equal(env.OV_SUPERAGENT_PRIMARY_RUNTIME, undefined);
@@ -253,7 +253,7 @@ test('falls back to a secrets file for daemon-wide secrets missing from the envi
   });
 });
 
-test('the secrets file can carry a durable runtime provider key', () => {
+test('the secrets file can carry a Pi provider key', () => {
   withManifest(validManifest(), (manifestPath) => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-secrets-'));
     const secretsPath = path.join(directory, 'secrets.env');
@@ -1012,4 +1012,13 @@ test('web.host only takes addresses that also answer on 127.0.0.1', () => {
   for (const host of ['localhost', '::1', '10.0.0.5', 'box.example.com', ':', 'example..com']) {
     assert.throws(() => parseWebSettings({ host }), /web\.host must be/);
   }
+});
+
+test('a manifest can set every first model and effort the daemon reads', () => {
+  const { DAEMON_ENV_FIELDS } = require('../../../deployment-config.cjs');
+  // dsh takes its effort from the process environment only (config.mjs).
+  const processOnly = new Set(['OV_SUPERAGENT_DSH_EFFORT']);
+  const source = fs.readFileSync(new URL('../../daemon/src/config.mjs', import.meta.url), 'utf8');
+  const read = [...new Set(source.match(/OV_SUPERAGENT_[A-Z]+_(?:MODEL|EFFORT)\b/g))];
+  assert.deepEqual(read.filter((name) => !processOnly.has(name) && !DAEMON_ENV_FIELDS.includes(name)), []);
 });

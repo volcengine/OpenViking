@@ -241,13 +241,13 @@ setup 选择 DSH 后会先问配置目录，再按模式列出技能根供勾选
 
 ## 会话、插话与崩溃恢复怎么处理
 
-OpenViking SuperAgent session id 就是 DSH session id。`session/working-directory/get` 建立会话，所有实际输入都经 `session/steer`，轮次以 `session/wait` 结算。轮次中的新消息立即 steer，在下一个步骤边界生效；`cancelTurn` 清掉 DSH 未消费 inbox 但保留会话，供死循环检测原地打断。`/new` 先准备新的空会话，再原子提交会话轮换。
+OpenViking SuperAgent session id 就是 DSH session id。`session/working-directory/get` 建立会话，所有实际输入都经 `session/steer`，轮次以 `session/wait` 结算。轮次中的新消息立即 steer，在下一个步骤边界生效；`cancelTurn` 清掉 DSH 未消费 inbox 但保留会话，供死循环检测原地打断。`/new` 另起一个 DSH 进程建立新的空会话，原子提交后停掉旧进程；新进程起不来或提交失败时，旧进程和旧会话保持原样。
 
 每批输入都有显式终态，不会「接受了就当成功」：已 ack 且被模型看见才算完成；ack 了但始终没被看见的输入以 `DSH_INPUT_UNOBSERVED` 判失败并通知，不推进 journal；cancel 主动清掉的那部分单独记 `dropped`，不算一次失败；进程崩溃时，**未 ack** 的输入放回队列并强制新会话与历史前缀（重放不会重复作用于旧会话）；**已 ack** 的输入（无论模型是否看见）一律判失败并通知、永不重放——DSH 已经把它收进自己的会话，重放可能重复工具调用与回复；是否被看见只决定 journal 游标停在什么位置。`session/wait` 有 600 秒的空闲上限，到期只是重新发一次 wait，不会把长的正常轮次判超时。
 
 模型或 effort 在轮次之间变更时，daemon 在下一个轮次边界用 `superagent/session/model/select` 应用到运行中的会话，不重启进程；配置文档本身变化（新增路由、改端点）才在空闲时重启一次，见「什么时候生效、要不要重启」。选择被 DSH 拒绝时保留进程实际在用的路由，排队输入收到失败通知。
 
-崩溃后进程按 1 秒起步、30 秒上限退避重连；连续 3 次重连都失败且队列里还有输入时，先按这次的真实错误把这些输入判失败通知出去（不让它们无限等待）；连续 20 次仍没起来就停止自动重连（日志 `dsh_reconnect_exhausted`，队列里剩下的以「dsh reconnect attempts exhausted」判失败）。原会话可恢复时继续 resume；失败则记日志后开新会话。SDK 没有 `session/close`，`/new` 后旧会话在进程存续期间保留。
+崩溃后进程按 1 秒起步、30 秒上限退避重连；连续 3 次重连都失败且队列里还有输入时，先按这次的真实错误把这些输入判失败通知出去（不让它们无限等待）；连续 20 次仍没起来就停止自动重连（日志 `dsh_reconnect_exhausted`，队列里剩下的以「dsh reconnect attempts exhausted」判失败）。原会话可恢复时继续 resume；失败则记日志后开新会话。SDK 没有 `session/close`；`/new` 提交后旧进程退出，旧会话不再使用。
 
 队列有上限（100 批 / 500 条），`stdin` 写满时等待 drain 而不是无限缓冲；超限的输入收到失败通知而不是静默丢弃。
 

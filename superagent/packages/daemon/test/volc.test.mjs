@@ -433,35 +433,6 @@ describe('Volc managed-agent runtime', () => {
     await agent.stop();
   });
 
-  it('creates a remote session before committing a prepared /new rotation', async () => {
-    const calls = [];
-    let createCount = 0;
-    const fetch = async (url, options = {}) => {
-      calls.push({ url, method: options.method ?? 'GET', body: options.body });
-      if (url.endsWith('/sessions/sesn-template12345')) return json(templateSession());
-      if (url.endsWith('/sessions') && options.method === 'POST') {
-        createCount += 1;
-        return json(templateSession(createCount === 1 ? 'sesn-live12345678' : 'sesn-fresh1234567'));
-      }
-      throw new Error(`unexpected request: ${url}`);
-    };
-    const data = store();
-    const agent = new VolcAgent(config(), data, quietLogger, { fetch });
-    await agent.start();
-
-    const prepared = await agent.prepareSessionRotation();
-    assert.equal(agent.threadId, 'sesn-live12345678');
-    assert.equal(prepared.id, 'sesn-fresh1234567');
-    assert.equal(agent.commitSessionRotation(prepared), 'sesn-fresh1234567');
-    assert.equal(agent.threadId, 'sesn-fresh1234567');
-    const create = calls.find((call) => call.url.endsWith('/sessions') && call.method === 'POST');
-    assert.deepEqual(JSON.parse(create.body), {
-      agent: { type: 'agent', id: 'agent-test12345', version: 3 },
-      environment_id: 'env-test12345',
-      title: JSON.parse(create.body).title,
-    });
-  });
-
   it('recovers an accepted remote turn from history without reposting it', async () => {
     const data = store();
     const bootstrap = new VolcAgent(config(), data, quietLogger, {
@@ -740,23 +711,6 @@ describe('Volc managed-agent runtime', () => {
     assert.equal(succeeded, 1);
   });
 
-
-  it('restores FIFO draining when a prepared rotation is cancelled', () => {
-    const agent = new VolcAgent(config(), store(), quietLogger, { fetch: async () => json({}) });
-    const started = [];
-    agent.connected = true;
-    agent.rotationPending = true;
-    agent.queue.push([{ text: 'older', seq: 1 }]);
-    agent._startBatch = (items) => {
-      started.push(items[0].seq);
-      agent.turnActive = true;
-    };
-    agent.deliver('newer', 2);
-    assert.equal(started.length, 0);
-    agent.cancelSessionRotation();
-    assert.deepEqual(started, [1]);
-    assert.equal(agent.queue[0][0].seq, 2);
-  });
 
   it('quarantines an ambiguous POST session before draining later chat work', async () => {
     const data = store();

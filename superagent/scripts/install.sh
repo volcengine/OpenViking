@@ -386,7 +386,7 @@ if [ "$NATIVE_TERMUX" = 1 ]; then
   # Exercise the actual pinned runtimes on Bionic before current/rollback or
   # launchers change. Missing check scripts also fail closed. No npm or package
   # download hooks are run; the archive must already contain the dependencies.
-  for check in check-pi.mjs check-durable.mjs; do
+  for check in check-pi.mjs; do
     if ! (cd "$PENDING/$DIR" && "$NATIVE_NODE" "packages/daemon/scripts/$check"); then
       die "Native Termux $check failed; the installed release was not changed"
     fi

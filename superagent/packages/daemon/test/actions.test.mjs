@@ -950,8 +950,8 @@ describe('agent tool front-ends', () => {
 
     const sent = await handle({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'send_message',
       arguments: { chat_id: 'oc_chat12345678', markdown: 'hi', decision_id: 'message:om_decision123456' } } });
-    assert.match(sent.result.content[0].text, /Delivered message/);
-    assert.equal(sent.result.structuredContent.message_id, 'om_delivered123456');
+    assert.match(sent.result.content[0].text, /Delivered message.* message_id=om_delivered123456/);
+    assert.equal(sent.result.structuredContent, undefined, 'the text is the whole result');
 
     const media = await handle({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_message_media',
       arguments: { message_id: 'om_decision123456', key: 'img_abcdefgh1234' } } });
@@ -2222,9 +2222,9 @@ describe('workers scheduler', () => {
 
   it('refuses a task on a runtime workers do not run on', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
-    attachTasks(service, store, workspace, 'durable');
-    store.ingest(chatEvent({ messageId: 'om_durableTask123', chatType: 'group' }));
-    await assert.rejects(call('task_create', { trigger_ids: ['message:om_durableTask123'], title: 'x' }),
-      (error) => error.code === 'unsupported' && /Workers run on pi, codex, traex, claude or agy; this runtime is durable/.test(error.message));
+    attachTasks(service, store, workspace, 'opencode');
+    store.ingest(chatEvent({ messageId: 'om_opencodeTask123', chatType: 'group' }));
+    await assert.rejects(call('task_create', { trigger_ids: ['message:om_opencodeTask123'], title: 'x' }),
+      (error) => error.code === 'unsupported' && /Workers run on pi, codex, traex, claude or agy; this runtime is opencode/.test(error.message));
   });
 });

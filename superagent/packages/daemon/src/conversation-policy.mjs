@@ -457,7 +457,7 @@ function bundledCliSection(config) {
   ].join('\n');
 }
 
-// Codex, TraeX, Claude, Pi, Durable, OpenCode and Antigravity: the whole policy, delivered
+// Codex, TraeX, Claude, Pi, OpenCode and Antigravity: the whole policy, delivered
 // through the Core tools. `runtime` names the runtime when its shell has rules
 // of its own (Pi).
 export function assembleConversationPolicy(config = {}, { runtime = null, logger = null } = {}) {

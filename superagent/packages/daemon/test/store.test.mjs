@@ -349,17 +349,17 @@ describe('Store', () => {
   });
 
   it('publishes a runtime session handle only for the session it belongs to', () => {
-    const before = store.initializeCognition('durable', 'durable-authority');
+    const before = store.initializeCognition('dsh', 'dsh-authority');
     store.setGlobalSession('sesn-first', 'first-policy', {
-      runtime: 'durable',
+      runtime: 'dsh',
       epoch: before.epoch,
       nativeSessionId: 41,
     });
     assert.equal(store.getNativeSessionId(), 41);
 
     store.commitCognitionSessionRotation({
-      runtime: 'durable',
-      authorityToken: 'durable-authority',
+      runtime: 'dsh',
+      authorityToken: 'dsh-authority',
       sessionId: 'sesn-second',
       policyHash: 'second-policy',
       expectedEpoch: before.epoch,
@@ -370,14 +370,14 @@ describe('Store', () => {
 
     // A handle cannot outlive the session it was stored with: a payload naming
     // another session is ignored rather than handed to the current one.
-    store.setGlobalSession('sesn-third', 'third-policy', { runtime: 'durable' });
+    store.setGlobalSession('sesn-third', 'third-policy', { runtime: 'dsh' });
     assert.equal(store.getNativeSessionId(), null);
-    store.setGlobalSession('sesn-second', 'second-policy', { runtime: 'durable' });
+    store.setGlobalSession('sesn-second', 'second-policy', { runtime: 'dsh' });
     assert.equal(store.getNativeSessionId(), null);
 
     // A rejected rotation publishes neither half of the pair.
     assert.throws(() => store.commitCognitionSessionRotation({
-      runtime: 'durable',
+      runtime: 'dsh',
       authorityToken: 'stale-authority',
       sessionId: 'sesn-phantom',
       policyHash: 'phantom-policy',

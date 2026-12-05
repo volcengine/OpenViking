@@ -333,6 +333,8 @@ export function getConfig() {
     piBin: process.env.PI_BIN || managedPiBin(),
     opencodeBin: process.env.OPENCODE_BIN || 'opencode',
     agyBin: process.env.AGY_BIN || 'agy',
+    copilotBin: process.env.COPILOT_BIN || 'copilot',
+    droidBin: process.env.DROID_BIN || 'droid',
     initialModel: process.env.OV_SUPERAGENT_MODEL || '',
     primaryRuntime,
     fallbackRuntime,
@@ -347,17 +349,16 @@ export function getConfig() {
       'medium',
       ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
     ),
-    // Durable harness (built-in @earendil-works/pi-durable host). The model is
-    // spoken as provider/modelId; the effort set matches pi-durable thinking
-    // levels.
-    durableModel: process.env.OV_SUPERAGENT_DURABLE_MODEL || '',
-    durableEffort: enumEnv(
-      'OV_SUPERAGENT_DURABLE_EFFORT',
-      'medium',
-      ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
-    ),
     opencodeModel: process.env.OV_SUPERAGENT_OPENCODE_MODEL || '',
     agyModel: process.env.OV_SUPERAGENT_AGY_MODEL || '',
+    copilotModel: process.env.OV_SUPERAGENT_COPILOT_MODEL || '',
+    copilotEffort: enumEnv('OV_SUPERAGENT_COPILOT_EFFORT', 'medium', ['low', 'medium', 'high', 'xhigh', 'max']),
+    droidModel: process.env.OV_SUPERAGENT_DROID_MODEL || '',
+    droidEffort: enumEnv(
+      'OV_SUPERAGENT_DROID_EFFORT',
+      'medium',
+      ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+    ),
     dshBin: process.env.DSH_BIN || 'dsh',
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
@@ -401,6 +402,8 @@ export function getConfig() {
     port: intEnv('OV_SUPERAGENT_PORT', 3738, { min: 1, max: 65535 }),
     httpEnabled: boolEnv('OV_SUPERAGENT_HTTP_ENABLED', true),
     logLevel: enumEnv('OV_SUPERAGENT_LOG_LEVEL', 'info', ['debug', 'info', 'warn', 'error']),
+    // Debugging only: every protocol frame of an engine runtime, prompts included (runtime/engine.mjs).
+    runtimeTraceFile: (process.env.OV_SUPERAGENT_RUNTIME_TRACE ?? '').trim(),
     profile: daemonProfile || cliProfile,
     ignoredSenderIds: csvEnv('OV_SUPERAGENT_IGNORED_SENDER_IDS'),
     sendTimeoutMs: intEnv('OV_SUPERAGENT_SEND_TIMEOUT_MS', 30_000, { min: 1_000 }),

@@ -172,7 +172,7 @@ export class ChatRoster {
   }
 }
 
-// Process-wide sync resolver used by the line formatters (codex.mjs and
+// Process-wide sync resolver used by the line formatters (runtime-input.mjs and
 // cognition.mjs render lines synchronously, deep below the daemon; threading a
 // resolver through every call site would touch the whole turn pipeline). The
 // daemon registers its roster here on start; when nothing is registered every
