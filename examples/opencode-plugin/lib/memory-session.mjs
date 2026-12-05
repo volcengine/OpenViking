@@ -63,7 +63,13 @@ export function createMemorySessionManager({ config, pluginRoot }) {
       replayInFlight = replayPending(
         (endpoint, init = {}, options = {}) => fetchJSON(config, endpoint, init, options),
         (stage, data) => log("DEBUG", "pending", stage, data),
-      ).catch((error) => log("ERROR", "pending", "Background replay failed", { error: error?.message }))
+      )
+        .catch((error) => log("ERROR", "pending", "Background replay failed", { error: error?.message }))
+        .finally(() => {
+          // Release the handle so a later session.created can kick another
+          // bounded drain pass without ever blocking a caller.
+          replayInFlight = null
+        })
     }
   }
 
@@ -183,11 +189,17 @@ export function createMemorySessionManager({ config, pluginRoot }) {
     const state = getOrCreateSession(sessionId, event)
     debouncedSaveState()
     const health = await fetchJSON(config, "/health", {}, { timeoutMs: 5000 })
-    if (health.ok) {
-      await replayPending(
+    if (health.ok && !replayInFlight) {
+      // Same rule as init(): draining the pending queue must never be
+      // awaited on an event-handler path.
+      replayInFlight = replayPending(
         (endpoint, init = {}, options = {}) => fetchJSON(config, endpoint, init, options),
         (stage, data) => log("DEBUG", "pending", stage, data),
       )
+        .catch((error) => log("ERROR", "pending", "Background replay failed", { error: error?.message }))
+        .finally(() => {
+          replayInFlight = null
+        })
     }
     log("INFO", "event", "OpenViking session derived", {
       opencode_session: sessionId,
