@@ -325,6 +325,40 @@ Search and Find requests default to `limit: 10`; override the limit on each API 
 | `parse_output.local_root` | path or `null` | system temp directory | Root directory used by local parser artifacts |
 | `skip_process_lock` | boolean | `false` | Skip the workspace process lock; use only when accepting concurrent-write risk |
 | `watch_store.provider` | `file`, `mysql`, `postgres` | `file` | Watch metadata and run occupancy; relational providers share persistent rows |
+| `task_notifications.provider` | `local`, `redis` | `local` | Task/Work wakeup transport; persisted Task/Work state remains authoritative |
+| `task_notifications.cache_instance` | instance name | `"default"` | Existing Redis entry in top-level `cache.instances` used by the Redis transport |
+| `task_notifications.publish_timeout_ms` | positive integer | `10000` | Total time limit for one background publish attempt, including connection/discovery |
+| `task_notifications.hint_ttl_ms` | positive integer | `30000` | Maximum hint age including queueing and retries |
+
+To wake Task/Work waiters across processes, merge
+`"task_notifications": {"provider": "redis", "cache_instance": "default"}`
+into `storage`. Connection, authentication and TLS settings come from the selected
+Redis cache instance. Participating processes must share the same `service_name`,
+Redis service and durable Task/Work store. Redis Pub/Sub channels are not isolated
+by Redis database number; use different service names for independent deployments.
+Task notifications support `standalone` and `sentinel` modes. Selecting a Redis
+cache instance with `mode=cluster` for notifications is rejected during configuration
+validation because redis-py 6.4.0's async Cluster client has no `pubsub()` API.
+Other Redis features can still use Cluster instances,
+including when the notification transport is `local`.
+
+Notifications are best-effort hints published after successful persistence.
+Waiters subscribe before reading state and recheck the store when notified.
+Polling remains active if Redis is unavailable or messages are lost. The transport
+does not provide scheduling, locks, leader election or reliable message delivery,
+and does not make a process-local storage backend safe to share.
+
+Publishing retains the selected Redis instance's connection and command
+timeouts; `command_timeout_ms` defaults to `5000` and must be positive.
+A separate subscription connection waits indefinitely for
+messages without periodic idle reads. Connecting and confirming SUBSCRIBE have
+a total deadline of `connect_timeout_ms + command_timeout_ms`; disconnects
+trigger reconnection, and shutdown cancels the waiting read.
+The publish attempt limit is independent of those socket timeouts and
+of the 250 ms startup/shutdown wait budgets. Failed publishing backs off from
+100 ms to 1 s while retaining the current hint and the bounded queue; hints may
+be dropped when expired, when the queue is full, or at shutdown. Receiving a
+hint looks up the Task and owner indexes without hashing or scanning other Tasks.
 
 PostgreSQL Watch storage requires `openviking[postgres]` and the provisioned
 `openviking/service/sql/001_watch_tasks_postgres.sql` schema. Configure

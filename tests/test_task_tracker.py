@@ -295,11 +295,11 @@ async def test_wait_for_task_work_uses_short_initial_poll(monkeypatch, tracker: 
     await tracker.register_work(task.task_id, "work", "Semantic", **_owner_kwargs())
     delays = []
 
-    async def sleep(delay):
+    async def wait_for_change(changed, delay):
         delays.append(delay)
         await tracker.mark_work_done(task.task_id, "work", **_owner_kwargs())
 
-    monkeypatch.setattr(asyncio, "sleep", sleep)
+    monkeypatch.setattr(tracker, "_wait_for_change", wait_for_change)
 
     await tracker.wait_for_task_work(task.task_id, timeout=1, **_owner_kwargs())
     assert 0 < sum(delays) <= 0.05
