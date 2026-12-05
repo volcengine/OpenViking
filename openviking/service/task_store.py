@@ -503,6 +503,17 @@ class PersistentTaskStore(TaskWorkStore):
     def work_recovery_mode(self) -> WorkRecoveryMode:
         return WorkRecoveryMode.QUEUE_SNAPSHOT
 
+    async def restore_pending_resource_staging(self) -> None:
+        """Load delayed imports that have not been recorded in QueueFS yet."""
+        async for payload in self._iter_task_payloads():
+            if (
+                payload
+                and payload.get("task_type") == "add_resource"
+                and payload.get("status") == TaskStatus.PENDING.value
+                and (payload.get("meta") or {}).get("resource_staging")
+            ):
+                self._put_if_absent(_task_from_payload(payload))
+
     async def create(
         self, task: TaskRecord, *, reject_if_active: bool = False
     ) -> TaskCreationResult:

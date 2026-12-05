@@ -28,6 +28,12 @@ from openviking_cli.utils.config.parser_config import CodeHostingConfig, Directo
 from openviking_cli.utils.config.queue_worker_config import QueueWorkersConfig
 
 
+def test_openviking_config_resource_staging_is_opt_in():
+    assert OpenVikingConfig.model_validate({}).pipeline.auto_trigger_seconds == 0
+    config = OpenVikingConfig.model_validate({"pipeline": {"auto_trigger_seconds": 30}})
+    assert config.pipeline.auto_trigger_seconds == 30
+
+
 class TestResolveConfigPath:
     """Tests for resolve_config_path."""
 

@@ -262,6 +262,13 @@ class TaskRecord:
             if isinstance(compile_meta, dict):
                 compile_meta.pop("input_signature", None)
                 compile_meta.pop("owner_user_id", None)
+        result = self.result
+        if (
+            self.task_type == "add_resource"
+            and self.stage == "staged"
+            and self.status == TaskStatus.PENDING
+        ):
+            result = {"root_uri": self.resource_id, **public_meta.get("resource_staging", {})}
         return {
             **({"execution_events": deepcopy(self.execution_events)} if include_events else {}),
             "task_id": self.task_id,
@@ -273,7 +280,7 @@ class TaskRecord:
             "resource_id": self.resource_id,
             "meta": sanitize_task_result(public_meta),
             "stage": self.stage,
-            "result": sanitize_task_result(deepcopy(self.result)),
+            "result": sanitize_task_result(deepcopy(result)),
             "error": self.error,
             "created_at_iso": datetime.fromtimestamp(self.created_at, tz=timezone.utc).isoformat(),
             "updated_at_iso": datetime.fromtimestamp(self.updated_at, tz=timezone.utc).isoformat(),
@@ -416,9 +423,7 @@ def queue_result(summary: Optional[QueueWorkSummary]) -> Dict[str, Any]:
         "processed": summary.processed,
         "requeue_count": summary.requeue_count,
         "error_count": summary.error_count,
-        "errors": [
-            project_work_error(error) for error in summary.errors[:MAX_QUEUE_ERROR_DETAILS]
-        ],
+        "errors": [project_work_error(error) for error in summary.errors[:MAX_QUEUE_ERROR_DETAILS]],
     }
 
 

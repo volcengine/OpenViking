@@ -71,6 +71,16 @@ async def get_task(
     return Response(status="ok", result=task.to_dict(include_events=include_events))
 
 
+@router.post("/tasks/{task_id}/trigger")
+async def trigger_task(
+    task_id: str,
+    _ctx: RequestContext = Depends(get_request_context),
+):
+    """Dispatch a staged resource import without waiting for its deadline."""
+    result = await get_service().resources.trigger_staged_resource(task_id, ctx=_ctx)
+    return Response(status="ok", result=result)
+
+
 @router.post("/tasks/{task_id}/cancel")
 async def cancel_task(
     task_id: str,
@@ -81,11 +91,13 @@ async def cancel_task(
         raise PermissionDeniedError("ROOT may not cancel tasks")
     tracker = get_task_tracker()
     try:
-        task = await tracker.cancel(
-            task_id,
-            account_id=_ctx.account_id,
-            user_id=_ctx.user.user_id,
-        )
+        task = await get_service().resources.cancel_staged_resource(task_id, ctx=_ctx)
+        if task is None:
+            task = await tracker.cancel(
+                task_id,
+                account_id=_ctx.account_id,
+                user_id=_ctx.user.user_id,
+            )
     except ValueError as exc:
         raise FailedPreconditionError(str(exc)) from exc
     if task is None:

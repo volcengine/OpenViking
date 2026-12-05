@@ -840,6 +840,7 @@ class OpenVikingService:
             watch_manager=self._watch_manager,
             resource_memory_link_service=self._resource_memory_link_service,
             runtime_config_manager=self._runtime_config_manager,
+            resource_staging_delay=self._config.pipeline.auto_trigger_seconds,
         )
         self._external_task_service.register(self._resource_service._connector)
         self._session_service.set_dependencies(
@@ -1093,6 +1094,7 @@ class OpenVikingService:
 
     async def start_scheduler(self) -> None:
         """Start periodic producers using already prepared shared services."""
+        await self._resource_service.start_resource_staging()
         if self._watch_runtime is not None:
             await self._watch_runtime.start()
         if self._session_auto_commit_scheduler is not None:
@@ -1167,6 +1169,7 @@ class OpenVikingService:
 
     async def stop_scheduler(self) -> None:
         """Drain periodic producers before stopping consumers and shared stores."""
+        await self._resource_service.stop_resource_staging()
         if getattr(self, "_compile_scheduler", None) is not None:
             await self._compile_scheduler.stop()
             logger.info("CompileScheduler stopped")

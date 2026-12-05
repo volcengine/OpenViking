@@ -53,6 +53,7 @@ from openviking.service.task_events import PROCESS_EVENT_KINDS
 from openviking.service.task_store import (
     SYSTEM_TASK_ACCOUNT_ID,
     SYSTEM_TASK_USER_ID,
+    PersistentTaskStore,
     QueueWorkCounts,
     StoreOperationCode,
     StoreOperationResult,
@@ -475,6 +476,10 @@ class TaskTracker:
                 restored.append(task)
         return restored
 
+    async def restore_pending_resource_staging(self) -> None:
+        if isinstance(self._store, PersistentTaskStore):
+            await self._store.restore_pending_resource_staging()
+
     def start_cleanup_loop(self, *, cleanup_history: bool = True) -> None:
         """Start cancellation polling. Set cleanup_history=False on read-only replicas."""
         if cleanup_history and (self._cleanup_task is None or self._cleanup_task.done()):
@@ -568,6 +573,7 @@ class TaskTracker:
         meta: Optional[Dict[str, Any]] = None,
         auth: Optional[Dict[str, Any]] = None,
         reject_if_active: bool = False,
+        stage: Optional[str] = None,
     ) -> TaskRecord:
         self._validate_owner(account_id, user_id)
         if task_id is not None:
@@ -594,6 +600,7 @@ class TaskTracker:
             user_id=user_id,
             meta=dict(meta or {}),
             auth=dict(auth or {}),
+            stage=stage,
         )
         creation: Optional[TaskCreationResult] = None
         refusal: Optional[str] = None

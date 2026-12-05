@@ -203,6 +203,80 @@ async def test_add_resource_internal_task_can_be_polled_but_is_hidden_from_defau
     assert [item["task_id"] for item in response.json()["result"]] == [submitted["task_id"]]
 
 
+@pytest.mark.parametrize("action", ["trigger", "cancel", "auto"])
+async def test_staged_resource_uses_one_durable_task(
+    client: httpx.AsyncClient,
+    app,
+    service,
+    sample_markdown_file,
+    upload_temp_dir,
+    monkeypatch,
+    action,
+):
+    from openviking.server.auth import get_request_context
+    from openviking.service.task_domain import TaskPatch
+    from openviking.service.task_tracker import get_task_tracker
+
+    monkeypatch.setattr(service.resources, "_resource_staging_delay_seconds", lambda: 3600.0)
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_request_context,
+        lambda: RequestContext(user=service.user, role=Role.USER),
+    )
+    payload = {
+        "temp_file_id": sample_markdown_file.name,
+        "wait": False,
+        "processing_mode": "vectors_only",
+    }
+    with monkeypatch.context() as patch:
+        processor = service.resources._resource_processor
+        patch.setattr(processor, "should_use_understanding_api", lambda prepared: True)
+        upload_for_parse = AsyncMock()
+        patch.setattr(processor, "upload_understanding_file", upload_for_parse)
+        first, duplicate = await asyncio.gather(
+            client.post("/api/v1/resources", json=payload),
+            client.post("/api/v1/resources", json=payload),
+        )
+        upload_for_parse.assert_not_called()
+    assert first.status_code == duplicate.status_code == 200, (first.text, duplicate.text)
+    left, right = first.json()["result"], duplicate.json()["result"]
+    assert left["stage"] == right["stage"] == "staged"
+    assert left["task_id"] == right["task_id"]
+    assert left["root_uri"] == right["root_uri"]
+    assert sum(bool(result.get("idempotent")) for result in (left, right)) == 1
+
+    task_id = left["task_id"]
+    task_url = f"/api/v1/tasks/{task_id}"
+    staged = (await client.get(task_url)).json()["result"]
+    assert staged["status"] == "pending"
+    assert staged["result"]["root_uri"] == left["root_uri"]
+    tracker = get_task_tracker()
+    owner = {"account_id": service.user.account_id, "user_id": service.user.user_id}
+    assert not await tracker.has_work(task_id, **owner)
+
+    if action == "cancel":
+        cancelled = await client.post(f"{task_url}/cancel")
+        assert cancelled.status_code == 200, cancelled.text
+        assert cancelled.json()["result"]["status"] == "cancelled"
+        assert not await tracker.has_work(task_id, **owner)
+        return
+
+    if action == "auto":
+        await service.resources.close_background_tasks()
+        await tracker.patch_task(
+            task_id, TaskPatch(meta={"resource_staging": {"staged_until": 0}}), **owner
+        )
+        await service.resources.start_resource_staging()
+    else:
+        triggered = await client.post(f"{task_url}/trigger")
+        assert triggered.status_code == 200, triggered.text
+        assert triggered.json()["result"]["stage"] == "processing"
+
+    task = await _wait_task_terminal(client, task_id)
+    assert task["status"] == "completed", task
+    assert task["result"]["root_uri"] == left["root_uri"]
+
+
 async def test_add_resource_vectors_only_indexes_file_without_semantic_sidecars(
     client: httpx.AsyncClient, sample_markdown_file, upload_temp_dir, monkeypatch
 ):

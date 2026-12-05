@@ -224,6 +224,12 @@ class RuntimeConfigSettings(BaseModel):
     params: Dict[str, Any] = Field(default_factory=dict)
 
 
+class PipelineConfig(BaseModel):
+    """Resource ingestion settings."""
+
+    auto_trigger_seconds: float = Field(default=0, ge=0, allow_inf_nan=False)
+
+
 class OpenVikingConfig(BaseModel):
     """Main configuration for OpenViking."""
 
@@ -234,6 +240,7 @@ class OpenVikingConfig(BaseModel):
         strict=True,
         description="Create default local Embedding/VectorDB resources and initialize the default account",
     )
+    pipeline: PipelineConfig = Field(default_factory=PipelineConfig)
 
     @model_validator(mode="before")
     @classmethod
@@ -702,9 +709,7 @@ class OpenVikingConfig(BaseModel):
             config_copy = config.copy()
             expiry = config_copy.get("expiry")
             if isinstance(expiry, dict) and "redis" in expiry:
-                raise ValueError(
-                    "expiry.redis is no longer supported; use expiry.cache.instance"
-                )
+                raise ValueError("expiry.redis is no longer supported; use expiry.cache.instance")
 
             parser_types = [
                 "pdf",

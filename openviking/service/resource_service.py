@@ -8,6 +8,7 @@ Provides resource management operations: add_resource, add_skill, wait_processed
 
 import asyncio
 import contextlib
+import hashlib
 import inspect
 import json
 import os
@@ -58,7 +59,7 @@ from openviking.resource.processing_mode import (
     ProcessingMode,
     normalize_processing_mode,
 )
-from openviking.server.identity import RequestContext
+from openviking.server.identity import RequestContext, Role
 from openviking.server.local_input_guard import (
     is_remote_resource_source,
     require_remote_resource_source,
@@ -67,13 +68,18 @@ from openviking.server.user_config import (
     effective_resource_add_target,
     effective_skill_add_target,
 )
-from openviking.service.task_domain import TaskPatch, collect_queue_work_errors
+from openviking.service.task_domain import (
+    TaskPatch,
+    TaskRecord,
+    TaskStatus,
+    collect_queue_work_errors,
+)
 from openviking.storage.acl import AclAction, AclSpec
 from openviking.storage.catalog import ITEM_ATTRS_OMITTED, validate_item_declaration
 from openviking.storage.expr import And, Eq, In, Or, PathScope
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs import QueueManager, get_queue_manager
-from openviking.storage.queuefs.add_resource_msg import AddResourcePhase
+from openviking.storage.queuefs.add_resource_msg import AddResourceMsg, AddResourcePhase
 from openviking.storage.viking_fs import LS_ALL_NODES, VikingFS
 from openviking.storage.vikingdb_manager import VikingDBManager
 from openviking.telemetry import get_current_telemetry, register_telemetry, unregister_telemetry
@@ -102,6 +108,7 @@ from openviking_cli.exceptions import (
     OpenVikingError,
     UnimplementedError,
 )
+from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import get_logger
 
 if TYPE_CHECKING:
@@ -117,6 +124,7 @@ logger = get_logger(__name__)
 
 _ADD_RESOURCE_ARGS_RESERVED_FIELDS = frozenset(
     {
+        "_choose_parser_at_execution",
         "path",
         "ctx",
         "to",
@@ -220,6 +228,15 @@ class _SourcePlan:
     understanding_response_id: Optional[str] = None
     understanding_file_id: Optional[str] = None
     defer_unnamed_target: bool = False
+    content_digest: Optional[str] = None
+
+
+def _file_digest(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _normalized_resource_config(value: Any) -> Dict[str, str]:
@@ -254,6 +271,9 @@ class ResourceService:
         self._resource_memory_link_service = resource_memory_link_service
         self._runtime_config_manager = runtime_config_manager
         self._background_tasks: set[asyncio.Task[Any]] = set()
+        self._resource_staging_enabled = False
+        self._resource_staging_delay = 0.0
+        self._resource_staging_loop: Optional[asyncio.Task[None]] = None
         self._connector_delegate: Optional["ConnectorDelegate"] = None
 
     def set_dependencies(
@@ -265,6 +285,7 @@ class ResourceService:
         resource_memory_link_service: Optional["ResourceMemoryLinkService"] = None,
         runtime_config_manager: Optional[Any] = None,
         watch_manager: Optional["WatchManager"] = None,
+        resource_staging_delay: float = 0,
     ) -> None:
         """Set dependencies (for deferred initialization)."""
         self._vikingdb = vikingdb
@@ -274,6 +295,7 @@ class ResourceService:
         self._watch_manager = watch_manager
         self._resource_memory_link_service = resource_memory_link_service
         self._runtime_config_manager = runtime_config_manager
+        self._resource_staging_delay = resource_staging_delay
 
     def _get_watch_manager(self) -> Optional["WatchManager"]:
         return self._watch_manager
@@ -771,7 +793,8 @@ class ResourceService:
             return False
 
     async def close_background_tasks(self) -> None:
-        """Cancel in-flight connector monitoring tasks during service shutdown."""
+        """Stop staging and connector monitoring before shutting down the queue."""
+        await self.stop_resource_staging()
         if not self._background_tasks:
             return
         tasks = list(self._background_tasks)
@@ -779,6 +802,240 @@ class ResourceService:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         self._background_tasks.clear()
+
+    def _resource_staging_delay_seconds(self) -> float:
+        return self._resource_staging_delay
+
+    async def start_resource_staging(self) -> None:
+        """Start automatic dispatch for configured or previously staged work."""
+        from openviking.service.task_tracker import get_task_tracker
+
+        await get_task_tracker().restore_pending_resource_staging()
+        self._resource_staging_enabled = True
+        if self._resource_staging_delay_seconds() or await self._pending_staged_resources():
+            self._ensure_resource_staging_loop()
+
+    async def stop_resource_staging(self) -> None:
+        self._resource_staging_enabled = False
+        if self._resource_staging_loop is not None:
+            self._resource_staging_loop.cancel()
+            await asyncio.gather(self._resource_staging_loop, return_exceptions=True)
+            self._resource_staging_loop = None
+
+    def _ensure_resource_staging_loop(self) -> None:
+        if self._resource_staging_enabled and self._resource_staging_loop is None:
+            self._resource_staging_loop = asyncio.create_task(self._dispatch_due_resources())
+
+    async def _pending_staged_resources(self) -> list[TaskRecord]:
+        from openviking.service.task_tracker import get_task_tracker
+
+        tasks = await get_task_tracker().list_tasks(
+            task_type="add_resource", status=TaskStatus.PENDING.value, limit=None
+        )
+        return [
+            task
+            for task in tasks
+            if task.meta.get("resource_staging")
+            and not task.meta["resource_staging"].get("dispatched")
+        ]
+
+    async def _dispatch_due_resources(self) -> None:
+        while True:
+            try:
+                tasks = await self._pending_staged_resources()
+                for task in tasks:
+                    try:
+                        if task.stage == "cancelling_staged":
+                            if task.account_id is None or task.user_id is None:
+                                continue
+                            ctx = RequestContext(
+                                user=UserIdentifier(task.account_id, task.user_id),
+                                role=Role(Role.USER),
+                            )
+                            await self.cancel_staged_resource(task.task_id, ctx)
+                        elif task.meta["resource_staging"]["staged_until"] <= time.time():
+                            await self._dispatch_staged_resource(task)
+                    except Exception as exc:
+                        logger.warning(
+                            "Staged resource operation failed for task %s: %s",
+                            task.task_id,
+                            type(exc).__name__,
+                        )
+            except Exception as exc:
+                logger.warning("Could not read staged resource tasks: %s", type(exc).__name__)
+            await asyncio.sleep(1)
+
+    def _resource_staging_fs(self) -> VikingFS:
+        if self._viking_fs is None:
+            raise NotInitializedError("VikingFS")
+        return self._viking_fs
+
+    @contextlib.asynccontextmanager
+    async def _resource_staging_lock(self, key: str, ctx: RequestContext):
+        viking_fs = self._resource_staging_fs()
+        agfs = viking_fs._async_agfs
+        lock_path = viking_fs._uri_to_path(f"viking://temp/.resource-staging-{key}", ctx=ctx)
+        guard = PathLockGuard(agfs)
+        try:
+            await guard.acquire(lambda: agfs.pathlock_acquire_exact(lock_path, timeout_secs=5.0))
+            yield
+        finally:
+            await guard.close()
+
+    @staticmethod
+    def _staged_resource_response(task: TaskRecord, *, idempotent: bool = False) -> Dict[str, Any]:
+        staged = task.stage == "staged"
+        return {
+            "status": "success",
+            "task_id": task.task_id,
+            "root_uri": task.resource_id,
+            "stage": task.stage,
+            "staged": staged,
+            **(task.meta.get("resource_staging", {}) if staged else {}),
+            **({"idempotent": True} if idempotent else {}),
+        }
+
+    async def _dispatch_staged_resource(self, task: TaskRecord) -> Dict[str, Any]:
+        from openviking.service.task_tracker import get_task_tracker
+
+        tracker = get_task_tracker()
+        if task.account_id is None or task.user_id is None:
+            raise OpenVikingError("Staged resource task not found", code="NOT_FOUND")
+        owner = {"account_id": task.account_id, "user_id": task.user_id}
+        stored = await tracker.get_durable_task(task.task_id, **owner)
+        if stored is None:
+            raise OpenVikingError("Staged resource task not found", code="NOT_FOUND")
+        payload = stored.auth.get("staged_resource")
+        if (
+            not payload
+            or stored.status != TaskStatus.PENDING
+            or stored.stage == "cancelling_staged"
+        ):
+            return self._staged_resource_response(stored)
+
+        msg = AddResourceMsg.from_dict(payload)
+        ctx = RequestContext(
+            user=UserIdentifier(msg.account_id, msg.user_id),
+            role=Role(msg.role),
+            group_ids=tuple(msg.group_ids),
+            actor_peer_id=msg.actor_peer_id,
+            bypass_acl=msg.bypass_acl,
+        )
+        async with self._resource_staging_lock(stored.meta["submission_hash"], ctx):
+            current = await tracker.get_durable_task(task.task_id, **owner)
+            if current is None:
+                raise OpenVikingError("Staged resource task not found", code="NOT_FOUND")
+            if (
+                current.status != TaskStatus.PENDING
+                or current.stage == "cancelling_staged"
+                or not current.auth.get("staged_resource")
+            ):
+                return self._staged_resource_response(current)
+
+            # Publish the due time first so recovery also completes an interrupted
+            # manual trigger. Keep the message until QueueFS accepts the work.
+            meta = {"resource_staging": {"staged_until": time.time()}}
+            await tracker.patch_task(task.task_id, TaskPatch(meta=meta), **owner)
+            viking_fs = self._resource_staging_fs()
+            guard = PathLockGuard(viking_fs._async_agfs)
+
+            async def cleanup_failed_dispatch(lease: Dict[str, Any]) -> None:
+                if msg.cleanup_empty_target_on_failure:
+                    await self._cleanup_reserved_target_if_empty(
+                        root_uri=msg.root_uri, ctx=ctx, resource_lock=lease
+                    )
+                if msg.staged_source:
+                    await viking_fs.delete_temp(msg.staged_source["temp_uri"], ctx=ctx)
+
+            try:
+                await guard.acquire(lambda: self.reacquire_add_resource_job_lock(msg.root_uri, ctx))
+                msg.lock_handoff = await guard.to_handoff()
+                await tracker.patch_task(msg.task_id, TaskPatch(stage="queued"), **owner)
+                await self._enqueue_add_resource_job(
+                    msg,
+                    queue_name=QueueManager.ADD_RESOURCE,
+                    resource_lock=guard.detach(),
+                    on_failed_with_lock=cleanup_failed_dispatch,
+                    mark_queued=False,
+                )
+                await tracker.patch_task(
+                    msg.task_id,
+                    TaskPatch(
+                        auth={"staged_resource": None},
+                        meta={"resource_staging": {"dispatched": True}},
+                    ),
+                    **owner,
+                )
+            finally:
+                await guard.close()
+            return {
+                **self._staged_resource_response(current),
+                "stage": "processing",
+                "staged": False,
+            }
+
+    async def trigger_staged_resource(self, task_id: str, ctx: RequestContext) -> Dict[str, Any]:
+        from openviking.service.task_tracker import get_task_tracker
+
+        task = await get_task_tracker().get(task_id, ctx.account_id, ctx.user.user_id)
+        if task is None or not task.meta.get("resource_staging"):
+            raise OpenVikingError("Staged resource task not found", code="NOT_FOUND")
+        return await self._dispatch_staged_resource(task)
+
+    async def cancel_staged_resource(
+        self, task_id: str, ctx: RequestContext
+    ) -> Optional[TaskRecord]:
+        """Cancel an import that is still owned by staging, leaving QueueFS to cancel its jobs."""
+        from openviking.service.task_tracker import get_task_tracker
+
+        tracker = get_task_tracker()
+        owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
+        task = await tracker.get(task_id, **owner)
+        if task is None or not task.meta.get("resource_staging"):
+            return None
+        if task.stage not in {"staged", "queued", "cancelling_staged"}:
+            return None
+        async with self._resource_staging_lock(task.meta["submission_hash"], ctx):
+            current = await tracker.get_durable_task(task.task_id, **owner)
+            if (
+                current is None
+                or current.status != TaskStatus.PENDING
+                or current.stage not in {"staged", "queued", "cancelling_staged"}
+                or current.meta["resource_staging"].get("dispatched")
+                or await tracker.has_work(
+                    task_id, account_id=ctx.account_id, user_id=ctx.user.user_id
+                )
+            ):
+                return None
+            await tracker.patch_task(task_id, TaskPatch(stage="cancelling_staged"), **owner)
+            payload = current.auth.get("staged_resource")
+            if payload:
+                msg = AddResourceMsg.from_dict(payload)
+                viking_fs = self._resource_staging_fs()
+                source_ctx = RequestContext(
+                    user=ctx.user,
+                    role=Role(msg.role),
+                    group_ids=tuple(msg.group_ids),
+                    actor_peer_id=msg.actor_peer_id,
+                    bypass_acl=msg.bypass_acl,
+                )
+                if msg.staged_source:
+                    await viking_fs.delete_temp(msg.staged_source["temp_uri"], ctx=source_ctx)
+                if msg.cleanup_empty_target_on_failure:
+                    guard = PathLockGuard(viking_fs._async_agfs)
+                    try:
+                        await guard.acquire(
+                            lambda: self.reacquire_add_resource_job_lock(msg.root_uri, source_ctx)
+                        )
+                        await self._cleanup_reserved_target_if_empty(
+                            root_uri=msg.root_uri, ctx=source_ctx, resource_lock=guard.lease
+                        )
+                    finally:
+                        await guard.close()
+                await tracker.patch_task(
+                    task_id, TaskPatch(clear_fields=frozenset({"auth"})), **owner
+                )
+            return await tracker.cancel(task_id, **owner)
 
     def _unregister_telemetry_after_task(
         self,
@@ -814,6 +1071,7 @@ class ResourceService:
         on_enqueued: Optional[Callable[[], None]] = None,
         on_failed_with_lock: Optional[Callable[[Dict[str, Any]], Awaitable[None]]] = None,
         on_task_created: Optional[Callable[[Any], Awaitable[None]]] = None,
+        mark_queued: bool = True,
     ) -> Any:
         """Persist a job and fully own the passed lock until handoff or release completes."""
         from openviking.service.task_tracker import get_task_tracker
@@ -865,12 +1123,13 @@ class ResourceService:
                 await lock_guard.handoff_and_dispatch(msg.lock_handoff, dispatch)
             else:
                 await dispatch()
-            await tracker.patch_task(
-                task.task_id,
-                TaskPatch(stage="queued"),
-                account_id=msg.account_id,
-                user_id=msg.user_id,
-            )
+            if mark_queued:
+                await tracker.patch_task(
+                    task.task_id,
+                    TaskPatch(stage="queued"),
+                    account_id=msg.account_id,
+                    user_id=msg.user_id,
+                )
         except BaseException:
             if lock_guard.lease is not None:
                 try:
@@ -902,17 +1161,22 @@ class ResourceService:
         if msg.job_phase is AddResourcePhase.SOURCE:
             from openviking.resource.staged_source import StagedSource, materialize_source
 
+            if task_auth and "staged_resource" in task_auth:
+                task_auth = {
+                    key: value for key, value in task_auth.items() if key != "staged_resource"
+                }
             target_uri = msg.root_uri
             parent_uri = None
             queued_args = dict(msg.args)
             legacy_backend = normalize_parser_backend(queued_args.pop("parser_backend", None))
             feishu_prepared = queued_args.pop("_feishu_prepared_source", False)
+            choose_parser_at_execution = queued_args.pop("_choose_parser_at_execution", False)
             parser_backend = legacy_backend or (
                 ParserBackend.UNDERSTANDING
                 if msg.understanding_response_id is not None
                 or msg.understanding_file_id is not None
                 else None
-                if feishu_prepared
+                if feishu_prepared or choose_parser_at_execution
                 else ParserBackend.INTERNAL
             )
             internal_kwargs: Dict[str, Any] = {"parser_backend": parser_backend}
@@ -1148,6 +1412,7 @@ class ResourceService:
         processor_kwargs: Dict[str, Any],
         watch_auth_state: Optional[Dict[str, Any]],
         shared_source: Optional["SharedSource"] = None,
+        defer_external_parse: bool = False,
     ) -> Optional[_SourcePlan]:
         """Freeze one durable standard-pipeline source before it crosses QueueFS."""
         from openviking.parse.accessors.feishu_accessor import FeishuAccessor
@@ -1168,6 +1433,20 @@ class ResourceService:
             source_format = (
                 Path(shared_source.original_filename).suffix.lower().lstrip(".") or "file"
             )
+            staged_source = None
+            content_digest = None
+            if defer_external_parse:
+                from openviking.resource.shared_source import materialize_shared_source
+
+                source = await materialize_shared_source(
+                    shared_source, viking_fs=self._viking_fs, ctx=ctx
+                )
+                try:
+                    content_digest = await asyncio.to_thread(_file_digest, source.path)
+                    staged_source = await stage_source(source, viking_fs=self._viking_fs, ctx=ctx)
+                finally:
+                    source.cleanup()
+                queued_args["_choose_parser_at_execution"] = True
             return _SourcePlan(
                 path=path,
                 source_identity=_ResourceSourceInfo(
@@ -1177,7 +1456,9 @@ class ResourceService:
                 ),
                 processor_args=queued_args,
                 task_auth={},
-                shared_source=shared_source,
+                staged_source=staged_source,
+                shared_source=None if staged_source is not None else shared_source,
+                content_digest=content_digest,
             )
 
         git_source = is_git_repo_url(path)
@@ -1196,8 +1477,11 @@ class ResourceService:
             if key not in _ADD_RESOURCE_ARGS_RESERVED_FIELDS | _ADD_RESOURCE_TRANSIENT_ARGS
         }
         queued_args = self._sanitize_watch_processor_kwargs(queued_args)
+        if defer_external_parse:
+            queued_args["_choose_parser_at_execution"] = True
         task_auth: Dict[str, Any] = {}
         staged_source = None
+        content_digest = None
         understanding_response_id = None
         understanding_file_id = None
         defer_unnamed_target = False
@@ -1282,7 +1566,7 @@ class ResourceService:
                     **feishu_kwargs,
                 )
             )
-            if direct_understanding:
+            if direct_understanding and not defer_external_parse:
                 understanding_response_id = await self._resource_processor.submit_understanding(
                     path,
                     ctx=ctx,
@@ -1290,7 +1574,7 @@ class ResourceService:
                 )
                 if watch_auth_state is None:
                     task_auth = {}
-            else:
+            elif not direct_understanding:
                 if preflight.doc_type in {"folder", "file", "slides"} or recursive:
                     if processor_kwargs.get("lark_file") is not None:
                         raise InvalidArgumentError(
@@ -1332,7 +1616,8 @@ class ResourceService:
                     if resolved_extension:
                         queued_args["resolved_extension"] = resolved_extension
                     if (
-                        mode is ParseMode.DEFAULT
+                        not defer_external_parse
+                        and mode is ParseMode.DEFAULT
                         and self._resource_processor.should_use_understanding_api(prepared)
                     ):
                         if processor_kwargs.get("temp_file_id"):
@@ -1350,6 +1635,8 @@ class ResourceService:
                                 )
                             )
                     else:
+                        if defer_external_parse and prepared.path.is_file():
+                            content_digest = await asyncio.to_thread(_file_digest, prepared.path)
                         staged_source = await stage_source(
                             prepared,
                             viking_fs=self._viking_fs,
@@ -1367,6 +1654,7 @@ class ResourceService:
             understanding_response_id=understanding_response_id,
             understanding_file_id=understanding_file_id,
             defer_unnamed_target=defer_unnamed_target,
+            content_digest=content_digest,
         )
 
     @staticmethod
@@ -1431,9 +1719,8 @@ class ResourceService:
         is_active: Optional[bool] = None,
         task_id: Optional[str] = None,
         on_task_created: Optional[Callable[[Any], Awaitable[None]]] = None,
+        staging_delay: float = 0,
     ) -> Dict[str, Any]:
-        from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
-
         planned_to_is_directory = to_is_directory if to_is_directory is not None else bool(to)
         target_to_is_exact = bool(to and not is_content_root_uri(to, kind="resource"))
         defer_candidate_resolution = bool(
@@ -1444,8 +1731,50 @@ class ResourceService:
         resource_lock = None
         defer_target_resolution = False
         staged_enqueued = False
+        cleanup_empty_target_on_failure = False
         first_watch = None
+        staging_lock = contextlib.AsyncExitStack()
         try:
+            if staging_delay:
+                from openviking.service.task_tracker import get_task_tracker
+
+                tracker = get_task_tracker()
+                source_key = (
+                    ["sha256", plan.content_digest]
+                    if plan.content_digest
+                    else ["source", processor_kwargs.get("temp_file_id") or plan.path]
+                )
+                encoded = json.dumps(
+                    [
+                        ctx.account_id,
+                        ctx.user.user_id,
+                        source_key,
+                        plan.source_identity.source_name,
+                        to,
+                        parent,
+                        create_parent,
+                        planned_to_is_directory,
+                    ]
+                ).encode()
+                staging_key = hashlib.sha256(encoded).hexdigest()
+                await staging_lock.enter_async_context(
+                    self._resource_staging_lock(staging_key, ctx)
+                )
+                for status in (TaskStatus.PENDING, TaskStatus.RUNNING):
+                    tasks = await tracker.list_tasks(
+                        task_type="add_resource",
+                        status=status.value,
+                        limit=None,
+                        account_id=ctx.account_id,
+                        user_id=ctx.user.user_id,
+                    )
+                    for existing in tasks:
+                        if existing.meta.get("submission_hash") == staging_key:
+                            if plan.staged_source is not None:
+                                await self._resource_staging_fs().delete_temp(
+                                    plan.staged_source.temp_uri, ctx=ctx
+                                )
+                            return self._staged_resource_response(existing, idempotent=True)
             (
                 root_uri,
                 resource_lock,
@@ -1458,10 +1787,12 @@ class ResourceService:
                 parent=parent,
                 create_parent=create_parent,
                 source_info=plan.source_identity,
-                defer_candidate_resolution=defer_candidate_resolution,
+                defer_candidate_resolution=defer_candidate_resolution and not staging_delay,
                 to_is_directory=planned_to_is_directory,
             )
-            lock_handoff = await self._lock_to_handoff_payload(resource_lock)
+            lock_handoff = (
+                None if staging_delay else await self._lock_to_handoff_payload(resource_lock)
+            )
             message_path = plan.path
             if processor_kwargs.get("temp_file_id") and plan.understanding_file_id is not None:
                 message_path = (
@@ -1532,6 +1863,29 @@ class ResourceService:
                 understanding_file_id=plan.understanding_file_id,
                 internal_task=internal_task,
             )
+
+            if staging_delay:
+                msg._task_work_id = f"resource-staging:{msg.task_id}"
+                task = await tracker.create(
+                    "add_resource",
+                    resource_id=root_uri,
+                    task_id=msg.task_id,
+                    stage="staged",
+                    meta={
+                        "source_path": msg.source_path,
+                        "submission_hash": staging_key,
+                        "resource_staging": {
+                            "auto_trigger_seconds": staging_delay,
+                            "staged_until": time.time() + staging_delay,
+                        },
+                    },
+                    auth={**plan.task_auth, "staged_resource": msg.to_dict()},
+                    account_id=ctx.account_id,
+                    user_id=ctx.user.user_id,
+                )
+                staged_enqueued = True
+                self._ensure_resource_staging_loop()
+                return self._staged_resource_response(task)
 
             def transfer_staged_source() -> None:
                 nonlocal staged_enqueued
@@ -1611,10 +1965,22 @@ class ResourceService:
                     first_watch.task_id, status="failed", execution_task_id=msg.task_id
                 )
             if resource_lock is not None:
-                await self._release_lock_ref(resource_lock)
+                if staging_delay and cleanup_empty_target_on_failure and not staged_enqueued:
+                    await self._cleanup_reserved_target_if_empty(
+                        root_uri=root_uri, ctx=ctx, resource_lock=resource_lock
+                    )
+                if not staging_delay:
+                    await self._release_lock_ref(resource_lock)
             if plan.staged_source is not None and not staged_enqueued:
                 await self._viking_fs.delete_temp(plan.staged_source.temp_uri, ctx=ctx)
             raise
+        finally:
+            if staging_delay:
+                try:
+                    if resource_lock is not None:
+                        await self._release_lock_ref(resource_lock)
+                finally:
+                    await staging_lock.aclose()
 
         response = {"status": "success", "task_id": task.task_id, "source_path": msg.source_path}
         if first_watch is not None:
@@ -2247,6 +2613,15 @@ class ResourceService:
             path = require_remote_resource_source(path)
             kwargs.setdefault("request_validator", ensure_public_remote_target)
 
+        staging_delay = (
+            self._resource_staging_delay_seconds()
+            if not wait
+            and manage_watch
+            and watch_interval <= 0
+            and not internal_task
+            and task_id is None
+            else 0
+        )
         async with feishu_auth_scope(
             connector, path=path, ctx=ctx, args=kwargs, state=normalized_args.watch_auth_state
         ) as watch_auth_state:
@@ -2269,6 +2644,7 @@ class ResourceService:
                     processor_kwargs=kwargs,
                     watch_auth_state=normalized_args.watch_auth_state,
                     shared_source=shared_source,
+                    defer_external_parse=bool(staging_delay),
                 )
         if source_plan is not None:
             result = await self._enqueue_source_plan(
@@ -2296,6 +2672,7 @@ class ResourceService:
                 is_active=is_active,
                 task_id=task_id,
                 on_task_created=on_task_created,
+                staging_delay=staging_delay,
             )
         else:
             result = await self._execute_resource_ingestion(
