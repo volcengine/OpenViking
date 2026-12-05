@@ -317,6 +317,20 @@ describe('Copilot driver: the sends of a turn', () => {
     assert.equal(seen.at(-1)[1].error.message, 'rate limited');
   });
 
+  it('a session error with the model request\'s status carries it as the turn\'s failure', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { driver, cli, seen, turn } = await openSession();
+    driver.prompt('hello', turn);
+    await cli.answer(sends(cli)[0], { messageId: 'msg-1' });
+    await cli.send(cli.event('session.error', {
+      errorType: 'rate_limit',
+      statusCode: 429,
+      message: 'Failed to get response from the AI model; retried 5 times Last error: 429 rejected',
+    }));
+    t.mock.timers.tick(3_000);
+    assert.deepEqual(seen.at(-1)[1].error.failure, { status: 429, code: 'RATE_LIMIT' });
+  });
+
   it('abort settle: cancel resolves on the abort\'s answer, no steer meanwhile, the turn ends at the aborted idle or 3 s later', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const { driver, cli, seen, turn } = await openSession();

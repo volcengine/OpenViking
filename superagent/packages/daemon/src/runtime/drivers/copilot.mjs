@@ -314,6 +314,9 @@ export function createCopilotDriver({ config, logger, host, timeouts }) {
     } else if (type === 'session.error') {
       const error = new Error(String(data.message || 'copilot session error'));
       error.errorType = data.errorType;
+      // The model request's own status (429 after Copilot's retries) is what
+      // the Core reads an outage from; the wording alone says nothing to it.
+      if (data.statusCode) error.failure = turnFailure({ status: data.statusCode, code: data.errorType });
       turn.error ??= normalizeError(error);
       settleSoon(turn);
     } else if (type === 'session.idle') {
