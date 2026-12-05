@@ -270,7 +270,7 @@ class Pipeline:
             raise ValueError("Worker completed without Markdown files")
         return documents, digest(hashes)
 
-    async def run(self, batches) -> RenderedBundle:
+    async def run(self, batches, *, notices=None) -> RenderedBundle:
         """Prepare inputs, validate a plan, execute selected stages, and retain honest diagnostics."""
         try:
             self.resume = await PipelineResume.from_session(
@@ -291,7 +291,7 @@ class Pipeline:
                     self.resume = proposal = None
 
             # Live source bodies can change without appearing in a snapshot diff.
-            sources = await self.seed(batches)
+            sources = await self.seed(batches, notices=notices)
             self.timestamp = utc_now()
 
             if proposal is None:
@@ -368,14 +368,17 @@ class Pipeline:
 
     def fully_published(self, source_uris, published, deleted_on_resume=()):
         """Check source coverage, accepting acknowledged outputs deleted before this resume."""
-        if any(state != "prepared" for state in self.status.values()):
+        sources = {
+            ref for ref, evidence in self.evidence.items() if evidence.get("change_type") != "deleted"
+        }
+        if any(self.status[ref] != "prepared" for ref in sources):
             return False
         confirmed = set(published).union(deleted_on_resume)
         covered = set()
         for document in self.artifacts:
             if safe_join_viking_uri(self.target, document.path) not in confirmed:
                 return False
-            covered.update(self.evidence[ref]["uri"] for ref in document.source_refs)
+            covered.update(self.evidence[ref]["uri"] for ref in document.source_refs if ref in sources)
         return covered == set(source_uris)
 
     def summarize_sources(self, sources: list[Source]) -> dict[str, Any]:
