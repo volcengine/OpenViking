@@ -31,6 +31,7 @@
         "OV_SUPERAGENT_PORT": "3738",
         "OV_SUPERAGENT_LARK_PROFILE": "test",
         "LARKSUITE_CLI_PROFILE": "test",
+        "LARKSUITE_CLI_CONFIG_DIR": "<HOME>/.ov-superagent/lark-cli",
         "OV_SUPERAGENT_AGENT_NAME": "Primary",
         "OV_SUPERAGENT_DATA_DIR": "<HOME>/data",
         "OV_SUPERAGENT_TEMP_DIR": "",

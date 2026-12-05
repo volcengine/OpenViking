@@ -37,7 +37,10 @@ export function sanitizeAgentChildEnv(environment, {
     NO_COLOR: '1',
   };
   for (const key of Object.keys(safeEnv)) {
-    if (/^(?:LARK|FEISHU|LARKSUITE|OV_SUPERAGENT)_/i.test(key)
+    // The config home is not a credential: agent tools still need to find the
+    // SuperAgent-owned lark-cli profile handshake.
+    if ((/^(?:LARK|FEISHU|LARKSUITE|OV_SUPERAGENT)_/i.test(key)
+      && key.toUpperCase() !== 'LARKSUITE_CLI_CONFIG_DIR')
       || (stripClaudeCode && key === 'CLAUDECODE')) delete safeEnv[key];
   }
   if (profile) safeEnv.LARKSUITE_CLI_PROFILE = profile;
