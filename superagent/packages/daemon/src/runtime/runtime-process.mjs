@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { safeError as safe } from '../logger.mjs';
+import { stripVTControlCharacters } from 'node:util';
+import { redactSensitive, safeError as safe } from '../logger.mjs';
 import {
   spawn as platformSpawn,
   spawnDetached,
@@ -12,7 +13,50 @@ import {
 } from '../platform/index.mjs';
 
 const TERMINATE_GRACE_MS = 3_000;
-const STDERR_TAIL_CHARS = 3_000;
+const STDERR_LINE_CHARS = 3_000;
+// What a start that fails keeps of the child's stderr, and how much of it the
+// error carries.
+const STARTUP_STDERR_CHARS = 8_192;
+const STARTUP_DIAGNOSTIC_CHARS = 2_000;
+const PROBE_OUTPUT_CHARS = 5_000_000;
+
+// One run of a CLI to its exit, for what a driver checks before it launches
+// the long-lived process (`preflight`): resolves { stdout, stderr } of an exit
+// with code 0, rejects otherwise, on a timeout and on output past the bound.
+export function probeProcess({
+  runtime, cwd, command, args, env, startTimeoutMs,
+  spawn = platformSpawn, terminateProcessTree = platformTerminateProcessTree,
+}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, env, shell: false, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'] });
+    const output = { stdout: '', stderr: '' };
+    // Why the run was killed, when it was.
+    let fault = null;
+    const timer = setTimeout(() => {
+      fault = new Error(`${runtime} preflight timed out: ${args.join(' ')}`);
+      terminateProcessTree(child, 'SIGKILL');
+    }, startTimeoutMs);
+    timer.unref();
+    for (const stream of ['stdout', 'stderr']) {
+      child[stream].setEncoding('utf8');
+      child[stream].on('data', (chunk) => {
+        output[stream] += chunk;
+        if (fault || output[stream].length <= PROBE_OUTPUT_CHARS) return;
+        fault = new Error(`${runtime} preflight ${stream} exceeded local limit`);
+        terminateProcessTree(child, 'SIGKILL');
+      });
+    }
+    const settle = (error) => {
+      clearTimeout(timer);
+      if (error) reject(error);
+      else resolve(output);
+    };
+    child.once('error', settle);
+    child.once('exit', (code) => settle(fault ?? (code === 0
+      ? null
+      : new Error(`${runtime} preflight failed: ${safe(output.stderr || output.stdout || `exit ${code}`)}`))));
+  });
+}
 
 // One child process of a coding-agent CLI, from launch to exit. It knows the
 // process, not the protocol: its owner gets the stdout chunks, writes frames,
@@ -124,7 +168,8 @@ export class RuntimeProcess {
   _childGone(code, signal, error) {
     if (this.state === 'starting') {
       const failure = error ?? new Error(`${this.runtime} exited during startup (code ${code}, signal ${signal})`);
-      if (!error && this.startupStderr) failure.message += `; stderr: ${this.startupStderr}`;
+      const diagnostic = this._startupDiagnostic();
+      if (!error && diagnostic) failure.message += `; stderr: ${diagnostic}`;
       this.failStart(failure);
       return;
     }
@@ -136,16 +181,26 @@ export class RuntimeProcess {
     this.onExit({ code, signal, error: error ?? this.fault });
   }
 
-  // stderr is diagnostics only: line by line at debug level, and its tail in
-  // the error of a start that fails.
+  // stderr is diagnostics only: line by line at debug level, and how it
+  // began in the error of a start that fails. The beginning, not a tail that
+  // could lose the key before a secret.
   _onStderr(chunk) {
-    if (this.state === 'starting') this.startupStderr = (this.startupStderr + chunk).slice(-STDERR_TAIL_CHARS);
+    if (this.state === 'starting') {
+      this.startupStderr += chunk.slice(0, Math.max(0, STARTUP_STDERR_CHARS - this.startupStderr.length));
+    }
     const lines = (this.stderrLine + chunk).split('\n');
     // A line that never ends is not kept.
-    this.stderrLine = lines.pop().slice(-STDERR_TAIL_CHARS);
+    this.stderrLine = lines.pop().slice(-STDERR_LINE_CHARS);
     for (const line of lines) {
       if (line.trim()) this.logger.debug(`${this.runtime}_stderr`, { detail: safe(line.slice(0, 500)) });
     }
+  }
+
+  // Redacted once the chunks are assembled, so a token split across two
+  // writes stays hidden.
+  _startupDiagnostic() {
+    return redactSensitive(stripVTControlCharacters(this.startupStderr))
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, STARTUP_DIAGNOSTIC_CHARS);
   }
 
   // One encoded frame for the child's stdin.

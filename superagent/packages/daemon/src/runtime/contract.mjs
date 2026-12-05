@@ -24,7 +24,8 @@
  * @property {string} [initialModel]
  * @property {boolean} [allowModelFallback=false]  may adopt a route the caller did not name
  * @property {(info: TurnInfo) => void} onTurnSucceeded
- * @property {(info: TurnInfo & {error: string}) => void} onTurnFailed  also for inputs that never reached a turn
+ * @property {(info: TurnInfo & {error: string, failure?: TurnFailure}) => void} onTurnFailed  also for
+ *   inputs that never reached a turn
  * @property {(info: TurnInfo | UnstartedInfo) => void} onTurnAbandoned
  * @property {() => void} onAvailable  connected, no turn, empty queue
  *
@@ -32,6 +33,9 @@
  * @typedef {{inboundSeqs: number[], receiptIds?: string[]}} TurnInfo  the inputs of one turn
  * @typedef {TurnInfo & {unstarted: true, items: DeliveryItem[]}} UnstartedInfo  inputs no turn had
  *   started, as they were submitted
+ * @typedef {{status?: number, code?: string}} TurnFailure  what the CLI reported of the model request
+ *   the turn died on: the provider's HTTP status and its error code (UPPER_SNAKE). The Core decides on
+ *   these whether the failure is an outage worth a retry elsewhere; `error` is for people to read.
  * @typedef {{connected: boolean, activeTurn: 0|1, queued: number}} RuntimeState
  * @typedef {{runtime: string, sessionId: string|null, policyHash: string, epoch: number,
  *   syncedThroughSeq: number, sessionReady: boolean, nativeSessionId?: string}} SessionDescriptor
@@ -96,4 +100,10 @@ export const RUNTIME_METHODS = Object.freeze([
 // only when it carries a receipt; without one it may simply stay in the
 // journal for the next start. A turn-end callback runs before the queue opens the next turn, so an
 // input submitted inside it is in that turn.
+//
+// The unit tests that hold these invariants, and what moved to the Core, are named with the
+// prefix `[contract]` and have no integration test beside them: test/runtime-engine.test.mjs
+// (settling), test/agent-runtime.test.mjs (/new, loop reset, /runtime switch, notices, whenIdle),
+// the interrupt tests of codex, claude, pi and dsh-turn, and the staged host of durable. Find
+// them with `node --test --test-name-pattern='\[contract\]' test/*.test.mjs`.
 export const RUNTIME_EVENTS = Object.freeze(['onTurnSucceeded', 'onTurnFailed', 'onTurnAbandoned', 'onAvailable']);

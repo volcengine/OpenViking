@@ -3,103 +3,23 @@
 
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { EventEmitter } from 'node:events';
 import { describe, it } from 'node:test';
-import { CodexAgent } from '../src/codex.mjs';
-import { TraexAgent } from '../src/traex.mjs';
+import { createTraexDriver } from '../src/runtime/drivers/traex.mjs';
+import { FakeAppServer, deliver, flush, handshake, makeStore, newAgent as newAppServerAgent, waitFor } from './helpers/app-server-runtime.mjs';
 
-const quietLogger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
+// The TraeX runtime as the factory builds it: the engine over the app-server
+// driver in its TraeX dialect, against a scripted `traecli app-server`.
 
-const baseConfig = {
-  traexBin: 'traecli',
-  traexEffort: 'medium',
-  workspace: '/tmp/superagent-workspace',
-  databasePath: '/tmp/superagent-test.sqlite3',
-  profile: 'test-profile',
-  historyLimit: 30,
-};
+const newAgent = (store = makeStore({ runtime: 'traex' }), options = {}, config = {}) => newAppServerAgent(store, {
+  authorityToken: 'traex-token',
+  child: () => new FakeAppServer({ threadId: 'th-traex-1' }),
+  ...options,
+}, config, createTraexDriver);
 
-const flush = () => new Promise((resolve) => setImmediate(resolve));
-
-class FakeChild extends EventEmitter {
-  constructor() {
-    super();
-    this.pid = 987_654_321;
-    this.exitCode = null;
-    this.writes = [];
-    this.stdin = {
-      on() {},
-      end() {},
-      write: (line) => { this.writes.push(line); return true; },
-    };
-    this.stdout = new EventEmitter();
-    this.stdout.setEncoding = () => {};
-    this.stderr = new EventEmitter();
-    this.stderr.setEncoding = () => {};
-  }
-
-  feed(message) { this.stdout.emit('data', `${JSON.stringify(message)}\n`); }
-  sent() { return this.writes.map((line) => JSON.parse(line)); }
-  ofMethod(method) { return this.sent().filter((m) => m.method === method); }
-}
-
-function makeStore() {
-  let session = { sessionId: null, policyHash: null };
-  const settings = {};
-  return {
-    getGlobalSession: () => session,
-    setGlobalSession(sessionId, policyHash) { session = { sessionId, policyHash }; },
-    publishOwnedSession({ sessionId, policyHash, runtime, epoch, syncedThroughSeq, sessionReady }) {
-      session = { sessionId, policyHash, runtime, epoch, syncedThroughSeq, sessionReady };
-      return true;
-    },
-    getCognitionState: () => ({ runtime: 'traex', epoch: 1, authorityToken: 'traex-token' }),
-    advanceOwnedSessionAcceptance: () => true,
-    cognitionJournalBeforeInbound: () => 0,
-    cognitionJournalSeqForInbound: () => 0,
-    recordActivity() {},
-    history: () => [],
-    getOVContext: () => ({ sessionId: 'ov-test', latest_archive_overview: '', messages: [] }),
-    getSetting: (key) => settings[key] ?? null,
-    setSetting: (key, value) => { settings[key] = value; },
-    settings,
-  };
-}
-
-function newAgent(store, options = {}, config = baseConfig) {
-  const spawnCalls = [];
-  const children = [];
-  const spawn = (bin, args, spawnOptions) => {
-    spawnCalls.push({ bin, args, options: spawnOptions });
-    const child = new FakeChild();
-    children.push(child);
-    return child;
-  };
-  const agent = new TraexAgent(config, store, quietLogger, {
-    spawn,
-    handshakeTimeoutMs: 1_000,
-    reconnectBaseMs: 5,
-    reconnectCapMs: 20,
-    ...options,
-  });
-  return { agent, children, spawnCalls };
-}
-
-async function handshake(agent, children, { threadId = 'th-traex-1' } = {}) {
-  const started = agent.start();
-  await flush();
-  children[0].feed({ id: 1, result: {} });
-  await flush();
-  children[0].feed({ id: 2, result: { thread: { id: threadId } } });
-  await started;
-  return children[0];
-}
-
-describe('TraexAgent app-server backend', () => {
+describe('TraeX runtime on the app-server driver', () => {
   it('explains a startup protocol mismatch with bounded, redacted stderr', async () => {
-    const { agent, children } = newAgent(makeStore());
-    const started = agent.start();
-    const rejected = assert.rejects(started, (error) => {
+    const env = newAgent(undefined, { child: () => new FakeAppServer({ answers: { initialize: false } }) });
+    const rejected = assert.rejects(env.agent.start(), (error) => {
       assert.match(error.message, /requires a TraeX with app-server support/);
       assert.match(error.message, /unknown subcommand.*app-server/);
       assert.doesNotMatch(error.message, /super-secret/);
@@ -107,34 +27,29 @@ describe('TraexAgent app-server backend', () => {
       return true;
     });
     await flush();
-    children[0].stderr.emit('data', 'unknown subcommand app-server; api_key=sup');
-    children[0].stderr.emit('data', `er-secret\n${'x'.repeat(10000)}`);
-    children[0].exitCode = 1;
-    children[0].emit('exit', 1, null);
+    env.children[0].stderr.emit('data', 'unknown subcommand app-server; api_key=sup');
+    env.children[0].stderr.emit('data', `er-secret\n${'x'.repeat(10000)}`);
+    env.children[0].finish(1);
     await rejected;
   });
 
   it('starts traecli app-server over stdio without Codex-only service-tier flags', async () => {
-    const store = makeStore();
-    const { agent, children, spawnCalls } = newAgent(store, {}, {
-      ...baseConfig,
+    const env = newAgent(undefined, {}, {
       projectDir: '/release',
       larkCliBin: '/fake/lark-cli',
       slackCliBin: '/fake-slack/slack',
       actionMcpPath: '/release/packages/daemon/src/actions/mcp.mjs',
       actionSocketPath: '/tmp/traex-actions.sock',
-      sendTimeoutMs: 5_000,
       maxReplyChars: 1_000,
       dryRun: true,
     });
-
-    await handshake(agent, children);
-
-    assert.equal(spawnCalls[0].bin, 'traecli');
-    assert.deepEqual(spawnCalls[0].args.slice(0, 3), ['app-server', '--listen', 'stdio://']);
-    const rendered = spawnCalls[0].args.filter((arg) => !arg.startsWith('developer_instructions=')).join('\n');
+    await handshake(env);
+    const [{ bin, args, options }] = env.spawnCalls;
+    assert.equal(bin, 'traecli');
+    assert.deepEqual(args.slice(0, 3), ['app-server', '--listen', 'stdio://']);
+    const rendered = args.filter((arg) => !arg.startsWith('developer_instructions=')).join('\n');
     assert.match(rendered, /mcp_servers\.personal_agent\.command/);
-    const toolArgs = spawnCalls[0].args.find((arg) => arg.startsWith('mcp_servers.personal_agent.args='));
+    const toolArgs = args.find((arg) => arg.startsWith('mcp_servers.personal_agent.args='));
     assert.deepEqual(JSON.parse(toolArgs.slice(toolArgs.indexOf('=') + 1)), [
       '/release/packages/daemon/src/actions/mcp.mjs',
       '--socket', '/tmp/traex-actions.sock', '--authority', 'traex-token',
@@ -146,103 +61,85 @@ describe('TraexAgent app-server backend', () => {
     assert.doesNotMatch(rendered, /features\.tool_suggest=false/);
     assert.doesNotMatch(rendered, /features\.apps=false/);
     assert.doesNotMatch(rendered, /--effort/);
-    assert.equal(spawnCalls[0].options.env.LARKSUITE_CLI_PROFILE, 'test-profile');
-    assert.ok(spawnCalls[0].options.env.PATH.startsWith(['/fake', '/fake-slack', ''].join(path.delimiter)));
-    assert.equal(spawnCalls[0].options.env.OPENVIKING_USAGE_VIEW, 'off');
-    assert.equal(spawnCalls[0].options.env.PERSONAL_AGENT_SOCKET, '/tmp/traex-actions.sock');
-    assert.equal(spawnCalls[0].options.env.PERSONAL_AGENT_AUTHORITY, 'traex-token');
+    assert.equal(options.env.LARKSUITE_CLI_PROFILE, 'test-profile');
+    assert.ok(options.env.PATH.startsWith(['/fake', '/fake-slack', ''].join(path.delimiter)));
+    assert.equal(options.env.OPENVIKING_USAGE_VIEW, 'off');
+    assert.equal(options.env.PERSONAL_AGENT_SOCKET, '/tmp/traex-actions.sock');
+    assert.equal(options.env.PERSONAL_AGENT_AUTHORITY, 'traex-token');
+    await env.agent.stop();
   });
 
-  it('applies TraeX effort on the next turn in the same thread', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    agent.model = 'gpt-5.6-sol';
-    const child = await handshake(agent, children);
-
+  it('applies TraeX model and effort on the next turn in the same thread', async () => {
+    const env = newAgent(undefined, { model: 'gpt-5.6-sol' });
+    const child = await handshake(env);
     const threadStart = child.ofMethod('thread/start').at(-1);
     assert.deepEqual(threadStart.params.config, { model_reasoning_effort: 'medium' });
 
-    agent.deliver('hello');
+    await deliver(env.agent, 'hello');
     const turn = child.ofMethod('turn/start').at(-1);
     assert.equal(turn.params.model, 'gpt-5.6-sol');
     assert.equal(turn.params.effort, 'medium');
     assert.equal(Object.hasOwn(turn.params, 'config'), false);
 
-    agent.setModel('gpt-5.6-terra');
-    assert.equal(store.settings.traex_model, 'gpt-5.6-terra');
-    agent.setEffort('xhigh');
-    assert.equal(store.settings.traex_effort, 'xhigh');
-    child.feed({ method: 'turn/started', params: { turn: { id: 't1' } } });
-    child.feed({ method: 'turn/completed', params: { turn: { status: 'completed' } } });
-    agent.deliver('next turn');
+    env.agent.applySettings({ model: 'gpt-5.6-terra', effort: 'xhigh' });
+    child.complete();
+    await deliver(env.agent, 'next turn');
+    await waitFor(() => child.ofMethod('turn/start').length === 2);
     const next = child.ofMethod('turn/start').at(-1);
-    assert.equal(next.params.effort, 'xhigh');
+    assert.deepEqual([next.params.model, next.params.effort], ['gpt-5.6-terra', 'xhigh']);
     assert.equal(next.params.threadId, turn.params.threadId);
     assert.equal(child.ofMethod('thread/start').length, 1);
     assert.equal(child.ofMethod('turn/interrupt').length, 0);
+    await env.agent.stop();
   });
 
   it('lets persisted TraeX model setting override a fresh-start initial model', async () => {
-    const store = makeStore();
+    const store = makeStore({ runtime: 'traex' });
     store.settings.traex_model = 'gpt-saved';
-    const { agent, children } = newAgent(store, { initialModel: 'gpt-env' });
-    const child = await handshake(agent, children);
-
-    agent.deliver('hello');
+    const env = newAgent(store, { initialModel: 'gpt-env' });
+    const child = await handshake(env);
+    await deliver(env.agent, 'hello');
     const turn = child.ofMethod('turn/start').at(-1);
     assert.equal(turn.params.model, 'gpt-saved');
     assert.equal(turn.params.effort, 'medium');
+    await env.agent.stop();
   });
 
   it('exposes app-server reasoning efforts as TraeX effort controls', async () => {
-    const store = makeStore();
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
-
-    const listing = agent.listModels();
+    const env = newAgent();
+    const child = await handshake(env);
+    const listing = env.agent.listModels();
     await flush();
-    const request = child.ofMethod('model/list').at(-1);
-    child.feed({
-      id: request.id,
-      result: {
-        data: [
-          {
-            id: 'gpt-5.5',
-            hidden: false,
-            supportedReasoningEfforts: [{ reasoningEffort: 'high' }],
-          },
-        ],
-      },
-    });
-
+    child.feed({ id: child.ofMethod('model/list').at(-1).id, result: { data: [
+      { id: 'gpt-5.5', hidden: false, supportedReasoningEfforts: [{ reasoningEffort: 'high' }] },
+    ] } });
     assert.deepEqual(await listing, [{ id: 'gpt-5.5', effortsKnown: true, efforts: ['high'] }]);
+    await env.agent.stop();
   });
 
   it('publishes and records TraeX session ownership separately from Codex', async () => {
-    const activities = [];
-    const store = makeStore();
-    store.recordActivity = (activity) => activities.push(activity);
-    const { agent, children } = newAgent(store);
-    const child = await handshake(agent, children);
+    const env = newAgent();
+    const child = await handshake(env);
+    assert.equal(env.agent.runtime, 'traex');
+    assert.equal(env.store.session.runtime, 'traex');
+    assert.match(env.agent.sessionDescriptor.policyHash, /^[0-9a-f]+$/);
+    assert.notEqual(env.agent.sessionDescriptor.policyHash, newAppServerAgent(makeStore()).agent.sessionDescriptor.policyHash);
 
-    assert.equal(agent.runtime, 'traex');
-    assert.equal(store.getGlobalSession().runtime, 'traex');
-
-    agent.deliver('do work', 7);
-    child.feed({ method: 'turn/started', params: { turn: { id: 'turn-1' } } });
-    child.feed({ method: 'turn/completed', params: { turn: { id: 'turn-1', status: 'completed' } } });
-
-    assert.match(activities.at(-1).eventKey, /^traex:th-traex-1:turn-1:agent\.turn_completed:/);
+    await deliver(env.agent, 'do work', 7);
+    child.complete();
+    const completed = env.store.activities.at(-1);
+    assert.match(completed.eventKey, /^traex:th-traex-1:[0-9a-f-]{36}:agent\.turn_completed:/);
+    assert.equal(completed.metadata.runtime, 'traex');
+    await env.agent.stop();
   });
-});
 
-it('passes TraeX completion policy through the actual router constructor and handshake', async () => {
-  const { agent, children, spawnCalls } = newAgent(makeStore(), {}, { ...baseConfig, scheduler: 'workers' });
-  try {
-    const child = await handshake(agent, children);
-    const transmitted = JSON.stringify({ args: spawnCalls[0].args, requests: child.sent() });
+  it('passes TraeX completion policy through the launch, and Codex gets none', async () => {
+    const env = newAgent(undefined, {}, { scheduler: 'workers' });
+    const child = await handshake(env);
+    const transmitted = JSON.stringify({ args: env.spawnCalls[0].args, requests: child.frames });
     assert.match(transmitted, /always end with a short, non-empty final answer/);
-    const codex = new CodexAgent(baseConfig, makeStore(), quietLogger);
-    assert.doesNotMatch(codex.systemPrompt, /## Internal turn completion/);
-  } finally { await agent.stop(); }
+    assert.match(env.agent.systemPrompt, /## Internal turn completion/);
+    assert.doesNotMatch(newAppServerAgent(makeStore()).agent.systemPrompt, /## Internal turn completion/);
+    await env.agent.stop();
+  });
 });

@@ -1,30 +1,26 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { CodexAgent } from './codex.mjs';
-import { TraexAgent } from './traex.mjs';
-import { ClaudeAgent } from './claude.mjs';
 import { VolcAgent } from './volc.mjs';
-import { PiAgent } from './pi.mjs';
 import { DurableAgent } from './durable.mjs';
 import { DshAgent } from './dsh.mjs';
 import { RUNTIME_IDS, getRuntimeDefinition } from './runtime-catalog.mjs';
 import { SessionRuntime } from './runtime/engine.mjs';
 import { createAgyDriver } from './runtime/drivers/agy.mjs';
+import { createClaudeDriver } from './runtime/drivers/claude.mjs';
+import { createCodexDriver } from './runtime/drivers/codex.mjs';
 import { createCopilotDriver } from './runtime/drivers/copilot.mjs';
 import { createDroidDriver } from './runtime/drivers/droid.mjs';
 import { createOpencodeDriver } from './runtime/drivers/opencode.mjs';
+import { createPiDriver } from './runtime/drivers/pi.mjs';
+import { createTraexDriver } from './runtime/drivers/traex.mjs';
 
 // Composition root for transport implementations. The coordinator depends on
 // factories and the runtime contract (runtime/contract.mjs), never on provider classes.
 export function createRuntimeFactories(config, store, logger, overrides = {}) {
   const definitions = RUNTIME_IDS.map(getRuntimeDefinition);
   const constructors = {
-    codex: CodexAgent,
-    traex: TraexAgent,
-    claude: ClaudeAgent,
     volc: VolcAgent,
-    pi: PiAgent,
     durable: DurableAgent,
     dsh: DshAgent,
   };
@@ -32,6 +28,10 @@ export function createRuntimeFactories(config, store, logger, overrides = {}) {
   const drivers = {
     opencode: createOpencodeDriver,
     agy: createAgyDriver,
+    claude: createClaudeDriver,
+    codex: createCodexDriver,
+    traex: createTraexDriver,
+    pi: createPiDriver,
     copilot: createCopilotDriver,
     droid: createDroidDriver,
   };

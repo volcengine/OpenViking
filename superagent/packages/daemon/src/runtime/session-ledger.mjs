@@ -19,6 +19,10 @@ export function inboundSeqsOf(items) {
 // - `catchUpOwed`: the session does not hold the journal yet (it is fresh, or
 //   was never prompted), so its next prompt starts with the catch-up, OpenViking's
 //   recent history (cognition.mjs).
+// - `ready`: the CLI holds a transcript for the session. Most CLIs create one
+//   with the session; one that only names it until the first prompt arrives
+//   (Claude's `--session-id`) has nothing to resume before a prompt was
+//   acknowledged, and the store is told so (`sessionReady`).
 // - `published`: this runtime's session is the one the store names. A staged
 //   runtime (a replacement being prepared) is not published until activated:
 //   it writes nothing to the store.
@@ -38,6 +42,7 @@ export class SessionLedger {
     this.allowResume = allowResume;
     this.syncedThroughSeq = syncedThroughSeq;
     this.sessionId = null;
+    this.ready = false;
     this.catchUpOwed = false;
   }
 
@@ -48,7 +53,7 @@ export class SessionLedger {
       policyHash: this.policyHash,
       epoch: this.epoch,
       syncedThroughSeq: this.syncedThroughSeq,
-      sessionReady: this.sessionId !== null,
+      sessionReady: this.ready,
     };
   }
 
@@ -76,16 +81,25 @@ export class SessionLedger {
       && stored.epoch === this.epoch;
     if (resumable) {
       this.sessionId = stored.sessionId;
+      this.ready = true;
       this.syncedThroughSeq = stored.syncedThroughSeq;
     }
     this.catchUpOwed = !resumable;
   }
 
+  // The session a new process is asked to resume: one the CLI has a
+  // transcript for. A session it never had a prompt in is replaced by a fresh
+  // one instead.
+  get resumeId() {
+    return this.ready ? this.sessionId : null;
+  }
+
   // The session a newly connected process serves: the one that was resumed,
   // or a fresh one. A fresh session, and a resumed one whose transcript is
   // empty, has read none of the journal.
-  adoptSession({ sessionId, empty }, resumed) {
+  adoptSession({ sessionId, empty, ready = true }, resumed) {
     this.sessionId = sessionId;
+    this.ready = resumed || ready;
     if (!resumed) this.syncedThroughSeq = 0;
     if (!resumed || empty) this.catchUpOwed = true;
   }
@@ -96,6 +110,7 @@ export class SessionLedger {
   loseSession() {
     this.markUnresumable();
     this.sessionId = null;
+    this.ready = false;
     this.syncedThroughSeq = 0;
     this.catchUpOwed = true;
   }
@@ -109,12 +124,20 @@ export class SessionLedger {
         ...this._owner(),
         policyHash: this.policyHash,
         acceptedThroughSeq: this.syncedThroughSeq,
-        sessionReady: true,
+        sessionReady: this.ready,
       });
       if (!published) this.logger.info(`${this.runtime}_session_publish_stale`);
     } catch (error) {
       this.logger.warn(`${this.runtime}_session_persist_failed`, { error: safe(error) });
     }
+  }
+
+  // The CLI has a prompt of the session in its transcript: from now on there
+  // is something to resume.
+  acknowledged() {
+    if (this.ready) return;
+    this.ready = true;
+    this.publish();
   }
 
   markUnresumable() {
@@ -146,10 +169,6 @@ export class SessionLedger {
   // when the OpenViking context transport is running (ov-session-context.mjs).
   async prepareContext() {
     await this.store.prepareOVContext?.(this.epoch);
-  }
-
-  async prepareCatchUp() {
-    if (this.catchUpOwed) await this.prepareContext();
   }
 
   // The next prompt for `items`: the catch-up when it is owed, then the input

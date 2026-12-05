@@ -575,7 +575,10 @@ describe('DurableAgent against the real host', () => {
     }
   });
 
-  it('a host staged for a new session works in a store of its own, and leaves the live conversation working when it is called off', async () => {
+  // The second instance of /new: the staged host runs beside the live one in a store of its own
+  // and leaves it working (contract.mjs: a new session is the Core's job). No integration test covers
+  // it; keep it unless replaced by an equivalent.
+  it('[contract] a host staged for a new session works in a store of its own, and leaves the live conversation working when it is called off', async () => {
     const dataDir = tempDir();
     const config = baseConfig({ dataDir });
     const store = makeStore();

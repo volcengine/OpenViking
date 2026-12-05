@@ -10,7 +10,7 @@
 import { cognitionHistoryPrefix, CognitionLimitError } from '../cognition.mjs';
 import { safeError as safe } from '../logger.mjs';
 import { deliveryItem, receiptIds, unstartedInfo, withReceiptIds } from '../runtime-input.mjs';
-import { turnErrorText } from '../codex.mjs';
+import { turnErrorText } from '../codex-runtime.mjs';
 
 // session/wait rounds spent waiting for a steered message to be observed.
 const UNOBSERVED_SETTLE_ROUNDS = 3;

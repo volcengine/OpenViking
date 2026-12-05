@@ -36,7 +36,9 @@ export class FakeChild extends EventEmitter {
 //
 // `id` is a catalog id, whose declared capabilities the engine reads. The
 // default, agy, declares `activeInput: 'steer'` and no effort control.
-export function scriptDriver({ id = 'agy', policyVersion = 'scripted-v1' } = {}) {
+// `preflight: true` gives the driver the optional preflight, scripted like
+// the other asynchronous calls.
+export function scriptDriver({ id = 'agy', policyVersion = 'scripted-v1', preflight = false, startHint } = {}) {
   const untaken = new Map();
   const waiting = new Map();
   const unsettled = new Set();
@@ -47,10 +49,13 @@ export function scriptDriver({ id = 'agy', policyVersion = 'scripted-v1' } = {})
     calls: [],
     // The engine's side of the contract: host.text(), host.toolCalled(), ...
     host: null,
+    // The engine's one-shot run of the CLI, as it gives it to a driver.
+    probe: null,
     // What canSteer() answers.
     steerable: true,
-    createDriver({ host }) {
+    createDriver({ host, probe }) {
       script.host = host;
+      script.probe = probe;
       return driver;
     },
     // The next call of `method` no test has taken yet; waits for the engine
@@ -105,5 +110,7 @@ export function scriptDriver({ id = 'agy', policyVersion = 'scripted-v1' } = {})
     steer(body, steer) { record('steer', [body], { body, steer }); },
     canSteer: () => script.steerable,
   };
+  if (preflight) driver.preflight = pending('preflight');
+  if (startHint) driver.startHint = startHint;
   return script;
 }

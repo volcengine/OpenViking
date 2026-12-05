@@ -6,7 +6,10 @@ import { activityPayload } from '../activity.mjs';
 import { CognitionLimitError } from '../cognition.mjs';
 import { safeError as safe } from '../logger.mjs';
 
-const USAGE_COUNTS = ['inputTokens', 'outputTokens', 'reasoningTokens', 'contextWindow'];
+const USAGE_COUNTS = ['inputTokens', 'cachedInputTokens', 'outputTokens', 'reasoningTokens', 'contextWindow', 'costUsd'];
+
+// The fields of a row that only some CLIs have: those that were given.
+const named = (fields) => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 
 // What a runtime tells the Activity page and `/status` about its turns: the
 // activity rows, the work clock and the token counts. The engine says when a
@@ -124,18 +127,40 @@ export class Telemetry {
     this.turn.note += delta;
   }
 
-  toolCalled({ id, name, title = name, input }) {
+  // A whole message, from a CLI that reports each one when it is finished.
+  note(text) {
     this._flushNote();
-    this.turn.tools.set(id, { name, calledAtMs: Date.now() });
+    this.turn.note = text;
+    this._flushNote();
+  }
+
+  // A finished block of the model's reasoning, for a CLI that shows it. The
+  // row is kept without the text too: it says the model was thinking.
+  thinking(text) {
+    this._flushNote();
+    this._record('agent.thinking', {
+      inboundSeq: this.turn.lastSeq,
+      metadata: { runtime: this.runtime, thinking: text || undefined },
+    });
+  }
+
+  // `label` is how the viewer names the call when the tool's own name is not
+  // enough (a shell command's program), `server` the MCP server it belongs to.
+  toolCalled({ id, name, title = name, label, server, input }) {
+    this._flushNote();
+    this.turn.tools.set(id, { name, label, server, calledAtMs: Date.now() });
     this._record('agent.tool_called', {
       inboundSeq: this.turn.lastSeq,
       summary: String(title),
       status: 'RUNNING',
-      metadata: { runtime: this.runtime, toolId: id, toolName: name, input: activityPayload(input) },
+      metadata: {
+        runtime: this.runtime, toolId: id, toolName: name, ...named({ toolLabel: label, toolServer: server }),
+        input: activityPayload(input),
+      },
     });
   }
 
-  toolEnded({ id, failed, output }) {
+  toolEnded({ id, failed, output, exitCode }) {
     const tool = this.turn.tools.get(id);
     // A call an earlier, interrupted turn made is not this turn's.
     if (!tool) return;
@@ -148,6 +173,7 @@ export class Telemetry {
         runtime: this.runtime,
         toolId: id,
         toolName: tool.name,
+        ...named({ toolLabel: tool.label, toolServer: tool.server, exitCode }),
         durationMs: Date.now() - tool.calledAtMs,
         [failed ? 'error' : 'output']: activityPayload(output),
       },
@@ -167,6 +193,13 @@ export class Telemetry {
   interactionDeclined(method) {
     this.logger.warn(`${this.runtime}_interaction_declined`, { reason: 'unattended' });
     this._record('agent.interaction_declined', { summary: method, metadata: { runtime: this.runtime, method } });
+  }
+
+  // The CLI loaded OpenViking's own plugin or server although its launch
+  // keeps them out (ov-isolation.mjs): said loudly, with or without a turn.
+  openVikingLoaded(names) {
+    this.logger.error('ov_plugin_loaded', { runtime: this.runtime, names });
+    this._record('agent.ov_plugin_loaded', { summary: names.join(', '), metadata: { runtime: this.runtime } });
   }
 
   // ---- rows ------------------------------------------------------------------

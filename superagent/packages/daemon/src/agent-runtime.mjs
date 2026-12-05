@@ -390,8 +390,11 @@ export class AgentRuntime {
     // A failed turn may have died on the model rather than on the work. Record
     // which, so whoever reads the failure can tell an unknown model from a
     // rejected key or a gateway outage instead of parsing prose.
+    // The runtime's own account of the model request (info.failure: status and
+    // code) decides; a failure without one has only its error to go by.
     if (kind === 'failed' && info?.error) {
-      const classified = classifyModelError(info.error);
+      const classified = classifyModelError(info.failure
+        ? { message: String(info.error?.message ?? info.error), ...info.failure } : info.error);
       if (classified.kind) {
         info.modelError = classified;
         this.logger.warn('runtime_model_error', {

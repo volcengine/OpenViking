@@ -4,7 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { agentCliCommands } from './agent-clis.mjs';
 import { codingShell } from './platform/index.mjs';
+import { sanitizeAgentChildEnv } from './process-utils.mjs';
 
 // The release's dependency is also the supported version for an explicit PI_BIN.
 // Updating Pi is a reviewed package/lockfile change, never an implicit @latest.
@@ -87,4 +89,35 @@ export function piCheckDeadlineMs(env = process.env) {
   if (!raw) return PI_CHECK_DEADLINE_MS;
   const value = Number(raw);
   return Number.isFinite(value) && value > 0 ? value : PI_CHECK_DEADLINE_MS;
+}
+
+// The environment a Pi child gets: the sanitized one, plus the Ark credential.
+// Pi may use the locally configured Volcengine Ark provider, and unlike the
+// other agent runtimes its model client runs in this child process, so it
+// needs that provider credential to make inference requests.
+export function sanitizePiEnv(environment, profile = '', actions = null, config = {}) {
+  const safeEnv = sanitizeAgentChildEnv(environment, { profile, actions, cliBins: agentCliCommands(config).map(({ bin }) => bin) });
+  if (typeof environment.ARK_API_KEY === 'string' && environment.ARK_API_KEY) {
+    safeEnv.ARK_API_KEY = environment.ARK_API_KEY;
+  }
+  return safeEnv;
+}
+
+// A model as `/model` names it for Pi: `provider/id`, or a bare id Pi resolves itself.
+export function parsePiModelSelector(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return { provider: '', modelId: '', id: '' };
+  const slash = raw.indexOf('/');
+  if (slash <= 0) return { provider: '', modelId: raw, id: raw };
+  return {
+    provider: raw.slice(0, slash),
+    modelId: raw.slice(slash + 1),
+    id: raw,
+  };
+}
+
+export function formatPiModelId(model) {
+  if (!model || typeof model !== 'object') return '';
+  if (model.provider && model.id) return `${model.provider}/${model.id}`;
+  return String(model.id ?? '');
 }
