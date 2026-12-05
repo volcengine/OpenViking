@@ -53,7 +53,12 @@ export const opencodeDialect = Object.freeze({
           timeout: Math.max(10_000, config.sendTimeoutMs + 5_000),
         },
       },
-    }), { encoding: 'utf8', mode: 0o600 });
+      // OpenCode 1.19.6 allows every tool by default but asks before one
+      // touches a path outside the workspace, and nobody is there to answer
+      // (acp.mjs declines): a file get_message_media saved under the data
+      // folder could not be read. Other runtimes run without such prompts.
+      permission: { external_directory: 'allow' },
+    }),{ encoding: 'utf8', mode: 0o600 });
     return {
       command: config.opencodeBin,
       args: ['acp', '--cwd', config.workspace],

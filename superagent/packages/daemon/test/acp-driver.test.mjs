@@ -117,6 +117,9 @@ describe('OpenCode dialect', () => {
         timeout: 10_000,
       });
       assert.equal(fs.readFileSync(written.instructions[0], 'utf8'), 'THE POLICY');
+      // Files outside the workspace (saved attachments) are read without a
+      // permission prompt nobody would answer.
+      assert.deepEqual(written.permission, { external_directory: 'allow' });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
