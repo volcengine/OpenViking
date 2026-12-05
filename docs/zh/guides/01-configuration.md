@@ -1252,7 +1252,9 @@ Account 已配置时，远端认证失败不会回退到 Cluster Key。普通 ad
 
 **支持的提供方:**
 - `vikingdb`: 火山引擎 VikingDB Rerank API (使用 AK/SK)
-- `cohere`: Cohere Rerank API
+- `cohere`: Cohere Rerank API。`api_base` 为基础地址（默认
+  `https://api.cohere.com`），客户端会追加 `/v2/rerank`。`timeout` 控制
+  HTTP 请求超时，单位为秒（默认 `30.0`）。
 - `openai`: OpenAI 兼容的 Rerank 接口
 - `litellm`: LiteLLM Rerank 接口
 - `jev`: Jev (TypeSafe System One) 结构化判定接口（端点与模式说明见[服务端配置](../configuration/01-server.md#rerank)）
