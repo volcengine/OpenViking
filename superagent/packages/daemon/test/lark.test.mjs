@@ -180,6 +180,7 @@ describe('Lark IM operations', () => {
       { message_id: 'om_sent123456789' });
     await lark.sendMessage({ user_id: 'ou_owner12345678', content: sticker, idempotency_key: 'k2' });
     await lark.replyMessage({ message_id: 'om_target1234567', content: sticker, idempotency_key: 'k3' });
+    await lark.replyMessage({ message_id: 'om_target1234567', content: sticker, idempotency_key: 'k4', reply_in_thread: true });
     const content = JSON.stringify({ file_key: 'v2_sticker12345678' });
     assert.deepEqual(calls.map(({ args }) => args.slice(2)), [
       ['api', 'POST', '/open-apis/im/v1/messages', '--as', 'bot', '--params', JSON.stringify({ receive_id_type: 'chat_id' }),
@@ -188,6 +189,8 @@ describe('Lark IM operations', () => {
         '--data', JSON.stringify({ receive_id: 'ou_owner12345678', msg_type: 'sticker', content, uuid: 'k2' }), '--format', 'json'],
       ['api', 'POST', '/open-apis/im/v1/messages/om_target1234567/reply', '--as', 'bot',
         '--data', JSON.stringify({ msg_type: 'sticker', content, uuid: 'k3', reply_in_thread: false }), '--format', 'json'],
+      ['api', 'POST', '/open-apis/im/v1/messages/om_target1234567/reply', '--as', 'bot',
+        '--data', JSON.stringify({ msg_type: 'sticker', content, uuid: 'k4', reply_in_thread: true }), '--format', 'json'],
     ]);
   });
 

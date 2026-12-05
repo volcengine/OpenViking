@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { preparePrivateDirectory } from '../private-temp.mjs';
 import { readWorkspaceFile } from '../workspace-file.mjs';
+import { LARK_STICKER_KEY } from '../lark.mjs';
 import { IMAGE_ALIAS, MAX_CARD_IMAGES, MAX_CARD_IMAGE_BYTES, cardImageFormat, checkCardImageTemplate, validateCard } from '../card-images.mjs';
 export { MAX_CARD_BYTES } from '../card-images.mjs';
 
@@ -15,7 +16,7 @@ export const CONTENT_PROPERTIES = {
   markdown: { type: 'string', minLength: 1, description: 'Message text (Markdown where the connector supports it). Mutually exclusive with file_path/file_key/sticker/card/choices.' },
   file_path: { type: 'string', minLength: 1, description: 'Local file relative to the agent workspace, at most 20 MiB. Images are sent as images; on Lark, audio (.opus/.ogg, or mp3/wav/m4a and similar, converted to Opus) is sent as a voice message, and .mp4/.mov as a video. No URLs, absolute paths, traversal, or symlinks escaping the workspace.' },
   file_key: { type: 'string', pattern: '^file_[A-Za-z0-9_-]{8,}$', description: 'Lark only: existing IM file key from trusted tool output, sent without uploading.' },
-  sticker: { type: 'string', pattern: '^v2_[A-Za-z0-9_-]{8,}$', description: 'Lark only: the file_key of an existing sticker, exactly as in a "[sticker file_key=...]" placeholder, sent as a sticker message. Stickers cannot be uploaded.' },
+  sticker: { type: 'string', pattern: LARK_STICKER_KEY.source, description: 'Lark only: the file_key of an existing sticker, exactly as in a "[sticker file_key=...]" placeholder, sent as a sticker message. Stickers cannot be uploaded.' },
   card: { type: 'object', description: 'Lark only: inline interactive card JSON (Card 1.0 elements or Card 2.0 body.elements), at most 30 KiB. Callback controls arrive as user input, never executed by the daemon. For a single-choice question prefer choices.' },
   card_images: { type: 'object', minProperties: 1, maxProperties: MAX_CARD_IMAGES,
     propertyNames: { pattern: IMAGE_ALIAS }, additionalProperties: { type: 'string', minLength: 1, maxLength: 4096 },
@@ -107,7 +108,7 @@ export function resolveContent(input, { workspace, tempDir, maxTextChars }) {
     return { type: 'file_key', payload: { type: 'file_key', key: value }, canonical: ['file_key', value], summary: '[file attachment]', cleanup: none };
   }
   if (kind === 'sticker') {
-    if (typeof value !== 'string' || !/^v2_[A-Za-z0-9_-]{8,}$/.test(value)) {
+    if (typeof value !== 'string' || !LARK_STICKER_KEY.test(value)) {
       throw new Error('sticker must be a sticker file_key (v2_...) from a [sticker file_key=...] placeholder');
     }
     return { type: 'sticker', payload: { type: 'sticker', key: value }, canonical: ['sticker', value], summary: '[sticker]', cleanup: none };

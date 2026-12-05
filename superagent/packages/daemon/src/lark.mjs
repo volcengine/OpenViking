@@ -43,7 +43,10 @@ const MAX_CHAT_PAGES = 10;
 // A downloaded sticker's image type from its magic bytes (lark-cli reports
 // only saved_path/size_bytes), or null.
 function sniffImageType(file) {
-  const head = fs.readFileSync(file).subarray(0, 12).toString('latin1');
+  const buf = Buffer.alloc(12);
+  const fd = fs.openSync(file, 'r');
+  try { fs.readSync(fd, buf, 0, 12, 0); } finally { fs.closeSync(fd); }
+  const head = buf.toString('latin1');
   if (head.startsWith('GIF8')) return 'image/gif';
   if (head.startsWith('\xff\xd8\xff')) return 'image/jpeg';
   if (head.startsWith('\x89PNG')) return 'image/png';
@@ -693,13 +696,14 @@ export class LarkClient {
     const directory = prepareLarkMediaDirectory(this.config.tempDir);
     const output = `lark-${createHash('sha256').update(`${messageId}:${key}`).digest('hex').slice(0, 24)}`;
     let saved;
+    let size;
     try {
       const data = await this.im([
         '+messages-resources-download', '--as', 'bot', '--message-id', messageId, '--file-key', key,
         '--type', kind, '--output', output, '--format', 'json',
       ], 'download message resource', { cwd: directory });
       saved = path.resolve(directory, typeof data?.saved_path === 'string' ? data.saved_path : output);
-      fs.statSync(saved);
+      ({ size } = fs.statSync(saved));
     } catch (error) {
       if (!sticker) throw error;
       this.logger.warn('lark_sticker_unreadable', { error: redactSensitive(String(error?.message ?? error)).slice(-500) });
@@ -712,7 +716,7 @@ export class LarkClient {
     return { media: [{
       path: saved, name, kind: sticker ? (mimeType.startsWith('image/') ? 'image' : 'file') : kind,
       mime_type: mimeType,
-      size: fs.statSync(saved).size,
+      size,
     }] };
   }
 
