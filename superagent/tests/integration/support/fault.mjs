@@ -27,6 +27,10 @@ import path from 'node:path';
 // Anthropic and an OpenAI-compatible endpoint at once. The message holds no
 // word the Core reads as recoverable ("rate limit", "too many requests",
 // "overloaded") and none it reads as final ("unauthorized", "forbidden").
+// Where a fault's configuration files go: /tmp where there is one (short
+// socket paths), else the host's temp folder (Windows).
+export const FAULT_DIR_PREFIX = path.join(fs.existsSync('/tmp') ? '/tmp' : os.tmpdir(), 'sa-it-fault-');
+
 export async function faultGateway({ status = 429, message = 'request rejected by the test gateway' } = {}) {
   const requests = [];
   const server = http.createServer(async (request, response) => {
@@ -168,7 +172,7 @@ export async function injectModelFault(runtime) {
   if (recipe.breaks.includes(other.id)) {
     return { blocked: `the only fallback runtime on this host is ${other.id}, whose own model route this recipe breaks too (${recipe.how})` };
   }
-  const root = fs.mkdtempSync(path.join(fs.existsSync('/tmp') ? '/tmp' : os.tmpdir(), 'sa-it-fault-'));
+  const root = fs.mkdtempSync(FAULT_DIR_PREFIX);
   const gateway = await faultGateway();
   const { env, model } = recipe.build(gateway, path.join(root, 'config'));
   return {

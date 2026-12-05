@@ -19,7 +19,7 @@ import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 import { FAKE_MCP, HOST_OV_CONFIG, CONTROL, IMPOSTOR, plantHostOv } from './host-ov.mjs';
-import { MODEL_FAULT, faultGateway, injectModelFault } from './fault.mjs';
+import { FAULT_DIR_PREFIX, MODEL_FAULT, faultGateway, injectModelFault } from './fault.mjs';
 import { CORE_OV_TOOLS, startOvStandin } from './ov-standin.mjs';
 import { sleep } from './instance.mjs';
 
@@ -147,9 +147,9 @@ check('every fault recipe points its runtime at the gateway, or says why it cann
       assert.equal(fault.overrides.fallbackRuntime, runtime.other.id, `${id}: the fallback is the host's other runtime`);
       assert.equal(fault.overrides.env.OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS, '0', `${id}: going back to the primary is off`);
       const named = Object.values(fault.overrides.coreEnv);
-      assert.ok(named.some((value) => String(value).includes(fault.gateway.url)) || named.some((value) => String(value).startsWith('/tmp/sa-it-fault-')),
+      assert.ok(named.some((value) => String(value).includes(fault.gateway.url)) || named.some((value) => String(value).startsWith(FAULT_DIR_PREFIX)),
         `${id}: the environment names the gateway or the directory it was written in: ${JSON.stringify(fault.overrides.coreEnv)}`);
-      for (const dir of named.filter((value) => String(value).startsWith('/tmp/sa-it-fault-'))) {
+      for (const dir of named.filter((value) => String(value).startsWith(FAULT_DIR_PREFIX))) {
         const written = fs.readdirSync(dir).filter((name) => !fs.lstatSync(path.join(dir, name)).isSymbolicLink());
         assert.ok(written.length, `${id}: a configuration file of the suite's was written`);
         assert.ok(written.some((name) => fs.readFileSync(path.join(dir, name), 'utf8').includes(fault.gateway.url)),
