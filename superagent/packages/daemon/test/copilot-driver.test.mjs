@@ -113,6 +113,16 @@ describe('Copilot driver: server, sessions and settings', () => {
     await assert.rejects(connect({ protocolVersion: 4 }, { isAuthenticated: false }), {
       kind: 'auth', code: 'COPILOT_NOT_LOGGED_IN',
     });
+    // A provider of the owner's own needs no GitHub sign-in, and the server
+    // still says it has none.
+    const saved = process.env.COPILOT_PROVIDER_BASE_URL;
+    process.env.COPILOT_PROVIDER_BASE_URL = 'http://127.0.0.1:1/v1';
+    try {
+      assert.deepEqual(await connect({ protocolVersion: 4 }, { isAuthenticated: false }), { version: 'protocol 4' });
+    } finally {
+      if (saved === undefined) delete process.env.COPILOT_PROVIDER_BASE_URL;
+      else process.env.COPILOT_PROVIDER_BASE_URL = saved;
+    }
   });
 
   it('opens an unattended session with the policy appended and the Core\'s tools, and reads what it runs', async () => {
@@ -305,6 +315,20 @@ describe('Copilot driver: the sends of a turn', () => {
     assert.deepEqual(names(seen), ['acknowledged']);
     t.mock.timers.tick(1);
     assert.equal(seen.at(-1)[1].error.message, 'rate limited');
+  });
+
+  it('a session error with the model request\'s status carries it as the turn\'s failure', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { driver, cli, seen, turn } = await openSession();
+    driver.prompt('hello', turn);
+    await cli.answer(sends(cli)[0], { messageId: 'msg-1' });
+    await cli.send(cli.event('session.error', {
+      errorType: 'rate_limit',
+      statusCode: 429,
+      message: 'Failed to get response from the AI model; retried 5 times Last error: 429 rejected',
+    }));
+    t.mock.timers.tick(3_000);
+    assert.deepEqual(seen.at(-1)[1].error.failure, { status: 429, code: 'RATE_LIMIT' });
   });
 
   it('abort settle: cancel resolves on the abort\'s answer, no steer meanwhile, the turn ends at the aborted idle or 3 s later', async (t) => {

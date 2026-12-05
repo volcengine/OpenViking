@@ -30,6 +30,8 @@ const TURN_UPDATE_KINDS = new Set([
  * @property {(initialized: object) => {version: string, steer: boolean}} checkAgent  reads the
  *   answer to `initialize`; throws when it is not this CLI. `steer: false`: this version does not
  *   do what `steer` above says
+ * @property {(initialized: object) => string|null} [authMethod]  the `authenticate` method to
+ *   call right after `initialize`, from the ones the CLI offers; null: the CLI signs itself in
  * @property {(session: {config: object, authorityToken: string, systemPrompt: string}) => object} sessionParams
  *   what session/new and session/load carry besides the workspace
  * @property {(result: object) => {model: string, models: object[]}} readModels  the model in
@@ -287,7 +289,10 @@ export function createAcpDriver(dialect, { config, logger, host, timeouts }) {
         clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
         clientInfo: { name: 'ov-superagent', version: '1' },
       }, timeouts.startTimeoutMs);
-      return dialect.checkAgent(initialized);
+      const agent = dialect.checkAgent(initialized);
+      const methodId = dialect.authMethod?.(initialized) ?? null;
+      if (methodId) await request('authenticate', { methodId }, timeouts.startTimeoutMs);
+      return agent;
     },
 
     async open(params) {

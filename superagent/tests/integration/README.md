@@ -60,7 +60,7 @@ node tests/integration/run.mjs --runtime pi --model openai-codex/gpt-6-luna --ef
 | `--report <file>` | the JSON report (default `tests/integration/reports/<runtime>.json`) |
 | `--keep` | keep the instance directory (`/tmp/sa-it-*`, printed at the start): `logs/core.out.ndjson`, `ctl/ledger.ndjson`, `data/` |
 | `--trace` | implies `--keep`; each Core writes every protocol frame to and from the CLI to `logs/runtime-trace.ndjson` (`OV_SUPERAGENT_RUNTIME_TRACE`; prompts included, for debugging; a product without the trace ignores it) |
-| `--list` | list the cases and check each catalogue against its cases |
+| `--list` | list the cases, count them and the core ones, and check each catalogue (and the core cases `CASES.md` names) against the cases |
 | `--selftest` | check the suite's own machinery, and the catalogues: no CLI, no model, no Core (`support/selftest.mjs`) |
 
 Run `--selftest` after any change to the suite, `--core` first of the real
@@ -81,7 +81,8 @@ The shared Core runs with the legacy scheduler and takes the cases in id
 order. Then come the cases that need a Core of their own, each on one that
 boots once: W1 with the workers scheduler, the rules cases P16 and P17 with
 the inbox scheduler, U4C on a Core whose harness reads a config home the case
-planted, and F1C on one whose model endpoint is a gateway that fails.
+planted, and F1C and the rules case P18 each on one whose model endpoint is a
+gateway that fails.
 
 On a healthy runtime the core cases take about 15 minutes (two of them boot
 a Core of their own), the whole runtime suite 25 to 35, and the rules suite
@@ -194,7 +195,7 @@ evidence say which.
 | `support/probe.mjs` | the probe Connector (External Connector, protocol 0.2), driven through files |
 | `support/ov-standin.mjs` | the local OpenViking stand-in |
 | `support/host-ov.mjs`, `support/fake-mcp.mjs` | U4C: where each runtime reads an MCP server from, and the servers the case plants there |
-| `support/fault.mjs` | F1C: the gateway that fails, and how to point each runtime's model requests at it |
+| `support/fault.mjs` | F1C and P18: the gateway that fails, and how to point each runtime's model requests at it |
 | `support/selftest.mjs` | what `--selftest` checks of all of the above |
 
 The suite imports two product modules, `runtime-catalog.mjs` and
@@ -219,8 +220,8 @@ declares the runtime, run `--runtime <id>`:
 - If the sign-in needs an environment variable the suite does not pass
   through, add it with `--pass-env NAME[,NAME]`.
 - Any Core-tool runtime of the catalog can be the switch target of S11C and
-  S13C, and the fallback of F1C (`--other <id>[:<model>]`). Without `--other`,
-  the first one whose CLI is on `PATH` is taken.
+  S13C, and the fallback of the rules case P18 (`--other <id>[:<model>]`).
+  Without `--other`, the first one whose CLI is on `PATH` is taken.
 - Two cases need to know something about the runtime that the catalog does not
   declare, and each has a table with one entry per runtime, kept in a file
   under `support/`: `HOST_OV_CONFIG` in `support/host-ov.mjs` for U4C and
@@ -236,9 +237,10 @@ declares the runtime, run `--runtime <id>`:
     a runtime that keeps its login elsewhere needs nothing else.
   - F1C points only that runtime's model requests at a local gateway
     (`support/fault.mjs` `MODEL_FAULT`): an environment variable, or a
-    configuration file the suite writes in a temporary config home. Name the
-    runtimes the recipe disturbs as well (`breaks`), because one of them
-    cannot be the fallback.
+    configuration file the suite writes in a temporary config home, and
+    judges only that the turn failed with the status reported. Name the
+    runtimes the recipe disturbs as well (`breaks`): the rules case P18 uses
+    the same recipe, and one of them cannot be its fallback.
 - U3 is `blocked:model` when no decline was recorded. If the harness, as the
   product launches it, gives the model no dialog to open at all, say so in
   `cases/unattended.mjs` `NO_DIALOG` with what was seen of the CLI: the case

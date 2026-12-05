@@ -246,6 +246,39 @@ describe('Antigravity dialect', () => {
     await assert.rejects(connect(agy('1.5.21'), {}), /this agy cannot append a system prompt; update Antigravity/);
   });
 
+  it('signs agy in with its Gemini API key method only when a key is in the environment and offered', async () => {
+    const appends = { _meta: { antigravity: { systemPrompt: { append: true } } } };
+    const methods = [{ id: 'oauth-personal' }, { id: 'gemini-api-key' }];
+    const connect = async (authMethods) => {
+      const { driver, cli } = attachDriver(agyDialect);
+      const connected = driver.connect();
+      await cli.answer(cli.calls('initialize')[0], {
+        protocolVersion: 1, agentInfo: { name: 'Antigravity ACP Server', version: '1.5.21' }, agentCapabilities: appends, authMethods,
+      });
+      const [auth] = cli.calls('authenticate');
+      if (auth) await cli.answer(auth, {});
+      await connected;
+      return cli.calls('authenticate').map((frame) => frame.params);
+    };
+    const saved = { GEMINI_API_KEY: process.env.GEMINI_API_KEY, GOOGLE_API_KEY: process.env.GOOGLE_API_KEY };
+    try {
+      delete process.env.GEMINI_API_KEY;
+      delete process.env.GOOGLE_API_KEY;
+      assert.deepEqual(await connect(methods), [], 'no key: agy signs itself in');
+      process.env.GEMINI_API_KEY = 'k';
+      assert.deepEqual(await connect(methods), [{ methodId: 'gemini-api-key' }]);
+      assert.deepEqual(await connect([{ id: 'oauth-personal' }]), [], 'a method agy does not offer is not asked for');
+      delete process.env.GEMINI_API_KEY;
+      process.env.GOOGLE_API_KEY = 'k';
+      assert.deepEqual(await connect(methods), [{ methodId: 'gemini-api-key' }]);
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
   it('carries the Core\'s MCP server and the appended policy in session/new and session/load', async () => {
     const { driver, cli } = attachDriver(agyDialect);
     const params = { model: '', effort: '', systemPrompt: 'POLICY', authorityToken: 'token' };
@@ -619,6 +652,19 @@ describe('ACP driver: what happens inside a turn', () => {
     await say(`Trying.\n${AGENT_TERMINATED}\n`);
     await cli.answer(cli.calls('session/prompt')[1], endTurn);
     assert.equal(seen.at(-1)[1].error.message, 'agy agent execution terminated due to error; see its acp-server log');
+
+    // A model request that failed after agy's own retries: the status is the turn's failure.
+    driver.prompt('third', turn);
+    await say('\n⚠ agent executor error: generating and executing: Error 429, Message: request rejected, Status: RESOURCE_EXHAUSTED, Details: []\n');
+    await cli.answer(cli.calls('session/prompt')[2], endTurn);
+    assert.deepEqual(seen.at(-1)[1].error.failure, { status: 429, code: 'RESOURCE_EXHAUSTED' });
+    assert.match(seen.at(-1)[1].error.message, /^agy model request failed: ⚠ agent executor error/);
+
+    // No HTTP status in it (agy says "Error 0" when the body is not Gemini's): no failure to read.
+    driver.prompt('fourth', turn);
+    await say('⚠ agent executor error: generating and executing: Error 0, Message: x, Status: , Details: []');
+    await cli.answer(cli.calls('session/prompt')[3], endTurn);
+    assert.deepEqual(seen.at(-1), ['ended', { error: null }]);
   });
 
   it('hands a frame over the bound to the engine as fatal', async () => {

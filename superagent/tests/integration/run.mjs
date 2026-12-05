@@ -50,7 +50,7 @@ const SUITES = { runtime: { dir: 'cases', catalog: 'CASES.md' }, rules: { dir: p
 // instance (its cases restart, kill and switch), and within it S12: a changed
 // soul starts a new session at the next restart or harness start, which S7C
 // and S10C would take for a lost one. F runs after it because its case needs
-// an instance of its own, as do U4C, W1 and the last two rules cases: each
+// an instance of its own, as do U4C, W1 and the last three rules cases: each
 // such Core boots once, in this order.
 const SCENARIOS = ['M', 'L', 'U', 'O', 'T', 'S', 'F', 'W'];
 const ID = { runtime: new RegExp(`^[${SCENARIOS.join('')}]\\d+C?$`), rules: /^P\d+$/ };
@@ -132,9 +132,26 @@ function catalogProblems(cases, selected = null) {
       }
     }
     if (!selected) for (const id of matrix.keys()) if (!mine.some((item) => item.id === id)) problems.push(`${catalog}: case ${id} has no implementation`);
+    // The runtime catalogue names the core cases in a sentence (section 1,
+    // "Core cases."), count in words included: it has to name exactly the
+    // cases whose id ends in C.
+    if (layer === 'runtime' && !selected) {
+      const sentence = section(1).split('\n').find((line) => line.startsWith('**Core cases.**')) ?? '';
+      const [, word = '', list = ''] = sentence.match(/ (\w+) are: ([^.]+)\./) ?? [];
+      const named = list.match(/\b[A-Z]\d+C\b/g) ?? [];
+      const core = mine.filter(isCore).map((item) => item.id);
+      if (JSON.stringify([...named].sort()) !== JSON.stringify([...core].sort())) {
+        problems.push(`${catalog}: the core cases named in section 1 are [${named.join(', ')}], the cases say [${core.join(', ')}]`);
+      }
+      if (NUMBER_WORDS.indexOf(word.toLowerCase()) !== core.length) {
+        problems.push(`${catalog}: section 1 counts "${word}" core cases, there are ${core.length}`);
+      }
+    }
   }
   return problems;
 }
+const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
+  'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
 
 function failOnCatalog(problems) {
   if (!problems.length) return;
@@ -220,7 +237,7 @@ const { getRuntimeDefinition, RUNTIME_IDS } = await import(daemonSrc('runtime-ca
 const WORKER_RUNTIMES = await import(daemonSrc('worker-executor.mjs')).then((module) => module.WORKER_RUNTIMES ?? [], () => []);
 const cases = await loadCases();
 // Everything the suite can check about itself without a CLI, a model or a
-// Core: the stand-in, the servers U4C plants, the outage F1C injects, and the
+// Core: the stand-in, the servers U4C plants, the outage F1C and P18 inject, and the
 // shape of every case (support/selftest.mjs).
 if (args.selftest) {
   const { selfTest } = await import('./support/selftest.mjs');
@@ -233,7 +250,10 @@ if (args.selftest) {
 if (args.list) {
   console.log(table([['CASE', 'LAYER', 'CORE', 'INSTANCE', 'TITLE', 'RULES'], ...cases.map((item) => [item.id, layerOf(item), isCore(item) ? 'core' : '', `${item.scheduler ?? 'legacy'}${item.instance ? ', its own' : ''}`, item.title, (item.rules ?? []).join(', ')])]));
   failOnCatalog(catalogProblems(cases));
-  console.log('\nThe catalogues and the cases agree.');
+  const core = cases.filter(isCore).map((item) => item.id);
+  const count = (layer) => cases.filter((item) => layerOf(item) === layer).length;
+  console.log(`\nruntime: ${count('runtime')} cases, ${core.length} core (${core.join(', ')}); rules: ${count('rules')} cases`);
+  console.log('The catalogues and the cases agree.');
   process.exit(0);
 }
 const definition = args.runtime ? getRuntimeDefinition(args.runtime) : null;
@@ -317,7 +337,7 @@ for (const group of groups) {
   let down = null;
   try {
     await bench.start();
-    // A case whose own instance has no working model route (F1C) says so:
+    // A case whose own instance has no working model route (F1C, P18) says so:
     // asking it for one word would call every one of its cases unavailable.
     if (group.own?.preflight !== false) down = await preflight(bench);
   } catch (error) {

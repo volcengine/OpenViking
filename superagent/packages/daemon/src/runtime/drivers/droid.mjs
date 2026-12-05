@@ -14,6 +14,7 @@ import {
   parseDroidModels,
 } from '../../droid-runtime.mjs';
 import { droidWorkspaceOpenVikingPieces, prepareDroidHome } from '../../ov-isolation.mjs';
+import { turnFailure } from '../../runtime-input.mjs';
 import { runtimeChildEnv } from '../child-env.mjs';
 import { JsonRpcPeer } from '../jsonrpc-peer.mjs';
 
@@ -62,9 +63,15 @@ function completionError({ reason, error, message }, lastError) {
     return normalizeError(new Error('droid model authentication failed: not logged in'));
   }
   const detail = String(explicit ?? message ?? lastError);
-  return normalizeError(new Error(
+  const ended = normalizeError(new Error(
     reason === 'error' && detail ? detail : `droid turn ended: ${reason}${detail ? `: ${detail}` : ''}`,
   ));
+  // A failed model request names the provider's HTTP status first
+  // (`model_rate_limited`, "429 …", 0.241.1): it is the turn's failure, so
+  // the Core classifies it by the status, not by Droid's wording.
+  const failure = reason === 'error' ? null : turnFailure({ status: /^\s*([1-5]\d\d)\b/.exec(detail)?.[1], code: reason });
+  if (failure && ended && typeof ended === 'object' && !ended.failure) ended.failure = failure;
+  return ended;
 }
 
 // What a session result says the session runs: only what it names.

@@ -8,11 +8,14 @@ import {
   COPILOT_NOT_LOGGED_IN,
   copilotEnv,
   copilotLoginProblem,
+  copilotProvider,
+  copilotProviderSession,
   copilotServerProblem,
   normalizeCopilotError,
   parseCopilotModels,
 } from '../../copilot-runtime.mjs';
 import { copilotWorkspaceOpenVikingPieces, prepareCopilotHome } from '../../ov-isolation.mjs';
+import { turnFailure } from '../../runtime-input.mjs';
 import { runtimeChildEnv } from '../child-env.mjs';
 import { JsonRpcPeer } from '../jsonrpc-peer.mjs';
 
@@ -105,6 +108,8 @@ export function createCopilotDriver({ config, logger, host, timeouts }) {
         personal_agent: { type: 'stdio', command: tools.command, args: tools.args, env: {}, tools: ['*'] },
       },
       envValueMode: 'direct',
+      // A provider of the owner's own, named in the environment.
+      ...copilotProviderSession(copilotProvider(process.env), model),
     };
   }
 
@@ -309,6 +314,9 @@ export function createCopilotDriver({ config, logger, host, timeouts }) {
     } else if (type === 'session.error') {
       const error = new Error(String(data.message || 'copilot session error'));
       error.errorType = data.errorType;
+      // The model request's own status (429 after Copilot's retries) is what
+      // the Core reads an outage from; the wording alone says nothing to it.
+      if (data.statusCode) error.failure = turnFailure({ status: data.statusCode, code: data.errorType });
       turn.error ??= normalizeError(error);
       settleSoon(turn);
     } else if (type === 'session.idle') {

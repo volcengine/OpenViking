@@ -1,20 +1,22 @@
-// Model failure (CASES.md section 4, F). The primary runtime's model requests
-// all fail and the fallback runtime's do not, so what is judged is the Core's
-// automatic retry: the input is answered once, on the fallback, and the person
-// who sent it is not told the turn failed.
+// Automatic fallback (rules/CASES.md section 4, P18). The primary runtime's
+// model requests all fail and the fallback runtime's do not, so what is judged
+// is the Core's automatic retry: the input is answered once, on the fallback,
+// and the person who sent it is not told the turn failed. The retry is the
+// Core's logic and runs once, on the reference runtime; whether each runtime
+// reports the 429 it needs is the runtime case F1C.
 //
 // The outage is injected, not waited for (`support/fault.mjs`): a local
 // gateway answers every model request of the runtime under test with an
 // ordinary 429. Going back to the primary after a while is not judged here.
 
-import { injectModelFault } from '../support/fault.mjs';
+import { injectModelFault } from '../../support/fault.mjs';
 
 // Prepared before this case's Core starts (run.mjs, a case's `instance`).
 let fault = null;
 
 export default [
   {
-    id: 'F1C',
+    id: 'P18',
     title: 'a model outage on the primary runtime is answered once by the fallback, with no failure notice to the sender',
     rules: ['fallback.auto'],
     timeoutMs: 480_000,
@@ -22,12 +24,12 @@ export default [
     // first would call the runtime unavailable and block the case.
     preflight: false,
     async instance(runtime) {
-      fault = await injectModelFault(runtime);
+      fault = await injectModelFault(runtime, { fallback: true });
       return fault;
     },
     async run(t) {
-      const token = t.token('F1C-OK');
-      const message = t.owner.direct(`[F1C] Reply with exactly: ${token}`);
+      const token = t.token('P18-OK');
+      const message = t.owner.direct(`[P18] Reply with exactly: ${token}`);
       const seq = await t.seq(message);
       const answer = await t.answer({ contains: token }, 300_000).catch(() => null);
       await t.idle();

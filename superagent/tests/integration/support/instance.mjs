@@ -169,7 +169,7 @@ export async function createInstance({
       model: `${runtime}:${model}`,
       scheduler,
       // Automatic fallback goes to the runtime under test itself, i.e. it is
-      // off, unless a case asked for a real one (F1C).
+      // off, unless a case asked for a real one (P18).
       fallbackRuntime,
     }],
   };

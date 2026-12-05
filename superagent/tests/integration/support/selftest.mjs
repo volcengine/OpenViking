@@ -5,7 +5,7 @@
 //
 // Checked: the OpenViking stand-in's retrieval (O1C, O2C, U4C rest on it),
 // the stand-in MCP server and the planting of a host OpenViking server (U4C),
-// the fault gateway and the per-runtime recipes (F1C) together with the
+// the fault gateway and the per-runtime recipes (F1C, P18) together with the
 // product's own reading of the error it produces, and the shape of every case.
 //
 // What it cannot check is everything the cases are for: that a real runtime
@@ -116,7 +116,7 @@ check('planting writes one file per runtime and nothing of the operator\'s', asy
   assert.match(plantHostOv('nosuchruntime', { impostorCode: 'x' }).blocked, /no planting recipe/);
 });
 
-// --- F1C: the outage --------------------------------------------------------
+// --- F1C and P18: the outage --------------------------------------------------------
 
 check('the fault gateway fails every request with a 429 that only its status marks as an outage', async (productDir) => {
   const gateway = await faultGateway();
@@ -130,7 +130,7 @@ check('the fault gateway fails every request with a 429 that only its status mar
     const { classifyRuntimeFailure } = await import(pathToFileURL(path.join(productDir, 'packages', 'daemon', 'src', 'notices.mjs')).href);
     const said = `API Error: Request rejected (429) · ${body.error.message} ${JSON.stringify(body)}`;
     assert.equal(classifyRuntimeFailure(said).recoverable, false,
-      `a CLI quoting this body says nothing the Core reads as an outage, so F1C passes on the reported status only: ${said}`);
+      `a CLI quoting this body says nothing the Core reads as an outage, so F1C and P18 pass on the reported status only: ${said}`);
     assert.equal(classifyRuntimeFailure(said).blocked, false, 'and nothing it reads as final either');
   } finally {
     await gateway.close();
@@ -140,8 +140,18 @@ check('the fault gateway fails every request with a 429 that only its status mar
 check('every fault recipe points its runtime at the gateway, or says why it cannot', async () => {
   for (const [id, recipe] of Object.entries(MODEL_FAULT)) {
     const runtime = { id, other: { id: id === 'claude' ? 'codex' : 'claude' } };
-    const fault = await injectModelFault(runtime);
-    if (recipe.blocked) { assert.equal(fault.blocked, recipe.blocked, `${id} says why it cannot be broken`); continue; }
+    // Without a fallback (F1C) automatic fallback stays off: the instance's
+    // own setting, the runtime under test itself.
+    const alone = await injectModelFault(runtime);
+    if (recipe.blocked) { assert.equal(alone.blocked, recipe.blocked, `${id} says why it cannot be broken`); continue; }
+    try {
+      assert.ok(!alone.blocked, `${id}: ${alone.blocked}`);
+      assert.equal(alone.fallback, null, `${id}: F1C names no fallback`);
+      assert.ok(!('fallbackRuntime' in alone.overrides) && !('env' in alone.overrides), `${id}: F1C leaves automatic fallback off`);
+    } finally {
+      await alone.dispose?.();
+    }
+    const fault = await injectModelFault(runtime, { fallback: true });
     try {
       assert.ok(!fault.blocked, `${id}: ${fault.blocked}`);
       assert.equal(fault.overrides.fallbackRuntime, runtime.other.id, `${id}: the fallback is the host's other runtime`);
@@ -150,7 +160,9 @@ check('every fault recipe points its runtime at the gateway, or says why it cann
       assert.ok(named.some((value) => String(value).includes(fault.gateway.url)) || named.some((value) => String(value).startsWith(FAULT_DIR_PREFIX)),
         `${id}: the environment names the gateway or the directory it was written in: ${JSON.stringify(fault.overrides.coreEnv)}`);
       for (const dir of named.filter((value) => String(value).startsWith(FAULT_DIR_PREFIX))) {
-        const written = fs.readdirSync(dir).filter((name) => !fs.lstatSync(path.join(dir, name)).isSymbolicLink());
+        // The suite's own files, at any depth (Droid's sits in .factory/).
+        const written = fs.readdirSync(dir, { recursive: true })
+          .filter((name) => fs.lstatSync(path.join(dir, name)).isFile());
         assert.ok(written.length, `${id}: a configuration file of the suite's was written`);
         assert.ok(written.some((name) => fs.readFileSync(path.join(dir, name), 'utf8').includes(fault.gateway.url)),
           `${id}: one of them names the gateway: ${written.join(', ')}`);
@@ -159,8 +171,11 @@ check('every fault recipe points its runtime at the gateway, or says why it cann
       await fault.dispose?.();
     }
   }
-  assert.match((await injectModelFault({ id: 'claude', other: null })).blocked, /no second startable/);
-  assert.match((await injectModelFault({ id: 'pi', other: { id: 'pi' } })).blocked, /breaks/, 'a fallback the recipe would break too is refused');
+  assert.match((await injectModelFault({ id: 'claude', other: null }, { fallback: true })).blocked, /no second startable/);
+  assert.match((await injectModelFault({ id: 'pi', other: { id: 'pi' } }, { fallback: true })).blocked, /breaks/, 'a fallback the recipe would break too is refused');
+  const lone = await injectModelFault({ id: 'pi', other: null });
+  assert.ok(!lone.blocked, 'F1C needs no second runtime');
+  await lone.dispose();
   assert.match((await injectModelFault({ id: 'nosuchruntime', other: { id: 'pi' } })).blocked, /no recipe/);
 });
 
