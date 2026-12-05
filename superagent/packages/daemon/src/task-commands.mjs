@@ -14,7 +14,7 @@
 // be refused, the text goes. Direct-chat cards can refresh in place.
 
 import { formatBytes } from './task-dirs.mjs';
-import { TONE, cardText, commandCard, commandSummary, entry, factLines, factStrip, heading, markdown, note } from './command-cards.mjs';
+import { TONE, cardText, commandCard, commandSummary, factLines, factStrip, heading, markdown, note } from './command-cards.mjs';
 import { isWorkerRuntime } from './worker-settings.mjs';
 
 const TASK_ID = /^t[0-9]{1,6}$/;
@@ -235,17 +235,23 @@ function plain(content, style = {}) {
   return { tag: 'plain_text', content: cardText(content), ...style };
 }
 
-// One group of tasks, an entry each: its id, status and title, then when it
-// ran, who asked and where in small print. A task at work has no result yet.
-function entries(tasks, now, { result }) {
+// One group of tasks as a table without a header row, a task a line: its id,
+// its status, then the title over when it ran, who asked and where in small
+// print, and how long it took at the end. A task at work has no result yet.
+function taskRows(tasks, now, { result }) {
+  const cell = (width, content, extra = {}) => ({ tag: 'column', width, ...extra, elements: [{ tag: 'markdown', content }] });
   return tasks.slice(0, LIVE_SHOWN).map((task) => {
+    const [label, color] = TAG[task.status] ?? [task.status, 'wathet'];
     const more = extras(task);
-    return entry({
-      key: task.id, tag: TAG[task.status] ?? [task.status, 'wathet'],
-      title: `${oneLine(task.title, 120)}${more.length ? `（${more.join(' · ')}）` : ''}`,
-      detail: [duration(task, now), ranBetween(task), task.requester_name ?? '未知', where(task),
-        ...(result ? [delivered(task, CELL_DELIVERY)] : [])].filter(Boolean).join(' · '),
-    });
+    const title = cardText(`${oneLine(task.title, 120)}${more.length ? `（${more.join(' · ')}）` : ''}`).replace(/</g, '＜').replace(/>/g, '＞');
+    const detail = cardText([ranBetween(task), task.requester_name ?? '未知', where(task),
+      ...(result ? [delivered(task, CELL_DELIVERY)] : [])].filter(Boolean).join(' · ')).replace(/</g, '＜').replace(/>/g, '＞');
+    return { tag: 'column_set', flex_mode: 'none', horizontal_spacing: '8px', columns: [
+      cell('32px', `**${task.id}**`),
+      cell('64px', `<text_tag color='${color}'>${label}</text_tag>`),
+      cell('weighted', `${title}\n<font color='grey'>${detail}</font>`, { weight: 1 }),
+      cell('auto', `<font color='grey'>${duration(task, now)}</font>`),
+    ] };
   });
 }
 
@@ -255,7 +261,7 @@ function overviewCard(view, now, { publicView = false } = {}) {
   const elements = [factStrip(parts.counts.map(([label, n]) => [label, String(n)]))];
   for (const [title, tasks] of parts.sections) {
     if (tasks.length === 0) continue;
-    elements.push(heading(title), ...entries(tasks, now, { result: title !== '进行中' }));
+    elements.push(heading(title), ...taskRows(tasks, now, { result: title !== '进行中' }));
     if (tasks.length > LIVE_SHOWN) elements.push({ tag: 'div', text: plain(`…另有 ${tasks.length - LIVE_SHOWN} 个`, grey) });
   }
   if (parts.dormant.length) {
@@ -281,7 +287,7 @@ function overviewCard(view, now, { publicView = false } = {}) {
 
 // ---- one task as a card ------------------------------------------------------
 
-const HEADER = { waiting: TONE.attention, done: TONE.done, blocked: TONE.failed, failed: TONE.failed };
+const HEADER = { waiting: TONE.attention, done: TONE.done, blocked: TONE.failed, failed: TONE.failed, stopped: TONE.stopped };
 const REPORT_TAG = { done: ['完成', 'green'], needs_user: ['提问', 'orange'], blocked: ['受阻', 'red'], dropped: ['无需处理', 'neutral'], failed: ['失败', 'carmine'] };
 const INPUT_TAG = { 追加: 'blue', 已退回: 'neutral', 背景: 'wathet', 备注: 'green' };
 
@@ -523,7 +529,7 @@ export function executeTasksCommand(command, { event, connectors, tasks, now = D
     tasks.stop(taskId, `owner /tasks stop${reason ? `: ${reason}` : ''}`);
     return { ok: true, text: `已停止 ${taskId}「${oneLine(task.title, 40)}」。请求人不会自动收到通知；它的 worker 还没读到的追加已交回 router 处理。`,
       card: commandSummary(`已停止 ${taskId}`, [], {
-        template: TONE.done, detail: cardText(oneLine(task.title, 80)), footer: '请求人不会自动收到通知。未读的追加消息已交回 Router。',
+        template: TONE.stopped, detail: cardText(oneLine(task.title, 80)), footer: '请求人不会自动收到通知。未读的追加消息已交回 Router。',
       }) };
   }
   return { ok: false, text: USAGE };

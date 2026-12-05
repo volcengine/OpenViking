@@ -39,12 +39,19 @@ function selects(card) {
   return found;
 }
 
-// What runs now, from the grey strip that opens the card: per role, the
-// runtime in bold and the model (and effort) on the line under it.
+// What runs now, per role: the runtime and the model (and effort). The form
+// says it in one line of small print, an answered card on a grey strip.
 function nowFacts(card) {
   const strip = card.body.elements.find((element) => element.tag === 'column_set' && element.background_style === 'grey');
-  return Object.fromEntries(strip.columns.map((column) => {
-    const [, who, runtime, detail] = /^<font color='grey'>(.*)<\/font>\n\*\*(.*)\*\*\n(.*)$/.exec(column.elements[0].content);
+  if (strip) {
+    return Object.fromEntries(strip.columns.map((column) => {
+      const [, who, runtime, detail] = /^<font color='grey'>(.*)<\/font>\n\*\*(.*)\*\*\n(.*)$/.exec(column.elements[0].content);
+      return [who, { runtime, detail }];
+    }));
+  }
+  const line = card.body.elements.find((element) => element.tag === 'div' && element.text.content.startsWith('当前　')).text.content;
+  return Object.fromEntries(line.split('　').slice(1).map((part) => {
+    const [, who, runtime, detail] = /^(\S+) (.*?) · (.*)$/.exec(part);
     return [who, { runtime, detail }];
   }));
 }

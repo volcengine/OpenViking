@@ -95,18 +95,20 @@ describe('/tasks', () => {
     await settle();
     tasks.create({ rows: [row()], title: '还在跑的任务', runtime: 'pi' });
     at += 25 * 60_000;
-    // One markdown entry per task under its section heading: the id, status tag
-    // and title on the first line, then length, span, requester, place and (once
-    // ended) what became of the result in grey.
+    // One row per task under its section heading, a table without a header:
+    // the id, the status tag, the title over span, requester, place and (once
+    // ended) what became of the result in grey, then the length.
+    const cells = (element) => element.columns.map((column) => column.elements[0].content);
     const entryOf = (id) => {
       const { elements } = run('').card.body;
-      const index = elements.findIndex((element) => element.tag === 'markdown' && element.content.startsWith(`**${id}** `));
+      const index = elements.findIndex((element) => element.tag === 'column_set' && cells(element)[0] === `**${id}**`);
       assert.notEqual(index, -1, `${id} is listed`);
       const section = elements.slice(0, index).findLast((element) => /^\*\*[^*]+\*\*$/.test(element.content ?? '')).content.slice(2, -2);
-      const [head, detail] = elements[index].content.split('\n');
-      const [, small] = /^<font color='grey'>(.*)<\/font>$/.exec(detail);
-      const [elapsed, span, ...rest] = small.split(' · ');
-      return { section, head, elapsed, span, rest };
+      const [key, tag, body, length] = cells(elements[index]);
+      const [title, detail] = body.split('\n');
+      const grey = (text) => /^<font color='grey'>(.*)<\/font>$/.exec(text)[1];
+      const [span, ...rest] = grey(detail).split(' · ');
+      return { section, head: `${key} ${tag} ${title}`, elapsed: grey(length), span, rest };
     };
     assert.equal(run('').card.body.elements.some((element) => element.tag === 'table'), false);
     const live = entryOf('t3');
@@ -225,7 +227,7 @@ describe('/tasks', () => {
     const stopped = run('stop t1 跑太久了');
     assert.equal(stopped.ok, true);
     assert.match(stopped.text, /^已停止 t1「长任务」。请求人不会自动收到通知/);
-    assert.deepEqual(stopped.card.header, { template: 'green', title: { tag: 'plain_text', content: '已停止 t1' } });
+    assert.deepEqual(stopped.card.header, { template: 'grey', title: { tag: 'plain_text', content: '已停止 t1' } });
     assert.deepEqual(stopped.card.body.elements.map((element) => element.text.content),
       ['长任务', '请求人不会自动收到通知。未读的追加消息已交回 Router。']);
     assert.equal(tasks.get('t1').status, 'stopped');
@@ -251,8 +253,9 @@ describe('/tasks', () => {
 
     const overview = run('').card;
     assert.deepEqual(button(overview).behaviors, [{ type: 'callback', value: { superagent_command: '/tasks', arg: '', refresh: true } }]);
-    // The grey strip of counts is a column_set too; the controls are the one without a background.
-    const [counts, row1] = elements(overview).filter((element) => element.tag === 'column_set');
+    // The grey strip of counts and the task rows are column_sets too; the controls are the last one.
+    const sets = elements(overview).filter((element) => element.tag === 'column_set');
+    const [counts, row1] = [sets[0], sets.at(-1)];
     assert.equal(counts.background_style, 'grey');
     assert.deepEqual(counts.columns.map((column) => column.elements[0].content),
       ["<font color='grey'>运行中</font>\n**1**", "<font color='grey'>排队</font>\n**0**", "<font color='grey'>等待回复</font>\n**0**"]);
@@ -309,7 +312,8 @@ describe('/tasks in a group', () => {
     assert.equal(listed.card.schema, '2.0');
     assert.deepEqual(listed.card.header, { template: 'indigo', title: { tag: 'plain_text', content: '本群的后台任务' } });
     assert.match(listed.card.body.elements.at(-1).text.content, /共 1 个 · worker 槽位/);
-    assert.ok(listed.card.body.elements.some((element) => element.tag === 'markdown' && /^\*\*t1\*\* <text_tag color='\w+'>[^<]+<\/text_tag> 本群的任务\n/.test(element.content)));
+    assert.ok(listed.card.body.elements.some((element) => element.tag === 'column_set'
+      && element.columns[0].elements[0].content === '**t1**' && /^本群的任务\n/.test(element.columns[2].elements[0].content)));
     assert.doesNotMatch(JSON.stringify(listed.card), /callback|select_static|别的群的任务|私聊的任务/);
     // The owner still sees every chat's tasks.
     assert.match(run('').text, /别的群的任务/);

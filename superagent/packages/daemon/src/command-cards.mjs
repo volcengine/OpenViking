@@ -7,8 +7,8 @@ export function plain(content, style = {}) {
 
 // Header colours, by what the card says. Every command card shares these, so
 // a colour means the same thing on each: nothing changed (a view, a no-op),
-// done, needs a look, or broken.
-export const TONE = { neutral: 'indigo', done: 'green', attention: 'orange', failed: 'red' };
+// done, needs a look, broken, or called off (a stop, a cancel).
+export const TONE = { neutral: 'indigo', done: 'green', attention: 'orange', failed: 'red', stopped: 'grey' };
 
 // The header icon every command card carries (card-icons.mjs).
 export const COMMAND_CARD_ICON = 'ov-logo';
@@ -48,13 +48,6 @@ export function factStrip(facts) {
 // Facts that are long or many, one per line: a grey label, then the value.
 export function factLines(facts) {
   return { tag: 'markdown', content: facts.map(([label, value]) => `${grey(md(label))}　${md(value ?? '—')}`).join('\n') };
-}
-
-// A list entry: a bold key, an optional coloured tag, a title, and a grey line
-// of detail under it. What a table row becomes where a table would not fit.
-export function entry({ key, tag = null, title = '', detail = '' }) {
-  const head = [`**${md(key)}**`, ...(tag ? [`<text_tag color='${tag[1]}'>${md(tag[0])}</text_tag>`] : []), md(title)].filter(Boolean).join(' ');
-  return { tag: 'markdown', content: detail ? `${head}\n${grey(md(detail))}` : head };
 }
 
 // The strip picks itself for a handful of short values; anything else is lines.
