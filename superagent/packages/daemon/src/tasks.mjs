@@ -959,11 +959,13 @@ export class TaskManager {
     const task = this.get(taskId);
     if (!task) throw new Error(`no task ${taskId}`);
     if (ENDED.has(task.status)) return task;
+    this.transaction(() => this.setStatus(taskId, 'stopped'));
     this.pending = this.pending.filter((id) => id !== taskId);
     const slot = this.running.get(taskId);
-    slot?.handle?.stop?.();
-    this.db.prepare("UPDATE tasks SET status = 'stopped', ended_at_ms = ?, updated_at_ms = ? WHERE id = ?").run(this.now(), this.now(), taskId);
-    this.endRound(task, 'stopped');
+    if (slot) {
+      this.tokens.delete(slot.token);
+      slot.handle?.stop?.({ cancelTask: true });
+    }
     this.recordActivity('task.ended', { summary: `${taskId} stopped${reason ? `: ${reason}` : ''}`, metadata: { task: taskId, status: 'stopped' } });
     this.handBackUnseen(taskId, 'the task was stopped before its worker saw them');
     return this.get(taskId);
@@ -1326,7 +1328,7 @@ export class TaskManager {
       this.claimInputs(this.get(task.id), inputs);
     });
     this.tokens.set(token, task.id);
-    const slot = { handle: null, reserved, startedAt: this.now() };
+    const slot = { handle: null, reserved, startedAt: this.now(), token };
     this.running.set(task.id, slot);
     this.recordActivity('task.turn_started', { summary: `${task.id} ${task.title}`, metadata: { task: task.id, turn: task.turns + 1, inputs: inputs.length } });
     let result;
