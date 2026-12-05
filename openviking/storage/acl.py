@@ -60,6 +60,7 @@ _MASK_LEVEL = {mask: level for level, mask in _LEVEL_MASK.items()}
 EMPTY_ACL_GRANT = "none"
 ACL_GRANT_FIELDS = ("acl_direct_grants", "acl_inherited_grants")
 ACL_MODE_FIELD = "acl_mode"
+DIRECTORY_ACL_LOCK_TIMEOUT_SECS = 10.0
 ACL_CONTEXT_FIELDS = frozenset((ACL_MODE_FIELD, *ACL_GRANT_FIELDS))
 _ACL_OUTPUT_FIELDS = ["uri", *sorted(ACL_CONTEXT_FIELDS)]
 
@@ -126,6 +127,8 @@ class DirectAcl:
             raise RuntimeError(f"Invalid ACL grants for {prefix}: expected a list")
         if len(raw_grants) == 1 and raw_grants[0] == EMPTY_ACL_GRANT:
             return cls()
+        # 离线索引可能将空列表还原为空字符串元素；仅忽略精确空串。
+        raw_grants = [grant for grant in raw_grants if grant != ""]
         return cls.from_entries(_decode_grant(grant) for grant in raw_grants)
 
 

@@ -26,7 +26,7 @@ test('command echoes keep URI anchors while the input mirror stays plain text', 
   assert.match(mirror, />viking:\/\/resources\/b\.md<\/span>/);
   assert.match(
     html,
-    /<textarea[^>]*>ov cp "viking:\/\/resources\/a.md" viking:\/\/resources\/b.md<\/textarea>/,
+    /<textarea(?:[^>"']|"[^"]*"|'[^']*')*>ov cp "viking:\/\/resources\/a.md" viking:\/\/resources\/b.md<\/textarea>/,
   );
   assert.doesNotMatch(
     html,
@@ -50,7 +50,7 @@ test('literal URI links preserve punctuation and native targets while ignoring n
   assert.match(html, /error: denied; javascript:alert/);
   assert.match(
     html,
-    /<textarea[^>]*>VIKING:\/\/resources\/a\.md, error: denied; javascript:alert\(1\)<\/textarea>/,
+    /<textarea(?:[^>"']|"[^"]*"|'[^']*')*>VIKING:\/\/resources\/a\.md, error: denied; javascript:alert\(1\)<\/textarea>/,
   );
 });
 

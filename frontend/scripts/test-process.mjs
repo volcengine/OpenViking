@@ -75,3 +75,32 @@ export function startTests(
   });
   return { child, completed };
 }
+
+function frontendTestArguments(targets) {
+  return [
+    '--import',
+    './packages/react/test/helpers/query-timers.mjs',
+    '--import',
+    './packages/react/test/helpers/arco-node.mjs',
+    '--import',
+    './packages/react/test/helpers/test-language.mjs',
+    ...(targets.length
+      ? targets
+      : [
+          'scripts/package.test.mjs',
+          'scripts/test-process.test.mjs',
+          'scripts/react-release*.test.mjs',
+          'scripts/release-notes*.test.mjs',
+          'packages/react/test/*.test.mjs',
+        ]),
+  ];
+}
+
+export function runFrontendTests(cwd, output, targets) {
+  return startTests(frontendTestArguments(targets), {
+    cwd,
+    env: { ...process.env, NODE_ENV: 'test', OV_UI_TEST_HOOKS: output },
+    // Full-suite runs need room for slower hosted runners; keep the watchdog.
+    timeout: 600_000,
+  }).completed;
+}

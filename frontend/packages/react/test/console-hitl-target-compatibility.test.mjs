@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ok, recordingFetch } from './helpers/module-dom.mjs';
 import {
+  initHitlI18n,
   card,
   click,
   input,
   mountHitl,
+  openManualTarget,
   submit,
 } from './helpers/console-hitl.mjs';
 
@@ -61,28 +63,24 @@ test('an explicit host target serializer owns the wire value', async () => {
 });
 
 test('built-in targets reject Skill children and accept supported skills namespaces', async () => {
+  await initHitlI18n('en');
   for (const namespace of [
     'viking://agent/skills',
     'viking://user/alice/skills',
     'viking://~/skills',
   ]) {
-    const fetch = recordingFetch(({ uri }) => ok({ uri, isDir: true }));
     const view = await mountHitl(
       [
         card('compile_target', 'Target', {
           suggested_value: namespace + '/example',
         }),
       ],
-      { fetch, locale: 'en-US' },
+      { locale: 'en-US' },
     );
     try {
       await view.start();
       assert.equal(view.props.interaction.request.initialValue, undefined);
-      await click(
-        view.container.querySelector(
-          '.ov-viking-bot__interaction-custom-choice input',
-        ),
-      );
+      await openManualTarget(view);
       await input(
         view.container.querySelector('input[name=custom-answer]'),
         namespace + '/example',
@@ -93,14 +91,12 @@ test('built-in targets reject Skill children and accept supported skills namespa
         /Choose the skills namespace root/,
       );
       assert.equal(view.requests.length, 1);
-      assert.equal(fetch.calls.length, 0);
 
       await input(
         view.container.querySelector('input[name=custom-answer]'),
         ' ' + namespace + '/ ',
       );
       await submit(view);
-      assert.equal(fetch.calls[0].uri, namespace);
       assert.equal(
         JSON.parse(view.requests[1].text).answers[0].value,
         namespace,
@@ -129,8 +125,10 @@ test('built-in targets reject a canonical Skill child returned for a selected al
   try {
     await view.start();
     await submit(view);
+    // A single destination card goes straight to confirmation, so a failed check
+    // surfaces as a notification rather than an inline form error.
     assert.match(
-      view.container.textContent,
+      document.querySelector('.arco-notification-error').textContent,
       /Choose the skills namespace root/,
     );
     assert.equal(view.requests.length, 1);

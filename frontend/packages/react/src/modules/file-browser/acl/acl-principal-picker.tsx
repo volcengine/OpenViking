@@ -1,5 +1,7 @@
-import { Button } from '../../../shared/primitives/button/button.js';
-import { Empty } from '../../../shared/primitives/empty/empty.js';
+import { Button } from '@arco-design/web-react';
+
+import { IllustratedEmpty } from '../../../shared/empty-state/illustrated-empty.js';
+
 import type { FileBrowserAclLevel } from '../acl-types.js';
 import { AclCandidate } from './acl-candidate.js';
 import type { AclText } from './acl-labels.js';
@@ -32,8 +34,8 @@ export function AclPrincipalPicker({
   hasKeyword: boolean;
   canAdd: boolean;
   text: AclText;
-  onTypeChange: (type: PrincipalType) => void;
-  onLevelChange: (principal: string, level?: FileBrowserAclLevel) => void;
+  onTypeChange: (_type: PrincipalType) => void;
+  onLevelChange: (_principal: string, _level?: FileBrowserAclLevel) => void;
   onCancel: () => void;
   onAdd: () => void;
 }) {
@@ -58,11 +60,33 @@ export function AclPrincipalPicker({
             onChange={(level) => onLevelChange(principal, level)}
           />
         ))}
+        {directory.loading && !candidates.length ? (
+          <div role="status" aria-label={text.loading}>
+            {[0, 1, 2].map((row) => (
+              <div
+                key={row}
+                className="ov-file-browser-acl__placeholder"
+                aria-hidden="true"
+              >
+                <span />
+                <span />
+                <span />
+                <span />
+              </div>
+            ))}
+          </div>
+        ) : null}
         {!directory.loading && !candidates.length && !directory.error ? (
-          <Empty
+          <IllustratedEmpty
             size="compact"
             illustration={hasKeyword ? 'search' : 'people'}
-            title={hasKeyword ? text.noMatches : text.empty}
+            title={
+              hasKeyword
+                ? text.noMatches
+                : type === 'group'
+                  ? text.emptyGroups
+                  : text.empty
+            }
           />
         ) : null}
       </div>
@@ -80,9 +104,6 @@ export function AclPrincipalPicker({
           </Button>
         </div>
       ) : null}
-      {directory.loading ? (
-        <p className="ov-file-browser-acl__hint">{text.loading}</p>
-      ) : null}
       {directory.hasMore ? (
         <Button
           size="small"
@@ -90,7 +111,7 @@ export function AclPrincipalPicker({
           htmlType="button"
           className="ov-file-browser-acl__more"
           long
-          disabled={directory.loading}
+          loading={directory.loading}
           onClick={directory.more}
         >
           {text.loadMore}

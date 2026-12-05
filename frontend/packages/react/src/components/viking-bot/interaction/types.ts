@@ -31,6 +31,8 @@ export interface VikingBotInteractionOption {
   description?: ReactNode;
   /** 选项后附加的等宽片段，例如命令。Monospace snippet after the label. */
   code?: string;
+  /** 选项行尾的操作，例如打开详情；不随点击整行触发的选中。An action at the end of the row, such as opening details; it does not select the option. */
+  action?: ReactNode;
 }
 
 /** 定时值。A schedule value. */
@@ -93,6 +95,8 @@ export type VikingBotInteractionSingleRequest =
       question?: ReactNode;
       /** 选项。Options. */
       options: readonly VikingBotInteractionOption[];
+      /** Initially selected option value, if present among the options. */
+      initialValue?: string;
       /** 自定义答案；提供目录数据时打开选择弹窗，否则使用内联输入。
        * Custom answer; directory data enables a picker, otherwise uses inline input. */
       allowCustomInput?:
@@ -246,7 +250,7 @@ export interface VikingBotInteractionLabels extends VikingBotInteractionDirector
 export interface VikingBotInteractionProps {
   /** 当前问题。The current question. */
   request: VikingBotInteractionRequest;
-  /** 可选文案语言；继承上层，最终默认英文。Optional locale; inherits or defaults to en-US. */
+  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
   /**
    * 问题的稳定身份；变化时重置表单状态。省略时按 `request.kind` 与序号判定。
@@ -272,6 +276,8 @@ export interface VikingBotInteractionProps {
   onSubmit?: (answer: VikingBotInteractionAnswer) => void | Promise<void>;
   /** 放弃本次交互。Abandons this interaction. */
   onCancel?: () => void;
+  /** 返回上一张卡片；省略时隐藏「上一步」按钮。Returns to the previous card; omitted hides the button. */
+  onPrevious?: () => void;
   /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
   slots?: { errorFallback?: ErrorFallback };
   /** 可替换文案，未提供的项使用当前 locale 的内置文案。Replaceable copy; omitted fields follow locale. */

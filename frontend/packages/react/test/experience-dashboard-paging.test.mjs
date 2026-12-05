@@ -1,8 +1,9 @@
+import { initI18n } from '@openviking/react/i18n';
+import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
-import { mount } from './helpers/module-dom.mjs';
 
 test('load-more is disabled without onPageChange and tolerates a bare percent in the URI', async () => {
   const view = await mount(
@@ -47,6 +48,7 @@ test('load-more is disabled without onPageChange and tolerates a bare percent in
 });
 
 test('pagination names follow the interface language', async () => {
+  await initI18n('zh');
   const view = await mount(
     h(ExperienceDashboard, {
       uri: 'paged-zh',

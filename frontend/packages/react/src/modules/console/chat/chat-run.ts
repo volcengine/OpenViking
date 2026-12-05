@@ -1,8 +1,14 @@
-import type { ReplyObservation } from './reply-monitoring.js';
+import { trackDelivery } from './chat-delivery.js';
 import {
-  startOperation,
-  errorKind,
-} from '../../../shared/analytics/reporter.js';
+  firstReplyEvent,
+  reportReplyCompletion,
+} from './chat-reply-reporting.js';
+import {
+  reportReplyFailure,
+  type ReplyObservation,
+} from './reply-monitoring.js';
+import { appendReplyError } from './reply-error-message.js';
+import { startOperation } from '../../../shared/analytics/reporter.js';
 import type {
   VikingBotDraft,
   VikingBotMessage,
@@ -44,35 +50,37 @@ export async function runChat({
   save: (sessionId: string, messages: VikingBotMessage[]) => void;
 }) {
   const operation = analytics?.current && startOperation();
-  if (operation)
+  if (operation) {
     analytics?.current?.emit('viking_bot_message_submit', () => ({
       operation_id: operation.operation_id,
     }));
+  }
   const timeline = createChatTimeline(state.messages, draft, current, update);
   attach(timeline.append);
   update({
     status: 'streaming',
     responseComplete: false,
+    restoredResponseComplete: undefined,
     error: undefined,
     persistenceError: undefined,
     isSubmitting: false,
   });
   timeline.publish();
-  let sessionId = state.sessionId;
+  let { sessionId } = state;
   const recoveredDraft = recoverDraft(undelivered, draft);
   const recovered = sessionId
     ? []
     : state.messages.filter((message) => message.role === 'user');
-  let started = false;
   let complete = false;
   let interrupted = false;
-  let delivered = false;
-  const accept = () => {
-    if (delivered || !current()) return;
-    delivered = true;
-    undelivered.length = 0;
-    if (!signal.aborted) onDelivered?.();
-  };
+  let recoveredHistory:
+    | Extract<
+        import('./types.js').VikingBotChatEvent,
+        { type: 'recovered-history' }
+      >
+    | undefined;
+  const reportFirstToken = firstReplyEvent(monitoring, analytics, operation);
+  const delivery = trackDelivery(current, signal, onDelivered, undelivered);
   let renderer = false;
   let stage:
     | import('../../../shared/monitoring/trace/span.js').MonitoringSpan
@@ -89,29 +97,19 @@ export async function runChat({
     for await (const event of service.stream(
       { sessionId, ...recoveredDraft },
       signal,
-      accept,
+      delivery.accept,
     )) {
       if (!current()) return false;
       // A stream event acknowledges delivery; creating a session does not.
-      accept();
+      delivery.accept();
       signal.throwIfAborted();
-      if (
-        !started &&
-        (((event.type === 'text' || event.type === 'reasoning') &&
-          event.text.length > 0) ||
-          event.type === 'tool')
-      ) {
-        started = true;
-        monitoring?.first(event);
-        if (operation)
-          analytics?.current?.emit('viking_bot_reply_start', operation.finish);
+      if (event.type === 'recovered-history') {
+        recoveredHistory = event;
+        complete = true;
+        interrupted = event.outcome === 'interrupted';
+        break;
       }
-      if (!started && event.type === 'complete' && event.text) {
-        started = true;
-        monitoring?.first(event);
-        if (operation)
-          analytics?.current?.emit('viking_bot_reply_start', operation.finish);
-      }
+      reportFirstToken(event);
       renderer = true;
       stage = monitoring?.span.child('normalize-response');
       await timeline.apply(event);
@@ -126,45 +124,57 @@ export async function runChat({
     }
     if (!current()) return false;
     signal.throwIfAborted();
-    if (!complete)
+    if (!complete) {
       throw new OvClientError({
         code: 'BOT_STREAM_TRUNCATED',
         message: 'VikingBot stream ended before a terminal event',
       });
+    }
     renderer = true;
     stage = monitoring?.span.child('view-commit');
-    const finished = await timeline.finish({ interrupted });
+    const finished = recoveredHistory
+      ? { messages: recoveredHistory.messages, added: [] }
+      : await timeline.finish({ interrupted });
     if (!current()) return false;
+    const recoveryFailed = recoveredHistory?.outcome === 'failed';
+    save(sessionId, finished.added);
     update({
       messages: finished.messages,
       streaming: undefined,
-      status: 'idle',
-      responseComplete: !interrupted,
+      status: recoveryFailed ? 'error' : 'idle',
+      responseComplete: !interrupted && !recoveryFailed,
       isSubmitting: false,
     });
     stage?.finish();
-    monitoring?.finish(interrupted);
-    if (operation)
-      analytics?.current?.emit(
-        interrupted ? 'viking_bot_reply_cancel' : 'viking_bot_reply_success',
-        operation.finish,
-      );
-    save(sessionId, finished.added);
-    return !interrupted;
+    reportReplyCompletion(
+      monitoring,
+      analytics?.current,
+      operation,
+      interrupted,
+      recoveryFailed,
+    );
+    return !interrupted && !recoveryFailed;
   } catch (error) {
     stage?.finish(signal.aborted ? 'cancelled' : 'failed');
     monitoring?.fail(error, renderer);
     if (!current()) return false;
-    if (operation) {
-      if (signal.aborted)
-        analytics?.current?.emit('viking_bot_reply_cancel', operation.finish);
-      else
-        analytics?.current?.emit('viking_bot_reply_fail', () => ({
-          ...operation.finish(),
-          error_kind: errorKind(error),
-        }));
+    reportReplyFailure(
+      analytics?.current,
+      operation || undefined,
+      signal.aborted,
+      error,
+    );
+    // Ambiguous delivery must not prepend the same input to the next turn.
+    if (
+      !delivery.accepted() &&
+      !(
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'BOT_DELIVERY_UNKNOWN'
+      )
+    ) {
+      undelivered.push(draft);
     }
-    if (!delivered) undelivered.push(draft);
     const finished = await timeline.finish({
       persistPartial: signal.aborted,
       interrupted: signal.aborted,
@@ -173,17 +183,11 @@ export async function runChat({
     const failure = error instanceof Error ? error : new Error(String(error));
     const messages = signal.aborted
       ? finished.messages
-      : [
-          ...finished.messages,
-          {
-            id: globalThis.crypto.randomUUID(),
-            turnId: finished.messages.at(-1)?.turnId,
-            role: 'system' as const,
-            tone: 'error' as const,
-            parts: [{ type: 'text' as const, text: failure.message }],
-            clientError: failure,
-          },
-        ];
+      : appendReplyError(finished.messages, failure);
+    // Queue persisted history before announcing that the reply is idle.
+    if (sessionId) {
+      save(sessionId, finished.added);
+    }
     update({
       messages,
       streaming: undefined,
@@ -191,8 +195,6 @@ export async function runChat({
       isSubmitting: false,
       ...(!signal.aborted ? { error: failure } : {}),
     });
-    // Preserve completed segments, accepted inputs without presenting an unfinished reply as complete history.
-    if (sessionId) save(sessionId, finished.added);
     return false;
   }
 }

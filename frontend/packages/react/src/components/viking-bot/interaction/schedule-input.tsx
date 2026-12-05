@@ -1,4 +1,5 @@
 import { useId, useRef } from 'react';
+import { resolveCompileScheduleWeekday } from '../../../client/compile-schedule.js';
 import { Radio } from '../../../shared/primitives/radio/radio.js';
 import { InteractionField } from './interaction-field.js';
 import type { VikingBotInteractionFields } from './field-types.js';
@@ -40,7 +41,9 @@ export function ScheduleInput({
   const id = useId();
   const previous = useRef({
     time: value.mode === 'none' ? '' : value.time,
-    weekday: value.mode === 'weekly' ? value.weekday : 1,
+    weekday: resolveCompileScheduleWeekday(
+      value.mode === 'weekly' ? value.weekday : undefined,
+    ),
   });
   const change = (next: VikingBotScheduleValue) => {
     if (disabled) return;
@@ -68,7 +71,7 @@ export function ScheduleInput({
     label,
   }));
   return (
-    <div className="ov-viking-bot__schedule">
+    <div className="ov-viking-bot__schedule" data-mode={value.mode}>
       <InteractionField
         id={`${id}-mode`}
         label={labels.scheduleFrequency}

@@ -31,9 +31,11 @@
     "sync:release-notes": "node scripts/release-notes.mjs",
     "version:react": "node scripts/release-notes.mjs --changesets-only && changeset version && npm install --package-lock-only --ignore-scripts --no-audit --no-fund && npm run sync:release-notes",
     "sync:analytics-docs": "npm run build --workspace @openviking/react && node scripts/analytics-docs.mjs",
-    "sync:monitoring-docs": "node scripts/monitoring-docs.mjs"
+    "sync:monitoring-docs": "node scripts/monitoring-docs.mjs",
+    "test:package": "npm run build:lib && node --test scripts/package.test.mjs"
   },
   "devDependencies": {
+    "@arco-design/web-react": "2.66.15",
     "@changesets/cli": "^2.31.1",
     "@rsbuild/plugin-svgr": "^2.0.5",
     "@rslint/core": "0.10.0",
@@ -45,5 +47,8 @@
     "jsdom": "^27.4.0",
     "prettier": "^3.6.2",
     "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "i18next": "26.7.2"
   }
 }
