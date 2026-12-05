@@ -830,6 +830,17 @@ class TestGetSessionArchive:
         fs.exists.assert_not_awaited()
         fs.read_file.assert_not_awaited()
 
+    async def test_get_session_archive_rejects_none_before_scanning(self):
+        session, fs = self._session_with_archives(
+            {"archive_001": {"messages.jsonl": self.archive_messages_jsonl}}
+        )
+
+        with pytest.raises(NotFoundError, match="^Session archive not found$") as exc:
+            await session.get_session_archive(cast(str, None))
+
+        assert exc.value.code == "NOT_FOUND"
+        fs.ls.assert_not_awaited()
+
     async def test_get_session_archive_propagates_history_listing_timeout(self):
         timeout = AGFSTimeoutError("history listing timed out")
         session, fs = self._session_with_archives({}, listing_error=timeout)

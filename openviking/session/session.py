@@ -3324,6 +3324,8 @@ class Session:
         ``failure`` and ``messages_sha256`` so a caller can pass the hash
         unchanged to ``retry_archive``.
         """
+        if archive_id is None:
+            raise NotFoundError(archive_id, "session archive")
         states = await self._archives.scan_states(archive_id=archive_id)
         if not states:
             raise NotFoundError(archive_id, "session archive")
