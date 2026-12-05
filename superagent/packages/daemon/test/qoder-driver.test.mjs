@@ -118,9 +118,9 @@ describe('qoder driver', () => {
     assert.equal(context.launched.env.NODE_OPTIONS, undefined);
   });
 
-  it('initializes the daemon and reports the version, without steering', async () => {
+  it('initializes the daemon and reports the version, steering and all', async () => {
     const context = await connected();
-    assert.deepEqual(context.connect, { version: '1.1.104', steer: false });
+    assert.deepEqual(context.connect, { version: '1.1.104', steer: true });
     const initialize = context.daemonFrames('initialize')[0];
     assert.equal(initialize.request.daemon_protocol_version, 2);
     assert.equal(initialize.request.sdk_version, '1.0.61');
@@ -218,6 +218,74 @@ describe('qoder driver', () => {
     await context.feed({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: 'sid-1' });
     assert.equal(resolved, true);
     assert.equal(ended.length, 1);
+  });
+
+  it('steers input into the live turn at the message lifecycle', async () => {
+    const context = await opened();
+    const outcome = [];
+    const steerHandle = { taken: () => outcome.push('taken'), dropped: (error) => outcome.push(`dropped: ${error.message}`) };
+    context.driver.prompt('first', { acknowledged() {}, ended() {} });
+    const opening = context.written.filter((frame) => frame.type === 'user').at(-1);
+    assert.ok(opening.uuid, 'the turn names the message it sent');
+    assert.equal(context.driver.canSteer(), true);
+
+    context.driver.steer('correction', steerHandle);
+    const steer = context.written.filter((frame) => frame.type === 'user').at(-1);
+    assert.notEqual(steer.uuid, opening.uuid);
+    assert.equal(steer.message.content[0].text, 'correction');
+    assert.deepEqual(outcome, [], 'written is not read yet');
+
+    await context.feed({ type: 'command_lifecycle', command_uuid: steer.uuid, state: 'queued', session_id: 'sid-1' });
+    assert.deepEqual(outcome, [], 'the worker only holds it');
+    await context.feed({ type: 'command_lifecycle', command_uuid: steer.uuid, state: 'started', session_id: 'sid-1' });
+    assert.deepEqual(outcome, ['taken']);
+
+    await context.feed({ type: 'result', subtype: 'success', is_error: false, session_id: 'sid-1' });
+    assert.deepEqual(outcome, ['taken'], 'a steer is settled once');
+  });
+
+  it('takes back what the interrupted turn left unread', async () => {
+    const context = await opened();
+    const ended = [];
+    context.driver.prompt('count to ten', { acknowledged() {}, ended: (outcome) => ended.push(outcome) });
+    const outcome = [];
+    context.driver.steer('stop counting', { taken: () => outcome.push('taken'), dropped: (error) => outcome.push(error.message) });
+    const steer = context.written.filter((frame) => frame.type === 'user').at(-1);
+
+    const cancelling = context.driver.cancel();
+    assert.equal(context.driver.canSteer(), false, 'no steer joins a turn that is letting go');
+    await context.answerSession(context.sessionFrames('interrupt').at(-1), { still_queued: [steer.uuid] });
+    await settle();
+    assert.deepEqual(outcome, ['qoder ended its turn with the steer still queued']);
+    assert.equal(context.sessionFrames('cancel_async_message').at(-1).request.message_uuid, steer.uuid,
+      'the worker is told to forget it, so it does not answer it on its own');
+
+    await context.feed({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: 'sid-1' });
+    await cancelling;
+    assert.equal(ended.length, 1);
+  });
+
+  it('counts an unseen steer as read when the turn answered, and not when it failed', async () => {
+    const context = await opened();
+    const read = [];
+    context.driver.prompt('one', { acknowledged() {}, ended() {} });
+    context.driver.steer('two', { taken: () => read.push('taken'), dropped: () => read.push('dropped') });
+    await context.feed({ type: 'result', subtype: 'success', is_error: false, session_id: 'sid-1' });
+    assert.deepEqual(read, ['taken'], 'the run drained its queue before it answered');
+
+    context.driver.prompt('three', { acknowledged() {}, ended() {} });
+    const failed = [];
+    context.driver.steer('four', { taken: () => failed.push('taken'), dropped: () => failed.push('dropped') });
+    await context.feed({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: 'sid-1' });
+    assert.deepEqual(failed, [], 'a turn that failed claims nothing: the engine queues the steer again');
+  });
+
+  it('refuses a steer with no turn live', async () => {
+    const context = await opened();
+    const dropped = [];
+    assert.equal(context.driver.canSteer(), false);
+    context.driver.steer('too late', { taken() {}, dropped: (error) => dropped.push(error.message) });
+    assert.deepEqual(dropped, ['qoder has no turn to steer']);
   });
 
   it('applies the model in place and lists the daemon catalogue', async () => {

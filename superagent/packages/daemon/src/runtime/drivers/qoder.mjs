@@ -39,11 +39,14 @@ const SESSION_LOST = /找不到源会话 transcript|No conversation found|Invali
 //   `qoderclicn --print ...` run would take).
 // - The session's first `initialize` control request answers with the command
 //   list and starts the worker; `system`/`init` follows each user message.
-// - One user message yields one `result`; a second message sent mid-turn is
-//   queued by the worker and answered after it, so the runtime declares
-//   queue-next-turn.
+// - A message written while a turn runs joins that turn: the worker reads it
+//   before its next model request and answers both with one `result`, and it
+//   says which message it took with a `command_lifecycle` frame (measured on
+//   1.1.104, so the runtime declares steer).
 // - `interrupt`, `set_model` and `cancel_async_message` are session control
-//   requests; `daemon.get_models` answers the account's catalogue.
+//   requests; `interrupt` names the messages it left unread, and the driver
+//   takes those back for the next turn. `daemon.get_models` answers the
+//   account's catalogue.
 // - Resuming an id with no transcript fails at `open_session` with a clear
 //   "找不到源会话 transcript" error: the engine relaunches with a fresh
 //   session.
@@ -168,7 +171,8 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
     turn.error ??= resultError(message);
   }
 
-  function turnUsage(turn, usage) {
+  function turnUsage(turn, message) {
+    const usage = message?.usage;
     if (!usage || typeof usage !== 'object') return;
     const input = Number.isFinite(usage.input_tokens) ? usage.input_tokens : 0;
     const cacheRead = Number.isFinite(usage.cache_read_input_tokens) ? usage.cache_read_input_tokens : 0;
@@ -177,16 +181,84 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
     turn.usage.inputTokens += input + cacheRead + cacheWrite;
     turn.usage.cachedInputTokens += cacheRead;
     turn.usage.outputTokens += output;
-    host.usage({ ...turn.usage });
+    // The CN gateway bills `auto` in credits and leaves the token counts at zero;
+    // whatever it does report goes up as it stands.
+    host.usage({ ...turn.usage, ...(Number.isFinite(message.total_cost_usd) ? { costUsd: message.total_cost_usd } : {}) });
+  }
+
+  // One `user` frame. Its uuid is what the worker's lifecycle frames name, so
+  // every message the turn was given is tracked until it says what it did.
+  function writeMessage(attached, turn, body, steer) {
+    const uuid = randomUUID();
+    turn.queued.set(uuid, steer);
+    try {
+      send(attached, {
+        type: 'user',
+        ...(attached.sessionId ? { session_id: attached.sessionId } : {}),
+        uuid,
+        message: { role: 'user', content: [{ type: 'text', text: body }] },
+        parent_tool_use_id: null,
+      });
+    } catch (error) {
+      turn.queued.delete(uuid);
+      if (steer) {
+        steer.dropped(error);
+        return;
+      }
+      attached.turn = null;
+      turn.error = error;
+      turn.handle.ended({ error, refused: true });
+    }
   }
 
   function settle(attached, turn, message) {
     if (attached.turn !== turn) return;
     turnFailure(turn, message);
-    turnUsage(turn, message.usage);
+    turnUsage(turn, message);
     attached.turn = null;
+    if (!turn.error) {
+      // A run that answered has drained what it held: the worker reads a queued
+      // message before its next model request, so a steer with no lifecycle of
+      // its own went into this turn. A turn that ended on an error may not have:
+      // those stay unseen, and the engine queues them for the next turn.
+      for (const steer of turn.queued.values()) steer?.taken();
+    }
+    turn.queued.clear();
     for (const { resolve } of turn.cancels) resolve();
     turn.handle.ended({ error: turn.error });
+  }
+
+  // `msg_lifecycle_v1`: what the worker did with one message it was given.
+  // `queued` only says it holds it; `started` is that the run has read it, and
+  // `cancelled` that it was taken out again.
+  function messageLifecycle(attached, message) {
+    const turn = attached.turn;
+    const uuid = message.command_uuid;
+    if (!turn || typeof uuid !== 'string' || !turn.queued.has(uuid)) return;
+    const steer = turn.queued.get(uuid);
+    if (!steer) return;
+    if (message.state === 'started') {
+      turn.queued.delete(uuid);
+      steer.taken();
+    } else if (message.state === 'cancelled') {
+      turn.queued.delete(uuid);
+      steer.dropped(new Error('qoder took the steer out of its queue'));
+    }
+  }
+
+  // An interrupt reports the messages the worker still holds. They would run as
+  // a turn of their own once the interrupted one lets go, so the driver takes
+  // them back (the engine queues them for the next turn) and asks the worker to
+  // forget them.
+  function releaseQueued(attached, turn, queued) {
+    for (const uuid of Array.isArray(queued) ? queued : []) {
+      if (typeof uuid !== 'string' || !turn.queued.has(uuid)) continue;
+      const steer = turn.queued.get(uuid);
+      turn.queued.delete(uuid);
+      sessionRequest(attached, { subtype: 'cancel_async_message', message_uuid: uuid }, timeouts.controlTimeoutMs)
+        .catch((error) => logger.warn('qoder_cancel_queued_failed', { error: safe(error) }));
+      steer?.dropped(new Error('qoder ended its turn with the steer still queued'));
+    }
   }
 
   function sessionFrame(attached, message) {
@@ -195,6 +267,8 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
       controlResponse(attached, message.response);
     } else if (type === 'control_request') {
       declineRequest(attached, message);
+    } else if (type === 'command_lifecycle') {
+      messageLifecycle(attached, message);
     } else if (type === 'system' && message.subtype === 'init') {
       const turn = attached.turn;
       if (turn) {
@@ -411,7 +485,9 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
         auth: qoderAuthPayload(config, process.env),
       }, { timeoutMs: timeouts.startTimeoutMs });
       link.daemonVersion = String(response?.daemon_version ?? '');
-      return { version: link.daemonVersion, steer: false };
+      // The worker folds a message written mid-turn into its run (measured on
+      // qoderclicn 1.1.104); what it left unread comes back on the interrupt.
+      return { version: link.daemonVersion, steer: true };
     },
 
     // A fresh session has no transcript until its first prompt.
@@ -442,40 +518,41 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
         handle,
         acknowledged: false,
         error: null,
+        cancelling: false,
         usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 },
         cancels: [],
+        queued: new Map(),
       };
       link.turn = turn;
-      try {
-        send(link, {
-          type: 'user',
-          ...(link.sessionId ? { session_id: link.sessionId } : {}),
-          message: { role: 'user', content: [{ type: 'text', text: body }] },
-          parent_tool_use_id: null,
-        });
-      } catch (error) {
-        link.turn = null;
-        handle.ended({ error, refused: true });
-      }
+      writeMessage(link, turn, body, null);
     },
 
-    // One message at a time: the runner queues input behind the live turn
-    // (catalog activeInput queue-next-turn), as the SDK's own queue does.
-    canSteer: () => false,
+    // The worker takes a message into the run it is on: it reads it before its
+    // next model request, and says so in the message's lifecycle (or with the
+    // turn's result, whatever it had held).
+    canSteer: () => Boolean(link?.turn) && !link.turn.cancelling,
 
     steer(body, handle) {
-      handle.dropped(new Error('qoder does not take input mid-turn'));
+      const turn = link?.turn;
+      if (!turn) {
+        handle.dropped(new Error('qoder has no turn to steer'));
+        return;
+      }
+      writeMessage(link, turn, body, handle);
     },
 
-    // Resolves when the interrupted turn is over, at its result.
+    // Resolves when the interrupted turn is over, at its result. What the worker
+    // still held is taken back, so it does not answer it on its own.
     cancel() {
       const attached = link;
       const { turn } = attached;
       if (!turn) return Promise.resolve();
-      sessionRequest(attached, { subtype: 'interrupt' }, timeouts.controlTimeoutMs).catch((error) => {
-        logger.warn('qoder_turn_cancel_failed', { error: safe(error) });
-      });
-      return new Promise((resolve, reject) => { turn.cancels.push({ resolve, reject }); });
+      turn.cancelling = true;
+      const settled = new Promise((resolve, reject) => { turn.cancels.push({ resolve, reject }); });
+      sessionRequest(attached, { subtype: 'interrupt' }, timeouts.controlTimeoutMs)
+        .then((response) => releaseQueued(attached, turn, response?.still_queued))
+        .catch((error) => logger.warn('qoder_turn_cancel_failed', { error: safe(error) }));
+      return settled;
     },
   };
 }

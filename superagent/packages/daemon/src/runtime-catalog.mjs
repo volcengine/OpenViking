@@ -320,9 +320,9 @@ export const RUNTIME_CATALOG = Object.freeze({
     capabilities: {
       modelCatalog: 'dynamic',
       effortControl: 'unsupported',
-      // One user message yields one result: the worker queues a message sent
-      // mid-turn and answers it after the running one, so input waits.
-      activeInput: 'queue-next-turn',
+      // A message written while a turn runs joins it: the worker reads it before
+      // its next model request and answers both with one result (1.1.104).
+      activeInput: 'steer',
       scopePolicy: 'any',
       // The session control request `interrupt` ends the live turn in place.
       turnCancel: 'in-place',

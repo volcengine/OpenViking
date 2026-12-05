@@ -58,11 +58,18 @@ daemon handshake decides compatibility.
 - The session's first `initialize` control request appends the assembled policy
   to Qoder's own preset (`appendSystemPrompt`) and asks for the model catalogue.
 - One user message is answered by one `result`, which settles the turn with its
-  usage. Input that arrives mid-turn waits for the next turn
-  (`activeInput: queue-next-turn`), so a batch is never settled by the running
-  turn's result.
+  usage. A message written while a turn runs joins it: the worker reads it before
+  its next model request and answers both with one result (`activeInput: steer`,
+  measured on 1.1.104). The daemon says which message it took with a
+  `command_lifecycle` frame — `queued`, then `started` when the run reads it, or
+  `cancelled` when it is taken back — and the driver marks the steer taken at the
+  first `started` for that message's uuid.
 - `stop` sends the session's `interrupt` control request and settles at the
   result the interrupted turn reports; the process and the session stay in place.
+  `interrupt` answers with the `still_queued` message ids the turn never read,
+  and the driver takes each of those back for the next turn and tells the worker
+  to forget it (`cancel_async_message`) — left alone, the worker runs them as a
+  turn of their own, whose output would land after the input was thought settled.
   `/model` sends `set_model` to the live session. `daemon.get_models` answers the
   account's catalogue, and `available_models_update` keeps it current. Qoder has
   no separate effort option, so `/effort` is not offered; thinking levels belong

@@ -80,7 +80,7 @@ Connector event → Harness (validate, dedupe, ledger) → inbox_pending
   at run time delivers everything waiting at once and routes new inputs the
   legacy way. A runtime that cannot take input mid-turn
   (`activeInput: queue-next-turn` in its snapshot: an `agy` older than 1.5.20
-  reports it once connected, and Qoder always declares it) gets no notices; its waiting inputs start its
+  reports it once connected) gets no notices; its waiting inputs start its
   next turn.
 - **Slash commands, approvals, meeting notes.** Slash commands and approval
   replies are handled by the Core before the inbox. Daemon notes about a chat
