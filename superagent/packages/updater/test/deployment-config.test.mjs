@@ -1022,3 +1022,8 @@ test('a manifest can set every first model and effort the daemon reads', () => {
   const read = [...new Set(source.match(/OV_SUPERAGENT_[A-Z]+_(?:MODEL|EFFORT)\b/g))];
   assert.deepEqual(read.filter((name) => !processOnly.has(name) && !DAEMON_ENV_FIELDS.includes(name)), []);
 });
+
+test('a manifest can set the bot reply fuse', () => {
+  const { DAEMON_ENV_FIELDS } = require('../../../deployment-config.cjs');
+  assert.ok(DAEMON_ENV_FIELDS.includes('OV_SUPERAGENT_BOT_REPLY_FUSE'));
+});
