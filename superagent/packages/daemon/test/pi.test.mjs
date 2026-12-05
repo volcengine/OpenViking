@@ -761,7 +761,10 @@ describe('Pi runtime: cancel, interrupt, exit and stop', () => {
     await agent.stop();
   });
 
-  it('an interrupt abandons the turn without failing it, aborts the run, and the session takes input again once it has settled', async () => {
+  // Reports the inputs an interrupt let go of, steered ones included, with their seq (contract.mjs:
+  // interruptTurn ends them in onTurnAbandoned, each once). No integration test covers it; keep it
+  // unless replaced by an equivalent.
+  it('[contract] an interrupt abandons the turn without failing it, aborts the run, and the session takes input again once it has settled', async () => {
     const { agent, persistent, failures, abandoned, successes } = harness();
     await agent.start();
     const child = persistent[0];
