@@ -52,6 +52,14 @@ const NO_DIALOG = {
   // none; under --dangerously-skip-permissions no write asks for approval
   // either (.claude/ and .git/hooks included).
   claude: 'Claude Code in --print mode offers the model no question tool (no AskUserQuestion among its tools), and with permissions skipped nothing asks for approval',
+  // 1.0.119: the session.tool_baseline of a --headless --stdio session lists
+  // no ask_user tool (bash, view, apply_patch, task, ... and the Core's MCP
+  // tools only); asked for a dialog, the model answers in a message instead.
+  copilot: 'Copilot CLI in --headless --stdio mode offers the model no question tool (no ask_user among its tools)',
+  // 1.19.6: under `opencode acp` the model's tools are apply_patch, bash,
+  // glob, grep, read, skill, task, todowrite and webfetch; the `question`
+  // tool of the TUI is not among them.
+  opencode: 'OpenCode under `opencode acp` offers the model no question tool (no question among its tools)',
 };
 
 export default [
