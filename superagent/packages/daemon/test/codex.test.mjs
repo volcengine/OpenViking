@@ -223,7 +223,8 @@ describe('Codex runtime: start', () => {
 
     const [{ bin, args, options }] = spawnCalls;
     assert.equal(bin, 'codex');
-    assert.match(args.join('\n'), /developer_instructions="# Operating policy/);
+    assert.doesNotMatch(args.join('\n'), /developer_instructions=/);
+    assert.match(start.developerInstructions, /^# Operating policy/);
     const toolArgs = JSON.parse(args.find((arg) => arg.startsWith('mcp_servers.personal_agent.args=')).split('=').slice(1).join('='));
     assert.deepEqual(toolArgs.slice(-2), ['--authority', 'token-1']);
     assert.equal(options.cwd, '/tmp/superagent-workspace');

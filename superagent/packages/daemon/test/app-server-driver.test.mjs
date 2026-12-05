@@ -4,8 +4,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import * as posix from '../src/platform/posix.mjs';
-import * as windows from '../src/platform/win32.mjs';
 import { createCodexDriver } from '../src/runtime/drivers/codex.mjs';
 import { createTraexDriver } from '../src/runtime/drivers/traex.mjs';
 
@@ -34,11 +32,11 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 // A driver attached to a scripted app-server. `seen` is everything the driver
 // told the engine, in order: host events as [name, value], handle calls as
 // [name] or [name, outcome]. `cli` is the other end of the pipe.
-function attachDriver({ createDriver = createCodexDriver, driverConfig = config, platform } = {}) {
+function attachDriver({ createDriver = createCodexDriver, driverConfig = config } = {}) {
   const seen = [];
   const host = Object.fromEntries(HOST_EVENTS.map((name) => [name, (value) => seen.push([name, value])]));
   const driver = createDriver({
-    config: driverConfig, logger: quietLogger, host, timeouts: { startTimeoutMs: 1_000, controlTimeoutMs: 1_000 }, platform,
+    config: driverConfig, logger: quietLogger, host, timeouts: { startTimeoutMs: 1_000, controlTimeoutMs: 1_000 },
   });
   const written = [];
   driver.attach({ write: (text) => written.push(JSON.parse(text)), trace() {} });
@@ -90,7 +88,8 @@ describe('app-server driver: launch and handshake', () => {
     assert.equal(command, 'codex');
     assert.deepEqual(args.slice(0, 3), ['app-server', '--listen', 'stdio://']);
     const rendered = args.join('\n');
-    assert.ok(args.includes('developer_instructions="POLICY"'));
+    // The policy goes in thread/start and thread/resume, never on the command line.
+    assert.equal(args.some((arg) => arg.startsWith('developer_instructions=')), false);
     const toolArgs = JSON.parse(args.find((arg) => arg.startsWith('mcp_servers.personal_agent.args=')).split('=').slice(1).join('='));
     assert.deepEqual(toolArgs, ['/release/packages/daemon/src/actions/mcp.mjs', '--socket', '/data/actions.sock', '--authority', 'token']);
     assert.match(rendered, /mcp_servers\.personal_agent\.command=/);
@@ -135,21 +134,17 @@ describe('app-server driver: launch and handshake', () => {
     });
   }
 
-  it('passes a policy too long for a Windows command line in thread/start and thread/resume instead', () => {
+  it('passes the policy in thread/start and thread/resume, so no command line has to carry it', () => {
+    // Windows caps a command line at 32767 characters; this policy is past it.
     const policy = 'system policy 中文 & "\n'.repeat(4000);
-    const onPosix = attachDriver({ platform: posix });
-    assert.ok(onPosix.driver.launch({ ...LAUNCH, systemPrompt: policy }).args.includes(`developer_instructions=${JSON.stringify(policy)}`));
-    onPosix.driver.open({ ...PARAMS, systemPrompt: policy }).catch(() => {});
-    assert.equal('developerInstructions' in onPosix.cli.calls('thread/start')[0].params, false);
-
-    const onWindows = attachDriver({ platform: windows });
-    const { args } = onWindows.driver.launch({ ...LAUNCH, systemPrompt: policy });
+    const { driver, cli } = attachDriver();
+    const { args } = driver.launch({ ...LAUNCH, systemPrompt: policy });
     assert.equal(args.some((arg) => arg.startsWith('developer_instructions=')), false);
-    assert.ok(args.join(' ').length < windows.maxCommandLineLength);
-    onWindows.driver.open({ ...PARAMS, systemPrompt: policy }).catch(() => {});
-    onWindows.driver.resume('th-old', { ...PARAMS, systemPrompt: policy }).catch(() => {});
-    assert.equal(onWindows.cli.calls('thread/start')[0].params.developerInstructions, policy);
-    assert.equal(onWindows.cli.calls('thread/resume')[0].params.developerInstructions, policy);
+    assert.ok(args.join(' ').length < 32767);
+    driver.open({ ...PARAMS, systemPrompt: policy }).catch(() => {});
+    driver.resume('th-old', { ...PARAMS, systemPrompt: policy }).catch(() => {});
+    assert.equal(cli.calls('thread/start')[0].params.developerInstructions, policy);
+    assert.equal(cli.calls('thread/resume')[0].params.developerInstructions, policy);
   });
 
   it('initializes without a jsonrpc member, then starts a thread unattended under the requested model and effort', async () => {
@@ -165,7 +160,7 @@ describe('app-server driver: launch and handshake', () => {
     const opened = driver.open({ ...PARAMS, model: 'gpt-x', effort: 'high' });
     const [start] = cli.calls('thread/start');
     assert.deepEqual(start.params, {
-      cwd: '/tmp/superagent-workspace', approvalPolicy: 'never', sandbox: 'danger-full-access',
+      developerInstructions: 'POLICY', cwd: '/tmp/superagent-workspace', approvalPolicy: 'never', sandbox: 'danger-full-access',
       config: { model_reasoning_effort: 'high' }, model: 'gpt-x',
     });
     await cli.answer(start, { thread: { id: 'th-1' }, model: 'gpt-x-resolved', reasoningEffort: 'high' });

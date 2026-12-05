@@ -452,11 +452,12 @@ export async function startMockEnv({
       return readLines(path.join(dir, 'codex-input.log')).map((line) => JSON.parse(line));
     },
 
-    // argv of every fake codex spawn (policy assertions live here:
-    // developer_instructions is a `-c` config override).
+    // thread/start and thread/resume params of every fake codex (policy
+    // assertions live here: the policy rides as developerInstructions).
     codexThreadParams() {
       return readLines(path.join(dir, 'codex-spawns.ndjson.threads')).map((line) => JSON.parse(line));
     },
+    // argv of every fake codex spawn.
     codexSpawnArgs() {
       return readLines(path.join(dir, 'codex-spawns.ndjson')).map((line) => JSON.parse(line));
     },
