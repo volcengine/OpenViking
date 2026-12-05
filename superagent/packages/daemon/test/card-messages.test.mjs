@@ -114,7 +114,7 @@ it('rejects traversal, URLs, escaped symlinks, directories, oversized files, and
 
 it('sends an existing sticker by file_key once, and refuses malformed or mixed sticker bodies', async (t) => {
   const f = fixture(t);
-  for (const sticker of ['img_v3_notasticker', 'file_v3_notasticker', 'v2_short', 'v2_has space1234']) {
+  for (const sticker of ['img_v3_notasticker', 'file_v3_notasticker', 'v2_sho', 'v2_has space1234']) {
     await assert.rejects(() => f.call('send_message', { chat_id: chatId, decision_id: decisionEvent, sticker }));
   }
   await assert.rejects(() => f.call('send_message', { chat_id: chatId, decision_id: decisionEvent,
@@ -130,6 +130,9 @@ it('sends an existing sticker by file_key once, and refuses malformed or mixed s
     reply_in_thread: true, uuid: 'string' });
   assert.equal((await f.call('reply_message', input)).data.duplicate, true);
   assert.equal(f.calls.length, 1);
+  await f.call('reply_message', { ...input, sticker: 'v3_0013b_sticker12345678' });
+  const v3 = f.calls[1].args;
+  assert.equal(JSON.parse(v3[v3.indexOf('--data') + 1]).content, JSON.stringify({ file_key: 'v3_0013b_sticker12345678' }));
 });
 
 it('supports existing file keys, dry runs, and cleanup after an uncertain upload/send', async (t) => {

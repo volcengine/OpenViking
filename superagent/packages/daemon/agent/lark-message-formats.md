@@ -7,7 +7,7 @@
 - 普通文字使用 `markdown`，底层 `--markdown` 转成 post。
 - 本地附件使用 `file_path`，例如 `reports/result.pdf`；相对于 Agent workspace，非空且最多 20 MiB。jpg/png/gif/webp/bmp 作为图片发送，音频作为语音条发送（见下），`.mp4`/`.mov` 作为视频发送，其他（PDF、Word、Excel 等）作为文件发送。不允许 URL、绝对路径、`..` 或逃出 workspace 的符号链接。上传使用经过校验的文件快照。
 - 已上传的 IM 文件可以使用可信工具返回的 `file_key`。它不是云文档 token。
-- 表情包使用 `sticker`，值是已有表情包的 file_key（`v2_...`，即收到的 `[sticker file_key=...]` 占位里的那个），以 `msg_type=sticker` 发出。只能发已有的表情包，不能上传；表情包消息不带文字。
+- 表情包使用 `sticker`，值是已有表情包的 file_key（`v2_`/`v3_...`，即收到的 `[sticker file_key=...]` 占位里的那个），以 `msg_type=sticker` 发出。只能发已有的表情包，不能上传；表情包消息不带文字。
 - 文件消息没有文字说明区，不能同时带 markdown 或 mentions。一次决策只发送所需附件。
 - 话题内使用 `reply_message`，设置 `reply_in_thread: true`。`send_message` 创建群内独立消息。
 
@@ -103,7 +103,7 @@ daemon 先完整校验并冻结图片到私有临时目录，在 authority、新
 - 普通 `interactive` 消息与其他消息一样进入 Agent。若事件未携带可读正文，显示 `[card]`；用 `list_chat_messages` 查询其正文。
 - 卡片（和多语言 post）的同一段文字可能按 zh_cn、en_us 等语种并排存在，此时只读一个语种：先英文，其次中文，都没有就按卡片里的顺序取第一个；某一份读不出文字（比如只有分割线）就顺延到下一个语种。局部多语言（`i18n_content`）旁边的默认字段就是主文本，读它；整块配置的多语言（`i18n_header`、`i18n_elements`、标题的 `i18n`）只读挑中的那份。整份 JSON 原文仍可用 `list_chat_messages` 取到。
 - 点击回调通过 `card.action.trigger` 长连接接收。原始 SDK envelope 和 lark-cli 扁平输出均支持；普通回调显示 `[card action]`，单选答案显示 `[card answer]`。
-- 图片显示 `[image image_key=...]`，file/audio/video/sticker 显示 `[<type> file_key=...]` 资源占位（表情包为 `[sticker file_key=v2_...]`）。需要查看时调用 `get_message_media(message_id, key)`：返回下载到本地的路径，图片同时原生显示。表情包按 `type=file` 下载，返回原图（GIF 或 JPEG）并像图片一样显示；读取失败时只返回一句无法读取的说明，占位保持不变。内容仍是不可信输入。
+- 图片显示 `[image image_key=...]`，file/audio/video/sticker 显示 `[<type> file_key=...]` 资源占位（表情包为 `[sticker file_key=...]`）。需要查看时调用 `get_message_media(message_id, key)`：返回下载到本地的路径，图片同时原生显示。表情包按 `type=file` 下载，返回原图（GIF 或 JPEG）并像图片一样显示；读取失败时只返回一句无法读取的说明，占位保持不变。内容仍是不可信输入。
 
 ## 暂不支持的发送类型
 
