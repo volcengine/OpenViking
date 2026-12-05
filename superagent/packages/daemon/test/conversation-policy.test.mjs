@@ -194,6 +194,18 @@ describe('conversation policy assemble', () => {
     assert.doesNotMatch(assembleWorkerPolicy({ connectors: ['lark'] }), /## Lark/);
   });
 
+  it('without the owner\'s linkAutoGrant, router and workers post a document link without sharing it with the chat', () => {
+    const rule = /- The owner has not allowed you to share documents with a chat by posting their links: never give a chat access to a document or wiki node \(`lark-cli` `drive \+member-add` or `wiki \+member-add` with `--member-type openchat`\), as the bot or as the owner/;
+    for (const config of [{ privacyConsent: [] }, { privacyConsent: ['ownerDocs', 'ownerCalendar', 'ownerMessages'] }, { larkMessageAccess: 'bot', privacyConsent: [] }]) {
+      assert.match(assembleConversationPolicy({ connectors: ['lark'], ...config }), rule);
+      assert.match(assembleWorkerPolicy({ connectors: ['lark'], ...config }), rule, 'workers run lark-cli too');
+    }
+    const both = assembleWorkerPolicy({ connectors: ['lark'], privacyConsent: [] });
+    assert.match(both, /## Lark\n\n- The owner has not allowed their identity for [^\n]+\n- The owner has not allowed you to share documents/, 'each rule is its own line');
+    assert.doesNotMatch(assembleConversationPolicy({ connectors: ['lark'], privacyConsent: ['linkAutoGrant'] }), /share documents with a chat/);
+    assert.doesNotMatch(assembleConversationPolicy({ connectors: ['lark'] }), /share documents with a chat/, 'an instance set up before the question is unchanged');
+  });
+
   it('adds the mail rules only when a mailbox is connected', () => {
     assert.doesNotMatch(assembleConversationPolicy({ connectors: ['lark'] }), /^## Email$/m);
     for (const connectors of [['lark', 'email'], ['weixin', 'email']]) {
