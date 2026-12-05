@@ -1,4 +1,5 @@
 export { createOvClient } from './client.js';
+export { resolveCompileScheduleWeekday } from './compile-schedule.js';
 export type {
   OpenVikingAnalyticsOptions,
   OpenVikingAnalyticsEvent,

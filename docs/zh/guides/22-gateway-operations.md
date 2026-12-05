@@ -115,7 +115,7 @@ config:
 
 - 网关和 Server 一样，按 chart 的 `config.encryption` 设置加密数据。
 - `existingSecret` 指定的 Secret 中有 `management-key` 字段时，修改上游和上下文配置需要这把管理密钥。
-- 模型请求是流式的：Ingress 要关闭响应缓冲，允许至少 32 MiB 的请求体和 600 秒超时（见[反向代理和 HTTPS](#reverse-proxy-and-https)）。
+- 模型请求是流式的：Ingress 要关闭响应缓冲，允许至少 256 MiB 的请求体和 600 秒超时（见[反向代理和 HTTPS](#reverse-proxy-and-https)）。
 
 NGINX annotations、创建 Secret 的命令和从 sidecar 版本升级的说明见 [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-gateway)。
 
@@ -241,7 +241,7 @@ ov.example.com {
 | 设置 | 取值 | 原因 |
 | --- | --- | --- |
 | 响应缓冲 | 关闭 | 流式输出才能实时到达 |
-| 请求体大小 | 至少 32 MiB | 这是网关自身对请求和上传的默认上限；长对话每次都发送完整历史（见[副作用](../gateway/05-long-conversations.md#side-effects)） |
+| 请求体大小 | 至少 256 MiB | 这是网关自身对请求和上传的默认上限；长对话每次都发送完整历史（见[副作用](../gateway/05-long-conversations.md#side-effects)） |
 | 读取超时 | 至少 600 秒 | 网关默认最多等待服务商 600 秒 |
 | `/gateway/uploads` 和 `/gateway/downloads` 的日志 | 不记录查询字符串 | 其中带有一次性令牌 |
 
@@ -361,7 +361,7 @@ config:
 
 无管理面、按密钥隔离的部署再加上 `management_api: false`、`openviking_keys: true`、`tenancy: key`、`default_upstreams` 和 `request_log_sink: stdout`，见[直接使用 OpenViking API 密钥](../gateway/09-gateway-keys.md#openviking-keys)和[部署默认上游](../gateway/07-upstreams.md#deployment-default-upstreams)。没有管理 API 时，在 OpenViking 中删除用户不会通知网关，该用户的网关数据按[保留期限](../gateway/11-security-and-data.md#retention)过期。部署在它前面的服务遵循[宿主集成约定](#host-integration-contract)。
 
-Redis `mode: standalone` 用于单个端点，包括托管代理；`mode: cluster` 用 Redis Cluster 端点且数据库必须为 0。TLS 用 `rediss://`，端点 URL 中不要写凭证。`pool_size` 限制每个进程同时执行的 Redis 命令数，超出的命令等待空闲连接。每条命令连同这段等待最长 `connect_timeout_ms + command_timeout_ms`（`command_timeout_ms` 为 `0` 时不限）。Redis 位于鉴权路径，整体不可用时请求在 `connect_timeout_ms + command_timeout_ms` 内返回 `503 store_unavailable`（JSON），带 `Retry-After: 1` 和 `X-OpenViking-Upstream-Attempted: 0`；这期间结束的轮次保存失败，原因为 `save_failed`。需要高可用时使用主从和自动切换，内存和持久化按 [Redis 内存策略](#redis-memory-policy)配置。
+Redis `mode: standalone` 用于单个端点，包括托管代理；`mode: cluster` 用 Redis Cluster 端点且数据库必须为 0。TLS 用 `rediss://`，端点 URL 中不要写凭证。`pool_size` 限制每个进程同时执行的 Redis 命令数，超出的命令等待空闲连接。每条命令连同这段等待最长 `connect_timeout_ms + command_timeout_ms`；`command_timeout_ms` 默认 `5000`，必须大于零。Redis 位于鉴权路径，整体不可用时请求在 `connect_timeout_ms + command_timeout_ms` 内返回 `503 store_unavailable`（JSON），带 `Retry-After: 1` 和 `X-OpenViking-Upstream-Attempted: 0`；这期间结束的轮次保存失败，原因为 `save_failed`。需要高可用时使用主从和自动切换，内存和持久化按 [Redis 内存策略](#redis-memory-policy)配置。
 
 Redis 部署使用 `RollingUpdate`，配置 `maxUnavailable: 0`、`maxSurge: 1`；多副本时创建 `maxUnavailable: 1` 的 PDB。通过 `affinity` 把副本分散到不同节点。各进程缓存管理记录，所以修改管理配置或吊销签发密钥后，其他副本最多 **2 秒**后生效。
 
@@ -425,7 +425,7 @@ appendfsync everysec
 
 在网关配置中设置 `request_log_sink: "stdout"`，或设置 `OPENVIKING_GATEWAY_REQUEST_LOG_SINK=stdout`，重启后新记录只写到 stdout。每个模型请求（包括失败的请求）产生一行 JSON，即使 stdout 接到管道也会立即刷新。每条记录包含 `time`（写入时的 Unix 秒数）、`account` 和 `user_id`（密钥确认之前就失败的请求为 `null`），以及位于顶层的现有请求指标，如 `kind`、`status`、`input_tokens` 和 `cached_tokens`。不包含凭证、提示词或回复。采集系统负责这些记录的保留期限和访问权限；`log_retention_days` 只作用于存储中的日志。
 
-设置 `request_log_sink: "file"` 和 `request_log_path`，就把同样的行写到文件。写文件由后台线程完成，磁盘慢也不会拖住请求；它的队列（10,000 行）满了时，新行被丢弃，并计入状态行的 `records_dropped`。文件达到 `request_log_max_bytes`（默认 256 MiB）时轮转，保留四个旧文件（`requests.jsonl.1` … `.4`）。这种输出需要单个 worker 进程：独立网关设 `workers: 1`，嵌入式网关需要服务端只有一个 worker；需要扩容时增加副本。在 Kubernetes 上，把文件放在日志采集器能读到的卷上，例如用 chart 的 `extraVolumes` 和 `extraVolumeMounts`：
+设置 `request_log_sink: "file"` 和 `request_log_path`，就把同样的行写到文件。写文件由后台线程完成，磁盘慢也不会拖住请求；它的队列（10,000 行）满了时，新行被丢弃，并计入状态行的 `records_dropped`。与服务端的用量日志相同，文件每隔 `request_log_rotation_interval_hours`（默认 1）小时轮转一次，保留 `request_log_backup_count` 个旧文件（默认 168，即一周的每小时文件）；旧文件以开始时的 UTC 小时命名，如 `requests.jsonl.2026-01-31_13`。旧文件按个数而不是大小保留，占用的磁盘随流量增长；要限制占用，调低 `request_log_backup_count`。文件旁边有一个空的隐藏文件 `.<文件名>.lock`，如 `.requests.jsonl.lock`，日志采集的匹配规则应排除它。从按大小轮转的版本升级后，删除旧的 `requests.jsonl.1` … `.4`：它们不会被自动删除。这种输出需要单个 worker 进程：独立网关设 `workers: 1`，嵌入式网关需要服务端只有一个 worker；需要扩容时增加副本。在 Kubernetes 上，把文件放在日志采集器能读到的卷上，例如用 chart 的 `extraVolumes` 和 `extraVolumeMounts`：
 
 ```yaml
 config:
@@ -441,7 +441,7 @@ extraVolumeMounts:
     mountPath: /var/log/openviking-gateway
 ```
 
-`$HOSTNAME` 从环境变量解析为 Pod 名，每个 Pod 写自己的文件：副本之间绝不能共用一个日志文件。
+`$HOSTNAME` 从环境变量解析为 Pod 名，每个 Pod 写自己的文件，轮转后为 `<Pod 名>.jsonl.<YYYY-MM-DD_HH>`：副本之间绝不能共用一个日志文件。网关只清理本 Pod 的旧文件，已不存在的 Pod 留下的文件会一直留在节点上，需要由节点或日志采集系统清理。
 
 独立网关的应用日志在 stderr 或 `log_path` 指定的轮转文件中使用统一 UTC 文本格式。每条记录包含 `ts`、`level`、`logger`、`pid`、`request_id`、`trace_id` 和带引号的消息。异步写入前捕获上下文，缺失的关联 ID 使用 `-`。Uvicorn 同样使用此格式。请求和后台保存记录继续使用前述独立 JSON 格式。
 

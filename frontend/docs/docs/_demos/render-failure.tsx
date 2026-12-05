@@ -1,4 +1,5 @@
-import { Checkbox } from '#demo-controls';
+import { Checkbox } from '@arco-design/web-react';
+
 import { useLang } from '@rspress/core/runtime';
 import { createContext, useContext, useState } from 'react';
 import type { ReactNode } from 'react';

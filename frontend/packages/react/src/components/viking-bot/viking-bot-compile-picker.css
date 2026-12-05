@@ -1,0 +1,246 @@
+.ov-context-picker__content > .ov-viking-bot__directory-status,
+.ov-context-picker__content > .arco-form-message {
+  flex: none;
+  padding: 12px 0;
+  background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
+}
+.ov-context-picker.ov-viking-bot__source-picker {
+  --ov-ui-context-picker-tree-height-default: 504px;
+}
+.ov-viking-bot__skill-picker {
+  --ov-ui-context-picker-tree-height-default: 304px;
+}
+.ov-viking-bot__skill-picker .ov-context-picker__selection {
+  background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+}
+.ov-viking-bot__skill-picker .ov-context-picker__selected-entry {
+  color: inherit;
+}
+.ov-viking-bot__add-skill.arco-btn {
+  --ov-ui-inline-button-gap: 6px;
+}
+.ov-viking-bot__compile-target-warning {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+  font-size: 12px;
+}
+
+.ov-viking-bot__compile-skill-upload {
+  --ov-ui-modal-width: 560px;
+}
+.ov-viking-bot__compile-skill-upload .arco-modal-close-icon {
+  display: none;
+}
+.ov-viking-bot__compile-skill-upload-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 24px;
+}
+.ov-viking-bot__compile-skill-upload-header h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 28px;
+}
+.ov-viking-bot__compile-skill-upload-field {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+}
+.ov-viking-bot__compile-skill-drop.arco-btn {
+  display: flex;
+  min-height: 160px;
+  padding: 16px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+  border-style: dashed;
+  border-radius: 12px;
+  background: var(--ov-ui-color-bg-4, var(--ov-ui-bg-4-default));
+  white-space: normal;
+  text-align: center;
+}
+.ov-viking-bot__compile-skill-drop > svg {
+  flex-shrink: 0;
+}
+.ov-viking-bot__compile-skill-upload .ov-context-picker__content {
+  gap: 24px;
+}
+.ov-viking-bot__compile-skill-upload-field
+  > .arco-select.arco-input-inner-wrapper {
+  width: 100%;
+}
+.ov-viking-bot__compile-skill-directory {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+.ov-viking-bot__compile-skill-directory > svg {
+  flex-shrink: 0;
+}
+.ov-viking-bot__compile-skill-directory > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-viking-bot__compile-skill-upload-footer {
+  justify-content: flex-end;
+}
+@media (max-width: 480px) {
+  .ov-viking-bot__compile-skill-upload-header {
+    padding-inline: 16px;
+  }
+}
+
+.ov-viking-bot__compile-skill-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+  font-size: 13px;
+  line-height: 22px;
+}
+.ov-viking-bot__compile-skill-label .ov-viking-bot__interaction-option-action {
+  height: 22px;
+  padding: 0;
+  font-weight: 400;
+}
+.ov-viking-bot__compile-skill > .ov-viking-bot__directory-trigger {
+  min-height: 36px;
+}
+
+.ov-viking-bot__compile-card--compile_schedule .ov-viking-bot__schedule-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ov-viking-bot__compile-card--compile_schedule .arco-form-label-item {
+  margin-bottom: 4px;
+}
+.ov-viking-bot__compile-card--compile_schedule
+  .ov-viking-bot__schedule
+  .arco-input-inner-wrapper {
+  min-height: 36px;
+}
+
+.ov-viking-bot__source-picker .ov-file-tree {
+  --ov-ui-file-tree-row-selected: transparent;
+}
+:is(
+    .ov-viking-bot__source-picker,
+    .ov-viking-bot__skill-picker,
+    .ov-viking-bot__target-picker
+  )
+  .ov-file-tree {
+  --ov-ui-file-tree-icon: var(
+    --ov-ui-color-text-1,
+    var(--ov-ui-text-1-default)
+  );
+}
+.ov-viking-bot__source-picker .ov-file-tree__row[data-selected]:hover {
+  --ov-ui-file-tree-row-selected: var(--ov-ui-file-tree-row-hover);
+}
+:is(
+    .ov-viking-bot__source-picker,
+    .ov-viking-bot__skill-picker,
+    .ov-viking-bot__target-picker
+  )
+  .ov-file-tree__folder,
+:is(
+    .ov-viking-bot__source-picker,
+    .ov-viking-bot__skill-picker,
+    .ov-viking-bot__target-picker
+  )
+  .ov-file-tree__chevron {
+  background-color: currentColor;
+}
+:is(
+    .ov-viking-bot__source-picker,
+    .ov-viking-bot__skill-picker,
+    .ov-viking-bot__target-picker
+  )
+  .ov-file-tree__folder {
+  mask: url('../../../../icons/svg/compile-picker-folder-open.svg') center /
+    12px 12px no-repeat;
+}
+:is(
+    .ov-viking-bot__source-picker,
+    .ov-viking-bot__skill-picker,
+    .ov-viking-bot__target-picker
+  )
+  .ov-file-tree__chevron {
+  mask: url('../../../../icons/svg/compile-picker-chevron-right.svg') center /
+    contain no-repeat;
+}
+:is(
+    .ov-viking-bot__source-picker,
+    .ov-viking-bot__skill-picker,
+    .ov-viking-bot__target-picker
+  )
+  .ov-file-tree__folder-layer,
+:is(
+    .ov-viking-bot__source-picker,
+    .ov-viking-bot__skill-picker,
+    .ov-viking-bot__target-picker
+  )
+  .ov-file-tree__chevron
+  > path {
+  visibility: hidden;
+}
+
+.ov-viking-bot__compile-skill-file {
+  display: flex;
+  min-width: 0;
+  min-height: 56px;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
+  border-radius: 12px;
+  background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+  font-size: 12px;
+}
+.ov-viking-bot__compile-skill-file > svg,
+.ov-viking-bot__compile-skill-file > [role='status'] {
+  flex-shrink: 0;
+}
+.ov-viking-bot__compile-skill-file > svg {
+  color: var(--ov-ui-color-success, var(--ov-ui-status-success-default));
+}
+.ov-viking-bot__compile-skill-file-meta {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+}
+.ov-viking-bot__compile-skill-file-meta > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+  font-size: 14px;
+  text-overflow: ellipsis;
+}
+.ov-viking-bot__compile-skill-file > .arco-btn {
+  --ov-ui-color-link: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+  --ov-ui-color-primary-muted: var(
+    --ov-ui-color-text-1,
+    var(--ov-ui-text-1-default)
+  );
+  --ov-ui-color-link-active: var(
+    --ov-ui-color-text-1,
+    var(--ov-ui-text-1-default)
+  );
+}

@@ -4,17 +4,24 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import struct
+from pathlib import Path
 from typing import Any
 
-from openviking.core.namespace import context_type_for_uri, is_session_uri, owner_fields_for_uri
+from openviking.core.namespace import context_type_for_uri, owner_fields_for_uri
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.identity import RequestContext
+from openviking.server.skill_history import is_skill_history_uri
 from openviking.storage.expr import Eq
 from openviking.storage.ovpack.format import (
+    OVPACK_DENSE_PATH,
     OVPACK_FORMAT_VERSION,
+    OVPACK_INDEX_RECORDS_PATH,
     OVPACK_KIND,
-    join_uri,
 )
+from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.utils.logger import get_logger
 from openviking_cli.utils.uri import VikingURI
 
@@ -120,6 +127,8 @@ async def index_records_for_uri(
     *,
     include_vectors: bool = False,
 ) -> list[dict[str, Any]]:
+    if is_skill_history_uri(uri):
+        return []
     records = await call_vector_filter(vector_store, uri, ctx, include_vectors=include_vectors)
     records_by_level = {record_level(record): record for record in records}
     texts = await directory_vector_texts(viking_fs, uri, ctx) if is_dir else {}
@@ -159,126 +168,150 @@ async def index_records_for_uri(
     return sorted(index_records, key=lambda item: int(item.get("level", 2)))
 
 
-def append_index_records(
-    index_records: list[dict[str, Any]],
-    dense_values: list[float],
-    rel_path: str,
-    kind: str,
-    records: list[dict[str, Any]],
-    user_id: str | None = None,
-) -> None:
-    for record in records:
-        item = {
-            "record_id": f"r{len(index_records) + 1:06d}",
-            "path": rel_path,
-            "kind": kind,
-            "level": int(record.get("level", 2)),
-        }
-        if user_id:
-            item["user_id"] = user_id
-        text = record.get("text")
-        if isinstance(text, str) and text:
-            item["text"] = text
-        scalars = record.get("scalars")
-        if isinstance(scalars, dict) and scalars:
-            item["scalars"] = dict(scalars)
+class StreamingIndexWriter:
+    """Stream index records (JSONL) and float32 dense vectors to temp files with incremental SHA-256."""
 
-        dense = coerce_dense_vector(record.get("_dense_vector"))
-        if dense:
-            item["vector"] = {
-                "dense": {
-                    "offset": len(dense_values),
-                    "dimensions": len(dense),
-                }
+    def __init__(self, work_dir: str | Path) -> None:
+        self._work_dir = Path(work_dir)
+        self.records_path = self._work_dir / "index_records.jsonl"
+        self.dense_path = self._work_dir / "dense.f32"
+        self._records_file = open(self.records_path, "wb")
+        self._dense_file = None
+        self._records_hasher = hashlib.sha256()
+        self._dense_hasher = hashlib.sha256()
+        self.record_count = 0
+        self.dense_count = 0
+        self.dense_offset = 0
+        self.dense_dimensions: int | None = None
+        self._closed = False
+
+    def append(
+        self,
+        rel_path: str,
+        kind: str,
+        records: list[dict[str, Any]],
+        user_id: str | None = None,
+    ) -> int:
+        """Write index records directly to temp files and return total bytes written."""
+        written_bytes = 0
+        for record in records:
+            self.record_count += 1
+            item: dict[str, Any] = {
+                "record_id": f"r{self.record_count:06d}",
+                "path": rel_path,
+                "kind": kind,
+                "level": int(record.get("level", 2)),
             }
-            dense_values.extend(dense)
-        index_records.append(item)
+            if user_id:
+                item["user_id"] = user_id
+            text = record.get("text")
+            if isinstance(text, str) and text:
+                item["text"] = text
+            scalars = record.get("scalars")
+            if isinstance(scalars, dict) and scalars:
+                item["scalars"] = dict(scalars)
+
+            dense = coerce_dense_vector(record.get("_dense_vector"))
+            if dense:
+                dim = len(dense)
+                if self.dense_dimensions is None:
+                    self.dense_dimensions = dim
+                elif self.dense_dimensions != dim:
+                    raise InvalidArgumentError(
+                        "Cannot export ovpack vectors with mixed dimensions",
+                        details={"dimensions": sorted({self.dense_dimensions, dim})},
+                    )
+                if self._dense_file is None:
+                    self._dense_file = open(self.dense_path, "wb")
+                dense_bytes = struct.pack(f"<{dim}f", *dense)
+                self._dense_file.write(dense_bytes)
+                self._dense_hasher.update(dense_bytes)
+                written_bytes += len(dense_bytes)
+                item["vector"] = {
+                    "dense": {
+                        "offset": self.dense_offset,
+                        "dimensions": dim,
+                    }
+                }
+                self.dense_offset += dim
+                self.dense_count += 1
+
+            line = (
+                json.dumps(item, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
+            ).encode("utf-8")
+            self._records_file.write(line)
+            self._records_hasher.update(line)
+            written_bytes += len(line)
+        return written_bytes
+
+    def finish(self) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        """Close temp files and return manifest metadata for records and optional dense snapshot."""
+        self.close()
+        records_info = {
+            "path": OVPACK_INDEX_RECORDS_PATH,
+            "count": self.record_count,
+            "sha256": self._records_hasher.hexdigest(),
+        }
+        dense_info = None
+        if self.dense_count > 0 and self.dense_dimensions is not None:
+            dense_info = {
+                "path": OVPACK_DENSE_PATH,
+                "count": self.dense_count,
+                "dtype": "float32",
+                "byte_order": "little",
+                "dimensions": self.dense_dimensions,
+                "sha256": self._dense_hasher.hexdigest(),
+            }
+        return records_info, dense_info
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._records_file.close()
+        if self._dense_file is not None:
+            self._dense_file.close()
+
+    def __enter__(self) -> "StreamingIndexWriter":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
 
 
-async def build_manifest(
-    viking_fs,
-    vector_store,
+def build_base_manifest(
     root_uri: str,
     base_name: str,
-    entries: list[dict[str, Any]],
-    ctx: RequestContext,
+    *,
+    kind: str = OVPACK_KIND,
     package_type: str | None = None,
     scopes: list[str] | None = None,
-    include_vectors: bool = False,
-) -> tuple[dict[str, Any], list[dict[str, Any]], list[float]]:
+    part_meta: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Construct the base manifest dict and root entry dict."""
     root_user_id = owner_fields_for_uri(root_uri).get("owner_user_id")
     root_entry: dict[str, Any] = {"path": "", "kind": "directory"}
     if root_user_id:
         root_entry["user_id"] = root_user_id
-    manifest_entries = [root_entry]
-    index_records: list[dict[str, Any]] = []
-    dense_values: list[float] = []
 
-    if root_uri != "viking://" and not is_session_uri(root_uri):
-        root_records = await index_records_for_uri(
-            viking_fs,
-            vector_store,
-            root_uri,
-            is_dir=True,
-            ctx=ctx,
-            include_vectors=include_vectors,
-        )
-        append_index_records(
-            index_records,
-            dense_values,
-            "",
-            "directory",
-            root_records,
-            user_id=root_user_id,
-        )
-
-    for entry in entries:
-        rel_path = entry["rel_path"]
-        is_dir = bool(entry.get("isDir"))
-        entry_uri = join_uri(root_uri, rel_path)
-        entry_user_id = owner_fields_for_uri(entry_uri).get("owner_user_id")
-        manifest_entry = {
-            "path": rel_path,
-            "kind": "directory" if is_dir else "file",
-            "size": entry.get("size", 0) if not is_dir else 0,
-        }
-        if entry_user_id:
-            manifest_entry["user_id"] = entry_user_id
-        manifest_entries.append(manifest_entry)
-        if is_session_uri(entry_uri):
-            continue
-        records = await index_records_for_uri(
-            viking_fs,
-            vector_store,
-            entry_uri,
-            is_dir=is_dir,
-            ctx=ctx,
-            include_vectors=include_vectors,
-        )
-        append_index_records(
-            index_records,
-            dense_values,
-            rel_path,
-            "directory" if is_dir else "file",
-            records,
-            user_id=entry_user_id,
-        )
-
-    root = {
+    root: dict[str, Any] = {
         "name": base_name,
         "uri": root_uri,
         "scope": "root" if root_uri == "viking://" else VikingURI(root_uri).scope,
-    }
-    manifest: dict[str, Any] = {
-        "kind": OVPACK_KIND,
-        "format_version": OVPACK_FORMAT_VERSION,
-        "root": root,
-        "entries": manifest_entries,
     }
     if package_type:
         root["package_type"] = package_type
     if root_user_id:
         root["user_id"] = root_user_id
+
+    manifest: dict[str, Any] = {
+        "kind": kind,
+        "format_version": OVPACK_FORMAT_VERSION,
+        "root": root,
+        "entries": [root_entry],
+    }
+    if part_meta is not None:
+        manifest["part"] = part_meta
     if scopes is not None:
         manifest["scopes"] = scopes
-    return manifest, index_records, dense_values
+    return manifest, root_entry

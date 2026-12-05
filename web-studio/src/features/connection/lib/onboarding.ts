@@ -13,6 +13,7 @@ import {
 import { resolveConnectionDataRoot } from '#/features/connection/lib/probe'
 import {
   isValidConnectionUrl,
+  mergeConnectionProfiles,
   normalizeProfileConnection,
   PROFILES_STORAGE_KEY,
 } from '#/features/connection/lib/profiles'
@@ -338,6 +339,9 @@ export async function completeStudioSetup(
           )
         : [...saved, { id, name, connection }],
     }),
+    // Only the selected profile changes here; the rest of `saved` is what this
+    // page just read, so another window's newer records must win for them.
+    (stored, incoming) => mergeConnectionProfiles(stored, incoming, [id]),
   )
   writeCredentialStorage('ov_console_connection', JSON.stringify(connection))
   await flushCredentialStorage()
