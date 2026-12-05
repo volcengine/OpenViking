@@ -77,6 +77,20 @@ Peer 属于每个请求，不属于对话；带不带 Peer，网关[识别对话
 | OpenAI 和 Anthropic SDK | 在客户端上设置 `default_headers`，或在每个请求里传 `extra_headers` |
 | Open WebUI | 加到连接的自定义请求头里，与会话请求头放在一起 |
 
+## 让健康检查不写入记忆 {#health-probes}
+
+负载均衡、编排器和 Agent 平台经常通过网关发一个很小的请求（例如 `Reply with one word: ok`）来确认模型能应答。每个这样的请求都是一次普通的模型请求，不带提示时网关会把它当成一段对话：为检查文本检索记忆、开一个会话，回复到达后再把这一问一答保存下来。频繁检查一天之后，OpenViking 里就会堆满只有一条消息的会话，而且每次检查都要花一遍检索 token。
+
+检查方应当用 `X-OpenViking-Task` 请求头声明这次请求，例如：
+
+```
+X-OpenViking-Task: health
+```
+
+取值由客户端自定；只要包含 `health`、`liveness` 或 `readiness`，网关就按健康检查处理。已声明的检查属于[辅助请求](10-overview-and-requests.md#request-types)：回复照常转给客户端，但请求不开 OpenViking 会话、不检索记忆，也从不保存。和其它 `X-OpenViking-*` 请求头一样，它不会转发给服务商，所以同一客户端对接任何上游都能用。如果客户端只能在连接级别设置请求头，单独建一个检查用的连接即可。
+
+暂时发不了请求头的客户端也不会再为 AgentTeams 使用的两种检查提示（`Reply with one word: ok` 和 `Reply with only one word: OK`）创建会话：网关自带的客户端规则会自行把它们识别为[辅助请求](13-configuration.md#client-rules)。运维可以用 `auxiliary_patterns` 补充其他检查提示；整条消息匹配最稳妥，这样只是在真实对话里引用了检查文本的请求仍会被保存。
+
 ## Claude Code {#claude-code}
 
 Claude Code 使用 Anthropic Messages，Base URL 为 `https://ov.example.com/gateway`。启动前设置三个环境变量：
