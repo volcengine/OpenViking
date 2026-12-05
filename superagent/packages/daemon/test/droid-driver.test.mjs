@@ -210,6 +210,11 @@ describe('Droid driver: the messages of a turn', () => {
     assert.equal(failed.error.message, 'provider overloaded');
     const limited = await ending((id) => [completed(id, 'model_rate_limited')]);
     assert.equal(limited.error.message, 'droid turn ended: model_rate_limited');
+    assert.deepEqual(limited.error.failure, { code: 'MODEL_RATE_LIMITED' });
+    // The provider's status leads Droid's cause: the Core reads the outage from it.
+    const rejected = await ending((id) => [{ type: 'error', message: '429 request rejected by the gateway' }, completed(id, 'model_rate_limited')]);
+    assert.equal(rejected.error.message, 'droid turn ended: model_rate_limited: 429 request rejected by the gateway');
+    assert.deepEqual(rejected.error.failure, { status: 429, code: 'MODEL_RATE_LIMITED' });
     const signedOut = await ending((id) => [completed(id, 'model_authentication_failed')]);
     assert.equal(signedOut.error.kind, 'auth');
 
