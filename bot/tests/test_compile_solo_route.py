@@ -4,7 +4,8 @@ from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.plan import parse_plan
 from vikingbot.compile.results import Document
 
-from bot.tests.test_compile_markdown import MERGE, contract, pipeline as pipeline
+from bot.tests.test_compile_markdown import MERGE, contract
+from bot.tests.test_compile_markdown import pipeline as pipeline
 
 
 async def test_single_draft_without_history_skips_model_and_keeps_resume_digest(pipeline):
