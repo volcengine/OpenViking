@@ -38,8 +38,10 @@ const IMAGE_TYPES = {
   '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp',
 };
 // A sticker's file_key, as an inbound sticker message carries it. Lark has
-// used several prefixes (v2_, v3_, ...), so only image/file keys are excluded.
-export const LARK_STICKER_KEY = /^(?!img_|file_)[A-Za-z0-9_-]{8,}$/;
+// used several prefixes (v2_, v3_, ...), so the pattern is a generic safe key
+// (RE2-compatible for tool schemas); image/file keys are refused separately.
+export const LARK_STICKER_KEY = /^[A-Za-z0-9_-]{8,}$/;
+export const isLarkStickerKey = (key) => LARK_STICKER_KEY.test(key) && !/^(?:img|file)_/.test(key);
 const MAX_CHAT_PAGES = 10;
 
 // A downloaded sticker's image type from its magic bytes (lark-cli reports

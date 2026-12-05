@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { preparePrivateDirectory } from '../private-temp.mjs';
 import { readWorkspaceFile } from '../workspace-file.mjs';
-import { LARK_STICKER_KEY } from '../lark.mjs';
+import { LARK_STICKER_KEY, isLarkStickerKey } from '../lark.mjs';
 import { IMAGE_ALIAS, MAX_CARD_IMAGES, MAX_CARD_IMAGE_BYTES, cardImageFormat, checkCardImageTemplate, validateCard } from '../card-images.mjs';
 export { MAX_CARD_BYTES } from '../card-images.mjs';
 
@@ -108,7 +108,7 @@ export function resolveContent(input, { workspace, tempDir, maxTextChars }) {
     return { type: 'file_key', payload: { type: 'file_key', key: value }, canonical: ['file_key', value], summary: '[file attachment]', cleanup: none };
   }
   if (kind === 'sticker') {
-    if (typeof value !== 'string' || !LARK_STICKER_KEY.test(value)) {
+    if (typeof value !== 'string' || !isLarkStickerKey(value)) {
       throw new Error('sticker must be a sticker file_key (v2_/v3_...) from a [sticker file_key=...] placeholder');
     }
     return { type: 'sticker', payload: { type: 'sticker', key: value }, canonical: ['sticker', value], summary: '[sticker]', cleanup: none };
