@@ -1115,7 +1115,12 @@ async def test_directory_refresh_locks_only_its_index_commit(
         return data["id"]
 
     handler = TextEmbeddingHandler(
-        SimpleNamespace(is_closing=False, uses_content_field=False, upsert=upsert)
+        SimpleNamespace(
+            is_closing=False,
+            uses_content_field=False,
+            upsert=upsert,
+            refresh_directory_record=upsert,
+        )
     )
     msg = EmbeddingMsg(
         message="directory summary",
@@ -1664,7 +1669,7 @@ def test_vikingdb_requests_tolerate_schema_drift(monkeypatch, collection_type, c
 
     def capture_request(path, payload, **kwargs):
         calls[path] = payload
-        return {}
+        return {"fetch": []} if path.endswith("/fetch_in_collection") else {}
 
     monkeypatch.setattr(collection, "_data_post", capture_request)
     records = [{"id": "rec-1", "content": "hello"}]

@@ -25,6 +25,9 @@ class _AclAGFS:
             raise FileNotFoundError(path)
         return {"isDir": self.is_dir}
 
+    async def tree_directory(self, path, **kwargs):
+        return []
+
     async def pathlock_acquire_exact(self, path):
         self.events.append(("exact", path))
         return {"lease_ref": "exact"}
