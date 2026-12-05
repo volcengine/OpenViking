@@ -366,6 +366,7 @@ export function getConfig() {
     // qoderConfigDir pins the CLI's config home.
     qoderBin: process.env.QODER_BIN || process.env.QODERCLI_PATH || qoderDefaultCli({ qoderSite }),
     qoderModel: process.env.OV_SUPERAGENT_QODER_MODEL || '',
+    qoderMcpConfig: process.env.OV_SUPERAGENT_QODER_MCP_CONFIG || '',
     qoderSite,
     qoderConfigDir: process.env[qoderConfigDirEnv({ qoderSite })] || '',
     copilotModel: process.env.OV_SUPERAGENT_COPILOT_MODEL || '',

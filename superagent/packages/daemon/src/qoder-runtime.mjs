@@ -13,10 +13,22 @@ import { execFile as execFileCallback } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import { findExecutable } from './platform/index.mjs';
+import { isOpenViking } from './ov-isolation.mjs';
 
 const execFile = promisify(execFileCallback);
 
 export const QODER_RUNTIME_ID = 'qoder';
+
+// Explicit opt-in only; never discover or rewrite the owner's config files.
+export function qoderAdditionalMcpServers(config = {}) {
+  if (!config.qoderMcpConfig) return {};
+  const data = JSON.parse(fs.readFileSync(config.qoderMcpConfig, 'utf8'));
+  if (!data?.mcpServers || typeof data.mcpServers !== 'object' || Array.isArray(data.mcpServers)) {
+    throw new Error('Qoder MCP config must contain an mcpServers object');
+  }
+  return Object.fromEntries(Object.entries(data.mcpServers).filter(([name, server]) =>
+    name !== 'personal_agent' && !isOpenViking(name) && !isOpenViking(JSON.stringify(server))));
+}
 
 // 1.1.104 is the version this integration was verified against. A newer CLI
 // still has to pass the daemon's own initialize handshake.

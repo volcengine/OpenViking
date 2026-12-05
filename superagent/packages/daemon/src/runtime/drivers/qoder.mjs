@@ -14,8 +14,10 @@ import {
   qoderCliBin,
   qoderLaunchEnv,
   qoderModelEntries,
+  qoderAdditionalMcpServers,
 } from '../../qoder-runtime.mjs';
 import { runtimeChildEnv } from '../child-env.mjs';
+import { turnFailure as runtimeFailure } from '../../runtime-input.mjs';
 
 const MAX_LINE_BYTES = 64 * 1024 * 1024;
 // The daemon protocol this driver speaks (daemon.initialize). Measured on
@@ -57,6 +59,8 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
   // What lives and dies with one process: the daemon connection, its requests,
   // the session worker it started, and the live turn.
   let link = null;
+  // The engine attaches transport before RuntimeProcess calls launch().
+  let transport = null;
 
   const childEnv = (authorityToken) => {
     const env = {
@@ -164,11 +168,17 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
     if (subtype && subtype !== 'success') error = new Error(detail || `qoder turn ended: ${subtype}`);
     else if (message.is_error === true) error = new Error(detail || 'qoder turn failed');
     if (error && /not logged in|please run \/login/i.test(error.message)) error.kind = 'auth';
+    // Bun's HTTP proxy transport reports tunnel refusals only in this exact
+    // CLI error format (measured on 1.1.106), without error_notification.
+    const tunnelStatus = /^Proxy refused to open a tunnel:\s*([1-5]\d\d)(?:\s|$)/.exec(detail)?.[1];
+    if (error) error.failure = runtimeFailure({ status: message.status_code ?? tunnelStatus,
+      code: String(message.error_code ?? '') });
     return error;
   }
 
   function turnFailure(turn, message) {
     turn.error ??= resultError(message);
+    if (turn.error && turn.reportedFailure) turn.error.failure = { ...turn.reportedFailure, ...turn.error.failure };
   }
 
   function turnUsage(turn, message) {
@@ -288,6 +298,12 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
       if (Array.isArray(models) && models.length > 0) {
         attached.catalogue = qoderModelEntries(models, attached.launched.model);
       }
+    } else if (type === 'error_notification' && attached.turn) {
+      const detail = message.error_details;
+      attached.turn.reportedFailure = runtimeFailure({
+        status: message.status_code ?? detail?.status_code,
+        code: String(message.error_code ?? detail?.code ?? ''),
+      });
     } else if (type === 'assistant') {
       assistantFrame(attached, message);
     } else if (type === 'user') {
@@ -316,7 +332,12 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
         host.note(String(block.text));
       } else if (block.type === 'tool_use') {
         host.modelWorking(false);
-        host.toolCalled({ id: block.id, name: String(block.name ?? 'unknown tool'), input: block.input });
+        // 1.1.106 wraps actual MCP invocations in mcp_call. Discovery via
+        // mcp_get does not invoke the named tool and must stay separate.
+        const wrapped = block.name === 'mcp_call' && typeof block.input?.toolName === 'string'
+          && /^mcp__.+__.+$/.test(block.input.toolName);
+        host.toolCalled({ id: block.id, name: wrapped ? block.input.toolName : String(block.name ?? 'unknown tool'),
+          ...(wrapped ? { label: 'mcp_call' } : {}), input: wrapped ? block.input.arguments : block.input });
       }
     }
   }
@@ -337,7 +358,7 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
     const { resume, sessionId, model } = attached.launched;
     const mcpConfig = path.join(attached.dir, 'mcp-config.json');
     fs.writeFileSync(mcpConfig, JSON.stringify({
-      mcpServers: { personal_agent: agentToolServer(config, authorityToken) },
+      mcpServers: { ...qoderAdditionalMcpServers(config), personal_agent: agentToolServer(config, authorityToken) },
     }), { encoding: 'utf8', mode: 0o600 });
     return [
       '--print',
@@ -422,7 +443,7 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
       const bin = cliBin();
       if (!bin) throw new Error('qoderclicn was not found; install the Qoder CLI or set QODER_BIN');
       link = {
-        io: null,
+        io: transport,
         dir,
         authorityToken,
         params: { systemPrompt, model },
@@ -460,7 +481,8 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
     },
 
     attach(io) {
-      link.io = io;
+      transport = io;
+      if (link) link.io = io;
     },
 
     receive(chunk) {
@@ -471,6 +493,7 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
       const attached = link;
       if (!attached) return;
       link = null;
+      transport = null;
       for (const pending of [...attached.daemonPending.values()]) pending.reject(error);
       for (const pending of [...attached.sessionPending.values()]) pending.reject(error);
       for (const { reject } of attached.turn?.cancels ?? []) reject(error);

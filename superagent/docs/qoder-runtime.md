@@ -51,8 +51,9 @@ daemon handshake decides compatibility.
   `--permission-mode bypassPermissions` (no terminal can answer a prompt),
   `--disallowed-tools AskUserQuestion`, `--setting-sources ''` and
   `--disable-builtin-skills` (the owner's instruction files, plugins and skills
-  stay out), `--strict-mcp-config` with a `--mcp-config` file holding only the
-  `personal_agent` server, and `--session-id <id>` or `--resume <id>`. A
+  stay out), `--strict-mcp-config` with a generated `--mcp-config` file holding
+  `personal_agent` plus explicitly configured ordinary MCP servers (OpenViking
+  entries are filtered), and `--session-id <id>` or `--resume <id>`. A
   `system`/`init` frame that still names an OpenViking plugin is recorded as an
   isolation regression.
 - The session's first `initialize` control request appends the assembled policy
@@ -92,6 +93,7 @@ daemon handshake decides compatibility.
 | `QODERCN_CONFIG_DIR` / `QODER_CONFIG_DIR` | CLI config home whose login is reused; only the selected site's variable is read |
 | `QODERCN_PERSONAL_ACCESS_TOKEN` / `QODER_PERSONAL_ACCESS_TOKEN` | Personal access token (secret) |
 | `OV_SUPERAGENT_QODER_MODEL` | Initial model id; `/model` changes it at runtime |
+| `OV_SUPERAGENT_QODER_MCP_CONFIG` | Optional JSON file with `mcpServers`; ordinary servers are imported, OpenViking servers are filtered by name or definition, and `personal_agent` remains Core-owned. The source file is never rewritten. Omit it to keep only the Core MCP server. |
 
 In `config.json`, an instance selects the runtime with `"model": "qoder"`;
 `primaryRuntime` and `fallbackRuntime` also accept `qoder` (aliases `qodercli`,

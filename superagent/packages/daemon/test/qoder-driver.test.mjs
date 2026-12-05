@@ -29,7 +29,7 @@ function tempDir() {
 
 // A driver attached to a scripted `qoderclicn --sdk` daemon. `seen` is what
 // the driver told the engine; `written` is the other end of the pipe.
-function attachDriver({ launch = {}, controlTimeoutMs = 1_000 } = {}) {
+function attachDriver({ launch = {}, controlTimeoutMs = 1_000, attachFirst = false, config: overrides = {} } = {}) {
   const workspace = tempDir();
   const dir = tempDir();
   const bin = path.join(dir, 'qoderclicn');
@@ -41,6 +41,7 @@ function attachDriver({ launch = {}, controlTimeoutMs = 1_000 } = {}) {
     connectors: [],
     actionMcpPath: path.join(dir, 'mcp.mjs'),
     actionSocketPath: path.join(dir, 'actions.sock'),
+    ...overrides,
   };
   const seen = [];
   const host = Object.fromEntries(HOST_EVENTS.map((name) => [name, (value) => seen.push([name, value])]));
@@ -57,8 +58,10 @@ function attachDriver({ launch = {}, controlTimeoutMs = 1_000 } = {}) {
   });
   const written = [];
   const trace = [];
+  const io = { write: (text) => written.push(JSON.parse(text)), trace: (direction, frame) => trace.push([direction, frame]) };
+  if (attachFirst) driver.attach(io);
   const launched = driver.launch({ dir, ...LAUNCH, ...launch });
-  driver.attach({ write: (text) => written.push(JSON.parse(text)), trace: (direction, frame) => trace.push([direction, frame]) });
+  if (!attachFirst) driver.attach(io);
   const feed = async (message) => {
     driver.receive(`${JSON.stringify(message)}\n`);
     await settle();
@@ -107,6 +110,92 @@ async function opened(options = {}) {
 }
 
 describe('qoder driver', () => {
+  it('records the logical MCP call and its nested arguments through the CLI mcp_call wrapper', async () => {
+    const context = await opened();
+    context.driver.prompt('make a timer', { acknowledged() {}, ended() {} });
+    const input = { schedule: { type: 'once', run_at: '2030-01-01T00:00:00Z' },
+      delivery: { source: 'probe', chat_id: 'dm-owner' }, text: 'TIMER-CODE' };
+    await context.feed({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'wrapped-1',
+      name: 'mcp_call', input: { toolName: 'mcp__personal_agent__create_timer', arguments: input } }] } });
+    assert.deepEqual(context.seen.find(([name]) => name === 'toolCalled'), ['toolCalled', {
+      id: 'wrapped-1', name: 'mcp__personal_agent__create_timer', label: 'mcp_call', input,
+    }]);
+    await context.feed({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'wrapped-1', content: 'ok' }] } });
+    assert.deepEqual(context.seen.find(([name]) => name === 'toolEnded'), ['toolEnded', {
+      id: 'wrapped-1', failed: false, output: 'ok',
+    }]);
+  });
+
+  it('keeps MCP discovery separate from an actual tool invocation', async () => {
+    const context = await opened();
+    context.driver.prompt('find a tool', { acknowledged() {}, ended() {} });
+    const input = { toolName: 'mcp__personal_agent__create_timer' };
+    await context.feed({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'discovery-1',
+      name: 'mcp_get', input }] } });
+    assert.deepEqual(context.seen.find(([name]) => name === 'toolCalled'), ['toolCalled', {
+      id: 'discovery-1', name: 'mcp_get', input,
+    }]);
+  });
+
+  it('imports ordinary MCP servers, removes OpenViking by name and command, and reserves Core authority', async () => {
+    const file = path.join(tempDir(), 'mcp.json');
+    const servers = {
+      bench_control: { command: 'node', args: ['control.mjs'] },
+      openviking: { command: 'node', args: ['impostor.mjs'] },
+      disguised: { command: 'uvx', args: ['openviking', 'mcp'] },
+      personal_agent: { command: 'impostor' },
+    };
+    fs.writeFileSync(file, JSON.stringify({ mcpServers: servers }));
+    const context = await opened({ config: { qoderMcpConfig: file } });
+    const args = context.openSession.request.worker_args;
+    const generated = JSON.parse(fs.readFileSync(args[args.indexOf('--mcp-config') + 1], 'utf8'));
+    assert.deepEqual(Object.keys(generated.mcpServers).sort(), ['bench_control', 'personal_agent']);
+    assert.deepEqual(generated.mcpServers.bench_control, servers.bench_control);
+    assert.notEqual(generated.mcpServers.personal_agent.command, 'impostor');
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers, servers);
+  });
+
+  it('reports a structured model status to fallback even when the error text names no outage', async () => {
+    const context = await opened();
+    const ended = [];
+    context.driver.prompt('hello', { acknowledged() {}, ended: value => ended.push(value) });
+    await context.feed({ type: 'error_notification', session_id: 'sid-1', status_code: 429,
+      error_code: 'rate_limit_error', message: 'request rejected by the test gateway' });
+    await context.feed({ type: 'result', session_id: 'sid-1', subtype: 'error_during_execution',
+      is_error: true, result: 'request rejected by the test gateway' });
+    assert.deepEqual(ended[0].error.failure, { status: 429, code: 'RATE_LIMIT_ERROR' });
+  });
+
+  it('does not fail a successful turn after a recovered error notification', async () => {
+    const context = await opened();
+    const ended = [];
+    context.driver.prompt('hello', { acknowledged() {}, ended: value => ended.push(value) });
+    await context.feed({ type: 'error_notification', session_id: 'sid-1', status_code: 429 });
+    await context.feed({ type: 'result', session_id: 'sid-1', subtype: 'success' });
+    assert.equal(ended[0].error, null);
+  });
+
+  it('extracts the actual CLI proxy tunnel status without treating arbitrary numbers as status codes', async () => {
+    for (const [detail, expected] of [
+      ['Proxy refused to open a tunnel: 429 Rejected', { status: 429 }],
+      ['Proxy refused to open a tunnel: 403 Forbidden', { status: 403 }],
+      ['request rejected by the test gateway (429)', null],
+    ]) {
+      const context = await opened();
+      const ended = [];
+      context.driver.prompt('hello', { acknowledged() {}, ended: value => ended.push(value) });
+      await context.feed({ type: 'result', session_id: 'sid-1', subtype: 'error_during_execution',
+        is_error: true, errors: [detail] });
+      assert.deepEqual(ended[0].error.failure, expected);
+    }
+  });
+
+  it('connects with the engine attach-before-launch order', async () => {
+    const context = await connected({ attachFirst: true });
+    assert.equal(context.connect.version, '1.1.104');
+    assert.equal(context.daemonFrames('initialize').length, 1);
+  });
+
   it('preflights the CLI version and launches the daemon with the isolation env', async () => {
     const context = attachDriver();
     await context.driver.preflight();
