@@ -473,10 +473,10 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
       : '模型设置已变更，请重试 /model' };
     return { ok: true, text: (applied.unchanged
       ? `当前已是模型：${applied.model || target}（上下文保留）`
-      : `已切到 ${applied.model || target}（下一轮生效，上下文保留）`) + settingsAdjustmentText(applied),
+      : `已切到 ${applied.model || target}（从你下次发消息起生效，上下文保留）`) + settingsAdjustmentText(applied),
     card: commandSummary(applied.unchanged ? '模型未变' : '模型已切换', [['Runtime', current.runtime], ['模型', applied.model || target]], {
       template: applied.unchanged ? TONE.neutral : TONE.done, detail: settingsAdjustmentText(applied).trim(),
-      footer: applied.unchanged ? '当前会话保留。' : '下一轮生效，当前会话保留。',
+      footer: applied.unchanged ? '当前会话保留。' : '从你下次发消息起生效；正在执行的任务不受影响，当前会话保留。',
     }) };
   }
 
@@ -549,8 +549,8 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
     ok: true,
     text: applied.unchanged
       ? `当前已是推理档位：${levels[0]}（上下文保留）`
-      : `已切换推理档位：${levels[0]}（下一轮生效，上下文保留）`,
+      : `已切换推理档位：${levels[0]}（从你下次发消息起生效，上下文保留）`,
     card: commandSummary(applied.unchanged ? '推理档位未变' : '推理档位已切换', [['模型', modelText(current)], ['档位', levels[0]]], {
-      template: applied.unchanged ? TONE.neutral : TONE.done, footer: applied.unchanged ? '当前会话保留。' : '下一轮生效，当前会话保留。' }),
+      template: applied.unchanged ? TONE.neutral : TONE.done, footer: applied.unchanged ? '当前会话保留。' : '从你下次发消息起生效；正在执行的任务不受影响，当前会话保留。' }),
   };
 }

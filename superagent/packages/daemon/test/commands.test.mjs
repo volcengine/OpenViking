@@ -443,7 +443,7 @@ describe('executeCommand', () => {
     const result = await executeCommand({ name: 'model', arg: 'claude:op' }, agent);
     assert.equal(result.ok, true);
     assert.deepEqual(agent.calls, [['setModel', 'opus']]);
-    assert.match(result.text, /下一轮生效，上下文保留/);
+    assert.match(result.text, /从你下次发消息起生效，上下文保留/);
     assert.doesNotMatch(result.text, /新会话/);
     assert.equal((await executeCommand({ name: 'model', arg: 'claude:' }, agent)).ok, false);
   });
@@ -524,7 +524,7 @@ describe('executeCommand', () => {
     });
     const result = await executeCommand({ name: 'effort', arg: 'high' }, agent);
     assert.equal(result.ok, true);
-    assert.equal(result.text, '已切换推理档位：high（下一轮生效，上下文保留）');
+    assert.equal(result.text, '已切换推理档位：high（从你下次发消息起生效，上下文保留）');
     assert.deepEqual(agent.calls, [['setEffort', 'high']]);
     const repeated = await executeCommand({ name: 'effort', arg: 'high' }, agent);
     assert.equal(repeated.text, '当前已是推理档位：high（上下文保留）');
@@ -535,7 +535,7 @@ describe('executeCommand', () => {
     const codex = fakeCodex();
     const high = await executeCommand({ name: 'effort', arg: 'h' }, codex);
     assert.equal(high.ok, true);
-    assert.match(high.text, /下一轮生效，上下文保留/);
+    assert.match(high.text, /从你下次发消息起生效，上下文保留/);
     assert.deepEqual(codex.calls, [
       ['setEffort', 'high'],
     ]);
@@ -552,7 +552,7 @@ describe('executeCommand', () => {
   it('saves effort while disconnected without announcing a cleared session', async () => {
     const agent = fakeCodex({ state: { connected: false, activeTurn: 0, queued: 0 } });
     const result = await executeCommand({ name: 'effort', arg: 'high' }, agent);
-    assert.equal(result.text, '已切换推理档位：high（下一轮生效，上下文保留）');
+    assert.equal(result.text, '已切换推理档位：high（从你下次发消息起生效，上下文保留）');
     assert.deepEqual(agent.calls, [['setEffort', 'high']]);
   });
 
