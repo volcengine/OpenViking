@@ -237,9 +237,9 @@ function hasTopLevelProperty(s, objectRange) {
   return false;
 }
 
-function objectEndsWithComma(s, objectRange) {
-  const body = s.slice(objectRange.start + 1, objectRange.end);
-  return body.trimEnd().endsWith(",");
+function rangeEndsWithComma(s, range) {
+  const body = s.slice(range.start + 1, range.end);
+  return stripJsonc(body).trimEnd().endsWith(",");
 }
 
 function rangeHasValue(s, range) {
@@ -266,7 +266,7 @@ function setPropertyInObject(s, objectRange, name, value) {
 
   const indent = detectPropertyIndent(s, objectRange);
   const closeIndent = findLineIndent(s, objectRange.end);
-  const needsComma = hasTopLevelProperty(s, objectRange) && !objectEndsWithComma(s, objectRange);
+  const needsComma = hasTopLevelProperty(s, objectRange) && !rangeEndsWithComma(s, objectRange);
   const prefix = needsComma ? "," : "";
   const insertion = `${prefix}\n${indent}${formatProperty(name, value, indent)}\n${closeIndent}`;
   return `${s.slice(0, objectRange.end)}${insertion}${s.slice(objectRange.end)}`;
@@ -307,7 +307,7 @@ function appendStringToTopLevelArray(s, name, value) {
   const propIndent = findLineIndent(s, prop.keyStart) || detectPropertyIndent(s, objectRange);
   const itemIndent = `${propIndent}  `;
   const closeIndent = findLineIndent(s, arrayRange.end) || propIndent;
-  const needsComma = rangeHasValue(s, arrayRange) && !s.slice(arrayRange.start + 1, arrayRange.end).trimEnd().endsWith(",");
+  const needsComma = rangeHasValue(s, arrayRange) && !rangeEndsWithComma(s, arrayRange);
   const prefix = needsComma ? "," : "";
   const insertion = `${prefix}\n${itemIndent}${JSON.stringify(value)}\n${closeIndent}`;
   return `${s.slice(0, arrayRange.end)}${insertion}${s.slice(arrayRange.end)}`;
