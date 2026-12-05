@@ -89,7 +89,13 @@ class ConversationReplayClient:
         except NotFoundError:
             return {}
 
-    async def pending_tokens(self, ov_session_id: str) -> int:
+    async def pending_tokens(self, ov_session_id: str, *, require_observed: bool = False) -> int:
+        if require_observed:
+            info = await self._client.get_session(ov_session_id)
+            count = info.get("pending_tokens")
+            if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+                raise ValueError("Session response lacks a valid pending_tokens count")
+            return count
         info = await self._session_info(ov_session_id)
         return int(info.get("pending_tokens", 0) or 0)
 
@@ -197,14 +203,42 @@ class SessionReplayer:
         rec = self.store.get(harness, ref.native_session_id)
         if not (rec and rec.needs_commit):
             return False
-        pending = await self.client.pending_tokens(sid)
-        if pending <= 0:
+        pending = await self.client.pending_tokens(sid, require_observed=True)
+        if pending == 0:
             # Nothing live to archive (already committed elsewhere); clear the stale flag.
             self.store.mark_committed(harness, ref.native_session_id)
             return False
-        await self.client.commit(sid, keep_recent_count=keep_recent_count)
-        self.store.mark_committed(harness, ref.native_session_id)
+        await self._commit_and_mark(harness, ref, sid, keep_recent_count)
         return True
+
+    async def _commit_and_mark(
+        self, harness: str, ref: SessionRef, sid: str, keep_recent_count: int
+    ) -> None:
+        """Commit, then mark committed -- reconciling a commit whose response was lost.
+
+        A commit can be consumed server-side and still surface as an error (dropped
+        response, timeout). Re-raising unconditionally would leave ``needs_commit``
+        set and re-commit the same session on the next pass. On failure we therefore
+        re-read ``pending_tokens``. An explicit zero indicates no outstanding
+        archive work under the reported retention policy. It does not identify
+        which request archived the messages or confirm background extraction.
+
+        Errors are never invented or swallowed: if the probe itself fails we raise
+        the original ``commit_error`` rather than the probe's, and a still-pending
+        session re-raises so the caller retries. ``CancelledError`` derives from
+        ``BaseException``, so cancellation cannot be reconciled into a false
+        "committed" verdict.
+        """
+        try:
+            await self.client.commit(sid, keep_recent_count=keep_recent_count)
+        except Exception as commit_error:  # noqa: BLE001 - commit may have succeeded remotely
+            try:
+                pending_after = await self.client.pending_tokens(sid, require_observed=True)
+            except Exception:  # noqa: BLE001 - preserve the original commit failure
+                raise commit_error
+            if pending_after > 0:
+                raise
+        self.store.mark_committed(harness, ref.native_session_id)
 
     async def maybe_commit_on_threshold(
         self, harness: str, ref: SessionRef, threshold: int, keep_recent_count: int = 0
@@ -213,8 +247,7 @@ class SessionReplayer:
         pending = await self.client.pending_tokens(sid)
         if pending < threshold:
             return False
-        await self.client.commit(sid, keep_recent_count=keep_recent_count)
-        self.store.mark_committed(harness, ref.native_session_id)
+        await self._commit_and_mark(harness, ref, sid, keep_recent_count)
         return True
 
     async def reset_session(self, harness: str, ref: SessionRef) -> None:
