@@ -1547,10 +1547,11 @@ function greeting({ name, newInstance, primary }) {
     ? t(`你好，我是 ${name}，已经在你的电脑上跑起来了。直接给我发消息就行；把我拉进群，我也能参与群聊。`,
       `Hi, I'm ${name}, now running on your computer. Just message me here; add me to a group and I can join in there too.`)
     : t(`你好，我是 ${name}，现在也能在飞书里找到我了。`, `Hi, I'm ${name}; you can reach me here too now.`);
-  return primary
+  const message = primary
     ? `${hello}${t('以后我主动找你的消息（比如新邮件提醒、待你确认的邮件回复）会发到这里。',
       ' When I need to reach you on my own (new-mail alerts, replies waiting for your OK), it will be here.')}`
     : hello;
+  return `${message}\n\n${t('使用 /help 了解如何使用命令。', 'Use /help to learn how to use commands.')}`;
 }
 
 const found = (labels) => t(`找到 ${list(labels)}`, `Found ${list(labels)}`);

@@ -231,6 +231,7 @@ test('a first setup: Feishu + Weixin, Codex, OpenViking; scans run only after ev
     ...(capabilities.updater ? [['start', 'updater']] : []),
     ['greet', 'ou_owner'],
   ]);
+  assert.match(h.calls.find(([kind]) => kind === 'greet')[2], /\n\n使用 \/help 了解如何使用命令。$/);
   // Feishu gets a hello; Weixin delivers nothing until the owner writes, so the owner is told to.
   assert.match(h.written(), /已就绪。\n  飞书：私聊里它已经跟你打了招呼，直接回它\n  微信：先给它发一句「你好」，在那之前它没法主动找你\n  控制台：http:\/\/127\.0\.0\.1:3737/);
   assert.doesNotMatch(h.written(), /最后一步/, 'said once, in the list of what to do next');
@@ -1438,6 +1439,7 @@ test('an instance with Feishu can switch to another app; the bot takes the app\'
   assert.equal(await setupCommand(keeping.options), 0);
   assert.deepEqual(keeping.manifest().agents, [kept0]);
   assert.match(keeping.calls.find(([kind]) => kind === 'greet')[2], /我是 ASD/);
+  assert.match(keeping.calls.find(([kind]) => kind === 'greet')[2], /\n\n使用 \/help 了解如何使用命令。$/);
 
   // Keeping the app connects nothing.
   const kept = harness(t, ['2', '6', '1', '11']);
@@ -1914,6 +1916,7 @@ test('in English, a first setup says it all in English, and the bot says hello i
   assert.match(text, /Vee \(primary\) is ready\.\n  Feishu\/Lark: It said hello in your chat; just reply\n  WeChat: Say "hi" to it first/);
   const [, , hello] = h.calls.find(([kind]) => kind === 'greet');
   assert.match(hello, /^Hi, I'm Vee, now running on your computer\. .* When I need to reach you on my own/);
+  assert.match(hello, /\n\nUse \/help to learn how to use commands\.$/);
   // OV_SUPERAGENT_LANG is the owner's own choice, so later commands keep it.
   assert.equal(fs.readFileSync(path.join(h.home, '.ov-superagent', 'language'), 'utf8'), 'en\n');
 });

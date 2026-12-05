@@ -23,7 +23,7 @@ it('sends the same status card and text in a group and a direct chat', async () 
   const direct = await run('/status', 'p2p');
   assert.deepEqual(group, direct);
   assert.equal(group.card.schema, '2.0');
-  assert.equal(group.card.header.title.content, '状态');
+  assert.deepEqual(group.card.header, { template: 'green', title: { tag: 'plain_text', content: '状态：空闲' } });
   assert.match(JSON.stringify(group.card), /model-a/);
 });
 
@@ -50,14 +50,22 @@ it('shows capacity and the effective worker fallback only to the direct-chat own
   parseCommand(`/worker ${arg}`), { chatType, chatId: 'oc_worker', senderType: 'user' }, null, '/worker');
   const result = await query('p2p', true);
   assert.equal(result.card.header.template, 'orange');
-  const rows = result.card.body.elements.filter(({ tag }) => tag === 'table').flatMap(({ rows }) => rows);
-  assert.ok(rows.some(({ label, value }) => label === '新任务 Runtime' && value === 'traex'));
-  assert.ok(rows.some(({ label, value }) => label === '模型' && value === '备用模型'));
-  assert.ok(rows.some(({ label, value }) => label === '常规槽位' && value === '2 / 3'));
+  assert.equal(result.card.header.title.content, 'Worker 概览');
+  const { elements } = result.card.body;
+  // The slots side by side on the grey strip, the routing a line per fact.
+  const strip = elements.find(({ tag }) => tag === 'column_set');
+  assert.equal(strip.background_style, 'grey');
+  assert.deepEqual(strip.columns.map((column) => column.elements[0].content),
+    ["<font color='grey'>常规槽位</font>\n**2 / 3**", "<font color='grey'>跟进预留</font>\n**1 / 1**"]);
+  const lines = elements.filter(({ tag }) => tag === 'markdown').flatMap(({ content }) => content.split('\n'));
+  assert.ok(lines.includes("<font color='grey'>新任务 Runtime</font>　traex"));
+  assert.ok(lines.includes("<font color='grey'>模型</font>　备用模型"));
+  assert.ok(lines.some((line) => /排队 \*\*1\*\*/.test(line)));
+  assert.ok(lines.some((line) => /^<font color='orange'>首选 Runtime 暂停接单/.test(line)), 'why the header is orange');
   for (const refused of [await query('group', true), await query('p2p', false), await query('p2p', true, 'stop')]) {
     assert.equal(refused.ok, false);
     assert.doesNotMatch(refused.text, /备用模型|2 \/ 3/);
   }
-  assert.equal((await run('/worker', 'p2p')).card.body.elements[0].rows[0].value, '未启用 workers');
+  assert.equal((await run('/worker', 'p2p')).card.body.elements[0].columns[0].elements[0].content, "<font color='grey'>调度</font>\n**未启用 workers**");
   assert.doesNotMatch(JSON.stringify((await run('/h', 'group')).card), /\/worker|\/primary|当前会话/);
 });
