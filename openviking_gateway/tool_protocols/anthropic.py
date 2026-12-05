@@ -99,6 +99,22 @@ class AnthropicProtocol(ToolProtocol):
         body["tool_choice"] = {"type": "none"}
 
     @staticmethod
+    def caches_previous_reply(messages):
+        if len(messages) < 2 or messages[-1].get("role") != "user":
+            return False
+        reply = messages[-2]
+        content = reply.get("content")
+        return (
+            reply.get("role") == "assistant"
+            and isinstance(content, list)
+            and any(
+                block["cache_control"].get("type") == "ephemeral"
+                for block in content
+                if isinstance(block, dict) and isinstance(block.get("cache_control"), dict)
+            )
+        )
+
+    @staticmethod
     def join_replayed_history(messages):
         return merge_tool_results(messages)
 
