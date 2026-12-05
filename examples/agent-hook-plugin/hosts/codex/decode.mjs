@@ -495,28 +495,62 @@ export function extractCaptureTranscript(rolloutEntries, cfg = {}) {
   return { ...captureTurns(entries, cfg), excludedLegacyTurnIndices };
 }
 
+// Rollouts other than the current one whose position is kept; the least
+// recently read is dropped first, so a long session's state stays small.
+const MAX_OTHER_ROLLOUTS = 8;
+
 /**
- * Where the next capture starts. A cursor without `captureFormatVersion` 2 is
+ * The stored cursor as it applies to the rollout at `path`.
+ *
+ * One Codex session can reach the hooks with more than one `transcript_path`,
+ * for example the thread's rollout and a separate compaction window. A count
+ * taken in one file says nothing about another, so each keeps its own.
+ * `unseen` marks a rollout that joins a session already captured from another.
+ */
+function cursorFor(cursor, path) {
+  const { capturedTurnCount, captureFormatVersion, transcriptPath } = cursor ?? {};
+  const others = { ...cursor?.otherRollouts };
+  const current = { capturedTurnCount, captureFormatVersion };
+  // A cursor stored before paths were kept belongs to the rollout read now.
+  if (!path || !transcriptPath || path === transcriptPath) {
+    return { position: current, path: path || transcriptPath, others, unseen: false };
+  }
+  if (Number(capturedTurnCount) > 0) others[transcriptPath] = current;
+  const position = others[path];
+  delete others[path];
+  const kept = Object.entries(others).slice(-MAX_OTHER_ROLLOUTS);
+  return { position, path, others: Object.fromEntries(kept), unseen: !position && kept.length > 0 };
+}
+
+/**
+ * Where the next capture starts. A position without `captureFormatVersion` 2 is
  * the old state file's, whose count still included the startup context.
  */
-function startIndex(cursor, turns, excludedLegacyTurnIndices) {
-  let count = Math.max(0, Number(cursor?.capturedTurnCount) || 0);
-  if (cursor?.capturedTurnCount !== undefined && cursor.captureFormatVersion !== CAPTURE_FORMAT_VERSION) {
+function startIndex(position, unseen, turns, excludedLegacyTurnIndices) {
+  let count = Math.max(0, Number(position?.capturedTurnCount) || 0);
+  if (position?.capturedTurnCount !== undefined && position.captureFormatVersion !== CAPTURE_FORMAT_VERSION) {
     count -= excludedLegacyTurnIndices.filter((index) => index < count).length;
   }
-  // Codex's /compact may rewrite or truncate the rollout: resume at the latest
-  // human turn rather than replay the compacted history.
-  if (turns.length < count) count = Math.max(0, findLastHumanTurnIndex(turns));
+  // Codex's /compact may rewrite or truncate the rollout, or go on in another:
+  // resume at the latest human turn rather than replay the history.
+  if (unseen || turns.length < count) count = Math.max(0, findLastHumanTurnIndex(turns));
   return count;
 }
 
 /** @param {import("../../lib/flow/host.d.mts").DecodeInput} input */
-export function decode({ text, cursor, cfg }) {
+export function decode({ text, cursor, payload, cfg }) {
   const { turns, toolNameById, excludedLegacyTurnIndices } = extractCaptureTranscript(parseRollout(text), cfg);
-  const start = startIndex(cursor, turns, excludedLegacyTurnIndices);
+  const rollout = typeof payload?.transcript_path === "string" ? payload.transcript_path.trim() : "";
+  const { position, path, others, unseen } = cursorFor(cursor, rollout);
+  const start = startIndex(position, unseen, turns, excludedLegacyTurnIndices);
   return {
     turns: turns.slice(start).map(({ role, content, payload }) => ({ role, content, payload })),
     toolNames: toolNameById,
-    cursorAfter: (count) => ({ capturedTurnCount: start + count, captureFormatVersion: CAPTURE_FORMAT_VERSION }),
+    cursorAfter: (count) => ({
+      capturedTurnCount: start + count,
+      captureFormatVersion: CAPTURE_FORMAT_VERSION,
+      ...(path ? { transcriptPath: path } : {}),
+      ...(Object.keys(others).length > 0 ? { otherRollouts: others } : {}),
+    }),
   };
 }

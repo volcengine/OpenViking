@@ -280,6 +280,18 @@ all (index `-1`), we fall back to capturing the whole transcript and log
 earlier `Stop` hooks failed to reach OV and compaction happened before they
 were retried, those turns are dropped rather than duplicated.
 
+### Several rollout files per session
+
+One codex `session_id` can reach the hooks with more than one
+`transcript_path`, for example the thread's rollout and a separate compaction
+window. A count taken in one file says nothing about another: read with a
+shared count, the shorter file looks like a shrink and the longer one replays
+everything past the shorter one's length, on every switch. The flow's cursor
+therefore holds the count for `transcriptPath` and, in `otherRollouts`, the
+counts of up to eight other files. A known file resumes at its own count. A
+file first seen in a session already captured from another starts at its latest
+human turn, with the same trade-off as a shrink.
+
 ### Commit failure
 
 When OV `/commit` returns non-2xx or times out, we log the `trace_id` and
