@@ -662,12 +662,18 @@ fn normalize_skill_names(names: Vec<String>) -> Result<Vec<String>> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     for name in names {
-        let trimmed = name.trim();
-        if trimmed.is_empty() {
+        if name.trim().is_empty() {
             return Err(Error::Client("Skill name cannot be empty.".to_string()));
         }
-        if seen.insert(trimmed.to_string()) {
-            out.push(trimmed.to_string());
+        // Skill names cannot contain whitespace, so a name that holds several
+        // space-separated names is a list that arrived as one argument. Windows
+        // PowerShell does that when an array variable is passed to the npm
+        // `ov.ps1` shim: the script receives the elements as one nested array and
+        // the generated shim hands it to the CLI as a single space-joined string.
+        for part in name.split_whitespace() {
+            if seen.insert(part.to_string()) {
+                out.push(part.to_string());
+            }
         }
     }
     Ok(out)
@@ -1096,7 +1102,7 @@ fn output_message_result(
 #[cfg(test)]
 mod tests {
     use super::{
-        RenderedSkillSelectRegion, filter_skill_show_level, parse_skill_md,
+        RenderedSkillSelectRegion, filter_skill_show_level, normalize_skill_names, parse_skill_md,
         render_skill_show_for_table, rendered_skill_select_rows,
     };
     use serde_json::json;
@@ -1166,6 +1172,38 @@ mod tests {
         assert!(rendered.contains("L1 text"));
         assert!(!rendered.contains("[L2 SKILL.md]"));
         assert!(!rendered.contains("# L2 text"));
+    }
+
+    #[test]
+    fn skill_names_split_a_space_joined_powershell_argument() {
+        let names = normalize_skill_names(vec![
+            "old-skill-a old-skill-b old-skill-c".to_string(),
+            "kept-skill".to_string(),
+        ])
+        .expect("space-joined names should split");
+
+        assert_eq!(
+            names,
+            vec!["old-skill-a", "old-skill-b", "old-skill-c", "kept-skill"]
+        );
+    }
+
+    #[test]
+    fn skill_names_split_and_dedupe_joined_and_separate_arguments() {
+        let names = normalize_skill_names(vec![
+            "a b".to_string(),
+            "b".to_string(),
+            "c  d".to_string(),
+        ])
+        .expect("names should normalize");
+
+        assert_eq!(names, vec!["a", "b", "c", "d"]);
+    }
+
+    #[test]
+    fn skill_names_reject_empty_arguments() {
+        assert!(normalize_skill_names(vec![String::new()]).is_err());
+        assert!(normalize_skill_names(vec!["   ".to_string()]).is_err());
     }
 
     #[test]
