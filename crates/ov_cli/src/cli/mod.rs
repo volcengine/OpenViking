@@ -259,7 +259,8 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         add_type: Option<String>,
-        /// Exact target URI (must not exist yet) (cannot be used with --parent)
+        /// Exact target URI. For local directory re-imports, use the original root URI.
+        /// Cannot be used with --parent or --parent-auto-create.
         #[arg(long, value_name = "uri", help_heading = "Common options")]
         to: Option<String>,
         /// Target parent URI (must already exist and be a directory) (cannot be used with --to)
