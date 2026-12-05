@@ -217,6 +217,17 @@ OpenCode sees the OpenViking MCP server as `openviking`, so tool names are names
 
 The proxy forwards the server's real `tools/list` response; the plugin does not maintain a separate native tool list.
 
+### Tool permissions
+
+Because the plugin registers the `openviking` MCP server itself, it also injects
+a matching `"openviking_*": "allow"` permission rule into the OpenCode config in
+the same `config` hook (appended last so it wins over a blanket `"*": "deny"`).
+Without that grant, a host whose config denies by default silently drops every
+`openviking_*` tool — the server connects and lists, but the agent never gets
+the tools. Disabling the plugin (or `mcp.enabled: false` in plugin config, or
+`mcp.openviking.enabled = false` in OpenCode config) removes both the server and
+the grant.
+
 ## Runtime Files
 
 The plugin writes runtime files to `~/.config/opencode/openviking/` by default:

@@ -6,7 +6,7 @@ import { createMemorySessionManager } from "./lib/memory-session.mjs"
 import { createMemoryRecall } from "./lib/memory-recall.mjs"
 import { createSessionInject } from "./lib/session-inject.mjs"
 import { createVikingUriGuard } from "./lib/viking-uri-guard.mjs"
-import { injectOpenVikingMcpConfig } from "./lib/mcp-config.mjs"
+import { injectOpenVikingMcpConfig, injectOpenVikingToolPermission } from "./lib/mcp-config.mjs"
 import { loadConfig, resolveDataDir } from "./lib/config.mjs"
 import { initLogger, log, makeToast } from "./lib/utils.mjs"
 
@@ -45,11 +45,12 @@ export async function OpenVikingPlugin({ client, directory }) {
   return {
     config: async (opencodeConfig) => {
       const injected = injectOpenVikingMcpConfig(opencodeConfig, pluginRoot, config.mcp.enabled)
+      if (injected) injectOpenVikingToolPermission(opencodeConfig)
       const hookOnly = !config.mcp.enabled
       log(
         injected || hookOnly ? "INFO" : "WARN",
         "mcp",
-        injected ? "Registered OpenViking MCP server" :
+        injected ? "Registered OpenViking MCP server + openviking_* permission grant" :
           hookOnly ? "Skipped bundled MCP registration in hook-only mode" :
             "OpenViking MCP server was not registered",
       )
