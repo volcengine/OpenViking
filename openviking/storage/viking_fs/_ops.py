@@ -7,17 +7,17 @@ import inspect
 import math
 import time
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional, Union
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
-from openviking.core.context import ContextLevel
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
     may_include_hidden_actor_peers,
     uri_parts,
 )
+from openviking.core.namespace_policy import is_system_uri
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log, short_hash
 from openviking.observability.reporting.facts import (
     emit_file_change,
@@ -35,11 +35,9 @@ from openviking.pyagfs.exceptions import (
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error, map_exception
 from openviking.server.identity import AccessDecision, RequestContext, Role
-from openviking.storage.abstract_overview import (
-    ABSTRACT_OVERVIEW_FILENAMES,
-    rewrite_abstract_overview_for_transfer,
-)
+from openviking.storage.abstract_overview import ABSTRACT_OVERVIEW_FILENAMES
 from openviking.storage.acl import AclAction, is_acl_uri
+from openviking.storage.catalog import maintain_local_items
 from openviking.storage.expr import And, Eq, PathScope, RawDSL
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
@@ -47,6 +45,7 @@ from openviking.storage.viking_fs._base import (
     LS_ALL_NODES,
     _ensure_non_empty_search_query,
     _is_directory_not_empty_error,
+    _TransferEntry,
     logger,
 )
 from openviking.utils.time_utils import format_iso8601, parse_iso_datetime
@@ -141,15 +140,6 @@ def _rel_path_sort_key(uri: str, root_uri: str) -> List[str]:
     else:
         rel_path = normalized_uri
     return [part for part in rel_path.split("/") if part and part != "."]
-
-
-@dataclass(frozen=True)
-class _TransferEntry:
-    source_uri: str
-    target_uri: str
-    source_path: str
-    target_path: str
-    is_dir: bool
 
 
 class _OpsMixin:
@@ -295,25 +285,40 @@ class _OpsMixin:
         from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 
         ctx = self._ctx_or_default(ctx)
+        uri_aliases: tuple[str, ...] = ()
+        if not no_vector:
+            uri, uri_aliases = await self._indexed_uri_scope(uri, ctx)
         guard_ctx = replace(ctx, bypass_acl=True)
         await self._ensure_access(uri, guard_ctx, action=AclAction.MANAGE)
         await self._ensure_access(uri, ctx, action=AclAction.WRITE)
         path = self._uri_to_path(uri, ctx=ctx)
-        target_uri = self._path_to_uri(path, ctx=ctx)
-        await self._ensure_file_changes_allowed([target_uri], ctx, recursive=recursive)
+        physical_uri = self._path_to_uri(path, ctx=ctx)
+        target_uri = physical_uri
+        index_uris = [physical_uri]
+        logical_uri = "viking://" + "/".join(self._safe_uri_parts(uri))
+        if (logical_uri != physical_uri or uri_aliases) and not no_vector:
+            uses_local_index = getattr(self._get_vector_store(), "uses_local_index", None)
+            if uses_local_index is not None and await uses_local_index(ctx):
+                target_uri = logical_uri
+                index_uris = list(dict.fromkeys((logical_uri, *uri_aliases, physical_uri)))
+        await self._ensure_file_changes_allowed(index_uris, ctx, recursive=recursive)
 
-        async def _delete_vectors() -> int:
-            """Delete the target scope without enumerating filesystem entries."""
+        async def _delete_index_state() -> int:
+            """Retire the vectors and Item declarations before removing the files."""
             vector_store = self._get_vector_store()
             if no_vector or vector_store is None:
                 return 0
-            return await vector_store.delete_uris(
-                self._ctx_or_default(ctx), [target_uri], recursive=recursive
-            )
+            estimated_count = await vector_store.delete_uris(ctx, index_uris, recursive=recursive)
+            if recursive:
+                for index_uri in index_uris:
+                    await maintain_local_items(
+                        vector_store, {"op": "delete_subtree", "uri": index_uri}, ctx
+                    )
+            return estimated_count
 
         async def _finish_missing_delete() -> Dict[str, Any]:
             """Clean orphan index records for an idempotent delete."""
-            estimated_count = await _delete_vectors()
+            estimated_count = await _delete_index_state()
             logger.info("rm target not found, cleaned orphan index: %s", safe_uri_for_log(str(uri)))
             return {"estimated_deleted_count": estimated_count}
 
@@ -328,7 +333,8 @@ class _OpsMixin:
                     raise mapped from exc
                 raise
             if recursive:
-                await self._ensure_access(target_uri, ctx, action=AclAction.MANAGE)
+                for index_uri in index_uris:
+                    await self._ensure_access(index_uri, ctx, action=AclAction.MANAGE)
             return await _finish_missing_delete()
 
         if is_dir:
@@ -367,9 +373,10 @@ class _OpsMixin:
                     raise
 
             if is_dir:
-                await self._ensure_access(target_uri, ctx, action=AclAction.MANAGE)
-                await self._ensure_descendant_access(target_uri, ctx, action=AclAction.MANAGE)
-            estimated_count = await _delete_vectors()
+                for index_uri in index_uris:
+                    await self._ensure_access(index_uri, ctx, action=AclAction.MANAGE)
+                    await self._ensure_descendant_access(index_uri, ctx, action=AclAction.MANAGE)
+            estimated_count = await _delete_index_state()
             try:
                 result = await self._async_agfs.rm(
                     path,
@@ -580,13 +587,13 @@ class _OpsMixin:
         finally:
             await self._async_agfs.pathlock_release(lease)
 
-    async def _ensure_transfer_target_type(self, path: str, uri: str, *, is_dir: bool) -> None:
+    async def _ensure_transfer_target_type(self, path: str, uri: str, *, is_dir: bool) -> bool:
         """Allow overwrite/merge, but never replace a file with a directory or vice versa."""
         try:
             stat = await self._async_agfs.stat(path)
         except Exception as exc:
             if is_not_found_error(exc):
-                return
+                return False
             mapped = map_exception(exc, resource=uri)
             if mapped is not None:
                 raise mapped from exc
@@ -594,6 +601,7 @@ class _OpsMixin:
         if bool(stat.get("isDir", False)) != is_dir:
             raise InvalidArgumentError(f"transfer source and target types differ: {uri}")
         record_existing_copy_target(uri)
+        return True
 
     async def _prepare_transfer_entries(
         self,
@@ -603,26 +611,43 @@ class _OpsMixin:
         is_dir: bool,
         move: bool,
         ctx: Optional[RequestContext],
+        source_only: bool = False,
+        use_directory_listing: bool = False,
     ) -> tuple[_TransferEntry, ...]:
         """Validate all affected entries under the lease before the first content write."""
         entries: List[_TransferEntry] = []
         # Copy ACLs were checked under the lease; retain per-path namespace guards.
         guard_ctx = ctx if move else replace(self._ctx_or_default(ctx), bypass_acl=True)
 
-        async def visit(source: str, target: str, directory: bool) -> None:
+        async def visit(
+            source: str,
+            target: str,
+            directory: bool,
+            *,
+            source_listed: bool = False,
+            target_parent_exists: bool = True,
+        ) -> None:
             source_path = self._uri_to_path(source, ctx=ctx)
-            stat = await self._async_agfs.stat(source_path)
-            if bool(stat.get("isDir", False)) != directory:
-                raise InvalidArgumentError(f"transfer source type changed: {source}")
+            if not source_listed:
+                stat = await self._async_agfs.stat(source_path)
+                if bool(stat.get("isDir", False)) != directory:
+                    raise InvalidArgumentError(f"transfer source type changed: {source}")
             if move:
                 if directory or source != old_uri:
                     await self._ensure_access(source, ctx, action=AclAction.MANAGE)
             if not move or source != old_uri:
                 await self._ensure_copy_source_access(source, recursive=directory, ctx=guard_ctx)
-            await self._ensure_access(target, guard_ctx, action=AclAction.WRITE)
             target_path = self._uri_to_path(target, ctx=ctx)
-            await self._ensure_transfer_target_type(target_path, target, is_dir=directory)
-            entries.append(_TransferEntry(source, target, source_path, target_path, directory))
+            target_exists = False
+            if not source_only:
+                await self._ensure_access(target, guard_ctx, action=AclAction.WRITE)
+                if target_parent_exists:
+                    target_exists = await self._ensure_transfer_target_type(
+                        target_path, target, is_dir=directory
+                    )
+            entries.append(
+                _TransferEntry(source, target, source_path, target_path, directory, target_exists)
+            )
             if directory:
                 # Match the copy traversal exactly; user content can use names
                 # that the namespace listing API hides, such as tasks/_system.
@@ -634,6 +659,10 @@ class _OpsMixin:
                         f"{source.rstrip('/')}/{name}",
                         f"{target.rstrip('/')}/{name}",
                         bool(entry.get("isDir", False)),
+                        source_listed=use_directory_listing,
+                        # Both trees are leased. A missing destination directory
+                        # also establishes that its descendants are absent.
+                        target_parent_exists=not use_directory_listing or target_exists,
                     )
 
         await visit(old_uri, new_uri, is_dir)
@@ -770,6 +799,16 @@ class _OpsMixin:
             fs_ctx=self._pathlock_fs_ctx(ctx, lease_ref),
         )
 
+    async def _pending_item_move(self, source: str, target: str, ctx: RequestContext):
+        if is_system_uri(source):
+            return None
+        result = await maintain_local_items(
+            self._get_vector_store(),
+            {"op": "pending_move", "from_uri": source, "to_uri": target},
+            ctx,
+        )
+        return result.get("pending_cleanup")
+
     async def mv(
         self,
         old_uri: str,
@@ -784,12 +823,17 @@ class _OpsMixin:
         """Move file/directory while extending an optional outer pathlock lease.
 
         Implemented as cp + rm to avoid lock files being carried by FS mv.
-        On VectorDB update failure the copy is cleaned up so the source stays intact.
+        The source stays in place until its index update has committed.
         """
+        from openviking.storage.viking_fs._local_move import LocalItemMove
 
-        old_uri = self._normalize_transfer_uri(old_uri)
-        new_uri = self._normalize_transfer_uri(new_uri)
         ctx = self._ctx_or_default(ctx)
+        old_uri, old_aliases = await self._indexed_uri_scope(
+            self._normalize_transfer_uri(old_uri), ctx
+        )
+        new_uri, new_aliases = await self._indexed_uri_scope(
+            self._normalize_transfer_uri(new_uri), ctx
+        )
         guard_ctx = replace(ctx, bypass_acl=True)
         await self._ensure_access(old_uri, guard_ctx, action=AclAction.MANAGE)
         await self._ensure_access(old_uri, ctx, action=AclAction.WRITE)
@@ -814,11 +858,16 @@ class _OpsMixin:
                 if mapped is not None:
                     raise mapped from exc
                 raise
-            raise FileNotFoundError(f"mv source not found: {old_uri}") from exc
+            receipt = await self._pending_item_move(old_uri, new_uri, ctx)
+            if receipt is None or receipt.get("phase", "committed") != "committed":
+                raise FileNotFoundError(f"mv source not found: {old_uri}") from exc
+            is_dir = receipt.get("is_dir", True)
 
         if is_dir:
             await self._ensure_access(old_uri, ctx, action=AclAction.MANAGE)
-        await self._ensure_file_changes_allowed([old_uri, new_uri], ctx, recursive=is_dir)
+        await self._ensure_file_changes_allowed(
+            [old_uri, *old_aliases, new_uri, *new_aliases], ctx, recursive=is_dir
+        )
         await self._ensure_transfer_parent_directory(new_path, new_uri, operation="mv")
         await self._ensure_transfer_target_type(new_path, new_uri, is_dir=is_dir)
 
@@ -859,17 +908,102 @@ class _OpsMixin:
 
         operation_id = uuid.uuid4().hex
         try:
+            remove_catalog_source = is_dir and (
+                vector_mode == "delete_source" or is_system_uri(new_uri)
+            )
+            vector_store = self._get_vector_store()
+            source_aliases = tuple(
+                sorted({*old_aliases, self._path_to_uri(old_path, ctx=ctx)} - {old_scope})
+            )
+            target_aliases = tuple(
+                sorted({*new_aliases, self._path_to_uri(new_path, ctx=ctx)} - {new_scope})
+            )
+            move_paths = {
+                "from_uri": old_uri,
+                "to_uri": new_uri,
+                "from_uri_aliases": source_aliases,
+                "to_uri_aliases": target_aliases,
+            }
+            validation = (
+                await maintain_local_items(vector_store, {"op": "validate_move", **move_paths}, ctx)
+                if not is_system_uri(old_uri)
+                else {}
+            )
+            receipt = validation.get("pending_cleanup")
+            if receipt is not None:
+                previous_target = "viking:/" + receipt["to_uri"]
+                interrupted = LocalItemMove(
+                    self,
+                    old_uri,
+                    previous_target,
+                    is_dir,
+                    receipt["operation_id"],
+                    ctx,
+                    lease,
+                    source_aliases=source_aliases,
+                )
+                if self._uri_to_path(previous_target, ctx=ctx) != new_path:
+                    await interrupted.retire_replaced_source(
+                        receipt, source_redeclared=validation["source_redeclared"]
+                    )
+                elif receipt.get("phase", "committed") == "committed":
+                    deleted = await interrupted.finish(receipt)
+                    emit_file_change(
+                        new_uri, ctx, "modified", old_uri=old_uri, is_dir=is_dir, operation="move"
+                    )
+                    return {
+                        "operation_id": receipt["operation_id"],
+                        "operation": "move",
+                        "from": old_uri,
+                        "to": new_uri,
+                        "recursive": is_dir,
+                        "phase": "completed",
+                        "files_created": 0,
+                        "files_deleted": deleted,
+                    }
+                else:
+                    await interrupted.rollback()
+                validation = await maintain_local_items(
+                    vector_store, {"op": "validate_move", **move_paths}, ctx
+                )
+
+            has_items = bool(validation.get("has_items"))
             manifest = await self._prepare_transfer_entries(
-                old_uri, new_uri, is_dir=is_dir, move=True, ctx=ctx
+                old_uri,
+                new_uri,
+                is_dir=is_dir,
+                move=True,
+                ctx=ctx,
+                use_directory_listing=has_items,
+            )
+            item_move = (
+                LocalItemMove(
+                    self,
+                    old_uri,
+                    new_uri,
+                    is_dir,
+                    operation_id,
+                    ctx,
+                    lease,
+                    source_aliases=source_aliases,
+                    target_aliases=target_aliases,
+                )
+                if has_items
+                else None
             )
             uris_to_move = [entry.source_uri for entry in manifest]
             prepared_vectors = None
-            if vector_mode == "transfer":
+            if vector_mode == "transfer" or (
+                item_move is not None and vector_mode == "delete_source"
+            ):
                 prepared_vectors = await self._prepare_vector_store_uris(
                     old_uri,
                     new_uri,
                     recursive=is_dir,
                     ctx=ctx,
+                    source_aliases=source_aliases,
+                    target_aliases=target_aliases,
+                    move=vector_mode == "transfer",
                     **(
                         {
                             "source_uris": uris_to_move,
@@ -877,80 +1011,151 @@ class _OpsMixin:
                                 entry.source_uri: {0, 1} if entry.is_dir else {2}
                                 for entry in manifest
                             },
+                            "manifest": manifest,
+                            "source_items": tuple(
+                                "viking:/" + uri for uri in validation.get("source_items", ())
+                            ),
+                            "target_items": tuple(
+                                "viking:/" + uri for uri in validation.get("target_items", ())
+                            ),
                         }
                         if is_dir
                         else {}
                     ),
                 )
 
-            # Check if it's temp directory (files already encrypted)
-            is_temp = old_uri.startswith("viking://temp/")
-
-            # Copy source to destination. Source must stay intact until vector updates succeed.
-            try:
-                files_created = (
-                    await self._copy_for_mv(
-                        old_uri=old_uri,
-                        new_uri=new_uri,
-                        old_path=old_path,
-                        new_path=new_path,
-                        is_dir=is_dir,
-                        is_temp=is_temp,
-                        ctx=ctx,
-                        lease_ref=lease,
-                        copy_semantic_sidecars=copy_semantic_sidecars,
-                        manifest=manifest,
+            vector_result = None
+            if item_move is not None:
+                item_targets = prepared_vectors.item_targets if prepared_vectors is not None else {}
+                if item_targets:
+                    await maintain_local_items(
+                        vector_store,
+                        {"op": "validate_move", **move_paths, "item_targets": item_targets},
+                        ctx,
                     )
-                    or 0
-                )
-            except Exception as transfer_error:
-                if is_not_found_error(transfer_error):
-                    try:
-                        await self._delete_from_vector_store(uris_to_move, ctx=ctx)
-                    except Exception as _log_error:
-                        logger.info(
-                            "Failed to clean orphan move vectors for %s error_type=%s",
-                            safe_uri_for_log(str(old_uri)),
-                            type(_log_error).__name__,
-                        )
-                    else:
-                        logger.info(
-                            "mv source not found, cleaned orphan index: %s",
-                            safe_uri_for_log(str(old_uri)),
-                        )
-                raise
 
-            # Update or remove source VectorDB records before deleting the source.
-            try:
-                vector_result = None
-                if vector_mode == "transfer":
-                    if prepared_vectors is not None:
+                async def commit_item_move(
+                    delete_ids: list[str], target_records: list[dict]
+                ) -> None:
+                    await item_move.catalog(
+                        "move_subtree",
+                        delete_ids=delete_ids,
+                        target_records=target_records,
+                        **({"item_targets": item_targets} if item_targets else {}),
+                    )
+
+                try:
+                    files_created = await item_move.prepare_files(
+                        manifest, copy_semantic_sidecars=copy_semantic_sidecars
+                    )
+                    if vector_mode == "transfer":
+                        if prepared_vectors is None:
+                            raise RuntimeError(
+                                "Local Item move requires a prepared vector transfer"
+                            )
                         vector_result = await self._update_vector_store_uris(
                             prepared_vectors,
                             ctx=ctx,
-                            **({"restore_acl": restore_acl} if restore_acl is not None else {}),
+                            restore_acl=restore_acl,
+                            commit_item_move=commit_item_move,
                         )
-                elif vector_mode == "delete_source":
-                    await self._delete_from_vector_store(uris_to_move, ctx=ctx)
-                elif vector_mode != "none":
-                    raise ValueError(f"unsupported move vector mode: {vector_mode}")
-            except Exception:
-                try:
-                    await self._cleanup_transfer_target(
-                        new_path, is_dir=is_dir, ctx=ctx, lease_ref=lease
-                    )
-                except Exception as _log_error:
-                    logger.info(
-                        "Failed to clean move target %s error_type=%s",
-                        safe_uri_for_log(str(new_uri)),
-                        type(_log_error).__name__,
-                    )
-                raise
+                    elif vector_mode in ("delete_source", "none"):
+                        delete_ids = (
+                            [str(row["id"]) for row in prepared_vectors.source_records]
+                            if prepared_vectors is not None
+                            else []
+                        )
+                        await commit_item_move(delete_ids, [])
+                    else:
+                        raise ValueError(f"unsupported move vector mode: {vector_mode}")
+                except BaseException:
+                    try:
+                        await item_move.rollback()
+                    except Exception as error:
+                        logger.error(
+                            "Item move recovery is pending error_type=%s", type(error).__name__
+                        )
+                    raise
+                await item_move.finish()
+            else:
+                # Check if it's temp directory (files already encrypted)
+                is_temp = old_uri.startswith("viking://temp/")
 
-            # Old mv semantics: source deletion is the last step, with no copy-back on failure.
-            await self._async_agfs.rm(
-                old_path, recursive=is_dir, fs_ctx=self._pathlock_fs_ctx(ctx, lease)
-            )
+                # Copy source to destination. Source must stay intact until vector updates succeed.
+                try:
+                    files_created = (
+                        await self._copy_for_mv(
+                            old_uri=old_uri,
+                            new_uri=new_uri,
+                            old_path=old_path,
+                            new_path=new_path,
+                            is_dir=is_dir,
+                            is_temp=is_temp,
+                            ctx=ctx,
+                            lease_ref=lease,
+                            copy_semantic_sidecars=copy_semantic_sidecars,
+                            manifest=manifest,
+                        )
+                        or 0
+                    )
+                except Exception as transfer_error:
+                    if is_not_found_error(transfer_error):
+                        try:
+                            await self._delete_from_vector_store(uris_to_move, ctx=ctx)
+                        except Exception as _log_error:
+                            logger.info(
+                                "Failed to clean orphan move vectors for %s error_type=%s",
+                                safe_uri_for_log(str(old_uri)),
+                                type(_log_error).__name__,
+                            )
+                        else:
+                            logger.info(
+                                "mv source not found, cleaned orphan index: %s",
+                                safe_uri_for_log(str(old_uri)),
+                            )
+                    raise
+
+                try:
+                    if vector_mode == "transfer":
+                        if prepared_vectors is not None:
+                            vector_result = await self._update_vector_store_uris(
+                                prepared_vectors,
+                                ctx=ctx,
+                                **({"restore_acl": restore_acl} if restore_acl is not None else {}),
+                            )
+                    elif vector_mode == "delete_source":
+                        uses_local_index = getattr(vector_store, "uses_local_index", None)
+                        if uses_local_index is not None and await uses_local_index(ctx):
+                            await vector_store.delete_uris(
+                                ctx,
+                                list(dict.fromkeys((old_scope, *source_aliases))),
+                                recursive=is_dir,
+                            )
+                        else:
+                            await self._delete_from_vector_store(uris_to_move, ctx=ctx)
+                    elif vector_mode != "none":
+                        raise ValueError(f"unsupported move vector mode: {vector_mode}")
+                except Exception:
+                    try:
+                        await self._cleanup_transfer_target(
+                            new_path, is_dir=is_dir, ctx=ctx, lease_ref=lease
+                        )
+                    except Exception as _log_error:
+                        logger.info(
+                            "Failed to clean move target %s error_type=%s",
+                            safe_uri_for_log(str(new_uri)),
+                            type(_log_error).__name__,
+                        )
+                    raise
+
+                # Old mv semantics: source deletion is the last step, with no copy-back on failure.
+                await self._async_agfs.rm(
+                    old_path, recursive=is_dir, fs_ctx=self._pathlock_fs_ctx(ctx, lease)
+                )
+            if remove_catalog_source and item_move is None:
+                await maintain_local_items(
+                    vector_store, {"op": "delete_subtree", "uri": old_uri}, ctx
+                )
             result: Dict[str, Any] = {
                 "operation_id": operation_id,
                 "operation": "move",
@@ -1069,22 +1274,12 @@ class _OpsMixin:
             copied_directories += 1
 
         async def copy_file(entry: _TransferEntry) -> int:
-            name = entry.source_path.rsplit("/", 1)[-1]
             worker_fs_ctx = self._pathlock_fs_ctx(ctx, lease_ref)
-            if name in ABSTRACT_OVERVIEW_FILENAMES:
+            if entry.is_sidecar:
                 raw = await self._async_agfs.cat(entry.source_path, fs_ctx=worker_fs_ctx)
-                level = ContextLevel.ABSTRACT if name == ".abstract.md" else ContextLevel.OVERVIEW
-                rewritten = rewrite_abstract_overview_for_transfer(
-                    raw,
-                    level=level,
-                    source_dir_uri=entry.source_uri.rsplit("/", 1)[0],
-                    target_dir_uri=entry.target_uri.rsplit("/", 1)[0],
-                    source_scope_uri=transfer_source_uri,
-                    target_scope_uri=transfer_target_uri,
-                )
                 await self._async_agfs.write(
                     entry.target_path,
-                    rewritten.encode("utf-8"),
+                    entry.rewrite_sidecar(raw, transfer_source_uri, transfer_target_uri),
                     fs_ctx=worker_fs_ctx,
                 )
             else:

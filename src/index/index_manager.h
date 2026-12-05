@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include "index/common_structs.h"
+#include "index/item_catalog.h"
 
 namespace vectordb {
 class IndexManager {
@@ -44,5 +45,8 @@ class IndexManager {
   virtual int64_t dump(const std::string& dir) = 0;
 
   virtual int get_state(StateResult& state_result) = 0;
+
+  virtual std::string search_items(const SearchRequest& req, const ItemRoots& roots,
+                                   const ItemSearchOptions& options) = 0;
 };
 }  // namespace vectordb

@@ -2,6 +2,9 @@
 
 OVPack API 用于导入、导出、备份和恢复 OpenViking 数据。
 
+文件和可选的向量快照可以随包恢复。显式 Item 声明（含根 UUID 和 `item_attrs`）保留在源库。
+通过 OVPack 导入或恢复到空库时，这些目录以普通目录恢复。
+
 ## 异步执行
 
 四个接口默认在当前请求中返回文件或 URI。请求 JSON 显式传 `"wait": false` 时，返回

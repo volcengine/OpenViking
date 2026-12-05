@@ -95,6 +95,10 @@ class BitmapGroupBase {
   int count_field_enums(std::map<std::string, uint32_t>& enum_count,
                         std::map<std::string, const BitmapPtr>& enum_bitmaps);
 
+  void visit_postings(const std::function<void(const std::string&, const Bitmap&)>& visit) const {
+    for (const auto& entry : bitmap_group_) visit(entry.first, *entry.second);
+  }
+
   // Get union of bitmaps whose keys match the prefix
   BitmapPtr get_bitmap_by_prefix(const std::string& prefix);
 
@@ -130,19 +134,13 @@ class FieldBitmapGroup : public BitmapGroupBase {
   }
 
   virtual int add_field_data(const std::string& field_str, int offset) {
-    auto found = field_str.find(';');
-    if (found != std::string::npos) {
+    // Path fields are a single URI. Semicolons are legal path characters.
+    if (!dir_index_ && field_str.find(';') != std::string::npos) {
       std::vector<std::string> keys;
       split(keys, field_str, ";");
-      for (auto& key_i : keys) {
-        const std::string norm_key =
-            dir_index_ ? normalize_path_key(key_i) : key_i;
-        const bool is_new_bitmap = !exist_bitmap(norm_key);
-        Bitmap* temp_p = get_editable_bitmap(norm_key);
+      for (const auto& key : keys) {
+        Bitmap* temp_p = get_editable_bitmap(key);
         if (temp_p) {
-          if (dir_index_ && is_new_bitmap) {
-            dir_index_->add_key(norm_key, temp_p);
-          }
           temp_p->Set(offset);
         }
       }
@@ -203,25 +201,25 @@ class FieldBitmapGroup : public BitmapGroupBase {
       return -1;
     }
 
-    auto found = field_str.find(';');
-    if (found != std::string::npos) {
-      std::vector<std::string> keys;
-      split(keys, field_str, ";");
-      for (auto& key_i : keys) {
-        const std::string norm_key =
-            dir_index_ ? normalize_path_key(key_i) : key_i;
-        Bitmap* temp_p = get_editable_bitmap(norm_key);
-        if (temp_p) {
-          temp_p->Unset(offset);
-        }
-      }
-    } else {
+    const bool has_separator = field_str.find(';') != std::string::npos;
+    if (dir_index_ || !has_separator) {
       const std::string norm_key =
           dir_index_ ? normalize_path_key(field_str) : field_str;
-      Bitmap* temp_p = get_editable_bitmap(norm_key);
-      if (temp_p) {
-        temp_p->Unset(offset);
+      const auto posting = bitmap_group_.find(norm_key);
+      if (posting != bitmap_group_.end() &&
+          (!has_separator || posting->second->Isset(offset))) {
+        posting->second->Unset(offset);
+        return 0;
       }
+      if (!has_separator) return 0;
+    }
+
+    // A legacy URI posting may have been split. Erase its fragments on update.
+    std::vector<std::string> keys;
+    split(keys, field_str, ";");
+    for (const auto& key : keys) {
+      const auto posting = bitmap_group_.find(dir_index_ ? normalize_path_key(key) : key);
+      if (posting != bitmap_group_.end()) posting->second->Unset(offset);
     }
     return 0;
   }
@@ -263,6 +261,11 @@ class FieldBitmapGroup : public BitmapGroupBase {
 
   virtual int serialize_to_stream(std::ofstream& output);
   virtual int parse_from_stream(std::ifstream& input);
+
+  const std::string* indexed_path(const std::string& path) const {
+    const auto posting = bitmap_group_.find(normalize_path_key(path));
+    return posting == bitmap_group_.end() ? nullptr : &posting->first;
+  }
 
   size_t element_size() {
     return element_size_;

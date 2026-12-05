@@ -266,12 +266,12 @@ class StoreEngineProxy(IMutiTableStore):
             page = seek_page(cursor, end_key, page_size, page_bytes, start_exclusive)
 
     def exec_sequence_batch_op(self, batch_op_list: List[BatchOp]):
-        """Execute a batch of operations across multiple tables.
+        """Execute a batch of operations across multiple tables."""
+        ops = self.encode_batch_ops(batch_op_list)
+        self._check_mutation_status(self.storage_engine.exec_op(ops), "exec_op")
 
-        Args:
-            batch_op_list (List[BatchOp]): List of batch operations to execute.
-                Each operation can contain multiple PUT or DELETE operations for a specific table.
-        """
+    @staticmethod
+    def encode_batch_ops(batch_op_list: List[BatchOp]) -> list[engine.StorageOp]:
         engine_op_list = []
         for batch_op in batch_op_list:
             for i, key in enumerate(batch_op.keys):
@@ -293,4 +293,4 @@ class StoreEngineProxy(IMutiTableStore):
                 # Safety check for data_list
                 engine_op.value = batch_op.data_list[i] if i < len(batch_op.data_list) else ""
                 engine_op_list.append(engine_op)
-        self._check_mutation_status(self.storage_engine.exec_op(engine_op_list), "exec_op")
+        return engine_op_list

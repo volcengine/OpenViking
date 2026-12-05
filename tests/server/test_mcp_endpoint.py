@@ -405,7 +405,10 @@ async def test_search_returns_scoped_hits_until_min_score_excludes_them(client_w
 
 
 @pytest.mark.parametrize("tool_name", ["find", "search"])
-async def test_local_index_rejects_item_retrieval_tools(service, tool_name):
+async def test_unsupported_index_rejects_item_retrieval_tools(service, tool_name, monkeypatch):
+    from openviking.storage.vectordb_adapters.local_adapter import LocalCollectionAdapter
+
+    monkeypatch.setattr(LocalCollectionAdapter, "supports_item_search", False)
     result = await mcp_endpoint.mcp.call_tool(tool_name, {"query": "test", "search_as_item": True})
 
     assert isinstance(result, CallToolResult)
@@ -1843,7 +1846,12 @@ async def test_add_resource_local_path_returns_upload_instruction(service):
     upload_token_store.clear()
 
 
-async def test_add_resource_item_on_local_index_does_not_issue_upload_token(service, monkeypatch):
+async def test_add_resource_item_on_unsupported_index_does_not_issue_upload_token(
+    service, monkeypatch
+):
+    from openviking.storage.vectordb_adapters.local_adapter import LocalCollectionAdapter
+
+    monkeypatch.setattr(LocalCollectionAdapter, "supports_item_search", False)
     issue = Mock()
     monkeypatch.setattr(mcp_endpoint.upload_token_store, "issue", issue)
     result = await mcp_endpoint.mcp.call_tool(

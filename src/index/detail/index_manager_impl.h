@@ -32,6 +32,9 @@ class IndexManagerImpl : public IndexManager {
 
   int search(const SearchRequest& req, SearchResult& result) override;
 
+  std::string search_items(const SearchRequest& req, const ItemRoots& roots,
+                           const ItemSearchOptions& options) override;
+
   int search_with_filter_token(const SearchRequest& req,
                                uint64_t filter_token,
                                SearchResult& result,
@@ -77,6 +80,10 @@ class IndexManagerImpl : public IndexManager {
 
   void register_label_offset_converter_();
 
+  void build_item_paths();
+
+  void update_item_path(size_t row, const FieldsDict& fields);
+
   uint64_t cache_filter_bitmap_(const BitmapPtr& bitmap);
 
   void clear_filter_token_cache_();
@@ -96,6 +103,10 @@ class IndexManagerImpl : public IndexManager {
   uint64_t next_filter_token_ = 1;
   std::deque<uint64_t> filter_token_order_;
   std::unordered_map<uint64_t, BitmapPtr> filter_token_cache_;
+
+  // Entries point to the URI field's existing posting keys. Dense slots move
+  // with Flat's swap-delete and are protected by the same index lock.
+  std::optional<std::vector<const std::string*>> item_paths_;
 };
 
 }  // namespace vectordb
