@@ -1,33 +1,32 @@
+import { formatVikingUriLabel } from '../../shared/path-label.js';
 import { PreviewQueryState } from './preview-query-state.js';
-import { Empty } from '../../shared/primitives/empty/empty.js';
+import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
+
 import { useState } from 'react';
-import { useToast } from '../../shared/primitives/toast/use-toast.js';
+import { useMessage } from '../../shared/feedback/use-message.js';
 import {
   PreviewHistoryControls,
   PreviewHistoryPath,
 } from './preview-history-controls.js';
 import { PreviewHistoryList } from './preview-history-list.js';
 import { PreviewHistoryRevision } from './preview-history-revision.js';
-import { PreviewHistorySnapshot } from './preview-history-snapshot.js';
 import { PreviewHistoryRestore } from './preview-history-restore.js';
-import { usePreviewMutation } from './use-preview-mutation.js';
+import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';
 import { usePreviewHistory } from './use-preview-history.js';
 import type { PreviewHistoryProps } from './preview-history.js';
 
 export function PreviewHistoryFile(props: PreviewHistoryProps) {
   const history = usePreviewHistory(props);
-  const [toast, toastHolder] = useToast({ locale: props.locale });
-  const copyFailure = () =>
-    toast.error({ id: 'copy-history', content: props.text.copyFailed });
+  const [showMessage, toastHolder] = useMessage();
   const [view, setView] = useState<'preview' | 'source'>('preview');
-  const [copiedId, setCopiedId] = useState<string>();
-  const copy = usePreviewMutation(props.uri, props.requestOptions);
   const text = {
     ...props.text,
     loading: props.loadingText,
     retry: props.retryText,
   };
   const selected = history.selected;
+  const copy = useCopyFeedback(JSON.stringify([props.uri, selected?.id]));
+  const deleted = history.content.data === null;
   const comparison =
     history.compare && (history.query.data?.length ?? 0) > 1 ? (
       <PreviewHistoryControls
@@ -40,14 +39,6 @@ export function PreviewHistoryFile(props: PreviewHistoryProps) {
   return (
     <>
       {toastHolder}
-      {props.canSaveSnapshot ? (
-        <PreviewHistorySnapshot
-          uri={props.uri}
-          text={text}
-          requestOptions={props.requestOptions}
-          onSaved={history.query.retry}
-        />
-      ) : null}
       <div
         className={`ov-file-history__body${props.directory ? ' ov-file-history__single-pane ov-file-history__directory' : ''}`}
       >
@@ -57,17 +48,14 @@ export function PreviewHistoryFile(props: PreviewHistoryProps) {
             query={history.query}
             showContent={props.showContent}
             selectedId={selected?.id}
+            deletedIds={history.deletedIds}
             compare={history.requestedCompare}
             canCompare={history.canCompare}
             text={text}
             locale={props.locale}
             comparison={comparison}
             onCompare={() => history.setCompare(!history.requestedCompare)}
-            onSelect={(id) => {
-              history.select(id);
-              setCopiedId(undefined);
-              copy.reset();
-            }}
+            onSelect={history.select}
           />
         ) : null}
         {props.showContent ? (
@@ -82,7 +70,7 @@ export function PreviewHistoryFile(props: PreviewHistoryProps) {
                     showLoading={false}
                   />
                   {history.query.data?.length === 0 ? (
-                    <Empty
+                    <IllustratedEmpty
                       size="compact"
                       illustration="tray"
                       title={text.historyEmpty}
@@ -105,13 +93,11 @@ export function PreviewHistoryFile(props: PreviewHistoryProps) {
                 <PreviewHistoryPath
                   path={props.uri}
                   text={text}
-                  onCopy={() => {
-                    void copy.run(
-                      async () => navigator.clipboard.writeText(props.uri),
-                      () => {},
-                      undefined,
-                      copyFailure,
+                  onCopy={async () => {
+                    await navigator.clipboard.writeText(
+                      formatVikingUriLabel(props.uri),
                     );
+                    return true;
                   }}
                 />
               )
@@ -124,10 +110,11 @@ export function PreviewHistoryFile(props: PreviewHistoryProps) {
             view={view}
             compare={history.compare}
             changes={history.changes}
-            addedFile={!history.base}
+            addedFile={
+              !deleted && (!history.base || history.current.data === null)
+            }
             identical={history.identical}
-            copy={copy}
-            copied={Boolean(copiedId && copiedId === selected?.id)}
+            copyStatus={copy.status}
             text={text}
             setView={setView}
             extraActions={
@@ -138,10 +125,12 @@ export function PreviewHistoryFile(props: PreviewHistoryProps) {
                   selected={selected}
                   current={history.query.data?.[0]}
                   disabled={
-                    history.content.loading || Boolean(history.content.error)
+                    deleted ||
+                    history.content.loading ||
+                    Boolean(history.content.error)
                   }
                   onRestored={(unchanged) => {
-                    toast.success({
+                    showMessage('success', {
                       content: unchanged
                         ? text.rollbackUnchanged
                         : text.rollbackSaved,
@@ -155,13 +144,11 @@ export function PreviewHistoryFile(props: PreviewHistoryProps) {
             }
             onCopy={() => {
               const body = history.content.data;
-              if (body !== undefined && selected)
-                void copy.run(
-                  async () => navigator.clipboard.writeText(body),
-                  () => setCopiedId(selected.id),
-                  undefined,
-                  copyFailure,
-                );
+              if (typeof body === 'string' && selected)
+                void copy.copy(async () => {
+                  await navigator.clipboard.writeText(body);
+                  return true;
+                });
             }}
           />
         ) : null}

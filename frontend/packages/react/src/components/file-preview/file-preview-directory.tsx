@@ -1,5 +1,7 @@
-import { levelToFileTab } from './file-preview-source.js';
+import { mediaKind } from './media-kind.js';
+import { hasPreviewSource, levelToFileTab } from './file-preview-source.js';
 import type { Locale } from '../../shared/locale.js';
+import type { MarkdownAdapterOptions } from '@ark-design/ui/file-viewer/adapters/markdown';
 import { useId, useState } from 'react';
 
 import type {
@@ -7,7 +9,6 @@ import type {
   ViewerViewModeOption,
 } from '@ark-design/ui/file-viewer/core';
 
-import type { FilePreviewActions } from './types.js';
 import { FilePreviewBody } from './file-preview-body.js';
 import { FilePreviewHeader } from './file-preview-header.js';
 import {
@@ -17,8 +18,9 @@ import {
 } from './file-preview-transition.js';
 import { LoadingState } from './file-preview-state.js';
 import type { useFilePreviewEditing } from './use-file-preview-editing.js';
-import { TabList } from '../../shared/primitives/tabs/tab-list.js';
+import { Tabs } from '@arco-design/web-react';
 import type {
+  FilePreviewActions,
   FilePreviewDirectoryTab,
   FilePreviewLabels,
   FilePreviewViewMode,
@@ -47,9 +49,11 @@ export interface FilePreviewDirectoryBodyProps {
   actions: FilePreviewActions;
   editing: ReturnType<typeof useFilePreviewEditing>;
   viewMode: FilePreviewViewMode;
-  onViewModeChange: (mode: FilePreviewViewMode) => void;
-  onHandleChange: (handle: ViewerHandle | null) => void;
-  onViewModesChange: (modes: readonly ViewerViewModeOption[]) => void;
+  viewModesPending: boolean;
+  onViewModeChange: (_mode: FilePreviewViewMode) => void;
+  onHandleChange: (_handle: ViewerHandle | null) => void;
+  onViewModesChange: (_modes: readonly ViewerViewModeOption[]) => void;
+  onLinkClick?: MarkdownAdapterOptions['onLinkClick'];
   onCancelEditing: () => void;
 }
 
@@ -66,9 +70,11 @@ export function FilePreviewDirectoryBody({
   actions,
   editing,
   viewMode,
+  viewModesPending,
   onViewModeChange,
   onHandleChange,
   onViewModesChange,
+  onLinkClick,
   onCancelEditing,
 }: FilePreviewDirectoryBodyProps) {
   // 层级由外层持有（复制正文要跟着当前层级），这里只补一个非受控时的初值。
@@ -82,7 +88,9 @@ export function FilePreviewDirectoryBody({
     levelToFileTab(tab, activeKey) ?? levelToFileTab(tab, tab.levels[0].key);
   const tabsId = useId();
   const changeLevel = (key: string) => {
-    if (tab.activeLevelKey === undefined) setInternalKey(key);
+    if (tab.activeLevelKey === undefined) {
+      setInternalKey(key);
+    }
     tab.onActiveLevelChange?.(key);
   };
 
@@ -91,13 +99,26 @@ export function FilePreviewDirectoryBody({
   //
   // A mismatched level key leaves `levelToFileTab` undefined; skip the header and
   // body rather than rendering from a tab that does not exist.
-  if (!fileTab) return null;
+  if (!fileTab) {
+    return null;
+  }
   // 摘要还在读取：只渲染外壳与加载态，层级切换与正文都等数据到了再说。
   const header = (
     <FilePreviewHeader
       path={fileTab.source.path}
       fileName={fileTab.source.fileName}
       canOpenParent={Boolean(tab.operations?.openParent)}
+      breadcrumbPending={Boolean(
+        tab.loading ||
+        tab.slots?.breadcrumbPending ||
+        (viewModesPending &&
+          !actions.canSwitchView &&
+          toolbar?.viewSwitch !== false &&
+          tab.slots?.actions === undefined &&
+          hasPreviewSource(fileTab.source) &&
+          !mediaKind(fileTab.source)),
+      )}
+      hiddenPathMenu={tab.slots?.hiddenPathMenu}
       titleExtra={tab.slots?.titleExtra}
       slotActions={tab.slots?.actions}
       extraActions={tab.slots?.extraActions}
@@ -127,16 +148,19 @@ export function FilePreviewDirectoryBody({
       {/* 同级视图切换：下划线页签，位于标题行与正文之间。 */}
       {/* Sibling switching: underlined tabs between the header and the body. */}
       {tab.levels.length > 1 ? (
-        <TabList
-          id={tabsId}
-          label={text.viewSwitch}
-          items={tab.levels}
-          activeKey={activeKey}
+        <Tabs
+          aria-label={text.viewSwitch}
           className="ov-file-preview__levels"
-          tabClassName="ov-file-preview__level"
-          indicatorClassName="ov-file-preview__level-indicator"
+          activeTab={activeKey}
           onChange={changeLevel}
-        />
+        >
+          {tab.levels.map((item) => (
+            <Tabs.TabPane
+              key={item.key}
+              title={<span id={`${tabsId}-${item.key}`}>{item.label}</span>}
+            />
+          ))}
+        </Tabs>
       ) : null}
       <div
         className="ov-file-preview__body"
@@ -163,11 +187,25 @@ export function FilePreviewDirectoryBody({
               editing={editing}
               onViewModeChange={onViewModeChange}
               onHandleChange={onHandleChange}
-              onViewModesChange={onViewModesChange}
+              onViewModesChange={(modes) => {
+                if (layer.tab === fileTab) {
+                  onViewModesChange(modes);
+                }
+              }}
+              onLinkClick={onLinkClick}
+              directoryLinks={tab.operations?.openUri ? 'resources' : 'anchors'}
               onCancelEditing={onCancelEditing}
-              onStateChange={(state) =>
-                layer.onProbeStatus(probeStatusOf(state))
-              }
+              onStateChange={(state) => {
+                const status = probeStatusOf(state);
+                layer.onProbeStatus(status);
+                if (
+                  (status === 'failed' || status === 'confirm') &&
+                  layer.tab === fileTab &&
+                  viewModesPending
+                ) {
+                  onViewModesChange([]);
+                }
+              }}
               reports={layer.reports}
             />
           )}

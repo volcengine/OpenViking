@@ -6,9 +6,11 @@ import {
   mount,
   target,
   rootUri,
+  act,
   ok,
   click,
 } from './helpers/preview-native-dom.mjs';
+import { deferred } from './helpers/module-dom.mjs';
 
 const concept = `${target}/concept`;
 const deep = `${concept}/deep`;
@@ -27,6 +29,51 @@ const pending = (name) =>
   );
 const toggle = async (name) =>
   click(row(name)?.querySelector('[data-role="toggle"]'));
+
+for (const [label, hasConflict] of [
+  ['Open Wiki dashboard', false],
+  ['View pending Wiki conflicts', true],
+]) {
+  test(`${label} preserves directory selection while hiding a known-empty board`, async () => {
+    const summary = deferred();
+    const fetch = fixture(
+      target,
+      true,
+      ({ path, uri }) => {
+        if (path.endsWith('/fs/ls') && uri === rootUri)
+          return ok([
+            directory(target, [
+              'compile_target=true',
+              `has_conflict=${hasConflict}`,
+            ]),
+          ]);
+        if (uri === target && /\/content\/(abstract|overview)$/.test(path))
+          return summary.promise.then(ok);
+      },
+      [{ to: target }],
+    );
+    const view = await mount(tree(fetch, undefined));
+    const tabTitle = () =>
+      document.querySelector(
+        `[role="tab"][data-key="${target}"] .ov-file-preview__tab-title`,
+      )?.textContent;
+    try {
+      const indicator = row('wiki')?.querySelector(`[aria-label="${label}"]`);
+      if (hasConflict) {
+        await click(indicator);
+      } else {
+        assert.equal(indicator, null);
+        await click(row('wiki'));
+      }
+      assert.ok(fetch.calls.some(({ path }) => path.endsWith('/abstract')));
+      assert.equal(tabTitle(), 'wiki');
+      await act(async () => summary.resolve('Summary'));
+      assert.equal(tabTitle(), 'wiki');
+    } finally {
+      await view.unmount();
+    }
+  });
+}
 
 test('descendant conflicts mark every collapsed Wiki ancestor across pages and clear after refresh', async () => {
   let conflicts = true;
@@ -73,7 +120,7 @@ test('descendant conflicts mark every collapsed Wiki ancestor across pages and c
     assert.equal(row('deep'), undefined);
     await toggle('concept');
     assert.equal(pending('deep'), true);
-    await toggle('deep');
+    assert.equal(row('deep').getAttribute('aria-expanded'), 'true');
     assert.equal(pending('conflict.md'), true);
     await toggle('concept');
     await toggle('wiki');
@@ -88,9 +135,17 @@ test('descendant conflicts mark every collapsed Wiki ancestor across pages and c
     conflicts = false;
     await click(document.querySelector('[aria-label="Refresh"]'));
     assert.equal(pending('wiki'), false);
+    assert.equal(
+      row('wiki').querySelector('.ov-file-browser__dashboard'),
+      null,
+    );
     assert.equal(indexed().length, 10);
     await toggle('wiki');
     assert.equal(pending('concept'), false);
+    assert.equal(
+      row('concept').querySelector('.ov-file-browser__dashboard'),
+      null,
+    );
   } finally {
     await view.unmount();
   }

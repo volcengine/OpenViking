@@ -1,5 +1,10 @@
+import type { ExperienceDashboardProps } from '../../components/experience-dashboard/index.js';
+import type { DirectoryExpansionSnapshot } from '../../shared/directory-tree/types.js';
 import type { ErrorFallback } from '../../shared/error-boundary/types.js';
-import type { FileBrowserWorkflowLabels } from './preview-workflow-types.js';
+import type {
+  CanEditCompileSkill,
+  FileBrowserWorkflowLabels,
+} from './preview-workflow-types.js';
 export type {
   FileBrowserComponent,
   FileBrowserHandle,
@@ -24,6 +29,7 @@ import type { FilePreviewLabels } from '../../components/file-preview/index.js';
 import type {
   FileTreeEntryRow,
   FileTreeLabels,
+  FileTreeProps,
 } from '../../components/file-tree/index.js';
 import type { OvRequestOptions } from '../../client/index.js';
 import type {
@@ -52,6 +58,10 @@ export interface FileBrowserDashboardLabels {
   openExperience?: string;
   openWiki?: string;
   wikiConflicts?: string;
+  /** Number of unresolved conflict records in a file. */
+  wikiConflictCount?: (count: number) => string;
+  /** Number of files with unresolved conflicts in a directory. */
+  wikiConflictFileCount?: (count: number) => string;
   failed?: string;
 }
 
@@ -66,8 +76,10 @@ export interface FileBrowserLabels {
   formatCharacterCount?: (count: number) => string;
   /** 预览底部更新时间的文案。Copy for the formatted update time. */
   formatPreviewUpdatedAt?: (time: string) => string;
-  /** 资源预览的模型提示。空字符串可隐藏。Model notice for resources; pass an empty string to hide it. */
+  /** 资源预览的可选模型提示，默认隐藏。Optional model notice for resources, hidden by default. */
   previewModelNotice?: string;
+  /** AI 生成标识。AI-generated content label. */
+  previewAiGenerated?: string;
   /** 未选中资源时的提示。Message shown when no resource is selected. */
   empty?: string;
   /** 加载失败提示。Load failure message. */
@@ -88,6 +100,10 @@ export interface FileBrowserLabels {
   searchEmpty?: string;
   /** 搜索请求失败的结论，原因由服务端返回。Conclusion when the search request fails; the reason comes from the server. */
   searchFailed?: string;
+  /** Grep 正则无效时的语法说明。Syntax guidance when a Grep expression is invalid. */
+  searchInvalidPattern?: string;
+  /** 展开服务端原始错误的入口。Disclosure label for the original server error. */
+  searchErrorDetails?: string;
   /** 各检索方式的输入提示。Input placeholder of each retrieval mode. */
   searchModePlaceholders?: Record<SearchMode, string>;
   /** 各检索方式的说明。One-line description of each retrieval mode. */
@@ -100,6 +116,12 @@ export interface FileBrowserLabels {
   searchScopes?: string;
   /** 选择目录的入口。Entry that opens the directory picker. */
   searchPickScope?: string;
+  /** 选择所有支持目录。Selects every supported directory. */
+  searchAllScopes?: string;
+  /** 放弃目录选择草稿。Discards the directory selection draft. */
+  searchCancelScopes?: string;
+  /** 应用目录选择草稿。Applies the directory selection draft. */
+  searchConfirmScopes?: string;
   /** 目录筛选项为空时的说明。Shown when no scope can be filtered. */
   searchScopesUnsupported?: string;
   /** 内容层级的标题。Title of the content-level filter. */
@@ -122,12 +144,16 @@ export interface FileBrowserLabels {
   searchFilterUnsupported?: string;
   /** 检索结果数量，参数为条数。Result count; receives the number. */
   searchResultCount?: (count: number) => string;
-  /** 模式标签旁的说明。Description beside the mode chip. */
+  /** @deprecated 模式说明随 searchModeHints 更新。Mode descriptions now follow searchModeHints. */
   searchVia?: string;
+  /** 搜索结果上方的向量检索标签。Vector retrieval label above results. */
+  searchVectorMode?: string;
   /** 切换检索方式的入口。Entry that switches the retrieval mode. */
   searchSwitchMode?: string;
   /** 高级筛选按钮的无障碍名称。Accessible name of the advanced-filter button. */
   searchAdvancedLabel?: string;
+  /** 带生效筛选数量的名称，接收按钮名称和本地化数字。Label with active filters; receives the label and formatted count. */
+  searchAdvancedLabelWithCount?: (label: string, count: string) => string;
   /** 搜索进行中的提示。Message shown while a search runs. */
   searchLoading?: string;
   searchDismiss?: string;
@@ -141,6 +167,7 @@ export interface FileBrowserLabels {
   copyPath?: string;
   /** 复制正文按钮的无障碍名称。Accessible name of the copy-content button. */
   copyContent?: string;
+  copyContentCopied?: string;
   /** 下载按钮的无障碍名称。Accessible name of the download button. */
   download?: string;
   /** 版本历史按钮的无障碍名称。Accessible name of the version-history button. */
@@ -204,6 +231,9 @@ export interface FileBrowserLabels {
  * The module includes the file tree, file preview and top action bar. The command panel
  * belongs to `console`.
  */
+/** Serializable expansion state for one FileBrowser root and identity scope. */
+export type FileBrowserExpansionSnapshot = DirectoryExpansionSnapshot;
+
 export interface FileBrowserProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
   'onSelect' | 'children'
@@ -215,9 +245,13 @@ export interface FileBrowserProps extends Omit<
   acl?: boolean | FileBrowserAclOptions;
   /** 禁用预览编辑、导入与文件删除。Disables preview editing, import and file deletion. */
   readOnly?: boolean;
+  /** 隐藏目录树中无权访问的节点，保留可穿透目录；默认关闭。Hides denied tree entries while retaining traversal-only directories; off by default. */
+  hideDeniedEntries?: boolean;
   /** 内置预览操作的显隐开关，默认按资源能力显示。Visibility flags for native preview operations. */
   previewActions?: FileBrowserPreviewActions;
-  /** 可选文案语言；继承上层，最终默认英文。Optional locale; inherits or defaults to en-US. */
+  /** 已加载配置的 Skill 编辑规则，仍需写权限。Optional Skill editing policy, subject to write access. */
+  canEditCompileSkill?: CanEditCompileSkill;
+  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
   /**
    * 受控的当前资源 URI。挂载后由宿主切换 URI 时，模块打开预览并定位目录树。
@@ -256,6 +290,16 @@ export interface FileBrowserProps extends Omit<
    */
   defaultExpandedUri?: string;
   /**
+   * 初始展开目录 URI 快照。传入后优先于 defaultExpandedUri，空数组只展开根目录。
+   * Initial expanded directory URIs. Takes precedence over defaultExpandedUri
+   * when provided. An empty array expands only the root.
+   */
+  defaultExpandedUris?: readonly string[];
+  /** Initial snapshot for this mount. Takes precedence over defaultExpandedUris. */
+  defaultExpansionSnapshot?: FileBrowserExpansionSnapshot;
+  /** Reveal the initial controlled URI even when its ancestors start collapsed. */
+  revealInitialUri?: boolean;
+  /**
    * 内置接入抽屉的配置；传入后显示连接入口，省略时隐藏。
    * Configuration of the built-in connection drawer; enables its entry when provided.
    */
@@ -266,12 +310,20 @@ export interface FileBrowserProps extends Omit<
   dashboardKinds?: readonly FileBrowserDashboard['kind'][];
   /** Overrides individual requests for the built-in experience dashboard. */
   experienceDataSource?: FileBrowserExperienceDataSource;
+  experienceDashboardSlots?: ExperienceDashboardProps['slots'];
+  /** Supplies native tree row attributes and refs for host integrations. */
+  getTreeRowAttributes?: FileTreeProps['getRowAttributes'];
+  /** 目录树滚动区下方的内容。Content below the scrollable directory tree. */
+  treeFooter?: ReactNode;
   /**
    * 用户请求打开或关闭内置接入抽屉时触发；宿主改变属性时不触发。
    * Called when the user requests to open or close the built-in connection drawer.
    * Host-driven prop changes do not trigger it.
    */
   onAgentConnectOpenChange?: (open: boolean) => void;
+  /** Opens a host-managed connection flow from the built-in action bar. */
+  onConnectAgent?: () => void;
+  onConnectAgentIntent?: () => void;
   /**
    * 当前资源变化后触发，参数为新的 URI。
    *
@@ -286,8 +338,22 @@ export interface FileBrowserProps extends Omit<
    * pane.
    */
   onUriChange?: (uri: string | null) => void;
+  /** Check an embedded editor before changing resources or opening another dashboard. */
+  confirmResourceLeave?: () => boolean | Promise<boolean>;
+  /** Reports the active preview's editing state for host navigation guards. */
+  onEditingStateChange?: (editing: boolean, dirty: boolean) => void;
+  /** 当前预览加载失败时触发。 Reports a failure loading the current preview. */
+  onPreviewError?: (uri: string, error: Error) => void;
   /** 用户选中目录树条目时触发，包含重复选中。Reports a tree entry selection, including reselecting the same row. */
   onSelect?: (row: FileTreeEntryRow) => void;
+  /**
+   * 目录树初始化完成后上报展开快照，不含根目录。恢复失败时，保留仍展开分支中未加载的路径。
+   * Reports the expansion snapshot after initialization, excluding the root.
+   * When restoration fails, it preserves unresolved paths in open branches.
+   */
+  onExpandedUrisChange?: (uris: readonly string[]) => void;
+  /** Reports expansion and explicit collapses, including unresolved alias edits. */
+  onExpansionSnapshotChange?: (snapshot: FileBrowserExpansionSnapshot) => void;
   /** Host gateway/view override; nullish values retain the native dashboard. */
   renderDashboard?: (dashboard: FileBrowserDashboard) => ReactNode;
   /**
@@ -314,8 +380,12 @@ export interface FileBrowserProps extends Omit<
    * Custom actions render their own extras and editing controls.
    */
   previewSlots?: FileBrowserPreviewSlots;
-  /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
-  slots?: { errorFallback?: ErrorFallback };
+  slots?: {
+    /** 目录栏底部内容，不随目录树滚动。Tree-pane footer, outside the tree's scroll area. */
+    treeFooter?: ReactNode;
+    /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
+    errorFallback?: ErrorFallback;
+  };
   /**
    * 可替换文案，未提供的项使用当前 locale 的内置文案。
    * Replaceable copy; omitted fields follow locale.

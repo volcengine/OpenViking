@@ -1,14 +1,28 @@
 import { createContext, useCallback, useContext, useRef } from 'react';
 import type { FilePreviewActions, FilePreviewFileTab } from './types.js';
+import type { WikiConflict } from '../wiki-dashboard/types.js';
+
+type StartEditingAtAnnotation = (matchText?: string) => void;
+export type FilePreviewPanelActions = FilePreviewActions & {
+  startEditingAtAnnotation: StartEditingAtAnnotation;
+};
 
 export const FilePreviewEditContext = createContext<{
-  editFile: (() => void) | null;
-  onFileReady: (key: string, startEditing?: () => void) => void;
+  editFile:
+    | ((
+        matchText: string,
+        record?: WikiConflict,
+        snapshotContent?: string,
+      ) => void)
+    | null;
+  repairFile?: (uri: string) => void;
+  onFileReady: (key: string, startEditing?: StartEditingAtAnnotation) => void;
+  resourceFileLinks?: boolean;
 } | null>(null);
 
 export function useFilePreviewReadyRef(
   fileTab: FilePreviewFileTab | undefined,
-  { busy, canEdit, startEditing }: FilePreviewActions,
+  { busy, canEdit, startEditingAtAnnotation }: FilePreviewPanelActions,
   editEnabled: boolean,
 ) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -16,7 +30,7 @@ export function useFilePreviewReadyRef(
   const readyKey = fileTab?.loading ? undefined : fileTab?.key;
   const edit =
     onFileReady && editEnabled && canEdit && !busy && !fileTab?.disabled
-      ? startEditing
+      ? startEditingAtAnnotation
       : undefined;
   // Continue the click when the target file panel attaches with its loaded tab.
   const attachPanel = useCallback(

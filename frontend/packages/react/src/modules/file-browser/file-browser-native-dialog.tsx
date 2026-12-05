@@ -1,10 +1,14 @@
 import { useExposure } from '../../shared/analytics/use-exposure.js';
 import type { RefObject } from 'react';
-import { Modal } from '../../shared/primitives/modal/modal.js';
+import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
+
 import { PreviewHistory } from './preview-history.js';
 import { PreviewCompileConfig } from './preview-compile-config.js';
 import { PreviewPackImport } from './preview-pack-import.js';
-import type { PreviewWorkflowProps } from './preview-workflow-types.js';
+import type {
+  CanEditCompileSkill,
+  PreviewWorkflowProps,
+} from './preview-workflow-types.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
 
 export function FileBrowserNativeDialog({
@@ -12,20 +16,25 @@ export function FileBrowserNativeDialog({
   text,
   triggerRef,
   canWrite,
-  canSaveSnapshot,
+  canEditCompileSkill,
   versioned,
   showContent,
   directory,
+  onSelectPackFile,
+  packConfirmationPending,
   ...props
-}: Omit<PreviewWorkflowProps, 'text'> & {
+}: Omit<PreviewWorkflowProps, 'text' | 'onUpdated'> & {
   kind: 'history' | 'importPack' | 'configure';
   text: ResolvedLabels;
   triggerRef: RefObject<HTMLElement | null>;
   canWrite: boolean;
-  canSaveSnapshot: boolean;
+  canEditCompileSkill?: CanEditCompileSkill;
   versioned: boolean;
   showContent: boolean;
   directory: boolean;
+  onSelectPackFile?: (_file: File) => void;
+  packConfirmationPending?: boolean;
+  onUpdated?: () => void;
 }) {
   const exposure = useExposure(
     kind === 'history'
@@ -35,9 +44,13 @@ export function FileBrowserNativeDialog({
         : 'file_browser_pack_import_dialog_show',
   );
   const title = kind === 'configure' ? text.workflow.configure : text[kind];
-  const common = { ...props, text: text.workflow };
+  const common = {
+    ...props,
+    onUpdated: props.onUpdated ?? (() => undefined),
+    text: text.workflow,
+  };
   return (
-    <Modal
+    <ScopedModal
       open
       title={title}
       locale={props.locale}
@@ -61,7 +74,6 @@ export function FileBrowserNativeDialog({
       {kind === 'history' ? (
         <PreviewHistory
           {...common}
-          canSaveSnapshot={canSaveSnapshot}
           versioned={versioned}
           showContent={showContent}
           canWrite={canWrite}
@@ -70,15 +82,21 @@ export function FileBrowserNativeDialog({
           retryText={text.retry}
         />
       ) : kind === 'importPack' ? (
-        <PreviewPackImport {...common} canWrite={canWrite} />
+        <PreviewPackImport
+          {...common}
+          canWrite={canWrite}
+          onSelectPackFile={onSelectPackFile}
+          packConfirmationPending={packConfirmationPending}
+        />
       ) : (
         <PreviewCompileConfig
           {...common}
           canWrite={canWrite}
+          canEditCompileSkill={canEditCompileSkill}
           loadingText={text.loading}
           retryText={text.retry}
         />
       )}
-    </Modal>
+    </ScopedModal>
   );
 }

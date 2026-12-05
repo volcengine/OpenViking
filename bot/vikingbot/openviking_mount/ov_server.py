@@ -635,6 +635,10 @@ class VikingClient:
             return "".join(lines[offset:] if limit == -1 else lines[offset : offset + limit])
         return await self.client.read_raw(uri, offset=offset, limit=limit)
 
+    async def git_show_bytes(self, uri: str, snapshot_id: str) -> bytes:
+        """Read a frozen snapshot blob via git show with the task's authenticated client."""
+        return (await self.client.git_show(snapshot_id, path=uri))["bytes"]
+
     async def download_bytes(self, uri: str) -> bytes:
         client = self.client
         should_close = False
@@ -682,6 +686,14 @@ class VikingClient:
             include_integrity=include_integrity,
             include_source=False,
             target_uri=target_uri,
+        )
+
+    async def add_workspace_skill(
+        self, path: str, *, target_uri: str | None = None
+    ) -> Dict[str, Any]:
+        """Submit a local package to the given Skills root, using the server default when omitted."""
+        return await self.client.add_skill(
+            path, wait=False, options={"target_uri": target_uri} if target_uri is not None else None
         )
 
     async def add_skill(
@@ -876,9 +888,13 @@ class VikingClient:
         self,
         tool_uri: str,
         arguments: Optional[Mapping[str, Any]] = None,
+        *,
+        timeout_seconds: Optional[float] = None,
     ) -> Dict[str, Any]:
         """Invoke an OpenViking-managed MCP tool using the current identity."""
-        return await self.client.invoke_mcp_tool(tool_uri, arguments=arguments)
+        return await self.client.invoke_mcp_tool(
+            tool_uri, arguments=arguments, timeout_seconds=timeout_seconds
+        )
 
     async def search_user_memory(self, query: str, user_id: str) -> list[Any]:
         effective_user_id = self._effective_user_id(user_id)

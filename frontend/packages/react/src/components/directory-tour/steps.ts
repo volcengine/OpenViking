@@ -1,48 +1,44 @@
+import { getBuiltInLabels } from './built-in-labels.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
+import type { Locale } from '../../shared/locale.js';
+import { localizedCopy } from '../../shared/localized-copy.js';
 import type { DirectoryTourStep, DirectoryTourTarget } from './types.js';
 
-/** Optional English preset; pass translated steps and illustrations in the host. */
-export const openVikingDirectoryTourSteps: readonly (DirectoryTourStep & {
+const targets = [
+  { id: 'memories', target: 'userMemories' },
+  { id: 'sessions', target: 'userSessions' },
+  { id: 'personal-resources', target: 'userResources' },
+  { id: 'shared-resources', target: 'sharedResources' },
+  { id: 'experiences', target: 'userExperiences' },
+  { id: 'peers', target: 'userPeers' },
+] as const;
+
+type Preset = readonly (DirectoryTourStep & {
   target: DirectoryTourTarget;
-})[] = [
-  {
-    id: 'memories',
-    target: 'userMemories',
-    title: 'User memories (memories)',
-    description:
-      'Long-term memories extracted from conversations: your identity, preferences and decisions.',
-  },
-  {
-    id: 'sessions',
-    target: 'userSessions',
-    title: 'Conversations (sessions)',
-    description:
-      'Conversations and task records. Return to the original context to understand an Agent’s decisions.',
-  },
-  {
-    id: 'personal-resources',
-    target: 'userResources',
-    title: 'Personal resources (resources)',
-    description: 'Documents, notes and knowledge you import for your own use.',
-  },
-  {
-    id: 'shared-resources',
-    target: 'sharedResources',
-    title: 'Team resources (resources)',
-    description:
-      'Shared documents, conventions and past projects available to the team.',
-  },
-  {
-    id: 'experiences',
-    target: 'userExperiences',
-    title: 'Agent experiences (experiences)',
-    description:
-      'Successful tasks become reusable experience for similar problems.',
-  },
-  {
-    id: 'peers',
-    target: 'userPeers',
-    title: 'Object memories (peers)',
-    description:
-      'Memories specific to a repository, Agent or colleague stay separate. General preferences belong in memories.',
-  },
-];
+})[];
+
+const getPreset = localizedCopy(() => {
+  const { steps, next, done, retry, unavailable } = getBuiltInLabels();
+  const presetSteps: Preset = targets.map((step) => ({
+    ...step,
+    ...steps[step.target],
+  }));
+  return {
+    steps: presetSteps,
+    labels: { next, done, retry, unavailable },
+  };
+});
+
+/** Six standard directory steps in the current i18next language. */
+export function getOpenVikingDirectoryTourSteps(_locale?: Locale): Preset {
+  return getPreset().steps;
+}
+
+/** Localized steps and controls for a host-rendered tour. */
+export function useOpenVikingDirectoryTourPreset() {
+  useI18nRevision();
+  return getPreset();
+}
+
+/** Initial preset snapshot retained for backwards compatibility. */
+export const openVikingDirectoryTourSteps = getOpenVikingDirectoryTourSteps();

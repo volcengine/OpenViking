@@ -1,7 +1,10 @@
-import { Button } from '../../shared/primitives/button/button.js';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { Button } from '@arco-design/web-react';
 import type { FilePreviewLabels } from './types.js';
+
+const LOADING_DELAY_MS = 200;
 
 /** 整块正文状态：居中、可滚动，用于加载、空、错误与不支持。 */
 function StatePanel({
@@ -60,6 +63,16 @@ export function LoadingState({
 }: {
   text: Pick<FilePreviewLabels, 'loading'>;
 }) {
+  const [visible, setVisible] = useState(false);
+  // Start the browser timer only while loading is mounted. Cancel it if the
+  // content arrives first so fast requests never flash the loading indicator.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setVisible(true), LOADING_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  if (!visible) {
+    return null;
+  }
   return (
     <StatePanel
       title={text.loading ?? 'Loading…'}
@@ -68,6 +81,15 @@ export function LoadingState({
       // still happening, and a longer wait then reads as a hang.
       icon={<span className="ov-file-preview__spinner" />}
     />
+  );
+}
+
+/** File preview loading treatment for a host-owned content area. */
+export function FilePreviewLoading({ label }: { label: string }) {
+  return (
+    <div className="ov-file-preview">
+      <LoadingState text={{ loading: label }} />
+    </div>
   );
 }
 

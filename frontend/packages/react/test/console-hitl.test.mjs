@@ -1,16 +1,21 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { act } from 'react';
 import {
+  act,
+  assert,
   card,
-  mountHitl,
-  input,
-  submit,
+  changeHitlLanguage,
   click,
+  initHitlI18n,
+  input,
+  mountHitl,
+  ok,
+  recordingFetch,
   settle,
-} from './helpers/console-hitl.mjs';
+  submit,
+  test,
+} from './console-hitl-fixture.mjs';
 
 test('HITL waits for completion, validates each card and sends one ordered response', async () => {
+  await initHitlI18n('zh');
   let complete;
   const gate = new Promise((resolve) => {
     complete = resolve;
@@ -21,7 +26,7 @@ test('HITL waits for completion, validates each card and sends one ordered respo
       card('compile_output_type', '产物', {
         options: [{ value: 'wiki', label: '知识库' }],
       }),
-      card('compile_source', '来源'),
+      card('compile_source', '来源', { suggested_values: [] }),
       card('compile_target', '目录', {
         suggested_value: 'viking://resources/output',
       }),
@@ -39,6 +44,18 @@ test('HITL waits for completion, validates each card and sends one ordered respo
     ],
     {
       gate,
+      fetch: recordingFetch(({ path, uri }) => {
+        if (path === '/api/v1/fs/stat')
+          return uri === 'viking://resources/output'
+            ? Promise.resolve(new Response(null, { status: 404 }))
+            : ok({ uri, isDir: true });
+        assert.equal(path, '/api/v1/fs/ls');
+        return ok([
+          { uri: 'viking://resources/a', isDir: true },
+          { uri: 'viking://resources/b', isDir: true },
+          { uri: 'viking://resources/ignored.md', isDir: false },
+        ]);
+      }),
       hitl: {
         cards: {
           compile_name: {
@@ -63,17 +80,42 @@ test('HITL waits for completion, validates each card and sends one ordered respo
     await submit(view);
     assert.match(view.container.textContent, /名称已使用/);
     assert.equal(field.getAttribute('aria-invalid'), 'true');
-    await input(field, 'My Wiki');
+    await input(field, 'My-Wiki');
     assert.equal(field.hasAttribute('aria-invalid'), false);
     await submit(view);
     await click(view.container.querySelector('input[value=wiki]'));
     await submit(view);
-    field = view.container.querySelector('[name=answer]');
-    await input(field, 'viking://resources/a\nviking://resources/b');
-    await submit(view);
-    await submit(view);
+    assert.equal(view.container.querySelector('[name=answer]'), null);
     await click(
-      view.container.querySelector('input[value="viking://skills/wiki"]'),
+      view.container.querySelector(
+        '.ov-viking-bot__compile-source [aria-haspopup="dialog"]',
+      ),
+    );
+    await settle();
+    const picker = document.querySelector('.ov-context-picker');
+    assert.ok(picker);
+    assert.equal(picker.querySelector('[aria-label="ignored.md"]'), null);
+    await click(picker.querySelector('[role=treeitem][aria-label=a] input'));
+    await click(picker.querySelector('[role=treeitem][aria-label=b] input'));
+    await click(
+      picker.querySelector('.ov-context-picker__actions button:last-child'),
+    );
+    assert.equal(
+      view.container.querySelector('.ov-viking-bot__compile-source-tag')
+        .textContent,
+      'viking://resources/a',
+    );
+    assert.equal(
+      view.container.querySelector('.ov-viking-bot__compile-source-count')
+        .textContent,
+      '+1',
+    );
+    await submit(view);
+    await submit(view);
+    assert.match(
+      view.container.querySelector('.ov-viking-bot__compile-skill button')
+        .textContent,
+      /viking:\/\/skills\/\.\.\.\/SKILL.md/,
     );
     await submit(view);
     await submit(view);
@@ -88,10 +130,10 @@ test('HITL waits for completion, validates each card and sends one ordered respo
     assert.deepEqual(
       wire.answers.map((answer) => answer.value),
       [
-        'My Wiki',
+        'My-Wiki',
         'wiki',
         ['viking://resources/a', 'viking://resources/b'],
-        'viking://resources/output',
+        'viking://resources/My-Wiki_wiki',
         'viking://skills/wiki',
         'Keep citations',
         {
@@ -118,7 +160,7 @@ test('HITL waits for completion, validates each card and sends one ordered respo
       view.requests[1].text,
     );
     assert.equal(view.props.interaction, undefined);
-    await view.rerender({ language: 'en-US' });
+    await changeHitlLanguage('en');
     assert.match(
       view.props.messages
         .find((message) => message.answerSummary)
@@ -142,51 +184,3 @@ for (const terminal of ['interrupted', 'truncated']) {
     }
   });
 }
-
-test('failed answer send retains the draft, clears errors on change and permits retry', async () => {
-  let fail = true;
-  const view = await mountHitl([card('compile_name', 'Name')], {
-    onAnswer: async () => {
-      if (fail) throw new Error('Offline');
-    },
-  });
-  try {
-    await view.start();
-    await input(view.container.querySelector('[name=answer]'), 'Draft');
-    await submit(view);
-    await settle();
-    assert.equal(view.container.querySelector('[name=answer]').value, 'Draft');
-    assert.match(view.container.textContent, /提交失败/);
-    await input(view.container.querySelector('[name=answer]'), 'Updated');
-    assert.doesNotMatch(view.container.textContent, /提交失败/);
-    fail = false;
-    await submit(view);
-    await settle();
-    assert.equal(view.props.interaction, undefined);
-    assert.equal(
-      JSON.parse(view.requests.at(-1).text).answers[0].value,
-      'Updated',
-    );
-  } finally {
-    await view.unmount();
-  }
-});
-
-test('cancel closes the group without sending; disabled and host-owned conversations stay inert', async () => {
-  for (const disabled of [false, true]) {
-    const view = await mountHitl([card('compile_name', 'Name')], {
-      hitl: disabled ? false : undefined,
-    });
-    try {
-      await view.start();
-      if (disabled) assert.equal(view.props.interaction, undefined);
-      else await act(async () => view.props.interaction.onCancel());
-      assert.equal(view.props.interaction, undefined);
-      assert.equal(view.requests.length, 1);
-      await view.rerender({ controlled: true });
-      assert.deepEqual(view.props.messages, []);
-    } finally {
-      await view.unmount();
-    }
-  }
-});

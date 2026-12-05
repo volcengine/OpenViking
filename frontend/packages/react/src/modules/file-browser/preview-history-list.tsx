@@ -1,8 +1,13 @@
-import { Switch } from '../../shared/primitives/switch/switch.js';
+import { Switch } from '@arco-design/web-react';
+
 import { Fragment, type ReactNode } from 'react';
-import { historyVersionLabel } from './preview-history-controls.js';
+import {
+  historyVersionBadge,
+  historyVersionLabel,
+} from './preview-history-controls.js';
 import { useTrack } from '../../shared/analytics/use-track.js';
-import { Empty } from '../../shared/primitives/empty/empty.js';
+import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
+
 import { PreviewQueryState } from './preview-query-state.js';
 import type {
   FileBrowserWorkflowLabels,
@@ -15,6 +20,7 @@ export function PreviewHistoryList({
   query,
   showContent,
   selectedId,
+  deletedIds,
   compare,
   canCompare,
   comparison,
@@ -26,6 +32,7 @@ export function PreviewHistoryList({
   query: DashboardQuery<PreviewHistoryEntry[]>;
   showContent: boolean;
   selectedId?: string;
+  deletedIds: ReadonlySet<string>;
   compare: boolean;
   canCompare: boolean;
   comparison?: ReactNode;
@@ -55,7 +62,11 @@ export function PreviewHistoryList({
       <div className="ov-file-history__commit-list">
         <PreviewQueryState query={query} text={statusText} />
         {entries?.length === 0 ? (
-          <Empty size="compact" illustration="tray" title={text.historyEmpty} />
+          <IllustratedEmpty
+            size="compact"
+            illustration="tray"
+            title={text.historyEmpty}
+          />
         ) : null}
         <>
           {entries?.map((entry, index) => {
@@ -63,6 +74,11 @@ export function PreviewHistoryList({
               ? `${text.version} ${entry.title}`
               : entry.title;
             const versionLabel = historyVersionLabel(entry, locale);
+            const badge = historyVersionBadge(
+              entry,
+              deletedIds.has(entry.id),
+              text,
+            );
             const label = (
               <>
                 <time
@@ -77,9 +93,9 @@ export function PreviewHistoryList({
                   {versionLabel}
                 </time>
                 {index === 0 ? <i>{text.latest}</i> : null}
-                {entry.restored ? (
+                {badge ? (
                   <span className="ov-file-history__version-badge">
-                    {text.rollbackBadge}
+                    {badge}
                   </span>
                 ) : null}
               </>
@@ -95,11 +111,11 @@ export function PreviewHistoryList({
                         : undefined
                     }
                     aria-label={
-                      entry.numbered
-                        ? entry.restored
-                          ? `${title} · ${text.rollbackBadge}`
-                          : title
-                        : undefined
+                      entry.numbered && badge
+                        ? `${title} · ${badge}`
+                        : entry.numbered
+                          ? title
+                          : undefined
                     }
                     aria-pressed={selectedId === entry.id}
                     onClick={() => {

@@ -39,6 +39,8 @@ export interface DirectoryTourIntroProps {
   locale?: Locale;
   features?: readonly ReactNode[];
   media?: ReactNode;
+  error?: string;
+  actions?: ReactNode;
   onDone?: () => void;
   labels?: Pick<DirectoryTourLabels, 'done'>;
 }
@@ -66,10 +68,14 @@ export interface DirectoryTourProps {
   currentStep?: number;
   defaultStep?: number;
   placement?: 'right' | 'left';
+  /** Align a side callout with the visible highlight's top instead of the first row's text. */
+  alignToTargetTop?: boolean;
   /** Deadline before showing the current step without an anchor. Default 10000. */
   locateTimeout?: number;
   className?: string;
   style?: CSSProperties;
+  /** Shows the default card's close button when onClose is provided. Default false. */
+  showCloseButton?: boolean;
   /** Host loads/expands the path and resolves only after the row is rendered.
    * Must respect cancellation. No network or business DTO belongs to the tour. */
   locateTarget?: (

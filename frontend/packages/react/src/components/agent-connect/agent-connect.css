@@ -1,4 +1,5 @@
 @import './agent-connect-code-block.css';
+@import './agent-connect-load-state.css';
 
 .ov-agent-connect {
   --ov-ui-agent-connect-text: var(
@@ -14,10 +15,6 @@
     var(--ov-ui-connect-muted-default)
   );
   --ov-ui-agent-connect-bg: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
-  --ov-ui-agent-connect-card: var(
-    --ov-ui-color-connect-card,
-    var(--ov-ui-connect-card-default)
-  );
   --ov-ui-agent-connect-tabs: var(
     --ov-ui-color-connect-tabs,
     var(--ov-ui-connect-tabs-default)
@@ -35,10 +32,13 @@
     var(--ov-ui-primary-default)
   );
   box-sizing: border-box;
+  display: flex;
   width: 1000px;
   max-width: 100%;
+  min-height: 100%;
+  flex-direction: column;
   container-type: inline-size;
-  overflow-x: auto;
+  overflow-x: clip;
   background: var(--ov-ui-agent-connect-bg);
   color: var(--ov-ui-agent-connect-text);
   font-family:
@@ -58,7 +58,8 @@
   isolation: isolate;
   width: 100%;
   min-height: 949px;
-  overflow: hidden;
+  flex: 1 0 auto;
+  overflow: clip;
   box-shadow: inset 0 0 0 0.5px
     var(--ov-ui-color-connect-outline, var(--ov-ui-connect-outline-default));
 }
@@ -85,7 +86,7 @@
       transparent
     ),
     radial-gradient(
-      ellipse 230.5px 212px at -63.5px 869px,
+      ellipse 230.5px 212px at -63.5px calc(100% - 80px),
       var(
         --ov-ui-color-connect-glow-warm,
         var(--ov-ui-connect-glow-warm-default)
@@ -93,7 +94,7 @@
       transparent
     ),
     radial-gradient(
-      ellipse 173.5px 159.5px at 236.5px 947.5px,
+      ellipse 173.5px 159.5px at 236.5px calc(100% - 1.5px),
       var(
         --ov-ui-color-connect-glow-pink-soft,
         var(--ov-ui-connect-glow-pink-soft-default)
@@ -109,11 +110,11 @@
 .ov-agent-connect *::after {
   box-sizing: border-box;
 }
-.ov-agent-connect :where(button:not(.ov-button)) {
+.ov-agent-connect :where(button:not(.arco-btn)) {
   font: inherit;
   cursor: pointer;
 }
-.ov-agent-connect button:not(.ov-button):focus-visible,
+.ov-agent-connect button:not(.arco-btn):focus-visible,
 .ov-agent-connect a:focus-visible {
   outline: 2px solid var(--ov-ui-color-focus, var(--ov-ui-focus-default));
   outline-offset: 2px;
@@ -163,12 +164,18 @@
   padding: 0 60px 24px 40px;
 }
 .ov-agent-connect__list {
+  position: sticky;
+  top: 0;
   display: flex;
+  align-self: start;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  max-height: min(100dvh, var(--ov-ui-agent-connect-scroll-height, 100dvh));
   margin: 0;
   padding: 24px 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
   list-style: none;
 }
 .ov-agent-connect__item {
@@ -197,6 +204,40 @@
   height: 20px;
   flex: 0 0 20px;
 }
+.ov-agent-connect__icon-mask {
+  background: currentColor;
+  mask-image: var(
+    --ov-ui-agent-connect-local-mask,
+    var(--ov-ui-agent-connect-remote-mask)
+  );
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+}
+.ov-agent-connect__icon-mask[data-icon-file='deepseek-harness.svg'] {
+  --ov-ui-agent-connect-local-mask: url('../../../../icons/svg/agent-connect/deepseek-harness.svg');
+}
+.ov-agent-connect__icon-mask[data-icon-file='deerflow.svg'] {
+  --ov-ui-agent-connect-local-mask: url('../../../../icons/svg/agent-connect/deerflow.svg');
+}
+.ov-agent-connect__icon-mask[data-icon-file='pi.svg'] {
+  --ov-ui-agent-connect-local-mask: url('../../../../icons/svg/agent-connect/pi.svg');
+}
+.ov-agent-connect__icon-mask[data-icon-file='zcode.svg'] {
+  --ov-ui-agent-connect-local-mask: url('../../../../icons/svg/agent-connect/zcode.svg');
+}
+.ov-agent-connect__icon-mask[data-icon-file='kimi-code.svg'] {
+  --ov-ui-agent-connect-local-mask: url('../../../../icons/svg/agent-connect/kimi-code.svg');
+}
+.ov-agent-connect__item-icon,
+.ov-agent-connect__detail-glyph {
+  object-fit: contain;
+}
+.ov-agent-connect__layout--custom .ov-agent-connect__item-icon {
+  width: 16px;
+  height: 16px;
+  flex-basis: 16px;
+}
 .ov-agent-connect__item-name {
   white-space: nowrap;
 }
@@ -224,9 +265,17 @@
   border: 1px solid var(--ov-ui-agent-connect-border);
   border-radius: 12px;
 }
-.ov-agent-connect__detail-icon--frame > svg {
+.ov-agent-connect__detail-glyph {
   width: 48px;
   height: 48px;
+}
+.ov-agent-connect__layout--custom .ov-agent-connect__detail-glyph {
+  width: 24px;
+  height: 24px;
+}
+.ov-agent-connect__detail-icon[data-full-icon] .ov-agent-connect__detail-glyph {
+  width: 100%;
+  height: 100%;
 }
 .ov-agent-connect__summary {
   display: flex;
@@ -242,7 +291,6 @@
   line-height: 26px;
 }
 .ov-agent-connect__description {
-  min-height: 40px;
   margin: 0;
   color: var(--ov-ui-agent-connect-muted);
   font-size: 12px;
@@ -268,27 +316,44 @@
 }
 .ov-agent-connect__instructions-header {
   display: flex;
-  height: 34px;
+  min-height: 34px;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: space-between;
 }
 .ov-agent-connect__instructions-title {
+  min-width: 0;
   margin: 0;
   color: inherit;
   font-size: 14px;
   font-weight: 500;
   line-height: 22px;
+  overflow-wrap: anywhere;
+}
+.ov-agent-connect__copy.arco-btn {
+  max-width: 100%;
+  height: auto;
+  min-height: 32px;
+  margin-inline-start: auto;
+  padding-block: 2px;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .ov-agent-connect__copy svg {
   width: 16px;
   height: 16px;
-  flex: 0 0 16px;
+}
+.ov-agent-connect__body,
+.ov-agent-connect__code-block,
+.ov-agent-connect__markdown :where(pre, table) {
+  border-radius: 8px;
+  background: var(--ov-ui-agent-connect-bg);
 }
 .ov-agent-connect__body {
-  padding: 12px 16px;
+  min-width: 0;
+  padding: 16px;
   box-shadow: inset 0 0 0 1px var(--ov-ui-agent-connect-border);
-  border-radius: 12px;
-  background: var(--ov-ui-agent-connect-card);
   color: var(--ov-ui-agent-connect-secondary);
   font-size: 13px;
   line-height: 22px;
@@ -306,7 +371,7 @@
   color: var(--ov-ui-color-status-error, var(--ov-ui-status-error-default));
 }
 .ov-agent-connect__footer {
-  margin: 0;
+  margin: 4px 0 0;
   color: var(--ov-ui-agent-connect-muted);
   font-size: 12px;
   line-height: 20px;
@@ -325,17 +390,42 @@
   white-space: normal;
 }
 .ov-agent-connect__markdown
-  :where(p, pre, h5, table, ul, ol, blockquote, details) {
-  margin: 0 0 12px;
+  :where(
+    p,
+    pre,
+    h5,
+    table,
+    ul,
+    ol,
+    blockquote,
+    details,
+    .ov-agent-connect__code-block
+  ) {
+  margin: 0;
 }
-.ov-agent-connect__markdown > :last-child {
-  margin-bottom: 0;
+.ov-agent-connect__markdown > * + *,
+.ov-agent-connect__markdown :where(li, blockquote, details) > * + *,
+.ov-agent-connect__markdown li > :where(pre, .ov-agent-connect__code-block) {
+  margin-block-start: 12px;
+}
+.ov-agent-connect__markdown > * + h5 {
+  margin-block-start: 24px;
+}
+.ov-agent-connect__markdown h5 + :where(p, ul, ol) {
+  margin-block-start: 8px;
+}
+.ov-agent-connect__markdown table:not(:first-child),
+.ov-agent-connect__markdown table + * {
+  margin-block-start: 16px;
+}
+.ov-agent-connect__markdown li + li {
+  margin-block-start: 8px;
 }
 .ov-agent-connect__markdown p {
   white-space: pre-wrap;
 }
 .ov-agent-connect__markdown :where(ul, ol) {
-  padding-left: 24px;
+  padding-inline-start: 24px;
 }
 .ov-agent-connect__markdown ul {
   list-style-type: disc;
@@ -362,8 +452,6 @@
 }
 .ov-agent-connect__markdown pre {
   padding: 12px;
-  border-radius: 6px;
-  background: var(--ov-ui-agent-connect-bg);
   font-size: 12px;
   line-height: 20px;
   white-space: pre-wrap;
@@ -377,13 +465,30 @@
   overflow-wrap: anywhere;
 }
 .ov-agent-connect__markdown table {
+  box-sizing: border-box;
   width: 100%;
-  border-collapse: collapse;
+  overflow: hidden;
+  border: 1px solid var(--ov-ui-agent-connect-border);
+  border-collapse: separate;
+  border-spacing: 0;
 }
 .ov-agent-connect__markdown :where(td, th) {
-  padding: 6px;
-  border: 1px solid var(--ov-ui-agent-connect-border);
-  text-align: left;
+  padding: 8px;
+  border: 0;
+  border-right: 1px solid var(--ov-ui-agent-connect-border);
+  border-bottom: 1px solid var(--ov-ui-agent-connect-border);
+  text-align: start;
+  vertical-align: top;
+}
+.ov-agent-connect__markdown :where(td, th):last-child {
+  border-right: 0;
+}
+.ov-agent-connect__markdown
+  table
+  > :last-child
+  > tr:last-child
+  > :where(td, th) {
+  border-bottom: 0;
 }
 
 .ov-agent-connect__guides {
@@ -451,8 +556,11 @@
     padding: 0 16px 24px;
   }
   .ov-agent-connect__list {
+    position: static;
     flex-direction: row;
+    max-height: none;
     overflow-x: auto;
+    overscroll-behavior-y: auto;
     padding: 4px 0 12px;
   }
   .ov-agent-connect__list > li {
@@ -463,11 +571,5 @@
   }
   .ov-agent-connect__guides {
     flex-wrap: wrap;
-  }
-  .ov-agent-connect__instructions-header {
-    height: auto;
-    min-height: 34px;
-    flex-wrap: wrap;
-    gap: 8px;
   }
 }

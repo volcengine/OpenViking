@@ -68,6 +68,14 @@ export function isEmptyFile(source: FilePreviewSource): boolean {
   return source.content === '';
 }
 
+/** Whether the source reaches the viewer that reports preview/source controls. */
+export function hasPreviewSource(source: FilePreviewSource): boolean {
+  return (
+    !isEmptyFile(source) &&
+    (typeof source.content === 'string' || Boolean(source.file || source.url))
+  );
+}
+
 export function levelToFileTab(
   tab: FilePreviewDirectoryTab,
   key: string,

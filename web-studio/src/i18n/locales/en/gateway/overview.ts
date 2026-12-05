@@ -114,6 +114,23 @@ const overview = {
       none: 'No recalls yet',
     },
   },
+  cost: {
+    title: 'Estimated cost',
+    today: 'Today',
+    recent_one: 'Recent {{number}} request',
+    recent_other: 'Recent {{number}} requests',
+    since: 'Since {{time}}',
+    amount: 'Estimated {{value}}',
+    description:
+      'Based on configured model prices and reported token usage. Currencies are shown separately.',
+    unavailable: 'No cost estimate available for this period.',
+    byModel: 'Estimated cost by model',
+    model: 'Model',
+    coverage:
+      'Usage coverage: {{reported}} / {{eligible}} successful API-key requests ({{percent}})',
+    missingUsage:
+      'Missing token usage leaves part of the cost uncounted. For Chat streams, check that the upstream returns usage.',
+  },
   cacheMiss: {
     title_one: '{{count}} long conversation keeps missing the prompt cache',
     title_other: '{{count}} long conversations keep missing the prompt cache',
@@ -143,21 +160,17 @@ const overview = {
       'Finds memory for new messages and stores saved conversations.',
     version: 'Version',
     unreachable:
-      "While OpenViking can't be reached, requests still go to the model without memory, and saving conversations is retried until it's back.",
+      "While OpenViking can't be reached, requests still go to the model without memory, and turns that end aren't saved. Once it's back, the next turn of each conversation saves what's missing.",
     starting:
       "The gateway hasn't finished its first check of OpenViking yet. Refresh in a minute.",
   },
   saving: {
     title: 'Saving conversations',
     ok: 'No saving problems in recent requests.',
-    retrying_one:
-      '{{count}} conversation is retrying saving to OpenViking after a failure.',
-    retrying_other:
-      '{{count}} conversations are retrying saving to OpenViking after a failure.',
-    paused_one:
-      '{{count}} conversation paused saving after repeated failures. The gateway tries again every 5 minutes.',
-    paused_other:
-      '{{count}} conversations paused saving after repeated failures. The gateway tries again every 5 minutes.',
+    failed_one:
+      "{{count}} conversation's latest turn wasn't saved to OpenViking. Its next turn saves what's missing.",
+    failed_other:
+      "{{count}} conversations' latest turns weren't saved to OpenViking. Their next turn saves what's missing.",
   },
   degraded: {
     title: 'Degraded requests',

@@ -1,26 +1,24 @@
-import type { Locale } from '../../shared/locale.js';
 import type { HTMLAttributes } from 'react';
 
-export type AgentConnectLocale = Locale;
 export type AgentConnectTabId = 'mainstream' | 'custom';
 
-/** 固定目录中选中的 Agent。Selected agent from the built-in catalog. */
+/** 接入目录中选中的 Agent。Selected agent from the catalog. */
 export interface AgentConnectItem {
   id: string;
   name: string;
 }
 
-/** 固定设计视图；文案、图标与正文均内置。Fixed view with built-in copy and icons. */
+/** 从官方文档站加载接入目录。Loads the catalog from the official docs. */
 export interface AgentConnectProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
   'children' | 'onSelect' | 'onCopy'
 > {
   /** 调用方提供的密钥；展示脱敏，复制保留原值。Host API key. */
   apiKey: string;
-  /** 内置文案语言；省略时继承上层，最终默认英文。Optional locale; inherits or defaults to en-US. */
-  locale?: AgentConnectLocale;
   /** 服务地址，默认 OpenViking 云服务。Optional service endpoint. */
   baseUrl?: string;
+  /** 企业版数据库使用团队接入安装文案，默认 false。Use team onboarding for enterprise databases. */
+  isEnterprise?: boolean;
   /** 宿主提供的用户协议链接；未传时不显示协议引用。Host agreement URL. */
   agreementUrl?: string;
   /**
@@ -30,11 +28,11 @@ export interface AgentConnectProps extends Omit<
   showOverseasTag?: boolean;
   /** 受控页签；默认 mainstream。Controlled tab; defaults to mainstream. */
   activeTabId?: AgentConnectTabId;
-  /** 受控 Agent；默认 codex。Controlled agent; defaults to codex. */
+  /** 受控 Agent；各页签默认 codex、mcp。Controlled agent; defaults to codex or mcp by tab. */
   selectedId?: string;
   /** 页签切换通知。Tab selection notification. */
   onTabChange?: (tabId: AgentConnectTabId) => void;
-  /** 返回内置目录条目的 id 和 name。Reports the built-in item id and name. */
+  /** 返回目录条目的 id 和 name。Reports the catalog item's id and name. */
   onSelect?: (item: AgentConnectItem) => void;
   /** 复制成功后返回代码块或完整正文。Reports copied block or full-guide text. */
   onCopy?: (text: string) => void;

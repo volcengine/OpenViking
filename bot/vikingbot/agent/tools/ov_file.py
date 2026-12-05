@@ -13,8 +13,17 @@ from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 import httpx
 from loguru import logger
+from PIL.Image import DecompressionBombError
 
-from openviking.utils.media_limits import MAX_INLINE_TOOL_RESULT_MEDIA_BYTES
+from openviking.utils.image_input import (
+    MAX_COMPILE_IMAGE_DOWNLOAD_BYTES,
+    MAX_IMAGE_INPUT_DOWNLOAD_BYTES,
+    compress_image_input,
+)
+from openviking.utils.media_limits import (
+    MAX_INLINE_TOOL_RESULT_MEDIA_BYTES,
+)
+from openviking.utils.path_safety import sanitize_relative_viking_path
 from vikingbot.agent.tools.base import MultimodalToolResult, Tool, ToolContext
 from vikingbot.openviking_mount.ov_server import VikingClient
 from vikingbot.utils.image_format import sniff_image_format
@@ -745,6 +754,86 @@ class VikingAddResourceTool(OVFileTool):
                 temp_dir.cleanup()
 
 
+class VikingAddSkillTool(OVFileTool):
+    """Submit one workspace Skill directory, including its regular supporting files."""
+
+    @property
+    def name(self) -> str:
+        return "openviking_add_skill"
+
+    @property
+    def description(self) -> str:
+        return "Upload a workspace Skill package to OpenViking."
+
+    @property
+    def parameters(self) -> dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "Workspace-relative directory containing SKILL.md, e.g. skills/report-summary.",
+                },
+                "to": {
+                    "type": "string",
+                    "description": (
+                        "Optional destination Skills root, e.g. viking://~/skills for your own "
+                        "Skills or viking://agent/skills for shared Skills. Omit the package name. "
+                        "When omitted, OpenViking uses its configured default."
+                    ),
+                },
+            },
+            "required": ["path"],
+        }
+
+    async def execute(
+        self, tool_context: ToolContext, path: str = "", to: str | None = None, **kwargs: Any
+    ) -> str:
+        """Upload the package at path to the selected Skills root and return the receipt or error."""
+        client = None
+        temp_dir: tempfile.TemporaryDirectory[str] | None = None
+        try:
+            root = Path(sanitize_relative_viking_path(path))
+            if not root.name:
+                raise ValueError("Specify a Skill package directory inside the workspace.")
+            manifest = (root / "SKILL.md").as_posix()
+            if tool_context.sandbox_manager is not None:
+                sandbox = await tool_context.sandbox_manager.get_sandbox(tool_context.session_key)
+                local_manifest = sandbox.local_file_path(manifest)
+            else:
+                workspace = self._config.sandbox_workspace_path if self._config else Path.cwd()
+                workspace = workspace.resolve()
+                local_manifest = workspace / manifest
+                if not local_manifest.resolve().is_relative_to(workspace):
+                    raise ValueError(f"Path outside workspace: {manifest}")
+
+            if local_manifest is not None:
+                # The SDK skips symlinks when packing a directory.
+                if local_manifest.is_symlink() or not local_manifest.is_file():
+                    raise ValueError(f"Skill package must contain a regular file at {manifest}")
+                directory = local_manifest.parent
+            else:
+                files = await sandbox.list_files(root.as_posix(), max_entries=None)
+                if not any(entry.path == manifest for entry in files):
+                    raise ValueError(f"Skill package must contain {manifest}")
+                temp_dir = tempfile.TemporaryDirectory(prefix="vikingbot-add-skill-")
+                directory = Path(temp_dir.name)
+                for entry in files:
+                    relative = Path(sanitize_relative_viking_path(entry.path)).relative_to(root)
+                    await sandbox.export_file(entry.path, directory / relative)
+            client = await self._get_client(tool_context)
+            receipt = await client.add_workspace_skill(str(directory), target_uri=to)
+            return json.dumps(receipt, ensure_ascii=False)
+        except httpx.ReadTimeout:
+            return "Request timed out. The Skill upload may still be processing on the server."
+        except Exception as exc:
+            return f"Error adding Skill to OpenViking: {exc}"
+        finally:
+            if temp_dir is not None:
+                temp_dir.cleanup()
+            await self._release_client(tool_context, client)
+
+
 class VikingGrepTool(OVFileTool):
     """Tool to search Viking resources using a regex pattern."""
 
@@ -755,8 +844,13 @@ class VikingGrepTool(OVFileTool):
     @property
     def description(self) -> str:
         return (
-            "Search Viking resources using a regex pattern (like grep)."
-            "Result: Only URIs and summaries are included here. To view the full content, use openviking_multi_read tool."
+            "Search Viking resources using a regex pattern (like grep). "
+            "Returns matching lines and URIs, with at most limit matches per scope (default: 10). "
+            "The backend limit applies before permission filtering, so fewer visible matches "
+            "can still be capped. If the limit is reached, more matches may exist; increase "
+            "limit or narrow the scope/pattern. Candidate search may also be capped, even with "
+            "few or no matching lines. If the evidence is insufficient, narrow the URI or read "
+            "a promising file directly with openviking_multi_read. "
             "Avoid duplicate calls with the same intent in the same turn."
         )
 
@@ -774,6 +868,12 @@ class VikingGrepTool(OVFileTool):
                     "type": "string",
                     "description": "Rust regex syntax supports literals, character classes, groups, alternation, quantifiers and anchors, but not lookahead, lookbehind or backreferences.",
                 },
+                "limit": {
+                    "type": "integer",
+                    "description": "Maximum matching lines per search scope; increase if results are capped.",
+                    "minimum": 1,
+                    "default": 10,
+                },
                 "case_insensitive": {
                     "type": "boolean",
                     "description": "Case-insensitive search",
@@ -789,12 +889,15 @@ class VikingGrepTool(OVFileTool):
         pattern: str,
         uri: str = "viking://",
         case_insensitive: bool = False,
+        limit: int = 10,
         **kwargs: Any,
     ) -> str:
         client = None
         try:
             client = await self._get_client(tool_context)
             matches = []
+            capped_scopes = []
+            capped_candidate_scopes = []
             target_uris = self._fs_retrieval_uris(client, tool_context, uri)
             for target_uri in target_uris:
                 try:
@@ -802,6 +905,7 @@ class VikingGrepTool(OVFileTool):
                         target_uri,
                         pattern,
                         case_insensitive=case_insensitive,
+                        node_limit=limit,
                     )
                 except Exception as exc:
                     if len(target_uris) == 1:
@@ -809,12 +913,18 @@ class VikingGrepTool(OVFileTool):
                     logger.debug(f"Skip OpenViking grep target {target_uri}: {exc}")
                     continue
                 if isinstance(result, dict):
-                    matches.extend(result.get("matches", []))
+                    scope_matches = result.get("matches", [])
+                    limit_reached = result.get("limit_reached", False)
+                    candidate_limit_reached = result.get("candidate_limit_reached", False)
                 else:
-                    matches.extend(getattr(result, "matches", []))
-
-            if not matches:
-                return f"No matches found for pattern: '{pattern}'"
+                    scope_matches = getattr(result, "matches", [])
+                    limit_reached = getattr(result, "limit_reached", False)
+                    candidate_limit_reached = getattr(result, "candidate_limit_reached", False)
+                matches.extend(scope_matches)
+                if limit_reached or len(scope_matches) >= limit:
+                    capped_scopes.append(target_uri)
+                if candidate_limit_reached:
+                    capped_candidate_scopes.append(target_uri)
 
             merged_results: dict[str, list[tuple[int, str]]] = {}
 
@@ -832,9 +942,18 @@ class VikingGrepTool(OVFileTool):
                     merged_results[match_uri] = []
                 merged_results[match_uri].append((line, content))
 
+            empty_action = "returned" if capped_candidate_scopes else "found"
             result_lines = [
                 f"Found {len(matches)} match{'es' if len(matches) != 1 else ''} for pattern '{pattern}':"
+                if matches
+                else f"No matches {empty_action} for pattern: '{pattern}'"
             ]
+            if capped_candidate_scopes:
+                result_lines.append(
+                    "Candidate search may have been capped in: "
+                    f"{', '.join(capped_candidate_scopes)}. "
+                    "Narrow the URI or read a promising file directly with openviking_multi_read."
+                )
 
             for match_uri, uri_matches in merged_results.items():
                 uri_matches.sort(key=lambda x: int(x[0]) if str(x[0]).isdigit() else 0)
@@ -843,6 +962,13 @@ class VikingGrepTool(OVFileTool):
                     result_lines.append(f"   Line {line}:")
                     result_lines.append(f"   {content}")
 
+            if capped_scopes:
+                result_lines.append(
+                    f"\nResult limit reached ({limit} matches per scope, before permission filtering); "
+                    "more matches may exist. "
+                    "Increase limit or narrow the scope/pattern. "
+                    f"Capped scopes: {', '.join(capped_scopes)}"
+                )
             return "\n".join(result_lines)
         except Exception as e:
             return f"Error searching Viking with grep: {str(e)}"
@@ -1065,6 +1191,17 @@ class VikingMemoryCommitTool(OVFileTool):
             await self._release_client(tool_context, client)
 
 
+class VikingMultiReadResult(str):
+    """Model-facing text carrying per-URI errors for callers that track successful reads."""
+
+    errors: dict[str, str]
+
+    def __new__(cls, text: str, errors: dict[str, str] | None = None):
+        result = super().__new__(cls, text)
+        result.errors = errors if errors is not None else {}
+        return result
+
+
 class VikingMultiReadTool(OVFileTool):
     """Tool to read content from multiple Viking resources concurrently."""
 
@@ -1101,7 +1238,8 @@ class VikingMultiReadTool(OVFileTool):
     @property
     def description(self) -> str:
         return (
-            "Read content from multiple OpenViking resources concurrently. By default returns "
+            "Read content from multiple OpenViking resources concurrently. Each URI returns "
+            "its content or its own error. Correct or retry only failed URIs. By default returns "
             "complete content. Large files (over 512 KB) are not returned in full: first use "
             "openviking_grep to locate relevant lines, then read a bounded window with offset "
             "and limit (line numbers, 0-indexed)."
@@ -1131,9 +1269,15 @@ class VikingMultiReadTool(OVFileTool):
             "required": ["uris"],
         }
 
+    async def _read_text(self, client, uri, offset, limit):
+        """Read the requested text window, propagating per-file errors to the batch result."""
+        return await client.read_content(
+            uri, level="read", offset=offset, limit=limit, raise_on_error=True
+        )
+
     @classmethod
-    async def _read_image(cls, client, uri):
-        """Load one native image for multi-read and Compile using the same checks."""
+    async def _read_image(cls, client, uri, *, for_compile: bool = False):
+        """Load one native image and opt into pixel normalization for Compile."""
         stat = await client.stat(uri)
         size = stat.get("size") if isinstance(stat, dict) else None
         if isinstance(size, bool) or not isinstance(size, int) or size < 0:
@@ -1143,12 +1287,15 @@ class VikingMultiReadTool(OVFileTool):
                 "success": False,
                 "media_kind": "image",
             }
-        if size > cls._MAX_INLINE_MEDIA_BYTES:
+        download_limit = (
+            MAX_COMPILE_IMAGE_DOWNLOAD_BYTES if for_compile else MAX_IMAGE_INPUT_DOWNLOAD_BYTES
+        )
+        if size > download_limit:
             return {
                 "uri": uri,
                 "content": (
-                    f"Image is {size} bytes; the inline limit is "
-                    f"{cls._MAX_INLINE_MEDIA_BYTES} bytes."
+                    f"Image is {size} bytes; the model image download limit is "
+                    f"{download_limit} bytes."
                 ),
                 "success": False,
                 "media_kind": "image",
@@ -1169,15 +1316,46 @@ class VikingMultiReadTool(OVFileTool):
                 "success": False,
                 "media_kind": "image",
             }
-        encoded = base64.b64encode(data).decode("ascii")
+        model_data, mime_type = data, image_format.mime_type
+        if for_compile:
+            try:
+                model_data, mime_type = await asyncio.to_thread(
+                    compress_image_input,
+                    data,
+                    mime_type,
+                    compile_inline_budget=cls._MAX_INLINE_MEDIA_BYTES,
+                )
+            except (DecompressionBombError, OSError, ValueError) as exc:
+                return {
+                    "uri": uri,
+                    "content": f"Cannot prepare image for Compile: {exc}",
+                    "success": False,
+                    "media_kind": "image",
+                }
+        elif len(data) > cls._MAX_INLINE_MEDIA_BYTES:
+            model_data, mime_type = await asyncio.to_thread(compress_image_input, data, mime_type)
+        if len(model_data) > cls._MAX_INLINE_MEDIA_BYTES:
+            return {
+                "uri": uri,
+                "content": (
+                    f"Model rendition is {len(model_data)} bytes; the inline limit is "
+                    f"{cls._MAX_INLINE_MEDIA_BYTES} bytes."
+                ),
+                "success": False,
+                "media_kind": "image",
+            }
+        encoded = base64.b64encode(model_data).decode("ascii")
         return {
             "uri": uri,
-            "content": (f"Image resource ({image_format.mime_type}, {len(data)} bytes)."),
+            "content": (
+                f"Image resource ({image_format.mime_type}, {len(data)} bytes); "
+                f"model input ({mime_type}, {len(model_data)} bytes)."
+            ),
             "image": {
                 "type": "image_url",
-                "image_url": {"url": f"data:{image_format.mime_type};base64,{encoded}"},
+                "image_url": {"url": f"data:{mime_type};base64,{encoded}"},
             },
-            "media_bytes": len(data),
+            "media_bytes": len(model_data),
             "sha256": hashlib.sha256(data).hexdigest(),
             "success": True,
             "media_kind": "image",
@@ -1233,7 +1411,9 @@ class VikingMultiReadTool(OVFileTool):
                             return await self._read_image(client, uri)
 
                         if media_kind in {"audio", "video"}:
-                            content = await client.read_content(uri, level="overview")
+                            content = await client.read_content(
+                                uri, level="overview", raise_on_error=True
+                            )
                             if not content:
                                 return {
                                     "uri": uri,
@@ -1282,18 +1462,20 @@ class VikingMultiReadTool(OVFileTool):
                                 "base_hash": hashlib.sha256(raw).hexdigest(),
                                 "success": True,
                             }
-                        content = await client.read_content(
-                            uri,
-                            level=level,
-                            offset=offset,
-                            limit=limit,
-                            **({"raise_on_error": True} if kwargs.get("require_all") else {}),
-                        )
+                        content = await self._read_text(client, uri, offset, limit)
                         skill_runtime = getattr(tool_context, "skill_runtime", None)
                         if skill_runtime is not None:
-                            active_skill = await skill_runtime.activate_from_read(uri, content)
-                            if active_skill is not None:
-                                content = skill_runtime.render_skill_content(active_skill)
+                            activation_params = {
+                                "uris": [uri],
+                                "offset": offset,
+                                "limit": limit,
+                            }
+                            if skill_runtime.is_activation_call(self.name, activation_params):
+                                active_skill = await skill_runtime.activate_from_read(uri, content)
+                                if active_skill is not None:
+                                    content = skill_runtime.render_skill_content(active_skill)
+                            else:
+                                skill_runtime.note_remote_read(uri)
                         return {
                             "uri": uri,
                             "content": content,
@@ -1328,12 +1510,9 @@ class VikingMultiReadTool(OVFileTool):
                     continue
                 inline_media_bytes += media_bytes
 
-            if kwargs.get("require_all"):
-                for item in results:
-                    if not item["success"]:
-                        return f"Error: {item['uri']}: {item['content']}"
+            errors = {item["uri"]: item["content"] for item in results if not item["success"]}
             if with_revision:
-                return json.dumps(results, ensure_ascii=False)
+                return VikingMultiReadResult(json.dumps(results, ensure_ascii=False), errors)
 
             # 构建结果
             range_note = (
@@ -1342,6 +1521,8 @@ class VikingMultiReadTool(OVFileTool):
                 else f" (lines {offset}..{offset + limit - 1 if limit > 0 else 'end'})"
             )
             result_lines = [f"Multi-read results for {len(uris)} resources (level: {level}):"]
+            if not any(item["success"] for item in results):
+                result_lines[0] = "Error: No requested resource could be read."
             has_images = any(result.get("image") is not None for result in results)
             content_parts: list[dict[str, Any]] = (
                 [{"type": "text", "text": result_lines[0]}] if has_images else []
@@ -1374,7 +1555,7 @@ class VikingMultiReadTool(OVFileTool):
                         content_parts.append(image)
                     content_parts.append({"type": "text", "text": end_marker})
 
-            text_result = "\n".join(result_lines)
+            text_result = VikingMultiReadResult("\n".join(result_lines), errors)
             if has_images:
                 return MultimodalToolResult(
                     text=text_result,

@@ -1,36 +1,13 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { h, mount } from './helpers/monitoring-dom.mjs';
-import { runtime as r } from './helpers/monitoring.mjs';
-
-const frame = { id: 'frame-1', name: 'Frame 1', src: '/frame.jpg' };
-const text = {
-  previewImage: 'Enlarge image',
-  closePreview: 'Close',
-  videoTranscript: 'Transcript',
-  videoFrames: () => 'Frames',
-  videoNoTranscript: 'No transcript',
-  loading: 'Loading',
-  loadFailed: 'Load failed',
-  retry: 'Retry',
-};
-const media = (details = {}) =>
-  h(r.FilePreviewMedia, {
-    source: { fileName: 'clip.webm', url: '/clip.webm' },
-    kind: 'video',
-    reports: false,
-    text,
-    videoDetails: { segments: [], frames: [frame], ...details },
-  });
-const frameImage = (app) =>
-  app.container.querySelector('.ov-file-preview__video-frames img');
-const retry = (app) =>
-  [...app.container.querySelectorAll('button')].find(
-    (node) => node.textContent === 'Retry',
-  );
-async function openFrames(app) {
-  await app.event(app.container.querySelectorAll('[role="tab"]')[1], 'click');
-}
+import {
+  assert,
+  frame,
+  frameImage,
+  media,
+  mount,
+  openFrames,
+  retry,
+  test,
+} from './file-preview-frame-errors-fixture.mjs';
 
 test('a failed thumbnail reports its source, prevents enlargement and can retry the same URL', async () => {
   const failures = [];
@@ -43,6 +20,11 @@ test('a failed thumbnail reports its source, prevents enlargement and can retry 
   );
   try {
     await openFrames(app);
+    assert.equal(
+      app.container.querySelector('.ov-file-preview__video-frame-name')
+        .textContent,
+      frame.name,
+    );
     await app.event(frameImage(app), 'error');
     assert.deepEqual(failures, [[frame.id, frame.src]]);
     assert.equal(frameImage(app), null);

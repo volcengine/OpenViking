@@ -1,10 +1,10 @@
+import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { VikingBotSessionActions } from '@openviking/react/components/viking-bot';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import { OpenVikingProvider } from '@openviking/react/client';
-import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 
 const key = (node, value) =>
   act(async () =>
@@ -120,12 +120,8 @@ test('search mode uses the menu inside the dialog without clearing the query or 
     await click(grep);
     assert.equal(menu(), null);
     assert.ok(dialog.isConnected);
-    assert.equal(document.activeElement, input);
-    await settle();
-    assert.equal(
-      dialog.querySelector('.ov-file-browser-search__mode-chip').textContent,
-      'grep',
-    );
+    assert.equal(document.activeElement, trigger());
+    assert.match(trigger().getAttribute('aria-label'), /grep/);
     assert.equal(input.value, 'profile');
   } finally {
     await view.unmount();

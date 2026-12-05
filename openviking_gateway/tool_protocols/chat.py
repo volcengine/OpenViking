@@ -74,6 +74,9 @@ class ChatProtocol(ToolProtocol):
     @classmethod
     def summary_request(cls, body, messages, instruction, max_tokens, headroom=SUMMARY_HEADROOM):
         request = super().summary_request(body, messages, instruction, max_tokens)
+        # OpenAI's prompt cache does not depend on the tool choice.
+        if request.get("tools"):
+            cls.disable_tools(request)
         # Reasoning models count reasoning in max_completion_tokens, and OpenAI's o-series
         # reject max_tokens; a client that set max_tokens keeps it. Some models reason
         # without reasoning_effort, so the headroom does not depend on it.
