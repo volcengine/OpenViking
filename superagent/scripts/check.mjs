@@ -32,11 +32,11 @@ if (tracked.status === 0) {
 if (process.platform === 'win32') {
   console.log('Skipping POSIX shell syntax checks on Windows.');
 } else {
-  check('sh', '-n', ['scripts/*.sh', 'bin/pm2']);
+  check('sh', '-n', ['scripts/*.sh', 'bin/pm2', 'tests/a2a/scripts/*.sh']);
 }
 
 check(process.execPath, '--check', [
-  'scripts/*.mjs', 'scripts/release/*.mjs',
+  'scripts/*.mjs', 'scripts/release/*.mjs', 'tests/a2a/scripts/*.mjs',
   'packages/daemon/src/*.mjs',
   'packages/daemon/src/dsh/*.mjs', 'packages/daemon/src/dsh-bridge/*.mjs',
   'packages/daemon/src/platform/*.mjs',
