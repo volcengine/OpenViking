@@ -13,7 +13,7 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { useVikingFsList } from '#/features/workbench/resources/hooks/viking-fm'
+import { useVikingFsListPages } from '#/features/workbench/resources/hooks/viking-fm'
 import type { VikingFsEntry } from '#/shared/types/viking-fs'
 import { cn } from '#/shared/lib/utils'
 import { Button } from '#/shared/ui/button'
@@ -162,7 +162,7 @@ export function ContextTree({
   rootUri?: string
 }) {
   const { t } = useTranslation('filesystem')
-  const rootQuery = useVikingFsList(rootUri, {
+  const rootQuery = useVikingFsListPages(rootUri, {
     output: 'agent',
     showAllHidden: true,
     nodeLimit: 200,
@@ -191,11 +191,11 @@ export function ContextTree({
           <Loader2Icon className="size-3 animate-spin" />
           {t('explorer.loading')}
         </div>
-      ) : rootQuery.isError ? (
+      ) : rootQuery.isError && !rootQuery.data ? (
         <div className="px-1.5 text-xs leading-7 text-destructive">
           {t('dirBrowser.error', { ns: 'resources' })}
         </div>
-      ) : namespaces.length === 0 ? (
+      ) : namespaces.length === 0 && !rootQuery.hasNextPage ? (
         <div className="px-1.5 text-xs leading-7 text-muted-foreground/60">
           {t('explorer.empty')}
         </div>
@@ -229,7 +229,33 @@ export function ContextTree({
           })}
         </ul>
       )}
+      <TreePageControls query={rootQuery} />
     </div>
+  )
+}
+
+function TreePageControls({
+  query,
+}: {
+  query: ReturnType<typeof useVikingFsListPages>
+}) {
+  const { t } = useTranslation('filesystem')
+  if (!query.hasNextPage) return null
+
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      disabled={query.isFetching}
+      onClick={() => void query.fetchNextPage({ cancelRefetch: false })}
+    >
+      {query.isFetchingNextPage
+        ? t('explorer.loading')
+        : query.isFetchNextPageError
+          ? t('explorer.retry')
+          : t('explorer.loadMore')}
+    </Button>
   )
 }
 
@@ -289,7 +315,7 @@ export function ContextTreeNode({
       })
     : ''
   const shouldLoadChildren = entry.isDir && isOpen
-  const listQuery = useVikingFsList(
+  const listQuery = useVikingFsListPages(
     entry.uri,
     {
       output: 'agent',
@@ -424,7 +450,7 @@ export function ContextTreeNode({
             <Loader2Icon className="size-3 animate-spin" />
             {t('explorer.loading')}
           </div>
-        ) : children.length > 0 ? (
+        ) : children.length > 0 || listQuery.hasNextPage ? (
           <ul role="list" className="m-0 min-w-0 list-none p-0">
             {children.map((child) => (
               <ContextTreeNode
@@ -439,6 +465,9 @@ export function ContextTreeNode({
                 selectedFileUri={selectedFileUri}
               />
             ))}
+            <li style={{ paddingLeft: treeChildContentPadding(level) }}>
+              <TreePageControls query={listQuery} />
+            </li>
           </ul>
         ) : (
           <div
