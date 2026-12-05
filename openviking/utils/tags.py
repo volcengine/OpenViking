@@ -86,8 +86,9 @@ def item_tag_terms(tags: Iterable[str] | None) -> list[str]:
     by_key = {}
     for tag in tags or ():
         if tag is not None:
-            canonical = normalize_search_tag(tag)
-            by_key[canonical.split("=", 1)[0]] = tag.strip()
+            literal = str(tag).strip()
+            normalize_search_tag(literal)
+            by_key[literal.split("=", 1)[0]] = literal
     return list(by_key.values())
 
 
