@@ -16,11 +16,24 @@ def test_make_work_error_omits_empty_optional_fields():
 
 def test_serialize_masks_and_truncates_message_and_preserves_uri_brief():
     uri = "viking://resources/project/page.md"
-    detail = "x" * 700
+    detail = "x" * 9000
     error = make_work_error("Provider rejected sk-example: " + detail, uri, "embedding_failed")
     assert serialize_work_errors([error]) == [
         {
-            "message": ("Provider rejected [REDACTED]: " + detail)[:500] + "...[truncated]",
+            "message": ("Provider rejected [REDACTED]: " + detail)[:8192] + "...[truncated]",
+            "uri": uri,
+            "err_brief": "embedding_failed",
+        },
+    ]
+
+
+def test_serialize_keeps_errors_under_8kib_without_truncation_marker():
+    uri = "viking://resources/project/page.md"
+    detail = "y" * 2000
+    error = make_work_error("Provider rejected: " + detail, uri, "embedding_failed")
+    assert serialize_work_errors([error]) == [
+        {
+            "message": "Provider rejected: " + detail,
             "uri": uri,
             "err_brief": "embedding_failed",
         },

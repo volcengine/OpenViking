@@ -155,10 +155,11 @@ _SENSITIVE_PATTERNS = re.compile(
     r"(sk-|cr_|ghp_|ntn_|xox[baprs]-|Bearer\s+)[a-zA-Z0-9._-]+",
     re.IGNORECASE,
 )
-_MAX_ERROR_LEN = 500
+_MAX_ERROR_LEN = 8192
 
 
 def sanitize_error(error: str) -> str:
+    """Redact credentials and cap stored/public task error text at 8 KiB."""
     sanitized = _SENSITIVE_PATTERNS.sub("[REDACTED]", error)
     if len(sanitized) > _MAX_ERROR_LEN:
         sanitized = sanitized[:_MAX_ERROR_LEN] + "...[truncated]"
@@ -416,9 +417,7 @@ def queue_result(summary: Optional[QueueWorkSummary]) -> Dict[str, Any]:
         "processed": summary.processed,
         "requeue_count": summary.requeue_count,
         "error_count": summary.error_count,
-        "errors": [
-            project_work_error(error) for error in summary.errors[:MAX_QUEUE_ERROR_DETAILS]
-        ],
+        "errors": [project_work_error(error) for error in summary.errors[:MAX_QUEUE_ERROR_DETAILS]],
     }
 
 
