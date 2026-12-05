@@ -138,12 +138,12 @@ export default [
   },
 
   {
-    id: 'S3',
+    id: 'S3C',
     title: '/model lists the live catalogue, refuses an unknown id, and a valid one applies to the turn the next user message starts, in the same session',
     rules: ['model.catalogue', 'model.apply'],
     timeoutMs: 240_000,
     async run(t) {
-      const code = await plant(t, 'S3');
+      const code = await plant(t, 'S3C');
       const before = await t.sessionId();
       const { menu, current, refusal, alt } = await otherModel(t);
       t.note('model', `${current} -> ${alt}`);
@@ -157,7 +157,7 @@ export default [
         // A further line may follow (traex: the target model takes no effort setting).
         t.equal(switched.split('\n')[0], `已切到 ${alt}（下一轮生效，上下文保留）`, 'the switch is accepted for the next turn');
         const mark = t.activities().at(-1)?.id ?? 0;
-        const reply = await recall(t, 'S3');
+        const reply = await recall(t, 'S3C');
         const [next] = startedAfter(t, mark);
         t.equal(await t.sessionId(), before, 'the same session answered');
         sessionOnly(t, code);

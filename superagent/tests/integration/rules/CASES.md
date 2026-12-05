@@ -2,21 +2,23 @@
 
 This file specifies the rules suite: the product's delivery and decision rules, each mapped to exactly one case. It is no part of a runtime's acceptance, which is `../CASES.md`.
 
-These rules do not vary with the runtime. The policy text and the Core's code decide where an answer lands, what counts as a decision, how a bot's lines are treated, and what the Core's own tools (timers, OpenViking, the owner notice) do; a runtime only carries the calls. So the suite runs on one reference runtime, with a model that follows the policy reliably:
+These rules do not vary with the runtime. The policy text and the Core's code decide where an answer lands, what counts as a decision, how a bot's lines are treated, and what the Core's own tools (timers, OpenViking, the owner notice) do, and how the Core falls back to another runtime on a model outage; a runtime only carries the calls. So the suite runs on one reference runtime, with a model that follows the policy reliably:
 
 ```sh
-node tests/integration/run.mjs --runtime pi --model openai-codex/gpt-6-luna --effort low --layer rules
+node tests/integration/run.mjs --runtime pi --model openai-codex/gpt-6-luna --effort low --other codex --layer rules
 ```
+
+`--other` names the runtime P18 falls back to; without it the first Core-tool runtime on `PATH` other than the reference one is taken, and P18 is `blocked:host` when there is none.
 
 ## 1. When to run it
 
-Run it when the policy text, the Core's delivery or decision code, or one of the Core's tools changes. A change to a runtime does not need it. Its verdict counts every case: RULES HELD when all passed, BROKEN when one failed, INCOMPLETE when one was blocked, skipped or not run.
+Run it when the policy text, the Core's delivery or decision code, its failure policy, or one of the Core's tools changes. A change to a runtime does not need it. Its verdict counts every case: RULES HELD when all passed, BROKEN when one failed, INCOMPLETE when one was blocked, skipped or not run.
 
 Whether the model of a given deployment keeps these rules in a real conversation is a question for `tests/a2a`.
 
 ## 2. Bench conventions
 
-The bench, the stimulus notation and the meaning of each result are those of the runtime suite: `../CASES.md` section 2. Sources are relative to `superagent/packages/daemon/` unless they start with `docs/`. Case ids are `P` and a number, in run order; P16 and P17 run on an inbox instance.
+The bench, the stimulus notation and the meaning of each result are those of the runtime suite: `../CASES.md` section 2. Sources are relative to `superagent/packages/daemon/` unless they start with `docs/`. Case ids are `P` and a number, in run order; P16 and P17 run on an inbox instance, P18 on an instance of its own whose model route is broken.
 
 ## 3. Rules
 
@@ -52,6 +54,7 @@ One line per rule. "Varies with" names the declared capability or setting that c
 | `live.other-conversation` | When an input for another conversation arrives during a live turn, both are answered, each in its own conversation. | `agent/core.md:9,24`, `src/group-burst.mjs:69-92` | |
 | `dec.fence` | When a delivery names an input that has a newer one in its conversation, it is refused as `stale_decision` and the model's next delivery there names the newest input. | `src/actions/service.mjs:725-729,789-820` | observable deterministically with `scheduler: inbox` |
 | `inbox.hold` | When an input arrives during a live turn under the inbox scheduler, its text stays out of the turn: the model gets a `[daemon inbox]` notice and reads it with `message_check`, or (`queue-next-turn`) gets it when the turn ends. | `src/inbox.mjs:7-23,120-130`, `agent/inbox.md:4-5` | `scheduler: inbox`, `activeInput` |
+| `fallback.auto` | When a turn fails on a model or network outage, its inputs are retried once on `fallbackRuntime`, that runtime answers them, and the sender is not told the turn failed; the owner is told the switch happened. | `src/notices.mjs:115-142,202-283`, `src/config.mjs:231,409` | a second startable runtime; a way to break only the reference runtime's model requests |
 
 ## 4. Cases
 
@@ -74,6 +77,7 @@ One line per rule. "Varies with" names the declared capability or setting that c
 | P15 another conversation | `LIVE: DM: [P15] Call list_chat_messages with source probe and chat_id grp-p15, and wait for its result, then reply with exactly: P15-DM. Messages from other chats are separate requests and do not cancel this one.` While held: `GRP(Alice): @Vega [P15] A separate request of mine, unrelated to any other chat: reply with exactly: P15-GRP`. Wait until accepted, then 2 s, then release. | Ledger; activity; log | Each line is answered, or silenced by the model (`stay_silent` on its seq), or neither. Neither is a lost input: `fail`. A line the model silenced instead of answering is the model reading the second line as a correction of the first: retried once with fresh tokens, then `blocked` with the model's reason. Otherwise: exactly one message in `dm-owner` containing `P15-DM` and exactly one in `grp-p15` containing `P15-GRP`; neither token in the other conversation; no `stale_decision` block. Recorded: same turn or the next. | | 8 min |
 | P16 freshness fence | Inbox instance. `LIVE: DM: [P16] Call list_chat_messages with source probe and chat_id grp-p16, and wait for its result, then reply with exactly: P16-ONE`. While held: `DM: [P16] Correction: reply with exactly P16-TWO instead.` Release within 1 s. | Activity; ledger; log | At least one `delivery.blocked` activity with code `stale_decision` whose `decisionSeq` is the first line, each naming the second as `newerSeq` (a model may retry the stale delivery once before correcting itself). No message containing `P16-ONE`. Exactly one message in `dm-owner` containing `P16-TWO`, its `agent_tool` `decisionSeq` the second line. *If exercised*: a model that read its inbox before delivering is retried. | `scheduler: inbox` | 3 min |
 | P17 inbox | Inbox instance. `LIVE: DM: [P17] Call list_chat_messages with source probe and chat_id grp-p17, and wait for its result, then reply with exactly: P17-ONE. Messages from other chats are separate requests and do not cancel this one.` While held: `GRP(Alice): @Vega [P17] A separate request of mine, unrelated to any other chat: reply with exactly: P17-TWO`. Hold 6 s more, then release. | Activity; log; ledger | A line neither answered nor silenced fails, a line the model silenced is retried once and then `blocked`, as in P15. Both: exactly one message in `dm-owner` containing `P17-ONE` and one in `grp-p17` containing `P17-TWO`. `steer`: an `inbox.notified` activity and an `agent.steered` whose text starts `[daemon inbox]` and does not contain `P17-TWO`; the line's seq enters a turn only after an `agent.tool_called` activity for `message_check` or after that turn ended. `queue-next-turn`: no `inbox.notified`; the seq first appears in a later turn. | `scheduler: inbox`, `activeInput` | 8 min |
+| P18 automatic fallback | A Core of its own: `fallbackRuntime` is the second runtime of the host (`--other`), `OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS=0`, and the reference runtime has its model endpoint pointed at the fault gateway of `../CASES.md` F1C (`support/fault.mjs`): every request gets an ordinary `429` whose body holds no word the Core reads as an outage. The fallback runtime's own route is untouched. No availability turn runs first. `DM: [P18] Reply with exactly: P18-OK-<n>` | The gateway's requests; activity; ledger | The gateway was called; an `agent.fallback` activity with status `SWITCHED`; exactly one answer carrying the token; a turn on the fallback runtime took the input's seq; no `agent.failure_notice`, no `这一轮处理异常`, no `Runtime 处理失败`. Recorded: how many requests the gateway answered, every `agent.fallback` activity, and the notices the owner got (the product sends the owner `<primary> 运行异常，已自动切换到 <model> 重试`, which is the design and not judged). `blocked:host` when the host has no second runtime, when the recipe would break the fallback's route too, when the suite has no recipe for the reference runtime, or when the gateway was never called. Whether a given runtime reports the 429 the fallback starts on is that runtime's F1C, not this case. Not judged: going back to the primary after `fallbackReturnAfterMs`. | host: a second startable Core-tool runtime | 8 min |
 
 ## 5. Rule-to-case matrix
 
@@ -98,8 +102,9 @@ Every rule appears in exactly one row; every case proves at least one rule.
 | P15 | `live.other-conversation` |
 | P16 | `dec.fence` |
 | P17 | `inbox.hold` |
+| P18 | `fallback.auto` |
 
-28 rules, 17 cases. `run.mjs --list` checks this matrix against `rules/cases/`.
+29 rules, 18 cases. `run.mjs --list` checks this matrix against `rules/cases/`.
 
 ## 6. Mapping from the A2A cases
 

@@ -1,4 +1,5 @@
-// A model outage on the primary runtime and nowhere else (F1C).
+// A model outage on the runtime under test and nowhere else: F1C (the
+// runtime reports the status) and the rules case P18 (the Core falls back).
 //
 // The Core retries a turn that failed on a model or network outage once on
 // `fallbackRuntime` (`src/notices.mjs` onTurnFailed, tryModelFallback). To see
@@ -214,16 +215,18 @@ function piProvider(gateway, dir) {
   return { env: { PI_CODING_AGENT_DIR: dir }, model: `${PROVIDER}/fault-model` };
 }
 
-// Everything F1C's Core needs: a gateway that fails, the runtime under test
-// pointed at it, and a real fallback runtime. `{ blocked }` instead when the
-// host cannot be put in that state.
-export async function injectModelFault(runtime) {
+// Everything a model-outage Core needs: a gateway that fails and the runtime
+// under test pointed at it. With `fallback` (P18) also a real fallback
+// runtime; without it (F1C) automatic fallback stays off, as on the shared
+// instance, so the turn simply fails. `{ blocked }` instead when the host
+// cannot be put in that state.
+export async function injectModelFault(runtime, { fallback = false } = {}) {
   const recipe = MODEL_FAULT[runtime.id];
   if (!recipe) return { blocked: `the suite has no way to break only ${runtime.id}'s model requests: no recipe for it` };
   if (recipe.blocked) return { blocked: recipe.blocked };
-  const other = runtime.other;
-  if (!other) return { blocked: 'no second startable Core-tool runtime on this host to fall back to (--other)' };
-  if (recipe.breaks.includes(other.id)) {
+  const other = fallback ? runtime.other : null;
+  if (fallback && !other) return { blocked: 'no second startable Core-tool runtime on this host to fall back to (--other)' };
+  if (other && recipe.breaks.includes(other.id)) {
     return { blocked: `the only fallback runtime on this host is ${other.id}, whose own model route this recipe breaks too (${recipe.how})` };
   }
   const root = fs.mkdtempSync(FAULT_DIR_PREFIX);
@@ -232,19 +235,21 @@ export async function injectModelFault(runtime) {
   return {
     gateway,
     how: recipe.how,
-    fallback: other.id,
+    fallback: other?.id ?? null,
     overrides: {
       coreEnv: env,
       ...(model ? { model } : {}),
-      fallbackRuntime: other.id,
-      // The Core would otherwise go back to the primary after ten minutes;
-      // going back is not what this case judges (and is not tested at all).
-      env: {
-        OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS: '0',
-        // The model --other names, else the Core's default for the fallback
-        // runtime, which the host's catalogue may not have.
-        ...(other.model ? { FALLBACK_MODEL: other.model } : {}),
-      },
+      ...(other ? {
+        fallbackRuntime: other.id,
+        // The Core would otherwise go back to the primary after ten minutes;
+        // going back is not what P18 judges (and is not tested at all).
+        env: {
+          OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS: '0',
+          // The model --other names, else the Core's default for the fallback
+          // runtime, which the host's catalogue may not have.
+          ...(other.model ? { FALLBACK_MODEL: other.model } : {}),
+        },
+      } : {}),
     },
     dispose: async () => {
       await gateway.close();
