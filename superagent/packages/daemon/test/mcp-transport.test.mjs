@@ -63,6 +63,27 @@ test('real MCP client sends Unicode separators through the actual adapter withou
   assert.equal(result.structuredContent, undefined);
 });
 
+// MCP arguments must be an object. agy's call_mcp_tool sends the object's JSON
+// text (seen from agy 1.5.24); without decoding, the Core refused every such
+// call with "input must be a object", a worker's task_report among them.
+test('arguments sent as JSON text reach the Core as the object; anything else as sent', { timeout: 10_000 }, async (t) => {
+  const inputs = [];
+  const run = async ({ input }, response) => {
+    inputs.push(input);
+    response.end(JSON.stringify({ ok: true, result: { text: typeof input, data: {} } }));
+  };
+  const call = (client, args) => client.request('tools/call', { name: 'task_report', arguments: args });
+  const client = await fixture(t, run);
+  const report = { state: 'done', summary: '中文\u2028', draft: 'W1-7152' };
+  assert.equal((await call(client, JSON.stringify(report))).content[0].text, 'object');
+  assert.equal((await call(client, report)).content[0].text, 'object');
+  for (const text of ['["done"]', '"done"', 'null', 'not json', '{"state":"done","state":"failed"}']) {
+    assert.equal((await call(client, text)).content[0].text, 'string', text);
+  }
+  assert.deepEqual(inputs.slice(0, 2), [report, report]);
+  assert.deepEqual(inputs.slice(2), ['["done"]', '"done"', 'null', 'not json', '{"state":"done","state":"failed"}']);
+});
+
 test('a reply completes while a concurrent media read is still blocked in Core', { timeout: 10_000 }, async (t) => {
   const mediaStarted = deferred();
   const releaseMedia = deferred();

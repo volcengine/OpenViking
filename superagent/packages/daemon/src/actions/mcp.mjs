@@ -23,6 +23,18 @@ const DEFAULT_WRITE_TOOLS = Object.freeze([
   'stay_silent', 'create_timer', 'cancel_timer', 'finish_timer_occurrence', 'read_meeting_inbox',
 ]);
 
+// MCP requires a call's `arguments` to be an object, so a string is never a
+// valid one. Some clients send the object's JSON text instead (Antigravity's
+// call_mcp_tool does, in print mode and in an ACP session whose servers came
+// back after a restart). Text that parses to an object is taken as that object,
+// for every client; anything else goes to the Core as sent, which refuses it.
+function decodeArguments(value) {
+  if (typeof value !== 'string') return value;
+  let parsed;
+  try { parsed = parseUniqueJson(value); } catch { return value; }
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : value;
+}
+
 export function createMcpHandler(endpoint, { readOnly = false, writeTools = DEFAULT_WRITE_TOOLS } = {}) {
   const withheld = readOnly ? new Set(writeTools) : null;
   const isWithheld = (name) => Boolean(withheld && withheld.has(String(name ?? '')));
@@ -55,7 +67,7 @@ export function createMcpHandler(endpoint, { readOnly = false, writeTools = DEFA
         } };
       }
       try {
-        const result = await callTool(endpoint, message.params?.name, message.params?.arguments ?? {}, { signal });
+        const result = await callTool(endpoint, message.params?.name, decodeArguments(message.params?.arguments ?? {}), { signal });
         signal?.throwIfAborted();
         const images = await inlineImageBlocks(result.media);
         signal?.throwIfAborted();
