@@ -10,7 +10,8 @@ import hashlib
 import re
 from typing import Any, Dict
 
-from openviking.session.memory.dataclass import MemoryTypeSchema
+from openviking.session.memory.dataclass import MemoryFile, MemoryTypeSchema
+from openviking.session.memory.merge_op import FieldType
 from openviking.session.memory.utils.model import model_to_dict
 from openviking.session.memory.utils.template_utils import TemplateUtils
 
@@ -204,6 +205,31 @@ def generate_uri(
         if context[var] is None:
             raise ValueError(f"Template variable '{var}' has None value")
     return _render_portable_uri_template(uri_template, context, extract_context)
+
+
+def memory_matches_uri_ignoring_case(
+    card: MemoryFile,
+    schema: MemoryTypeSchema,
+    user_space: str,
+    extract_context: Any = None,
+) -> bool:
+    """Match the stored identity of a card to its legacy path."""
+    if not card.uri or card.memory_type != schema.memory_type:
+        return False
+    fields = card.extra_fields
+    identity_fields = set(schema.identity_fields(include_peer_id=False))
+    for field in schema.fields:
+        if field.name not in identity_fields:
+            continue
+        value = fields.get(field.name)
+        if value is None or (
+            field.field_type == FieldType.STRING
+            and (not isinstance(value, str) or not value.strip())
+        ):
+            return False
+    return (
+        generate_uri(schema, fields, user_space, extract_context).casefold() == card.uri.casefold()
+    )
 
 
 def validate_uri_template(memory_type: MemoryTypeSchema) -> bool:
