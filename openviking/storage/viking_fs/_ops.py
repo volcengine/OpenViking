@@ -41,11 +41,11 @@ from openviking.storage.catalog import maintain_local_items
 from openviking.storage.expr import And, Eq, PathScope, RawDSL
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
+from openviking.storage.vector_migration import _TransferEntry
 from openviking.storage.viking_fs._base import (
     LS_ALL_NODES,
     _ensure_non_empty_search_query,
     _is_directory_not_empty_error,
-    _TransferEntry,
     logger,
 )
 from openviking.utils.time_utils import format_iso8601, parse_iso_datetime

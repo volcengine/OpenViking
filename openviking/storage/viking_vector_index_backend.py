@@ -15,7 +15,6 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from functools import wraps
 from typing import (
-    TYPE_CHECKING,
     Any,
     AsyncIterator,
     Awaitable,
@@ -52,6 +51,7 @@ from openviking.storage.expr import And, Eq, FilterExpr, In, Or, PathScope, Rang
 from openviking.storage.scope_filter import build_scope_filter, merge_filters
 from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vector_migration import (
+    _TransferEntry,
     rewrite_transfer_uri,
     rewrite_vector_record,
     uri_in_transfer_scope,
@@ -75,9 +75,6 @@ from openviking_cli.exceptions import (
 )
 from openviking_cli.utils import get_logger
 from openviking_cli.utils.config.vectordb_config import DEFAULT_INDEX_NAME, VectorDBBackendConfig
-
-if TYPE_CHECKING:
-    from openviking.storage.viking_fs._base import _TransferEntry
 
 logger = get_logger(__name__)
 

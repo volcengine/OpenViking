@@ -2,14 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Shared constants, helpers, and singleton management for VikingFS."""
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Dict, Optional, TypeVar
 
-from openviking.core.context import ContextLevel
-from openviking.storage.abstract_overview import (
-    ABSTRACT_OVERVIEW_FILENAMES,
-    rewrite_abstract_overview_for_transfer,
-)
 from openviking_cli.exceptions import (
     InvalidArgumentError,
     ResourceExhaustedError,
@@ -37,35 +31,6 @@ SNAPSHOT_DIFF_MAX_OUTPUT_BYTES = 20 * 1024 * 1024
 SNAPSHOT_DIFF_MAX_LINES = 100_000
 SNAPSHOT_DIFF_TIMEOUT_MS = 500
 _T = TypeVar("_T")
-
-
-@dataclass(frozen=True)
-class _TransferEntry:
-    source_uri: str
-    target_uri: str
-    source_path: str
-    target_path: str
-    is_dir: bool
-    target_exists: bool = False
-
-    @property
-    def is_sidecar(self) -> bool:
-        return self.source_path.rsplit("/", 1)[-1] in ABSTRACT_OVERVIEW_FILENAMES
-
-    def rewrite_sidecar(self, raw: bytes, source_scope: str, target_scope: str) -> bytes:
-        level = (
-            ContextLevel.ABSTRACT
-            if self.source_path.endswith("/.abstract.md")
-            else ContextLevel.OVERVIEW
-        )
-        return rewrite_abstract_overview_for_transfer(
-            raw,
-            level=level,
-            source_dir_uri=self.source_uri.rsplit("/", 1)[0],
-            target_dir_uri=self.target_uri.rsplit("/", 1)[0],
-            source_scope_uri=source_scope,
-            target_scope_uri=target_scope,
-        ).encode("utf-8")
 
 
 def _snapshot_line_count(text: str) -> int:

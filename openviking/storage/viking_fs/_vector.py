@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, List, Mapping, Optio
 
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.identity import RequestContext
-from openviking.storage.viking_fs._base import _TransferEntry, logger
+from openviking.storage.vector_migration import _TransferEntry
+from openviking.storage.viking_fs._base import logger
 from openviking.utils.content_hash import content_md5
 
 if TYPE_CHECKING:
