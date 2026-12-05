@@ -79,6 +79,35 @@ function openIdEnv(name) {
   return value;
 }
 
+// Origins a control page may be served from when it is not this machine:
+// "https://studio.example.com". Only meaningful with an admin token; a
+// page from another origin has to be named here to call the admin API.
+function adminOriginsEnv() {
+  const values = [...csvEnv('OV_SUPERAGENT_ADMIN_ORIGINS')];
+  return Object.freeze(values.map((value) => {
+    let parsed;
+    try { parsed = new URL(value); } catch {
+      throw new Error('OV_SUPERAGENT_ADMIN_ORIGINS must list http(s) origins');
+    }
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.origin !== value.replace(/\/+$/, '')) {
+      throw new Error('OV_SUPERAGENT_ADMIN_ORIGINS must list http(s) origins');
+    }
+    return parsed.origin;
+  }));
+}
+
+function adminTokenEnv() {
+  const value = (process.env.OV_SUPERAGENT_ADMIN_TOKEN ?? '').trim();
+  if (!value) return '';
+  if (value.length < 16 || /[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error('OV_SUPERAGENT_ADMIN_TOKEN must be at least 16 characters');
+  }
+  if (process.env.OV_SUPERAGENT_ADMIN_ORIGINS && !adminOriginsEnv().length) {
+    throw new Error('OV_SUPERAGENT_ADMIN_ORIGINS is empty');
+  }
+  return value;
+}
+
 function csvEnv(name) {
   return new Set(
     (process.env[name] ?? '')
@@ -399,6 +428,10 @@ export function getConfig() {
     fallbackModel: process.env.FALLBACK_MODEL || (fallbackRuntime === 'codex' ? 'gpt-5.6-sol' : ''),
     host,
     port: intEnv('OV_SUPERAGENT_PORT', 3738, { min: 1, max: 65535 }),
+    // The control page's admin API: optional bearer token and the non-loopback
+    // origins allowed to call it. Unset, only this machine's pages may.
+    adminToken: adminTokenEnv(),
+    adminOrigins: adminOriginsEnv(),
     httpEnabled: boolEnv('OV_SUPERAGENT_HTTP_ENABLED', true),
     logLevel: enumEnv('OV_SUPERAGENT_LOG_LEVEL', 'info', ['debug', 'info', 'warn', 'error']),
     profile: daemonProfile || cliProfile,
