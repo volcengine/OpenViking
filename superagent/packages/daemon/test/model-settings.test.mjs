@@ -45,7 +45,7 @@ it('recovers a retired Claude model with compatible default settings and explain
   const epoch = store.getCognitionState().epoch;
   const result = await executeCommand({ name: 'runtime', arg: 'claude' }, runtime);
   assert.equal(result.ok, true);
-  assert.match(result.text, /claude-retired.*恢复默认模型/);
+  assert.match(result.text, /原来的模型 claude-retired 用不了了，已改回默认模型/);
   assert.match(result.text, /minimal.*medium/);
   assert.deepEqual(stages.map((agent) => agent.model), ['claude-retired', '']);
   assert.equal(stages[0].state.connected, false);
@@ -158,9 +158,9 @@ for (const [runtimeId, Agent] of [['codex', CodexAgent], ['traex', TraexAgent]])
       assert.equal(request.params.threadId, 'existing-session');
       assert.equal(request.params.model, model);
       assert.equal(request.params.effort, effort || null);
-      if (model === 'keep-high') assert.doesNotMatch(result.text, /推理档位已从/);
+      if (model === 'keep-high') assert.doesNotMatch(result.text, /推理档位跟着模型从/);
       if (model === 'default-high') assert.match(result.text, /minimal.*high/);
-      if (model === 'no-effort') assert.match(result.text, /取消额外/);
+      if (model === 'no-effort') assert.match(result.text, /新模型不支持推理档位，原来的档位设置已去掉/);
     }
     agent.startingTurn = false;
   });
@@ -172,7 +172,7 @@ it('does not change settings when target effort capabilities are unknown', async
   old.listModels = async () => ['model-a', 'model-b'].map((id) => ({ id, effortsKnown: false, efforts: [] }));
   const result = await executeCommand({ name: 'model', arg: 'model-b' }, runtime);
   assert.equal(result.ok, false);
-  assert.match(result.text, /均未修改.*重试/);
+  assert.match(result.text, /模型和档位都没改.*再发 \/model/);
   assert.equal(runtime.model, 'model-a');
   assert.equal(runtime.effort, 'minimal');
   assert.equal(store.getSetting('codex_model'), 'model-a');

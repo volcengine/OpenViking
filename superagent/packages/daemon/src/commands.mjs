@@ -6,7 +6,7 @@
 // reaches codex. Any unambiguous prefix of a command name works (/h → /help,
 // /m gpt-5.5 → /model gpt-5.5); effort levels match by prefix too.
 
-import { commandCard, commandSummary, factsTable, heading, note, table } from './command-cards.mjs';
+import { commandCard, commandSummary, facts, heading, note, table } from './command-cards.mjs';
 import { CARD_COMMAND } from './task-commands.mjs';
 import {
   DEFAULT_RUNTIME_ID,
@@ -23,6 +23,9 @@ import {
   parseRuntimeModelSelector,
 } from './runtime-catalog.mjs';
 
+const effortUnsupported = (runtime) => `${runtime} 不能在这里调推理档位`;
+const EFFORT_REMOTE = '推理档位由火山方舟上的 Agent 配置决定，这里改不了';
+
 // Default vocabulary for callers; command validation uses current model metadata.
 export const EFFORT_LEVELS = getRuntimeDefinition(DEFAULT_RUNTIME_ID).efforts;
 
@@ -31,14 +34,14 @@ const COMMANDS = ['new', 'help', 'status', 'runtime', 'model', 'effort', 'primar
 // Group commands are queries; task-commands.mjs scopes their tasks to the chat.
 const PUBLIC_COMMANDS = new Set(['help', 'status', 'tasks', 'task']);
 
-const PUBLIC_ONLY_TEXT = '群里只能用 /help、/status、/tasks、/task <编号>；其他命令和设置请在私聊里用。';
+const PUBLIC_ONLY_TEXT = '群里只能用 /help、/status、/tasks、/task <编号>，别的命令请私聊我。';
 
 function settingsAdjustmentText(result) {
   const lines = [];
-  if (result.modelFallback) lines.push(`原模型 ${result.modelFallback.from} 已不可用，已恢复默认模型。`);
+  if (result.modelFallback) lines.push(`原来的模型 ${result.modelFallback.from} 用不了了，已改回默认模型。`);
   if (result.effortChanged) lines.push(result.effort
-    ? `推理档位已从 ${result.previousEffort || '未设置'} 调整为 ${result.effort}，以匹配目标模型。`
-    : '目标模型不支持推理档位，已取消额外的 effort 配置。');
+    ? `推理档位跟着模型从 ${result.previousEffort || '未设置'} 改成了 ${result.effort}。`
+    : '新模型不支持推理档位，原来的档位设置已去掉。');
   return lines.length ? `\n${lines.join('\n')}` : '';
 }
 
@@ -118,56 +121,58 @@ export function parseCommand(text) {
 }
 
 const GROUP_HELP = [
-  ['/help', '显示群里可用的命令'],
-  ['/status', '查看我是否在工作'],
-  ['/tasks', '查看这个群里的后台任务'],
-  ['/task <编号>', '查看这个群里的任务详情'],
+  ['/help', '群里能用的命令'],
+  ['/status', '我现在在忙什么'],
+  ['/tasks', '这个群的后台任务'],
+  ['/task <编号>', '这个群某个任务的详情'],
 ];
-const GROUP_HELP_NOTE = '在群里 @ 我后发命令。停止任务或修改设置请用私聊。';
+const GROUP_HELP_NOTE = '先 @ 我再发命令。停任务、改设置请私聊我。';
 
 function helpContent(snapshot, publicView) {
   if (publicView) return {
-    intro: '群里可用的只读命令（支持前缀匹配，如 /h）：',
-    sections: [['本群查询', GROUP_HELP]],
+    intro: '群里能用的命令（可以只打前缀，如 /h）：',
+    sections: [['群里', GROUP_HELP]],
     footer: GROUP_HELP_NOTE,
     facts: [],
   };
   const effort = snapshot.capabilities?.effortControl === 'selectable';
   return {
-    intro: '可用命令（支持前缀匹配，如 /h、/m）：',
+    intro: '可用命令（可以只打前缀，如 /h、/m）：',
     sections: [
       ['会话', [
-        ['/help', '查看命令与当前配置'],
-        ['/status', '查看工作状态与耗时'],
-        ['/new', '清除上下文，开启新会话'],
-      ]],
-      ['后台任务 · 仅限 owner 私聊', [
-        ['/worker', '查看 Worker 配置、槽位和排队情况'],
-        ['/tasks [编号 | stop 编号]', '查看或停止后台任务'],
-        ['/task <编号>', '查看后台任务详情'],
+        ['/status', '我现在在忙什么'],
+        ['/new', '清空上下文，开一个新会话'],
+        ['/help', '命令和当前配置'],
       ]],
       ['配置', [
-        ['/runtime [名称]', '查看或切换 Runtime，可用 /run'],
-        ['/model [名称]', '查看或切换模型，保留会话'],
-        ['/effort [档位]', effort ? '查看或切换当前模型的推理档位' : '当前 Runtime 无本地档位配置'],
-        ['/primary', '将此 IM 设为主 IM（仅限 owner 私聊）'],
-        ['/primary status', '查看当前主 IM（仅限 owner 私聊）'],
+        ['/runtime [名称]', '查看或切换 Runtime'],
+        ['/model [名称]', '查看或切换模型，上下文保留'],
+        ['/effort [档位]', effort ? '查看或切换推理档位' : '当前 Runtime 不能调推理档位'],
+        ['/primary', '把这个 IM 设为主 IM，主动通知发到这里'],
+        ['/primary status', '查看主 IM'],
+      ]],
+      ['后台任务', [
+        ['/tasks', '后台任务一览'],
+        ['/tasks <编号>', '某个任务的详情'],
+        ['/tasks stop <编号>', '停止任务'],
+        ['/worker', 'Worker 配置、槽位和排队'],
       ]],
     ],
-    footer: 'Slack 中请在命令前加一个空格，例如「 /primary」。',
+    footer: '后台任务和 /primary 只有 owner 能在私聊里用。',
+    slack: 'Slack 里命令前要加一个空格，如「 /help」。',
     facts: [
-      ['当前会话', snapshot.session?.id ?? snapshot.threadId ?? '（未连接）'],
       ['Runtime', snapshot.runtime ?? 'codex'],
       ['模型', modelText(snapshot)],
       ...(effort ? [['推理档位', snapshot.effort || '未设置']] : []),
     ],
+    session: snapshot.session?.id ?? snapshot.threadId ?? null,
   };
 }
 
-function helpLines({ intro, sections, footer, facts }) {
+function helpLines({ intro, sections, footer, slack, facts: current, session }) {
   const commands = sections.flatMap(([, rows]) => rows.map(([name, description]) => `${name} — ${description}`));
-  const lines = [intro, ...commands, '', footer];
-  if (facts.length) lines.push('', ...facts.map(([label, value]) => `${label}：${value}`));
+  const lines = [intro, ...commands, '', [footer, slack].filter(Boolean).join('')];
+  if (current.length) lines.push('', `当前：${current.map(([, value]) => value).join(' · ')}`, `会话：${session ?? '未连接'}`);
   return lines.join('\n');
 }
 
@@ -175,22 +180,24 @@ export function helpText(snapshot, { publicView = false } = {}) {
   return helpLines(helpContent(snapshot, publicView));
 }
 
+// /help, and the answer to a command nobody has: an unknown or ambiguous one
+// names itself in the header, then the same list.
 function commandHelp(snapshot, { publicView = false, error = null } = {}) {
   const help = helpContent(snapshot, publicView);
   const elements = [
-    ...(error ? [factsTable([['问题', error]])] : []),
+    ...facts(help.facts),
     ...help.sections.flatMap(([label, rows]) => [
       ...(publicView ? [] : [heading(label)]),
-      table([['command', '命令', '38%'], ['description', '用途']],
+      table([['command', '命令', '42%'], ['description', '用途']],
         rows.map(([command, description]) => ({ command, description })), { rowHeight: 'auto' }),
     ]),
-    ...(help.facts.length ? [heading('当前配置'), factsTable(help.facts)] : []),
-    note(publicView ? help.footer : '支持前缀，例如 /h、/m。'),
+    note(publicView ? help.footer : `可以只打前缀，如 /h、/m。${help.footer}${help.session ? `\n会话 ID：${help.session}` : ''}`),
   ];
   const text = publicView && error ? `${error}\n\n${PUBLIC_ONLY_TEXT}`
     : (error ? `${error}\n\n` : '') + helpLines(help);
   return { ok: !error, text,
-    card: commandCard({ title: '命令帮助', subtitle: publicView ? '群聊只读命令' : undefined,
+    card: commandCard({ title: error ?? (publicView ? '群里能用的命令' : '命令'),
+      subtitle: error ? (publicView ? '群里能用的命令如下' : '能用的命令如下') : undefined,
       template: error ? 'orange' : 'blue', elements }) };
 }
 
@@ -218,8 +225,8 @@ export function statusHeadline(snapshot, nowMs = Date.now()) {
   if (status.switching) headline = '状态：正在切换 Runtime';
   else if (status.working) {
     headline = status.startedAtMs
-      ? `状态：模型工作中，已持续 ${durationText(nowMs - status.startedAtMs)}`
-      : '状态：模型工作中';
+      ? `状态：工作中，已持续 ${durationText(nowMs - status.startedAtMs)}`
+      : '状态：工作中';
   } else if (!status.connected) headline = '状态：Runtime 未连接';
   return { headline, queued: status.queued ?? 0 };
 }
@@ -238,14 +245,9 @@ function modelText(snapshot) {
 // selector (e.g. "pi") without a resolved version says nothing to a reader.
 function newSessionCard(snapshot, threadId) {
   const known = snapshot.resolvedModel || (snapshot.model && !isRuntimeDefaultModel(snapshot.runtime, snapshot.model));
-  const fact = (label, value) => ({ tag: 'column', width: 'weighted', weight: 1, elements: [
-    { tag: 'markdown', content: `<font color='grey'>${label}</font>\n**${value}**` }] });
   return commandCard({ title: '新会话', template: 'indigo', elements: [
-    { tag: 'column_set', flex_mode: 'none', background_style: 'grey', columns: [
-      fact('Runtime', snapshot.runtime ?? 'codex'),
-      ...(known ? [fact('Model', modelText(snapshot))] : []),
-    ] },
-    note(threadId ? `会话 ID：${threadId}` : '待 Runtime 重连'),
+    ...facts([['Runtime', snapshot.runtime ?? 'codex'], ...(known ? [['模型', modelText(snapshot)]] : [])]),
+    note(threadId ? `会话 ID：${threadId}` : 'Runtime 重连后开始'),
   ] });
 }
 
@@ -257,7 +259,7 @@ export function statusText(snapshot, nowMs = Date.now()) {
     `模型：${modelText(snapshot)}`,
     ...(snapshot.effort ? [`推理档位：${snapshot.effort}`] : []),
   ];
-  if (queued > 0) lines.push(`排队消息：${queued}`);
+  if (queued > 0) lines.push(`排队中的消息：${queued}`);
   return lines.join('\n');
 }
 
@@ -296,16 +298,16 @@ function modelMenu(models, runtime) {
   const refused = models.filter((entry) => !pattern.test(entry.id));
   const lines = [];
   if (acceptable.length) lines.push('可选：' + acceptable.map(modelEntryLabel).join('、'));
-  else if (models.length) lines.push('可选：无 — 目录里的 ID 都不符合当前 Runtime 的 /model 规则');
-  else lines.push('模型列表暂不可用');
+  else if (models.length) lines.push('可选：无，目录里的模型 ID 都不合 /model 的规则');
+  else lines.push('暂时读不到模型列表');
   if (refused.length) {
-    lines.push('以下模型在目录里但 OpenViking SuperAgent 当前规则不接受（配置不会改动）：');
+    lines.push('目录里有、但 /model 选不了的：');
     for (const entry of refused) lines.push(`  ${entry.id}（${modelIdRefusal(entry.id, runtime)}）`);
   }
   const lists = [
-    ['可选模型', '名称或实际版本', acceptable.map((entry) => ({ model: entry.id,
+    ['可选模型', '名称或版本', acceptable.map((entry) => ({ model: entry.id,
       details: [entry.displayName, entry.resolvedModel].filter((value) => value && value !== entry.id).join(' · ') || '—' }))],
-    ['目录中暂不可选', '原因', refused.map((entry) => ({ model: entry.id, details: modelIdRefusal(entry.id, runtime) }))],
+    ['目录里有、但选不了', '原因', refused.map((entry) => ({ model: entry.id, details: modelIdRefusal(entry.id, runtime) }))],
   ];
   const elements = lists.flatMap(([title, detailLabel, rows]) => rows.length ? [heading(title),
     table([['model', '模型 ID', '57%'], ['details', detailLabel]], rows,
@@ -362,7 +364,7 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
     const threadId = result.threadId;
     return {
       ok: true,
-      text: threadId ? `已开启新会话：${threadId}` : '已清除会话，重连后将开启新会话',
+      text: threadId ? `新会话已开启：${threadId}` : '上下文已清空，Runtime 重连后开始新会话',
       card: newSessionCard(cached, threadId),
       cardIcon: 'ov-logo',
     };
@@ -380,27 +382,30 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
         try { current = await runtime.snapshot({ catalog: 'refresh' }); } catch { /* offline: cached options */ }
         card = await runtimeCard(current);
       }
-      return { ok: true, text: `当前 Runtime：${cached.runtime}\n可选：${options}\n用法：/runtime <名称>（可简写 /run）`, ...(card ? { card } : {}) };
+      return { ok: true, text: `Runtime：${cached.runtime}\n可选：${options}\n/runtime <名称> 切换，可以只打前缀`, ...(card ? { card } : {}) };
     }
     const matches = matchPrefix(command.arg.toLowerCase(), Object.keys(RUNTIME_ALIASES));
     const targets = [...new Set(matches.map((alias) => RUNTIME_ALIASES[alias]))];
     if (targets.length !== 1) {
-      return { ok: false, text: `未知或有歧义的 Runtime：${command.arg}\n可选：${options}` };
+      return { ok: false, text: `${targets.length ? '对得上好几个' : '没有这个'} Runtime：${command.arg}\n可选：${options}` };
     }
     const applied = await runtime.transition({ kind: 'select-runtime', runtime: targets[0],
       expectedRuntime: cached.runtime, expectedRevision: cached.revision, resumeInterrupted: true });
-    if (applied.ok === false) return { ok: false, text: 'Runtime 已变更，请重试 /runtime' };
+    if (applied.ok === false) return { ok: false, text: 'Runtime 刚在别处被改过，这次没切，请再发一次 /runtime' };
     const adjustment = settingsAdjustmentText(applied);
     const resumed = applied.resumedInputs > 0
-      ? `\n被打断的 ${applied.resumedInputs} 条消息由 ${applied.runtime} 接着处理，不用重发`
+      ? `\n刚才被打断的 ${applied.resumedInputs} 条消息由 ${applied.runtime} 接着处理，不用重发`
       : '';
+    const carried = '会从 OpenViking 接上之前的对话，隐藏的思考和没落盘的工具过程带不过来';
     return { ok: true, text: (applied.unchanged
-      ? `当前已是 Runtime：${applied.runtime}（会话保留）`
-      : `已切换 Runtime：${applied.runtime}。会尝试从 OV 接上历史对话；隐藏思考和未落盘的工具过程不会继承`) + resumed + adjustment,
-    card: commandSummary('Runtime 切换', [['结果', applied.unchanged ? '已在使用' : '已切换'], ['Runtime', applied.runtime]], {
-      template: applied.unchanged ? 'blue' : 'green', detail: [resumed.trim(), adjustment.trim()].filter(Boolean).join('\n'),
-      footer: applied.unchanged ? '当前会话保留。' : '会尝试从 OpenViking 接上对话历史。',
-    }) };
+      ? `已经在用 ${applied.runtime}，会话不变`
+      : `已切换到 ${applied.runtime}。${carried}`) + resumed + adjustment,
+    card: commandSummary(applied.unchanged ? `已经在用 ${applied.runtime}` : `已切换到 ${applied.runtime}`,
+      [['Runtime', applied.runtime], ['模型', applied.model && !isRuntimeDefaultModel(applied.runtime, applied.model) ? applied.model : '默认']], {
+        subtitle: applied.unchanged ? '会话不变' : undefined,
+        template: applied.unchanged ? 'blue' : 'green', detail: [resumed.trim(), adjustment.trim()].filter(Boolean).join('\n'),
+        footer: applied.unchanged ? undefined : `${carried}。`,
+      }) };
   }
 
   let current = cached;
@@ -415,17 +420,17 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
       const selected = currentModelEntry(current);
       const resolved = selected?.resolvedModel || current.resolvedModel;
       const lines = [`Runtime：${current.runtime}`, `当前模型：${modelText(current)}`];
-      const facts = [['Runtime', current.runtime], ['当前模型', modelText(current)]];
+      const chips = [['Runtime', current.runtime], ['当前模型', modelText(current)]];
       // The default already names the session's own model.
       if (resolved && !isRuntimeDefaultModel(current.runtime, current.model)) {
         lines.push(`实际模型：${resolved}`);
-        facts.push(['实际模型', resolved]);
+        chips.push(['实际模型', resolved]);
       }
       const catalog = modelMenu(models, current.runtime);
-      const usage = '/model <名称>（支持前缀匹配）；切换 Runtime 请用 /runtime';
-      return { ok: true, text: [...lines, ...catalog.lines, `用法：${usage}`].join('\n'),
-        card: commandCard({ title: '模型', elements: [factsTable(facts), ...catalog.elements,
-          ...(!models.length ? [note('模型列表暂不可用')] : []), note(usage)] }) };
+      const usage = '/model <名称> 切换，可以只打前缀。换 Runtime 用 /runtime';
+      return { ok: true, text: [...lines, ...catalog.lines, usage].join('\n'),
+        card: commandCard({ title: '模型', elements: [...facts(chips), ...catalog.elements,
+          ...(!models.length ? [note('暂时读不到模型列表')] : []), note(usage)] }) };
     }
     const selector = parseRuntimeModelSelector(command.arg);
     const lookupName = selector.qualified ? selector.model : selector.raw;
@@ -448,80 +453,70 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
           ? `${lookupName} 有 ${lookupName.length} 个字符，上限是 ${MODEL_ID_MAX_LENGTH} 个`
           : `${modelIdRefusal(lookupName, current.runtime)}，只接受字母、数字和 ${modelIdSymbols(current.runtime).join(' ')}`;
         return { ok: false, text: [
-          `这个模型 ID 在当前 Runtime 的目录里，但 OpenViking SuperAgent 的 /model 不接受它：${lookupName}`,
-          `原因：${reason}。配置本身不会被改动。`,
-          '可选的模型：' + (selectable.length ? selectable.join('、') : '（无）'),
+          `${lookupName} 在 ${current.runtime} 的模型目录里，但 /model 选不了它：${reason}。设置没有改动。`,
+          '能选的模型：' + (selectable.length ? selectable.join('、') : '无'),
         ].join('\n') };
       }
       if (problem === 'length') {
-        return { ok: false, text: `模型名太长：${lookupName.length} 个字符，上限是 ${MODEL_ID_MAX_LENGTH} 个`
-          + '（Runtime 限定符不计入）' };
+        return { ok: false, text: `模型名太长：${lookupName.length} 个字符，最多 ${MODEL_ID_MAX_LENGTH} 个`
+          + '（Runtime 前缀不算）' };
       }
-      return { ok: false, text: lookupName ? `无效的模型名：${lookupName}` : '无效的模型名' };
+      return { ok: false, text: lookupName ? `模型名不对：${lookupName}` : '模型名不对' };
     }
     const namedRuntime = getRuntimeDefinition(command.arg);
     const foreignRuntime = selector.runtime || namedRuntime?.id;
     if (foreignRuntime && foreignRuntime !== current.runtime) {
-      return { ok: false, text: `/model 只选择当前 Runtime（${current.runtime}）的模型；请先 /runtime ${foreignRuntime}` };
+      return { ok: false, text: `/model 只选 ${current.runtime} 的模型。要用 ${foreignRuntime}，先发 /runtime ${foreignRuntime}` };
     }
     const matches = matchPrefix(lookupName, selectable);
-    if (matches.length > 1) return { ok: false, text: `模型名有歧义：${matches.join('、')}` };
+    if (matches.length > 1) return { ok: false, text: `对得上好几个模型：${matches.join('、')}` };
     if (ids.length && !matches.length) {
       // Only what the rule accepts is a candidate, so the menu here can never
       // offer an id the very next command would refuse.
-      return { ok: false, text: `未找到模型：${lookupName}\n可选：${selectable.length ? selectable.join('、') : '（无）'}\n切换 Runtime 请用 /runtime` };
+      return { ok: false, text: `${current.runtime} 没有这个模型：${lookupName}\n能选的：${selectable.length ? selectable.join('、') : '无'}\n换 Runtime 用 /runtime` };
     }
     const target = matches[0] || lookupName;
     const applied = await runtime.transition({ kind: 'select-model', selector: target,
       expectedRuntime: current.runtime, expectedRevision: current.revision });
     if (applied.ok === false) return { ok: false, text: applied.reason === 'model-capabilities-unavailable'
-      ? '暂时无法确认目标模型支持的推理档位，模型和档位均未修改，请稍后重试 /model'
-      : '模型设置已变更，请重试 /model' };
+      ? '暂时读不到这个模型支持哪些推理档位，模型和档位都没改，过一会再发 /model'
+      : '模型设置刚在别处被改过，这次没切，请再发一次 /model' };
+    const model = applied.model || target;
     return { ok: true, text: (applied.unchanged
-      ? `当前已是模型：${applied.model || target}（上下文保留）`
-      : `已切到 ${applied.model || target}（下一轮生效，上下文保留）`) + settingsAdjustmentText(applied),
-    card: commandSummary('模型切换', [['结果', applied.unchanged ? '已在使用' : '下一轮生效'],
-      ['Runtime', current.runtime], ['模型', applied.model || target]], {
-      template: applied.unchanged ? 'blue' : 'green', detail: settingsAdjustmentText(applied).trim(), footer: '当前会话保留。',
-    }) };
+      ? `已经在用 ${model}`
+      : `已切换到 ${model}，下一轮生效，上下文保留`) + settingsAdjustmentText(applied),
+    card: commandSummary(applied.unchanged ? `已经在用 ${model}` : `已切换到 ${model}`,
+      [['Runtime', current.runtime], ['模型', model], ...(applied.effort ? [['推理档位', applied.effort]] : [])], {
+        subtitle: applied.unchanged ? undefined : '下一轮生效 · 上下文保留',
+        template: applied.unchanged ? 'blue' : 'green', detail: settingsAdjustmentText(applied).trim(),
+      }) };
   }
 
   const capabilities = current.capabilities ?? getRuntimeDefinition(current.runtime)?.capabilities;
   const effortControl = capabilities?.effortControl ?? 'unsupported';
-  if (effortControl === 'unsupported') {
-    return {
-      ok: false,
-      text: '当前 Runtime 不支持 daemon 侧 /effort 配置',
-    };
-  }
-  if (effortControl === 'remote-managed') {
-    return {
-      ok: false,
-      text: 'Ark managed agent 的推理档位由远端 Agent 配置管理，不能通过 /effort 修改',
-    };
-  }
+  if (effortControl === 'unsupported') return { ok: false, text: effortUnsupported(current.runtime) };
+  if (effortControl === 'remote-managed') return { ok: false, text: EFFORT_REMOTE };
 
   const supported = supportedModelEfforts(current);
   if (!supported.length) {
     const entry = currentModelEntry(current);
     const knownUnsupported = entry?.effortsKnown !== false && Array.isArray(entry?.efforts) && !entry.efforts.length;
     return { ok: !command.arg, text: knownUnsupported
-      ? '当前模型不支持配置推理档位'
-      : `当前推理档位：${current.effort || '未设置'}\n当前模型没有可用的推理档位信息，请稍后重试 /effort` };
+      ? `${modelText(current)} 不支持调推理档位`
+      : `推理档位：${current.effort || '未设置'}\n暂时读不到这个模型支持哪些档位，过一会再发 /effort` };
   }
   if (!command.arg) {
-    return { ok: true, text: `当前推理档位：${current.effort}\n可选：${supported.join('、')}`,
-      card: commandCard({ title: '推理档位', elements: [
-        factsTable([['模型', modelText(current)], ['当前档位', current.effort || '未设置']]),
-        table([['level', '可选档位'], ['status', '状态']], supported.map((level) => ({ level, status: level === current.effort ? '当前' : '可切换' }))),
-        note('/effort <档位> 切换，当前会话保留。'),
+    return { ok: true, text: `推理档位：${current.effort || '未设置'}\n可选：${supported.join('、')}`,
+      card: commandCard({ title: '推理档位', subtitle: modelText(current), elements: [
+        ...facts([['当前档位', current.effort || '未设置'], ['可选', supported.join(' / ')]]),
+        note('/effort <档位> 切换，下一轮生效，上下文保留'),
       ] }) };
   }
   const levels = matchPrefix(command.arg.toLowerCase(), supported);
   if (levels.length !== 1) {
     const head = levels.length > 1
-      ? `档位有歧义：${levels.join('、')}`
-      : `不支持的档位：${command.arg}`;
+      ? `对得上好几个档位：${levels.join('、')}`
+      : `没有这个档位：${command.arg}`;
     return { ok: false, text: `${head}\n可选：${supported.join('、')}` };
   }
   const applied = await runtime.transition({
@@ -531,32 +526,20 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
     expectedRevision: current.revision,
   });
   if (applied.ok === false && ['runtime-changed', 'stale-snapshot'].includes(applied.reason)) {
-    return {
-      ok: false,
-      text: 'Runtime 在命令排队期间已变更，请重试 /effort',
-    };
+    return { ok: false, text: 'Runtime 刚在别处被改过，这次没改档位，请再发一次 /effort' };
   }
-  if (applied.ok === false && applied.reason === 'remote-managed') {
-    return {
-      ok: false,
-      text: '当前 Runtime 的推理档位由远端配置管理，不能通过 /effort 修改',
-    };
-  }
+  if (applied.ok === false && applied.reason === 'remote-managed') return { ok: false, text: EFFORT_REMOTE };
   if (applied.ok === false && applied.reason === 'unsupported-effort-control') {
-    return {
-      ok: false,
-      text: '当前 Runtime 不支持 daemon 侧 /effort 配置',
-    };
+    return { ok: false, text: effortUnsupported(applied.runtime ?? current.runtime) };
   }
-  if (applied.ok === false) {
-    return { ok: false, text: `不支持的档位：${levels[0]}` };
-  }
+  if (applied.ok === false) return { ok: false, text: `这个模型不支持 ${levels[0]} 档位` };
   return {
     ok: true,
     text: applied.unchanged
-      ? `当前已是推理档位：${levels[0]}（上下文保留）`
-      : `已切换推理档位：${levels[0]}（下一轮生效，上下文保留）`,
-    card: commandSummary('推理档位切换', [['结果', applied.unchanged ? '已在使用' : '下一轮生效'],
-      ['模型', modelText(current)], ['档位', levels[0]]], { template: applied.unchanged ? 'blue' : 'green', footer: '当前会话保留。' }),
+      ? `推理档位已经是 ${levels[0]}`
+      : `推理档位改成了 ${levels[0]}，下一轮生效，上下文保留`,
+    card: commandSummary(applied.unchanged ? `推理档位已经是 ${levels[0]}` : `推理档位改成了 ${levels[0]}`,
+      [['模型', modelText(current)], ['推理档位', levels[0]]], {
+        subtitle: applied.unchanged ? undefined : '下一轮生效 · 上下文保留', template: applied.unchanged ? 'blue' : 'green' }),
   };
 }

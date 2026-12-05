@@ -575,8 +575,8 @@ export class PersonalAgentDaemon {
         availability: this.runtimesAvailableHere(),
       });
     } catch (error) {
-      const resumed = error?.resumedInputs > 0 ? `\n被打断的 ${error.resumedInputs} 条消息已交回当前 Runtime` : '';
-      outcome = { ok: false, text: `命令执行失败：${safeError(error)}${resumed}` };
+      const resumed = error?.resumedInputs > 0 ? `\n刚才被打断的 ${error.resumedInputs} 条消息已交回当前 Runtime` : '';
+      outcome = { ok: false, text: `命令没执行成功：${safeError(error)}${resumed}` };
     }
     this.recordSystemActivity('command.executed', {
       summary: `${label} → ${outcome.text.split('\n')[0]}`,

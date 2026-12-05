@@ -22,6 +22,11 @@ const require = createRequire(import.meta.url);
 const { loadDeploymentManifest, applyDeploymentAgentEnv } = require('../../../deployment-config.cjs');
 const logger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
 const ids = ['lark', 'weixin', 'telegram', 'slack', 'qq', 'onebot'];
+// A card's facts: grey chips, a grey label above a bold value.
+const chips = (card) => card.body.elements.filter(({ tag }) => tag === 'column_set')
+  .flatMap(({ columns }) => columns.map((column) => column.elements[0].content))
+  .map((content) => content.match(/^<font color='grey'>(.*)<\/font>\n\*\*(.*)\*\*$/s))
+  .map(([, label, value]) => ({ label, value }));
 
 function fixture(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-primary-'));
@@ -68,16 +73,17 @@ function fixture(t) {
 test('every IM switches live through ingress/outbox and survive config reload without touching the runtime', async (t) => {
   const f = fixture(t);
   const initial = fs.readFileSync(f.manifestPath, 'utf8');
-  assert.match((await f.receive('telegram', '/primary status')).text, /当前主 IM：飞书（lark）/);
+  assert.match((await f.receive('telegram', '/primary status')).text, /^主 IM：飞书（lark）\n这个聊天在：Telegram（telegram）/);
   assert.equal(fs.readFileSync(f.manifestPath, 'utf8'), initial);
   for (const source of ['telegram', 'slack', 'qq', 'onebot', 'weixin', 'lark']) {
     const result = await f.receive(source, source === 'slack' ? ' /primary' : '/primary');
     if (source === 'lark') {
       assert.equal(result.reply.input.content.type, 'card');
-      assert.deepEqual(result.reply.input.content.card.body.elements[0].rows.map(({ value }) => value),
-        ['已切换，立即生效', '微信（weixin）', '飞书（lark）']);
+      const { card } = result.reply.input.content;
+      assert.deepEqual([card.header.title.content, card.header.subtitle.content], ['主 IM 换成了飞书', '马上生效，不用重启']);
+      assert.deepEqual(chips(card).map(({ value }) => value), ['微信（weixin）', '飞书（lark）']);
     } else {
-      assert.match(result.text, /立即生效，无需重启/);
+      assert.match(result.text, /马上生效，不用重启/);
     }
     assert.equal(result.reply.connector, source);
     assert.equal(f.daemon.config.channel, source);
@@ -87,9 +93,9 @@ test('every IM switches live through ingress/outbox and survive config reload wi
     applyDeploymentAgentEnv(restarted, loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: f.manifestPath }), 'second');
     assert.equal(restarted.OV_SUPERAGENT_CHANNEL, source);
     const status = await f.receive(source, '/primary STATUS');
-    if (source === 'lark') assert.deepEqual(status.reply.input.content.card.body.elements[0].rows,
-      [{ label: '当前主 IM', value: '飞书（lark）' }, { label: '本次会话', value: '飞书（lark）' }]);
-    else assert.match(status.text, new RegExp(`当前主 IM：.*（${source}）`));
+    if (source === 'lark') assert.deepEqual(chips(status.reply.input.content.card),
+      [{ label: '主 IM', value: '飞书（lark）' }, { label: '这个聊天', value: '飞书（lark）' }]);
+    else assert.match(status.text, new RegExp(`^主 IM：.*（${source}）`));
 
     const notice = subjectEvent({ eventId: `notice-${source}` });
     f.store.ingest(notice);
@@ -113,13 +119,13 @@ test('an external connector can become the primary IM', async (t) => {
   f.connectors.manifests = () => [...builtin, ['mattermost', { actions: { 'message.send': { content: ['markdown'] } } }]];
   f.connectors.owners.mattermost = { id: 'mattermost-owner', target: { chat_id: 'mattermost-dm' } };
   const result = await f.receive('mattermost', '/primary');
-  assert.match(result.text, /立即生效，无需重启/);
+  assert.match(result.text, /马上生效，不用重启/);
   assert.equal(f.daemon.config.channel, 'mattermost');
   assert.equal(f.saved().agents[1].channel, 'mattermost');
   const restarted = {};
   applyDeploymentAgentEnv(restarted, loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: f.manifestPath }), 'second');
   assert.equal(restarted.OV_SUPERAGENT_CHANNEL, 'mattermost');
-  assert.match((await f.receive('mattermost', '/primary status')).text, /当前主 IM：mattermost/);
+  assert.match((await f.receive('mattermost', '/primary status')).text, /^主 IM：mattermost\n/);
 });
 
 test('a repeated selection and a duplicate event do not rewrite the manifest or send another reply', async (t) => {
@@ -128,7 +134,7 @@ test('a repeated selection and a duplicate event do not rewrite the manifest or 
   const before = fs.statSync(f.manifestPath);
   const backup = fs.readFileSync(`${f.manifestPath}.bak`, 'utf8');
   const repeated = await f.receive('telegram', '/p');
-  assert.match(repeated.text, /当前主 IM 已是Telegram/);
+  assert.match(repeated.text, /主 IM 已经是Telegram/);
   assert.equal(fs.statSync(f.manifestPath).ino, before.ino);
   assert.equal(fs.readFileSync(`${f.manifestPath}.bak`, 'utf8'), backup);
   const calls = f.connectors.calls.length;
@@ -140,7 +146,7 @@ test('a repeated selection and a duplicate event do not rewrite the manifest or 
 test('the incoming IM owner can switch away from an unavailable primary', async (t) => {
   const f = fixture(t);
   f.unavailable.add('lark');
-  assert.match((await f.receive('telegram', '/primary')).text, /立即生效/);
+  assert.match((await f.receive('telegram', '/primary')).text, /马上生效/);
   assert.equal(f.daemon.config.channel, 'telegram');
 });
 
@@ -151,7 +157,7 @@ test('switching patches the latest manifest and preserves changes to another ins
   changed.agents[1].displayName = 'Renamed while running';
   changed.env.OV_SUPERAGENT_LOG_LEVEL = 'error';
   writeManifest(f.manifestPath, changed);
-  assert.match((await f.receive('telegram', '/primary')).text, /立即生效/);
+  assert.match((await f.receive('telegram', '/primary')).text, /马上生效/);
   changed.agents[1].channel = 'telegram';
   assert.deepEqual(f.saved(), changed);
 });
@@ -160,11 +166,11 @@ test('only the incoming IM owner can change or inspect the primary, including wh
   const f = fixture(t);
   for (const command of ['/primary', '/primary status']) {
     for (const fields of [{ senderId: 'outsider' }, { senderId: 'lark-owner' }, { senderType: 'bot' }]) {
-      assert.match((await f.receive('telegram', command, fields)).text, /仅限已绑定的 owner/);
+      assert.match((await f.receive('telegram', command, fields)).text, /\/primary 只有 owner 能在私聊里用/);
     }
   }
   delete f.owners.telegram;
-  assert.match((await f.receive('telegram', '/primary')).text, /仅限已绑定的 owner/);
+  assert.match((await f.receive('telegram', '/primary')).text, /\/primary 只有 owner 能在私聊里用/);
   assert.deepEqual(f.saved(), f.manifest);
   assert.equal(f.daemon.config.channel, 'lark');
 });
@@ -172,20 +178,20 @@ test('only the incoming IM owner can change or inspect the primary, including wh
 test('status works without a writable manifest, and extra arguments cannot switch another IM', async (t) => {
   const f = fixture(t);
   f.daemon.config.manifestPath = null;
-  assert.match((await f.receive('telegram', '/primary status')).text, /当前主 IM：飞书/);
+  assert.match((await f.receive('telegram', '/primary status')).text, /^主 IM：飞书/);
   for (const arg of ['slack', 'status slack', 'set', 'statu']) {
-    assert.match((await f.receive('telegram', `/primary ${arg}`)).text, /用法/);
+    assert.match((await f.receive('telegram', `/primary ${arg}`)).text, /\/primary status — 查看主 IM\n要设哪个 IM，就在那个 IM 里私聊我/);
   }
-  assert.match((await f.receive('telegram', '/primary')).text, /无法定位/);
+  assert.match((await f.receive('telegram', '/primary')).text, /找不到这个实例的配置文件/);
   assert.deepEqual(f.saved(), f.manifest);
 });
 
 test('rejects unavailable, unsupported, unconfigured and unroutable targets without changing the primary', async (t) => {
   for (const [name, prepare, message] of [
-    ['unavailable', (f) => f.unavailable.add('telegram'), /暂不可用/],
-    ['unsupported', (f) => { f.connectors.manifests = () => [['telegram', { actions: {} }]]; }, /不支持作为主 IM/],
-    ['unconfigured', (f) => { f.daemon.config.connectors = ['lark']; }, /不支持作为主 IM/],
-    ['unroutable', (f) => { f.owners.telegram.target = {}; }, /缺少 owner 的私聊地址/],
+    ['unavailable', (f) => f.unavailable.add('telegram'), /现在没连上，主 IM 没改/],
+    ['unsupported', (f) => { f.connectors.manifests = () => [['telegram', { actions: {} }]]; }, /这个渠道当不了主 IM/],
+    ['unconfigured', (f) => { f.daemon.config.connectors = ['lark']; }, /这个渠道当不了主 IM/],
+    ['unroutable', (f) => { f.owners.telegram.target = {}; }, /还没绑定 owner 的私聊，主 IM 没改/],
   ]) await t.test(name, async (t) => {
     const f = fixture(t);
     prepare(f);
@@ -202,7 +208,7 @@ test('rejects unavailable, unsupported, unconfigured and unroutable targets with
 test('a failed write leaves the old live route and file intact and cleans up the lock and staged file', async (t) => {
   const f = fixture(t);
   fs.mkdirSync(`${f.manifestPath}.bak`); // Force backup failure even under a privileged test user.
-  assert.match((await f.receive('telegram', '/primary')).text, /命令执行失败/);
+  assert.match((await f.receive('telegram', '/primary')).text, /命令没执行成功/);
   assert.equal(f.daemon.config.channel, 'lark');
   assert.deepEqual(f.saved(), f.manifest);
   assert.ok(!fs.existsSync(`${f.manifestPath}.lock`));
@@ -220,13 +226,13 @@ test('refuses to overwrite stale instance configuration or a corrupt manifest', 
     const changed = f.saved();
     change(changed);
     writeManifest(f.manifestPath, changed);
-    assert.match((await f.receive('telegram', '/primary')).text, /命令执行失败/);
+    assert.match((await f.receive('telegram', '/primary')).text, /命令没执行成功/);
     assert.deepEqual(f.saved(), changed);
     assert.equal(f.daemon.config.channel, 'lark');
   });
   const f = fixture(t);
   fs.writeFileSync(f.manifestPath, '{invalid');
-  assert.match((await f.receive('telegram', '/primary')).text, /命令执行失败/);
+  assert.match((await f.receive('telegram', '/primary')).text, /命令没执行成功/);
   assert.equal(fs.readFileSync(f.manifestPath, 'utf8'), '{invalid');
   assert.equal(f.daemon.config.channel, 'lark');
 });

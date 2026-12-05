@@ -23,7 +23,7 @@ it('sends the same status card and text in a group and a direct chat', async () 
   const direct = await run('/status', 'p2p');
   assert.deepEqual(group, direct);
   assert.equal(group.card.schema, '2.0');
-  assert.equal(group.card.header.title.content, '状态');
+  assert.equal(group.card.header.title.content, '空闲');
   assert.match(JSON.stringify(group.card), /model-a/);
 });
 
@@ -50,14 +50,21 @@ it('shows capacity and the effective worker fallback only to the direct-chat own
   parseCommand(`/worker ${arg}`), { chatType, chatId: 'oc_worker', senderType: 'user' }, null, '/worker');
   const result = await query('p2p', true);
   assert.equal(result.card.header.template, 'orange');
-  const rows = result.card.body.elements.filter(({ tag }) => tag === 'table').flatMap(({ rows }) => rows);
-  assert.ok(rows.some(({ label, value }) => label === '新任务 Runtime' && value === 'traex'));
+  // Facts are grey chips: a column per fact, a grey label above a bold value.
+  const rows = result.card.body.elements.filter(({ tag }) => tag === 'column_set')
+    .flatMap(({ columns }) => columns.map((column) => column.elements[0].content))
+    .map((content) => content.match(/^<font color='grey'>(.*)<\/font>\n\*\*(.*)\*\*$/s))
+    .map(([, label, value]) => ({ label, value }));
+  assert.ok(rows.some(({ label, value }) => label === 'Runtime' && value === 'traex'));
   assert.ok(rows.some(({ label, value }) => label === '模型' && value === '备用模型'));
-  assert.ok(rows.some(({ label, value }) => label === '常规槽位' && value === '2 / 3'));
+  assert.ok(rows.some(({ label, value }) => label === '槽位' && value === '2/3'));
   for (const refused of [await query('group', true), await query('p2p', false), await query('p2p', true, 'stop')]) {
     assert.equal(refused.ok, false);
-    assert.doesNotMatch(refused.text, /备用模型|2 \/ 3/);
+    assert.doesNotMatch(refused.text, /备用模型|2\/3/);
   }
-  assert.equal((await run('/worker', 'p2p')).card.body.elements[0].rows[0].value, '未启用 workers');
-  assert.doesNotMatch(JSON.stringify((await run('/h', 'group')).card), /\/worker|\/primary|当前会话/);
+  const unscheduled = await run('/worker', 'p2p');
+  assert.equal(unscheduled.ok, true);
+  assert.equal(unscheduled.text, '这个实例没开后台任务，没有 Worker。');
+  assert.equal(unscheduled.card, undefined);
+  assert.doesNotMatch(JSON.stringify((await run('/h', 'group')).card), /\/worker|\/primary|会话 ID/);
 });
