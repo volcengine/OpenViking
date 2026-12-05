@@ -5,7 +5,7 @@ Install OpenViking SuperAgent and verify that it can receive and answer messages
 ## Prerequisites
 
 - **System:** macOS / Linux / WSL2 (x64 or arm64), or Windows 10/11 (x64, preview). macOS / Linux needs sh, curl, tar, and sha256sum (or shasum); musl / Alpine is unsupported. Native Windows needs PowerShell 5.1 or 7 and a normal user account, without administrator rights. Node, npm, PM2, and lark-cli are bundled.
-- **Windows runtimes:** Durable uses native PowerShell; Pi also requires Git Bash. Slack needs a separately installed CLI configured with `SLACK_CLI_BIN`.
+- **Windows runtimes:** Pi requires Git Bash. Slack needs a separately installed CLI configured with `SLACK_CLI_BIN`.
 - **OpenViking:** a reachable OV service is required, either local or remote. Have its address and required credentials ready, or import an existing configuration during setup. There is no skip option.
 - **Runtime:** choose one below and prepare its model authentication or API configuration.
 - **Chat account:** Feishu requires a phone-registered or enterprise account; signing in to Feishu through a Doubao account is not supported for this integration. For other channels, prepare the bot or app credentials requested by setup.
@@ -15,7 +15,7 @@ Install OpenViking SuperAgent and verify that it can receive and answer messages
 | Codex | Install Codex CLI and sign in |
 | Claude Code | Install version 2.1.259 or later and sign in |
 | TraeX | Install and sign in to a version supporting `app-server` |
-| Pi / Durable | Bundled; reuses model configuration from `~/.pi/agent`. Without existing configuration, run `ovsa pi` after installation and use `/login` |
+| Pi | Bundled; reuses model configuration from `~/.pi/agent`. Without existing configuration, run `ovsa pi` after installation and use `/login` |
 | OpenCode | Install and sign in to **1.x**, version 1.15.7 or later; this release does not support 2.x |
 | Antigravity | Install the `agy` CLI and sign in; tested with 1.5.21. Input sent mid-turn needs 1.5.20 or later; older versions take it when the turn ends |
 | GitHub Copilot | Install the `copilot` CLI and run `copilot login`; it runs as a headless server (protocol 3 or later, tested with 1.0.117) and needs a signed-in GitHub account, bring-your-own-key is not read |

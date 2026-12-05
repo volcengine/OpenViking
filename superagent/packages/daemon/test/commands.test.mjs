@@ -437,10 +437,10 @@ describe('executeCommand', () => {
 
   it('lists the runtimes this machine can start, not the whole catalogue', async () => {
     const agent = fakeCodex();
-    const availability = Object.fromEntries(RUNTIME_IDS.map((id) => [id, { available: ['pi', 'durable', 'dsh'].includes(id) }]));
+    const availability = Object.fromEntries(RUNTIME_IDS.map((id) => [id, { available: ['pi', 'dsh'].includes(id) }]));
     const result = await executeCommand({ name: 'runtime', arg: '' }, agent, { availability });
 
-    assert.match(result.text, /^当前 Runtime：codex\n可选：pi、durable、dsh\n/);
+    assert.match(result.text, /^当前 Runtime：codex\n可选：pi、dsh\n/);
     assert.doesNotMatch(result.text, /traex|claude|ark|opencode/);
   });
 

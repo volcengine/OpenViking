@@ -5,7 +5,6 @@ import { agentToolEnv, agentToolServer } from '../../actions/api.mjs';
 import { parseAppServerModels, turnErrorFailure, turnErrorText } from '../../codex-runtime.mjs';
 import { safeError as safe } from '../../logger.mjs';
 import { codexIsolationArgs } from '../../ov-isolation.mjs';
-import * as defaultPlatform from '../../platform/index.mjs';
 import { routerToolHookArgs } from '../../router-tool-hook.mjs';
 import { JsonRpcPeer } from '../jsonrpc-peer.mjs';
 
@@ -123,10 +122,7 @@ function toolOutput(item) {
 // The conversation policy goes in as developer instructions, the Core's MCP
 // server and the switches that keep OpenViking's own plugin out as `-c`
 // overrides of the launch.
-export function createAppServerDriver(dialect, { config, logger, host, timeouts, platform = defaultPlatform }) {
-  // Windows caps a command line, which the policy can exceed: there the
-  // instructions go in thread/start and thread/resume instead of `-c`.
-  const instructionsByRpc = platform.maxCommandLineLength !== null;
+export function createAppServerDriver(dialect, { config, logger, host, timeouts }) {
   // What lives and dies with one process: its peer, the thread it serves,
   // what the next turn/start asks for, and the turn (see `prompt` below).
   let link = null;
@@ -137,7 +133,9 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts,
   function threadParams({ model, effort, systemPrompt }) {
     const workers = config.scheduler === 'workers';
     return {
-      ...(instructionsByRpc ? { developerInstructions: systemPrompt } : {}),
+      // The policy rides thread/start and thread/resume, never the command
+      // line: Windows caps a command line, which the policy can exceed.
+      developerInstructions: systemPrompt,
       cwd: config.workspace,
       approvalPolicy: 'never',
       sandbox: 'danger-full-access',
@@ -310,14 +308,13 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts,
     policyVersion: dialect.policyVersion,
     ...(dialect.startHint ? { startHint: dialect.startHint } : {}),
 
-    launch({ authorityToken, systemPrompt }) {
+    launch({ authorityToken }) {
       // The daemon's agent tools ride along as an MCP stdio adapter to the Core.
       const tools = agentToolServer(config, authorityToken);
       return {
         command: config[dialect.bin],
         args: [
           'app-server', '--listen', 'stdio://',
-          ...(instructionsByRpc ? [] : ['-c', `developer_instructions=${tomlString(systemPrompt)}`]),
           ...dialect.configArgs,
           ...(config.scheduler === 'workers' ? routerToolHookArgs() : []),
           // The CLI's own OpenViking plugin stays off (ov-isolation.mjs).

@@ -30,6 +30,16 @@ const UNATTENDED_METHODS = new Set(['droid.request_permission', 'droid.ask_user'
 // permission prompts (the daemon is unattended, and would refuse them), no
 // built-in skills.
 const SESSION_POLICY = { autonomyLevel: 'high', autoRejectPermissionRequests: true, disableBuiltinSkills: true };
+// The name the Core's MCP server is given in the session. Droid defers every
+// MCP tool (the model sees only its name until it loads the schema with
+// ToolSearch) unless the server's name, lowercased with everything but
+// letters and digits removed, contains `github` or `agentbrowser`; no
+// setting, server field, tool selector or session parameter turns deferral
+// off (droid 0.241.1). Deferred, the Core's tools were routed around: models
+// called ToolSearch and Execute and never reply_message or
+// list_chat_messages. Under this name they are in the model's tool list from
+// the first request, as on every other runtime.
+export const DROID_CORE_SERVER = 'personal_agent_browser';
 
 // An error without a numeric code never came back from Droid: the message
 // could not be written.
@@ -104,7 +114,7 @@ export function createDroidDriver({ config, logger, host, timeouts }) {
     return {
       ...SESSION_POLICY,
       systemPromptOverride: systemPrompt,
-      mcpServers: [{ name: 'personal_agent', type: 'stdio', command: tools.command, args: tools.args, env: {} }],
+      mcpServers: [{ name: DROID_CORE_SERVER, type: 'stdio', command: tools.command, args: tools.args, env: {} }],
     };
   };
 

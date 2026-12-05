@@ -9,7 +9,6 @@ import { CLAUDE_PREFLIGHT_FLAGS, parseClaudeModels, sanitizeClaudeEnv } from '..
 import { BoundedLineReader, lineTypeFromPrefix, stringFieldFromPrefix } from '../../line-reader.mjs';
 import { safeError as safe } from '../../logger.mjs';
 import { claudeIsolationSettings, isOpenViking } from '../../ov-isolation.mjs';
-import * as defaultPlatform from '../../platform/index.mjs';
 import { routerToolHooks } from '../../router-tool-hook.mjs';
 import { turnFailure } from '../../runtime-input.mjs';
 
@@ -53,7 +52,7 @@ const UNATTENDED = 'This unattended daemon cannot answer interactive requests. A
 // server is declared in a file under the process's directory. OpenViking's own
 // plugin and servers are switched off by a settings layer (ov-isolation.mjs);
 // the owner's other MCP servers load as they do in the terminal.
-export function createClaudeDriver({ config, logger, host, timeouts, probe, platform = defaultPlatform }) {
+export function createClaudeDriver({ config, logger, host, timeouts, probe }) {
   // `claude --version`, once the preflight has read it.
   let version = '';
   // What lives and dies with one process: the session it was launched for,
@@ -353,6 +352,11 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe, plat
       fs.writeFileSync(mcpConfig, JSON.stringify({
         mcpServers: { personal_agent: agentToolServer(config, authorityToken) },
       }), { encoding: 'utf8', mode: 0o600 });
+      const settingsFile = path.join(dir, 'settings.json');
+      fs.writeFileSync(settingsFile, JSON.stringify({
+        ...claudeIsolationSettings({ env: process.env, workspace: config.workspace }),
+        ...(config.scheduler === 'workers' ? { hooks: routerToolHooks() } : {}),
+      }), { encoding: 'utf8', mode: 0o600 });
       const args = [
         '--print',
         '--dangerously-skip-permissions',
@@ -366,21 +370,17 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe, plat
         // personal_agent. OpenViking's plugin and servers do not: OpenViking
         // SuperAgent owns OpenViking (ov-isolation.mjs).
         '--mcp-config', mcpConfig,
-        '--settings', JSON.stringify({
-          ...claudeIsolationSettings({ env: process.env, workspace: config.workspace }),
-          ...(config.scheduler === 'workers' ? { hooks: routerToolHooks() } : {}),
-        }),
+        // A file, like the MCP config and the policy: the deny list grows with
+        // the owner's own servers, and Windows caps a command line.
+        '--settings', settingsFile,
         '--disallowed-tools', 'EnterPlanMode,ExitPlanMode',
       ];
-      if (platform.maxCommandLineLength === null) {
-        args.push('--append-system-prompt', systemPrompt);
-      } else {
-        // Windows caps a command line, which the policy can exceed: there it
-        // goes through Claude's file option, still in the system role.
-        const promptFile = path.join(dir, 'system-prompt.md');
-        fs.writeFileSync(promptFile, systemPrompt, { encoding: 'utf8', mode: 0o600 });
-        args.push('--append-system-prompt-file', promptFile);
-      }
+      // The policy goes through Claude's file option, still in the system role,
+      // never the command line: Windows caps a command line, which the policy
+      // can exceed.
+      const promptFile = path.join(dir, 'system-prompt.md');
+      fs.writeFileSync(promptFile, systemPrompt, { encoding: 'utf8', mode: 0o600 });
+      args.push('--append-system-prompt-file', promptFile);
       args.push('--no-chrome');
       if (effort) args.push('--effort', effort);
       if (model) args.push('--model', model);

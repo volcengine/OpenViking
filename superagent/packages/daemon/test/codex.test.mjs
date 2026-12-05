@@ -223,7 +223,8 @@ describe('Codex runtime: start', () => {
 
     const [{ bin, args, options }] = spawnCalls;
     assert.equal(bin, 'codex');
-    assert.match(args.join('\n'), /developer_instructions="# Operating policy/);
+    assert.doesNotMatch(args.join('\n'), /developer_instructions=/);
+    assert.match(start.developerInstructions, /^# Operating policy/);
     const toolArgs = JSON.parse(args.find((arg) => arg.startsWith('mcp_servers.personal_agent.args=')).split('=').slice(1).join('='));
     assert.deepEqual(toolArgs.slice(-2), ['--authority', 'token-1']);
     assert.equal(options.cwd, '/tmp/superagent-workspace');
@@ -551,7 +552,10 @@ describe('Codex runtime: the group burst router', () => {
 });
 
 describe('Codex runtime: interruption, exit, stop and settings', () => {
-  it('an interrupt lets go of the turn with every steer, answered or not, and of what no turn had started, each once', async () => {
+  // Reports the inputs an interrupt let go of, steered ones included, with their seq (contract.mjs:
+  // interruptTurn ends them in onTurnAbandoned, each once). No integration test covers it; keep it
+  // unless replaced by an equivalent.
+  it('[contract] an interrupt lets go of the turn with every steer, answered or not, and of what no turn had started, each once', async () => {
     const env = newAgent(makeStore(), {
       child: () => new FakeAppServer({ answers: { 'turn/steer': false } }),
     });

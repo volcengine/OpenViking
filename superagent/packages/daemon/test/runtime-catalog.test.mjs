@@ -20,7 +20,7 @@ import {
 describe('runtime catalog', () => {
   it('owns runtime ids, aliases, static models, efforts, and capabilities', () => {
     assert.equal(DEFAULT_RUNTIME_ID, 'codex');
-    assert.deepEqual(RUNTIME_IDS, ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'dsh', 'opencode', 'qoder', 'agy', 'copilot', 'droid']);
+    assert.deepEqual(RUNTIME_IDS, ['codex', 'traex', 'claude', 'volc', 'pi', 'dsh', 'opencode', 'qoder', 'agy', 'copilot', 'droid']);
     assert.deepEqual(RUNTIME_ALIASES, {
       codex: 'codex',
       traex: 'traex',
@@ -32,9 +32,6 @@ describe('runtime catalog', () => {
       volcengine: 'volc',
       ark: 'volc',
       pi: 'pi',
-      durable: 'durable',
-      'pi-durable': 'durable',
-      pidurable: 'durable',
       dsh: 'dsh',
       'deepseek-harness': 'dsh',
       opencode: 'opencode',
@@ -62,10 +59,6 @@ describe('runtime catalog', () => {
     assert.deepEqual(getRuntimeDefinition('volc').efforts, ['managed']);
     assert.deepEqual(getRuntimeDefinition('pi').directAliases, ['pi']);
     assert.deepEqual(getRuntimeDefinition('pi').efforts, [
-      'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max',
-    ]);
-    assert.deepEqual(getRuntimeDefinition('durable').directAliases, ['durable', 'pi-durable', 'pidurable']);
-    assert.deepEqual(getRuntimeDefinition('durable').efforts, [
       'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max',
     ]);
     assert.deepEqual(getRuntimeDefinition('opencode').directAliases, ['opencode']);
@@ -98,7 +91,6 @@ describe('runtime catalog', () => {
     assert.equal(getRuntimeDefinition('droid').ovIsolation, 'config-home');
     assert.deepEqual(RUNTIME_IDS.map((id) => [id, getRuntimeDefinition(id).capabilities.agentTools]), [
       ['codex', 'core'], ['traex', 'core'], ['claude', 'core'], ['volc', 'lark-cli'], ['pi', 'core'],
-      ['durable', 'core'],
       ['dsh', 'core'],
       ['opencode', 'core'],
       ['qoder', 'core'],
@@ -151,11 +143,6 @@ describe('runtime catalog', () => {
       ['pi', { runtime: 'pi', model: '', canonical: 'pi' }],
       ['pi:', { runtime: 'pi', model: '', canonical: 'pi' }],
       ['pi:openai/gpt-4o', { runtime: 'pi', model: 'openai/gpt-4o', canonical: 'openai/gpt-4o' }],
-      ['durable', { runtime: 'durable', model: '', canonical: 'durable' }],
-      ['pi-durable', { runtime: 'durable', model: '', canonical: 'durable' }],
-      ['pidurable', { runtime: 'durable', model: '', canonical: 'durable' }],
-      ['durable:', { runtime: 'durable', model: '', canonical: 'durable' }],
-      ['durable:openai/gpt-4o', { runtime: 'durable', model: 'openai/gpt-4o', canonical: 'openai/gpt-4o' }],
       ['opencode', { runtime: 'opencode', model: '', canonical: 'opencode' }],
       ['opencode:', { runtime: 'opencode', model: '', canonical: 'opencode' }],
       ['opencode:anthropic/claude-sonnet-5', {
@@ -181,7 +168,7 @@ describe('runtime catalog', () => {
     // The manifest names the runtime by its canonical default ("pi"), so an
     // unconfigured runtime reports it as its model; it is no id to show or
     // offer. DSH and Volc serve their canonical default as a real model.
-    for (const id of ['traex', 'claude', 'pi', 'durable', 'opencode', 'agy']) {
+    for (const id of ['traex', 'claude', 'pi', 'opencode', 'agy']) {
       assert.equal(isRuntimeDefaultModel(id, getRuntimeDefinition(id).canonicalDefault), true, id);
     }
     assert.equal(isRuntimeDefaultModel('dsh', 'deepseek-official/deepseek-flash'), false);
@@ -293,12 +280,12 @@ describe('runtime catalog dependency direction', () => {
     assert.match(commands, /from ['"]\.\/runtime-catalog\.mjs['"]/);
     assert.doesNotMatch(commands, /from ['"]\.\/(?:traex|claude|volc|pi|opencode|agy)\.mjs['"]/);
     assert.doesNotMatch(commands, /\.(?:setModel|setEffort|rotateSession|interruptTurn|deliverBatch)\s*\(/);
-    assert.doesNotMatch(coordinator, /\b(?:TRAE?X|CLAUDE|VOLC|PI|DURABLE|OPENCODE|AGY)_(?:MODELS|EFFORTS)\b/);
-    assert.doesNotMatch(coordinator, /from ['"]\.\/(?:codex|traex|claude|volc|pi|durable|opencode|agy)\.mjs['"]/);
-    for (const adapter of ['volc', 'durable', 'runtime/drivers/pi', 'runtime/drivers/codex', 'runtime/drivers/traex', 'runtime/drivers/claude', 'runtime/drivers/opencode', 'runtime/drivers/agy']) {
+    assert.doesNotMatch(coordinator, /\b(?:TRAE?X|CLAUDE|VOLC|PI|OPENCODE|AGY)_(?:MODELS|EFFORTS)\b/);
+    assert.doesNotMatch(coordinator, /from ['"]\.\/(?:codex|traex|claude|volc|pi|opencode|agy)\.mjs['"]/);
+    for (const adapter of ['volc', 'runtime/drivers/pi', 'runtime/drivers/codex', 'runtime/drivers/traex', 'runtime/drivers/claude', 'runtime/drivers/opencode', 'runtime/drivers/agy']) {
       assert.match(compositionRoot, new RegExp(`from ['"]\\./${adapter}\\.mjs['"]`));
     }
-    for (const adapter of ['volc.mjs', 'durable.mjs', 'runtime/drivers/pi.mjs', 'runtime/engine.mjs']) {
+    for (const adapter of ['volc.mjs', 'runtime/drivers/pi.mjs', 'runtime/engine.mjs']) {
       assert.match(source(adapter), /from ['"](?:\.\.?\/)+runtime-catalog\.mjs['"]/, adapter);
     }
   });

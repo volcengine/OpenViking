@@ -8,6 +8,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { createOpencodeDriver } from '../src/runtime/drivers/opencode.mjs';
 import { SessionRuntime } from '../src/runtime/engine.mjs';
+import { supportsFileModes } from '../src/platform/index.mjs';
 import { FakeChild, scriptDriver } from './helpers/scripted-driver.mjs';
 
 // Each engine mechanism once, through the contract on one side and a scripted
@@ -147,7 +148,8 @@ describe('SessionRuntime: launch and start', () => {
     const [{ dir, authorityToken, systemPrompt }] = (await env.script.next('launch')).args;
     assert.equal(authorityToken, 'token-1');
     assert.match(systemPrompt, /Operating policy/);
-    assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+    // Windows has no POSIX mode bits (privacy there is the directory's ACL).
+    if (supportsFileModes) assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
     const [{ command, args, options }] = env.spawns;
     assert.deepEqual([command, args, options.cwd, options.env, options.shell], [
       'scripted-cli', ['serve'], config.workspace, { SCRIPTED: '1' }, false,
@@ -716,7 +718,10 @@ describe('SessionRuntime: a session and settings given at launch', () => {
   });
 });
 
-describe('SessionRuntime: input during a live turn', () => {
+// Holds the contract's invariant (runtime/contract.mjs): every input a submit() accepted
+// is settled in exactly one callback. The Core has no integration test of its own for this,
+// so these unit tests are its only fence; do not delete or rewrite one without an equivalent.
+describe('[contract] SessionRuntime: input during a live turn', () => {
   it('steers into the live turn; the steer\'s inputs end with it once the CLI has taken it', async () => {
     const env = newRuntime();
     await start(env, 'ses-1', { model: 'model-a' });
@@ -1106,7 +1111,9 @@ describe('SessionRuntime: model and effort', () => {
 });
 
 describe('SessionRuntime: losing the process, and stop', () => {
-  it('after an exit mid-turn fails the inputs and reads the journal into one fresh session', async () => {
+  // Settles the inputs of a turn the process died in (contract.mjs: exactly one callback per
+  // accepted input). No integration test covers it; keep it unless replaced by an equivalent.
+  it('[contract] after an exit mid-turn fails the inputs and reads the journal into one fresh session', async () => {
     const env = newRuntime();
     await start(env);
     env.runtime.submit([{ text: 'one', seq: 1, receiptId: 'r-1' }]);
@@ -1206,7 +1213,9 @@ describe('SessionRuntime: losing the process, and stop', () => {
     await env.runtime.stop();
   });
 
-  it('stop fails the live turn and a queue that carries a receipt, and retires a session stopped mid-turn', async () => {
+  // Settles the inputs held at stop() (contract.mjs: exactly one callback per accepted input,
+  // the receipt-less queue excepted). No integration test covers it; keep it unless replaced by an equivalent.
+  it('[contract] stop fails the live turn and a queue that carries a receipt, and retires a session stopped mid-turn', async () => {
     const env = newRuntime();
     await start(env);
     env.runtime.submit([{ text: 'one', seq: 1, receiptId: 'r-1' }]);
@@ -1290,7 +1299,8 @@ describe('SessionRuntime: frame trace', () => {
     trace('out', JSON.stringify({ method: 'session/new', params: { mcpServers: [{ args: ['--authority', 'token-1'] }] } }));
     await open(env);
     await started;
-    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    // Windows has no POSIX mode bits to check.
+    if (supportsFileModes) assert.equal(fs.statSync(file).mode & 0o777, 0o600);
     const [{ frame }] = fs.readFileSync(file, 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line));
     assert.deepEqual(JSON.parse(frame).params.mcpServers[0].args, ['--authority', '<authority token>']);
     await env.runtime.stop();

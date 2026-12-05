@@ -6,8 +6,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import * as posix from '../src/platform/posix.mjs';
-import * as windows from '../src/platform/win32.mjs';
 import { createClaudeDriver } from '../src/runtime/drivers/claude.mjs';
 import { removeTempDir } from './safe-rm.mjs';
 
@@ -47,7 +45,7 @@ after(() => dirs.forEach(removeTempDir));
 // A driver attached to a scripted claude. `seen` is everything the driver told
 // the engine, in order: host events as [name, value], handle calls as [name]
 // or [name, outcome]. `cli` is the other end of the pipe.
-function attachDriver({ launch = {}, driverConfig = config, platform, probes = {}, controlTimeoutMs = 1_000 } = {}) {
+function attachDriver({ launch = {}, driverConfig = config, probes = {}, controlTimeoutMs = 1_000 } = {}) {
   const seen = [];
   const host = Object.fromEntries(HOST_EVENTS.map((name) => [name, (value) => seen.push([name, value])]));
   const probed = [];
@@ -56,7 +54,6 @@ function attachDriver({ launch = {}, driverConfig = config, platform, probes = {
     logger: quietLogger,
     host,
     timeouts: { startTimeoutMs: 1_000, controlTimeoutMs },
-    platform,
     probe: async (command, args, env) => {
       probed.push({ command, args, env });
       const answer = { '--version': '2.1.327 (Claude Code)\n', '--help': HELP, auth: JSON.stringify({ loggedIn: true }), ...probes }[args[0]];
@@ -137,13 +134,15 @@ describe('Claude driver: preflight and launch', () => {
     assert.equal(argAfter(args, '--input-format'), 'stream-json');
     assert.equal(argAfter(args, '--output-format'), 'stream-json');
     assert.equal(argAfter(args, '--disallowed-tools'), 'EnterPlanMode,ExitPlanMode');
-    assert.equal(argAfter(args, '--append-system-prompt'), 'POLICY');
+    assert.ok(!args.includes('--append-system-prompt'));
+    assert.equal(fs.readFileSync(argAfter(args, '--append-system-prompt-file'), 'utf8'), 'POLICY');
     assert.equal(argAfter(args, '--model'), 'sonnet');
     assert.equal(argAfter(args, '--effort'), 'medium');
     // The owner's other MCP servers load alongside personal_agent; OpenViking's
     // plugin and servers are switched off by one settings layer.
     assert.ok(!args.includes('--strict-mcp-config'));
-    const settings = JSON.parse(argAfter(args, '--settings'));
+    const settings = JSON.parse(fs.readFileSync(argAfter(args, '--settings'), 'utf8'));
+    assert.equal(path.dirname(argAfter(args, '--settings')), dir);
     assert.equal(settings.enabledPlugins['openviking-memory@openviking'], false);
     assert.ok(settings.deniedMcpServers.some(({ serverName }) => serverName === 'openviking'));
     assert.equal(settings.hooks, undefined);
@@ -170,24 +169,22 @@ describe('Claude driver: preflight and launch', () => {
     assert.ok(!resumed.includes('--session-id'));
   });
 
-  it('passes a policy too long for a Windows command line through a file of the process', () => {
+  it('passes the policy through a private file of the process, so no command line has to carry it', () => {
+    // Windows caps a command line at 32767 characters; this policy is past it.
     const policy = 'system policy 中文 & "\n'.repeat(4000);
-    const onPosix = attachDriver({ platform: posix, launch: { systemPrompt: policy } }).launched.args;
-    assert.equal(argAfter(onPosix, '--append-system-prompt'), policy);
-    assert.ok(!onPosix.includes('--append-system-prompt-file'));
-
-    const { launched, dir } = attachDriver({ platform: windows, launch: { systemPrompt: policy } });
+    const { launched, dir } = attachDriver({ launch: { systemPrompt: policy } });
     assert.ok(!launched.args.includes('--append-system-prompt'));
     const file = argAfter(launched.args, '--append-system-prompt-file');
     assert.equal(path.dirname(file), dir);
     assert.equal(fs.readFileSync(file, 'utf8'), policy);
-    assert.ok(launched.args.join(' ').length < windows.maxCommandLineLength);
+    if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    assert.ok(launched.args.join(' ').length < 32767);
   });
 
   for (const scheduler of ['workers', 'legacy']) {
     it(`installs the router hook only for workers scheduling (${scheduler})`, () => {
       const { launched } = attachDriver({ driverConfig: { ...config, scheduler } });
-      const settings = JSON.parse(argAfter(launched.args, '--settings'));
+      const settings = JSON.parse(fs.readFileSync(argAfter(launched.args, '--settings'), 'utf8'));
       assert.equal(Boolean(settings.hooks?.PreToolUse), scheduler === 'workers');
     });
   }

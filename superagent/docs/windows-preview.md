@@ -22,7 +22,7 @@ behavior as well as building the Windows artifact.
 The ZIP includes committed OpenViking SuperAgent source, Windows Node/npm, production dependencies,
 PM2 and the pinned Windows lark-cli. It needs no system Node/npm/PM2 installation.
 It does not install OpenViking, model runtimes or credentials. Pi requires Git
-Bash; Durable uses native PowerShell. Slack still needs an explicit, separately
+Bash. Slack still needs an explicit, separately
 validated CLI. The preview does not restore fixes removed from the slim Windows
 branch; pinned lark-cli/preflight compatibility still needs real-account testing.
 

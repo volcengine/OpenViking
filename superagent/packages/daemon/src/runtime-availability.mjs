@@ -22,13 +22,11 @@ import path from 'node:path';
 import { RUNTIME_IDS } from './runtime-catalog.mjs';
 import { findExecutable } from './platform/index.mjs';
 import { managedPiBin } from './pi-runtime.mjs';
-import { durableHostPath } from './durable-runtime.mjs';
 import { qoderCliBin } from './qoder-runtime.mjs';
 
 // The command the daemon spawns for one runtime, or '' where it spawns none.
 function spawnCommand(id, config) {
   try {
-    if (id === 'durable') return durableHostPath(config.durableHostPath ?? '');
     if (id === 'pi') return config.piBin || managedPiBin();
     return config[`${id}Bin`] || id;
   } catch {
@@ -55,7 +53,7 @@ const defaultExists = (file) => {
 
 /**
  * Whether each runtime in the catalogue can start on this machine.
- * @param {object} [config] - the daemon configuration (the `*Bin` fields, `durableHostPath`, `volcApiKey`).
+ * @param {object} [config] - the daemon configuration (the `*Bin` fields, `volcApiKey`).
  * @param {object} [options] - injected environment and lookups, for tests.
  * @param {object} [options.env] - the environment to resolve bare commands in.
  * @param {Function} [options.findExecutable] - PATH lookup.

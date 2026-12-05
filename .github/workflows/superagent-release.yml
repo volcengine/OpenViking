@@ -362,7 +362,7 @@ jobs:
           $node = Join-Path $destination 'runtime/node.exe'
           Push-Location $destination
           try {
-            & $node --test packages/daemon/test/durable-coding-tools.test.mjs packages/daemon/test/windows-process.test.mjs packages/daemon/test/windows-action-api.test.mjs packages/updater/test/windows-artifacts.test.mjs packages/updater/test/windows-installer.test.mjs packages/updater/test/windows-upgrade.test.mjs
+            & $node --test packages/daemon/test/windows-process.test.mjs packages/daemon/test/windows-action-api.test.mjs packages/updater/test/windows-artifacts.test.mjs packages/updater/test/windows-installer.test.mjs packages/updater/test/windows-upgrade.test.mjs
             if ($LASTEXITCODE -ne 0) { throw 'Windows regression tests failed' }
           } finally { Pop-Location }
       - uses: actions/upload-artifact@v7

@@ -26,7 +26,7 @@ The installer detects Linux or macOS and x64 or arm64 (including WSL2), download
 irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 ```
 
-The Windows installer downloads the latest Windows preview, verifies SHA-256, installs bundled Node, PM2 and chat/runtime dependencies, updates PATH, and opens the same `ovsa setup` on first interactive installation. No separate community wizard is needed. OpenViking SuperAgent uses `$env:HOME` when set, otherwise `$env:USERPROFILE`. Pi requires Git Bash; Durable uses native PowerShell. Slack requires a separately installed `SLACK_CLI_BIN`.
+The Windows installer downloads the latest Windows preview, verifies SHA-256, installs bundled Node, PM2 and chat/runtime dependencies, updates PATH, and opens the same `ovsa setup` on first interactive installation. No separate community wizard is needed. OpenViking SuperAgent uses `$env:HOME` when set, otherwise `$env:USERPROFILE`. Pi requires Git Bash. Slack requires a separately installed `SLACK_CLI_BIN`.
 
 To pin a Windows preview version or skip setup:
 
@@ -42,7 +42,7 @@ Interactive download progress uses a sailing-boat animation, followed by a check
 
 ## Prerequisites
 
-- Install and authenticate Codex, Claude Code, or TraeX, or use bundled Pi / Durable. Both bundled runtimes use `~/.pi/agent`; run `ovsa pi`, then `/login`, if needed.
+- Install and authenticate Codex, Claude Code, or TraeX, or use bundled Pi. It uses `~/.pi/agent`; run `ovsa pi`, then `/login`, if needed.
 - OpenCode is also supported: install **1.x, 1.15.7+**, and run `opencode auth login`. OpenViking SuperAgent uses ACP. OpenCode 2.x has an incompatible server contract and is unsupported by this release.
 - Antigravity CLI is also supported: install `agy` and sign in. OpenViking SuperAgent uses ACP and is tested with 1.5.21. Input that arrives mid-turn needs 1.5.20 or later; older versions take it when the turn ends.
 - GitHub Copilot CLI is also supported: install `copilot` and run `copilot login`. OpenViking SuperAgent drives its headless server (`copilot --headless --stdio`), which needs headless protocol 3 or later and is tested with 1.0.117. A signed-in GitHub account is required: the headless server does not read `COPILOT_PROVIDER_*` (bring-your-own-key).
@@ -59,7 +59,7 @@ The macOS / Linux installer itself never prompts. Except for first interactive i
 
 Editing an instance's OV connection preserves memory identity and recall settings in a new configuration copy. Saving updates the manifest; discarding removes the copy.
 
-Codex, TraeX, Claude, Pi, OpenCode, Antigravity, GitHub Copilot CLI, Factory Droid, and Qoder need their respective model sign-in. Codex and Claude Code can also run without it. Codex runs on a custom model provider that its `config.toml` selects with a top-level `model_provider` and defines under `[model_providers.<id>]` without `requires_openai_auth`. A provider set only in a profile does not count, because the daemon never passes `--profile`. Claude Code runs on `ANTHROPIC_BASE_URL` pointing away from api.anthropic.com, or on `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY`. Setup judges both in the environment the daemon will get: the variables pm2 forwards plus `~/.ov-superagent/secrets.env`, which can hold `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`. A variable that only your shell has, such as `CODEX_HOME` or a provider `env_key` the daemon does not forward, does not count. Durable needs no separate login and can use the models available to Pi. DSH needs no sign-in step in OpenViking SuperAgent: setup checks `dsh --version` plus a keyless protocol probe instead, and its model routes and credentials belong to the instance's own DSH settings document, which `ovsa dsh model` reads and writes. Only the built-in `deepseek-official` route needs `DEEPSEEK_API_KEY`. Qoder uses the login the Qoder CLI saved, or a personal access token in the daemon environment. See [config.example.json](../config.example.json) for all fields.
+Codex, TraeX, Claude, Pi, OpenCode, Antigravity, GitHub Copilot CLI, Factory Droid, and Qoder need their respective model sign-in. Codex and Claude Code can also run without it. Codex runs on a custom model provider that its `config.toml` selects with a top-level `model_provider` and defines under `[model_providers.<id>]` without `requires_openai_auth`. A provider set only in a profile does not count, because the daemon never passes `--profile`. Claude Code runs on `ANTHROPIC_BASE_URL` pointing away from api.anthropic.com, or on `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY`. Setup judges both in the environment the daemon will get: the variables pm2 forwards plus `~/.ov-superagent/secrets.env`, which can hold `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`. A variable that only your shell has, such as `CODEX_HOME` or a provider `env_key` the daemon does not forward, does not count. DSH needs no sign-in step in OpenViking SuperAgent: setup checks `dsh --version` plus a keyless protocol probe instead, and its model routes and credentials belong to the instance's own DSH settings document, which `ovsa dsh model` reads and writes. Only the built-in `deepseek-official` route needs `DEEPSEEK_API_KEY`. Qoder uses the login the Qoder CLI saved, or a personal access token in the daemon environment. See [config.example.json](../config.example.json) for all fields.
 
 OpenCode setup checks `--version` and an ACP `initialize` handshake without creating a session or calling a model. It reuses OpenCode's model and authentication configuration. Override the model with `OV_SUPERAGENT_OPENCODE_MODEL` or `/model provider/model`, and the executable with `OPENCODE_BIN`. The daemon injects session policy and the `personal_agent` MCP server through a temporary, daemon-owned `OPENCODE_CONFIG`; it does not edit `~/.config/opencode/opencode.json`. Input arriving during a turn is written into that turn as another ACP prompt, which OpenCode folds into the running turn.
 
@@ -84,8 +84,6 @@ Pi's exact version is pinned in `packages/daemon/package.json` and the lockfile 
 The daemon registers `personal_agent` MCP only for its Pi session, with `direct` exposure so the model sees each tool and parameter. It does not edit `~/.pi/agent/mcp.json` or workspace `.pi/mcp.json`, or add the server to other sessions. A conflicting server name, disabled built-in MCP, or unloaded tools makes startup fail; there is no Bash/CLI fallback. Pi still loads other user MCP servers normally.
 
 Pi's `bash` has no default timeout, so one command that never ends would hold the session. A Pi session that does the work itself (a worker, or the router of the legacy or inbox scheduler) gives a command without a `timeout` 300 seconds and lets none ask for more than 3600 (a `tool_call` handler in `pi-mcp-extension.mjs`); its policy tells the model to give longer builds, test runs and installs their own `timeout`. A workers router keeps its 30-second cap ([scheduler.md](scheduler.md)).
-
-Durable is bundled from [pi-durable](https://github.com/earendil-works/pi), without a separate CLI installation. It records conversations, model turns, and tool calls in `<dataDir>/durable/<session id>.sqlite` before displaying them, and resumes an interrupted turn from the last checkpoint after restart. It shares Pi's built-in providers and `~/.pi/agent/models.json` (custom providers, including OpenAI-compatible Ark endpoints), `auth.json` (keys saved through `/login`), and the default model in `settings.json`. Built-in providers can also use `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, etc. in `~/.ov-superagent/secrets.env`, never in `config.json`. With no override, Pi's default model is used. Change it through `/model` and `/effort`, or manifest `env` keys `OV_SUPERAGENT_DURABLE_MODEL` and `OV_SUPERAGENT_DURABLE_EFFORT`. Like other runtimes, Durable sends messages through Agent tools; it also provides pi-durable's `bash`, `read`, `write`, and `edit` in the instance workspace. See [Durable runtime](pi-durable-runtime.md).
 
 ## Manual Feishu setup
 
@@ -128,15 +126,13 @@ ovsa restart
 
 Configuration defaults to `~/.ov-superagent/config.json`. For a custom location, use the same absolute `OV_SUPERAGENT_CONFIG` for every startup, deployment, and upgrade command.
 
-### Durable runtime check
+### Bundled runtime check
 
-The installer and every release build start the bundled runtimes once before the release is accepted, so a broken runtime fails at install time rather than on the first message. Those checks are bounded; on a slow or cold machine (a fresh temporary directory on a spinning disk, or a virus scanner reading every module a runtime loads) the first start can exceed a tight bound, and the check then reports a timeout even though the runtime is fine.
+The installer and every release build start the bundled Pi once before the release is accepted, so a broken runtime fails at install time rather than on the first message. The check is bounded; on a slow or cold machine (a fresh temporary directory on a spinning disk, or a virus scanner reading every module a runtime loads) the first start can exceed a tight bound, and the check then reports a timeout even though the runtime is fine.
 
-`OV_SUPERAGENT_DURABLE_CHECK_MS` raises the durable check's deadline, in milliseconds. The default is 60000 (60 seconds). `OV_SUPERAGENT_DURABLE_CHECK_MS=180000` gives a cold machine three minutes. A value that is not a positive number is ignored, so the default applies.
+`OV_SUPERAGENT_PI_CHECK_MS` raises the Pi check's deadline, in milliseconds. The default is 30000 (30 seconds) and covers both probes the check runs (`--version` and `-ne --help`, the second of which loads every extension Pi discovers). `OV_SUPERAGENT_PI_CHECK_MS=120000` gives a cold machine two minutes. A value that is not a positive number is ignored.
 
-`OV_SUPERAGENT_PI_CHECK_MS` raises the Pi check's deadline the same way, in milliseconds. The default is 30000 (30 seconds) and covers both probes the check runs (`--version` and `-ne --help`, the second of which loads every extension Pi discovers). `OV_SUPERAGENT_PI_CHECK_MS=120000` gives a cold machine two minutes. A value that is not a positive number is ignored.
-
-Set either for the install command, for example `OV_SUPERAGENT_PI_CHECK_MS=120000 ./install.sh`, or export it before running `install-preview.ps1` on Windows. They only affect the checks, never the daemon: each runtime's own startup timeout is separate. Keep both below 60000 when installing through the updater, which allows each check script 60 seconds in total.
+Set it for the install command, for example `OV_SUPERAGENT_PI_CHECK_MS=120000 ./install.sh`, or export it before running `install-preview.ps1` on Windows. They only affect the checks, never the daemon: each runtime's own startup timeout is separate. Keep both below 60000 when installing through the updater, which allows each check script 60 seconds in total.
 
 ### Attachment temporary directories
 
@@ -221,7 +217,7 @@ Mention the bot in a group text message to test delivery. Group replies are Mark
 
 ## Managing instances with setup
 
-The runtime list always includes Codex, Claude Code, Pi, Durable, TraeX, OpenCode, Antigravity, DSH, GitHub Copilot CLI, Factory Droid and Qoder, including runtimes that are not currently usable. Selecting one reports whether it is not installed, not logged in, protocol-incompatible or missing a usable model, then exits without saving. For DSH, setup also chooses isolated/shared configuration and checks the skill roots to enable. Ctrl+C cancels setup directly; the Windows launcher exits with the CLI's status rather than asking to terminate a batch job.
+The runtime list always includes Codex, Claude Code, Pi, TraeX, OpenCode, Antigravity, DSH, GitHub Copilot CLI, Factory Droid and Qoder, including runtimes that are not currently usable. Selecting one reports whether it is not installed, not logged in, protocol-incompatible or missing a usable model, then exits without saving. For DSH, setup also chooses isolated/shared configuration and checks the skill roots to enable. Ctrl+C cancels setup directly; the Windows launcher exits with the CLI's status rather than asking to terminate a batch job.
 
 Once the relevant code is published, `ovsa setup` replaces manual configuration and developer-console steps. With existing instances, choose creation or editing. Editing lists current values for name, workspace, runtime, IM channels, primary channel, and email. Use arrow keys and Enter to edit a field; changed fields are marked, untouched fields stay unchanged, and the instance ID cannot be renamed. Saving shows changes, authorizes only newly connected channels, writes configuration, and restarts that instance. Discarding leaves everything unchanged. Add/remove mailboxes or change the primary channel here too.
 

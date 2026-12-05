@@ -238,9 +238,6 @@ export async function detectRuntimes({
       : t('没有可用模型：运行 ovsa pi 后 /login，或编辑 ~/.pi/agent/models.json', 'no model yet: run ovsa pi and /login, or edit ~/.pi/agent/models.json'),
   });
 
-  const durable = await detectDurable({ env, execFileImpl });
-  if (durable) runtimes.push(durable);
-
   const traex = await detectTraex({ env, execFileImpl, probe });
   runtimes.push(traex);
   const opencode = await detectOpencode({ env, execFileImpl, probe: acpProbe });
@@ -252,37 +249,6 @@ export async function detectRuntimes({
   runtimes.push(await detectCopilot({ env, execFileImpl, probe: copilotProbe }));
   runtimes.push(await detectDroid({ env, execFileImpl, probe: droidProbe }));
   return runtimes;
-}
-
-// The durable runtime ships with OpenViking SuperAgent (like Pi) and talks to provider APIs
-// directly, so availability is "the bundled host loads and one provider has
-// credentials", not a login on PATH. It reads the same models as the host:
-// pi-ai's built-in providers plus Pi's ~/.pi/agent, Pi's default model first.
-const DURABLE_PROBE = `
-import { availableChatModels, loadDurableModels } from ${JSON.stringify(new URL('../../daemon/src/durable-models.mjs', import.meta.url).href)};
-const { models } = await loadDurableModels();
-const chat = await availableChatModels(models);
-process.stdout.write(JSON.stringify(chat.map((model) => \`\${model.provider}/\${model.id}\`)));
-`;
-
-async function detectDurable({ env, execFileImpl }) {
-  const secrets = daemonSecrets(env);
-  const probe = await run(execFileImpl, process.execPath, ['--input-type=module', '-e', DURABLE_PROBE], {
-    ...env,
-    ...Object.fromEntries(Object.entries(secrets).filter(([key]) => !env[key])),
-    PI_OFFLINE: '1',
-  });
-  let models = [];
-  if (probe.ok) {
-    try { models = JSON.parse(probe.stdout || '[]'); } catch { models = []; }
-  }
-  return {
-    id: 'durable', label: t('Durable（内置）', 'Durable (built in)'), model: 'durable', bin: null, binEnv: null,
-    available: models.length > 0,
-    note: models.length > 0 ? t(`自托管 durable harness，用 ${models[0]}（和 Pi 共用 ~/.pi/agent 的模型）`, `self-hosted durable harness, uses ${models[0]} (models shared with Pi in ~/.pi/agent)`)
-      : t('有可用模型才可选：运行 ovsa pi 后 /login 或编辑 ~/.pi/agent/models.json，或配置 OPENAI_API_KEY 等 provider 密钥',
-        'needs a model: run ovsa pi and /login, edit ~/.pi/agent/models.json, or set a provider key such as OPENAI_API_KEY'),
-  };
 }
 
 // TraeX installs under any of these names; the first one that passes is used.
