@@ -52,14 +52,25 @@ class DirectoryScanResult:
         return self.processable
 
 
-def _should_skip_file(file_path: Path) -> tuple[bool, str]:
+def _should_skip_file(
+    file_path: Path,
+    rel_path_norm: str = "",
+    include_patterns: Optional[List[str]] = None,
+) -> tuple[bool, str]:
     """
     Return (True, reason) if the file should be skipped (not counted as supported/unsupported).
 
-    Skip: dot files, symlinks, empty or whitespace-only files.
+    Skip: dot files (unless an include pattern explicitly names a dot path),
+    symlinks, empty or whitespace-only files.
     """
     if file_path.name.startswith("."):
-        return True, "dot file"
+        if not _include_allows_dot_entry(
+            rel_path_norm or file_path.name,
+            file_path.name,
+            include_patterns or [],
+            is_dir=False,
+        ):
+            return True, "dot file"
     if file_path.is_symlink():
         return True, "symlink"
     try:
@@ -74,28 +85,36 @@ def _should_skip_directory(
     dir_path: Path,
     root: Path,
     ignore_dirs: Optional[Set[str]] = None,
+    include_patterns: Optional[List[str]] = None,
 ) -> tuple[bool, str]:
     """
     Return (True, reason) if the directory should be skipped (not counted as supported/unsupported).
 
-    Skip: dot directories, symlinks, IGNORE_DIRS, and any dir in ignore_dirs.
+    Skip: dot directories (unless an include pattern explicitly names a dot path),
+    symlinks, IGNORE_DIRS, and any dir in ignore_dirs.
     ignore_dirs: directory names, or relative paths (relative to root).
                  - Name only (no path sep): skip any dir with that name.
                  - Relative path (e.g. "parse/", "./storage/vectordb", "openviking/parse"): skip when dir's path matches.
     """
+    try:
+        dir_rel = _normalize_rel_path(str(dir_path.relative_to(root)))
+    except ValueError:
+        dir_rel = _normalize_rel_path(str(dir_path))
+
     if dir_path.name.startswith("."):
-        return True, "dot directory"
+        if not _include_allows_dot_entry(
+            dir_rel,
+            dir_path.name,
+            include_patterns or [],
+            is_dir=True,
+        ):
+            return True, "dot directory"
     if dir_path.is_symlink():
         return True, "symlink"
     if dir_path.name in IGNORE_DIRS:
         return True, "IGNORE_DIRS"
     if not ignore_dirs:
         return False, ""
-
-    try:
-        dir_rel = _normalize_rel_path(str(dir_path.relative_to(root)))
-    except ValueError:
-        dir_rel = _normalize_rel_path(str(dir_path))
 
     for entry in ignore_dirs:
         if not entry or not str(entry).strip():
@@ -130,11 +149,50 @@ def _normalize_rel_path(rel_path: str) -> str:
     return rel_path.replace("\\", "/")
 
 
-def _matches_include(path_name: str, patterns: List[str]) -> bool:
-    """True if file is included: no patterns means include all; else match path name against any pattern."""
+def _pattern_targets_dot_names(pattern: str) -> bool:
+    """True when a pattern explicitly names a dot segment such as ``.github`` or ``.env``."""
+    for part in pattern.replace("\\", "/").split("/"):
+        if part.startswith(".") and part not in (".", ".."):
+            return True
+    return False
+
+
+def _matches_include(rel_path_norm: str, path_name: str, patterns: List[str]) -> bool:
+    """True if file is included: no patterns means include all; else match name or relative path."""
     if not patterns:
         return True
-    return any(fnmatch.fnmatch(path_name, p) for p in patterns)
+    return any(
+        fnmatch.fnmatch(path_name, p) or fnmatch.fnmatch(rel_path_norm, p.replace("\\", "/"))
+        for p in patterns
+    )
+
+
+def _include_allows_dot_entry(
+    rel_path_norm: str,
+    path_name: str,
+    patterns: List[str],
+    *,
+    is_dir: bool,
+) -> bool:
+    """Lift the hard dot-name skip only for include patterns that name a dot segment.
+
+    Patterns such as ``*.md`` or ``*`` keep today's behavior and do not open
+    ``.github`` or ingest ``.env``. Patterns such as ``.github/**`` or
+    ``.hidden`` opt into those paths.
+    """
+    explicit = [p for p in patterns if _pattern_targets_dot_names(p)]
+    if not explicit:
+        return False
+    if _matches_include(rel_path_norm, path_name, explicit):
+        return True
+    if not is_dir:
+        return False
+    prefix = rel_path_norm.rstrip("/") + "/"
+    for p in explicit:
+        pat = p.replace("\\", "/")
+        if pat == rel_path_norm.rstrip("/") or pat.startswith(prefix):
+            return True
+    return False
 
 
 def _matches_exclude(rel_path_norm: str, path_name: str, patterns: List[str]) -> bool:
@@ -192,10 +250,12 @@ def scan_directory(
     Traverse directory tree and classify every file (phase-one validation).
 
     - Skips directories in IGNORE_DIRS (or ignore_dirs), gitignored paths,
-      and skips dot files, symlinks, and empty files (they are not included in any list).
-    - If include is set, only files whose name matches one of the glob patterns are considered
-      (e.g. include="*.pdf,*.md"). If exclude is set, files matching any exclude pattern are
-      skipped (e.g. exclude="drafts/" for path prefix, or "*.tmp" for name glob).
+      and skips dot files/dirs, symlinks, and empty files by default.
+    - Include patterns that explicitly name a dot segment (e.g. ".github/**")
+      opt into those paths; other include patterns do not change the dot skip.
+    - If include is set, only files whose name or relative path matches a pattern
+      are considered (e.g. include="*.pdf,*.md" or ".github/**"). If exclude is set,
+      matching files are skipped (e.g. exclude="drafts/" or "*.tmp").
     - Classifies remaining files:
       - processable: ParserRegistry has a parser, an additional parser backend
         accepts it, or is_text_file (code/docs/config)
@@ -207,8 +267,10 @@ def scan_directory(
         strict: If True, raise UnsupportedDirectoryFilesError when any unsupported file exists.
                 If False, append warnings and continue (unsupported list still populated).
         ignore_dirs: Directory names or relative paths (to root) to skip. E.g. "parse", "parse/", "./storage/".
-        include: Comma-separated glob patterns for file names; only matching files are included
-                 (e.g. "*.pdf,*.md"). If not set, all files (subject to exclude) are considered.
+        include: Comma-separated glob patterns for file names or relative paths; only matching
+                 files are included (e.g. "*.pdf,*.md" or ".github/**"). Dot-named paths are
+                 included only when a pattern explicitly names a dot segment. If not set, all
+                 non-dot files (subject to exclude) are considered.
         exclude: Comma-separated patterns: trailing '/' = path prefix (e.g. "drafts/"),
                  else glob on file name (e.g. "*.tmp").
         additional_can_process: Optional capability check for parser backends
@@ -278,7 +340,9 @@ def scan_directory(
         kept = []
         for d in dir_names:
             sub = dir_path / d
-            skip, reason = _should_skip_directory(sub, root, ignore_dirs_set)
+            skip, reason = _should_skip_directory(
+                sub, root, ignore_dirs_set, include_patterns=include_patterns
+            )
             if skip:
                 skipped_path = str(sub.relative_to(root))
                 skipped_path = _normalize_rel_path(skipped_path)
@@ -303,7 +367,9 @@ def scan_directory(
                 rel_path = str(file_path)
             rel_path_norm = _normalize_rel_path(rel_path)
 
-            skip, reason = _should_skip_file(file_path)
+            skip, reason = _should_skip_file(
+                file_path, rel_path_norm, include_patterns=include_patterns
+            )
             if skip:
                 result.skipped.append(f"{rel_path} ({reason})")
                 continue
@@ -311,7 +377,7 @@ def scan_directory(
                 result.skipped.append(f"{rel_path} (gitignore)")
                 continue
 
-            if include_patterns and not _matches_include(name, include_patterns):
+            if include_patterns and not _matches_include(rel_path_norm, name, include_patterns):
                 result.skipped.append(f"{rel_path} (excluded by include filter)")
                 continue
             if exclude_patterns and _matches_exclude(rel_path_norm, name, exclude_patterns):

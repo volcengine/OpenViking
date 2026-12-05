@@ -554,3 +554,76 @@ class TestGitignoreHandling:
         assert "keep.txt" in rel_paths
         assert "generated/skip.txt" not in rel_paths
         assert any("generated (gitignore)" in s for s in result.skipped)
+
+
+class TestDotNamedInclude:
+    """Dot-named paths stay skipped unless include explicitly names a dot segment."""
+
+    def test_default_still_skips_dot_dirs_and_files(
+        self, tmp_path: Path, registry: ParserRegistry
+    ) -> None:
+        (tmp_path / "readme.md").write_text("# README", encoding="utf-8")
+        github = tmp_path / ".github" / "workflows"
+        github.mkdir(parents=True)
+        (github / "ci.yml").write_text("name: ci\n", encoding="utf-8")
+        (tmp_path / ".hidden").write_text("secret", encoding="utf-8")
+
+        result = scan_directory(tmp_path, registry=registry, strict=False)
+        rel_paths = [f.rel_path for f in result.processable + result.unsupported]
+        assert "readme.md" in rel_paths
+        assert "ci.yml" not in rel_paths
+        assert ".github/workflows/ci.yml" not in rel_paths
+        assert ".hidden" not in rel_paths
+        skipped = " ".join(result.skipped)
+        assert "dot directory" in skipped
+        assert "dot file" in skipped
+
+    def test_include_github_glob_ingests_workflows(
+        self, tmp_path: Path, registry: ParserRegistry
+    ) -> None:
+        (tmp_path / "readme.md").write_text("# README", encoding="utf-8")
+        github = tmp_path / ".github" / "workflows"
+        github.mkdir(parents=True)
+        (github / "ci.yml").write_text("name: ci\n", encoding="utf-8")
+
+        result = scan_directory(tmp_path, registry=registry, strict=False, include=".github/**")
+        rel_paths = [f.rel_path for f in result.processable + result.unsupported]
+        assert ".github/workflows/ci.yml" in rel_paths
+        # Include remains a whitelist for non-matching files.
+        assert "readme.md" not in rel_paths
+
+    def test_star_include_does_not_open_dot_dirs(
+        self, tmp_path: Path, registry: ParserRegistry
+    ) -> None:
+        (tmp_path / "readme.md").write_text("# README", encoding="utf-8")
+        github = tmp_path / ".github" / "workflows"
+        github.mkdir(parents=True)
+        (github / "ci.yml").write_text("name: ci\n", encoding="utf-8")
+        (tmp_path / ".hidden").write_text("secret", encoding="utf-8")
+
+        result = scan_directory(tmp_path, registry=registry, strict=False, include="*")
+        rel_paths = [f.rel_path for f in result.processable + result.unsupported]
+        assert "readme.md" in rel_paths
+        assert ".github/workflows/ci.yml" not in rel_paths
+        assert ".hidden" not in rel_paths
+
+    def test_include_dot_file_by_name(self, tmp_path: Path, registry: ParserRegistry) -> None:
+        (tmp_path / ".hidden").write_text("secret", encoding="utf-8")
+        (tmp_path / "readme.md").write_text("# README", encoding="utf-8")
+
+        result = scan_directory(tmp_path, registry=registry, strict=False, include=".hidden")
+        rel_paths = [f.rel_path for f in result.processable + result.unsupported]
+        assert ".hidden" in rel_paths
+        assert "readme.md" not in rel_paths
+
+    def test_git_stays_ignored_even_with_include(
+        self, tmp_path: Path, registry: ParserRegistry
+    ) -> None:
+        git = tmp_path / ".git"
+        git.mkdir()
+        (git / "config").write_text("[core]\n", encoding="utf-8")
+
+        result = scan_directory(tmp_path, registry=registry, strict=False, include=".git/**")
+        rel_paths = [f.rel_path for f in result.processable + result.unsupported]
+        assert not any(p.startswith(".git/") for p in rel_paths)
+        assert any("IGNORE_DIRS" in item or "dot directory" in item for item in result.skipped)
