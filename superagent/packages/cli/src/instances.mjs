@@ -37,9 +37,21 @@ export function imLabel(connector) {
   return IM_LABELS[connector] ?? connector;
 }
 
+// An instance's IMs by name, several mailboxes counted as one entry.
+export function imNames(connectors, mailboxes = 0) {
+  return connectors.map((connector) => (connector === 'email' && mailboxes > 1
+    ? `${IM_LABELS.email}×${mailboxes}` : imLabel(connector)));
+}
+
 export function imList(connectors, mailboxes = 0) {
-  return list(connectors.map((connector) => (connector === 'email' && mailboxes > 1
-    ? `${IM_LABELS.email}×${mailboxes}` : imLabel(connector))));
+  return list(imNames(connectors, mailboxes));
+}
+
+// An instance as people see it: the bot's name, then the id commands take.
+// Half-width brackets around the id (always ASCII): full-width ones leave a
+// gap inside them in a terminal.
+export function instanceName({ displayName, id }) {
+  return `${displayName} (${id})`;
 }
 
 // The loaded manifest, or null while OpenViking SuperAgent has no instance yet.

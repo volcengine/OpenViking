@@ -13,6 +13,8 @@ import { OVConnection, OVUnavailableError, readOVConfig } from '../../daemon/src
 export const LOCAL_OV_URL = 'http://127.0.0.1:1933';
 // Volcengine's hosted OpenViking Service, the address `ov config` uses for it.
 export const HOSTED_OV_URL = 'https://api.vikingdb.cn-beijing.volces.com/openviking';
+// Where the hosted service is opened and its API keys are made.
+export const HOSTED_OV_CONSOLE_URL = 'https://console.volcengine.com/vikingdb/openviking/';
 
 export const savedOVConfigPath = (homeDir = os.homedir()) => path.join(homeDir, '.ov-superagent', 'ov-connection.json');
 
