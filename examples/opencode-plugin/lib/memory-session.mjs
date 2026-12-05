@@ -410,6 +410,13 @@ export function createMemorySessionManager({ config, pluginRoot }) {
         item.message.captured = true
         added += 1
       }
+      // Mass-enqueue on outage used to be invisible (queued counts are not
+      // failures). Log it so a backlog flood is attributable in the plugin log.
+      log("WARN", "message", "OpenViking unavailable; queued captures for replay", {
+        openviking_session: state.ovSessionId,
+        queued: added,
+        dropped: toSend.length - added,
+      })
     } else {
       const res = await sendSessionMessages(
         (endpoint, init = {}, options = {}) => fetchJSON(config, endpoint, init, { timeoutMs: 10000, ...options }),
@@ -428,6 +435,13 @@ export function createMemorySessionManager({ config, pluginRoot }) {
           error: res.lastError,
           failed: res.failed,
           enqueueFailed: res.enqueueFailed,
+        })
+      }
+      if (res.queued > 0) {
+        log("WARN", "message", "Queued unsent captures after retryable send failure", {
+          openviking_session: state.ovSessionId,
+          queued: res.queued,
+          sent: res.sent,
         })
       }
     }

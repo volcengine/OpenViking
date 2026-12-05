@@ -29,6 +29,13 @@ import { isRetryableFailure } from "./retryable.mjs";
 const DEFAULT_MAX_RETRIES = 3;
 const DEFAULT_TTL_DAYS = 7;
 const DEFAULT_REPLAY_LIMIT = 50;
+// Growth bound for the capture backstop. A retryable flush failure queues a
+// session's ENTIRE remaining batch (batch-send.enqueueRemainder), and a wave
+// of flush failures once produced a 20k-entry backlog silently and without
+// bound. Past this many files, enqueue returns ok:false so callers stop
+// queueing and surface the failure instead of growing the queue forever.
+// 0 disables the cap.
+const DEFAULT_MAX_PENDING = 5000;
 const PROCESSING_STALE_MS = 10 * 60 * 1000;
 const DEFAULT_PENDING_DIR = () => join(homedir(), ".openviking", "pending");
 
@@ -65,6 +72,11 @@ function getMaxRetries() {
 function getTTLDays() {
   const v = parseInt(process.env.OPENVIKING_PENDING_TTL_DAYS || "", 10);
   return Number.isFinite(v) && v >= 0 ? v : DEFAULT_TTL_DAYS;
+}
+
+function getMaxPending() {
+  const v = parseInt(process.env.OPENVIKING_PENDING_MAX_TOTAL || "", 10);
+  return Number.isFinite(v) && v >= 0 ? v : DEFAULT_MAX_PENDING;
 }
 
 function getReplayLimit() {
@@ -225,6 +237,24 @@ export async function enqueue(type, sessionId, payload, options = {}) {
     await ensurePendingDir(dir);
   } catch (err) {
     return { ok: false, error: err?.message || String(err), dedupKey };
+  }
+
+  // Backpressure: refuse new captures once the backlog is at cap (see
+  // DEFAULT_MAX_PENDING). ok:false makes mass-queue callers stop and log.
+  const cap = getMaxPending();
+  if (cap > 0) {
+    try {
+      if ((await readdir(dir)).length >= cap) {
+        return {
+          ok: false,
+          error: `pending queue at cap (${cap}); dropping capture`,
+          dedupKey,
+          capped: true,
+        };
+      }
+    } catch {
+      // Best-effort count; if the listing fails, proceed with the write.
+    }
   }
 
   const existing = await findExistingByDedupKey(dir, dedupKey);
