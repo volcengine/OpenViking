@@ -133,7 +133,7 @@ describe('dsh model selection state', () => {
     child.selectError = null;
     const reply = await selectThroughSlashCommand(context, 'deepseek-v4-pro');
     assert.equal(reply.ok, true, reply.text);
-    assert.match(reply.text, /已切到 deepseek-official\/deepseek-v4-pro/);
+    assert.match(reply.text, /已切换到 deepseek-official\/deepseek-v4-pro/);
     assert.equal(agent._selectionPending(), true,
       'the explicit re-selection must re-arm the pending switch');
 

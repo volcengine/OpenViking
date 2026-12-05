@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { note, plain, table } from './command-cards.mjs';
+import { facts, heading, note, plain, table } from './command-cards.mjs';
 import { RUNTIME_IDS, compatibleModelEffort, currentModelEntry, getRuntimeDefinition, isRuntimeDefaultModel, modelIdPattern, staticModelEntries } from './runtime-catalog.mjs';
 import { isWorkerRuntime } from './worker-settings.mjs';
 import { WORKER_RUNTIMES } from './worker-executor.mjs';
@@ -98,11 +98,11 @@ function modelsOf(runtime, snapshot) {
 
 // The rows of the "now" table, as the commands report them.
 function nowRows(snapshot, settings) {
-  const rows = [{ who: 'router', runtime: snapshot.runtime ?? '—', model: routerModelCell(snapshot), effort: snapshot.effort || '—' }];
+  const rows = [{ who: 'Router', runtime: snapshot.runtime ?? '—', model: routerModelCell(snapshot), effort: snapshot.effort || '—' }];
   if (settings) {
     const runtime = settings.preferred();
     const model = isWorkerRuntime(runtime) ? settings.modelFor(runtime) : { model: null, effort: null };
-    rows.push({ who: 'worker', runtime: runtime ?? '—',
+    rows.push({ who: 'Worker', runtime: runtime ?? '—',
       model: model.model || 'CLI 默认', effort: model.effort || 'CLI 默认' });
   }
   return rows;
@@ -188,10 +188,10 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
     { name: 'router_model', placeholder: plain('模型') });
   const routerEffort_ = select(routerEfforts.map((level) => [level, level]), routerEffort,
     { name: 'router_effort', placeholder: plain('推理档位'), ...(routerEfforts.length ? {} : { disabled: true }) });
-  const runtimes = [[1, [label('router')]], [3, [routerRuntime]]];
-  const rows = [row([[1, []], [4, [label('模型')]], [2, [label('推理档位')]]]), row([[1, [label('router')]], [4, [routerModel_]], [2, [routerEffort_]]])];
-  const notes = routerModels.length ? [] : [`${draft.router} 暂未读取到模型目录，可用 /model <名称> 设置`];
-  if (routerModels.length && kept.model && !routerSelection) notes.push(`router 已保存的模型 ${kept.model} 无法匹配当前目录，可重新选择`);
+  const runtimes = [[1, [label('Router')]], [3, [routerRuntime]]];
+  const rows = [row([[1, []], [4, [label('模型')]], [2, [label('推理档位')]]]), row([[1, [label('Router')]], [4, [routerModel_]], [2, [routerEffort_]]])];
+  const notes = routerModels.length ? [] : [`暂时读不到 ${draft.router} 的模型目录，可以直接发 /model <名称>`];
+  if (routerModels.length && kept.model && !routerSelection) notes.push(`Router 之前选的 ${kept.model} 不在当前目录里，请重新选`);
 
   if (now.worker) {
     // The workers run on what they are set to, or on what the router will.
@@ -204,16 +204,16 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
     const workerModels = runs ? modelsOf(runtime, snapshot) : [];
     const workerSelection = listedModel(workerModels, own.model);
     const unset = (inherited) => (runtime === draft.router && inherited ? inherited : 'CLI 默认');
-    runtimes.push([1, [label('worker')]], [3, [select(workerIds.map((id) => [draft.worker === FOLLOW && id === draft.router ? FOLLOW : id, id]), draft.worker,
+    runtimes.push([1, [label('Worker')]], [3, [select(workerIds.map((id) => [draft.worker === FOLLOW && id === draft.router ? FOLLOW : id, id]), draft.worker,
       { name: 'worker_runtime', behaviors: [{ type: 'callback', value: value('runtime', { side: 'worker' }) }] })]]);
-    rows.push(row([[1, [label('worker')]],
+    rows.push(row([[1, [label('Worker')]],
       [4, [select(modelOptions(workerModels, unset(kept.model), workerSelection, own.model), own.model || DEFAULT,
         { name: 'worker_model', placeholder: plain('模型'), ...(runs ? {} : { disabled: true }) })]],
       [2, [select([[DEFAULT, unset(routerEffort)], ...efforts.map((level) => [level, level])], own.effort || DEFAULT,
         { name: 'worker_effort', placeholder: plain('推理档位'), ...(runs && efforts.length ? {} : { disabled: true }) })]]]));
-    if (!runs) notes.push(`worker 不能运行在 ${runtime} 上：请为 worker 另选一个 Runtime`);
-    else if (!workerModels.length) notes.push(`${runtime} 未找到可选模型，请检查该 Runtime 的模型配置后重试`);
-    else if (own.model && !workerSelection) notes.push(`worker 已保存的模型 ${own.model} 无法匹配当前目录，可重新选择`);
+    if (!runs) notes.push(`Worker 跑不了 ${runtime}，请给 Worker 另选一个 Runtime`);
+    else if (!workerModels.length) notes.push(`${runtime} 没有可选的模型，先检查它的模型配置`);
+    else if (own.model && !workerSelection) notes.push(`Worker 之前选的 ${own.model} 不在当前目录里，请重新选`);
   }
 
   const elements = [
@@ -231,7 +231,7 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
         behaviors: [{ type: 'callback', value: { [SETTINGS_CARD]: 'cancel' } }],
       }]], [3, []]])],
     },
-    ...(now.worker ? [note('Worker 设置用于新任务，以及无法续接原会话的复开任务。')] : []),
+    ...(now.worker ? [note('Worker 设置对新任务生效，也用于接不上原会话的复开任务')] : []),
   ];
 
   return {
@@ -268,26 +268,26 @@ export async function applySettings({ interaction, snapshot, settings, run, runW
   };
 
   const stays = draft.router === snapshot.runtime;
-  const routerReady = stays || (RUNTIME_IDS.includes(draft.router) && step('router Runtime', await run('runtime', draft.router)));
+  const routerReady = stays || (RUNTIME_IDS.includes(draft.router) && step('Router Runtime', await run('runtime', draft.router)));
   if (routerReady) {
     const routerModel = typeof form.router_model === 'string' ? form.router_model : DEFAULT;
-    if (routerModel !== DEFAULT && !(stays && routerModel === snapshot.model)) step('router 模型', await run('model', routerModel));
+    if (routerModel !== DEFAULT && !(stays && routerModel === snapshot.model)) step('Router 模型', await run('model', routerModel));
     const routerEffort = typeof form.router_effort === 'string' ? form.router_effort : DEFAULT;
-    if (routerEffort !== DEFAULT && !(stays && routerEffort === snapshot.effort)) step('router 推理档位', await run('effort', routerEffort));
+    if (routerEffort !== DEFAULT && !(stays && routerEffort === snapshot.effort)) step('Router 推理档位', await run('effort', routerEffort));
   }
 
   // A following worker's form was drawn for the requested router runtime.
   const followsRouter = draft.worker === FOLLOW;
   if (settings && (followsRouter ? routerReady : isWorkerRuntime(draft.worker))) {
     const workerReady = draft.worker === (settings.configuredRuntime() ?? FOLLOW)
-      || step('worker Runtime', await runWorkers('runtime', draft.worker));
+      || step('Worker Runtime', await runWorkers('runtime', draft.worker));
     const runtime = followsRouter ? draft.router : draft.worker;
     if (workerReady && settings.preferred() === runtime && isWorkerRuntime(runtime)) {
       const own = settings.own(runtime);
       const model = typeof form.worker_model === 'string' ? form.worker_model : null;
-      if (model && model !== (own.model || DEFAULT)) step('worker 模型', await runWorkers('model', model));
+      if (model && model !== (own.model || DEFAULT)) step('Worker 模型', await runWorkers('model', model));
       const effort = typeof form.worker_effort === 'string' ? form.worker_effort : null;
-      if (effort && effort !== (own.effort || DEFAULT)) step('worker 推理档位', await runWorkers('effort', effort));
+      if (effort && effort !== (own.effort || DEFAULT)) step('Worker 推理档位', await runWorkers('effort', effort));
     }
   }
   return { stale: false, steps };
@@ -296,34 +296,36 @@ export async function applySettings({ interaction, snapshot, settings, run, runW
 // The card once answered: what each step did, and what is set now.
 export function settledCard({ stale = false, cancelled = false, steps = [], snapshot, settings = null }) {
   const failed = steps.filter((entry) => !entry.ok).length;
-  const [title, template] = cancelled ? ['已取消，没有修改', 'grey'] : stale ? ['设置已在别处修改，没有应用', 'orange']
-    : steps.length === 0 ? ['没有改动', 'grey'] : failed === steps.length ? ['未应用', 'orange']
-      : failed ? [`部分未应用（${failed} 项）`, 'orange'] : ['已应用', 'green'];
+  const [title, template] = cancelled ? ['已取消，没有改动', 'grey'] : stale ? ['设置刚在别处被改过，这次没应用', 'orange']
+    : steps.length === 0 ? ['没有改动', 'grey'] : failed === steps.length ? ['没有应用', 'orange']
+      : failed ? [`有 ${failed} 项没应用`, 'orange'] : ['已应用', 'green'];
   const elements = [];
   if (steps.length) {
     elements.push({ tag: 'markdown', content: '**结果**' },
       table([['label', '项目', '120px'], ['result', '结果']], steps.map((entry) => ({ label: entry.label, result: `${entry.ok ? '✓' : '✗'} ${entry.text}` }))));
   }
-  if (stale) elements.push(note('卡片发出后设置被其他命令改过：请重新发送 /runtime，在最新的设置上修改'));
-  elements.push({ tag: 'markdown', content: '**当前**' }, nowTable(snapshot, settings), note('/runtime 再次修改'));
+  if (stale) elements.push(note('这张卡片发出后设置又被改过，请重新发 /runtime，在最新的设置上改'));
+  elements.push({ tag: 'markdown', content: '**当前**' }, nowTable(snapshot, settings), note('再发 /runtime 可以接着改'));
   return { schema: '2.0', config: { update_multi: true }, header: { template, title: plain(title), subtitle: plain('Runtime 与模型') }, body: { elements } };
 }
 
-// /status as a card: what the agent is doing, what it runs on, its tasks.
+// /status as a card: the header says what the agent is doing, the chips what
+// is waiting, then what it runs on.
 export function statusCard({ headline, snapshot, settings = null, queued = 0, tasksLine = '', slots = null }) {
-  const working = /工作中|切换/.test(headline);
-  const facts = queued > 0 ? [['排队消息', String(queued)]] : [];
+  const state = headline.replace(/^状态：/, '');
+  const working = /工作中|切换/.test(state);
+  const chips = queued > 0 ? [['排队中的消息', String(queued)]] : [];
   if (settings) {
-    facts.push(['后台任务', tasksLine.replace(/^后台任务：/, '').replace(/（\/tasks 查看）$/, '') || '无'],
-      ...(slots ? [['worker 槽位', `${slots.used}/${slots.of}（跟进预留 ${slots.reserved}/${slots.reservedOf}）`]] : []));
+    chips.push(['后台任务', tasksLine.replace(/^后台任务：/, '').replace(/（\/tasks 查看）$/, '') || '无'],
+      ...(slots ? [['Worker 槽位', `${slots.used}/${slots.of}`]] : []));
   }
   return {
     schema: '2.0', config: { update_multi: true },
-    header: { template: /未连接/.test(headline) ? 'red' : working ? 'blue' : 'green', title: plain('状态'), subtitle: plain(headline.replace(/^状态：/, '')) },
+    header: { template: /未连接/.test(state) ? 'red' : working ? 'blue' : 'green', title: plain(state) },
     body: { elements: [
-      ...(facts.length ? [table([['key', '项目', '110px'], ['value', '内容']], facts.map(([key, val]) => ({ key, value: val })))] : []),
-      { tag: 'markdown', content: '**Runtime 与模型**' }, nowTable(snapshot, settings),
-      note(`私聊 /runtime 修改配置${settings ? ' · /tasks 查看任务' : ''}`),
+      ...facts(chips),
+      heading('运行配置'), nowTable(snapshot, settings),
+      note(`私聊发 /runtime 改配置${settings ? '，/tasks 看任务' : ''}`),
     ] },
   };
 }
@@ -332,7 +334,7 @@ export function statusCard({ headline, snapshot, settings = null, queued = 0, ta
 export function workerStatusLine(settings) {
   if (!settings) return '';
   const runtime = settings.preferred();
-  if (!isWorkerRuntime(runtime)) return `worker：${runtime ?? '—'}（worker 不能运行在这里，新任务会被拒绝）`;
+  if (!isWorkerRuntime(runtime)) return `Worker：${runtime ?? '—'}（Worker 跑不了这个 Runtime，新任务会被拒）`;
   const model = settings.modelFor(runtime);
-  return `worker：${runtime} · 模型 ${model.model || 'CLI 默认'} · 推理档位 ${model.effort || 'CLI 默认'}`;
+  return `Worker：${runtime} · 模型 ${model.model || 'CLI 默认'} · 推理档位 ${model.effort || 'CLI 默认'}`;
 }

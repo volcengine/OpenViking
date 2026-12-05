@@ -12,6 +12,7 @@ import {
   parseCommand,
 } from '../src/commands.mjs';
 import { RUNTIME_IDS } from '../src/runtime-catalog.mjs';
+import { facts } from '../src/command-cards.mjs';
 
 function fakeCodex(overrides = {}) {
   const calls = [];
@@ -204,10 +205,11 @@ describe('executeCommand', () => {
     ] });
     const model = await executeCommand(parseCommand('/model'), runtime);
     const tables = model.card.body.elements.filter(({ tag }) => tag === 'table');
-    assert.deepEqual(tables[1].rows, [{ model: 'model-a', details: 'Model A' }]);
-    assert.equal(tables[2].rows[0].model, 'invalid?model');
+    assert.deepEqual(tables[0].rows, [{ model: 'model-a', details: 'Model A' }]);
+    assert.equal(tables[1].rows[0].model, 'invalid?model');
     const effort = await executeCommand(parseCommand('/effort'), runtime);
-    assert.deepEqual(effort.card.body.elements[1].rows, [{ level: 'medium', status: '当前' }, { level: 'high', status: '可切换' }]);
+    assert.deepEqual(effort.card.body.elements[0].columns.map((column) => column.elements[0].content),
+      ["<font color='grey'>当前档位</font>\n**medium**", "<font color='grey'>可选</font>\n**medium / high**"]);
   });
 
   it('dispatches primary commands without reading or changing the runtime', async () => {
@@ -263,8 +265,8 @@ describe('executeCommand', () => {
     const outcome = await executeCommand({ name: 'help', arg: '' }, agent);
     assert.equal(outcome.ok, true);
     assert.match(outcome.text, /\/effort/);
-    assert.match(outcome.text, /当前模型的推理档位/);
-    assert.match(outcome.text, /推理档位：medium/);
+    assert.match(outcome.text, /\/effort \[档位\] — 查看或切换推理档位/);
+    assert.match(outcome.text, /当前：traex · gpt-5\.5 · medium/);
   });
 
   it('new rotates the session without resume', async () => {
@@ -274,9 +276,9 @@ describe('executeCommand', () => {
     assert.match(outcome.text, /th-new/);
     assert.deepEqual(outcome.card.header, { template: 'indigo', title: { tag: 'plain_text', content: '新会话' } });
     assert.deepEqual(outcome.card.body.elements, [
-      { tag: 'column_set', flex_mode: 'none', background_style: 'grey', columns: [
+      { tag: 'column_set', flex_mode: 'none', background_style: 'grey', horizontal_spacing: '8px', columns: [
         { tag: 'column', width: 'weighted', weight: 1, elements: [{ tag: 'markdown', content: "<font color='grey'>Runtime</font>\n**codex**" }] },
-        { tag: 'column', width: 'weighted', weight: 1, elements: [{ tag: 'markdown', content: "<font color='grey'>Model</font>\n**gpt-5.5**" }] },
+        { tag: 'column', width: 'weighted', weight: 1, elements: [{ tag: 'markdown', content: "<font color='grey'>模型</font>\n**gpt-5.5**" }] },
       ] },
       { tag: 'div', text: { tag: 'plain_text', content: '会话 ID：th-new', text_size: 'notation', text_color: 'grey' } },
     ]);
@@ -291,7 +293,7 @@ describe('executeCommand', () => {
     assert.equal(outcome.ok, true);
     const [facts, line] = outcome.card.body.elements;
     assert.deepEqual(facts.columns.map((column) => column.elements[0].content), ["<font color='grey'>Runtime</font>\n**codex**"]);
-    assert.equal(line.text.content, '待 Runtime 重连');
+    assert.equal(line.text.content, 'Runtime 重连后开始');
     assert.equal(outcome.card.body.elements.length, 2);
   });
 
@@ -325,8 +327,8 @@ describe('executeCommand', () => {
     });
     const outcome = await executeCommand({ name: 'status', arg: '' }, codex);
     assert.equal(outcome.ok, true);
-    assert.match(outcome.text, /模型工作中，已持续 2 分/);
-    assert.match(outcome.text, /排队消息：2/);
+    assert.match(outcome.text, /状态：工作中，已持续 2 分/);
+    assert.match(outcome.text, /排队中的消息：2/);
     assert.equal(codex.calls.length, 0);
   });
 
@@ -357,8 +359,8 @@ describe('executeCommand', () => {
     });
 
     const help = await executeCommand({ name: 'help', arg: '' }, pi);
-    assert.match(help.text, /模型：默认（ollama\/deepseek-v4\.1-flash:1017）/);
-    assert.doesNotMatch(help.text, /模型：pi/);
+    assert.match(help.text, /当前：pi · 默认（ollama\/deepseek-v4\.1-flash:1017）/);
+    assert.doesNotMatch(help.text, /当前：pi · pi/);
 
     const status = await executeCommand({ name: 'status', arg: '' }, pi);
     assert.match(status.text, /模型：默认（ollama\/deepseek-v4\.1-flash:1017）/);
@@ -371,7 +373,7 @@ describe('executeCommand', () => {
 
     // Without a session model to name, it is just 默认.
     const bare = fakeCodex({ runtime: 'pi', model: 'pi', listModels: async () => [] });
-    assert.match((await executeCommand({ name: 'help', arg: '' }, bare)).text, /模型：默认\n/);
+    assert.match((await executeCommand({ name: 'help', arg: '' }, bare)).text, /当前：pi · 默认 · /);
     assert.match((await executeCommand({ name: 'model', arg: '' }, bare)).text, /当前模型：默认\n/);
   });
 
@@ -393,11 +395,11 @@ describe('executeCommand', () => {
 
     const ambiguous = await executeCommand({ name: 'model', arg: 'gpt' }, codex);
     assert.equal(ambiguous.ok, false);
-    assert.match(ambiguous.text, /歧义/);
+    assert.match(ambiguous.text, /对得上好几个模型/);
 
     const unknown = await executeCommand({ name: 'model', arg: 'claude-x' }, codex);
     assert.equal(unknown.ok, false);
-    assert.match(unknown.text, /未找到模型/);
+    assert.match(unknown.text, /codex 没有这个模型：claude-x/);
     assert.equal(codex.calls.length, 2);
   });
 
@@ -448,7 +450,7 @@ describe('executeCommand', () => {
   it('lists runtimes without consulting the model backend', async () => {
     const agent = fakeCodex({ listModels() { assert.fail('runtime listing is local'); } });
     const result = await executeCommand({ name: 'runtime', arg: '' }, agent);
-    assert.match(result.text, /当前 Runtime：codex/);
+    assert.match(result.text, /^Runtime：codex\n/);
     assert.match(result.text, /claude/);
     assert.match(result.text, /ark/);
     assert.deepEqual(agent.calls, []);
@@ -459,7 +461,7 @@ describe('executeCommand', () => {
     const availability = Object.fromEntries(RUNTIME_IDS.map((id) => [id, { available: ['pi', 'durable', 'dsh'].includes(id) }]));
     const result = await executeCommand({ name: 'runtime', arg: '' }, agent, { availability });
 
-    assert.match(result.text, /^当前 Runtime：codex\n可选：pi、durable、dsh\n/);
+    assert.match(result.text, /^Runtime：codex\n可选：pi、durable、dsh\n/);
     assert.doesNotMatch(result.text, /traex|claude|ark|opencode/);
   });
 
@@ -469,7 +471,7 @@ describe('executeCommand', () => {
     assert.equal(switched.ok, true);
     assert.deepEqual(agent.calls, [['runtime', 'volc']]);
     const repeated = await executeCommand({ name: 'runtime', arg: 'volcengine' }, agent);
-    assert.match(repeated.text, /当前已是 Runtime：volc（会话保留）/);
+    assert.match(repeated.text, /已经在用 volc，会话不变/);
     assert.equal((await executeCommand({ name: 'runtime', arg: 'unknown' }, agent)).ok, false);
     assert.equal(agent.calls.length, 2);
   });
@@ -478,7 +480,7 @@ describe('executeCommand', () => {
     const agent = fakeCodex({ transition: async () => ({ ok: false, reason: 'stale-snapshot' }) });
     const result = await executeCommand({ name: 'model', arg: 'gpt-default' }, agent);
     assert.equal(result.ok, false);
-    assert.match(result.text, /重试/);
+    assert.match(result.text, /请再发一次 \/model/);
   });
 
   it('keeps provider-qualified Pi model ids inside Pi', async () => {
@@ -497,7 +499,7 @@ describe('executeCommand', () => {
     const { calls } = agent;
     const result = await executeCommand({ name: 'effort', arg: 'high' }, agent);
     assert.equal(result.ok, false);
-    assert.match(result.text, /远端 Agent/);
+    assert.match(result.text, /火山方舟上的 Agent 配置/);
     assert.equal(calls.some(([name]) => name === 'setEffort'), false);
   });
 
@@ -510,10 +512,10 @@ describe('executeCommand', () => {
     });
     const result = await executeCommand({ name: 'effort', arg: 'high' }, agent);
     assert.equal(result.ok, true);
-    assert.equal(result.text, '已切换推理档位：high（下一轮生效，上下文保留）');
+    assert.equal(result.text, '推理档位改成了 high，下一轮生效，上下文保留');
     assert.deepEqual(agent.calls, [['setEffort', 'high']]);
     const repeated = await executeCommand({ name: 'effort', arg: 'high' }, agent);
-    assert.equal(repeated.text, '当前已是推理档位：high（上下文保留）');
+    assert.equal(repeated.text, '推理档位已经是 high');
     assert.equal(agent.calls.length, 1);
   });
 
@@ -538,7 +540,7 @@ describe('executeCommand', () => {
   it('saves effort while disconnected without announcing a cleared session', async () => {
     const agent = fakeCodex({ state: { connected: false, activeTurn: 0, queued: 0 } });
     const result = await executeCommand({ name: 'effort', arg: 'high' }, agent);
-    assert.equal(result.text, '已切换推理档位：high（下一轮生效，上下文保留）');
+    assert.equal(result.text, '推理档位改成了 high，下一轮生效，上下文保留');
     assert.deepEqual(agent.calls, [['setEffort', 'high']]);
   });
 
@@ -546,7 +548,7 @@ describe('executeCommand', () => {
     const agent = fakeCodex({ transition: async () => ({ ok: false, reason: 'unsupported-effort' }) });
     const result = await executeCommand({ name: 'effort', arg: 'high' }, agent);
     assert.equal(result.ok, false);
-    assert.equal(result.text, '不支持的档位：high');
+    assert.equal(result.text, '这个模型不支持 high 档位');
   });
 
   it('effort validates against the current model and rejects unsupported levels', async () => {
@@ -560,7 +562,7 @@ describe('executeCommand', () => {
 
     const unsupported = await executeCommand({ name: 'effort', arg: 'minimal' }, codex);
     assert.equal(unsupported.ok, false);
-    assert.match(unsupported.text, /不支持的档位：minimal/);
+    assert.match(unsupported.text, /没有这个档位：minimal/);
     assert.match(unsupported.text, /none、low、medium、high、xhigh/);
     assert.equal(codex.calls.length, 0);
 
@@ -587,8 +589,8 @@ describe('executeCommand in a group', () => {
     const codex = fakeCodex({ model: 'gpt-5.5' });
     const help = await executeCommand(parseCommand('/help'), codex, { publicView: true });
     assert.equal(help.ok, true);
-    assert.match(help.text, /群里可用的只读命令/);
-    assert.match(help.text, /\/tasks — 查看这个群里的后台任务/);
+    assert.match(help.text, /群里能用的命令/);
+    assert.match(help.text, /\/tasks — 这个群的后台任务/);
     assert.match(help.text, /\/task <编号>/);
     assert.doesNotMatch(help.text, /\/workers/);
   });
@@ -603,5 +605,17 @@ describe('executeCommand in a group', () => {
     const unknown = await executeCommand(parseCommand('/foo'), codex, { publicView: true });
     assert.match(unknown.text, /^未知命令：\/foo\n\n群里只能用/);
     assert.deepEqual(codex.calls, []);
+  });
+});
+
+describe('facts', () => {
+  it('puts at most three chips in a row and shows a value as written', () => {
+    const rows = facts([['模型', 'opus[1m]'], ['邮箱', 'a@b.c'], ['名称', 'x_y*z'], ['档位', 'high']]);
+    assert.deepEqual(rows.map((row) => row.columns.length), [3, 1]);
+    assert.deepEqual(rows[0].columns.map((column) => column.elements[0].content), [
+      "<font color='grey'>模型</font>\n**opus&#91;1m&#93;**",
+      "<font color='grey'>邮箱</font>\n**a＠b.c**",
+      "<font color='grey'>名称</font>\n**x&#95;y&#42;z**",
+    ]);
   });
 });

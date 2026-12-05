@@ -52,14 +52,14 @@ describe('/tasks', () => {
   it('is for the owner in a direct chat, and says so on an instance without workers', (t) => {
     const { tasks } = setup(t);
     for (const event of [{ ...OWNER_DM, chatType: 'group' }, { ...OWNER_DM, senderId: 'ou_alice' }, { ...OWNER_DM, senderType: 'bot' }]) {
-      assert.match(executeTasksCommand({ name: 'tasks', arg: '' }, { event, connectors, tasks }).text, /^仅限已绑定的 owner 在与机器人的私聊中使用 \/tasks。$/);
+      assert.match(executeTasksCommand({ name: 'tasks', arg: '' }, { event, connectors, tasks }).text, /^\/tasks 只有 owner 能在私聊里用。$/);
     }
-    assert.match(executeTasksCommand({ name: 'tasks', arg: '' }, { event: OWNER_DM, connectors, tasks: null }).text, /没有启用 workers 调度/);
+    assert.match(executeTasksCommand({ name: 'tasks', arg: '' }, { event: OWNER_DM, connectors, tasks: null }).text, /^这个实例没开后台任务（agents\[\]\.scheduler 不是 "workers"）。$/);
   });
 
   it('lists live tasks with what each is doing, the last ones that ended, and the slots in use', async (t) => {
     const { tasks, turns, row, run } = setup(t);
-    assert.match(run('').text, /^还没有后台任务。/);
+    assert.equal(run('').text, '还没有后台任务');
     tasks.create({ rows: [row({ content: '排查令牌刷新失败' })], title: '排查飞书 Watch 令牌刷新失败', requester: '陈晓斌', runtime: 'pi' });
     tasks.create({ rows: [row()], title: '核实账号能否改名', requester: 'Bob', runtime: 'pi' });
     tasks.report('t2', { state: 'needs_user', question: '是哪个 account？' });
@@ -70,11 +70,11 @@ describe('/tasks', () => {
     await settle();
     tasks.settleReports({ taskIds: ['t3'] });
     const text = run('').text;
-    assert.match(text, /^后台任务：运行中 1 · 排队 0 · 等待回复 1 · 共 3 个 · worker 槽位 1\/3（跟进预留 0\/1）\n/);
+    assert.match(text, /^后台任务：运行中 1 · 排队 0 · 等待回复 1 · 共 3 个 · Worker 槽位 1\/3（跟进预留 0\/1）\n/);
     assert.match(text, /\n进行中\nt1 运行 不到 1 分钟（第 1 次运行）「排查飞书 Watch 令牌刷新失败」陈晓斌 · OpenViking 用户群 · 话题\n\n/);
     assert.match(text, /\n等待回复\nt2 等 Bob 回复 不到 1 分钟「核实账号能否改名」Bob · OpenViking 用户群 · 话题 · 结果待 router 转发\n/);
     assert.match(text, /\n最近结束\nt3 完成 · 不到 1 分钟前「解读 0\.5\.4 更新」Carol · OpenViking 用户群 · 话题 · 跟进 t1 · 结果已了结\n/);
-    assert.match(text, /\n用法：\/tasks 查看任务/);
+    assert.match(text, /\n\/tasks 看全部，\/tasks <编号> 看详情，\/tasks stop <编号> \[原因\] 停止$/);
     assert.equal(taskStatusLine(tasks), '后台任务：运行中 1 · 等待回复 1（/tasks 查看）');
     assert.equal(taskStatusLine(null), '');
   });
@@ -125,12 +125,12 @@ describe('/tasks', () => {
     turns[0].finish({ text: '' });
     await settle();
     const text = run('').text;
-    assert.match(text, /^后台任务：运行中 0 · 排队 0 · 等待回复 0 · 共 1 个 · worker 槽位 0\/3/);
+    assert.match(text, /^后台任务：运行中 0 · 排队 0 · 等待回复 0 · 共 1 个 · Worker 槽位 0\/3/);
     assert.doesNotMatch(text, /进行中|等待回复\n/);
     assert.match(text, /\n最近结束\nt1 受阻 · 不到 1 分钟前「推送 slugify 修复」Alice · OpenViking 用户群 · 话题 · 结果待 router 转发\n/);
     assert.equal(taskStatusLine(tasks), '', '/status counts no task at work');
     assert.match(run('t1').text, /\n状态：受阻 · 不到 1 分钟前\n/);
-    assert.match(run('stop t1').text, /^t1 已结束（受阻），无需停止。$/);
+    assert.match(run('stop t1').text, /^t1 已经结束了（受阻），不用停$/);
   });
 
   it('lists the questions nobody answered for days apart, in one line at the end', async (t) => {
@@ -147,7 +147,7 @@ describe('/tasks', () => {
     const text = run('').text;
     assert.match(text, /^后台任务：运行中 0 · 排队 0 · 等待回复 1 · 久未回复 1 · 共 2 个 · /);
     assert.match(text, /\n等待回复\nt2 等 Bob 回复 4 天「问 Bob」/);
-    assert.match(text, /\n久未回复（5 天以上无动静，router 的任务提示里不再出现；\/tasks stop <编号> 可关闭）\nt1 等 Alice 8 天\n\n用法：/);
+    assert.match(text, /\n久未回复（5 天以上无动静，router 的任务提示里不再出现；\/tasks stop <编号> 可关闭）\nt1 等 Alice 8 天\n\n\/tasks 看全部/);
     assert.equal(taskStatusLine(tasks), '后台任务：等待回复 1 · 久未回复 1（/tasks 查看）');
     assert.match(run('t1').text, /\n状态：等 Alice 回复 8 天（久未回复：router 的任务提示里不再出现/);
   });
@@ -169,8 +169,8 @@ describe('/tasks', () => {
     assert.match(text, /用户追加消息与额外上下文（3）：\n  （追加：[^\n]*）\n  .* 第 1 轮 · 追加 · 已读：只看上周的\n  .* 第 1 轮 · 已退回 · —：帮我订个会议室\n  .* 第 1 轮 · 背景 · 未读：我们这边也慢\n/);
     assert.match(text, /结果：\n  （每轮结束时[^\n]*）\n  .* 第 1 轮 · 完成 · 待 router 转发：慢在缺索引\n/);
     assert.match(text, /产出：https:\/\/github\.com\/x\/pull\/1\nworker 运行次数：1 · 目录：/);
-    assert.match(run('t9').text, /^没有任务 t9。/);
-    assert.match(run('nonsense').text, /^用法：/);
+    assert.match(run('t9').text, /^没有任务 t9\n\/tasks 看全部/);
+    assert.match(run('nonsense').text, /^\/tasks 看全部，\/tasks <编号> 看详情/);
   });
 
   it('shows the requests that reopened a task after it ended, each with its fate', async (t) => {
@@ -207,13 +207,13 @@ describe('/tasks', () => {
     tasks.route('t1', [row({ content: '顺便看下 Y' })], 'owner');
     const stopped = run('stop t1 跑太久了');
     assert.equal(stopped.ok, true);
-    assert.match(stopped.text, /^已停止 t1「长任务」。请求人不会自动收到通知/);
-    assert.equal(stopped.card.body.elements[0].rows[0].value, 't1');
+    assert.match(stopped.text, /^已停止 t1「长任务」。请求人不会收到通知/);
+    assert.deepEqual([stopped.card.header.title.content, stopped.card.header.subtitle.content], ['已停止 t1', '长任务']);
     assert.equal(tasks.get('t1').status, 'stopped');
     assert.equal(turns[0].task.id, 't1');
     assert.match(tasks.inbox.entries.at(-1).item.text, /^\[task handback\] task=t1 [\s\S]*顺便看下 Y$/);
-    assert.match(run('stop t1').text, /^t1 已结束（已停止），无需停止。$/);
-    assert.match(run('stop t7').text, /^没有任务 t7。$/);
+    assert.match(run('stop t1').text, /^t1 已经结束了（已停止），不用停$/);
+    assert.match(run('stop t7').text, /^没有任务 t7$/);
   });
 
   it('ends both cards with a refresh button that runs the /tasks that drew them, and when they were drawn', async (t) => {
@@ -253,7 +253,7 @@ describe('/tasks', () => {
 
   it('dispatches task queries and adds the tasks at work to /status', async () => {
     assert.deepEqual(parseCommand('/tasks t3'), { name: 'tasks', arg: 't3' });
-    assert.match(helpText({}), /\/tasks \[编号 \| stop 编号\] — 查看或停止后台任务/);
+    assert.match(helpText({}), /\/tasks — 后台任务一览\n\/tasks <编号> — 某个任务的详情\n\/tasks stop <编号> — 停止任务/);
     const runtime = { snapshot: async () => ({ runtime: 'pi', model: 'm', work: { working: false, connected: true } }) };
     assert.deepEqual(await executeCommand({ name: 'tasks', arg: '' }, runtime, { tasks: () => ({ ok: true, text: 'listed' }) }), { ok: true, text: 'listed' });
     assert.match((await executeCommand({ name: 'tasks', arg: '' }, runtime)).text, /当前环境不支持 \/tasks。/);
@@ -283,7 +283,7 @@ describe('/tasks in a group', () => {
     assert.doesNotMatch(listed.text, /别的群的任务|私聊的任务/);
     assert.match(listed.text, /共 1 个/);
     assert.equal(listed.card.schema, '2.0');
-    assert.match(listed.card.header.subtitle.content, /worker 槽位/);
+    assert.match(listed.card.header.subtitle.content, /Worker 槽位/);
     assert.ok(listed.card.body.elements.some((element) => element.tag === 'table'));
     assert.doesNotMatch(JSON.stringify(listed.card), /callback|select_static|别的群的任务|私聊的任务/);
     // The owner still sees every chat's tasks.
@@ -311,12 +311,12 @@ describe('/tasks in a group', () => {
     for (const arg of ['t1', 'stop t1', 'stop t1 不需要了']) {
       const refused = await ask(tasks, GROUP, arg);
       assert.equal(refused.ok, false, arg);
-      assert.match(refused.text, /停止任务请在私聊里用/);
+      assert.match(refused.text, /停任务请私聊我/);
     }
     assert.equal(tasks.isLive(tasks.get('t1')), true);
   });
 
   it('says so when the instance has no worker scheduler', async (t) => {
-    assert.match((await ask(null, GROUP)).text, /^这个实例没有启用后台任务。$/);
+    assert.match((await ask(null, GROUP)).text, /^这个实例没开后台任务$/);
   });
 });

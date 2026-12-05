@@ -8,41 +8,41 @@ import { commandSummary } from './command-cards.mjs';
 const IM_NAMES = { lark: '飞书', weixin: '微信', telegram: 'Telegram', slack: 'Slack', qq: 'QQ', onebot: 'QQ' };
 const label = (id) => (IM_NAMES[id] ? `${IM_NAMES[id]}（${id}）` : (id || '未设置'));
 const PRIMARY_NOTES = {
-  weixin: '\n微信主动通知依赖会话上下文；长时间未互动后，可能需要再给机器人发一条消息才能恢复接收。',
-  qq: '\nQQ 主动通知需要机器人已开通主动消息权限且有剩余配额；配额用尽时通知会发送失败，不会自动重试。',
+  weixin: '\n微信的主动通知要靠最近的对话。很久没聊的话，先给我发一条消息才能继续收到。',
+  qq: '\nQQ 的主动通知要机器人开通主动消息权限，并且还有配额。配额用完后通知会发不出去，也不会重试。',
 };
-const USAGE = '/primary — 将当前 IM 设为主 IM\n/primary status — 查看当前主 IM';
+const USAGE = '/primary — 把这个 IM 设为主 IM\n/primary status — 查看主 IM';
 
 // A Core setting, independent of the model/session. The owner is verified on
 // the incoming Connector, so they can switch away from an unavailable primary.
 export function executePrimaryCommand(command, { event, config, connectors }) {
   if (event?.chatType !== 'p2p' || event.senderType !== 'user' || !connectors.isOwner(event)) {
-    return { ok: false, text: '仅限已绑定的 owner 在与机器人的私聊中使用 /primary。' };
+    return { ok: false, text: '/primary 只有 owner 能在私聊里用。' };
   }
   const target = event.connectorInstance;
   const arg = command.arg.trim().toLowerCase();
   if (arg === 'status') {
-    return { ok: true, text: `当前主 IM：${label(config.channel)}\n当前聊天所在 IM：${label(target)}\n主 IM 用于主动通知和新的邮件审批。\n${USAGE}`,
-      card: commandSummary('主 IM', [['当前主 IM', label(config.channel)], ['本次会话', label(target)]], {
-        footer: '主动通知与新邮件审批会发到主 IM。在目标平台私聊发送 /primary 可切换。',
+    return { ok: true, text: `主 IM：${label(config.channel)}\n这个聊天在：${label(target)}\n主动通知和新的邮件审批都发到主 IM。\n${USAGE}`,
+      card: commandSummary(`主 IM：${IM_NAMES[config.channel] ?? label(config.channel)}`, [['主 IM', label(config.channel)], ['这个聊天', label(target)]], {
+        footer: '主动通知和新的邮件审批都发到主 IM。想换，就在那个 IM 里私聊我发 /primary。',
       }) };
   }
-  if (arg) return { ok: false, text: `用法：\n${USAGE}\n请在要设为主 IM 的平台私聊机器人。` };
+  if (arg) return { ok: false, text: `${USAGE}\n要设哪个 IM，就在那个 IM 里私聊我。` };
 
   const manifest = new Map(connectors.manifests()).get(target);
   if (!config.connectors.includes(target)
     || !manifest?.actions?.['message.send']?.content?.includes('markdown')) {
-    return { ok: false, text: '当前渠道不支持作为主 IM；需要已接入且支持主动发送文本的 IM。' };
+    return { ok: false, text: '这个渠道当不了主 IM：主 IM 要已接入、并且能主动发消息。' };
   }
   if (!connectors.available(target)) {
-    return { ok: false, text: '当前 IM 连接暂不可用，主 IM 未变更，请恢复连接后重试。' };
+    return { ok: false, text: '这个 IM 现在没连上，主 IM 没改。连上后再发一次。' };
   }
   const owner = connectors.owner(target);
   if (!owner?.target || ![owner.target.chat_id, owner.target.user_id].some((id) => typeof id === 'string' && id)) {
-    return { ok: false, text: '当前 IM 缺少 owner 的私聊地址，主 IM 未变更，请先完成账号绑定。' };
+    return { ok: false, text: '这个 IM 里还没绑定 owner 的私聊，主 IM 没改。先完成账号绑定。' };
   }
   if (!config.manifestPath || !config.instanceId) {
-    return { ok: false, text: '无法定位当前实例的配置文件，主 IM 未变更。' };
+    return { ok: false, text: '找不到这个实例的配置文件，主 IM 没改。' };
   }
 
   const previous = config.channel;
@@ -60,12 +60,13 @@ export function executePrimaryCommand(command, { event, config, connectors }) {
   // Persist first: any failure above leaves the running route unchanged.
   config.channel = target;
   const text = previous === target
-    ? `当前主 IM 已是${label(target)}。`
-    : `主 IM 已从${label(previous)}切换为${label(target)}，已保存并立即生效，无需重启。\n后续主动通知和新的邮件审批将发到这里；已有待审批消息仍在原 IM 处理。`;
+    ? `主 IM 已经是${label(target)}。`
+    : `主 IM 从${label(previous)}换成了${label(target)}，马上生效，不用重启。\n之后的主动通知和新的邮件审批都发到这里，已有的待审批还在原 IM 处理。`;
   return { ok: true, text: text + (PRIMARY_NOTES[target] ?? ''),
-    card: commandSummary('主 IM', [['结果', previous === target ? '已在使用' : '已切换，立即生效'],
-      ...(previous === target ? [] : [['原主 IM', label(previous)]]), ['当前主 IM', label(target)]], {
-      template: previous === target ? 'blue' : 'green',
-      detail: PRIMARY_NOTES[target]?.trim(), footer: previous === target ? undefined : '已有待审批消息仍在原 IM 处理。',
-    }) };
+    card: commandSummary(previous === target ? `主 IM 已经是${IM_NAMES[target] ?? target}` : `主 IM 换成了${IM_NAMES[target] ?? target}`,
+      [...(previous === target ? [] : [['原来', label(previous)]]), ['现在', label(target)]], {
+        subtitle: previous === target ? undefined : '马上生效，不用重启',
+        template: previous === target ? 'blue' : 'green',
+        detail: PRIMARY_NOTES[target]?.trim(), footer: previous === target ? undefined : '之后的主动通知和新的邮件审批都发到这里，已有的待审批还在原 IM 处理。',
+      }) };
 }

@@ -52,7 +52,7 @@ describe('the /model command', () => {
     // and `requested` stayed empty.
     assert.deepEqual(requested.map((request) => request.selector), ['deepseek-chat@v2'], reply.text);
     assert.equal(reply.ok, true, reply.text);
-    assert.match(reply.text, /已切到 deepseek\/deepseek-chat@v2/);
+    assert.match(reply.text, /已切换到 deepseek\/deepseek-chat@v2/);
 
     // And the daemon really asks DSH for it at the next boundary.
     context.agent.deliver('after the switch', 7);
@@ -83,7 +83,7 @@ describe('the /model command', () => {
     // legal id for a real dsh and must reach the transition.
     const reply = await executeCommand({ name: 'model', arg: 'group/smart\u0001split' }, runtime);
     assert.equal(reply.ok, false);
-    assert.match(reply.text, /无效的模型名/);
+    assert.match(reply.text, /模型名不对/);
     assert.deepEqual(requested, [], 'a rejected id must not reach the transition');
   });
 });
@@ -107,15 +107,15 @@ describe('an id the catalogue reports but the grammar refuses', () => {
     const reply = await executeCommand({ name: 'model', arg: 'group/a b' }, runtime);
     assert.equal(reply.ok, false);
     assert.match(reply.text, /目录里/, 'says the id exists in the catalogue');
-    assert.match(reply.text, /不会被改动/, 'promises the configuration is untouched');
-    assert.doesNotMatch(reply.text, /无效的模型名/, 'not reported as a typo');
+    assert.match(reply.text, /设置没有改动/, 'promises the configuration is untouched');
+    assert.doesNotMatch(reply.text, /模型名不对/, 'not reported as a typo');
   });
 
   it('still calls an id the catalogue does not list invalid', async () => {
     const runtime = runtimeWith([{ id: 'group/a b', resolvedModel: 'a b' }]);
     const reply = await executeCommand({ name: 'model', arg: 'typo here' }, runtime);
     assert.equal(reply.ok, false);
-    assert.match(reply.text, /无效的模型名/);
+    assert.match(reply.text, /模型名不对/);
   });
 
   it('accepts a catalogue id that only needed "+"', async () => {

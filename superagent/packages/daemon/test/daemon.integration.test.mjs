@@ -302,17 +302,17 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     const env = await startMockEnv();
     try {
       env.receive(textMessage({ messageId: 'om-cmd', text: '/h' }));
-      await env.waitForReply(/命令帮助/);
+      await env.waitForReply(/会话 ID：thread-mock/);
 
       const args = env.replies().at(-1);
       const reply = args.join(' ');
       const card = JSON.parse(args[args.indexOf('--content') + 1]);
       assert.match(reply, /om-cmd/);          // quote-replies the command message
       assert.equal(card.schema, '2.0');
-      assert.equal(card.header.title.content, '命令帮助');
+      assert.equal(card.header.title.content, '命令');
       const rows = card.body.elements.filter(({ tag }) => tag === 'table').flatMap((element) => element.rows);
       assert.ok(rows.some(({ command }) => command === '/worker'));
-      assert.ok(rows.some(({ label, value }) => label === '当前会话' && value === 'thread-mock'));
+      assert.match(card.body.elements.at(-1).text.content, /\n会话 ID：thread-mock$/);
       assert.equal(env.codexInput().length, 0); // codex never woke up
       assert.equal(env.daemon.store.stats().inbound.RULE_IGNORED, 1);
       // The daemon's own reply goes through the same outbox as agent deliveries.
@@ -675,7 +675,7 @@ describe('/model immediate switch', () => {
     await daemon.handleSlashCommand({ name: 'model', arg: 'gpt-x' }, event, { seq: 1 });
     assert.deepEqual(order, ['setModel:gpt-x']);
     assert.equal(replies.length, 1);
-    assert.match(replies[0].text, /已切到 gpt-x（下一轮生效，上下文保留）/);
+    assert.match(replies[0].text, /已切换到 gpt-x，下一轮生效，上下文保留/);
   });
 });
 

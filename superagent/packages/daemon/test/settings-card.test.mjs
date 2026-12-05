@@ -211,7 +211,7 @@ describe('runtime settings card', () => {
       },
       runWorkers: () => assert.fail('the form has no worker selection'),
     });
-    assert.deepEqual(applied.steps.map(({ label }) => label), ['router Runtime']);
+    assert.deepEqual(applied.steps.map(({ label }) => label), ['Router Runtime']);
   });
 
   it('leaves router and following worker settings alone when the router runtime fails to start', async () => {
@@ -231,8 +231,8 @@ describe('runtime settings card', () => {
       runWorkers: () => assert.fail('the following worker has not reached the requested runtime'),
     });
 
-    assert.deepEqual(result, { stale: false, steps: [{ label: 'router Runtime', ok: false, text: 'spawn codex ENOENT' }] });
-    assert.equal(settledCard({ ...result, snapshot, settings }).header.title.content, '未应用');
+    assert.deepEqual(result, { stale: false, steps: [{ label: 'Router Runtime', ok: false, text: 'spawn codex ENOENT' }] });
+    assert.equal(settledCard({ ...result, snapshot, settings }).header.title.content, '没有应用');
   });
 
   it('keeps applying to a separately selected worker runtime after a router switch fails', async () => {
@@ -329,7 +329,7 @@ describe('runtime settings card', () => {
     // The one thing the form can send for the router's model is a real id.
     const applied = await applySettings({ interaction: { value, form: { router_model: 'ollama/deepseek-v4.1-flash:1017' } },
       snapshot, settings, run, runWorkers });
-    assert.deepEqual(applied.steps.map((step) => [step.label, step.ok]), [['router 模型', true]]);
+    assert.deepEqual(applied.steps.map((step) => [step.label, step.ok]), [['Router 模型', true]]);
     assert.deepEqual(ran, [['router', 'model', 'ollama/deepseek-v4.1-flash:1017']]);
   });
 });
