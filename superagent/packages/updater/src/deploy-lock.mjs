@@ -22,7 +22,7 @@ export function deployLockPath(baseDir) {
   return path.join(baseDir, 'deploy.lock');
 }
 
-function pidIsAlive(pid) {
+export function pidIsAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);

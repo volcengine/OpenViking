@@ -269,6 +269,47 @@ test('without --release the CLI downloads the named version (or the latest) befo
   fs.rmdirSync(f.lock);
 });
 
+test('taking the lock clears staging directories killed runs left, never a live run\'s or its own', posixOnly, async (t) => {
+  const f = await fixture(t);
+  const releases = path.join(f.base, 'releases');
+  // No process has this pid; the test runner's parent is certainly alive.
+  const dead = 4_000_000;
+  const stale = path.join(releases, `.pending-${dead}-abc123`);
+  const staleArchive = path.join(releases, `.download-${dead}-1700000000000.tar.gz`);
+  const live = path.join(releases, `.pending-${process.ppid}-def456`);
+  const unownedOld = path.join(releases, '.pending-oldname');
+  const unownedNew = path.join(releases, '.pending-newname');
+  for (const directory of [stale, live, unownedOld, unownedNew]) fs.mkdirSync(path.join(directory, 'release'), { recursive: true });
+  fs.writeFileSync(staleArchive, '');
+  const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000);
+  fs.utimesSync(unownedOld, twoDaysAgo, twoDaysAgo);
+
+  const build = builtRelease(path.join(f.home, 'build'));
+  let ownStagingAtSwap = null;
+  const base = f.options.execFileImpl;
+  const execFileImpl = async (bin, args) => {
+    // By the swap the cleanup has run and this run's copy has been installed.
+    if (args[0] === 'start') ownStagingAtSwap = fs.existsSync(path.join(releases, '0.6.0-test', 'ecosystem.config.cjs'));
+    return base(bin, args);
+  };
+  assert.equal(await upgradeCommand(['alpha', '--release', build], { ...f.options, execFileImpl }), 0);
+  assert.equal(ownStagingAtSwap, true, 'the cleanup did not remove what this run staged');
+  assert.equal(fs.existsSync(stale), false);
+  assert.equal(fs.existsSync(staleArchive), false);
+  assert.equal(fs.existsSync(unownedOld), false);
+  assert.equal(fs.existsSync(live), true, 'another run may still be filling it');
+  assert.equal(fs.existsSync(unownedNew), true);
+  assert.deepEqual(fs.readdirSync(releases).sort(),
+    ['.pending-newname', `.pending-${process.ppid}-def456`, '0.5.0', '0.6.0-test'].sort());
+
+  // Not without the lock: a run that cannot take it removes nothing.
+  fs.mkdirSync(stale);
+  fs.mkdirSync(f.lock);
+  await assert.rejects(upgradeCommand(['alpha', '--release', build], f.options), /another ov-superagent deploy or upgrade is running/);
+  assert.equal(fs.existsSync(stale), true);
+  fs.rmdirSync(f.lock);
+});
+
 test('a release from before updater jobs is refused before the updater is touched', posixOnly, async (t) => {
   const f = await fixture(t);
   const old = builtRelease(path.join(f.home, 'old-build'), '0.4.0', { jobs: false });

@@ -11,7 +11,9 @@ import { updaterMode } from '../../updater/src/artifacts.mjs';
 import { acquireDeployLock } from '../../updater/src/deploy-lock.mjs';
 import { newRequestId } from '../../updater/src/jobs.mjs';
 import { isInside, pm2Processes, pm2StopTimeout } from '../../updater/src/pm2.mjs';
-import { UPDATER_JOBS_MARKER, stageRelease, supportsUpdaterJobs, validateReleaseDir } from '../../updater/src/publisher.mjs';
+import {
+  UPDATER_JOBS_MARKER, removeStaleStaging, stageRelease, stagingPrefix, supportsUpdaterJobs, validateReleaseDir,
+} from '../../updater/src/publisher.mjs';
 import {
   assertUpgradeTarget, defaultReleaseLink, defaultUpdaterEndpoint, readUpdaterToken, upgradeTargetNames,
 } from '../../updater/src/targets.mjs';
@@ -75,7 +77,7 @@ export async function stageLocalRelease(directory, baseDir, { now = () => new Da
   if (isInside(root, source) || isInside(source, root) || source === root) {
     throw new Error(`--release must be a release directory, not part of ${root}`);
   }
-  const pending = await mkdtemp(path.join(root, '.pending-'));
+  const pending = await mkdtemp(stagingPrefix(root));
   const copy = path.join(pending, 'release');
   const discard = () => rm(pending, { recursive: true, force: true });
   try {
@@ -244,6 +246,8 @@ export async function upgradeCommand(args, {
       }
       const unlock = await acquireDeployLock(baseDir);
       try {
+        // What killed runs left behind; a run still readying its release is not touched.
+        await removeStaleStaging(path.join(baseDir, 'releases')).catch(() => {});
         const release = await staged.install();
         swap = { release, ...await upgradeUpdater({ release, socketPath, pm2Bin, pm2Env, execFileImpl, readyOptions }) };
         if (swap.replaced) stdout.write(t(`升级服务已切换到 ${release}\n`, `The updater now runs from ${release}\n`));

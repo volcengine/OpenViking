@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { directoryLinkType } from '../../daemon/src/platform/index.mjs';
+import { pidIsAlive } from './deploy-lock.mjs';
 import {
   assertSha256, assertVersion, download, downloadBase, fetchText, hostPlatform, releaseUrls,
 } from './artifacts.mjs';
@@ -185,6 +186,44 @@ export async function supportsUpdaterJobs(release) {
   return Boolean((await stat(path.join(release, UPDATER_JOBS_MARKER)).catch(() => null))?.isFile());
 }
 
+// A release is readied in releases/.pending-<pid>-<random> (and downloaded to
+// releases/.download-<pid>-<time>.tar.gz) before it is moved into place. The
+// pid is in the name because readying happens outside the deploy lock: it is
+// how a later run tells a directory someone is still filling from one a killed
+// run left behind.
+export function stagingPrefix(releasesRoot, pid = process.pid) {
+  return path.join(releasesRoot, `.pending-${pid}-`);
+}
+
+const STAGING_ENTRY = /^\.(?:pending|download)-(\d+)-/;
+// A staging directory from before the pid was in its name.
+const UNOWNED_STAGING_ENTRY = /^\.pending-(?!\d+-)/;
+const UNOWNED_STAGING_MAX_AGE_MS = 86_400_000;
+
+// Removes what killed runs left under releases/. Call it with the deploy lock
+// held. This run's own entries and those of a process that is still alive are
+// kept; one without a pid in its name goes once it is a day old.
+export async function removeStaleStaging(releasesRoot, {
+  pid = process.pid,
+  isAlive = pidIsAlive,
+  now = Date.now(),
+} = {}) {
+  const removed = [];
+  for (const name of await readdir(releasesRoot).catch(() => [])) {
+    const owner = STAGING_ENTRY.exec(name);
+    let stale = false;
+    if (owner) stale = Number(owner[1]) !== pid && !isAlive(Number(owner[1]));
+    else if (UNOWNED_STAGING_ENTRY.test(name)) {
+      const info = await stat(path.join(releasesRoot, name)).catch(() => null);
+      stale = Boolean(info) && now - info.mtimeMs > UNOWNED_STAGING_MAX_AGE_MS;
+    }
+    if (!stale) continue;
+    await rm(path.join(releasesRoot, name), { recursive: true, force: true });
+    removed.push(name);
+  }
+  return removed;
+}
+
 // Downloads, verifies, unpacks and smoke-tests a published release (`version`,
 // or the host's `latest`) in a temporary directory under releases/, touching
 // neither releases/<version> nor `current`. Nothing here needs the deploy
@@ -235,7 +274,7 @@ export async function stageRelease({
   if (manifest?.version !== version || !file?.sha256) throw new Error(`release ${version} has no build for ${platformId}`);
 
   const archive = path.join(releasesRoot, `.download-${process.pid}-${Date.now()}.tar.gz`);
-  const pending = await mkdtemp(path.join(releasesRoot, '.pending-'));
+  const pending = await mkdtemp(stagingPrefix(releasesRoot));
   let unpacked;
   try {
     await download(urls.artifact, archive, { fetchImpl });
