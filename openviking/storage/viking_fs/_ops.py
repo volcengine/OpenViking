@@ -1011,6 +1011,13 @@ class _OpsMixin:
                                 entry.source_uri: {0, 1} if entry.is_dir else {2}
                                 for entry in manifest
                             },
+                            "manifest": manifest,
+                            "source_items": tuple(
+                                "viking:/" + uri for uri in validation.get("source_items", ())
+                            ),
+                            "target_items": tuple(
+                                "viking:/" + uri for uri in validation.get("target_items", ())
+                            ),
                         }
                         if is_dir
                         else {}
@@ -1019,12 +1026,22 @@ class _OpsMixin:
 
             vector_result = None
             if item_move is not None:
+                item_targets = prepared_vectors.item_targets if prepared_vectors is not None else {}
+                if item_targets:
+                    await maintain_local_items(
+                        vector_store,
+                        {"op": "validate_move", **move_paths, "item_targets": item_targets},
+                        ctx,
+                    )
 
                 async def commit_item_move(
                     delete_ids: list[str], target_records: list[dict]
                 ) -> None:
                     await item_move.catalog(
-                        "move_subtree", delete_ids=delete_ids, target_records=target_records
+                        "move_subtree",
+                        delete_ids=delete_ids,
+                        target_records=target_records,
+                        **({"item_targets": item_targets} if item_targets else {}),
                     )
 
                 try:

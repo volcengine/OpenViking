@@ -469,22 +469,47 @@ std::string ItemCatalog::execute(const std::string& request_json,
     Changes changes;
     std::unordered_set<std::string> moved_roots;
     const bool target_indexed = !within(target, "/system");
+    const auto mapping = request.FindMember("item_targets");
+    if (mapping != request.MemberEnd() && !mapping->value.IsObject()) {
+      throw std::invalid_argument("Item move targets must be a mapping");
+    }
+    JsonValue source_items(rapidjson::kArrayType);
     visit_source([&](const auto& entry, const auto& base) {
       const auto relative = entry.first.substr(base.size());
-      const auto moved = target + relative;
+      auto moved = target + relative;
+      if (mapping != request.MemberEnd() && mapping->value.HasMember(entry.first.c_str())) {
+        moved = canonical_uri(required_string(mapping->value, entry.first.c_str()));
+        if (std::none_of(targets.begin(), targets.end(), [&](const auto& to) {
+              return within(moved, to);
+            })) {
+          throw std::invalid_argument("Item move target is outside the destination subtree");
+        }
+      }
       if (target_indexed &&
-          ((sources.size() > 1 && !moved_roots.insert(moved).second) ||
+          (((sources.size() > 1 || mapping != request.MemberEnd()) &&
+            !moved_roots.insert(moved).second) || account.roots.count(moved) ||
            std::any_of(targets.begin(), targets.end(), [&](const auto& to) {
              return account.roots.count(to + relative) != 0;
            }))) {
         throw std::invalid_argument("Item move target already has a declaration");
       }
-      if (op == "validate_move") return;
+      if (op == "validate_move") {
+        source_items.PushBack(text(entry.first, alloc), alloc);
+        return;
+      }
       changes.emplace(entry.first, std::nullopt);
       if (target_indexed) changes.emplace(moved, entry.second);
     });
     if (op == "validate_move") {
       result.AddMember("has_items", touches_item, alloc);
+      result.AddMember("source_items", std::move(source_items), alloc);
+      JsonValue target_items(rapidjson::kArrayType);
+      for (const auto& to : targets) {
+        visit_subtree(account.roots, to, [&](const auto& entry) {
+          target_items.PushBack(text(entry.first, alloc), alloc);
+        });
+      }
+      result.AddMember("target_items", std::move(target_items), alloc);
       return json_stringify(result);
     }
     if (!touches_item && !vector_ops.empty()) {

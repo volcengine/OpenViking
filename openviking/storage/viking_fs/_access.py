@@ -925,29 +925,35 @@ class _AccessMixin:
         logical_uri, _ = await self._indexed_uri_scope(uri, ctx)
         return logical_uri
 
-    async def _indexed_uri_scope(
-        self, uri: str, ctx: Optional[RequestContext] = None
-    ) -> tuple[str, tuple[str, ...]]:
-        """Return the preferred URI and other stored spellings of the same physical path."""
+    def _shortened_uri_prefix(self, uri: str) -> str | None:
+        """Return the shared index prefix of the first shortened path component."""
         limit = self._MAX_FILENAME_BYTES
         if len(uri.encode("utf-8")) < limit - 3 or is_system_uri(uri):
-            return uri, ()
+            return None
         parts = self._safe_uri_parts(uri)
         for index, part in enumerate(parts):
             size = len(part.encode("utf-8"))
             if size > limit or (size >= limit - 3 and re.search(r"_[0-9a-f]{8}$", part)):
-                start = index
-                break
-        else:
+                retained = self._shorten_component(part, limit)[:-9]
+                return "viking://" + "/".join([*parts[:index], retained])
+        return None
+
+    async def _indexed_uri_scope(
+        self, uri: str, ctx: Optional[RequestContext] = None
+    ) -> tuple[str, tuple[str, ...]]:
+        """Return the preferred URI and other stored spellings of the same physical path."""
+        prefix = self._shortened_uri_prefix(uri)
+        if prefix is None:
             return uri, ()
+        parts = self._safe_uri_parts(uri)
         store = self._get_vector_store()  # type: ignore[attr-defined]
         candidates = getattr(store, "iter_local_uri_prefix", None)
         if candidates is None:
             return uri, ()
 
+        limit = self._MAX_FILENAME_BYTES
         physical = [self._shorten_component(part, limit) for part in parts]
-        # Every stored spelling shares the retained prefix of the first shortened name.
-        prefix = "viking://" + "/".join([*parts[:start], physical[start][:-9]])
+        start = prefix.removeprefix("viking://").count("/")
         spellings: dict[str, bool] = {}
         expanded_names: dict[int, str] = {}
         best_parent: list[str] = []

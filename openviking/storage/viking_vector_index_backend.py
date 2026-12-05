@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from functools import wraps
 from typing import (
+    TYPE_CHECKING,
     Any,
     AsyncIterator,
     Awaitable,
@@ -74,6 +75,9 @@ from openviking_cli.exceptions import (
 )
 from openviking_cli.utils import get_logger
 from openviking_cli.utils.config.vectordb_config import DEFAULT_INDEX_NAME, VectorDBBackendConfig
+
+if TYPE_CHECKING:
+    from openviking.storage.viking_fs._base import _TransferEntry
 
 logger = get_logger(__name__)
 
@@ -176,6 +180,7 @@ class _PreparedVectorTransfer:
     affected_target_ids: tuple[str, ...] = ()
     target_acl_fields: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     writes: tuple[_VectorTransferRow, ...] = ()
+    item_targets: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -3425,6 +3430,54 @@ class VikingVectorIndexBackend:
             )
 
     @staticmethod
+    def _local_move_destinations(
+        manifest: tuple[_TransferEntry, ...],
+        source_records: list[Dict[str, Any]],
+        source_items: tuple[str, ...],
+        target_items: tuple[str, ...],
+        physical_uri: Callable[[str], str],
+    ) -> tuple[dict[str, str], dict[str, str]]:
+        """Assign one destination URI per physical entry, from parents to children."""
+        entries = {physical_uri(entry.source_uri): entry for entry in manifest}
+        target_paths = {physical_uri(entry.target_uri) for entry in manifest}
+        names: dict[str, str] = {}
+        for uri in (*source_items, *(row["uri"] for row in source_records)):
+            physical = physical_uri(uri)
+            while physical in entries:
+                uri, _, name = uri.rpartition("/")
+                if len(name.encode("utf-8")) > len(names.get(physical, "").encode("utf-8")):
+                    names[physical] = name
+                physical = physical.rpartition("/")[0]
+
+        # Keep the actual URI of an existing target Item and its ancestry.
+        target_roots = {physical_uri(uri) for uri in target_items}
+        anchors: dict[str, str] = {}
+        for uri in target_items:
+            physical = physical_uri(uri)
+            while physical in target_paths:
+                if anchors.setdefault(physical, uri) != uri:
+                    raise ConflictError("Conflicting spellings for destination Item", resource=uri)
+                physical = physical.rpartition("/")[0]
+                uri = uri.rpartition("/")[0]
+
+        destinations: dict[str, str] = {}
+        for physical, entry in entries.items():
+            parent, _, listed_name = physical.rpartition("/")
+            destination = entry.target_uri.rstrip("/")
+            if parent in destinations:
+                destination = f"{destinations[parent]}/{names.get(physical, listed_name)}"
+            destinations[physical] = anchors.get(physical_uri(entry.target_uri), destination)
+
+        declarations: dict[str, str] = {}
+        for uri in source_items:
+            destination = destinations.get(physical_uri(uri))
+            if destination is not None:
+                if physical_uri(destination) in target_roots:
+                    raise InvalidArgumentError("Item move target already has a declaration")
+                declarations[uri.removeprefix("viking:/")] = destination
+        return destinations, declarations
+
+    @staticmethod
     async def _deduplicate_local_move_vectors(
         writes: list[_VectorTransferRow],
         physical_uri: Callable[[str], str],
@@ -3455,8 +3508,6 @@ class VikingVectorIndexBackend:
             if len({row["uri"] for row, _, _ in entries}) < 2:
                 selected.extend(entries)
                 continue
-            # Keep the logical name independently of which spelling has the latest payload.
-            _, _, destination = max(entries, key=lambda entry: len(entry[2].encode("utf-8")))
             candidates = entries
             if level == "2" and len({row.get("md5") or "" for row, _, _ in entries}) > 1:
                 digest = await current_content_md5(path)
@@ -3464,7 +3515,8 @@ class VikingVectorIndexBackend:
                     entry for entry in entries if entry[0].get("md5") == digest
                 ] or entries
             versions = [(updated_at(entry), entry) for entry in candidates]
-            latest, (row, scope, _) = max(versions, key=lambda version: version[0])
+            latest, chosen = max(versions, key=lambda version: version[0])
+            row, _, _ = chosen
             if any(
                 version == latest
                 and any(
@@ -3475,7 +3527,7 @@ class VikingVectorIndexBackend:
                 raise ConflictError(
                     "Cannot determine the latest vector for shortened URI", resource=path
                 )
-            selected.append((row, scope, destination))
+            selected.append(chosen)
         return selected
 
     async def _prepare_uri_transfer(
@@ -3492,6 +3544,10 @@ class VikingVectorIndexBackend:
         source_aliases: tuple[str, ...] = (),
         target_aliases: tuple[str, ...] = (),
         current_content_md5: Callable[[str], Awaitable[str]] | None = None,
+        manifest: tuple[_TransferEntry, ...] = (),
+        source_items: tuple[str, ...] = (),
+        target_items: tuple[str, ...] = (),
+        shortened_uri_prefix: Callable[[str], str | None] | None = None,
     ) -> _PreparedVectorTransfer:
         """Read and validate a transfer without modifying files or vectors.
 
@@ -3615,6 +3671,20 @@ class VikingVectorIndexBackend:
                 ctx, entry_uris, include_full_records=True
             )
 
+        destinations: dict[str, str] = {}
+        item_targets: dict[str, str] = {}
+        if manifest and physical_uri is not None:
+            destinations, item_targets = self._local_move_destinations(
+                manifest, source_records, source_items, target_items, physical_uri
+            )
+
+        def moved_uri(uri: str, scope: str) -> str:
+            if destinations and physical_uri is not None:
+                destination = destinations.get(physical_uri(uri))
+                if destination is not None:
+                    return destination
+            return rewrite_transfer_uri(uri, scope, target_uri)
+
         # Match legacy mv: unindexed source entries leave old target records intact.
         if not source_records:
             return _PreparedVectorTransfer(
@@ -3623,16 +3693,32 @@ class VikingVectorIndexBackend:
                 recursive=recursive,
                 source_records=(),
                 batches=batches,
+                item_targets=item_targets,
             )
         replacement_source_uris = {source_entry(record) for record in source_records}
-        replacement_target_uris = {
-            rewrite_transfer_uri(uri, source_uri, target_uri) for uri in replacement_source_uris
-        }
+        replacement_target_uris = {moved_uri(uri, source_uri) for uri in replacement_source_uris}
         if any(
-            not uri_in_transfer_scope(uri, target_uri, recursive=recursive)
+            not uri_in_transfer_scope(
+                physical_uri(uri) if destinations and physical_uri else uri,
+                physical_uri(target_uri) if destinations and physical_uri else target_uri,
+                recursive=recursive,
+            )
             for uri in replacement_target_uris
         ):
             raise InvalidArgumentError("replacement entry is outside the target vector scope")
+
+        indexed_spellings: dict[str, set[str]] = defaultdict(set)
+        if destinations and physical_uri is not None and shortened_uri_prefix is not None:
+            existing = {physical_uri(entry.target_uri) for entry in manifest if entry.target_exists}
+            overwritten = {physical_uri(uri) for uri in replacement_target_uris} & existing
+            prefixes = {
+                prefix for path in overwritten if (prefix := shortened_uri_prefix(path)) is not None
+            }
+            for prefix in sorted(prefixes):
+                async for uri, is_move_source in self.iter_local_uri_prefix(prefix, ctx=ctx):
+                    path = physical_uri(uri)
+                    if not is_move_source and path in overwritten:
+                        indexed_spellings[path].add(uri)
 
         def target_spellings(uri: str) -> set[str]:
             spellings = {
@@ -3640,7 +3726,9 @@ class VikingVectorIndexBackend:
                 *(rewrite_transfer_uri(uri, target_uri, alias) for alias in target_aliases),
             }
             if physical_uri:
-                spellings.add(physical_uri(uri))
+                path = physical_uri(uri)
+                spellings.add(path)
+                spellings.update(indexed_spellings.get(path, ()))
             return spellings
 
         target_lookup_uris = {
@@ -3662,7 +3750,7 @@ class VikingVectorIndexBackend:
         writes: list[_VectorTransferRow] = []
         for record in source_records:
             scope = stored_source_scope(record["uri"])
-            written_uri = rewrite_transfer_uri(record["uri"], scope, target_uri)
+            written_uri = moved_uri(record["uri"], scope)
             if await is_independent_target(written_uri):
                 raise InvalidArgumentError(
                     f"vector chunk conflicts with an existing filesystem entry: {written_uri}"
@@ -3691,7 +3779,7 @@ class VikingVectorIndexBackend:
                 except (TypeError, ValueError):
                     levels = set()
                 levels = (source_expected_levels or {}).get(listed_entry(entry), levels)
-                uri = rewrite_transfer_uri(entry, source_uri, target_uri)
+                uri = moved_uri(entry, source_uri)
                 for spelling in target_spellings(uri):
                     target_expected_levels.setdefault(spelling, set()).update(levels)
 
@@ -3740,11 +3828,18 @@ class VikingVectorIndexBackend:
         target_acl_fields: Dict[str, Dict[str, Any]] = {}
         if self.acl_manager is not None and replacement_target_uris:
             acl_target_uris = {uri for uri in replacement_target_uris if is_acl_uri(uri)}
+            # Resolve previous permissions through the actual indexed target spelling.
+            acl_sources = {uri: uri for uri in acl_target_uris}
+            if physical_uri is not None:
+                for uri in acl_target_uris:
+                    stored = indexed_spellings.get(physical_uri(uri))
+                    if stored and uri not in stored:
+                        acl_sources[uri] = max(
+                            stored, key=lambda value: (len(value.encode("utf-8")), value)
+                        )
+            effective_acls = await self.acl_manager.resolve_many(acl_sources.values(), ctx)
             target_acl_fields = {
-                uri: effective.context_fields()
-                for uri, effective in (
-                    await self.acl_manager.resolve_many(acl_target_uris, ctx)
-                ).items()
+                uri: effective_acls[lookup].context_fields() for uri, lookup in acl_sources.items()
             }
         if physical_uri is not None and current_content_md5 is not None:
             writes = await self._deduplicate_local_move_vectors(
@@ -3769,6 +3864,7 @@ class VikingVectorIndexBackend:
             affected_target_ids=tuple(affected_target_ids),
             target_acl_fields=target_acl_fields,
             writes=tuple(writes),
+            item_targets=item_targets,
         )
 
     async def copy_uri_mapping(

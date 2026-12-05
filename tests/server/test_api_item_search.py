@@ -323,14 +323,7 @@ async def test_listed_short_uri_resolves_before_removing_or_moving(
                 assert declaration == {}
 
 
-@pytest.mark.parametrize("latest_spelling", ["logical", "listed"])
-async def test_local_item_move_keeps_latest_vector_after_writing_aliases(
-    client, service, monkeypatch, latest_spelling
-):
-    parent = "viking://resources/alias-writes"
-    source = f"{parent}/" + "树" * 90
-    target = f"{parent}/moved"
-    first, second = "first version", "second version"
+def _distinguish_write_versions(service, monkeypatch, first, second):
     provider = service.embedding_provider
     embed = provider.embed
 
@@ -348,6 +341,17 @@ async def test_local_item_move_keeps_latest_vector_after_writing_aliases(
         return EmbedResult(dense_vector=vector)
 
     monkeypatch.setattr(provider, "embed", distinguish_versions)
+
+
+@pytest.mark.parametrize("latest_spelling", ["logical", "listed"])
+async def test_local_item_move_keeps_latest_vector_after_writing_aliases(
+    client, service, monkeypatch, latest_spelling
+):
+    parent = "viking://resources/alias-writes"
+    source = f"{parent}/" + "树" * 90
+    target = f"{parent}/moved"
+    first, second = "first version", "second version"
+    _distinguish_write_versions(service, monkeypatch, first, second)
     await _post(client, "fs/mkdir", uri=parent)
     item = await _post(client, "fs/mkdir", uri=source, as_item=True)
     listed = await _listed_child_uri(client, parent)
@@ -403,27 +407,77 @@ async def test_move_of_ordinary_short_uri_to_system_retires_local_vectors(client
         assert await fs.read_file(f"{target}/{uri.rsplit('/', 1)[-1]}", ctx=ctx) == "test content"
 
 
-async def test_local_item_move_replaces_indexed_short_destination_entry(client, service):
+@pytest.mark.parametrize("nested", [False, True], ids=["short", "mixed"])
+async def test_local_item_move_replaces_indexed_short_destination_entry(client, service, nested):
     source, target = "viking://resources/from", "viking://resources/to"
     name = "树" * 90
     item = await _post(client, "fs/mkdir", uri=source, as_item=True)
     await _post(client, "fs/mkdir", uri=f"{source}/{name}")
-    await _write_searchable_file(client, f"{source}/{name}/doc.md", "source evidence")
     listed_leaf = (await _listed_child_uri(client, source)).rsplit("/", 1)[-1]
     assert listed_leaf != name
     await _post(client, "fs/mkdir", uri=f"{target}/{listed_leaf}")
-    await _write_searchable_file(client, f"{target}/{listed_leaf}/doc.md", "old evidence")
+    source_suffix, target_suffix = name, listed_leaf
+    if nested:
+        child_name = "竹" * 90
+        source_suffix += f"/{child_name}"
+        target_suffix += f"/{child_name}"
+        await _post(client, "fs/mkdir", uri=f"{source}/{source_suffix}")
+        await _post(client, "fs/mkdir", uri=f"{target}/{target_suffix}")
+    await _write_searchable_file(client, f"{source}/{source_suffix}/doc.md", "source evidence")
+    await _write_searchable_file(client, f"{target}/{target_suffix}/doc.md", "old evidence")
 
     await _post(client, "fs/mv", from_uri=source, to_uri=target)
     await service.resources.wait_processed()
-    service.viking_fs._get_vector_store()._shared_adapter.close()
+    fs = service.viking_fs
+    store = fs._get_vector_store()
+    ctx = fs._ctx_or_default(None)
+    store._shared_adapter.close()
+    assert not await store.get_strict(
+        [vector_record_id(ctx.account_id, f"{target}/{target_suffix}/doc.md", level=2)], ctx=ctx
+    )
     found = await _post(
         client, "search/find", query="evidence", target_uri=target, level=[2], search_as_item=True
     )
     (hit,) = found["resources"]
     assert hit["item_uuid"] == item["item_uuid"]
     assert hit["item_extra_info"]["candidate_members_count"] == 1
-    assert hit["item_extra_info"]["candidate_members_uri"] == [f"{target}/{name}/doc.md"]
+    assert hit["item_extra_info"]["candidate_members_uri"] == [f"{target}/{source_suffix}/doc.md"]
+
+
+async def test_moving_parent_keeps_nested_item_and_latest_vector_together(
+    client, service, monkeypatch
+):
+    source, target = "viking://resources/nested-from", "viking://resources/nested-to"
+    outer, inner = "竹" * 90, "树" * 90
+    first, second = "first version", "second version"
+    _distinguish_write_versions(service, monkeypatch, first, second)
+    await _post(client, "fs/mkdir", uri=source)
+    await _post(client, "fs/mkdir", uri=f"{source}/{outer}")
+    listed_outer = await _listed_child_uri(client, source)
+    mixed = f"{listed_outer}/{inner}"
+    attrs = {"kind": "nested"}
+    item = await _post(client, "fs/mkdir", uri=mixed, as_item=True, item_attrs=attrs)
+    await _write_searchable_file(client, f"{mixed}/doc.md", first)
+    await _write_searchable_file(client, f"{source}/{outer}/{inner}/doc.md", second)
+    await service.resources.wait_processed()
+
+    await _post(client, "fs/mv", from_uri=source, to_uri=target)
+    await service.resources.wait_processed()
+    fs = service.viking_fs
+    store = fs._get_vector_store()
+    ctx = fs._ctx_or_default(None)
+    store._shared_adapter.close()
+    found = await _post(
+        client, "search/find", query="evidence", target_uri=target, level=[2], search_as_item=True
+    )
+    (hit,) = found["resources"]
+    assert hit["item_uuid"] == item["item_uuid"]
+    assert hit["item_attrs"] == attrs
+    assert hit["item_extra_info"]["candidate_members_count"] == 1
+    (member,) = hit["item_extra_info"]["candidate_members_uri"]
+    (vector,) = await store.get_strict([vector_record_id(ctx.account_id, member, level=2)], ctx=ctx)
+    assert vector["vector"][:2] == [0.0, 1.0]
+    assert not await store.catalog_execute({"op": "declare_item", "uri": mixed}, ctx=ctx)
 
 
 @pytest.mark.parametrize("entry", ["mkdir", "resource"])
