@@ -121,7 +121,7 @@ SNAPSHOT_BUSY_SECONDS = 30.0
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
 _NULL_OID = "0" * 40
 _RESULT_KEYS = {"added": "created", "modified": "updated", "deleted": "deleted"}
-_INPUT_FIELDS = ("from", "to", "skill", "instruction", "args")
+_INPUT_FIELDS = ("from", "to", "skill", "instruction", "exclude", "args")
 STATE_FIELDS = frozenset(
     (
         *_INPUT_FIELDS,
@@ -167,6 +167,7 @@ def new_record(payload: Mapping[str, Any], execution_context: Optional[dict] = N
         "to": payload["to"],
         "skill": payload["skill"],
         "instruction": payload.get("instruction"),
+        "exclude": list(payload.get("exclude") or []),
         "args": deepcopy(payload.get("args") or {}),
         "auto_update": bool(payload.get("auto_update", False)),
         "update_schedule": deepcopy(payload.get("update_schedule")),
@@ -179,10 +180,17 @@ def new_record(payload: Mapping[str, Any], execution_context: Optional[dict] = N
     }
 
 
+def normalize_compile_state(record: dict) -> dict:
+    """Backfill fields added after older persisted configs were written."""
+    record.setdefault("exclude", [])
+    return record
+
+
 def execution_signature(record: Mapping[str, Any]) -> str:
     """Identify execution inputs, including encrypted private args, excluding scheduling."""
     inputs = {key: record.get(key) for key in _INPUT_FIELDS}
     inputs["args"] = inputs["args"] or {}
+    inputs["exclude"] = list(inputs.get("exclude") or [])
     inputs["private_args"] = (record.get("execution_context") or {}).get("private_args")
     return hashlib.sha256(
         json.dumps(inputs, sort_keys=True, ensure_ascii=False).encode()
@@ -598,7 +606,8 @@ class CompileStateStore:
         )
 
     async def get(self, account_id: str, owner_user_id: str, compile_name: str) -> Optional[dict]:
-        return await self.read_json(self._record_path(account_id, owner_user_id, compile_name))
+        record = await self.read_json(self._record_path(account_id, owner_user_id, compile_name))
+        return None if record is None else normalize_compile_state(record)
 
     @asynccontextmanager
     async def edit(
@@ -610,6 +619,7 @@ class CompileStateStore:
             record = await self.read_json(path)
             if record is None:
                 raise NotFoundError(compile_name, "compile configuration")
+            normalize_compile_state(record)
             original_json = json.dumps(record, ensure_ascii=False, sort_keys=True)
             yield record
             if set(record) != STATE_FIELDS:

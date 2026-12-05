@@ -809,6 +809,39 @@ async def test_valid_name_boundaries_are_preserved(setup, name):
     )
 
 
+async def test_legacy_file_config_without_exclude_can_be_edited(setup):
+    """Older state.json without exclude must load and update after schema growth."""
+    name = await setup.store.create("acme", "alice", new_record(PARAMS), compile_name="wiki")
+    path = setup.store._record_path("acme", "alice", name)
+    raw = setup.files.files[path]
+    body = json.loads(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
+    body.pop("exclude")
+    setup.files.files[path] = json.dumps(body, ensure_ascii=False).encode()
+
+    loaded = await setup.store.get("acme", "alice", name)
+    assert loaded["exclude"] == []
+    async with setup.store.edit("acme", "alice", name) as record:
+        record["instruction"] = "legacy ok"
+    updated = await setup.store.get("acme", "alice", name)
+    assert updated["instruction"] == "legacy ok"
+    assert updated["exclude"] == []
+
+
+async def test_sqlite_compile_store_persists_exclude(tmp_path):
+    store = SQLiteCompileStore({"path": str(tmp_path / "compile.db")}, "test")
+    await store.load()
+    patterns = ["drafts/", "**/*-[0-9]*.[0-9]*.[0-9]*/**"]
+    await store.create_config("acme", "alice", "wiki", new_record({**PARAMS, "exclude": patterns}))
+    configs = [
+        record
+        async for _, _, record in store.list_configs(
+            "acme", user_id="alice", compile_name="wiki", limit=1
+        )
+    ]
+    assert configs[0]["exclude"] == patterns
+    await store.close()
+
+
 async def test_file_create_config_respects_creation_guard(setup):
     setup.lifecycle.creation_guard = AsyncMock(return_value=True)
 

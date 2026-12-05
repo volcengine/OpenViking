@@ -59,6 +59,7 @@ class CompileRequest(BaseModel):
     to: str = Field(min_length=1)
     instruction: str | None = None
     skill: str = Field(min_length=1)
+    exclude: list[str] = Field(default_factory=list)
     args: dict[str, Any] | None = None
     openviking_connection: OpenVikingConnection | None = None
     _principal_scope: str = PrivateAttr(default="local")
@@ -73,6 +74,7 @@ class SanitizedCompileRequest(BaseModel):
     to: str
     instruction: str
     skill: str
+    exclude: list[str] = Field(default_factory=list)
     # The OV service freezes the directory plan before submitting this execution.
     changes: dict[str, Any] | None = None
     # Effective per-task Simple round limit; None uses the service's configured limit.
