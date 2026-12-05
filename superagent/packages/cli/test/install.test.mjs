@@ -71,7 +71,7 @@ exit ${nodeWorks ? 0 : 1}
     fs.writeFileSync(path.join(directory, 'packages', 'cli', 'bin', 'ov-superagent.mjs'), '');
     const checks = path.join(directory, 'packages/daemon/scripts');
     fs.mkdirSync(checks, { recursive: true });
-    for (const kind of ['pi', 'durable']) {
+    for (const kind of ['pi']) {
       if (kind === omitCheck) continue;
       // Real JS fixtures ensure the native wrapper must actually run the script,
       // from the pending release, rather than merely return a successful status.
@@ -115,7 +115,7 @@ posixTest('native Termux arm64 reuses linux-arm64 with PATH Node, native launche
   }
   const calls = fs.readFileSync(path.join(m.root, 'native-node-calls'), 'utf8');
   assert.match(calls, /check-ov\.mjs/);
-  assert.equal(fs.readFileSync(path.join(m.root, 'runtime-checks'), 'utf8'), `pi ${m.bin}/lark-cli\ndurable ${m.bin}/lark-cli\n`);
+  assert.equal(fs.readFileSync(path.join(m.root, 'runtime-checks'), 'utf8'), `pi ${m.bin}/lark-cli\n`);
   assert.match(calls, /node_modules\/pm2\/bin\/pm2 --version/);
   assert.equal(fs.existsSync(path.join(m.superagent, 'deploy.lock')), false);
 });
@@ -154,7 +154,7 @@ esac
   assert.equal(fs.existsSync(path.join(m.root, 'forbidden-hooks')), false);
   for (const [binary, contents] of binaries) assert.deepEqual(fs.readFileSync(binary), contents);
   assert.equal(fs.readlinkSync(path.join(m.superagent, 'current/node/bin/node')), path.join(m.bin, 'node'));
-  assert.equal(fs.readFileSync(path.join(m.root, 'runtime-checks'), 'utf8'), `pi ${m.bin}/lark-cli\ndurable ${m.bin}/lark-cli\n`);
+  assert.equal(fs.readFileSync(path.join(m.root, 'runtime-checks'), 'utf8'), `pi ${m.bin}/lark-cli\n`);
   // Online checksum verification is mandatory, not merely a requested sidecar.
   fs.writeFileSync(`${archive}.sha256`, `${'0'.repeat(64)}  ${name}\n`);
   const corrupted = m.install({ OV_SUPERAGENT_DOWNLOAD_BASE: 'https://releases.invalid' });
@@ -173,7 +173,7 @@ posixTest('native Termux honors an explicit native LARK_CLI_BIN without modifyin
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(fs.readFileSync(override), contents);
   assert.equal(fs.existsSync(path.join(m.bin, 'lark-cli')), false);
-  assert.equal(fs.readFileSync(path.join(m.root, 'runtime-checks'), 'utf8'), `pi ${override}\ndurable ${override}\n`);
+  assert.equal(fs.readFileSync(path.join(m.root, 'runtime-checks'), 'utf8'), `pi ${override}\n`);
   const launcher = path.join(m.superagent, 'bin/ov-superagent');
   const launch = (extra = {}) => {
     const run = spawnSync(launcher, ['--version'], { encoding: 'utf8', env: { HOME: m.home, PATH: `${m.bin}:${process.env.PATH}`, ...extra } });
@@ -238,7 +238,6 @@ posixTest('native Termux preserves checksum, deployment lock, runtime and OV act
     [{ TEST_NODE_STATUS: '1' }, /运行不了这个版本/],
     [{ TEST_OV_STATUS: '1' }, /OpenViking 检查未通过/],
     [{ TEST_PI_STATUS: '1' }, /check-pi\.mjs failed/],
-    [{ TEST_DURABLE_STATUS: '1' }, /check-durable\.mjs failed/],
   ]) {
     const failed = m.install('--file', next, env);
     assert.notEqual(failed.status, 0);
@@ -256,7 +255,7 @@ posixTest('native Termux preserves checksum, deployment lock, runtime and OV act
   assert.equal(fs.existsSync(path.join(m.root, 'bundled-node-calls')), false);
 });
 
-for (const kind of ['pi', 'durable']) {
+for (const kind of ['pi']) {
   posixTest(`native Termux fails closed and cleans pending release if ${kind} check is missing`, (t) => {
     const m = machine(t, { userspace: 'bionic', arch: 'aarch64' });
     const result = m.install('--file', m.archive('0.5.0', { platform: 'linux-arm64', omitCheck: kind }));
@@ -495,7 +494,7 @@ printf '%s\\n' "$*" >> '${calls}'
   assert.match(locked.stderr, /另一个安装或升级正在进行/);
   untouched();
   fs.rmdirSync(path.join(m.superagent, 'deploy.lock'));
-  for (const gate of ['TEST_NODE_STATUS', 'TEST_PI_STATUS', 'TEST_DURABLE_STATUS', 'TEST_OV_STATUS']) {
+  for (const gate of ['TEST_NODE_STATUS', 'TEST_PI_STATUS', 'TEST_OV_STATUS']) {
     const failed = m.install('--file', archive, { SVDIR: serviceRoot, [gate]: '1' });
     assert.notEqual(failed.status, 0, gate);
     untouched();

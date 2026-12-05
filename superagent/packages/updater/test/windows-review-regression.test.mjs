@@ -16,7 +16,7 @@ test('ecosystem runs the updater everywhere and preserves mixed-case Path', (t) 
   const config = path.join(home, 'config.json');
   fs.writeFileSync(config, JSON.stringify({ version: 1, env: {}, defaultInstance: 'primary', agents: [{
     id: 'primary', displayName: 'Primary', profile: 'test', port: 3738, dataDir: path.join(home, 'data'),
-    workspace: path.join(home, 'work'), ovConfig: path.join(home, 'ov.json'), model: 'durable',
+    workspace: path.join(home, 'work'), ovConfig: path.join(home, 'ov.json'), model: 'pi',
   }] }));
   for (const platform of ['linux', 'darwin', 'win32']) {
     const output = execFileSync(process.execPath, ['-e', `
@@ -48,7 +48,7 @@ test('Linux and macOS config selection match the full upstream POSIX snapshot (h
   const config = path.join(home, 'config.json');
   fs.writeFileSync(config, JSON.stringify({ version: 1, env: {}, defaultInstance: 'primary', agents: [{
     id: 'primary', displayName: 'Primary', profile: 'test', port: 3738, dataDir: path.join(home, 'data'),
-    workspace: path.join(home, 'work'), ovConfig: path.join(home, 'ov.json'), model: 'durable',
+    workspace: path.join(home, 'work'), ovConfig: path.join(home, 'ov.json'), model: 'pi',
   }] }));
   const source = { HOME: home, OV_SUPERAGENT_CONFIG: config, PATH: '/fixture/bin', USERPROFILE: '/ignored', Path: '/ignored',
     TEMP: '/ignored', TMP: '/ignored', SYSTEMROOT: '/ignored', APPDATA: '/ignored', LOCALAPPDATA: '/ignored',
@@ -110,7 +110,7 @@ test('a Windows release runs its daemon on the Node it ships in runtime/', t => 
   const config = path.join(home, 'config.json');
   fs.writeFileSync(config, JSON.stringify({ version: 1, env: {}, defaultInstance: 'primary', agents: [{
     id: 'primary', displayName: 'Primary', profile: 'test', port: 3738, dataDir: path.join(home, 'data'),
-    workspace: path.join(home, 'work'), ovConfig: path.join(home, 'ov.json'), model: 'durable',
+    workspace: path.join(home, 'work'), ovConfig: path.join(home, 'ov.json'), model: 'pi',
   }] }));
   const output = execFileSync(process.execPath, ['-e', `
     const {buildEcosystem} = require(${JSON.stringify(path.join(release, 'ecosystem.config.cjs'))});

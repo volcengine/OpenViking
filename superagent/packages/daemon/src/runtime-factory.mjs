@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { VolcAgent } from './volc.mjs';
-import { DurableAgent } from './durable.mjs';
 import { DshAgent } from './dsh.mjs';
 import { RUNTIME_IDS, getRuntimeDefinition } from './runtime-catalog.mjs';
 import { SessionRuntime } from './runtime/engine.mjs';
@@ -21,7 +20,6 @@ export function createRuntimeFactories(config, store, logger, overrides = {}) {
   const definitions = RUNTIME_IDS.map(getRuntimeDefinition);
   const constructors = {
     volc: VolcAgent,
-    durable: DurableAgent,
     dsh: DshAgent,
   };
   // The runtimes on the shared engine (runtime/engine.mjs): one driver each.

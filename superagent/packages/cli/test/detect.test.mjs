@@ -192,7 +192,6 @@ test('runtimes: installed and logged-in CLIs are offered, the rest say what is m
     if (command === process.execPath && args.includes('--list-models')) {
       return { stdout: 'provider        model    context\nvolcengine-ark  ep-1     1M\n' };
     }
-    if (command === process.execPath && args.includes('-e')) return { stdout: '[]' };
     throw new Error(`unexpected ${command}`);
   };
   const runtimes = await detectRuntimes({ env: { PATH: bin }, execFileImpl, piBin: '/managed/pi.js' });
@@ -200,7 +199,6 @@ test('runtimes: installed and logged-in CLIs are offered, the rest say what is m
     { id: 'codex', available: true, model: 'codex:' },
     { id: 'claude', available: false, model: 'claude:' },
     { id: 'pi', available: true, model: 'pi' },
-    { id: 'durable', available: false, model: 'durable' },
     { id: 'traex', available: false, model: 'traex' },
     { id: 'opencode', available: false, model: 'opencode' },
     { id: 'agy', available: false, model: 'agy' },
@@ -211,7 +209,6 @@ test('runtimes: installed and logged-in CLIs are offered, the rest say what is m
   assert.equal(runtimes[0].bin, path.join(bin, 'codex'));
   assert.match(runtimes[1].note, /claude auth login/);
   assert.match(runtimes[2].note, /volcengine-ark\/ep-1/);
-  assert.match(runtimes[3].note, /OPENAI_API_KEY/);
 });
 
 // Codex and Claude Code installed but signed in to neither OpenAI nor Anthropic.
@@ -226,7 +223,7 @@ function loggedOutAgents(t) {
   const execFileImpl = async (command, args) => {
     if (command.endsWith('codex')) throw Object.assign(new Error('exit 1'), { stdout: '', stderr: 'Not logged in\n' });
     if (command.endsWith('claude')) return { stdout: JSON.stringify({ loggedIn: false }) };
-    return { stdout: args.includes('-e') ? '[]' : '' };
+    return { stdout: '' };
   };
   const detect = async (id, env = {}) => (await detectRuntimes({ env: { PATH: bin, HOME: home, ...env }, execFileImpl, piBin: '/managed/pi.js' }))
     .find((runtime) => runtime.id === id);
@@ -282,40 +279,13 @@ test('runtimes: Codex and Claude Code count only what the daemon process will ge
   assert.equal((await detect('claude', { ANTHROPIC_BASE_URL: 'https://api.anthropic.com', ANTHROPIC_API_KEY: 'sk-ant' })).available, true);
 });
 
-test('runtimes: durable is offered when a provider has credentials', async () => {
-  const execFileImpl = async (command, args) => {
-    if (args.includes('-e')) return { stdout: '["openai/gpt-4o"]' };
-    return { stdout: '' };
-  };
-  const runtimes = await detectRuntimes({ env: { PATH: '' }, execFileImpl, piBin: '/managed/pi.js' });
-  const durable = runtimes.find(({ id }) => id === 'durable');
-  assert.equal(durable.available, true);
-  assert.match(durable.note, /openai\/gpt-4o/);
-});
-
-test('runtimes: the durable probe sees provider keys from ~/.ov-superagent/secrets.env', async (t) => {
-  const home = tempDir(t, 'superagent-home-');
-  fs.mkdirSync(path.join(home, '.ov-superagent'));
-  fs.writeFileSync(path.join(home, '.ov-superagent', 'secrets.env'), '# comment\nOPENAI_API_KEY=sk-test\nOTHER=ignored\n');
-  let probeEnv = null;
-  const execFileImpl = async (command, args, options) => {
-    if (args.includes('-e')) { probeEnv = options.env; return { stdout: '["openai/gpt-4o"]' }; }
-    return { stdout: '' };
-  };
-  const runtimes = await detectRuntimes({ env: { HOME: home }, execFileImpl, piBin: '/managed/pi.js' });
-  const durable = runtimes.find(({ id }) => id === 'durable');
-  assert.equal(durable.available, true);
-  assert.equal(probeEnv.OPENAI_API_KEY, 'sk-test');
-  assert.equal(probeEnv.OTHER, undefined);
-});
-
 test('runtimes: a Pi with no model points the user at ovsa pi', async () => {
   const runtimes = await detectRuntimes({
     env: { PATH: '' }, piBin: '/managed/pi.js',
     execFileImpl: async () => ({ stdout: 'No models available.\n' }),
   });
   assert.deepEqual(runtimes.map(({ id, available }) => [id, available]), [
-    ['codex', false], ['claude', false], ['pi', false], ['durable', false], ['traex', false], ['opencode', false], ['agy', false], ['dsh', false], ['copilot', false], ['droid', false],
+    ['codex', false], ['claude', false], ['pi', false], ['traex', false], ['opencode', false], ['agy', false], ['dsh', false], ['copilot', false], ['droid', false],
   ]);
   assert.match(runtimes[2].note, /ovsa pi/);
 });

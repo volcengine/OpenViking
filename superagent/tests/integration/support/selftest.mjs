@@ -160,7 +160,7 @@ check('every fault recipe points its runtime at the gateway, or says why it cann
     }
   }
   assert.match((await injectModelFault({ id: 'claude', other: null })).blocked, /no second startable/);
-  assert.match((await injectModelFault({ id: 'pi', other: { id: 'durable' } })).blocked, /breaks/, 'a fallback the recipe would break too is refused');
+  assert.match((await injectModelFault({ id: 'pi', other: { id: 'pi' } })).blocked, /breaks/, 'a fallback the recipe would break too is refused');
   assert.match((await injectModelFault({ id: 'nosuchruntime', other: { id: 'pi' } })).blocked, /no recipe/);
 });
 

@@ -24,7 +24,7 @@ A runtime is registered in `runtime-catalog.mjs` with a required `ovIsolation`:
 
 - `launch-args`: the launcher passes arguments that switch the plugin off.
 - `config-home`: the launcher points the runtime at an OpenViking SuperAgent-owned config home.
-- `closed`: the runtime loads no plugins at all (Durable).
+- `closed`: the runtime loads no plugins at all.
 - `remote`: it runs elsewhere (Ark).
 
 The registration throws without one.

@@ -34,7 +34,6 @@ try {
         & (Join-Path $PSScriptRoot 'node_modules\@larksuite\cli\bin\lark-cli.exe') --version
         if ($LASTEXITCODE -ne 0) { throw 'Bundled lark-cli check failed' }
         Invoke-BundledNode -Arguments @('packages/daemon/scripts/check-pi.mjs')
-        Invoke-BundledNode -Arguments @('packages/daemon/scripts/check-durable.mjs')
         # Resolve PM2 without starting its daemon during install/CI.
         Invoke-BundledNode -Arguments @('scripts/windows/check-pm2.cjs')
         return

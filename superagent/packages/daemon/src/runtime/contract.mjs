@@ -104,6 +104,6 @@ export const RUNTIME_METHODS = Object.freeze([
 // The unit tests that hold these invariants, and what moved to the Core, are named with the
 // prefix `[contract]` and have no integration test beside them: test/runtime-engine.test.mjs
 // (settling), test/agent-runtime.test.mjs (/new, loop reset, /runtime switch, notices, whenIdle),
-// the interrupt tests of codex, claude, pi and dsh-turn, and the staged host of durable. Find
-// them with `node --test --test-name-pattern='\[contract\]' test/*.test.mjs`.
+// the interrupt tests of codex, claude, pi and dsh-turn. Find them with
+// `node --test --test-name-pattern='\[contract\]' test/*.test.mjs`.
 export const RUNTIME_EVENTS = Object.freeze(['onTurnSucceeded', 'onTurnFailed', 'onTurnAbandoned', 'onAvailable']);

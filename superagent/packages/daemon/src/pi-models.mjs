@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// The durable runtime reads models the way Pi does: pi-ai's built-in providers
+// Pi's models, read the way Pi does: pi-ai's built-in providers
 // plus Pi's agent directory (~/.pi/agent, or PI_CODING_AGENT_DIR) — custom
 // providers in models.json (an OpenAI-compatible Volcengine Ark endpoint, for
 // instance), keys and logins in auth.json, the default model in settings.json.
@@ -13,7 +13,7 @@ import { ModelRuntime, getAgentDir } from '@earendil-works/pi-coding-agent';
 
 // Offline: model lists come from the static catalogs and Pi's cached store,
 // never a network refresh at startup.
-export async function loadDurableModels() {
+export async function loadPiModels() {
   const runtime = await ModelRuntime.create();
   return { models: runtime.models, error: runtime.getError() };
 }

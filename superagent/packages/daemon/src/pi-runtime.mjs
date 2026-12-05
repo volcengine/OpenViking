@@ -45,8 +45,7 @@ export function piCommand(piBin, args) {
 
 // Pi enables the bash tool by default; on Windows that resolves to the System32
 // WSL launcher and fails when WSL is not installed. The powershell tool is Pi's
-// Windows equivalent (it prefers pwsh 7). Use the same platform coding shell as
-// the Durable runtime, so both managed runtimes make one decision: bash on
+// Windows equivalent (it prefers pwsh 7). Use the platform coding shell: bash on
 // POSIX, powershell on Windows. The +/- form keeps the other default tools.
 export function piToolArgs(shell = codingShell) {
   return shell === 'powershell' ? ['--tools', '+powershell,-bash'] : [];

@@ -349,15 +349,6 @@ export function getConfig() {
       'medium',
       ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
     ),
-    // Durable harness (built-in @earendil-works/pi-durable host). The model is
-    // spoken as provider/modelId; the effort set matches pi-durable thinking
-    // levels.
-    durableModel: process.env.OV_SUPERAGENT_DURABLE_MODEL || '',
-    durableEffort: enumEnv(
-      'OV_SUPERAGENT_DURABLE_EFFORT',
-      'medium',
-      ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
-    ),
     opencodeModel: process.env.OV_SUPERAGENT_OPENCODE_MODEL || '',
     agyModel: process.env.OV_SUPERAGENT_AGY_MODEL || '',
     copilotModel: process.env.OV_SUPERAGENT_COPILOT_MODEL || '',

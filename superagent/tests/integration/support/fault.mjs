@@ -104,14 +104,9 @@ export const MODEL_FAULT = {
     },
   },
   // A provider in pi's own models.json (`src/pi.mjs:57-66`), which the model
-  // id then names. durable reads the same file (`src/durable-models.mjs`).
+  // id then names.
   pi: {
-    breaks: ['pi', 'durable'],
-    how: 'a provider in models.json of a temporary PI_CODING_AGENT_DIR, named by the model id',
-    build: (gateway, dir) => piProvider(gateway, dir),
-  },
-  durable: {
-    breaks: ['pi', 'durable'],
+    breaks: ['pi'],
     how: 'a provider in models.json of a temporary PI_CODING_AGENT_DIR, named by the model id',
     build: (gateway, dir) => piProvider(gateway, dir),
   },

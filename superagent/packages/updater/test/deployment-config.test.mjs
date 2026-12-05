@@ -253,7 +253,7 @@ test('falls back to a secrets file for daemon-wide secrets missing from the envi
   });
 });
 
-test('the secrets file can carry a durable runtime provider key', () => {
+test('the secrets file can carry a Pi provider key', () => {
   withManifest(validManifest(), (manifestPath) => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-secrets-'));
     const secretsPath = path.join(directory, 'secrets.env');

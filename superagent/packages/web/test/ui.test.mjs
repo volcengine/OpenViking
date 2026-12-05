@@ -48,7 +48,7 @@ test('回合分组：消息按 inboundSeqs 归入回合，工具按 toolId 配�
     { document: { getElementById: () => ({}) } },
   );
   for (const status of ['failed', 'interrupted', 'completed']) {
-    const reason = status === 'failed' ? 'durable stopped during an active turn' : '';
+    const reason = status === 'failed' ? 'pi stopped during an active turn' : '';
     const rows = [
       { kind: 'message.received', inboundSeq: 1, summary: '运行任务' },
       { kind: 'agent.turn_started', metadata: { inboundSeqs: [1] } },

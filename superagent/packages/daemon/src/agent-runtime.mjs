@@ -733,7 +733,7 @@ export class AgentRuntime {
   //
   // The runtime is a parameter because during a switch `this.runtime` is still the
   // PREVIOUS runtime: the failure that ended a startup on dsh was reported as
-  // "durable model is unavailable", which named the runtime that just stopped
+  // "<previous runtime> model is unavailable", which named the runtime that just stopped
   // instead of the one that could not start.
   _unknownModelError(model, runtime = this.runtime) {
     const error = new Error(`${runtime} model is unavailable: ${model}`);

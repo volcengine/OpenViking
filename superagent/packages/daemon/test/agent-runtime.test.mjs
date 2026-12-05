@@ -1452,7 +1452,7 @@ describe('loop breaker', () => {
     assert.equal(current().cancelCalls, 1);
     assert.deepEqual(runtime.breakLoop({ tool: 'stay_silent', decisionSeq: looped.seq, count: 4 }),
       { action: 'skipped', reason: 'stop-in-flight' });
-    // OpenCode, Pi, Durable and Claude report a cancelled prompt as failed.
+    // OpenCode, Pi and Claude report a cancelled prompt as failed.
     ended('failed', { inboundSeqs: [looped.seq, 8], error: 'opencode turn ended: cancelled' });
     assert.deepEqual(seen.failed, []);
     assert.deepEqual(seen.succeeded, []);

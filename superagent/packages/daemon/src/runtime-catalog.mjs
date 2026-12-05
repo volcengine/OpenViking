@@ -11,7 +11,7 @@ function frozenStrings(values) {
 // docs/openviking-ownership.md):
 // - launch-args: the launcher passes arguments that switch the plugin off;
 // - config-home: the launcher points the runtime at an OpenViking SuperAgent-owned config home;
-// - closed: the runtime loads no plugins at all (Durable's own registry);
+// - closed: the runtime loads no plugins at all;
 // - remote: the runtime runs elsewhere and loads nothing from this machine.
 export const OV_ISOLATION = Object.freeze(['launch-args', 'config-home', 'closed', 'remote']);
 
@@ -226,27 +226,6 @@ export const RUNTIME_CATALOG = Object.freeze({
       turnCancel: 'in-place',
       usage: 'reported',
       worker: true,
-      agentTools: 'core',
-    },
-  }),
-  // Durable agent harness on @earendil-works/pi-durable. A host child process
-  // owns one SQLite storage; sessions are durable conversations and the host
-  // resumes a run the previous daemon generation left unfinished.
-  durable: runtimeDefinition({
-    id: 'durable',
-    ovIsolation: 'closed',
-    aliases: ['durable', 'pi-durable', 'pidurable'],
-    directAliases: ['durable', 'pi-durable', 'pidurable'],
-    canonicalDefault: 'durable',
-    efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
-    capabilities: {
-      modelCatalog: 'dynamic',
-      effortControl: 'selectable',
-      activeInput: 'steer',
-      scopePolicy: 'any',
-      turnCancel: 'in-place',
-      usage: 'reported',
-      worker: false,
       agentTools: 'core',
     },
   }),

@@ -14,6 +14,6 @@ third-party software below. Each part stays under its own license.
 | ripgrep ([BurntSushi/ripgrep](https://github.com/BurntSushi/ripgrep)) | release: `bin/rg` (`bin/rg.exe` on Windows), license in `bin/rg.LICENSE` | MIT (dual-licensed MIT or Unlicense; used under MIT) |
 | Weixin protocol code derived from [Tencent/openclaw-weixin](https://github.com/Tencent/openclaw-weixin) | source: `packages/daemon/src/weixin/` | MIT; see `NOTICE.md` and `LICENSE.openclaw-weixin` there |
 | Claude Code stream-json adapter derived from [ZaynJarvis/zouk-daemon](https://github.com/ZaynJarvis/zouk-daemon) 0.6.0 | source: `packages/daemon/src/runtime/drivers/claude.mjs` | MIT |
-| Pi durable harness ([earendil-works/pi](https://github.com/earendil-works/pi), `@earendil-works/pi-durable`, `pi-ai`, `chord`) | release: `node_modules/@earendil-works/` | MIT |
+| Pi ([earendil-works/pi](https://github.com/earendil-works/pi), `@earendil-works/pi-coding-agent`, `pi-ai`) | release: `node_modules/@earendil-works/` | MIT |
 
 `npm ls --omit=dev --all` lists the exact npm dependency tree of a checkout.

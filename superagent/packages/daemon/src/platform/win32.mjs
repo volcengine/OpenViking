@@ -241,5 +241,5 @@ export const environmentCaseSensitive = false;
 // to create, unlike a directory symlink.
 export const directoryLinkType = 'junction';
 
-// Native command tool used by the managed Durable runtime.
+// Native command tool used by the managed Pi runtime.
 export const codingShell = 'powershell';

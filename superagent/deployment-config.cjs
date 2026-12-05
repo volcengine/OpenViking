@@ -52,8 +52,6 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_CLAUDE_MODEL',
   'OV_SUPERAGENT_PI_EFFORT',
   'OV_SUPERAGENT_PI_MODEL',
-  'OV_SUPERAGENT_DURABLE_EFFORT',
-  'OV_SUPERAGENT_DURABLE_MODEL',
   'OV_SUPERAGENT_OPENCODE_MODEL',
   'OV_SUPERAGENT_AGY_MODEL',
   'OV_SUPERAGENT_COPILOT_MODEL',
@@ -84,7 +82,7 @@ const DAEMON_SHELL_ENV_FIELDS = Object.freeze([
 // processes, but are deliberately excluded from the deployment manifest.
 const DAEMON_SECRET_ENV_FIELDS = Object.freeze([
   'ARK_API_KEY',
-  // Providers of the durable runtime (pi-ai) read their key from the child
+  // Pi's providers (pi-ai) read their key from the child
   // environment. They may come from the operator environment or ~/.ov-superagent/secrets
   // but never from the deployment manifest.
   'ANTHROPIC_API_KEY',
@@ -364,7 +362,7 @@ function parseAgent(value, index, ignored) {
     throw new Error(`${label}.port must be an integer between 1 and 65535`);
   }
   const model = manifestString(value.model, `${label}.model`);
-  const runtimeIds = ['codex', 'traex', 'claude', 'pi', 'durable', 'opencode', 'agy', 'dsh', 'volc', 'copilot', 'droid'];
+  const runtimeIds = ['codex', 'traex', 'claude', 'pi', 'opencode', 'agy', 'dsh', 'volc', 'copilot', 'droid'];
   for (const field of ['primaryRuntime', 'fallbackRuntime']) {
     if (value[field] !== undefined && !runtimeIds.includes(value[field])) throw new Error(`${label}.${field} must name a supported runtime`);
   }

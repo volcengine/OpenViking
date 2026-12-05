@@ -609,7 +609,7 @@ describe('an explicitly requested model is never replaced', () => {
       (error) => {
         assert.equal(error.code, 'MODEL_UNAVAILABLE');
         assert.equal(error.model, 'deepseek/retired');
-        // The log on the real machine said "durable model is unavailable" while
+        // The log on the real machine said "<previous runtime> model is unavailable" while
         // the runtime that could not start was dsh: name the target, not the one
         // being left.
         assert.match(error.message, /^dsh model is unavailable: deepseek\/retired$/);

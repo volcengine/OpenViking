@@ -334,7 +334,7 @@ always-on rules in `config/rules/`, split between sections to stay under agy's
 
 No process runs between turns, so an idle task holds nothing. Workers run
 only on the runtimes whose catalog entry declares `worker: true` (the five
-above); Durable, DSH, OpenCode, GitHub Copilot, Factory Droid and Ark have no
+above); DSH, OpenCode, GitHub Copilot, Factory Droid and Ark have no
 worker mode, and `task_create` tells the router to handle the request itself
 when workers are set to run there. A task keeps its
 runtime while it works (see Runtime, model and effort).

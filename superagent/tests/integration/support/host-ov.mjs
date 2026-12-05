@@ -177,7 +177,6 @@ export const HOST_OV_CONFIG = {
       return path.join(inner, 'mcp.json');
     },
   },
-  durable: { blocked: 'the runtime reads no host plugin or MCP configuration at all (ovIsolation: closed), so there is nothing for it to back off from' },
   dsh: { blocked: 'the runtime runs on a config home inside its own instance directory, and the operator\'s is never read, so there is nothing to plant in it' },
   agy: { blocked: 'the config home is derived from HOME, which the suite cannot redirect without taking every other file the harness needs with it' },
   volc: { blocked: 'the runtime has no Core tools and is out of this suite\'s scope' },

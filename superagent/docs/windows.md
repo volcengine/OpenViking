@@ -14,11 +14,7 @@ fork do not certify this version.
 ## Prerequisites and startup
 
 Install Node.js 24 LTS (minimum 22.19.0), npm, PM2 and Git yourself.
-Ensure `node`, `npm` and `pm2` are on PATH. Durable uses the native `powershell`
-tool: `pwsh` (PowerShell 7) first, then `powershell` (Windows PowerShell 5.1)
-if the executable cannot start. At least one must be on the service PATH.
-Durable does not require Git Bash. Pi still requires Git Bash; this change
-does not replace the shell of other runtimes. Configure and
+Ensure `node`, `npm` and `pm2` are on PATH. Pi requires Git Bash. Configure and
 log in to the model runtime you intend to use. No administrator rights are
 required by OpenViking SuperAgent, but Windows policy may restrict junctions or process management.
 
@@ -28,7 +24,6 @@ From the checkout's `superagent` directory, in PowerShell:
 npm ci --ignore-scripts
 node scripts/install-lark-cli.mjs
 npm run check:pi
-npm run check:durable
 $env:HOME = $env:USERPROFILE
 $env:PM2_HOME = Join-Path $env:USERPROFILE '.ov-superagent\pm2'
 $env:OV_SUPERAGENT_CONFIG = Join-Path $env:USERPROFILE '.ov-superagent\windows-preview.json'
@@ -109,15 +104,3 @@ occupied pipes, long instructions and each connector/runtime you actually use.
 Report issues with the commit, Windows/Node/npm/PM2/PowerShell versions, selected
 runtime and connector, reproduction steps and sanitized error text. Do not post
 raw configuration, credentials, `pm2 jlist` output or conversation contents.
-
-### Durable native shell acceptance
-
-From `superagent`, run `node --test packages/daemon/test/durable-coding-tools.test.mjs`.
-The Windows cases execute the native shell with an invalid Bash path and also
-force the Windows PowerShell fallback. On other systems these cases are skipped.
-For real acceptance, start a fresh Durable session with Git Bash unavailable to
-its process, confirm that `powershell` (not `bash`) is registered, and check
-`$PSVersionTable.PSVersion`, Chinese/space paths, native exit codes, timeout and
-cancellation of a harmless child process. Repeat with only Windows PowerShell
-available. Verify Lark and OV after a normal restart. Do not remove Git or alter
-the global PATH to run these checks; use a dedicated test process environment.
