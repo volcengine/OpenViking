@@ -1,0 +1,13 @@
+{
+  "what": "Stop takes the transcript_path Kimi flushed before firing",
+  "read": {
+    "event": "stop",
+    "payload": {
+      "session_id": "s",
+      "transcript_path": "/home/u/.kimi-code/sessions/proj/s/agents/main/wire.jsonl"
+    }
+  },
+  "expect": {
+    "transcript": "/home/u/.kimi-code/sessions/proj/s/agents/main/wire.jsonl"
+  }
+}

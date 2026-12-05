@@ -1,10 +1,15 @@
 {
-  "what": "UserPromptSubmit context is raw text on stdout",
+  "what": "UserPromptSubmit context is additionalContext in the structured envelope",
   "emit": {
     "event": "user-prompt-submit",
     "output": {
       "context": "<openviking-context source=\"recall\">\nx\n</openviking-context>"
     }
   },
-  "expect": "<openviking-context source=\"recall\">\nx\n</openviking-context>"
+  "expect": {
+    "hookSpecificOutput": {
+      "hookEventName": "UserPromptSubmit",
+      "additionalContext": "<openviking-context source=\"recall\">\nx\n</openviking-context>"
+    }
+  }
 }

@@ -1,0 +1,12 @@
+{
+  "what": "without a transcript_path, an event keeps the session id to look the wire log up",
+  "read": {
+    "event": "stop",
+    "payload": {
+      "session_id": "s"
+    }
+  },
+  "expect": {
+    "transcript": "s"
+  }
+}

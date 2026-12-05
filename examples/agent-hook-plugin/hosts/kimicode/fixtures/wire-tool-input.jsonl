@@ -1,0 +1,3 @@
+{"type":"turn.prompt","turnId":"0","input":[{"type":"text","text":"look it up"}],"origin":{"kind":"user"}}
+{"type":"context.append_loop_event","event":{"type":"tool.call","turnId":"0","toolCallId":"call_1","name":"mcp__plugin-openviking-memory_openviking__session_history","args":{"action":"search","query":"build"}}}
+{"type":"turn.ended","turnId":"0"}

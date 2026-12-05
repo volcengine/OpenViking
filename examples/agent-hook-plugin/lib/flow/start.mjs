@@ -57,7 +57,9 @@ const bytes = (text) => Buffer.byteLength(text || "", "utf8");
  * overview. Under `sessionStartMaxBytes` the archive takes up to half and the
  * profile what is left beside the note. A resumed session still holds the
  * profile it was given, unless the host's resume replaces the start answer, so
- * an unchanged one is not sent again.
+ * an unchanged one is not sent again. `profileSent` says whether the profile
+ * itself went into the block, which the block being non-empty does not: it may
+ * hold only the archive.
  */
 async function opening(ctx, pointer, sentHash) {
   const max = Number(ctx.cfg.sessionStartMaxBytes) || 0;
@@ -67,7 +69,11 @@ async function opening(ctx, pointer, sentHash) {
   const profileHash = text ? stableHash(text) : sentHash;
   const held = ctx.read.resumed === "resume" && !ctx.host.facts?.resumeDropsStart;
   if (text && held && profileHash === sentHash) text = null;
-  return { block: contextBlock("session-start", [text, archive].filter(Boolean).join("\n")), profileHash };
+  return {
+    block: contextBlock("session-start", [text, archive].filter(Boolean).join("\n")),
+    profileHash,
+    profileSent: Boolean(text),
+  };
 }
 
 export async function sessionStart(ctx) {
@@ -94,8 +100,16 @@ export async function sessionStart(ctx) {
     }
     if (!reaches) return "";
     const opened = await opening(ctx, delivered.pointer, next.profileHash);
-    if (opened.profileHash !== next.profileHash || next.archivePending) {
-      await writeHookState(host.id, ctx.stateKey, { ...next, profileHash: opened.profileHash, archivePending: undefined });
+    // A start that carried the profile settles what a compaction left owing;
+    // one whose profile was empty or failed leaves it for the next prompt.
+    const settlesProfile = opened.profileSent && Boolean(next.profileStale);
+    if (opened.profileHash !== next.profileHash || next.archivePending || settlesProfile) {
+      await writeHookState(host.id, ctx.stateKey, {
+        ...next,
+        profileHash: opened.profileHash,
+        archivePending: undefined,
+        ...(settlesProfile ? { profileStale: false } : {}),
+      });
     }
     return [opened.block, delivered.pointer].filter(Boolean).join("\n\n");
   });

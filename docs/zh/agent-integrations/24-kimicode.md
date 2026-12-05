@@ -1,10 +1,10 @@
 # Kimi Code
 
-为 Kimi Code CLI 添加跨项目、跨会话的持久上下文。安装完成后，OpenViking Hook 会在用户提交问题时注入相关上下文（记忆、资源与技能），在回复结束后捕获新对话；MCP 用于主动搜索、读取和管理记忆。
+为 Kimi Code CLI 添加跨项目、跨会话的持久上下文。安装完成后，OpenViking Hook 会在会话启动和用户提交问题时注入相关上下文（记忆、资源与技能），在回复结束后捕获新对话；MCP 用于主动搜索、读取和管理记忆。
 
 ## 安装
 
-前置条件：macOS 或 Linux、Node.js 18+，以及 Kimi Code CLI。安装过程中会引导配置 OpenViking 连接信息；询问要接入哪些 Agent 时选择 **Kimi Code**。`kimi` 在 `PATH` 中或 `~/.kimi-code` 存在时会默认选中它。
+前置条件：macOS 或 Linux、Node.js 18+，以及 Kimi Code CLI 2.9.0 或更高版本。更早的版本不支持：插件依赖 2.9.0 引入的 hook 输出与载荷字段。安装过程中会引导配置 OpenViking 连接信息；询问要接入哪些 Agent 时选择 **Kimi Code**。`kimi` 在 `PATH` 中或 `~/.kimi-code` 存在时会默认选中它。
 
 连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
 
@@ -44,14 +44,14 @@ hook 与 MCP 从 `~/.openviking/ovcli.conf` 读取同一份凭据。`OPENVIKING_
 
 ## 宿主特有的行为
 
-Kimi Code 注册 `SessionStart`、`UserPromptSubmit`、`Stop`、`PreCompact`、`SessionEnd`、`Interrupt`，外加作用于 `Read|Glob|Grep` 的 `PreToolUse` URI 保护。其余行为与所有共享流程的宿主一致，见[能力参考](./16-capability-reference.md#shared-baseline)。
+Kimi Code 注册 `SessionStart`、`UserPromptSubmit`、`Stop`、`PreCompact`、`SessionEnd`、`Interrupt`，以及一个 `PreToolUse` 入口，同时作用于 `Read|Glob|Grep` 和插件的 `session_history` 工具。其余行为与所有共享流程的宿主一致，见[能力参考](./16-capability-reference.md#shared-baseline)。
 
-- **profile 在首次提问时注入**。只有 `UserPromptSubmit` 的输出能到达模型，所以会话开场上下文随第一次提问送达，而不是在会话启动时。上下文以纯文本输出，不是 JSON。
-- **`session_history` 需要模型传入会话**。MCP 服务无法得知是哪个会话在调用它。
+- **会话开场上下文能到达模型**。`SessionStart` 与 `UserPromptSubmit` 都通过 `hookSpecificOutput.additionalContext` 接收上下文，因此 profile 在会话启动时注入。这些内容进入模型，但不作为可见的 Hook 消息显示。
+- **恢复会话和压缩后补发上下文**。恢复会话会替换会话启动时的答复，profile 和会话历史提示随 `SessionStart` 重新发送。压缩会丢掉 profile，`PreCompact` 把它标记为过期，由下一次提问补发。
+- **捕获读取已 flush 的 wire 日志**。`Stop` 在触发前 flush 会话的 `wire.jsonl`，并带上 `transcript_path`，捕获优先直接读这个路径；没有该字段时仍按 `session_id` 查找。`Stop` 还带 `response_text` 和 `stop_hook_active`，插件不使用它们。
 - **取消的轮次也会提交**。取消一轮后 Kimi 触发 `Interrupt` 而不是 `Stop`；插件像会话结束一样同步捕获并提交，全部 OpenViking 请求共用 2 秒预算。捕获慢时，提交留给同一会话的下一次提交。
 - **会话启动时最多重放 2 条离线队列记录**。Kimi 会丢弃带额外字段的 hook 条目，所以这个上限写在插件里，而不是 hook 清单里。
-- URI 保护只检查文件读取工具，shell 命令和写入不检查。
-- 捕获读取会话的 `wire.jsonl`。
+- **`PreToolUse` 守卫读取并补全 `session_history`**。对 `viking://` 路径执行 Read、Glob、Grep 会被拒绝；shell 命令和写入不检查。模型调用 `session_history` 时不需要传 `session`，插件在 `updatedInput` 里补入当前会话，调用已有的其他参数保持不变；模型已经指定 session 时不改写。捕获使用这次实际执行的完整参数，而不是 `wire.jsonl` 里记录的模型原始参数。
 - 不采集子代理。
 
 经过实测的宿主契约与版本记录在 [`hosts/kimicode/DESIGN.md`](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/kimicode/DESIGN.md)。

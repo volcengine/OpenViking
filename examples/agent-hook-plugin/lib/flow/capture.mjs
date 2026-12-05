@@ -129,8 +129,15 @@ async function captureTurns(ctx, state, stateFile) {
   // An adopted cursor is stored even when nothing new settled, so the earlier
   // version's file is read once.
   if (settled > 0 || legacy !== undefined) next = { ...next, cursor: decoded.cursorAfter(settled) };
-  // Every turn the notes could add to is settled, so they have served.
-  if (notes.length > 0 && settled > 0 && settled === decoded.turns.length) await clearNotes(stateFile);
+  // Every turn the notes could add to is settled, so they have served — unless a
+  // tool input's call has not reached the transcript yet; that note waits.
+  const seenCalls = new Set((decoded.toolCallIds || []).map(String));
+  const waitingCall = notes.some((note) => (
+    typeof note?.toolCallId === "string" && note.toolCallId && !seenCalls.has(note.toolCallId)
+  ));
+  if (notes.length > 0 && settled > 0 && settled === decoded.turns.length && !waitingCall) {
+    await clearNotes(stateFile);
+  }
   // A queued message counts: it reaches the session before the commit does.
   if (boundary || captured > 0) {
     const commit = await commitWhenDue(ctx, next, { boundary, sent, captured });

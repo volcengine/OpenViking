@@ -1,0 +1,26 @@
+{
+  "what": "a session_history call without a session gets the current one, other arguments intact",
+  "tool": {
+    "event": "pre-tool-use",
+    "payload": {
+      "session_id": "k1",
+      "tool_name": "mcp__plugin-openviking-memory_openviking__session_history",
+      "tool_input": {
+        "action": "search",
+        "query": "build failure",
+        "offset": 0
+      }
+    }
+  },
+  "expect": {
+    "hookSpecificOutput": {
+      "hookEventName": "PreToolUse",
+      "updatedInput": {
+        "action": "search",
+        "query": "build failure",
+        "offset": 0,
+        "session": "kc-k1"
+      }
+    }
+  }
+}

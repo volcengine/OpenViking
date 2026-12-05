@@ -59,7 +59,7 @@ A blank cell means the same as the baseline. This table is generated from the ho
 | TRAE CN | no end event | no, post-compaction event only |  | session required | no write guard |
 | Antigravity | no end event | no compaction event |  |  | no shell notice |
 | ZCode | no end event | no compaction event |  |  | file reads only |
-| Kimi Code |  |  | first prompt | session required | file reads only |
+| Kimi Code |  |  |  |  | file reads only |
 | CodeBuddy Code |  |  |  |  | no shell notice |
 | Qoder CLI |  |  |  |  |  |
 | GitHub Copilot |  |  |  | session required |  |
@@ -288,7 +288,7 @@ Shared-flow hosts inject one `<openviking-context>` block at session start. It h
 </openviking-context>
 ```
 
-Where the session-start answer cannot reach the model (Kimi Code, OpenCode), the block goes with the first prompt instead. When a compaction or resume drops it, the next prompt sends it again. pi adds it to its system prompt, which pi rebuilds every turn. OpenClaw adds `<user-profile>` to the system prompt every turn, with no memory index or skill catalog. Hermes's own reader loads the profile and the preferences and entities listings, with a 6,000-token default budget. The gateway puts the soul (`soul.md`) and the profile at the start of a new conversation.
+Where the session-start answer cannot reach the model (OpenCode), the block goes with the first prompt instead. When a compaction or resume drops it, the next prompt sends it again. pi adds it to its system prompt, which pi rebuilds every turn. OpenClaw adds `<user-profile>` to the system prompt every turn, with no memory index or skill catalog. Hermes's own reader loads the profile and the preferences and entities listings, with a 6,000-token default budget. The gateway puts the soul (`soul.md`) and the profile at the start of a new conversation.
 
 Budgets and limits:
 
@@ -297,7 +297,7 @@ Budgets and limits:
 - The catalog comes from one `GET /api/v1/skills` request. The user's own skills come first, and an account skill with the same name as a user skill is left out. Each description is cut to about 40 tokens. If descriptions do not fit, the catalog lists names only; if names do not fit, it ends with `... +N more`, or shrinks to a one-line count. Servers without that endpoint get no catalog.
 - `sessionStartMaxBytes` caps the whole block in UTF-8 bytes: 9,500 for Claude Code and Codex, whose hosts move hook output above about 10,000 characters into a file and show only a preview; 20,000 for ZCode, which drops output above 32 KB; no cap elsewhere. Above the cap, the memory index is dropped first, then the skill catalog.
 
-On a resume, an unchanged profile is not sent again. With `resumeArchiveInject` (off by default), a compaction or a resume also adds the session's latest archive overview to the block, taking up to half of `sessionStartMaxBytes`. After a compaction or a resume, the session-history note (`sessionHistoryPointer`, on by default) tells the model that OpenViking holds the full session and how to look things up in it; the first event whose answer reaches the model delivers it.
+On a resume, an unchanged profile is not sent again, except where a resume replaces the earlier session-start context (GitHub Copilot, Kimi Code): there every resume sends the profile and the session-history note again. With `resumeArchiveInject` (off by default), a compaction or a resume also adds the session's latest archive overview to the block, taking up to half of `sessionStartMaxBytes`. After a compaction or a resume, the session-history note (`sessionHistoryPointer`, on by default) tells the model that OpenViking holds the full session and how to look things up in it; the first event whose answer reaches the model delivers it.
 
 <a id="_3-2-4-timeout-and-budget-chain"></a>
 
@@ -605,7 +605,7 @@ The `viking://` guard: a file tool whose path is a `viking://` URI is denied wit
 
 ## Notes by integration
 
-The shared-flow hosts all ship from `examples/agent-hook-plugin/` (plugin version 1.0.1 for all of them), with one hook entry, one MCP proxy, and one set of skills. How each differs from the baseline is in [Host differences](#host-differences); why it differs is on the host's own page.
+The shared-flow hosts all ship from `examples/agent-hook-plugin/` (plugin version 1.0.2 for all of them), with one hook entry, one MCP proxy, and one set of skills. How each differs from the baseline is in [Host differences](#host-differences); why it differs is on the host's own page.
 
 <a id="claude-code"></a><a id="codex"></a><a id="codex-and-traecode-cli-2-0"></a><a id="trae-cli-traecode-cli-2-0"></a><a id="cursor"></a><a id="trae-and-trae-cn"></a><a id="trae-trae-cn-ide-editions"></a><a id="zcode"></a><a id="kimi-code"></a><a id="kimicode"></a><a id="codebuddy-code"></a><a id="qoder-cli"></a><a id="github-copilot"></a><a id="antigravity"></a><a id="opencode"></a><a id="dsh"></a><a id="dsh-deepseek-harness"></a><a id="pi"></a><a id="pi-pi-coding-agent-extension"></a>
 

@@ -67,6 +67,12 @@ export interface EventRead {
   eventId?: string;
   /** What `locate` needs to find the transcript; usually its path. */
   transcript?: unknown;
+  /**
+   * The host's id for the tool call a pre-tool event belongs to. A hook that
+   * completes the call (an `updatedInput`) records what it answered under this
+   * id, for decode to apply once the transcript's turn is captured.
+   */
+  toolCallId?: string;
   /** The context was just compacted or the session resumed. */
   resumed?: "compact" | "resume" | "";
   /** This event's answer does not reach the model: leave what it owes for the next prompt. */
@@ -98,6 +104,12 @@ export interface Decoded {
   cursorAfter(count: number): unknown;
   /** Tool names by call id, for results that answer a call in an earlier turn. */
   toolNames?: Record<string, string>;
+  /**
+   * The tool-call ids the host's transcript holds, turns already acknowledged
+   * included. A note keyed by one can be cleared once the decoded turns settle;
+   * one whose id is not here yet waits for a later capture.
+   */
+  toolCallIds?: string[];
 }
 
 export interface DecodeInput {

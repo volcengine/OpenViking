@@ -59,7 +59,7 @@
 | TRAE CN | 无结束事件 | 无，只有压缩后事件 |  | 需指定会话 | 不拦写入 |
 | Antigravity | 无结束事件 | 无压缩事件 |  |  | 无 shell 提示 |
 | ZCode | 无结束事件 | 无压缩事件 |  |  | 仅拦读取 |
-| Kimi Code |  |  | 首次提问时 | 需指定会话 | 仅拦读取 |
+| Kimi Code |  |  |  |  | 仅拦读取 |
 | CodeBuddy Code |  |  |  |  | 无 shell 提示 |
 | Qoder CLI |  |  |  |  |  |
 | GitHub Copilot |  |  |  | 需指定会话 |  |
@@ -288,7 +288,7 @@ skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` �
 </openviking-context>
 ```
 
-会话开始的答复到不了模型的宿主（Kimi Code、OpenCode）改在首次提问时注入。压缩或恢复会话丢掉了这个块时，下一次提问会重新发送。pi 把它放进 system prompt，pi 每轮重建 system prompt。OpenClaw 每轮把 `<user-profile>` 放进 system prompt，不注入记忆索引和 skill 清单。Hermes 用自己的读取逻辑加载 profile 及 preferences、entities 清单，默认预算 6,000 token。网关在新对话开头放入 soul（`soul.md`）和 profile。
+会话开始的答复到不了模型的宿主（OpenCode）改在首次提问时注入。压缩或恢复会话丢掉了这个块时，下一次提问会重新发送。pi 把它放进 system prompt，pi 每轮重建 system prompt。OpenClaw 每轮把 `<user-profile>` 放进 system prompt，不注入记忆索引和 skill 清单。Hermes 用自己的读取逻辑加载 profile 及 preferences、entities 清单，默认预算 6,000 token。网关在新对话开头放入 soul（`soul.md`）和 profile。
 
 预算与限制：
 
@@ -297,7 +297,7 @@ skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` �
 - 清单来自一次 `GET /api/v1/skills` 请求。用户自己的 skill 排在前面，与用户 skill 同名的账户 skill 不再列出。每条描述截到约 40 token。描述放不下时只列名称；名称也放不下时以 `... +N more` 结尾，或缩成一行数量。服务端没有该接口时不注入清单。
 - `sessionStartMaxBytes` 按 UTF-8 字节限制整个块：Claude Code 和 Codex 为 9,500，因为这两个宿主会把超过约 10,000 字符的 hook 输出存成文件，只显示预览；ZCode 为 20,000，因为它会丢弃超过 32 KB 的输出；其他宿主不设上限。超出上限时，先去掉记忆索引，再去掉 skill 清单。
 
-恢复会话时，profile 没有变化就不会再次发送。开启 `resumeArchiveInject`（默认关闭）后，压缩或恢复会话时还会把该会话最近一次归档的概览加入这个块，最多占 `sessionStartMaxBytes` 的一半。压缩或恢复会话之后，会话历史提示（`sessionHistoryPointer`，默认开启）告诉模型 OpenViking 保存着完整会话以及如何在其中查找；第一个答复能到达模型的事件会送出它。
+恢复会话时，profile 没有变化就不会再次发送；恢复会话会替换之前会话开场上下文的宿主（GitHub Copilot、Kimi Code）除外，那里每次恢复会话都会重新发送 profile 与会话历史提示。开启 `resumeArchiveInject`（默认关闭）后，压缩或恢复会话时还会把该会话最近一次归档的概览加入这个块，最多占 `sessionStartMaxBytes` 的一半。压缩或恢复会话之后，会话历史提示（`sessionHistoryPointer`，默认开启）告诉模型 OpenViking 保存着完整会话以及如何在其中查找；第一个答复能到达模型的事件会送出它。
 
 <a id="_3-2-4-timeout-and-budget-chain"></a>
 
@@ -605,7 +605,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 ## 各集成说明
 
-共享流程的宿主都从 `examples/agent-hook-plugin/` 发布（插件版本均为 1.0.1），共用一个 hook 入口、一个 MCP 代理和同一组 skill。它们与基线的差异见[宿主差异](#host-differences)，差异的原因写在各自的页面上。
+共享流程的宿主都从 `examples/agent-hook-plugin/` 发布（插件版本均为 1.0.2），共用一个 hook 入口、一个 MCP 代理和同一组 skill。它们与基线的差异见[宿主差异](#host-differences)，差异的原因写在各自的页面上。
 
 <a id="claude-code"></a><a id="codex"></a><a id="codex-与-traecode-cli-2-0"></a><a id="trae-cli-traecode-cli-2-0"></a><a id="cursor"></a><a id="trae-与-trae-cn"></a><a id="trae-trae-cn-ide-editions"></a><a id="zcode"></a><a id="kimi-code"></a><a id="kimicode"></a><a id="codebuddy-code"></a><a id="qoder-cli"></a><a id="github-copilot"></a><a id="antigravity"></a><a id="opencode"></a><a id="dsh-deepseek-harness"></a><a id="dsh"></a><a id="pi-pi-coding-agent-extension"></a><a id="pi"></a>
 

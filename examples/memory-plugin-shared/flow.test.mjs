@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { appendFileSync, chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
 import { turnMessages } from "../agent-hook-plugin/lib/flow/capture.mjs";
 import { mayDetach, runStage, toolCall } from "../agent-hook-plugin/lib/flow/index.mjs";
+import { readNotes } from "../agent-hook-plugin/lib/flow/notes.mjs";
 import { parseJsonl, resumeTurns } from "../agent-hook-plugin/lib/flow/turns.mjs";
 import {
   readRequestBody,
@@ -442,6 +443,42 @@ test("every resume sends the profile and the note again where the host's resume 
   }, { as: { ...host, facts: { resumeDropsStart: true } } });
 });
 
+test("a resume that delivers the profile settles what a compaction left owing", async (t) => {
+  const facts = { profileAt: "start", resumeDropsStart: true, compactionDropsProfile: true };
+  const stateFile = () => join(process.env.OPENVIKING_HOOK_STATE_DIR, "flowtest", "s1.json");
+  // Past the window in which a second start is taken for the same one.
+  const pastDuplicateWindow = () => writeFileSync(stateFile(), JSON.stringify({
+    ...JSON.parse(readFileSync(stateFile(), "utf8")),
+    lastSessionStartAt: 0,
+  }));
+
+  await withFlow(t, { "/content/read": "- prefers short answers" }, async ({ run }) => {
+    assert.match((await run("start")).context, /prefers short answers/);
+    await run("compact");
+    pastDuplicateWindow();
+    assert.match((await run("start", { source: "resume" })).context, /prefers short answers/);
+    const prompt = await run("prompt", { prompt: "now what?" });
+    assert.doesNotMatch(prompt.context || "", /prefers short answers/);
+  }, { as: { ...host, facts }, env: { OPENVIKING_AUTO_RECALL: "0" } });
+
+  // A resume whose block carried only the archive leaves the profile owing.
+  let profileAnswer = "- prefers short answers";
+  await withFlow(t, {
+    "/content/read": () => profileAnswer,
+    "/context": { latest_archive_overview: "earlier: the build was fixed" },
+  }, async ({ run }) => {
+    assert.match((await run("start")).context, /prefers short answers/);
+    await run("compact");
+    pastDuplicateWindow();
+    profileAnswer = 500;
+    const resumed = (await run("start", { source: "resume" })).context;
+    assert.match(resumed, /session-archive/);
+    assert.doesNotMatch(resumed, /prefers short answers/);
+    profileAnswer = "- prefers short answers";
+    assert.match((await run("prompt", { prompt: "now what?" })).context, /prefers short answers/);
+  }, { as: { ...host, facts }, env: { OPENVIKING_AUTO_RECALL: "0", OPENVIKING_RESUME_ARCHIVE_INJECT: "1" } });
+});
+
 test("the host is told what each event did", async (t) => {
   const told = [];
   const watched = {
@@ -541,6 +578,171 @@ test("a tool call is judged from its payload alone", () => {
   const history = { session_id: "s1", tool_name: "session_history", tool_input: { action: "overview" } };
   assert.deepEqual(toolCall(host, history), { input: { action: "overview", session: "ft-s1" } });
   assert.deepEqual(toolCall(host, { ...history, tool_input: { action: "overview", session: "other" } }), {});
+});
+
+// The base host's transcript has only speech; this one records a tool call as
+// `{ tool }` and applies a hook's note the way a real decoder does.
+const toolHost = {
+  ...host,
+  read: (event, payload) => ({ ...host.read(event, payload), toolCallId: payload.tool_call_id }),
+  decode: ({ text, cursor, notes = [] }) => {
+    const inputs = new Map();
+    for (const note of notes) {
+      if (typeof note?.toolCallId === "string" && note.toolCallId
+        && note.input && typeof note.input === "object" && !Array.isArray(note.input)) {
+        inputs.set(note.toolCallId, note.input);
+      }
+    }
+    const turns = parseJsonl(text).map((record, index) => {
+      if (!record.tool) return { role: record.role, turnId: String(index), content: record.text };
+      const input = inputs.has(record.tool.id) ? inputs.get(record.tool.id) : record.tool.input;
+      return {
+        role: "assistant",
+        turnId: String(index),
+        content: "",
+        payload: {
+          role: "assistant",
+          content: [{
+            type: "tool_use",
+            id: record.tool.id,
+            name: record.tool.name,
+            ...(input === undefined ? {} : { input }),
+          }],
+        },
+      };
+    });
+    const decoded = resumeTurns(turns, cursor);
+    return {
+      ...decoded,
+      toolCallIds: turns.flatMap((turn) => (turn.payload?.content || [])
+        .filter((part) => part.type === "tool_use")
+        .map((part) => String(part.id))),
+    };
+  },
+};
+
+const stateFileForTool = () => join(process.env.OPENVIKING_HOOK_STATE_DIR, "flowtest", "s1.json");
+const notesFileForTool = () => `${stateFileForTool()}.notes.jsonl`;
+const historyCall = (extra = {}) => ({
+  session_id: "s1",
+  tool_name: "session_history",
+  tool_call_id: "call_1",
+  tool_input: { action: "search", query: "build failure" },
+  ...extra,
+});
+const toolParts = (calls, index = 0) => (calls("/messages/batch").at(index)?.body.messages || [])
+  .flatMap((message) => message.parts)
+  .filter((part) => part.type === "tool");
+
+test("a completed tool call is captured with the input it actually ran, not the transcript's", async (t) => {
+  await withFlow(t, {}, async ({ run, transcript, calls }) => {
+    const answer = await run("tool", historyCall());
+    assert.deepEqual(answer, { input: { action: "search", query: "build failure", session: "ft-s1" } });
+    const [note] = await readNotes(stateFileForTool());
+    assert.equal(note.toolCallId, "call_1");
+    assert.deepEqual(note.input, answer.input);
+
+    // The transcript keeps the model's own arguments; the note is the truth.
+    writeFileSync(transcript, `${JSON.stringify({
+      role: "assistant",
+      tool: { id: "call_1", name: "mcp__openviking__session_history", input: { action: "search", query: "build failure" } },
+    })}\n`);
+    await run("stop");
+    assert.deepEqual(toolParts(calls)[0].tool_input, { action: "search", query: "build failure", session: "ft-s1" });
+    assert.equal(existsSync(notesFileForTool()), false, "the note is cleared once its call's turn settles");
+  }, { as: toolHost });
+});
+
+test("a note wins even when the transcript recorded different arguments", async (t) => {
+  await withFlow(t, {}, async ({ run, transcript, calls }) => {
+    await run("tool", historyCall({ tool_input: { action: "search", query: "from the note" } }));
+    writeFileSync(transcript, `${JSON.stringify({
+      role: "assistant",
+      tool: { id: "call_1", name: "mcp__openviking__session_history", input: { action: "search", query: "from the wire" } },
+    })}\n`);
+    await run("stop");
+    assert.deepEqual(toolParts(calls)[0].tool_input, { action: "search", query: "from the note", session: "ft-s1" });
+  }, { as: toolHost });
+});
+
+test("a call without a note keeps the transcript's arguments", async (t) => {
+  await withFlow(t, {}, async ({ run, transcript, calls }) => {
+    writeFileSync(transcript, `${JSON.stringify({
+      role: "assistant",
+      tool: { id: "call_1", name: "mcp__openviking__session_history", input: { action: "read", session: "ft-other", offset: 3 } },
+    })}\n`);
+    await run("stop");
+    assert.deepEqual(toolParts(calls)[0].tool_input, { action: "read", session: "ft-other", offset: 3 });
+  }, { as: toolHost });
+});
+
+test("a call the plugin leaves alone, or names no call id, writes no note", async (t) => {
+  await withFlow(t, {}, async ({ run }) => {
+    // An explicit session means the flow returns no input, so no note either.
+    assert.deepEqual(await run("tool", historyCall({ tool_input: { action: "overview", session: "ft-other" } })), {});
+    assert.deepEqual(await run("tool", historyCall({ tool_name: "Bash", tool_input: { command: "ls" } })), {});
+    const noId = historyCall();
+    delete noId.tool_call_id;
+    assert.deepEqual(await run("tool", noId), { input: { action: "search", query: "build failure", session: "ft-s1" } });
+    assert.equal(existsSync(notesFileForTool()), false);
+  }, { as: toolHost });
+});
+
+test("a note waits until the transcript carries its call", async (t) => {
+  await withFlow(t, {}, async ({ run, transcript, calls }) => {
+    await run("tool", historyCall());
+    writeFileSync(transcript, `${JSON.stringify({ role: "user", text: "start" })}\n`);
+    await run("stop");
+    assert.equal(existsSync(notesFileForTool()), true, "not cleared before its call is seen");
+
+    appendFileSync(transcript, `${JSON.stringify({
+      role: "assistant",
+      tool: { id: "call_1", name: "mcp__openviking__session_history", input: { action: "search", query: "build failure" } },
+    })}\n`);
+    await run("stop");
+    assert.deepEqual(toolParts(calls, -1).at(-1).tool_input, { action: "search", query: "build failure", session: "ft-s1" });
+    assert.equal(existsSync(notesFileForTool()), false);
+  }, { as: toolHost });
+});
+
+test("a settled call does not keep another call's note waiting", async (t) => {
+  await withFlow(t, {}, async ({ run, transcript }) => {
+    await run("tool", historyCall({ tool_call_id: "call_1" }));
+    await run("tool", historyCall({ tool_call_id: "call_2" }));
+    writeFileSync(transcript, `${JSON.stringify({
+      role: "assistant",
+      tool: { id: "call_1", name: "mcp__openviking__session_history", input: { action: "search", query: "build failure" } },
+    })}\n`);
+    await run("stop");
+    assert.equal(existsSync(notesFileForTool()), true, "call_2's note is still waiting");
+
+    appendFileSync(transcript, `${JSON.stringify({
+      role: "assistant",
+      tool: { id: "call_2", name: "mcp__openviking__session_history", input: { action: "search", query: "build failure" } },
+    })}\n`);
+    await run("stop");
+    assert.equal(existsSync(notesFileForTool()), false, "both calls are now in the transcript");
+  }, { as: toolHost });
+});
+
+test("with capture off a completed call writes no note", async (t) => {
+  await withFlow(t, {}, async ({ run }) => {
+    assert.deepEqual(await run("tool", historyCall()), {
+      input: { action: "search", query: "build failure", session: "ft-s1" },
+    });
+    assert.equal(existsSync(notesFileForTool()), false);
+  }, { as: toolHost, env: { OPENVIKING_AUTO_CAPTURE: "0" } });
+});
+
+test("a note that cannot be stored still answers the tool call", async (t) => {
+  await withFlow(t, {}, async ({ run }) => {
+    const stateRoot = process.env.OPENVIKING_HOOK_STATE_DIR;
+    rmSync(stateRoot, { recursive: true, force: true });
+    writeFileSync(stateRoot, "not a directory");
+    assert.deepEqual(await run("tool", historyCall()), {
+      input: { action: "search", query: "build failure", session: "ft-s1" },
+    });
+  }, { as: toolHost });
 });
 
 test("a turn's id and its own time travel with its message", () => {

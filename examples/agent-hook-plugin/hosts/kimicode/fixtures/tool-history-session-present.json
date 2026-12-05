@@ -1,0 +1,16 @@
+{
+  "what": "a session_history call that names a session keeps it and is not rewritten",
+  "tool": {
+    "event": "pre-tool-use",
+    "payload": {
+      "session_id": "k1",
+      "tool_name": "mcp__plugin-openviking-memory_openviking__session_history",
+      "tool_input": {
+        "action": "read",
+        "session": "kc-other",
+        "offset": 3
+      }
+    }
+  },
+  "expect": null
+}
