@@ -240,9 +240,10 @@ async def assemble_context(
     # A digest that reports no relevant memory blanks the block, so this turn
     # served nothing: recording those URIs would cool them for `dedup_turns`
     # turns without the reader ever having seen them, and hold them back from
-    # the later turn they are relevant to.
+    # the later turn they are relevant to. Still invoke `record([])` so an
+    # active ledger advances its recall clock on empty recalls too.
     served = plan.entries if rewrite_status != "no_relevant" else []
-    if ledger and served:
+    if ledger:
         try:
             await ledger.record(served)
         except Exception as exc:

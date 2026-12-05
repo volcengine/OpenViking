@@ -712,6 +712,229 @@ async def test_no_relevant_digest_keeps_uris_out_of_the_dedup_ledger(monkeypatch
     assert recorded == []
 
 
+def _ledger_fs(files, *, fail_reads=None):
+    writes = []
+    if fail_reads is None:
+        fail_reads = set()
+
+    class _LedgerFS:
+        async def read_file(self, uri, **kwargs):
+            del kwargs
+            if fail_reads:
+                fail_reads.pop()
+                raise OSError("transient ledger read failure")
+            if uri not in files:
+                raise FileNotFoundError(uri)
+            return files[uri]
+
+        async def write_file(self, *, uri, content, **kwargs):
+            del kwargs
+            writes.append((uri, content))
+            files[uri] = content
+
+    return _LedgerFS(), writes
+
+
+async def _materialized_session(name="recall-clock"):
+    async def is_materialized():
+        return True
+
+    return SimpleNamespace(
+        uri=f"{USER_ROOT}/sessions/{name}",
+        messages=[],
+        meta=SimpleNamespace(total_message_count=0),
+        is_materialized=is_materialized,
+    )
+
+
+@pytest.mark.parametrize(("dedup_turns", "appended_per_turn"), [(1, 11), (2, 11), (2, 0)])
+async def test_recall_cooldown_counts_recalls_and_expires_after_window(
+    dedup_turns,
+    appended_per_turn,
+):
+    uri = f"{USER_ROOT}/memories/preferences/language.md"
+    files = {}
+    fs, _ = _ledger_fs(files)
+    session = await _materialized_session()
+    service = _service(
+        hits=[{"uri": uri, "score": 0.8, "abstract": "Prefers Python"}],
+        bodies={},
+        session=session,
+    )
+    service.viking_fs = fs
+
+    served = []
+    turns = []
+    for _ in range(dedup_turns + 2):
+        result = await assemble_context(
+            service=service,
+            ctx=_ctx(),
+            params=AssembleParams(
+                query="language",
+                session_id="recall-clock",
+                dedup_turns=dedup_turns,
+                query_expansion="off",
+                peer_scope="actor",
+            ),
+        )
+        served.append([entry.uri for entry in result.entries])
+        turns.append(result.stats["dedup"]["turn"])
+        session.messages.extend(object() for _ in range(appended_per_turn))
+        session.meta.total_message_count += appended_per_turn
+
+    assert served[0] == [uri]
+    assert served[1 : dedup_turns + 1] == [[] for _ in range(dedup_turns)]
+    assert served[dedup_turns + 1] == [uri]
+    assert turns == list(range(1, dedup_turns + 3))
+
+
+async def test_empty_recall_on_empty_ledger_skips_disk_writes():
+    files = {}
+    fs, writes = _ledger_fs(files)
+    session = await _materialized_session("empty-session")
+    service = _service(hits=[], bodies={}, session=session)
+    service.viking_fs = fs
+
+    result = await assemble_context(
+        service=service,
+        ctx=_ctx(),
+        params=AssembleParams(
+            query="nothing",
+            session_id="empty-session",
+            dedup_turns=5,
+            query_expansion="off",
+            peer_scope="actor",
+        ),
+    )
+
+    assert result.entries == []
+    assert writes == []
+    assert files == {}
+
+
+async def test_transient_ledger_read_failure_preserves_persisted_entries():
+    uri = f"{USER_ROOT}/memories/preferences/editor.md"
+    files = {}
+    fail_reads = set()
+    fs, writes = _ledger_fs(files, fail_reads=fail_reads)
+    session = await _materialized_session("transient-read")
+    session.meta.total_message_count = 30
+    hit = [{"uri": uri, "score": 0.8, "abstract": "Uses Neovim"}]
+
+    first_service = _service(hits=hit, bodies={}, session=session)
+    first_service.viking_fs = fs
+    await assemble_context(
+        service=first_service,
+        ctx=_ctx(),
+        params=AssembleParams(
+            query="editor",
+            session_id="transient-read",
+            dedup_turns=5,
+            query_expansion="off",
+            peer_scope="actor",
+        ),
+    )
+    snapshot_before_failure = dict(files)
+    writes.clear()
+
+    fail_reads.add("once")
+    empty_service = _service(hits=[], bodies={}, session=session)
+    empty_service.viking_fs = fs
+    degraded = await assemble_context(
+        service=empty_service,
+        ctx=_ctx(),
+        params=AssembleParams(
+            query="unrelated",
+            session_id="transient-read",
+            dedup_turns=5,
+            query_expansion="off",
+            peer_scope="actor",
+        ),
+    )
+
+    assert degraded.stats["dedup"]["status"] == "read_failed"
+    assert writes == []
+    assert files == snapshot_before_failure
+
+    recovered = await assemble_context(
+        service=first_service,
+        ctx=_ctx(),
+        params=AssembleParams(
+            query="editor",
+            session_id="transient-read",
+            dedup_turns=5,
+            query_expansion="off",
+            peer_scope="actor",
+        ),
+    )
+    assert recovered.entries == []
+    assert recovered.stats["dedup"]["cooled"] == 1
+
+
+async def test_overlapping_empty_recall_preserves_concurrently_recorded_uri():
+    seed_uri = f"{USER_ROOT}/memories/preferences/seed.md"
+    fresh_uri = f"{USER_ROOT}/memories/preferences/fresh.md"
+    files = {}
+    fs, _ = _ledger_fs(files)
+    session = await _materialized_session("concurrent")
+
+    def make_params(query):
+        return AssembleParams(
+            query=query,
+            session_id="concurrent",
+            dedup_turns=5,
+            query_expansion="off",
+            peer_scope="actor",
+        )
+
+    seed_service = _service(
+        hits=[{"uri": seed_uri, "score": 0.8, "abstract": "Seed pref"}],
+        bodies={},
+        session=session,
+    )
+    seed_service.viking_fs = fs
+    await assemble_context(service=seed_service, ctx=_ctx(), params=make_params("seed"))
+
+    empty_loaded = asyncio.Event()
+    allow_empty_finish = asyncio.Event()
+
+    async def slow_empty_find(**kwargs):
+        del kwargs
+        if not empty_loaded.is_set():
+            empty_loaded.set()
+            await allow_empty_finish.wait()
+        return _FakeFindResult()
+
+    empty_service = _service(hits=[], bodies={}, session=session)
+    empty_service.search.find = slow_empty_find
+    empty_service.viking_fs = fs
+
+    fresh_service = _service(
+        hits=[{"uri": fresh_uri, "score": 0.85, "abstract": "Fresh pref"}],
+        bodies={},
+        session=session,
+    )
+    fresh_service.viking_fs = fs
+
+    empty_task = asyncio.create_task(
+        assemble_context(service=empty_service, ctx=_ctx(), params=make_params("empty"))
+    )
+    await empty_loaded.wait()
+    served_fresh = await assemble_context(
+        service=fresh_service, ctx=_ctx(), params=make_params("fresh")
+    )
+    assert [entry.uri for entry in served_fresh.entries] == [fresh_uri]
+
+    allow_empty_finish.set()
+    await empty_task
+
+    repeat_fresh = await assemble_context(
+        service=fresh_service, ctx=_ctx(), params=make_params("fresh")
+    )
+    assert repeat_fresh.entries == []
+    assert repeat_fresh.stats["dedup"]["cooled"] == 2
+
+
 def _skill_hit(uri, score, abstract="hit abstract", level=2):
     return {"uri": uri, "score": score, "abstract": abstract, "level": level}
 

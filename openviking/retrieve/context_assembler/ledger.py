@@ -11,7 +11,6 @@ processing, and any failure degrades to "no dedup" rather than failing recall.
 from __future__ import annotations
 
 import json
-import logging
 from typing import Any, Dict, Iterable, Optional, Set
 
 from openviking.server.identity import RequestContext
@@ -23,6 +22,17 @@ logger = get_logger(__name__)
 LEDGER_FILENAME = ".recall_log.json"
 LEDGER_VERSION = 1
 MAX_LEDGER_URIS = 500
+_WRITE_LOCK_TIMEOUT_SECONDS = 2.0
+
+
+def _non_negative_int(value: Any) -> Optional[int]:
+    if isinstance(value, bool):
+        return None
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return parsed if parsed >= 0 else None
 
 
 def _record_turn(record: Any) -> Optional[int]:
@@ -33,26 +43,30 @@ def _record_turn(record: Any) -> Optional[int]:
     """
     if not isinstance(record, dict):
         return None
-    try:
-        return int(record.get("turn", 0))
-    except (TypeError, ValueError):
-        return None
+    return _non_negative_int(record.get("turn", 0))
 
 
-def _resolve_turn(session: Any) -> int:
-    """Monotonic message counter used as the turn clock."""
-    meta = getattr(session, "meta", None)
-    total = getattr(meta, "total_message_count", None) if meta is not None else None
-    live = len(getattr(session, "messages", None) or [])
-    try:
-        total_int = int(total) if total is not None else 0
-    except (TypeError, ValueError):
-        total_int = 0
-    return max(total_int, live)
+def _stored_entries(data: Any) -> Dict[str, Any]:
+    if not isinstance(data, dict):
+        return {}
+    entries = data.get("entries")
+    return entries if isinstance(entries, dict) else {}
+
+
+def _next_turn(data: Dict[str, Any]) -> int:
+    """Advance the session recall clock by one from the persisted ledger."""
+    stored = _non_negative_int(data.get("updated_turn"))
+    entry_turns = [
+        turn
+        for record in _stored_entries(data).values()
+        if (turn := _record_turn(record)) is not None
+    ]
+    base = max([turn for turn in [stored, *entry_turns] if turn is not None], default=0)
+    return base + 1
 
 
 class RecallLedger:
-    """Turn-distance cooldown over URIs already served in this session."""
+    """Recall-distance cooldown over URIs already served in this session."""
 
     def __init__(
         self,
@@ -94,29 +108,35 @@ class RecallLedger:
             service=service,
             ctx=ctx,
             session_uri=session_uri,
-            turn=_resolve_turn(session),
+            turn=1,
             dedup_turns=dedup_turns,
         )
         try:
             raw = await viking_fs.read_file(ledger._uri, ctx=ctx)
             parsed = json.loads(raw) if raw else {}
-            if isinstance(parsed, dict):
-                ledger._data = parsed
+            if not isinstance(parsed, dict):
+                raise ValueError("recall ledger root must be a JSON object")
+            ledger._data = parsed
+            ledger._turn = _next_turn(parsed)
             ledger.status = "ok"
-        except Exception as exc:
-            logger.log(
-                logging.DEBUG
-                if isinstance(exc, (FileNotFoundError, NotFoundError))
-                else logging.INFO,
+        except (FileNotFoundError, NotFoundError) as exc:
+            logger.debug(
                 "recall ledger unavailable; starting empty error_type=%s",
                 type(exc).__name__,
-                extra={
-                    "degraded": not isinstance(exc, (FileNotFoundError, NotFoundError)),
-                    "error_type": type(exc).__name__,
-                },
+                extra={"degraded": False, "error_type": type(exc).__name__},
             )
             ledger._data = {}
+            ledger._turn = 1
             ledger.status = "new"
+        except Exception as exc:
+            logger.info(
+                "recall ledger unavailable; continuing stateless error_type=%s",
+                type(exc).__name__,
+                extra={"degraded": True, "error_type": type(exc).__name__},
+            )
+            ledger._data = {}
+            ledger._turn = 0
+            ledger.status = "read_failed"
         return ledger
 
     @property
@@ -124,62 +144,132 @@ class RecallLedger:
         return self._turn
 
     def _entries(self) -> Dict[str, Any]:
-        entries = self._data.get("entries")
-        return entries if isinstance(entries, dict) else {}
+        return _stored_entries(self._data)
 
     def cooled_uris(self) -> Set[str]:
-        """URIs served within the last ``dedup_turns`` turns."""
+        """URIs served with content within the last ``dedup_turns`` recalls."""
         cooled: Set[str] = set()
         for uri, record in self._entries().items():
             served_turn = _record_turn(record)
             if served_turn is None or served_turn > self._turn:
-                # Archive rotation reset the clock; treat the record as expired.
                 continue
             if record.get("detail") == "uri":
-                # A bare URI carried no content, so the next turn is free to
+                # A bare URI carried no content, so the next recall is free to
                 # serve it again — the entry lost to budget pressure, not to
                 # the reader having already seen it.
                 continue
-            if self._turn - served_turn < self._dedup_turns:
+            if self._turn - served_turn <= self._dedup_turns:
                 cooled.add(str(uri))
         return cooled
 
-    async def record(self, entries: Iterable[Any]) -> None:
-        """Upsert served URIs at the current turn; failures are non-fatal."""
-        viking_fs = getattr(self._service, "viking_fs", None)
-        if viking_fs is None:
-            return
-        stored = dict(self._entries())
-        for entry in entries:
-            uri = str(getattr(entry, "uri", "") or "")
-            if not uri:
-                continue
-            stored[uri] = {"turn": self._turn, "detail": getattr(entry, "detail", "")}
+    async def _read_latest(self, viking_fs: Any) -> Dict[str, Any]:
+        try:
+            raw = await viking_fs.read_file(self._uri, ctx=self._ctx)
+        except (FileNotFoundError, NotFoundError):
+            return {}
+        if not raw:
+            return {}
+        parsed = json.loads(raw)
+        if not isinstance(parsed, dict):
+            raise ValueError("recall ledger root must be a JSON object")
+        return parsed
 
-        keep_from = self._turn - (self._dedup_turns * 4)
+    def _keeps_existing_cooldown(
+        self,
+        existing: Any,
+        new_detail: str,
+        write_turn: int,
+    ) -> bool:
+        if not isinstance(existing, dict) or new_detail != "uri":
+            return False
+        if existing.get("detail") in (None, "", "uri"):
+            return False
+        previous_turn = _record_turn(existing)
+        return previous_turn is not None and 0 <= write_turn - previous_turn <= self._dedup_turns
+
+    def _build_payload(
+        self,
+        latest: Dict[str, Any],
+        served_items: list[tuple[str, str]],
+    ) -> Optional[Dict[str, Any]]:
+        latest_entries = _stored_entries(latest)
+        latest_turn = _non_negative_int(latest.get("updated_turn"))
+        if not served_items:
+            if not latest_entries:
+                return None
+            if latest_turn is not None and latest_turn >= self._turn:
+                self._turn = latest_turn
+                return None
+
+        write_turn = max(self._turn, latest_turn or 0)
+        self._turn = write_turn
+
+        stored = dict(latest_entries)
+        for uri, detail in served_items:
+            existing = stored.get(uri)
+            if self._keeps_existing_cooldown(existing, detail, write_turn):
+                continue
+            stored[uri] = {"turn": write_turn, "detail": detail}
+
+        keep_from = write_turn - (self._dedup_turns * 4)
         turns = {uri: _record_turn(record) for uri, record in stored.items()}
-        # A record ahead of the clock survived an archive rotation and can never
-        # expire on its own; drop it here rather than let it hold a slot.
         pruned = {
             uri: record
             for uri, record in stored.items()
-            if turns[uri] is not None and keep_from <= turns[uri] <= self._turn
+            if (served_turn := turns[uri]) is not None and keep_from <= served_turn <= write_turn
         }
         if len(pruned) > MAX_LEDGER_URIS:
             ordered = sorted(pruned.items(), key=lambda item: turns[item[0]] or 0, reverse=True)
             pruned = dict(ordered[:MAX_LEDGER_URIS])
 
-        payload = {
+        return {
             "version": LEDGER_VERSION,
-            "updated_turn": self._turn,
+            "updated_turn": write_turn,
             "entries": pruned,
         }
+
+    async def record(self, entries: Iterable[Any]) -> None:
+        """Persist the recall clock and served URIs; failures are non-fatal."""
+        if self.status == "read_failed":
+            return
+        viking_fs = getattr(self._service, "viking_fs", None)
+        if viking_fs is None:
+            return
+        served_items = [
+            (uri, getattr(entry, "detail", ""))
+            for entry in entries
+            if (uri := str(getattr(entry, "uri", "") or ""))
+        ]
+        if not served_items and not self._entries():
+            return
+
+        uri_to_path = getattr(viking_fs, "_uri_to_path", None)
+        agfs = getattr(viking_fs, "_async_agfs", None)
+        acquire = getattr(agfs, "pathlock_acquire_exact", None)
+        release = getattr(agfs, "pathlock_release", None)
+
+        lease: Optional[Dict[str, Any]] = None
         try:
-            await viking_fs.write_file(
-                uri=self._uri,
-                content=json.dumps(payload, ensure_ascii=False),
-                ctx=self._ctx,
-            )
+            if callable(uri_to_path) and callable(acquire) and callable(release):
+                path = uri_to_path(self._uri, ctx=self._ctx)
+                lease = await acquire(path, timeout_secs=_WRITE_LOCK_TIMEOUT_SECONDS)
+            try:
+                latest = await self._read_latest(viking_fs)
+                payload = self._build_payload(latest, served_items)
+                if payload is None:
+                    return
+                write_kwargs: Dict[str, Any] = {
+                    "uri": self._uri,
+                    "content": json.dumps(payload, ensure_ascii=False),
+                    "ctx": self._ctx,
+                }
+                if lease is not None:
+                    write_kwargs["lease_ref"] = lease
+                await viking_fs.write_file(**write_kwargs)
+                self._data = payload
+            finally:
+                if lease is not None and callable(release):
+                    await release(lease)
         except Exception as exc:
             logger.info(
                 "recall ledger write failed; continuing without persisted dedup error_type=%s",

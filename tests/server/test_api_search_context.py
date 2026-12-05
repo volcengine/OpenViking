@@ -344,6 +344,74 @@ async def test_context_mode_dedup_ledger_round_trips_through_agfs(
     assert second.json()["result"]["stats"]["dedup"]["cooled"] == 1
 
 
+async def test_context_mode_dedup_survives_message_batches_and_concurrent_agfs_writes(
+    client: httpx.AsyncClient,
+    service,
+    monkeypatch,
+):
+    uri_a = "viking://user/default/memories/events/concurrent-a.md"
+    uri_b = "viking://user/default/memories/events/concurrent-b.md"
+    ctx = RequestContext(user=UserIdentifier.the_default_user("default"), role=Role.ROOT)
+    await service.viking_fs.write_file(uri=uri_a, content="# Summary\nfact a", ctx=ctx)
+    await service.viking_fs.write_file(uri=uri_b, content="# Summary\nfact b", ctx=ctx)
+
+    async def fake_find(*, query, **kwargs):
+        del kwargs
+        if query == "empty":
+            return _FakeFindResult()
+        if query == "alpha":
+            return _FakeFindResult([_memory(uri_a, 0.8, "fact a")])
+        if query == "beta":
+            return _FakeFindResult([_memory(uri_b, 0.8, "fact b")])
+        return _FakeFindResult([_memory(uri_a, 0.8, "fact a"), _memory(uri_b, 0.75, "fact b")])
+
+    monkeypatch.setattr(service.search, "find", fake_find)
+    create = await client.post("/api/v1/sessions", json={})
+    session_id = create.json()["result"]["session_id"]
+    ledger_uri = f"viking://user/default/sessions/{session_id}/.recall_log.json"
+
+    def search_body(query: str) -> dict:
+        return {
+            "query": query,
+            "mode": "context",
+            "session_id": session_id,
+            "dedup_turns": 2,
+            "query_expansion": "off",
+            "peer_scope": "actor",
+        }
+
+    cold = await client.post("/api/v1/search/search", json=search_body("empty"))
+    assert cold.status_code == 200
+    assert not await service.viking_fs.exists(ledger_uri, ctx=ctx)
+
+    import asyncio
+
+    res_a, res_b = await asyncio.gather(
+        client.post("/api/v1/search/search", json=search_body("alpha")),
+        client.post("/api/v1/search/search", json=search_body("beta")),
+    )
+    assert [e["uri"] for e in res_a.json()["result"]["entries"]] == [uri_a]
+    assert [e["uri"] for e in res_b.json()["result"]["entries"]] == [uri_b]
+    ledger = json.loads(await service.viking_fs.read_file(ledger_uri, ctx=ctx))
+    assert set(ledger["entries"]) == {uri_a, uri_b}
+
+    batch = await client.post(
+        f"/api/v1/sessions/{session_id}/messages/batch",
+        json={"messages": [{"role": "user", "content": f"step {i}"} for i in range(8)]},
+    )
+    assert batch.status_code == 200
+
+    cooled_1 = await client.post("/api/v1/search/search", json=search_body("both"))
+    assert cooled_1.json()["result"]["entries"] == []
+    assert cooled_1.json()["result"]["stats"]["dedup"]["cooled"] == 2
+
+    cooled_2 = await client.post("/api/v1/search/search", json=search_body("empty"))
+    assert cooled_2.json()["result"]["entries"] == []
+
+    expired = await client.post("/api/v1/search/search", json=search_body("both"))
+    assert {e["uri"] for e in expired.json()["result"]["entries"]} == {uri_a, uri_b}
+
+
 async def test_context_mode_first_recall_materializes_session_and_records_ledger(
     client: httpx.AsyncClient,
     service,
