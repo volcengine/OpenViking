@@ -37,7 +37,11 @@ export async function faultGateway({ status = 429, message = 'request rejected b
     for await (const chunk of request) void chunk;   // drain, never read
     requests.push({ at: Date.now(), method: request.method, path: request.url });
     response.writeHead(status, { 'content-type': 'application/json', 'retry-after': '1' });
-    response.end(JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message }, message }));
+    // Gemini's API (agy) reads the status from `error.code` and
+    // `error.status`; without them agy reports "Error 0" and no status.
+    const gemini = /^\/v1(?:beta|alpha)?\/models\//.test(request.url ?? '');
+    const error = gemini ? { code: status, status: 'RESOURCE_EXHAUSTED', message } : { type: 'rate_limit_error', message };
+    response.end(JSON.stringify({ type: 'error', error, message }));
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   return {
@@ -65,6 +69,8 @@ function mirror(from, to, except = []) {
 const home = () => os.homedir();
 const dirOf = (variable, fallback) => process.env[variable] || fallback;
 const PROVIDER = 'sa_it_fault';
+// The model a recipe that defines its own names (Copilot, Droid).
+const FAULT_MODEL = 'sa-it-fault';
 
 // runtime id -> how to break that runtime's model requests, and nothing else.
 // `breaks` names the runtimes the recipe also disturbs: one of them cannot be
@@ -137,9 +143,57 @@ export const MODEL_FAULT = {
   },
   dsh: { blocked: 'its model routes live in a profile inside its own config home, written by `ovsa dsh model`, and the suite has not pinned the shape of that file' },
   opencode: { blocked: 'its provider options are copied into a daemon-owned config home, and whether a base url planted in the operator\'s survives that copy is unverified' },
-  copilot: { blocked: 'the product\'s source shows no provider or base-url setting for it' },
-  droid: { blocked: 'its custom-model settings are copied from a home the suite would have to redirect, and which of its files carry the sign-in is not pinned down' },
-  agy: { blocked: 'it has no model endpoint setting in the product\'s source, and a failed loop reaches the Core as a wording it does not read as recoverable' },
+  // Copilot CLI's bring-your-own-model variables (`copilot help
+  // providers-env`, 1.0.119): with them and COPILOT_OFFLINE it signs in to
+  // nothing and sends every model request to the gateway. The Core passes
+  // them through to its child (runtime/child-env.mjs).
+  copilot: {
+    breaks: ['copilot'],
+    how: 'COPILOT_PROVIDER_BASE_URL and COPILOT_OFFLINE in the Core\'s environment, no GitHub sign-in',
+    build: (gateway) => ({
+      env: {
+        COPILOT_OFFLINE: 'true',
+        COPILOT_PROVIDER_BASE_URL: `${gateway.url}/v1`,
+        COPILOT_PROVIDER_API_KEY: 'sa-it-fault',
+        COPILOT_MODEL: FAULT_MODEL,
+      },
+      // A provider's model is selected as `<provider>/<id>` (the driver's
+      // provider is `env`, copilot-runtime.mjs COPILOT_ENV_PROVIDER).
+      model: `env/${FAULT_MODEL}`,
+    }),
+  },
+  // The Core copies Droid's home from FACTORY_HOME_OVERRIDE when it is set
+  // (ov-isolation.mjs prepareDroidHome), settings.json included. A home of
+  // the suite's with one custom model and no sign-in: Droid 0.241.1 runs a
+  // custom model with no Factory login at all.
+  droid: {
+    breaks: ['droid'],
+    how: 'a custom model in .factory/settings.json of a FACTORY_HOME_OVERRIDE with no sign-in',
+    build: (gateway, dir) => {
+      fs.mkdirSync(path.join(dir, '.factory'), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(path.join(dir, '.factory', 'settings.json'), JSON.stringify({
+        customModels: [{
+          model: FAULT_MODEL,
+          displayName: 'SA IT fault',
+          baseUrl: `${gateway.url}/v1`,
+          apiKey: 'sa-it-fault',
+          provider: 'generic-chat-completion-api',
+          maxOutputTokens: 1024,
+        }],
+      }));
+      return { env: { FACTORY_HOME_OVERRIDE: dir }, model: `custom:${FAULT_MODEL}` };
+    },
+  },
+  // A Gemini API key signs agy in with no Google login
+  // (runtime/drivers/agy.mjs authMethod), and GOOGLE_GEMINI_BASE_URL sends
+  // its model requests to the gateway. A failed request reaches the Core as
+  // agy's executor-error line with the status in it (agy 1.5.21). A wrapper
+  // on PATH that sets these variables itself (a gateway's launcher) defeats it.
+  agy: {
+    breaks: ['agy'],
+    how: 'GEMINI_API_KEY and GOOGLE_GEMINI_BASE_URL in the Core\'s environment, no Google login',
+    build: (gateway) => ({ env: { GEMINI_API_KEY: 'sa-it-fault', GOOGLE_GEMINI_BASE_URL: gateway.url } }),
+  },
   volc: { blocked: 'the runtime has no Core tools and is out of this suite\'s scope' },
 };
 
@@ -185,7 +239,12 @@ export async function injectModelFault(runtime) {
       fallbackRuntime: other.id,
       // The Core would otherwise go back to the primary after ten minutes;
       // going back is not what this case judges (and is not tested at all).
-      env: { OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS: '0' },
+      env: {
+        OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS: '0',
+        // The model --other names, else the Core's default for the fallback
+        // runtime, which the host's catalogue may not have.
+        ...(other.model ? { FALLBACK_MODEL: other.model } : {}),
+      },
     },
     dispose: async () => {
       await gateway.close();

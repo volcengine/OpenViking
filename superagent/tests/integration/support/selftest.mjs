@@ -150,7 +150,9 @@ check('every fault recipe points its runtime at the gateway, or says why it cann
       assert.ok(named.some((value) => String(value).includes(fault.gateway.url)) || named.some((value) => String(value).startsWith(FAULT_DIR_PREFIX)),
         `${id}: the environment names the gateway or the directory it was written in: ${JSON.stringify(fault.overrides.coreEnv)}`);
       for (const dir of named.filter((value) => String(value).startsWith(FAULT_DIR_PREFIX))) {
-        const written = fs.readdirSync(dir).filter((name) => !fs.lstatSync(path.join(dir, name)).isSymbolicLink());
+        // The suite's own files, at any depth (Droid's sits in .factory/).
+        const written = fs.readdirSync(dir, { recursive: true })
+          .filter((name) => fs.lstatSync(path.join(dir, name)).isFile());
         assert.ok(written.length, `${id}: a configuration file of the suite's was written`);
         assert.ok(written.some((name) => fs.readFileSync(path.join(dir, name), 'utf8').includes(fault.gateway.url)),
           `${id}: one of them names the gateway: ${written.join(', ')}`);
