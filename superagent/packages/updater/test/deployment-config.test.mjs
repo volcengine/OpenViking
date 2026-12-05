@@ -122,6 +122,20 @@ test('loads any number of agents from one absolute deployment manifest', () => {
   });
 });
 
+test('accepts Qoder as primary and fallback runtime and forwards both to the daemon', () => {
+  const value = validManifest();
+  value.agents[0].model = 'qoder:auto';
+  value.agents[0].primaryRuntime = 'qoder';
+  value.agents[0].fallbackRuntime = 'qoder';
+  withManifest(value, manifestPath => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    const env = {};
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_PRIMARY_RUNTIME, 'qoder');
+    assert.equal(env.OV_SUPERAGENT_FALLBACK_RUNTIME, 'qoder');
+  });
+});
+
 test('passes timer storage selection from the manifest into the daemon environment', () => {
   const manifest = validManifest();
   manifest.env.OV_SUPERAGENT_TIMER_STORAGE = 'sqlite';

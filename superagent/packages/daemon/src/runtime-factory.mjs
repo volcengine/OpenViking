@@ -12,6 +12,7 @@ import { createCopilotDriver } from './runtime/drivers/copilot.mjs';
 import { createDroidDriver } from './runtime/drivers/droid.mjs';
 import { createOpencodeDriver } from './runtime/drivers/opencode.mjs';
 import { createPiDriver } from './runtime/drivers/pi.mjs';
+import { createQoderDriver } from './runtime/drivers/qoder.mjs';
 import { createTraexDriver } from './runtime/drivers/traex.mjs';
 
 // Composition root for transport implementations. The coordinator depends on
@@ -32,6 +33,7 @@ export function createRuntimeFactories(config, store, logger, overrides = {}) {
     pi: createPiDriver,
     copilot: createCopilotDriver,
     droid: createDroidDriver,
+    qoder: createQoderDriver,
   };
   return Object.fromEntries(definitions.map((definition) => {
     const override = overrides[`${definition.id}Factory`];
