@@ -67,7 +67,10 @@ from openviking.storage.abstract_overview import (
     AbstractOverviewFormatError,
     body_for_preview,
     is_abstract_overview_uri,
+    parse_abstract_overview,
+    remove_overview_entry,
     render_abstract_overview,
+    write_abstract_overview,
 )
 from openviking.storage.acl import AclAction, AclMode, AclSpec
 from openviking.storage.catalog import (
@@ -862,10 +865,104 @@ class FSService:
                 elif action is FreshnessAction.REFRESH_NOW:
                     result["semantic_status"] = "queued"
                 elif action is FreshnessAction.MARK_PENDING:
+                    await self._surgically_remove_deleted_entry(
+                        root_uri=refresh_parent_uri,
+                        deleted_uri=uri,
+                        context_type=context_type,
+                        ctx=ctx,
+                    )
                     result["semantic_status"] = "deferred"
                 else:
                     result["semantic_status"] = "skipped"
         return result
+
+    async def _surgically_remove_deleted_entry(
+        self,
+        *,
+        root_uri: str,
+        deleted_uri: str,
+        context_type: str,
+        ctx: RequestContext,
+    ) -> None:
+        """Drop a deleted entry's navigation line from the parent overview.
+
+        The freshness gate defers regeneration for wide directories, so the
+        deleted entry would stay retrievable from ``.overview.md`` and the
+        parent's L1 vector record until that refresh runs (#8050). Remove the
+        line deterministically, preserve the pending counter, and re-embed the
+        overview record. Best effort: lock contention and missing or malformed
+        sidecars keep the existing deferred behavior.
+        """
+        entry_name = deleted_uri.rstrip("/").rsplit("/", 1)[-1]
+        if not entry_name:
+            return
+        viking_fs = self._ensure_initialized()
+        base_uri = root_uri.rstrip("/")
+        sidecar_uris = [f"{base_uri}/.overview.md", f"{base_uri}/.abstract.md"]
+        lock_paths = [viking_fs._uri_to_path(u, ctx=ctx) for u in sidecar_uris]
+        try:
+            lease = await viking_fs._async_agfs.pathlock_acquire_exact_batch(lock_paths)
+        except LockAcquisitionError:
+            logger.info(
+                "Skipping delete overview cleanup because sidecars are busy",
+                extra={"uri": safe_uri_for_log(base_uri), "degraded": True},
+            )
+            return
+        try:
+            try:
+                raw_overview = await viking_fs.read_file(sidecar_uris[0], ctx=ctx)
+            except Exception as exc:
+                logger.debug(
+                    "Delete overview cleanup skipped without sidecars",
+                    extra={"uri": safe_uri_for_log(base_uri), "error_type": type(exc).__name__},
+                )
+                return
+            try:
+                document = parse_abstract_overview(raw_overview)
+            except AbstractOverviewFormatError:
+                logger.info(
+                    "Skipping delete overview cleanup for malformed sidecar",
+                    extra={"uri": safe_uri_for_log(base_uri), "degraded": True},
+                )
+                return
+
+            new_body, removed = remove_overview_entry(document.body, entry_name)
+            if not removed:
+                return
+            try:
+                result = await write_abstract_overview(
+                    viking_fs=viking_fs,
+                    dir_uri=base_uri,
+                    overview=new_body,
+                    abstract=None,
+                    ctx=ctx,
+                    metadata=dict(document.metadata),
+                    consume_pending=0,
+                    lock=lease,
+                    log_prefix="[Delete]",
+                )
+                if result.overview_body_changed:
+                    await vectorize_directory_meta(
+                        uri=base_uri,
+                        abstract="",
+                        overview=new_body,
+                        context_type=context_type,
+                        ctx=ctx,
+                        include_abstract=False,
+                    )
+            except Exception as exc:
+                # Sidecars are already cleaned; a failed re-embed leaves the
+                # stale vector record for the next normal refresh.
+                logger.info(
+                    "Delete overview cleanup degraded before re-embed",
+                    extra={
+                        "uri": safe_uri_for_log(base_uri),
+                        "error_type": type(exc).__name__,
+                        "degraded": True,
+                    },
+                )
+        finally:
+            await viking_fs._async_agfs.pathlock_release(lease)
 
     @staticmethod
     def _semantic_refresh_parent_uri(uri: str, context_type: str) -> Optional[str]:
