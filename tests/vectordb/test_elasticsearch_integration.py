@@ -1,0 +1,139 @@
+# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+# SPDX-License-Identifier: AGPL-3.0
+"""Integration checks against a real Elasticsearch 7.17+ cluster.
+
+Set ``OPENVIKING_ELASTICSEARCH_HOSTS`` (comma separated) to run these; optional
+``OPENVIKING_ELASTICSEARCH_USERNAME`` / ``OPENVIKING_ELASTICSEARCH_PASSWORD``
+and ``OPENVIKING_ELASTICSEARCH_API_KEY`` supply credentials.
+"""
+
+import os
+import uuid
+
+import pytest
+
+from openviking.storage.expr import Eq, PathScope
+from openviking.storage.vectordb_adapters.elasticsearch_adapter import (
+    ElasticsearchCollectionAdapter,
+)
+from openviking_cli.utils.config.vectordb_config import ElasticsearchConfig
+
+pytestmark = pytest.mark.integration
+
+DIM = 4
+SCHEMA = {
+    "CollectionName": "context",
+    "Description": "integration",
+    "Fields": [
+        {"FieldName": "id", "FieldType": "string", "IsPrimaryKey": True},
+        {"FieldName": "uri", "FieldType": "path"},
+        {"FieldName": "context_type", "FieldType": "string"},
+        {"FieldName": "level", "FieldType": "int64"},
+        {"FieldName": "updated_at", "FieldType": "date_time"},
+        {"FieldName": "abstract", "FieldType": "string"},
+        {"FieldName": "search_tags", "FieldType": "list<string>"},
+        {"FieldName": "content", "FieldType": "text"},
+        {"FieldName": "vector", "FieldType": "vector", "Dim": DIM},
+    ],
+    "ScalarIndex": ["uri", "context_type", "level", "updated_at", "search_tags"],
+    "FullText": [{"Field": "content", "Tokenizer": "standard"}],
+}
+
+
+def _config() -> ElasticsearchConfig:
+    raw_hosts = os.getenv("OPENVIKING_ELASTICSEARCH_HOSTS")
+    if not raw_hosts:
+        pytest.skip("OPENVIKING_ELASTICSEARCH_HOSTS is not configured")
+    return ElasticsearchConfig(
+        hosts=[host.strip() for host in raw_hosts.split(",") if host.strip()],
+        username=os.getenv("OPENVIKING_ELASTICSEARCH_USERNAME"),
+        password=os.getenv("OPENVIKING_ELASTICSEARCH_PASSWORD"),
+        api_key=os.getenv("OPENVIKING_ELASTICSEARCH_API_KEY"),
+        refresh="wait_for",
+    )
+
+
+def _adapter(index_type: str = "hnsw") -> ElasticsearchCollectionAdapter:
+    config = _config()
+    config.index_type = index_type
+    return ElasticsearchCollectionAdapter(
+        collection_name=f"ov_it_{uuid.uuid4().hex[:8]}",
+        config=config,
+        index_name="default",
+        distance_metric="cosine",
+    )
+
+
+@pytest.mark.parametrize("index_type", ["hnsw", "flat"])
+def test_collection_round_trip(index_type):
+    adapter = _adapter(index_type)
+    name = adapter.collection_name
+    try:
+        assert adapter.create_collection(
+            name,
+            SCHEMA,
+            distance="cosine",
+            sparse_weight=0.0,
+            index_name="default",
+        )
+        adapter.upsert(
+            [
+                {
+                    "id": "r1",
+                    "uri": "viking://resources/a/one.md",
+                    "context_type": "resource",
+                    "level": 2,
+                    "updated_at": "2026-01-01T00:00:00Z",
+                    "abstract": "alpha",
+                    "search_tags": ["docs"],
+                    "content": "the quick brown fox",
+                    "vector": [1.0, 0.0, 0.0, 0.0],
+                },
+                {
+                    "id": "r2",
+                    "uri": "viking://resources/a/deep/two.md",
+                    "context_type": "resource",
+                    "level": 2,
+                    "updated_at": "2026-02-01T00:00:00Z",
+                    "abstract": "beta",
+                    "search_tags": [],
+                    "content": "a lazy dog",
+                    "vector": [0.0, 1.0, 0.0, 0.0],
+                },
+            ]
+        )
+        assert adapter.count() == 2
+
+        hits = adapter.query(query_vector=[1.0, 0.0, 0.0, 0.0], limit=2)
+        assert [hit["id"] for hit in hits] == ["r1", "r2"]
+
+        scoped = adapter.query(
+            query_vector=[1.0, 0.0, 0.0, 0.0],
+            filter=PathScope("uri", "viking://resources", 2),
+            limit=10,
+        )
+        assert [hit["id"] for hit in scoped] == ["r1"]
+
+        assert adapter.count(Eq("context_type", "resource")) == 2
+        assert [hit["id"] for hit in adapter.search_by_keywords(query="fox", limit=5)] == ["r1"]
+
+        adapter.delete(ids=["r2"])
+        assert adapter.count() == 1
+    finally:
+        adapter.drop_collection()
+
+
+def test_reopen_uses_persisted_metadata():
+    adapter = _adapter("hnsw")
+    name = adapter.collection_name
+    try:
+        adapter.create_collection(
+            name, SCHEMA, distance="cosine", sparse_weight=0.0, index_name="default"
+        )
+        adapter.upsert([{"id": "r1", "uri": "viking://one.md", "vector": [1.0, 0.0, 0.0, 0.0]}])
+        reopened = _adapter("hnsw")
+        reopened._collection_name = name
+        assert reopened.collection_exists()
+        assert reopened.count() == 1
+    finally:
+        adapter.drop_collection()
