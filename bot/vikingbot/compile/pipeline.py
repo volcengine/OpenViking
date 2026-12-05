@@ -64,6 +64,7 @@ class Pipeline:
         self.failures, self.warnings = [], []
         self.artifacts: list[Document] = []
         self.noop = False
+        self.source_order: dict[str, int] | None = None
         self.resume = None
 
     @property
@@ -502,4 +503,7 @@ class Pipeline:
                     await flush()
             if pending:
                 await flush()
+        if self.source_order is not None:
+            source_order = self.source_order
+            result.sort(key=lambda source: source_order.get(source.metadata["uri"], len(source_order)))
         return result
