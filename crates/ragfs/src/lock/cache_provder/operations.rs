@@ -129,7 +129,7 @@ impl PathLockProvider for RedisPathLockProvider {
         now: u128,
         stale_before: u128,
         source: Option<&str>,
-    ) -> PathLockResult<Option<AtomicAcquisitionResult>> {
+    ) -> PathLockResult<AtomicAcquisitionResult> {
         if !LockTokenCodec::valid_id(owner)
             || !LockTokenCodec::valid_id(holder)
             || source.is_some_and(|s| !LockTokenCodec::valid_id(s))
@@ -144,7 +144,8 @@ impl PathLockProvider for RedisPathLockProvider {
             now,
             stale_before,
         )
-        .await
+        .await?
+        .ok_or_else(|| PathLockError::Internal("redis lacks atomic holder acquisition".into()))
     }
 
     async fn compare_and_remove_token(

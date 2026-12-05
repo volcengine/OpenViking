@@ -36,9 +36,9 @@ use ragfs::core::builder::{
 };
 use ragfs::core::{
     build_configured_stack, ConfigValue, FileInfo, FileSystem, FilesystemStats, FsContext,
-    FsContextInner, FsOperation, GlobPage, GrepOptions, GrepResult, ListSortBy, MountableFS,
-    OperationStats, PathLockContext, PluginConfig, RagfsConfig, SortOrder, TreeEntry, WriteFlag,
-    FS_CTX,
+    FsContextInner, FsContextView, FsOperation, GlobPage, GrepOptions, GrepResult, ListSortBy,
+    MountableFS, OperationStats, PathLockContext, PluginConfig, RagfsConfig, SortOrder, TreeEntry,
+    WriteFlag, FS_CTX,
 };
 use ragfs::lock::types::PathLockError;
 use ragfs::lock::{
@@ -213,7 +213,7 @@ impl Default for RedisCacheConfig {
             db: 0,
             pool_size: 32,
             connect_timeout_ms: 10_000,
-            command_timeout_ms: 0,
+            command_timeout_ms: 5_000,
             default_ttl_seconds: 300,
             tls_insecure_skip_verify: false,
         }
@@ -771,8 +771,7 @@ fn parse_redis_config(
     config.db = i64_field(redis, "db", config.db)?;
     config.pool_size = usize_field(redis, "pool_size", config.pool_size)?;
     config.connect_timeout_ms = u64_field(redis, "connect_timeout_ms", config.connect_timeout_ms)?;
-    config.command_timeout_ms =
-        u64_field_allow_zero(redis, "command_timeout_ms", config.command_timeout_ms)?;
+    config.command_timeout_ms = u64_field(redis, "command_timeout_ms", config.command_timeout_ms)?;
     config.default_ttl_seconds =
         u64_field_allow_zero(redis, "default_ttl_seconds", config.default_ttl_seconds)?;
     config.tls_insecure_skip_verify = bool_field(

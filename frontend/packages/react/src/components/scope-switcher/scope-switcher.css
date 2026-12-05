@@ -152,12 +152,12 @@
   font-weight: 500;
   vertical-align: middle;
 }
-button:not(.ov-button).ov-scope-switcher__trigger {
+button:not(.arco-btn).ov-scope-switcher__trigger {
   cursor: pointer;
 }
-button:not(.ov-button).ov-scope-switcher__trigger:hover:not(:disabled),
-button:not(.ov-button).ov-scope-switcher__trigger:focus-visible,
-button:not(.ov-button).ov-scope-switcher__trigger[aria-expanded='true'] {
+button:not(.arco-btn).ov-scope-switcher__trigger:hover:not(:disabled),
+button:not(.arco-btn).ov-scope-switcher__trigger:focus-visible,
+button:not(.arco-btn).ov-scope-switcher__trigger[aria-expanded='true'] {
   border-color: var(
     --ov-ui-color-primary,
     var(--ov-ui-primary-default, #5252ff)
@@ -476,7 +476,7 @@ button:not(.ov-button).ov-scope-switcher__trigger[aria-expanded='true'] {
   text-align: center;
 }
 
-.ov-scope-switcher button:not(.ov-button):disabled {
+.ov-scope-switcher button:not(.arco-btn):disabled {
   cursor: default;
 }
 .ov-scope-switcher__option[aria-disabled='true'] {

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { isRetainedFieldRenderer } from './field-renderer.js';
 import { useViewActive } from '../../../shared/view-activity.js';
-import { FormField } from '../../../shared/primitives/form-field/form-field.js';
+import { InteractionFormItem } from './interaction-form-item.js';
 import type {
   VikingBotInteractionField,
   VikingBotInteractionFieldContext,
@@ -30,7 +30,7 @@ export function InteractionField<Value>({
 }) {
   const active = useViewActive();
   return (
-    <FormField
+    <InteractionFormItem
       {...props}
       label={config?.label ?? props.label}
       description={config?.description ?? props.description}
@@ -47,6 +47,6 @@ export function InteractionField<Value>({
             })
           : children(controlProps)
       }
-    </FormField>
+    </InteractionFormItem>
   );
 }

@@ -16,7 +16,7 @@ The log holds metadata only, never prompts, replies or memory text; see [What re
 
 ## Overview {#overview}
 
-The **Overview** tab summarizes the latest 10,000 requests in the request log. Until the first request arrives, it also shows the **Get started** checklist; see [Get started checklist and Quick mode](06-manage-in-studio.md#get-started-checklist).
+The **Overview** tab summarizes the latest requests up to [`request_log_limit`](13-configuration.md#configuration-reference), which defaults to 10,000. Until the first request arrives, it also shows the **Get started** checklist; see [Get started checklist and Quick mode](06-manage-in-studio.md#get-started-checklist).
 
 | Card | What it shows | Healthy value | If it looks wrong |
 | --- | --- | --- | --- |
@@ -29,6 +29,16 @@ The **Overview** tab summarizes the latest 10,000 requests in the request log. U
 | **Recent requests** | The latest requests, with a link to the **Requests** tab | — | [Requests](#requests) |
 
 A clear drop in the first-call rate usually means the history the gateway sends no longer matches the previous request. While OpenViking is unreachable, requests still reach the model, just without memory, and the turns that end meanwhile are not saved; the next turn that ends after OpenViking is back writes them. When the **Saving conversations** part or the **Degraded requests** card reports a problem, **Show in Requests** opens the **Requests** tab filtered to **Issues**.
+
+### Estimated cost {#estimated-cost}
+
+When an upstream has [prices](07-upstreams.md#prices), an **Estimated cost** card shows totals by currency and a breakdown by priced model. Prices are applied when the page loads, so editing a price or model alias also changes historical estimates. With no configured prices or no stored records, the card is hidden.
+
+The card labels its range **Today** only if the oldest loaded record is at or before midnight in the viewer's local timezone; it then totals records since that midnight. Otherwise it shows **Recent N requests**, with the earliest loaded record's time. This can be less than a day, even if fewer than `request_log_limit` records are visible: Redis's limit is shared by the account, and users see only their own records. The range applies to this card; the other overview figures still describe the loaded sample.
+
+**Usage reported** shows how many eligible requests reported main-call token usage. Eligible requests have a successful HTTP status (2xx), use Messages, Chat Completions or Responses, and have a main call recorded as API-key authentication. Summary usage alone does not count as main-call coverage. This ratio measures usage availability, not whether every model has a price; Chat streams without `stream_options.include_usage` can lower it.
+
+On a request row, the estimated amount appears under tokens; expand it for the same amount and its details. **Partial** means some eligible calls lack prices or usage. **Includes compaction summary** means a priced summary call contributed. A dash means no call could be estimated, as for requests recorded before per-call usage evidence existed. Main calls, tool continuations and summaries each contribute once; totals can remain partial even when the main reply succeeded. See [How estimates are calculated](07-upstreams.md#cost-calculation) for exclusions and limits.
 
 ### Long conversations missing the cache {#long-conversations-missing-the-cache}
 
@@ -55,7 +65,7 @@ Every model request is logged, including the ones the gateway refuses itself, su
 | **All** | Every record |
 | **New messages** | Requests that start a turn with a new user message |
 | **Tool steps** | Requests that continue a turn, for example with tool results |
-| **Issues** | Degraded requests, requests whose turn could not be saved (**Failed**), and requests with HTTP 400 or above, from the provider (see [The upstream returned an error](12-troubleshooting.md#the-upstream-returned-an-error)) or from the gateway (see [Clients get an error from the gateway](12-troubleshooting.md#clients-get-an-error-from-the-gateway)) |
+| **Issues** | Degraded requests, requests whose turn could not be saved (**Failed**), and requests with HTTP 400 or above, from the provider (see [The upstream returned an error](12-troubleshooting.md#the-upstream-returned-an-error)) or from the gateway (see [Clients get an error from the gateway](12-troubleshooting.md#clients-get-an-error-from-the-gateway)); also requests whose secrets could not be sealed or unsealed, including a streamed reply that ended with a sealing error such as `secret_unseal_failed` under the upstream's status |
 | **Request type** | One of the [request types](#request-types) |
 
 Search matches the model, conversation ID, request ID, key name or prefix, and upstream name. The log stores only a hash of the conversation ID, so Studio hashes a pasted conversation ID in the browser before matching. This works only when Studio is opened over HTTPS or on localhost; over plain HTTP, searching by conversation ID finds nothing.
@@ -68,10 +78,10 @@ Search matches the model, conversation ID, request ID, key name or prefix, and u
 | **Type** | The [request type](#request-types) |
 | **Model** | The model name the client sent |
 | **Status** | The HTTP status the client received: the provider's, or the gateway's own when the gateway refused or failed the request |
-| **Tokens** | Input tokens, the cached share and output tokens |
+| **Tokens** | Input tokens, the cached share and output tokens; estimated cost when prices are configured |
 | **Memory** | What [recall](../guides/15-gateway.md#key-terms) did in this request (see below) |
 | **Saving** | The request's [saving status](#saving-status); hover for the reason |
-| **Issue** | The issue, for a degraded request |
+| **Issue** | The issue, for a degraded request; **Failed over** when the gateway switched upstreams after a failure; with [**Seal secrets**](14-seal-secrets.md) on, how much was sealed (hover for the counts), or why sealing failed |
 
 The **Memory** column uses this notation:
 
@@ -85,15 +95,18 @@ The **Memory** column uses this notation:
 
 Expand a row to see:
 
-- the conversation ID, upstream, gateway key and duration
+- the conversation ID, final upstream, gateway key and duration
+- for a request marked **Failed over**, each upstream left behind with its HTTP status (for example, **From &lt;upstream name&gt; (429)** under **Failover from**), or the connection error when no HTTP response arrived
 - the token breakdown
+- estimated cost by currency, whether it is partial, and whether it includes a compaction summary, when prices are configured
 - the memory search result
 - context window use, and whether the history was compacted or the model started a new window
 - the saving status and, for a request that saved its turn, how many messages it wrote and the OpenViking session
 - OpenViking tool details, including why tools were not offered
+- with **Seal secrets** on, the sealed texts, newly stored values and unsealed references, the seal calls, cache hits and time spent sealing (see [In the request log](14-seal-secrets.md#request-log)), and why sealing failed
 - the profile settings the client sent in `X-OpenViking-Context`, by name only; they take effect only on a conversation's first request
 
-For a request with an issue, the expanded row also explains what happened and what to do.
+For a request with an issue, the expanded row also explains what happened and what to do. A **Failed over** request can still succeed: its status is the final response the client received. The management API records each switch in `failover` and each model or summary attempt in `upstream_calls`; see [Request log fields](../api/25-gateway.md#log-records). The original conversation upstream stays pinned for later turns; see [Failover](07-upstreams.md#failover).
 
 ### Request types {#request-types}
 
