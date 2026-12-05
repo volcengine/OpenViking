@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createDroidDriver } from '../src/runtime/drivers/droid.mjs';
+import { DROID_CORE_SERVER, createDroidDriver } from '../src/runtime/drivers/droid.mjs';
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -89,7 +89,7 @@ describe('Droid driver: sessions and settings', () => {
       disableBuiltinSkills: true,
       systemPromptOverride: 'POLICY',
     });
-    assert.equal(mcpServers[0].name, 'personal_agent');
+    assert.equal(mcpServers[0].name, DROID_CORE_SERVER);
     assert.deepEqual(mcpServers[0].args.slice(-2), ['--authority', 'token']);
     await cli.answer(initialize, {
       sessionId: 'ses_1',
@@ -117,6 +117,24 @@ describe('Droid driver: sessions and settings', () => {
     const failed = refused.driver.open(PARAMS);
     refused.cli.answer(refused.cli.calls('droid.initialize_session')[0], { sessionId: 'ses_1' });
     await assert.rejects(failed, /returned no availableModels/);
+  });
+
+  it('names the Core\'s server so Droid loads its tools up front, not behind ToolSearch, on open and on resume', async () => {
+    // Droid 0.241.1 (McpService.createMcpTool) defers every MCP tool unless
+    // the server's name, lowercased with all but letters and digits removed,
+    // contains one of these.
+    const eager = (name) => ['github', 'agentbrowser'].some((word) => name.toLowerCase().replace(/[^a-z0-9]/g, '').includes(word));
+    assert.equal(eager('personal_agent'), false);
+    assert.equal(eager(DROID_CORE_SERVER), true);
+    // Still the Core's server by name, for whoever reads the tool names.
+    assert.match(DROID_CORE_SERVER, /^personal_agent/);
+
+    const { driver, cli } = attachDriver();
+    driver.open(PARAMS).catch(() => {});
+    driver.resume('ses_9', PARAMS).catch(() => {});
+    for (const method of ['droid.initialize_session', 'droid.load_session']) {
+      assert.deepEqual(cli.calls(method)[0].params.mcpServers.map(({ name }) => name), [DROID_CORE_SERVER], method);
+    }
   });
 
   it('resumes a session, empty when Droid holds no message for it; not signed in is kind auth', async () => {
