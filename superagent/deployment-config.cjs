@@ -77,8 +77,17 @@ const DAEMON_ENV_FIELDS = Object.freeze([
 // manifest copy would be a second source that only some callers ever read.
 // The binary path is *not* here: `DSH_BIN` is a deployment fact like every other
 // runtime's `*_BIN`, so it stays in DAEMON_ENV_FIELDS.
+// The harness config folders are here too: each points a harness at the user's
+// own configuration for this one instance. OpenCode, Copilot and Droid receive a
+// SuperAgent-prepared copy built from that folder (ov-isolation.mjs); Codex and
+// Pi read it directly.
 const DAEMON_SHELL_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_DSH_EFFORT',
+  'CODEX_HOME',
+  'PI_CODING_AGENT_DIR',
+  'XDG_CONFIG_HOME',
+  'COPILOT_HOME',
+  'FACTORY_HOME_OVERRIDE',
 ]);
 // Secrets may flow from the operator environment into daemon/updater PM2
 // processes, but are deliberately excluded from the deployment manifest.

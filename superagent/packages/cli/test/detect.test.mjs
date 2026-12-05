@@ -254,10 +254,12 @@ test('runtimes: Codex and Claude Code count only what the daemon process will ge
   const { home, write, detect } = loggedOutAgents(t);
   const provider = (key) => `model_provider = "cloud"\n\n[model_providers.cloud]\nbase_url = "https://llm.example/v1"\nenv_key = "${key}"\n`;
 
-  // pm2 does not forward CODEX_HOME, so the daemon's Codex reads ~/.codex.
+  // pm2 forwards CODEX_HOME from the launching shell, so the daemon's Codex
+  // reads that folder; its provider key still has to reach the daemon.
   const elsewhere = path.join(home, 'elsewhere');
   write('elsewhere/config.toml', provider('OPENROUTER_API_KEY'));
-  assert.equal((await detect('codex', { CODEX_HOME: elsewhere, OPENROUTER_API_KEY: 'sk-or' })).available, false);
+  assert.equal((await detect('codex', { CODEX_HOME: elsewhere, OPENROUTER_API_KEY: 'sk-or' })).available, true);
+  assert.equal((await detect('codex', { CODEX_HOME: elsewhere, OLLAMA_API_KEY: 'sk-ollama' })).available, false);
 
   // A provider key the daemon never receives, then one the secrets file supplies.
   write('.codex/config.toml', provider('OLLAMA_API_KEY'));

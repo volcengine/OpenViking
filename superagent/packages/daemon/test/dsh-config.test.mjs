@@ -152,7 +152,14 @@ describe('how the DSH variables travel through deployment', () => {
     assert.ok(DAEMON_ENV_FIELDS.includes('DSH_BIN'), 'DSH_BIN is a deployment fact like every *_BIN');
     assert.equal(DAEMON_ENV_FIELDS.includes('OV_SUPERAGENT_DSH_EFFORT'), false,
       'OV_SUPERAGENT_DSH_EFFORT must not be a manifest field');
-    assert.deepEqual(DAEMON_SHELL_ENV_FIELDS, ['OV_SUPERAGENT_DSH_EFFORT']);
+    assert.deepEqual(DAEMON_SHELL_ENV_FIELDS, [
+      'OV_SUPERAGENT_DSH_EFFORT',
+      'CODEX_HOME',
+      'PI_CODING_AGENT_DIR',
+      'XDG_CONFIG_HOME',
+      'COPILOT_HOME',
+      'FACTORY_HOME_OVERRIDE',
+    ]);
     // Neither is a secret that only the secret file may carry.
     for (const name of ['DSH_BIN', 'OV_SUPERAGENT_DSH_EFFORT']) {
       assert.equal(DAEMON_SECRET_ENV_FIELDS.includes(name), false, `${name} must not be a secret field`);
