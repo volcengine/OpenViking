@@ -27,6 +27,7 @@ import { startActionApi, stopActionApi } from './actions/api.mjs';
 import { ChatRoster, registerNameResolver } from './roster.mjs';
 import { ChatNameTracker } from './chat-names.mjs';
 import { FailurePolicy } from './notices.mjs';
+import { UpdaterJobResults } from './updater-jobs.mjs';
 import { DecisionPolicy } from './decisions.mjs';
 import { startHttpApi } from './http-api.mjs';
 import { InstanceLock } from './lock.mjs';
@@ -96,6 +97,7 @@ export class PersonalAgentDaemon {
     this.cardEditWaitMs = 1000;
     this.shutdownPromise = null;
     this.maintenanceTimer = null;
+    this.updaterJobs = null;
     this.runId = randomUUID();
     this.activitySequence = 0;
     this.ovClient = ovClient;
@@ -501,6 +503,20 @@ export class PersonalAgentDaemon {
         this.larkMessageEdits.start();
       }
       this.chatNames.refresh();
+      // What became of the `ovsa restart` / `ovsa upgrade` jobs that named this
+      // instance, including the one that just restarted it (updater-jobs.mjs).
+      this.updaterJobs = new UpdaterJobResults({
+        dir: this.config.updaterJobsDir,
+        instanceId: this.config.instanceId,
+        submitEvent: (event) => {
+          // The harness drops input while stopping; the job must stay unconsumed.
+          if (this.shuttingDown) throw new Error('daemon is stopping');
+          return this.harness.handleConnectorEvent(event);
+        },
+        notifyOwner: (event, text, purpose) => this.actions.notifyOwnerForEvent(event, text, purpose),
+        logger: this.logger.child({ component: 'updater-jobs' }),
+      });
+      this.updaterJobs.start();
       this.maintenanceTimer = setInterval(() => this.runMaintenance(), 86_400_000);
       this.ovSyncTimer = setInterval(() => {
         if (this.shuttingDown || this.ovSyncBusy || this.harness.pendingIngress > 0 || this.agentRuntime.turnInProgress
@@ -790,6 +806,7 @@ export class PersonalAgentDaemon {
       if (this.maintenanceTimer) clearInterval(this.maintenanceTimer);
       this.failurePolicy?.stop();
       if (this.ovSyncTimer) clearInterval(this.ovSyncTimer);
+      this.updaterJobs?.stop();
       this.larkMessageEdits?.stop();
       this.timerConnector?.stop();
       this.ovContext?.stop();

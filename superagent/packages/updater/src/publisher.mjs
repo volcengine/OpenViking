@@ -11,7 +11,7 @@ import {
   assertSha256, assertVersion, download, downloadBase, fetchText, hostPlatform, releaseUrls,
 } from './artifacts.mjs';
 
-// Installs the latest published release: download the archive CI built for
+// Installs a published release (the latest, unless a version is named): download the archive CI built for
 // this platform, check its SHA-256 against the release manifest, unpack it
 // next to the other releases, smoke-test it with its own Node, then move the
 // `current` link (the previous release becomes `rollback`). Nothing is
@@ -141,7 +141,70 @@ export async function ensureShortLauncher(baseDir) {
   return created;
 }
 
-export async function publishLatestRelease({
+// What a release directory must hold before anything is started from it: the
+// ecosystem file PM2 reads, the four entry points, and a readable version.
+export const RELEASE_ENTRY_FILES = Object.freeze([
+  'ecosystem.config.cjs',
+  path.join('packages', 'daemon', 'src', 'main.mjs'),
+  path.join('packages', 'web', 'src', 'main.mjs'),
+  path.join('packages', 'updater', 'src', 'main.mjs'),
+  path.join('packages', 'cli', 'bin', 'ov-superagent.mjs'),
+]);
+
+export async function validateReleaseDir(release) {
+  if (!(await stat(release).catch(() => null))?.isDirectory()) {
+    throw new Error(`release directory does not exist: ${release}`);
+  }
+  for (const file of RELEASE_ENTRY_FILES) {
+    if (!(await stat(path.join(release, file)).catch(() => null))?.isFile()) {
+      throw new Error(`${release} is not a built release: ${file} is missing`);
+    }
+  }
+  let version;
+  try {
+    version = JSON.parse(await readFile(path.join(release, 'package.json'), 'utf8'))?.version;
+  } catch {
+    throw new Error(`${release} is not a built release: package.json cannot be read`);
+  }
+  if (typeof version !== 'string' || !version) {
+    throw new Error(`${release} is not a built release: package.json has no version`);
+  }
+  assertVersion(version);
+  const metadata = await readReleaseMetadata(release);
+  return { version, commit: typeof metadata?.commit === 'string' ? metadata.commit : null };
+}
+
+// Makes a release that is already under releases/ the current one: `release`
+// is its directory name there, or its full path. Nothing is downloaded and
+// "already the newest" is not asked; the caller chose this release.
+export async function publishPreparedRelease({
+  baseDir = path.join(os.homedir(), '.ov-superagent'),
+  release,
+} = {}) {
+  if (typeof release !== 'string' || !release) throw new Error('release must name a directory under releases/');
+  const releasesRoot = await realpath(path.join(baseDir, 'releases')).catch(() => {
+    throw new Error(`no releases directory under ${baseDir}`);
+  });
+  const candidate = path.isAbsolute(release) ? release : path.join(releasesRoot, assertVersion(release));
+  const resolved = await realpath(candidate).catch(() => {
+    throw new Error(`release ${release} is not installed under ${releasesRoot}`);
+  });
+  if (path.dirname(resolved) !== releasesRoot) {
+    throw new Error(`release ${release} must be a directory directly under ${releasesRoot}`);
+  }
+  const { version, commit } = await validateReleaseDir(resolved);
+  const previousRelease = await currentRelease(baseDir);
+  if (previousRelease === resolved) {
+    return { release: resolved, version, commit, published: false, previousRelease };
+  }
+  await activateRelease(baseDir, resolved, previousRelease);
+  return { release: resolved, version, commit, published: true, previousRelease };
+}
+
+// Downloads, verifies, unpacks and smoke-tests a published release under
+// releases/ without touching `current`: `version`, or the host's `latest`.
+// A release already on disk with that version is reused as it is.
+export async function prepareRelease({
   baseDir = path.join(os.homedir(), '.ov-superagent'),
   env = process.env,
   platformId = hostPlatform(),
@@ -149,13 +212,25 @@ export async function publishLatestRelease({
   tarBin = env.TAR_BIN || 'tar',
   execFileImpl = execFile,
   smokeTestImpl = defaultSmokeTest,
+  version: wanted = null,
 } = {}) {
   const previousRelease = await currentRelease(baseDir);
   const previousMetadata = await readReleaseMetadata(previousRelease);
   const base = downloadBase(env, previousMetadata);
-  const version = assertVersion((await fetchText(`${base}/latest`, { fetchImpl })).trim());
+  const version = assertVersion(wanted ?? (await fetchText(`${base}/latest`, { fetchImpl })).trim());
   if (previousMetadata?.version === version && previousMetadata?.platform === platformId) {
-    return { release: previousRelease, version, commit: previousMetadata.commit, published: false, previousRelease };
+    return { release: previousRelease, version, commit: previousMetadata.commit, downloaded: false, previousRelease };
+  }
+
+  const releasesRoot = path.join(baseDir, 'releases');
+  await mkdir(releasesRoot, { recursive: true, mode: 0o700 });
+  // A release an earlier upgrade already verified and unpacked is used from
+  // disk (a failed one is removed before it can be found here). The updater may
+  // be running from it by now, so it must not be unpacked over.
+  const installed = path.join(releasesRoot, version);
+  const installedMetadata = await readReleaseMetadata(installed);
+  if (installedMetadata?.version === version && installedMetadata?.platform === platformId) {
+    return { release: await realpath(installed), version, commit: installedMetadata.commit, downloaded: false, previousRelease };
   }
 
   const urls = releaseUrls(base, version, platformId);
@@ -163,8 +238,6 @@ export async function publishLatestRelease({
   const file = manifest?.files?.[platformId];
   if (manifest?.version !== version || !file?.sha256) throw new Error(`release ${version} has no build for ${platformId}`);
 
-  const releasesRoot = path.join(baseDir, 'releases');
-  await mkdir(releasesRoot, { recursive: true, mode: 0o700 });
   const archive = path.join(releasesRoot, `.download-${process.pid}-${Date.now()}.tar.gz`);
   let release = null;
   try {
@@ -182,6 +255,13 @@ export async function publishLatestRelease({
   } finally {
     await rm(archive, { force: true });
   }
+  return { release, version, commit: manifest.commit, downloaded: true, previousRelease };
+}
+
+export async function publishLatestRelease(options = {}) {
+  const baseDir = options.baseDir ?? path.join(os.homedir(), '.ov-superagent');
+  const { release, version, commit, previousRelease } = await prepareRelease({ ...options, baseDir });
+  if (release === previousRelease) return { release, version, commit, published: false, previousRelease };
   await activateRelease(baseDir, release, previousRelease);
-  return { release, version, commit: manifest.commit, published: true, previousRelease };
+  return { release, version, commit, published: true, previousRelease };
 }

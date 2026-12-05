@@ -328,9 +328,12 @@ Use a small, separate agent workspace so test coding agents cannot modify the da
 ovsa status
 ovsa logs <instance-id>
 curl http://127.0.0.1:3737/ready
+ovsa restart <instance-id> [--wait]
 ovsa upgrade <instance-id>
-ovsa upgrade all
+ovsa upgrade all [--version <x.y.z> | --release <dir>] [--wait]
 ```
+
+`ovsa restart` and `ovsa upgrade` hand the work to the updater as a job and return once it is accepted, so an agent can run them on its own instance; `--wait` follows the job. The restarted instance receives the result as an `updater.job_finished` event when it is back, and a failed job is also reported to the owner. See [upgrade and rollback](installation-reference.md#upgrade-and-rollback).
 
 `superagent-updater` listens on a local Unix socket with mode 0600 (a per-user named pipe on Windows), not TCP, and never reads the agent's source checkout. It accepts only manifest IDs or `all`, rereading the manifest each time; requests cannot specify versions, paths, download URLs, or shell commands. On macOS/Linux it installs only the published `latest`, verifies SHA-256 and bundled-Node smoke checks, atomically switches `current`, rolls target daemons from the same ecosystem configuration (`all` also rolls shared Web), then restarts itself; on Windows it publishes the newest Windows preview through the release's own `install-preview.ps1`, which verifies and unpacks the ZIP and switches `current`/`rollback`, and it moves everything back if an instance cannot start. Same-version requests reuse the release. The deployment lock is shared with the installer. A published release channel is required; see the pinned-install limitation in [install.md](../install.md).
 
@@ -356,7 +359,7 @@ Unknown manifest fields at any level are ignored and reported in `config_fields_
 
 Setup deletion defaults to cancellation. It removes the instance configuration and managed PM2 app, saves the process list, and refreshes Web, retaining workspaces, history, credentials, OV memory, and platform bots. Choose a new default if needed; the sole remaining one is automatic. Deleting the last instance removes Web/updater, backs up config to `.bak`, and removes the active file. Deletion is blocked during deployment/upgrades; process-removal failure retains configuration for retry.
 
-Maintainers must publish code before `ovsa upgrade <instance-id>`. The updater can finish a self-upgrade after its caller exits, but the current CLI/model connection may be lost. Verify through `/status` or local health afterward.
+Maintainers must publish code before `ovsa upgrade <instance-id>` (or point `--release` at a local built release). The updater finishes the job after its caller exits, but the current CLI/model connection may be lost when the caller's own instance restarts; the instance is told the job's result when it is back. Verify through `/status` or local health afterward.
 
 ## Activity page
 
