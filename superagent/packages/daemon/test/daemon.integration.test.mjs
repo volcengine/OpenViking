@@ -273,7 +273,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     }
   });
 
-  it('replies a failure notice to the sender when a codex turn fails', async () => {
+  it('sends a failure notice only to the owner when a codex turn fails', async () => {
     const env = await startMockEnv({
       codex: {
         behavior: 'fail',
@@ -289,10 +289,51 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       await env.waitForReply(/处理异常/);
 
       const reply = env.replies().at(-1).join(' ');
-      assert.match(reply, /om-fail/);                       // replies to the failed message
+      assert.match(reply, /\+messages-send/);
+      assert.match(reply, /--user-id ou_mockOwner12345/);
+      assert.doesNotMatch(reply, /\+messages-reply/);
+      assert.match(reply, /msg=om-fail/);                   // identifies the failed message for the owner
       assert.match(reply, /处理异常/);
       assert.match(reply, /Unsupported value/);             // unwrapped API error, not [object Object]
       assert.doesNotMatch(reply, /object Object/);
+    } finally {
+      await env.stop();
+    }
+  });
+
+  it('gives a categorized group error only when the failed message names this bot', async () => {
+    const env = await startMockEnv({
+      codex: {
+        behavior: 'fail',
+        failBlob: JSON.stringify({
+          type: 'error', error: { type: 'server_error', message: 'request timed out: private runtime detail' }, status: 500,
+        }),
+      },
+    });
+    try {
+      env.receive(textMessage({
+        messageId: 'om-fail-mentioned', chatId: 'oc-fail-group', chatType: 'group',
+        text: '@_user_1 帮我看下',
+        mentions: [{ key: '@_user_1', name: 'TestBot', id: { open_id: 'ou_mockSelf123456' } }],
+      }));
+      await env.waitForReply(/请求超时/);
+      await env.waitFor(() => env.replies().length === 2);
+      const source = env.replies().find((args) => args.includes('+messages-reply')).join(' ');
+      const owner = env.replies().find((args) => args.includes('+messages-send')).join(' ');
+      assert.match(source, /--message-id om-fail-mentioned/);
+      assert.match(source, /请求超时，请稍后重试/);
+      assert.doesNotMatch(source, /private runtime detail/);
+      assert.match(owner, /--user-id ou_mockOwner12345/);
+      assert.match(owner, /private runtime detail/);
+
+      const deliveredBeforeAll = env.replies().length;
+      env.receive(textMessage({
+        messageId: 'om-fail-all', chatId: 'oc-fail-group', chatType: 'group', text: '@_all 帮我看下',
+        mentions: [{ key: '@_all', name: '所有人', id: { open_id: 'all' } }],
+      }));
+      await env.waitForCodexInput(/om-fail-all/);
+      await env.daemon.agentRuntime.whenIdle();
+      assert.equal(env.replies().length, deliveredBeforeAll, '@all neither gets a source reply nor repeats the muted owner notice');
     } finally {
       await env.stop();
     }

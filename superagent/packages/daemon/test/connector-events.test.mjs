@@ -20,6 +20,7 @@ import { formatInboundLine } from '../src/runtime-input.mjs';
 import { formatCognitionJournalLine, cognitionHistoryPrefix } from '../src/cognition.mjs';
 import { WeixinClient } from '../src/weixin/client.mjs';
 import { chatEvent } from './event-fixture.mjs';
+import { fakeConnectors } from './action-fixture.mjs';
 
 const logger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
 const config = { maxEventBytes: 100_000, maxEventAgeMs: 60_000, ignoredSenderIds: new Set() };
@@ -248,26 +249,29 @@ it('accepts a new source through an actual Connector child process without chang
   assert.match(delivered[0].text, /source=github kind=issue.opened/);
 });
 
-it('routes an explicit non-chat reply by instance and action, with non-chat history and failure muting', async (t) => {
+it('keeps an explicit non-chat failure out of the source and privately notifies the owner once', async (t) => {
   const { store } = setup(t);
   const { inbound } = store.ingest(normalizeEvent(issue({ instance: 'github-work',
     reply_route: { action: 'issue.comment', input: { issue: 'owner/repo#123' } },
   })));
-  const sent = [];
-  const connectors = { manifests: () => [], invoke: async (...args) => { sent.push(args); return { sent: true }; } };
-  const actions = new ActionService({ config: {}, store, connectors, logger });
+  const connectors = fakeConnectors({
+    ids: ['lark'],
+    owners: { lark: { id: 'ou_owner', target: { user_id: 'ou_owner' } } },
+  });
+  const actions = new ActionService({ config: { channel: 'lark' }, store, connectors, logger });
   const policy = new FailurePolicy({ config: {}, store, logger, actions, runtime: {}, recordActivity() {} });
   await policy.notifyTurnFailure({ inboundSeqs: [inbound.seq], error: 'test failure' });
   await policy.notifyTurnFailure({ inboundSeqs: [inbound.seq], error: 'test failure' });
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0][0], 'github-work');
-  assert.equal(sent[0][1], 'issue.comment');
-  assert.equal(sent[0][2].issue, 'owner/repo#123');
-  assert.equal(sent[0][2].content.type, 'markdown');
-  assert.doesNotMatch(sent[0][2].content.text, /\/model/);
+  assert.equal(connectors.calls.length, 1);
+  assert.equal(connectors.calls[0].connector, 'lark');
+  assert.equal(connectors.calls[0].action, 'message.send');
+  assert.equal(connectors.calls[0].input.user_id, 'ou_owner');
+  assert.equal(connectors.calls[0].input.content.type, 'markdown');
+  assert.match(connectors.calls[0].input.content.text, /source=github event=issue-open-123/);
+  assert.doesNotMatch(connectors.calls[0].input.content.text, /\/model/);
   const reply = formatCognitionJournalLine(store.cognitionJournal().at(-1));
-  assert.match(reply, /source=github instance=github-work action=issue.comment in_reply_to_event=/);
-  assert.doesNotMatch(reply, /chat=|msg=/);
+  assert.match(reply, /^\[source=lark to=owner /);
+  assert.doesNotMatch(reply, /action=issue.comment|chat=|msg=/);
   policy.onTurnSucceeded({ inboundSeqs: [inbound.seq] });
   assert.equal(policy.failureNoticeMutes.size, 0);
 });
