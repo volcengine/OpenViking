@@ -1,13 +1,11 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Helpers for transferring content and its vector records."""
+"""Helpers for transferring vector records when content is copied or moved."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any, Literal
 
-from openviking.core.context import ContextLevel
 from openviking.core.namespace import (
     context_type_for_uri,
     owner_fields_for_uri,
@@ -15,42 +13,12 @@ from openviking.core.namespace import (
 )
 from openviking.server.identity import RequestContext
 from openviking.storage.abstract_overview import (
-    ABSTRACT_OVERVIEW_FILENAMES,
     rewrite_abstract_overview_for_transfer,
     rewrite_viking_uri_references,
 )
 from openviking.storage.acl import ACL_CONTEXT_FIELDS
 from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.utils.uri import VikingURI
-
-
-@dataclass(frozen=True)
-class _TransferEntry:
-    source_uri: str
-    target_uri: str
-    source_path: str
-    target_path: str
-    is_dir: bool
-    target_exists: bool = False
-
-    @property
-    def is_sidecar(self) -> bool:
-        return self.source_path.rsplit("/", 1)[-1] in ABSTRACT_OVERVIEW_FILENAMES
-
-    def rewrite_sidecar(self, raw: bytes, source_scope: str, target_scope: str) -> bytes:
-        level = (
-            ContextLevel.ABSTRACT
-            if self.source_path.endswith("/.abstract.md")
-            else ContextLevel.OVERVIEW
-        )
-        return rewrite_abstract_overview_for_transfer(
-            raw,
-            level=level,
-            source_dir_uri=self.source_uri.rsplit("/", 1)[0],
-            target_dir_uri=self.target_uri.rsplit("/", 1)[0],
-            source_scope_uri=source_scope,
-            target_scope_uri=target_scope,
-        ).encode("utf-8")
 
 
 def _normalize_uri(uri: str) -> str:

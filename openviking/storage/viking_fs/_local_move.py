@@ -12,12 +12,12 @@ from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.catalog import maintain_local_items
-from openviking.storage.vector_migration import _TransferEntry
 from openviking_cli.exceptions import ConflictError
 from openviking_cli.session.user_id import UserIdentifier
 
 if TYPE_CHECKING:
     from openviking.storage.viking_fs import VikingFS
+    from openviking.storage.viking_fs._base import _TransferEntry
 
 
 def _staging_path(fs: VikingFS, ctx: RequestContext, operation_id: str) -> str:

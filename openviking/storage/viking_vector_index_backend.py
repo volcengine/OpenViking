@@ -25,6 +25,7 @@ from typing import (
     List,
     Mapping,
     Optional,
+    Protocol,
 )
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
@@ -51,7 +52,6 @@ from openviking.storage.expr import And, Eq, FilterExpr, In, Or, PathScope, Rang
 from openviking.storage.scope_filter import build_scope_filter, merge_filters
 from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vector_migration import (
-    _TransferEntry,
     rewrite_transfer_uri,
     rewrite_vector_record,
     uri_in_transfer_scope,
@@ -156,6 +156,19 @@ VIKINGDB_CONTENT_MAX_SIZE = 1024 * 1024
 
 # The original record, its source scope and its destination URI.
 _VectorTransferRow = tuple[Dict[str, Any], str, str]
+
+
+class _TransferEntryView(Protocol):
+    """The URI and overwrite fields of a filesystem transfer entry."""
+
+    @property
+    def source_uri(self) -> str: ...
+
+    @property
+    def target_uri(self) -> str: ...
+
+    @property
+    def target_exists(self) -> bool: ...
 
 
 @dataclass(frozen=True)
@@ -3428,7 +3441,7 @@ class VikingVectorIndexBackend:
 
     @staticmethod
     def _local_move_destinations(
-        manifest: tuple[_TransferEntry, ...],
+        manifest: tuple[_TransferEntryView, ...],
         source_records: list[Dict[str, Any]],
         source_items: tuple[str, ...],
         target_items: tuple[str, ...],
@@ -3541,7 +3554,7 @@ class VikingVectorIndexBackend:
         source_aliases: tuple[str, ...] = (),
         target_aliases: tuple[str, ...] = (),
         current_content_md5: Callable[[str], Awaitable[str]] | None = None,
-        manifest: tuple[_TransferEntry, ...] = (),
+        manifest: tuple[_TransferEntryView, ...] = (),
         source_items: tuple[str, ...] = (),
         target_items: tuple[str, ...] = (),
         shortened_uri_prefix: Callable[[str], str | None] | None = None,
