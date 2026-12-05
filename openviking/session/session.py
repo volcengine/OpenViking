@@ -487,7 +487,7 @@ class SessionExpirySnapshot:
 
 
 class SessionExpiryReporter(Protocol):
-    async def report_after_append(self, snapshot: SessionExpirySnapshot) -> None: ...
+    async def report_idle_deadline(self, snapshot: SessionExpirySnapshot) -> None: ...
 
     def record_report_failure(self, reason: str, exc: Optional[Exception] = None) -> None: ...
 
@@ -862,7 +862,7 @@ class Session:
         auto_commit_policy: Optional[Dict[str, Any]] = None,
         update_auto_commit_policy: bool = False,
     ) -> None:
-        """Update mutable session config without overwriting concurrent meta changes."""
+        """Save mutable config and register a newly enabled idle deadline."""
         update_auto_commit_policy = update_auto_commit_policy or auto_commit_policy is not None
         async with self._state_lock(".meta.json") as lease:
             if not await self._load_meta():
@@ -879,14 +879,30 @@ class Session:
                 return
             if event_search_tags is not None:
                 self._meta.event_search_tags = list(event_search_tags)
+            previous_policy = self._meta.auto_commit_policy
             if update_auto_commit_policy:
                 if auto_commit_policy is None:
                     self._meta.auto_commit_policy = None
                 else:
-                    existing = dict(self._meta.auto_commit_policy or {})
+                    existing = dict(previous_policy or {})
                     existing.update(auto_commit_policy)
                     self._meta.auto_commit_policy = AutoCommitPolicy.from_dict(existing).to_dict()
             await self._save_meta(lease_ref=lease)
+
+            policy = self._meta.auto_commit_policy
+            if (
+                self._expiry_reporter is not None
+                and update_auto_commit_policy
+                and policy is not None
+                and policy["idle_timeout_seconds"] > 0
+                and (previous_policy is None or previous_policy["idle_timeout_seconds"] == 0)
+                and self._meta.message_count > 0
+                and self._meta.last_message_at
+            ):
+                # Register before a later append can report a newer deadline.
+                snapshot = self._capture_expiry_snapshot_locked()
+                if snapshot is not None:
+                    await self._expiry_reporter.report_idle_deadline(snapshot)
 
     async def update_event_search_tags(self, event_search_tags: List[str]) -> None:
         """Update event-memory default tags."""
@@ -924,8 +940,6 @@ class Session:
             await self._apply_appended_messages_to_state(messages)
             return
 
-        snapshot: Optional[SessionExpirySnapshot] = None
-        snapshot_error: Optional[Exception] = None
         async with self._state_lock("messages.jsonl", ".meta.json") as lease:
             content = await self._reload()
             await self._apply_appended_messages_to_state(messages)
@@ -941,32 +955,31 @@ class Session:
             )
             await self._save_meta(lease_ref=lease)
             self._loaded = True
-            if self._expiry_reporter is not None:
-                try:
-                    # Report only the state persisted under the Session lock.
-                    snapshot = self._build_expiry_snapshot_locked()
-                except Exception as exc:
-                    snapshot_error = exc
-        if self._expiry_reporter is not None:
-            if snapshot is not None:
-                await self._expiry_reporter.report_after_append(snapshot)
-            else:
-                self._expiry_reporter.record_report_failure("snapshot_build_failed", snapshot_error)
+            snapshot = self._capture_expiry_snapshot_locked()
+        if self._expiry_reporter is not None and snapshot is not None:
+            await self._expiry_reporter.report_idle_deadline(snapshot)
 
-    def _build_expiry_snapshot_locked(self) -> SessionExpirySnapshot:
-        if not self._meta.last_message_at:
-            raise ValueError("Session last_message_at is missing")
-        account_id = self._meta.created_by_account_id or self.ctx.account_id
-        user_id = self._meta.created_by_user_id or self.ctx.user.user_id
-        if not account_id or not user_id:
-            raise ValueError("Session owner identity is incomplete")
-        return SessionExpirySnapshot(
-            account_id=account_id,
-            user_id=user_id,
-            session_id=self.session_id,
-            last_message_at=self._meta.last_message_at,
-            auto_commit_policy=copy.deepcopy(self._meta.auto_commit_policy),
-        )
+    def _capture_expiry_snapshot_locked(self) -> Optional[SessionExpirySnapshot]:
+        """Capture saved activity for the expiry reporter under the session lock."""
+        if self._expiry_reporter is None:
+            return None
+        try:
+            if not self._meta.last_message_at:
+                raise ValueError("Session last_message_at is missing")
+            account_id = self._meta.created_by_account_id or self.ctx.account_id
+            user_id = self._meta.created_by_user_id or self.ctx.user.user_id
+            if not account_id or not user_id:
+                raise ValueError("Session owner identity is incomplete")
+            return SessionExpirySnapshot(
+                account_id=account_id,
+                user_id=user_id,
+                session_id=self.session_id,
+                last_message_at=self._meta.last_message_at,
+                auto_commit_policy=copy.deepcopy(self._meta.auto_commit_policy),
+            )
+        except Exception as exc:
+            self._expiry_reporter.record_report_failure("snapshot_build_failed", exc)
+            return None
 
     async def _apply_appended_messages_to_state(self, messages: List[Message]) -> None:
         """Update in-memory counters after an authoritative root reload."""
