@@ -26,12 +26,20 @@ async function fixture(t, source) {
   // Nested runners must start outside the enclosing node:test worker context.
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
-  const run = startTests(['--test-reporter=tap', file], {
-    cwd: root,
-    env,
-    timeout: 10_000,
-    stdio: 'pipe',
-  });
+  const run = startTests(
+    [
+      '--test-reporter=tap',
+      '--import',
+      './packages/react/test/helpers/arco-node.mjs',
+      file,
+    ],
+    {
+      cwd: root,
+      env,
+      timeout: 10_000,
+      stdio: 'pipe',
+    },
+  );
   let output = '';
   for (const stream of [run.child.stdout, run.child.stderr])
     stream.on('data', (chunk) => {
@@ -46,11 +54,13 @@ test('a deliberately missed picker focus exits with a bounded assertion failure'
     import.meta.url,
   );
   const original = await readFile(file, 'utf8');
-  assert.ok(original.includes('node.focus();'));
+  const cancel = "await click(button(modal(), 'Cancel'));";
+  assert.ok(original.includes(cancel));
   const source = original
     .replace(
-      'node.focus();',
-      '// Deliberately omit the browser focus behavior.',
+      cancel,
+      `Object.defineProperty(trigger(view), 'focus', { value() {} });
+    ${cancel}`,
     )
     .replace(
       "'./helpers/module-dom.mjs'",

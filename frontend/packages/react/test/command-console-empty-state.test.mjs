@@ -28,7 +28,7 @@ const commands = [
 
 const hero = (container) => part(container, 'empty--hero');
 const actions = (container) => [
-  ...container.querySelectorAll('.ov-command-console__empty-action'),
+  ...container.querySelectorAll('button.ov-command-console__empty-action'),
 ];
 
 test('quick commands render in host order with name and summary or description', async () => {

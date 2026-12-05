@@ -12,12 +12,12 @@ description: 创建上下文配置，决定 OpenViking 网关为每个网关密�
 
 嵌入式 dev 模式在启动时将 `default_profile` 一次性写入 `default` 账号；之后修改 `ov.conf` 不会改变已保存的配置，请在 Studio 中修改。
 
-除了名称和[允许客户端覆盖设置](#client-overrides)开关，一份配置分为四个部分，下表中的默认值也就是推荐设置：
+除了名称、[允许客户端覆盖设置](#client-overrides)开关和它下方的两个[封存密钥](#seal-secrets)开关，一份配置分为四个部分，下表中的默认值也就是推荐设置：
 
 | 部分 | 作用 | 主要设置和默认值 |
 | --- | --- | --- |
 | 召回记忆 | 用每条新的用户消息检索 OpenViking，把相关内容附加到这条消息上。 | 检索范围：记忆、资源、技能 · 单条消息预算：1,600 token · 单个上下文窗口预算：30,000 token · 相关度阈值：0.35 · 超时时间：2 秒 |
-| 保存对话 | 把完成的轮次写入 OpenViking 会话并提交，供 OpenViking 提取记忆。 | 空闲提交时间：600 秒 · 提交阈值：20,000 token · 保留最近消息：10 |
+| 保存对话 | 把完成的轮次写入 OpenViking 会话并提交，供 OpenViking 提取记忆。 | 空闲提交时间：1800 秒 · 提交阈值：100,000 token · 保留最近消息：10 |
 | 长对话 | 对话接近上下文窗口时，让同一个模型写摘要，替换之前的消息。 | 压缩：开启 · 压缩时机：窗口的 0.9 · 摘要长度上限：8,000 token · Agent 自管上下文窗口：关闭 |
 | OpenViking 工具 | 让模型在回答时使用 OpenViking 的工具。 | 开启 · 勾选全部工具，见 [OpenViking 工具](04-openviking-tools.md) |
 
@@ -89,8 +89,8 @@ description: 创建上下文配置，决定 OpenViking 网关为每个网关密�
 
 | 设置 | 默认值 | 控制什么 |
 | --- | --- | --- |
-| **空闲提交时间** | 600 秒 | 最后一轮结束后多久没有新的一轮结束，就提交剩下的全部消息。 |
-| **提交阈值** | 20,000 token | 一轮结束时，待提交的内容达到多少 token 就提交一次。 |
+| **空闲提交时间** | 1800 秒 | 最后一轮结束后多久没有新的一轮结束，就提交剩下的全部消息。 |
+| **提交阈值** | 100,000 token | 一轮结束时，待提交的内容达到多少 token 就提交一次。 |
 | **保留最近消息** | 10 | 按提交阈值提交时，会话中留下最近多少条消息。 |
 
 - 默认由网关提交，任何 OpenViking Server 都适用。网关创建 OpenViking 会话时关闭 OpenViking 自己的自动提交，在每一轮结束时检查**提交阈值**，并为每段对话计时**空闲提交时间**；更新的一轮结束时重新计时，一轮中间的截断保存和失败的保存不影响正在等待的提交。每次提交后，OpenViking 在后台提取记忆。
@@ -124,15 +124,26 @@ description: 创建上下文配置，决定 OpenViking 网关为每个网关密�
 X-OpenViking-Context: {"recall":false,"max_tokens":800,"context_types":["memory"]}
 ```
 
-- **能改什么。** 除 `name` 和 `client_overrides` 以外的所有设置。请求头没有给出的字段沿用配置中的值。工具权限只能收窄：请求头里的 `disabled_tools` 会追加到配置已取消勾选的工具上，`gateway_tools` 只能关闭 OpenViking 工具、不能重新打开，所以 `{"disabled_tools":[]}` 或 `{"gateway_tools":true}` 不会提供配置不提供的工具。
+- **能改什么。** 除 `name`、`client_overrides`、`seal_secrets` 和 `enroll_tool_secrets` 以外的所有设置。请求头没有给出的字段沿用配置中的值。工具权限只能收窄：请求头里的 `disabled_tools` 会追加到配置已取消勾选的工具上，`gateway_tools` 只能关闭 OpenViking 工具、不能重新打开，所以 `{"disabled_tools":[]}` 或 `{"gateway_tools":true}` 不会提供配置不提供的工具。
 - **何时生效。** 与保存配置的修改一样，对话会沿用开始时的设置：只有对话第一个请求里的请求头决定设置。之后的请求头仍会校验，所以无效的请求头，或开关关闭后的任何请求头，仍会报错。
 - **错误。** 开关关闭时，带这个请求头的请求一律返回 403 `context_override_not_allowed`，而不是按已保存的设置处理。开关开启时，请求头有下列情况之一会返回 400 `context_override_invalid`：
   - 不是 JSON 对象；
-  - 出现未知字段或 `name`、`client_overrides`；
+  - 出现未知字段或 `name`、`client_overrides`、`seal_secrets`、`enroll_tool_secrets`；
   - 取值越界。
 - **请求日志。** [请求详情](10-overview-and-requests.md#request-details)中列出客户端在请求头里传入了哪些字段，只记名称，不记取值。
 
 这个开关默认开启，所以持有使用这份配置的密钥的人可以修改任意字段，包括预算，也可以再排除更多工具。对 `default` 配置来说，这也包括所有[直接使用 OpenViking API 密钥](09-gateway-keys.md#openviking-keys)的客户端。需要锁定的配置请关闭它。各客户端如何发送这个请求头，见[覆盖上下文配置](03-connect-clients.md#override-profile-settings)。
+
+## 封存密钥 {#seal-secrets}
+
+**允许客户端覆盖设置**下方有两个开关，默认都关闭，用来让用户已登记的密钥和用户新输入的 token 不发给模型服务商：网关在请求发给模型之前把它们换成引用，并让客户端工具拿到真值。封存需要 OpenViking Server 0.5.7 或更高版本。打开后，无法封存的请求会被拒绝，不会未经封存发出。
+
+- **封存密钥**（`seal_secrets`）：打开封存。
+- **同时登记工具输出中的密钥**（`enroll_tool_secrets`）：工具结果和附带内容块中的新 token 也会登记。
+
+第二个开关只在**封存密钥**打开时生效。两个开关都读取配置的当前值，对之前开始的对话同样生效，`X-OpenViking-Context` 无法修改它们。
+
+封存如何工作、覆盖哪些内容、无法封存时会怎样，见[网关中的密钥封存](14-seal-secrets.md)。
 
 ## 下一步 {#next-steps}
 

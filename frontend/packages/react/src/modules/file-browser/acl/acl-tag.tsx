@@ -1,6 +1,6 @@
+import { Button, Popover } from '@arco-design/web-react';
 import Arrow from '../../../../../icons/svg/arrow-right.svg?react';
-import { Button } from '../../../shared/primitives/button/button.js';
-import { Popover } from '../../../shared/primitives/popover/popover.js';
+
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { FileBrowserAclLevel } from '../acl-types.js';
 import { levelLabel, type AclText } from './acl-labels.js';
@@ -42,17 +42,16 @@ export function AclTag({
   useEffect(() => () => clearTimeout(timer.current), []);
   return (
     <Popover
-      open={open}
+      escToClose
+      popupVisible={open}
       trigger="click"
-      placement="bottom"
-      alignment="end"
+      position="br"
       className="ov-file-browser-acl-tag-detail"
-      onOpenChange={setOpen}
+      onVisibleChange={setOpen}
       content={
         <div
           ref={surface}
           role="presentation"
-
           onPointerEnter={enter}
           onPointerLeave={leave}
           onBlur={(event) => {
@@ -74,7 +73,8 @@ export function AclTag({
           {level === 'manage' ? (
             <Button
               ref={(node) => {
-                if (!node || !focusOnOpen.current) return;
+                if (!(node instanceof HTMLElement) || !focusOnOpen.current)
+                  return;
                 focusOnOpen.current = false;
                 node.focus();
               }}

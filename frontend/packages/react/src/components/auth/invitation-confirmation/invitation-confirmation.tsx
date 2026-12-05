@@ -15,12 +15,11 @@ function InvitationConfirmationView({
   onAccept,
   title,
   description,
-  locale,
   acceptLabel,
 }: InvitationConfirmationProps) {
   const track = useTrack();
   const exposure = useExposure('invitation_confirmation_show');
-  const labels = useAuthLabels(locale);
+  const labels = useAuthLabels();
   return (
     <section
       ref={exposure}

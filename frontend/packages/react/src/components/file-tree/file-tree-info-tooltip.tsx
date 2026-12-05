@@ -1,10 +1,10 @@
+import { LinkIcon, MousePointerIcon } from '../../icons/index.js';
 import { resolveInfoCopy } from './file-tree-info-labels.js';
 import { resolveFileTreeInfoKey } from './file-tree-info.js';
 import type { FileTreeEntryRow, FileTreeInfoLabels } from './types.js';
 
 /** 浮层里各行的字段名默认值。Default field names used inside the popover. */
 const DEFAULT_FIELDS = {
-  description: 'Description',
   triggerBehavior: 'Trigger',
   path: 'Path',
 } as const;
@@ -19,7 +19,7 @@ export interface FileTreeInfoCopy {
   /** 完整路径。Full path. */
   path: string;
   /** 浮层里各行的字段名。Field names used inside the popover. */
-  fields: { description: string; triggerBehavior: string; path: string };
+  fields: { description?: string; triggerBehavior: string; path: string };
 }
 
 /**
@@ -80,25 +80,31 @@ export function FileTreeInfoTooltip({ copy }: { copy: FileTreeInfoCopy }) {
 
   return (
     <div className="ov-file-tree__info">
-      <div className="ov-file-tree__info-title">{title}</div>
-      {description ? (
-        <div className="ov-file-tree__info-row">
-          <span className="ov-file-tree__info-label">{fields.description}</span>
-          <span className="ov-file-tree__info-value">{description}</span>
-        </div>
-      ) : null}
-      {triggerBehavior ? (
-        <div className="ov-file-tree__info-row">
-          <span className="ov-file-tree__info-label">
-            {fields.triggerBehavior}
-          </span>
-          <span className="ov-file-tree__info-value">{triggerBehavior}</span>
-        </div>
-      ) : null}
-      <div className="ov-file-tree__info-row">
-        <span className="ov-file-tree__info-label">{fields.path}</span>
-        <span className="ov-file-tree__info-path">{path}</span>
+      <div className="ov-file-tree__info-heading">
+        <div className="ov-file-tree__info-title">{title}</div>
+        {description ? (
+          <div className="ov-file-tree__info-description">
+            {fields.description ? <strong>{fields.description} </strong> : null}
+            {description}
+          </div>
+        ) : null}
       </div>
+      <dl className="ov-file-tree__info-details">
+        {triggerBehavior ? (
+          <>
+            <dt className="ov-file-tree__info-label">
+              <MousePointerIcon width={14} height={14} />
+              {fields.triggerBehavior}
+            </dt>
+            <dd className="ov-file-tree__info-value">{triggerBehavior}</dd>
+          </>
+        ) : null}
+        <dt className="ov-file-tree__info-label">
+          <LinkIcon width={14} height={14} />
+          {fields.path}
+        </dt>
+        <dd className="ov-file-tree__info-path">{path}</dd>
+      </dl>
     </div>
   );
 }

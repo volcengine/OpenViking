@@ -82,7 +82,7 @@ test('ACL mutation failures retain one automatic notification and request monito
     await open();
     await level('group:research', 'Can edit');
     assert.equal(
-      document.querySelectorAll('.ov-notification--error').length,
+      document.querySelectorAll('.arco-notification-error').length,
       1,
     );
     assert.match(notificationError().textContent, /Access denied/);

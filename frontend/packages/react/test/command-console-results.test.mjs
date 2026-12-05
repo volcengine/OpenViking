@@ -3,6 +3,9 @@ import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderMarkup } from './helpers/csr-render.mjs';
 import { CommandConsole } from '@openviking/react/components/command-console';
+import { initI18n } from '@openviking/react/i18n';
+
+await initI18n('zh');
 
 const command = {
   name: 'inspect',

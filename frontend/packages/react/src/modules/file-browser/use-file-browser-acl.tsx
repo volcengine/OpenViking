@@ -1,23 +1,18 @@
 import { useAclManager } from './acl/use-acl-manager.js';
-import { useToast } from '../../shared/primitives/toast/use-toast.js';
+import { useMessage } from '../../shared/feedback/use-message.js';
 import { AclPermissionError } from './acl/acl-permission-error.js';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   useOvClient,
   useOvIdentity,
   useOvSignal,
 } from '../../client/provider.js';
-import type { OvRequestOptions } from '../../client/types.js';
-import type { Locale } from '../../shared/locale.js';
-import type {
-  FileBrowserAclLabels,
-  FileBrowserAclLevel,
-  FileBrowserAclOptions,
-} from './acl-types.js';
+import type { FileBrowserAclProps } from './acl/acl-hook-props.js';
+import type { FileBrowserAclLevel } from './acl-types.js';
 import { AclModal } from './acl/acl-modal.js';
 import { AclTag } from './acl/acl-tag.js';
 import { aclLabels } from './acl/acl-labels.js';
-import { readPermission } from './acl/acl-client.js';
+import { useAclPermission } from './acl/use-acl-permission.js';
 import { isAclTarget } from './acl/acl-model.js';
 import { scopeKeyOf } from '../../shared/request/fs-scope.js';
 
@@ -30,16 +25,7 @@ export function useFileBrowserAcl({
   requestOptions,
   refreshGeneration: revision,
   refresh,
-}: {
-  uri: string | null;
-  acl?: boolean | FileBrowserAclOptions;
-  readOnly?: boolean;
-  locale: Locale;
-  labels?: FileBrowserAclLabels;
-  requestOptions?: OvRequestOptions;
-  refreshGeneration: number;
-  refresh: () => Promise<void>;
-}) {
+}: FileBrowserAclProps) {
   const client = useOvClient();
   const permissionClient = useOvClient('local');
   const identity = useOvIdentity(requestOptions);
@@ -53,8 +39,9 @@ export function useFileBrowserAcl({
     error?: boolean;
   }>();
   const [opened, setOpened] = useState<string>();
+  const managerKey = useRef<string>(undefined);
   const [generation, setGeneration] = useState(0);
-  const [toast, toastHolder] = useToast({ locale });
+  const [showMessage, toastHolder] = useMessage();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const { baseURL, apiKey, accountId, userId, resourceId } =
     requestOptions ?? {};
@@ -79,56 +66,32 @@ export function useFileBrowserAcl({
   );
   const aclEnabled = Boolean(acl);
   const enabled = aclEnabled && Boolean(client) && isAclTarget(uri);
-  const resolver = options?.resolvePermission;
-  const loadPermission = useCallback(
-    async (target: string, requestSignal: AbortSignal) => {
-      if (!context || !permissionClient) return undefined;
-      const request = {
-        client: permissionClient,
-        requestOptions: {
-          ...context.requestOptions,
-          signal: signal
-            ? AbortSignal.any([requestSignal, signal])
-            : requestSignal,
-        },
-      };
-      request.requestOptions.signal.throwIfAborted();
-      const level = await (resolver
-        ? resolver(target, request)
-        : readPermission(request.client, target, request.requestOptions));
-      request.requestOptions.signal.throwIfAborted();
-      return level;
-    },
-    [context, permissionClient, resolver, signal],
-  );
-  const checkWrite = useCallback(
-    async (target: string, requestSignal: AbortSignal) => {
-      if (readOnly) return false;
-      if (
-        !aclEnabled ||
-        (target !== 'viking://resources' && !isAclTarget(target))
-      )
-        return true;
-      const level = await loadPermission(target, requestSignal);
-      return level === 'write' || level === 'manage';
-    },
-    [aclEnabled, loadPermission, readOnly],
-  );
+  const { checkWrite, loadPermission } = useAclPermission({
+    context,
+    permissionClient,
+    resolver: options?.resolvePermission,
+    aclEnabled,
+    readOnly,
+  });
   // Sync the active resource with the permission service on navigation, account
   // changes and explicit refresh, even when the selected URI stays the same.
   // The server owns grants, so rendering cannot derive them. Abort on refresh,
   // scope change or unmount so an older response cannot publish stale access.
   useEffect(() => {
-    if (!enabled || !uri) return;
+    if (!enabled || !uri) {
+      return;
+    }
     const controller = new AbortController();
     void loadPermission(uri, controller.signal).then(
       (level) => {
-        if (!controller.signal.aborted && !signal?.aborted)
+        if (!controller.signal.aborted && !signal?.aborted) {
           setPermission({ key, level });
+        }
       },
       () => {
-        if (!controller.signal.aborted && !signal?.aborted)
+        if (!controller.signal.aborted && !signal?.aborted) {
           setPermission({ key, error: true });
+        }
       },
     );
     return () => controller.abort();
@@ -138,26 +101,46 @@ export function useFileBrowserAcl({
   // Pending saves may finish after the host changes its locale or labels.
   const currentText = useRef(text);
   currentText.current = text;
-  const openManager = useAclManager({
+  const { open: openManager, cancel: cancelManager } = useAclManager({
     key,
     revision,
     uri,
     loadPermission,
     onLevel: (current) => {
       setPermission({ key, level: current });
-      if (current === 'manage') setOpened(key);
-      else toast.warning({ content: text.permissionChanged });
+      if (current !== 'manage') {
+        rejectManager();
+      }
     },
-    onError: () => setPermission({ key, error: true }),
+    onError: () => {
+      closeManager();
+      setPermission({ key, error: true });
+    },
   });
-  function permissionDenied() {
+  function closeManager() {
+    managerKey.current = undefined;
+    cancelManager();
     setOpened(undefined);
+  }
+  function rejectManager() {
+    if (managerKey.current !== key) {
+      return false;
+    }
+    closeManager();
+    showMessage('warning', { content: currentText.current.permissionChanged });
+    return true;
+  }
+  function permissionDenied() {
+    if (!rejectManager()) {
+      return;
+    }
     setPermission({ key });
     setGeneration((value) => value + 1);
-    toast.warning({ content: text.permissionChanged });
   }
   return {
     checkWrite,
+    pending: Boolean(enabled && uri && access?.key !== key),
+    hasConfirmedWrite: level === 'write' || level === 'manage',
     canDelete: !enabled || level === 'manage',
     canEdit: !enabled || level === 'write' || level === 'manage',
     titleExtra:
@@ -171,7 +154,11 @@ export function useFileBrowserAcl({
           level={level}
           text={text}
           triggerRef={triggerRef}
-          onManage={() => void openManager()}
+          onManage={() => {
+            managerKey.current = key;
+            setOpened(key);
+            void openManager();
+          }}
         />
       ) : null,
     drawer: (
@@ -189,10 +176,10 @@ export function useFileBrowserAcl({
             accountId={identity.accountId}
             userId={identity.userId}
             options={options}
-            onClose={() => setOpened(undefined)}
+            onClose={closeManager}
             onPermissionDenied={permissionDenied}
             onUpdated={(report) => {
-              toast.success({ content: currentText.current.saved });
+              showMessage('success', { content: currentText.current.saved });
               // Keep the Modal mounted while the manager probe refreshes; a downgrade
               // will remove the panel as soon as the authoritative check returns.
               setGeneration((value) => value + 1);

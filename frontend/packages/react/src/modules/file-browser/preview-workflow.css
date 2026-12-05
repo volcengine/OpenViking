@@ -1,12 +1,20 @@
+@import '../../shared/primitives/tabs/tabs.css';
 .ov-file-browser-workflow {
   --ov-ui-modal-width: 680px;
 }
-.ov-file-browser-workflow .ov-modal__body {
+.ov-file-browser-workflow .arco-modal-content {
   padding: 24px;
 }
-.ov-file-browser-workflow .ov-modal__panel,
-.ov-compile-picker .ov-modal__panel {
+.ov-file-browser-workflow,
+.ov-compile-picker {
   background: var(--ov-ui-color-bg-9, var(--ov-ui-bg-9-default));
+}
+.ov-compile-picker .arco-modal-content,
+.ov-compile-picker .ov-dialog-content {
+  overflow: hidden;
+}
+.ov-compile-picker .ov-dialog-content {
+  flex: 1 1 auto;
 }
 .ov-file-browser-workflow h2 {
   margin: 0 32px 8px 0;
@@ -27,7 +35,7 @@
   padding: 0;
   border: 0;
 }
-.ov-file-browser-workflow label:not(.ov-checkbox) {
+.ov-file-browser-workflow label:not(.arco-checkbox) {
   display: block;
   margin-block-start: 12px;
 }
@@ -46,18 +54,13 @@
   min-height: 80px;
   resize: vertical;
 }
-.ov-file-browser-workflow :is(select, .ov-textarea):focus-visible {
+.ov-file-browser-workflow
+  :is(
+    select,
+    .arco-textarea:not(.ov-compile-config__instruction)
+  ):focus-visible {
   outline: 2px solid var(--ov-ui-color-primary, var(--ov-ui-primary-default));
   outline-offset: 2px;
-}
-.ov-file-saved-snapshot .ov-file-history__snapshot {
-  padding: 0;
-  border: 0;
-}
-@media (max-width: 480px) {
-  .ov-file-saved-snapshot .ov-file-history__snapshot-fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 .ov-file-browser-workflow__actions {
   display: flex;
@@ -148,6 +151,10 @@
   font-size: 12px;
   line-height: 20px;
 }
+.ov-pack-import__hint {
+  margin: 0 0 12px;
+  line-height: 20px;
+}
 .ov-pack-import__upload {
   position: relative;
 }
@@ -230,8 +237,8 @@
   margin: 0 !important;
   font-size: 13px;
 }
-.ov-compile-schedule .ov-select,
-.ov-compile-schedule .ov-input {
+.ov-compile-schedule .arco-select,
+.ov-compile-schedule .arco-input-inner-wrapper {
   width: 100%;
   min-width: 0;
 }
@@ -253,10 +260,10 @@
   flex: 1 1 max-content;
   margin: 0;
 }
-.ov-compile-schedule__choice .ov-radio__mask {
+.ov-compile-schedule__choice .arco-radio-mask {
   display: none;
 }
-.ov-compile-schedule__choice .ov-radio__text {
+.ov-compile-schedule__choice .arco-radio-text {
   display: flex;
   box-sizing: border-box;
   width: 100%;
@@ -271,7 +278,7 @@
   font-size: 13px;
   line-height: 22px;
 }
-.ov-compile-schedule__choice.ov-radio--checked .ov-radio__text {
+.ov-compile-schedule__choice.arco-radio-checked .arco-radio-text {
   border-color: var(
     --ov-ui-color-primary-disabled,
     var(--ov-ui-primary-disabled-default)
@@ -283,18 +290,19 @@
   color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
   font-weight: 500;
 }
-.ov-compile-schedule__choice input:focus-visible ~ .ov-radio__text,
+.ov-compile-schedule__choice input:focus-visible ~ .arco-radio-text,
 .ov-compile-config__target:focus-visible {
   outline: 2px solid var(--ov-ui-color-primary, var(--ov-ui-primary-default));
   outline-offset: 2px;
 }
-.ov-compile-schedule__choice.ov-radio--disabled {
+.ov-compile-schedule__choice.arco-radio-disabled {
   cursor: not-allowed;
 }
-.ov-compile-config__row > .ov-button {
+.ov-compile-config__row > .arco-btn {
   font-weight: 400;
 }
-.ov-compile-config__value > .ov-button {
+.ov-compile-config__value > .arco-btn {
+  min-width: 0;
   border-radius: 4px;
 }
 .ov-compile-config__paths {
@@ -307,7 +315,7 @@
   display: flex;
   min-inline-size: 0;
 }
-.ov-compile-config__value > :is(.ov-button, .ov-compile-config__target) {
+.ov-compile-config__value > :is(.arco-btn, .ov-compile-config__target) {
   inline-size: 100%;
 }
 .ov-compile-config__value:focus-visible {
@@ -326,7 +334,7 @@
   min-block-size: 180px;
   color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
 }
-.ov-file-browser-workflow__loading > .ov-loading-icon {
+.ov-file-browser-workflow__loading > .arco-icon-loading {
   font-size: 20px;
 }
 

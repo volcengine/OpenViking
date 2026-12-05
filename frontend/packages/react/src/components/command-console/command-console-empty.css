@@ -174,9 +174,3 @@
     padding-inline: 12px;
   }
 }
-
-.ov-command-console__quick-tooltip {
-  max-width: min(320px, calc(100vw - 24px));
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
