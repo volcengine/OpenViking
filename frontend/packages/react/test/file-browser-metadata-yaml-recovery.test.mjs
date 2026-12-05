@@ -18,10 +18,11 @@ for (const extension of ['yaml', 'yml']) {
           try {
             assert.equal(f.tab.source.content, body);
             assert.equal(await f.tab.editing.loadContent(), body);
-            await f.tab.editing.save(body);
+            const edited = `# Reviewed\n${body}`;
+            await f.tab.editing.save(edited);
             assert.equal(
               f.fetch.calls.find((call) => call.body).body.content,
-              body,
+              edited,
             );
           } finally {
             await f.view.unmount();

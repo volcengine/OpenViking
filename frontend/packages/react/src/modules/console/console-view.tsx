@@ -1,86 +1,96 @@
-import { useMonitoringBinding } from '../../shared/monitoring/context.js';
-import { readData, tagData } from '../../shared/monitoring/data.js';
-import { useRenderErrors } from './labels.js';
+import { useConsoleCommandRecords } from './use-console-command-records.js';
+import { clearCommand, commandHandlers } from './clear-command.js';
+import { useConsoleActivation } from './use-console-activation.js';
+import { useConversationMode } from './use-conversation-mode.js';
+import { useConsoleHostTasks } from './use-console-host-tasks.js';
+import { consoleLabels, useRenderErrors } from './labels.js';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 import { ConsoleTaskNotifications } from './task-notifications.js';
-import { formatConsoleTaskResult } from './task-records.js';
+import { TaskNoticeCenterPresence } from './task-notice-center.js';
 import { LocaleProvider, useLocale } from '../../shared/locale-context.js';
-import { useId, useMemo, useRef } from 'react';
+import { useContext, useId, useRef } from 'react';
 import { CommandConsole } from '../../components/command-console/index.js';
-import {
-  VikingBot,
-  VikingBotSessionActions,
-} from '../../components/viking-bot/index.js';
+import { VikingBotSessionActions } from '../../components/viking-bot/index.js';
 import { useConsole } from './use-console.js';
 import { useConversation } from './use-conversation.js';
 import {
   consoleCommandGroups,
   consoleQuickCommands,
 } from './command-catalog.js';
-import { consoleLabels } from './labels.js';
 import { ConsoleToolbar } from './console-toolbar.js';
-import type { ConsoleProps } from './types.js';
+import { ConsoleConversationPanel } from './console-conversation-panel.js';
+import { useConversationDraftIdentity } from './use-conversation-draft-identity.js';
+import type { ConsoleMode, ConsoleProps } from './types.js';
 
-export function ConsoleView({
-  mode,
-  modes,
-  defaultMode,
-  locale: localeProp,
-  quickCommands,
-  scopeKey,
-  requestOptions,
-  onModeChange,
-  onOpenUri,
-  conversation,
-  command,
-  chatOptions,
-  taskService,
-  commandOptions,
-  slots,
-  labels: overrides,
-  className,
-  ...rest
-}: ConsoleProps) {
+const defaultModes: readonly ConsoleMode[] = ['conversation', 'command'];
+
+export function ConsoleView(props: ConsoleProps) {
+  const {
+    mode: _mode,
+    modes = defaultModes,
+    defaultMode: _defaultMode,
+    locale: localeProp,
+    hideCommandTaskNotifications,
+    quickCommands,
+    scopeKey,
+    commandHistoryKey: _commandHistoryKey,
+    requestOptions: _requestOptions,
+    onModeChange: _onModeChange,
+    onOpenUri,
+    conversation: _conversation,
+    command,
+    chatOptions,
+    taskService: _taskService,
+    commandOptions,
+    taskNotices,
+    trackedTasks,
+    onTaskTrackingChange,
+    slots,
+    labels: overrides,
+    className,
+    ...rest
+  } = props;
   const locale = useLocale(localeProp);
   const openCommandUri = command?.onOpenUri ?? onOpenUri;
-  const renderErrors = useRenderErrors(locale);
-  const state = useConsole({
-    mode,
+  const renderErrors = useRenderErrors();
+  const { activation, chatReady, visibleModes } = useConsoleActivation(
+    props,
     modes,
-    defaultMode,
-    locale,
-    scopeKey,
-    requestOptions,
-    taskService,
-    commandOptions,
-    onModeChange,
-  });
-  const commandRecords = useMemo(
-    () => state.records.map(formatConsoleTaskResult),
-    [state.records],
   );
-  const monitoring = useMonitoringBinding();
-  tagData(monitoring, commandRecords, readData(monitoring, [state.records]));
+  const showConversation = visibleModes.includes('conversation');
+  const draftIdentity = useConversationDraftIdentity(props);
+  const state = useConsole(
+    { ...props, modes: visibleModes, locale },
+    draftIdentity,
+  );
+  const commandRecords = useConsoleCommandRecords(state.records, locale);
   const labels = consoleLabels(locale, overrides);
   const managedConversation = useConversation(
-    { conversation, chatOptions, scopeKey, requestOptions, locale, modes },
+    { ...props, locale, modes: chatReady ? modes : [] },
     state.setConversationDraft,
     state.conversationDraft,
   );
-  const { sessions, headerActions, feedback, ...conversationProps } =
-    managedConversation;
+  const {
+    sessions,
+    headerActions,
+    feedback,
+    leaveConversation,
+    ...conversationProps
+  } = managedConversation;
+  useConversationMode(state.mode, leaveConversation);
   const botLocale = conversationProps.locale ?? locale;
   const botLabels = {
     ...consoleLabels(botLocale, overrides).vikingBot,
     ...conversationProps.labels,
   };
+  useConsoleHostTasks(trackedTasks);
+  const hasNoticeCenter = useContext(TaskNoticeCenterPresence);
   const id = useId();
   const commandPanel = useRef<HTMLDivElement>(null);
+  const commandInput = useRef<HTMLTextAreaElement>(null);
   const fillCommand = (command: string) => {
     state.setCommand(command);
-    commandPanel.current
-      ?.querySelector('textarea')
-      ?.focus({ preventScroll: true });
+    commandInput.current?.focus({ preventScroll: true });
   };
   return (
     <LocaleProvider locale={locale}>
@@ -89,89 +99,98 @@ export function ConsoleView({
         className={['ov-console', className].filter(Boolean).join(' ')}
       >
         {feedback}
-        <ConsoleTaskNotifications locale={locale} onOpenUri={openCommandUri} />
+        {!hasNoticeCenter && (
+          <ConsoleTaskNotifications
+            hideCommandTaskNotifications={hideCommandTaskNotifications}
+            locale={locale}
+            onOpenMemoryUri={conversationProps.onOpenUri ?? onOpenUri}
+            notices={taskNotices}
+            onTaskTrackingChange={onTaskTrackingChange}
+          />
+        )}
         {state.mode ? (
           <ErrorBoundary message={renderErrors.toolbar} resetKeys={[scopeKey]}>
             <ConsoleToolbar
               mode={state.mode}
-              modes={modes ?? ['conversation', 'command']}
+              modes={visibleModes}
               panelId={id}
+              commandPanelRef={commandPanel}
+              commandInputRef={commandInput}
               locale={locale}
               labels={labels}
-              records={state.records}
+              history={state.history}
               isExecuting={state.isExecuting}
-              onModeChange={(next) => state.setMode(next)}
-              onClear={() => {
-                state.clear();
-                fillCommand('');
-              }}
+              onModeChange={state.setMode}
+              onClear={() => clearCommand(state.clear, fillCommand)}
               onRecall={fillCommand}
               conversationActions={
-                <VikingBotSessionActions
-                  sessions={sessions}
-                  extra={headerActions}
-                  onOpenUri={conversationProps.onOpenUri ?? onOpenUri}
-                  onCopy={conversationProps.onCopy}
-                  labels={botLabels}
-                  locale={botLocale}
-                />
+                chatReady ? (
+                  <VikingBotSessionActions
+                    sessions={sessions}
+                    extra={headerActions}
+                    onOpenUri={conversationProps.onOpenUri ?? onOpenUri}
+                    onCopy={conversationProps.onCopy}
+                    labels={botLabels}
+                    locale={botLocale}
+                  />
+                ) : undefined
               }
             >
               {slots?.toolbar}
             </ConsoleToolbar>
           </ErrorBoundary>
         ) : null}
-        {modes === undefined || modes.includes('conversation') ? (
-          <div
+        {showConversation ? (
+          <ConsoleConversationPanel
             id={`${id}-conversation`}
-            className="ov-console__panel ov-console__panel--conversation"
-            hidden={state.mode !== 'conversation'}
-          >
-            {state.mode === 'conversation' ? (
-              <VikingBot
-                {...conversationProps}
-                onOpenUri={conversationProps.onOpenUri ?? onOpenUri}
-                messages={conversationProps.messages ?? []}
-                draft={conversationProps.draft ?? state.conversationDraft}
-                onDraftChange={
-                  conversationProps.draft === undefined
-                    ? (value) => {
-                        state.setConversationDraft(value);
-                        conversationProps.onDraftChange?.(value);
-                      }
-                    : conversationProps.onDraftChange
-                }
-                footer={slots?.conversationContext ?? conversationProps.footer}
-                locale={botLocale}
-                labels={botLabels}
-              />
-            ) : null}
-          </div>
+            commandPanelRef={commandPanel}
+            commandInputRef={commandInput}
+            active={state.mode === 'conversation' || state.mode === undefined}
+            activation={activation}
+            media={chatOptions?.activation?.media}
+            activationIntro={slots?.activationIntro}
+            activationActions={slots?.activationActions}
+            isActivationStartDisabled={chatOptions?.isActivationStartDisabled}
+            onBeforeActivationStart={chatOptions?.onBeforeActivationStart}
+            activationTitle={overrides?.activationTitle}
+            activationDescription={overrides?.activationDescription}
+            conversation={conversationProps}
+            draft={state.conversationDraft}
+            onDraftChange={state.setConversationDraft}
+            footer={slots?.conversationContext}
+            {...{ onOpenUri, locale: botLocale, labels: botLabels }}
+          />
         ) : null}
-        {modes === undefined || modes.includes('command') ? (
+        {visibleModes.includes('command') ? (
           <div
             id={`${id}-command`}
             ref={commandPanel}
             className="ov-console__panel"
+            tabIndex={-1}
             hidden={state.mode !== 'command'}
           >
             <ErrorBoundary
-              monitoringRegion="commands"
-              message={renderErrors.command}
-              resetKeys={[scopeKey]}
+              {...{
+                monitoringRegion: 'commands',
+                message: renderErrors.command,
+                resetKeys: [scopeKey],
+              }}
             >
               {slots?.commandHelp}
               <CommandConsole
+                inputRef={commandInput}
                 records={commandRecords}
+                history={state.history}
                 value={state.command}
                 commands={state.commands}
-                commandGroups={consoleCommandGroups(locale)}
-                locale={locale}
-                busy={state.isExecuting}
+                commandGroups={consoleCommandGroups(locale, commandOptions)}
+                {...{
+                  locale,
+                  busy: state.isExecuting,
+                  onValueChange: state.setCommand,
+                }}
                 quickCommands={quickCommands ?? consoleQuickCommands(locale)}
-                onValueChange={state.setCommand}
-                onSubmit={(next) => void state.execute(next)}
-                onOpenUri={openCommandUri}
+                {...commandHandlers(state.execute, openCommandUri)}
                 labels={labels.commandConsole}
               />
             </ErrorBoundary>

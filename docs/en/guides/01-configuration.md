@@ -15,7 +15,11 @@ openviking-server init
 openviking-server doctor
 ```
 
-`openviking-server init` prompts for embedding and VLM settings separately. For API-based VLM choices such as `OpenAI`, `Volcengine`, `Kimi`, and `GLM`, enter the VLM API key when prompted. If you want to use Codex as the VLM provider, choose `OpenAI Codex`; the wizard can import existing Codex auth or guide you through login directly.
+The wizard configures Embedding and VLM. API-based providers require credentials; `OpenAI Codex` supports importing existing authentication or logging in.
+
+`enable_default_resources` defaults to `true`, supplying omitted local Embedding/VectorDB resources and preset directories for the default Account. `false` disables these defaults; explicit Cluster resources remain available. System files follow `reconcile_system_assets_on_startup`.
+
+`dev` and `trusted` require valid Cluster VLM, Embedding, and VectorDB. With defaults disabled, `api_key` can start without Cluster resources; ROOT supplies them through [Account creation settings](../api/08-admin.md#account-configuration-reference). `api_key` and `trusted` create a default Account record only when Cluster resources are valid.
 
 ## Configuration File
 
@@ -523,6 +527,9 @@ For Azure OpenAI, `model` must be the embedding deployment name configured in Az
 ```
 
 **vikingdb provider example:**
+
+Temporary VikingDB credentials also require `session_token`. For BytePlus
+endpoints and a tested model configuration, see [BytePlus VikingDB setup](28-byteplus-vikingdb.md).
 
 ```json
 {
@@ -1109,7 +1116,7 @@ needs those platform-specific URL semantics. Add other Git hosts to
 
 ### pdf
 
-PDF parsing configuration. Three strategies are supported: `local` (local pdfplumber), `mineru` (remote MinerU API), and `auto` (try local first, fall back to MinerU).
+PDF parsing configuration. `local` parses on this machine, `mineru` requires remote parsing to succeed, and `auto` sends PDFs to the configured MinerU endpoint first and falls back to local parsing on failure. With no endpoint, `auto` parses locally.
 
 ```json
 {
@@ -1130,10 +1137,11 @@ PDF parsing configuration. Three strategies are supported: `local` (local pdfplu
 |-----------|------|-------------|
 | `strategy` | str | Parsing strategy: `local` / `mineru` / `auto` (default `auto`) |
 | `mineru_endpoint` | str | MinerU API **base URL** (e.g. `http://127.0.0.1:8000`) |
-| `mineru_timeout` | float | Request timeout in seconds (default `300.0`) |
-| `mineru_bodys` | dict | MinerU API multipart form fields |
+| `mineru_timeout` | float | Timeout in seconds for requests and hosted result polling (default `300.0`) |
+| `mineru_bodys` | dict | Additional MinerU request fields (self-hosted form or hosted JSON) |
+| `mineru_token` | str | Bearer token for the hosted MinerU v4 API |
 
-**MinerU protocol**: a synchronous `POST {mineru_endpoint}/file_parse` request with the PDF as the multipart `files` field; form parameters are passed through from `mineru_bodys`.
+For self-hosted MinerU, use its base URL. OpenViking sends the PDF to `/file_parse`. For hosted MinerU, set `mineru_endpoint` to `https://mineru.net/api/v4` and provide `mineru_token`. OpenViking uses the v4 upload and result APIs.
 
 ### External parser API (`parser_api`) {#parser-api}
 
@@ -1213,81 +1221,6 @@ OpenAI-compatible APIs, LiteLLM, and Jev.
 }
 ```
 
-**Jev (TypeSafe System One) provider:**
-
-```json
-{
-  "rerank": {
-    "provider": "jev",
-    "api_key": "your-typesafe-api-key",
-    "model": "jev-latest",
-    "mode": "noul",
-    "candidates_visible": false,
-    "timeout": 120,
-    "log_payloads": false,
-    "threshold": 0.1
-  }
-}
-```
-
-To use Jev through Vercel AI Gateway, point `api_base` at Vercel's
-[TypeSafe-compatible endpoint](https://vercel.com/docs/ai-gateway/sdks-and-apis/typesafe)
-and use Vercel's model ID. The request and response formats are identical to
-TypeSafe direct access; the adapter does not special-case Vercel:
-
-```json
-{
-  "rerank": {
-    "provider": "jev",
-    "api_key": "your-vercel-ai-gateway-api-key",
-    "api_base": "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
-    "model": "typesafe-ai/jev",
-    "threshold": 0.1
-  }
-}
-```
-
-Notes for Vercel:
-
-- Use a long-lived AI Gateway API key created with
-  `vercel ai-gateway api-keys create`, not the OIDC token from `vercel env pull`,
-  which expires after 12 hours.
-- The Vercel team must have a credit card on file for AI Gateway; otherwise
-  requests fail with 403 `customer_verification_required`.
-- `api_base` must include the `/typesafe` suffix. `https://ai-gateway.vercel.sh/v1`
-  is Vercel's own evaluate protocol and is not supported by the adapter.
-
-The Jev adapter supports two scoring modes:
-
-- `noul` (default): one independent relevance question per document, using its returned yes
-  probability as the score. All questions are sent in one HTTP request, and document
-  scores do not have to sum to 1.
-- `choice`: one question compares all candidate documents, with `candidate_{index}`
-  mapped to input indices. Scores come from `probabilities` in document order.
-
-For Noul, candidate visibility is controlled by `rerank.candidates_visible`:
-
-- `false` (default, Noul only): shared `state` contains only the query; each question
-  carries its own document in `instructions.candidate_document`. Other candidates are
-  not included in that question or in shared state. All questions still use one HTTP
-  request, and scores retain the original document order.
-- `true`: the query and all candidate documents are in shared `state`.
-  Independent Noul answers do not mean the candidates are hidden from each other.
-
-For Noul, omitting `candidates_visible` now enables isolation. To retain shared
-candidate context, set `"candidates_visible": true` explicitly.
-
-Choice ignores this Noul-only option and always compares the full candidate set in
-shared `state`. With `"mode": "choice"`, omitting `candidates_visible` or setting it
-to either `false` or `true` produces the same request and scoring behavior.
-
-Select the mode with `rerank.mode`; omitting it or setting it to `null` keeps the
-default `noul` behavior. Choice scores are relative probabilities summing to 1 within
-the candidate pool, not absolute relevance probabilities, so they are unsuitable for
-absolute score filtering. When enabling Choice, set `"threshold": 0`. The MCP `find`
-and `search` `min_score` argument overrides that setting, so pass `min_score=0` when
-using Choice through MCP.
-
 **Parameters**
 
 | Parameter | Type | Description |
@@ -1297,7 +1230,8 @@ using Choice through MCP.
 | `sk` | str | VikingDB Secret Key (vikingdb provider only) |
 | `model_name` | str | Model name (vikingdb provider only, default: `doubao-seed-rerank`) |
 | `api_key` | str | API key (for `openai`, `cohere`, or `jev` providers) |
-| `api_base` | str | Complete endpoint URL (for `openai` or `jev`; Jev defaults to `https://api.typesafe.ai/v1/systemone`, Vercel uses `https://ai-gateway.vercel.sh/typesafe/v1/systemone`; custom Jev URLs are used unchanged) |
+| `api_base` | str | Endpoint base (for `openai` or `jev`; Jev defaults to `https://api.typesafe.ai` and appends `/v1/systemone` when absent; Vercel uses `https://ai-gateway.vercel.sh/typesafe/v1/systemone`) |
+| `api_url` | str or `null` | Jev only: complete request URL, used unchanged and taking precedence over `api_base`. Omission or `null` retains `api_base` behavior |
 | `model` | str | Model name for OpenAI-compatible, LiteLLM, or Jev providers |
 | `mode` | `"noul"`, `"choice"`, or `null` | Jev rerank mode. `null` and omission use `"noul"` |
 | `candidates_visible` | bool | Jev Noul only. Default: `false`, isolating each candidate in its own question. Explicit `true` shares candidates in state. Choice ignores this option. |
@@ -1312,7 +1246,7 @@ using Choice through MCP.
 - `cohere`: Cohere Rerank API
 - `openai`: OpenAI-compatible Rerank API
 - `litellm`: LiteLLM Rerank API
-- `jev`: Jev (TypeSafe System One) structured-decision API with Choice comparison and independent Noul scoring
+- `jev`: Jev (TypeSafe System One) structured-decision API (see [Server Configuration](../configuration/01-server.md#rerank) for endpoint and mode details)
 
 If rerank is not configured, search uses vector similarity only.
 
@@ -1401,7 +1335,8 @@ Storage configuration for context data, including file storage (RAGFS) and vecto
 | `agfs` | object | RAGFS (Rust-based AGFS) configuration | {} |
 | `vectordb` | object | Vector database storage configuration | {} |
 | `task_store` | object | Durable Task/Work backend configuration | `{"provider":"file"}` |
-| `watch_store` | object | Watch store: `file` (single node) or `mysql` (shared) | `{"provider":"file"}` |
+| `watch_store` | object | Watch store: `file` (single process), `sqlite` (one host), or `mysql` / `postgres` (shared) | `{"provider":"file"}` |
+| `compile_store` | object | Compile configuration and run history storage | `{"provider":"file"}` |
 
 
 ```json
@@ -1423,7 +1358,7 @@ Storage configuration for context data, including file storage (RAGFS) and vecto
 
 Task records use the local FileStore by default. To share Task/Work state across
 OpenViking processes, provision `openviking/service/sql/task_store_init.sql` in
-MySQL, apply the SQL changes under `openviking/service/sql/changes/`, configure
+MySQL, apply the MySQL SQL changes under `openviking/service/sql/changes/`, configure
 a stable top-level `service_name`, and select the relational backend:
 
 ```json
@@ -1505,7 +1440,78 @@ deduplication, and service/owner isolation as MySQL. Keep `service_name` stable
 across processes sharing tasks. Changing providers does not migrate existing
 tasks; plan the data migration before switching a deployed store.
 
+Task schema changes are maintained as separate files under
+`openviking/service/sql/changes/`; published init files remain unchanged.
+Operators select the scripts for their backend and current schema and execute
+them before upgrading. Replace `ov_tasks` when using a custom table prefix.
+SQLite creates its tables automatically at startup.
+
+#### Compile store
+
+Configure `storage.compile_store` in `ov.conf`. This setting controls saved
+Compile configurations and their run history; Task/Work storage is configured separately.
+
+The file provider retains the original configuration and Run paths. Named
+executions persist their snapshots and outcomes in the selected Compile store;
+one-off executions retain private recovery checkpoints in Task. Switching
+providers does not migrate existing configurations or runs. Deleting a user or
+account removes that identity's Compile configurations and run history from
+every provider.
+
+| `provider` | Setup |
+|------------|-------|
+| `file` (default) | No extra configuration. |
+| `mysql` | Install `openviking[mysql]` and run `openviking/service/sql/compile_store_init.sql` before startup. MySQL 5.7.44 requires InnoDB with 16 KiB pages, `DYNAMIC` row format, and large index prefixes enabled. |
+| `postgres` | Install `openviking[postgres]` and run `openviking/service/sql/compile_store_postgres_init.sql` before startup. |
+| `sqlite` | Install `openviking[sqlite]`. The server creates tables at startup. Set `params.path` for a custom location; the default is `<workspace>/compile_store/compile.db`. Use SQLite for local storage. |
+
+For MySQL and PostgreSQL, set `params.host`, `params.port`, `params.user`,
+`params.password`, and `params.database` as appropriate. The default ports are
+`3306` and `5432`, respectively. `params.table` sets the table prefix (default
+`ov_compile`); use that same prefix when provisioning the tables. The prefix
+must start with an ASCII letter, contain only ASCII letters, digits, or
+underscores, and fit within 51 characters on MySQL or 47 on PostgreSQL. Instances
+sharing Compile data must use the same database, table prefix, and `service_name`.
+
+Changing providers does not migrate existing configurations or history. Stop
+Compile writes and migrate existing data before switching a deployment. The
+initialization scripts and SQLite startup do not upgrade pre-existing SQL tables.
+
 #### watch_store
+
+For durable local Watch metadata, install `openviking[sqlite]` and select
+`sqlite`. The database and tables are created automatically. By default the
+database is `{storage.workspace}/_system/watch/watch.db`; `params.path` can
+override it with an absolute path on local disk. `params.table` defaults to
+`ov_watch_tasks` and `params.busy_timeout_ms` to `5000` (a positive integer).
+SQLite acquires its writer lock before reading transaction state.
+Transactions are serialized, including reads, so this backend is intended for
+local deployments with modest Watch traffic. Multiple processes on the same
+host can share the database and `service_name`; different service names isolate
+their rows. Do not put the SQLite database on NFS/EFS or share it across hosts.
+Selecting SQLite does not change the Task store or PathLock backend; configure
+shared coordination and target locks separately if multiple processes run the
+scheduler. SQLite does not automatically select Redis coordination.
+
+```json
+{
+  "storage": {
+    "watch_store": {
+      "provider": "sqlite",
+      "params": {
+        "credential_encryption_key": "base64-encoded-32-byte-key"
+      }
+    }
+  }
+}
+```
+
+Like MySQL, SQLite requires `params.credential_encryption_key` (base64-encoded
+32 bytes) to encrypt private `auth_state` and `connector_states` with AES-GCM.
+Keep the key across restarts and use the same key for processes sharing rows.
+Reservations, Task associations, deleted-but-running Watches and checkpoint
+versions survive restart and retain the existing missing-Task grace period.
+Existing file-provider Watches are not imported automatically.
 
 The default `file` provider keeps Watch tasks in the internal control file
 `viking://resources/.watch_tasks.json`, as earlier releases did; it belongs to
@@ -1536,13 +1542,13 @@ to the next run. `running()` only reads owner/run identifiers, start time,
 the Connector flag and instruction, and database time; it does not
 transfer or decrypt authentication, Connector state or checkpoints.
 
-MySQL persists reservation, real Task association and terminal settlement. The
+MySQL and PostgreSQL persist reservation, real Task association and terminal settlement. The
 run's checkpoint version remains in the payload, as before; checkpoint settlement
 cannot overwrite a newer source configuration. Missing Tasks
 retain the existing grace period and retry behavior. A crash after creating a Task
 but before associating it can still cause duplicate ingestion on retry.
 
-For Watch tables provisioned before pagination was added, update the indexes
+For MySQL Watch tables provisioned before pagination was added, update the indexes
 once (replace table and index names when using a custom table):
 
 ```sql
@@ -1573,17 +1579,90 @@ ALTER TABLE ov_watch_tasks
 }
 ```
 
+For PostgreSQL, install `openviking[postgres]` and provision
+`openviking/service/sql/001_watch_tasks_postgres.sql` (PostgreSQL 14+).
+Initialization validates required column types, nullability, collations, and the composite
+primary key. It reports missing or incompatible schema with a provisioning hint and warns
+about missing, invalid, or incompatible indexes. It does not create or migrate tables or indexes.
+For a custom `params.table`, replace the table and index names in that script.
+
+Existing PostgreSQL Watch tables provisioned without the account/user pagination
+index need the following administrator-run migration (outside a transaction):
+
+```sql
+CREATE INDEX CONCURRENTLY ix_ov_watch_tasks_list
+    ON ov_watch_tasks (service_name, md5(account_id), md5(user_id), deleted, created_at, task_id);
+```
+
+Use your configured table and index names. The hashes bound B-tree key width;
+queries retain full account/user equality checks and scan cursor ranges by
+`(created_at, task_id)`. Pagination still returns an exact `total`.
+
+```json
+{
+  "storage": {
+    "watch_store": {
+      "provider": "postgres",
+      "params": {
+        "user": "openviking",
+        "password": "change-me",
+        "database": "openviking",
+        "host": "127.0.0.1",
+        "port": 5432,
+        "maxsize": 10,
+        "connect_timeout": 10,
+        "sslmode": "verify-full",
+        "sslrootcert": "/etc/openviking/postgres-ca.pem",
+        "table": "ov_watch_tasks",
+        "credential_encryption_key": "base64-encoded-32-byte-key"
+      }
+    }
+  }
+}
+```
+
+PostgreSQL requires `user`, `database` and the same 32-byte
+`credential_encryption_key` used by every node. `password` is optional when the
+database authentication permits it. Connection defaults are host `127.0.0.1`,
+port `5432`, pool size `10`, connection timeout `10` seconds and `sslmode=prefer`.
+TLS fields are `sslmode`, `sslrootcert`, `sslcert` and `sslkey`; use
+`verify-full` with your CA for verified TLS. The application role needs
+SELECT/INSERT/UPDATE/DELETE on the provisioned table and schema USAGE.
+Generate a key once with
+`python -c "import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"`
+and supply it through your deployment's secret configuration.
+
+Transactions use READ COMMITTED. Scheduling uses PostgreSQL's statement-stable
+`statement_timestamp()` clock, shared by all rows and expressions in a statement
+and usable as an index range condition. Exact URI
+matching and path ranges use `"C"` collation; the prefix index uses the first
+128 characters while every match still checks the full URI and `/` boundary.
+Longer prefixes retain correct filtering without that prefix-range optimization.
+Non-root pagination uses `list` with account/user hash equality keys and a
+`(created_at, task_id)` cursor range, retaining full account/user equality checks.
+Root pagination across all visible Watches uses `list_all`.
+Public pages omit authentication, connector state and large checkpoints in SQL.
+File, MySQL and PostgreSQL have the same authorization, run settlement and
+checkpoint-version rules.
+
+This setting changes only Watch metadata. It does not switch Task/Work, Account,
+PathLock, scheduler coordination, file storage or vector storage. PostgreSQL Watch
+storage requires neither Redis nor pgvector; a multi-node deployment still needs
+shared Task/Work state, file/index backends and coordination suitable for that
+deployment. Switching providers does not migrate existing Watches; do not run
+different providers as concurrent writers for the same deployment.
+
 Every node serves the Watch API. Nodes with `enable_watch_scheduler=true` may
 run the background Watch scheduler, elected through [AGFS coordination](#coordination-configuration).
 The leader polls due Watches every 15 seconds and settles finished runs. File and
-MySQL use the same Runtime polling and bounded dispatch flow. Background
+MySQL and PostgreSQL use the same Runtime polling and bounded dispatch flow. Background
 dispatch tracks unfinished Watch runs and pending submissions in leader memory
 toward its concurrency limit (default 4). Taking leadership restores occupancy
 through the existing run sweep (process-local state for File, durable rows for
-MySQL); subsequent dispatches need no extra occupancy query.
+MySQL/PostgreSQL); subsequent dispatches need no extra occupancy query.
 Manual triggers and first imports are admitted independently and enter the
 background occupancy count when observed by a sweep.
-File target moves have no 1000-Watch limit; MySQL retains that transaction limit.
+File target moves have no 1000-Watch limit; MySQL and PostgreSQL retain that transaction limit.
 A run is the
 ingestion Task itself: the
 Watch row records its Task ID while the run occupies the target, and the run
@@ -1801,7 +1880,7 @@ coordination, keeping SQLite state off EFS.
 }
 ```
 
-The canonical configuration has no global `cache.enabled` and no per-module Redis namespace field. CacheRuntime is initialized from `cache.instances` when CacheFS or QueueFS selects `backend=cache`, PathLock or coordination selects `provider=cache`, or multi-write selects `backups.provider=cache`. Cache-backed PathLock currently requires its selected instance to use `redis`; DynamicProvider is not supported for PathLock. When none of these modules selects a cache provider, no CacheRuntime connection is opened, including when PathLock uses PostgreSQL.
+The canonical configuration has no global `cache.enabled` and no per-module Redis namespace field. CacheRuntime is initialized from `cache.instances` when CacheFS or QueueFS selects `backend=cache`, PathLock or coordination selects `provider=cache`, multi-write selects `backups.provider=cache`, or the Redis MySQL Account Store selects `server.account_store.params.cache.instance`. Cache-backed PathLock and Redis MySQL Account Store require their selected instances to use `redis`; DynamicProvider is not supported. When none of these modules selects a cache provider, no CacheRuntime connection is opened, including when PathLock uses PostgreSQL.
 Python `cache_runtime()` handles are available only for a Runtime created by one
 of these consumers; configuring `cache.instances` alone does not open a
 standalone provider connection.
@@ -1813,11 +1892,13 @@ Move Provider settings to `cache.instances.<name>`, set top-level `service_name`
 | Parameter | Type | Description | Default |
 |-----------|------|-------------|---------|
 | `mode` | str | QueueFS namespace mode: `"shared"` uses `/queue`; `"worker"` isolates each worker under `/queue/worker-<index\|pid>` | `"shared"` |
-| `backend` | str | QueueFS backend: `"memory"`, `"sqlite"`, `"sqlite3"`, or `"cache"` | `"sqlite"` |
+| `backend` | str | QueueFS backend: `"memory"`, `"sqlite"`, `"sqlite3"`, `"cache"`, or `"postgres"` | `"sqlite"` |
 | `instance` | str | Runtime selected when `backend="cache"` | `"default"` |
 | `db_path` | str (optional) | SQLite database path for QueueFS when backend is `"sqlite"` or `"sqlite3"` | `null` |
 | `recover_stale_sec` | int | Recover `processing` queue messages older than this many seconds on startup. `0` means recover all stale processing messages | `0` |
 | `busy_timeout_ms` | int | SQLite busy timeout for QueueFS in milliseconds | `5000` |
+| `postgres_dsn_env` | str / null | Required for `postgres`: environment variable holding the DSN | `null` |
+| `postgres_lease_seconds` | int | PostgreSQL consumer lease duration, `10..=86400` seconds | `60` |
 
 Notes:
 
@@ -1825,6 +1906,7 @@ Notes:
 - `mode=shared` keeps the historical global queue namespace at `/queue`; `mode=worker` isolates each worker under `/queue/worker-<index|pid>`.
 - `db_path` is only used when QueueFS backend is `sqlite` or `sqlite3`.
 - `backend=cache` selects `queuefs.instance` from `cache.instances` and uses top-level `service_name` as the key prefix.
+- `backend=postgres` connects directly to PostgreSQL and uses top-level `service_name` as its namespace. Provision the schema before startup; see [PostgreSQL QueueFS](15-postgres-queuefs.md). It does not require Redis.
 - `recover_stale_sec` and `busy_timeout_ms` apply only to SQLite backends.
 - Redis Cluster endpoints are seed nodes, and `db` must be `0`. Slot routing, `MOVED`/`ASK`, topology refresh, and reconnects are handled by Fred RedisProvider.
 - Redis Sentinel endpoints are Sentinel nodes and require a non-empty `master_name`; the provider handles master discovery and reconnects.
@@ -1896,6 +1978,7 @@ Legacy compatibility example:
 | `use_ssl` | bool | Enable/disable SSL (HTTPS) for S3 connections. Also controls the scheme auto-prefixed onto bare-hostname `endpoint` values | true |
 | `use_path_style` | bool | true for PathStyle used by MinIO and some S3-compatible services; false for VirtualHostStyle used by TOS and some S3-compatible services | true |
 | `auto_detect_content_type` | bool | Automatically infer MIME type from the object key / filename extension and set the S3 object `Content-Type` header during upload | false |
+| `cache_enabled` | bool | Enable native S3 directory and stat caches; set to false when independent processes share writable objects and require immediate visibility | true |
 | `directory_marker_mode` | str | How to persist directory markers: `none`, `empty`, or `nonempty` | `"empty"` |
 | `normalize_encoding_chars` | str | Characters to escape in S3 object keys as `!HH` hexadecimal bytes; empty string disables normalization | `"?#%+@"` |
 
@@ -2027,6 +2110,9 @@ Default local mode
 <summary><b>volcengine vikingDB</b></summary>
 Supports cloud-deployed VikingDB on Volcengine
 
+For BytePlus, set separate `console_host` and `data_host` overrides for AK/SK
+access. See [BytePlus VikingDB setup](28-byteplus-vikingdb.md) for the full example.
+
 ```json
 {
   "storage": {
@@ -2077,6 +2163,16 @@ When config files are at the default path, OpenViking loads them automatically �
 > client-side copy used by `ov --sudo`. If that CLI manages this server, keep
 > the two values identical and rotate both files together. The normal
 > tenant-scoped `api_key` remains a separate user/admin credential.
+
+### Task history cleanup on read replicas {#task-history-cleanup}
+
+The startup option `server.enable_task_history_cleanup` defaults to `true`.
+When enabled, the node cleans up expired Task and Compile history every five minutes.
+On a read replica, set it to `false` in `ov.conf` and restart the service.
+Running tasks can still receive cancellation signals.
+
+For each shared Task store and Compile history store, keep cleanup enabled on
+at least one node with write access to that store.
 
 ### Reload boundary
 
@@ -2163,27 +2259,44 @@ Notes:
 - When `enabled=false`, sessions created without an explicit or `server.user_config_defaults.auto_commit_policy` policy keep auto commit disabled and return `auto_commit_policy: null`; `SessionAutoCommitScheduler` is not started.
 - When `enabled=true`:
   - Sessions without an explicit or deployment-default policy get the built-in policy below.
-  - With `idle_backend="local"`, `SessionAutoCommitScheduler` starts a scan round immediately, then waits at least `check_interval_seconds` before the next round. Session `.meta.json` files are read serially at no more than `scan_rate_limit_files_per_second`.
-  - With `idle_backend="redis"`, the server enables expiry reporting, publishing, and callback consumption together using the top-level `expiry` configuration.
-- Token- and message-count auto commit run inline after message writes, do not depend on the scheduler, but still require the session to carry an `auto_commit_policy`.
+  - With `idle_backend="local"`, `scheduler` nodes run `SessionAutoCommitScheduler`, which scans immediately and waits at least `check_interval_seconds` between rounds. Session `.meta.json` files are read serially at no more than `scan_rate_limit_files_per_second`.
+  - With `idle_backend="redis"`, top-level `expiry` settings control shared scheduling: `scheduler` nodes publish due events and `queue_worker` nodes execute callbacks.
+- Token- and message-count auto commits are checked after each message write and after a `PATCH` that saves the policy. They do not depend on the scheduler, but still require the session to carry an `auto_commit_policy`.
 
 #### Distributed Expiry Configuration
 
-All API, publisher, and callback instances that share expiry state must use the same stable `service_name`. It identifies the deployed document service, not an individual pod.
+All nodes sharing expiry state must use the same stable `service_name`. It identifies the deployed document service, not an individual pod. See [server roles](../configuration/03-server-roles.md).
 
 ```json
 {
+  "cache": {
+    "instances": {
+      "default": {
+        "provider": "redis",
+        "params": {
+          "endpoints": ["redis://redis-cache.example.com:6379"]
+        }
+      },
+      "expiry": {
+        "provider": "redis",
+        "params": {
+          "mode": "cluster",
+          "endpoints": ["redis://redis-proxy.example.com:6379"],
+          "username": "openviking",
+          "password_env": "OPENVIKING_EXPIRY_REDIS_PASSWORD",
+          "default_ttl_seconds": 0
+        }
+      }
+    }
+  },
   "expiry": {
     "service_name": "openviking-documents",
     "publisher_separate_process": true,
     "shard_count": 128,
     "session_consumer_concurrency": 8,
-    "redis": {
-      "mode": "cluster",
-      "endpoints": ["redis://redis-proxy.example.com:6379"],
-      "username": "openviking",
-      "password_env": "OPENVIKING_EXPIRY_REDIS_PASSWORD"
-    }
+    "cache": {"instance": "expiry"},
+    "request_budget_seconds": 5,
+    "max_inflight_requests": 128
   }
 }
 ```
@@ -2191,16 +2304,43 @@ All API, publisher, and callback instances that share expiry state must use the 
 | Parameter | Type | Description | Default |
 |-----------|------|-------------|---------|
 | `service_name` | string | Stable document service name shared by all instances using the same expiry data | `""` |
-| `publisher_separate_process` | bool | Let `openviking-server` supervise publisher in a dedicated child process; when `false`, publisher runs in each API process | `true` |
+| `publisher_separate_process` | bool | On `scheduler` nodes, supervise publisher in a child process; when `false`, run it inside each `scheduler` process | `true` |
 | `shard_count` | int | Number of logical expiry shards; all instances sharing a namespace must use the same value, in the range `1..512` | `128` |
-| `session_consumer_concurrency` | int | Concurrent Session expiry callbacks per API process; must be greater than `0` | `8` |
-| `redis.mode` | string | Redis deployment mode: `standalone` or `cluster` | `standalone` |
-| `redis.endpoints` | string array | Redis endpoints; a cluster may use one proxy endpoint | `[]` |
-| `redis.username` | string | Redis ACL username | `""` |
-| `redis.password_env` | string | Environment variable containing the Redis password; startup fails if it is not set | `""` |
-| `redis.password` | string | Legacy plaintext password; prefer `password_env`; mutually exclusive with it | `""` |
+| `session_consumer_concurrency` | int | Concurrent Session expiry callbacks per `queue_worker` process; must be greater than `0` | `8` |
+| `cache.instance` | string | Named Redis CacheRuntime selected for expiry state | required when expiry is enabled |
+| `request_budget_seconds` | number | Total budget for one expiry Store operation; must be shorter than owner renewal | `5` |
+| `max_inflight_requests` | int | Maximum concurrent expiry Store operations | `128` |
 
-`service_name` and Redis endpoints are required when Redis idle auto commit is enabled. Credentials must use the dedicated fields above and cannot be embedded in endpoint URIs. With the default `publisher_separate_process=true`, `openviking-server` starts one internal publisher before serving traffic, stops it during shutdown, and exits if that child fails unexpectedly. This publisher is not exposed as a public CLI command.
+The selected `cache.instances.<instance>` must use `provider="redis"` and set
+`params.default_ttl_seconds=0`. Expiry state is durable scheduling state, so
+only its Lua scripts set TTLs for metadata and owner leases.
+
+`service_name` and `cache.instance` are required when Redis idle auto commit is
+enabled. Redis endpoints, credentials, pool size, and timeouts belong in
+`cache.instances.<instance>.params`; credentials cannot be embedded in endpoint
+URIs. With the default `publisher_separate_process=true`, `openviking-server`
+starts one internal publisher before serving traffic, stops it during shutdown,
+and exits if that child fails unexpectedly. This publisher is not exposed as a
+public CLI command.
+
+`expiry.redis` is not supported. Move its connection fields to
+`cache.instances.<instance>.params`, move `request_budget_seconds` and
+`max_inflight_requests` directly under `expiry`, then set
+`expiry.cache.instance` to that instance name.
+
+| Old field | New field | Migration |
+| --- | --- | --- |
+| `expiry.redis.mode` | `cache.instances.<instance>.params.mode` | Copy the value. |
+| `expiry.redis.endpoints` | `cache.instances.<instance>.params.endpoints` | Add `redis://` or `rediss://`; bare `host:port` values are rejected. |
+| `expiry.redis.tls` | endpoint scheme | Preserve an explicit `redis://` or `rediss://` scheme; use `rediss://` only when converting a bare endpoint with `tls=true`. |
+| `expiry.redis.username` | `cache.instances.<instance>.params.username` | Copy the value. |
+| `expiry.redis.password_env` | `cache.instances.<instance>.params.password_env` | Copy the value. |
+| `expiry.redis.password` | `cache.instances.<instance>.params.password` | Copy the value; prefer `password_env` for new deployments. |
+| `expiry.redis.connect_timeout_seconds` | `connect_timeout_ms` | Multiply by 1000. |
+| `expiry.redis.socket_timeout_seconds` | `command_timeout_ms` | Multiply by 1000. |
+| `expiry.redis.max_connections` | `pool_size` | Copy the value. |
+| `expiry.redis.request_budget_seconds` | `expiry.request_budget_seconds` | Copy the value. |
+| `expiry.redis.max_inflight_requests` | `expiry.max_inflight_requests` | Copy the value. |
 
 ##### Per-session Auto Commit Policy
 
@@ -2317,7 +2457,8 @@ When running OpenViking as an HTTP service, add a `server` section to `ov.conf`:
 | `root_api_key` | str | Root API key for multi-tenant auth in `api_key` mode. In `trusted` mode it is required on every deployment, including localhost; it does not become the source of user identity | `null` |
 | `account_store.provider` | str | Complete Account store provider. Built-in values are `"file"`, `"mysql"`, `"postgres"`, and `"redis_mysql"`; it owns account, user, group, and API-key records. `"file"` preserves the existing AGFS JSON registry and owns its process-local lookup indexes. `"postgres"` uses PostgreSQL directly. `"redis_mysql"` keeps MySQL authoritative and adds a shared Redis cache for authentication and request identity reads. | `"file"` |
 | `account_store.params` | object | Provider-specific startup parameters. Framework-owned filesystem and File-provider API-key hashing dependencies cannot be overridden here. | `{}` |
-| `account_store.params.read_only` | bool | File provider only. Load an existing writer-created registry without locks, bootstrap, or credential migrations, and reject identity mutations. Keep the replica's data mount read-only and set `reconcile_system_assets_on_startup=false`; enable `api_key_watch_enabled` to observe writer changes. A missing registry prevents startup. | `false` |
+| `account_store.params.read_only` | bool | File provider only. Load an existing writer-created registry without locks, bootstrap, or credential migrations, and reject identity mutations. Keep the replica's data mount read-only and set `reconcile_system_assets_on_startup=false`; enable `api_key_watch_enabled` to observe writer changes. A missing registry prevents startup. Configure [task history cleanup](#task-history-cleanup) separately. | `false` |
+| `enable_task_history_cleanup` | bool | Periodically delete expired Task and Compile history on this node. | `true` |
 | `profile_enabled` | bool | Whether to allow request-scoped cProfile via `profile=1` on HTTP requests. When disabled, the server ignores that query parameter. When enabled, the CLI can display the returned `profile`, while the Python HTTP client currently triggers profiling but does not automatically attach the top-level `profile` field to most SDK return values. | `false` |
 | `cors_origins` | list | Allowed CORS origins | `["*"]` |
 | `public_base_url` | str | Public-facing base URL emitted in MCP-issued upload instructions. Resolution order: env var `OPENVIKING_PUBLIC_BASE_URL` → this field → `X-Forwarded-Host`/`X-Forwarded-Proto` request headers → `Host` request header → listen-address fallback. Set this (or the env var) when the server runs behind a reverse proxy that does not forward `X-Forwarded-*` headers. | `null` |
@@ -2350,10 +2491,10 @@ deployment boundary when multiple OpenViking clusters share a database. Changing
 `service_name` selects a different logical account-store partition.
 
 The provider never creates or migrates database tables. Create the normalized
-tables in `openviking/server/account_stores/sql/init.sql` through your normal
-DBA or deployment process before starting the server. Future reviewed schema
-changes are stored as ordered SQL files in
-`openviking/server/account_stores/sql/changes/`. The five `ov_accounts*` table
+tables in `openviking/server/account_stores/sql/init.sql`, then apply the ordered
+migrations in `openviking/server/account_stores/sql/changes/` through your normal
+DBA or deployment process before starting the server. Existing databases apply
+only migrations not yet recorded by that process. The five `ov_accounts*` table
 names are fixed; use distinct top-level `service_name` values rather than
 separate table prefixes to isolate OpenViking clusters that share a database.
 
@@ -2379,8 +2520,10 @@ separate table prefixes to isolate OpenViking clusters that share a database.
 For PostgreSQL Account Store, install `pip install 'openviking[postgres]'` and
 select the `postgres` provider. It connects through psycopg 3 and SQLAlchemy;
 Redis and pgvector are not required. Provision
-`openviking/server/account_stores/sql/postgres/init.sql` with your migration role
-before startup. The runtime never creates or migrates tables. Grant the runtime
+`openviking/server/account_stores/sql/postgres/init.sql`, then apply
+`openviking/server/account_stores/sql/changes/0002_user_frozen_files.sql` with
+your migration role before startup. Existing databases apply this migration once.
+The runtime never creates or migrates tables. Grant the runtime
 role schema `USAGE`, `SELECT, INSERT, UPDATE, DELETE` on the five `ov_accounts*`
 tables, and `USAGE, SELECT` on their three primary-key sequences. Table ownership
 and schema `CREATE` are not required. A new deployment creates the `default`
@@ -2422,31 +2565,49 @@ snapshot. Existing File/MySQL accounts are not migrated automatically. This
 setting replaces only Account Store; Task, Work, and Watch stores have independent
 configuration.
 
-`redis_mysql` requires the `redis-mysql` extra. Its `mysql` block uses the
-same parameters as the MySQL provider; its `cache` block follows the top-level
-cache `provider/params` structure and supports `standalone`, `cluster`, and
-`sentinel` Redis deployments.
+`redis_mysql` requires the `mysql` extra. Its `mysql` block uses the
+same parameters as the MySQL provider. Its `cache` block contains only
+`instance`, which selects a Redis entry from top-level `cache.instances`.
+The selected instance enables CacheRuntime even when no other cache consumer
+is configured.
 
 MySQL is the source of truth. Redis caches authentication results, user
 information, groups, and deletion status. Cache misses and Redis read failures
-fall back to MySQL. Configure `server.account_store.params.cache.params.ttl_seconds` to control cache lifetime;
-the default is 60 seconds. Hits do not extend the TTL.
+fall back to MySQL. Configure
+`cache.instances.<instance>.params.default_ttl_seconds` to control payload
+cache lifetime. The Runtime default is 300 seconds; Redis MySQL Account Store
+requires a positive integer. Hits do not extend the TTL.
 
 Credential, permission, and deletion changes invalidate the affected cache.
 If invalidation fails, cached data may remain stale until its TTL expires.
 Upgrade all instances sharing the cache together: old and new cache formats
 do not invalidate each other. Cache-version metadata does not expire automatically
-and should be included in Redis capacity planning. Legacy `lock_ttl_seconds` and
-`lock_wait_seconds` settings are accepted but no longer used.
-
-Redis connection and command timeouts use `server.account_store.params.cache.params.connect_timeout_ms` and
-`server.account_store.params.cache.params.command_timeout_ms`, both defaulting to 5000 milliseconds. These
-are socket timeouts, not an overall request deadline. Set `server.account_store.params.cache.params.pool_size`
-for the expected concurrent Redis requests; the default is 32, and the example
-below uses 100. Pool exhaustion causes connection errors and MySQL fallback.
+and should be included in Redis capacity planning. The account-cache key prefix
+is fixed as `ov:account-cache`. Redis connection, pool, and timeout settings
+belong to the selected `cache.instances` entry.
 
 ```json
 {
+  "cache": {
+    "instances": {
+      "default": {
+        "provider": "redis",
+        "params": {
+          "endpoints": ["redis://redis.example.com:6379"]
+        }
+      },
+      "accountstore": {
+        "provider": "redis",
+        "params": {
+          "endpoints": ["rediss://account-cache.example.com:6379"],
+          "username": "openviking",
+          "password_env": "OPENVIKING_ACCOUNT_REDIS_PASSWORD",
+          "pool_size": 100,
+          "default_ttl_seconds": 60
+        }
+      }
+    }
+  },
   "server": {
     "account_store": {
       "provider": "redis_mysql",
@@ -2458,22 +2619,7 @@ below uses 100. Pool exhaustion causes connection errors and MySQL fallback.
           "database": "openviking"
         },
         "cache": {
-          "provider": "redis",
-          "params": {
-            "mode": "sentinel",
-            "endpoints": [
-              "rediss://sentinel-1.example.com:26379",
-              "rediss://sentinel-2.example.com:26379",
-              "rediss://sentinel-3.example.com:26379"
-            ],
-            "master_name": "openviking",
-            "username": "openviking",
-            "password_env": "OPENVIKING_REDIS_PASSWORD",
-            "sentinel_password_env": "OPENVIKING_SENTINEL_PASSWORD",
-            "key_prefix": "ov:account-auth",
-            "pool_size": 100,
-            "ttl_seconds": 60
-          }
+          "instance": "accountstore"
         }
       }
     }

@@ -17,6 +17,8 @@ openviking-server --config /path/to/ov.conf
 
 The server reads the file at startup. Restart the server after changing models, retrieval, storage, or `server` settings, then run `openviking-server doctor`.
 
+`${NAME}` in the file is replaced with the value of environment variable `NAME` when the file is read. If a referenced variable is not set, startup stops with an error that lists the variable names and their config keys; the error never includes values. `$NAME` without braces is left unchanged, and `${NAME:-default}` is not supported, so it is also left unchanged.
+
 Studio's **Server configuration** page offers **Save and restart** for a single-worker `openviking-server` process. The existing ROOT-only `GET /api/v1/admin/configuration?source=file` includes restart capability and instance identity. Only ROOT can request a restart (`POST /api/v1/admin/restart`, body `{"revision":"<saved file revision>"}`). The server validates the current file and its revision, returns HTTP 202, drains active requests, stops its managed Bot, then replaces itself using the original interpreter, arguments, environment and working directory. Studio waits for a new service instance before reporting success. **Save configuration** alone continues to save without restarting.
 
 Multi-worker or embedded ASGI applications report restart as unsupported; restart these through the deployment platform. Startup can still fail because of external dependencies even after schema validation. If the address, port or ROOT credential changes, update Studio's connection settings to reconnect. Account and cluster overrides continue to take precedence over file defaults.
@@ -53,6 +55,7 @@ Optional sections use their defaults when omitted. Unknown fields in `ov.conf` a
 |---|---|---|---|
 | `default_account` | string | `"default"` | Default account for the service context |
 | `default_user` | string | `"default"` | Default user for the service context |
+| `enable_default_resources` | boolean | `true` | Supply omitted local Embedding/VectorDB and preset default Account directories; see [resource configuration](../guides/01-configuration.md) |
 | `embedding` | object | built-in local dense model | Dense, sparse, and hybrid embedding; defaults to `local` / `bge-small-zh-v1.5-f16` |
 | `vlm` | object | empty config | Content understanding, summaries, and memory extraction; configure a working model before using these capabilities |
 | `query_planner` | object / `null` | `null` | Model for retrieval intent analysis and recall rewriting. Falls back to `vlm` when omitted or empty; recall rewrite in `auto` mode requires a configured cluster `query_planner` or an account-level `query_planner` or `vlm` override |
@@ -244,6 +247,7 @@ discard source restrictions. Empty does not mean unknown or inapplicable.
 | Field | Type / values | Default | Purpose |
 |---|---|---|---|
 | `provider` | `vikingdb`, `cohere`, `openai`, `litellm`, `jev` / `null` | `null` | Rerank service; inferred from credentials when omitted |
+| `api_url` | string / `null` | `null` | Jev only: complete request URL, used unchanged and taking precedence over `api_base`; `null` retains the existing suffix behavior |
 | `model` | string / `null` | `null` | OpenAI-compatible, LiteLLM, or Jev rerank model |
 | `mode` | `noul`, `choice`, or `null` | `noul` | Jev rerank mode; `null` also uses `noul` |
 | `threshold` | number | `0.1` | Minimum rerank score considered relevant; filters only model rerank scores, never vector scores, and a request `score_threshold` overrides it |
@@ -253,6 +257,11 @@ discard source restrictions. Empty does not mean unknown or inapplicable.
 Rerank has no separate `enabled` field. It becomes available when the required provider credentials are configured.
 
 `jev` supports direct TypeSafe access (`https://api.typesafe.ai/v1/systemone`, model `jev-latest`) and Vercel AI Gateway's TypeSafe-compatible endpoint (`https://ai-gateway.vercel.sh/typesafe/v1/systemone`, model `typesafe-ai/jev`) through the existing `api_base` and `model` fields; both speak the same protocol. For rerank, `api_base` may be either the service root or the complete System One URL; `/v1/systemone` is appended when absent. Its default `noul` mode scores each candidate independently. The optional `choice` mode compares all candidates and returns relative probabilities; set `threshold` to `0` when using it. Setting `provider` explicitly requires the credentials that provider needs: `ak` and `sk` for `vikingdb`, `api_key` for `cohere` and `jev`, `api_key` and `api_base` for `openai`, `model` for `litellm`. An incomplete block is rejected when the configuration loads.
+
+For other System One-compatible paths, such as OpenRouter Decisions, explicitly
+set `"provider": "jev"` and use
+`"api_url": "https://openrouter.ai/api/alpha/decisions"` with the desired model.
+This avoids appending `/v1/systemone` to that endpoint.
 
 ## Retrieval Settings
 
@@ -315,6 +324,15 @@ Search and Find requests default to `limit: 10`; override the limit on each API 
 | `parse_output.mode` | `agfs`, `local` | `agfs` | Backend for intermediate parser artifacts |
 | `parse_output.local_root` | path or `null` | system temp directory | Root directory used by local parser artifacts |
 | `skip_process_lock` | boolean | `false` | Skip the workspace process lock; use only when accepting concurrent-write risk |
+| `watch_store.provider` | `file`, `mysql`, `postgres` | `file` | Watch metadata and run occupancy; relational providers share persistent rows |
+
+PostgreSQL Watch storage requires `openviking[postgres]` and the provisioned
+`openviking/service/sql/001_watch_tasks_postgres.sql` schema. Configure
+`storage.watch_store.params` with connection fields and a shared
+`credential_encryption_key` (base64-encoded 32 bytes). It is independent of
+Task/Work, Account, PathLock and vector storage. See
+[Watch store configuration](../guides/01-configuration.md#watch-store) for the
+complete example, TLS settings and deployment requirements.
 
 For same-machine path locking on a local disk without recursive business-directory scans, set
 `storage.agfs.pathlock` to `{"provider":"sqlite"}`. The database defaults to
@@ -500,10 +518,8 @@ This setting controls queue-job concurrency. It is separate from `vlm.media.max_
 | Field | Type | Default | Description |
 |---|---|---:|---|
 | `max_concurrent` | integer | `4` | Number of complete AddResource jobs consumed concurrently; must be greater than `0`; requires a server restart after changes |
-| `file_operation_concurrency` | integer | `16` | Maximum concurrent file-level commit and fallback comparison operations within one AddResource job; must be greater than `0`; requires a server restart after changes |
-| `file_vectorization_concurrency` | integer | `8` | Number of files concurrently read, prepared, and enqueued within one directory AddResource job when `processing_mode="vectors_only"`; must be greater than `0`; values above the internal safety limit of `64` are capped; requires a server restart after changes |
 
-`max_concurrent` controls independent AddResource jobs. `file_operation_concurrency` controls file commit and fallback comparison work within one AddResource job, while `file_vectorization_concurrency` controls files within one vectors-only directory job.
+`max_concurrent` controls independent AddResource jobs. File-level work within each job uses an internal bounded concurrency limit.
 
 ### `queue_workers.reindex`
 
@@ -561,6 +577,62 @@ native components. Rust has no `CRITICAL` level, so that threshold still maps to
 security-operation audit persistence remains a separate feature backlog. SDK imports do not take ownership of
 the host root logger. See the [logging policy](https://github.com/volcengine/OpenViking/blob/main/docs/repository/LOGGING.md) for content rules.
 
+## Usage/Audit PostgreSQL Settings
+
+`server.observability.usage_audit.backend` accepts `sqlite` (default) and `postgres`.
+PostgreSQL shares Token, retrieval, context-write and HTTP audit projections across
+server instances, preserving the Console API and viewer timezone behavior.
+
+```json
+{
+  "server": {
+    "observability": {
+      "usage_audit": {
+        "backend": "postgres",
+        "postgres": {
+          "host": "localhost",
+          "port": 5432,
+          "user": "openviking_runtime",
+          "password": "<password>",
+          "database": "openviking",
+          "schema": "openviking_usage_audit",
+          "maxsize": 10,
+          "connect_timeout": 10,
+          "lock_timeout_ms": 1000,
+          "sslmode": "prefer"
+        }
+      }
+    }
+  }
+}
+```
+
+Install `openviking[postgres]`. An administrator must provision
+`openviking/observability/usage_audit/sql/001_usage_audit_postgres.sql` once.
+Startup validates the schema; it never creates or migrates tables. For a custom
+schema, replace the schema name throughout the SQL script. Names must be lowercase
+SQL identifiers of 1–63 characters. The runtime role needs schema `USAGE`,
+table `SELECT/INSERT/UPDATE/DELETE`, and sequence `USAGE/SELECT`.
+Connection settings also accept `sslrootcert`, `sslcert`, and `sslkey`; DSNs are
+not accepted. Set `verify-ca` or `verify-full` according to production TLS requirements.
+
+The schema is now v2. For a preview v1 schema, stop all writers, have an administrator
+run `openviking/observability/usage_audit/sql/002_usage_audit_deletion_fence.sql`,
+then restart all instances with the new code; do not mix old writers.
+`lock_timeout_ms` defaults to `1000` (range `1..60000`) and bounds each database lock
+wait in write/delete transactions. Timeout rolls back the batch; the best-effort
+worker drops that batch. Deletion persists account/user generation fences to reject
+older events queued on other instances. Events admitted for that scope before a
+remote writer refreshes its generation are also conservatively dropped. Each write
+refreshes the generation; subsequently admitted events, including recreated identity
+IDs, can be stored normally. This decision does not depend on machine clocks.
+
+Retention settings match SQLite; `0` disables the corresponding limit. Changing
+backends does not migrate historical data. Events still use an in-process queue,
+without restart recovery or exactly-once delivery. This setting only shares
+Usage/Audit projections; configure other storage and distributed locks separately.
+See the [module guide](https://github.com/volcengine/OpenViking/blob/main/openviking/observability/usage_audit/README.md).
+
 ## Compile API Settings
 
 | Field | Type | Default | Description |
@@ -571,14 +643,6 @@ the host root logger. See the [logging policy](https://github.com/volcengine/Ope
 | `poll_interval_ms` | integer | `30000` | External task polling interval |
 
 When `base_url` is configured, OV sends the current user's OV API key in `X-API-Key`. It sends `X-Gateway-Token` only when `gateway_token` is configured.
-
-## Reindex Settings
-
-### `reindex`
-
-| Field | Type | Default | Description |
-|---|---|---:|---|
-| `file_vectorization_concurrency` | integer | `8` | Number of files concurrently read, fingerprinted, and prepared by one resource/skill reindex task; must be greater than `0`; values above the internal safety limit of `64` are capped; requires a server restart after changes |
 
 ## HTTP Server Settings
 
@@ -783,3 +847,9 @@ Provider-, parser-, storage-, and encryption-specific fields are documented in [
   }
 }
 ```
+
+## Startup GC freeze
+
+`server.gc_freeze_on_startup` defaults to `true`. The server collects and freezes surviving initialization objects immediately before the application lifespan begins serving requests. Automatic GC and its thresholds are unchanged; new allocations still participate in collection. The server unfreezes on lifespan exit, including exceptional exit, before closing runtime resources. Set this option to `false` to disable startup freezing.
+
+GC freezing is process-global. If another enabled lifespan owns the freeze or frozen objects already exist, the server logs a warning and skips startup freezing while continuing startup. A skipped lifespan does not unfreeze the existing generation on exit. Do not combine it with external code that freezes or unfreezes GC while the owning lifespan is active. Frozen cycles, including transient startup objects, can retain objects until shutdown; their retained memory has not been quantified. Five-minute read-only measurements do not establish long-term memory safety or write/background-work behavior. Validate those workloads and restart with this option disabled to roll back.

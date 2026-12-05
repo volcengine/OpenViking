@@ -19,19 +19,21 @@ OpenViking 的所有重要变更都将记录在此文件中。
     或共享 Redis 的多副本部署。在包含这些功能的版本发布之前，需要显式设置 `image.tag`，
     见[运维指南](../guides/22-gateway-operations.md#helm)。
   - 新增可选设置：`storage`（Redis）、`management_api`、`openviking_keys`、`tenancy`、
-    `default_upstreams` 和 `default_profile`、`request_log_sink`、`capture_concurrency` 以及 `keep_alive_seconds`。
+    `default_upstreams` 和 `default_profile`、`request_log_sink` 以及 `keep_alive_seconds`。
     默认存储仍是 SQLite。
   - 新增 `X-OpenViking-Upstream-URL` 请求头，按 Base URL 从允许的上游中选择一个，
     见[按请求指定上游](../gateway/07-upstreams.md#upstream-url-header)。
   - `session_ttl_seconds`（不低于 3600）取代 `session_ttl_days`，对话可以在一天内过期；
     旧字段会被忽略并在启动时打印警告，升级时请改用新字段。
+  - `session_ttl_seconds` 的默认值从 30 天改为 1 天（`86400`），Helm chart 不再把它设为 7 天（升级需操作）。闲置超过这个时长的对话会丢失网关状态：再继续时，之前补充的记忆、工具结果和摘要不会放回，完整历史会重新保存到一个新的 OpenViking 会话。需要更长的保留时间时，设置 `session_ttl_seconds`。
   - 无需修改配置的行为变化：独立网关 keep-alive 从 5 秒提高到 75 秒；
     绑定公网地址的网关在启动时遇到 OpenViking 不可达或返回 5xx 会等待并重试；
     空闲 SSE 流每 15 秒发送一条注释心跳；OpenViking 以 402 或 403 拒绝密钥的请求会被拒绝，
-    不再转发；保存时收到 OpenViking 401、且 `/health` 也返回 401 时，会以 `gateway_key_revoked`
-    暂停保存。
+    不再转发。
+  - 对话保存（升级需操作）：结束一轮的请求在回复后立即把这一轮写入 OpenViking，不再等下一条消息或 10 分钟；工具交接不保存，结束这一轮的请求保存整轮。重新生成、编辑或压缩过的历史继续写入同一个 OpenViking 会话，从这一轮的用户消息开始，新旧版本都会保留，只有重新同步对话会换新会话。网关不再保存待写入的对话文本，也不重试写入：写入失败时，请求记录的 `capture_status` 为 `failed` 并带 `capture_reason`，下一轮结束时补上缺的内容，没有下一轮时这一轮不会保存。保存状态 `retrying`、`paused`、`lost`、`capture_retry_at` 和 `kind: capture` 记录不再出现，保存了一轮的请求记录新增 `capture_messages` 和 `openviking_session`；概览的 `capture_issues` 改为 `{"failed": n}`，状态行的 `capture` 只含 `delivered` 和 `failed`。提交默认仍由网关进行：一轮结束时待提交内容达到 `commit_tokens` 就提交（保留最近 `keep_recent_messages` 条消息），最后一轮结束 `idle_seconds` 后提交剩下的全部消息；这段等待的到期时间记在网关存储里，保存这一轮的网关进程重启或被替换后，由任一网关进程在到期后一两分钟内补上。新增 `openviking_auto_commit`，开启后改由 OpenViking 的会话自动提交，空闲提交需要 Server 开启 `memory.session_auto_commit.enabled`，见[保存对话](../gateway/08-context-profiles.md#save-conversations)。`capture_concurrency` 和 `capture_delivery_records` 已删除，配置中仍有时会被忽略并在启动时打印警告。升级的影响：升级时已排队、尚未写入的最后一轮，由这段对话的下一轮结束时写入，不在后台写入；共享存储滚动升级期间，新副本处理过的对话再由旧版本副本处理时，不带记忆转发，直到旧副本被替换；回退到之前的版本需要使用新的网关存储。
   - 上下文配置现在默认勾选全部 OpenViking 工具，包括 `forget`、`set_acl` 等会修改数据的工具；之前的版本默认不勾选其中 8 个。已保存的配置和进行中的对话保持原来的工具。没有保存 `default` 配置的账号，以及省略 `disabled_tools` 的管理 API 请求，现在会得到全部工具；要保留原来的勾选，请设置 `default_profile.disabled_tools` 或保存一份 `default` 配置。
   - `X-OpenViking-Context` 只能收窄工具权限：`disabled_tools` 会追加到配置的排除列表上，`gateway_tools` 不能重新打开工具。之前靠发送 `{"disabled_tools":[]}` 或 `{"gateway_tools":true}` 拿到配置不提供的工具的客户端，升级后不再拿到；请改为修改配置。
+  - `file` 请求日志输出改为与服务端用量日志相同的轮转方式（需要升级操作）：每小时轮转一次（`request_log_rotation_interval_hours`），保留 168 个旧文件（`request_log_backup_count`），旧文件以开始时的 UTC 小时命名，如 `requests.jsonl.2026-01-31_13`，不再在 256 MiB 时轮转为 `requests.jsonl.1` … `.4`。父目录不存在时自动创建。`request_log_max_bytes` 被忽略，启动时打印警告；匹配旧文件名的日志采集配置需要更新，旧的 `requests.jsonl.1` … `.4` 不会被自动删除，需要手动删除。
 - **火山引擎 KMS `key_file`（升级需操作）**：`encryption.volcengine_kms.key_file` 现在对服务端和网关
   都会生效；此前版本忽略该字段，根密钥始终位于 `~/.openviking/openviking-volcengine-root-key.enc`。
   如果配置了 `key_file`，升级前把该文件移到配置的路径。配置的文件不存在而默认文件存在时，
@@ -66,6 +68,7 @@ OpenViking 的所有重要变更都将记录在此文件中。
   现有 boolean-like 值暂时保持兼容并产生弃用警告；新配置应使用 JSON 布尔值。
 - **工作区 peer 派生规则**：coding agent 插件不再按工作目录派生工作区 peer，改为按 git 派生。新的默认值 `peer.source: "git"` 取仓库归一化后的 `origin` URL（`github.com-volcengine-openviking`），其次回退到仓库根路径，因此同一个仓库的每个 clone、worktree 和子目录共用同一个 peer，而 fork 仍是独立的 peer。不在 git 仓库中的目录现在完全不发送 peer，在那里记下的内容进入用户级空间，而不是为每个目录新建一个命名空间。要让这样的目录拥有独立记忆，在其中创建 `.openviking/config.json`，写入 `{"version": 1, "peer": {"id": "my-project"}}`。无需任何迁移：此前按工作目录派生的 id 随时可以在本地重新算出，而默认的 `peer_scope: "all"` 召回本来就会扫描所有 peer，因此写在旧 id 下的记忆照常召回（`peer_scope: "actor"` 时，Claude Code、Codex、OpenCode 和 DSH 插件会额外查询该 id）。设置 `peer.source: "cwd"`（或 `OPENVIKING_PEER_SOURCE=cwd`）即可保持旧行为。
 - **pi 扩展的工具面（不兼容变更）**：pi 扩展 0.4.0 移除自己手写的 7 个 `viking_*` REST 工具，改用官方 MCP 客户端连接服务端，因此工具清单由服务端 `tools/list` 的返回决定，不再来自扩展自带的目录。每个工具的名字是 `openviking_` 加服务端的工具名（`viking_search` → `openviking_search`），不保留旧名别名期；pi 的 `--tools` 和 `--exclude-tools` 按名字精确匹配，白名单里仍写 `viking_search` 的话，对应工具会静默消失，需要手动改名。这些工具的行为与其他 MCP harness 一致：`remember` 另开一个会话并立即提交，不再追加到当前 pi 会话；`read` 返回支持按行分页的文本（`level="abstract"` 和 `level="overview"` 两档已移除，替代路径是 `openviking_search(mode="context", detail="overview")`）；`forget` 直接删除传入的 URI；`add_resource` 对本地路径返回一次性上传 URL，由模型把文件 POST 上去。root api key 在 `/mcp` 上被拒绝（403），现在会导致整个会话一个工具都没有，而此前是工具照常注册、每次调用都返回空结果，这类部署需要改用 user 或 admin key。共享开关 `mcpEnabled: false` 现在对 pi 同样生效，以这种方式关掉工具不计作故障。以上各种情况下，recall、会话采集和上下文接管都照常工作，其他 harness 不受影响。完整的改名对照和升级说明见扩展 README 的 [Upgrading from 0.3.x](https://github.com/volcengine/OpenViking/blob/main/examples/pi-coding-agent-extension/README.md#upgrading-from-03x)。
+- **coding agent 插件合并（不兼容变更）**：Claude Code 和 Codex 插件改由合并后的 `examples/agent-hook-plugin` 发布，版本 1.0.0，插件名不变。Codex 的 hooks 文件位置变了，更新后 Codex 会要求重新信任 OpenViking 的 hooks；信任之前召回和捕获都不运行。不再支持 OpenCode 1.x：请升级到 OpenCode 2，或固定在支持它的最后一个版本 `@openviking/opencode-plugin@2026.11.26`。`@openviking/dsh-memory-plugin` 1.0 需要 DSH 0.1.7-rc.2 或更新版本；继续使用旧版 DSH 时保留 `@openviking/dsh-memory-plugin@0`。会话中的提交改由服务端的自动提交策略完成，需要 OpenViking 服务端 0.4.13 或更新版本；插件仍在压缩前和会话结束时提交。`commitTokenThreshold` 默认值改为 100000（原为 20000），新增 `commitIdleSeconds`（默认 1800），移除 `commitTurnThreshold` 和 `commitKeepRecentCount`。
 - **外部 peer identity 迁移**：日志导入中的混合文字标识改用无损的
   `ext-<base64>` id。`ext-` 命名空间为编码身份保留，因此原本会进入该命名空间的
   ASCII 身份也会被编码。系统不会自动读取旧的有损 peer 目录，因为多个身份可能彼此冲突，

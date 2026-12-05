@@ -161,6 +161,11 @@ def canonical_arguments(value: Any) -> Any:
         return value
 
 
+# Keys that never count: clients drop them when they resend an item. cache_control is the
+# client's own; the others are bookkeeping some Responses providers add to output items.
+UNANCHORED = frozenset({"cache_control", "metadata", "internal_chat_message_metadata_passthrough"})
+
+
 def normalize(value: Any) -> Any:
     if isinstance(value, list):
         return [
@@ -181,7 +186,7 @@ def normalize(value: Any) -> Any:
         out = {
             k: (v if k in {"input", "arguments"} else normalize(v))
             for k, v in value.items()
-            if k != "cache_control"
+            if k not in UNANCHORED
         }
         if "arguments" in out:
             out["arguments"] = canonical_arguments(out["arguments"])
@@ -208,12 +213,23 @@ def normalize(value: Any) -> Any:
             out.pop("type", None)
             out.pop("status", None)
             out.pop("id", None)
+        # Codex resends a reasoning item without the empty content a provider gave it.
+        if out.get("type") == "reasoning" and out.get("content") == []:
+            del out["content"]
         return out
     return value
 
 
+SECRET_REFERENCE_PREFIX = b"{{ov_privacy:"
+SECRET_REFERENCE = re.compile(rb"\{\{ov_privacy:[^\s{}\"\\]*\}\}")
+
+
 def prefix_chain(messages: list[dict], after: Sequence[str] = ()) -> list[str]:
-    """Anchors of ``messages``; ``after``, the chain of the history before them, continues it."""
+    """Anchors of ``messages``; ``after``, the chain of the history before them, continues it.
+
+    Every secret reference hashes alike: renaming or rotating a credential changes the
+    reference a client's plain value seals to, not the conversation.
+    """
     previous = next(
         (bytes.fromhex(a) for a in reversed(after) if a),
         hashlib.sha256(NORMALIZATION_VERSION.encode()).digest(),
@@ -234,9 +250,10 @@ def prefix_chain(messages: list[dict], after: Sequence[str] = ()) -> list[str]:
         ):
             result.append("")
             continue
-        previous = hashlib.sha256(
-            previous + orjson.dumps(canonical, option=orjson.OPT_SORT_KEYS)
-        ).digest()
+        data = orjson.dumps(canonical, option=orjson.OPT_SORT_KEYS)
+        if SECRET_REFERENCE_PREFIX in data:
+            data = SECRET_REFERENCE.sub(b"{{ov_privacy}}", data)
+        previous = hashlib.sha256(previous + data).digest()
         result.append(previous.hex())
     return result
 
@@ -371,6 +388,29 @@ def auxiliary(text: str) -> bool:
     )
 
 
+def appended_request(message: dict) -> str:
+    """The text a client appended to a tool result, as Claude Code appends its compaction
+    request: the message's last block, read as conversation is, or ""."""
+    content = message.get("content")
+    if message.get("role") != "user" or not isinstance(content, list) or not content:
+        return ""
+    last = content[-1]
+    if not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content) or not (
+        isinstance(last, dict) and string_type(last) == "text" and isinstance(last.get("text"), str)
+    ):
+        return ""
+    return clean_text(unwrap_client(last["text"]))
+
+
+def codex_turn(headers: dict) -> dict:
+    """Codex's turn metadata, or {}."""
+    try:
+        turn = orjson.loads(headers.get("x-codex-turn-metadata") or "null")
+    except orjson.JSONDecodeError:
+        return {}
+    return turn if isinstance(turn, dict) else {}
+
+
 def classify(body: dict, headers: dict, messages: list[dict]) -> tuple[str, int]:
     anchor = next((i for i in range(len(messages) - 1, -1, -1) if is_user(messages[i])), -1)
     request_class = headers.get("x-claude-code-request-class", "")
@@ -396,16 +436,14 @@ def classify(body: dict, headers: dict, messages: list[dict]) -> tuple[str, int]
         return "auxiliary", anchor
     # Codex sends the whole turn metadata (workspace paths, remotes, tool names) on every
     # request; only its request_kind says what the request is.
-    try:
-        turn = orjson.loads(headers.get("x-codex-turn-metadata") or "null")
-    except orjson.JSONDecodeError:
-        turn = None
-    if isinstance(turn, dict) and turn.get("request_kind") in ("compaction", "memory"):
+    if codex_turn(headers).get("request_kind") in ("compaction", "memory"):
         return "auxiliary", anchor
     # Each part on its own and as plain text, so a pattern's anchors and line breaks hold.
     parts = [text_content({"content": body.get(key, "")}) for key in ("system", "instructions")]
     if anchor >= 0:
         parts.append(text_content(messages[anchor]))
+    if messages:
+        parts.append(appended_request(messages[-1]))
     if any(auxiliary(part) for part in parts if part):
         return "auxiliary", anchor
     if anchor < 0:
@@ -426,8 +464,10 @@ def session_id(headers: dict) -> str | None:
         "thread-id",
         "x-claude-code-session-id",
         "x-opencode-session-id",
+        "x-deepseek-harness-session-id",
         "x-session-id",
         "session-id",
+        "session_id",
     ):
         if headers.get(key):
             return hashlib.sha256(headers[key].encode()).hexdigest()

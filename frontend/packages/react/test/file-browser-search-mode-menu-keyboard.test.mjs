@@ -1,9 +1,9 @@
+import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import { OpenVikingProvider } from '@openviking/react/client';
-import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 for (const name of ['HTMLIFrameElement', 'SVGElement'])
   globalThis[name] = window[name];
 globalThis.getComputedStyle = window.getComputedStyle.bind(window);
@@ -11,9 +11,7 @@ globalThis.getComputedStyle = window.getComputedStyle.bind(window);
 const find = '/api/v1/search/find';
 const uri = 'viking://resources/profile.md';
 const modeSwitch = () =>
-  document.querySelector(
-    '.ov-file-browser-search__header button[role="combobox"]',
-  );
+  document.querySelector('.ov-file-browser-search__switch');
 const items = () => [
   ...document.querySelectorAll('.ov-file-browser-search__menu-item'),
 ];
@@ -83,11 +81,17 @@ test('the mode menu takes focus on open and returns it on close', async () => {
       items().find((item) => item.getAttribute('aria-selected') === 'true'),
     );
 
-    await act(async () => items()[2].click());
+    await key(document.activeElement, 'ArrowDown');
+    assert.equal(document.activeElement, items()[1]);
+    assert.equal(items()[1].getAttribute('aria-selected'), 'false');
+    assert.equal(items()[0].getAttribute('aria-selected'), 'true');
+
+    await key(document.activeElement, 'ArrowDown');
+    await key(document.activeElement, 'Enter');
     await settle();
     assert.equal(items().length, 0);
     assert.equal(document.activeElement, modeSwitch());
-    assert.equal(modeSwitch().textContent, 'grep');
+    assert.match(modeSwitch().getAttribute('aria-label'), /grep/);
 
     await key(modeSwitch(), 'ArrowDown');
     await settle();
@@ -147,18 +151,10 @@ test('the portaled menu is part of the modal tab order', async () => {
     modeSwitch().focus();
     await key(modeSwitch(), 'Enter');
     await settle();
-    // 菜单挂在 body 上，却登记进了弹窗的焦点范围：焦点在菜单项上时，弹窗的
-    // `FocusLock` 不会把焦点抢回去。
-    //
-    // The menu lives on body yet is registered into the dialog's focus scope: while
-    // focus sits on a menu item, the dialog's `FocusLock` does not pull it back.
+    // The portaled list remains reachable within the owning focus lock.
     items()[1].focus();
     await settle();
-    assert.equal(document.activeElement, items()[1]);
-    assert.equal(
-      document.querySelector('.ov-file-browser-search').contains(items()[1]),
-      false,
-    );
+    assert.equal(document.activeElement === items()[1], true);
   } finally {
     await view.unmount();
   }

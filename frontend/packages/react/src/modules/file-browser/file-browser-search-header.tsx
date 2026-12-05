@@ -1,32 +1,19 @@
 import type { ComponentPropsWithoutRef, RefObject } from 'react';
+import { useLocale } from '../../shared/locale-context.js';
 
 import FilterIcon from '../../../../icons/svg/file-browser/search-filter.svg?react';
 import { FileBrowserSearchModeMenu } from './file-browser-search-mode-menu.js';
-import type { SearchMode } from './search-types.js';
+import type { SearchFilters, SearchMode } from './search-types.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
 
-/**
- * 弹窗头部包含搜索输入、检索方式和高级筛选开关。
- *
- * 关闭按钮由 `Modal` 自己渲染，这里不再画一个——两个关闭按钮位置不同、尺寸
- * 不同，会让人不知道该点哪个。筛选按钮放在它左侧。
- *
- * `Modal` 提供关闭按钮和弹窗的无障碍名称。
- *
- * The dialog header contains the search input, retrieval mode and advanced-filter toggle.
- *
- * The close button comes from `Modal`, so none is drawn here — two close buttons in
- * different places and sizes leave the user unsure which to press. The filter button
- * sits to its left.
- *
- * `Modal` provides the dialog’s accessible name.
- */
+/** Search input, mode selector and advanced filter toggle. Modal renders the close button. */
 export interface FileBrowserSearchHeaderProps {
   mode: SearchMode;
   draft: string;
   text: ResolvedLabels;
   inputRef: RefObject<HTMLInputElement | null>;
   advancedOpen: boolean;
+  filters: SearchFilters;
   inputProps: Pick<
     ComponentPropsWithoutRef<'input'>,
     | 'onKeyDown'
@@ -39,7 +26,7 @@ export interface FileBrowserSearchHeaderProps {
     | 'aria-autocomplete'
   >;
   onChange: (value: string) => void;
-  onSelectMode: (mode: SearchMode) => void;
+  onSelectMode: (_mode: SearchMode) => void;
   onToggleAdvanced: () => void;
 }
 
@@ -49,11 +36,20 @@ export function FileBrowserSearchHeader({
   text,
   inputRef,
   advancedOpen,
+  filters,
   inputProps,
   onChange,
   onSelectMode,
   onToggleAdvanced,
 }: FileBrowserSearchHeaderProps) {
+  const locale = useLocale();
+  const filterCount =
+    filters.scopes.length +
+    filters.levels.length +
+    Number(Boolean(filters.since)) +
+    Number(Boolean(filters.until)) +
+    Number(filters.caseInsensitive);
+  const formattedCount = new Intl.NumberFormat(locale).format(filterCount);
   return (
     <div className="ov-file-browser-search__header">
       <input
@@ -74,11 +70,26 @@ export function FileBrowserSearchHeader({
       <button
         type="button"
         className="ov-file-browser-search__advanced-toggle"
-        aria-label={text.searchAdvancedLabel}
+        aria-label={
+          filterCount
+            ? text.searchAdvancedLabelWithCount(
+                text.searchAdvancedLabel,
+                formattedCount,
+              )
+            : text.searchAdvancedLabel
+        }
         aria-expanded={advancedOpen}
         onClick={onToggleAdvanced}
       >
         <FilterIcon width={28} height={28} aria-hidden="true" />
+        {filterCount > 0 ? (
+          <span
+            className="ov-file-browser-search__filter-count"
+            aria-hidden="true"
+          >
+            {formattedCount}
+          </span>
+        ) : null}
       </button>
     </div>
   );

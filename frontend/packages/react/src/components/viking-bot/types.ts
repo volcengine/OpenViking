@@ -3,6 +3,7 @@ import type { Locale } from '../../shared/locale.js';
 import type { HTMLAttributes, ReactNode, RefObject } from 'react';
 
 import type { VikingBotInteractionProps } from './interaction/types.js';
+import type { VikingBotDebugContext } from './message-debug.js';
 import type {
   VikingBotInputFeatures,
   VikingBotSessions,
@@ -19,7 +20,7 @@ import type {
 export interface VikingBotMessageListProps {
   /** 当前会话的消息。Messages in the current session. */
   messages: readonly VikingBotMessage[];
-  /** 可选文案语言；继承上层，最终默认英文。Optional locale; inherits or defaults to en-US. */
+  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
   /** 附加到根元素的类名。Class name applied to the root element. */
   className?: string;
@@ -29,6 +30,8 @@ export interface VikingBotMessageListProps {
   footer?: ReactNode;
   /** 当前身份作用域的标识；值变化时重置展示状态。Identity scope; changes reset display state. */
   listKey?: string;
+  /** 消息日期复制的排查标识，不含请求配置。Diagnostic identifiers copied from dates, without request configuration. */
+  debugContext?: VikingBotDebugContext;
   /** 打开消息中引用的资源。Opens a resource referenced by a message. */
   onOpenUri?: (uri: string) => void;
   /** 复制由宿主执行，列表只上报意图。The host copies; the list reports intent. */
@@ -63,7 +66,7 @@ export interface VikingBotComposerRef {
 export interface VikingBotComposerProps extends VikingBotInputFeatures {
   /** 受控的草稿文本。Controlled draft text. */
   value: string;
-  /** 可选文案语言；继承上层，最终默认英文。Optional locale; inherits or defaults to en-US. */
+  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
   /** 附加到根元素的类名。Class name applied to the root element. */
   className?: string;
@@ -112,10 +115,12 @@ export interface VikingBotProps
     Omit<HTMLAttributes<HTMLDivElement>, 'onCopy' | 'onSubmit'> {
   /** 当前会话的消息。Messages in the current session. */
   messages: readonly VikingBotMessage[];
-  /** 可选文案语言；继承上层，最终默认英文。Optional locale; inherits or defaults to en-US. */
+  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
   /** Host-owned session history and actions. */
   sessions?: VikingBotSessions;
+  /** 排查标识；会话默认取 sessions.currentId。Diagnostic identifiers; sessionId defaults to sessions.currentId. */
+  debugContext?: VikingBotDebugContext;
   /** Optional extension controls, such as a host-provided More menu. */
   headerActions?: ReactNode;
   /** 附加到根元素的类名。Class name applied to the root element. */

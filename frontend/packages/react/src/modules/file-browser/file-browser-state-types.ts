@@ -1,3 +1,4 @@
+import type { ExperienceDashboardProps } from '../../components/experience-dashboard/index.js';
 import type { DirectorySummaryLabels } from './file-browser-labels.js';
 import type { ReactNode } from 'react';
 import type { OvRequestOptions } from '../../client/index.js';
@@ -11,16 +12,25 @@ import type { Workflow } from '../../shared/monitoring/workflow.js';
 import type { FileBrowserDashboard } from './dashboard-model.js';
 import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
 import type { FileBrowserOpenResourceOptions } from './resource-navigation-types.js';
-import type { FileBrowserDashboardLabels, FileBrowserLabels } from './types.js';
+import type {
+  FileBrowserDashboardLabels,
+  FileBrowserExpansionSnapshot,
+  FileBrowserLabels,
+  FileBrowserProps,
+} from './types.js';
+import type { WikiSaveFeedback } from './use-wiki-save-feedback.js';
 
 /** View data and operations for the composed FileBrowser. */
 export interface FileBrowserApi {
+  confirmNavigation: (uri: string) => boolean | Promise<boolean>;
   treeMonitoring: readonly Workflow<'file_browser_directory_load'>[];
   previewMonitoring?: Workflow<'file_browser_preview_load'>;
-  wikiSaving: boolean;
+  wikiSaveFeedback?: WikiSaveFeedback;
   identifyUri: (uri: string) => string;
   dashboards: ReadonlyMap<string, FileBrowserDashboard>;
   previewDashboard?: FileBrowserDashboard;
+  previewIsCompile: boolean;
+  previewHasDirectorySummary: boolean;
   dashboardError: Error | null;
   refreshWikiConflicts: () => void;
   /** 按渲染顺序排列的可见行。Visible rows in render order. */
@@ -31,6 +41,8 @@ export interface FileBrowserApi {
   currentUri: string | null;
   /** 刷新是否进行中。Whether a refresh is running. */
   refreshing: boolean;
+  /** 树和当前预览共用的刷新次数。Refresh revision shared by the tree and active preview. */
+  refreshGeneration: number;
   /** 预览字符数文案。Localized preview character count. */
   previewFooter?: string;
   /** 当前资源的更新时间（ISO 8601）。Update time of the current resource (ISO 8601). */
@@ -60,6 +72,12 @@ export interface FileBrowserApi {
   previewTabs: readonly FilePreviewTab[] | null;
   /** 当前预览页签 key。Active preview tab key. */
   previewKey: string | null;
+  /** 跨文档链接的片段，目标正文渲染后定位。 Fragment of a cross-document link. */
+  previewAnchor?: string;
+  /** 片段已定位，丢弃它以免重新进入同一文件时重放。 Drop a located fragment. */
+  consumeAnchor?: (uri: string) => void;
+  /** 当前摘要层级；切换层级要重新定位片段。 Current summary level. */
+  previewLevelKey?: string;
   /** 树与预览的操作。Operations of the tree and the preview. */
   actions: FileBrowserActions;
 }
@@ -70,7 +88,7 @@ export interface FileBrowserActions {
     uri: string,
     options?: FileBrowserOpenResourceOptions,
   ) => Promise<boolean>;
-  reveal: (uri: string) => Promise<boolean>;
+  reveal: (uri: string, preserveExpansion?: boolean) => Promise<boolean>;
   cancelReveal: () => void;
   openUri: (uri: string) => Promise<void>;
   openDashboard: (uri: string) => void;
@@ -83,7 +101,7 @@ export interface FileBrowserActions {
   /** 重新加载失败的子节点。Retries a failed children load. */
   retry: (row: FileTreeRow) => Promise<void>;
   /** 重新加载整棵树并保留选中。Reloads the whole tree, keeping the selection. */
-  refresh: () => Promise<void>;
+  refresh: (directoryUri?: string) => Promise<void>;
   /** 切换预览页签。Switches the preview tab. */
   setPreviewKey: (key: string) => void;
 }
@@ -91,6 +109,10 @@ export interface FileBrowserActions {
 /** Internal options for the composed FileBrowser loader. */
 export interface UseFileBrowserOptions {
   rootUri: string;
+  acl?: FileBrowserProps['acl'];
+  readOnly?: boolean;
+  aclLabels?: FileBrowserLabels['acl'];
+  hideDeniedEntries?: boolean;
   accessLabels?: Pick<FileBrowserLabels, 'accessDenied' | 'traverseOnly'>;
   /** Built-in copy; inherits the Provider locale, otherwise en-US. */
   locale?: Locale;
@@ -98,6 +120,7 @@ export interface UseFileBrowserOptions {
   dashboardKinds?: readonly FileBrowserDashboard['kind'][];
   /** Overrides individual requests for the built-in experience dashboard. */
   experienceDataSource?: FileBrowserExperienceDataSource;
+  experienceDashboardSlots?: ExperienceDashboardProps['slots'];
   renderDashboard?: (dashboard: FileBrowserDashboard) => ReactNode;
   /**
    * 宿主是否受控地持有当前资源。受控时 `currentUri` 就是唯一事实；非受控时
@@ -128,8 +151,13 @@ export interface UseFileBrowserOptions {
   formatCharacterCount?: (count: number) => string;
   /** 首次加载后自动展开到的路径。Path to expand to after the first load. */
   defaultExpandedUri?: string;
+  defaultExpandedUris?: readonly string[];
+  defaultExpansionSnapshot?: FileBrowserExpansionSnapshot;
+  onExpandedUrisChange?: (uris: readonly string[]) => void;
+  onExpansionSnapshotChange?: (snapshot: FileBrowserExpansionSnapshot) => void;
   currentUri: string | null;
   requestOptions?: OvRequestOptions;
   onUriChange: (uri: string | null) => void;
+  confirmLeave?: () => boolean | Promise<boolean>;
   onSelect?: (row: FileTreeEntryRow) => void;
 }

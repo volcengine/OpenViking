@@ -121,14 +121,23 @@
 .ov-viking-bot__message:not(.ov-viking-bot__message--user):focus-within
   .ov-viking-bot__message-footer,
 .ov-viking-bot__user-message-group:hover .ov-viking-bot__message-footer,
-.ov-viking-bot__user-message-group:focus-within .ov-viking-bot__message-footer {
+.ov-viking-bot__user-message-group:focus-within .ov-viking-bot__message-footer,
+.ov-viking-bot__message-footer:has(.ov-viking-bot__copy[data-copied]) {
   opacity: 1;
   pointer-events: auto;
 }
 .ov-viking-bot__message-footer time {
   white-space: nowrap;
 }
-.ov-viking-bot__message-footer .ov-viking-bot__copy.ov-button {
+.ov-viking-bot__copy-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.ov-viking-bot__message-footer .ov-viking-bot__copy.arco-btn {
   width: 20px;
   height: 20px;
   padding: 0;
@@ -142,6 +151,37 @@
 }
 .ov-viking-bot__message-actions {
   margin-top: 10px;
+}
+.ov-viking-bot__message-action--pill.arco-btn {
+  --ov-ui-inline-button-gap: 4px;
+
+  height: 36px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
+  padding: 0 16px;
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+  box-shadow: none;
+  font-size: 13px;
+  font-weight: 400;
+}
+.ov-viking-bot__message-action--pill.arco-btn:hover:not(:disabled) {
+  background: var(--ov-ui-color-bg-7, var(--ov-ui-bg-7-default));
+}
+.ov-viking-bot__message-action--pill.arco-btn:disabled {
+  opacity: 1;
+}
+.ov-viking-bot__message-action--pill.ov-viking-bot__message-action--success.arco-btn:disabled {
+  background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+  cursor: default;
+}
+.ov-viking-bot__message-action--pill.ov-viking-bot__message-action--success
+  .arco-btn-icon {
+  color: var(--ov-ui-color-status-success, var(--ov-ui-status-success-default));
+}
+.ov-viking-bot__message-action--pill.arco-btn-loading {
+  cursor: wait;
 }
 .ov-viking-bot__activity {
   width: min(88%, 960px);
@@ -189,14 +229,9 @@
   padding: 4px 8px;
   color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
   text-align: left;
-  cursor: pointer;
 }
-.ov-viking-bot__tool-result:hover,
-.ov-viking-bot__tool-result:focus-visible {
+.ov-viking-bot__tool-result[href]:is(:hover, :focus-visible) {
   background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
-}
-.ov-viking-bot__tool-result:disabled {
-  cursor: default;
 }
 .ov-viking-bot__tool-result-score {
   display: inline-flex;
@@ -263,7 +298,7 @@
   border-radius: 8px;
   background: var(--ov-ui-color-code-bg, var(--ov-ui-code-bg-default));
 }
-.ov-viking-bot__code .ov-viking-bot__code-copy.ov-button {
+.ov-viking-bot__code .ov-viking-bot__code-copy.arco-btn {
   position: absolute;
   inset-block-start: 12px;
   inset-inline-end: 12px;
@@ -274,8 +309,8 @@
   background: var(--ov-ui-color-bg-4, var(--ov-ui-bg-4-default));
   color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
 }
-.ov-viking-bot__code .ov-viking-bot__code-copy.ov-button:hover,
-.ov-viking-bot__code .ov-viking-bot__code-copy.ov-button:focus-visible {
+.ov-viking-bot__code .ov-viking-bot__code-copy.arco-btn:hover,
+.ov-viking-bot__code .ov-viking-bot__code-copy.arco-btn:focus-visible {
   background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
 }
 .ov-viking-bot__code pre {

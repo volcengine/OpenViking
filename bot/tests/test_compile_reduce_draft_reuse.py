@@ -6,16 +6,15 @@ import json
 from unittest.mock import AsyncMock
 
 import pytest
-from test_compile_markdown import MERGE, agent_loop, contract, pipeline  # noqa: F401
+from bot.tests.test_compile_markdown import MERGE, contract, pipeline  # noqa: F401
 from vikingbot.compile.ops import finalize, reduce
-from vikingbot.compile.pipeline_agent import agent_runner
 from vikingbot.compile.plan import parse_plan
 from vikingbot.compile.results import Document, Group
 from vikingbot.providers.base import LLMResponse, ToolCallRequest
 
 
 @pytest.mark.parametrize("index", range(5))
-async def test_reduce_reuses_assigned_unchanged_draft(pipeline, agent_loop, index):
+async def test_reduce_reuses_assigned_unchanged_draft(pipeline, index):
     """Finish the real stage and compare publication with normal model writes."""
     draft = "# Limits\r\n\r\n" + ("Scope, version, and exact evidence. 数据。\r\n" * (40 + index))
     path = "topics/limits.md"
@@ -24,8 +23,6 @@ async def test_reduce_reuses_assigned_unchanged_draft(pipeline, agent_loop, inde
     group = Group("limits", [Document(path, "drafts/limits.md", refs)])
     pipeline.contract = contract(True)
     node = parse_plan(MERGE, pipeline.contract)[2]
-    loop, key, _ = agent_loop
-    pipeline.model.agent_runner = agent_runner(loop, key, None, pipeline.limits)
     calls = []
 
     async def respond(**kwargs):
@@ -44,7 +41,7 @@ async def test_reduce_reuses_assigned_unchanged_draft(pipeline, agent_loop, inde
         calls.append((name, arguments))
         return LLMResponse(content="", tool_calls=[ToolCallRequest(name, name, arguments, 0)])
 
-    pipeline.model.provider.chat = AsyncMock(side_effect=respond)
+    pipeline.loop.provider.chat = AsyncMock(side_effect=respond)
     before = await reduce.run(pipeline, node, [group])
     after = await reduce.run(pipeline, node, [group])
     original = await finalize.run(pipeline, before)
@@ -52,7 +49,7 @@ async def test_reduce_reuses_assigned_unchanged_draft(pipeline, agent_loop, inde
     assert (
         original.operations
         == reused.operations
-        == [{"uri": pipeline.target + "/" + path, "content": draft, "mode": "create"}]
+        == [{"uri": pipeline.target + "/" + path, "content": draft, "mode": "create", "if_absent": True}]
     )
     assert before[0].source_refs == after[0].source_refs == refs
     assert len(calls) == 6
@@ -62,16 +59,14 @@ async def test_reduce_reuses_assigned_unchanged_draft(pipeline, agent_loop, inde
     )
 
 
-async def test_reduce_cannot_reuse_an_unassigned_path(pipeline, agent_loop):
+async def test_reduce_cannot_reuse_an_unassigned_path(pipeline):
     sandbox = pipeline.files.sandbox
     await sandbox.write_file("drafts/assigned.md", "# Assigned")
     await sandbox.write_file("drafts/other.md", "# Other")
     group = Group("test", [Document("topic.md", "drafts/assigned.md", ["source-a"])])
     pipeline.contract = contract(True)
     node = parse_plan(MERGE, pipeline.contract)[2]
-    loop, key, _ = agent_loop
-    pipeline.model.agent_runner = agent_runner(loop, key, None, pipeline.limits)
-    pipeline.model.provider.chat = AsyncMock(
+    pipeline.loop.provider.chat = AsyncMock(
         side_effect=[
             LLMResponse(
                 content="",

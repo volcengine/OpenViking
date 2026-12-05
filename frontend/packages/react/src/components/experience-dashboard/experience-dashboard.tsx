@@ -9,11 +9,15 @@ function ExperienceDashboardView(props: ExperienceDashboardProps) {
   return (
     <ErrorBoundary
       fallback={slots?.errorFallback}
-      message={useRenderErrors(props.locale).dashboard}
+      message={useRenderErrors().dashboard}
       locale={props.locale}
       resetKeys={[props.uri]}
     >
-      <ExperienceDashboardContent key={props.uri} {...contentProps} />
+      <ExperienceDashboardContent
+        key={props.uri}
+        {...contentProps}
+        slots={slots}
+      />
     </ErrorBoundary>
   );
 }

@@ -13,14 +13,14 @@ function PasswordSetupFormView({
   passwordHint,
   validatePassword,
   onSubmit,
-  locale,
+  locale: _locale,
   labels: overrides,
   ...options
 }: PasswordSetupFormProps) {
   const track = useTrack();
   const exposure = useExposure('password_setup_form_show');
   const id = useId();
-  const labels = useAuthLabels(locale, overrides);
+  const labels = useAuthLabels(overrides);
   const form = useForm(
     { password: '', confirmation: '' },
     ({ password, confirmation }) => {

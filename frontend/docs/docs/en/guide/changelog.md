@@ -5,7 +5,486 @@
 Changes in stable releases of `@openviking/react`.
 
 <details className="ov-release-notes__group" name="ov-release-minors" open>
+<summary>0.4.x</summary>
+
+### 0.4.0
+
+**Minor Changes**
+
+- 8d5ca19: AgentConnect now uses the language set by `initI18n` for both interface text and the catalog. Remove the `locale` prop and initialize the library language at the app entry instead.
+
+- 8d5ca19: Components and modules use their own i18next instance with the `openviking-ui` namespace and default to Chinese. Import `initI18n` and `getI18n` from `@openviking/react/i18n`. Use `labels` for individual copy overrides. Existing `locale` props affect formatting and layout only. Open views update when new translations arrive.
+
+  Load an Arco Design stylesheet at the application entry. React 19 hosts must also load the Arco React 19 adapter. See the package README for the migration steps.
+
+- 8d5ca19: Use Arco Design Tooltip throughout the React package. Install `@arco-design/web-react@2.66.15` in the host and load Arco's default stylesheet or the host's Arco theme once at the application entry.
+
+**Patch Changes**
+
+- 8d5ca19: Load the Agent Connect catalog, icons and guides from the official OpenViking docs. Use the bundled catalog in the current language if the initial request fails at the network level or times out before receiving a response. Offer a retry for HTTP errors and invalid catalogs. Hosts with a Content Security Policy should allow `https://docs.openviking.net` in `connect-src` and `img-src`.
+
+  Add Qoder and CodeBuddy with one-click instructions for personal and team onboarding. The catalog also provides the installer command template and each agent's `--harness` value.
+
+- 8d5ca19: Show the restore-inheritance confirmation as a compact dialog with a scrollable list that shows affected grants and their permission changes. Show the stop-inheritance confirmation in the same dialog and update the authorization list avatars and layout.
+
+- 8d5ca19: Keep fixed Wiki conflict cards compact and open repair summaries, including the resolver when available, in a popover.
+  Use the same user and system avatars as the compile task table.
+
+- 8d5ca19: URI popovers open on hover only; focus and restored focus leave them closed. When several source directories are selected, hover over the `+N` badge to see the list.
+
+  Match compact progress badges and prevent the selected-source button from covering the dropdown's bottom border.
+  Match the selector hover border.
+
+  Align Bot daily report and Wiki creation with the console flow: context-aware step titles, source summaries, and validated Skill suggestions. Keep recommended save locations on the card and open a directory picker for a custom location, with write checks before advancing. Keep additional instructions before scheduling and preserve answers when returning to a previous step. Match the console's shortcut spacing, tooltip appearance, Chinese descriptions and card spacing, and omit redundant source-picker help. Leave sources unselected when no directory is attached, and show removable tags for selected source paths.
+
+  Hide the built-in compile shortcuts while the Bot generates a reply.
+
+  Allow hosts to render the selected source directory with their own tag component.
+
+  In the custom save location picker, select a writable parent to create and select a subdirectory.
+
+- 8d5ca19: Let Console adapters resume a running conversation and replace a partial reply with the recovered history. Support host-provided commands and let hosts guard dashboard tab switches or supply editing for a specific system file.
+
+- 8d5ca19: Show a single hover hint for file tree rows with an information popover.
+
+- 8d5ca19: Match the background behind sticky dashboard icons to the highlighted directory rows during the directory selection guide.
+
+- 8d5ca19: Share the directory selection guide artwork, content and animated tree highlight across hosts. Add a Console shortcut notification callback that preserves built-in draft filling.
+
+  Fit the highlight to the rendered directory rows and add a 200ms fade-in with a subtle 4px lift when the guide becomes visible, respecting reduced-motion preferences.
+
+  Align the selection guide card to the highlight's top and use the shared neutral SVG close icon.
+
+- 8d5ca19: Apply the configured width to the trajectory details dialog and keep the document pane readable as the viewport narrows.
+
+- 8d5ca19: File Browser accepts `openResource(uri, { view: 'dashboard' })` to open a resource dashboard from a host link. Resources without a dashboard still open in the file preview.
+
+- 8d5ca19: Allow FileBrowser hosts to render a footer below the scrollable directory tree. The footer follows the width of the tree pane.
+
+- 8d5ca19: Keep file tree indentation guides visible on hovered rows as they are on selected rows.
+
+- 8d5ca19: Keep file names and pinned row actions highlighted together when the pointer moves quickly between file tree rows.
+
+- 8d5ca19: Restore the arrow pointing to the directory row in file tree information popovers.
+
+- 8d5ca19: Keep the time filter's radio outlines continuous in the file search advanced options.
+
+- 8d5ca19: Keep file drafts when the server content has changed or a dashboard navigation is cancelled. Exclude chat inputs with unconfirmed delivery from automatic replay.
+
+- 8d5ca19: Use an upper-right close button for image previews, including video frames and images in Markdown. Navigate between sibling files and extracted frames using the overlay arrows or the keyboard.
+
+- 8d5ca19: Preview imported SVG images whose stored filename has a raster image extension.
+
+- 8d5ca19: Restore syntax highlighting in the formatted JSON preview while preserving line numbers and folding.
+
+- 8d5ca19: When the browser tab becomes visible again, refresh directory listings only if the last completed request was more than 30 minutes ago. Manual refresh remains available at any time.
+
+- 8d5ca19: Show a retry button when the Agent Connect catalog returns an HTTP error or invalid data. Transport errors and timeouts still use the bundled catalog in the active language.
+
+- 8d5ca19: Add terminal commands for native privacy field metadata and content scanning. Scans are read-only unless explicitly run with `--fix`.
+
+- 8d5ca19: TaskNoticeCenter can poll host-discovered tasks across page navigation. Hosts can share a display key across equivalent notifications and hide the resource URI in the body while keeping the result action available.
+
+- 8d5ca19: VikingBot and its composer can use the host's tooltip component for shortcut descriptions via `renderQuickInputTooltip`.
+
+- 8d5ca19: Center shared icon buttons, attach copy hint arrows to their popovers, and restore single dialog headings and compact Wiki severity filters. Keep preview controls visible when switching between inline Markdown summaries and use a single background highlight for keyboard focus on the summary tabs.
+
+- 8d5ca19: Restore file preview toolbar icon alignment and menu spacing, summary tab alignment and file tree information cards after the Arco migration. Apply colors and borders to the rendered popup surfaces in search, permissions and session history.
+
+- 8d5ca19: Restore the history dialog width and label the raw content view Source.
+
+- 8d5ca19: Restore pending compile cards when a chat integration confirms the last historical reply completed normally.
+
+- 8d5ca19: Restore the file browser's accented toolbar actions, visible panel divider, and single-row search dialog. Load the bundled monochrome AgentConnect logos reliably on each host.
+
+- 8d5ca19: Preserve FileBrowser home-alias lookup errors and honor cancellation and timeouts even while host identity resolution is pending. Keep Console task polling scoped to the hosts that still list a task. Keep keyboard focus on visible task notification controls and use the host theme for the history overlay. Let users confirm a retry of an unacknowledged VikingBot memory extraction, after checking for an existing task.
+
+- 8d5ca19: Make the session transcript preview fill the file preview pane, even when it contains only a short message.
+
+- 8d5ca19: - Render processed videos with the transcript and extracted-frame tabs from the first frame of the preview, and keep the expand control readable in both themes.
+  - Fall back to native video controls when the lookup for transcript and extracted frames times out.
+  - Keep the loading indicator in place until the downloaded video can display its first frame, then show the player and available tabs together.
+
+- 8d5ca19: Use an opaque theme surface for task notifications and a secondary surface for collapsed rear cards. Keep each rear layer's shadow outside its clipping window.
+
+  Space expanded task notification cards 10px apart and exclude collapsed footer margins from measured layer heights.
+
+  Render expanded shadows behind all card surfaces so they do not tint neighboring cards. Use the standard secondary button variant for non-primary notification actions.
+
+  Remove reserved footer space from every expanded card and align each close button with its title.
+
+  Dim the underlying Bot conversation with a theme surface veil and soften the expanded scroll area's edges so shadows fade smoothly.
+
+- 8d5ca19: Hosts can preserve command history when users start a new terminal session. The command console identifies unfilled argument placeholders. FileBrowser can reveal the initial URI and reload a single directory, and switching summary levels keeps the selected view. Directory popovers point to their row, and disabled VikingBot buttons show a disabled hover cursor.
+
+- 8d5ca19: Show the VikingBot attachment tooltip as a bordered surface with an arrow that follows its placement.
+
+- 8d5ca19: Use the same bordered tooltip with an arrow for the VikingBot Add resource and Reference file or directory buttons.
+
+- 8d5ca19: Use the same bordered tooltip with an arrow for VikingBot quick inputs, session controls, and other hover hints.
+
+- 8d5ca19: Center the send arrow in the circular VikingBot button. Show the Wiki dashboard icon in teal when there are no pending conflicts.
+
+- 8d5ca19: Allow Wiki Dashboard hosts to provide expanded conflict details while retaining the built-in conflict list and actions.
+
+</details>
+
+<details className="ov-release-notes__group" name="ov-release-minors">
+<summary>0.3.x</summary>
+
+### 0.3.0
+
+**Minor Changes**
+
+- 8769c9e: Add `slots.activationIntro` to replace or hide the activation introduction while preserving Console's Enable, Retry and status controls. Add `labels.activationTitle` and `labels.activationDescription` for custom text, with empty strings hiding the respective text. Existing media and default presentation remain compatible, and presentation changes do not restart activation checks or reset the draft.
+
+- a5b2007: Add a responsive Console skeleton for hosts that need to resolve available modes before rendering the Console.
+
+- fc16795: Add `getOpenVikingDirectoryTourSteps(locale)` with complete English and Chinese directory explanations, and align the built-in memories, sessions and experiences illustrations. Remove copied step text from the demo. The default card no longer shows a close button; set `showCloseButton` and provide `onClose` to restore it. Escape and custom-content close actions still use `onClose`. Consumers should remove old text and illustration overrides to use the updated preset.
+
+- c2cb080: Expose `FilePreviewLoading` so host content areas can reuse the file preview loading style with their own label.
+
+- 8769c9e: Make VikingBot message dates keyboard-accessible copy actions for diagnostic JSON. Assistant dates copy message metadata; user dates copy metadata for the currently loaded messages. Add optional typed diagnostic identifiers to VikingBot and VikingBotMessageList, automatically include the current Console session ID, and report clipboard success or failure without fetching or exporting additional data.
+
+**Patch Changes**
+
+- 7115f1f: Recheck node permissions before opening ACL management and close the panel when access is revoked. Temporary load failures remain retryable.
+
+- 3e3fd93: Keep the ACL principal search placeholder consistent when opening and closing the picker.
+
+- 15845c2: Show the Agent connection copy action as a primary button and correct the MCP and SDK icons.
+
+- c2cb080: Resize the Agent Connect primary copy button to fit its current label and show the type being copied and its result in the button's popover above the drawer. Keep code block actions visible and use the AML Fill-3 icon color.
+
+  Align instruction content and tables to the same horizontal inset, and space steps, tables, and the footer consistently.
+
+- 8769c9e: Reduce developer integration icons to 16px in the list and 24px in the detail header. Extend the AgentConnect background to fill taller containers and keep its lower glow at the bottom.
+
+- ced8e8e: Keep the AgentConnect navigation visible while scrolling long desktop setup guides, with an independently scrollable agent list in short viewports. Preserve the horizontal navigation on narrow screens.
+
+- b8512a7: Use the host-provided `AgentConnect.baseUrl` across displayed and copied integration instructions.
+
+- 3749138: Show selected compile Skills in the picker field and remove the repeated single candidate after selection. Align candidate spacing and checked indicators with the console. Preserve candidate descriptions, using the URI only when no valid description is supplied.
+
+- ad0f420: - Show Version history only for experience files and Wiki nodes; ordinary text files, server-managed settings such as `settings/user_config.json` and other resources no longer offer it.
+  - Remove the post-save manual snapshot flow, its labels and the `POST /api/v1/snapshot/commit` call. Wiki versions keep coming from compilation and edit saves.
+  - Show `viking://` on a first-level directory's breadcrumb instead of only its name.
+
+- 22f4ff6: Align the terminal quick-action labels and chip styling with the Volcano Engine console.
+
+- 3749138: Shorten the Console Wiki shortcut prompt to "Organize the files in the selected directory into a Wiki."
+
+- c2cb080: A failed attachment now turns its whole tag into a warning — the file name and a short status word go red, the border and background stay light so a long list does not read as a wall of red — and the full server reason moves into a tooltip on hover. The request identifier the server appends to its message is dropped before display: it is a support handle the uploader cannot act on, and the error object still carries it for logging.
+
+- bb770d1: - Show legacy percent-encoded directory scopes as readable text while preserving their original resource identity.
+  - Keep generated resource-name segments literal instead of pre-encoding ordinary Chinese names.
+
+- 300ab8e: Close command suggestions and help when the user presses outside the console, even when a host stops pointer-event propagation. Escape now closes them after focus leaves the input while preserving the draft.
+
+- 474b402: Render Viking resource URIs as plain text while editing commands, while keeping links in command results interactive.
+
+- 2b1018a: Keep terminal JSON and code output on its original lines, using keyboard-accessible horizontal scrolling in narrow containers instead of wrapping values onto separate lines.
+
+- 826d51c: Tighten command-help spacing and align command names with descriptions in a compact two-column layout for faster scanning.
+
+- 8a19e6b: Show short command names and summaries in `ov help`, without changing the full syntax shown in parameter help. Pressing Tab now completes an exact slash command before falling back to the first fuzzy match.
+
+- c2cb080: Prioritize exact and prefix matches in the command palette, and show commands that belong to multiple groups only once.
+
+- 3749138: Use 14px icons for the Wiki and daily report shortcuts, with centered Wiki artwork.
+
+- c2cb080: Keep terminal task results readable in narrow panels with compact rows separated by dividers, full task IDs on hover, and timestamps formatted in local time.
+
+- 6e6a2af: Add VikingBotConfirmation to display explicit summary rows with Edit and Confirm actions, including asynchronous submission feedback. The caller owns backend mapping, validation and entry into its editing flow. Align clarification cards with the theme's accent border, hover shadow and equal-width actions.
+
+- 8d68b16: Replace the terminal empty state's `compile` shortcut with `compile create`, so the quick-start action opens the compile configuration flow directly.
+
+- c2cb080: - Show compile skills and output directories as full-width choices, with the custom option after the suggested choices. The custom skill picker supports browsing and upload.
+
+- 77278d7: Preserve user IDs containing `@` in suggested personal destinations for compilation.
+
+- ce0a168: Include built-in system Skills in the VikingBot compile Skill picker search.
+
+- ee71998: Console accepts a host-resolved VikingBot startup state, so hosts can finish their checks before showing the final tabs and panels.
+
+- 478fefc: Keep the VikingBot tab visible with compact loading while activation eligibility or runtime status is checked. Hide the tab only when eligibility is explicitly false, keep failed checks retryable in the Bot panel, and preserve the user's command-mode selection when activation becomes ready.
+
+  Use compact loading for every eligibility/status read and the enabling indicator only while `start` is pending. Show error text once in a notification, keep Retry on the card, and announce lifecycle changes through a persistent live status without repeating errors.
+
+  Preserve a failure notification's dismissed state across Bot/CLI switches until a new failure. Transfer focus from a focused Enable or Retry button to the stable Bot panel before the operation, leaving it there on failure. When eligibility removes Bot controls, transfer focus only from the removed mode switch or Bot panel to the built-in CLI editor, with a panel fallback and no change to external focus. Add optional `CommandConsole.inputRef` for its actual textarea, keeping focus on Console's own editor even with complete Consoles nested in slots.
+
+  Mount the live status region empty and announce only while visible. Supported visibility signals repeat the current state without a new request when a host-hidden Console becomes visible: ancestor attributes (including `data-state`), box-size changes when `ResizeObserver` is available, window or visual viewport resizing, and the start, end, or cancellation of ancestor CSS transitions and animations. For other CSS visibility changes without these signals, hosts should synchronize explicit state such as `hidden`.
+
+  When the scope's request signal is cancelled, keep the Bot tab with a static cancellation message instead of loading or an ineffective retry button. Check again after the host replaces the aborted signal with a fresh, non-aborted signal or removes it; changing only `scopeKey` does not restore a cancelled signal.
+
+- a5dd663: Show tracked Terminal tasks from `add-resource`, `add-skill`, `add-memory`, `session commit` and `compile` in their command records without separate task notifications, preserving original output and deduplicated links to final results. Tasks also referenced by VikingBot retain their notifications.
+
+- 7f3a141: Allow Console hosts to open their local upload page from `ov add-resource` so users can choose files or folders and configure the import.
+
+- 8769c9e: Allow empty additional instructions in the built-in VikingBot clarification flow, including when a prefilled instruction is cleared. Keep names and source, target and skill selections required, and submit the optional instruction as an empty string.
+
+- af1c240: Keep shortcuts above the terminal input after commands have been run. Selecting a shortcut fills and focuses the input without executing the command.
+
+- effca0d: Preserve regex escapes such as `\d` in double-quoted Console `grep` patterns so digit searches match the intended text.
+
+- 4e0d95c: Show background tasks and grep matches as lists in the Web Console. Grep results link to their files and display line numbers and any requested context.
+
+- c2cb080: - Show copy confirmation as text in the popover, with the check icon on the copy button.
+
+- a52b5d4: Add `OpenVikingProvider.userRootMode="current"` so directory trees display the resolved current user without listing every user. Load the user's contents when expanded, inherit the mode through nested Providers, and keep native listings when no user identity is available. Changing the mode cancels navigation started in the previous mode.
+
+- cfc32d6: Hide the ovpack export action for individual files, which the server does not support. Directory ovpack exports and regular file downloads remain available.
+
+- 15845c2: Open resource links from directory summaries and overviews in the file browser, including literal directory names containing `#` or `%` and targets with queries or fragments. Keep directory external links native, preserve explicit HTML heading IDs for local anchors without a host callback, and preserve file-tab `openUri` navigation.
+
+- 15845c2: Add matching dark illustrations for all six built-in DirectoryTour steps and switch them with the host's dark theme.
+
+- 5949a04: Distinguish compile dashboard actions in blue from experience dashboard actions in green, retaining conflict and unknown-status colors.
+
+- e6dc971: Start a controlled file or directory preview while the root tree is still loading, so direct links no longer serialize independent tree and preview requests.
+
+- db91788: Show a success toast after saving node permissions instead of leaving the success message inside the permissions dialog.
+
+- 2cae68e: Show stopping inherited node permissions in a separate confirmation dialog while keeping the permission list open. Cancelling leaves permissions unchanged.
+
+- f5066cf: Add the optional `FileBrowser.hideDeniedEntries` setting to hide inaccessible tree entries while keeping traversal-only directories, pagination and permission checks. The default continues to show denied entries as disabled.
+
+- ae3952e: Set the default FileBrowser tree width to 500px in English and 352px in Chinese. The tree still adapts to the available container width.
+
+- 50c83b5: Restore folders using the latest saved open or close operation after alias identity recovery, preserve ordered pending edits across mounts, and retire obsolete directory subscriptions after a spelling change.
+
+  Preserve a pending reopen when a refreshed listing changes only the trailing slash of a directory URI.
+
+  Resume saved descendants on later pages after home identity resolves, and keep suspended account transitions from changing the expansion state of the committed tree.
+
+  Rebuild saved-path groups when identity resolves during restoration, and persist manual edits before pending pages finish without dropping unresolved descendants.
+
+  Keep an earlier pending resource reveal from reopening a folder after a later manual tree toggle.
+
+- 72d8e48: Show raw resource names in the FileBrowser sidebar tree, including percent escapes already present in stored paths.
+
+- 000f076: Refresh the active resource's permission label and edit action when the file tree is refreshed, including grants changed elsewhere. Outdated permission responses from earlier refreshes cannot overwrite the latest result.
+
+- ae3952e: Resize the stacked FileBrowser tree by dragging the divider or pressing the up and down arrow keys when it has focus. The divider keeps at least 160px for the tree and 240px for the preview.
+
+- 50c83b5: Decode URI-derived names once for FileBrowser rows, preview tabs, search labels and FilePreview breadcrumbs. Keep original URIs for requests, selection and navigation; preserve explicit host labels and literal filesystem paths. Malformed escapes remain readable without throwing.
+
+- c2cb080: Ask before discarding a modified file when cancelling an edit or navigating in FilePreview and FileBrowser. Hosts can use `confirmLeave()` before changing a controlled selection or leaving the page.
+
+- c2cb080: - Show only Cancel and Save in the file preview toolbar while editing.
+
+- c2cb080: Open relative Markdown links and `viking://` URIs from file previews in the file browser, while keeping external links native, preserving explicit HTML heading anchors, and allowing `viking://` links in standalone file-tab `openUri` callbacks.
+
+- 15845c2: Align search result spacing and selection colors, show localized active filter counts, and keep date calendars visible above dialogs with month and year navigation.
+
+- c2cb080: Refine file tree node popovers with clearer title and description spacing, icons beside field labels, and content-based width up to 480px. Long values wrap within the popover. A custom description label appears before the description when configured.
+
+- c2cb080: Show the file Wiki dashboard's current version, conflict types and resolvers when provided by OpenViking. Add a pending-status filter and refresh directory markers after saving.
+
+- b8ec376: Copy readable Unicode Viking paths while preserving reserved escapes, clear submitted references immediately for new messages and after acceptance for in-flight follow-ups, and show preview icons as soon as the resource type is known.
+
+- b2351cd: Keep Hermes custom-server setup instructions correct with the updated managed-service menu wording.
+
+- 9acd185: Keep draft references removable while VikingBot is replying. Console provides a ref that lets its host replace the draft references while the conversation is idle.
+
+- c2cb080: Show clipboard results in the button, its popover, or the original menu item for two seconds. Keep the preview menu open while copying content and preserve feedback if the menu is reopened during a write. Escape dismisses a visible copy popover first. Scope copy feedback to the current directory level or error, and honor host copy labels for VikingBot messages and session IDs.
+
+- 6a0fd46: Show formatted line numbers in ordinary JSON previews and keep nested fold state when a parent is collapsed and reopened.
+
+- c2cb080: Keep the file search input usable on narrow screens by placing the search mode and advanced filters on a second row.
+
+- c2cb080: Use the default text color for untyped indented blocks in Markdown source view.
+
+- 51fe2b7: Pause automatic transcript scrolling while the mouse is over the transcript. Playback and transcript highlighting continue, and scrolling resumes when the mouse leaves.
+
+- cca553a: Show an AI-generated label beside file preview metadata for summaries, Wiki Compile outputs with file metadata, memory documents, identity.md and soul.md.
+
+- c2cb080: Resolve Markdown links in file previews without losing resource identity. Relative links decode their escapes so a directory stored as `Finance#Q4` opens from `Finance%23Q4/guide.md`, while absolute resource URIs keep `%2F`, `%23` and `%25` escaped. A cross-document fragment now belongs to one navigation: it is located only after the target layer is visible, and leaving the file or switching summary level discards it instead of replaying the old scroll. A home-alias link resolves its alias before the root check, so the first click inside a concrete user root succeeds.
+
+- ced8e8e: Use consistent path-copy feedback in file, directory and history previews. Show a success bubble above the copy button with a green checkmark, remove inline copied text, and keep clipboard failures distinct from success.
+
+- ea92f95: Preserve FileBrowser home-alias lookup errors and settle cancellation or timeouts while host identity resolution is pending. Apply the same system-directory rules to Compile source, destination, and confirmation. Keep the memory commit retry option optional. Keep Console task polling scoped to the hosts that still list a task. Keep keyboard focus on visible task notification controls and use the host theme for the history overlay. Let users confirm a retry of an unacknowledged VikingBot memory extraction, after checking for an existing task.
+
+- 8769c9e: Restore the search directory picker with an expandable selection tree, inherited and partial checks, and explicit confirm/cancel actions. Preserve supported roots and single-directory modes. Keep the active retrieval description synchronized with the mode menu.
+
+- 4a0e0fb: Selecting a root directory in advanced search removes its subdirectories from the selected filters and the search request.
+
+- 909ac00: Show readable Chinese directory names in search scope tooltips without changing resource URIs. Clarify Grep regular expression syntax and show localized guidance for invalid patterns, with the original server error available under Error details.
+
+- 8769c9e: Keep session conversation previews when messages contain native image or context references. Show their original fields as readable text, including image URLs and detail, context URIs, types and abstracts, without loading images or opening resources. Unknown or malformed parts retain the JSON fallback.
+
+- 8769c9e: Render fully readable session `messages.jsonl` previews as role-labelled conversation bubbles with timestamps and message IDs. Preserve original JSONL source mode, file admission limits, and normal JSON previews for other or unsupported records.
+
+- 33eb54b: Simplify the default Create Wiki shortcut prompt in the Console and its interactive example, and center shortcut icons alongside their labels.
+
+- caf0f21: Shorten the Console Wiki shortcut label from "Create Wiki" to "Wiki".
+
+- aa885b9: Expand a FileBrowser directory's single-child directory chain after a user opens it. Stop at branching, files, incomplete pages, errors, or denied access; ignore stale expansion after a fold or scope change.
+
+- c2cb080: - Fit the copy popover to its current text and resize smoothly when it changes.
+
+- e1233b3: Keep file previews visible when a restored directory tree confirms the resource type already returned by the server.
+
+  Read Markdown before optional Wiki attributes resolve. Reuse directory timestamps and briefly cache ordinary memory previews within the current request scope.
+
+- c2cb080: Show a Shared badge on the agent root and a System badge on the system root in the file tree.
+
+- 5cf9388: Explain the configured attachment limit when hovering the disabled VikingBot add-file button. Removing an attachment restores the normal hint and file picker, keeping an open tooltip anchored to the button.
+
+- c2cb080: Console presents complete Wiki configurations for review before submission, shows progress through individual compile questions, and keeps output type selection explicit. Recommended directory paths and compile shortcuts expose keyboard-accessible hints. FileBrowser can edit supplementary instructions on a saved compile configuration.
+
+- 217b663: Keep VikingBot's add-file and reference icons neutral when hovered or pressed, including after sending finishes and the controls become available again.
+
+- 4a0e0fb: Use the disabled text color for the VikingBot attachment and reference buttons while they are disabled.
+
+- c2cb080: - Use links for VikingBot resource references and keep navigation in the host app. Long reference paths in sent messages wrap at path separators where possible, align to the start, and have no border.
+
+- 8769c9e: Copy diagnostic metadata from the original assistant message that supplies a merged reply's displayed timestamp. Keep message IDs paired with their own timestamps while preserving stable display rows, message actions and streaming boundaries.
+
+- c2cb080: Let Console hosts enable automatic VikingBot memory commits when leaving a conversation or after one hour of inactivity. Resume unacknowledged page-exit submissions on the next visit with the same recovery scope, and show the extracted state for confirmed memory-writing tool results.
+
+- 593ce7f: Show readable directory names in VikingBot output directory suggestions and confirmations, and improve the text contrast of shortcut buttons.
+
+- 6f0db1f: Restore the VikingBot session submission status when reopening conversation history and show a green check when submission completes.
+
+- 6a0fd46: Describe the VikingBot session action as extracting long-term memory in every state.
+
+- c2cb080: Share the VikingBot memory action's copy across hosts and show the extracted state after a confirmed memory write.
+
+- 6454707: Clarify weekly compilation schedules as recurring updates, such as “Every Thursday 02:33”.
+
+- 7086caa: Align the built-in Create Wiki prompt with the simplified example copy.
+
+- c2cb080: Highlight Wiki conflicts across Markdown soft line breaks and keep native conflict metadata out of the editor. Code and escaped comment examples remain editable.
+
+- d0eaa5d: Use the supplied transparent document illustration for empty Wiki conflict lists.
+
+- 6e6a2af: Show a conflict count badge on Wiki dashboard tabs while viewing content or the dashboard. File badges count unresolved conflict records; directory badges count conflicting files. Hide unavailable and zero counts, cap the display at 99+, and refresh badges with the existing dashboard data.
+
+- c2cb080: Remove the Wiki dashboard's inner header so the conflict summary appears first.
+  `labels.title` now names the dashboard region for assistive technology, with a localized fallback for blank values. Hosts that need a visible title should render it outside the dashboard.
+
+- c2cb080: - Keep version and experience copy buttons stable and show specific clipboard confirmations for VikingBot messages and session IDs.
+
+</details>
+
+<details className="ov-release-notes__group" name="ov-release-minors">
+<summary>0.2.x</summary>
+
+### 0.2.0
+
+**Minor Changes**
+
+- 609baba: Let FileBrowser hosts load experience metrics and override individual experience dashboard sections.
+
+- 704bec6: Add optional FileBrowser props for hosts to save and restore expanded folders independently of the selected resource.
+
+  Hosts can also persist explicit collapses across mounts when home alias resolution is temporarily unavailable.
+
+**Patch Changes**
+
+- 7a15a83: Make the AgentConnect full-instruction copy button more prominent and clarify its labels. Allow the instruction header and copy button to wrap in narrow containers regardless of component stylesheet import order. Unify rounded, theme-aware instruction cards, code blocks and tables, and keep a single table border even when only a header is present.
+
+- 9dd10ec: Consolidate compile help under one Console entry and document the model and schedule fields in `--args`.
+
+- 8a52885: Support session auto-creation, memory policies, context token budgets, and retained message counts in Console. Send structured message parts, creation timestamps, and batch JSON. Session write commands accept boolean or JSON object telemetry options and display the server's telemetry summary with a label in the current Console language.
+
+- 4c11e48: Console can restore read-only command history after a refresh in the same browser tab when the host provides a scoped `commandHistoryKey`.
+
+- 9f03f45: Add Compile create before Compile in the Console quick-start actions and fill in the command syntax for both. Clarify the compile configuration and directory parameters in the built-in help, and keep parameter descriptions readable in narrow popovers.
+
+- 989e6c7: Show the error message directly when a command fails. If the API error message is blank, show its error code.
+
+- 9f03f45: Keep Console command history in local storage for each configured library and user scope. The history menu and arrow-key recall restore the same submitted commands after a reload, including asynchronous resource imports.
+
+- 61a0546: Keep resource URIs with spaces clickable in Console result URI fields and quoted URI arguments. In plain text, Markdown code, and free-text command arguments, link each URI token separately.
+
+- 8a52885: Keep the Deleted badge on confirmed file deletions in the history and comparison picker. The file must exist in the first parent. Older servers can confirm deletion through snapshot diff. Compare with an earlier version to see the removed content. Missing snapshot content for a tracked file appears as a read error.
+
+- 8a52885: Disable dates outside the selected search range and reject reversed ranges entered by hand.
+
+- 442638c: Restore `compile create` as a separate Console entry before `compile`, split their guidance, and align creation parameters with the latest product copy.
+
+- 94b18d3: Switch retrieval modes at the top of the FileBrowser results area, including when the result count is zero. Switching modes retains the query and compatible filters.
+
+- 8a52885: Show the resource name on the preview tab immediately when opening a Wiki compilation or conflict dashboard.
+
+- c16c4cc: VikingBot now uses dedicated controls for Wiki and scheduled update questions, supports submitting the current session for memory extraction, and presents rename and delete in a menu on each history entry.
+
+  Console can also show a Bot activation screen and open the conversation when a host confirms the current library's Bot is ready.
+
+- 704bec6: Return focus to the VikingBot session history button when a session dialog closes and focus would otherwise fall back to the page. The tooltip stays hidden after mouse dismissal and remains available on hover and keyboard focus.
+
+- 8a52885: Keep Wiki conflict highlights visible while any part of a highlighted block remains. Open the selected conflict in the editor, close conflict tooltips when scrolling or leaving the editor, and show a success notice after saving a Wiki file.
+
+</details>
+
+<details className="ov-release-notes__group" name="ov-release-minors">
 <summary>0.1.x</summary>
+
+### 0.1.14
+
+**Minor Changes**
+
+- 128b63d: AgentConnect accepts `isEnterprise` to show English or Chinese team onboarding instructions for agents supported by the official installer, preserving API key masking and copying. Existing instructions remain the default.
+
+- 196fad5: Add OpenViking CLI session, file download, and OVPack commands to Console. Local inputs use the browser file picker. Administrator-only backup and restore require opting in through `commandOptions.allowAdminCommands`.
+
+  With `--read-content`, Console search results display multiline file content and fall back to the abstract when content is unavailable or blank. Search result items support an optional `content` field for the multiline body.
+
+- 81c42ac: Align the Console's built-in command options with the Volcengine terminal, including filesystem limits, search filters, ACL JSON, inline writes, resource import options, and task filters. Show the canonical names, aliases, and defaults in command help. `tree` now requires a directory URI, for example `ov tree viking://resources -L 2`.
+
+- d510934: FileBrowser can show test materials, group source trajectories by update, and display trajectory documents and source messages when the host supplies the corresponding loaders.
+
+- a8d37f3: Show timestamped transcripts and extracted frames in FileBrowser for processed video segments. Select a transcript entry to seek the video, or open an extracted frame at full size.
+
+- b90eb2e: Show Create Wiki and Scheduled Report shortcuts in managed VikingBot. Use the toolbar @ or type @ in the draft to browse and search for files or directories to include with a message.
+
+  After switching languages, select another shortcut to replace the previous preset draft.
+
+**Patch Changes**
+
+- 0019eb7: Keep the active video transcript entry highlighted and in view during playback. Show extracted frame filenames, keep thumbnails stable when resizing the preview, and expand the video and transcript together while preserving playback.
+
+- b62b243: The command console accepts Han characters in compile configuration names, up to 32 characters in total. ASCII-only names allow up to 64 characters.
+
+- a961625: Allow Console hosts to control selected directory references while keeping the built-in picker and search. Reset the selection when switching or starting a conversation. Chat adapters can acknowledge accepted input before the reply arrives so a submitted clarification card can close promptly.
+
+- d510934: FileBrowser shows the appropriate empty state when a directory has no L0 or L1 summary.
+
+- 1c25783: Align the version history and copy icons in the FileBrowser editor with the console. Hide the dashboard tab during editing, show a folder-specific empty message, and label the shared resources root.
+
+- 84e5f15: Keep retrieval mode selection beside the FileBrowser search field, including when there are no matches. Switching modes retains the query and compatible filters.
+
+- 3e229d1: Prevent the copy-path tooltip from opening after a mouse-driven rollback when focus moves to the copy button. The tooltip still opens on hover or keyboard focus.
+
+- b90eb2e: Make selected text stand out in the file editor, including on Wiki conflict lines.
+
+- 85b3666: Hide in-progress resource import notifications in Console. Import progress stays visible in the command result, and Console still shows completion and failure notifications.
+
+- 85b3666: Reveal the first conflict when opening the Wiki editor.
+
+- 85b3666: Align the VikingBot reference picker with the file tree's root order.
+
+- 85b3666: Close a submitted clarification when VikingBot resumes.
+
+- b90eb2e: Enable the Load more and Retry buttons in the VikingBot reference picker so users can continue browsing directory pages and recover from listing errors.
+
+- 13282ba: Show Rename and Delete in a per-session menu in VikingBot history.
+
+- 85b3666: Keep the VikingBot history popover at a stable height during refresh, and show a centered diamond loader when switching conversations. Add session rename and delete actions when the session service supports them.
+
+  Dismiss pending rename and delete confirmations when the session account or service changes. Standalone VikingBot hosts can provide `sessions.scopeKey` to identify their session scope.
+
+- b90eb2e: Show a progress notification while FileBrowser saves Wiki changes, including conflict resolutions.
+
+- 1c25783: Highlight unresolved Wiki conflicts in the FileBrowser editor and show their explanations on hover. Conflict metadata stays out of the draft.
+
+- 6e8578d: Show the original Wiki conflict trailer in green at the end of the editor. The trailer is read-only, and saving still submits the editable body.
+
+- a86d3a4: Align Markdown and YAML syntax colors and the Wiki conflict tooltip with the console editor. Load YAML front matter highlighting regardless of when the Markdown grammar is registered.
+
+- b90eb2e: Label versions created by a Wiki rollback and show a confirmation after restoring a version or selecting identical content.
 
 ### 0.1.13
 

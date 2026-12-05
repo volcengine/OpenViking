@@ -1,6 +1,9 @@
+import { Button } from '@arco-design/web-react';
 import { useId, type ReactNode } from 'react';
-import CopyIcon from '../../../../icons/svg/file-preview/copy.svg?react';
-import { Button } from '../../shared/primitives/button/button.js';
+import { CheckIcon, CopyIcon } from '../../icons/index.js';
+
+import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
+
 import { LazyContent } from '../../shared/lazy-content.js';
 import { PreviewLoading, PreviewQueryState } from './preview-query-state.js';
 import { PreviewHistoryTabs } from './preview-history-tabs.js';
@@ -20,8 +23,7 @@ export function PreviewHistoryRevision({
   compare,
   changes,
   identical,
-  copy,
-  copied,
+  copyStatus,
   text,
   setView,
   onCopy,
@@ -32,7 +34,7 @@ export function PreviewHistoryRevision({
   loading = false,
   queryState,
 }: {
-  content: DashboardQuery<string>;
+  content: DashboardQuery<string | null>;
   loading?: boolean;
   queryState?: ReactNode;
   current: DashboardQuery<unknown>;
@@ -42,8 +44,7 @@ export function PreviewHistoryRevision({
   compare: boolean;
   changes?: DiffLine[];
   identical: boolean;
-  copy: { pending: boolean; error?: unknown };
-  copied: boolean;
+  copyStatus: 'idle' | 'copied' | 'failed';
   text: FileBrowserWorkflowLabels & { loading: string; retry: string };
   setView: (view: 'preview' | 'source') => void;
   onCopy: () => void;
@@ -53,6 +54,9 @@ export function PreviewHistoryRevision({
   locale: Locale;
 }) {
   const id = useId();
+  const copied = copyStatus === 'copied';
+  const deleted = content.data === null;
+  const displayedChanges = compare && !identical ? changes : undefined;
   const ready =
     !loading &&
     content.data !== undefined &&
@@ -81,12 +85,30 @@ export function PreviewHistoryRevision({
             <Button
               size="small"
               type="outline"
-              icon={<CopyIcon aria-hidden="true" />}
-              disabled={content.data === undefined}
-              loading={copy.pending}
+              icon={
+                copied ? (
+                  <CheckIcon width={14} height={14} aria-hidden="true" />
+                ) : (
+                  <CopyIcon width={14} height={14} aria-hidden="true" />
+                )
+              }
+              aria-label={text.copyOriginal}
+              disabled={typeof content.data !== 'string'}
               onClick={onCopy}
             >
-              {copied ? text.copied : text.copyOriginal}
+              <span
+                className="ov-copy-button-label"
+                data-idle-label={text.copyOriginal}
+                data-success-label={text.copied}
+              >
+                <span role="status">
+                  {copied
+                    ? text.copied
+                    : copyStatus === 'failed'
+                      ? text.copyFailed
+                      : text.copyOriginal}
+                </span>
+              </span>
             </Button>
           </div>
         </div>
@@ -114,27 +136,34 @@ export function PreviewHistoryRevision({
               showLoading={false}
             />
           ) : null}
-          {compare && identical ? (
+          {compare && identical && !deleted ? (
             <p className="ov-file-history__no-diff-notice" role="status">
               {text.noChanges}
             </p>
           ) : null}
-          {ready ? (
+          {ready && deleted && !displayedChanges?.length ? (
+            <IllustratedEmpty
+              size="compact"
+              illustration="tray"
+              title={text.deletedVersion}
+            />
+          ) : ready ? (
             <LazyContent
               load={load}
               contentProps={{
-                content: content.data!,
-                changes: compare && !identical ? changes : undefined,
+                content: content.data ?? '',
+                changes: displayedChanges,
                 view,
                 locale,
                 path: selectedPath,
                 addedFile,
+                deletedFile: deleted,
               }}
               fallback={<PreviewLoading label={text.loading} />}
             />
           ) : null}
         </div>
-        {compare && changes && !identical ? (
+        {displayedChanges?.length ? (
           <div className="ov-file-history__legend">
             <span className="ov-file-history__removed-legend">
               <i />

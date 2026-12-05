@@ -3,6 +3,7 @@ import { useCallback, useMemo } from 'react';
 
 import { toEntryRow } from '../../shared/directory-tree/rows.js';
 import type { DirState } from '../../shared/directory-tree/types.js';
+import { isoTimestamp } from './fs-stat.js';
 /**
  * 树已知的目录 URI 集合：根目录，加上每一层已加载条目里标记为目录的那些。
  *
@@ -26,7 +27,9 @@ export function knownDirectories(
   for (const [parent, level] of Object.entries(dirs)) {
     known.add(identifyUri(parent));
     for (const entry of level.entries) {
-      if (entry.isDir === true) known.add(identifyUri(entry.uri));
+      if (entry.isDir === true) {
+        known.add(identifyUri(entry.uri));
+      }
     }
   }
   return known;
@@ -47,7 +50,9 @@ export function knownFiles(
   const known = new Set<string>();
   for (const level of Object.values(dirs)) {
     for (const entry of level.entries) {
-      if (entry.isDir !== true) known.add(identifyUri(entry.uri));
+      if (entry.isDir !== true) {
+        known.add(identifyUri(entry.uri));
+      }
     }
   }
   return known;
@@ -92,13 +97,26 @@ export function useTreeMetadata(
       ),
     [dirs],
   );
+  const listedWritableUris = useMemo(
+    () =>
+      new Set(
+        Object.values(dirs).flatMap((dir) =>
+          dir.entries
+            .filter(({ access }) => access === 'write' || access === 'manage')
+            .map(({ uri }) => identifyUri(uri)),
+        ),
+      ),
+    [dirs, identifyUri],
+  );
   const inputs = Object.values(dirs)
     .flatMap((dir) => dir.monitoring ?? [])
     .map((operation) => operation.span);
   tagData(inputs[0]?.binding, metadataRows, inputs);
   const accessOf = useCallback(
     (uri: string | null) => {
-      if (!uri) return;
+      if (!uri) {
+        return;
+      }
       const target = identifyUri(uri);
       const row = metadataRows.find(
         (entry) => identifyUri(entry.uri) === target,
@@ -109,10 +127,36 @@ export function useTreeMetadata(
     },
     [metadataRows, identifyUri],
   );
-  const resourceTypeOf = (uri: string | null) => {
-    if (uri === null) return 'file';
-    if (directoryUris.has(identifyUri(uri))) return 'directory';
+  const listedUpdatedAtOf = (uri: string | null) => {
+    if (!uri) {
+      return;
+    }
+    const name = identifyUri(uri);
+    for (const dir of Object.values(dirs)) {
+      const entry = dir.entries.find((item) => identifyUri(item.uri) === name);
+      if (entry) {
+        return isoTimestamp(entry.modTime);
+      }
+    }
+  };
+  const resourceTypeOf = (
+    uri: string | null,
+  ): 'directory' | 'file' | 'unknown' => {
+    if (uri === null) {
+      return 'file';
+    }
+    if (directoryUris.has(identifyUri(uri))) {
+      return 'directory';
+    }
     return isKnownFile(uri) ? 'file' : 'unknown';
   };
-  return { directoryUris, metadataRows, accessOf, identifyUri, resourceTypeOf };
+  return {
+    directoryUris,
+    metadataRows,
+    listedWritableUris,
+    accessOf,
+    identifyUri,
+    resourceTypeOf,
+    listedUpdatedAtOf,
+  };
 }

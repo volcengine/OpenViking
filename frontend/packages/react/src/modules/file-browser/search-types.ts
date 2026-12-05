@@ -10,6 +10,12 @@
 /** 检索方式。Retrieval mode. */
 export type SearchMode = 'find' | 'search' | 'grep' | 'glob';
 
+/** Request failures normalized by the search hook for presentation. */
+export interface SearchFailure {
+  reason: 'invalid-pattern' | 'request';
+  message: string;
+}
+
 /** 模式顺序，与设计稿的下拉一致。Mode order, matching the design's menu. */
 export const SEARCH_MODES: readonly SearchMode[] = [
   'find',
@@ -103,4 +109,25 @@ export interface FilterAvailability {
   levels: boolean;
   time: boolean;
   caseInsensitive: boolean;
+}
+
+export interface RawHit {
+  uri?: string;
+  abstract?: string;
+  context_type?: string;
+  level?: number;
+  score?: number;
+}
+
+/** 语义检索的分组响应。The grouped response of a semantic search. */
+export interface RawFindResult {
+  memories?: RawHit[];
+  resources?: RawHit[];
+  skills?: RawHit[];
+}
+
+export interface RawGrepMatch {
+  uri?: string;
+  line?: number;
+  content?: string;
 }

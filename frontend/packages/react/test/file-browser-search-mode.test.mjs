@@ -11,23 +11,51 @@ const text = resolveLabels(undefined, 'en-US');
 const scope = 'viking://resources';
 const query = 'Shenzhen';
 
-function modeSelector() {
-  return document.querySelector(
-    'button[role="combobox"][aria-haspopup="listbox"]',
+test('vector summaries prefer explicit per-mode hints, including empty strings', () => {
+  const labels = resolveLabels(
+    {
+      searchVectorMode: 'Vector fallback',
+      searchModeHints: {
+        ...text.searchModeHints,
+        find: '',
+        search: 'Custom search',
+      },
+    },
+    'en-US',
   );
+  assert.deepEqual(labels.vectorSummaryHints, {
+    find: '',
+    search: 'Custom search',
+  });
+  assert.deepEqual(
+    resolveLabels({ searchVectorMode: 'Vector fallback' }, 'en-US')
+      .vectorSummaryHints,
+    { find: 'Vector fallback', search: 'Vector fallback' },
+  );
+});
+
+function summary() {
+  return document.querySelector('.ov-file-browser-search__summary');
 }
 
+const modeSwitch = () =>
+  document.querySelector('.ov-file-browser-search__switch');
+
 async function selectMode(mode) {
-  await act(() => modeSelector().click());
+  await act(() => modeSwitch().click());
   const option = [...document.querySelectorAll('[role="option"]')].find(
     (option) =>
       option.querySelector('.ov-file-browser-search__menu-name')
         ?.textContent === mode,
   );
   assert.ok(option);
+  assert.ok(option.textContent.includes(text.searchModeHints[mode]));
   await act(() => option.click());
   await settle();
-  assert.equal(modeSelector().textContent.trim(), mode);
+  assert.equal(
+    modeSwitch().getAttribute('aria-label'),
+    `${text.searchSwitchMode} (${mode})`,
+  );
 }
 
 for (const from of ['glob', 'grep']) {
@@ -58,7 +86,21 @@ for (const from of ['glob', 'grep']) {
         ),
       );
       try {
+        const switchButton = modeSwitch();
+        assert.equal(summary(), null);
         await selectMode(from);
+        assert.equal(summary(), null);
+        assert.ok(
+          !fetch.calls.some(({ path }) => path.startsWith('/api/v1/search/')),
+        );
+        const input = document.querySelector('input[role="combobox"]');
+        await act(() => {
+          Object.getOwnPropertyDescriptor(
+            window.HTMLInputElement.prototype,
+            'value',
+          ).set.call(input, query);
+          input.dispatchEvent(new window.Event('input', { bubbles: true }));
+        });
         const scopeInput = [...document.querySelectorAll('label')]
           .find((label) => label.textContent.trim() === scope)
           .querySelector('input');
@@ -69,14 +111,6 @@ for (const from of ['glob', 'grep']) {
             .querySelector('input');
           await act(() => ignoreCase.click());
         }
-        const input = document.querySelector('input[role="combobox"]');
-        await act(() => {
-          Object.getOwnPropertyDescriptor(
-            window.HTMLInputElement.prototype,
-            'value',
-          ).set.call(input, query);
-          input.dispatchEvent(new window.Event('input', { bubbles: true }));
-        });
         await act(
           async () => new Promise((resolve) => setTimeout(resolve, 450)),
         );
@@ -87,6 +121,17 @@ for (const from of ['glob', 'grep']) {
             .textContent.trim(),
           text.searchEmpty,
         );
+        assert.equal(
+          summary().firstElementChild.textContent,
+          text.searchResultCount(0),
+        );
+        assert.ok(summary().textContent.includes(text.searchModeHints[from]));
+        assert.deepEqual(
+          fetch.calls
+            .filter(({ path }) => path.startsWith('/api/v1/search/'))
+            .map(({ path }) => path),
+          [`/api/v1/search/${from}`],
+        );
         assert.equal(fetch.calls.at(-1).path, `/api/v1/search/${from}`);
         assert.equal(fetch.calls.at(-1).body.uri, scope);
         if (from === 'grep')
@@ -94,6 +139,12 @@ for (const from of ['glob', 'grep']) {
 
         await selectMode(to);
 
+        assert.equal(modeSwitch(), switchButton);
+        assert.ok(summary().textContent.includes(text.vectorSummaryHints[to]));
+        assert.equal(
+          summary().firstElementChild.textContent,
+          text.searchResultCount(1),
+        );
         assert.equal(input.value, query);
         assert.equal(fetch.calls.at(-1).path, `/api/v1/search/${to}`);
         assert.deepEqual(fetch.calls.at(-1).body, {

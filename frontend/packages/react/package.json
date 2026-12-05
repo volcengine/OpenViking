@@ -1,6 +1,6 @@
 {
   "name": "@openviking/react",
-  "version": "0.1.13",
+  "version": "0.4.0",
   "publishConfig": {
     "access": "public"
   },
@@ -27,11 +27,29 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./i18n": {
+      "types": "./dist/i18n/index.d.ts",
+      "import": "./dist/i18n.js"
+    },
+    "./theme": {
+      "types": "./dist/theme/index.d.ts",
+      "import": "./dist/theme.js"
+    },
     "./components/file-tree": {
       "types": "./dist/components/file-tree/index.d.ts",
       "import": "./dist/components/file-tree.js"
     },
     "./components/file-tree/style.css": "./dist/components/file-tree/style.css",
+    "./components/middle-ellipsis-path": {
+      "types": "./dist/components/middle-ellipsis-path/index.d.ts",
+      "import": "./dist/components/middle-ellipsis-path.js"
+    },
+    "./components/middle-ellipsis-path/style.css": "./dist/components/middle-ellipsis-path/style.css",
+    "./components/user-avatar": {
+      "types": "./dist/components/user-avatar/index.d.ts",
+      "import": "./dist/components/user-avatar.js"
+    },
+    "./components/user-avatar/style.css": "./dist/components/user-avatar/style.css",
     "./components/file-preview": {
       "types": "./dist/components/file-preview/index.d.ts",
       "import": "./dist/components/file-preview.js"
@@ -79,6 +97,10 @@
       "import": "./dist/modules/console.js"
     },
     "./modules/console/style.css": "./dist/modules/console/style.css",
+    "./modules/console/stacked-notification": {
+      "types": "./dist/modules/console/workbench-task-notice-stack.d.ts",
+      "import": "./dist/modules/console/stacked-notification.js"
+    },
     "./modules/style.css": "./dist/modules/style.css",
     "./package.json": "./package.json",
     "./icons": {
@@ -147,19 +169,28 @@
   },
   "scripts": {
     "dev": "rslib build --watch",
-    "build": "rslib build"
+    "build": "rslib build",
+    "lint": "node ../../scripts/release-notes.mjs --check && node ../../scripts/lint.mjs --format-only .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck:declarations": "tsc -p tsconfig.json --noEmit false --declaration --emitDeclarationOnly --outDir dist",
+    "lint:fix": "node ../../scripts/lint.mjs --format-only --fix .",
+    "test": "node ../../scripts/sync-library-swatches.mjs --check && node --test ../../scripts/package.test.mjs test/i18n-package.test.mjs && node ../../scripts/test.mjs packages/react/test/console-locales.test.mjs packages/react/test/console*activation*.test.mjs packages/react/test/console-hitl*.test.mjs packages/react/test/console-compile-quick-inputs.test.mjs packages/react/test/console-retained-source-field.test.mjs packages/react/test/console-inactive-overlays.test.mjs packages/react/test/console-task-notifications.test.mjs packages/react/test/directory-tour-dom.test.mjs packages/react/test/directory-tour-position.test.mjs packages/react/test/agent-connect-catalog*.test.mjs packages/react/test/console-memory-commit*.test.mjs packages/react/test/viking-bot-interaction-steps.test.mjs packages/react/test/viking-bot-submit-transition.test.mjs"
   },
   "peerDependencies": {
+    "@arco-design/web-react": "2.66.15",
     "@ark-design/ui": ">=0.0.0-beta.7",
     "react": "^18.2.0 || ^19.0.0",
     "react-dom": "^18.2.0 || ^19.0.0"
   },
   "devDependencies": {
+    "@arco-design/web-react": "2.66.15",
     "@ark-design/ui": "0.0.0-beta.7",
     "@rsbuild/plugin-react": "^2.1.1",
+    "@rsbuild/plugin-svgr": "^2.0.5",
     "@rslib/core": "^1.0.5",
     "@types/prismjs": "^1.26.6",
-    "@types/react-transition-group": "^4.4.12"
+    "@types/react-transition-group": "^4.4.12",
+    "typescript": "7.0.2"
   },
   "peerDependenciesMeta": {
     "@ark-design/ui": {
@@ -172,6 +203,8 @@
     "@codemirror/view": "^6.43.15",
     "@tanstack/query-core": "5.90.20",
     "dayjs": "^1.11.23",
+    "i18next": "26.7.2",
+    "mdast-util-from-markdown": "^2.1.0",
     "prismjs": "^1.30.0",
     "react-focus-lock": "^2.13.7",
     "react-markdown": "^10.1.0",

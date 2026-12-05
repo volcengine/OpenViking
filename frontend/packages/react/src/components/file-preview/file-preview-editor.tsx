@@ -1,3 +1,4 @@
+import { Button } from '@arco-design/web-react';
 import { markFault } from '../../shared/monitoring/fault.js';
 import { useCodeLoad } from '../../shared/monitoring/use-code-load.js';
 import { useExposure } from '../../shared/analytics/use-exposure.js';
@@ -7,13 +8,14 @@ import {
 } from '../../shared/feedback/error-notification.js';
 import type { Locale } from '../../shared/locale.js';
 import { useEffect, useState, type ComponentType } from 'react';
-import { Button } from '../../shared/primitives/button/button.js';
+
 import type { FilePreviewLabels, FilePreviewSource } from './types.js';
 import type { FilePreviewCodeEditorProps } from './file-preview-code-editor.js';
 
 export interface FilePreviewEditorProps {
   draft: string;
   annotations?: FilePreviewCodeEditorProps['annotations'];
+  initialAnnotation?: string;
   readOnlySuffix?: string;
   source: FilePreviewSource;
   text: Required<FilePreviewLabels>;
@@ -41,6 +43,7 @@ const loadCodeEditor = async () => {
 export function FilePreviewEditor({
   draft,
   annotations,
+  initialAnnotation,
   readOnlySuffix,
   source,
   text,
@@ -135,6 +138,7 @@ export function FilePreviewEditor({
         <Editor
           draft={draft}
           annotations={annotations}
+          initialAnnotation={initialAnnotation}
           readOnlySuffix={readOnlySuffix}
           source={source}
           saving={saving}

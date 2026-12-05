@@ -63,7 +63,9 @@ export function linkResourceNodes(node: MarkdownNode): MarkdownNode {
   node.children = node.children.flatMap((child) => {
     if (child.type === 'inlineCode') {
       const uri = resourceHref(child.value);
-      return uri ? [link(uri, child)] : [child];
+      // A URI written as code becomes a plain link, like a bare URI in prose;
+      // keeping the code node would draw the link as an inline-code tag.
+      return uri ? [link(uri, { type: 'text', value: child.value })] : [child];
     }
     if (child.type !== 'text' || !child.value)
       return [linkResourceNodes(child)];

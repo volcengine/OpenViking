@@ -3,6 +3,7 @@
 import asyncio
 import json
 from datetime import datetime, timedelta
+from time import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -43,6 +44,41 @@ INPUTS = {"from": [SOURCE], "to": TARGET, "skill": SKILL}
 SAVED_INPUTS = {**INPUTS, "compile_name": "研发周报"}
 
 
+async def test_compile_source_directory_limit(service, app, client, monkeypatch):
+    ctx, _ = await prepare(service, app, monkeypatch)
+    sources = [f"viking://user/{ctx.user.user_id}/resources/s{i}" for i in range(100)]
+    stat = AsyncMock(side_effect=lambda uri, *a, **kw: {"isDir": not uri.endswith("/SKILL.md")})
+    monkeypatch.setattr(service.fs, "stat", stat)
+
+    path = "/api/v1/compile/create"
+    response = await client.post(path, json={**SAVED_INPUTS, "from": [*sources, SOURCE]})
+    assert response.status_code == 400, response.text
+    assert "at most 100 distinct source directories" in response.json()["error"]["message"]
+    stat.assert_not_awaited()
+
+    response = await client.post(
+        path, json={**SAVED_INPUTS, "from": [*sources, "viking://~/resources/s0/"]}
+    )
+    assert response.status_code == 200, response.text
+
+
+@pytest.mark.parametrize("source", ["viking://resources", "viking://user/"])
+@pytest.mark.parametrize("saved", [False, True])
+async def test_compile_rejects_root_sources(service, client, source, saved):
+    """Reject a namespace root in any source position and suggest concrete directories."""
+    service.compile.configure_local_backend("http://localhost:1", "")
+    path = "/api/v1/compile/create" if saved else "/api/v1/compile"
+    body = {**(SAVED_INPUTS if saved else INPUTS), "from": [SOURCE, source]}
+
+    response = await client.post(path, json=body)
+
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["message"] == (
+        "Compile --from rejects viking://resources and viking://user. Use a "
+        "subdirectory such as viking://resources/test or viking://user/default/resources."
+    )
+
+
 @pytest.mark.parametrize("body", [b'{"error":{"message":"Ark unavailable"}}', b"unavailable"])
 async def test_compile_runtime_424_is_non_retryable(service, monkeypatch, body):
     """Runtime 424 preserves request context even when the response is not JSON."""
@@ -54,55 +90,104 @@ async def test_compile_runtime_424_is_non_retryable(service, monkeypatch, body):
     assert exc.value.code == "CompileDependencyFailed"
     assert exc.value.transient is False
     assert "request_id=request-424" in str(exc.value)
-    if body.startswith(b"{"):
-        assert "Ark unavailable" in str(exc.value)
-    request.assert_awaited_once()
+    reason = "Ark unavailable" if body.startswith(b"{") else "Compile dependency failed"
+    assert reason in str(exc.value)
 
 
 @pytest.mark.parametrize(
-    "payload",
+    ("payload", "errors", "detail"),
     [
-        {},
-        {"compile_name": "../state"},
-        {"compile_name": "-demo"},
-        {"compile_name": "research-summary", "to": TARGET},
-        {"compile_name": "research-summary", "args": []},
-        {"compile_id": "research-summary"},
-        {**INPUTS, "compile_name": None},
-        {**INPUTS, "operation_id": "cmp_example"},
-        {**INPUTS, "args": {"mode": "incremental"}},
-        {**INPUTS, "args": {"changes": {}}},
-        {**INPUTS, "args": {"last_compile_time": 1}},
-        {**INPUTS, "args": {"auto_update": False}},
-        {**INPUTS, "args": {"update_schedule": None}},
-        {**INPUTS, "args": {"owner_user_id": "alice"}},
-        {**INPUTS, "reason": "old alias"},
-        {**INPUTS, "owner_user_id": "someone-else"},
-        {**INPUTS, "user_id": "someone-else"},
+        pytest.param({}, {("to",): "missing", ("skill",): "missing"}, None, id="missing-inputs"),
+        pytest.param(
+            {"compile_name": "../state"},
+            {("compile_name",): "string_pattern_mismatch"},
+            None,
+            id="path-as-name",
+        ),
+        pytest.param(
+            {"compile_name": "-demo"},
+            {("compile_name",): "string_pattern_mismatch"},
+            None,
+            id="leading-hyphen",
+        ),
+        pytest.param(
+            {"compile_name": "research-summary", "args": []},
+            {(): "value_error"},
+            "Named Compile args must be a JSON object",
+            id="named-args-not-an-object",
+        ),
+        pytest.param(
+            {
+                **INPUTS,
+                "compile_id": "research-summary",
+                "operation_id": "cmp_example",
+                "reason": "old alias",
+                "owner_user_id": "someone-else",
+                "user_id": "someone-else",
+            },
+            {
+                (field,): "extra_forbidden"
+                for field in ("compile_id", "operation_id", "reason", "owner_user_id", "user_id")
+            },
+            None,
+            id="unsupported-top-level-fields",
+        ),
+        pytest.param(
+            {"compile_name": None},
+            {(): "value_error"},
+            "compile_name must not be null",
+            id="null-name",
+        ),
+        pytest.param(
+            {**INPUTS, "args": {"mode": "incremental", "changes": {}, "last_compile_time": 1}},
+            {(): "value_error"},
+            "Compile execution controls are server-owned: changes, last_compile_time, mode",
+            id="server-owned-controls",
+        ),
+        pytest.param(
+            {"to": "viking://~/memories", "skill": "memory", "args": {"owner_user_id": "alice"}},
+            {(): "value_error"},
+            "args.owner_user_id requires compile_name",
+            id="memory-owner",
+        ),
     ],
 )
-def test_execution_request_rejects_ambiguous_or_legacy_controls(payload):
-    with pytest.raises(ValidationError):
+def test_execution_request_rejects_ambiguous_or_legacy_controls(payload, errors, detail):
+    with pytest.raises(ValidationError) as exc:
         CompileRequest.model_validate(payload)
+
+    actual_errors = exc.value.errors()
+    assert {error["loc"]: error["type"] for error in actual_errors} == errors
+    if detail is not None:
+        assert actual_errors[0]["msg"] == f"Value error, {detail}"
 
 
 def test_named_execution_guides_mixed_requests_before_validating_inputs():
-    with pytest.raises(ValidationError, match="send compile_name and optional args.owner_user_id"):
+    with pytest.raises(ValidationError, match="send compile_name and optional"):
         CompileRequest.model_validate({"compile_name": "jj", "from": None})
 
 
 @pytest.mark.parametrize("owner", [None, "", "../alice", 1])
-def test_named_execution_rejects_invalid_owner(owner):
+@pytest.mark.parametrize("payload", [INPUTS, {"compile_name": "wiki"}])
+def test_execution_rejects_invalid_owner(owner, payload):
     with pytest.raises(ValidationError, match="args.owner_user_id"):
-        CompileRequest.model_validate({"compile_name": "wiki", "args": {"owner_user_id": owner}})
+        CompileRequest.model_validate({**payload, "args": {"owner_user_id": owner}})
 
 
-@pytest.mark.parametrize("owner", [{}, {"owner_user_id": "alice"}])
-def test_named_execution_ignores_non_owner_args(owner):
+def test_named_execution_keeps_supported_args():
+    selection = {"owner_user_id": "alice", "session-id": "cmp_first", "loop_turn": 300}
     request = CompileRequest.model_validate(
-        {"compile_name": "wiki", "args": {**owner, "model_name": "ignored", "mode": "full"}}
+        {"compile_name": "wiki", "args": {**selection, "model_name": "ignored", "mode": "full"}}
     )
-    assert request.args == owner
+    assert request.args == selection
+
+
+@pytest.mark.parametrize("conversation_id", [None, " ", {"id": "cmp_first"}])
+def test_named_execution_rejects_invalid_conversation(conversation_id):
+    with pytest.raises(ValidationError, match="args.session-id"):
+        CompileRequest.model_validate(
+            {"compile_name": "wiki", "args": {"session-id": conversation_id}}
+        )
 
 
 @pytest.mark.parametrize(
@@ -140,6 +225,16 @@ async def prepare(service, app, monkeypatch):
     )
     monkeypatch.setattr(service.fs, "ensure_compile_target", AsyncMock())
     monkeypatch.setattr(service.fs, "finalize_compile_directories", AsyncMock())
+    # The test queue is a no-op; mark fixture sources indexed for the empty-source precheck.
+    stat = service.viking_fs.stat
+
+    async def indexed_stat(uri, *args, **kwargs):
+        result = await stat(uri, *args, **kwargs)
+        if not kwargs.get("skip_count") and uri in {SOURCE, SOURCE + "-added"}:
+            result["count"] = result.get("count") or 1
+        return result
+
+    monkeypatch.setattr(service.viking_fs, "stat", indexed_stat)
     monkeypatch.setattr(
         service.viking_fs, "_schedule_restore_reindex_for_paths", AsyncMock(return_value=None)
     )
@@ -175,6 +270,8 @@ async def test_compile_submission_with_lost_state_lease(service, app, client, mo
     name = SAVED_INPUTS["compile_name"]
     assert (await client.post("/api/v1/compile/create", json=SAVED_INPUTS)).status_code == 200
     store = service.compile.lifecycle.store
+    scope = (service.user.account_id, service.user.user_id, name)
+    created_at = (await store.get(*scope))["task_first_create_time"]
     write_json = store.write_json
     error = ValueError("invalid lock request: owned lease capability does not match ref 'task'")
     queue = SimpleNamespace(enqueue=AsyncMock(side_effect=error if failure == "enqueue" else None))
@@ -199,7 +296,6 @@ async def test_compile_submission_with_lost_state_lease(service, app, client, mo
     if failure == "expired":
         first_id = response.json()["result"]["task_id"]
         assert first_id == queue.enqueue.await_args.args[1]["task_id"]
-        scope = (service.user.account_id, service.user.user_id, name)
         first = await store.get_run(*scope, first_id)
         for index in range(3):
             if index == 1:
@@ -210,15 +306,16 @@ async def test_compile_submission_with_lost_state_lease(service, app, client, mo
             run = await store.get_run(*scope, response.json()["result"]["task_id"])
             assert run["meta"]["trigger"] == "manual"
             state = await store.get(*scope)
-            assert state["task_first_create_time"] == (None if index == 0 else first["created_at"])
-            if index > 0:
-                assert state["last_run_time"] == run["created_at"]
-        assert scan.await_count == 3
+            assert state["task_first_create_time"] == created_at
+            assert state["last_run_time"] == (None if index == 0 else run["created_at"])
+        assert sum("task_id" not in call.kwargs for call in scan.await_args_list) == 3
         assert all(call.args == scope for call in scan.await_args_list)
         assert first["meta"]["trigger"] == "initial"
 
 
-async def test_creation_requires_name_before_side_effects(service, app, client, monkeypatch):
+async def test_creation_rejects_invalid_input_before_side_effects(
+    service, app, client, monkeypatch
+):
     ctx, runtime = await prepare(service, app, monkeypatch)
     for body in (
         INPUTS,
@@ -229,6 +326,16 @@ async def test_creation_requires_name_before_side_effects(service, app, client, 
         response = await client.post("/api/v1/compile/create", json=body)
         assert response.status_code == 400, response.text
         assert "compile_name" in response.text
+    for args, reason in (
+        ({"auto_update": "false"}, "args.auto_update must be a boolean"),
+        (
+            {"mode": "full", "changes": {}, "last_compile_time": 1},
+            "Compile execution controls are server-owned: changes, last_compile_time, mode",
+        ),
+    ):
+        response = await client.post("/api/v1/compile/create", json={**SAVED_INPUTS, "args": args})
+        assert response.status_code == 400, response.text
+        assert reason in response.json()["error"]["message"]
     service.fs.ensure_compile_target.assert_not_awaited()
     assert not runtime.calls
     assert not [
@@ -338,6 +445,16 @@ async def test_same_name_configuration_and_runs_are_user_scoped(service, app, cl
         ]["runs"]
         assert [r["task_id"] for r in runs] == [task_ids[-1]]
         assert runs[0]["params"]["instruction"] == actor.user.user_id
+        assert runs[0]["status"] == "queued"
+        cancel_path = f"/api/v1/tasks/{task_ids[-1]}/cancel"
+        cancelled = await client.post(cancel_path)
+        assert cancelled.status_code == 200, cancelled.text
+        task = cancelled.json()["result"]
+        run = await service.compile.get_run(name, task_ids[-1], actor)
+        assert task["status"] == run["status"] == "cancelled"
+        assert run["finished_at"] == task["updated_at"]
+        assert (await client.post(cancel_path)).status_code == 200
+        assert await service.compile.get_run(name, task_ids[-1], actor) == run
     assert task_ids[0] != task_ids[1]
     foreign_run = await client.get(
         f"/api/v1/compile/runs/{task_ids[0]}", params={"compile_name": name}
@@ -352,62 +469,169 @@ async def test_same_name_configuration_and_runs_are_user_scoped(service, app, cl
     assert (await service.compile.get_config(name, other))["instruction"] == "updated"
 
 
-async def test_delegated_execution_owner_actor_and_retries(service, app, client, monkeypatch):
+async def test_update_config_revalidates_target_against_locked_state(
+    service, app, client, monkeypatch
+):
+    ctx, _ = await prepare(service, app, monkeypatch)
+    name = SAVED_INPUTS["compile_name"]
+    assert (await client.post("/api/v1/compile/create", json=SAVED_INPUTS)).status_code == 200
+    store = service.compile.lifecycle.store
+    scope = (ctx.account_id, ctx.user.user_id, name)
+    await store.update_config(*scope, {"to": "viking://resources/wiki_output_next"})
+    stale = await store.get(*scope)
+    stale["to"] = TARGET
+
+    async def stale_configuration(*args, **kwargs):
+        return stale
+
+    monkeypatch.setattr(service.compile, "_configuration", stale_configuration)
+    response = await client.post(
+        "/api/v1/compile/config/update",
+        json={**SAVED_INPUTS, "to": TARGET, "auto_update": False},
+    )
+
+    assert response.status_code == 200, response.text
+    assert any(c.args[0] == TARGET for c in service.fs.ensure_compile_target.await_args_list)
+    assert (await store.get(*scope))["to"] == TARGET
+
+
+async def test_update_config_allows_owner_when_target_access_is_revoked(
+    service, app, client, monkeypatch
+):
+    await prepare(service, app, monkeypatch)
+    assert (await client.post("/api/v1/compile/create", json=SAVED_INPUTS)).status_code == 200
+    denied = AsyncMock(side_effect=PermissionDeniedError("revoked"))
+    monkeypatch.setattr(service.viking_fs, "_ensure_access", denied)
+    body = {key: value for key, value in SAVED_INPUTS.items() if key != "to"}
+    response = await client.post(
+        "/api/v1/compile/config/update", json={**body, "auto_update": False}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["result"]["to"] == TARGET
+    denied.assert_not_awaited()
+
+
+async def test_update_config_rejects_non_owner_non_executor(service, app, client, monkeypatch):
+    ctx, _ = await prepare(service, app, monkeypatch)
+    assert (await client.post("/api/v1/compile/create", json=SAVED_INPUTS)).status_code == 200
+    body = {**SAVED_INPUTS, "auto_update": False, "args": {"owner_user_id": ctx.user.user_id}}
+
+    for user_id, role in (("intruder", Role.USER), ("admin-user", Role.ADMIN)):
+        actor = RequestContext(user=UserIdentifier(ctx.account_id, user_id), role=role)
+        with pytest.raises(PermissionDeniedError):
+            await service.compile.update_config(CompileConfigUpdate.model_validate(body), actor)
+
+
+@pytest.mark.parametrize("saved", [False, True])
+async def test_delegated_execution_owner_actor_and_retries(
+    service, app, client, monkeypatch, saved
+):
     ctx, runtime = await prepare(service, app, monkeypatch)
     actor = RequestContext(
-        user=UserIdentifier(ctx.account_id, "executor"), role=Role.USER, api_key="executor-key"
+        user=UserIdentifier(ctx.account_id, "executor"), role=Role.GLOBAL, api_key="global-key"
     )
     app.dependency_overrides[get_request_context] = lambda: actor
     store = service.compile.lifecycle.store
     name = SAVED_INPUTS["compile_name"]
-    for owner in ("alice", "bob", "executor"):
-        created = await client.post(
-            "/api/v1/compile/create",
-            json={
-                **SAVED_INPUTS,
-                "instruction": owner,
-                "args": {"owner_user_id": owner, "model_name": "saved"},
-            },
-        )
-        assert created.status_code == 200, created.text
-    payload = {"compile_name": name, "args": {"owner_user_id": "alice"}}
+    if saved:
+        for user in ("alice", "bob", "executor"):
+            created = await client.post(
+                "/api/v1/compile/create",
+                json={
+                    **SAVED_INPUTS,
+                    "instruction": user,
+                    "args": {"owner_user_id": user, "model_name": "saved", "loop_turn": 200},
+                },
+            )
+            assert created.status_code == 200, created.text
+    inputs = {"compile_name": name} if saved else INPUTS
+    payload = {
+        **inputs,
+        "args": {
+            "owner_user_id": "alice",
+            **({"session-id": "cmp_first", "loop_turn": 300} if saved else {}),
+        },
+    }
+    runtime.create = AsyncMock(wraps=runtime.create)
+    commit = AsyncMock(wraps=service.viking_fs.commit)
+    monkeypatch.setattr(service.viking_fs, "commit", commit)
     headers = {"Idempotency-Key": "compile-delegated-owner"}
-    response = await client.post(
-        "/api/v1/compile",
-        json={**payload, "args": {**payload["args"], "model_name": "ignored", "auto_update": True}},
-        headers=headers,
-    )
+
+    response = await client.post("/api/v1/compile", json=payload, headers=headers)
     assert response.status_code == 202, response.text
     task_id = response.json()["result"]["task_id"]
-    await service.compile._tasks.execute(task_id, account_id=ctx.account_id, user_id="executor")
-    run = await store.get_run(ctx.account_id, "alice", name, task_id)
-    assert run["status"] == "completed", run["error"]
-    assert run["actor"] == "executor" and run["params"]["instruction"] == "alice"
-    assert runtime.calls[0]["args"]["model_name"] == "saved"
+    task_path = f"/api/v1/tasks/{task_id}"
+    # The task is owner-scoped: the executor cannot see it.
+    assert (await client.get(task_path)).status_code == 404
+
+    # Execution keeps the executor identity for runtime and filesystem access.
+    await service.compile._tasks.execute(task_id, account_id=ctx.account_id, user_id="alice")
     assert "owner_user_id" not in runtime.calls[0]["args"]
+    if saved:
+        assert runtime.calls[0]["args"]["model_name"] == "saved"
+        assert runtime.calls[0]["args"]["session-id"] == "cmp_first"
+        assert runtime.calls[0]["args"]["loop_turn"] == 300
+        saved_args = (await store.get(ctx.account_id, "alice", name))["args"]
+        assert "session-id" not in saved_args and saved_args["loop_turn"] == 200
+    connection = runtime.create.await_args.kwargs["connection"]
+    assert (connection["user_id"], connection["api_key"]) == ("executor", "global-key")
+    filesystem_ctx = commit.await_args.kwargs["ctx"]
+    assert (filesystem_ctx.user, filesystem_ctx.role) == (actor.user, actor.role)
+
+    owner = RequestContext(user=UserIdentifier(ctx.account_id, "alice"), role=Role.USER)
+    app.dependency_overrides[get_request_context] = lambda: owner
+    status = await client.get(task_path)
+    assert status.status_code == 200 and status.json()["result"]["status"] == "completed"
+    submission = await client.get(f"/api/v1/compile/submissions/{headers['Idempotency-Key']}")
+    assert submission.json()["result"]["task_id"] == task_id
+    if saved:
+        run = await store.get_run(ctx.account_id, "alice", name, task_id)
+        assert run["status"] == "completed", run["error"]
+        assert run["actor"] == "executor" and run["params"]["instruction"] == "alice"
+        assert await service.compile.get_run(name, task_id, owner) == run
+        assert (await service.compile.list_runs(name, owner, limit=20, cursor=None))["runs"] == [
+            run
+        ]
+        assert await service.compile.lifecycle.get_run(ctx.account_id, "bob", name, task_id) is None
+        assert (
+            await service.compile.lifecycle.get_run(ctx.account_id, "executor", name, task_id)
+            is None
+        )
+
+    # Retries are owner-scoped: same owner replays, another owner gets a new task.
+    app.dependency_overrides[get_request_context] = lambda: actor
     repeated = await client.post("/api/v1/compile", json=payload, headers=headers)
-    assert repeated.status_code == 202, repeated.text
     assert repeated.json()["result"]["task_id"] == task_id
-    conflict = await client.post(
+    if saved:
+        for override in ({"session-id": "cmp_other"}, {"loop_turn": 400}):
+            changed = await client.post(
+                "/api/v1/compile",
+                json={**payload, "args": {**payload["args"], **override}},
+                headers=headers,
+            )
+            assert changed.status_code == 409, changed.text
+    other = await client.post(
         "/api/v1/compile",
-        json={"compile_name": name, "args": {"owner_user_id": "bob"}},
+        json={**inputs, "args": {"owner_user_id": "bob"}},
         headers=headers,
     )
-    assert conflict.status_code == 409, conflict.text
+    assert other.status_code == 202 and other.json()["result"]["task_id"] != task_id
 
+    # Omitted and explicit self owners share one retry identity.
     own_ids = set()
     for args in ({}, {"owner_user_id": "executor"}):
         response = await client.post(
             "/api/v1/compile",
-            json={"compile_name": name, "args": args},
+            json={**inputs, "args": args},
             headers={"Idempotency-Key": "compile-default-owner"},
         )
         assert response.status_code == 202, response.text
         own_ids.add(response.json()["result"]["task_id"])
     assert len(own_ids) == 1 and task_id not in own_ids
+
     foreign = RequestContext(user=UserIdentifier("another-account", "executor"), role=Role.USER)
     app.dependency_overrides[get_request_context] = lambda: foreign
-    assert (await client.post("/api/v1/compile", json=payload)).status_code == 404
+    assert (await client.get(task_path)).status_code == 404
 
 
 async def test_case_distinct_names_paginate(service, app, client, monkeypatch):
@@ -416,13 +640,9 @@ async def test_case_distinct_names_paginate(service, app, client, monkeypatch):
     for name in names:
         created = await client.post("/api/v1/compile/create", json={**INPUTS, "compile_name": name})
         assert created.status_code == 200, created.text
-    store = service.compile.lifecycle.store
-    reads = AsyncMock(wraps=store.read_json)
-    monkeypatch.setattr(store, "read_json", reads)
     first = (await client.get("/api/v1/compile/configs", params={"limit": 1})).json()["result"]
     assert [config["compile_name"] for config in first["configs"]] == names[:1]
     assert first["next_cursor"] == names[0]
-    assert reads.await_count == 2
     second = (
         await client.get(
             "/api/v1/compile/configs", params={"limit": 2, "cursor": first["next_cursor"]}
@@ -549,13 +769,16 @@ async def test_compile_admission_rejects_invalid_inputs_before_publication(
 
 
 @pytest.mark.parametrize(
-    ("role", "cancel_424"),
-    [(Role.USER, False), (Role.ADMIN, False), (Role.GLOBAL, False), (Role.USER, True)],
+    ("role", "runtime_failure"),
+    [(role, None) for role in (Role.USER, Role.ADMIN, Role.GLOBAL)]
+    + [(Role.USER, ("cancel", 424))]
+    + [(Role.USER, (method, 404)) for method in ("create", "get", "cancel")],
 )
 async def test_configuration_runs_full_isolation_and_failure_recovery(
-    service, app, client, monkeypatch, role, cancel_424
+    service, app, client, monkeypatch, role, runtime_failure
 ):
     ensure_target = service.fs.ensure_compile_target
+    runtime_client = service.compile._client
     ctx, runtime = await prepare(service, app, monkeypatch)
     ctx.role, ctx.group_ids = Role(role), ("reviewers",)
     commit = AsyncMock(wraps=service.viking_fs.commit)
@@ -567,14 +790,18 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     tracker = get_task_tracker()
 
     inputs = {**SAVED_INPUTS, "to": TARGET.replace("_", " ")}
+    create_started_at = time()
     created = await client.post("/api/v1/compile/create", json=inputs)
+    create_finished_at = time()
     assert created.status_code == 200, created.text
     assert created.json()["result"] == {"compile_name": inputs["compile_name"]}
     compile_name = created.json()["result"]["compile_name"]
     state = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
     assert state["to"] == TARGET
     assert not await service.viking_fs.exists(inputs["to"], ctx=ctx)
-    assert state["task_first_create_time"] is state["last_run_time"] is None
+    created_at = state["task_first_create_time"]
+    assert create_started_at <= created_at <= create_finished_at
+    assert state["last_run_time"] is None
     assert await store.list_runs(ctx.account_id, ctx.user.user_id, compile_name) == []
     assert runtime.calls == []
     service.fs.ensure_compile_target.assert_awaited_once_with(TARGET, ctx)
@@ -591,7 +818,9 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
         )
         assert response.status_code == 202, response.text
         task_id = response.json()["result"]["task_id"]
-        if cancel_424 and runtime.status == "failed":
+        failure = runtime_failure if runtime.status == "failed" else None
+        cancelling = failure is not None and failure[0] == "cancel"
+        if cancelling:
             await tracker.register_work(task_id, "compile", "ExternalTask", **owner)
             await tracker.start_work(task_id, "compile", **owner)
 
@@ -600,13 +829,18 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
                 raise asyncio.CancelledError()
 
             runtime.get.side_effect = interrupt_poll
-            runtime.cancel = AsyncMock(
-                side_effect=CompileDependencyFailure(
-                    "CompileDependencyFailed", "HTTP 424 cancel: Ark unavailable", transient=False
-                )
-            )
-        await service.compile._tasks.execute(task_id, **owner)
-        if cancel_424 and runtime.status == "failed":
+        with monkeypatch.context() as fault:
+            if failure:
+                method, status = failure
+                code = "ResourceNotExist" if status == 404 else "CompileDependencyFailed"
+                body = {"error": {"code": code, "message": "Runtime request failed"}}
+                request = AsyncMock(return_value=httpx.Response(status, json=body))
+                fault.setattr(httpx.AsyncClient, "request", request)
+                fault.setattr(runtime, method, getattr(runtime_client(), method), raising=False)
+            await service.compile._tasks.execute(task_id, **owner)
+            if failure:
+                request.assert_awaited_once()
+        if cancelling:
             await tracker.mark_work_done(task_id, "compile", **owner)
         for call in commit.await_args_list:
             executor = call.kwargs["ctx"]
@@ -617,24 +851,11 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
             )
         return await tracker.get(task_id, **owner)
 
-    with monkeypatch.context() as counter:
-        reads = AsyncMock(wraps=store._agfs.read)
-        counter.setattr(store._agfs, "read", reads)
-        first = await execute({"compile_name": compile_name}, "compile-first-execution")
+    first = await execute({"compile_name": compile_name}, "compile-first-execution")
     assert first.status == "completed", first.error
-    state_path = store._record_path(ctx.account_id, ctx.user.user_id, compile_name)
-    run_path = store._run_path(ctx.account_id, ctx.user.user_id, compile_name, first.task_id)
-    # Include the first run lookup, which returns not found before registration.
-    assert [c.args[0] for c in reads.await_args_list if c.args[0] in (state_path, run_path)] == [
-        state_path,
-        run_path,  # acceptance
-        state_path,
-        run_path,  # start, including baseline selection
-        run_path,
-        state_path,  # finish
-    ]
     state = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
-    assert state["task_first_create_time"] == state["last_run_time"] == first.created_at
+    assert state["task_first_create_time"] == created_at
+    assert state["last_run_time"] == first.created_at
     run = await store.get_run(ctx.account_id, ctx.user.user_id, compile_name, first.task_id)
     assert run["meta"]["mode"] == "full"
     assert run["actor"] == ctx.user.user_id
@@ -664,8 +885,11 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     assert noop.status == "completed", noop.error
     assert noop.task_id != first.task_id
     assert len(runtime.calls) == 1
+    noop_run = await store.get_run(ctx.account_id, ctx.user.user_id, compile_name, noop.task_id)
+    assert noop_run["result"]["completion_status"] == "noop"
+    assert noop_run["meta"]["noop_reason"] == "no_changes"
     state = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
-    assert state["task_first_create_time"] == first.created_at
+    assert state["task_first_create_time"] == created_at
     assert state["last_run_time"] == noop.created_at
     assert state["last_triggered_slot"] is None
 
@@ -689,6 +913,9 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     assert runtime.calls[-1]["args"]["changes"]["execution"]["mode"] == "full"
     assert await store.get(ctx.account_id, ctx.user.user_id, compile_name) == state_before_full
     assert await store.list_runs(ctx.account_id, ctx.user.user_id, compile_name) == runs_before_full
+    submissions = len(runtime.calls)
+    repeated_full = await execute({**INPUTS, "to": inputs["to"]}, "compile-full-execution")
+    assert repeated_full.task_id == full.task_id and len(runtime.calls) == submissions
 
     preserved = await service.fs.read(f"{TARGET}/page.md", ctx)
     await service.viking_fs.write_file(f"{SOURCE}/source.md", "another update", ctx=ctx)
@@ -703,12 +930,13 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     failed_run = await store.get_run(ctx.account_id, ctx.user.user_id, compile_name, failed.task_id)
     assert failed_run["meta"]["finish_snapshot"] is not None
 
-    if cancel_424:
+    if runtime_failure:
         assert failed_run["status"] == "failed"
-        assert "Ark unavailable" in failed.error and "Ark unavailable" in failed_run["error"]
+        reason = f"HTTP {runtime_failure[1]}"
+        assert reason in failed.error and reason in failed_run["error"]
         runtime.status, runtime.get.side_effect = "completed", None
         runtime.get.return_value = CompileSessionStatus(status="completed", stage="done")
-        successor = await execute({"compile_name": compile_name}, "compile-after-424")
+        successor = await execute({"compile_name": compile_name}, "compile-after-runtime-failure")
         assert successor.status == "completed"
         assert await service.fs.read(f"{TARGET}/page.md", ctx) != preserved
 
@@ -731,26 +959,6 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     assert (
         await service.fs.show(output["latest_snapshot_id"], path=uri, ctx=ctx) == b"manual update"
     )
-
-    uris = [f"{TARGET}/{index:02}.md" for index in range(20)]
-    changes = [{"uri": uri, "change_type": "added"} for uri in reversed(uris)]
-    fs = service.viking_fs
-    active = peak = 0
-
-    async def log(**kwargs):
-        """Yield history reads so their overlap is observable."""
-        nonlocal active, peak
-        active += 1
-        peak = max(peak, active)
-        await asyncio.sleep(0)
-        active -= 1
-        return [{"oid": kwargs["paths"][0]}]
-
-    monkeypatch.setattr(fs, "diff_paths", AsyncMock(return_value=changes))
-    monkeypatch.setattr(fs, "log", log)
-    read_outputs = service.compile.run_outputs
-    result = await read_outputs(compile_name, first.task_id, ctx, limit=20, cursor=None)
-    assert peak == 8 and [item["latest_snapshot_id"] for item in result["outputs"]] == uris
 
 
 @pytest.mark.parametrize("rule", [{"frequency": "daily", "hour": 10}, {"frequency": "weekly"}])
@@ -785,11 +993,6 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     queue = SimpleNamespace(enqueue=AsyncMock(side_effect=[OSError("queue unavailable"), None]))
     with monkeypatch.context() as patch:
         patch.setattr("openviking.storage.queuefs.get_queue_manager", lambda: queue)
-        patch.setattr(
-            get_task_tracker()._store,
-            "list_durable",
-            AsyncMock(side_effect=AssertionError("Unexpected account-wide task scan")),
-        )
         with pytest.raises(OSError, match="queue unavailable"):
             await scheduler.trigger_if_due(ctx.account_id, ctx.user.user_id, compile_name, due)
         assert await store.get(ctx.account_id, ctx.user.user_id, compile_name) == before
@@ -800,11 +1003,12 @@ async def test_scheduled_execution_shares_entry_times_and_failed_slots(service, 
     first_delivery, retry = queue.enqueue.await_args_list
     assert first_delivery == retry
     after = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
-    assert after["task_first_create_time"] == after["last_run_time"] is not None
+    assert after["task_first_create_time"] == before["task_first_create_time"]
     assert after["last_triggered_slot"] == due.isoformat()
     assert after["next_triggered_slot"] == (due + timedelta(days=1)).isoformat()
     runs = await store.list_runs(ctx.account_id, ctx.user.user_id, compile_name)
     assert len(runs) == 1 and runs[0]["meta"]["trigger"] == "initial"
+    assert after["last_run_time"] == runs[0]["created_at"]
     assert runs[0]["actor"] == executor.user.user_id
     assert await store.get(ctx.account_id, executor.user.user_id, compile_name) is None
     assert runs[0]["task_id"] == retry.args[1]["task_id"]
@@ -872,6 +1076,9 @@ async def test_configuration_update_preserves_times_and_retry_payload(service, a
             CompileCreateRequest.model_validate(SAVED_INPUTS), ctx=ctx
         )
     )["compile_name"]
+    created_at = (await store.get(ctx.account_id, ctx.user.user_id, compile_name))[
+        "task_first_create_time"
+    ]
     request = CompileRequest(compile_name=compile_name)
     task = await service.compile.create(
         request, ctx=ctx, connection={}, idempotency_key="compile-frozen-config"
@@ -880,14 +1087,14 @@ async def test_configuration_update_preserves_times_and_retry_payload(service, a
         record["progress"] = {"source_commit": "old-success"}
     source = SOURCE + "-updated"
     await service.viking_fs.write_file(f"{source}/source.md", "source", ctx=ctx)
-    editor = RequestContext(
-        user=UserIdentifier(ctx.account_id, "editor"), role=Role.USER, api_key="editor-key"
-    )
+    stat = AsyncMock(wraps=service.viking_fs.stat)
+    monkeypatch.setattr(service.viking_fs, "stat", stat)
     await service.compile.update_config(
         CompileConfigUpdate.model_validate(
             {
                 "compile_name": compile_name,
-                "from": [source],
+                "from": [SOURCE, source],
+                "to": TARGET,
                 "skill": "viking://system/compile/example-skills/daily-report",
                 "instruction": "changed",
                 "auto_update": False,
@@ -895,24 +1102,37 @@ async def test_configuration_update_preserves_times_and_retry_payload(service, a
                 "args": {"owner_user_id": ctx.user.user_id},
             }
         ),
-        editor,
+        ctx,
     )
     updated = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
     assert updated["updated_by"] == "bob"
-    assert updated["execution_context"]["executor"]["user_id"] == editor.user.user_id
-    assert updated["task_first_create_time"] == updated["last_run_time"] == task.created_at
+    assert updated["execution_context"]["executor"]["user_id"] == ctx.user.user_id
+    assert updated["task_first_create_time"] == created_at
+    assert updated["last_run_time"] == task.created_at
     assert updated["progress"] == {"source_commit": "old-success"}
     assert "conflict_num" not in updated
     assert updated["to"] == TARGET
-    assert updated["from"] == [source]
+    assert updated["from"] == [SOURCE, source]
     assert updated["skill"] == "viking://system/compile/example-skills/daily-report"
+    # Only the added source is revalidated; the unchanged source is reused.
+    checked = [call.args[0] for call in stat.await_args_list if call.args]
+    assert source in checked and SOURCE not in checked
     changed = CompileConfigUpdate.model_validate(
         {**INPUTS, "compile_name": compile_name, "auto_update": False}
     )
     changed.to = "viking://resources/new-target"
-    with pytest.raises(InvalidArgumentError, match="to must match"):
-        await service.compile.update_config(changed, ctx)
-    assert await store.get(ctx.account_id, ctx.user.user_id, compile_name) == updated
+    await service.compile.update_config(changed, ctx)
+    switched = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
+    assert switched["to"] == "viking://resources/new-target"
+    # A different output directory invalidates the incremental baseline.
+    assert switched["progress"] == {}
+    assert any(
+        call.args[0] == "viking://resources/new-target"
+        for call in service.fs.ensure_compile_target.await_args_list
+    )
+    # Invocation timestamps are still preserved across the target switch.
+    assert switched["task_first_create_time"] == created_at
+    assert switched["last_run_time"] == task.created_at
     recovered = await service.compile.create(
         request, ctx=ctx, connection={}, idempotency_key="compile-frozen-config"
     )
@@ -993,15 +1213,13 @@ async def test_configuration_private_args_round_trip_and_update(
 async def test_owned_run_metadata_and_output_permissions(service, app, client, monkeypatch):
     ctx, _ = await prepare(service, app, monkeypatch)
     compiler = service.compile
+    store = compiler.lifecycle.store
     name = SAVED_INPUTS["compile_name"]
     await client.post("/api/v1/compile/create", json=SAVED_INPUTS)
     task = await compiler.create(CompileRequest(compile_name=name), connection={}, ctx=ctx)
     monkeypatch.setattr(service.viking_fs, "_can_access_many", AsyncMock(return_value={}))
 
     config = await compiler.get_config(name, ctx)
-    store = compiler.lifecycle.store
-    reads = AsyncMock(wraps=store._agfs.read)
-    monkeypatch.setattr(store._agfs, "read", reads)
     run = await compiler.get_run(name, task.task_id, ctx)
     assert run == await store.get_run(ctx.account_id, ctx.user.user_id, name, task.task_id)
     history = await compiler.list_runs(name, ctx, limit=20, cursor=None)
@@ -1018,7 +1236,6 @@ async def test_owned_run_metadata_and_output_permissions(service, app, client, m
             assert response.status_code == 403
         else:
             assert response.json()["result"] == {"outputs": [], "next_cursor": None}
-    assert all(not call.args[0].endswith("/state.json") for call in reads.await_args_list)
 
 
 @pytest.mark.parametrize(

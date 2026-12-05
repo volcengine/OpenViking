@@ -31,7 +31,7 @@ Read-only views of upstreams leave out the API key, header values and header nam
 | Method | Path | Returns |
 | --- | --- | --- |
 | GET | `/gateway/admin/access` | The caller's permissions: `managed`, `can_write_objects`, `can_import_vlm`, `can_issue_for_others`, `role`, `account_id`, `user_id`, `warnings` |
-| GET | `/gateway/admin/overview` | A summary of the latest 10,000 log records the caller can see: usage, cache hits, recall, saving problems, OpenViking status and log retention |
+| GET | `/gateway/admin/overview` | A summary of visible log records up to `request_log_limit` (default 10,000): usage, cache hits, recall, saving problems, OpenViking status, log retention and estimated cost. Optional `today_start`: the viewer's local midnight in epoch seconds; see [Cost estimates](#cost-estimates). |
 | GET | `/gateway/admin/logs` | A JSON array of the newest log records the caller can see, newest first; `limit` defaults to 200, range 1–1000. See [Log records](#log-records). |
 | GET | `/gateway/admin/guides` | The client address `base_url`, plus `public_url_configured`; `base_url` is `public_url` followed by `/gateway`, or the request's origin followed by `/gateway` when `public_url` is empty |
 | GET | `/gateway/admin/tools` | The OpenViking tools available to the caller, with names, descriptions and annotations, read with the caller's own OpenViking key (root: with the OpenViking key of a gateway key issued in this account, or the last catalog read, since OpenViking refuses root on `/mcp`) |
@@ -60,7 +60,7 @@ If OpenViking rejects the API key, the response is 401 `openviking_http_401`.
 
 ### Log records {#log-records}
 
-The log holds metadata only, never message content, keys or error messages. Every request to a model route (except `.../models`) writes exactly one record, whichever way it ends: answered, refused by the gateway, failed at the provider, cut off mid-stream, or abandoned by the client. A conversation's saving status change writes one too (`kind` is `capture`). With the default `request_log_sink: store`, a request that failed before its key was confirmed has no account and is not stored; the `stdout` and `file` sinks write it with `account` and `user_id` set to `null`. Fields are left out when they do not apply.
+The log holds metadata only, never message content, keys or error messages. Every request to a model route (except `.../models`) writes exactly one record, whichever way it ends: answered, refused by the gateway, failed at the provider, cut off mid-stream, or abandoned by the client. A request that saves its turn writes the record after the save. With the default `request_log_sink: store`, a request that failed before its key was confirmed has no account and is not stored; the `stdout` and `file` sinks write it with `account` and `user_id` set to `null`. Fields are left out when they do not apply.
 
 | Field | Meaning |
 | --- | --- |
@@ -68,7 +68,7 @@ The log holds metadata only, never message content, keys or error messages. Ever
 | `event`, `schema` | `request` and `2` for a request record |
 | `request_id` | The gateway's ID for the request; error bodies on model routes carry it too |
 | `received_at`, `method`, `endpoint` | When the gateway received the request (epoch seconds), its HTTP method, and `messages`, `count_tokens`, `chat`, `responses`, `responses_item` or `other` |
-| `kind` | `user`, `continuation`, `auxiliary`, `subagent`, `count`, `passthrough` or `capture`; see [Requests](../gateway/10-overview-and-requests.md#requests) |
+| `kind` | `user`, `continuation`, `auxiliary`, `subagent`, `count` or `passthrough`; see [Requests](../gateway/10-overview-and-requests.md#requests) |
 | `model`, `stream` | The model name the client sent, and whether it asked for a stream |
 | `status` | The HTTP status the client received: the provider's when the gateway relayed it, the gateway's own for a gateway error, `499` when the client left before any response |
 | `upstream_attempted`, `upstream_status` | Whether the gateway sent a request to the provider (a compaction summary call included), and the provider's HTTP status when it answered |
@@ -76,6 +76,8 @@ The log holds metadata only, never message content, keys or error messages. Ever
 | `upstream_error_code` | The `code` (else `type`) of the provider's error body, or of an error event inside its stream, when it is a short identifier; never its message |
 | `stream_error`, `client_disconnected` | Why a response body that had started did not end normally (`upstream_timeout`, `upstream_disconnected`, `upstream_event` for an error event the provider sent, `client_disconnected`, a `tool_*` reason or `internal_error`), and `true` when the client went away |
 | `upstream_id`, `credential_id`, `openviking_account` | The upstream that served the request, the gateway key that sent it, and the OpenViking account behind that key |
+| `failover` | Present only when an upstream switch occurred: an ordered array of `{upstream_id, status, reason}` for upstreams left behind. `status` is the HTTP status of that attempt, or `null` without a response; `reason` is `upstream_error`, `upstream_unreachable` or `upstream_disconnected`. A switch during a compaction summary also has `kind: "summary"`; main-request switches omit `kind`. The top-level `upstream_id` names the final upstream. |
+| `upstream_calls` | Separate billing-evidence entries for each model and compaction summary attempt, including failed attempts. A failed attempt records its status and error, without usage. |
 | `session`, `protocol` | The conversation and its protocol; use them to [reset saving](#gateway-keys) |
 | `peer` | The request's [peer](../gateway/03-connect-clients.md#peer), from `X-OpenViking-Actor-Peer` or the key's default |
 | `degradation` | Issue code; see [Issues on degraded requests](../gateway/12-troubleshooting.md#issues-on-degraded-requests) |
@@ -84,33 +86,69 @@ The log holds metadata only, never message content, keys or error messages. Ever
 | `session_source` | How the conversation was found: `header` (`X-OpenViking-Session`), `reply_match` (the history continues one conversation's reply) or `new` |
 | `recall_reason`, `recall_count`, `recall_ms` | Memory search result code, entries added and search time; see [No memory is added](../gateway/12-troubleshooting.md#no-memory-is-added) |
 | `replay_hits` | Earlier messages whose memory was replayed unchanged |
-| `capture_status`, `capture_reason`, `capture_retry_at` | Saving status (`active`, `disabled`, `retrying`, `paused`, or `lost` on a [saving record](#capture-records)), its reason, and the next retry in epoch seconds; see [Saving status](../gateway/10-overview-and-requests.md#saving-status) |
+| `capture_status`, `capture_reason` | Saving status: `active`, `disabled`, or `failed` when this request ended a turn and writing it to OpenViking failed. The reason is the failure's (an OpenViking reason such as `openviking_http_503`, `openviking_unavailable` or `openviking_circuit_open`, or `save_timeout` or `save_failed`), or else the reason stored with the conversation, such as `manual_reset`; see [Saving status](../gateway/10-overview-and-requests.md#saving-status) |
+| `capture_messages`, `openviking_session` | On a request that saved its turn: how many messages it wrote, and the OpenViking session it wrote them to |
 | `tool_skip_reason` | Why the request got no OpenViking tools; see [When tools are not offered](../gateway/04-openviking-tools.md#when-tools-are-not-offered) |
 | `tool_stop_reason` | `token_budget` when the tool token budget refused further calls; see [Limits](../gateway/04-openviking-tools.md#limits) |
-| `compaction_failed` | Why compaction failed (with `still_over_threshold` the summary was kept); see [Long conversations hit the context limit](../gateway/12-troubleshooting.md#long-conversations-hit-the-context-limit) |
+| `compaction_failed` | Why compaction failed (with `still_over_threshold` the summary was kept; `backoff` means it was skipped after a failure less than 60 seconds ago); see [Long conversations hit the context limit](../gateway/12-troubleshooting.md#long-conversations-hit-the-context-limit) |
 | `context_tokens`, `context_window` | Estimated context size, and the window it was compared with |
 | `input_tokens`, `output_tokens`, `cached_tokens`, `cache_write_tokens` | Token usage summed over every provider call of the request, OpenViking tool rounds included. `input_tokens` includes cached and cache-write tokens. |
+| `upstream_calls` | Per-call metadata, including `kind` (`model`, `tool_continuation`, `summary`), `upstream_id`, `model`, `auth_mode`, original provider `usage`, status and error identifiers. Usage retains provider details, including cache counters; it never contains message text or credentials. |
+| `estimated_cost` | Added by `/logs` when an upstream has prices; an object with `totals`, `partial` and `includes_summary`, or `null` when this row cannot be estimated. Not stored in the original log; see [Cost estimates](#cost-estimates). |
 | `duration_ms` | Time from sending the request to the provider until the reply finished |
 | `read_ms`, `auth_ms`, `route_ms`, `prepare_ms` | Time spent reading the body, checking the key (with OpenViking), choosing the upstream, and preparing memory (recall and compaction included) |
 | `added_ms`, `upstream_ttfb_ms`, `first_chunk_ms`, `total_ms` | Time from receipt until the provider request started, from that start until the provider's response headers, from receipt until the first streamed chunk reached the client, and from receipt until the record was written |
 | `compaction_ms` | Time spent on compaction, also when it failed |
-| `bookkeeping_failed` | Steps that failed after the reply was sent: `completed` (saving the turn), `responses` (remembering a Responses ID) or `capture_status` |
+| `bookkeeping_failed` | Steps that failed after the reply was sent: `completed` (recording the reply for later requests) or `responses` (remembering a Responses ID). A failed save is reported in `capture_status` instead |
 
 Fields that start with `first_upstream_` and `hidden_upstream_` split the token usage between the first provider call and the OpenViking tool rounds; the first-call cache hit rate uses the first group.
 
-`/overview` aggregates these records. Besides usage and cache figures, it returns `degradations` (issue code → count), `capture_issues` (conversations retrying or paused), `cache_alerts`, `openviking` (OpenViking's `status`, plus `reason` when degraded) and `log_retention_days`.
+`/overview` aggregates these records. Besides usage and cache figures, it returns `degradations` (issue code → count), `capture_issues` (`{"failed": n}`: conversations whose latest record says a finished turn was not saved), `cache_alerts`, `openviking` (OpenViking's `status`, plus `reason` when degraded) and `log_retention_days`.
 
-### Saving records {#capture-records}
+### Cost estimates {#cost-estimates}
 
-A record with `kind` and `event` set to `capture` describes saving, not a request. It carries `session`, `protocol`, `credential_id`, `capture_status` and `capture_reason` ([Saving status](../gateway/10-overview-and-requests.md#saving-status)). One is written when a conversation's saving status changes, and with `capture_status: lost` and `capture_reason: stage_failed` when a finished turn could not be queued for saving. With `capture_delivery_records: true`, one is also written for every save (`delivered`), every commit (`committed`) and every failed attempt.
+Configure optional upstream [`prices` and `currency`](../gateway/13-configuration.md#upstream-prices) to estimate charges from recorded token usage. `/logs` and `/overview` use current prices on each read and the same account/user visibility as the underlying logs. Currency labels remain separate; no currency conversion is performed. Estimates cover API-key calls with usable evidence, including main calls, tool continuations and summaries. See [calculation and exclusions](../gateway/07-upstreams.md#cost-calculation).
+
+`/logs` omits `estimated_cost` when no upstream has prices. With prices configured, a row with no calculable cost gets `estimated_cost: null`. A calculable row has this shape, including separate totals if calls used different currencies:
+
+```json
+{
+  "estimated_cost": {
+    "totals": [{"currency": "USD", "amount": 0.012}, {"currency": "CNY", "amount": 0.04}],
+    "partial": true,
+    "includes_summary": true
+  }
+}
+```
+
+`partial` means at least one eligible call lacked a price or usage. Failed calls without usage contribute zero and do not cause partial estimates; failed calls with usage are estimated. `includes_summary` is true when a priced summary call contributed, including when the main request later failed. If a call lacks `upstream_id`, its request's ID is used; if neither identifies an available upstream, that call cannot be priced. Records written before per-call usage evidence existed have no `upstream_calls` and get `estimated_cost: null`.
+
+`/overview` adds `cost`, which is `null` if there are no configured prices or no loaded records. Otherwise its shape is:
+
+```json
+{
+  "cost": {
+    "scope": "recent",
+    "since": 1796000400,
+    "request_count": 12,
+    "totals": [{"currency": "USD", "amount": 0.24}],
+    "models": [{"model": "example-model", "currency": "USD", "amount": 0.24}],
+    "usage_reported": 8,
+    "usage_eligible": 10
+  }
+}
+```
 
 | Field | Meaning |
 | --- | --- |
-| `attempts` | Consecutive failed attempts so far, on a failure record |
-| `turns`, `messages` | Turns and messages this save wrote, with `delivered` |
-| `lag_ms` | Time from when the oldest saved turn was queued until this save, with `delivered`. A reply first queued as the conversation's latest reply is queued again when the next request confirms it |
-| `request_id` | The request that queued the first saved turn, with `delivered`, when known. OpenViking receives each turn's request ID as `X-Request-ID` on the writes |
-| `openviking_session` | The OpenViking session written to, with `delivered` and `committed` |
+| `scope`, `since` | With a finite `today_start` query value, `today` only if the oldest loaded record is at or before that time; includes records from that time onward and sets `since` to it. Otherwise `recent`, with `since` equal to the oldest loaded record's epoch seconds. Omitting `today_start` selects `recent`. |
+| `request_count` | Requests in the selected cost range, including ones with no calculable cost. |
+| `totals` | Array of `{currency, amount}` totals; empty if no selected call can be priced. |
+| `models` | Array of `{model, currency, amount}` subtotals. `model` is the name whose configured price matched, including an alias fallback. |
+| `usage_eligible` | Successful (2xx) Messages, Chat Completions and Responses requests whose final main call is recorded as API-key authentication. |
+| `usage_reported` | Eligible requests whose main call reported token counters. Summary-only usage does not count; this measures usage availability, not price coverage. |
+
+The server does not infer the viewer's timezone: Studio supplies local midnight as `today_start`. The cost range does not change the other overview aggregates. Historical records missing `endpoint` are excluded from usage coverage. Missing Chat streaming usage, unpriced models, retention and the configured sample limit can all leave amounts below the actual bill. SQLite applies `request_log_limit` when reading the overview; Redis also uses it as a per-account retention cap.
 
 ### Status line {#status-line}
 
@@ -127,8 +165,7 @@ With `snapshot_interval_seconds` above zero, each gateway process writes one JSO
  "records_unlogged": 0, "records_failed": 0, "records_dropped": 0,
  "store_errors": 1,
  "openviking": {"state": "ok", "reason": "", "open_circuits": 0},
- "capture": {"delivered": 18, "failed": 0, "due": 3, "scheduled": 41,
-             "oldest_due_age_s": 12.5, "workers": 4}}
+ "capture": {"delivered": 18, "failed": 0}}
 ```
 
 | Field | Meaning |
@@ -143,11 +180,8 @@ With `snapshot_interval_seconds` above zero, each gateway process writes one JSO
 | `store_errors` | Requests that failed or lost their memory on a state store error (`store_unavailable`, or the issue `memory_store_failure`) |
 | `openviking.state`, `openviking.reason` | The gateway's last OpenViking status check: `ok`, `degraded` or `starting`, and the reason when degraded |
 | `openviking.open_circuits` | OpenViking accounts whose calls are skipped right now because they stopped answering; see [OpenViking is degraded](../gateway/12-troubleshooting.md#openviking-is-degraded) |
-| `capture.delivered` | Conversations whose pending turns this process wrote to OpenViking in the interval |
-| `capture.failed` | Delivery attempts of this process that failed in the interval. `capture.delivered` and `capture.failed` are per process and can be summed across processes |
-| `capture.due`, `capture.scheduled` | Conversations whose saving is due now, and those with any saving scheduled. Left out, with `oldest_due_age_s`, when the store could not be read. They describe the shared store: read them from any one process (with Redis, summing them counts the backlog once per replica) |
-| `capture.oldest_due_age_s` | How long the oldest due saving with a scheduled time has waited; `0` when none. Describes the shared store, like `capture.due`. Neither grows while deliveries are retried, because a retry is scheduled in the future; watch `capture.failed` against `capture.delivered` for saving that is stuck |
-| `capture.workers` | Saving workers still running in this process; can be summed across processes |
+| `capture.delivered` | Finished turns this process wrote to OpenViking in the interval |
+| `capture.failed` | Finished turns whose write failed in this process in the interval. Both counts are per process and can be summed across processes |
 
 ## Upstreams and context profiles {#upstreams-and-context-profiles}
 
@@ -158,13 +192,16 @@ With `snapshot_interval_seconds` above zero, each gateway process writes one JSO
 | PUT | `/gateway/admin/upstreams/{identifier}` | Create or replace an upstream |
 | DELETE | `/gateway/admin/upstreams/{identifier}` | Delete an upstream no key uses |
 | POST | `/gateway/admin/upstreams/{identifier}/test` | Test the upstream connection or a model |
+| POST | `/gateway/admin/upstreams/{identifier}/models` | Fetch model IDs from a saved upstream |
 | POST | `/gateway/admin/upstreams/import-vlm` | Import OpenViking's model settings |
 | GET | `/gateway/admin/policies` | List context profiles |
 | GET | `/gateway/admin/policies/{identifier}` | Read one context profile |
 | PUT | `/gateway/admin/policies/{identifier}` | Create or replace a context profile |
 | DELETE | `/gateway/admin/policies/{identifier}` | Delete a context profile no key uses |
 
-The caller chooses the IDs. `PUT` takes the complete object, and unknown fields fail validation. The meaning, default and range of every field are in the [Configuration reference](../gateway/13-configuration.md#configuration-reference).
+The caller chooses the IDs. `PUT` takes the complete object, and unknown fields fail validation. When an upstream `PUT` omits `priority`, it preserves the stored value, or uses `0` for a new upstream. Sending `priority` explicitly changes it. This lets other edits preserve the [routing order](../gateway/07-upstreams.md#routing) set in Studio. The meaning, default and range of every field are in the [Configuration reference](../gateway/13-configuration.md#configuration-reference).
+
+Upstreams accept `failover: true` to enable [failover](../gateway/07-upstreams.md#failover) from that upstream; the default is `false`. It is also supported in `default_upstreams`. Each hop checks the setting on the upstream being left. Upgrade every gateway instance before sending this field, including `false`, because older instances reject it.
 
 An upstream's `api_key` and `headers` are write-only:
 
@@ -196,8 +233,9 @@ The two tests read the provider's response differently:
 | Connection | The upstream is an exact endpoint (`append_endpoint_path` is `false`), which has no model list. No request is sent; run a model test instead. | `exact_endpoint_untestable` | `false` |
 | Model | The Coding Plan upstream has not been approved for gateway use. No request is sent. | `coding_plan_blocked` | `false` |
 | Both | No API key to use: none is stored, or the upstream expects each client to send its own. No request is sent. | `upstream_key_missing` | `false` |
-| Connection | 2xx with a JSON object that holds a `data` list | `passed` | `true` |
-| Connection | Any other 2xx: invalid JSON, a body over 16 KiB, no `data` list, or an `error` field | `upstream_key_rejected` | `false` |
+| Connection | 2xx with a JSON object that holds a `data` list, or a 2xx body over 1 MiB, which is too large to check | `passed` | `true` |
+| Connection | 2xx with an `error` field | `upstream_key_rejected` | `false` |
+| Connection | Any other 2xx: invalid JSON or no `data` list | `invalid_response` | `false` |
 | Connection | 404 or 405: the provider has no model list, so the key is not verified | `models_unavailable` | `true` |
 | Connection | 429: the address answered, but the key is not verified | `rate_limited` | `true` |
 | Model | 2xx with a response matching the configured model protocol | `passed` | `true` |
@@ -210,11 +248,32 @@ The two tests read the provider's response differently:
 
 A connection test that returns `passed` confirms reachability and the stored credentials. `models_unavailable` and `rate_limited` confirm only that the address is reachable; Studio shows them as **Connected** with a neutral badge. Run a model test to check the key. Coding Plan approval applies only to model tests, so a connection test of an unapproved Coding Plan upstream is still sent. A passed model test confirms that the selected model completed this request. It does not verify other models or authorize Coding Plan use.
 
+### Fetch upstream models {#fetch-upstream-models}
+
+`POST /gateway/admin/upstreams/{identifier}/models` requires write access and an existing upstream; no request body is needed. It uses the saved URL, credentials and headers to send one `GET /v1/models`, joined to the Base URL using the [usual path rules](../gateway/07-upstreams.md#base-url). For Chat Completions and Responses upstreams this appends `/models`; for Anthropic upstreams it appends `/v1/models`. Anthropic requests also add `limit=1000` and default `anthropic-version` to `2023-06-01` if the saved headers do not set it. Saved Base URL query values take precedence. The timeout is the smaller of the configured upstream timeout and 60 seconds. No pagination requests are made. For example, `https://api.openai.com/v1` becomes `https://api.openai.com/v1/models`, and the Anthropic Base URL `https://api.anthropic.com` becomes `https://api.anthropic.com/v1/models?limit=1000`.
+
+The result contains `{ok, reason, url, kind: "models", models, status?, truncated?}`. `models` is a list of string IDs from `data[].id`, deduplicated in response order; entries without a string ID are ignored. `status` is the provider's HTTP status and is omitted when no response arrived. `url` keeps any `{api_key}` placeholder. Fetching does not change the stored upstream; save the selected IDs with `PUT` to apply them. Studio merges selections with the form's existing model names before saving.
+
+| Provider response or restriction | `reason` | `ok` |
+| --- | --- | --- |
+| 2xx with a JSON object containing a `data` list, including an empty list | `passed` | `true` |
+| Exact endpoint (`append_endpoint_path: false`); no request is sent and `url` is the configured generation URL | `exact_endpoint_untestable` | `false` |
+| No stored API key, or client-supplied authentication; no request is sent | `upstream_key_missing` | `false` |
+| 404 or 405; enter model names manually | `models_unavailable` | `false` |
+| 401 or 403 | `upstream_key_rejected` | `false` |
+| 429 | `rate_limited` | `false` |
+| Other 2xx: invalid JSON, no `data` list, or a body larger than 1 MiB | `invalid_response` | `false` |
+| Network error, timeout, redirect, or any other HTTP status | `upstream_unavailable` | `false` |
+
+Failures return an empty `models` list. A valid response with `has_more: true` returns the first page's IDs with `ok: true` and `truncated: true`. A 2xx body larger than 1,048,576 bytes returns `ok: false`, `reason: "invalid_response"`, `models: []` and `truncated: true`; partial JSON is not imported. A missing upstream returns HTTP 404, and read-only callers receive HTTP 403 before any provider request.
+
+Coding Plan approval does not block fetching model IDs, just as it does not block a connection test. Fetching does not approve plan use or verify that a listed model can generate a response. Model-list availability depends on the provider endpoint, including Ark, ModelArk and Coding Plan endpoints. Unlike the connection test, this route returns `ok: false` for `models_unavailable` and `rate_limited` because it could not retrieve a model list.
+
 ### Import VLM settings {#import-vlm-settings}
 
 `POST /gateway/admin/upstreams/import-vlm` turns OpenViking Server's VLM credentials into upstreams in the selected account. It is available only in embedded deployments; a standalone gateway returns 404 `vlm_import_unavailable`.
 
-Each imported upstream gets the fixed ID `vlm-<credential id>`, so importing again does not create duplicates. A repeat import refreshes the fields that come from the server (`base_url`, `api_key`, `headers`, `protocol`, `vendor`, `coding_plan`, `append_endpoint_path`, `key_header`) and keeps every other field as it was edited in the gateway, including `name`, `enabled`, `priority`, `models`, `aliases`, `context_windows` and `allow_coding_plan`. Upstreams whose path has a `coding` or `plan` segment are marked as Coding Plan and listed under `needs_confirmation` until `allow_coding_plan` is set.
+Each imported upstream gets the fixed ID `vlm-<credential id>`, so importing again does not create duplicates. A repeat import refreshes the fields that come from the server (`base_url`, `api_key`, `headers`, `protocol`, `vendor`, `coding_plan`, `append_endpoint_path`, `key_header`) and keeps every other field as it was edited in the gateway, including `name`, `enabled`, `priority`, `models`, `aliases`, `context_windows`, `allow_coding_plan`, `failover`, `prices` and `currency`. Upstreams whose path has a `coding` or `plan` segment are marked as Coding Plan and listed under `needs_confirmation` until `allow_coding_plan` is set.
 
 ```json
 {
@@ -239,7 +298,7 @@ Each imported upstream gets the fixed ID `vlm-<credential id>`, so importing aga
 | GET | `/gateway/admin/keys/{identifier}` | Read one visible key |
 | POST | `/gateway/admin/keys` | Issue a key; `key` in the response is the only time the full secret is returned |
 | DELETE | `/gateway/admin/keys/{identifier}` | Revoke a key; user data is kept |
-| POST | `/gateway/admin/keys/{identifier}/capture/reset` | Start saving a conversation again |
+| POST | `/gateway/admin/keys/{identifier}/capture/reset` | Save a conversation again, to a new OpenViking session |
 | DELETE | `/gateway/admin/users/{user_id}/data` | Admin or root: revoke all of the user's keys and delete their conversation state and logs |
 | DELETE | `/gateway/admin/account/data` | Root: delete all of the account's gateway objects, keys, conversation state and logs |
 
@@ -287,9 +346,9 @@ Save the `key` from the response right away; the gateway keeps only its hash. `G
 
 When the user's OpenViking API key is regenerated or the user is deleted, the gateway keys bound to it stop working and are deleted; the user's data stays. See [Gateway keys](../gateway/09-gateway-keys.md#gateway-keys).
 
-**Resetting saving.** The body is `{"session":"<session header value or the session from the log>","protocol":"chat"}`, where `protocol` is `chat`, `anthropic` or `responses`. On success the response is `{"status":"ready","message":"…"}`, and on the conversation's next request the gateway writes the full history to a new OpenViking session. If the conversation is not found, the response is 404 `not_found`.
+**Resetting saving.** The body is `{"session":"<session header value or the session from the log>","protocol":"chat"}`, where `protocol` is `chat`, `anthropic` or `responses`. On success the response is `{"status":"ready","message":"…"}`, and when the conversation's next turn ends, the gateway writes the full history to a new OpenViking session. If the conversation is not found, the response is 404 `not_found`.
 
-**Deleting data.** Both delete endpoints remove conversation content the gateway has not yet saved, and logs. Sessions and memories already stored in OpenViking are not affected. Retention and the other ways data is deleted are described in [Security and data](../gateway/11-security-and-data.md).
+**Deleting data.** Both delete endpoints remove the conversation state the gateway keeps, and logs. Sessions and memories already stored in OpenViking are not affected. Retention and the other ways data is deleted are described in [Security and data](../gateway/11-security-and-data.md).
 
 ## Errors {#errors}
 
@@ -364,6 +423,9 @@ An error the gateway produces on a model route (`/gateway/v1/*`, `/gateway/api/v
 | 502 | `tool_upstream_invalid`, `tool_upstream_incomplete`, `tool_upstream_stream_error`, `tool_call_invalid` | upstream | During OpenViking tool rounds, the provider's reply was unusable, incomplete or an error, or the model called a tool it may not use. |
 | 502 | `tool_loop_limit` | gateway | The OpenViking tool rounds reached a limit. |
 | 504 | `tool_loop_timeout` | gateway | The OpenViking tool rounds ran out of time. |
+| 503 | `secret_seal_failed` | openviking | With **Seal secrets** on, OpenViking could not seal the request, or is too old to; see [When sealing cannot be done](../gateway/14-seal-secrets.md#when-sealing-cannot-be-done). |
+| 400 | `secret_seal_invalid_request` | gateway | With **Seal secrets** on, the request itself cannot be sealed; the detail says why. See [When sealing cannot be done](../gateway/14-seal-secrets.md#when-sealing-cannot-be-done). |
+| 502 | `secret_unseal_failed` | openviking | With **Seal secrets** on, the tool calls in the reply could not be unsealed; a reply that is already streaming ends with it as its error event. See [When sealing cannot be done](../gateway/14-seal-secrets.md#when-sealing-cannot-be-done). |
 
 A WebSocket request to a Responses route still gets an empty 426; its record says `websocket_unsupported`. A `gateway_http_<status>` reason on a model route would mean an error the gateway does not classify yet.
 

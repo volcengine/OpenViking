@@ -10,22 +10,31 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createOvClient } from '../../client/client.js';
 import { useOvClient, useOvSignal } from '../../client/provider.js';
 import { consoleCommands } from './command-catalog.js';
-import { ConsoleCommandError } from './command-messages.js';
+import {
+  ConsoleCommandError,
+  formatConsoleMessage,
+} from './command-messages.js';
 import { createConsoleController } from './controller.js';
+import { useConversationDraft } from './use-conversation-draft.js';
 import type { ConsoleMode, ConsoleOptions, ConsoleResult } from './types.js';
 
 /** Internal command execution and draft orchestration. */
-export function useConsole({
-  mode: controlledMode,
-  modes = ['conversation', 'command'],
-  defaultMode = 'conversation',
-  locale: localeProp,
-  scopeKey,
-  onModeChange,
-  requestOptions = {},
-  taskService,
-  commandOptions,
-}: ConsoleOptions = {}): ConsoleResult {
+export function useConsole(
+  {
+    mode: controlledMode,
+    modes = ['conversation', 'command'],
+    defaultMode = 'conversation',
+    locale: localeProp,
+    scopeKey,
+    commandHistoryKey,
+    onModeChange,
+    requestOptions = {},
+    taskService,
+    commandOptions,
+  }: ConsoleOptions = {},
+  conversationIdentity?: object,
+  conversationScopeKey?: string,
+): ConsoleResult {
   const event = useTrack();
   const locale = useLocale(localeProp);
   const tracking = useTaskTracking({
@@ -62,6 +71,7 @@ export function useConsole({
       },
       tracking.track,
       analytics,
+      commandHistoryKey,
     );
   }, [
     client,
@@ -72,6 +82,7 @@ export function useConsole({
     resourceId,
     signal,
     scopeKey,
+    commandHistoryKey,
     tracking.track,
     analytics,
   ]);
@@ -79,6 +90,7 @@ export function useConsole({
   // Effect necessity: commands keep network requests alive after user events.
   // Their lifetime follows this client/identity instance, which events cannot
   // observe on unmount or disable; cleanup aborts requests and invalidates late results.
+  // Starting also restores this controller's browser-local history after client mount.
   useEffect(
     () => (commandEnabled ? controller.start() : undefined),
     [controller, commandEnabled],
@@ -87,30 +99,38 @@ export function useConsole({
     controller.subscribe,
     controller.getSnapshot,
   );
+  const conversationDraft = useConversationDraft(
+    controller,
+    conversationIdentity,
+    conversationScopeKey,
+  );
   const [internalMode, setInternalMode] = useState<ConsoleMode>(defaultMode);
   const requestedMode = controlledMode ?? internalMode;
   const mode = modes.includes(requestedMode) ? requestedMode : modes[0];
-  const records = useMemo(
-    () =>
-      localizeConsoleRecords(
-        projectConsoleTasks(state.records, tracking.tasks),
-        locale,
-        commandOptions,
-      ),
-    [state.records, tracking.tasks, locale, commandOptions],
+  const records = localizeConsoleRecords(
+    projectConsoleTasks(state.records, tracking.tasks),
+    locale,
+    commandOptions,
   );
-  // Format library errors at read time; server errors keep their original identity.
+  // Only replace a generated error when its translated text changes.
+  const commandError = state.error;
+  const localizedMessage =
+    commandError instanceof ConsoleCommandError
+      ? formatConsoleMessage(commandError, locale)
+      : undefined;
   const error = useMemo(
     () =>
-      state.error instanceof ConsoleCommandError
+      commandError instanceof ConsoleCommandError &&
+      localizedMessage !== commandError.message
         ? new ConsoleCommandError(
-            state.error.code,
-            state.error.value,
-            state.error.usage,
+            commandError.code,
+            commandError.value,
+            commandError.usage,
             locale,
+            localizedMessage,
           )
-        : state.error,
-    [state.error, locale],
+        : commandError,
+    [commandError, locale, localizedMessage],
   );
   tagData(
     bindingOf(client),
@@ -119,6 +139,7 @@ export function useConsole({
   );
   return {
     ...state,
+    ...conversationDraft,
     records,
     error,
     mode,
@@ -134,11 +155,10 @@ export function useConsole({
       onModeChange?.(next);
     },
     setCommand: controller.setCommand,
-    setConversationDraft: controller.setConversationDraft,
     execute: (command?: string) =>
       controller.execute(command, locale, commandOptions),
     retry: () => controller.retry(locale, commandOptions),
     cancel: controller.cancel,
-    clear: controller.clear,
+    clear: () => controller.clear(commandOptions?.preserveHistoryOnNewSession),
   };
 }

@@ -1,6 +1,5 @@
-import PencilIcon from '../../../../icons/svg/file-preview/edit.svg?react';
-import DeleteIcon from '../../../../icons/svg/file-preview/delete.svg?react';
 import { DropdownItem } from '../../shared/primitives/dropdown/index.js';
+import { SessionHistoryMenu } from './session-history-menu.js';
 import { SelectOption } from '../../shared/primitives/select/index.js';
 import type { Locale } from '../../shared/locale.js';
 import type { VikingBotSession, VikingBotSessions } from './capabilities.js';
@@ -16,6 +15,7 @@ export function renderSessionHistoryRows({
   labels,
   locale,
   managed,
+  onCopy,
   onSelect,
   onAction,
 }: {
@@ -23,6 +23,7 @@ export function renderSessionHistoryRows({
   labels: Required<VikingBotLabels>;
   locale: Locale;
   managed: boolean;
+  onCopy?: (text: string) => void | Promise<void>;
   onSelect: (id: string) => void;
   onAction: (action: SessionHistoryAction) => void;
 }) {
@@ -71,26 +72,14 @@ export function renderSessionHistoryRows({
                 >
                   {content}
                 </DropdownItem>
-                {sessions.onRename && session.canRename !== false ? (
-                  <DropdownItem
-                    className="ov-viking-bot__history-action"
-                    aria-label={`${labels.renameSession} “${session.title}”`}
-                    title={labels.renameSession}
-                    onClick={() => onAction({ kind: 'rename', session })}
-                  >
-                    <PencilIcon width={14} height={14} aria-hidden="true" />
-                  </DropdownItem>
-                ) : null}
-                {sessions.onRemove ? (
-                  <DropdownItem
-                    className="ov-viking-bot__history-action"
-                    aria-label={`${labels.removeSession} “${session.title}”`}
-                    title={labels.removeSession}
-                    onClick={() => onAction({ kind: 'remove', session })}
-                  >
-                    <DeleteIcon width={14} height={14} aria-hidden="true" />
-                  </DropdownItem>
-                ) : null}
+                <SessionHistoryMenu
+                  session={session}
+                  sessions={sessions}
+                  labels={labels}
+                  locale={locale}
+                  onCopy={onCopy}
+                  onAction={onAction}
+                />
               </>
             ) : (
               <SelectOption

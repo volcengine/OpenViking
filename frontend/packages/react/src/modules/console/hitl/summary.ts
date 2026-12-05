@@ -4,6 +4,7 @@ import type { Locale } from '../../../shared/locale.js';
 import type { ConsoleHitlOptions, HitlGroup } from './types.js';
 import { groupsIn, object, parse, text, weekdays } from './protocol.js';
 import { hitlLabels } from './locales.js';
+import { formatCompileUriLabel } from './uris.js';
 
 const builtinTypes = new Set([
   'compile_output_type',
@@ -30,7 +31,7 @@ function readable(value: unknown): string {
 function answerRows(
   raw: string,
   groups: Map<string, HitlGroup>,
-  locale: Locale,
+  _locale: Locale,
   options?: ConsoleHitlOptions,
 ) {
   const body = object(parse(raw));
@@ -43,8 +44,8 @@ function answerRows(
   )
     return;
   const group = groups.get(body.tool_call_id);
-  const labels = hitlLabels(locale);
-  const interaction = resolveInteractionLabels(locale);
+  const labels = hitlLabels();
+  const interaction = resolveInteractionLabels();
   const rows: { label: string; value: string }[] = [];
   for (const [index, value] of body.answers.entries()) {
     const answer = object(value);
@@ -68,6 +69,12 @@ function answerRows(
         (item) => item.value === answer.value,
       );
       if (typeof option?.label === 'string') result = option.label;
+    } else if (
+      answer.card_type === 'compile_target' &&
+      typeof answer.value === 'string' &&
+      !card?.options?.createRequest
+    ) {
+      result = formatCompileUriLabel(answer.value);
     } else if (answer.card_type === 'compile_schedule') {
       const schedule = object(answer.value);
       if (
@@ -111,7 +118,8 @@ export function summarizeMessages(
   const groups = new Map(
     groupsIn(messages, options).map((group) => [group.id, group]),
   );
-  return messages.map((message) => {
+  let hasAnswerSummary = false;
+  const presented = messages.map((message) => {
     const part = message.parts[0];
     if (
       message.role !== 'user' ||
@@ -120,6 +128,9 @@ export function summarizeMessages(
     )
       return message;
     const answerSummary = answerRows(part.text, groups, locale, options);
-    return answerSummary ? { ...message, answerSummary } : message;
+    if (!answerSummary) return message;
+    hasAnswerSummary = true;
+    return { ...message, answerSummary };
   });
+  return hasAnswerSummary ? presented : messages;
 }

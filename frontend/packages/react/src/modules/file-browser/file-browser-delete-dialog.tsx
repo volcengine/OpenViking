@@ -1,14 +1,17 @@
+import { Button } from '@arco-design/web-react';
 import { useExposure } from '../../shared/analytics/use-exposure.js';
 import {
   ErrorNotification,
   errorMessage,
 } from '../../shared/feedback/error-notification.js';
 import type { RefObject } from 'react';
-import { Button } from '../../shared/primitives/button/button.js';
-import { Modal } from '../../shared/primitives/modal/modal.js';
+
+import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
+
 import WarningIcon from '../../../../icons/svg/file-preview/warning.svg?react';
 import type { Locale } from '../../shared/locale.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
+import { displayNameFromUri } from '../../shared/directory-tree/rows.js';
 
 export function FileBrowserDeleteDialog({
   open,
@@ -38,7 +41,7 @@ export function FileBrowserDeleteDialog({
     open,
   );
   return (
-    <Modal
+    <ScopedModal
       open={open}
       title={text.deleteTitle}
       triggerRef={triggerRef}
@@ -53,7 +56,7 @@ export function FileBrowserDeleteDialog({
         {text.deleteTitle}
       </h2>
       <p className="ov-file-browser-delete__message">
-        {text.deleteMessage(uri.split('/').pop() ?? uri)}
+        {text.deleteMessage(displayNameFromUri(uri))}
       </p>
       {error !== undefined ? (
         <ErrorNotification
@@ -74,11 +77,12 @@ export function FileBrowserDeleteDialog({
           type="primary"
           className="ov-file-browser-delete__confirm"
           loading={busy}
+          disabled={busy}
           onClick={onConfirm}
         >
           {text.deleteConfirm}
         </Button>
       </div>
-    </Modal>
+    </ScopedModal>
   );
 }

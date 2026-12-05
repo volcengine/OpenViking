@@ -33,6 +33,7 @@ const enums = {
   captureStatus: {
     active: 'On',
     disabled: 'Off',
+    failed: 'Failed',
     retrying: 'Retrying',
     paused: 'Paused',
     lost: 'Lost',
@@ -48,9 +49,10 @@ const enums = {
     delivery_recovered: 'Saving works again',
     delivery_failed: 'Saving to OpenViking failed',
     invalid_archive_id: 'OpenViking returned an unexpected archive',
-    gateway_key_missing:
-      "The key's record is missing; saving retries until the user's next request",
+    gateway_key_missing: "The key's record was missing",
     stage_failed: "A finished turn couldn't be queued for saving",
+    save_timeout: 'Saving to OpenViking timed out',
+    save_failed: 'Saving to OpenViking failed',
     delivered: 'Saved to OpenViking',
     committed: 'Committed in OpenViking',
   },
@@ -166,6 +168,13 @@ const enums = {
       explanation:
         "The streamed reply couldn't be read, so it wasn't saved to OpenViking. The client wasn't affected.",
       action: 'No action needed unless it happens often.',
+    },
+    compaction_failed: {
+      label: 'Compaction failed',
+      explanation:
+        'Compaction did not shrink the context enough. Usually the summary failed, or was skipped after a recent failure, so the full history was sent.',
+      action:
+        'See the reason in the request details. The gateway tries again 60 seconds after a failure.',
     },
     revocation_check_unavailable: {
       label: 'Key not verified',

@@ -1,13 +1,13 @@
-import { Button } from '../../shared/primitives/button/button.js';
+import { getBuiltInLabels } from './built-in-labels.js';
+import { Button } from '@arco-design/web-react';
+
 import type { DirectoryTourProps, DirectoryTourStep } from './types.js';
-import { resolveLocale } from '../../shared/locale.js';
-import enUS from './locales/en-US.js';
-import zhCN from './locales/zh-CN.js';
+import { mergeLabels } from '../../shared/locale.js';
 import { tourIllustrations } from './illustrations.js';
 
 type Props = Pick<
   DirectoryTourProps,
-  'locale' | 'labels' | 'onClose' | 'renderContent'
+  'labels' | 'onClose' | 'showCloseButton' | 'renderContent'
 > & {
   step: DirectoryTourStep;
   index: number;
@@ -22,16 +22,16 @@ export function TourCard({
   step,
   index,
   total,
-  locale,
   labels,
   onClose,
+  showCloseButton,
   renderContent,
   titleId,
   bodyId,
   advance,
   unavailable,
 }: Props) {
-  const text = resolveLocale({ 'en-US': enUS, 'zh-CN': zhCN }, locale, labels);
+  const text = mergeLabels(getBuiltInLabels(), labels);
   const illustration =
     step.illustration === undefined
       ? tourIllustrations.get(step.target)
@@ -44,7 +44,7 @@ export function TourCard({
           : 'ov-directory-tour__card'
       }
     >
-      {!renderContent && onClose && (
+      {!renderContent && showCloseButton && onClose && (
         <Button
           size="mini"
           type="text"
