@@ -464,6 +464,40 @@ describe('WorkerExecutor', () => {
     assert.ok(!two.argv.includes('--session-id'), 'the session keeps the id its first turn was given');
   });
 
+  it('keeps a Global Qoder worker on the Global CLI and config home', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.qoderSite = 'global';
+    config.qoderConfigDir = path.join(dir, 'global-config');
+    const saved = { PATH: process.env.PATH, QODERCLI_PATH: process.env.QODERCLI_PATH };
+    process.env.PATH = dir; // No CLI installed: exercise the launch fallback.
+    delete process.env.QODERCLI_PATH;
+    t.after(() => {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    });
+    let launched;
+    const spawn = (command, args, options) => {
+      launched = { command, args, env: options.env };
+      const child = new EventEmitter();
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      setImmediate(() => {
+        child.stdout.end(JSON.stringify({ type: 'result', result: 'ok', is_error: false }) + '\n');
+        child.stderr.end();
+        child.emit('close', 0, null);
+      });
+      return child;
+    };
+    const result = await new WorkerExecutor({ config, spawn }).start({
+      task: task({ runtime: 'qoder' }), prompt: 'p', authority: 'tok',
+    }).done;
+    assert.equal(result.error, null);
+    assert.equal(launched.command, 'qodercli');
+    assert.equal(launched.env.QODER_CONFIG_DIR, config.qoderConfigDir);
+  });
+
   it('runs agy in print mode from a config home of its own, resuming the conversation it named on the first turn', async (t) => {
     const { dir, config, task } = setup(t);
     const gemini = agyHome(t, dir);

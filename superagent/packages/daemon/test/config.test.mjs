@@ -415,6 +415,25 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('QODER_SDK_PATH', undefined);
   });
 
+  it('keeps CN and Global CLI defaults and config homes separate', () => {
+    setEnv('QODER_BIN', undefined);
+    setEnv('QODERCLI_PATH', undefined);
+    setEnv('QODERCN_CONFIG_DIR', '/config/cn');
+    setEnv('QODER_CONFIG_DIR', '/config/global');
+    for (const [site, bin, home] of [['cn', 'qoderclicn', '/config/cn'], ['global', 'qodercli', '/config/global']]) {
+      setEnv('OV_SUPERAGENT_QODER_SITE', site);
+      const config = getConfig();
+      assert.equal(config.qoderBin, bin);
+      assert.equal(config.qoderConfigDir, home);
+    }
+    setEnv('QODERCLI_PATH', '/custom/nightly');
+    assert.equal(getConfig().qoderBin, '/custom/nightly');
+    setEnv('QODER_BIN', '/custom/pinned');
+    assert.equal(getConfig().qoderBin, '/custom/pinned');
+    setEnv('QODER_CONFIG_DIR', undefined);
+    assert.equal(getConfig().qoderConfigDir, '', 'Global does not borrow the CN config directory');
+  });
+
   it('accepts TraeX CLI path and reasoning effort', () => {
     setEnv('TRAEX_BIN', '/opt/local/bin/traecli');
     setEnv('TRAECLI_BIN', '/ignored/traecli');

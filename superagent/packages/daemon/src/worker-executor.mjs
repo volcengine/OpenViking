@@ -14,7 +14,7 @@ import { sanitizeCodexEnv } from './codex.mjs';
 import { sanitizeTraexEnv } from './traex.mjs';
 import { sanitizeOpencodeEnv } from './opencode.mjs';
 import { sanitizeQoderEnv } from './qoder.mjs';
-import { qoderCliBin, qoderConfigHome, qoderLaunchEnv } from './qoder-runtime.mjs';
+import { qoderCliBin, qoderConfigHome, qoderDefaultCli, qoderLaunchEnv } from './qoder-runtime.mjs';
 import { AGENT_TERMINATED } from './agy.mjs';
 import { PI_MCP_EXTENSION, PI_SHELL_MAX_S, piCommand, piShellTimeoutEnv, piToolArgs } from './pi-runtime.mjs';
 import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs, prepareAgyGeminiDir, traexConfigFile } from './ov-isolation.mjs';
@@ -361,7 +361,7 @@ const RUNTIMES = {
         ...sanitizeQoderEnv(process.env, config.profile, agentToolEnv(config, authority), config),
         ...qoderLaunchEnv(config, process.env),
       };
-      return { command: qoderCliBin(config, process.env) || config.qoderBin || 'qoderclicn', args, env };
+      return { command: qoderCliBin(config, process.env) || config.qoderBin || process.env.QODERCLI_PATH || qoderDefaultCli(config), args, env };
     },
     reader() {
       const state = { text: '', usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 }, error: null, nativeSession: null };

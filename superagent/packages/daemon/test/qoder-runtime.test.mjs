@@ -77,6 +77,21 @@ describe('qoder runtime helpers', () => {
     }), '');
   });
 
+  it('selects only the site CLI and preserves explicit overrides', () => {
+    const findExecutable = (name) => `/bin/${name}`;
+    assert.equal(qoderCliBin({ qoderSite: 'global' }, {}, { findExecutable }), '/bin/qodercli');
+    assert.equal(qoderCliBin({ qoderSite: 'cn' }, {}, { findExecutable }), '/bin/qoderclicn');
+    assert.equal(qoderCliBin({ qoderSite: 'global' }, {}, {
+      findExecutable: (name) => name === 'qoderclicn' ? '/bin/qoderclicn' : null,
+    }), '', 'a CN-only install is not a Global runtime');
+    assert.equal(qoderCliBin({}, {}, {
+      findExecutable: (name) => name === 'qodercli' ? '/bin/qodercli' : null,
+    }), '', 'a Global-only install is not a CN runtime');
+    assert.equal(qoderCliBin({ qoderSite: 'global' }, { QODERCLI_PATH: 'nightly' }, { findExecutable }), '/bin/nightly');
+    assert.equal(qoderCliBin({ qoderBin: 'pinned' }, { QODERCLI_PATH: 'nightly' }, { findExecutable }), '/bin/pinned');
+    assert.equal(qoderCliBin({ qoderBin: '/missing' }, {}, { exists: () => false, findExecutable }), '');
+  });
+
   it('prefers a personal access token and otherwise reuses the CLI login', () => {
     const sdk = {
       accessToken: (token) => ({ type: 'accessToken', token }),

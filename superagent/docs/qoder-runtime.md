@@ -40,8 +40,9 @@ compatibility.
 
 - `startDaemon({ launchMode: 'process', pathToQoderCLIExecutable, auth, env })`
   starts one CLI daemon for the instance. `QODER_BIN` (or `QODERCLI_PATH`) names
-  the executable; a bare name is resolved on `PATH`, and `qoderclicn` then
-  `qodercli` are tried when it is unset. The daemon hands the SDK a sanitized
+  the executable; a bare name is resolved on `PATH`. When unset, CN selects `qoderclicn`
+  and Global selects `qodercli`; neither silently falls back to the other site.
+  The daemon hands the SDK a sanitized
   child environment with the bundled lark-cli, Slack CLI and ripgrep directories
   on `PATH`, and the instance's OpenViking variables applied.
 - Each session is one long-lived `query()` with an async input channel. The
@@ -71,7 +72,7 @@ With the workers scheduler, a task on `qoder` runs one
 `qoderclicn --print --output-format stream-json` turn per task turn,
 resuming the task's own session with `--resume`. A worker needs only the CLI,
 not the SDK; the daemon resolves it the same way (`QODER_BIN`,
-`QODERCLI_PATH`, then `qoderclicn`/`qodercli` on `PATH`).
+`QODERCLI_PATH`, then the selected site's `qoderclicn` or `qodercli` on `PATH`).
 
 - The launch repeats the SDK session's isolation on the CLI:
   `--setting-sources ""` loads no user or project settings, so neither the
@@ -95,10 +96,10 @@ not the SDK; the daemon resolves it the same way (`QODER_BIN`,
 
 | Variable | Meaning |
 |---|---|
-| `QODER_BIN` | CLI executable; default `qoderclicn` |
+| `QODER_BIN` | CLI executable; default `qoderclicn` for CN, `qodercli` for Global |
 | `QODERCLI_PATH` | Alternative to `QODER_BIN`; `QODER_BIN` wins |
 | `QODER_SDK_PATH` | SDK package directory or `node_modules` root; unset uses the default import |
-| `QODERCN_CONFIG_DIR` / `QODER_CONFIG_DIR` | CLI config home whose login is reused |
+| `QODERCN_CONFIG_DIR` / `QODER_CONFIG_DIR` | CLI config home whose login is reused; only the selected site's variable is read |
 | `QODERCN_PERSONAL_ACCESS_TOKEN` / `QODER_PERSONAL_ACCESS_TOKEN` | Personal access token (secret) |
 | `OV_SUPERAGENT_QODER_SITE` | `cn` (default) or `global` |
 | `OV_SUPERAGENT_QODER_MODEL` | Initial model id; `/model` changes it at runtime |
