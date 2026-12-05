@@ -2,6 +2,7 @@ import {
   CREDENTIAL_SLOTS,
   CredentialStorage,
 } from '#/features/connection/lib/credential-storage'
+import { mergeConnectionProfiles } from '#/features/connection/lib/profiles'
 import { describe, expect, it, vi } from 'vitest'
 
 const [connectionSlot, profilesSlot] = CREDENTIAL_SLOTS
@@ -123,18 +124,54 @@ describe('automatic credential encryption', () => {
     await reloaded.initialize()
     expect(reloaded.read(profilesSlot)).toBe('user-secret')
   })
-  it('does not let a stale tab overwrite credentials saved by another tab', async () => {
+  it('merges multi-window saves without overwriting another window edit, and keeps plain writes unmerged', async () => {
     const f = await fixture()
-    const first = f.open()
-    const second = f.open()
-    await first.initialize()
-    await second.initialize()
-    first.write(profilesSlot, 'new-user-key')
-    await first.flush()
-    second.write(profilesSlot, 'stale-user-key')
-    await expect(second.flush()).rejects.toThrow('another tab')
+    const connection = {
+      serviceSelection: 'opensource',
+      baseUrl: 'http://studio.test',
+      accountId: 'default',
+      userId: 'alice',
+      apiKey: 'old-key',
+      adminApiKey: '',
+    }
+    const first = { id: 'first', name: 'default/alice', connection }
+    const second = {
+      id: 'second',
+      name: 'team/bob',
+      connection: { ...connection, userId: 'bob', apiKey: 'bob-key' },
+    }
+    const record = (activeId: string, profiles: unknown[]) =>
+      JSON.stringify({ activeId, profiles })
+    const merge =
+      (changed: string[]) => (stored: string | null, incoming: string) =>
+        mergeConnectionProfiles(stored, incoming, changed)
+    f.disk.setItem(profilesSlot, record('first', [first, second]))
+    const windowA = f.open()
+    const windowB = f.open()
+    await windowA.initialize()
+    await windowB.initialize()
+    windowA.write(
+      profilesSlot,
+      record('first', [
+        { ...first, connection: { ...connection, apiKey: 'rotated-key' } },
+        second,
+      ]),
+      merge(['first']),
+    )
+    await windowA.flush()
+    // Window B still holds the old first profile; it only switched to second.
+    windowB.write(profilesSlot, record('second', [first, second]), merge([]))
+    await windowB.flush()
+    const merged = f.open()
+    await merged.initialize()
+    const stored = JSON.parse(merged.read(profilesSlot)!)
+    expect(stored.profiles[0].connection.apiKey).toBe('rotated-key')
+    expect(stored.activeId).toBe('second')
+    // A plain write without a merger must not reuse the previous write's merger.
+    windowB.write(profilesSlot, 'second-window-key')
+    await windowB.flush()
     const reloaded = f.open()
     await reloaded.initialize()
-    expect(reloaded.read(profilesSlot)).toBe('new-user-key')
+    expect(reloaded.read(profilesSlot)).toBe('second-window-key')
   })
 })

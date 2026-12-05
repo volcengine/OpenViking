@@ -50,7 +50,7 @@ export function ExperienceSourceMessages({
   locale: Locale;
   unknown: string;
 }) {
-  const labels = trajectoryDetailLabels(locale);
+  const labels = trajectoryDetailLabels();
   return (
     <ol className="ov-experience-trajectory-detail__messages">
       {items.map(({ role, content, createdAt, tools }, index) => {

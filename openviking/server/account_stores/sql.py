@@ -8,15 +8,17 @@ import base64
 import binascii
 import hashlib
 import hmac
+import json
 import secrets
 from contextlib import asynccontextmanager
 from datetime import timezone
+from functools import lru_cache
 from typing import AsyncGenerator
 from uuid import uuid4
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from sqlalchemy import and_, case, delete, func, select, update
+from sqlalchemy import and_, bindparam, case, delete, func, select, update
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import (
@@ -27,14 +29,19 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from openviking.core.identifiers import MAX_IDENTIFIER_LENGTH
+from openviking.observability.reporting.facts import report_registry_change
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.models import (
     AccountSummary,
     AuthSnapshot,
     DeletionRecord,
     GroupSummary,
+    TrustedAuthSnapshot,
     UsersPage,
     UserSummary,
+    frozen_file_uri,
+    update_frozen_files,
+    validate_frozen_files,
 )
 from openviking.server.account_stores.sql_schema import (
     Account,
@@ -82,10 +89,12 @@ def _validate_length(value: str, name: str) -> None:
         )
 
 
-def _validate(value: str, validator, name: str) -> None:
+def _validate(value: str, validator, name: str, max_length: int = 64) -> None:
+    """Validate named value with validator and max_length; return None or raise."""
     if error := validator(value):
         raise InvalidArgumentError(error)
-    _validate_length(value, name)
+    if len(value) > max_length:
+        raise InvalidArgumentError(f"{name} must not exceed {max_length} characters.")
 
 
 def _validate_role(role: str) -> Role:
@@ -151,6 +160,64 @@ def _utc_isoformat(value) -> str:
     return value.astimezone(timezone.utc).isoformat()
 
 
+@lru_cache(maxsize=4)
+def _auth_snapshot_statement(has_account_hint: bool, has_user_hint: bool):
+    """Reuse query structure; credentials and authorization are always read live."""
+    predicates = [
+        Credential.service_name == bindparam("auth_service_name"),
+        Credential.lookup_digest == bindparam("auth_lookup_digest"),
+        Credential.revoked.is_(False),
+        Account.deletion_task_id.is_(None),
+        User.deletion_task_id.is_(None),
+    ]
+    if has_account_hint:
+        predicates.append(Account.account_id == bindparam("auth_account_id"))
+    if has_user_hint:
+        predicates.append(User.user_id == bindparam("auth_user_id"))
+    return (
+        select(
+            Credential.credential_id,
+            Credential.material,
+            Account.account_id,
+            User.user_id,
+            User.role,
+            Group.group_id,
+        )
+        .select_from(Credential)
+        .join(
+            User,
+            and_(
+                User.service_name == Credential.service_name,
+                User.user_pk == Credential.user_pk,
+            ),
+        )
+        .join(
+            Account,
+            and_(
+                Account.service_name == User.service_name,
+                Account.account_pk == User.account_pk,
+            ),
+        )
+        .outerjoin(
+            GroupMember,
+            and_(
+                GroupMember.service_name == User.service_name,
+                GroupMember.account_pk == User.account_pk,
+                GroupMember.user_pk == User.user_pk,
+            ),
+        )
+        .outerjoin(
+            Group,
+            and_(
+                Group.service_name == GroupMember.service_name,
+                Group.account_pk == GroupMember.account_pk,
+                Group.group_pk == GroupMember.group_pk,
+            ),
+        )
+        .where(*predicates)
+    )
+
+
 @sql_runtime_store
 class SQLAccountStore(AccountStore):
     """A manually provisioned relational account store scoped by service name."""
@@ -164,8 +231,10 @@ class SQLAccountStore(AccountStore):
         service_name: str,
         params: dict[str, object] | None = None,
         runtime: SQLRuntime | None = None,
+        bootstrap_default_account: bool = True,
     ) -> None:
         values = dict(params or {})
+        self._bootstrap_default_account = bootstrap_default_account
         try:
             self._service_name = normalize_service_name(service_name)
         except ValueError as exc:
@@ -301,8 +370,9 @@ class SQLAccountStore(AccountStore):
             async with sessions() as session:
                 for model in (Account, User, Group, GroupMember, Credential):
                     await session.execute(select(*model.__table__.columns).limit(1))
-                await session.execute(self._default_account_insert())
-                await session.commit()
+                if self._bootstrap_default_account:
+                    await session.execute(self._default_account_insert())
+                    await session.commit()
         except ImportError:
             await wait_sql_cleanup(cleanup_failed_load())
             raise RuntimeError(
@@ -333,6 +403,7 @@ class SQLAccountStore(AccountStore):
         self._sessions = sessions
 
     async def close(self) -> None:
+
         async def cleanup() -> None:
             if self._engine is not None:
                 await self._engine.dispose()
@@ -436,6 +507,77 @@ class SQLAccountStore(AccountStore):
                 )
             ).one_or_none()
         return self._account_summary(*row) if row else None
+
+    async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
+        async with self._session_factory() as session:
+            value = await session.scalar(
+                select(User.frozen_files)
+                .join(
+                    Account,
+                    and_(
+                        User.service_name == Account.service_name,
+                        User.account_pk == Account.account_pk,
+                    ),
+                )
+                .where(
+                    Account.service_name == self._service_name,
+                    Account.account_id == account_id,
+                    User.user_id == user_id,
+                )
+            )
+        paths = validate_frozen_files(json.loads(value) if value is not None else [], user_id)
+        return paths
+
+    async def list_frozen_files(self, account_id: str) -> dict[str, tuple[str, ...]]:
+        async with self._session_factory() as session:
+            rows = (
+                await session.execute(
+                    select(User.user_id, User.frozen_files)
+                    .join(
+                        Account,
+                        and_(
+                            User.service_name == Account.service_name,
+                            User.account_pk == Account.account_pk,
+                        ),
+                    )
+                    .where(
+                        Account.service_name == self._service_name,
+                        Account.account_id == account_id,
+                    )
+                )
+            ).all()
+        return {
+            user_id: validate_frozen_files(json.loads(value) if value is not None else [], user_id)
+            for user_id, value in rows
+        }
+
+    async def set_frozen_file(
+        self, account_id: str, user_id: str, path: str, frozen: bool
+    ) -> tuple[str, ...]:
+        uri = frozen_file_uri(user_id, path)
+        async with self._transaction() as session:
+            account = await session.scalar(
+                select(Account)
+                .where(Account.service_name == self._service_name, Account.account_id == account_id)
+                .with_for_update(read=True)
+            )
+            if account is None:
+                raise NotFoundError(account_id, "account")
+            self._require_active(account)
+            user = await self._lock_user(session, account, user_id)
+            if frozen:
+                self._require_active(user)
+                if user.role != Role.USER:
+                    raise PermissionDeniedError("Frozen files require a USER target")
+            await session.refresh(user, ["frozen_files"])
+            paths = update_frozen_files(
+                json.loads(user.frozen_files) if user.frozen_files is not None else [],
+                user_id,
+                uri,
+                frozen,
+            )
+            user.frozen_files = json.dumps(paths) if paths else None
+        return paths
 
     async def get_user(self, account_id: str, user_id: str) -> UserSummary | None:
         async with self._session_factory() as session:
@@ -717,14 +859,15 @@ class SQLAccountStore(AccountStore):
 
     async def ensure_trusted_identities(self, identities: dict[str, set[str]]) -> dict[str, int]:
         for account_id, user_ids in identities.items():
-            _validate(account_id, validate_account_id, "account_id")
+            _validate(account_id, validate_account_id, "account_id", _SQL_IDENTIFIER_MAX_LENGTH)
             for user_id in user_ids:
-                _validate(user_id, validate_user_id, "user_id")
+                _validate(user_id, validate_user_id, "user_id", _SQL_IDENTIFIER_MAX_LENGTH)
         created_accounts = 0
         created_users = 0
         for account_id, user_ids in identities.items():
             if not user_ids:
                 continue
+            created_account = False
             async with self._transaction() as session:
                 account = await session.scalar(
                     select(Account)
@@ -735,6 +878,7 @@ class SQLAccountStore(AccountStore):
                     .with_for_update()
                 )
                 if account is None:
+                    _validate(account_id, validate_account_id, "account_id")
                     try:
                         async with session.begin_nested():
                             account = Account(
@@ -743,7 +887,7 @@ class SQLAccountStore(AccountStore):
                             )
                             session.add(account)
                             await session.flush()
-                        created_accounts += 1
+                        created_account = True
                     except IntegrityError:
                         account = await self._lock_account(session, account_id)
                 if account.deletion_task_id:
@@ -759,7 +903,9 @@ class SQLAccountStore(AccountStore):
                         )
                     ).all()
                 )
-                for user_id in sorted(user_ids - existing):
+                new_users = sorted(user_ids - existing)
+                for user_id in new_users:
+                    _validate(user_id, validate_user_id, "user_id")
                     session.add(
                         User(
                             service_name=self._service_name,
@@ -768,7 +914,23 @@ class SQLAccountStore(AccountStore):
                             role=Role.USER,
                         )
                     )
-                    created_users += 1
+            # The transaction has committed. A later account failure must not
+            # suppress these facts, and a retried batch will find these rows.
+            if created_account:
+                created_accounts += 1
+                report_registry_change(
+                    "space_change", account_id, "", "created", registration_source="trusted_auto"
+                )
+            created_users += len(new_users)
+            for user_id in new_users:
+                report_registry_change(
+                    "membership_change",
+                    account_id,
+                    user_id,
+                    "created",
+                    role="user",
+                    registration_source="trusted_auto",
+                )
         return {"created_accounts": created_accounts, "created_users": created_users}
 
     async def begin_deletion(
@@ -924,6 +1086,7 @@ class SQLAccountStore(AccountStore):
             group_id,
             lambda value: validate_identifier_part(value, "group_id"),
             "group_id",
+            _SQL_IDENTIFIER_MAX_LENGTH,
         )
         try:
             async with self._transaction() as session:
@@ -1257,47 +1420,17 @@ class SQLAccountStore(AccountStore):
                     )
                 )
 
-    async def get_auth_snapshot(
-        self,
-        api_key: str,
-        *,
-        account_id_hint: str | None = None,
-        user_id_hint: str | None = None,
-    ) -> AuthSnapshot | None:
-        """Verify credentials and read current authorization in one unlocked SELECT."""
-        predicates = [
-            Credential.service_name == self._service_name,
-            Credential.lookup_digest == _credential_digest(api_key),
-            Credential.revoked.is_(False),
-            Account.deletion_task_id.is_(None),
-            User.deletion_task_id.is_(None),
-        ]
-        if account_id_hint is not None:
-            predicates.append(Account.account_id == account_id_hint)
-        if user_id_hint is not None:
-            predicates.append(User.user_id == user_id_hint)
+    async def get_trusted_auth_snapshot(self, account_id: str, user_id: str) -> TrustedAuthSnapshot:
+        """Read user, groups and both deletion fences in one current SELECT."""
         statement = (
-            select(
-                Credential.credential_id,
-                Credential.material,
-                Account.account_id,
-                User.user_id,
-                User.role,
-                Group.group_id,
-            )
-            .select_from(Credential)
-            .join(
+            select(Account, User, Group.group_id)
+            .select_from(Account)
+            .outerjoin(
                 User,
                 and_(
-                    User.service_name == Credential.service_name,
-                    User.user_pk == Credential.user_pk,
-                ),
-            )
-            .join(
-                Account,
-                and_(
-                    Account.service_name == User.service_name,
-                    Account.account_pk == User.account_pk,
+                    User.service_name == Account.service_name,
+                    User.account_pk == Account.account_pk,
+                    User.user_id == user_id,
                 ),
             )
             .outerjoin(
@@ -1316,10 +1449,47 @@ class SQLAccountStore(AccountStore):
                     Group.group_pk == GroupMember.group_pk,
                 ),
             )
-            .where(*predicates)
+            .where(
+                Account.service_name == self._service_name,
+                Account.account_id == account_id,
+            )
         )
         async with self._session_factory() as session:
-            candidates = (await session.execute(statement)).all()
+            rows = (await session.execute(statement)).all()
+        user = None
+        deletion = None
+        if rows:
+            account, record, _ = rows[0]
+            deletion = _deletion(account) or (_deletion(record) if record is not None else None)
+            if record is not None:
+                user = UserSummary(user_id=record.user_id, role=record.role)
+        return TrustedAuthSnapshot(
+            account_id=account_id,
+            user_id=user_id,
+            user=user,
+            group_ids=tuple(sorted({row[2] for row in rows if row[2] is not None})),
+            deletion=deletion,
+        )
+
+    async def get_auth_snapshot(
+        self,
+        api_key: str,
+        *,
+        account_id_hint: str | None = None,
+        user_id_hint: str | None = None,
+    ) -> AuthSnapshot | None:
+        """Verify credentials and read current authorization in one unlocked SELECT."""
+        statement = _auth_snapshot_statement(account_id_hint is not None, user_id_hint is not None)
+        parameters = {
+            "auth_service_name": self._service_name,
+            "auth_lookup_digest": _credential_digest(api_key),
+        }
+        if account_id_hint is not None:
+            parameters["auth_account_id"] = account_id_hint
+        if user_id_hint is not None:
+            parameters["auth_user_id"] = user_id_hint
+        async with self._session_factory() as session:
+            candidates = (await session.execute(statement, parameters)).all()
         verified: dict[str, bool] = {}
         snapshot: AuthSnapshot | None = None
         groups: set[str] = set()

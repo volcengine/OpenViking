@@ -60,7 +60,7 @@ export interface PopoverProps {
   role?: AriaRole;
   /** Hides a purely visual surface from assistive technology. */
   ariaHidden?: boolean;
-  /** Render a visual surface in its owning Modal layer. */
+  /** Render in the nearest Modal layer or host marked with `data-ov-popover-layer`. */
   portalWithinModal?: boolean;
   /** 为真时不展示浮层。 Suppresses the surface; the trigger still renders. */
   disabled?: boolean;

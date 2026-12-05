@@ -115,7 +115,7 @@ config:
 
 - The gateway encrypts its data with the chart's `config.encryption` settings, the same as the server.
 - With a `management-key` entry in the `existingSecret` Secret, changing upstreams and context profiles requires that management key.
-- Model requests stream: the Ingress must turn off response buffering and allow request bodies of at least 32 MiB and timeouts of 600 seconds (see [Reverse proxy and HTTPS](#reverse-proxy-and-https)).
+- Model requests stream: the Ingress must turn off response buffering and allow request bodies of at least 256 MiB and timeouts of 600 seconds (see [Reverse proxy and HTTPS](#reverse-proxy-and-https)).
 
 The NGINX annotations, the commands to create the Secrets and the notes on upgrading from the sidecar chart are in the [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-gateway).
 
@@ -241,7 +241,7 @@ Whatever proxy you use, it needs these settings:
 | Setting | Value | Why |
 | --- | --- | --- |
 | Response buffering | Off | Streamed output arrives in real time |
-| Request body size | At least 32 MiB | The gateway's own default limit for requests and uploads; long conversations send their full history ([Side effects](../gateway/05-long-conversations.md#side-effects)) |
+| Request body size | At least 256 MiB | The gateway's own default limit for requests and uploads; long conversations send their full history ([Side effects](../gateway/05-long-conversations.md#side-effects)) |
 | Read timeout | At least 600 seconds | The gateway waits up to 600 seconds for a provider by default |
 | Logging of `/gateway/uploads` and `/gateway/downloads` | Leave out the query strings | They carry one-time tokens |
 
@@ -361,7 +361,7 @@ config:
 
 For a headless per-key deployment, add `management_api: false`, `openviking_keys: true`, `tenancy: key`, `default_upstreams` and `request_log_sink: stdout`; see [Use an OpenViking API key directly](../gateway/09-gateway-keys.md#openviking-keys) and [Deployment default upstreams](../gateway/07-upstreams.md#deployment-default-upstreams). Without the management API, deleting a user in OpenViking does not reach the gateway; that user's gateway data expires through [retention](../gateway/11-security-and-data.md#retention). A service in front of such a deployment follows the [host integration contract](#host-integration-contract).
 
-Redis `mode: standalone` covers a single endpoint, including a managed proxy; `mode: cluster` uses Redis Cluster endpoints and database 0. Use `rediss://` for TLS and never embed credentials in endpoint URLs. `pool_size` caps the Redis commands in flight per process; further commands wait for a free connection. Each command, that wait included, has at most `connect_timeout_ms + command_timeout_ms` (no limit when `command_timeout_ms` is `0`). Redis is in the authentication path: during a total outage requests get `503 store_unavailable` (JSON) with `Retry-After: 1` and `X-OpenViking-Upstream-Attempted: 0`, within `connect_timeout_ms + command_timeout_ms`. A turn that cannot be saved while the store fails is written by the conversation's next finished turn. Use replication and automatic failover for availability, and configure memory and persistence as described in [Redis memory policy](#redis-memory-policy).
+Redis `mode: standalone` covers a single endpoint, including a managed proxy; `mode: cluster` uses Redis Cluster endpoints and database 0. Use `rediss://` for TLS and never embed credentials in endpoint URLs. `pool_size` caps the Redis commands in flight per process; further commands wait for a free connection. Each command, that wait included, has at most `connect_timeout_ms + command_timeout_ms`; `command_timeout_ms` defaults to `5000` and must be greater than zero. Redis is in the authentication path: during a total outage requests get `503 store_unavailable` (JSON) with `Retry-After: 1` and `X-OpenViking-Upstream-Attempted: 0`, within `connect_timeout_ms + command_timeout_ms`. A turn that cannot be saved while the store fails is written by the conversation's next finished turn. Use replication and automatic failover for availability, and configure memory and persistence as described in [Redis memory policy](#redis-memory-policy).
 
 Redis deployments use `RollingUpdate` with `maxUnavailable: 0`, `maxSurge: 1`, and a PDB with `maxUnavailable: 1` when there are multiple replicas. Use `affinity` to spread replicas across nodes. Management changes and issued-key revocations can take up to **2 seconds** to reach another replica because each process caches management records.
 
@@ -423,7 +423,7 @@ The gateway exports no metrics such as Prometheus. By default, request logs are 
 
 Set `request_log_sink: "stdout"` in the gateway configuration, or `OPENVIKING_GATEWAY_REQUEST_LOG_SINK=stdout`, and restart to send new records only to stdout. Each model request, failed ones included, produces one JSON line, flushed immediately even when stdout is a pipe. Each record includes `time` (Unix seconds when written), `account` and `user_id` (`null` for a request that failed before its key was confirmed), and the existing request metrics at the top level, such as `kind`, `status`, `input_tokens` and `cached_tokens`. Credentials, prompts and replies are not included. The collector controls retention and access to these records; `log_retention_days` applies only to stored logs.
 
-Set `request_log_sink: "file"` and `request_log_path` to write the same lines to a file instead. A background thread writes them, so a slow disk never holds up a request; when its queue of 10,000 lines is full, new lines are dropped and counted in the status line's `records_dropped`. The file rotates at `request_log_max_bytes` (default 256 MiB) and four old files are kept (`requests.jsonl.1` … `.4`). This sink needs one worker process: `workers: 1` standalone, one server worker embedded; run more replicas instead. On Kubernetes, put the file on a volume your collector reads, for example with the chart's `extraVolumes` and `extraVolumeMounts`:
+Set `request_log_sink: "file"` and `request_log_path` to write the same lines to a file instead. A background thread writes them, so a slow disk never holds up a request; when its queue of 10,000 lines is full, new lines are dropped and counted in the status line's `records_dropped`. Like the server's usage log, the file rotates every `request_log_rotation_interval_hours` hours (default 1) and `request_log_backup_count` old files are kept (default 168, one week of hourly files); each old file is named after the UTC hour it started, such as `requests.jsonl.2026-01-31_13`. Old files are kept by count, not size, so disk use grows with traffic; lower `request_log_backup_count` to bound it. An empty hidden `.<file name>.lock`, such as `.requests.jsonl.lock`, sits beside the file; leave it out of collector patterns. After upgrading from size rotation, delete the old `requests.jsonl.1` … `.4` files: they are not removed automatically. This sink needs one worker process: `workers: 1` standalone, one server worker embedded; run more replicas instead. On Kubernetes, put the file on a volume your collector reads, for example with the chart's `extraVolumes` and `extraVolumeMounts`:
 
 ```yaml
 config:
@@ -439,7 +439,7 @@ extraVolumeMounts:
     mountPath: /var/log/openviking-gateway
 ```
 
-`$HOSTNAME` resolves from the environment to the pod name, so each pod writes its own file: replicas must never share a log file.
+`$HOSTNAME` resolves from the environment to the pod name, so each pod writes its own file, rotated to `<pod name>.jsonl.<YYYY-MM-DD_HH>`: replicas must never share a log file. The gateway prunes only its own pod's files, so the files of pods that no longer exist stay on the node until the node or the collector removes them.
 
 Standalone application logs use the common UTC text format on stderr or, with `log_path`, in a rotating file. Each record carries `ts`, `level`, `logger`, `pid`, `request_id`, `trace_id`, and a quoted message. Context is captured before asynchronous writing; unavailable IDs use `-`. This application format also applies to Uvicorn. Request and capture records retain their separate JSON schema described above.
 

@@ -1,4 +1,5 @@
-import { Button } from '../../../shared/primitives/button/button.js';
+import { Button } from '@arco-design/web-react';
+
 import type { AclText } from './acl-labels.js';
 
 export function AclPermissionError({
