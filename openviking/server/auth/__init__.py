@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Authentication and authorization middleware for OpenViking multi-tenant HTTP Server."""
 
+import re
 from typing import Optional
 
 from fastapi import Depends, Header, HTTPException, Query, Request
@@ -110,6 +111,18 @@ async def resolve_group_ids(request: Request, account_id: str, user_id: str) -> 
     return tuple(await manager.get_user_group_ids(account_id, user_id))
 
 
+_HARNESS_USER_AGENT = re.compile(
+    r"openviking-memory-(opencode|hermes|codex|claude(?:[_-]code)?|cursor|pi|dsh(?:-desktop)?)/"
+    r"[A-Za-z0-9._+\-]{1,80}",
+    re.IGNORECASE,
+)
+
+
+def client_harness_from_user_agent(value: str) -> str | None:
+    match = _HARNESS_USER_AGENT.fullmatch(value)
+    return match[1].lower().replace("-", "_") if match else None
+
+
 async def _build_request_context(
     request: Request,
     identity: ResolvedIdentity,
@@ -152,6 +165,7 @@ async def _build_request_context(
         actor_peer_id=actor_peer_id,
         from_oauth=identity.from_oauth,
         api_key=api_key,
+        client_harness=client_harness_from_user_agent(request.headers.get("user-agent", "")),
     )
     manager = getattr(request.app.state, "api_key_manager", None)
     deletion = trusted_snapshot["deletion"] if trusted_snapshot is not None else None

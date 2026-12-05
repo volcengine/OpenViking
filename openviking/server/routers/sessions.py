@@ -329,6 +329,7 @@ async def create_session(
             "session_id": session.session_id,
             "uri": session.uri,
             "user": session.user.to_dict(),
+            "harness": session.meta.harness,
             "auto_commit_policy": service.sessions.effective_auto_commit_policy(session),
             "memory_extraction_config": service.sessions.effective_memory_extraction_config(
                 session
