@@ -1,4 +1,5 @@
-import { Button } from '#demo-controls';
+import { Button } from '@arco-design/web-react';
+
 import { useLang } from '@rspress/core/runtime';
 import { QueryClient } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';

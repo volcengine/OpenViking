@@ -53,6 +53,13 @@ test('a wide scrolled row keeps the card beside its visible edge', async () => {
     assertAligned(560);
     await view.render(h(DirectoryTour, { ...props, placement: 'left' }));
     assertAligned(36);
+    await view.render(h(DirectoryTour, { ...props, alignToTargetTop: true }));
+    assertAligned(560);
+    assert.equal(
+      panel().parentElement.style.top,
+      highlight.style.top,
+      'the side card aligns with the top of the visible highlight',
+    );
   } finally {
     await view.unmount();
     scroller.remove();
