@@ -11,6 +11,7 @@ from openviking.storage.abstract_overview import (
     parse_abstract_overview,
     plan_abstract_overview_refresh,
     read_abstract_overview_pending_snapshot,
+    remove_overview_entry,
     render_abstract_overview,
     write_abstract_overview,
 )
@@ -191,3 +192,74 @@ async def test_pending_snapshot_reads_existing_sidecars_under_lock():
         await read_abstract_overview_pending_snapshot(viking_fs=fs, dir_uri=dir_uri, ctx=None) == 3
     )
     assert fs.lock_timeouts == [0.0]
+
+
+def _navigation_body() -> str:
+    return "\n".join(
+        [
+            "## Navigation",
+            "",
+            "- [chart.png](viking://resources/wide/chart.png): Chart summary text.",
+            "- [Q1 Report](viking://resources/wide/q1%20report.md): Report summary.",
+            "- [notes.txt](viking://resources/wide/notes.txt)",
+        ]
+    )
+
+
+def test_remove_overview_entry_drops_navigation_lines_by_target():
+    new_body, removed = remove_overview_entry(_navigation_body(), "chart.png")
+    assert removed
+    assert "chart.png" not in new_body and "Chart summary" not in new_body
+    assert "[notes.txt]" in new_body
+
+    new_body, removed = remove_overview_entry(new_body, "q1 report.md")
+    assert removed
+    assert "q1%20report.md" not in new_body and "Report summary" not in new_body
+
+    unchanged, removed = remove_overview_entry(new_body, "missing.txt")
+    assert not removed
+    assert unchanged == new_body
+
+
+@pytest.mark.asyncio
+async def test_deferred_delete_removal_updates_sidecar_and_keeps_pending_counter():
+    dir_uri = "viking://resources/wide"
+    metadata = {"freshness": freshness_metadata(161, 32, 3)}
+    fs = _FakeFS(
+        {
+            f"{dir_uri}/.overview.md": render_abstract_overview(
+                ContextLevel.OVERVIEW, dir_uri, _navigation_body(), metadata
+            ),
+            f"{dir_uri}/.abstract.md": render_abstract_overview(
+                ContextLevel.ABSTRACT, dir_uri, "abstract", metadata
+            ),
+        }
+    )
+
+    decision = await plan_abstract_overview_refresh(
+        viking_fs=fs,
+        dir_uri=dir_uri,
+        changed_entries=1,
+        ctx=None,
+    )
+    assert decision.action is FreshnessAction.MARK_PENDING
+
+    overview_doc = parse_abstract_overview(fs.files[f"{dir_uri}/.overview.md"])
+    new_body, removed = remove_overview_entry(overview_doc.body, "chart.png")
+    assert removed
+    result = await write_abstract_overview(
+        viking_fs=fs,
+        dir_uri=dir_uri,
+        overview=new_body,
+        abstract=None,
+        ctx=None,
+        metadata=dict(overview_doc.metadata),
+        consume_pending=0,
+    )
+
+    assert result.wrote
+    assert result.overview_body_changed
+    overview_after = parse_abstract_overview(fs.files[f"{dir_uri}/.overview.md"])
+    assert "chart.png" not in overview_after.body
+    assert "[notes.txt]" in overview_after.body
+    assert overview_after.metadata["freshness"]["pending_child_changes"] == 4
