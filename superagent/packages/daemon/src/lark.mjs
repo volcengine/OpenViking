@@ -12,6 +12,7 @@ import { redactSensitive } from './logger.mjs';
 import { sanitizeNonArkChildEnv, terminateProcessTree } from './process-utils.mjs';
 import { MEETING_EVENT_TYPES } from './meeting/index.mjs';
 import { prepareLarkMediaDirectory } from './lark-media.mjs';
+import { headerIconAsset, withHeaderIcon } from './card-icons.mjs';
 import { MAX_CARD_IMAGE_BYTES, cardImageFormat, checkCardImageTemplate, replaceCardImages, validImageKey } from './card-images.mjs';
 import { readWorkspaceFile } from './workspace-file.mjs';
 import { isLarkVideo, videoCover } from './lark-video.mjs';
@@ -333,7 +334,8 @@ export class LarkClient {
     } else if (content.type === 'file_key') {
       data = await this.im([...target, '--file', content.key, ...suffix], 'send attachment');
     } else if (content.type === 'card') {
-      const card = content.card_images ? await this.cardWithImages(content) : content.card;
+      let card = content.card_images ? await this.cardWithImages(content) : content.card;
+      if (content.header_icon) card = await this.cardWithHeaderIcon(card, content.header_icon);
       data = await this.im([...target, '--msg-type', 'interactive', '--content', JSON.stringify(card), ...suffix], 'send card');
     } else {
       throw new Error(`unsupported Lark content type: ${content.type}`);
@@ -479,6 +481,21 @@ export class LarkClient {
     const keys = new Map();
     for (const asset of assets) keys.set(asset.alias, await this.uploadCardImage(asset));
     return replaceCardImages(card, keys);
+  }
+
+  // A built-in header icon (card-icons.mjs), uploaded once per bot app and
+  // cached like any card image. Any failure sends the card without it.
+  async cardWithHeaderIcon(card, name) {
+    try {
+      if (!this.profile) return card;
+      this.imageCache ??= new LarkImageCache(this.config.dataDir);
+      const key = await this.uploadCardImage(headerIconAsset(name));
+      if (!validImageKey(key)) throw new Error('Lark returned an invalid image_key');
+      return withHeaderIcon(card, key);
+    } catch (error) {
+      this.logger.warn('lark_header_icon_unavailable', { icon: name, error: error.message });
+      return card;
+    }
   }
 
   async uploadCardImage(asset) {

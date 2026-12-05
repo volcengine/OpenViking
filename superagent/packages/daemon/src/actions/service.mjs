@@ -570,7 +570,7 @@ export class ActionService {
   // own reply route. Never carries model output; keyed once per event+purpose.
   // With a card, the reply is that card where the route takes cards, else the
   // text; a card that is refused is followed by the text.
-  async replyToEvent(event, text, purpose, { card = null } = {}) {
+  async replyToEvent(event, text, purpose, { card = null, headerIcon = null } = {}) {
     if (!event?.replyRoute) return { ok: false, stage: 'no-target' };
     const send = async (content, as) => {
       const trace = { purpose, connector: event.connectorInstance, action: event.replyRoute.action, inboundSeq: event.seq,
@@ -602,7 +602,8 @@ export class ActionService {
     };
     const takesCards = this.actionSpec(event.connectorInstance, event.replyRoute.action, event.chatId)?.content?.includes('card');
     if (card && takesCards) {
-      const sent = await send({ type: 'card', card }, purpose);
+      // A named header icon is drawn by the connector, which drops it if it can't.
+      const sent = await send({ type: 'card', card, ...(headerIcon ? { header_icon: headerIcon } : {}) }, purpose);
       if (sent.ok) return sent;
       return send({ type: 'markdown', text }, `${purpose}:text`);
     }

@@ -272,7 +272,7 @@ describe('executeCommand', () => {
     const outcome = await executeCommand({ name: 'new', arg: '' }, codex);
     assert.equal(outcome.ok, true);
     assert.match(outcome.text, /th-new/);
-    assert.deepEqual(outcome.card.header, { template: 'indigo', title: { tag: 'plain_text', content: '✨ 新会话' } });
+    assert.deepEqual(outcome.card.header, { template: 'indigo', title: { tag: 'plain_text', content: '新会话' } });
     assert.deepEqual(outcome.card.body.elements, [
       { tag: 'column_set', flex_mode: 'none', background_style: 'grey', columns: [
         { tag: 'column', width: 'weighted', weight: 1, elements: [{ tag: 'markdown', content: "<font color='grey'>Runtime</font>\n**codex**" }] },
@@ -281,6 +281,7 @@ describe('executeCommand', () => {
       { tag: 'div', text: { tag: 'plain_text', content: '会话 ID：th-new', text_size: 'notation', text_color: 'grey' } },
     ]);
     assert.deepEqual(codex.calls, [['interrupt'], ['rotate', { resume: false }]]);
+    assert.equal(outcome.cardIcon, 'ov-logo');
   });
 
   it('new shows only the runtime and a reconnect note when model and session are unknown', async () => {

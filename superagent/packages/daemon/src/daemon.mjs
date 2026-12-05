@@ -590,7 +590,8 @@ export class PersonalAgentDaemon {
 
   async replyCommand(outcome, event, inbound, command) {
     const card = outcome.card ?? commandFeedback(command, outcome);
-    const sent = await this.actions.replyToEvent({ ...event, seq: inbound?.seq }, outcome.text, 'command-reply', { card });
+    const sent = await this.actions.replyToEvent({ ...event, seq: inbound?.seq }, outcome.text, 'command-reply',
+      { card, headerIcon: outcome.card ? outcome.cardIcon : null });
     if (!sent.ok) {
       this.recordSystemActivity('command.reply_failed', {
         summary: safeChatLookupError(sent.error),
