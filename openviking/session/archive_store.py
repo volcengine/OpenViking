@@ -257,12 +257,14 @@ class ArchiveStore:
 
         return sorted(refs, key=lambda item: item["index"], reverse=True)
 
-    async def scan_states(self) -> List[ArchiveState]:
-        """Derive every archive state exclusively from its directory markers."""
+    async def scan_states(self, *, archive_id: Optional[str] = None) -> List[ArchiveState]:
+        """Derive archive states from directory markers, optionally for one archive ID."""
         states: List[ArchiveState] = []
         degraded_archives = 0
-        refs = sorted(await self.list_refs(), key=lambda item: item["index"])
-        for archive in refs:
+        refs = await self.list_refs()
+        if archive_id is not None:
+            refs = [ref for ref in refs if ref["archive_id"] == archive_id]
+        for archive in sorted(refs, key=lambda item: item["index"]):
             done_uri = f"{archive['archive_uri']}/.done"
             try:
                 done_exists = await self._viking_fs.exists(done_uri, ctx=self._ctx)

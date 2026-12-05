@@ -4,19 +4,25 @@
 """Context retrieval tests"""
 
 import asyncio
+import hashlib
 import json
 from functools import partial
+from types import SimpleNamespace
+from typing import Any, cast
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
 
 from openviking.message import Message, TextPart
+from openviking.pyagfs.exceptions import AGFSNotFoundError, AGFSTimeoutError
 from openviking.server.identity import RequestContext
 from openviking.service.core import OpenVikingService
 from openviking.service.task_tracker import get_task_tracker
 from openviking.session import Session
 from openviking.storage.abstract_overview import body_for_preview
 from openviking.storage.queuefs import QueueManager, SessionCommitMsg, get_queue_manager
+from openviking_cli.exceptions import NotFoundError
 from openviking_cli.utils.config import get_openviking_config
 from openviking_cli.utils.config.vlm_config import VLMConfig
 
@@ -746,6 +752,167 @@ class TestGetSessionContext:
 
 class TestGetSessionArchive:
     """Test get_session_archive"""
+
+    archive_message = {
+        "id": "archive-message",
+        "role": "user",
+        "parts": [{"type": "text", "text": "archived turn"}],
+        "created_at": "2026-01-01T00:00:00Z",
+    }
+    archive_messages_jsonl = json.dumps(archive_message) + "\n"
+
+    @staticmethod
+    def _session_with_archives(archives, *, listing_error=None):
+        session_uri = "viking://user/acc1/sessions/archive-detail-test"
+        files = {
+            f"{session_uri}/history/{archive_id}/{name}": content
+            for archive_id, archive_files in archives.items()
+            for name, content in archive_files.items()
+        }
+
+        def read_file(uri, *, ctx):
+            if uri not in files:
+                raise AGFSNotFoundError(uri)
+            return files[uri]
+
+        fs = SimpleNamespace(
+            ls=AsyncMock(return_value=list(archives), side_effect=listing_error),
+            exists=AsyncMock(side_effect=lambda uri, *, ctx: uri in files),
+            read_file=AsyncMock(side_effect=read_file),
+        )
+        session = Session(
+            viking_fs=cast(Any, fs), session_uri=session_uri, session_id="archive-detail-test"
+        )
+        return session, fs
+
+    async def test_get_session_archive_probes_only_requested_archive(self):
+        files = {
+            ".done": json.dumps({"enable_working_memory": True}),
+            ".overview.md": "# Session Summary\n\nArchived turn",
+            "messages.jsonl": self.archive_messages_jsonl,
+        }
+        responses, marker_counts = [], []
+        file_uris = set()
+        for size in (1, 100):
+            session, fs = self._session_with_archives(
+                {f"archive_{index:03d}": files for index in range(1, size + 1)}
+            )
+            responses.append(await session.get_session_archive("archive_001"))
+            exists_uris = [call.args[0] for call in fs.exists.await_args_list]
+            read_uris = [call.args[0] for call in fs.read_file.await_args_list]
+            marker_counts.append(
+                (
+                    sum(uri.endswith("/.done") for uri in exists_uris),
+                    sum(uri.endswith("/.done") for uri in read_uris),
+                    sum(uri.endswith("/.overview.md") for uri in read_uris),
+                )
+            )
+            file_uris.update(exists_uris + read_uris)
+
+        assert marker_counts == [(1, 1, 2), (1, 1, 2)]
+        assert {uri.rsplit("/", 1)[0] for uri in file_uris} == {
+            f"{session.uri}/history/archive_001"
+        }
+        assert responses[0] == responses[1]
+
+    @pytest.mark.parametrize(
+        "listing_error",
+        [None, AGFSNotFoundError("history is absent")],
+        ids=["archive-missing", "history-missing"],
+    )
+    async def test_get_session_archive_missing_target_skips_file_probes(self, listing_error):
+        session, fs = self._session_with_archives({"archive_1": {}}, listing_error=listing_error)
+
+        with pytest.raises(NotFoundError, match="Session archive not found: archive_001") as exc:
+            await session.get_session_archive("archive_001")
+
+        assert exc.value.code == "NOT_FOUND"
+        fs.exists.assert_not_awaited()
+        fs.read_file.assert_not_awaited()
+
+    async def test_get_session_archive_propagates_history_listing_timeout(self):
+        timeout = AGFSTimeoutError("history listing timed out")
+        session, fs = self._session_with_archives({}, listing_error=timeout)
+
+        with pytest.raises(AGFSTimeoutError) as exc:
+            await session.get_session_archive("archive_001")
+
+        assert exc.value is timeout
+        fs.exists.assert_not_awaited()
+        fs.read_file.assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        ("markers", "status", "failure"),
+        [
+            pytest.param({}, "pending", None, id="pending"),
+            pytest.param(
+                {".failed.json": '{"stage": "checkpoint", "error": "generation failed"}'},
+                "failed",
+                {"stage": "checkpoint", "error": "generation failed"},
+                id="failed",
+            ),
+            pytest.param({".failed.json": "{"}, "failed", None, id="corrupt-failure"),
+            pytest.param(
+                {".done": '{"enable_working_memory": true}'},
+                "failed",
+                {
+                    "stage": "archive_overview",
+                    "error": "required overview is missing or unreadable",
+                },
+                id="working-memory-on-missing-overview",
+            ),
+            pytest.param(
+                {".done": '{"enable_working_memory": false}'},
+                "completed",
+                None,
+                id="working-memory-off-missing-overview",
+            ),
+            pytest.param(
+                {".done": '{"enable_working_memory": false}', ".failed.json": '{"stage": "old"}'},
+                "completed",
+                None,
+                id="done-takes-precedence",
+            ),
+        ],
+    )
+    async def test_get_session_archive_preserves_archive_status(self, markers, status, failure):
+        files = {**markers, "messages.jsonl": self.archive_messages_jsonl}
+        session, _ = self._session_with_archives({"archive_001": files})
+
+        archive = await session.get_session_archive("archive_001")
+
+        assert archive == {
+            "archive_id": "archive_001",
+            "status": status,
+            "abstract": "",
+            "overview": "",
+            "messages_sha256": hashlib.sha256(self.archive_messages_jsonl.encode()).hexdigest(),
+            "messages": [self.archive_message],
+            **({"failure": failure} if failure is not None else {}),
+        }
+
+    @pytest.mark.parametrize(
+        ("files", "error", "match"),
+        [
+            pytest.param(
+                {".done": "{}"},
+                NotFoundError,
+                "Session archive not found: archive_001",
+                id="legacy-done-missing-overview",
+            ),
+            pytest.param(
+                {}, AGFSNotFoundError, r"archive_001/messages\.jsonl", id="missing-messages"
+            ),
+            pytest.param(
+                {"messages.jsonl": "{"}, ValueError, "invalid message record", id="corrupt-messages"
+            ),
+        ],
+    )
+    async def test_get_session_archive_preserves_read_errors(self, files, error, match):
+        session, _ = self._session_with_archives({"archive_001": files})
+
+        with pytest.raises(error, match=match):
+            await session.get_session_archive("archive_001")
 
     async def test_get_session_archive_returns_messages_and_summary(
         self, client: partial, monkeypatch

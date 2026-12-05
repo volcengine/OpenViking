@@ -3324,12 +3324,10 @@ class Session:
         ``failure`` and ``messages_sha256`` so a caller can pass the hash
         unchanged to ``retry_archive``.
         """
-        state = next(
-            (s for s in await self._archives.scan_states() if s.archive_id == archive_id),
-            None,
-        )
-        if state is None:
+        states = await self._archives.scan_states(archive_id=archive_id)
+        if not states:
             raise NotFoundError(archive_id, "session archive")
+        state = states[0]
         overview = abstract = ""
         if state.state == "completed":
             overview = await self._archives.read_overview(state.archive_uri)
