@@ -40,15 +40,14 @@ const IMAGE_TYPES = {
 export const LARK_STICKER_KEY = /^v2_[A-Za-z0-9_-]{8,}$/;
 const MAX_CHAT_PAGES = 10;
 
-// The image type of a downloaded file from its first bytes, or null.
+// A downloaded sticker's image type from its magic bytes (lark-cli reports
+// only saved_path/size_bytes), or null.
 function sniffImageType(file) {
-  const head = Buffer.alloc(12);
-  const fd = fs.openSync(file, 'r');
-  try { fs.readSync(fd, head, 0, 12, 0); } finally { fs.closeSync(fd); }
-  if (head.subarray(0, 4).toString('latin1') === 'GIF8') return 'image/gif';
-  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'image/jpeg';
-  if (head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
-  if (head.subarray(0, 4).toString('latin1') === 'RIFF' && head.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+  const head = fs.readFileSync(file).subarray(0, 12).toString('latin1');
+  if (head.startsWith('GIF8')) return 'image/gif';
+  if (head.startsWith('\xff\xd8\xff')) return 'image/jpeg';
+  if (head.startsWith('\x89PNG')) return 'image/png';
+  if (head.startsWith('RIFF') && head.slice(8) === 'WEBP') return 'image/webp';
   return null;
 }
 // Reading one comment: each lark-cli call, the reply pages read when the
@@ -685,10 +684,8 @@ export class LarkClient {
 
   // Downloads one message resource into the private media directory. The
   // file name is derived from (message, key) so a repeated view reuses it.
-  // A sticker key (v2_...) is fetched as type=file (type=image is refused for
-  // it) and comes back as the original GIF/JPEG. Lark does not document
-  // sticker resources as supported, so a failed sticker read is reported as
-  // unreadable instead of failing the tool call.
+  // A sticker (v2_...) only downloads as type=file; a failed sticker read
+  // degrades to a notice instead of failing the tool call.
   async getMedia({ message_id: messageId, key }) {
     if (!key) throw new Error('Lark media requires the image_key, file_key or sticker file_key from the message placeholder');
     const sticker = LARK_STICKER_KEY.test(key);
