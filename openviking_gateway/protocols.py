@@ -161,6 +161,11 @@ def canonical_arguments(value: Any) -> Any:
         return value
 
 
+# Keys that never count: clients drop them when they resend an item. cache_control is the
+# client's own; the others are bookkeeping some Responses providers add to output items.
+UNANCHORED = frozenset({"cache_control", "metadata", "internal_chat_message_metadata_passthrough"})
+
+
 def normalize(value: Any) -> Any:
     if isinstance(value, list):
         return [
@@ -181,7 +186,7 @@ def normalize(value: Any) -> Any:
         out = {
             k: (v if k in {"input", "arguments"} else normalize(v))
             for k, v in value.items()
-            if k != "cache_control"
+            if k not in UNANCHORED
         }
         if "arguments" in out:
             out["arguments"] = canonical_arguments(out["arguments"])
@@ -208,12 +213,23 @@ def normalize(value: Any) -> Any:
             out.pop("type", None)
             out.pop("status", None)
             out.pop("id", None)
+        # Codex resends a reasoning item without the empty content a provider gave it.
+        if out.get("type") == "reasoning" and out.get("content") == []:
+            del out["content"]
         return out
     return value
 
 
+SECRET_REFERENCE_PREFIX = b"{{ov_privacy:"
+SECRET_REFERENCE = re.compile(rb"\{\{ov_privacy:[^\s{}\"\\]*\}\}")
+
+
 def prefix_chain(messages: list[dict], after: Sequence[str] = ()) -> list[str]:
-    """Anchors of ``messages``; ``after``, the chain of the history before them, continues it."""
+    """Anchors of ``messages``; ``after``, the chain of the history before them, continues it.
+
+    Every secret reference hashes alike: renaming or rotating a credential changes the
+    reference a client's plain value seals to, not the conversation.
+    """
     previous = next(
         (bytes.fromhex(a) for a in reversed(after) if a),
         hashlib.sha256(NORMALIZATION_VERSION.encode()).digest(),
@@ -234,9 +250,10 @@ def prefix_chain(messages: list[dict], after: Sequence[str] = ()) -> list[str]:
         ):
             result.append("")
             continue
-        previous = hashlib.sha256(
-            previous + orjson.dumps(canonical, option=orjson.OPT_SORT_KEYS)
-        ).digest()
+        data = orjson.dumps(canonical, option=orjson.OPT_SORT_KEYS)
+        if SECRET_REFERENCE_PREFIX in data:
+            data = SECRET_REFERENCE.sub(b"{{ov_privacy}}", data)
+        previous = hashlib.sha256(previous + data).digest()
         result.append(previous.hex())
     return result
 

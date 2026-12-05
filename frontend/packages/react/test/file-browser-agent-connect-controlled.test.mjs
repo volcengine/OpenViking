@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { act, createElement } from 'react';
 import { mount, ok } from './helpers/module-dom.mjs';
+import { mockAgentConnectCatalog } from './helpers/agent-connect-catalog.mjs';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import { OpenVikingProvider } from '@openviking/react/client';
 
@@ -25,7 +26,8 @@ const moduleEntry = (props) =>
     }),
   );
 
-test('FileBrowser lets an external entry open the same drawer and handle close requests', async () => {
+test('FileBrowser lets an external entry open the same drawer and handle close requests', async (t) => {
+  mockAgentConnectCatalog(t);
   const requests = [];
   const render = (open) =>
     moduleEntry({
@@ -45,7 +47,7 @@ test('FileBrowser lets an external entry open the same drawer and handle close r
     assert.ok(
       drawer()
         .querySelector('.ov-agent-connect__copy')
-        .classList.contains('ov-button--primary'),
+        .classList.contains('arco-btn-primary'),
     );
     assert.deepEqual(requests, [true], 'prop updates do not echo events');
 

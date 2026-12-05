@@ -61,7 +61,7 @@ test('command presentation preserves single and multiword host command text', ()
     assert.ok(editor.includes(`ov-command-console__command-name">${name}`));
     assert.match(
       html,
-      /<textarea[^>]*> {2}(?:read|tool config read all) viking:\/\/demo<\/textarea>/,
+      /<textarea(?:[^>"']|"[^"]*"|'[^']*')*> {2}(?:read|tool config read all) viking:\/\/demo<\/textarea>/,
     );
   }
 });

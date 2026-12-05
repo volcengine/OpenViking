@@ -1,10 +1,10 @@
 .ov-file-preview-version-note {
   --ov-ui-modal-width: 440px;
 }
-.ov-file-preview-version-note .ov-modal__body {
+.ov-file-preview-version-note .arco-modal-content {
   padding: 20px 24px;
 }
-.ov-file-preview-version-note .ov-modal__close {
+.ov-file-preview-version-note .arco-modal-close-icon {
   inset-block-start: 20px;
   inset-inline-end: 18px;
   width: 28px;
@@ -12,10 +12,10 @@
   border-radius: 6px;
   color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
 }
-.ov-file-preview-version-note .ov-modal__close > svg {
+.ov-file-preview-version-note .arco-modal-close-icon > svg {
   display: none;
 }
-.ov-file-preview-version-note .ov-modal__close::before {
+.ov-file-preview-version-note .arco-modal-close-icon::before {
   width: 10.275px;
   height: 10.275px;
   background: currentColor;

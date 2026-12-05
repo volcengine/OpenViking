@@ -1,6 +1,7 @@
-import { Input } from '../../shared/primitives/input/input.js';
-import { Button } from '../../shared/primitives/button/button.js';
-import { Empty } from '../../shared/primitives/empty/empty.js';
+import { Input, Button } from '@arco-design/web-react';
+
+import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
+
 import { orderContextRoots } from '../../shared/context-tree-root-order.js';
 import type { Locale } from '../../shared/locale.js';
 import {
@@ -12,7 +13,6 @@ import {
   useState,
 } from 'react';
 import type { SenderProps } from '@ark-design/ui/sender';
-import { usePortalTheme } from '../../shared/primitives/tooltip/use-portal-theme.js';
 import { FileTree } from '../file-tree/index.js';
 import type { FileTreeHandle } from '../file-tree/index.js';
 import SearchIcon from '../../../../icons/svg/scope-switcher/search.svg?react';
@@ -45,19 +45,14 @@ export function ReferencePicker({
   locale: Locale;
   query?: string;
   editor?: MentionEditor;
-  onSelect: (reference: VikingBotReference) => void;
+  onSelect: (_reference: VikingBotReference) => void;
   labels?: VikingBotLabels;
 }) {
-  const labels = resolveVikingBotLabels(locale, overrides);
+  const labels = resolveVikingBotLabels(overrides);
   const [search, setSearch] = useState('');
   const [surface, setSurface] = useState<HTMLDivElement | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const tree = useRef<FileTreeHandle>(null);
-  const anchor = useMemo(
-    () => ({ current: editor?.view.dom ?? null }),
-    [editor],
-  );
-  usePortalTheme(!!editor, anchor, surface);
   const query = externalQuery ?? search;
   const position = useMentionPosition(editor, query, surface);
   const {
@@ -75,7 +70,9 @@ export function ReferencePicker({
   const remoteSearch = Boolean(onQueryChange);
   const id = useId();
   const rows = useMemo(() => {
-    if (!query) return orderContextRoots(config.rows);
+    if (!query) {
+      return orderContextRoots(config.rows);
+    }
     return remoteSearch
       ? config.rows
       : config.rows.filter(
@@ -117,7 +114,9 @@ export function ReferencePicker({
     >
       {editor ? null : (
         <Input
-          ref={searchInput}
+          ref={(control) => {
+            searchInput.current = control?.dom ?? null;
+          }}
           className="ov-viking-bot__reference-search"
           type="search"
           prefix={<SearchIcon width={14} height={14} />}
@@ -125,7 +124,7 @@ export function ReferencePicker({
           placeholder={labels.searchReferences}
           aria-controls={id}
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          onChange={(value) => setSearch(value)}
         />
       )}
       {error ? (
@@ -145,6 +144,7 @@ export function ReferencePicker({
           locale={locale}
           aria-label={labels.reference}
           rows={rows}
+          expandOnUnselectableClick
           operations={{
             loadMore: loadMore && ((row) => loadMore(row.parentId)),
             retry: retry && ((row) => retry(row.parentId)),
@@ -164,7 +164,7 @@ export function ReferencePicker({
           })}
           loadingFallback={<p role="status">{labels.loading}</p>}
           emptyFallback={
-            <Empty
+            <IllustratedEmpty
               size="compact"
               illustration="search"
               title={labels.emptyReferences}
@@ -182,11 +182,13 @@ export function ReferencePicker({
 
 // The editor and search field handle Enter outside FileTree. Share the pending
 // actions with its buttons so either input path can only start one request.
-function useReferenceAction<T>(action?: (id: T) => unknown) {
+function useReferenceAction<T>(action?: (_id: T) => unknown) {
   const pending = useRef(new Set<T>());
   const run = useCallback(
     async (id: T) => {
-      if (!action || pending.current.has(id)) return;
+      if (!action || pending.current.has(id)) {
+        return;
+      }
       pending.current.add(id);
       try {
         await action(id);

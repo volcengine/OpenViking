@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mount, ok } from './helpers/console-dom.mjs';
+import { mount, ok } from './helpers/console-activation-dom.mjs';
 import { act, type } from './helpers/command-console-dom.mjs';
 
 const readyActivation = () => ({
