@@ -18,6 +18,7 @@ CodeRepositoryParser:
 """
 
 import asyncio
+import json
 import time
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
@@ -40,6 +41,7 @@ from openviking.parse.output import (
     store_for_artifact_ref,
 )
 from openviking.parse.parsers.base_parser import BaseParser
+from openviking.parse.parsers.matlab import MATLAB_ARG, matlab_requested
 from openviking.parse.parsers.media.constants import MEDIA_EXTENSIONS
 from openviking.parse.parsers.upload_utils import detect_and_convert_encoding, is_text_file
 from openviking.storage.viking_fs import LS_ALL_NODES
@@ -136,7 +138,9 @@ class DirectoryParser(BaseParser):
             instruction: Processing instruction (forwarded where applicable).
             **kwargs: Extra options forwarded to ``scan_directory``:
                 ``strict``, ``ignore_dirs``, ``include``, ``exclude``,
-                ``directly_upload_media``.
+                ``directly_upload_media``. ``matlab=True`` (the import's
+                ``args.matlab=true``) is the only way this directory is treated
+                as a MATLAB/Simulink project; nothing is detected.
 
         Returns:
             ``ParseResult`` with ``temp_dir_path`` pointing to VikingFS temp.
@@ -147,8 +151,12 @@ class DirectoryParser(BaseParser):
         if not source_path.is_dir():
             raise NotADirectoryError(f"Not a directory: {source_path}")
 
-        # Check if this is a git repository, delegate to CodeRepositoryParser
-        if await self._is_git_repository(source_path):
+        matlab_project = matlab_requested(kwargs.get(MATLAB_ARG))
+
+        # Check if this is a git repository, delegate to CodeRepositoryParser.
+        # A declared MATLAB import keeps the project parser: its tree is the
+        # project, not a symbol index of the checkout.
+        if not matlab_project and await self._is_git_repository(source_path):
             logger.debug(
                 "Git directory detected; selecting repository parser path=%s",
                 safe_path_for_log(str(source_path)),
@@ -222,6 +230,7 @@ class DirectoryParser(BaseParser):
                 if plan or understanding_limits_enabled
                 else None,
                 max_depth=directory_config.max_depth if understanding_limits_enabled else None,
+                matlab_project=matlab_project,
             )
             directly_upload_media = kwargs.get("directly_upload_media", True)
             preserve_structure = kwargs.get("preserve_structure")
@@ -269,6 +278,14 @@ class DirectoryParser(BaseParser):
                 if kwargs.get("parser_api_config") is not None
                 else {}
             )
+            from openviking.parse.parsers.matlab.classification import SUMMARY_PARSE
+            # A declared MATLAB import hands every project format to its parser;
+            # the global registry claims none of those extensions itself.
+            project_parser = None
+            if scan_result.matlab_project:
+                get_parser = getattr(registry, "get_parser", None)
+                project_parser = get_parser("matlab") if get_parser else None
+
             for index, cf in enumerate(processable_files):
                 entry = entry_map.get(cf.path)
                 remote = entry is not None and entry.kind == "url"
@@ -284,9 +301,29 @@ class DirectoryParser(BaseParser):
                 )
                 use_understanding = bool(split_content and configured_for_understanding)
                 native_parser = None if use_understanding else self._assign_parser(cf, registry)
+                if project_parser is not None and project_parser.can_parse(cf.path):
+                    # Formats the project parser owns belong to it; anything else
+                    # (a spreadsheet, a script in another language) keeps the
+                    # general parser the registry assigned.
+                    native_parser = project_parser
+                if scan_result.matlab_project and cf.summary and cf.summary != SUMMARY_PARSE:
+                    # The classification table owns the summary strategy: these
+                    # files are stored as the original bytes, not as parsed pages.
+                    native_parser = None
+                    use_understanding = False
                 file_parser = parser_router if use_understanding else native_parser
+                file_split_content = bool(
+                    split_content
+                    and not (
+                        scan_result.matlab_project
+                        and project_parser is not None
+                        and native_parser is project_parser
+                    )
+                )
                 native_parser_unavailable = bool(
-                    not split_content and native_parser is None and not is_text_file(cf.path)
+                    not file_split_content
+                    and native_parser is None
+                    and not is_text_file(cf.path)
                 )
                 parser_name = (
                     "UnderstandingAPI"
@@ -309,6 +346,7 @@ class DirectoryParser(BaseParser):
                     "classified_file": cf,
                     "file_parser": file_parser,
                     "parser_name": parser_name,
+                    "split_content": file_split_content,
                     "use_understanding": use_understanding,
                     "native_parser_unavailable": native_parser_unavailable,
                     "direct_upload": bool(
@@ -318,10 +356,13 @@ class DirectoryParser(BaseParser):
                         and is_media_file
                     ),
                 }
+                if kwargs.get("language"):
+                    job["parse_options"] = {"language": kwargs["language"]}
                 if use_understanding:
                     parse_options = {
                         "parser_backend": ParserBackend.UNDERSTANDING,
                         **account_options,
+                        **job.get("parse_options", {}),
                     }
                     if remote:
                         parse_options.update(
@@ -380,7 +421,7 @@ class DirectoryParser(BaseParser):
                 result.meta["processed_files"] = []
                 result.meta["failed_files"] = source_skipped_items
                 result.meta["unsupported_files"] = []
-                result.meta["skipped_files"] = self._parse_skipped(scan_result.skipped)
+                result.meta["skipped_files"] = self._skipped_from_scan(scan_result)
                 keep_temp = True
                 return result
 
@@ -445,7 +486,8 @@ class DirectoryParser(BaseParser):
                                 viking_fs,
                                 target_writer=writer,
                                 preserve_structure=preserve_structure,
-                                split_content=split_content,
+                                split_content=job["split_content"],
+                                parser=file_parser,
                             )
                             detail = {
                                 "ok": True,
@@ -488,9 +530,9 @@ class DirectoryParser(BaseParser):
                         output_store=output_store,
                         preserve_structure=preserve_structure,
                         import_root=str(source_path),
-                        split_content=split_content,
+                        split_content=job["split_content"],
                         # Nested archives parse their members through a new DirectoryParser.
-                        parse_options=account_options,
+                        parse_options={**account_options, **job.get("parse_options", {})},
                     )
 
                 file_entry = self._file_status_entry(cf, parser_name, detail)
@@ -519,8 +561,7 @@ class DirectoryParser(BaseParser):
                 for uf in scan_result.unsupported
             ]
 
-            # Parse skipped entries: format is "path (reason)"
-            skipped_files = self._parse_skipped(scan_result.skipped)
+            skipped_files = self._skipped_from_scan(scan_result)
 
             # ── Phase 3: build ParseResult ────────────────────────────
             root = ResourceNode(
@@ -540,6 +581,80 @@ class DirectoryParser(BaseParser):
                 parse_time=time.time() - start_time,
                 warnings=warnings,
             )
+            if scan_result.matlab_project and writer is not None:
+                from openviking.parse.parsers.matlab.classification import (
+                    project_table,
+                    summarize,
+                )
+
+                labeled = [
+                    {
+                        "path": item.rel_path,
+                        "extension": item.path.suffix.lower(),
+                        "categories": item.categories,
+                        "tags": item.tags,
+                        "location": item.location,
+                        "action": item.action,
+                        "summary": item.summary,
+                    }
+                    for item in scan_result.processable
+                    if item.categories
+                ]
+                summary = summarize(labeled)
+                # Project state (.prj and resources/project) is not imported, so
+                # its record lives here: one row per project and file.
+                projects = project_table(
+                    (item.rel_path, item.path) for item in scan_result.aggregated
+                )
+                duplicates = [
+                    {
+                        "path": item.rel_path,
+                        "location": item.location,
+                        "action": item.action,
+                        **(
+                            {"redundant_of": item.redundant_of}
+                            if item.redundant_of
+                            else {"duplicate_of": item.duplicate_of}
+                        ),
+                    }
+                    for item in scan_result.duplicates
+                ]
+                await writer.write_text(
+                    f"{dir_name}/matlab-classification.json",
+                    json.dumps(
+                        {
+                            "schema": "ov.matlab.classification/1",
+                            "summary": summary,
+                            "projects": projects,
+                            "duplicates": duplicates,
+                            "files": labeled,
+                        },
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                    + "\n",
+                )
+                await writer.write_text(
+                    f"{dir_name}/skipped.json",
+                    json.dumps(
+                        {"schema": "ov.matlab.skipped/1", "entries": skipped_files},
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                    + "\n",
+                )
+                result.meta["matlab_classification"] = summary
+                result.meta["matlab_projects"] = [
+                    {
+                        "root": project["root"],
+                        "prj": project["prj"],
+                        "resources": project["resources"],
+                    }
+                    for project in projects
+                ]
+                result.meta["duplicate_files"] = [item.rel_path for item in scan_result.duplicates]
+                result.meta["total_aggregate"] = len(scan_result.aggregated)
+
             result.temp_dir_path = temp_uri
             result.artifact_ref = await writer.finalize(resource_rel=target_rel)
             result.meta["file_count"] = file_count
@@ -658,6 +773,7 @@ class DirectoryParser(BaseParser):
         "os error": "ignore",
         "IGNORE_DIRS": "ignore",
         "ignore_dirs": "ignore",
+        "matlab build/cache": "ignore",
         "excluded by include filter": "exclude",
         "excluded by exclude filter": "exclude",
     }
@@ -682,6 +798,30 @@ class DirectoryParser(BaseParser):
             status = DirectoryParser._REASON_TO_STATUS.get(reason, "skip")
             result.append({"path": path, "status": status, "reason": reason})
         return result
+
+    @staticmethod
+    def _skipped_from_scan(scan_result: Any) -> List[Dict[str, Any]]:
+        """Prefer labelled skip details, then add unlabelled filter skips."""
+        details = getattr(scan_result, "skipped_details", None)
+        if not details:
+            return DirectoryParser._parse_skipped(scan_result.skipped)
+        entries: List[Dict[str, Any]] = []
+        seen = set()
+        for item in details:
+            entry: Dict[str, Any] = {
+                "path": item.get("path", ""),
+                "status": "ignore",
+                "reason": item.get("reason", "skip"),
+            }
+            for key in ("categories", "tags", "location", "action"):
+                if item.get(key):
+                    entry[key] = item[key]
+            entries.append(entry)
+            seen.add(entry["path"])
+        for entry in DirectoryParser._parse_skipped(scan_result.skipped):
+            if entry["path"] not in seen:
+                entries.append(entry)
+        return entries
 
     @staticmethod
     def _source_skipped_items(source_meta: Any, source_path: Path) -> List[Dict[str, str]]:
@@ -754,6 +894,14 @@ class DirectoryParser(BaseParser):
             "path": classified_file.rel_path,
             "parser": parser_name,
         }
+        if classified_file.categories:
+            entry["categories"] = classified_file.categories
+        if classified_file.tags:
+            entry["tags"] = classified_file.tags
+        if classified_file.location:
+            entry["location"] = classified_file.location
+        if classified_file.action:
+            entry["action"] = classified_file.action
         meta = detail.get("meta")
         if isinstance(meta, dict):
             for key in (
@@ -905,9 +1053,15 @@ class DirectoryParser(BaseParser):
         target_writer: Optional[ParseArtifactWriter] = None,
         preserve_structure: bool,
         split_content: bool,
+        parser: Optional[Union[BaseParser, "ParserRouter"]] = None,
     ) -> None:
         """Merge one completed parser result in source-file order."""
         no_content_error = "Parse failed: no content generated"
+        flatten_single_output = bool(
+            not split_content
+            and preserve_structure
+            and not getattr(parser, "keeps_output_folder", False)
+        )
         if sub_result.warnings:
             no_content_error += "; " + "; ".join(sub_result.warnings)
         if not sub_result.temp_dir_path:
@@ -938,7 +1092,7 @@ class DirectoryParser(BaseParser):
                     target=target_writer,
                     target_rel=target_rel,
                     allowed_hidden=_MERGE_SIDECAR_ALLOWLIST,
-                    flatten_single_output=bool(not split_content and preserve_structure),
+                    flatten_single_output=flatten_single_output,
                 )
             finally:
                 await source_store.cleanup(source_ref)
@@ -951,7 +1105,7 @@ class DirectoryParser(BaseParser):
                 viking_fs,
                 sub_result.temp_dir_path,
                 dest,
-                flatten_single_output=bool(not split_content and preserve_structure),
+                flatten_single_output=flatten_single_output,
             )
         except BaseException:
             try:
@@ -1017,6 +1171,7 @@ class DirectoryParser(BaseParser):
                     target_writer=target_writer,
                     preserve_structure=preserve_structure,
                     split_content=split_content,
+                    parser=parser,
                 )
                 return {
                     "ok": True,
