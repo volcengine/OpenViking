@@ -117,6 +117,29 @@ async function readEntry(dir, filename) {
   return JSON.parse(raw);
 }
 
+/**
+ * readdir() the pending dir once (including stale-.processing recovery).
+ * Returns null when the directory is missing/unreadable.
+ */
+async function scanPendingFiles() {
+  const dir = getPendingDir();
+  try {
+    await recoverStaleProcessing(dir);
+    return await readdir(dir);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Retry count encoded in the filename: `<dedupKey>_<retries>.json`.
+ * Lets retry-exhausted entries be dropped without reading the file.
+ */
+function filenameRetries(filename) {
+  const m = filename.replace(/\.(json|processing)$/, "").match(/_(\d+)$/);
+  return m ? Number(m[1]) : 0;
+}
+
 async function findExistingByDedupKey(dir, dedupKey) {
   let files;
   try {
@@ -229,31 +252,54 @@ export async function enqueue(type, sessionId, payload, options = {}) {
 }
 
 /**
- * List all pending queue entries.
- * Returns array of { filename, entry } sorted by createdAt ascending.
+ * List pending queue entries, oldest first.
+ *
+ * Ordering uses file mtime, NOT entry.createdAt: a pending file is written
+ * exactly once at enqueue time (retry updates rename it, refreshing mtime),
+ * so mtime tracks queue age - and stat-ing the directory is orders of
+ * magnitude cheaper than readFile + JSON.parse across a large backlog
+ * (a 20k-entry / ~130 MB queue made the parse-everything version take
+ * seconds on EVERY session start, blocking the plugin factory).
+ *
+ * @param {object} options
+ * @param {number} options.limit - stop after parsing this many readable
+ *   entries (the oldest). 0/absent = parse everything.
+ * @returns {Array<{filename:string, entry:object, mtimeMs:number}>}
  */
-export async function listPending() {
+export async function listPending(options = {}) {
   const dir = getPendingDir();
-  let files;
-  try {
-    await recoverStaleProcessing(dir);
-    files = await readdir(dir);
-  } catch {
-    return [];
-  }
+  const files = await scanPendingFiles();
+  if (!files) return [];
 
-  const entries = [];
+  const dated = [];
   for (const f of files) {
     if (!f.endsWith(".json")) continue;
     try {
-      const entry = await readEntry(dir, f);
-      entries.push({ filename: f, entry });
+      const s = await stat(join(dir, f));
+      dated.push({ filename: f, mtimeMs: s.mtimeMs });
     } catch {
-      // Corrupted file - skip.
+      // Vanished concurrently - skip.
+    }
+  }
+  dated.sort((a, b) => a.mtimeMs - b.mtimeMs);
+
+  const cap = Number.isFinite(options.limit) && options.limit > 0 ? options.limit : dated.length;
+  const entries = [];
+  for (const { filename, mtimeMs } of dated) {
+    if (entries.length >= cap) break;
+    try {
+      const entry = await readEntry(dir, filename);
+      entries.push({ filename, entry, mtimeMs });
+    } catch {
+      // Corrupted file - skip; cleanStale purges it by mtime.
     }
   }
 
-  entries.sort((a, b) => (a.entry.createdAt || 0) - (b.entry.createdAt || 0));
+  // Preserve the createdAt-ascending contract within the selected window.
+  entries.sort(
+    (a, b) =>
+      (a.entry.createdAt || a.mtimeMs || 0) - (b.entry.createdAt || b.mtimeMs || 0),
+  );
   return entries;
 }
 
@@ -325,18 +371,29 @@ export async function incrementRetry(filename, entry) {
 
 /**
  * Clean up stale entries older than TTL.
+ *
+ * Purges by file mtime (see listPending) without reading any file - this
+ * also reclaims corrupted entries, which the old parse-based version could
+ * never remove (listPending skipped them, so they leaked forever).
  */
 export async function cleanStale() {
   const ttlMs = getTTLDays() * 24 * 60 * 60 * 1000;
-  const now = Date.now();
-  const pending = await listPending();
-  let cleaned = 0;
+  if (!(ttlMs > 0)) return 0;
+  const dir = getPendingDir();
+  const files = await scanPendingFiles();
+  if (!files) return 0;
 
-  for (const { filename, entry } of pending) {
-    const age = now - (entry.createdAt || 0);
-    if (age > ttlMs) {
-      await dequeue(filename);
+  const now = Date.now();
+  let cleaned = 0;
+  for (const f of files) {
+    if (!f.endsWith(".json")) continue;
+    try {
+      const s = await stat(join(dir, f));
+      if (now - s.mtimeMs <= ttlMs) continue;
+      await unlink(join(dir, f));
       cleaned++;
+    } catch {
+      // Best effort. A concurrent process may have already removed it.
     }
   }
   return cleaned;
@@ -352,18 +409,36 @@ export async function cleanStale() {
  * @returns {{ replayed: number, failed: number, skipped: number, deferred: number }}
  */
 export async function replayPending(fetchJSON, log) {
-  const pending = await listPending();
+  const replayLimit = getReplayLimit();
 
-  if (pending.length === 0) {
-    return { replayed: 0, failed: 0, skipped: 0, deferred: 0 };
+  // Retry-exhausted entries are dead on arrival - identify them from the
+  // filename (`<dedupKey>_<retries>.json`) and drop them without reading a
+  // single file. The old implementation parsed the whole backlog to find them.
+  let skipped = 0;
+  {
+    const dir = getPendingDir();
+    const files = await scanPendingFiles();
+    const maxRetries = getMaxRetries();
+    if (files) {
+      for (const f of files) {
+        if (!f.endsWith(".json")) continue;
+        if (filenameRetries(f) < maxRetries) continue;
+        if (await dequeue(f)) skipped++;
+      }
+    }
   }
 
-  const replayLimit = getReplayLimit();
+  // Only the oldest replayLimit entries need to be read and parsed.
+  const pending = await listPending({ limit: replayLimit });
+
+  if (pending.length === 0) {
+    return { replayed: 0, failed: 0, skipped, deferred: 0 };
+  }
+
   log("pending-queue", { count: pending.length, replayLimit, action: "replay-start" });
 
   let replayed = 0;
   let failed = 0;
-  let skipped = 0;
   let deferred = 0;
   let processed = 0;
 
@@ -373,6 +448,8 @@ export async function replayPending(fetchJSON, log) {
       continue;
     }
 
+    // Belt-and-braces: the filename purge above already covers these, but a
+    // file whose name and content disagree must not be replayed.
     if ((entry.retries || 0) >= getMaxRetries()) {
       await dequeue(filename);
       skipped++;

@@ -25,6 +25,11 @@ import {
   safeStringify,
 } from "./utils.mjs"
 
+// The pending queue is global (~/.openviking/pending) and the plugin factory
+// runs once per directory, so the replay guard must live at MODULE scope:
+// without it, a warm `opencode serve` replays once for every new directory.
+let replayInFlight = null
+
 export function createMemorySessionManager({ config, pluginRoot }) {
   const sessions = new Map()
   const statePath = path.join(pluginRoot, "openviking-session-state.json")
@@ -49,11 +54,16 @@ export function createMemorySessionManager({ config, pluginRoot }) {
     if (config.autoCapture) await migrateLegacySessionMap()
     await loadState()
     const health = await fetchJSON(config, "/health", {}, { timeoutMs: 5000 })
-    if (health.ok) {
-      await replayPending(
+    if (health.ok && !replayInFlight) {
+      // Replay is an opportunistic retry path and must stay OFF the awaited
+      // bootstrap path: each queued POST can take seconds against a loaded
+      // server, and awaiting it here blocked opencode's per-directory
+      // instance start (observed as daemon-visible 10s app.agents timeouts
+      // with multi-minute per-directory stalls on a large backlog).
+      replayInFlight = replayPending(
         (endpoint, init = {}, options = {}) => fetchJSON(config, endpoint, init, options),
         (stage, data) => log("DEBUG", "pending", stage, data),
-      )
+      ).catch((error) => log("ERROR", "pending", "Background replay failed", { error: error?.message }))
     }
   }
 
