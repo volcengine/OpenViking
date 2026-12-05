@@ -252,7 +252,10 @@ describe('DshAgent turn and wait state machine', () => {
     await agent.stop();
   });
 
-  it('cancels in place and interrupt abandons unacknowledged input without stale settlement', async () => {
+  // Reports the inputs an interrupt let go of, steered ones included, with their seq (contract.mjs:
+  // interruptTurn ends them in onTurnAbandoned, each once). No integration test covers it; keep it
+  // unless replaced by an equivalent.
+  it('[contract] cancels in place and interrupt abandons unacknowledged input without stale settlement', async () => {
     const context = newAgent();
     const { agent } = context;
     const child = await startAgent(context);

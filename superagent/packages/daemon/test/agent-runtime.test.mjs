@@ -212,7 +212,9 @@ describe('global Codex/Claude hard switch', () => {
     await runtime.stop();
     await rejected;
   });
-  it('whenIdle waits out a live turn and held input, returns at once when idle, and never outlives stop', async () => {
+  // whenIdle is the Core's, not the runtime's (contract.mjs: waiting for idle). No integration
+  // test covers it; keep this unless replaced by an equivalent.
+  it('[contract] whenIdle waits out a live turn and held input, returns at once when idle, and never outlives stop', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'runtime-idle-'));
     const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
     let backend;
@@ -1226,7 +1228,10 @@ describe('global Codex/Claude hard switch', () => {
   });
 });
 
-describe('a new session: a second instance of the same runtime', () => {
+// /new and the loop breaker's reset start a second instance and switch to it (contract.mjs: a new
+// session is the Core's job). No integration test covers it; these unit tests are its only fence,
+// so do not delete or rewrite them without an equivalent.
+describe('[contract] a new session: a second instance of the same runtime', () => {
   // Codex stand-ins, one per instance the coordinator builds. The first has a
   // live turn on [1, 2] (2 steered into it) and holds line 3 and a task report
   // no turn has started; its interrupt lets go of all of it.
@@ -1437,7 +1442,9 @@ describe('loop breaker', () => {
     return { runtime, store, seen, ended, looped, backend: () => runtime.backend };
   }
 
-  it('cancels the looping turn in place and ends it as a normal turn, with a notice for the next prompt', async (t) => {
+  // The daemon notice after a loop break appears once, on the turn that follows (contract.mjs:
+  // daemon notices are the Core's). No integration test covers it; keep it unless replaced.
+  it('[contract] cancels the looping turn in place and ends it as a normal turn, with a notice for the next prompt', async (t) => {
     const { runtime, seen, ended, looped, backend: current } = loopRuntime(t);
     await runtime.start();
     const result = runtime.breakLoop({ tool: 'stay_silent', decisionSeq: looped.seq, count: 3 });
@@ -1464,7 +1471,9 @@ describe('loop breaker', () => {
     assert.deepEqual(seen.failed, [{ inboundSeqs: [9], error: 'boom' }]);
   });
 
-  it('gives the notice to the turn the runtime opens from input it held through the cancel', async (t) => {
+  // The daemon notice after a loop break appears once, on the turn that follows (contract.mjs:
+  // daemon notices are the Core's). No integration test covers it; keep it unless replaced.
+  it('[contract] gives the notice to the turn the runtime opens from input it held through the cancel', async (t) => {
     const { runtime, ended, looped, backend: current } = loopRuntime(t);
     await runtime.start();
     runtime.breakLoop({ tool: 'stay_silent', decisionSeq: looped.seq, count: 3 });
@@ -1479,7 +1488,9 @@ describe('loop breaker', () => {
     assert.deepEqual(current().submitted[1], [{ text: 'later', seq: 10 }]);
   });
 
-  it('moves to a new session that keeps the history when the cancel does not end the turn in time', async (t) => {
+  // The loop breaker's reset takes the same path as /new (a second instance, then the switch) and
+  // carries the notice once. No integration test covers it; keep it unless replaced by an equivalent.
+  it('[contract] moves to a new session that keeps the history when the cancel does not end the turn in time', async (t) => {
     const { runtime, store, seen, looped, backend: current } = loopRuntime(t, { loopCancelGraceMs: 20 });
     await runtime.start();
     const looping = current();
@@ -1497,7 +1508,9 @@ describe('loop breaker', () => {
     assert.deepEqual(seen.activities.map((row) => [row.status, row.metadata.cancelTimedOut]), [['NEW_SESSION', true]]);
   });
 
-  it('moves to a new session at once when the transport cannot cancel in place', async (t) => {
+  // The loop breaker's reset takes the same path as /new (a second instance, then the switch) and
+  // carries the notice once. No integration test covers it; keep it unless replaced by an equivalent.
+  it('[contract] moves to a new session at once when the transport cannot cancel in place', async (t) => {
     // A repeated timer leaves no decision: the notice does not call the input done.
     const { runtime, seen, looped, backend: current } = loopRuntime(t, { cancels: false, decided: false });
     await runtime.start();
@@ -1593,7 +1606,10 @@ describe('loop breaker', () => {
   });
 });
 
-describe('a /runtime switch hands on what it cut off', () => {
+// A /runtime switch decides which input goes where and when the notice is given (contract.mjs:
+// the Core's job, not the runtime's). No integration test covers it; these unit tests are its
+// only fence, so do not delete or rewrite them without an equivalent.
+describe('[contract] a /runtime switch hands on what it cut off', () => {
   // Codex with a live turn on [11, 12], and a line (13), a daemon line and a
   // task report that no turn has started, switching to a Claude stand-in that
   // records what it is handed. The interrupt reports the turn as failed, as

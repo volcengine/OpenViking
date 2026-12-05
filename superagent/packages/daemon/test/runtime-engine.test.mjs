@@ -716,7 +716,10 @@ describe('SessionRuntime: a session and settings given at launch', () => {
   });
 });
 
-describe('SessionRuntime: input during a live turn', () => {
+// Holds the contract's invariant (runtime/contract.mjs): every input a submit() accepted
+// is settled in exactly one callback. The Core has no integration test of its own for this,
+// so these unit tests are its only fence; do not delete or rewrite one without an equivalent.
+describe('[contract] SessionRuntime: input during a live turn', () => {
   it('steers into the live turn; the steer\'s inputs end with it once the CLI has taken it', async () => {
     const env = newRuntime();
     await start(env, 'ses-1', { model: 'model-a' });
@@ -1106,7 +1109,9 @@ describe('SessionRuntime: model and effort', () => {
 });
 
 describe('SessionRuntime: losing the process, and stop', () => {
-  it('after an exit mid-turn fails the inputs and reads the journal into one fresh session', async () => {
+  // Settles the inputs of a turn the process died in (contract.mjs: exactly one callback per
+  // accepted input). No integration test covers it; keep it unless replaced by an equivalent.
+  it('[contract] after an exit mid-turn fails the inputs and reads the journal into one fresh session', async () => {
     const env = newRuntime();
     await start(env);
     env.runtime.submit([{ text: 'one', seq: 1, receiptId: 'r-1' }]);
@@ -1206,7 +1211,9 @@ describe('SessionRuntime: losing the process, and stop', () => {
     await env.runtime.stop();
   });
 
-  it('stop fails the live turn and a queue that carries a receipt, and retires a session stopped mid-turn', async () => {
+  // Settles the inputs held at stop() (contract.mjs: exactly one callback per accepted input,
+  // the receipt-less queue excepted). No integration test covers it; keep it unless replaced by an equivalent.
+  it('[contract] stop fails the live turn and a queue that carries a receipt, and retires a session stopped mid-turn', async () => {
     const env = newRuntime();
     await start(env);
     env.runtime.submit([{ text: 'one', seq: 1, receiptId: 'r-1' }]);
