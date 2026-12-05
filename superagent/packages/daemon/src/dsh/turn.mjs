@@ -866,8 +866,10 @@ export default {
   // The batches no turn had started are reported as unstarted. The process
   // and the session stay.
   async interruptTurn() {
-    while (this.settingsUpdate) await this.settingsUpdate;
+    // Taken first: a settings update that ends must not open a turn from them.
     const unstarted = this.queue.splice(0).flat();
+    while (this.settingsUpdate) await this.settingsUpdate;
+    unstarted.push(...this.queue.splice(0).flat());
     if (this.turn || this.inflight.size > 0 || this.deliveries.size > 0) {
       const turn = this.turn;
       const open = [...this.deliveries.values()]

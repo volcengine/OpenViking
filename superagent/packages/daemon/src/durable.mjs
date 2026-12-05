@@ -880,8 +880,10 @@ export class DurableAgent extends LegacyRuntime {
   // the batches no turn had started are reported as unstarted. The host and
   // the conversation stay.
   async interruptTurn() {
-    while (this.settingsUpdate) await this.settingsUpdate;
+    // Taken first: a settings update that ends must not open a turn from them.
     const unstarted = this.queue.splice(0).flat();
+    while (this.settingsUpdate) await this.settingsUpdate;
+    unstarted.push(...this.queue.splice(0).flat());
     if (this.turnActive) {
       const inboundSeqs = this._activeSeqs();
       const receipts = receiptIds(this.activeItems);

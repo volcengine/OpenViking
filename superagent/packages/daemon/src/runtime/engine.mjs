@@ -295,6 +295,8 @@ export class SessionRuntime {
       if (this.phase === 'connecting') this.phase = 'new';
       throw error;
     }
+    // An exit or a stop in the meantime has moved the phase on.
+    if (this.phase !== 'connecting') return;
     this.ledger.publish();
     this._enterIdle();
   }
@@ -755,6 +757,7 @@ export class SessionRuntime {
         this._reconnect();
         return;
       }
+      if (this.phase !== 'connecting') return;
       this.ledger.publish();
       this._enterIdle();
     }, this.backoffMs);
