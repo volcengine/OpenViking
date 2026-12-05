@@ -542,17 +542,32 @@ describe('Lark IM operations', () => {
       '--message-id', 'om_image12345678', '--file-key', 'img_abcdefgh1234', '--type', 'image', '--output']);
   });
 
-  it('downloads a sticker as type=file and returns it as an image by its bytes', async () => {
-    const gif = Buffer.from('GIF89a\x01\x00\x01\x00', 'latin1');
-    const { lark, calls } = client((args, options) => {
+  for (const key of ['v2_sticker12345678', 'v3_0013b_sticker12345678']) {
+    it(`downloads a sticker (${key.slice(0, 3)}) as type=file and returns it as an image by its bytes`, async () => {
+      const gif = Buffer.from('GIF89a\x01\x00\x01\x00', 'latin1');
+      const { lark, calls } = client((args, options) => {
+        if (args.includes('GET')) return { items: [{ message_id: 'om_sticker1234567', msg_type: 'sticker' }] };
+        const output = args[args.indexOf('--output') + 1];
+        fs.writeFileSync(path.join(options.cwd, output), gif);
+        return { saved_path: output };
+      });
+      const { media: [item] } = await lark.getMedia({ message_id: 'om_sticker1234567', key });
+      assert.deepEqual([item.kind, item.mime_type, item.size], ['image', 'image/gif', gif.length]);
+      assert.ok(calls[0].args.includes('/open-apis/im/v1/messages/om_sticker1234567'));
+      assert.deepEqual(calls[1].args.slice(3, 13), ['+messages-resources-download', '--as', 'bot',
+        '--message-id', 'om_sticker1234567', '--file-key', key, '--type', 'file', '--output']);
+    });
+  }
+
+  it('treats a non-img_/file_ key as a plain file when the message is not a sticker', async () => {
+    const { lark } = client((args, options) => {
+      if (args.includes('GET')) return { items: [{ msg_type: 'file' }] };
       const output = args[args.indexOf('--output') + 1];
-      fs.writeFileSync(path.join(options.cwd, output), gif);
+      fs.writeFileSync(path.join(options.cwd, output), 'GIF89a');
       return { saved_path: output };
     });
-    const { media: [item] } = await lark.getMedia({ message_id: 'om_sticker1234567', key: 'v2_sticker12345678' });
-    assert.deepEqual([item.kind, item.mime_type, item.size], ['image', 'image/gif', gif.length]);
-    assert.deepEqual(calls[0].args.slice(3, 13), ['+messages-resources-download', '--as', 'bot',
-      '--message-id', 'om_sticker1234567', '--file-key', 'v2_sticker12345678', '--type', 'file', '--output']);
+    const { media: [item] } = await lark.getMedia({ message_id: 'om_file123456789', key: 'v3_0013b_notsticker1' });
+    assert.deepEqual([item.kind, item.mime_type], ['file', 'application/octet-stream']);
   });
 
   it('reports an unreadable sticker instead of failing, but still fails other resources', async () => {
@@ -564,9 +579,9 @@ describe('Lark IM operations', () => {
         return { code: 1, timedOut: false, stdout: JSON.stringify({ ok: false, error: { message: 'code 234001 unsupported' } }), stderr: '' };
       },
     }, quietLogger);
-    const result = await lark.getMedia({ message_id: 'om_sticker1234567', key: 'v2_sticker12345678' });
+    const result = await lark.getMedia({ message_id: 'om_sticker1234567', key: 'v3_0013b_sticker12345678' });
     assert.deepEqual(result.media, []);
-    assert.match(result.notice, /sticker file_key=v2_sticker12345678 could not be read/);
+    assert.match(result.notice, /sticker file_key=v3_0013b_sticker12345678 could not be read/);
     await assert.rejects(lark.getMedia({ message_id: 'om_image12345678', key: 'img_abcdefgh1234' }), /234001/);
   });
 });

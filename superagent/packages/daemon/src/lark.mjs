@@ -37,8 +37,9 @@ const IMAGE_TYPES = {
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
   '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp',
 };
-// A sticker's file_key, as an inbound sticker message carries it.
-export const LARK_STICKER_KEY = /^v2_[A-Za-z0-9_-]{8,}$/;
+// A sticker's file_key, as an inbound sticker message carries it. Lark has
+// used several prefixes (v2_, v3_, ...), so only image/file keys are excluded.
+export const LARK_STICKER_KEY = /^(?!img_|file_)[A-Za-z0-9_-]{8,}$/;
 const MAX_CHAT_PAGES = 10;
 
 // A downloaded sticker's image type from its magic bytes (lark-cli reports
@@ -704,11 +705,12 @@ export class LarkClient {
 
   // Downloads one message resource into the private media directory. The
   // file name is derived from (message, key) so a repeated view reuses it.
-  // A sticker (v2_...) only downloads as type=file; a failed sticker read
-  // degrades to a notice instead of failing the tool call.
+  // A sticker only downloads as type=file; a failed sticker read degrades to
+  // a notice instead of failing the tool call. Whether a key is a sticker is
+  // read from the message's msg_type, not guessed from the key's prefix.
   async getMedia({ message_id: messageId, key }) {
     if (!key) throw new Error('Lark media requires the image_key, file_key or sticker file_key from the message placeholder');
-    const sticker = LARK_STICKER_KEY.test(key);
+    const sticker = !/^(?:img|file)_/.test(key) && await this.isStickerMessage(messageId);
     const kind = key.startsWith('img_') ? 'image' : 'file';
     const directory = prepareLarkMediaDirectory(this.config.tempDir);
     const output = `lark-${createHash('sha256').update(`${messageId}:${key}`).digest('hex').slice(0, 24)}`;
@@ -735,6 +737,20 @@ export class LarkClient {
       mime_type: mimeType,
       size,
     }] };
+  }
+
+  // One GET of the message for its msg_type. If the lookup fails, a key that
+  // is neither img_ nor file_ can only have come from a sticker placeholder.
+  async isStickerMessage(messageId) {
+    try {
+      const data = await this.cli(['api', 'GET', `/open-apis/im/v1/messages/${messageId}`, '--as', 'bot', '--format', 'json'],
+        'read message type', { timeoutMs: 8_000 });
+      const type = (Array.isArray(data?.items) ? data.items[0] : data)?.msg_type;
+      return typeof type === 'string' ? type === 'sticker' : true;
+    } catch (error) {
+      this.logger.warn('lark_message_type_unreadable', { error: redactSensitive(String(error?.message ?? error)).slice(-500) });
+      return true;
+    }
   }
 
   // A document comment as a chat message: read the comment, its thread, the

@@ -956,6 +956,12 @@ describe('agent tool front-ends', () => {
     const media = await handle({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_message_media',
       arguments: { message_id: 'om_decision123456', key: 'img_abcdefgh1234' } } });
     assert.deepEqual(media.result.content[1], { type: 'image', data: Buffer.from('png').toString('base64'), mimeType: 'image/png' });
+    const sticker = await handle({ jsonrpc: '2.0', id: 31, method: 'tools/call', params: { name: 'get_message_media',
+      arguments: { message_id: 'om_decision123456', key: 'v3_0013b_sticker12345678' } } });
+    assert.equal(sticker.result.isError, undefined, sticker.result.content[0].text);
+    const malformed = await handle({ jsonrpc: '2.0', id: 32, method: 'tools/call', params: { name: 'get_message_media',
+      arguments: { message_id: 'om_decision123456', key: 'v3 has space' } } });
+    assert.equal(malformed.result.isError, true);
 
     const stale = await handle({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'send_message',
       arguments: { chat_id: 'oc_chat12345678', markdown: 'hi', decision_id: 'message:om_unknown123456' } } });

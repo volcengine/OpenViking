@@ -109,7 +109,7 @@ export function resolveContent(input, { workspace, tempDir, maxTextChars }) {
   }
   if (kind === 'sticker') {
     if (typeof value !== 'string' || !LARK_STICKER_KEY.test(value)) {
-      throw new Error('sticker must be a sticker file_key (v2_...) from a [sticker file_key=...] placeholder');
+      throw new Error('sticker must be a sticker file_key (v2_/v3_...) from a [sticker file_key=...] placeholder');
     }
     return { type: 'sticker', payload: { type: 'sticker', key: value }, canonical: ['sticker', value], summary: '[sticker]', cleanup: none };
   }
