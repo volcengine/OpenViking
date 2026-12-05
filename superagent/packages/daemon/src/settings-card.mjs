@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { note, plain, table } from './command-cards.mjs';
+import { TONE, factLines, factStrip, heading, markdown, note, plain } from './command-cards.mjs';
 import { RUNTIME_IDS, compatibleModelEffort, currentModelEntry, getRuntimeDefinition, isRuntimeDefaultModel, modelIdPattern, staticModelEntries } from './runtime-catalog.mjs';
 import { isWorkerRuntime } from './worker-settings.mjs';
 import { WORKER_RUNTIMES } from './worker-executor.mjs';
@@ -142,8 +142,10 @@ function offeredRuntimes(ids, availability, keep = []) {
   return ids.filter((id) => availability[id]?.available !== false || keep.includes(id));
 }
 
-const nowTable = (snapshot, settings) => table([['who', '', '80px'], ['runtime', 'Runtime'], ['model', '模型'], ['effort', '推理档位']],
-  nowRows(snapshot, settings));
+// What runs now, side by side: the runtime in bold, its model and effort under it.
+const WHO = { router: 'Router', worker: 'Worker' };
+const nowStrip = (snapshot, settings) => factStrip(nowRows(snapshot, settings)
+  .map(({ who, runtime, model, effort }) => [WHO[who], runtime, effort === '—' ? model : `${model} · ${effort}`]));
 
 // The settings card. `draft` holds the runtimes chosen above the form; `seen`,
 // what was set when the card was first drawn (a submission refuses to apply
@@ -217,10 +219,10 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
   }
 
   const elements = [
-    { tag: 'markdown', content: '**当前**' }, nowTable(snapshot, settings),
-    { tag: 'markdown', content: '**Runtime**' },
+    nowStrip(snapshot, settings),
+    heading('切换 Runtime'),
     row(runtimes),
-    { tag: 'markdown', content: '**模型与推理档位**' },
+    heading('模型与推理档位'),
     {
       tag: 'form', name: 'settings',
       elements: [...rows, ...notes.map(note), row([[1, [{
@@ -236,7 +238,7 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
 
   return {
     schema: '2.0', config: { update_multi: true },
-    header: { template: 'blue', title: plain('Runtime 与模型') },
+    header: { template: TONE.neutral, title: plain('Runtime 与模型') },
     body: { elements },
   };
 }
@@ -296,17 +298,16 @@ export async function applySettings({ interaction, snapshot, settings, run, runW
 // The card once answered: what each step did, and what is set now.
 export function settledCard({ stale = false, cancelled = false, steps = [], snapshot, settings = null }) {
   const failed = steps.filter((entry) => !entry.ok).length;
-  const [title, template] = cancelled ? ['已取消，没有修改', 'grey'] : stale ? ['设置已在别处修改，没有应用', 'orange']
-    : steps.length === 0 ? ['没有改动', 'grey'] : failed === steps.length ? ['未应用', 'orange']
-      : failed ? [`部分未应用（${failed} 项）`, 'orange'] : ['已应用', 'green'];
+  const [title, template] = cancelled ? ['已取消，设置没有修改', TONE.neutral] : stale ? ['设置已在别处修改，没有应用', TONE.attention]
+    : steps.length === 0 ? ['设置没有改动', TONE.neutral] : failed === steps.length ? ['设置未应用', TONE.attention]
+      : failed ? [`设置部分未应用（${failed} 项）`, TONE.attention] : ['设置已应用', TONE.done];
   const elements = [];
   if (steps.length) {
-    elements.push({ tag: 'markdown', content: '**结果**' },
-      table([['label', '项目', '120px'], ['result', '结果']], steps.map((entry) => ({ label: entry.label, result: `${entry.ok ? '✓' : '✗'} ${entry.text}` }))));
+    elements.push(markdown(steps.map((entry) => `${entry.ok ? '✅' : '❌'} **${entry.label}**　${String(entry.text).replace(/</g, '＜').replace(/>/g, '＞')}`).join('\n')));
   }
   if (stale) elements.push(note('卡片发出后设置被其他命令改过：请重新发送 /runtime，在最新的设置上修改'));
-  elements.push({ tag: 'markdown', content: '**当前**' }, nowTable(snapshot, settings), note('/runtime 再次修改'));
-  return { schema: '2.0', config: { update_multi: true }, header: { template, title: plain(title), subtitle: plain('Runtime 与模型') }, body: { elements } };
+  elements.push(nowStrip(snapshot, settings), note('/runtime 再次修改'));
+  return { schema: '2.0', config: { update_multi: true }, header: { template, title: plain(title) }, body: { elements } };
 }
 
 // /status as a card: what the agent is doing, what it runs on, its tasks.
@@ -319,10 +320,10 @@ export function statusCard({ headline, snapshot, settings = null, queued = 0, ta
   }
   return {
     schema: '2.0', config: { update_multi: true },
-    header: { template: /未连接/.test(headline) ? 'red' : working ? 'blue' : 'green', title: plain('状态'), subtitle: plain(headline.replace(/^状态：/, '')) },
+    header: { template: /未连接/.test(headline) ? TONE.failed : working ? TONE.neutral : TONE.done, title: plain(headline) },
     body: { elements: [
-      ...(facts.length ? [table([['key', '项目', '110px'], ['value', '内容']], facts.map(([key, val]) => ({ key, value: val })))] : []),
-      { tag: 'markdown', content: '**Runtime 与模型**' }, nowTable(snapshot, settings),
+      nowStrip(snapshot, settings),
+      ...(facts.length ? [factLines(facts)] : []),
       note(`私聊 /runtime 修改配置${settings ? ' · /tasks 查看任务' : ''}`),
     ] },
   };

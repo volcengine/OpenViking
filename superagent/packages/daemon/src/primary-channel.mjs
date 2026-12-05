@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { updateManifest } from './deployment-manifest.mjs';
-import { commandSummary } from './command-cards.mjs';
+import { TONE, commandSummary } from './command-cards.mjs';
 
 // Only channels that can address an owner in a direct chat are eligible.
 const IM_NAMES = { lark: '飞书', weixin: '微信', telegram: 'Telegram', slack: 'Slack', qq: 'QQ', onebot: 'QQ' };
@@ -63,9 +63,9 @@ export function executePrimaryCommand(command, { event, config, connectors }) {
     ? `当前主 IM 已是${label(target)}。`
     : `主 IM 已从${label(previous)}切换为${label(target)}，已保存并立即生效，无需重启。\n后续主动通知和新的邮件审批将发到这里；已有待审批消息仍在原 IM 处理。`;
   return { ok: true, text: text + (PRIMARY_NOTES[target] ?? ''),
-    card: commandSummary('主 IM', [['结果', previous === target ? '已在使用' : '已切换，立即生效'],
+    card: commandSummary(previous === target ? '主 IM 未变' : '主 IM 已切换', [
       ...(previous === target ? [] : [['原主 IM', label(previous)]]), ['当前主 IM', label(target)]], {
-      template: previous === target ? 'blue' : 'green',
-      detail: PRIMARY_NOTES[target]?.trim(), footer: previous === target ? undefined : '已有待审批消息仍在原 IM 处理。',
+      template: previous === target ? TONE.neutral : TONE.done,
+      detail: PRIMARY_NOTES[target]?.trim(), footer: previous === target ? undefined : '立即生效。已有待审批消息仍在原 IM 处理。',
     }) };
 }

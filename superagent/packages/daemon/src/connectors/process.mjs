@@ -326,7 +326,7 @@ export class ConnectorProcess {
       // lookup. Core must not remove snapshots while this worker uses them.
       const count = new Set(input.content.card_images.map((image) => image.digest)).size;
       timeoutMs = (Math.min(count, 32) + 2) * timeoutMs + 1000;
-    } else if (this.type === 'lark' && input.content?.header_icon) {
+    } else if (this.type === 'lark' && (input.content?.header_icon || input.header_icon)) {
       // A first header icon upload runs before the send.
       timeoutMs = 2 * timeoutMs + 1000;
     } else if (this.type === 'lark' && input.content?.type === 'file' && isLarkVideo(input.content.path)) {
@@ -589,8 +589,8 @@ export class ConnectorManager {
     return this.invoke('lark', 'chat.get', { chat_id: chatId }, 15_000);
   }
 
-  updateCard(messageId, card) {
-    return this.invoke('lark', 'card.update', { message_id: messageId, card });
+  updateCard(messageId, card, headerIcon = null) {
+    return this.invoke('lark', 'card.update', { message_id: messageId, card, ...(headerIcon ? { header_icon: headerIcon } : {}) });
   }
 
   joinMeeting(input) { return this.invoke('lark', 'meeting.join', input); }

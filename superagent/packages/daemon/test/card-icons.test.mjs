@@ -18,13 +18,17 @@ function fixture(t, { failUpload = false, profile = PROFILE } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-icon-'));
   const config = { dataDir: path.join(root, 'data'), tempDir: path.join(root, 'temp'), profile, instance: 'lark', larkCliBin: '/fake/lark-cli' };
   fs.mkdirSync(config.dataDir, { mode: 0o700 });
-  const f = { config, uploads: 0, sent: [] };
+  const f = { config, uploads: 0, sent: [], patched: [] };
   f.open = () => {
     f.lark = new LarkClient(config, { async run(_bin, args, options) {
       if (args[3] === 'images') {
         f.uploads++;
         assert.equal(fs.existsSync(path.join(options.cwd, args[10].slice('image=./'.length))), true);
         return failUpload ? { code: 1, stdout: '', stderr: 'upload failed' } : ok({ image_key: 'img_v3_ovlogo' });
+      }
+      if (args.includes('patch')) {
+        f.patched.push({ messageId: args[args.indexOf('--message-id') + 1], card: JSON.parse(JSON.parse(args[args.indexOf('--data') + 1]).content) });
+        return ok({});
       }
       f.sent.push(JSON.parse(args[args.indexOf('--content') + 1]));
       return ok({ message_id: 'om_sent', chat_id: 'oc_chat' });
@@ -53,6 +57,17 @@ test('a header icon is uploaded once, cached durably, and shown on the card', as
     assert.deepEqual(sent.header.icon, { tag: 'custom_icon', img_key: 'img_v3_ovlogo' });
     assert.equal(sent.header.title.content, '新会话');
   }
+});
+
+test('an edited card keeps the header icon it is given, and gets none unasked', async (t) => {
+  const f = fixture(t);
+  await f.lark.updateCard('om_card123456789', card, 'ov-logo');
+  await f.lark.updateCard('om_card123456789', card);
+  assert.equal(f.uploads, 1);
+  assert.deepEqual(f.patched, [
+    { messageId: 'om_card123456789', card: { ...card, header: { ...card.header, icon: { tag: 'custom_icon', img_key: 'img_v3_ovlogo' } } } },
+    { messageId: 'om_card123456789', card },
+  ]);
 });
 
 test('a failed icon upload still sends the card, without the icon', async (t) => {

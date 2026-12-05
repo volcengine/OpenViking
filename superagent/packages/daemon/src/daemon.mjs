@@ -15,7 +15,7 @@ import { formatInboundLine, resolveReplyTarget } from './runtime-input.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
 import { executeCommand, statusHeadline } from './commands.mjs';
-import { commandFeedback } from './command-cards.mjs';
+import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
 import { settingsModels } from './settings-models.mjs';
 import { SETTINGS_CARD, applySettings, redrawn, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
 import { executePrimaryCommand } from './primary-channel.mjs';
@@ -591,7 +591,7 @@ export class PersonalAgentDaemon {
   async replyCommand(outcome, event, inbound, command) {
     const card = outcome.card ?? commandFeedback(command, outcome);
     const sent = await this.actions.replyToEvent({ ...event, seq: inbound?.seq }, outcome.text, 'command-reply',
-      { card, headerIcon: outcome.card ? outcome.cardIcon : null });
+      { card, headerIcon: COMMAND_CARD_ICON });
     if (!sent.ok) {
       this.recordSystemActivity('command.reply_failed', {
         summary: safeChatLookupError(sent.error),
@@ -641,7 +641,7 @@ export class PersonalAgentDaemon {
       return this.logRefresh(press, 'replied');
     }
     try {
-      const edit = await editCard(this.connectors, event.parentId, outcome.card, { superseded, waitMs: this.cardEditWaitMs });
+      const edit = await editCard(this.connectors, event.parentId, outcome.card, { superseded, waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
       this.logRefresh(press, edit.superseded ? 'superseded' : 'redrawn', { tries: edit.tries });
     } catch (error) {
       const reason = safeError(error);
@@ -708,7 +708,7 @@ export class PersonalAgentDaemon {
         status: result.stale || result.steps.some((step) => !step.ok) ? 'FAILED' : 'OK', conversationKey: event.conversationKey,
       });
     }
-    if (card) await editCard(this.connectors, event.parentId, card, { waitMs: this.cardEditWaitMs });
+    if (card) await editCard(this.connectors, event.parentId, card, { waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
   }
 
   runMaintenance() {

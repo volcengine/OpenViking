@@ -197,17 +197,30 @@ describe('matchPrefix', () => {
 });
 
 describe('executeCommand', () => {
-  it('shows current settings and distinct selectable and refused model IDs in tables', async () => {
+  it('shows current settings on a fact strip and distinct selectable and refused model IDs in tables', async () => {
     const runtime = fakeCodex({ model: 'model-a', listModels: async () => [
       { id: 'model-a', displayName: 'Model A', efforts: ['medium', 'high'] },
       { id: 'invalid?model' },
     ] });
     const model = await executeCommand(parseCommand('/model'), runtime);
+    const stripFacts = (strip) => {
+      assert.equal(strip.tag, 'column_set');
+      assert.equal(strip.background_style, 'grey');
+      return strip.columns.map((column) => column.elements[0].content);
+    };
+    assert.deepEqual(model.card.header, { template: 'indigo', title: { tag: 'plain_text', content: '模型' } });
+    assert.deepEqual(stripFacts(model.card.body.elements[0]),
+      ["<font color='grey'>Runtime</font>\n**codex**", "<font color='grey'>当前模型</font>\n**model-a**"]);
     const tables = model.card.body.elements.filter(({ tag }) => tag === 'table');
-    assert.deepEqual(tables[1].rows, [{ model: 'model-a', details: 'Model A' }]);
-    assert.equal(tables[2].rows[0].model, 'invalid?model');
+    assert.equal(tables.length, 2);
+    assert.deepEqual(tables[0].rows, [{ model: 'model-a', details: 'Model A' }]);
+    assert.deepEqual(tables[1].rows, [{ model: 'invalid?model', details: '含 ?' }]);
     const effort = await executeCommand(parseCommand('/effort'), runtime);
-    assert.deepEqual(effort.card.body.elements[1].rows, [{ level: 'medium', status: '当前' }, { level: 'high', status: '可切换' }]);
+    assert.deepEqual(effort.card.header, { template: 'indigo', title: { tag: 'plain_text', content: '推理档位' } });
+    assert.deepEqual(stripFacts(effort.card.body.elements[0]),
+      ["<font color='grey'>模型</font>\n**model-a**", "<font color='grey'>当前档位</font>\n**medium**"]);
+    // Every level on one line, the current one in bold.
+    assert.deepEqual(effort.card.body.elements[1], { tag: 'markdown', content: "<font color='grey'>可选</font>　**medium** · high" });
   });
 
   it('dispatches primary commands without reading or changing the runtime', async () => {
@@ -274,14 +287,15 @@ describe('executeCommand', () => {
     assert.match(outcome.text, /th-new/);
     assert.deepEqual(outcome.card.header, { template: 'indigo', title: { tag: 'plain_text', content: '新会话' } });
     assert.deepEqual(outcome.card.body.elements, [
-      { tag: 'column_set', flex_mode: 'none', background_style: 'grey', columns: [
+      { tag: 'column_set', flex_mode: 'none', background_style: 'grey', horizontal_spacing: '8px', columns: [
         { tag: 'column', width: 'weighted', weight: 1, elements: [{ tag: 'markdown', content: "<font color='grey'>Runtime</font>\n**codex**" }] },
         { tag: 'column', width: 'weighted', weight: 1, elements: [{ tag: 'markdown', content: "<font color='grey'>Model</font>\n**gpt-5.5**" }] },
       ] },
       { tag: 'div', text: { tag: 'plain_text', content: '会话 ID：th-new', text_size: 'notation', text_color: 'grey' } },
     ]);
     assert.deepEqual(codex.calls, [['interrupt'], ['rotate', { resume: false }]]);
-    assert.equal(outcome.cardIcon, 'ov-logo');
+    // The icon is the daemon's to add (COMMAND_CARD_ICON), the same on every command card.
+    assert.equal('cardIcon' in outcome, false);
   });
 
   it('new shows only the runtime and a reconnect note when model and session are unknown', async () => {

@@ -39,14 +39,14 @@ function selects(card) {
   return found;
 }
 
-// The rows of every table on the card.
-function tables(card) {
-  const found = [];
-  JSON.stringify(card, (key, value) => {
-    if (value && value.tag === 'table') found.push(value.rows);
-    return value;
-  });
-  return found;
+// What runs now, from the grey strip that opens the card: per role, the
+// runtime in bold and the model (and effort) on the line under it.
+function nowFacts(card) {
+  const strip = card.body.elements.find((element) => element.tag === 'column_set' && element.background_style === 'grey');
+  return Object.fromEntries(strip.columns.map((column) => {
+    const [, who, runtime, detail] = /^<font color='grey'>(.*)<\/font>\n\*\*(.*)\*\*\n(.*)$/.exec(column.elements[0].content);
+    return [who, { runtime, detail }];
+  }));
 }
 
 const routerModelOptions = (card) => selects(card).find((select) => select.name === 'router_model');
@@ -88,7 +88,7 @@ describe('runtime settings card', () => {
     assert.equal(routerModelOptions(card).initial, 'default');
 
     // The table names the model the session runs on, not the selector.
-    assert.equal(tables(card)[0][0].model, '默认（ollama/deepseek-v4.1-flash:1017）');
+    assert.deepEqual(nowFacts(card).Router, { runtime: 'pi', detail: '默认（ollama/deepseek-v4.1-flash:1017） · high' });
     // The worker follows the router, so its default says so instead of
     // repeating the selector as if it were a model someone had set.
     assert.deepEqual(workerModelOptions(card).options.map((option) => option.label),
@@ -115,7 +115,7 @@ describe('runtime settings card', () => {
     assert.deepEqual(routerModelOptions(card).options.map((option) => option.value),
       ['ollama/deepseek-v4.1-flash:1017']);
     assert.equal(routerModelOptions(card).initial, 'ollama/deepseek-v4.1-flash:1017');
-    assert.equal(tables(card)[0][0].model, 'ollama/deepseek-v4.1-flash:1017');
+    assert.deepEqual(nowFacts(card).Router, { runtime: 'pi', detail: 'ollama/deepseek-v4.1-flash:1017 · high' });
     // A worker on the router's runtime takes the router's model, so the
     // inherited option says which one.
     assert.deepEqual(workerModelOptions(card).options.map((option) => option.label),
@@ -232,7 +232,10 @@ describe('runtime settings card', () => {
     });
 
     assert.deepEqual(result, { stale: false, steps: [{ label: 'router Runtime', ok: false, text: 'spawn codex ENOENT' }] });
-    assert.equal(settledCard({ ...result, snapshot, settings }).header.title.content, '未应用');
+    const settled = settledCard({ ...result, snapshot, settings });
+    assert.deepEqual(settled.header, { template: 'orange', title: { tag: 'plain_text', content: '设置未应用' } });
+    assert.deepEqual(settled.body.elements[0], { tag: 'markdown', content: '❌ **router Runtime**　spawn codex ENOENT' });
+    assert.equal(nowFacts(settled).Router.runtime, 'traex', 'what is set now is still the old runtime');
   });
 
   it('keeps applying to a separately selected worker runtime after a router switch fails', async () => {

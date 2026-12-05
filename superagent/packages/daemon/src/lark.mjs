@@ -874,8 +874,9 @@ export class LarkClient {
   }
 
   // Reflect a settled choice without depending on the short-lived callback token.
-  async updateCard(messageId, card) {
+  async updateCard(messageId, card, headerIcon = null) {
     if (this.config.dryRun) return { sent: false, dryRun: true };
+    if (headerIcon) card = await this.cardWithHeaderIcon(card, headerIcon);
     return this.runJson([
       '--profile', this.profile, 'im', 'messages', 'patch', '--as', 'bot',
       '--message-id', messageId, '--data', JSON.stringify({ content: JSON.stringify(card) }),

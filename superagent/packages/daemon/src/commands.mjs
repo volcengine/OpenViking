@@ -6,7 +6,7 @@
 // reaches codex. Any unambiguous prefix of a command name works (/h → /help,
 // /m gpt-5.5 → /model gpt-5.5); effort levels match by prefix too.
 
-import { commandCard, commandSummary, factsTable, heading, note, table } from './command-cards.mjs';
+import { TONE, commandCard, commandSummary, factStrip, heading, markdown, note, table } from './command-cards.mjs';
 import { CARD_COMMAND } from './task-commands.mjs';
 import {
   DEFAULT_RUNTIME_ID,
@@ -177,21 +177,21 @@ export function helpText(snapshot, { publicView = false } = {}) {
 
 function commandHelp(snapshot, { publicView = false, error = null } = {}) {
   const help = helpContent(snapshot, publicView);
+  // The session id is long: it goes in the small print, the rest on the strip.
+  const [session, ...settings] = help.facts;
   const elements = [
-    ...(error ? [factsTable([['问题', error]])] : []),
+    ...(error ? [heading(error)] : []),
+    ...(settings.length ? [factStrip(settings)] : []),
     ...help.sections.flatMap(([label, rows]) => [
       ...(publicView ? [] : [heading(label)]),
-      table([['command', '命令', '38%'], ['description', '用途']],
-        rows.map(([command, description]) => ({ command, description })), { rowHeight: 'auto' }),
+      markdown(rows.map(([command, description]) => `**${command.replace(/</g, '＜').replace(/>/g, '＞')}**　<font color='grey'>${description}</font>`).join('\n')),
     ]),
-    ...(help.facts.length ? [heading('当前配置'), factsTable(help.facts)] : []),
-    note(publicView ? help.footer : '支持前缀，例如 /h、/m。'),
+    note(publicView ? help.footer : `支持前缀，例如 /h、/m。${session ? ` · 会话 ID：${session[1]}` : ''}`),
   ];
   const text = publicView && error ? `${error}\n\n${PUBLIC_ONLY_TEXT}`
     : (error ? `${error}\n\n` : '') + helpLines(help);
   return { ok: !error, text,
-    card: commandCard({ title: '命令帮助', subtitle: publicView ? '群聊只读命令' : undefined,
-      template: error ? 'orange' : 'blue', elements }) };
+    card: commandCard({ title: publicView ? '群里可用的命令' : '命令帮助', template: error ? TONE.attention : TONE.neutral, elements }) };
 }
 
 function durationText(milliseconds) {
@@ -238,13 +238,8 @@ function modelText(snapshot) {
 // selector (e.g. "pi") without a resolved version says nothing to a reader.
 function newSessionCard(snapshot, threadId) {
   const known = snapshot.resolvedModel || (snapshot.model && !isRuntimeDefaultModel(snapshot.runtime, snapshot.model));
-  const fact = (label, value) => ({ tag: 'column', width: 'weighted', weight: 1, elements: [
-    { tag: 'markdown', content: `<font color='grey'>${label}</font>\n**${value}**` }] });
-  return commandCard({ title: '新会话', template: 'indigo', elements: [
-    { tag: 'column_set', flex_mode: 'none', background_style: 'grey', columns: [
-      fact('Runtime', snapshot.runtime ?? 'codex'),
-      ...(known ? [fact('Model', modelText(snapshot))] : []),
-    ] },
+  return commandCard({ title: '新会话', elements: [
+    factStrip([['Runtime', snapshot.runtime ?? 'codex'], ...(known ? [['Model', modelText(snapshot)]] : [])]),
     note(threadId ? `会话 ID：${threadId}` : '待 Runtime 重连'),
   ] });
 }
@@ -364,7 +359,6 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
       ok: true,
       text: threadId ? `已开启新会话：${threadId}` : '已清除会话，重连后将开启新会话',
       card: newSessionCard(cached, threadId),
-      cardIcon: 'ov-logo',
     };
   }
 
@@ -397,8 +391,8 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
     return { ok: true, text: (applied.unchanged
       ? `当前已是 Runtime：${applied.runtime}（会话保留）`
       : `已切换 Runtime：${applied.runtime}。会尝试从 OV 接上历史对话；隐藏思考和未落盘的工具过程不会继承`) + resumed + adjustment,
-    card: commandSummary('Runtime 切换', [['结果', applied.unchanged ? '已在使用' : '已切换'], ['Runtime', applied.runtime]], {
-      template: applied.unchanged ? 'blue' : 'green', detail: [resumed.trim(), adjustment.trim()].filter(Boolean).join('\n'),
+    card: commandSummary(applied.unchanged ? 'Runtime 未变' : 'Runtime 已切换', [['Runtime', applied.runtime]], {
+      template: applied.unchanged ? TONE.neutral : TONE.done, detail: [resumed.trim(), adjustment.trim()].filter(Boolean).join('\n'),
       footer: applied.unchanged ? '当前会话保留。' : '会尝试从 OpenViking 接上对话历史。',
     }) };
   }
@@ -424,7 +418,7 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
       const catalog = modelMenu(models, current.runtime);
       const usage = '/model <名称>（支持前缀匹配）；切换 Runtime 请用 /runtime';
       return { ok: true, text: [...lines, ...catalog.lines, `用法：${usage}`].join('\n'),
-        card: commandCard({ title: '模型', elements: [factsTable(facts), ...catalog.elements,
+        card: commandCard({ title: '模型', elements: [factStrip(facts), ...catalog.elements,
           ...(!models.length ? [note('模型列表暂不可用')] : []), note(usage)] }) };
     }
     const selector = parseRuntimeModelSelector(command.arg);
@@ -480,9 +474,9 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
     return { ok: true, text: (applied.unchanged
       ? `当前已是模型：${applied.model || target}（上下文保留）`
       : `已切到 ${applied.model || target}（下一轮生效，上下文保留）`) + settingsAdjustmentText(applied),
-    card: commandSummary('模型切换', [['结果', applied.unchanged ? '已在使用' : '下一轮生效'],
-      ['Runtime', current.runtime], ['模型', applied.model || target]], {
-      template: applied.unchanged ? 'blue' : 'green', detail: settingsAdjustmentText(applied).trim(), footer: '当前会话保留。',
+    card: commandSummary(applied.unchanged ? '模型未变' : '模型已切换', [['Runtime', current.runtime], ['模型', applied.model || target]], {
+      template: applied.unchanged ? TONE.neutral : TONE.done, detail: settingsAdjustmentText(applied).trim(),
+      footer: applied.unchanged ? '当前会话保留。' : '下一轮生效，当前会话保留。',
     }) };
   }
 
@@ -512,8 +506,8 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
   if (!command.arg) {
     return { ok: true, text: `当前推理档位：${current.effort}\n可选：${supported.join('、')}`,
       card: commandCard({ title: '推理档位', elements: [
-        factsTable([['模型', modelText(current)], ['当前档位', current.effort || '未设置']]),
-        table([['level', '可选档位'], ['status', '状态']], supported.map((level) => ({ level, status: level === current.effort ? '当前' : '可切换' }))),
+        factStrip([['模型', modelText(current)], ['当前档位', current.effort || '未设置']]),
+        markdown(`<font color='grey'>可选</font>　${supported.map((level) => (level === current.effort ? `**${level}**` : level)).join(' · ')}`),
         note('/effort <档位> 切换，当前会话保留。'),
       ] }) };
   }
@@ -556,7 +550,7 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
     text: applied.unchanged
       ? `当前已是推理档位：${levels[0]}（上下文保留）`
       : `已切换推理档位：${levels[0]}（下一轮生效，上下文保留）`,
-    card: commandSummary('推理档位切换', [['结果', applied.unchanged ? '已在使用' : '下一轮生效'],
-      ['模型', modelText(current)], ['档位', levels[0]]], { template: applied.unchanged ? 'blue' : 'green', footer: '当前会话保留。' }),
+    card: commandSummary(applied.unchanged ? '推理档位未变' : '推理档位已切换', [['模型', modelText(current)], ['档位', levels[0]]], {
+      template: applied.unchanged ? TONE.neutral : TONE.done, footer: applied.unchanged ? '当前会话保留。' : '下一轮生效，当前会话保留。' }),
   };
 }

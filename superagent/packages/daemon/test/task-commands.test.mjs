@@ -95,16 +95,33 @@ describe('/tasks', () => {
     await settle();
     tasks.create({ rows: [row()], title: '还在跑的任务', runtime: 'pi' });
     at += 25 * 60_000;
-    const tables = () => run('').card.body.elements.filter((element) => element.tag === 'table');
-    const [live, ended] = tables();
-    assert.deepEqual(live.columns.map((column) => column.display_name), ['编号', '状态', '时长', '运行时间段', '任务', '请求人', '位置']);
-    assert.deepEqual(ended.columns.map((column) => column.display_name), ['编号', '状态', '时长', '运行时间段', '任务', '请求人', '位置', '结果']);
-    const rowOf = (table, id) => table.rows.find((row) => row.id === id);
-    assert.equal(rowOf(ended, 't2').elapsed, '3 小时 30 分', 'its length, not how long ago it ended');
-    assert.equal(rowOf(ended, 't2').span, '11-24 22:00 → 11-25 01:30');
-    assert.equal(rowOf(live, 't3').elapsed, '25 分钟');
-    assert.equal(rowOf(live, 't3').span, '11-25 01:30 → 进行中');
-    assert.equal(rowOf(ended, 't1').span, '2025-11-23 22:00 → 2026-11-23 23:00', 'a year apart shows the years');
+    // One markdown entry per task under its section heading: the id, status tag
+    // and title on the first line, then length, span, requester, place and (once
+    // ended) what became of the result in grey.
+    const entryOf = (id) => {
+      const { elements } = run('').card.body;
+      const index = elements.findIndex((element) => element.tag === 'markdown' && element.content.startsWith(`**${id}** `));
+      assert.notEqual(index, -1, `${id} is listed`);
+      const section = elements.slice(0, index).findLast((element) => /^\*\*[^*]+\*\*$/.test(element.content ?? '')).content.slice(2, -2);
+      const [head, detail] = elements[index].content.split('\n');
+      const [, small] = /^<font color='grey'>(.*)<\/font>$/.exec(detail);
+      const [elapsed, span, ...rest] = small.split(' · ');
+      return { section, head, elapsed, span, rest };
+    };
+    assert.equal(run('').card.body.elements.some((element) => element.tag === 'table'), false);
+    const live = entryOf('t3');
+    assert.equal(live.section, '进行中');
+    assert.equal(live.head, "**t3** <text_tag color='blue'>运行中</text_tag> 还在跑的任务");
+    assert.deepEqual(live.rest, ['未知', 'OpenViking 用户群', '话题'], 'a task at work has no result yet');
+    const ended = entryOf('t2');
+    assert.equal(ended.section, '最近结束');
+    assert.equal(ended.head, "**t2** <text_tag color='green'>完成</text_tag> 过夜的任务");
+    assert.deepEqual(ended.rest, ['未知', 'OpenViking 用户群', '话题', '待转发'], 'an ended task says what became of its result');
+    assert.equal(ended.elapsed, '3 小时 30 分', 'its length, not how long ago it ended');
+    assert.equal(ended.span, '11-24 22:00 → 11-25 01:30');
+    assert.equal(live.elapsed, '25 分钟');
+    assert.equal(live.span, '11-25 01:30 → 进行中');
+    assert.equal(entryOf('t1').span, '2025-11-23 22:00 → 2026-11-23 23:00', 'a year apart shows the years');
     // A new round is measured from when it was asked, not from the task's age.
     at = new Date(2026, 10, 25, 10, 0, 0).getTime();
     tasks.route('t2', [row({ content: '再改一下' })], 'owner');
@@ -113,7 +130,7 @@ describe('/tasks', () => {
     at += 5 * 60_000;
     turns.at(-1).finish({ text: '' });
     await settle();
-    const again = rowOf(tables().at(-1), 't2');
+    const again = entryOf('t2');
     assert.equal(again.elapsed, '5 分钟');
     assert.equal(again.span, '11-25 10:00 → 10:05');
   });
@@ -208,7 +225,9 @@ describe('/tasks', () => {
     const stopped = run('stop t1 跑太久了');
     assert.equal(stopped.ok, true);
     assert.match(stopped.text, /^已停止 t1「长任务」。请求人不会自动收到通知/);
-    assert.equal(stopped.card.body.elements[0].rows[0].value, 't1');
+    assert.deepEqual(stopped.card.header, { template: 'green', title: { tag: 'plain_text', content: '已停止 t1' } });
+    assert.deepEqual(stopped.card.body.elements.map((element) => element.text.content),
+      ['长任务', '请求人不会自动收到通知。未读的追加消息已交回 Router。']);
     assert.equal(tasks.get('t1').status, 'stopped');
     assert.equal(turns[0].task.id, 't1');
     assert.match(tasks.inbox.entries.at(-1).item.text, /^\[task handback\] task=t1 [\s\S]*顺便看下 Y$/);
@@ -232,15 +251,20 @@ describe('/tasks', () => {
 
     const overview = run('').card;
     assert.deepEqual(button(overview).behaviors, [{ type: 'callback', value: { superagent_command: '/tasks', arg: '', refresh: true } }]);
-    const [row1] = elements(overview).filter((element) => element.tag === 'column_set');
+    // The grey strip of counts is a column_set too; the controls are the one without a background.
+    const [counts, row1] = elements(overview).filter((element) => element.tag === 'column_set');
+    assert.equal(counts.background_style, 'grey');
+    assert.deepEqual(counts.columns.map((column) => column.elements[0].content),
+      ["<font color='grey'>运行中</font>\n**1**", "<font color='grey'>排队</font>\n**0**", "<font color='grey'>等待回复</font>\n**0**"]);
+    assert.deepEqual(row1.columns[0].elements[0].options.map((option) => option.value), ['t1', 't2']);
     assert.deepEqual(row1.columns.map((column) => column.elements[0].tag), ['select_static', 'button'], 'the dropdown and the button side by side');
-    assert.match(footer(overview), /^更新于 09:05:07 · \/tasks <编号> 查看详情/);
+    assert.match(footer(overview), /^更新于 09:05:07 · 共 2 个 · worker 槽位 1\/3（跟进预留 0\/1） · \/tasks <编号> 查看详情/);
 
     const live = run('t1').card;
     assert.deepEqual(button(live).behaviors, [{ type: 'callback', value: { superagent_command: '/tasks', arg: 't1', refresh: true } }]);
-    assert.match(footer(live), /^更新于 09:05:07 · \/tasks stop t1 \[原因\] 停止任务 · \/tasks 查看全部任务$/);
+    assert.match(footer(live), /^更新于 09:05:07 · worker 运行 1 次 · 目录 .*tasks[\\/]t1 · \/tasks stop t1 \[原因\] 停止任务 · \/tasks 查看全部任务$/);
     assert.equal(button(run('t2').card).behaviors[0].value.arg, 't2', 'an ended task refreshes too');
-    assert.match(footer(run('t2').card), /^更新于 09:05:07 · \/tasks 查看全部任务$/);
+    assert.match(footer(run('t2').card), /^更新于 09:05:07 · worker 运行 1 次 · 目录 .*tasks[\\/]t2 · \/tasks 查看全部任务$/);
   });
 
   it('redraws in place only on a refresh button pressed on a card', () => {
@@ -283,8 +307,9 @@ describe('/tasks in a group', () => {
     assert.doesNotMatch(listed.text, /别的群的任务|私聊的任务/);
     assert.match(listed.text, /共 1 个/);
     assert.equal(listed.card.schema, '2.0');
-    assert.match(listed.card.header.subtitle.content, /worker 槽位/);
-    assert.ok(listed.card.body.elements.some((element) => element.tag === 'table'));
+    assert.deepEqual(listed.card.header, { template: 'indigo', title: { tag: 'plain_text', content: '本群的后台任务' } });
+    assert.match(listed.card.body.elements.at(-1).text.content, /共 1 个 · worker 槽位/);
+    assert.ok(listed.card.body.elements.some((element) => element.tag === 'markdown' && /^\*\*t1\*\* <text_tag color='\w+'>[^<]+<\/text_tag> 本群的任务\n/.test(element.content)));
     assert.doesNotMatch(JSON.stringify(listed.card), /callback|select_static|别的群的任务|私聊的任务/);
     // The owner still sees every chat's tasks.
     assert.match(run('').text, /别的群的任务/);

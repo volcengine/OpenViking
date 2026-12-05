@@ -325,8 +325,8 @@ const UNIVERSAL = new Error('lark-cli update answered card failed: { "code": 230
 
 function cardEdits(outcomes) {
   const calls = [];
-  return { calls, connectors: { async updateCard(messageId, card) {
-    calls.push({ messageId, card });
+  return { calls, connectors: { async updateCard(messageId, card, ...rest) {
+    calls.push({ messageId, card, rest });
     const outcome = outcomes[calls.length - 1];
     if (outcome) throw outcome;
     return { ok: true };
@@ -346,6 +346,19 @@ it('edits a card again while a click on it keeps it busy, up to four tries', asy
   const old = cardEdits([new Error('message too old to edit')]);
   await assert.rejects(editCard(old.connectors, 'om_locked1234567', card, { waitMs: 0 }), /too old/);
   assert.equal(old.calls.length, 1, 'any other refusal is final');
+});
+
+it('passes the header icon to the connector as the third argument, on every try, and only when one is named', async () => {
+  const card = { elements: [] };
+  const iconed = cardEdits([LOCKED]);
+  assert.deepEqual(await editCard(iconed.connectors, 'om_locked1234567', card, { waitMs: 0, headerIcon: 'ov-logo' }), { tries: 2, superseded: false });
+  assert.deepEqual(iconed.calls, [
+    { messageId: 'om_locked1234567', card, rest: ['ov-logo'] },
+    { messageId: 'om_locked1234567', card, rest: ['ov-logo'] },
+  ]);
+  const plain = cardEdits([]);
+  await editCard(plain.connectors, 'om_locked1234567', card, { waitMs: 0 });
+  assert.deepEqual(plain.calls, [{ messageId: 'om_locked1234567', card, rest: [] }]);
 });
 
 it('stops waiting out the lock when a newer edit of the card is coming', async () => {

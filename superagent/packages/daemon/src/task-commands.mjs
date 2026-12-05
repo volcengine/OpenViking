@@ -14,7 +14,7 @@
 // be refused, the text goes. Direct-chat cards can refresh in place.
 
 import { formatBytes } from './task-dirs.mjs';
-import { commandCard, commandSummary, factsTable, heading, note } from './command-cards.mjs';
+import { TONE, cardText, commandCard, commandSummary, entry, factLines, factStrip, heading, markdown, note } from './command-cards.mjs';
 import { isWorkerRuntime } from './worker-settings.mjs';
 
 const TASK_ID = /^t[0-9]{1,6}$/;
@@ -226,64 +226,36 @@ function controls(fill, button) {
 // A task's status as a coloured tag.
 const TAG = {
   running: ['运行中', 'blue'], queued: ['排队', 'wathet'], waiting: ['等待回复', 'orange'], done: ['完成', 'green'],
-  blocked: ['受阻', 'red'], failed: ['失败', 'carmine'], dropped: ['无需处理', 'violet'], stopped: ['已停止', 'violet'],
+  blocked: ['受阻', 'red'], failed: ['失败', 'carmine'], dropped: ['无需处理', 'neutral'], stopped: ['已停止', 'neutral'],
 };
-// A table cell is narrow: the delivery states in a few characters.
+// The delivery states in a few characters, for a line of small print.
 const CELL_DELIVERY = { ...DELIVERY, silent: '未发', offered: '待转发' };
-const COLUMNS = {
-  id: { name: 'id', display_name: '编号', data_type: 'text', width: '80px' },
-  status: { name: 'status', display_name: '状态', data_type: 'options', width: '100px' },
-  elapsed: { name: 'elapsed', display_name: '时长', data_type: 'text' },
-  span: { name: 'span', display_name: '运行时间段', data_type: 'text' },
-  title: { name: 'title', display_name: '任务', data_type: 'text', width: '240px' },
-  requester: { name: 'requester', display_name: '请求人', data_type: 'text' },
-  where: { name: 'where', display_name: '位置', data_type: 'text' },
-  result: { name: 'result', display_name: '结果', data_type: 'text' },
-};
-
-// Lark refuses a bot message with an email address in it (code 230028): a
-// card shows every @ of what people wrote as a full-width ＠.
-function cardText(value) {
-  return String(value ?? '').replace(/@/g, '＠');
-}
 
 function plain(content, style = {}) {
   return { tag: 'plain_text', content: cardText(content), ...style };
 }
 
-// One group of tasks as a table, paged by Lark ten rows at a time. A task at
-// work has no result yet: its group has no such column.
-function table(tasks, now, { result }) {
-  const keys = ['id', 'status', 'elapsed', 'span', 'title', 'requester', 'where', ...(result ? ['result'] : [])];
-  return {
-    tag: 'table', page_size: 10, row_height: 'low', freeze_first_column: true,
-    header_style: { background_style: 'grey', bold: true },
-    columns: keys.map((key) => COLUMNS[key]),
-    rows: tasks.slice(0, LIVE_SHOWN).map((task) => {
-      const [label, color] = TAG[task.status] ?? [task.status, 'wathet'];
-      const more = extras(task);
-      return {
-        id: task.id,
-        status: [{ text: label, color }],
-        elapsed: duration(task, now),
-        span: ranBetween(task),
-        title: cardText(`${oneLine(task.title, 120)}${more.length ? `（${more.join(' · ')}）` : ''}`),
-        requester: cardText(task.requester_name ?? '未知'),
-        where: cardText(where(task)),
-        ...(result ? { result: delivered(task, CELL_DELIVERY) } : {}),
-      };
-    }),
-  };
+// One group of tasks, an entry each: its id, status and title, then when it
+// ran, who asked and where in small print. A task at work has no result yet.
+function entries(tasks, now, { result }) {
+  return tasks.slice(0, LIVE_SHOWN).map((task) => {
+    const more = extras(task);
+    return entry({
+      key: task.id, tag: TAG[task.status] ?? [task.status, 'wathet'],
+      title: `${oneLine(task.title, 120)}${more.length ? `（${more.join(' · ')}）` : ''}`,
+      detail: [duration(task, now), ranBetween(task), task.requester_name ?? '未知', where(task),
+        ...(result ? [delivered(task, CELL_DELIVERY)] : [])].filter(Boolean).join(' · '),
+    });
+  });
 }
 
 function overviewCard(view, now, { publicView = false } = {}) {
   const parts = overviewParts(view);
   const grey = { text_size: 'notation', text_color: 'grey' };
-  const elements = [{ tag: 'markdown', content: parts.counts.map(([label, n]) => `${label} **${n}**`).join(' · ') }];
-  if (parts.disk) elements.push({ tag: 'div', text: plain(parts.disk, grey) });
+  const elements = [factStrip(parts.counts.map(([label, n]) => [label, String(n)]))];
   for (const [title, tasks] of parts.sections) {
     if (tasks.length === 0) continue;
-    elements.push({ tag: 'markdown', content: `**${title}**` }, table(tasks, now, { result: title !== '进行中' }));
+    elements.push(heading(title), ...entries(tasks, now, { result: title !== '进行中' }));
     if (tasks.length > LIVE_SHOWN) elements.push({ tag: 'div', text: plain(`…另有 ${tasks.length - LIVE_SHOWN} 个`, grey) });
   }
   if (parts.dormant.length) {
@@ -302,19 +274,16 @@ function overviewCard(view, now, { publicView = false } = {}) {
       behaviors: [{ type: 'callback', value: { [CARD_COMMAND]: '/tasks' } }],
     }, refresh) : refresh);
   }
-  elements.push({ tag: 'div', text: plain(`${drawnAt(now)} · ${publicView ? '/task <编号> 查看本群任务详情' : '/tasks <编号> 查看详情 · /tasks stop <编号> [原因] 停止任务'}`, grey) });
-  return {
-    schema: '2.0', config: { update_multi: true },
-    header: { template: 'blue', title: plain(`${publicView ? '本群的' : ''}后台任务`), subtitle: plain(parts.slots) },
-    body: { elements },
-  };
+  elements.push({ tag: 'div', text: plain([drawnAt(now), parts.slots, ...(parts.disk ? [parts.disk] : []),
+    publicView ? '/task <编号> 查看本群任务详情' : '/tasks <编号> 查看详情 · /tasks stop <编号> [原因] 停止任务'].join(' · '), grey) });
+  return commandCard({ title: `${publicView ? '本群的' : ''}后台任务`, elements, update: true });
 }
 
 // ---- one task as a card ------------------------------------------------------
 
-const HEADER = { running: 'blue', queued: 'wathet', waiting: 'orange', done: 'green', blocked: 'red', failed: 'carmine', dropped: 'violet', stopped: 'violet' };
-const REPORT_TAG = { done: ['完成', 'green'], needs_user: ['提问', 'orange'], blocked: ['受阻', 'red'], dropped: ['无需处理', 'violet'], failed: ['失败', 'carmine'] };
-const INPUT_TAG = { 追加: 'blue', 已退回: 'violet', 背景: 'wathet', 备注: 'green' };
+const HEADER = { waiting: TONE.attention, done: TONE.done, blocked: TONE.failed, failed: TONE.failed };
+const REPORT_TAG = { done: ['完成', 'green'], needs_user: ['提问', 'orange'], blocked: ['受阻', 'red'], dropped: ['无需处理', 'neutral'], failed: ['失败', 'carmine'] };
+const INPUT_TAG = { 追加: 'blue', 已退回: 'neutral', 背景: 'wathet', 备注: 'green' };
 
 // A detail table: its text wraps in the cell (up to a few lines), so a request
 // or a result can be read without opening it.
@@ -328,19 +297,14 @@ function detailTable(columns, rows) {
 }
 
 function detailCard(task, parts, now, { live, publicView = false }) {
+  // Who asked, where and when on the strip; what only some tasks have, a line each.
   const facts = [
-    ['状态', parts.state],
-    ['请求人', task.requester_name ?? '未知'],
-    ['位置', where(task)],
-    ['创建于', clock(task.created_at_ms)],
     ...(task.parent_id ? [['跟进自', task.parent_id]] : []),
     ...(parts.children ? [['后续任务', parts.children]] : []),
     ...(parts.runtime ? [['Runtime', parts.runtime]] : []),
-    ...(task.note ? [['router 备注', oneLine(task.note, 400)]] : []),
+    ...(task.note ? [['Router 备注', oneLine(task.note, 400)]] : []),
     ...(parts.artifacts.length ? [['产出', parts.artifacts.join('、')]] : []),
     ...(task.lastError ? [['最近一次失败', `${clock(task.lastError.occurred_at_ms)} ${oneLine(task.lastError.summary, 400)}`]] : []),
-    ['worker 运行次数', String(task.turns)],
-    ['目录', parts.dir],
   ];
   // Round 1 is the request the task was created with; the rest reopened it.
   const first = task.rounds.find((round) => round.round === 1);
@@ -350,20 +314,23 @@ function detailCard(task, parts, now, { live, publicView = false }) {
     ...parts.rounds.map((round) => ({ round: `第 ${round.round} 次`, at: clock(round.at), requester: round.requester, text: round.text, outcome: round.outcome })),
   ].slice(-10);
   const elements = [
-    detailTable([['key', '项目', '110px'], ['value', '内容']], facts.map(([key, value]) => ({ key, value: cardText(oneLine(value, 600)) }))),
-    { tag: 'markdown', content: '**请求**' },
-    detailTable([['round', '轮次', '80px'], ['at', '时间', '110px'], ['requester', '请求人'], ['text', '内容', '320px'], ['outcome', '结果']],
-      rounds.map((round) => ({ ...round, requester: cardText(round.requester), text: cardText(oneLine(round.text, 600)) }))),
+    factStrip([['请求人', task.requester_name ?? '未知'], ['位置', where(task)], ['创建于', clock(task.created_at_ms)]]),
+    ...(task.dormant ? [note(DORMANT_NOTE.replace(/^（|）$/g, ''))] : []),
+    ...(facts.length ? [factLines(facts.map(([key, value]) => [key, oneLine(value, 600)]))] : []),
+    heading('请求'),
+    // One request reads as text; the table is for a task asked more than once.
+    rounds.length === 1 ? { tag: 'div', text: plain(oneLine(rounds[0].text, 600)) }
+      : detailTable([['round', '轮次', '80px'], ['at', '时间', '110px'], ['requester', '请求人'], ['text', '内容', '320px'], ['outcome', '结果']],
+        rounds.map((round) => ({ ...round, requester: cardText(round.requester), text: cardText(oneLine(round.text, 600)) }))),
   ];
-  const note = (text) => ({ tag: 'div', text: plain(text, { text_size: 'notation', text_color: 'grey' }) });
   if (parts.followUps.length) {
-    elements.push({ tag: 'markdown', content: `**追加与上下文（${parts.followUps.length}）**` },
+    elements.push(heading(`追加与上下文（${parts.followUps.length}）`),
       detailTable([['round', '轮次', '80px'], ['at', '时间', '110px'], ['tag', '类型', '100px', 'options'], ['text', '内容', '320px'], ['read', 'worker']],
         parts.followUps.slice(-10).map((input) => ({ round: `第 ${input.round} 轮`, at: clock(input.at),
           tag: [{ text: input.tag, color: INPUT_TAG[input.tag] ?? 'blue' }], text: cardText(oneLine(input.text, 600)), read: READ(input.read) }))));
   }
   if (parts.reports.length) {
-    elements.push({ tag: 'markdown', content: '**结果**' },
+    elements.push(heading('结果'),
       detailTable([['round', '轮次', '80px'], ['at', '时间', '110px'], ['state', '类型', '100px', 'options'], ['delivery', '投递'], ['text', '内容', '320px']],
         parts.reports.slice(-5).map((report) => {
           const [label, color] = REPORT_TAG[report.state] ?? [STATE[report.state] ?? report.state, 'blue'];
@@ -372,18 +339,16 @@ function detailCard(task, parts, now, { live, publicView = false }) {
         })));
   }
   if (parts.handovers.length) {
-    elements.push({ tag: 'markdown', content: '**Runtime 交接**' },
+    elements.push(heading('Runtime 交接'),
       detailTable([['at', '时间', '110px'], ['round', '轮次', '80px'], ['move', '交接'], ['reason', '原因']],
         parts.handovers.slice(-5).map((handover) => ({ at: clock(handover.at), round: `第 ${handover.round} 轮`, move: `${handover.from} → ${handover.to}`,
           reason: `${handover.reason}${handover.pending ? '；新 worker 还没完成一次运行' : ''}` }))));
   }
-  elements.push(publicView ? note(`${drawnAt(now)} · /tasks 查看本群任务`)
-    : controls(note(`${drawnAt(now)} · ${live ? `/tasks stop ${task.id} [原因] 停止任务 · ` : ''}/tasks 查看全部任务`), refreshButton(task.id)));
-  return {
-    schema: '2.0', config: { update_multi: true },
-    header: { template: HEADER[task.status] ?? 'blue', title: plain(`${task.id}「${oneLine(task.title, 80)}」`), subtitle: plain(state(task, now)) },
-    body: { elements },
-  };
+  const small = `${drawnAt(now)} · worker 运行 ${task.turns} 次 · 目录 ${parts.dir}`;
+  elements.push(publicView ? note(`${small} · /tasks 查看本群任务`)
+    : controls(note(`${small} · ${live ? `/tasks stop ${task.id} [原因] 停止任务 · ` : ''}/tasks 查看全部任务`), refreshButton(task.id)));
+  return commandCard({ title: cardText(`${task.id}「${oneLine(task.title, 80)}」`), subtitle: cardText(state(task, now)),
+    template: HEADER[task.status] ?? TONE.neutral, elements, update: true });
 }
 
 function overview(tasks, now, { chatId = null } = {}) {
@@ -521,9 +486,11 @@ export function executeWorkerCommand(command, { event, connectors, tasks, settin
   return {
     ok: true,
     text: ['Worker 概览', ...[...routing, ...counts].map(([key, value]) => `${key}：${value}`), warning, footer].filter(Boolean).join('\n'),
-    card: commandCard({ title: 'Worker 概览', template: warning ? 'orange' : 'blue', elements: [
-      heading('槽位与任务'), factsTable(counts),
-      heading('新任务配置'), factsTable(routing), ...(warning ? [note(warning)] : []), note(footer),
+    card: commandCard({ title: 'Worker 概览', template: warning ? TONE.attention : TONE.neutral, elements: [
+      ...(warning ? [markdown(`<font color='orange'>${warning}</font>`)] : []),
+      factStrip(counts.slice(0, 2)),
+      markdown(counts.slice(2).map(([label, n]) => `${label} **${n}**`).join(' · ')),
+      heading('新任务配置'), factLines(routing), note(footer),
     ] }),
   };
 }
@@ -555,8 +522,8 @@ export function executeTasksCommand(command, { event, connectors, tasks, now = D
     const reason = rest.slice(1).join(' ');
     tasks.stop(taskId, `owner /tasks stop${reason ? `: ${reason}` : ''}`);
     return { ok: true, text: `已停止 ${taskId}「${oneLine(task.title, 40)}」。请求人不会自动收到通知；它的 worker 还没读到的追加已交回 router 处理。`,
-      card: commandSummary('已停止任务', [['编号', taskId], ['任务', cardText(oneLine(task.title, 40))]], {
-        template: 'green', footer: '请求人不会自动收到通知。未读的追加消息已交回 Router。',
+      card: commandSummary(`已停止 ${taskId}`, [], {
+        template: TONE.done, detail: cardText(oneLine(task.title, 80)), footer: '请求人不会自动收到通知。未读的追加消息已交回 Router。',
       }) };
   }
   return { ok: false, text: USAGE };

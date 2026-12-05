@@ -16,10 +16,11 @@ export const CARD_TOO_OLD = /\b230031\b/;
 // made again a second later, up to four tries; any other refusal, or the card
 // still busy at the last try, is thrown. `superseded` says a newer edit of the
 // card is coming: the card is then not waited for ({ superseded: true }).
-export async function editCard(connectors, messageId, card, { superseded = () => false, tries = 4, waitMs = 1000 } = {}) {
+// `headerIcon` names the built-in icon the card keeps (card-icons.mjs).
+export async function editCard(connectors, messageId, card, { superseded = () => false, tries = 4, waitMs = 1000, headerIcon = null } = {}) {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      await connectors.updateCard(messageId, card);
+      await (headerIcon ? connectors.updateCard(messageId, card, headerIcon) : connectors.updateCard(messageId, card));
       return { tries: attempt, superseded: false };
     } catch (error) {
       if (!CARD_BUSY.test(String(error?.message ?? error)) || attempt >= tries) throw error;

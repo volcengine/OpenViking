@@ -310,9 +310,10 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       assert.match(reply, /om-cmd/);          // quote-replies the command message
       assert.equal(card.schema, '2.0');
       assert.equal(card.header.title.content, '命令帮助');
-      const rows = card.body.elements.filter(({ tag }) => tag === 'table').flatMap((element) => element.rows);
-      assert.ok(rows.some(({ command }) => command === '/worker'));
-      assert.ok(rows.some(({ label, value }) => label === '当前会话' && value === 'thread-mock'));
+      assert.equal(card.header.template, 'indigo');
+      const lines = card.body.elements.filter(({ tag }) => tag === 'markdown').flatMap(({ content }) => content.split('\n'));
+      assert.ok(lines.some((line) => line.startsWith('**/worker**　')));
+      assert.match(card.body.elements.at(-1).text.content, /会话 ID：thread-mock$/);
       assert.equal(env.codexInput().length, 0); // codex never woke up
       assert.equal(env.daemon.store.stats().inbound.RULE_IGNORED, 1);
       // The daemon's own reply goes through the same outbox as agent deliveries.
