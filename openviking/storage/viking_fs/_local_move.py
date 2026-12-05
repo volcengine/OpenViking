@@ -36,6 +36,9 @@ class LocalItemMove:
         operation_id: str,
         ctx: RequestContext,
         lease: dict[str, Any],
+        *,
+        source_aliases: tuple[str, ...] = (),
+        target_aliases: tuple[str, ...] = (),
     ) -> None:
         self.fs = fs
         self.agfs = fs._async_agfs
@@ -50,8 +53,12 @@ class LocalItemMove:
         self.fs_ctx = fs_ctx
         self.source_path = fs._uri_to_path(source, ctx=ctx)
         self.target_path = fs._uri_to_path(target, ctx=ctx)
-        self.source_alias = fs._path_to_uri(self.source_path, ctx=ctx)
-        self.target_alias = fs._path_to_uri(self.target_path, ctx=ctx)
+        self.source_uris = tuple(
+            dict.fromkeys(
+                (source.rstrip("/"), *source_aliases, fs._path_to_uri(self.source_path, ctx=ctx))
+            )
+        )
+        self.target_aliases = target_aliases
         self.stage_path = _staging_path(fs, ctx, operation_id)
 
     async def catalog(self, op: str, **fields: Any) -> dict[str, Any]:
@@ -61,8 +68,8 @@ class LocalItemMove:
                 "op": op,
                 "from_uri": self.source,
                 "to_uri": self.target,
-                "from_uri_alias": self.source_alias,
-                "to_uri_alias": self.target_alias,
+                "from_uri_aliases": self.source_uris[1:],
+                "to_uri_aliases": self.target_aliases,
                 "operation_id": self.operation_id,
                 **fields,
             },
@@ -255,7 +262,7 @@ class LocalItemMove:
         store = self.fs._get_vector_store()
         if store is None:
             raise RuntimeError("Item move requires the original store")
-        for uri in dict.fromkeys((self.source.rstrip("/"), self.source_alias)):
+        for uri in self.source_uris:
             if await store.has_local_move_source_records(uri, self.is_dir, ctx=self.ctx):
                 raise ConflictError(
                     "Item move source was reindexed before cleanup", resource=self.source

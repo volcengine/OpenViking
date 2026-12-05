@@ -921,43 +921,63 @@ class _AccessMixin:
         return f"{prefix}_{hash_suffix}"
 
     async def _resolve_indexed_uri(self, uri: str, ctx: Optional[RequestContext] = None) -> str:
-        """Recover logical components of a URI returned by a filesystem listing."""
-        if not re.search(r"_[0-9a-f]{8}(?=/|$)", uri) or is_system_uri(uri):
-            return uri
-        parts = self._safe_uri_parts(uri)
+        """Use the logical URI already stored for a filesystem entry."""
+        logical_uri, _ = await self._indexed_uri_scope(uri, ctx)
+        return logical_uri
+
+    async def _indexed_uri_scope(
+        self, uri: str, ctx: Optional[RequestContext] = None
+    ) -> tuple[str, tuple[str, ...]]:
+        """Return the preferred URI and other stored spellings of the same physical path."""
         limit = self._MAX_FILENAME_BYTES
-        aliases = {
-            index
-            for index, part in enumerate(parts)
-            if limit - 3 <= len(part.encode("utf-8")) <= limit and re.search(r"_[0-9a-f]{8}$", part)
-        }
-        if not aliases:
-            return uri
+        if len(uri.encode("utf-8")) < limit - 3 or is_system_uri(uri):
+            return uri, ()
+        parts = self._safe_uri_parts(uri)
+        for index, part in enumerate(parts):
+            size = len(part.encode("utf-8"))
+            if size > limit or (size >= limit - 3 and re.search(r"_[0-9a-f]{8}$", part)):
+                start = index
+                break
+        else:
+            return uri, ()
         store = self._get_vector_store()  # type: ignore[attr-defined]
         candidates = getattr(store, "iter_local_uri_prefix", None)
         if candidates is None:
-            return uri
+            return uri, ()
 
         physical = [self._shorten_component(part, limit) for part in parts]
-        # Search from the first shortened component. Its retained prefix is
-        # shared by the full name and its physical spelling.
-        first = min(aliases)
-        start = next((i for i in range(first) if physical[i] != parts[i]), first)
+        # Every stored spelling shares the retained prefix of the first shortened name.
         prefix = "viking://" + "/".join([*parts[:start], physical[start][:-9]])
-        resolved = parts.copy()
-        async for candidate in candidates(prefix, ctx=self._ctx_or_default(ctx)):
-            common = zip(self._safe_uri_parts(candidate), physical, strict=False)
-            for index, (part, actual) in enumerate(common):
+        spellings: dict[str, bool] = {}
+        expanded_names: dict[int, str] = {}
+        best_parent: list[str] = []
+        best_parent_rank = (0, 0)
+        async for candidate, is_move_source in candidates(prefix, ctx=self._ctx_or_default(ctx)):
+            matched: list[str] = []
+            candidate_parts = self._safe_uri_parts(candidate.removeprefix("/"))
+            for index, (part, actual) in enumerate(zip(candidate_parts, physical, strict=False)):
                 if self._shorten_component(part, limit) != actual:
                     break
-                if index not in aliases or part == parts[index]:
-                    continue
-                if resolved[index] != parts[index] and resolved[index] != part:
+                if part != actual and expanded_names.setdefault(index, part) != part:
                     raise ConflictError("Shortened path has multiple logical URIs", resource=uri)
-                resolved[index] = part
-        if resolved == parts:
-            return uri
-        return "viking://" + "/".join(resolved) + ("/" if uri.endswith("/") else "")
+                matched.append(part)
+            if len(matched) == len(parts):
+                spelling = "viking://" + "/".join(matched)
+                exact_receipt = is_move_source and len(candidate_parts) == len(parts)
+                spellings[spelling] = spellings.get(spelling, False) or exact_receipt
+            elif len(matched) > start:
+                rank = (len(matched), len("/".join(matched).encode("utf-8")))
+                if rank > best_parent_rank:
+                    best_parent, best_parent_rank = matched, rank
+        slash = "/" if uri.endswith("/") else ""
+        if spellings:
+            logical = max(
+                spellings, key=lambda value: (spellings[value], len(value.encode("utf-8")), value)
+            )
+            return logical + slash, tuple(sorted(spellings.keys() - {logical}))
+        if best_parent:
+            return "viking://" + "/".join([*best_parent, *parts[len(best_parent) :]]) + slash, ()
+        return uri, ()
 
     def _uri_to_path(self, uri: str, ctx: Optional[RequestContext] = None) -> str:
         """Map virtual URI to account-isolated AGFS path.

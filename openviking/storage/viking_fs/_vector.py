@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, List, Mapping, Optio
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.identity import RequestContext
 from openviking.storage.viking_fs._base import logger
+from openviking.utils.content_hash import content_md5
 
 if TYPE_CHECKING:
     from openviking.storage.viking_vector_index_backend import (
@@ -53,6 +54,9 @@ class _VectorMixin:
         ctx: Optional[RequestContext] = None,
         source_uris: List[str] | None = None,
         source_expected_levels: Mapping[str, set[int]] | None = None,
+        source_aliases: tuple[str, ...] = (),
+        target_aliases: tuple[str, ...] = (),
+        move: bool = False,
     ) -> Optional["_PreparedVectorTransfer"]:
         """Read all vector transfer dependencies before filesystem writes."""
         vector_store = self._get_vector_store()
@@ -70,6 +74,15 @@ class _VectorMixin:
                 return self._path_to_uri(path, ctx=real_ctx)  # type: ignore[attr-defined]
 
             options["physical_uri"] = physical_uri
+            options["source_aliases"] = source_aliases
+            options["target_aliases"] = target_aliases
+            if move:
+
+                async def current_content_md5(uri: str) -> str:
+                    data = await self.read_file_bytes(uri, ctx=real_ctx)  # type: ignore[attr-defined]
+                    return content_md5(data)
+
+                options["current_content_md5"] = current_content_md5
         return await vector_store._prepare_uri_transfer(
             real_ctx,
             old_base,

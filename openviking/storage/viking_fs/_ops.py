@@ -285,8 +285,9 @@ class _OpsMixin:
         from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 
         ctx = self._ctx_or_default(ctx)
+        uri_aliases: tuple[str, ...] = ()
         if not no_vector:
-            uri = await self._resolve_indexed_uri(uri, ctx)
+            uri, uri_aliases = await self._indexed_uri_scope(uri, ctx)
         guard_ctx = replace(ctx, bypass_acl=True)
         await self._ensure_access(uri, guard_ctx, action=AclAction.MANAGE)
         await self._ensure_access(uri, ctx, action=AclAction.WRITE)
@@ -295,12 +296,11 @@ class _OpsMixin:
         target_uri = physical_uri
         index_uris = [physical_uri]
         logical_uri = "viking://" + "/".join(self._safe_uri_parts(uri))
-        if logical_uri != physical_uri and not no_vector:
+        if (logical_uri != physical_uri or uri_aliases) and not no_vector:
             uses_local_index = getattr(self._get_vector_store(), "uses_local_index", None)
             if uses_local_index is not None and await uses_local_index(ctx):
                 target_uri = logical_uri
-                # Existing rows can also have been indexed under the listed name.
-                index_uris = [logical_uri, physical_uri]
+                index_uris = list(dict.fromkeys((logical_uri, *uri_aliases, physical_uri)))
         await self._ensure_file_changes_allowed(index_uris, ctx, recursive=recursive)
 
         async def _delete_index_state() -> int:
@@ -828,8 +828,12 @@ class _OpsMixin:
         from openviking.storage.viking_fs._local_move import LocalItemMove
 
         ctx = self._ctx_or_default(ctx)
-        old_uri = await self._resolve_indexed_uri(self._normalize_transfer_uri(old_uri), ctx)
-        new_uri = await self._resolve_indexed_uri(self._normalize_transfer_uri(new_uri), ctx)
+        old_uri, old_aliases = await self._indexed_uri_scope(
+            self._normalize_transfer_uri(old_uri), ctx
+        )
+        new_uri, new_aliases = await self._indexed_uri_scope(
+            self._normalize_transfer_uri(new_uri), ctx
+        )
         guard_ctx = replace(ctx, bypass_acl=True)
         await self._ensure_access(old_uri, guard_ctx, action=AclAction.MANAGE)
         await self._ensure_access(old_uri, ctx, action=AclAction.WRITE)
@@ -861,7 +865,9 @@ class _OpsMixin:
 
         if is_dir:
             await self._ensure_access(old_uri, ctx, action=AclAction.MANAGE)
-        await self._ensure_file_changes_allowed([old_uri, new_uri], ctx, recursive=is_dir)
+        await self._ensure_file_changes_allowed(
+            [old_uri, *old_aliases, new_uri, *new_aliases], ctx, recursive=is_dir
+        )
         await self._ensure_transfer_parent_directory(new_path, new_uri, operation="mv")
         await self._ensure_transfer_target_type(new_path, new_uri, is_dir=is_dir)
 
@@ -906,11 +912,17 @@ class _OpsMixin:
                 vector_mode == "delete_source" or is_system_uri(new_uri)
             )
             vector_store = self._get_vector_store()
+            source_aliases = tuple(
+                sorted({*old_aliases, self._path_to_uri(old_path, ctx=ctx)} - {old_scope})
+            )
+            target_aliases = tuple(
+                sorted({*new_aliases, self._path_to_uri(new_path, ctx=ctx)} - {new_scope})
+            )
             move_paths = {
                 "from_uri": old_uri,
                 "to_uri": new_uri,
-                "from_uri_alias": self._path_to_uri(old_path, ctx=ctx),
-                "to_uri_alias": self._path_to_uri(new_path, ctx=ctx),
+                "from_uri_aliases": source_aliases,
+                "to_uri_aliases": target_aliases,
             }
             validation = (
                 await maintain_local_items(vector_store, {"op": "validate_move", **move_paths}, ctx)
@@ -921,9 +933,16 @@ class _OpsMixin:
             if receipt is not None:
                 previous_target = "viking:/" + receipt["to_uri"]
                 interrupted = LocalItemMove(
-                    self, old_uri, previous_target, is_dir, receipt["operation_id"], ctx, lease
+                    self,
+                    old_uri,
+                    previous_target,
+                    is_dir,
+                    receipt["operation_id"],
+                    ctx,
+                    lease,
+                    source_aliases=source_aliases,
                 )
-                if previous_target != new_scope:
+                if self._uri_to_path(previous_target, ctx=ctx) != new_path:
                     await interrupted.retire_replaced_source(
                         receipt, source_redeclared=validation["source_redeclared"]
                     )
@@ -958,7 +977,17 @@ class _OpsMixin:
                 use_directory_listing=has_items,
             )
             item_move = (
-                LocalItemMove(self, old_uri, new_uri, is_dir, operation_id, ctx, lease)
+                LocalItemMove(
+                    self,
+                    old_uri,
+                    new_uri,
+                    is_dir,
+                    operation_id,
+                    ctx,
+                    lease,
+                    source_aliases=source_aliases,
+                    target_aliases=target_aliases,
+                )
                 if has_items
                 else None
             )
@@ -972,6 +1001,9 @@ class _OpsMixin:
                     new_uri,
                     recursive=is_dir,
                     ctx=ctx,
+                    source_aliases=source_aliases,
+                    target_aliases=target_aliases,
+                    move=vector_mode == "transfer",
                     **(
                         {
                             "source_uris": uris_to_move,
@@ -1075,7 +1107,15 @@ class _OpsMixin:
                                 **({"restore_acl": restore_acl} if restore_acl is not None else {}),
                             )
                     elif vector_mode == "delete_source":
-                        await self._delete_from_vector_store(uris_to_move, ctx=ctx)
+                        uses_local_index = getattr(vector_store, "uses_local_index", None)
+                        if uses_local_index is not None and await uses_local_index(ctx):
+                            await vector_store.delete_uris(
+                                ctx,
+                                list(dict.fromkeys((old_scope, *source_aliases))),
+                                recursive=is_dir,
+                            )
+                        else:
+                            await self._delete_from_vector_store(uris_to_move, ctx=ctx)
                     elif vector_mode != "none":
                         raise ValueError(f"unsupported move vector mode: {vector_mode}")
                 except Exception:

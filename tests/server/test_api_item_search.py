@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking.models.embedder.base import EmbedResult
 from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb.index.local_index import PersistentIndex
 from openviking.storage.vectordb_adapters.local_adapter import LocalCollectionAdapter
@@ -229,21 +230,29 @@ async def test_local_item_move_preserves_long_member_uri(client):
 
 
 @pytest.mark.parametrize("operation", ["rm", "mv"])
-@pytest.mark.parametrize("indexed", ["vectors_only", "catalog_only", "item_with_members"])
+@pytest.mark.parametrize(
+    "indexed", ["vectors_only", "catalog_only", "item_with_members", "mixed_parent"]
+)
 async def test_listed_short_uri_resolves_before_removing_or_moving(
     client, service, operation, indexed
 ):
     parent = "viking://resources/short-name"
-    root = f"{parent}/" + "树" * 90
     target = f"{parent}/moved"
     attrs = {"kind": "short-name"}
     as_item = indexed != "vectors_only"
     await _post(client, "fs/mkdir", uri=parent)
+    if indexed == "mixed_parent":
+        long_parent = f"{parent}/" + "竹" * 90
+        await _post(client, "fs/mkdir", uri=long_parent, as_item=True)
+        parent = await _listed_child_uri(client, parent)
+    name = "树" * 90
+    root = f"{parent}/{name}"
     creation = {"as_item": True, "item_attrs": attrs} if as_item else {}
     item = await _post(client, "fs/mkdir", uri=root, **creation)
     declared_items = {"": item["item_uuid"]} if as_item else {}
     listed = await _listed_child_uri(client, parent)
     assert listed != root
+    source_uris = [root, listed]
 
     fs = service.viking_fs
     store = fs._get_vector_store()
@@ -263,6 +272,15 @@ async def test_listed_short_uri_resolves_before_removing_or_moving(
         nested = await _post(client, "fs/mkdir", uri=f"{listed}/nested", **creation)
         declared_items["/nested"] = nested["item_uuid"]
         members.append("legacy.md")
+    if indexed == "mixed_parent":
+        # The same directory has rows under two more spellings. Match the
+        # persisted URI scopes instead of reconstructing one component at a time.
+        fully_logical = f"{long_parent}/{name}"
+        short_child = f"{long_parent}/{listed.rsplit('/', 1)[-1]}"
+        source_uris.extend((fully_logical, short_child))
+        for scope, member in ((fully_logical, "long.md"), (short_child, "mixed.md")):
+            await _write_searchable_file(client, f"{scope}/{member}")
+            members.append(member)
     await service.resources.wait_processed()
     store._shared_adapter.close()
 
@@ -280,10 +298,12 @@ async def test_listed_short_uri_resolves_before_removing_or_moving(
         return [vector_record_id(ctx.account_id, f"{uri}/{name}", level=2) for name in members]
 
     assert not await fs.exists(root)
-    old_rows = await store.get_strict(member_ids(root) + member_ids(listed), ctx=ctx)
+    old_rows = await store.get_strict(
+        [record_id for uri in source_uris for record_id in member_ids(uri)], ctx=ctx
+    )
     assert not old_rows
     item_suffixes = list(declared_items) or [""]
-    for old_uri in (root, listed):
+    for old_uri in source_uris:
         for suffix in item_suffixes:
             assert not await store.catalog_execute(
                 {"op": "declare_item", "uri": old_uri + suffix}, ctx=ctx
@@ -301,6 +321,86 @@ async def test_listed_short_uri_resolves_before_removing_or_moving(
                 assert declaration["item_attrs"] == ["kind=short-name"]
             else:
                 assert declaration == {}
+
+
+@pytest.mark.parametrize("latest_spelling", ["logical", "listed"])
+async def test_local_item_move_keeps_latest_vector_after_writing_aliases(
+    client, service, monkeypatch, latest_spelling
+):
+    parent = "viking://resources/alias-writes"
+    source = f"{parent}/" + "树" * 90
+    target = f"{parent}/moved"
+    first, second = "first version", "second version"
+    provider = service.embedding_provider
+    embed = provider.embed
+
+    async def distinguish_versions(account_id, content, *, is_query=False):
+        result = await embed(account_id, content, is_query=is_query)
+        text = str(content)
+        if first in text:
+            feature = 0
+        elif second in text:
+            feature = 1
+        else:
+            return result
+        vector = [0.0] * len(result.dense_vector)
+        vector[feature] = 1.0
+        return EmbedResult(dense_vector=vector)
+
+    monkeypatch.setattr(provider, "embed", distinguish_versions)
+    await _post(client, "fs/mkdir", uri=parent)
+    item = await _post(client, "fs/mkdir", uri=source, as_item=True)
+    listed = await _listed_child_uri(client, parent)
+    files = {"logical": f"{source}/doc.md", "listed": f"{listed}/doc.md"}
+    newest = files[latest_spelling]
+    oldest = next(uri for uri in files.values() if uri != newest)
+    await _write_searchable_file(client, oldest, first)
+    await _write_searchable_file(client, newest, second)
+    await service.resources.wait_processed()
+    store = service.viking_fs._get_vector_store()
+    ctx = service.viking_fs._ctx_or_default(None)
+    old_ids = [vector_record_id(ctx.account_id, uri, level=2) for uri in (oldest, newest)]
+    before = {row["uri"]: row for row in await store.get_strict(old_ids, ctx=ctx)}
+    assert before[oldest]["vector"][:2] == [1.0, 0.0]
+    assert before[newest]["vector"][:2] == [0.0, 1.0]
+
+    await _post(client, "fs/mv", from_uri=listed, to_uri=target)
+    await service.resources.wait_processed()
+    store._shared_adapter.close()
+    assert not await store.get_strict(old_ids, ctx=ctx)
+    result = await client.get("/api/v1/content/read", params={"uri": f"{target}/doc.md"})
+    assert result.json()["result"] == second
+    (record,) = await store.get_strict(
+        [vector_record_id(ctx.account_id, f"{target}/doc.md", level=2)], ctx=ctx
+    )
+    assert record["vector"] == before[newest]["vector"]
+    declaration = await store.catalog_execute({"op": "declare_item", "uri": target}, ctx=ctx)
+    assert declaration["item_uuid"] == item["item_uuid"]
+
+
+async def test_move_of_ordinary_short_uri_to_system_retires_local_vectors(client, service):
+    parent = "viking://resources/alias-archive"
+    source = f"{parent}/" + "树" * 90
+    target = "viking://system/alias-archive"
+    await _post(client, "fs/mkdir", uri=parent)
+    await _post(client, "fs/mkdir", uri=source)
+    listed = await _listed_child_uri(client, parent)
+    members = [f"{source}/logical.md", f"{listed}/listed.md"]
+    for uri in members:
+        await _write_searchable_file(client, uri)
+    await service.resources.wait_processed()
+    fs = service.viking_fs
+    store = fs._get_vector_store()
+    ctx = fs._ctx_or_default(None)
+    ids = [vector_record_id(ctx.account_id, uri, level=2) for uri in members]
+    assert len(await store.get_strict(ids, ctx=ctx)) == len(members)
+
+    await _post(client, "fs/mv", from_uri=listed, to_uri=target)
+    await service.resources.wait_processed()
+    store._shared_adapter.close()
+    assert not await store.get_strict(ids, ctx=ctx)
+    for uri in members:
+        assert await fs.read_file(f"{target}/{uri.rsplit('/', 1)[-1]}", ctx=ctx) == "test content"
 
 
 async def test_local_item_move_replaces_indexed_short_destination_entry(client, service):

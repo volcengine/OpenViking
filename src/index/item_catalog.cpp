@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <mutex>
 #include <stdexcept>
+#include <unordered_set>
 
 #include "common/json_utils.h"
 #include "store/kv_store.h"
@@ -52,6 +53,22 @@ std::string canonical_uri(std::string_view uri) {
     start = slash + 1;
   }
   return std::string(uri);
+}
+
+std::vector<std::string> move_scopes(const JsonValue& request, const std::string& uri,
+                                     const char* alias_field) {
+  std::vector<std::string> scopes{uri};
+  if (!request.HasMember(alias_field)) return scopes;
+  const auto& aliases = request[alias_field];
+  if (!aliases.IsArray()) throw std::invalid_argument("Item move aliases must be an array");
+  for (const auto& alias : aliases.GetArray()) {
+    if (!alias.IsString()) throw std::invalid_argument("Item move alias must be a URI");
+    auto spelling = canonical_uri(std::string_view(alias.GetString(), alias.GetStringLength()));
+    if (std::find(scopes.begin(), scopes.end(), spelling) == scopes.end()) {
+      scopes.push_back(std::move(spelling));
+    }
+  }
+  return scopes;
 }
 
 bool within(std::string_view uri, std::string_view root) {
@@ -268,6 +285,7 @@ std::string ItemCatalog::execute(const std::string& request_json,
       uris.PushBack(text(it->first, alloc), alloc);
     }
     // After commit the receipt can be the only reference to the source URI.
+    JsonValue move_uris(rapidjson::kArrayType);
     const auto move_scope = kMovePrefix + scope + '\0';
     auto cursor = move_scope + prefix;
     auto end = cursor;
@@ -276,11 +294,13 @@ std::string ItemCatalog::execute(const std::string& request_json,
       const auto page = store_.seek_range_page(cursor, end, 64, 1024 * 1024, exclusive);
       if (page.empty()) break;
       for (const auto& entry : page) {
-        uris.PushBack(text(std::string_view(entry.first).substr(move_scope.size()), alloc), alloc);
+        move_uris.PushBack(text(std::string_view(entry.first).substr(move_scope.size()), alloc),
+                           alloc);
       }
       cursor = page.back().first;
     }
     result.AddMember("uris", std::move(uris), alloc);
+    result.AddMember("move_uris", std::move(move_uris), alloc);
   } else if (op == "validate_resource_update") {
     const auto uri = canonical_uri(required_string(request, "uri"));
     if (account.roots.count(uri) && request.HasMember("node_type") &&
@@ -343,20 +363,19 @@ std::string ItemCatalog::execute(const std::string& request_json,
              op == "finish_move") {
     const auto source = canonical_uri(required_string(request, "from_uri"));
     const auto target = canonical_uri(required_string(request, "to_uri"));
-    const auto source_alias = request.HasMember("from_uri_alias")
-        ? canonical_uri(required_string(request, "from_uri_alias")) : source;
-    const auto target_alias = request.HasMember("to_uri_alias")
-        ? canonical_uri(required_string(request, "to_uri_alias")) : target;
-    if (within(source, target) || within(target, source) || within(source, "/system") ||
-        within(source_alias, target_alias) || within(target_alias, source_alias) ||
-        within(source_alias, "/system")) {
-      throw std::invalid_argument("Item move requires non-overlapping subtrees");
+    const auto sources = move_scopes(request, source, "from_uri_aliases");
+    const auto targets = move_scopes(request, target, "to_uri_aliases");
+    for (const auto& from : sources) {
+      if (within(from, "/system") ||
+          std::any_of(targets.begin(), targets.end(), [&](const auto& to) {
+            return within(from, to) || within(to, from);
+          })) {
+        throw std::invalid_argument("Item move requires non-overlapping subtrees");
+      }
     }
     const auto visit_source = [&](const auto& visit) {
-      visit_subtree(account.roots, source, [&](const auto& entry) { visit(entry, source); });
-      if (source_alias != source) {
-        visit_subtree(account.roots, source_alias,
-                      [&](const auto& entry) { visit(entry, source_alias); });
+      for (const auto& from : sources) {
+        visit_subtree(account.roots, from, [&](const auto& entry) { visit(entry, from); });
       }
     };
     const auto key = kMovePrefix + scope + '\0' + source;
@@ -369,7 +388,8 @@ std::string ItemCatalog::execute(const std::string& request_json,
       commit(scope, account, {}, {{StorageOp::PUT_OP, key, json_stringify(receipt)}});
     };
     if (!saved.empty()) {
-      const bool same_target = required_string(receipt, "to_uri") == target;
+      const auto prior_target = required_string(receipt, "to_uri");
+      const bool same_target = std::find(targets.begin(), targets.end(), prior_target) != targets.end();
       if (!same_target && (op != "validate_move" || phase != "committed")) {
         throw std::invalid_argument("Item move source belongs to a different destination");
       }
@@ -426,10 +446,9 @@ std::string ItemCatalog::execute(const std::string& request_json,
       throw std::invalid_argument("Item move is missing its preparation record");
     }
 
-    const bool touches_item =
-        intersects_item(account.roots, source) || intersects_item(account.roots, target) ||
-        (source_alias != source && intersects_item(account.roots, source_alias)) ||
-        (target_alias != target && intersects_item(account.roots, target_alias));
+    const auto has_item = [&](const auto& uri) { return intersects_item(account.roots, uri); };
+    const bool touches_item = std::any_of(sources.begin(), sources.end(), has_item) ||
+                              std::any_of(targets.begin(), targets.end(), has_item);
     if (op == "begin_move") {
       if (!touches_item) throw std::invalid_argument("Move does not affect an Item");
       if (!request.HasMember("is_dir") || !request["is_dir"].IsBool()) {
@@ -448,14 +467,16 @@ std::string ItemCatalog::execute(const std::string& request_json,
     }
 
     Changes changes;
+    std::unordered_set<std::string> moved_roots;
     const bool target_indexed = !within(target, "/system");
     visit_source([&](const auto& entry, const auto& base) {
       const auto relative = entry.first.substr(base.size());
       const auto moved = target + relative;
       if (target_indexed &&
-          (account.roots.count(moved) ||
-           (target_alias != target && account.roots.count(target_alias + relative)) ||
-           (base != source && account.roots.count(source + relative)))) {
+          ((sources.size() > 1 && !moved_roots.insert(moved).second) ||
+           std::any_of(targets.begin(), targets.end(), [&](const auto& to) {
+             return account.roots.count(to + relative) != 0;
+           }))) {
         throw std::invalid_argument("Item move target already has a declaration");
       }
       if (op == "validate_move") return;
