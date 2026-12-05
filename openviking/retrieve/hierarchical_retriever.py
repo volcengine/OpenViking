@@ -19,6 +19,7 @@ from openviking.models.embedder.base import (
 from openviking.models.rerank import RerankClient
 from openviking.observability.log_safety import safe_uri_for_log, short_hash
 from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
+from openviking.retrieve.access_tracker import record_access_hits
 from openviking.retrieve.rerank_scoring import RerankScores, finite_score, rerank_scores
 from openviking.retrieve.retrieval_stats import get_stats_collector
 from openviking.server.identity import RequestContext
@@ -278,6 +279,10 @@ class HierarchicalRetriever:
             latency_ms=elapsed_ms,
             rerank_used=rerank_used,
         )
+        # Report what was served so active_count stops sitting at its ingestion
+        # value: hotness classification and the never_retrieved statistic read
+        # that field. Coalesced and flushed off the request path.
+        record_access_hits(final, ctx=ctx, store=self.vector_store)
 
         return QueryResult(
             query=query,

@@ -113,11 +113,15 @@ class TestStatsAggregator:
 
     @pytest.mark.asyncio
     async def test_staleness_metrics(self, aggregator, mock_vikingdb, mock_ctx):
-        """Staleness should detect records not accessed in 7 and 30 days."""
+        """Staleness counts records retrieval never served, whatever their mtime.
+
+        The counters answer "was this ever used?", which only ``active_count``
+        can tell us, because ``updated_at`` is the content write time.
+        """
         now = datetime.now(timezone.utc)
         old_record = _make_memory_record(
             "events",
-            active_count=1,
+            active_count=0,
             updated_at=now - timedelta(days=40),
             created_at=now - timedelta(days=50),
         )
@@ -125,9 +129,33 @@ class TestStatsAggregator:
 
         result = await aggregator.get_memory_stats(mock_ctx, category="events")
 
-        assert result["staleness"]["not_accessed_7d"] >= 1
-        assert result["staleness"]["not_accessed_30d"] >= 1
+        assert result["staleness"]["never_retrieved"] == 1
+        assert result["staleness"]["not_accessed_7d"] == 1
+        assert result["staleness"]["not_accessed_30d"] == 1
         assert result["staleness"]["oldest_memory_age_days"] >= 49
+
+    @pytest.mark.asyncio
+    async def test_served_record_is_not_stale(self, aggregator, mock_vikingdb, mock_ctx):
+        """A record retrieval has served is never counted as never-retrieved.
+
+        This is the case the old ``updated_at`` heuristic hid: a record written
+        a month ago but served daily was reported as stale, while one written
+        yesterday and never served was reported as fresh.
+        """
+        now = datetime.now(timezone.utc)
+        served = _make_memory_record(
+            "events",
+            active_count=7,
+            updated_at=now - timedelta(days=40),
+            created_at=now - timedelta(days=50),
+        )
+        mock_vikingdb.filter = AsyncMock(return_value=[served])
+
+        result = await aggregator.get_memory_stats(mock_ctx, category="events")
+
+        assert result["staleness"]["never_retrieved"] == 0
+        assert result["staleness"]["not_accessed_7d"] == 0
+        assert result["staleness"]["not_accessed_30d"] == 0
 
     @pytest.mark.asyncio
     async def test_query_error_returns_empty(self, aggregator, mock_vikingdb, mock_ctx):
