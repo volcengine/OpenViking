@@ -40,7 +40,7 @@ export function createDashboardTab(
   },
 ): FilePreviewTab {
   const { uri } = dashboard;
-  const text = dashboardLabels(locale, labels);
+  const text = dashboardLabels(labels);
   const experience = dashboard.kind === 'experience';
   const result = wikiQuery.data;
   const count =

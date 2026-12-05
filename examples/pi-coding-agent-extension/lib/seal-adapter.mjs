@@ -140,12 +140,14 @@ export function createSealHandlers({
 
   async function onBeforeAgentStart(event) {
     const result = { systemPrompt: `${event.systemPrompt}\n\n${SEAL_SESSION_TEXT}` };
+    // A custom run does not own the note owed to a sealed user input.
+    if (event.messageType === "custom") return result;
     const owed = pending;
     pending = null;
     // pi expands `/skill:…` and templates after `input`, so the prompt here may
     // differ from the sealed text; it still holds the run's references.
     const prompt = String(event.prompt ?? "");
-    if (owed && event.messageType !== "custom" && owed.references.some((reference) => prompt.includes(reference))) {
+    if (owed && owed.references.some((reference) => prompt.includes(reference))) {
       result.message = { customType: SEAL_NOTE_TYPE, content: owed.note, display: false };
     }
     return result;

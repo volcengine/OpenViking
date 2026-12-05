@@ -193,13 +193,13 @@ ov grep "openviking" --uri viking://resources/volcengine/OpenViking/docs/zh
 
 ## 接入你的 Agent
 
-把 coding agent 接入 OpenViking，跨会话保留记忆。记忆插件安装脚本支持 Claude Code、Codex、Cursor、TRAE、OpenCode 等，会自动检测本机装了哪些。
+把 coding agent 接入 OpenViking，跨会话共享上下文。OpenViking 插件安装脚本支持 Claude Code、Codex、Cursor、TRAE、OpenCode 等，会自动检测本机装了哪些。
 
 <details open>
 <summary><strong>让 agent 帮你安装</strong></summary>
 
 ```text
-帮我安装 OpenViking 记忆插件，并带我开始使用。OpenViking 是为 Agent 提供的上下文数据库（https://github.com/volcengine/OpenViking），下面的命令和链接来自它的官方文档。
+帮我安装 OpenViking 上下文插件，并带我开始使用。OpenViking 是为 Agent 提供的上下文数据库（https://github.com/volcengine/OpenViking），下面的命令和链接来自它的官方文档。
 
 1. 运行官方安装器。它需要联网并写入我的主目录，如果被你的沙箱拦住，请向我申请批准：
    curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang zh --url <SERVER_URL> --api-key <API_KEY>
@@ -420,10 +420,11 @@ ov chat   # 在另一个终端运行
 
 ## 许可证
 
-OpenViking 各组件采用不同的许可证：
+OpenViking 各组件采用不同的许可证（完整目录映射见 [LICENSING.md](../../LICENSING.md)）：
 
-- **主项目**：AGPLv3——详见 [LICENSE](../../LICENSE)
-- **crates/ov\_cli**：Apache 2.0——详见 [LICENSE](../../crates/LICENSE)
-- **examples**：Apache 2.0——详见 [LICENSE](../../examples/LICENSE)。`examples/hermes-plugin` 中的 Hermes 插件保留其 [MIT 许可证](../../examples/hermes-plugin/LICENSE)。
-- **integrations/frameworks**：LangChain/LangGraph 适配器采用 AGPLv3，Microsoft Agent Framework 适配器采用 MIT，详见各包的 `LICENSE`；可运行示例保留 Apache 2.0，详见各包的 `examples/LICENSE`。
+- **主项目（服务端、前端、VikingBot）**：AGPLv3——详见 [LICENSE](../../LICENSE)
+- **SDK（`sdk/python`、`sdk/typescript`、`sdk/go`）**：Apache 2.0——详见 [sdk/python/LICENSE](../../sdk/python/LICENSE)、[sdk/typescript/LICENSE](../../sdk/typescript/LICENSE) 和 [sdk/go/LICENSE](../../sdk/go/LICENSE)
+- **CLI（`crates/ov\_cli`、`npm/cli`）**：Apache 2.0——详见 [crates/LICENSE](../../crates/LICENSE) 和 [npm/cli/LICENSE](../../npm/cli/LICENSE)
+- **插件与示例（`agent-plugins`、`examples`）**：Apache 2.0——详见 [agent-plugins/LICENSE](../../agent-plugins/LICENSE) 和 [examples/LICENSE](../../examples/LICENSE)。`examples/hermes-plugin` 中的 Hermes 插件保留其 [MIT 许可证](../../examples/hermes-plugin/LICENSE)。
+- **框架集成（`integrations/frameworks`）**：LangChain/LangGraph 适配器采用 Apache 2.0，Microsoft Agent Framework 适配器采用 MIT，详见各包的 `LICENSE`；可运行示例采用 Apache 2.0。
 - **third\_party**：各三方项目保留其原有协议

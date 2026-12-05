@@ -10,7 +10,9 @@ const { FileBrowser } = await import('@openviking/react/modules/file-browser');
 const { OpenVikingProvider } = await import('@openviking/react/client');
 
 function button(view, label) {
-  return Array.from(view.container.querySelectorAll('button')).find(
+  return Array.from(
+    view.container.querySelectorAll('button, [role="tab"]'),
+  ).find(
     (node) =>
       (node.getAttribute('aria-label') ?? node.textContent.trim()) === label,
   );
@@ -18,7 +20,7 @@ function button(view, label) {
 
 async function click(view, label) {
   const target = button(view, label);
-  assert.ok(target, `Missing button: ${label}`);
+  assert.ok(target, `Missing control: ${label}`);
   await act(async () => target.click());
   await settle();
 }
@@ -116,45 +118,55 @@ test('FileBrowser saves edits without offering a manual snapshot', async () => {
     }
     return requests(input, init);
   };
-  const render = (readOnly, previewActions) =>
+  let previewContext;
+  const previewSlots = {
+    actionItems: (context) => {
+      previewContext = context;
+      return context.defaultActions;
+    },
+  };
+  const render = (readOnly) =>
     createElement(
       OpenVikingProvider,
       { fetch },
-      createElement(FileBrowser, { rootUri, uri, readOnly, previewActions }),
+      createElement(FileBrowser, { rootUri, uri, readOnly, previewSlots }),
     );
   const view = await mount(render(false));
-  const originalClipboard = Object.getOwnPropertyDescriptor(
-    navigator,
-    'clipboard',
-  );
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
   const copied = [];
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
-    value: { writeText: async (text) => copied.push(text) },
+    value: { writeText: async (value) => copied.push(value) },
   });
+  const copyDraft = () =>
+    previewContext.defaultActions
+      .flat()
+      .find((action) => action.key === 'copyContent')
+      .onClick();
   try {
     const reads = requests.countOf('/api/v1/content/read');
     await click(view, 'Edit');
     await waitForEditor(view.container);
     const toolbar = view.container.querySelector('.ov-file-preview__toolbar');
-    // 普通文本文件没有历史入口：编辑态只保留保存、取消、复制内容与复制路径。
     assert.deepEqual(
       [...toolbar.querySelectorAll('button')].map(
         (node) => node.getAttribute('aria-label') ?? node.textContent.trim(),
       ),
-      ['Cancel', 'Save', 'Copy content'],
+      ['Cancel', 'Save'],
     );
     assert.ok(button(view, 'Copy path'));
-    await click(view, 'Copy content');
+    assert.equal(previewContext.editing, true);
+    assert.equal(previewContext.draft, '# Initial');
+    await copyDraft();
     const editor = view.container.querySelector('.cm-content');
     await setEditor(editor, '');
-    await click(view, 'Copy content');
+    await copyDraft();
     await setEditor(editor, '# Updated');
-    await click(view, 'Copy content');
+    assert.equal(previewContext.draft, '# Updated');
+    await copyDraft();
     assert.deepEqual(copied, ['# Initial', '', '# Updated']);
-    await view.render(render(false, { copyContent: false }));
-    assert.equal(button(view, 'Copy content'), undefined);
     await click(view, 'Save');
+    assert.equal(previewContext.editing, false);
     assert.equal(requests.countOf('/api/v1/content/write'), 1);
     assert.equal(requests.countOf('/api/v1/snapshot/commit'), 0);
     assert.equal(requests.countOf('/api/v1/tasks/content-write'), 0);
@@ -164,8 +176,8 @@ test('FileBrowser saves edits without offering a manual snapshot', async () => {
     await view.render(render(true));
     assert.equal(button(view, 'Edit'), undefined);
   } finally {
-    if (originalClipboard) {
-      Object.defineProperty(navigator, 'clipboard', originalClipboard);
+    if (clipboard) {
+      Object.defineProperty(navigator, 'clipboard', clipboard);
     } else {
       delete navigator.clipboard;
     }

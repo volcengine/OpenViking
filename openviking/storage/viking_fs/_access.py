@@ -5,13 +5,11 @@
 import hashlib
 import inspect
 import re
-from collections.abc import Awaitable
 from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
 
 from openviking.core.context import ContextLevel
-from openviking.core.global_policy import PolicyPathScope
 from openviking.core.namespace import (
     is_accessible as namespace_is_accessible,
 )
@@ -28,6 +26,7 @@ from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import AccessDecision, DataAccessScope, RequestContext, Role
 from openviking.storage.acl import (
+    DIRECTORY_ACL_LOCK_TIMEOUT_SECS,
     AclAction,
     AclEntry,
     AclLevel,
@@ -99,35 +98,14 @@ class _AccessMixin:
     def set_deletion_guard(self, guard: Optional[Callable[[str, str], bool]]) -> None:
         self._deletion_guard = guard
 
-    def set_frozen_file_reader(
-        self, reader: Callable[[str], Awaitable[tuple[str, ...]]] | None
-    ) -> None:
-        """Load account write restrictions on demand for requests and background work."""
-        self._frozen_file_reader = reader
-
-    async def _load_frozen_files(self, ctx: RequestContext) -> None:
-        reader = getattr(self, "_frozen_file_reader", None)
-        if ctx.frozen_files is None and reader is not None:
-            ctx.bind_frozen_files(await reader(ctx.account_id))
-
     async def _ensure_file_changes_allowed(
         self, uris: Sequence[str], ctx: Optional[RequestContext], *, recursive: bool = False
     ) -> None:
-        """Reject intersecting changes, independently of roles, ACL and task leases."""
-        real_ctx = self._ctx_or_default(ctx)
-        if real_ctx.frozen_files is None:
-            await self._load_frozen_files(real_ctx)
-        if not real_ctx.frozen_files:
-            return
-        for uri in dict.fromkeys(uris):
-            scope = PolicyPathScope(self._uri_to_path(uri, ctx=real_ctx), recursive)
-            if any(scope.intersection(frozen) is not None for frozen in real_ctx.frozen_files):
-                error = PermissionDeniedError(
-                    "File changes are blocked by an account administrator",
-                    resource=uri,
-                )
-                error.details["reason"] = "admin_file_frozen"
-                raise error
+        service = getattr(self, "_data_policy_service", None)
+        if service is not None:
+            await service.ensure_file_changes_allowed(
+                uris, self._ctx_or_default(ctx), recursive=recursive
+            )
 
     @staticmethod
     def _default_ctx() -> RequestContext:
@@ -238,7 +216,7 @@ class _AccessMixin:
         if not owners or owners == {ctx.user.user_id}:
             return ctx
         owner = next(iter(owners))
-        service = getattr(self, "_global_policy_service", None)
+        service = getattr(self, "_data_policy_service", None)
         policy = service.for_owner(ctx, owner) if service is not None else None
         from openviking.core.global_policy import (
             GlobalPolicyError,
@@ -567,12 +545,11 @@ class _AccessMixin:
         """
         is_dir = await self._ensure_acl_target_exists(uri, ctx)
         path = self._uri_to_path(uri, ctx=ctx)
-        acquire = (
-            self._async_agfs.pathlock_acquire_tree
-            if is_dir
-            else self._async_agfs.pathlock_acquire_exact
-        )
-        return await acquire(path)
+        if is_dir:
+            return await self._async_agfs.pathlock_acquire_tree(
+                path, timeout_secs=DIRECTORY_ACL_LOCK_TIMEOUT_SECS
+            )
+        return await self._async_agfs.pathlock_acquire_exact(path)
 
     async def get_acl(self, uri: str, ctx: Optional[RequestContext] = None) -> Dict[str, Any]:
         real_ctx, effective = await self._ensure_acl_manage(uri, ctx)

@@ -1,3 +1,5 @@
+import { deferred, mount, settle } from './helpers/module-dom.mjs';
+import { initI18n } from '@openviking/react/i18n';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h, StrictMode } from 'react';
@@ -5,7 +7,6 @@ import {
   DirectoryTour,
   openVikingDirectoryTourSteps,
 } from '@openviking/react/components/directory-tour';
-import { deferred, mount, settle } from './helpers/module-dom.mjs';
 
 const steps = ['memories', 'sessions', 'peers'].map((id) => ({
   id,
@@ -32,6 +33,7 @@ function makeAnchor() {
 }
 
 test('a missing directory keeps its step open until Next and then resumes the tour', async () => {
+  await initI18n('zh');
   const pending = deferred();
   const anchor = makeAnchor();
   const changes = [];

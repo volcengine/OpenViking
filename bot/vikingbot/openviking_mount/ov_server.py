@@ -688,6 +688,14 @@ class VikingClient:
             target_uri=target_uri,
         )
 
+    async def add_workspace_skill(
+        self, path: str, *, target_uri: str | None = None
+    ) -> Dict[str, Any]:
+        """Submit a local package to the given Skills root, using the server default when omitted."""
+        return await self.client.add_skill(
+            path, wait=False, options={"target_uri": target_uri} if target_uri is not None else None
+        )
+
     async def add_skill(
         self,
         path: str,
@@ -880,9 +888,13 @@ class VikingClient:
         self,
         tool_uri: str,
         arguments: Optional[Mapping[str, Any]] = None,
+        *,
+        timeout_seconds: Optional[float] = None,
     ) -> Dict[str, Any]:
         """Invoke an OpenViking-managed MCP tool using the current identity."""
-        return await self.client.invoke_mcp_tool(tool_uri, arguments=arguments)
+        return await self.client.invoke_mcp_tool(
+            tool_uri, arguments=arguments, timeout_seconds=timeout_seconds
+        )
 
     async def search_user_memory(self, query: str, user_id: str) -> list[Any]:
         effective_user_id = self._effective_user_id(user_id)

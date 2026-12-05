@@ -91,8 +91,7 @@ class _FakeTreeExecutor:
 async def test_vectorize_directory_returns_enqueued_levels(monkeypatch):
     vectorize = AsyncMock(return_value={0, 1})
     monkeypatch.setattr("openviking.utils.embedding_utils.vectorize_directory_meta", vectorize)
-    processor = object.__new__(SemanticProcessor)
-    processor._default_ctx = object()
+    processor = SemanticProcessor()
 
     result = await processor._vectorize_directory(
         "viking://resources/root",
@@ -225,10 +224,10 @@ async def test_memory_reindex_uses_semantic_executor(monkeypatch, recursive):
 @pytest.mark.asyncio
 async def test_content_copy_does_not_enqueue_ancestor_refresh(monkeypatch):
     processor = _processor()
-    plan_refresh = AsyncMock()
+    enqueue_refresh = AsyncMock()
     monkeypatch.setattr(
-        "openviking.storage.queuefs.semantic_processor.plan_abstract_overview_refresh",
-        plan_refresh,
+        "openviking.storage.queuefs.semantic_processor.enqueue_directory_refresh",
+        enqueue_refresh,
     )
     msg = SemanticMsg(
         uri="viking://resources/archive",
@@ -242,7 +241,7 @@ async def test_content_copy_does_not_enqueue_ancestor_refresh(monkeypatch):
         l0_body_changed=True,
     )
 
-    plan_refresh.assert_not_awaited()
+    enqueue_refresh.assert_not_awaited()
 
 
 @pytest.mark.asyncio

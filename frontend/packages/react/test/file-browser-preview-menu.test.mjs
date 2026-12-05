@@ -73,14 +73,14 @@ test('menu keyboard navigation skips disabled commands and Escape restores the t
   try {
     const trigger = more();
     await key(trigger, 'ArrowDown');
-    assert.equal(document.activeElement, menuItem('Download'));
+    assert.equal(document.activeElement === menuItem('Download'), true);
     await key(document.activeElement, 'End');
-    assert.equal(document.activeElement, menuItem('Delete document'));
+    assert.equal(document.activeElement === menuItem('Delete'), true);
     await key(document.activeElement, 'ArrowUp');
-    assert.equal(document.activeElement, menuItem('Download'));
+    assert.equal(document.activeElement === menuItem('Download'), true);
     await key(document.activeElement, 'Escape');
     assert.equal(document.querySelector('[role="menu"]'), null);
-    assert.equal(document.activeElement, trigger);
+    assert.equal(document.activeElement === trigger, true);
     await key(trigger, 'ArrowDown');
     await key(document.activeElement, 'Tab');
     assert.equal(document.querySelector('[role="menu"]'), null);

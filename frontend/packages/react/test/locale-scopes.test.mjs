@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createElement as h } from 'react';
 import { renderMarkup } from './helpers/csr-render.mjs';
 import { OpenVikingProvider } from '@openviking/react/client';
+import { initI18n } from '@openviking/react/i18n';
 import { FileTree } from '@openviking/react';
 import {
   ScopeSelector,
@@ -18,7 +19,8 @@ import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
 const tree = (locale) => h(FileTree, { rows: [], locale });
 const render = (node) => renderMarkup(node);
 
-test('nested Providers inherit omitted locale and isolate explicit overrides', () => {
+test('nested Providers share interface language with and without a formatting locale', async () => {
+  await initI18n('en');
   const html = render(
     h(
       OpenVikingProvider,
@@ -28,11 +30,12 @@ test('nested Providers inherit omitted locale and isolate explicit overrides', (
       tree(),
     ),
   );
-  assert.equal(html.match(/暂无文件/g)?.length, 2);
-  assert.equal(html.match(/No files yet/g)?.length, 1);
+  assert.equal(html.match(/No files yet/g)?.length, 3);
+  assert.doesNotMatch(html, /暂无文件/);
 });
 
-test('module locale scopes host slots and allows component Props to override it', () => {
+test('Console and host slots use the same language across formatting locales', async () => {
+  await initI18n('zh');
   const html = render(
     h(
       OpenVikingProvider,
@@ -46,12 +49,13 @@ test('module locale scopes host slots and allows component Props to override it'
       }),
     ),
   );
-  assert.match(html, /暂无文件/);
-  assert.match(html, /No files yet/);
+  assert.equal(html.match(/暂无文件/g)?.length, 2);
+  assert.doesNotMatch(html, /No files yet/);
   assert.match(html, /CLI 直接操作上下文/);
 });
 
-test('a conversation locale scopes its header and footer while preserving child overrides', () => {
+test('conversation, header, footer and toolbar share the interface language', async () => {
+  await initI18n('en');
   const html = render(
     h(
       OpenVikingProvider,
@@ -69,11 +73,12 @@ test('a conversation locale scopes its header and footer while preserving child 
   );
   assert.match(html, /Welcome to VikingBot/);
   assert.doesNotMatch(html, /欢迎使用 VikingBot/);
-  assert.equal(html.match(/No files yet/g)?.length, 2);
-  assert.equal(html.match(/暂无文件/g)?.length, 2);
+  assert.equal(html.match(/No files yet/g)?.length, 4);
+  assert.doesNotMatch(html, /暂无文件/);
 });
 
-test('standalone session actions scope their extra slot and isolate sibling content', () => {
+test('standalone session actions share interface language with their extra slot and siblings', async () => {
+  await initI18n('zh');
   const html = render(
     h(
       OpenVikingProvider,
@@ -85,11 +90,12 @@ test('standalone session actions scope their extra slot and isolate sibling cont
       tree(),
     ),
   );
-  assert.equal(html.match(/No files yet/g)?.length, 1);
-  assert.equal(html.match(/暂无文件/g)?.length, 2);
+  assert.equal(html.match(/暂无文件/g)?.length, 3);
+  assert.doesNotMatch(html, /No files yet/);
 });
 
-test('VikingBot custom children inherit its local language scope', () => {
+test('VikingBot custom children follow the shared language', async () => {
+  await initI18n('en');
   const html = render(
     h(
       OpenVikingProvider,
@@ -97,10 +103,12 @@ test('VikingBot custom children inherit its local language scope', () => {
       h(VikingBot, { messages: [], locale: 'zh-CN' }, tree()),
     ),
   );
-  assert.match(html, /暂无文件/);
+  assert.match(html, /No files yet/);
+  assert.doesNotMatch(html, /暂无文件/);
 });
 
-test('ScopeSwitcher propagates its locale to selectors and respects selector overrides', () => {
+test('ScopeSwitcher and its selectors use the shared language for errors and markup', async () => {
+  await initI18n('en');
   const selector = (key, locale) =>
     h(ScopeSelector, {
       key,
@@ -122,12 +130,13 @@ test('ScopeSwitcher propagates its locale to selectors and respects selector ove
       ),
     ),
   );
-  assert.match(html, /选项加载失败/);
-  assert.match(html, /Unable to load options/);
-  assert.match(html, /lang="zh-CN"/);
+  assert.equal(html.match(/Unable to load options/g)?.length, 2);
+  assert.doesNotMatch(html, /选项加载失败/);
+  assert.match(html, /lang="en-US"/);
 });
 
-test('ScopeCascade derives level names from the Provider when locale is omitted', () => {
+test('ScopeCascade uses the shared language for level names when locale is omitted', async () => {
+  await initI18n('zh');
   const level = {
     getSnapshot: () => ({
       options: [],
@@ -141,7 +150,7 @@ test('ScopeCascade derives level names from the Provider when locale is omitted'
   const html = render(
     h(
       OpenVikingProvider,
-      { locale: 'zh-CN' },
+      { locale: 'en-US' },
       h(ScopeCascade, { controller: { levels: [level, level, level] } }),
     ),
   );

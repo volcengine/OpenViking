@@ -14,7 +14,7 @@ import {
   normalizeToolName,
   preToolUseOutput,
   readToolEvent,
-} from "./lib/uri-guard.mjs"
+} from "../agent-hook-plugin/lib/uri-guard.mjs"
 
 test("findVikingUri detects common path and URI argument keys", () => {
   assert.equal(findVikingUri({ filePath: "viking://resources/a.md" }), "viking://resources/a.md")
@@ -122,7 +122,7 @@ test("buildGuardNotice names the plugin, the URI, the replacement and the way ou
     tool: "openviking_read",
     example: 'openviking_read(uris=["viking://resources/a.md"])',
   })
-  assert.match(notice, /OpenViking memory plugin/)
+  assert.match(notice, /OpenViking context plugin/)
   assert.match(notice, /viking:\/\/resources\/a\.md/)
   assert.match(notice, /use openviking_read instead/)
   assert.match(notice, /Example: openviking_read/)

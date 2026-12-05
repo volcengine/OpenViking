@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { clampResizableSize } from '../src/shared/primitives/resizable/clamp.ts';
+import { clampResizableSize } from '../src/modules/file-browser/clamp-resizable-size.ts';
 import {
   STACKED_TREE_MIN_HEIGHT,
   TREE_DEFAULT_WIDTH_BY_LOCALE,

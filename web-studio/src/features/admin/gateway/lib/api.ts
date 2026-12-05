@@ -68,6 +68,13 @@ export type CaptureStatus =
   | 'paused'
   | 'lost'
 
+export type ModelPrice = {
+  input: number
+  output: number
+  cache_read?: number | null
+  cache_write?: number | null
+}
+
 type UpstreamSettings = {
   name: string
   protocol: Protocol
@@ -81,6 +88,7 @@ type UpstreamSettings = {
   aliases: Record<string, string>
   priority: number
   enabled: boolean
+  failover?: boolean
   vendor: Vendor
   allow_gateway_tools: boolean
   /**
@@ -93,6 +101,9 @@ type UpstreamSettings = {
   cache_min_tokens: number
   /** Upstream model name → context window in tokens. */
   context_windows: Record<string, number>
+  /** Model prices per million tokens; omitted cache prices use the input price. */
+  prices?: Record<string, ModelPrice>
+  currency?: string
 }
 
 /** An upstream as listed by the gateway; secrets are never returned. */
@@ -108,7 +119,9 @@ export type Upstream = UpstreamSettings & {
  * header with a blank value keeps its stored value; omitted headers are retained.
  * Changing base_url clears retained API-key and header secrets.
  */
-export type UpstreamInput = UpstreamSettings & {
+export type UpstreamInput = Omit<UpstreamSettings, 'priority'> & {
+  /** Omit to preserve the stored routing position; new upstreams default to 0. */
+  priority?: number
   api_key: string
   headers: Record<string, string>
 }
@@ -262,7 +275,26 @@ export type CacheAlerts = {
   unreported: string[]
 }
 
+export type CostAmount = { currency: string; amount: number }
+
+export type EstimatedCost = {
+  totals: CostAmount[]
+  partial: boolean
+  includes_summary: boolean
+}
+
+export type OverviewCost = {
+  scope: 'today' | 'recent'
+  since: number
+  request_count: number
+  totals: CostAmount[]
+  models: Array<CostAmount & { model: string }>
+  usage_reported: number
+  usage_eligible: number
+}
+
 export type Overview = {
+  cost?: OverviewCost | null
   /** Model requests in the sample (memory-sync events excluded). */
   requests: number
   /** Epoch seconds of the newest model request, or null. */
@@ -287,6 +319,8 @@ export type Overview = {
 
 /** One request-log record (metadata only); every field but `time` is optional. */
 export type LogRecord = {
+  /** Absent when pricing is disabled; null when this request cannot be priced. */
+  estimated_cost?: EstimatedCost | null
   /** Epoch seconds. */
   time: number
   request_id?: string
@@ -294,6 +328,12 @@ export type LogRecord = {
   model?: string
   status?: number
   upstream_id?: string
+  failover?: {
+    upstream_id: string
+    status: number | null
+    reason: string
+    kind?: 'summary'
+  }[]
   session?: string
   protocol?: Protocol
   credential_id?: string
@@ -347,6 +387,24 @@ export type LogRecord = {
   duration_ms?: number
   /** Profile fields the client set with `X-OpenViking-Context`; values are not logged. */
   context_override?: string[]
+  /**
+   * Texts in which secrets were sealed, outbound sweep included. Set (to 0 or
+   * more) once Seal secrets handles the request.
+   */
+  secrets_sealed?: number
+  /** Distinct values this request newly stored; absent when none. */
+  secrets_enrolled?: number
+  /** Distinct references unsealed in the reply's tool calls. */
+  secrets_unsealed?: number
+  /** Calls to OpenViking's seal endpoint, and how many texts came from cache. */
+  seal_calls?: number
+  seal_cache_hits?: number
+  /** Time spent sealing; absent when no seal pass ran. */
+  seal_ms?: number
+  /** Fixed reason code of a failed request. */
+  error_reason?: string
+  /** Why a response body that had started did not end normally. */
+  stream_error?: string
 }
 
 /** Where clients reach the gateway. */
@@ -386,6 +444,17 @@ export type UpstreamTestResult = {
     body: string
     truncated?: boolean
   }
+}
+
+/** Model IDs offered by the upstream's saved connection settings. */
+export type UpstreamModelsResult = {
+  ok: boolean
+  kind: 'models'
+  models: string[]
+  url: string
+  reason: string
+  status?: number
+  truncated?: boolean
 }
 
 /** Conversation to resync, taken from a log record. */
@@ -595,8 +664,13 @@ export async function getAccess(
 export const importVlm = (connection: GatewayConnection) =>
   send<VlmImportResult>(connection, 'POST', ['upstreams', 'import-vlm'])
 
-export const getOverview = (connection: GatewayConnection) =>
-  send<Overview>(connection, 'GET', ['overview'])
+export const getOverview = (
+  connection: GatewayConnection,
+  todayStart?: number,
+) =>
+  send<Overview>(connection, 'GET', ['overview'], {
+    query: { today_start: todayStart },
+  })
 
 /** Newest-first request log; the gateway caps `limit` at 1,000. */
 export const listLogs = (connection: GatewayConnection, limit = 200) =>
@@ -629,6 +703,11 @@ export const testUpstream = (
   send<UpstreamTestResult>(connection, 'POST', ['upstreams', id, 'test'], {
     body: model ? { model } : {},
   })
+
+export const fetchUpstreamModels = (
+  connection: GatewayConnection,
+  id: string,
+) => send<UpstreamModelsResult>(connection, 'POST', ['upstreams', id, 'models'])
 
 export const listProfiles = (connection: GatewayConnection) =>
   send<Profile[]>(connection, 'GET', ['policies'])

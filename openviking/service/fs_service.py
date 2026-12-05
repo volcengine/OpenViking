@@ -47,7 +47,11 @@ from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error, map_exception
 from openviking.server.identity import RequestContext, Role
 from openviking.server.user_config import ResolvedPrivacyConfig
-from openviking.service.task_tracker import get_task_tracker, run_tracked_operation
+from openviking.service.task_tracker import (
+    get_task_tracker,
+    run_tracked_operation,
+    wait_for_enqueued_work,
+)
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.service.task_work_index import (
     bind_task_context,
@@ -66,6 +70,11 @@ from openviking.storage.abstract_overview import (
     render_abstract_overview,
 )
 from openviking.storage.acl import AclAction, AclMode, AclSpec
+from openviking.storage.catalog import (
+    ITEM_ATTRS_OMITTED,
+    declare_item,
+    validate_item_declaration,
+)
 from openviking.storage.content_write import ContentWriteCoordinator
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.expr import And, Eq, In, Or, PathScope, RawDSL
@@ -94,6 +103,7 @@ from openviking_cli.exceptions import (
     NotInitializedError,
     OpenVikingError,
     PermissionDeniedError,
+    ProcessingError,
     ResourceExhaustedError,
 )
 from openviking_cli.utils import VikingURI, get_logger
@@ -133,6 +143,7 @@ def _visible_grep_content(content: str, uri: str) -> str:
 if TYPE_CHECKING:
     from openviking.resource.watch_manager import WatchManager
     from openviking.storage import VikingDBManager
+    from openviking.storage.queuefs.semantic_processor import SemanticProcessor
 
 
 class FSService:
@@ -145,6 +156,7 @@ class FSService:
         privacy_config_service: Optional[UserPrivacyConfigService] = None,
         privacy_sanitizer: Optional[PrivacySanitizer] = None,
         watch_manager: Optional["WatchManager"] = None,
+        semantic_processor: Optional["SemanticProcessor"] = None,
     ):
         self._viking_fs = viking_fs
         self._vikingdb = vikingdb
@@ -153,6 +165,7 @@ class FSService:
             PrivacySanitizer(privacy_config_service) if privacy_config_service is not None else None
         )
         self._watch_manager = watch_manager
+        self._semantic_processor = semantic_processor
 
     def set_dependencies(
         self,
@@ -161,6 +174,7 @@ class FSService:
         privacy_config_service: Optional[UserPrivacyConfigService] = None,
         privacy_sanitizer: Optional[PrivacySanitizer] = None,
         watch_manager: Optional["WatchManager"] = None,
+        semantic_processor: Optional["SemanticProcessor"] = None,
     ) -> None:
         """Set service dependencies (for deferred initialization)."""
         self._viking_fs = viking_fs
@@ -170,6 +184,7 @@ class FSService:
             PrivacySanitizer(privacy_config_service) if privacy_config_service is not None else None
         )
         self._watch_manager = watch_manager
+        self._semantic_processor = semantic_processor
 
     def _ensure_initialized(self) -> VikingFS:
         """Ensure VikingFS is initialized."""
@@ -576,8 +591,11 @@ class FSService:
         ctx: RequestContext,
         description: Optional[str] = None,
         acl: AclSpec | Dict[str, Any] | None = None,
-    ) -> None:
+        as_item: bool = False,
+        item_attrs: Any = ITEM_ATTRS_OMITTED,
+    ) -> dict[str, Any] | None:
         """Create directory."""
+        validate_item_declaration(as_item, item_attrs)
         viking_fs = self._ensure_initialized()
         self._reject_storage_internal_target(uri)
         directory_uri, abstract_uri = self._resolve_directory_uris(uri)
@@ -585,48 +603,34 @@ class FSService:
         # Authorize both namespace modes before the occupied-target shortcut.
         # VikingFS.mkdir rechecks permission after the Tree lock is acquired.
         await viking_fs._ensure_access(directory_uri, ctx, action=AclAction.WRITE)
-        if namespace_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY:
+        file_only = namespace_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY
+        if file_only:
             if acl is not None and not namespace_policy.supports_acl:
                 raise InvalidArgumentError(f"ACL is not supported for namespace: {directory_uri}")
             if description is not None:
                 raise InvalidArgumentError(
                     f"directory descriptions are not supported for namespace: {directory_uri}"
                 )
-
-        # Reject occupied targets before acquiring a Tree lock, which may scan a
-        # large existing subtree. The backend mkdir still checks for races.
-        path = viking_fs._uri_to_path(directory_uri, ctx=ctx)
-        try:
-            await viking_fs._async_agfs.stat(path, bypass_cache=True)
-        except AGFSNotFoundError:
-            pass
-        else:
-            raise AGFSAlreadyExistsError(f"path already exists: {directory_uri}")
-
-        if namespace_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY:
-            async with self._hold_watch_scope(
-                [self._tree_lock_request(directory_uri, ctx)], [directory_uri], ctx
-            ) as lease:
-                await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
-                return
-
-        async def create():
-            async with self._hold_watch_scope(
-                [self._tree_lock_request(directory_uri, ctx)], [directory_uri], ctx
-            ) as lease:
-                acl_update = (
-                    await viking_fs.prepare_acl_update(directory_uri, acl, ctx)
-                    if acl is not None
-                    else None
+            if as_item:
+                raise InvalidArgumentError(
+                    "Item declarations are not supported for the system namespace"
                 )
-                await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
-                await initialize(acl_update, lease)
 
-        async def initialize(acl_update, lease):
-            abstract = self._normalize_directory_description(description)
-            if not abstract:
-                abstract = f"# {uri_leaf_name(directory_uri)}"
+        if as_item:
+            await viking_fs._get_vector_store().require_item_support(ctx)
 
+        # Ordinary mkdir rejects occupied targets before the Tree lock can scan
+        # their subtree. Item replay must validate its declaration under the lock.
+        path = viking_fs._uri_to_path(directory_uri, ctx=ctx)
+        if not as_item:
+            try:
+                await viking_fs._async_agfs.stat(path, bypass_cache=True)
+            except AGFSNotFoundError:
+                pass
+            else:
+                raise AGFSAlreadyExistsError(f"path already exists: {directory_uri}")
+
+        async def write_abstract(abstract, lease):
             await viking_fs.write_file(
                 abstract_uri,
                 render_abstract_overview(
@@ -649,17 +653,126 @@ class FSService:
                 ctx=ctx,
                 lease_ref=lease,
             )
-            await vectorize_directory_meta(
+
+        async def initialize(ingest_options, lease, *, preserve_existing=False):
+            abstract = self._normalize_directory_description(description)
+            if not abstract:
+                abstract = f"# {uri_leaf_name(directory_uri)}"
+
+            existing = None
+            if preserve_existing:
+                try:
+                    existing = await viking_fs.read_file(abstract_uri, ctx=ctx)
+                except Exception as exc:
+                    if not is_not_found_error(exc):
+                        raise
+            if existing is not None:
+                abstract = body_for_preview(existing)
+            else:
+                await write_abstract(abstract, lease)
+            # A prior attempt may have written the summary but failed to enqueue it.
+            return await vectorize_directory_meta(
                 uri=directory_uri,
                 abstract=abstract,
                 overview="",
                 context_type=context_type_for_uri(directory_uri),
                 ctx=ctx,
-                ingest_options=IngestOptions(acl_update=acl_update),
+                ingest_options=ingest_options,
                 include_overview=False,
             )
 
-        await create()
+        async def initialize_item_directory(ingest_options, lease, item_uuid):
+            initialization_error = None
+            try:
+                levels = await initialize(ingest_options, lease)
+                if ContextLevel.ABSTRACT.value not in levels:
+                    raise ProcessingError("Item root indexing was not enqueued")
+            except Exception as exc:
+                initialization_error = exc
+            try:
+                await wait_for_enqueued_work("Embedding")
+                root = await viking_fs._get_vector_store().catalog_execute(
+                    {"op": "declare_item", "uri": directory_uri}, ctx=ctx
+                )
+                if not root["has_root_record"]:
+                    await viking_fs.remove_files(
+                        directory_uri, recursive=True, ctx=ctx, lease_ref=lease
+                    )
+            except Exception as exc:
+                if initialization_error is not None:
+                    raise initialization_error from exc
+                raise
+            if initialization_error is not None:
+                raise initialization_error
+            if not root["has_root_record"] or root.get("item_uuid") != item_uuid:
+                raise ProcessingError("Item root indexing did not persist the declaration")
+
+        async with self._hold_watch_scope(
+            [self._tree_lock_request(directory_uri, ctx)], [directory_uri], ctx
+        ) as lease:
+            item_replay = False
+            if as_item:
+                try:
+                    target = await viking_fs._async_agfs.stat(path, bypass_cache=True)
+                except AGFSNotFoundError:
+                    pass
+                else:
+                    if not target.get("isDir", False):
+                        raise AGFSAlreadyExistsError(f"path already exists: {directory_uri}")
+                    item_replay = True
+            acl_update = (
+                await viking_fs.prepare_acl_update(directory_uri, acl, ctx)
+                if acl is not None and not file_only
+                else None
+            )
+            if not as_item:
+                await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
+                if not file_only:
+                    await initialize(IngestOptions(acl_update=acl_update), lease)
+                return None
+
+            async def create_item():
+                try:
+                    if not item_replay:
+                        await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
+                    declaration = await declare_item(
+                        viking_fs,
+                        directory_uri,
+                        ctx,
+                        item_attrs=item_attrs,
+                        existing_only=item_replay,
+                    )
+                except Exception as exc:
+                    # A remote mkdir can create the directory before reporting an error.
+                    if not item_replay and not isinstance(exc, AGFSAlreadyExistsError):
+                        try:
+                            await viking_fs.remove_files(directory_uri, ctx=ctx, lease_ref=lease)
+                        except Exception as cleanup_error:
+                            raise exc from cleanup_error
+                    raise
+
+                item_root = declaration.pop("_item_root", None)
+                ingest_options = IngestOptions(acl_update=acl_update, item_root=item_root)
+                if item_root:
+                    await run_tracked_operation(
+                        "mkdir",
+                        account_id=ctx.account_id,
+                        user_id=ctx.user.user_id,
+                        operation=partial(
+                            initialize_item_directory,
+                            ingest_options,
+                            lease,
+                            item_root["item_uuids"][0],
+                        ),
+                        wait=True,
+                        resource_id=directory_uri,
+                    )
+                else:
+                    await initialize(ingest_options, lease, preserve_existing=item_replay)
+                return declaration
+
+            # Hold the lease through Item creation and cleanup on client cancellation.
+            return await run_to_completion(create_item)
 
     def _tree_lock_request(self, uri: str, ctx: RequestContext) -> Dict[str, str]:
         """Lock the target subtree, including when the target does not exist."""
@@ -1767,6 +1880,7 @@ class FSService:
             vikingdb=self._vikingdb,
             privacy_sanitizer=self._privacy_sanitizer,
             commit_content=commit_content,
+            semantic_processor=self._semantic_processor,
         )
         write = partial(
             coordinator.write,
@@ -2527,6 +2641,13 @@ class FSService:
             author_name=author_name,
             author_email=author_email,
             ctx=ctx,
+        )
+
+    async def delete_snapshots(
+        self, *, commit_ids: List[str], ctx: RequestContext, dry_run: bool = False
+    ) -> Dict[str, Any]:
+        return await self._ensure_initialized().delete_snapshots(
+            commit_ids=commit_ids, dry_run=dry_run, ctx=ctx
         )
 
     async def restore(

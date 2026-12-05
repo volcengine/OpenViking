@@ -3,6 +3,7 @@
 """Server configuration for OpenViking HTTP Server."""
 
 import json
+import re
 import sys
 from collections.abc import Mapping
 from typing import Annotated, Any, Dict, List, Literal, Optional
@@ -446,6 +447,13 @@ class TempUploadConfig(BaseModel):
     cleanup_invalid_dirs: bool = False
 
 
+class PackConfig(BaseModel):
+    """OVPack export/backup sizing configuration."""
+
+    max_single_file_bytes: int = Field(256 * 1024 * 1024, gt=0)
+    default_part_size_bytes: int = Field(256 * 1024 * 1024, gt=0)
+
+
 class ToolOutputExternalizationConfig(BaseModel):
     """External storage controls for oversized tool outputs."""
 
@@ -481,6 +489,7 @@ class ServerConfig(BaseModel):
     host: str = "127.0.0.1"
     port: int = 1933
     workers: int = Field(default=1, ge=1)
+    gc_freeze_on_startup: StrictBool = True
     roles: List[Literal["api", "queue_worker", "scheduler"]] = Field(
         default_factory=lambda: ["api", "queue_worker", "scheduler"], min_length=1
     )
@@ -537,6 +546,7 @@ class ServerConfig(BaseModel):
     public_base_url: Optional[str] = None
     upload_signed_ttl_seconds: int = 600
     temp_upload: TempUploadConfig = Field(default_factory=TempUploadConfig)
+    pack: PackConfig = Field(default_factory=PackConfig)
     user_config_defaults: UserConfigDefaults = Field(default_factory=UserConfigDefaults)
     agent_evolution: AgentEvolutionConfig = Field(default_factory=AgentEvolutionConfig)
     tool_output_externalization: ToolOutputExternalizationConfig = Field(
@@ -766,6 +776,22 @@ def validate_server_config(config: ServerConfig) -> None:
             "Set a non-empty server.root_api_key in ov.conf and restart. "
             "Only remove this setting if the selected auth mode does not require a root key; "
             "trusted and api_key modes require it even on localhost.",
+            file=sys.stderr,
+            flush=True,
+        )
+        sys.exit(1)
+
+    # Reject keys that look like unresolved environment references. expandvars leaves
+    # unset ${NAME} and $NAME as literal text; accepting them would make the placeholder
+    # the live ROOT key.
+    root_key = config.root_api_key
+    if isinstance(root_key, str) and (
+        "${" in root_key or re.fullmatch(r"\$[A-Za-z_][A-Za-z0-9_]*", root_key.strip())
+    ):
+        print(
+            "Invalid server.root_api_key: the value looks like an unresolved environment "
+            "reference (${NAME} or $NAME). Set the environment variable before starting, "
+            "or replace the reference with the real key.",
             file=sys.stderr,
             flush=True,
         )

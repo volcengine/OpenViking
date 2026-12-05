@@ -1,14 +1,14 @@
+import { mount, settle } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
-import { mount, settle } from './helpers/module-dom.mjs';
 const click = (node) =>
   act(async () => {
     node.focus();
     node.click();
   });
-const dialog = () => document.querySelector('.ov-context-picker [role=dialog]');
+const dialog = () => document.querySelector('.ov-context-picker[role=dialog]');
 
 test('HITL delegates the custom picker to the host and ignores stale selections', async () => {
   let context;

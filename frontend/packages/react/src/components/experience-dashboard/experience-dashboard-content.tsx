@@ -64,7 +64,7 @@ export function ExperienceDashboardContent({
     setLocalDays(value);
     onDaysChange?.(value);
   };
-  const t = experienceLabels(locale, labels);
+  const t = experienceLabels(labels);
   const directory = kind === 'directory';
   const activeState = directory
     ? states.list
