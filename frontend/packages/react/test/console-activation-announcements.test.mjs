@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act } from './helpers/command-console-dom.mjs';
-import { mount } from './helpers/console-dom.mjs';
+import { changeLanguage, mount } from './helpers/console-activation-dom.mjs';
 
 const announcement = (host) =>
   host.container.querySelector('.ov-console-activation__announcement');
 const unexpected = async () =>
   assert.fail('Unexpected network or start request');
 const propsFor = (activation, extra = {}) => ({
-  locale: 'en-US',
   defaultMode: 'conversation',
   conversation: { messages: [], composer: false },
   chatOptions: { activation },
@@ -89,7 +88,7 @@ test('StrictMode commits an empty live region before checking and reannounces ne
   }
 });
 
-test('opening Bot from CLI announces after exposure and locale changes replace pending text', async () => {
+test('opening Bot from CLI announces after exposure and language changes replace pending text', async () => {
   const frames = queuedFrames();
   let reads = 0;
   const activation = {
@@ -111,11 +110,11 @@ test('opening Bot from CLI announces after exposure and locale changes replace p
     assert.equal(status.closest('[hidden]'), null);
     assert.equal(status.textContent, '');
     const requests = reads;
-    await host.render({ ...props, locale: 'zh-CN' });
+    await changeLanguage('zh');
     await frames.flush();
     assert.equal(status.textContent, '正在检查 VikingBot 状态…');
     assert.equal(reads, requests);
-    await host.render({ ...props, locale: 'en-US' });
+    await changeLanguage('en');
     status.closest('.ov-console__panel').hidden = true;
     await frames.flush();
     assert.equal(status.textContent, '');
@@ -139,15 +138,13 @@ test('an initially aborted scope announces cancellation and unmount cancels pend
   try {
     const status = announcement(host);
     assert.equal(status.textContent, '');
-    assert.equal(host.container.querySelector('.ov-loading-icon'), null);
+    assert.equal(
+      host.container.querySelector('.ov-console-activation__checking svg'),
+      null,
+    );
     await frames.flush();
     assert.equal(status.textContent, 'VikingBot status check cancelled.');
-    await host.render(
-      propsFor(
-        { isEligible: unexpected, getStatus: unexpected, start: unexpected },
-        { requestOptions: { signal: scope.signal }, locale: 'zh-CN' },
-      ),
-    );
+    await changeLanguage('zh');
     assert.ok(frames.size > 0);
     await host.dispose();
     assert.equal(frames.size, 0);

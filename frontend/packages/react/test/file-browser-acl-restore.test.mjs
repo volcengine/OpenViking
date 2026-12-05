@@ -55,7 +55,15 @@ for (const [name, inherited, warn] of [
       const confirmation = document.querySelector(
         '.ov-file-browser-acl__confirmation',
       );
-      assert.equal(confirmation.textContent.includes('user:bob'), warn);
+      const grant = confirmation.querySelector('li');
+      assert.equal(Boolean(grant), warn);
+      if (grant) {
+        assert.match(
+          grant.textContent,
+          /bob.*Direct grant.*Can manage.*Remove permission/,
+        );
+      }
+      assert.ok(button('Restore inheritance', confirmation));
       assert.equal(writes(fetch).length, 0);
       await click(button('Cancel', confirmation));
       assert.equal(writes(fetch).length, 0);

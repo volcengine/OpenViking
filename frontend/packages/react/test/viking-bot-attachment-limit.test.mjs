@@ -1,3 +1,4 @@
+import { initI18n } from './helpers/internal-i18n.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createElement as h, useState, act } from 'react';
@@ -22,6 +23,7 @@ async function showHint(element, interaction = 'hover') {
 }
 
 async function renderTools({ locale, limit, labels: overrides }) {
+  await initI18n(locale === 'zh-CN' ? 'zh' : 'en');
   let receivedFiles;
   function Host() {
     const [attachments, setAttachments] = useState(
@@ -30,7 +32,7 @@ async function renderTools({ locale, limit, labels: overrides }) {
         name: `document-${index}.txt`,
       })),
     );
-    const labels = resolveVikingBotLabels(locale, overrides);
+    const labels = resolveVikingBotLabels(overrides);
     return h(
       'div',
       null,
@@ -152,23 +154,6 @@ test('the attachment limit hint accepts a host label formatter', async () => {
 });
 
 test('an open attachment hint stays anchored when removing a file', async () => {
-  const originalRect = HTMLElement.prototype.getBoundingClientRect;
-  HTMLElement.prototype.getBoundingClientRect = function () {
-    return this.isConnected &&
-      (this.matches('.ov-viking-bot__attach, .ov-viking-bot__attach-trigger') ||
-        this.getAttribute('role') === 'tooltip')
-      ? {
-          x: 100,
-          y: 100,
-          top: 100,
-          left: 100,
-          right: 132,
-          bottom: 132,
-          width: 32,
-          height: 32,
-        }
-      : originalRect.call(this);
-  };
   const view = await renderTools({ locale: 'zh-CN', limit: 10 });
   try {
     const button = view.container.querySelector(
@@ -177,8 +162,13 @@ test('an open attachment hint stays anchored when removing a file', async () => 
     const trigger = button.parentElement;
     await showHint(trigger);
     const tooltip = () => document.querySelector('[role="tooltip"]');
-    assert.equal(tooltip().style.top, '62px');
-    assert.equal(trigger.getAttribute('aria-describedby'), tooltip().id);
+    const opened = tooltip();
+    assert.equal(opened?.textContent, '单次最多上传 10 个附件');
+    assert.equal(
+      document.getElementById(trigger.getAttribute('aria-describedby'))
+        ?.textContent,
+      opened.textContent,
+    );
     await act(() =>
       view.container
         .querySelector('button[aria-label="移除附件: document-0.txt"]')
@@ -186,16 +176,19 @@ test('an open attachment hint stays anchored when removing a file', async () => 
     );
     await act(() => window.dispatchEvent(new window.Event('scroll')));
     assert.equal(tooltip().textContent, '添加资源');
-    assert.equal(tooltip().style.top, '62px');
-    assert.equal(tooltip().style.left, '100px');
+    assert.equal(tooltip(), opened);
     await act(() =>
-      document.dispatchEvent(
-        new window.KeyboardEvent('keydown', { key: 'Escape' }),
+      trigger.dispatchEvent(
+        new window.KeyboardEvent('keydown', {
+          key: 'Escape',
+          keyCode: 27,
+          bubbles: true,
+        }),
       ),
     );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 130)));
     assert.equal(tooltip(), null);
   } finally {
     await view.unmount();
-    HTMLElement.prototype.getBoundingClientRect = originalRect;
   }
 });

@@ -13,7 +13,7 @@ export function localizeConsoleRecords(
   locale: Locale,
   commandOptions?: ConsoleCommandOptions,
 ) {
-  const messages = resolveConsoleLocale(locale);
+  const messages = resolveConsoleLocale();
   return records.map(
     ({
       localMessage,

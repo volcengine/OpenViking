@@ -139,6 +139,31 @@ OpenViking expands environment variables inside `ov.conf` at startup, so the
 ConfigMap can contain placeholders while the actual secrets stay in Kubernetes
 Secrets.
 
+### Read-only root filesystem
+
+The server can run with `securityContext.readOnlyRootFilesystem: true`. Its state
+lives under `persistence.mountPath` (`/app/.openviking`). Temporary files go to
+`/tmp`: staged and downloaded resources, extracted archives, and uploads. When `/tmp`
+is not writable, Python falls back to the working directory, which is the data
+volume, so temporary files then land on the PVC. Mount an `emptyDir` at `/tmp` to keep
+them off it:
+
+```yaml
+securityContext:
+  readOnlyRootFilesystem: true
+
+extraVolumes:
+  - name: tmp
+    emptyDir: {}
+extraVolumeMounts:
+  - name: tmp
+    mountPath: /tmp
+```
+
+The image only reads its tree-sitter grammar cache (`/app/.cache`). The optional local
+embedding models are downloaded to `~/.cache/openviking/models` (`/app/.cache/openviking/models`)
+unless `cache_dir` is set; if you use them, mount a writable volume there.
+
 ### OpenViking Gateway
 
 Set `gateway.enabled: true` to run [OpenViking Gateway](https://docs.openviking.ai/en/guides/15-gateway)
@@ -148,7 +173,7 @@ sidecar and no extra Service port: clients use `/gateway` on the server port, an
 forwards every path to OpenViking.
 
 Model requests stream, so the Ingress must turn off response buffering and allow request
-bodies of at least 32 MiB and timeouts of 600 seconds. The chart does not set these
+bodies of at least 256 MiB and timeouts of 600 seconds. The chart does not set these
 annotations for you. With NGINX:
 
 ```yaml
@@ -166,7 +191,7 @@ ingress:
   annotations:
     nginx.ingress.kubernetes.io/proxy-buffering: "off"
     nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
-    nginx.ingress.kubernetes.io/proxy-body-size: 32m
+    nginx.ingress.kubernetes.io/proxy-body-size: 256m
     nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
   hosts:
@@ -298,6 +323,8 @@ example, shutdown timing and operations, see the [gateway operations guide](../.
 | `config.server.root_api_key` | API key required when server binds to 0.0.0.0 | `""` |
 | `config` | Full ov.conf configuration object | See `values.yaml` |
 | `extraEnv` | Additional environment variables | `[]` |
+| `extraVolumes` | Additional pod volumes | `[]` |
+| `extraVolumeMounts` | Additional container volume mounts | `[]` |
 | `gateway.enabled` | Run OpenViking Gateway inside the server container, under `/gateway` on the server port | `false` |
 | `gateway.existingSecret` | Optional Secret with optional entries `management-key` (required to change upstreams and context profiles) and `encryption-key` (v0.5.0 key, read once for migration) | `""` |
 

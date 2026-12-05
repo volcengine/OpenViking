@@ -47,7 +47,10 @@ for (const first of ['tool', 'command']) {
       await host.execute('ov add-skill https://example.com/skill');
       await tick();
       if (first === 'command') {
-        assert.equal(document.querySelector('.ov-notification') === null, true);
+        assert.equal(
+          document.querySelector('.ov-task-notice-card') === null,
+          true,
+        );
         await host.render({
           ...props,
           chatOptions: { service, initialMessages: messages },
@@ -57,14 +60,22 @@ for (const first of ['tool', 'command']) {
       assert.equal(pending.length, 1);
       assert.equal(pending[0].id, 'shared');
       assert.equal(host.records[0].dataset.status, 'pending');
-      assert.equal(document.querySelectorAll('.ov-notification').length, 1);
-      assert.ok(document.querySelector('.ov-notification--loading'));
+      assert.equal(document.querySelectorAll('.ov-task-notice-card').length, 1);
+      assert.ok(
+        document.querySelector(
+          '.ov-task-notice-card.arco-notification-info:has(.arco-icon-loading)',
+        ),
+      );
       await act(() =>
         pending[0].resolve({ id: 'shared', status: 'completed' }),
       );
       assert.equal(host.records[0].dataset.status, 'success');
-      assert.equal(document.querySelectorAll('.ov-notification').length, 1);
-      assert.ok(document.querySelector('.ov-notification--success'));
+      assert.equal(document.querySelectorAll('.ov-task-notice-card').length, 1);
+      assert.ok(
+        document.querySelector(
+          '.ov-task-notice-card.arco-notification-success',
+        ),
+      );
       assert.equal(pending.length, 1);
     } finally {
       await host.dispose();

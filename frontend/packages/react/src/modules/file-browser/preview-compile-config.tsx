@@ -7,12 +7,16 @@ import { readCompileCatalog } from './dashboard-data.js';
 import { useDashboardQuery } from './use-dashboard-query.js';
 import { PreviewQueryState } from './preview-query-state.js';
 import { PreviewCompileDetails } from './preview-compile-details.js';
-import type { PreviewWorkflowProps } from './preview-workflow-types.js';
+import type {
+  CanEditCompileSkill,
+  PreviewWorkflowProps,
+} from './preview-workflow-types.js';
 export type { CompileField } from './preview-compile-details.js';
 
 export function PreviewCompileConfig(
   props: PreviewWorkflowProps & {
     canWrite: boolean;
+    canEditCompileSkill?: CanEditCompileSkill;
     loadingText: string;
     retryText: string;
   },

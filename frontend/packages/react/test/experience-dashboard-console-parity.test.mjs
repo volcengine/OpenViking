@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
 import { mount } from './helpers/module-dom.mjs';
+import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
 
 test('loading renders a skeleton that still states the state as text', async () => {
   const view = await mount(
@@ -240,8 +240,8 @@ test('a metric header hint opens on focus instead of waiting for a native title'
       hints[0].focus();
       await new Promise((resolve) => setTimeout(resolve, 350));
     });
-    const surface = [...document.querySelectorAll('.ov-tooltip')].find((node) =>
-      node.textContent?.startsWith('Number of times'),
+    const surface = [...document.querySelectorAll('[role="tooltip"]')].find(
+      (node) => node.textContent?.startsWith('Number of times'),
     );
     assert.ok(surface, 'focusing the hint shows its explanation');
   } finally {
