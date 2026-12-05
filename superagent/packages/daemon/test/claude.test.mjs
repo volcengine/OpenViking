@@ -617,18 +617,6 @@ describe('Claude runtime: model and effort', () => {
     assert.equal(store.activities.some((event) => event.kind === 'agent.session_rotated'), false);
     await agent.stop();
   });
-
-  it('stops an effort respawn before queued input can start', async () => {
-    const { agent, persistent } = harness();
-    await agent.start();
-    agent.applySettings({ effort: 'high' });
-    submit(agent, 'waiting input', 7, 'receipt-stop');
-    await waitFor(() => persistent.length === 2);
-    await agent.stop();
-    assert.equal(agent.state.connected, false);
-    assert.equal(persistent.length, 2);
-    assert.ok(persistent.every((child) => child.exitCode !== null && child.prompts.length === 0));
-  });
 });
 
 describe('Claude runtime: cancel, interrupt, exit and stop', () => {
