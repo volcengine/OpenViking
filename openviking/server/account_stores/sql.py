@@ -160,6 +160,27 @@ def _utc_isoformat(value) -> str:
     return value.astimezone(timezone.utc).isoformat()
 
 
+@lru_cache(maxsize=1)
+def _creation_identity_statement():
+    """Read registration and both deletion fences in one database snapshot."""
+    return (
+        select(Account.deletion_task_id, User.user_pk, User.deletion_task_id)
+        .select_from(Account)
+        .outerjoin(
+            User,
+            and_(
+                User.service_name == Account.service_name,
+                User.account_pk == Account.account_pk,
+                User.user_id == bindparam("creation_user_id"),
+            ),
+        )
+        .where(
+            Account.service_name == bindparam("creation_service_name"),
+            Account.account_id == bindparam("creation_account_id"),
+        )
+    )
+
+
 @lru_cache(maxsize=4)
 def _auth_snapshot_statement(has_account_hint: bool, has_user_hint: bool):
     """Reuse query structure; credentials and authorization are always read live."""
@@ -1013,6 +1034,33 @@ class SQLAccountStore(AccountStore):
                 return False
             await session.delete(user)
             return True
+
+    async def is_creation_blocked(self, account_id: str, user_id: str) -> bool:
+        """Reject missing identities or a live account/user deletion fence."""
+        if self._url.drivername != "postgresql+psycopg":
+            if await self.get_deletion(account_id, user_id) is not None:
+                return True
+            return await self.get_user(account_id, user_id) is None
+        _ = self._session_factory
+        assert self._engine is not None
+        connection = await self._engine.connect()
+        try:
+            # This single SELECT needs no transaction; subsequent writes retain
+            # their normal transaction isolation when the pool returns it.
+            await connection.execution_options(isolation_level="AUTOCOMMIT")
+            row = (
+                await connection.execute(
+                    _creation_identity_statement(),
+                    {
+                        "creation_service_name": self._service_name,
+                        "creation_account_id": account_id,
+                        "creation_user_id": user_id,
+                    },
+                )
+            ).one_or_none()
+        finally:
+            await wait_sql_cleanup(connection.close())
+        return row is None or row[0] is not None or row[1] is None or row[2] is not None
 
     async def get_deletion(
         self, account_id: str, user_id: str | None = None
