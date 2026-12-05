@@ -101,7 +101,8 @@ function holdsAnswer(turns, answer) {
 /** @param {import("../../lib/flow/host.d.mts").DecodeInput} input */
 export function decode({ text, cursor, payload = {}, cfg = {} }) {
   const { turns: all, toolNames } = transcriptTurns(parseTranscript(text));
-  const start = Math.min(Math.max(0, Number(cursor?.capturedTurnCount) || 0), all.length);
+  const saved = Math.max(0, Number(cursor?.capturedTurnCount) || 0);
+  const start = Math.min(saved, all.length);
   const turns = all.slice(start).map((turn) => (turn.hostAuthored
     ? { role: turn.role, content: "", payload: { role: turn.role, content: [] } }
     : { role: turn.role, content: textOf(turn.parts).join("\n\n"), payload: turn.payload }));
@@ -119,6 +120,7 @@ export function decode({ text, cursor, payload = {}, cfg = {} }) {
   return {
     turns,
     toolNames,
+    ...(saved > all.length ? { cursorAhead: { saved, available: all.length } } : {}),
     cursorAfter: (count) => ({ capturedTurnCount: start + Math.min(count, counted) }),
   };
 }

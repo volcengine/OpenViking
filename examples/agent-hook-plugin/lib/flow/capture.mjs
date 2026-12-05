@@ -95,6 +95,10 @@ async function captureTurns(ctx, state, stateFile) {
     payload: ctx.payload,
     cfg,
   });
+  if (ctx.stage === "turnEnd" && decoded.cursorAhead) {
+    ctx.outcome.captureCursorAhead = decoded.cursorAhead;
+    log("capture_cursor_ahead", decoded.cursorAhead);
+  }
   // A compaction can fire in the middle of a turn, so the last assistant
   // message may still grow and waits for the next capture, where the host's
   // transcript will still have it.
@@ -164,5 +168,6 @@ export async function capture(ctx) {
     return true;
   }, { waitMs: enabled ? lockWaitMs(ctx) : LOCK_WAIT_MS, staleMs: STALE_LOCK_MS, heartbeatMs: LOCK_HEARTBEAT_MS });
   if (!done) ctx.log("capture_lock_timeout");
-  return {};
+  const { captureCursorAhead } = ctx.outcome;
+  return captureCursorAhead ? { captureCursorAhead } : {};
 }

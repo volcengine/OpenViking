@@ -94,12 +94,13 @@ function observeStart(ctx, outcome) {
 }
 
 async function observeCapture(ctx, outcome) {
-  const capture = outcome.capture;
-  if (!capture && !outcome.committed) return;
+  const { capture, captureCursorAhead } = outcome;
+  if (!capture && !outcome.committed && !captureCursorAhead) return;
   const snapshot = {
     turns_captured: capture?.sent || 0,
     turns_queued: capture?.queued || 0,
     turns_failed: Math.max(capture?.failed || 0, capture?.held || 0),
+    ...(captureCursorAhead ? { cursor_ahead: true } : {}),
     pending_tokens: 0,
     commit_threshold: ctx.cfg.commitTokenThreshold,
     committed: Boolean(outcome.committed),
@@ -180,6 +181,13 @@ export default {
       return output.context
         ? { decision: "approve", hookSpecificOutput: { hookEventName: event, additionalContext: output.context } }
         : { decision: "approve" };
+    }
+    if (event === "Stop" && output.captureCursorAhead) {
+      const { saved, available } = output.captureCursorAhead;
+      return {
+        decision: "approve",
+        systemMessage: `OpenViking: saved capture cursor (${saved}) is ahead of the transcript (${available} turns). Some turns may have been skipped.`,
+      };
     }
     return APPROVES.has(event) ? { decision: "approve" } : null;
   },

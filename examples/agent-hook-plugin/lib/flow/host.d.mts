@@ -91,7 +91,14 @@ export interface Turn {
   payload?: { role: string; content: unknown };
 }
 
+export interface CursorAhead {
+  saved: number;
+  available: number;
+}
+
 export interface Decoded {
+  /** Saved transcript cursor before it was clamped to the available turns. */
+  cursorAhead?: CursorAhead;
   /** The turns not yet acknowledged, oldest first. */
   turns: Turn[];
   /** The cursor to store once the first `count` turns are settled. */
@@ -117,6 +124,8 @@ export type ToolCall =
 
 /** What the flow answers an event with. */
 export interface Output {
+  /** A completed turn's stored capture cursor was ahead of its transcript. */
+  captureCursorAhead?: CursorAhead;
   /** Context for the model. */
   context?: string;
   /** The tool call must not run; the reason is for the model. */
@@ -129,6 +138,7 @@ export interface Output {
 
 /** What an event did, as `observe` is told. */
 export interface Outcome {
+  captureCursorAhead?: CursorAhead;
   /** The event was left alone: "disabled", "unconfigured", "bypass", "subagent", or the host's own reason. */
   skip?: string;
   /** The context the event answered with. */

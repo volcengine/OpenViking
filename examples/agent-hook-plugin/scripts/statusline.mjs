@@ -219,6 +219,8 @@ async function main() {
       parts.push(dim(`✎ ${archived} arch`));
     }
 
+    if (capture.cursor_ahead) parts.push(yellow("⚠ capture cursor ahead"));
+
     // Capture failure alert. turns_failed comes from THIS batch only —
     // auto-capture overwrites the state every Stop hook, so transient
     // single-turn failures clear themselves after the next successful
