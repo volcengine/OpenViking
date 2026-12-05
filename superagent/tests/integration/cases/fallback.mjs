@@ -34,6 +34,8 @@ export default [
 
       const switched = t.activities({ kind: 'agent.fallback', status: 'SWITCHED' });
       t.note('model requests that hit the fault gateway', fault.gateway.requests.length);
+      t.note('fault gateway traffic', fault.gateway.requests);
+      if (fault.evidence) t.note('fault transport controls', fault.evidence());
       t.note('fallback', t.activities({ kind: 'agent.fallback' }).map((item) => `${item.status}: ${String(item.summary ?? '').slice(0, 80)}`));
       t.note('owner notices', t.deliveries({ conversation: 'dm-owner' })
         .filter((item) => /运行异常|已自动切换|处理失败|处理异常/.test(item.text)).map((item) => item.text.split('\n')[0].slice(0, 100)));
