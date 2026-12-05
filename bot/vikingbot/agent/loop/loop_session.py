@@ -1099,7 +1099,7 @@ Respond with ONLY valid JSON, no markdown fences."""
             )
             return OutboundMessage(
                 session_key=msg.session_key,
-                content="🐈 New session started. Session history droped.",
+                content="🐈 New session started. Session history dropped.",
                 metadata=msg.metadata,
             )
         elif cmd == "/compact":
