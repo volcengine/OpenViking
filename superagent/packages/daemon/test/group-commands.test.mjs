@@ -15,7 +15,7 @@ const daemon = {
   runtimesAvailableHere: () => null,
   recordSystemActivity() {},
 };
-const run = (line, chatType) => PersonalAgentDaemon.prototype.runCommand.call(daemon,
+const run = (line, chatType, config = {}) => PersonalAgentDaemon.prototype.runCommand.call({ ...daemon, config },
   parseCommand(line), { chatType, chatId: 'oc_group', senderType: 'user' }, null, line);
 
 it('sends the same status card and text in a group and a direct chat', async () => {
@@ -25,6 +25,16 @@ it('sends the same status card and text in a group and a direct chat', async () 
   assert.equal(group.card.schema, '2.0');
   assert.equal(group.card.header.title.content, '状态');
   assert.match(JSON.stringify(group.card), /model-a/);
+});
+
+it('shows a role read failure in both the status card and its plain-text reply', async () => {
+  for (const [soulLoad, message] of [['unavailable', 'soul 没读到'], ['refused', '读 soul 被拒绝']]) {
+    const reply = await run('/status', 'p2p', { soulLoad });
+    assert.ok(reply.text.includes(message));
+    assert.ok(JSON.stringify(reply.card.body.elements).includes(message));
+  }
+  const healthy = await run('/status', 'p2p', { soulLoad: 'loaded' });
+  assert.doesNotMatch(JSON.stringify(healthy), /当前按默认角色运行/);
 });
 
 it('removes /workers from both command menus', async () => {

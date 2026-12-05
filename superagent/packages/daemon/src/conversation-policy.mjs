@@ -259,63 +259,57 @@ function roleSection(config) {
   ].join('\n');
 }
 
-// Reads the soul into config.soulText, where the runtimes' constructors find
-// it: at daemon start, /new and before a runtime switch. A read
-// that fails is tried `attempts` times; a soul that is missing, empty or still
-// unreadable leaves no Role text, only the pointer. There is no local copy.
+// Load the Role for a new policy and record which text it will use. A /new
+// refresh can keep the previous Role on read errors; an actual deletion still
+// switches to the default Role.
 export async function loadSoul(config, client, {
   logger = null, attempts = 3, delayMs = 500, keepLastOnError = false,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 } = {}) {
   const uri = config.soulUri || OV_SOUL_URI;
   let text = '';
-  let missing = false;
+  let load = 'unavailable';
   if (isLocalSoul(uri)) {
     try {
       text = fs.readFileSync(uri, 'utf8');
-      missing = text.trim() === '';
+      load = text.trim() ? 'loaded' : 'missing';
     } catch (error) {
-      missing = error?.code === 'ENOENT';
-      if (!missing) {
-        logger?.warn('soul_file_unreadable', { error: safeError(error) });
-        if (keepLastOnError) return false;
-      }
+      if (error?.code === 'ENOENT') load = 'missing';
+      else logger?.warn('soul_file_unreadable', { error: safeError(error) });
     }
-    config.soulText = text;
-    config.soulMissing = missing;
-    return text.trim() !== '';
+  } else if (typeof client?.read === 'function') {
+    const candidates = uri === OV_SOUL_URI ? [OV_SOUL_URI, LEGACY_OV_SOUL_URI] : [uri];
+    for (const candidate of candidates) {
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          text = String(await client.read(candidate, 0, -1) ?? '');
+          load = text.trim() ? 'loaded' : 'missing';
+          break;
+        } catch (error) {
+          const status = error?.httpStatus;
+          if (status === 404) {
+            load = 'missing';
+            break;
+          }
+          const lasting = status >= 400 && status < 500 && status !== 408 && status !== 429;
+          if (lasting || attempt >= attempts) {
+            logger?.warn('ov_soul_unavailable', { attempts: attempt, error: safeError(error) });
+            load = lasting ? 'refused' : 'unavailable';
+            break;
+          }
+          await sleep(delayMs * attempt);
+        }
+      }
+      if (load === 'loaded') config.soulUri = candidate;
+      if (load !== 'missing') break;
+    }
   }
-  const candidates = uri === OV_SOUL_URI ? [OV_SOUL_URI, LEGACY_OV_SOUL_URI] : [uri];
-  for (const candidate of candidates) {
-    let unavailable = false;
-    for (let attempt = 1; typeof client?.read === 'function'; attempt += 1) {
-      try {
-        text = String(await client.read(candidate, 0, -1) ?? '');
-        missing = text.trim() === '';
-        break;
-      } catch (error) {
-        const status = error?.httpStatus;
-        if (status === 404) {
-          missing = true;
-          break;
-        }
-        const lasting = status >= 400 && status < 500 && status !== 408 && status !== 429;
-        if (lasting || attempt >= attempts) {
-          logger?.warn('ov_soul_unavailable', { attempts: attempt, error: safeError(error) });
-          unavailable = true;
-          break;
-        }
-        await sleep(delayMs * attempt);
-      }
-    }
-    if (unavailable && keepLastOnError) return false;
-    if (unavailable || !missing) {
-      if (text.trim()) config.soulUri = candidate;
-      break;
-    }
+  if (keepLastOnError && (load === 'unavailable' || load === 'refused') && config.soulText?.trim()) {
+    return false;
   }
   config.soulText = text;
-  config.soulMissing = missing;
+  config.soulLoad = load;
+  config.soulMissing = load === 'missing';
   return text.trim() !== '';
 }
 
