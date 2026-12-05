@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createLogger } from '../src/logger.mjs';
-import { FailurePolicy } from '../src/notices.mjs';
+import { FailurePolicy, trimFailureNoticeError } from '../src/notices.mjs';
 import { mentionTarget as mentionTargetOf } from '../src/runtime-input.mjs';
 import { chatEvent } from './event-fixture.mjs';
 
@@ -491,5 +491,44 @@ describe('failure notice mute', () => {
     assert.equal(policy.failureNoticeMutes.size, 0);
     await policy.notifyTurnFailure({ inboundSeqs: [3], error: 'model exploded' });
     assert.equal(replies.length, 2);
+  });
+
+  it('quotes a long failure around the position it reports, not just its head', async () => {
+    const { policy, replies } = makePolicy({ 1: inbound(1) });
+    const prefix = 'noise '.repeat(160);
+    await policy.notifyTurnFailure({
+      inboundSeqs: [1],
+      error: `${prefix}FAULT ${'detail '.repeat(200)}ended at position ${prefix.length}`,
+    });
+    assert.match(replies[0].text, />>>FAULT/);
+    assert.match(replies[0].text, /不会自动重试/);
+  });
+});
+
+describe('failure notice error text', () => {
+  it('leaves an error that fits alone', () => {
+    assert.equal(trimFailureNoticeError('model exploded'), 'model exploded');
+  });
+
+  it('keeps the first line and the end when no position is reported', () => {
+    const error = `pi stop: error: provider returned 500\n${'line of context '.repeat(100)}final word here`;
+    const text = trimFailureNoticeError(error);
+    assert.ok(text.startsWith('pi stop: error: provider returned 500\n…'));
+    assert.ok(text.endsWith('final word here'));
+    assert.ok(text.length <= 600);
+  });
+
+  it('shows the region around a reported position and marks it', () => {
+    const prefix = 'noise '.repeat(160);
+    const text = trimFailureNoticeError(`${prefix}FAULT ${'detail '.repeat(200)}ended at position ${prefix.length}`);
+    assert.match(text, /….* >>>FAULT detail /);
+    assert.ok(text.length <= 600);
+  });
+
+  it('never cuts a word in half', () => {
+    const text = trimFailureNoticeError('word '.repeat(400));
+    const tokens = text.replaceAll('…', ' ').replaceAll('>>>', ' ').split(/\s+/).filter(Boolean);
+    assert.ok(tokens.length > 0);
+    for (const token of tokens) assert.equal(token, 'word');
   });
 });

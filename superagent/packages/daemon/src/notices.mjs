@@ -34,6 +34,61 @@ function affectedInput(event) {
   ].filter(Boolean).join(' ');
 }
 
+// A window edge lands on a space when one is close, so a cut never leaves half
+// a word; the fault marker itself stays exactly where the error put it.
+function wordStart(text, index) {
+  if (index <= 0) return 0;
+  const space = text.indexOf(' ', index);
+  return space >= 0 && space - index < 24 ? space + 1 : index;
+}
+
+function wordEnd(text, index) {
+  if (index >= text.length) return text.length;
+  const space = text.lastIndexOf(' ', index);
+  return space > index - 24 ? space : index;
+}
+
+// Keep at most `max` characters from one end of the text, cut at a word
+// boundary: a notice that ends in "bi" reads as corruption and tells the reader
+// nothing.
+function clipWords(text, max, from) {
+  if (text.length <= max) return text;
+  if (from === 'start') {
+    const start = text.length - max;
+    const space = text.indexOf(' ', start);
+    return text.slice(space >= 0 && space - start < 24 ? space + 1 : start);
+  }
+  return text.slice(0, wordEnd(text, max));
+}
+
+// A failure notice quotes a whole provider/CLI dump in one chat message, so it
+// has to be cut. A plain head cut ends mid-word and can drop the place the
+// error names ("... in JSON at position 18432"), which is what the reader
+// needs. Keep the first line as the summary, then the region around a reported
+// offset, or else the end of the message; mark every cut.
+export function trimFailureNoticeError(error, limit = 600) {
+  const text = String(error ?? '').trim();
+  if (text.length <= limit) return text;
+  const head = clipWords(text.split('\n', 1)[0].trim(), Math.min(200, limit - 8), 'end');
+  const elided = () => {
+    const room = limit - head.length - 2;
+    return `${head}\n…${clipWords(text, room, 'start')}`;
+  };
+  const reported = /\bposition\s+(\d+)/i.exec(text);
+  if (!reported) return elided();
+  // The offset indexes the text the error was raised on, not necessarily this
+  // message, so it is a hint: show what surrounds it and let the markers say
+  // where the message says it failed.
+  const offset = Number(reported[1]);
+  const from = wordStart(text, offset - 120);
+  // A position past the text indexes something we do not have (a JSON payload,
+  // a source file), and one inside the head is already shown; in both cases the
+  // end of the message is more useful than a second copy of the head.
+  if (offset >= text.length || from <= head.length) return elided();
+  const to = wordEnd(text, offset + 120);
+  return `${head}\n…${text.slice(from, offset)}>>>${text.slice(offset, to)}${to < text.length ? '…' : ''}`;
+}
+
 // What happens when a model turn fails: one bounded backup window, then one
 // failure notice per conversation until the
 // runtime recovers, so a failure is reported once and never repeated.
@@ -341,7 +396,7 @@ export class FailurePolicy {
       return;
     }
     const chatMessage = inbound?.chatId && inbound?.messageId && inbound.kind?.startsWith('message.');
-    const notice = `⚠️ 这一轮处理异常：${error}`.slice(0, 600)
+    const notice = `⚠️ 这一轮处理异常：${trimFailureNoticeError(error)}`
       + (chatMessage ? '\n（消息不会自动重试；可再发一次，或用 /effort、/model 调整后重试）'
         : '\n（事件不会自动重试，请检查运行状态后决定是否重试。）');
     this.recordActivity('agent.failure_notice', {
