@@ -5,12 +5,50 @@ from __future__ import annotations
 import json
 from copy import copy
 
+from vikingbot.agent.tools.base import Tool
 from vikingbot.agent.tools.compile import CompileChildTool, CompileImageReadTool
 from vikingbot.agent.tools.ov_file import VikingMultiReadTool
 from vikingbot.agent.tools.registry import ToolRegistry
 from vikingbot.compile.models import COMPILE_DRAFT_ROOT
+from vikingbot.compile.renderer import validate_relative_file_path
 from vikingbot.compile.simple import CompileReadTool
 from vikingbot.compile.skill_resources import EvidenceReader
+
+
+class AssignedDraftReuse(Tool):
+    """Copy only an assigned snapshot into the worker's own output directory."""
+
+    name = "reuse_draft"
+    description = (
+        "After comparing all assigned evidence, copy an unchanged draft to its assigned output "
+        "path. Use write_file or edit_file when the body needs changes."
+    )
+    parameters = {
+        "type": "object",
+        "properties": {
+            "content_file": {
+                "type": "string",
+                "description": "Exact content_file of an assigned document from assignment.json.",
+            },
+        },
+        "required": ["content_file"],
+        "additionalProperties": False,
+    }
+
+    def __init__(self, sandbox, drafts, writer):
+        self.sandbox = sandbox
+        self.drafts = drafts
+        self.writer = writer
+
+    async def execute(self, tool_context=None, *, content_file):
+        if content_file not in self.drafts:
+            raise ValueError("Draft is outside this Reduce assignment")
+        path, snapshot = self.drafts[content_file]
+        path = validate_relative_file_path(path)
+        content = (await self.sandbox.read_file_bytes(snapshot)).decode("utf-8")
+        if not path.lower().endswith(".md") or not content.strip():
+            raise ValueError("Reused draft must be nonempty UTF-8 Markdown")
+        return await self.writer.execute(tool_context, path=path, content=content)
 
 
 async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
@@ -19,6 +57,8 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     output_root = f"{root}/output"
     sandbox = runtime.files.sandbox
     assignment = dict(data)
+    assigned = {}
+    allow_draft_reuse = assignment.pop("allow_draft_reuse", False)
     assignment["documents"] = []
     readonly_paths = {"assignment.json": f"{root}/assignment.json"}
     for index, document in enumerate(data.get("documents", [])):
@@ -34,6 +74,8 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
             }
         )
         readonly_paths[path] = f"{root}/{path}"
+        if allow_draft_reuse:
+            assigned[path] = (document["path"], readonly_paths[path])
     await sandbox.write_file(f"{root}/assignment.json", json.dumps(assignment, ensure_ascii=False))
     registry = ToolRegistry(config=runtime.loop.config)
     for name in ("read_file", "write_file", "edit_file"):
@@ -43,6 +85,8 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         registry.register(
             CompileChildTool(tool, output_root, merge_only=True, readonly_paths=readonly_paths)
         )
+    if assigned:
+        registry.register(AssignedDraftReuse(sandbox, assigned, registry.get("write_file")))
     reader = EvidenceReader(
         runtime.files,
         data,
