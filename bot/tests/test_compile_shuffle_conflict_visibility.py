@@ -5,7 +5,8 @@ from vikingbot.compile.ops.shuffle import Shuffle, ranking_text
 from vikingbot.compile.plan import parse_plan
 from vikingbot.compile.results import Document
 
-from bot.tests.test_compile_markdown import MERGE, contract, pipeline as pipeline
+from bot.tests.test_compile_markdown import MERGE, contract
+from bot.tests.test_compile_markdown import pipeline as pipeline
 
 
 async def test_conflict_trailer_is_omitted_from_ranking_but_kept_in_draft(pipeline):
@@ -13,7 +14,7 @@ async def test_conflict_trailer_is_omitted_from_ranking_but_kept_in_draft(pipeli
     trailer = "<!-- CONFLICTS_CONTENT\nReview notes\n-->\n"
     markdown = visible + trailer
     assert ranking_text(markdown) == visible
-    example = "\`\`\`html\n" + trailer + "\`\`\`\n"
+    example = "```html\n" + trailer + "```\n"
     assert ranking_text(example) == example
     pipeline.contract = contract(True)
     doc = Document("topic.md", "drafts/topic.md")
