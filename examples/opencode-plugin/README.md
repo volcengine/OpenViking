@@ -225,3 +225,20 @@ The plugin writes runtime files to `~/.config/opencode/openviking/` by default:
 - `openviking-session-state.json`
 
 Set `runtime.dataDir` in config to override this directory.
+
+## Pending Queue (offline capture backlog)
+
+When the server is unreachable or a send fails retryably, captures are queued to
+`~/.openviking/pending` and drained later by **background** replay (kicked from
+session-manager init and `session.created`; never awaited on startup or event
+paths, one pass at a time, `OPENVIKING_PENDING_REPLAY_LIMIT` entries per pass).
+
+Growth is capped: past `OPENVIKING_PENDING_MAX_TOTAL` (default 5000 files) the
+plugin stops queueing new captures and logs an ERROR, and every mass-queue is
+WARN-logged, so a backlog can neither grow silently nor slow anything down.
+Tunables: `OPENVIKING_PENDING_DIR`, `OPENVIKING_PENDING_REPLAY_LIMIT`,
+`OPENVIKING_PENDING_MAX_TOTAL`, `OPENVIKING_PENDING_MAX_RETRIES` (3),
+`OPENVIKING_PENDING_TTL_DAYS` (7, purge). Invariants and the 2026-12-05
+incident that shaped them:
+[`docs/design/pending-queue-capture-backlog-design.md`](../../docs/design/pending-queue-capture-backlog-design.md);
+regression guards: `tests/pending-queue-regression.test.mjs`.
