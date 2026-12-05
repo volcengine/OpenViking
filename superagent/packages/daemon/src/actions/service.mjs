@@ -16,7 +16,7 @@ import { OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
 import { BOT_SENDERS, isoMinute, larkEditNotice, metadataTag, oneLine, readMetadataTag, senderLabel } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
-import { TimerSchedule } from '../timers.mjs';
+import { TimerSchedule, describeValue } from '../timers.mjs';
 import {
   APPROVAL_SECONDS, approvalCard, approvalMessage, approvalNote, approvalQuestion, approvalStatusText, approvedText,
   parseApprovalReply, settledApprovalCard,
@@ -1732,13 +1732,19 @@ export class ActionService {
   }
 
   normalizeDelivery(delivery) {
+    const shapes = '{"mode":"owner"} or {"mode":"chat","source":"lark","chat_id":"oc_..."}';
     const value = delivery && typeof delivery === 'object' && !Array.isArray(delivery) ? delivery : null;
-    if (!value) throw blocked('invalid_input', 'delivery must be an object');
+    if (!value) throw blocked('invalid_input', `delivery must be an object: ${shapes}; got ${describeValue(delivery)}`);
     if (value.mode === 'owner') return { mode: 'owner' };
-    if (value.mode === 'chat' && typeof value.source === 'string' && typeof value.chat_id === 'string' && value.chat_id) {
-      return { mode: 'chat', source: value.source, chat_id: value.chat_id };
+    if (value.mode === 'chat') {
+      const missing = ['source', 'chat_id'].filter((key) => typeof value[key] !== 'string' || !value[key]);
+      if (missing.length === 0) return { mode: 'chat', source: value.source, chat_id: value.chat_id };
+      throw blocked('invalid_input', `delivery.mode "chat" needs ${missing.join(' and ')} (example: ${shapes}); got ${describeValue(value)}`);
     }
-    throw blocked('invalid_input', 'delivery must be {mode:"owner"} or {mode:"chat", source, chat_id}');
+    const elsewhere = value.tool || value.input
+      ? ` That {tool,input} shape belongs to finish_timer_occurrence, not to create_timer; here use ${shapes}.`
+      : ` Use ${shapes}.`;
+    throw blocked('invalid_input', `delivery must be {mode:"owner"} or {mode:"chat", source, chat_id}; got ${describeValue(value)}.${elsewhere}`);
   }
 
   async createTimer(input, caller) {
@@ -1751,15 +1757,30 @@ export class ActionService {
       return this.timerResult(existing, { duplicate: true });
     }
     const maxRuns = input.max_runs === undefined || input.max_runs === null ? null : Number(input.max_runs);
-    if (maxRuns !== null && (!Number.isSafeInteger(maxRuns) || maxRuns < 1)) {
-      throw blocked('invalid_input', 'max_runs must be a positive integer or null');
-    }
     const nowMs = this.clock();
     const timezone = input.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const normalized = TimerSchedule.normalize(input.schedule, {
-      nowMs,
-      timezone,
-    });
+    // Check every field in one pass, before the store is touched: a caller
+    // that got two fields wrong should not need two blocked calls to learn
+    // both, and a bad delivery must not cost a schedule normalization trip.
+    const problems = [];
+    if (maxRuns !== null && (!Number.isSafeInteger(maxRuns) || maxRuns < 1)) {
+      problems.push(`max_runs must be a positive integer or null; got ${describeValue(input.max_runs)}`);
+    }
+    let normalized = null;
+    try {
+      normalized = TimerSchedule.normalize(input.schedule, { nowMs, timezone });
+    } catch (error) {
+      problems.push(error.message);
+    }
+    let delivery = null;
+    try {
+      delivery = this.normalizeDelivery(input.delivery);
+    } catch (error) {
+      problems.push(error.message);
+    }
+    if (problems.length > 0) {
+      throw blocked('invalid_input', `create_timer input is invalid: ${problems.join(' ')}`);
+    }
     const timer = await Promise.resolve().then(() => this.timers.create({
       title: input.title,
       text: input.text,
@@ -1767,7 +1788,7 @@ export class ActionService {
       schedule: normalized.schedule,
       nextRunAtMs: normalized.nextRunAtMs,
       maxRuns,
-      delivery: this.normalizeDelivery(input.delivery),
+      delivery,
       createdFromEventId: fence.event_id,
       createdFromSource: fence.connector_instance,
       createdAtMs: nowMs,
