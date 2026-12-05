@@ -663,11 +663,28 @@ def test_classification_and_plugin_namespaces():
         ("Your tas\u212a is to create a detailed summary of the conversation", True),
         ("请 generate a concise 标题 title", True),
         ("Deploy please", False),
+        ("Reply with one word: ok", True),
+        ("Reply with only one word: OK", True),
+        ("Should I reply with one word: ok?", False),
     ],
 )
 def test_auxiliary_matches_patterns_ignoring_case(text, expected):
     assert any(re.search(p, text, re.I) for p in AUXILIARY_PATTERNS) == expected
     assert auxiliary(text) == expected
+
+
+@pytest.mark.parametrize(
+    "task", ["health", "Health", "liveness", "readiness", "health/model", "probe health"]
+)
+def test_declared_health_tasks_are_auxiliary(task):
+    user = [{"role": "user", "content": "Are you there?"}]
+    assert classify({}, {"x-openviking-task": task}, user)[0] == "auxiliary"
+
+
+@pytest.mark.parametrize("task", ["batch", "translate", "deploy"])
+def test_other_declared_tasks_keep_their_classification(task):
+    user = [{"role": "user", "content": "Deploy please"}]
+    assert classify({}, {"x-openviking-task": task}, user)[0] == "user"
 
 
 @pytest.fixture
@@ -1121,6 +1138,37 @@ async def test_tool_less_request_in_a_session_with_client_tools_is_auxiliary(
         sdk = await prepare(kernel, body(question), credential, policy, "anthropic", session="sdk")
         assert sdk.kind == "user"
     assert len(viking.recalls) == 5
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"x-openviking-task": "health"},
+        {"x-openviking-task": "readiness"},
+    ],
+    ids=["prompt-only", "declared-health", "declared-readiness"],
+)
+async def test_health_probe_opens_no_session_and_saves_nothing(
+    setup_kernel, credential, policy, headers
+):
+    kernel, store, viking, _ = setup_kernel
+    policy = {**policy, "show_recall": True}
+    body = {
+        "model": "m",
+        "max_tokens": 256,
+        "messages": [{"role": "user", "content": "Reply with one word: ok"}],
+    }
+    request = await kernel.prepare(body, "chat", headers, credential, {"id": "upstream"}, policy)
+    assert request.kind == "auxiliary"
+    # No recall, no profile and no memory replayed into a probe.
+    assert not viking.recalls and not viking.profile_requests
+    assert [m["content"] for m in request.body["messages"]] == ["Reply with one word: ok"]
+    reply = ResponseCapture("chat", {"role": "assistant", "content": "ok"}, complete=True)
+    await kernel.completed(request, credential, reply)
+    assert await kernel.save(request, credential, reply) == 0
+    assert not viking.writes and not viking.sessions
+    assert not (await store.capture.get(request.scope, request.session)).version
 
 
 def test_capture_pairs_tools_and_strips_noise():

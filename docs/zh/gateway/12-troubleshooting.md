@@ -24,6 +24,7 @@ description: 根据现象、Studio 标签或错误码，找到 OpenViking 网关
 | **首次调用缓存命中率**下降，或者概览提示缓存连续未命中 | 记忆无法原样放回、对话换了上游，或者客户端、中转服务改动了请求开头的内容。 | [首次调用缓存命中率下降](#the-first-call-cache-hit-rate-dropped) |
 | 长对话被服务商以过长为由拒绝 | 网关不知道模型的实际窗口，压缩得太晚。 | [长对话超出上下文长度](#long-conversations-hit-the-context-limit) |
 | 文件导入或下载链接失败 | 没有设置 `public_url` 或设置有误，或者代理没有转发文件相关路径。 | [文件导入或下载失败](#file-imports-or-downloads-fail) |
+| 大量 `gateway-…` 会话里只有一句健康检查 | 检查方把健康检查当作普通请求发送，网关按对话处理并保存了它。 | [大量只有一条消息的检查会话](#probe-sessions) |
 | 请求被标上了异常名称 | 网关没能完整处理这条请求。 | [降级请求的异常](#issues-on-degraded-requests) |
 
 ## 网关无法启动 {#the-gateway-does-not-start}
@@ -174,6 +175,18 @@ OpenViking 异常期间，请求照常发给模型，只是不带记忆，结束
 | 会话里只有部分对话 | 有人用了**重新同步对话…**（`manual_reset`），或者网关丢失了这段对话的保存进度时，下一轮结束时完整历史写入新的 `gateway-…` 会话，之前的轮次留在旧会话里。对话也可能在更早版本的网关中换过会话（例如原因为 `history_changed`）。 | 到旧会话里找，见[保存状态](10-overview-and-requests.md#saving-status)。 |
 | 完全看不到 `gateway-…` 会话 | 你查看时用的 OpenViking 用户，不是网关密钥背后的那个用户。 | 换成那个用户查看。 |
 | 会话出现了，记忆还没有 | OpenViking 在提交之后才在后台提取记忆。默认由网关提交：待提交内容达到**提交阈值**的一轮结束时立即提交；否则要等最后一轮结束后的**空闲提交时间**（默认 1800 秒），网关在这期间重启只会让这次提交晚一两分钟。一直没有提交时，可能是提交失败，网关日志中会有 `could not commit` 警告及原因，网关每分钟再试一次，被 OpenViking 以 401、403、404 拒绝的不再重试；也可能是保存时用的密钥在空闲提交执行之前被吊销或过期，提交时找不到这份密钥记录，就不再执行。开启 `openviking_auto_commit` 时由 OpenViking 提交，空闲提交只在 Server 开启 `memory.session_auto_commit.enabled` 时发生，最早也要 300 秒；Server 使用本地扫描（`local` 后端）时，最多再晚一个 `check_interval_seconds`（默认 600 秒）。 | 等提交和提取完成。提交失败时，修复日志中的原因；密钥被吊销或过期时，这段对话的下一轮结束后会重新计时。开启 `openviking_auto_commit` 时，在 Server 的 `ov.conf` 中设置 `memory.session_auto_commit.enabled: true` 并重启 Server。见[保存对话](08-context-profiles.md#save-conversations)。 |
+
+## 大量只有一条消息的检查会话 {#probe-sessions}
+
+OpenViking 里堆满了 `gateway-…` 会话，每个里面只有一句很短的问答，例如 `Reply with one word: ok` → `ok`，说明有一次健康检查被当作普通请求经过了网关。每次检查都会被记成**新消息**、检索记忆、开一个会话，并像对话一样保存和提取，结果用户的记忆一无所获，token 和会话却不断累积。
+
+先找出检查来源：在**请求日志**中筛选**新消息**，搜索检查文本，这些记录上的密钥和模型指向了检查方；每隔几秒或几分钟一次的请求，通常来自负载均衡、编排器或 Agent 平台，而不是某个人。然后按优先顺序处理：
+
+1. 让检查方只在健康检查请求上携带 `X-OpenViking-Task: health`，网关就会按[辅助请求](10-overview-and-requests.md#request-types)处理，什么都不保存。见[让健康检查不写入记忆](03-connect-clients.md#health-probes)。
+2. 如果检查文本是一段网关还不认识的固定提示，把它作为整条消息规则加进 `client_rules.auxiliary_patterns`（见[客户端规则](13-configuration.md#client-rules)）。
+3. 如果这次检查根本不需要模型回答，把它指向一个便宜的上游或不经过网关的接口。
+
+已经保存的会话不会自动消失；不需要的话可以在 OpenViking 中删除。
 
 ## 首次调用缓存命中率下降 {#the-first-call-cache-hit-rate-dropped}
 
