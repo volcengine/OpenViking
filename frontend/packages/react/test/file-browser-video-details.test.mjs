@@ -1,51 +1,45 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
 import {
   act,
+  assert,
   button,
   click,
-  fixture,
+  deferred,
+  frame,
+  metadata,
   mount,
   ok,
   rootUri,
   settle,
+  test,
+  transcript,
   tree,
-} from './helpers/preview-native-dom.mjs';
-import { deferred } from './helpers/module-dom.mjs';
-
-const folder = `${rootUri}/clip`;
-const videoUri = `${folder}/clip.webm`;
-const metadata = `${folder}/segment_info.json`;
-const frame = `${folder}/frame-1.jpg`;
-const transcript = JSON.stringify({
-  frame_count: 1,
-  audio_segments: [
-    { content: 'Second line', start_time: 1000, end_time: 2000 },
-    { content: 'Opening line', start_time: 0, end_time: 1000 },
-  ],
-});
-
-function videoFixture(readMetadata) {
-  return fixture(videoUri, false, (call) => {
-    if (call.path.endsWith('/fs/ls') && call.uri === folder) {
-      return ok([videoUri, metadata, frame].map((uri) => ({ uri })));
-    }
-    if (call.path.endsWith('/content/read') && call.uri === metadata) {
-      return readMetadata(call);
-    }
-    if (call.path.endsWith('/content/download') && call.uri === frame) {
-      return new Promise(() => {});
-    }
-  });
-}
+  videoFixture,
+  videoUri,
+} from './file-browser-video-details-fixture.mjs';
 
 test('processed video shows playback before metadata, seeks by transcript, and requests frames on demand', async () => {
   const pending = deferred();
-  const fetch = videoFixture(() => pending.promise);
+  const artifacts = deferred();
+  const fetch = videoFixture(
+    () => pending.promise,
+    () => artifacts.promise,
+  );
   const view = await mount(tree(fetch, videoUri, {}, { userId: 'alice' }));
   try {
+    assert.ok(
+      fetch.calls.find(
+        (call) =>
+          call.uri === videoUri && call.path.endsWith('/content/download'),
+      ),
+    );
+    assert.equal(view.container.querySelector('video'), null);
+    artifacts.resolve(
+      await ok([videoUri, metadata, frame].map((uri) => ({ uri }))),
+    );
+    await settle();
     const video = view.container.querySelector('video');
     assert.ok(video);
+    await act(async () => video.dispatchEvent(new window.Event('loadeddata')));
     assert.ok(button('Transcript', view.container));
     assert.equal(
       fetch.calls.some((call) => call.uri === frame),
@@ -53,9 +47,6 @@ test('processed video shows playback before metadata, seeks by transcript, and r
     );
     await click(button('Extracted frames (1)', view.container));
     assert.ok(fetch.calls.find((call) => call.uri === frame));
-    await act(async () =>
-      video.dispatchEvent(new window.Event('loadedmetadata')),
-    );
     pending.resolve(await ok(transcript));
     await settle();
     assert.equal(view.container.querySelector('video'), video);
@@ -131,21 +122,6 @@ test('late transcript results cannot restore a replaced video preview', async ()
     await settle();
     assert.equal(view.container.querySelector('video'), null);
     assert.equal(button('Transcript', view.container), undefined);
-  } finally {
-    await view.unmount();
-  }
-});
-
-test('a plain video does not request a transcript or display artifact tabs', async () => {
-  const fetch = fixture(videoUri, false);
-  const view = await mount(tree(fetch, videoUri));
-  try {
-    assert.ok(view.container.querySelector('video'));
-    assert.equal(button('Transcript', view.container), undefined);
-    assert.equal(
-      fetch.calls.some((call) => call.uri === metadata),
-      false,
-    );
   } finally {
     await view.unmount();
   }

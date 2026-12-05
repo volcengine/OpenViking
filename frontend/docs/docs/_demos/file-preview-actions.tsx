@@ -1,5 +1,5 @@
+import { Checkbox, Select } from '@arco-design/web-react';
 import { OvClientError } from '@openviking/react/client';
-import { Checkbox, Select, SelectOption } from '#demo-controls';
 
 import { useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
@@ -91,17 +91,17 @@ export default function FilePreviewActionsDemo() {
           {text.mode}{' '}
           <Select
             aria-label={text.mode}
-            value={[mode]}
-            onChange={([value]) => {
+            value={mode}
+            onChange={(value) => {
               if (value === undefined) return;
               setMode(Number(value));
               setNotice('');
             }}
           >
             {text.modes.map((label, index) => (
-              <SelectOption key={label} value={index}>
+              <Select.Option key={label} value={index}>
                 {label}
-              </SelectOption>
+              </Select.Option>
             ))}
           </Select>
         </label>

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { FilePreview } from '@openviking/react/components/file-preview';
+import { initI18n } from '@openviking/react/i18n';
 import { mount, settle } from './helpers/module-dom.mjs';
 const action = (key, extra = {}) => ({
   key,
@@ -139,7 +140,8 @@ test('async non-void results are ignored; failures show error, unlock and allow 
   }
 });
 
-test('changing locale preserves pending execution and translates a rejected result', async () => {
+test('changing locale preserves pending execution and translates a rejected result', async (t) => {
+  t.after(() => initI18n('en'));
   let reject;
   let calls = 0;
   const run = action('Run', {
@@ -153,11 +155,13 @@ test('changing locale preserves pending execution and translates a rejected resu
   const view = await mount(tree([run]));
   try {
     await click(button('Run'));
+    await act(() => initI18n('zh'));
     await view.render(tree([run], {}, { locale: 'zh-CN' }));
     assert.equal(button('Run').disabled, true);
     assert.equal(calls, 1);
     await act(async () => reject(undefined));
     assert.match(notificationError().textContent, /操作失败/);
+    await act(() => initI18n('en'));
     await view.render(
       tree(
         [run],
@@ -166,7 +170,7 @@ test('changing locale preserves pending execution and translates a rejected resu
       ),
     );
     assert.equal(
-      notificationError().querySelector('.ov-notification__title').textContent,
+      notificationError().querySelector('.arco-notification-title').textContent,
       'Run · Host failure',
     );
     assert.equal(button('Run').disabled, false);

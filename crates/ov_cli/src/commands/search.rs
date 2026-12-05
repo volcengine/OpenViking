@@ -1,3 +1,4 @@
+use crate::cli::ItemSearchArgs;
 use super::render_utils::{append_profile_lines, wrap_display_text};
 use crate::client::HttpClient;
 use crate::error::Result;
@@ -156,6 +157,8 @@ pub async fn find(
     tags: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
+    item: ItemSearchArgs,
+    args: Option<Map<String, Value>>,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
@@ -174,6 +177,9 @@ pub async fn find(
             tags,
             read_content,
             events_time_decay_protection,
+            item.filter.as_ref(),
+            item.search_as_item,
+            item.search_args(args).as_ref(),
         )
         .await?;
     output_search_results(
@@ -203,6 +209,7 @@ pub async fn search(
     tags: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
+    item: ItemSearchArgs,
     args: Option<Map<String, Value>>,
     output_format: OutputFormat,
     compact: bool,
@@ -225,7 +232,9 @@ pub async fn search(
             tags,
             read_content,
             events_time_decay_protection,
-            args.as_ref(),
+            item.filter.as_ref(),
+            item.search_as_item,
+            item.search_args(args).as_ref(),
         )
         .await?;
     if mode == "context" {
@@ -568,6 +577,10 @@ fn render_search_result_card(
         }
     }
 
+    if render_item_search_details(object, text_width, lines) {
+        return;
+    }
+
     if split_name_and_description && render_skill_name_and_description(object, text_width, lines) {
         return;
     }
@@ -596,6 +609,52 @@ fn render_search_result_card(
             lines.push(format!("{SEARCH_INDENT}{}", theme::body(line)));
         }
     }
+}
+
+fn render_item_search_details(
+    object: Option<&serde_json::Map<String, Value>>,
+    text_width: usize,
+    lines: &mut Vec<String>,
+) -> bool {
+    let Some(item) = object.filter(|item| item.contains_key("item_uuid")) else {
+        return false;
+    };
+    let mut attrs: Vec<String> = item
+        .get("item_attrs")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .map(|(key, value)| format!("{key}={}", value.as_str().unwrap_or_default()))
+        .collect();
+    attrs.sort_unstable();
+    let attrs = if attrs.is_empty() { "{}".to_owned() } else { attrs.join(", ") };
+    let uuid = item["item_uuid"].as_str().unwrap_or_default().trim();
+    let count = item
+        .get("item_extra_info")
+        .and_then(|info| info["candidate_members_count"].as_u64());
+    let values = [
+        ("item_uuid:", uuid.to_owned()),
+        ("item_attrs:", attrs),
+        (
+            "candidate_members:",
+            count.map(|n| n.to_string()).unwrap_or_default(),
+        ),
+    ];
+    for (label, value) in values {
+        let wrapped = wrap_display_text(&value, text_width, SEARCH_MAX_ABSTRACT_LINES);
+        if let Some((first, rest)) = wrapped.split_first() {
+            lines.push(format!(
+                "{SEARCH_INDENT}{} {}",
+                theme::heading(label).bold(),
+                theme::body(first)
+            ));
+            lines.extend(
+                rest.iter()
+                    .map(|line| format!("{SEARCH_INDENT}{}", theme::body(line))),
+            );
+        }
+    }
+    true
 }
 
 fn render_skill_name_and_description(
@@ -786,7 +845,7 @@ fn search_result_text(item: &Value, object: Option<&serde_json::Map<String, Valu
 
 pub async fn grep(
     client: &HttpClient,
-    uri: &str,
+    uri: &[String],
     exclude_uri: Option<String>,
     pattern: &str,
     ignore_case: bool,
@@ -1003,7 +1062,7 @@ fn pluralize<'a>(count: u64, singular: &'a str, plural: &'a str) -> &'a str {
 pub async fn glob(
     client: &HttpClient,
     pattern: &str,
-    uri: &str,
+    uri: &[String],
     node_limit: i32,
     output_format: OutputFormat,
     compact: bool,

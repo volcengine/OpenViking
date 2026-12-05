@@ -154,6 +154,8 @@ def normalize_service_name(value: Any, field_name: str = "service_name") -> str:
         raise ValueError(f"{field_name} must not be empty")
     if any(not (char.isascii() and (char.isalnum() or char in "._-")) for char in normalized):
         raise ValueError(f"{field_name} must contain only ASCII letters, digits, '.', '_' or '-'")
+    if len(normalized) > 64:
+        raise ValueError(f"{field_name} must not exceed 64 characters.")
     return normalized
 
 

@@ -31,7 +31,7 @@ test as usual, for example `tests/gateway/test_kernel.py::<test_name>`.
 
 Management tests call `/gateway/admin/*` directly with OpenViking identities and the optional `X-OpenViking-Gateway-Management-Key`; there is no shared admin token. Cover root/admin/user/dev account and user scope, management-key-only object access, read-only secret redaction, key issuance, revocation only on an explicit OpenViking 401, VLM import permissions and re-import preserving edits, and changing base_url clearing retained credentials and headers.
 
-`tests/fixtures/gateway_upstream_urls.json` is shared with Studio URL tests. Keep SDK-style base joins, alternate client prefixes and Anthropic validation in sync. Storage tests cover the schema v5 → v6 migration, which re-encodes v0.5.0 Fernet values with the OpenViking encryptor (or as plaintext when encryption is off). Stores run the encryptor on the event loop, so tests that encode or decode directly must do it through `store.run`. Embedded host and VLM mapping integration tests live under `tests/server/`; standalone startup reads `gateway.conf` and `OPENVIKING_GATEWAY_*` variables, never `ov.conf`. Run those host tests separately with the full server test environment.
+`tests/fixtures/gateway_upstream_urls.json` is shared with Studio URL tests. Keep SDK-style base joins, alternate client prefixes and Anthropic validation in sync. `tests/fixtures/server_feature_versions.json` is shared with the plugins' feature-table tests (`examples/memory-plugin-shared/server-features.test.mjs`), so both readers of the server feature table answer alike for the same versions. Storage tests cover the schema v5 → v6 migration, which re-encodes v0.5.0 Fernet values with the OpenViking encryptor (or as plaintext when encryption is off). Stores run the encryptor on the event loop, so tests that encode or decode directly must do it through `store.run`. Embedded host and VLM mapping integration tests live under `tests/server/`; standalone startup reads `gateway.conf` and `OPENVIKING_GATEWAY_*` variables, never `ov.conf`. Run those host tests separately with the full server test environment.
 
 ## Hidden tool protocol contracts
 
@@ -226,7 +226,7 @@ automatic commits off and calls the commit endpoint itself. Only scenario 19 red
 with `openviking_auto_commit: true`. A Pod that stops commits nothing; the capture document
 keeps the idle commit's due time, and every Pod looks once a minute for commits that have
 been due for a minute. The default
-profile keeps the 600-second `idle_seconds`, so other scenarios see no idle commit;
+profile keeps the 1800-second `idle_seconds`, so other scenarios see no idle commit;
 scenarios 2, 18 and 19 set shorter values per conversation with `X-OpenViking-Context`.
 
 The `gateway-e2e.yml` workflow runs nightly against `ghcr.io/volcengine/openviking:main`.

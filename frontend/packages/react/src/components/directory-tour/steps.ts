@@ -1,7 +1,8 @@
-import { resolveLocale, type Locale } from '../../shared/locale.js';
+import { getBuiltInLabels } from './built-in-labels.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
+import type { Locale } from '../../shared/locale.js';
+import { localizedCopy } from '../../shared/localized-copy.js';
 import type { DirectoryTourStep, DirectoryTourTarget } from './types.js';
-import enUS from './locales/en-US.js';
-import zhCN from './locales/zh-CN.js';
 
 const targets = [
   { id: 'memories', target: 'userMemories' },
@@ -16,18 +17,28 @@ type Preset = readonly (DirectoryTourStep & {
   target: DirectoryTourTarget;
 })[];
 
-const stepsByLocale: Record<Locale, Preset> = {
-  'en-US': targets.map((step) => ({ ...step, ...enUS.steps[step.target] })),
-  'zh-CN': targets.map((step) => ({ ...step, ...zhCN.steps[step.target] })),
-};
+const getPreset = localizedCopy(() => {
+  const { steps, next, done, retry, unavailable } = getBuiltInLabels();
+  const presetSteps: Preset = targets.map((step) => ({
+    ...step,
+    ...steps[step.target],
+  }));
+  return {
+    steps: presetSteps,
+    labels: { next, done, retry, unavailable },
+  };
+});
 
-/** Six standard directory steps, with localized titles and descriptions. */
-export function getOpenVikingDirectoryTourSteps(
-  locale: Locale = 'en-US',
-): Preset {
-  return resolveLocale(stepsByLocale, locale);
+/** Six standard directory steps in the current i18next language. */
+export function getOpenVikingDirectoryTourSteps(_locale?: Locale): Preset {
+  return getPreset().steps;
 }
 
-/** English preset retained for consumers that provide their own step content. */
-export const openVikingDirectoryTourSteps =
-  getOpenVikingDirectoryTourSteps('en-US');
+/** Localized steps and controls for a host-rendered tour. */
+export function useOpenVikingDirectoryTourPreset() {
+  useI18nRevision();
+  return getPreset();
+}
+
+/** Initial preset snapshot retained for backwards compatibility. */
+export const openVikingDirectoryTourSteps = getOpenVikingDirectoryTourSteps();

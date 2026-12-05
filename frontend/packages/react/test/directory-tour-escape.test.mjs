@@ -1,3 +1,5 @@
+import { mount } from './helpers/module-dom.mjs';
+import { initI18n } from '@openviking/react/i18n';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
@@ -6,7 +8,6 @@ import {
   getOpenVikingDirectoryTourSteps,
 } from '@openviking/react/components/directory-tour';
 import { ScopeSelector } from '@openviking/react/components/scope-switcher';
-import { mount } from './helpers/module-dom.mjs';
 
 globalThis.MutationObserver = window.MutationObserver;
 HTMLElement.prototype.scrollIntoView = () => {};
@@ -57,6 +58,7 @@ test('a selector opened after the tour claims Escape before the tour closes', as
 });
 
 test('the localized preset advances all six cards without a close button', async () => {
+  await initI18n('zh');
   const preset = getOpenVikingDirectoryTourSteps('zh-CN');
   const anchor = document.createElement('div');
   anchor.getBoundingClientRect = () => new window.DOMRect(100, 100, 120, 32);
