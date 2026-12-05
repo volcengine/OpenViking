@@ -109,13 +109,79 @@ class TestCheckNativeEngine:
         engine_mod.ENGINE_VARIANT = "unavailable"
         engine_mod.AVAILABLE_ENGINE_VARIANTS = ()
         try:
-            ok, detail, fix = check_native_engine()
+            with patch("openviking_cli.doctor._find_config", return_value=None):
+                ok, detail, fix = check_native_engine()
             assert not ok
             assert "No compatible" in detail
             assert fix is not None
         finally:
             engine_mod.ENGINE_VARIANT = original_variant
             engine_mod.AVAILABLE_ENGINE_VARIANTS = original_available
+
+    @pytest.mark.parametrize(
+        "backend", ["http", "volcengine", "vikingdb", "opengauss", "pgvector"]
+    )
+    def test_pass_for_known_remote_backend_when_native_engine_unavailable(
+        self, tmp_path: Path, backend: str
+    ):
+        config = tmp_path / "ov.conf"
+        config.write_text(json.dumps({"storage": {"vectordb": {"backend": backend}}}))
+
+        with (
+            patch("openviking_cli.doctor._find_config", return_value=config),
+            patch(
+                "openviking.storage.vectordb.engine.ENGINE_VARIANT",
+                "unavailable",
+            ),
+        ):
+            ok, detail, fix = check_native_engine()
+
+        assert ok
+        assert detail == f"not required for vectordb backend={backend}"
+        assert fix is None
+
+    @pytest.mark.parametrize("backend", ["local", "cuvs", "example.CustomBackend"])
+    def test_fail_for_native_or_unknown_backend_when_native_engine_unavailable(
+        self, tmp_path: Path, backend: str
+    ):
+        config = tmp_path / "ov.conf"
+        config.write_text(json.dumps({"storage": {"vectordb": {"backend": backend}}}))
+
+        import openviking.storage.vectordb.engine as engine_mod
+
+        with (
+            patch("openviking_cli.doctor._find_config", return_value=config),
+            patch.object(engine_mod, "ENGINE_VARIANT", "unavailable"),
+            patch.object(engine_mod, "AVAILABLE_ENGINE_VARIANTS", ()),
+        ):
+            ok, detail, fix = check_native_engine()
+
+        assert not ok
+        assert "No compatible" in detail
+        assert fix is not None
+
+    @pytest.mark.parametrize(
+        "contents",
+        ["{bad json", "[]", json.dumps({"storage": {"vectordb": {"backend": ["http"]}}})],
+    )
+    def test_fail_for_unreadable_backend_config_when_native_engine_unavailable(
+        self, tmp_path: Path, contents: str
+    ):
+        config = tmp_path / "ov.conf"
+        config.write_text(contents)
+
+        import openviking.storage.vectordb.engine as engine_mod
+
+        with (
+            patch("openviking_cli.doctor._find_config", return_value=config),
+            patch.object(engine_mod, "ENGINE_VARIANT", "unavailable"),
+            patch.object(engine_mod, "AVAILABLE_ENGINE_VARIANTS", ()),
+        ):
+            ok, detail, fix = check_native_engine()
+
+        assert not ok
+        assert "No compatible" in detail
+        assert fix is not None
 
 
 class TestCheckAgfs:
