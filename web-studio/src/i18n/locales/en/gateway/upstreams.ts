@@ -124,6 +124,8 @@ const upstreams = {
       connected: 'The provider accepted the key and returned its model list.',
       connectionUnverified:
         'The address is reachable, but the provider does not offer a model list, so the key is not verified. You can still test a model.',
+      modelsResponseTruncated:
+        'The response to the model list request exceeded the connection test limit. The API key is not verified. You can still test a model.',
       ok: 'The selected model generated a reply.',
       auth: 'The provider rejected the API key or one of the headers.',
       rateLimited: 'The provider rate limited the request. Try again later.',

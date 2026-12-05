@@ -613,17 +613,16 @@ def register_management(app):
                     result.update(ok=True, reason="models_unavailable")
                 elif not generating and status == 429:
                     result.update(ok=True, reason="rate_limited")
+                elif not generating and 200 <= status < 300 and truncated:
+                    # The upstream replied, but the catalog and key could not be verified.
+                    result.update(ok=True, reason="models_response_truncated")
                 elif not generating and 200 <= status < 300:
                     try:
-                        body = json.loads(raw) if not truncated else None
+                        body = json.loads(raw)
                     except (TypeError, ValueError):
                         body = None
                     failed = isinstance(body, dict) and body.get("error")
-                    if truncated or (
-                        isinstance(body, dict) and isinstance(body.get("data"), list) and not failed
-                    ):
-                        # A list too large to read whole still answered this key: error
-                        # bodies and the pages a wrong address serves are small.
+                    if isinstance(body, dict) and isinstance(body.get("data"), list) and not failed:
                         result.update(ok=True, reason="passed")
                     else:
                         result["reason"] = "upstream_key_rejected" if failed else "invalid_response"

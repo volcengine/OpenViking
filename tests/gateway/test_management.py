@@ -408,24 +408,42 @@ async def test_upstream_connection_status_contract(running_gateway, status, body
 
 
 @pytest.mark.parametrize(
-    "limit", ["UPSTREAM_TEST_RESPONSE_LIMIT", "UPSTREAM_MODELS_RESPONSE_LIMIT"]
+    "size_limit,extra_bytes,status,ok,reason",
+    [
+        ("UPSTREAM_TEST_RESPONSE_LIMIT", 1, 200, True, "passed"),
+        ("UPSTREAM_MODELS_RESPONSE_LIMIT", 0, 200, True, "passed"),
+        ("UPSTREAM_MODELS_RESPONSE_LIMIT", 1, 200, True, "models_response_truncated"),
+        ("UPSTREAM_MODELS_RESPONSE_LIMIT", 1, 401, False, "upstream_key_rejected"),
+        ("UPSTREAM_MODELS_RESPONSE_LIMIT", 1, 403, False, "upstream_key_rejected"),
+    ],
 )
-async def test_upstream_connection_accepts_large_model_lists(running_gateway, limit):
+async def test_upstream_connection_large_model_lists(
+    running_gateway, size_limit, extra_bytes, status, ok, reason
+):
     from openviking_gateway import management as module
 
     app, client, admin, _, _, _ = running_gateway
-    raw = b'{"data": [{"id": "model"}]}'
-    raw += b" " * (getattr(module, limit) - len(raw) + 1)
+    # Exceed the cap inside a JSON string, so the retained prefix is not valid JSON.
+    start, end = b'{"data":[{"id":"model"}],"padding":"', b'"}'
+    raw = start + b"x" * (getattr(module, size_limit) + extra_bytes - len(start) - len(end)) + end
 
     async def handler(request):
         if request.path == "/v1/models":
-            return web.Response(body=raw)
+            return web.Response(body=raw, content_type="application/json", status=status)
         return None
 
     app.state.test_backend["handler"] = handler
     result = (await client.post(P + "/upstreams/chat/test", headers=admin, json={})).json()
-    assert result["ok"] and result["reason"] == "passed"
-    assert "response" not in result
+    assert (result["ok"], result["kind"], result["status"], result["reason"]) == (
+        ok,
+        "connection",
+        status,
+        reason,
+    )
+    if ok:
+        assert "response" not in result
+    else:
+        assert result["response"]["truncated"] is True
 
 
 async def test_upstream_connection_reports_a_large_page_as_invalid(running_gateway):
