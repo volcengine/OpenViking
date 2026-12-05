@@ -34,6 +34,69 @@ SCHEMA = {
 EVIDENCE: list[dict[str, Any]] = []
 
 
+def test_nonzero_generated_migration_and_reload():
+    from concurrent.futures import ThreadPoolExecutor
+
+    with collection() as a:
+        raw = a.get_collection()._Collection__collection
+        # Force physical-index creation if this collection defers empty builds.
+        a.upsert([{"id": "a", "vector": [1, 0, 0]}, {"id": "z", "vector": [0, 0, 0]}])
+        assert all("_ov_vector_nonzero" not in row for row in a.get(["a", "z"]))
+        assert raw._execute(
+            f'SELECT id,_ov_vector_nonzero FROM "{a.collection_name}" ORDER BY id',
+            fetch=True,
+        ) == [("a", True), ("z", False)]
+        raw._execute(f'ALTER TABLE "{a.collection_name}" DROP COLUMN _ov_vector_nonzero')
+        cfg = config(name=a.collection_name)
+
+        def reload():
+            b = create_collection_adapter(cfg)
+            try:
+                b.get_collection()
+            finally:
+                b.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda _: reload(), range(2)))
+        assert raw._execute(
+            f'SELECT id,_ov_vector_nonzero FROM "{a.collection_name}" ORDER BY id',
+            fetch=True,
+        ) == [("a", True), ("z", False)]
+        a.upsert([{"id": "a", "vector": [0, 0, 0]}, {"id": "z", "vector": [1, 0, 0]}])
+        assert raw._execute(
+            f'SELECT id,_ov_vector_nonzero FROM "{a.collection_name}" ORDER BY id',
+            fetch=True,
+        ) == [("a", False), ("z", True)]
+        raw._execute(f'ALTER TABLE "{a.collection_name}" DROP COLUMN _ov_vector_nonzero')
+        raw._execute(
+            f'ALTER TABLE "{a.collection_name}" ADD COLUMN _ov_vector_nonzero boolean '
+            "GENERATED ALWAYS AS (vector_norm(vector) >= '0'::float8) STORED"
+        )
+        with pytest.raises(Exception, match="invalid stored nonzero"):
+            reload()
+
+
+@pytest.mark.parametrize(
+    "implementation,metric,index_type",
+    [
+        ("native", "cosine", "hnsw"),
+        ("enhanced", "l2", "hnsw"),
+        ("enhanced", "ip", "hnsw"),
+        ("native", "cosine", "flat"),
+    ],
+)
+def test_nonzero_migration_scope(implementation, metric, index_type):
+    with collection(implementation=implementation, metric=metric, index_type=index_type) as a:
+        a.upsert([{"id": "a", "vector": [1, 0, 0]}])
+        raw = a.get_collection()._Collection__collection
+        assert raw._execute(
+            "SELECT count(*) FROM pg_attribute WHERE attrelid=%s::regclass "
+            "AND attname='_ov_vector_nonzero' AND NOT attisdropped",
+            (a.collection_name,),
+            fetch=True,
+        ) == [(0,)]
+
+
 @pytest.fixture(scope="session", autouse=True)
 def save_evidence():
     yield
