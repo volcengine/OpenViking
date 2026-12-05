@@ -177,11 +177,20 @@ export const HOST_OV_CONFIG = {
       return path.join(inner, 'mcp.json');
     },
   },
-  // The session's worker is started with `--strict-mcp-config` and a generated
-  // `--mcp-config` naming only `personal_agent` (`src/runtime/drivers/qoder.mjs`
-  // workerArgs), and with `--setting-sources ''` besides. Nothing of the
-  // operator's Qoder configuration is read, so there is no file to plant in.
-  qoder: { blocked: 'its worker reads only the --mcp-config the daemon writes (--strict-mcp-config, --setting-sources \'\'), so a host OpenViking MCP server is never read and there is nothing for it to back off from' },
+  // Explicit MCP import: the product filters OpenViking entries before writing
+  // its strict generated config, while keeping ordinary servers as controls.
+  qoder: {
+    variable: 'OV_SUPERAGENT_QODER_MCP_CONFIG',
+    fileVariable: true,
+    source: () => '',
+    plant(dir, source, declare) {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const file = path.join(dir, 'mcp.json');
+      fs.writeFileSync(file, JSON.stringify({ mcpServers: Object.fromEntries(
+        declare.map(({ name, command, args }) => [name, { command, args }])) }, null, 2));
+      return file;
+    },
+  },
   durable: { blocked: 'the runtime reads no host plugin or MCP configuration at all (ovIsolation: closed), so there is nothing for it to back off from' },
   dsh: { blocked: 'the runtime runs on a config home inside its own instance directory, and the operator\'s is never read, so there is nothing to plant in it' },
   agy: { blocked: 'the config home is derived from HOME, which the suite cannot redirect without taking every other file the harness needs with it' },
@@ -202,7 +211,7 @@ export function plantHostOv(runtimeId, { impostorCode }) {
   const declared = servers({ ledger, impostorCode });
   const file = entry.plant(dir, source, declared);
   return {
-    overrides: { coreEnv: Object.fromEntries([entry.variable, ...(entry.also ?? [])].map((name) => [name, dir])) },
+    overrides: { coreEnv: Object.fromEntries([entry.variable, ...(entry.also ?? [])].map((name) => [name, entry.fileVariable ? file : dir])) },
     planted: { root, dir, file, ledger, source, variable: entry.variable },
     // What the planted servers did: started, listed, or were called.
     events: () => (fs.existsSync(ledger) ? fs.readFileSync(ledger, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []),

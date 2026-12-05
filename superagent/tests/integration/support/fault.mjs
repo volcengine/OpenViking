@@ -22,6 +22,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // The outage every request gets: 429 with a body shaped like the error of an
 // Anthropic and an OpenAI-compatible endpoint at once. The message holds no
@@ -34,6 +35,14 @@ export async function faultGateway({ status = 429, message = 'request rejected b
     requests.push({ at: Date.now(), method: request.method, path: request.url });
     response.writeHead(status, { 'content-type': 'application/json', 'retry-after': '1' });
     response.end(JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message }, message }));
+  });
+  // HTTPS model traffic uses CONNECT. Reject the real tunnel handshake with
+  // the same ordinary 429; no TLS interception or trust-store changes.
+  server.on('connect', (request, socket) => {
+    socket.once('error', () => {});
+    requests.push({ at: Date.now(), method: 'CONNECT', path: request.url });
+    const body = JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message }, message });
+    socket.end(`HTTP/1.1 ${status} Rejected\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`, () => socket.destroy());
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   return {
@@ -136,12 +145,28 @@ export const MODEL_FAULT = {
       return { env: { TRAE_HOME: dir, SA_IT_FAULT_KEY: 'sa-it-fault' } };
     },
   },
-  // Its model requests go to the vendor's own gateway: the CLI takes no base
-  // url from the environment, and a custom one exists only for a BYOK provider
-  // (`QODER_SDK_CUSTOM_BASE_URL_BYOK` gates an SDK path, and the provider is
-  // created through the daemon's `create_byok_config`, which the account's
-  // feature switch has to allow). Nothing the suite can write as a file.
-  qoder: { blocked: 'its model route is the vendor gateway and no file or variable of the operator\'s selects it; breaking it needs a BYOK provider created over the daemon protocol, which the account has to allow' },
+  // Keep the vendor model route, and reject its network tunnel through the
+  // real daemon proxy API. The shim waits for a successful proxy response
+  // before releasing the first user frame; it never emits a synthetic result.
+  qoder: {
+    breaks: ['qoder'],
+    how: 'real daemon.setproxy before the first user frame; HTTPS model tunnel rejected with 429',
+    build(gateway, dir) {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const candidate = process.env.QODER_BIN || process.env.QODERCLI_PATH ||
+        (process.env.OV_SUPERAGENT_QODER_SITE === 'global' ? 'qodercli' : 'qoderclicn');
+      const bin = candidate.includes('/') ? path.resolve(candidate) :
+        (process.env.PATH ?? '').split(path.delimiter).map(p => path.join(p, candidate)).find(p => {
+          try { fs.accessSync(p, fs.constants.X_OK); return true; } catch { return false; }
+        });
+      const wrapper = path.join(dir, 'qoder-fault-shim.mjs');
+      fs.copyFileSync(fileURLToPath(new URL('./qoder-fault-shim.mjs', import.meta.url)), wrapper);
+      fs.chmodSync(wrapper, 0o700);
+      fs.writeFileSync(path.join(dir, 'fault.json'), JSON.stringify({ bin: bin || candidate, proxy: gateway.url,
+        ledger: path.join(dir, 'proxy.ndjson') }), { mode: 0o600 });
+      return { env: { QODER_BIN: wrapper } };
+    },
+  },
   dsh: { blocked: 'its model routes live in a profile inside its own config home, written by `ovsa dsh model`, and the suite has not pinned the shape of that file' },
   opencode: { blocked: 'its provider options are copied into a daemon-owned config home, and whether a base url planted in the operator\'s survives that copy is unverified' },
   copilot: { blocked: 'the product\'s source shows no provider or base-url setting for it' },
@@ -186,6 +211,10 @@ export async function injectModelFault(runtime) {
     gateway,
     how: recipe.how,
     fallback: other.id,
+    evidence: () => {
+      const file = path.join(root, 'config', 'proxy.ndjson');
+      return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(JSON.parse) : [];
+    },
     overrides: {
       coreEnv: env,
       ...(model ? { model } : {}),
