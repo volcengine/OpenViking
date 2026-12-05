@@ -35,6 +35,8 @@ export OPENVIKING_RECALL_COMPRESS=off
 
 共享插件读取 `ovcli.conf` 的 `plugin` 段；`plugin.<harness>` 可覆盖某个客户端的配置。环境变量优先级更高；旧变量 `OPENVIKING_RECALL_REWRITE` 仍可作为 `OPENVIKING_RECALL_COMPRESS` 的别名使用，详见[插件配置](../configuration/02-client.md#插件配置)。修改后重启对应 Agent，使 hook 进程加载新配置。这些都是插件客户端配置，不需要修改服务端的 `ov.conf`。
 
+如需在简短提示中跳过压缩，可设置 `recallCompressMinPromptChars` 或环境变量 `OPENVIKING_RECALL_COMPRESS_MIN_PROMPT_CHARS`。用户提示的字符数低于阈值时，钩子直接注入已组装的上下文，同时跳过本地压缩和服务端重写。计数时会忽略宿主注入的 `<system-reminder>` 块。默认值为 `0`，表示关闭此阈值。
+
 ### 请求超时
 
 查询扩展、检索和 digest 压缩依次执行。查询扩展默认超时为 5 秒（`retrieval.recall_intent_timeout_s`），digest 默认超时为 30 秒（`retrieval.recall_rewrite_timeout_s`）。

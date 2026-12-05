@@ -31,6 +31,7 @@ export function buildContextSearchBody(
     sessionId?: string;
     excludeUris?: string[];
     localCompressorAvailable?: boolean;
+    query?: string;
   },
 ): ContextSearchBody;
 
