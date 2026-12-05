@@ -13,6 +13,8 @@ import { sanitizeClaudeEnv } from './claude.mjs';
 import { sanitizeCodexEnv } from './codex.mjs';
 import { sanitizeTraexEnv } from './traex.mjs';
 import { sanitizeOpencodeEnv } from './opencode.mjs';
+import { sanitizeQoderEnv } from './qoder.mjs';
+import { qoderCliBin, qoderConfigHome, qoderDefaultCli, qoderLaunchEnv } from './qoder-runtime.mjs';
 import { AGENT_TERMINATED } from './agy.mjs';
 import { PI_MCP_EXTENSION, PI_SHELL_MAX_S, piCommand, piShellTimeoutEnv, piToolArgs } from './pi-runtime.mjs';
 import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs, prepareAgyGeminiDir, traexConfigFile } from './ov-isolation.mjs';
@@ -37,19 +39,21 @@ function codexTaskInputHookArgs() {
 // One worker turn is one run of the router's own runtime CLI in its
 // non-interactive mode, resuming the task's own session: `pi --mode json -p`,
 // `codex exec --json [resume]`, `claude --print --resume`,
-// `agy -p --output-format stream-json [--conversation]`. Nothing runs
-// between turns, so an idle task holds no process, and a crash or restart
-// loses at most the turn in flight. The worker reaches the Core through the
-// same MCP adapter as the router, with an authority that allows only its task
-// tools and reads (ActionService.workerTools).
+// `qoderclicn --print --resume`, `agy -p --output-format stream-json
+// [--conversation]`. Nothing runs between turns, so an idle task holds no
+// process, and a crash or restart loses at most the turn in flight. The worker
+// reaches the Core through the same MCP adapter as the router, with an
+// authority that allows only its task tools and reads
+// (ActionService.workerTools).
 
-export const WORKER_RUNTIMES = Object.freeze(['pi', 'codex', 'traex', 'claude', 'agy']);
+export const WORKER_RUNTIMES = Object.freeze(['pi', 'codex', 'traex', 'claude', 'agy', 'qoder']);
 const MAX_OUTPUT_BYTES = 20_000_000;
 const TRANSIENT = /\b(429|5\d\d)\b|rate.?limit|overloaded|ECONNRESET|ETIMEDOUT|ECONNREFUSED|socket hang up|timed? ?out|temporarily/i;
-// What Claude Code, Codex and agy say when the session a turn resumes is gone
-// (`claude --resume`, `codex exec resume`, `agy --conversation`): the task
-// starts a new session from its record instead of failing.
-const SESSION_LOST = /No conversation found with session ID|no rollout found for thread id|conversation "[^"]*" not found/i;
+// What Claude Code, Qoder, Codex and agy say when the session a turn resumes
+// is gone (`claude --resume`, `qoderclicn --resume`, `codex exec resume`,
+// `agy --conversation`): the task starts a new session from its record instead
+// of failing.
+const SESSION_LOST = /No conversation found with session ID|Invalid session identifier|no rollout found for thread id|conversation "[^"]*" not found/i;
 
 function tail(text, chars = 1_500) {
   const value = String(text ?? '').trim();
@@ -97,9 +101,9 @@ function piSessionFile(config, taskId, sessionId) {
   return name ? path.join(config.dataDir, 'workers', taskId, name) : null;
 }
 
-// Claude Code keeps a session as projects/<its directory, encoded>/<id>.jsonl.
-function claudeSessionFile(env, sessionId) {
-  const root = path.join(env.CLAUDE_CONFIG_DIR || path.join(env.HOME || os.homedir(), '.claude'), 'projects');
+// Claude Code and Qoder keep a session as projects/<their directory,
+// encoded>/<id>.jsonl in their config homes.
+function projectSessionFile(root, sessionId) {
   let dirs;
   try { dirs = fs.readdirSync(root); } catch { return null; }
   for (const dir of dirs) {
@@ -107,6 +111,15 @@ function claudeSessionFile(env, sessionId) {
     if (fs.existsSync(file)) return file;
   }
   return null;
+}
+
+function claudeSessionFile(env, sessionId) {
+  const root = path.join(env.CLAUDE_CONFIG_DIR || path.join(env.HOME || os.homedir(), '.claude'), 'projects');
+  return projectSessionFile(root, sessionId);
+}
+
+function qoderSessionFile(config, env, sessionId) {
+  return projectSessionFile(path.join(qoderConfigHome(config, env), 'projects'), sessionId);
 }
 
 // Codex keeps a thread as sessions/YYYY/MM/DD/rollout-<time>-<thread id>.jsonl
@@ -160,6 +173,7 @@ function agyRuleParts(policy) {
 // Where a runtime keeps one of a task's sessions, if it is still there.
 function sessionFile(config, env, runtime, taskId, sessionId) {
   if (runtime === 'claude') return claudeSessionFile(env, sessionId);
+  if (runtime === 'qoder') return qoderSessionFile(config, env, sessionId);
   if (runtime === 'codex') return codexSessionFile(env, sessionId);
   if (runtime === 'traex') return traexSessionFile(env, sessionId);
   if (runtime === 'agy') return agySessionFile(env, sessionId);
@@ -312,6 +326,52 @@ const RUNTIMES = {
           if (event.type !== 'result') return;
           if (typeof event.result === 'string') state.text = event.result.trim();
           if (event.is_error) state.error = String(event.result || event.subtype || 'claude turn failed');
+          state.usage.inputTokens += Number(event.usage?.input_tokens ?? 0);
+          state.usage.cachedInputTokens += Number(event.usage?.cache_read_input_tokens ?? 0);
+          state.usage.outputTokens += Number(event.usage?.output_tokens ?? 0);
+        },
+      };
+    },
+  },
+  // A Qoder worker is one `qoderclicn --print` turn of the CLI's own session,
+  // resumed with --resume after the first. Session lookup is per working
+  // directory (the CLI searches only the current project), so it cannot resume
+  // a session another task's directory started: a task that follows one starts
+  // from the brief, as an Antigravity one does. The launch isolation is the
+  // SDK's (qoderIsolationOptions): no settings sources, so neither the owner's
+  // OpenViking plugin nor an MCP server of theirs joins the turn, and the only
+  // server is this turn's Core tools.
+  qoder: {
+    async command({ config, task, prompt, authority, model, policyFile, scratch }) {
+      const mcpConfig = path.join(scratch, 'mcp-config.json');
+      fs.writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { personal_agent: agentToolServer(config, authority) } }), { mode: 0o600 });
+      const args = [
+        '--print', '--output-format', 'stream-json',
+        '--dangerously-skip-permissions',
+        '--disallowed-tools', 'AskUserQuestion',
+        '--setting-sources', '',
+        '--strict-mcp-config',
+        '--mcp-config', mcpConfig,
+        '--append-system-prompt-file', policyFile,
+        ...(model ? ['--model', model] : []),
+        ...(task.native_session ? ['--resume', task.native_session] : ['--session-id', task.session_id]),
+        prompt,
+      ];
+      const env = {
+        ...sanitizeQoderEnv(process.env, config.profile, agentToolEnv(config, authority), config),
+        ...qoderLaunchEnv(config, process.env),
+      };
+      return { command: qoderCliBin(config, process.env) || config.qoderBin || process.env.QODERCLI_PATH || qoderDefaultCli(config), args, env };
+    },
+    reader() {
+      const state = { text: '', usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 }, error: null, nativeSession: null };
+      return {
+        state,
+        line(event) {
+          if (event.type === 'system' && event.subtype === 'init' && event.session_id) state.nativeSession = String(event.session_id);
+          if (event.type !== 'result') return;
+          if (typeof event.result === 'string') state.text = event.result.trim();
+          if (event.is_error) state.error = String(event.result || event.subtype || 'qoder turn failed');
           state.usage.inputTokens += Number(event.usage?.input_tokens ?? 0);
           state.usage.cachedInputTokens += Number(event.usage?.cache_read_input_tokens ?? 0);
           state.usage.outputTokens += Number(event.usage?.output_tokens ?? 0);

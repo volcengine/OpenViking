@@ -65,11 +65,13 @@ apps; it does not update a separate installed release.
   still requires real-machine testing.
 - Codex sends developer instructions through `thread/start` and `thread/resume`
   RPC. Claude uses its documented `--append-system-prompt-file` option; install
-  a Claude version supporting that option. Pi/OpenCode/Antigravity already use files or RPC.
+  a Claude version supporting that option. Pi/OpenCode/Antigravity/Qoder already use files or RPC.
   TraeX's corresponding RPC support is unverified, so its instructions still
   use argv and remain subject to the Windows command-line limit. Antigravity
   has not been run on a real Windows machine; its token and sessions are
-  reached through a directory junction.
+  reached through a directory junction. The Qoder adapter has been exercised
+  on Windows against `qoderclicn` 1.1.103 through the Agent SDK (start, turns,
+  and resume).
 - Pipe names contain a random per-process component and a user/instance digest.
   An occupied pipe must fail startup; authority tokens guard action calls.
   This is **not pipe-owner SID verification**. Multi-user/RDP isolation is not

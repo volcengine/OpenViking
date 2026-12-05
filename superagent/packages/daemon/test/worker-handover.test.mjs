@@ -68,6 +68,7 @@ describe('recentTranscript', () => {
       { role: 'tool', text: 'Bash {"command":"npm test"}' },
       { role: 'worker', text: 'One test fails; fixing it.' },
     ]);
+    assert.deepEqual(recentTranscript(claude, 'qoder'), recentTranscript(claude, 'claude'), 'a Qoder session is Claude Code\'s format');
     // Bounded: the last entries, each clipped, runs of calls cut to their last four.
     const long = writeSession(dir, 'long.jsonl', [
       ...Array.from({ length: 12 }, (_, index) => ({ type: 'message', message: { role: 'assistant', content: [{ type: 'text', text: `step ${index} ${'x'.repeat(2_000)}` }] } })),

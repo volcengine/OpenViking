@@ -79,7 +79,7 @@ with its own package manager, then runs with discovery off and every non-OV
 extension loaded by path, including configured paths and packages. Its built-in
 coding tools, codemode, tool search and other MCP servers remain available;
 OpenCode and Antigravity read a
-OpenViking SuperAgent-owned config home with OpenViking's plugins, servers and the like left out. The OPENVIKING_*
+OpenViking SuperAgent-owned config home with OpenViking's plugins, servers and the like left out. Qoder runs with empty `settingSources`, `plugins` and `skills` on the SDK session, so its CLI keeps its own config home and login. The OPENVIKING_*
 process variables of the instance (`openVikingAgentEnv` in
 `deployment-config.cjs`) are the second line: a plugin that loads anyway is
 inert, and its state lives under `<dataDir>/openviking/`. The owner's own

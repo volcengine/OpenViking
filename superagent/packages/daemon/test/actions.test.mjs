@@ -2216,6 +2216,6 @@ describe('workers scheduler', () => {
     attachTasks(service, store, workspace, 'durable');
     store.ingest(chatEvent({ messageId: 'om_durableTask123', chatType: 'group' }));
     await assert.rejects(call('task_create', { trigger_ids: ['message:om_durableTask123'], title: 'x' }),
-      (error) => error.code === 'unsupported' && /Workers run on pi, codex, traex, claude or agy; this runtime is durable/.test(error.message));
+      (error) => error.code === 'unsupported' && /Workers run on pi, codex, traex, claude, agy, qoder; this runtime is durable/.test(error.message));
   });
 });

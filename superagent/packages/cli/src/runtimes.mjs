@@ -13,6 +13,16 @@ import { prepareAgyGeminiDir } from '../../daemon/src/ov-isolation.mjs';
 import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
 import { assertSupportedOpencodeVersion } from '../../daemon/src/opencode-runtime.mjs';
 import { DSH_DEFAULT_MODEL, assertSupportedDshVersion, dshVersionText } from '../../daemon/src/dsh-runtime.mjs';
+import {
+  parseQoderVersion,
+  qoderAuthConfigured,
+  qoderCliBin,
+  qoderConfigDirEnv,
+  qoderDefaultCli,
+  qoderSdkResolvable,
+  qoderSdkSpecifier,
+  qoderTokenEnvVars,
+} from '../../daemon/src/qoder-runtime.mjs';
 import { t } from './i18n.mjs';
 import { probeAcp, probeAgyAcp, probeAppServer, probeDsh } from './runtime-probe.mjs';
 
@@ -152,6 +162,60 @@ async function detectClaude({ env, execFileImpl }) {
     : { ...result, note: t('未登录：先运行 claude auth login', 'not logged in: run claude auth login first') };
 }
 
+function qoderConfigFromEnv(env) {
+  return {
+    qoderSite: env.OV_SUPERAGENT_QODER_SITE,
+    qoderSdkPath: env.QODER_SDK_PATH,
+    qoderConfigDir: env[qoderConfigDirEnv({ qoderSite: env.OV_SUPERAGENT_QODER_SITE })],
+    qoderBin: env.QODER_BIN,
+  };
+}
+
+async function detectQoder({ env, execFileImpl }) {
+  const config = qoderConfigFromEnv(env);
+  const cliName = qoderDefaultCli(config);
+  const result = {
+    id: 'qoder', label: 'Qoder', model: 'qoder', bin: null, binEnv: 'QODER_BIN',
+    available: false, note: t('未安装', 'not installed'),
+  };
+  const bin = qoderCliBin(config, env, {
+    findExecutable: (name) => which(name, env),
+    exists: (file) => fs.existsSync(file),
+  });
+  if (!bin) {
+    return { ...result, note: t(`未安装 ${cliName}`, `${cliName} not installed`) };
+  }
+  const sdk = qoderSdkResolvable(config);
+  const authenticated = qoderAuthConfigured(config, env);
+  const probe = await run(execFileImpl, bin, ['--version'], env);
+  const version = probe.ok ? parseQoderVersion(probe.stdout || probe.stderr) : null;
+  if (!version) {
+    return { ...result, bin, note: t(`${cliName} 版本无法识别`, `unrecognised ${cliName} version`) };
+  }
+  const notes = [];
+  if (!sdk) {
+    notes.push(t(
+      `Agent SDK 未安装：npm i ${qoderSdkSpecifier(config)}（或设置 QODER_SDK_PATH）`,
+      `Agent SDK not installed: npm i ${qoderSdkSpecifier(config)} (or set QODER_SDK_PATH)`,
+    ));
+  }
+  if (!authenticated) {
+    notes.push(t(
+      `未登录或未配置 PAT：先运行 ${cliName} 登录，或设置 ${qoderTokenEnvVars(config)[0]}`,
+      `not logged in and no PAT: run ${cliName} login, or set ${qoderTokenEnvVars(config)[0]}`,
+    ));
+  }
+  return {
+    ...result,
+    bin,
+    available: Boolean(sdk && authenticated),
+    version: version.raw,
+    note: notes.length > 0
+      ? notes.join(t('；', '; '))
+      : t(`已登录，v${version.raw}`, `logged in, v${version.raw}`),
+  };
+}
+
 // [{ id, label, model, bin, binEnv, available, note }], in the order setup offers them.
 export async function detectRuntimes({
   env = process.env,
@@ -185,6 +249,7 @@ export async function detectRuntimes({
   const opencode = await detectOpencode({ env, execFileImpl, probe: acpProbe });
   if (opencode) runtimes.push(opencode);
   runtimes.push(await detectAgy({ env, execFileImpl, probe: agyProbe }));
+  runtimes.push(await detectQoder({ env: spawnEnv, execFileImpl }));
   const dsh = await detectDsh({ env, execFileImpl, probe: dshProbe });
   runtimes.push(dsh);
   return runtimes;

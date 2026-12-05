@@ -20,7 +20,7 @@ import {
 describe('runtime catalog', () => {
   it('owns runtime ids, aliases, static models, efforts, and capabilities', () => {
     assert.equal(DEFAULT_RUNTIME_ID, 'codex');
-    assert.deepEqual(RUNTIME_IDS, ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'dsh', 'opencode', 'agy']);
+    assert.deepEqual(RUNTIME_IDS, ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'dsh', 'opencode', 'qoder', 'agy']);
     assert.deepEqual(RUNTIME_ALIASES, {
       codex: 'codex',
       traex: 'traex',
@@ -38,6 +38,10 @@ describe('runtime catalog', () => {
       dsh: 'dsh',
       'deepseek-harness': 'dsh',
       opencode: 'opencode',
+      qoder: 'qoder',
+      qodercli: 'qoder',
+      qoderclicn: 'qoder',
+      qcn: 'qoder',
       agy: 'agy',
       antigravity: 'agy',
     });
@@ -109,6 +113,20 @@ describe('runtime catalog', () => {
       sessionAuthority: 'preserve-process',
       agentTools: 'core',
     });
+    assert.deepEqual(getRuntimeDefinition('qoder').directAliases, ['qoder', 'qodercli', 'qoderclicn', 'qcn']);
+    assert.deepEqual(getRuntimeDefinition('qoder').models, []);
+    assert.deepEqual(getRuntimeDefinition('qoder').efforts, []);
+    assert.equal(getRuntimeDefinition('qoder').defaultModel, '');
+    assert.equal(getRuntimeDefinition('qoder').ovIsolation, 'launch-args');
+    assert.deepEqual(getRuntimeDefinition('qoder').capabilities, {
+      modelCatalog: 'dynamic',
+      effortControl: 'unsupported',
+      activeInput: 'steer',
+      scopePolicy: 'any',
+      outputOwnership: 'runtime',
+      sessionAuthority: 'preserve-process',
+      agentTools: 'core',
+    });
     assert.deepEqual(getRuntimeDefinition('agy').directAliases, ['agy', 'antigravity']);
     assert.deepEqual(getRuntimeDefinition('agy').models, []);
     assert.equal(getRuntimeDefinition('agy').ovIsolation, 'config-home');
@@ -121,6 +139,7 @@ describe('runtime catalog', () => {
       ['durable', 'core'],
       ['dsh', 'core'],
       ['opencode', 'core'],
+      ['qoder', 'core'],
       ['agy', 'core'],
     ]);
     assert.equal(Object.isFrozen(RUNTIME_CATALOG), true);
@@ -182,6 +201,10 @@ describe('runtime catalog', () => {
       ['antigravity', { runtime: 'agy', model: '', canonical: 'agy' }],
       ['agy:', { runtime: 'agy', model: '', canonical: 'agy' }],
       ['agy:gemini-3.8-flash-low', { runtime: 'agy', model: 'gemini-3.8-flash-low', canonical: 'gemini-3.8-flash-low' }],
+      ['qoder', { runtime: 'qoder', model: '', canonical: 'qoder' }],
+      ['qcn', { runtime: 'qoder', model: '', canonical: 'qoder' }],
+      ['qoder:', { runtime: 'qoder', model: '', canonical: 'qoder' }],
+      ['qoder:auto', { runtime: 'qoder', model: 'auto', canonical: 'auto' }],
       ['foo:bar', { runtime: 'codex', model: 'foo:bar', canonical: 'foo:bar' }],
       ['Sonnet', { runtime: 'codex', model: 'Sonnet', canonical: 'Sonnet' }],
       ['ARK', { runtime: 'codex', model: 'ARK', canonical: 'ARK' }],
@@ -198,7 +221,7 @@ describe('runtime catalog', () => {
     // The manifest names the runtime by its canonical default ("pi"), so an
     // unconfigured runtime reports it as its model; it is no id to show or
     // offer. DSH and Volc serve their canonical default as a real model.
-    for (const id of ['traex', 'claude', 'pi', 'durable', 'opencode', 'agy']) {
+    for (const id of ['traex', 'claude', 'pi', 'durable', 'opencode', 'agy', 'qoder']) {
       assert.equal(isRuntimeDefaultModel(id, getRuntimeDefinition(id).canonicalDefault), true, id);
     }
     assert.equal(isRuntimeDefaultModel('dsh', 'deepseek-official/deepseek-flash'), false);
@@ -312,10 +335,10 @@ describe('runtime catalog dependency direction', () => {
     assert.doesNotMatch(commands, /\.(?:setModel|setEffort|rotateSession|interruptTurn|deliverBatch)\s*\(/);
     assert.doesNotMatch(coordinator, /\b(?:TRAE?X|CLAUDE|VOLC|PI|DURABLE|OPENCODE|AGY)_(?:MODELS|EFFORTS)\b/);
     assert.doesNotMatch(coordinator, /from ['"]\.\/(?:codex|traex|claude|volc|pi|durable|opencode|agy)\.mjs['"]/);
-    for (const adapter of ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'opencode', 'agy']) {
+    for (const adapter of ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'opencode', 'agy', 'qoder']) {
       assert.match(compositionRoot, new RegExp(`from ['"]\\./${adapter}\\.mjs['"]`));
     }
-    for (const adapter of ['codex.mjs', 'traex.mjs', 'claude.mjs', 'volc.mjs', 'pi.mjs', 'durable.mjs', 'opencode.mjs', 'agy.mjs']) {
+    for (const adapter of ['codex.mjs', 'traex.mjs', 'claude.mjs', 'volc.mjs', 'pi.mjs', 'durable.mjs', 'opencode.mjs', 'agy.mjs', 'qoder.mjs']) {
       assert.match(source(adapter), /from ['"]\.\/runtime-catalog\.mjs['"]/, adapter);
     }
   });

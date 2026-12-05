@@ -8,7 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import {
   OV_PLUGIN_ID, PI_BUILTIN_EXTENSIONS, agyWorkspaceOpenVikingPieces, claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs,
-  prepareAgyGeminiDir, prepareOpencodeConfigHome, traexConfigFile,
+  prepareAgyGeminiDir, prepareOpencodeConfigHome, qoderIsolationOptions, traexConfigFile,
 } from '../src/ov-isolation.mjs';
 import { OV_ISOLATION, RUNTIME_CATALOG } from '../src/runtime-catalog.mjs';
 
@@ -32,6 +32,10 @@ test('every runtime declares how it keeps its own OpenViking plugin out', () => 
   for (const runtime of Object.values(RUNTIME_CATALOG).filter((item) => item.capabilities.agentTools === 'core')) {
     assert.notEqual(runtime.ovIsolation, 'remote', runtime.id);
   }
+});
+
+test('Qoder starts its SDK session with no user settings, plugins or skills', () => {
+  assert.deepEqual(qoderIsolationOptions(), { settingSources: [], plugins: [], skills: [] });
 });
 
 test('Codex and TraeX switch off every OpenViking plugin and MCP server in their config, and their own memory', (t) => {

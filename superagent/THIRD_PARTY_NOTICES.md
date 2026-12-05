@@ -15,5 +15,13 @@ third-party software below. Each part stays under its own license.
 | Weixin protocol code derived from [Tencent/openclaw-weixin](https://github.com/Tencent/openclaw-weixin) | source: `packages/daemon/src/weixin/` | MIT; see `NOTICE.md` and `LICENSE.openclaw-weixin` there |
 | Claude Code stream-json adapter derived from [ZaynJarvis/zouk-daemon](https://github.com/ZaynJarvis/zouk-daemon) 0.6.0 | source: `packages/daemon/src/claude.mjs` | MIT |
 | Pi durable harness ([earendil-works/pi](https://github.com/earendil-works/pi), `@earendil-works/pi-durable`, `pi-ai`, `chord`) | release: `node_modules/@earendil-works/` | MIT |
+| Qoder Agent SDK for Qoder CN (`@qodercn-ai/qodercn-agent-sdk`) | release: `node_modules/@qodercn-ai/qodercn-agent-sdk` | Qoder Product Service Terms, kept in its directory; not AGPL |
 
 `npm ls --omit=dev --all` lists the exact npm dependency tree of a checkout.
+
+The CN Qoder Agent SDK ships with OpenViking SuperAgent as a pinned npm
+dependency under Qoder's own terms. The `qoderclicn` / `qodercli` executable is
+**not** bundled; the operator installs, signs in and licenses it separately. The
+Global SDK (`@qoder-ai/qoder-agent-sdk`) is likewise installed separately; set
+`QODER_SDK_PATH` to a different SDK package directory when it is not resolvable
+from the release.

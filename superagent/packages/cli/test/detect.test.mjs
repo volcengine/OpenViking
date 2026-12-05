@@ -204,6 +204,7 @@ test('runtimes: installed and logged-in CLIs are offered, the rest say what is m
     { id: 'traex', available: false, model: 'traex' },
     { id: 'opencode', available: false, model: 'opencode' },
     { id: 'agy', available: false, model: 'agy' },
+    { id: 'qoder', available: false, model: 'qoder' },
     { id: 'dsh', available: false, model: 'dsh' },
   ]);
   assert.equal(runtimes[0].bin, path.join(bin, 'codex'));
@@ -313,7 +314,7 @@ test('runtimes: a Pi with no model points the user at ovsa pi', async () => {
     execFileImpl: async () => ({ stdout: 'No models available.\n' }),
   });
   assert.deepEqual(runtimes.map(({ id, available }) => [id, available]), [
-    ['codex', false], ['claude', false], ['pi', false], ['durable', false], ['traex', false], ['opencode', false], ['agy', false], ['dsh', false],
+    ['codex', false], ['claude', false], ['pi', false], ['durable', false], ['traex', false], ['opencode', false], ['agy', false], ['qoder', false], ['dsh', false],
   ]);
   assert.match(runtimes[2].note, /ovsa pi/);
 });
@@ -581,8 +582,92 @@ test('Antigravity: AGY_BIN is authoritative, and a bare name is a PATH lookup', 
   assert.match(missing.note, /agy-absent/);
 });
 
-test('OpenCode: an unsupported 2.x CLI is reported and not offered', async (t) => {
-  const bin = tempDir(t, 'superagent-opencode2-');
+// The Qoder SDK is a library, not a command: the fixture is a package directory
+// whose manifest names the CN package, which is what qoderSdkResolvable reads.
+function qoderFixture(t, { sdk = true, authenticated = true, site = 'cn' } = {}) {
+  const bin = tempDir(t, 'superagent-qoder-bin-');
+  const cliName = site === 'global' ? 'qodercli' : 'qoderclicn';
+  fs.writeFileSync(path.join(bin, cliName), '#!/bin/sh\n', { mode: 0o755 });
+  const sdkDir = tempDir(t, 'superagent-qoder-sdk-');
+  if (sdk) {
+    fs.mkdirSync(path.join(sdkDir, 'dist'));
+    fs.writeFileSync(path.join(sdkDir, 'package.json'), JSON.stringify({
+      name: site === 'global' ? '@qoder-ai/qoder-agent-sdk' : '@qodercn-ai/qodercn-agent-sdk', version: '1.0.61', main: 'dist/index.js',
+    }));
+    fs.writeFileSync(path.join(sdkDir, 'dist', 'index.js'), 'module.exports = {};\n');
+  }
+  const home = tempDir(t, 'superagent-qoder-home-');
+  if (authenticated) fs.writeFileSync(path.join(home, '.auth'), '{}');
+  return {
+    bin,
+    env: {
+      QODER_BIN: path.join(bin, cliName),
+      OV_SUPERAGENT_QODER_SITE: site,
+      QODER_SDK_PATH: sdkDir,
+      [site === 'global' ? 'QODER_CONFIG_DIR' : 'QODERCN_CONFIG_DIR']: home,
+    },
+  };
+}
+
+function qoderExec(version = '1.1.103\n') {
+  return async (command, args) => {
+    if (String(command).includes('qodercli')) {
+      assert.deepEqual(args, ['--version']);
+      return { stdout: version };
+    }
+    return { stdout: '' };
+  };
+}
+
+test('Qoder: an installed CLI with a resolvable SDK and a login is offered', async (t) => {
+  const { bin, env } = qoderFixture(t);
+  const runtime = (await detectRuntimes({
+    env, piBin: '/managed/pi.js', execFileImpl: qoderExec(),
+  })).find(({ id }) => id === 'qoder');
+  assert.equal(runtime.bin, path.join(bin, 'qoderclicn'));
+  assert.equal(runtime.binEnv, 'QODER_BIN');
+  assert.equal(runtime.version, '1.1.103');
+  assert.equal(runtime.available, true);
+  assert.match(runtime.note, /已登录/);
+});
+
+test('Qoder: Global uses its own login when a CN config directory also exists', async (t) => {
+  const { bin, env } = qoderFixture(t, { site: 'global' });
+  env.QODERCN_CONFIG_DIR = tempDir(t, 'qoder-cn-not-logged-in-');
+  const runtime = (await detectRuntimes({
+    env, piBin: '/managed/pi.js', execFileImpl: qoderExec(),
+  })).find(({ id }) => id === 'qoder');
+  assert.equal(runtime.available, true);
+  assert.equal(runtime.bin, path.join(bin, 'qodercli'));
+});
+
+test('Qoder: a missing SDK or login is reported and not offered', async (t) => {
+  const noSdk = qoderFixture(t, { sdk: false });
+  const withoutSdk = (await detectRuntimes({
+    env: noSdk.env, piBin: '/managed/pi.js', execFileImpl: qoderExec(),
+  })).find(({ id }) => id === 'qoder');
+  assert.equal(withoutSdk.available, false);
+  assert.match(withoutSdk.note, /Agent SDK/);
+
+  const noLogin = qoderFixture(t, { authenticated: false });
+  const withoutLogin = (await detectRuntimes({
+    env: noLogin.env, piBin: '/managed/pi.js', execFileImpl: qoderExec(),
+  })).find(({ id }) => id === 'qoder');
+  assert.equal(withoutLogin.available, false);
+  assert.match(withoutLogin.note, /未登录|not logged in/);
+});
+
+test('Qoder: a personal access token counts as authentication', async (t) => {
+  const { env } = qoderFixture(t, { authenticated: false });
+  env.QODERCN_PERSONAL_ACCESS_TOKEN = 'pat-placeholder';
+  const runtime = (await detectRuntimes({
+    env, piBin: '/managed/pi.js', execFileImpl: qoderExec(),
+  })).find(({ id }) => id === 'qoder');
+  assert.equal(runtime.available, true);
+  assert.match(runtime.note, /已登录/);
+});
+
+test('OpenCode: an unsupported 2.x CLI is reported and not offered', async (t) => {  const bin = tempDir(t, 'superagent-opencode2-');
   fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\n', { mode: 0o755 });
   const acpProbes = [];
   const runtime = (await detectRuntimes({

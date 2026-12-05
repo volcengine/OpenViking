@@ -3,7 +3,7 @@
 How accepted inputs reach the model. Set per instance with `agents[].scheduler`
 in `config.json` (`OV_SUPERAGENT_SCHEDULER` in the daemon env), read once at start.
 `ovsa setup` writes it for a new instance: `workers` on Pi, Codex,
-TraeX, Claude Code or Antigravity, `legacy` on other runtimes. An instance without it runs
+TraeX, Claude Code, Qoder or Antigravity, `legacy` on other runtimes. An instance without it runs
 `workers` (`legacy` on Ark, which cannot read the inbox), and editing an
 instance in setup keeps what it has; to change it, edit `config.json` and
 restart the instance.
@@ -263,10 +263,10 @@ pull request, a document), and it takes only what is about that result:
     `--dangerously-bypass-hook-trust` (worker runs already bypass approvals and
     the sandbox). Nothing is written to `~/.codex`, `~/.trae` or `~/.claude`.
   Both points are where Pi's own `steer` delivers too; a long tool call still
-  finishes first. An Antigravity worker has neither: new inputs reach it when
-  it calls `task_check` itself, or on its next turn (lines from the requester's
-  side start a catch-up turn, see Workers; a `context` line waits for the next
-  turn, if there is one).
+  finishes first. An Antigravity or Qoder worker has neither: new inputs reach
+  it when it calls `task_check` itself, or on its next turn (lines from the
+  requester's side start a catch-up turn, see Workers; a `context` line waits
+  for the next turn, if there is one).
 - **Workers hand back what is not theirs.** `task_handback` (worker) returns
   routed lines that ask for something else; a task that fails or is stopped
   hands back the follow-ups no turn ever took. Both reach the router as one
@@ -297,6 +297,7 @@ mode, resuming the task's own session (`worker-executor.mjs`):
 | Codex | `codex exec --json ...`, then `codex exec resume <thread>` | `codex exec ... fork <its thread>` |
 | TraeX | `traex exec --json ...`, then `traex exec resume <thread>` | `traex exec ... fork <its thread>` |
 | Claude Code | `claude --print --output-format stream-json --session-id/--resume <task>` | `--resume <its session> --fork-session --session-id <task>` |
+| Qoder | `qoderclicn --print --output-format stream-json --session-id/--resume <task>` | none: the summary in its brief |
 | Antigravity | `agy --gemini_dir=<its config home> --output-format stream-json -p ...`, then `--conversation <id>` | none: the summary in its brief |
 
 A task that follows another starts from a copy of that task's session when the
@@ -331,6 +332,21 @@ as the router's is, with the worker's Core tools in `config/mcp_config.json`
 shared directory, and the router's are `personal_agent`'s) and its policy as
 always-on rules in `config/rules/`, split between sections to stay under agy's
 24 KB rule limit.
+
+A Qoder worker repeats the SDK launch's isolation on the CLI:
+`--setting-sources ""` loads no user or project settings, so neither the
+owner's OpenViking plugin nor an MCP server of theirs joins the turn;
+`--strict-mcp-config` with `--mcp-config` leaves only the turn's
+`personal_agent`; the worker policy arrives through
+`--append-system-prompt-file`, permissions are bypassed and
+`AskUserQuestion` is disallowed. The CLI keeps the session in its config home
+(`<QODERCN_CONFIG_DIR or ~/.qoder-cn>/projects/<working directory>/<id>.jsonl`;
+`QODER_CONFIG_DIR` / `~/.qoder` for Global) and resumes it with `--resume`.
+`--resume` searches only the session of the current working directory's
+project, so a task that follows one on Qoder cannot continue the parent's
+session and starts from the summary in its brief, as an Antigravity one does.
+New task inputs reach a Qoder worker when it calls `task_check`, or on its
+next turn: the CLI gets no task-input hook.
 
 No process runs between turns, so an idle task holds nothing; Durable,
 OpenCode and Ark have no worker mode, and `task_create` tells the router to
@@ -485,8 +501,9 @@ The task record follows.
 
 The last messages (`worker-transcript.mjs`) are read from the end of the
 session file each runtime keeps (Pi in `<dataDir>/workers/<task>/`, Codex and
-TraeX rollouts in their homes, Claude Code under `~/.claude/projects/`): the
-inputs the worker got, its own words, and one line per tool call; at most
+TraeX rollouts in their homes, Claude Code under `~/.claude/projects/`, Qoder
+under its config home's `projects/`): the inputs the worker got, its own
+words, and one line per tool call; at most
 eight entries and 6,000 characters. Tool output and reasoning are left out:
 they are long, and the directory holds the real state. The whole file stays
 where it is, for the new worker to read when it needs more; earlier sessions
@@ -547,7 +564,7 @@ being deleted, and the trash is emptied after. A round that reopens a task
 makes it live again in that step's sense: what was already moved away is gone
 (the round is told so), nothing more is. A directory a task used while
 it was being measured waits for the next sweep. `/tasks` shows how much the
-task directories took at the last sweep. Claude Code, Codex, TraeX and
+task directories took at the last sweep. Claude Code, Codex, TraeX, Qoder and
 Antigravity keep their own session files in their homes; those are not swept.
 
 ### What the router sees
