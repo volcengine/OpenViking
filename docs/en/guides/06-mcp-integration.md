@@ -12,6 +12,10 @@ Use a running OpenViking service and credentials for that service. For a new sel
 
 The MCP endpoint is at `http://<server>:1933/mcp`, sharing the same process and port as the REST API.
 
+## Restricting visible tools
+
+`server.mcp.visible_tools` in `ov.conf` sets the deployment-default allowlist for `/mcp`; each user can replace it from Studio (**MCP tools**) or via `/api/v1/user-settings/mcp`. Omit both to expose every registered tool. The filter applies at request time: hidden tools are absent from `tools/list`, and calls to them return an `Unknown tool` tool error. See [MCP tool visibility](../configuration/01-server.md).
+
 ## Client Connections
 
 The following table links the available connection configurations. Verify tool discovery and a permitted data read with your client version:

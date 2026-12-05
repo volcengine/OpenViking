@@ -25,6 +25,7 @@ import {
   SearchIcon,
   SparklesIcon,
   WorkflowIcon,
+  WrenchIcon,
 } from 'lucide-react'
 import * as React from 'react'
 import type { useTranslation } from 'react-i18next'
@@ -80,6 +81,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
     section: 'workspace',
     titleKey: 'navigation.skills.title',
     to: '/skills',
+  },
+  {
+    icon: WrenchIcon,
+    id: 'mcpTools',
+    section: 'workspace',
+    titleKey: 'navigation.mcpTools.title',
+    to: '/mcp-tools',
   },
 
   {

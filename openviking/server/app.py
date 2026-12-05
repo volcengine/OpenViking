@@ -629,9 +629,9 @@ def create_app(
     else:
         logger.info("Web Studio bundle not found at %s; skipping /studio mount", _studio_dir)
 
-    # MCP endpoint — serves 16 tools (find, search, read, write, edit,
-    # list, tree, remember, add_resource, add_skill, list_watches, cancel_watch,
-    # grep, glob, forget, health) via streamable HTTP for MCP clients.
+    # MCP endpoint — serves the registered OpenViking tool surface via
+    # streamable HTTP. `server.mcp.visible_tools` is the deployment default;
+    # per-user overrides live in user settings.
     from openviking.server.mcp_endpoint import create_mcp_app
 
     app.routes.append(

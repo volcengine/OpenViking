@@ -118,6 +118,9 @@ const workspace = {
       skills: {
         title: '技能',
       },
+      mcpTools: {
+        title: 'MCP 工具',
+      },
       agentExperience: {
         title: 'Agent 经验',
       },

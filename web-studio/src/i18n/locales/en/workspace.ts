@@ -121,6 +121,9 @@ const workspace = {
       skills: {
         title: 'Skills',
       },
+      mcpTools: {
+        title: 'MCP tools',
+      },
       agentExperience: {
         title: 'Agent Experience',
       },
