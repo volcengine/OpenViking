@@ -293,7 +293,9 @@ test('real Pi keeps Core OV, built-in, configured/package/project and other MCP 
   await f.turnEnded;
   assert.deepEqual(f.failures, []);
   const names = f.requests[0].tools.map(({ function: tool }) => tool.name);
-  for (const name of ['read', 'bash', 'edit', 'write', 'configured_tool', 'packaged_tool', 'project_tool',
+  // Pi's shell tool is the platform's: PowerShell on Windows, bash elsewhere.
+  const shellTool = process.platform === 'win32' ? 'powershell' : 'bash';
+  for (const name of ['read', shellTool, 'edit', 'write', 'configured_tool', 'packaged_tool', 'project_tool',
     'project_configured_tool', 'project_packaged_tool', 'mcp__global_tools__ping', 'mcp__project_tools__ping']) {
     assert.ok(names.includes(name), `${name} is declared to the real model request`);
   }

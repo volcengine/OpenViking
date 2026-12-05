@@ -8,6 +8,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { createOpencodeDriver } from '../src/runtime/drivers/opencode.mjs';
 import { SessionRuntime } from '../src/runtime/engine.mjs';
+import { supportsFileModes } from '../src/platform/index.mjs';
 import { FakeChild, scriptDriver } from './helpers/scripted-driver.mjs';
 
 // Each engine mechanism once, through the contract on one side and a scripted
@@ -147,7 +148,8 @@ describe('SessionRuntime: launch and start', () => {
     const [{ dir, authorityToken, systemPrompt }] = (await env.script.next('launch')).args;
     assert.equal(authorityToken, 'token-1');
     assert.match(systemPrompt, /Operating policy/);
-    assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+    // Windows has no POSIX mode bits (privacy there is the directory's ACL).
+    if (supportsFileModes) assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
     const [{ command, args, options }] = env.spawns;
     assert.deepEqual([command, args, options.cwd, options.env, options.shell], [
       'scripted-cli', ['serve'], config.workspace, { SCRIPTED: '1' }, false,
@@ -1297,7 +1299,8 @@ describe('SessionRuntime: frame trace', () => {
     trace('out', JSON.stringify({ method: 'session/new', params: { mcpServers: [{ args: ['--authority', 'token-1'] }] } }));
     await open(env);
     await started;
-    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    // Windows has no POSIX mode bits to check.
+    if (supportsFileModes) assert.equal(fs.statSync(file).mode & 0o777, 0o600);
     const [{ frame }] = fs.readFileSync(file, 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line));
     assert.deepEqual(JSON.parse(frame).params.mcpServers[0].args, ['--authority', '<authority token>']);
     await env.runtime.stop();
