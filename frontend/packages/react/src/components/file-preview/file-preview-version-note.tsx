@@ -1,6 +1,8 @@
+import { Button } from '@arco-design/web-react';
 import { useId, useState, type RefObject } from 'react';
-import { Button } from '../../shared/primitives/button/button.js';
-import { Modal } from '../../shared/primitives/modal/modal.js';
+
+import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
+
 import type { Locale } from '../../shared/locale.js';
 import type { FilePreviewLabels } from './types.js';
 
@@ -20,7 +22,7 @@ export function FilePreviewVersionNote({
   const id = useId();
   const [note, setNote] = useState('');
   return (
-    <Modal
+    <ScopedModal
       open
       title={text.versionNoteTitle}
       locale={locale}
@@ -51,6 +53,6 @@ export function FilePreviewVersionNote({
           </Button>
         </div>
       </form>
-    </Modal>
+    </ScopedModal>
   );
 }

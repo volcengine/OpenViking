@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
+# SPDX-License-Identifier: Apache-2.0
 
 """Declarative context orchestration for the OpenViking Python SDK."""
 
@@ -26,7 +26,9 @@ _SPEC_TAG_KEY = "ov-cac-spec"
 _RESERVED_TAG_KEYS = frozenset({_OWNER_TAG_KEY, _KIND_TAG_KEY, _SPEC_TAG_KEY})
 _OWNER_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 _USER_ID_RE = re.compile(r"^[a-zA-Z0-9_.@-]+$")
-_TOOL_URI_RE = re.compile(r"^viking://agent/tools/(?P<server>[^/]+)/(?P<tool>[^/]+)\.json$")
+_TOOL_URI_RE = re.compile(
+    r"^viking://(?:agent|user/[^/]+)/tools/(?P<server>[^/]+)/(?P<tool>[^/]+)\.json$"
+)
 
 
 class ContextResourceKind(str, Enum):
@@ -84,6 +86,19 @@ class ContextPlan:
     changes: Tuple[ContextChange, ...]
 
     @property
+    def total(self) -> int:
+        """Total number of nodes evaluated, including unchanged nodes."""
+        return len(self.changes)
+
+    @property
+    def counts(self) -> Dict[str, int]:
+        """Node counts by action, including actions with no nodes."""
+        counts = {action.value: 0 for action in ContextChangeAction}
+        for change in self.changes:
+            counts[change.action.value] += 1
+        return counts
+
+    @property
     def has_changes(self) -> bool:
         return any(
             change.action
@@ -100,15 +115,13 @@ class ContextPlan:
         return any(change.action == ContextChangeAction.CONFLICT for change in self.changes)
 
     def to_dict(self) -> Dict[str, Any]:
-        counts = {action.value: 0 for action in ContextChangeAction}
-        for change in self.changes:
-            counts[change.action.value] += 1
         return {
             "project": self.project,
             "root_uri": self.root_uri,
             "has_changes": self.has_changes,
             "has_conflicts": self.has_conflicts,
-            "counts": counts,
+            "total": self.total,
+            "counts": self.counts,
             "changes": [change.to_dict() for change in self.changes],
         }
 
@@ -200,7 +213,10 @@ class _ContextArrangerBase:
         if not uri.endswith(".md"):
             raise ValueError("Live context path must end with .md")
         if not _TOOL_URI_RE.fullmatch(normalized_tool_uri):
-            raise ValueError("tool_uri must match viking://agent/tools/<server>/<tool>.json")
+            raise ValueError(
+                "tool_uri must match viking://agent/tools/<server>/<tool>.json "
+                "or viking://user/<user_id>/tools/<server>/<tool>.json"
+            )
         if not title.strip():
             raise ValueError("Live context title must not be empty")
         if timeout_seconds <= 0:
@@ -240,9 +256,9 @@ class _ContextArrangerBase:
 
     async def _managed_entries(self) -> Dict[str, Dict[str, Any]]:
         try:
-            entries = await self._client.ls(
+            entries = await self._client.tree(
                 self.root_uri,
-                recursive=True,
+                level_limit=20,
                 include_tags=True,
                 tags=[self.owner_tag],
                 node_limit=self.max_managed_resources,
@@ -288,6 +304,7 @@ class _ContextArrangerBase:
             result = await self._client.list_mcp_mounts(
                 match.group("server"),
                 tool=match.group("tool"),
+                target_uri=resource.tool_uri.rsplit("/", 2)[0],
             )
         except NotFoundError:
             return False
@@ -316,7 +333,7 @@ class _ContextArrangerBase:
                             ContextChangeAction.CONFLICT,
                             resource.kind,
                             uri,
-                            "target exists but is not managed by this project",
+                            "not managed by this project",
                         )
                     )
                 else:
@@ -325,7 +342,7 @@ class _ContextArrangerBase:
                             ContextChangeAction.CREATE,
                             resource.kind,
                             uri,
-                            "target does not exist",
+                            "not found",
                         )
                     )
                 continue
@@ -338,7 +355,7 @@ class _ContextArrangerBase:
                         ContextChangeAction.CONFLICT,
                         resource.kind,
                         uri,
-                        f"managed target kind is {current_kind}",
+                        f"type mismatch: {current_kind}",
                     )
                 )
             elif tags.get(_SPEC_TAG_KEY) == fingerprint and await self._matches_applied(
@@ -349,7 +366,7 @@ class _ContextArrangerBase:
                         ContextChangeAction.UNCHANGED,
                         resource.kind,
                         uri,
-                        "declaration matches the applied specification",
+                        "no changes",
                     )
                 )
             else:
@@ -358,7 +375,7 @@ class _ContextArrangerBase:
                         ContextChangeAction.UPDATE,
                         resource.kind,
                         uri,
-                        "actual state differs from the declaration",
+                        "changes detected",
                     )
                 )
 
@@ -373,7 +390,7 @@ class _ContextArrangerBase:
                         ContextChangeAction.CONFLICT,
                         ContextResourceKind.LIVE_CONTEXT,
                         uri,
-                        f"managed target has unsupported kind {raw_kind!r}",
+                        f"unsupported type: {raw_kind!r}",
                     )
                 )
                 continue
@@ -382,7 +399,7 @@ class _ContextArrangerBase:
                     ContextChangeAction.DELETE,
                     ContextResourceKind.LIVE_CONTEXT,
                     uri,
-                    "managed target is absent from the declaration",
+                    "removed from configuration",
                 )
             )
 
@@ -571,12 +588,17 @@ class ContextArranger(_ContextArrangerBase):
         if args.output == "json":
             output = json.dumps(result.to_dict(), ensure_ascii=False, indent=2)
         else:
-            output = _format_result_table(result)
+            output = _format_result_table(result, show_unchanged=args.show_unchanged)
         print(output)
         return 0
 
 
 def _add_output_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--show-unchanged",
+        action="store_true",
+        help="Include unchanged nodes in table output (JSON always includes all nodes).",
+    )
     parser.add_argument(
         "--output",
         choices=("table", "json"),
@@ -585,7 +607,11 @@ def _add_output_argument(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _format_result_table(result: Union[ContextPlan, ContextApplyResult]) -> str:
+def _format_result_table(
+    result: Union[ContextPlan, ContextApplyResult],
+    *,
+    show_unchanged: bool = False,
+) -> str:
     if isinstance(result, ContextApplyResult):
         plan = result.plan
         title = (
@@ -597,14 +623,13 @@ def _format_result_table(result: Union[ContextPlan, ContextApplyResult]) -> str:
         plan = result
         title = "OpenViking Context Plan"
 
-    counts = {action.value: 0 for action in ContextChangeAction}
-    for change in plan.changes:
-        counts[change.action.value] += 1
+    counts = plan.counts
 
     lines = [
         title,
         f"Arrangement: {plan.project}",
         f"Root:        {plan.root_uri}",
+        f"Total:       {plan.total} nodes",
     ]
     if isinstance(result, ContextApplyResult):
         lines.extend(
@@ -637,15 +662,26 @@ def _format_result_table(result: Union[ContextPlan, ContextApplyResult]) -> str:
             f"{counts['conflict']} conflict"
         )
     lines.append("")
-    if not plan.changes:
+    visible_changes = tuple(
+        change
+        for change in plan.changes
+        if show_unchanged or change.action != ContextChangeAction.UNCHANGED
+    )
+    if not plan.total:
         lines.append("No resources declared.")
+    elif not visible_changes:
+        lines.append("No changes.")
     else:
         lines.extend(
             _format_change_rows(
-                plan.changes,
+                visible_changes,
                 applied=isinstance(result, ContextApplyResult) and not result.dry_run,
                 prune=result.prune if isinstance(result, ContextApplyResult) else False,
             )
+        )
+    if counts["unchanged"] and not show_unchanged:
+        lines.append(
+            f"\n{counts['unchanged']} unchanged nodes hidden; use --show-unchanged to include them."
         )
     return "\n".join(lines)
 
@@ -704,15 +740,15 @@ def _applied_change_display(
     prune: bool,
 ) -> Tuple[str, str]:
     if action == ContextChangeAction.CREATE:
-        return "CREATED", "created successfully"
+        return "CREATED", "created"
     if action == ContextChangeAction.UPDATE:
-        return "UPDATED", "updated successfully"
+        return "UPDATED", "updated"
     if action == ContextChangeAction.DELETE:
         if prune:
-            return "DELETED", "deleted successfully"
+            return "DELETED", "deleted"
         return "PENDING DELETE", "run apply --prune to delete"
     if action == ContextChangeAction.UNCHANGED:
-        return "UNCHANGED", "already matches declaration"
+        return "UNCHANGED", "no changes"
     return "CONFLICT", "not applied"
 
 

@@ -32,9 +32,10 @@ for (const extension of ['yaml', 'yml']) {
         try {
           assert.equal(f.tab.source.content, expected);
           assert.equal(await f.tab.editing.loadContent(), expected);
-          await f.tab.editing.save(expected);
+          const edited = `# Reviewed\n${expected}`;
+          await f.tab.editing.save(edited);
           const write = f.fetch.calls.find((call) => call.body).body;
-          assert.equal(write.content, expected);
+          assert.equal(write.content, edited);
           assert.equal('edit_source' in write, false);
           assert.equal('use_snapshot' in write, false);
           assert.equal('resolve_conflicts' in write, false);

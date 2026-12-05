@@ -20,7 +20,7 @@ export const VikingBotComposer = forwardRef<
     <ErrorBoundary
       monitoringRegion="composer"
       fallback={slots?.errorFallback}
-      message={useRenderErrors(props.locale).composer}
+      message={useRenderErrors().composer}
       locale={props.locale}
     >
       <LazyContent

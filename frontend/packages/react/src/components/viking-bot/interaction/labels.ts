@@ -1,9 +1,6 @@
+import { getBuiltInLabels } from './built-in-labels.js';
 import type { VikingBotInteractionLabels } from './types.js';
-import { resolveLocale, type Locale } from '../../../shared/locale.js';
-import enUS from './locales/en-US.js';
-import zhCN from './locales/zh-CN.js';
-
-const LOCALES = { 'en-US': enUS, 'zh-CN': zhCN };
+import { mergeLabels } from '../../../shared/locale.js';
 
 /** 内部完整文案类型，从公开类型派生，保证宿主可覆盖每一处文案。 */
 export type InteractionLabels = Required<
@@ -12,11 +9,10 @@ export type InteractionLabels = Required<
   progress: (index: number, total: number) => string;
 };
 
-export const DEFAULT_INTERACTION_LABELS: InteractionLabels = enUS;
+export const DEFAULT_INTERACTION_LABELS: InteractionLabels = getBuiltInLabels();
 
 export function resolveInteractionLabels(
-  locale: Locale,
   labels?: VikingBotInteractionLabels,
 ): InteractionLabels {
-  return resolveLocale<InteractionLabels>(LOCALES, locale, labels);
+  return mergeLabels<InteractionLabels>(getBuiltInLabels(), labels);
 }

@@ -110,3 +110,24 @@ export interface FilterAvailability {
   time: boolean;
   caseInsensitive: boolean;
 }
+
+export interface RawHit {
+  uri?: string;
+  abstract?: string;
+  context_type?: string;
+  level?: number;
+  score?: number;
+}
+
+/** 语义检索的分组响应。The grouped response of a semantic search. */
+export interface RawFindResult {
+  memories?: RawHit[];
+  resources?: RawHit[];
+  skills?: RawHit[];
+}
+
+export interface RawGrepMatch {
+  uri?: string;
+  line?: number;
+  content?: string;
+}

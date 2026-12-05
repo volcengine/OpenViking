@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act, createElement as h } from 'react';
+import { getI18n, initI18n } from './helpers/internal-i18n.mjs';
 import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 
 const hooks = process.env.OV_UI_TEST_HOOKS;
@@ -33,6 +34,7 @@ for (const [locale, prefix] of [
   ['en-US', 'invalid operation: Invalid regex:'],
 ]) {
   test(`${prefix} explains syntax and retains server details in ${locale}`, async () => {
+    await initI18n(locale === 'zh-CN' ? 'zh' : 'en');
     const rawMessage = `${prefix} nothing to repeat at position 0 Request ID: demo-id`;
     const fetch = recordingFetch(({ path, body }) => {
       if (path !== '/api/v1/search/grep') return ok([]);
@@ -70,10 +72,10 @@ for (const [locale, prefix] of [
       );
     const view = await mount(render(locale));
     try {
+      const input = document.querySelector('input[role="combobox"]');
+      await type(input, '*test*');
       await act(() =>
-        document
-          .querySelector('.ov-file-browser-search__summary button')
-          .click(),
+        document.querySelector('.ov-file-browser-search__switch').click(),
       );
       await act(() =>
         [...document.querySelectorAll('[role="option"]')]
@@ -84,8 +86,6 @@ for (const [locale, prefix] of [
           )
           .click(),
       );
-      const input = document.querySelector('input[role="combobox"]');
-      await type(input, '*test*');
       await act(
         async () => new Promise((resolve) => setTimeout(resolve, 1100)),
       );
@@ -116,6 +116,9 @@ for (const [locale, prefix] of [
         ({ path }) => path === '/api/v1/search/grep',
       ).length;
       const nextLocale = locale === 'zh-CN' ? 'en-US' : 'zh-CN';
+      await act(() =>
+        getI18n().changeLanguage(nextLocale === 'zh-CN' ? 'zh' : 'en'),
+      );
       await view.render(render(nextLocale));
       alert = document.querySelector('[role="alert"]');
       assert.match(

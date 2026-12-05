@@ -9,6 +9,9 @@ import { mount, setTextarea } from './helpers/module-dom.mjs';
 const { ErrorBoundary } = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'error-boundary.js'))
 );
+const { getI18n, initI18n } = await import(
+  pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'ui-i18n.js'))
+);
 function Crash() {
   throw new Error('intentional render failure');
 }
@@ -52,34 +55,34 @@ test('boundaries preserve sibling DOM/state, report the component stack and reco
   }
 });
 
-test('identity changes reset only failed content; locale changes update fallback without retrying', async () => {
+test('identity changes reset only failed content; language changes update fallback without retrying', async () => {
+  await initI18n('zh');
   const errors = [];
-  const tree = (identity, locale, content = h(Crash)) =>
+  const tree = (identity, content = h(Crash)) =>
     h(
       ErrorBoundary,
       {
         resetKeys: [identity],
-        locale,
         onError: (error) => errors.push(error),
       },
       content,
     );
-  const host = await mount(tree('one', 'zh-CN'));
+  const host = await mount(tree('one'));
   try {
     assert.match(host.container.textContent, /此区域暂时无法显示/);
-    await host.render(tree('one', 'en-US'));
+    await act(() => getI18n().changeLanguage('en'));
     assert.match(
       host.container.textContent,
       /This section could not be displayed/,
     );
     assert.equal(errors.length, 1);
-    await host.render(tree('two', 'en-US'));
+    await host.render(tree('two'));
     assert.equal(
       errors.length,
       2,
       'a still-broken new identity is attempted once',
     );
-    await host.render(tree('three', 'en-US', h('p', null, 'Healthy file')));
+    await host.render(tree('three', h('p', null, 'Healthy file')));
     assert.match(host.container.textContent, /Healthy file/);
   } finally {
     await host.unmount();
@@ -87,6 +90,7 @@ test('identity changes reset only failed content; locale changes update fallback
 });
 
 test('lazy rejection is caught outside Suspense and a failed fallback reaches the outer boundary', async () => {
+  await initI18n('en');
   const Lazy = lazy(() => Promise.reject(new Error('chunk unavailable')));
   const caught = [];
   const host = await mount(
