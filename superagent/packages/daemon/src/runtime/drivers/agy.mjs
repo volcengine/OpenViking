@@ -83,6 +83,17 @@ export const agyDialect = Object.freeze({
   // output is the sum over its prompts.
   usage: 'reported',
 
+  // A Gemini API key in the environment is a sign-in of its own: agy offers
+  // the `gemini-api-key` method for it, but over ACP it does not pick it by
+  // itself (session/new answers "Authentication required" with no OAuth login
+  // and no modelProvider in settings). GOOGLE_GEMINI_BASE_URL then points
+  // its model requests elsewhere (measured on 1.5.21).
+  authMethod(initialized) {
+    if (!process.env.GEMINI_API_KEY && !process.env.GOOGLE_API_KEY) return null;
+    const offered = (initialized?.authMethods ?? []).map((method) => method?.id);
+    return offered.includes('gemini-api-key') ? 'gemini-api-key' : null;
+  },
+
   normalizeError(error) {
     if (!/authentication required/i.test(error.message)) return error;
     return Object.assign(new Error('agy is not logged in: run agy and sign in, or agy acp --login'), { kind: 'auth' });
