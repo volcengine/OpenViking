@@ -6,11 +6,12 @@ import json
 from unittest.mock import AsyncMock
 
 import pytest
-from bot.tests.test_compile_markdown import MERGE, contract, pipeline  # noqa: F401
 from vikingbot.compile.ops import finalize, reduce
 from vikingbot.compile.plan import parse_plan
 from vikingbot.compile.results import Document, Group
 from vikingbot.providers.base import LLMResponse, ToolCallRequest
+
+from bot.tests.test_compile_markdown import MERGE, contract, pipeline  # noqa: F401
 
 
 @pytest.mark.parametrize("index", range(5))
@@ -49,7 +50,14 @@ async def test_reduce_reuses_assigned_unchanged_draft(pipeline, index):
     assert (
         original.operations
         == reused.operations
-        == [{"uri": pipeline.target + "/" + path, "content": draft, "mode": "create", "if_absent": True}]
+        == [
+            {
+                "uri": pipeline.target + "/" + path,
+                "content": draft,
+                "mode": "create",
+                "if_absent": True,
+            }
+        ]
     )
     assert before[0].source_refs == after[0].source_refs == refs
     assert len(calls) == 6
