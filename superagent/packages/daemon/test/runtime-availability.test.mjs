@@ -60,4 +60,14 @@ describe('runtime availability', () => {
     assert.equal(availability.pi.available, false);
     assert.equal(availability.durable.available, false);
   });
+
+  it('requires both the Qoder Agent SDK and its CLI', () => {
+    const withCli = machine({ commands: ['qoderclicn'] });
+    assert.equal(runtimeAvailability({}, { ...withCli, qoderSdkResolvable: () => true }).qoder.available, true);
+    assert.equal(runtimeAvailability({}, { ...withCli, qoderSdkResolvable: () => false }).qoder.available, false);
+    assert.equal(runtimeAvailability({}, {
+      ...machine({ commands: [] }),
+      qoderSdkResolvable: () => true,
+    }).qoder.available, false);
+  });
 });

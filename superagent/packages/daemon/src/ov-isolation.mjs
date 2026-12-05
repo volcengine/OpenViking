@@ -97,6 +97,15 @@ export function claudeIsolationSettings({ env = process.env, workspace = null } 
   };
 }
 
+// Qoder Agent SDK: the session is launched with no instruction files, no local
+// plugin directories and no discovered skills, so the owner's OpenViking plugin
+// never joins the conversation. The init message is checked again in qoder.mjs:
+// a Qoder release that stops honoring these options reports it loudly instead
+// of quietly growing a second OpenViking surface.
+export function qoderIsolationOptions() {
+  return { settingSources: [], plugins: [], skills: [] };
+}
+
 // Pi's built-ins, unchanged through pi 1.7.0. Keep the indirect MCP tools too:
 // servers using codemode/deferred exposure need codemode/tool-search even though
 // the Core's own tools have direct exposure.

@@ -4,7 +4,7 @@
 
 Set up your machine (local or a cloud VM) with the software, projects, and tools you need. OpenViking SuperAgent connects your coding agent to [OpenViking](../README.md) and instant messaging: send a task in chat, let your agent work on your machine, and receive the results in the same conversation. OpenViking provides long-term memory, knowledge, and session continuity across restarts and runtime switches.
 
-Supports runtimes including **Claude Code**, **Codex**, **DeepSeek Harness**, and **Pi / Durable**, and connects to **Feishu / Lark**, **WeChat**, **Telegram**, **Slack**, **QQ** (official bot or personal account via OneBot), **DingTalk groups**, and **email**. The CLI command is `ovsa` (`ov-superagent` still works as an alias).
+Supports runtimes including **Claude Code**, **Codex**, **DeepSeek Harness**, **Qoder**, and **Pi / Durable**, and connects to **Feishu / Lark**, **WeChat**, **Telegram**, **Slack**, **QQ** (official bot or personal account via OneBot), **DingTalk groups**, and **email**. The CLI command is `ovsa` (`ov-superagent` still works as an alias).
 
 [Architecture](#architecture) · [See It in Action](#see-it-in-action) · [Quick Start](#quick-start) · [Everyday Use](#everyday-use) · [Documentation](#documentation) · [Configuration Example](config.example.json) · [Contributing](../CONTRIBUTING.md)
 
@@ -20,7 +20,7 @@ OpenViking SuperAgent sits between your messaging channels and your local coding
 
 - **Chat & Event Entry**: Connects Feishu / Lark, WeChat, Slack, Telegram, QQ, DingTalk, and email into one unified daemon.
 - **SuperAgent Daemon + OpenViking Brain**: Decides when to reply vs. stay silent, enforces freshness checks, dispatches subagents, and isolates multiple daemons on the same host. Backed by OpenViking (`SOUL.md` persona, long-term preferences/rules/resources, and continuous session context across restarts or runtime switches).
-- **Agent Harness**: Drives your chosen local runtime (Claude Code, Codex, TraeX, Pi, OpenCode, or DeepSeek Harness) directly inside your configured workspace.
+- **Agent Harness**: Drives your chosen local runtime (Claude Code, Codex, TraeX, Pi, OpenCode, Qoder, or DeepSeek Harness) directly inside your configured workspace.
 
 ---
 
@@ -49,7 +49,7 @@ Incoming emails and Feishu meeting notes are indexed in OpenViking. When somethi
 | Capability | What It Gives You |
 |---|---|
 | **Bring Your Own Machine** | Your agent runs directly against your local software, repos, and credentials, bridged to OpenViking and IM. |
-| **Use Your Preferred Runtime** | Connect an authenticated local coding agent (Claude Code, Codex, DeepSeek Harness) or use the bundled Pi / Durable runtime. See [runtime setup](docs/installation-reference.md#prerequisites). |
+| **Use Your Preferred Runtime** | Connect an authenticated local coding agent (Claude Code, Codex, DeepSeek Harness, Qoder) or use the bundled Pi / Durable runtime. See [runtime setup](docs/installation-reference.md#prerequisites). |
 | **Persistent Context Across Sessions** | OpenViking archives session history for fresh sessions and runtime switches, and provides long-term memory and resource search. See [session context](docs/ov-session-context.md). |
 | **Multi-Channel & Multi-Instance** | One instance can serve multiple chat channels; separate instances keep isolated workspaces, data directories, and OpenViking configurations. See [multiple instances](docs/installation-reference.md#multiple-agents). |
 
@@ -59,7 +59,7 @@ How OpenViking (the context store) and SuperAgent (the agent IM) split the work:
 
 ## Quick Start
 
-You need a configured model runtime and **an OpenViking service (required; local or remote)**. Choose the command for your system; both installers open the same interactive `ovsa setup` on first installation.
+You need a configured model runtime and **an OpenViking service (required; local or remote)**. Choose the command for your system; both installers open the same interactive `ov-superagent setup` on first installation.
 
 **macOS / Linux / WSL2 (x64 or arm64):**
 
@@ -79,10 +79,11 @@ curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/releases/<vers
 irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 ```
 
-The package bundles Node, PM2, chat CLIs, Pi, and Durable. On first installation, `ovsa setup` connects OpenViking, selects a runtime and workspace, and authorizes your chat channels. You do not need to install `lark-cli` globally.
+The package bundles Node, PM2, chat CLIs, Pi, and Durable. On first installation, `ov-superagent setup` connects OpenViking, selects a runtime and workspace, and authorizes your chat channels. You do not need to install `lark-cli` globally.
 
 - For **Codex** or **Claude Code**, install and sign in to that CLI first.
 - For **DeepSeek Harness**, install `dsh` **0.2.x** (`0.2.2-rc.1` or later) on Node 24.9+, then manage its model routes with `ovsa dsh model`.
+- For **Qoder**, install and sign in to `qoderclicn`; the Qoder Agent SDK is bundled (`QODER_SDK_PATH` can point at another copy).
 
 Once configured, send the bot a task in a direct chat:
 
@@ -109,9 +110,9 @@ Lark presents command replies as cards. Connectors without card support receive 
 ### In Your Terminal
 
 ```bash
-ovsa setup           # Add or edit an instance
-ovsa status          # Check running instances
-ovsa logs primary    # Tail logs for the primary instance
+ov-superagent setup           # Add or edit an instance
+ov-superagent status          # Check running instances
+ov-superagent logs primary    # Tail logs for the primary instance
 ```
 
 For upgrades and rollbacks, see the [platform-specific instructions](docs/installation-reference.md#upgrade-and-rollback).
@@ -141,6 +142,7 @@ The release-process guide is currently in Chinese.
 | Adding message sources | [Connector protocol](docs/connector-protocol.md) |
 | Durable models and recovery | [Durable runtime](docs/pi-durable-runtime.md) |
 | DSH model routes, credentials, and limits | [DSH runtime](docs/dsh-runtime.md) |
+| Qoder SDK setup, models, and isolation | [Qoder runtime](docs/qoder-runtime.md) |
 | Reliability and acceptance checks | [Reliability limits](docs/usage-reference.md#reliability-limits) · [Feishu acceptance](docs/usage-reference.md#feishu-acceptance-checks) |
 
 ---

@@ -23,6 +23,7 @@ import { RUNTIME_IDS } from './runtime-catalog.mjs';
 import { findExecutable } from './platform/index.mjs';
 import { managedPiBin } from './pi-runtime.mjs';
 import { durableHostPath } from './durable-runtime.mjs';
+import { qoderCliBin, qoderSdkResolvable } from './qoder-runtime.mjs';
 
 // The command the daemon spawns for one runtime, or '' where it spawns none.
 function spawnCommand(id, config) {
@@ -67,9 +68,19 @@ export function runtimeAvailability(config = {}, options = {}) {
     find: options.findExecutable ?? findExecutable,
     exists: options.exists ?? defaultExists,
   };
+  const qoderSdk = options.qoderSdkResolvable ?? qoderSdkResolvable;
   return Object.fromEntries(RUNTIME_IDS.map((id) => {
     if (id === 'volc') {
       return [id, { available: Boolean(String(config.volcApiKey ?? probe.env.ARK_API_KEY ?? '').trim()) }];
+    }
+    if (id === 'qoder') {
+      // Unlike the other local runtimes Qoder has two pieces: the Agent SDK
+      // (a library, not a command) and the CLI it drives.
+      const cli = qoderCliBin(config, probe.env, {
+        findExecutable: probe.find,
+        exists: probe.exists,
+      });
+      return [id, { available: Boolean(qoderSdk(config) && cli) }];
     }
     return [id, { available: resolves(spawnCommand(id, config), probe) }];
   }));
