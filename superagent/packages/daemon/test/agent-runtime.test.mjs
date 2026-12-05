@@ -8,6 +8,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { EventEmitter } from 'node:events';
 import { AgentRuntime } from '../src/agent-runtime.mjs';
+import { loadSoul } from '../src/conversation-policy.mjs';
 import { OpencodeAgent } from '../src/opencode.mjs';
 import { AgyAgent } from '../src/agy.mjs';
 import { resolveRuntimeModelTarget as parseRuntimeModelTarget } from '../src/runtime-catalog.mjs';
@@ -598,6 +599,32 @@ describe('global Codex/Claude hard switch', () => {
       fs.rmSync(directory, { recursive: true, force: true });
     }
   });
+
+  for (const [status, kept] of [[503, 'loaded soul'], [404, '']]) {
+    it(`${kept ? 'keeps' : 'clears'} the loaded soul when a runtime switch reads HTTP ${status}`, async () => {
+      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-soul-switch-'));
+      const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+      store.initializeCognition('codex', 'old-token');
+      const config = { soulText: 'loaded soul' };
+      let built = null;
+      const ov = { read: async () => { throw Object.assign(new Error(`HTTP ${status}`), { httpStatus: status }); } };
+      const runtime = new AgentRuntime(config, store, quietLogger, {
+        refreshPolicy: (candidate, options) => loadSoul(candidate, ov, { ...options, sleep: async () => {} }),
+        codexFactory: (options) => backend('codex', options),
+        piFactory: (options) => { built = config.soulText; return backend('pi', options); },
+      });
+      try {
+        await runtime.start();
+        await runtime.transition({ kind: 'select-runtime', runtime: 'pi' });
+        assert.equal(built, kept);
+        assert.equal(config.soulText, kept);
+      } finally {
+        await runtime.stop();
+        store.close();
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    });
+  }
 
   it('keeps the old runtime authoritative when persisting a live choice fails', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-persist-failure-'));

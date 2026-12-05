@@ -579,7 +579,7 @@ export class AgentRuntime {
       if (request.kind === 'new-session') {
         await this._interrupt();
         const config = { ...this.config };
-        await this.refreshPolicy?.(config, { keepLastOnError: true });
+        await this.refreshPolicy?.(config, { attempts: 1 });
         if (this.stopping) throw new Error('agent runtime stopped during session transition');
         const role = this.backendRoles.get(this.backend);
         const changed = role && (rolePrompt(config) !== role.text || config.soulUri !== role.uri);
