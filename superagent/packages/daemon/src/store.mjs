@@ -1507,6 +1507,11 @@ export class Store {
     return rowToInbound(this.db.prepare('SELECT * FROM connector_events WHERE seq = ?').get(seq));
   }
 
+  inboundByEvent(instance, eventId) {
+    if (!instance || !eventId) return null;
+    return rowToInbound(this.getInboundByEvent.get(instance, eventId));
+  }
+
   clearGlobalSession() {
     this.deleteGlobalSessionStatement.run();
   }

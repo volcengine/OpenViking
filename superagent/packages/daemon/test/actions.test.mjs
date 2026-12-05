@@ -21,6 +21,7 @@ import { MessageInbox } from '../src/inbox.mjs';
 import { TaskManager } from '../src/tasks.mjs';
 import { formatInboundLine } from '../src/runtime-input.mjs';
 import { personDirectory, personId } from '../src/ov-person.mjs';
+import { registerNameResolver } from '../src/roster.mjs';
 import { localSocketPath, supportsFileModes } from '../src/platform/index.mjs';
 import { Store } from '../src/store.mjs';
 import { LarkClient } from '../src/lark.mjs';
@@ -2063,6 +2064,43 @@ describe('workers scheduler', () => {
     await assert.rejects(call('task_route', { task_id: 't9', trigger_ids: ['message:om_taskMore123456'], role: 'owner' }),
       (error) => error.code === 'unknown_task');
     await assert.rejects(call('task_create', { trigger_ids: ['message:om_neverSeen12345'], title: 'x' }), (error) => error.code === 'unknown_decision');
+  });
+
+  it('names a task a timer started for whoever set the timer up, as name(timer)', async (t) => {
+    registerNameResolver((chatId, id) => ({ ou_zhang: '张三', ou_li: '李四' })[id] ?? null);
+    t.after(() => registerNameResolver(null));
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    store.ingest(chatEvent({ messageId: 'om_setTimer12345', senderId: 'ou_zhang', content: '每周四提醒我写周报' }));
+    store.ingest(chatEvent({ messageId: 'om_setTimer67890', senderId: 'ou_li', content: '每天提醒我' }));
+    const fire = (id, timer, createdFrom) => store.ingest(normalizeEvent({ protocol_version: '0.2', type: 'EVENT', connector: 'timer',
+      instance: 'timer', id, kind: 'reminder.due', occurred_at: Date.now(), subject: { type: 'timer', id: timer }, actor: null,
+      content: { title: '周报', text: '写周报', attachments: [] }, conversation: null, message: null, reply_route: null,
+      data: { timer: { id: timer, occurrence_id: `${timer}:1`, ...(createdFrom === undefined ? {} : { created_from: createdFrom }) } } }));
+    // The event names the input the timer was set up on: the one-shot timer
+    // itself is gone by the time the router hands it on.
+    fire('timer:tm_weekly:1', 'tm_weekly', { source: 'lark', event_id: 'message:om_setTimer12345' });
+    await call('task_create', { trigger_ids: ['timer:tm_weekly:1'], title: '写周报' });
+    assert.equal(tasks.get('t1').requester_name, '张三(timer)');
+    assert.match(turns[0].prompt, /^Requested by 张三\(timer\) /m);
+    // A timer set up during another timer's run is followed back to its person.
+    fire('timer:tm_nested:1', 'tm_nested', { source: 'timer', event_id: 'timer:tm_weekly:1' });
+    await call('task_create', { trigger_ids: ['timer:tm_nested:1'], title: '跟进周报' });
+    assert.equal(tasks.get('t2').requester_name, '张三(timer)');
+    // An event fired before events named it: the timer, while it still exists.
+    service.timers = { get: (id) => (id === 'tm_daily' ? { createdFromSource: 'lark', createdFromEventId: 'message:om_setTimer67890' } : null) };
+    fire('timer:tm_daily:1', 'tm_daily');
+    await call('task_create', { trigger_ids: ['timer:tm_daily:1'], title: '每日提醒' });
+    assert.equal(tasks.get('t3').requester_name, '李四(timer)');
+    // No one left to name: just the timer, never "unknown".
+    fire('timer:tm_gone:1', 'tm_gone', null);
+    await call('task_create', { trigger_ids: ['timer:tm_gone:1'], title: '旧提醒' });
+    assert.equal(tasks.get('t4').requester_name, 'timer');
+    // A later round a timer opens is named the same way.
+    tasks.report('t1', { state: 'done', draft: '写好了', summary: 'ok' });
+    fire('timer:tm_weekly:2', 'tm_weekly', { source: 'lark', event_id: 'message:om_setTimer12345' });
+    await call('task_route', { task_id: 't1', trigger_ids: ['timer:tm_weekly:2'], role: 'owner' });
+    assert.equal(tasks.roundOf(tasks.get('t1')).requester_name, '张三(timer)');
   });
 
   it('reopens an ended task for a new round of work on its result, answered where that round was asked; separate work follows it', async (t) => {

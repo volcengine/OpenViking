@@ -39,6 +39,9 @@ const LOOP_BREAK_AFTER = 3;
 // on, and all of it within the 2,000 characters the action API returns.
 const QUOTE_INPUTS = 5;
 const QUOTE_CHARS = 200;
+// How many timers set up during other timers' runs a task's requester is
+// followed back through to the person who started them.
+const TIMER_CREATOR_HOPS = 5;
 
 const HANDLERS = {
   send_message: 'sendMessage',
@@ -238,6 +241,27 @@ export class ActionService {
     return this.tasks;
   }
 
+  // Who a task's request is from, as its card and its worker's brief name
+  // them. A timer firing has no sender: it is named for whoever set the timer
+  // up, as `name(timer)`, following a timer set up during another timer's run
+  // back to its person, or just `timer` when that is no longer known.
+  requesterLabel(row) {
+    let event = this.store.inboundBySeq(row.seq);
+    if (event?.source !== 'timer') return senderLabel(event);
+    for (let hop = 0; event?.source === 'timer' && hop < TIMER_CREATOR_HOPS; hop += 1) event = this.timerOrigin(event);
+    return event && event.source !== 'timer' && (event.senderId || event.senderName) ? `${senderLabel(event)}(timer)` : 'timer';
+  }
+
+  // The input a timer was set up on: named in its event, or, for an event
+  // fired before events named it, on the timer while it still exists.
+  timerOrigin(event) {
+    const timer = event.data?.timer ?? {};
+    const stored = timer.created_from ? null : this.timers?.get(timer.id ?? event.subject?.id);
+    const source = timer.created_from?.source ?? stored?.createdFromSource;
+    const eventId = timer.created_from?.event_id ?? stored?.createdFromEventId;
+    return this.store.inboundByEvent(source, eventId);
+  }
+
   async taskCreate(input) {
     const tasks = this.requireTasks();
     const runtime = this.taskRuntime();
@@ -254,7 +278,7 @@ export class ActionService {
       }
     }
     if (input.follows && !tasks.get(input.follows)) throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION}`);
-    const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
+    const requester = this.requesterLabel(rows[0]);
     const task = tasks.create({ rows, title: input.title, note: input.note ?? '', leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null });
     this.routedDecisions(rows);
     return {
@@ -277,7 +301,7 @@ export class ActionService {
     let task;
     const before = target?.round ?? 1;
     try {
-      task = tasks.route(input.task_id, rows, input.role, { requester: senderLabel(this.store.inboundBySeq(rows[0].seq)) });
+      task = tasks.route(input.task_id, rows, input.role, { requester: this.requesterLabel(rows[0]) });
     } catch (error) {
       throw blocked(error.code ?? 'unknown_task', `${error.message}. ${NO_ACTION}`);
     }
