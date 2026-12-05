@@ -129,16 +129,55 @@ class _AsyncVectorAdapter:
         )
 
     async def update_collection_schema(
-        self, fields: List[Dict[str, Any]], scalar_index: List[str], index_name: str
+        self,
+        fields: List[Dict[str, Any]],
+        scalar_index: List[str],
+        index_name: str,
+        distance_metric: str = "cosine",
+        sparse_weight: float = 0.0,
     ) -> None:
         def _update() -> None:
             collection = self._adapter.get_collection()
             collection.update(fields=fields)
             if self._adapter.mode in {"local", "cuvs"}:
                 index_meta = collection.get_index_meta_data(index_name)
+                if index_meta is None:
+                    # The derived index is missing on disk (e.g. an earlier
+                    # migration dropped it before recreation succeeded).
+                    # Rebuild the default index meta so create_index() can
+                    # repopulate the index from the store snapshot.
+                    index_meta = self._adapter._build_default_index_meta(
+                        index_name=index_name,
+                        distance=distance_metric,
+                        use_sparse=sparse_weight > 0.0,
+                        sparse_weight=sparse_weight,
+                        scalar_index_fields=scalar_index,
+                    )
                 index_meta["ScalarIndex"] = scalar_index
                 collection.drop_index(index_name)
                 collection.create_index(index_name, index_meta)
+                # Persist the scalar index union into the collection meta:
+                # init_context_collection re-checks collection-level
+                # ScalarIndex on every startup and would otherwise repeat
+                # this full index rebuild each time.
+                # The adapter hands back the Collection facade; the
+                # collection-level meta (collection_meta.json) lives on the
+                # wrapped backend collection and has no facade-level writer.
+                inner = getattr(collection, "_Collection__collection", collection)
+                meta = getattr(inner, "meta", None)
+                if meta is not None:
+                    current = (meta.get_meta_data() or {}).get("ScalarIndex") or []
+                    names = {
+                        f if isinstance(f, str) else f.get("FieldName")
+                        for f in current
+                    }
+                    merged = sorted(names | set(scalar_index))
+                    if merged != sorted(names):
+                        logger.warning(
+                            "[acl-migrate] persisting collection ScalarIndex union: %r",
+                            merged,
+                        )
+                        meta.update({"ScalarIndex": merged})
             else:
                 collection.update_index(index_name, scalar_index=scalar_index)
 
@@ -341,7 +380,13 @@ class _SingleAccountBackend:
     async def update_collection_schema(
         self, fields: List[Dict[str, Any]], scalar_index: List[str]
     ) -> None:
-        await self._async_adapter.update_collection_schema(fields, scalar_index, self._index_name)
+        await self._async_adapter.update_collection_schema(
+            fields,
+            scalar_index,
+            self._index_name,
+            distance_metric=self._distance_metric,
+            sparse_weight=self._sparse_weight,
+        )
         await self._refresh_meta_data_async()
 
     # =========================================================================
