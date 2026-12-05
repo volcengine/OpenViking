@@ -7,7 +7,8 @@ with ``wait=false``).  Callers receive a ``task_id`` and can poll these
 endpoints to check completion, results, or errors.
 """
 
-from typing import Optional
+import time
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Query
 
@@ -17,7 +18,7 @@ from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
 from openviking.service.task_domain import TaskRecord, TaskStatus
 from openviking.service.task_store import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
-from openviking.service.task_tracker import get_task_tracker
+from openviking.service.task_tracker import TaskTracker, get_task_tracker
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     OpenVikingError,
@@ -33,6 +34,39 @@ def _list_item(task: TaskRecord) -> dict:
     if task.task_type == "compile":
         item["meta"].pop("rollback_lock_retries", None)
     return item
+
+
+@router.get("/tasks/summary")
+async def summarize_tasks(
+    task_type: Optional[str] = Query(None, description="Filter by task type"),
+    _ctx: RequestContext = Depends(get_request_context),
+):
+    """Summarize completed and failed attempts in the trailing 24 hours.
+
+    Uses the completed-task retention window, independently of list limits,
+    resource folding and status filters. Internal tasks are excluded.
+    """
+    tasks = await _list_visible_tasks(_ctx, task_type=task_type)
+    until = time.time()
+    since = until - TaskTracker.TTL_COMPLETED
+    completed = failed = 0
+    for task in tasks:
+        if since <= task.updated_at <= until:
+            completed += task.status == TaskStatus.COMPLETED
+            failed += task.status == TaskStatus.FAILED
+    total = completed + failed
+    return Response(
+        status="ok",
+        result={
+            "window_seconds": TaskTracker.TTL_COMPLETED,
+            "since": since,
+            "until": until,
+            "completed": completed,
+            "failed": failed,
+            "total": total,
+            "success_rate": completed / total * 100 if total else None,
+        },
+    )
 
 
 @router.get("/tasks/{task_id}")
@@ -173,6 +207,19 @@ async def list_tasks(
                 "next_cursor": encode_cursor(items[-1], scope) if more else None,
             },
         )
+    tasks = await _list_visible_tasks(_ctx, task_type, status, resource_id, include_internal, limit)
+    return Response(status="ok", result=[_list_item(t) for t in tasks])
+
+
+async def _list_visible_tasks(
+    _ctx: RequestContext,
+    task_type: Optional[str] = None,
+    status: Optional[str] = None,
+    resource_id: Optional[str] = None,
+    include_internal: bool = False,
+    limit: Optional[int] = None,
+) -> List[TaskRecord]:
+    tracker = get_task_tracker()
     if _ctx.role == Role.ROOT:
         system_tasks = await tracker.list_tasks(
             task_type=task_type,
@@ -192,7 +239,9 @@ async def list_tasks(
         )
         tasks_by_id = {task.task_id: task for task in cached_tasks}
         tasks_by_id.update({task.task_id: task for task in system_tasks})
-        tasks = sorted(tasks_by_id.values(), key=lambda task: task.created_at, reverse=True)[:limit]
+        tasks = sorted(tasks_by_id.values(), key=lambda task: task.created_at, reverse=True)
+        if limit is not None:
+            tasks = tasks[:limit]
     else:
         tasks = await tracker.list_tasks(
             task_type=task_type,
@@ -203,4 +252,4 @@ async def list_tasks(
             user_id=_ctx.user.user_id,
             include_internal=include_internal,
         )
-    return Response(status="ok", result=[_list_item(t) for t in tasks])
+    return tasks
