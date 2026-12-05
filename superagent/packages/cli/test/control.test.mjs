@@ -7,8 +7,9 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { appsFor, pm2StopTimeout, restartCommand, restartDirect, restartManaged, startCommand, statusCommand, stopCommand } from '../src/control.mjs';
+import { appsFor, restartCommand, restartDirect, startCommand, statusCommand, stopCommand } from '../src/control.mjs';
 import { createUpdaterServer, restartApps } from '../../updater/src/server.mjs';
+import { pm2StopTimeout } from '../../updater/src/pm2.mjs';
 import { listJobs } from '../../updater/src/jobs.mjs';
 
 import { capabilities } from '../../daemon/src/capabilities.mjs';
@@ -27,8 +28,8 @@ async function fixtureUpdater(t, f, overrides = {}) {
   const updater = await createUpdaterServer({
     socketPath: f.options.socketPath,
     jobsDir: path.join(path.dirname(f.options.socketPath), 'updater-jobs'),
-    restart: (request, options) => restartApps(request, {
-      ...options, releaseLink: f.options.releaseLink, pm2Bin: 'pm2', pm2Env: {},
+    restart: (target) => restartApps(target, {
+      releaseLink: f.options.releaseLink, pm2Bin: 'pm2', pm2Env: {},
       execFileImpl: f.options.execFileImpl, fetchImpl: f.options.fetchImpl, readyOptions: f.options.readyOptions,
     }),
     upgrade: async () => { throw new Error('not used'); },
@@ -150,18 +151,18 @@ test('restart hands the apps to the updater and returns once the job is accepted
   assert.equal(job.id, jobId);
   assert.equal(job.kind, 'restart');
   assert.equal(job.status, 'succeeded');
-  assert.deepEqual(job.apps, [{ app: 'superagent-alpha', status: 'restarted', error: null }]);
+  assert.deepEqual(job.apps, ['superagent-alpha']);
   // The updater did the pm2 work: delete, start, save.
   assert.deepEqual(f.commands.filter((command) => !command.startsWith('jlist')).map((command) => command.split(' ')[0]),
     ['delete', 'start', 'save']);
   assert.equal(fs.existsSync(path.join(path.dirname(f.options.releaseLink), 'deploy.lock')), false);
 });
 
-test('restart --wait follows the job and reports each app', { skip: windows || !capabilities.updater }, async (t) => {
+test('restart --wait follows the job and reports how it ended', { skip: windows || !capabilities.updater }, async (t) => {
   const f = fixture(t, ['superagent-alpha']);
   await fixtureUpdater(t, f);
   assert.equal(await restartCommand('alpha', { ...f.options, wait: true, pollIntervalMs: 5 }), 0);
-  assert.match(f.output(), /superagent-alpha: (已重启并就绪|restarted and ready)/);
+  assert.match(f.output(), /superagent-alpha/);
 
   // A failing app fails the job, and --wait says which one and why.
   const base = f.options.execFileImpl;
@@ -170,24 +171,14 @@ test('restart --wait follows the job and reports each app', { skip: windows || !
     return base(bin, args, options);
   };
   assert.equal(await restartCommand('alpha', { ...f.options, wait: true, pollIntervalMs: 5 }), 1);
-  assert.match(f.stderr(), /superagent-alpha: .*pm2 start exploded/);
+  assert.match(f.stderr(), /superagent-alpha: .*pm2 start exploded.*ovsa start alpha/);
 });
 
 test('restart without a reachable updater is an error, never an in-process restart', { skip: windows || !capabilities.updater }, async (t) => {
   const f = fixture(t, ['superagent-alpha']);
   await assert.rejects(restartCommand('alpha', f.options), /updater is not reachable|连不上升级服务/);
-  await assert.rejects(restartCommand('alpha', { ...f.options, wait: true }), /updater is not reachable|连不上升级服务/);
   assert.deepEqual(f.commands, [], 'pm2 was never asked for anything');
   assert.equal(f.apps.get('superagent-alpha'), 'online');
-});
-
-test('the same requestId never restarts twice', { skip: windows || !capabilities.updater }, async (t) => {
-  const f = fixture(t, ['superagent-alpha']);
-  const updater = await fixtureUpdater(t, f);
-  await restartCommand('alpha', { ...f.options, requestId: 'same-request', wait: true, pollIntervalMs: 5 });
-  await restartCommand('alpha', { ...f.options, requestId: 'same-request', wait: true, pollIntervalMs: 5 });
-  assert.equal(listJobs(updater.jobsDir).length, 1);
-  assert.equal(f.commands.filter((command) => command.startsWith('start')).length, 1);
 });
 
 test('restart updater is done by the CLI itself, under the deploy lock', { skip: windows || !capabilities.updater }, async (t) => {
@@ -213,72 +204,6 @@ test('restart updater is done by the CLI itself, under the deploy lock', { skip:
   await assert.rejects(restartCommand('updater', f.options), /another ov-superagent deploy or upgrade is running/);
   assert.deepEqual(f.commands, []);
   fs.rmdirSync(lock);
-});
-
-test('setup and login restart through the updater when it is up, in process when it is not', { skip: windows || !capabilities.updater }, async (t) => {
-  const f = fixture(t, ['superagent-web']);
-  // No updater yet (first setup restarts the Web before starting it).
-  assert.equal(await restartManaged('web', f.options), 0);
-  assert.deepEqual(f.commands.filter((command) => !command.startsWith('jlist')).map((command) => command.split(' ')[0]),
-    ['delete', 'start', 'save']);
-  f.commands.length = 0;
-  const updater = await fixtureUpdater(t, f);
-  assert.equal(await restartManaged('web', { ...f.options, pollIntervalMs: 5 }), 0);
-  const [job] = listJobs(updater.jobsDir);
-  assert.equal(job.status, 'succeeded', 'the caller got the app back, not just a job id');
-  assert.deepEqual(job.apps.map(({ app }) => app), ['superagent-web']);
-});
-
-// An updater left running from a release before the job API: /ready answers
-// without `jobs`, everything else is 404. The fake pm2's start of
-// superagent-updater replaces it with one that accepts jobs.
-async function oldUpdater(t, f) {
-  const state = { old: true, posts: [] };
-  const server = http.createServer((request, response) => {
-    const send = (status, body) => { response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(body)); };
-    if (request.url === '/ready') return send(200, state.old ? { status: 'ready', activeTarget: null } : { status: 'ready', jobs: true });
-    request.resume();
-    request.on('end', () => {
-      state.posts.push([request.url, state.old]);
-      if (state.old) send(404, { error: 'not found' });
-      else send(202, { jobId: 'job-after-swap', kind: 'restart', status: 'queued' });
-    });
-  });
-  await new Promise((resolve) => server.listen(f.options.socketPath, resolve));
-  t.after(() => server.close());
-  const base = f.options.execFileImpl;
-  f.options.execFileImpl = async (bin, args, options) => {
-    if (args[0] === 'start' && args[3] === 'superagent-updater' && !state.stuck) state.old = false;
-    return base(bin, args, options);
-  };
-  return state;
-}
-
-test('an updater from before the job API is replaced from the installed release, then asked again', { skip: windows || !capabilities.updater }, async (t) => {
-  const f = fixture(t, ['superagent-alpha', 'superagent-updater']);
-  const state = await oldUpdater(t, f);
-  assert.equal(await restartCommand('alpha', f.options), 0);
-  assert.deepEqual(state.posts, [['/v1/restart', true], ['/v1/restart', false]]);
-  // Only the updater was restarted here; alpha is the new updater's job.
-  assert.deepEqual(f.commands.filter((command) => !command.startsWith('jlist')).map((command) => command.split(' ').slice(0, 2).join(' ')),
-    ['delete superagent-updater', `start ${path.join(fs.realpathSync(f.options.releaseLink), 'ecosystem.config.cjs')}`, 'save']);
-  assert.match(f.output(), /job-after-swap/);
-
-  // Still too old after that: one retry, then an error that names the step.
-  state.old = true;
-  state.stuck = true;
-  state.posts.length = 0;
-  await assert.rejects(restartCommand('alpha', f.options), /ovsa restart updater/);
-  assert.equal(state.posts.length, 2);
-});
-
-test('setup and login restart in process when the running updater has no job API', { skip: windows || !capabilities.updater }, async (t) => {
-  const f = fixture(t, ['superagent-web', 'superagent-updater']);
-  const state = await oldUpdater(t, f);
-  assert.equal(await restartManaged('web', f.options), 0);
-  assert.deepEqual(state.posts, [], 'the old updater was not asked');
-  assert.deepEqual(f.commands.filter((command) => !command.startsWith('jlist')).map((command) => command.split(' ').slice(0, 2).join(' ')),
-    ['delete superagent-web', `start ${path.join(fs.realpathSync(f.options.releaseLink), 'ecosystem.config.cjs')}`, 'save']);
 });
 
 test('an in-process restart replaces a running app; stop leaves a stopped app; both save the pm2 list', async (t) => {

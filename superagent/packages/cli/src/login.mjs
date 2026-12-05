@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { bundledLarkCli } from '../../daemon/src/lark-cli-bin.mjs';
-import { restartManaged, stopCommand } from './control.mjs';
+import { restartDirect, stopCommand } from './control.mjs';
 import { connectTelegram } from './telegram.mjs';
 import { connectQQ } from './qq.mjs';
 import { connectSlack } from './slack.mjs';
@@ -49,7 +49,7 @@ export async function loginCommand([connector, requested, ...extra], {
   prompter,
   env = process.env,
   connect = { weixin: connectWeixin, telegram: connectTelegram, slack: connectSlack, qq: connectQQ, onebot: connectOneBot, dingtalk: connectDingTalk, email: askEmail },
-  control = { restart: restartManaged, stop: stopCommand },
+  control = { restart: restartDirect, stop: stopCommand },
 } = {}) {
   if (!['lark', 'weixin', 'email', 'telegram', 'slack', 'qq', 'onebot', 'dingtalk'].includes(connector) || extra.length) {
     prompter.write(usage());

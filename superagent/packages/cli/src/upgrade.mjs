@@ -9,116 +9,69 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { updaterMode } from '../../updater/src/artifacts.mjs';
 import { acquireDeployLock } from '../../updater/src/deploy-lock.mjs';
-import { newRequestId } from '../../updater/src/jobs.mjs';
-import { isInside, pm2Processes, pm2StopTimeout } from '../../updater/src/pm2.mjs';
+import { pm2Processes, pm2StopTimeout, resolveRelease } from '../../updater/src/pm2.mjs';
 import {
-  UPDATER_JOBS_MARKER, removeStaleStaging, stageRelease, stagingPrefix, supportsUpdaterJobs, validateReleaseDir,
+  UPDATER_JOBS_MARKER, prepareRelease, supportsUpdaterJobs, validateReleaseDir,
 } from '../../updater/src/publisher.mjs';
 import {
   assertUpgradeTarget, defaultReleaseLink, defaultUpdaterEndpoint, readUpdaterToken, upgradeTargetNames,
 } from '../../updater/src/targets.mjs';
-import { pm2Defaults, submitUpdaterJob } from './control.mjs';
+import { pm2Defaults } from './control.mjs';
 import { t } from './i18n.mjs';
 import { reportJob, submitJob, updaterStatus, waitForJob } from './updater-client.mjs';
 
-// `ovsa upgrade [target] [--release <dir>] [--version <x.y.z>] [--wait]`.
+// `ovsa upgrade [target] [--version <x.y.z> | --release <dir>] [--wait]`
 //
-// The updater rolls the instances, but it never replaces itself. So on macOS
-// and Linux this command, a separate process the updater does not own, first
-// downloads the target release (or copies a local build) into a temporary
-// directory, then, under the deploy lock, moves it into releases/ and moves
-// the updater onto it. Only then does it post the upgrade, which the updater
-// runs as a job: the command returns with the job id unless --wait asks it to
-// follow the job. If the job is not accepted, the updater is moved back.
-//
-// Windows releases are installed by the packaged installer inside the job, so
-// there is no release to move the updater to beforehand: this command only
-// posts the job and the Windows updater keeps replacing itself afterwards.
+// The updater rolls the instances but never replaces itself, so on macOS and
+// Linux this command, a process the updater does not own, does that part:
+//   1. put the target release under releases/ (download it, or copy a local
+//      build), without the deploy lock, so a slow download blocks nothing;
+//   2. under the lock, move the updater onto that release;
+//   3. post the upgrade job and return its id (--wait follows it).
+// On Windows the packaged installer installs the release inside the job, so
+// the command only posts it and the updater replaces itself afterwards.
 
 const execFile = promisify(execFileCallback);
 const UPDATER_APP = 'superagent-updater';
 
-const usage = () => `usage: ovsa upgrade [${upgradeTargetNames().join('|')}] [--version <x.y.z> | --release <dir>] [--wait]\n`;
-
 export function parseUpgradeArgs(args) {
-  const options = { target: null, release: null, version: null, wait: false };
+  const options = { target: 'all', release: null, version: null, wait: false };
+  let named = false;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === '--wait') options.wait = true;
     else if (arg === '--release' || arg === '--version') {
-      const value = args[index + 1];
-      if (!value || value.startsWith('--')) return null;
+      const value = args[index += 1];
+      if (!value || value.startsWith('-')) return null;
       options[arg.slice(2)] = value;
-      index += 1;
-    } else if (arg.startsWith('-') || options.target !== null) return null;
-    else options.target = arg;
+    } else if (arg.startsWith('-') || named) return null;
+    else [options.target, named] = [arg, true];
   }
-  if (options.release && options.version) return null;
-  options.target ??= 'all';
-  return options;
+  return options.release && options.version ? null : options;
 }
 
-// Readies a local build for releases/, which is where the updater and PM2 take
-// releases from (a release must resolve inside it, so a link is not enough).
-// The copy is made here, without the deploy lock; `install()` (under the lock)
-// only renames it into place, and `discard()` drops it. A build that already
-// is under releases/ is used in place.
-export async function stageLocalRelease(directory, baseDir, { now = () => new Date() } = {}) {
+// Copies a local build to releases/, where PM2 and the updater take releases
+// from. A build already directly under releases/ is used in place.
+export async function installLocalRelease(directory, baseDir, { now = new Date() } = {}) {
   const source = await realpath(path.resolve(directory)).catch(() => {
     throw new Error(`release directory does not exist: ${directory}`);
   });
   const { version } = await validateReleaseDir(source);
-  const releasesRoot = path.join(baseDir, 'releases');
-  await mkdir(releasesRoot, { recursive: true, mode: 0o700 });
-  const root = await realpath(releasesRoot);
-  if (path.dirname(source) === root) {
-    return { path: source, version, install: async () => source, discard: async () => {} };
-  }
-  if (isInside(root, source) || isInside(source, root) || source === root) {
-    throw new Error(`--release must be a release directory, not part of ${root}`);
-  }
-  const pending = await mkdtemp(stagingPrefix(root));
-  const copy = path.join(pending, 'release');
-  const discard = () => rm(pending, { recursive: true, force: true });
+  const root = path.join(baseDir, 'releases');
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  const releasesRoot = await realpath(root);
+  if (path.dirname(source) === releasesRoot) return source;
+  const stamp = now.toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  // A version that is already there may be running: the copy is named apart.
+  const name = (await stat(path.join(releasesRoot, version)).catch(() => null)) ? `${version}-local-${stamp}` : version;
+  const pending = await mkdtemp(path.join(releasesRoot, '.pending-'));
   try {
-    await cp(source, copy, { recursive: true, verbatimSymlinks: true });
-  } catch (error) {
-    await discard();
-    throw error;
+    await cp(source, path.join(pending, 'release'), { recursive: true, verbatimSymlinks: true });
+    await rename(path.join(pending, 'release'), path.join(releasesRoot, name));
+  } finally {
+    await rm(pending, { recursive: true, force: true });
   }
-  return {
-    path: copy,
-    version,
-    discard,
-    async install() {
-      try {
-        // The version's own directory when it is free; otherwise the copy is
-        // named apart, so a release that may be running is never overwritten.
-        const stamp = now().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-        const name = (await stat(path.join(root, version)).catch(() => null)) ? `${version}-local-${stamp}` : version;
-        const target = path.join(root, name);
-        if (await stat(target).catch(() => null)) throw new Error(`release ${name} already exists under ${root}`);
-        await rename(copy, target);
-        return target;
-      } finally {
-        await discard();
-      }
-    },
-  };
-}
-
-export async function installLocalRelease(directory, baseDir, options) {
-  return (await stageLocalRelease(directory, baseDir, options)).install();
-}
-
-async function waitForUpdater(socketPath, release, { attempts = 30, intervalMs = 1000 } = {}) {
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    const status = await updaterStatus(socketPath);
-    // The updater on the other release may still be answering for a moment.
-    if (status && (!release || !status.release || await sameDirectory(status.release, release))) return;
-    if (attempt + 1 < attempts) await new Promise((resolve) => setTimeout(resolve, intervalMs));
-  }
-  throw new Error(`updater did not become ready on ${socketPath}`);
+  return path.join(releasesRoot, name);
 }
 
 async function sameDirectory(left, right) {
@@ -126,73 +79,43 @@ async function sameDirectory(left, right) {
   return a === b;
 }
 
-// The release a PM2 entry of the updater runs from: its script is
-// <release>/packages/updater/src/main.mjs.
-async function releaseOfUpdaterProcess(processInfo) {
-  const execPath = processInfo?.pm2_env?.pm_exec_path;
-  if (typeof execPath !== 'string' || !execPath) return null;
-  const resolved = await realpath(execPath).catch(() => null);
-  return resolved ? path.resolve(resolved, '..', '..', '..', '..') : null;
+async function startUpdater(release, { socketPath, pm2Bin, pm2Env, execFileImpl, readyOptions: { attempts = 30, intervalMs = 1000 } = {} }) {
+  await execFileImpl(pm2Bin, ['start', path.join(release, 'ecosystem.config.cjs'), '--only', UPDATER_APP, '--update-env'], { timeout: 60_000, env: pm2Env });
+  for (let attempt = 1; ; attempt += 1) {
+    const status = await updaterStatus(socketPath);
+    // The old updater was deleted first, so whatever answers is the new one;
+    // an updater from before the job API does not name its release.
+    if (status && (!status.release || await sameDirectory(status.release, release))) return;
+    if (attempt >= attempts) throw new Error(`updater did not become ready on ${socketPath}`);
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
 }
 
-// Moves the updater onto `release` when it runs from another one (or is not
-// running): pm2 delete, start from the target's ecosystem file, wait for
-// /ready. If it does not come up there, it is started once more from the
-// release it ran before, and the upgrade is refused either way. The caller
-// holds the deploy lock, so the updater has no job in progress.
-export async function upgradeUpdater({
-  release, socketPath, pm2Bin, pm2Env, execFileImpl = execFile, readyOptions,
-}) {
+// Moves the updater onto `release` unless it already runs from there. If it
+// does not come up, it is started again from the installed release and the
+// upgrade stops. The caller holds the deploy lock, so no job is running.
+export async function moveUpdater(release, { releaseLink, ...context }) {
+  const { socketPath, pm2Bin, pm2Env, execFileImpl } = context;
   const status = await updaterStatus(socketPath);
-  if (status?.release && await sameDirectory(status.release, release)) return { replaced: false };
-  const processes = await pm2Processes({ pm2Bin, execFileImpl, pm2Env });
-  const previous = processes.find((processInfo) => processInfo?.name === UPDATER_APP) ?? null;
-  const previousRelease = status?.release ?? await releaseOfUpdaterProcess(previous);
-  // An updater from before /ready named its release: PM2 knows where it runs.
-  if (status && previousRelease && await sameDirectory(previousRelease, release)) return { replaced: false };
-
-  const start = async (from) => {
-    await execFileImpl(pm2Bin, ['start', path.join(from, 'ecosystem.config.cjs'), '--only', UPDATER_APP, '--update-env'], { timeout: 60_000, env: pm2Env });
-    await waitForUpdater(socketPath, from, readyOptions);
-  };
-  if (previous) await execFileImpl(pm2Bin, ['delete', UPDATER_APP], { timeout: pm2StopTimeout(previous), env: pm2Env });
+  if (status?.release && await sameDirectory(status.release, release)) return false;
+  const running = (await pm2Processes({ pm2Bin, execFileImpl, pm2Env })).find((processInfo) => processInfo?.name === UPDATER_APP);
+  if (running) await execFileImpl(pm2Bin, ['delete', UPDATER_APP], { timeout: pm2StopTimeout(running), env: pm2Env });
   try {
-    await start(release);
+    await startUpdater(release, context);
   } catch (error) {
     await execFileImpl(pm2Bin, ['delete', UPDATER_APP], { timeout: 30_000, env: pm2Env }).catch(() => {});
-    let outcome = t('之前没有可恢复的升级服务', 'there was no earlier updater to restore');
-    if (previousRelease && !await sameDirectory(previousRelease, release)) {
-      outcome = await start(previousRelease).then(
-        () => t(`已从 ${previousRelease} 恢复升级服务`, `the updater was restored from ${previousRelease}`),
-        (restoreError) => t(`从 ${previousRelease} 恢复升级服务也失败了（${restoreError.message}）；运行 ovsa restart updater`,
-          `restoring the updater from ${previousRelease} failed too (${restoreError.message}); run ovsa restart updater`),
-      );
-    }
+    const installed = await resolveRelease(releaseLink).catch(() => null);
+    const restored = installed && !await sameDirectory(installed, release)
+      ? await startUpdater(installed, context).then(() => true, () => false)
+      : false;
+    throw new Error(t(
+      `升级服务没能从 ${release} 启动：${error.message}；${restored ? `已从 ${installed} 恢复` : '运行 ovsa restart updater 恢复'}。没有升级任何实例。`,
+      `the updater did not start from ${release}: ${error.message}; ${restored ? `it runs from ${installed} again` : 'run ovsa restart updater'}. No instance was upgraded.`,
+    ), { cause: error });
+  } finally {
     await execFileImpl(pm2Bin, ['save'], { timeout: 30_000, env: pm2Env }).catch(() => {});
-    throw new Error(t(`升级服务没能从 ${release} 启动：${error.message}；${outcome}。没有升级任何实例。`,
-      `the updater did not start from ${release}: ${error.message}; ${outcome}. No instance was upgraded.`), { cause: error });
   }
-  await execFileImpl(pm2Bin, ['save'], { timeout: 30_000, env: pm2Env });
-  return { replaced: true, previousRelease };
-}
-
-// What the finished job did, in one line.
-function summary(result) {
-  const apps = Array.isArray(result?.apps) && result.apps.length > 0 ? result.apps : [result?.app].filter(Boolean);
-  const commit = typeof result?.commit === 'string' ? ` at ${result.commit.slice(0, 12)}` : '';
-  const publication = result?.published ? 'published and ' : '';
-  const skipped = new Set(Array.isArray(result?.skipped) ? result.skipped : []);
-  const restarted = apps.filter((app) => !skipped.has(app));
-  const unchanged = apps.filter((app) => skipped.has(app));
-  // The updater leaves an app that already runs this release alone, so it is
-  // reported apart from the apps it restarted.
-  const ready = restarted.length > 0
-    ? `${restarted.join(', ')} ${restarted.length === 1 ? 'is' : 'are'} ready`
-    : 'nothing was restarted';
-  const kept = unchanged.length > 0
-    ? `; ${unchanged.join(', ')} already ${unchanged.length === 1 ? 'runs' : 'run'} it and ${unchanged.length === 1 ? 'was' : 'were'} not restarted`
-    : '';
-  return `${publication}${ready}${commit} (${result?.release})${kept}\n`;
+  return true;
 }
 
 export async function upgradeCommand(args, {
@@ -206,8 +129,7 @@ export async function upgradeCommand(args, {
   pm2Env = pm2Defaults(env).pm2Env,
   execFileImpl = execFile,
   readyOptions,
-  stageReleaseImpl = stageRelease,
-  requestId = newRequestId(),
+  prepareReleaseImpl = prepareRelease,
   pollIntervalMs,
 } = {}) {
   if (!capabilities.updater) {
@@ -216,13 +138,11 @@ export async function upgradeCommand(args, {
   }
   const options = parseUpgradeArgs(args);
   if (!options) {
-    stderr.write(usage());
+    stderr.write(`usage: ovsa upgrade [${upgradeTargetNames().join('|')}] [--version <x.y.z> | --release <dir>] [--wait]\n`);
     return 2;
   }
-  const { target, wait } = options;
-  assertUpgradeTarget(target);
-  const body = { target, requestId };
-  let swap = null;
+  assertUpgradeTarget(options.target);
+  const body = { target: options.target };
   if (mode === 'installer') {
     if (options.release) {
       stderr.write(t('Windows 上不支持 --release：Windows 版本只能由安装器安装。\n',
@@ -232,70 +152,38 @@ export async function upgradeCommand(args, {
     if (options.version) body.version = options.version;
   } else {
     const baseDir = path.dirname(path.resolve(releaseLink));
-    // Downloading (or copying) and checking need no lock; only moving the
-    // release into place and moving the updater do.
-    const staged = options.release
-      ? await stageLocalRelease(options.release, baseDir)
-      : await stageReleaseImpl({ baseDir, env, ...(options.version ? { version: options.version } : {}) });
-    try {
-      if (!await supportsUpdaterJobs(staged.path)) {
-        throw new Error(t(
-          `版本 ${staged.version} 早于“升级服务任务”机制（缺少 ${UPDATER_JOBS_MARKER}），这个 ovsa 不能升级或降级到它：它的升级服务接不了任务。要用这个版本，请用安装脚本安装它，再运行 ovsa restart。`,
-          `Release ${staged.version} predates updater jobs (it has no ${UPDATER_JOBS_MARKER}), so this ovsa cannot upgrade or downgrade to it: its updater could not take the job. To run that release, install it with the installer, then run ovsa restart.`,
-        ));
-      }
-      const unlock = await acquireDeployLock(baseDir);
-      try {
-        // What killed runs left behind; a run still readying its release is not touched.
-        await removeStaleStaging(path.join(baseDir, 'releases')).catch(() => {});
-        const release = await staged.install();
-        swap = { release, ...await upgradeUpdater({ release, socketPath, pm2Bin, pm2Env, execFileImpl, readyOptions }) };
-        if (swap.replaced) stdout.write(t(`升级服务已切换到 ${release}\n`, `The updater now runs from ${release}\n`));
-        body.release = path.basename(release);
-      } finally {
-        await unlock();
-      }
-    } catch (error) {
-      await staged.discard().catch(() => {});
-      throw error;
+    const release = options.release
+      ? await installLocalRelease(options.release, baseDir)
+      : (await prepareReleaseImpl({ baseDir, env, version: options.version })).release;
+    // Its updater could not take the job this command is about to post.
+    if (!await supportsUpdaterJobs(release)) {
+      throw new Error(t(`${release} 早于升级服务任务机制（缺少 ${UPDATER_JOBS_MARKER}），ovsa upgrade 不能切到它；请用安装脚本安装它。`,
+        `${release} predates updater jobs (it has no ${UPDATER_JOBS_MARKER}), so ovsa upgrade cannot move to it; install it with the installer instead.`));
     }
+    const unlock = await acquireDeployLock(baseDir);
+    try {
+      if (await moveUpdater(release, { socketPath, pm2Bin, pm2Env, execFileImpl, readyOptions, releaseLink })) {
+        stdout.write(t(`升级服务已切换到 ${release}\n`, `The updater now runs from ${release}\n`));
+      }
+    } finally {
+      await unlock();
+    }
+    body.release = path.basename(release);
   }
   const token = await readUpdaterToken(homeDir(env)).catch(() => '');
-  let submitted;
-  try {
-    // On Windows the updater is whatever release was installed last; one from
-    // before the job API is replaced from the installed release and asked again.
-    submitted = mode === 'installer'
-      ? await submitUpdaterJob({ env, socketPath, releaseLink, pm2Bin, pm2Env, execFileImpl, readyOptions, stdout, stderr }, { kind: 'upgrade', body, token })
-      : await submitJob({ socketPath, kind: 'upgrade', body, token });
-  } catch (error) {
-    // The updater was moved for an upgrade that was never accepted: put it
-    // back on the release it ran from, so it matches the instances again.
-    if (!swap?.replaced || !swap.previousRelease) throw error;
-    const baseDir = path.dirname(path.resolve(releaseLink));
-    const back = await acquireDeployLock(baseDir).then(async (unlock) => {
-      try {
-        await upgradeUpdater({ release: swap.previousRelease, socketPath, pm2Bin, pm2Env, execFileImpl, readyOptions });
-        return t(`升级服务已换回 ${swap.previousRelease}`, `the updater was moved back to ${swap.previousRelease}`);
-      } finally {
-        await unlock();
-      }
-    }).catch((restoreError) => t(
-      `升级服务没能换回 ${swap.previousRelease}（${restoreError.message}）；运行 ovsa restart updater`,
-      `the updater could not be moved back to ${swap.previousRelease} (${restoreError.message}); run ovsa restart updater`,
-    ));
-    throw new Error(t(`升级任务没有提交成功：${error.message}；${back}。没有升级任何实例。`,
-      `The upgrade was not accepted: ${error.message}; ${back}. No instance was upgraded.`), { cause: error });
-  }
-  stdout.write(t(`升级任务 ${submitted.jobId} 已提交给升级服务：${target}\n`,
-    `Upgrade job ${submitted.jobId} accepted by the updater: ${target}\n`));
-  if (!wait) {
-    stdout.write(t('升级在后台进行；加 --wait 可等待结果。被重启的实例启动后会收到这次任务的结果。\n',
+  const { jobId } = await submitJob({ socketPath, kind: 'upgrade', body, token }).catch((error) => {
+    // The updater runs from the target release but no instance was upgraded.
+    // Running the command again posts the job to the updater that is up now.
+    throw body.release
+      ? new Error(t(`升级任务没有提交成功：${error.message}。升级服务已在 ${body.release}，没有升级任何实例；重新运行一次即可。`,
+        `The upgrade was not accepted: ${error.message}. The updater runs from ${body.release} but no instance was upgraded; run the command again.`), { cause: error })
+      : error;
+  });
+  stdout.write(t(`升级任务 ${jobId} 已提交给升级服务：${options.target}\n`, `Upgrade job ${jobId} accepted by the updater: ${options.target}\n`));
+  if (!options.wait) {
+    stdout.write(t('升级在后台进行；加 --wait 可等待结果。被重启的实例启动后会收到结果。\n',
       'The upgrade runs in the background; pass --wait to follow it. A restarted instance is told the result once it is back.\n'));
     return 0;
   }
-  const job = await waitForJob({ socketPath, jobId: submitted.jobId, token, ...(pollIntervalMs ? { intervalMs: pollIntervalMs } : {}) });
-  const code = reportJob(job, { stdout, stderr });
-  if (code === 0) stdout.write(summary(job.result));
-  return code;
+  return reportJob(await waitForJob({ socketPath, jobId, token, ...(pollIntervalMs ? { intervalMs: pollIntervalMs } : {}) }), { stdout, stderr });
 }

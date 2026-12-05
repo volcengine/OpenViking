@@ -27,8 +27,7 @@ import {
 } from '../../updater/src/pm2.mjs';
 import { SHARED_WEB, defaultReleaseLink, defaultUpdaterEndpoint, loadTargets, readUpdaterToken } from '../../updater/src/targets.mjs';
 import { acquireDeployLock } from '../../updater/src/deploy-lock.mjs';
-import { newRequestId } from '../../updater/src/jobs.mjs';
-import { reportJob, submitJob, updaterStatus, waitForJob } from './updater-client.mjs';
+import { reportJob, submitJob, waitForJob } from './updater-client.mjs';
 import { ignoredFieldsNotice, imList, loadInstances } from './instances.mjs';
 import { manifestPath } from './manifest.mjs';
 import { t } from './i18n.mjs';
@@ -40,7 +39,6 @@ import { padEnd, spinner, styler } from './ui.mjs';
 
 const execFile = promisify(execFileCallback);
 
-export { pm2StopTimeout };
 const UPDATER_APP = 'superagent-updater';
 // This command's own release (or source checkout); bin/pm2 runs its pinned pm2.
 const RELEASE_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -228,13 +226,10 @@ export async function startCommand(target, options) {
 }
 
 // Restarts apps in this process: pm2 delete, start, wait for readiness. pm2
-// deletes an app as a process tree, so this must never run for an app the
-// caller lives under (an agent restarting its own instance would be killed
-// between the delete and the start). It is what `restart updater` uses (the
-// updater is never the caller's parent), what platforms without an updater
-// use, and what setup falls back to on a terminal when no updater is up yet.
-// A run that includes the updater holds the deploy lock, so it cannot cut a
-// job the updater is working on.
+// deletes an app with its process tree, so this must not run under an app it
+// restarts. It is how the updater itself is restarted (with the deploy lock,
+// so no job is cut short), what setup, login and `web auth` use from a
+// terminal, and what platforms without an updater use.
 export async function restartDirect(target, options) {
   const context = defaults(options);
   const apps = appsFor(target, loadTargets(context.env));
@@ -259,82 +254,28 @@ export async function restartDirect(target, options) {
   }
 }
 
-// Posts a job to the updater. An updater left running from a release before
-// the job API (it answers 404) is replaced once, in this process and under the
-// deploy lock, from the installed release, and then asked again. If that one
-// does not take the job either, the error says what to run.
-export async function submitUpdaterJob(options, { kind, body, token }) {
-  const context = defaults(options);
-  const request = { socketPath: context.socketPath, kind, body, token };
-  try {
-    return await submitJob(request);
-  } catch (error) {
-    if (error?.code !== 'EUPDATEROLD') throw error;
-    context.stdout.write(t('正在运行的升级服务来自旧版本，先把它换到已安装的版本。\n',
-      'The running updater is from an older release; moving it to the installed release first.\n'));
-    await restartDirect('updater', options);
-    return submitJob(request);
-  }
-}
-
-// `ovsa restart [target] [--wait]`: the updater does the restart. The command
-// posts a job and returns once the updater has accepted it, so an agent can
-// restart its own instance; with `wait` it follows the job to its end. An
-// updater that does not answer is an error: there is no in-process fallback.
-// Only the updater itself is restarted from here, since it cannot do that.
+// `ovsa restart [target] [--wait]`: posts a restart job to the updater and
+// returns once it is accepted, so an agent can restart its own instance;
+// `wait` follows the job. Only the updater, which cannot restart itself, is
+// restarted here, first, so a bare `ovsa restart` hands the rest to the
+// updater it has just brought up.
 export async function restartCommand(target, options = {}) {
-  const context = defaults(options);
-  const apps = appsFor(target, loadTargets(context.env));
-  // Without an updater on this platform there is nobody to hand the restart to.
   if (!capabilities.updater) return restartDirect(target, options);
-  const updater = apps.filter((spec) => spec.app === UPDATER_APP);
-  const others = apps.filter((spec) => spec.app !== UPDATER_APP);
-  // First, so that a plain `ovsa restart` hands the other apps to the updater
-  // it has just brought up.
-  if (updater.length > 0) await restartDirect('updater', options);
-  if (others.length === 0) return 0;
-
+  const context = defaults(options);
+  if (target === undefined || target === 'updater') await restartDirect('updater', options);
+  if (target === 'updater') return 0;
+  // Says `unknown instance x` here rather than after a round trip.
+  appsFor(target, loadTargets(context.env));
   const token = await readUpdaterToken(homeDir(context.env)).catch(() => '');
-  const names = others.map((spec) => spec.app);
-  const submitted = await submitUpdaterJob(options, {
-    kind: 'restart',
-    body: { apps: names, requestId: options.requestId ?? newRequestId() },
-    token,
-  });
-  context.stdout.write(t(
-    `重启任务 ${submitted.jobId} 已提交给升级服务：${names.join('、')}\n`,
-    `Restart job ${submitted.jobId} accepted by the updater: ${names.join(', ')}\n`,
-  ));
+  const { jobId } = await submitJob({ socketPath: context.socketPath, kind: 'restart', body: { target: target ?? 'all' }, token });
+  context.stdout.write(t(`重启任务 ${jobId} 已提交给升级服务：${target ?? 'all'}\n`, `Restart job ${jobId} accepted by the updater: ${target ?? 'all'}\n`));
   if (!options.wait) {
-    context.stdout.write(t(
-      '重启在后台进行；加 --wait 可等待结果。被重启的实例启动后会收到这次任务的结果。\n',
-      'The restart runs in the background; pass --wait to follow it. A restarted instance is told the result once it is back.\n',
-    ));
+    context.stdout.write(t('重启在后台进行；加 --wait 可等待结果。被重启的实例启动后会收到结果。\n',
+      'The restart runs in the background; pass --wait to follow it. A restarted instance is told the result once it is back.\n'));
     return 0;
   }
-  const job = await waitForJob({
-    socketPath: context.socketPath, jobId: submitted.jobId, token,
-    ...(options.pollIntervalMs ? { intervalMs: options.pollIntervalMs } : {}),
-    ...(options.waitTimeoutMs ? { timeoutMs: options.waitTimeoutMs } : {}),
-  });
+  const job = await waitForJob({ socketPath: context.socketPath, jobId, token, ...(options.pollIntervalMs ? { intervalMs: options.pollIntervalMs } : {}) });
   return reportJob(job, context);
-}
-
-// Restart for setup, login and `web auth`, which need the app back before they
-// go on. They run on a terminal, never under the app they restart: through the
-// updater when one with the job API answers; in this process when none is up
-// yet (first setup restarts the Web before the updater has ever been started)
-// or the one running is from a release before the job API.
-export async function restartManaged(target, options = {}) {
-  const context = defaults(options);
-  if (capabilities.updater && target !== undefined && target !== 'updater'
-    && (await updaterStatus(context.socketPath))?.jobs === true) {
-    let errors = '';
-    const code = await restartCommand(target, { ...options, wait: true, stderr: { write: (chunk) => { errors += chunk; } } });
-    if (code !== 0) throw new Error(errors.trim() || t(`${target} 没有重启成功`, `${target} did not restart`));
-    return code;
-  }
-  return restartDirect(target, options);
 }
 
 export async function stopCommand(target, options) {

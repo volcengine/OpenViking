@@ -3,8 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { acquireDeployLock } from '../../updater/src/deploy-lock.mjs';
-import { removeManagedApps, restartManaged } from './control.mjs';
+import { removeManagedApps, restartDirect } from './control.mjs';
 import { readManifest, validateManifest, superagentCommand, superagentHome, writeManifest } from './manifest.mjs';
 import { t } from './i18n.mjs';
 
@@ -38,23 +37,25 @@ export async function removeInstance({ prompter, manifest, configPath, env, cont
   }
   prompter.navigable = false;
   const releaseLink = env.OV_SUPERAGENT_UPDATER_RELEASE_LINK || path.join(superagentHome(env), 'current');
-  // The same lock as installs, upgrades and the updater's jobs.
-  const unlock = await acquireDeployLock(path.dirname(releaseLink)).catch((error) => {
-    if (error?.code === 'EDEPLOYLOCKED') throw new Error(t('正在部署、升级或删除实例，完成后再试。', 'A deployment, upgrade or instance removal is running; try again when it finishes.'));
+  const lock = path.join(path.dirname(releaseLink), 'deploy.lock');
+  fs.mkdirSync(path.dirname(lock), { recursive: true, mode: 0o700 });
+  try {
+    fs.mkdirSync(lock, { mode: 0o700 });
+  } catch (error) {
+    if (error.code === 'EEXIST') throw new Error(t('正在部署、升级或删除实例，完成后再试。', 'A deployment, upgrade or instance removal is running; try again when it finishes.'));
     throw error;
-  });
+  }
   let saved = false;
-  let failure = null;
   const cli = superagentCommand(env);
   const unchanged = () => {
     if (JSON.stringify(readManifest(env).value) !== JSON.stringify(manifest)) {
       throw new Error(t('实例配置已被其他操作修改，请重新运行 setup。', 'The instance configuration changed elsewhere; run setup again.'));
     }
   };
-  const options = { env, releaseLink, stdout: { write() {} } };
   try {
     unchanged();
     if (!last) validateManifest(configPath, next);
+    const options = { env, releaseLink, stdout: { write() {} } };
     await (control.remove ?? removeManagedApps)(last ? ['updater', agent.id, 'web'] : [agent.id], {
       ...options, checkTargets: last ? [] : ['web'],
     });
@@ -68,25 +69,16 @@ export async function removeInstance({ prompter, manifest, configPath, env, cont
     saved = true;
     prompter.success(t(`实例 ${agent.id} 已删除，原配置备份在 ${configPath}.bak；数据和凭据已保留。`,
       `Instance ${agent.id} removed; previous configuration backed up at ${configPath}.bak. Data and credentials are kept.`));
+    if (!last) await (control.restart ?? restartDirect)('web', options);
+    return 0;
   } catch (error) {
-    failure = error;
+    prompter.info(saved
+      ? t(`实例已删除，但控制台更新失败：${error.message}\n修好后运行 ${cli} restart web。`,
+        `The instance was removed, but the console update failed: ${error.message}\nOnce fixed, run ${cli} restart web.`)
+      : t(`删除未完成，实例配置保留；部分进程可能已停止：${error.message}\n修好后重新运行 ${cli} setup 删除，或运行 ${cli} start 恢复。`,
+        `Removal did not finish; the instance configuration is kept, but some processes may have stopped: ${error.message}\nOnce fixed, retry removal with ${cli} setup, or run ${cli} start to restore them.`));
+    return 1;
   } finally {
-    await unlock();
+    fs.rmdirSync(lock);
   }
-  // After the lock is released: the Web restart goes through the updater when
-  // one is running, and the updater takes the same lock for it.
-  if (!failure && !last) {
-    try {
-      await (control.restart ?? restartManaged)('web', options);
-    } catch (error) {
-      failure = error;
-    }
-  }
-  if (!failure) return 0;
-  prompter.info(saved
-    ? t(`实例已删除，但控制台更新失败：${failure.message}\n修好后运行 ${cli} restart web。`,
-      `The instance was removed, but the console update failed: ${failure.message}\nOnce fixed, run ${cli} restart web.`)
-    : t(`删除未完成，实例配置保留；部分进程可能已停止：${failure.message}\n修好后重新运行 ${cli} setup 删除，或运行 ${cli} start 恢复。`,
-      `Removal did not finish; the instance configuration is kept, but some processes may have stopped: ${failure.message}\nOnce fixed, retry removal with ${cli} setup, or run ${cli} start to restore them.`));
-  return 1;
 }

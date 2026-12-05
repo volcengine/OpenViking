@@ -513,7 +513,6 @@ export class PersonalAgentDaemon {
           if (this.shuttingDown) throw new Error('daemon is stopping');
           return this.harness.handleConnectorEvent(event);
         },
-        notifyOwner: (event, text, purpose) => this.actions.notifyOwnerForEvent(event, text, purpose),
         logger: this.logger.child({ component: 'updater-jobs' }),
       });
       this.updaterJobs.start();

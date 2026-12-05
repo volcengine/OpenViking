@@ -35,7 +35,7 @@ import {
   DSH_HOME_SHARED, defaultDshSkillRoots, dshHomePath, dshSkillDirectories, dshSkillRootChoices,
 } from '../../daemon/src/dsh-config.mjs';
 import { showScan } from './qr.mjs';
-import { restartManaged, startCommand } from './control.mjs';
+import { restartDirect, startCommand } from './control.mjs';
 import { removeInstance } from './remove-instance.mjs';
 import { autostartCommand, autostartEnabled } from './autostart.mjs';
 import { openingBanner } from './banner.mjs';
@@ -1877,7 +1877,7 @@ async function setupFlow({
   configureOV = configureOpenViking,
   soul = null,
   connect = { lark: connectLark, weixin: connectWeixin, telegram: connectTelegram, slack: connectSlack, qq: connectQQ, onebot: connectOneBot, dingtalk: connectDingTalk, email: askEmail, greet, pi: loginPi },
-  control = { start: startCommand, restart: restartManaged, autostart: autostartCommand },
+  control = { start: startCommand, restart: restartDirect, autostart: autostartCommand },
   listen = larkMessageListener,
   allocate = allocatePort,
   live = null,

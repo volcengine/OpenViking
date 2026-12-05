@@ -54,7 +54,7 @@ const {
   scheduleUpdaterRestart,
   upgradeTarget,
 } = await import('../src/server.mjs');
-const { createJob, listJobs, markJobConsumed, readJob, unconsumedJobsFor, updateJob } = await import('../src/jobs.mjs');
+const { createJob, listJobs, markJobConsumed, readJob, unconsumedJobsFor } = await import('../src/jobs.mjs');
 const { publishPreparedRelease, validateReleaseDir } = await import('../src/publisher.mjs');
 
 async function fixtureTempRoot(prefix) {
@@ -758,13 +758,12 @@ test('an upgrade is accepted with 202 and runs as a job that can be read back', 
   const updater = await serverFixture(t, {
     upgrade: async (target, options) => {
       calls.push([target, options.release, options.version]);
-      await options.onAppResult({ app: 'superagent-beta', status: 'restarted' });
       await gate;
-      return { target, app: `superagent-${target}`, apps: ['superagent-beta'], skipped: [], release: '/release', status: 'ready' };
+      return { target, apps: ['superagent-beta'], skipped: [], release: '/release', status: 'ready' };
     },
   });
 
-  const response = await post(updater.socketPath, { target: 'beta', requestId: 'req-1', version: '0.6.0' });
+  const response = await post(updater.socketPath, { target: 'beta', version: '0.6.0' });
   assert.equal(response.status, 202);
   assert.equal(response.body.kind, 'upgrade');
   const { jobId } = response.body;
@@ -780,11 +779,10 @@ test('an upgrade is accepted with 202 and runs as a job that can be read back', 
   assert.equal(done.status, 'succeeded');
   assert.equal(done.kind, 'upgrade');
   assert.equal(done.target, 'beta');
-  assert.equal(done.requestId, 'req-1');
   assert.equal(done.error, null);
-  assert.deepEqual(done.apps, [{ app: 'superagent-beta', status: 'restarted', error: null }]);
+  assert.deepEqual(done.apps, ['superagent-beta']);
   assert.equal(done.result.release, '/release');
-  assert.ok(done.createdAt && done.startedAt && done.finishedAt);
+  assert.ok(done.createdAt && done.finishedAt);
   assert.deepEqual(calls, [['beta', null, '0.6.0']]);
   // The job is a file in the jobs directory, so it outlives the updater.
   assert.deepEqual(readJob(updater.jobsDir, jobId), done);
@@ -793,83 +791,38 @@ test('an upgrade is accepted with 202 and runs as a job that can be read back', 
   assert.equal((await getJob(updater.socketPath, '000000000-00000000')).status, 404);
 });
 
-test('a request sent again with the same requestId gets its job back and never runs twice', { skip: process.platform === 'win32' }, async (t) => {
-  let runs = 0;
-  let finish;
-  const gate = new Promise((resolve) => { finish = resolve; });
+test('a job the work failed keeps its error, and the apps it meant to touch', { skip: process.platform === 'win32' }, async (t) => {
   const updater = await serverFixture(t, {
-    upgrade: async (target) => { runs += 1; await gate; return { target, apps: [], release: '/release' }; },
+    upgrade: async () => { throw new Error('daemon did not become ready'); },
   });
-  const first = await post(updater.socketPath, { target: 'alpha', requestId: 'retry-me' });
-  // While it runs: the same job, not a 409.
-  const during = await post(updater.socketPath, { target: 'alpha', requestId: 'retry-me' });
-  assert.equal(during.status, 202);
-  assert.equal(during.body.jobId, first.body.jobId);
-  assert.equal(during.body.existing, true);
-  finish();
-  await updater.idle();
-  // After it finished, and for either endpoint.
-  const after = await postRestart(updater.socketPath, { target: 'alpha', requestId: 'retry-me' });
-  assert.equal(after.status, 202);
-  assert.equal(after.body.jobId, first.body.jobId);
-  assert.equal(after.body.status, 'succeeded');
-  assert.equal(runs, 1);
-  assert.equal(listJobs(updater.jobsDir).length, 1);
-  assert.equal((await post(updater.socketPath, { target: 'alpha', requestId: 'not ok!' })).status, 400);
-});
-
-test('a failed job keeps its error and what happened to each app', { skip: process.platform === 'win32' }, async (t) => {
-  const updater = await serverFixture(t, {
-    upgrade: async (target, { onAppResult }) => {
-      await onAppResult({ app: 'superagent-alpha', status: 'restarted' });
-      await onAppResult({ app: 'superagent-beta', status: 'failed', error: 'daemon did not become ready' });
-      throw new Error('daemon did not become ready');
-    },
-  });
-  const { body } = await post(updater.socketPath, { target: 'all', requestId: 'fails' });
+  const { body } = await post(updater.socketPath, { target: 'all' });
   await updater.idle();
   const job = readJob(updater.jobsDir, body.jobId);
   assert.equal(job.status, 'failed');
   assert.equal(job.error, 'daemon did not become ready');
-  assert.deepEqual(job.apps, [
-    { app: 'superagent-alpha', status: 'restarted', error: null },
-    { app: 'superagent-beta', status: 'failed', error: 'daemon did not become ready' },
-    { app: 'superagent-web', status: 'pending', error: null },
-  ]);
+  assert.deepEqual(job.apps, ['superagent-alpha', 'superagent-beta', 'superagent-web']);
 });
 
-test('a restart is a job too: POST /v1/restart with a target or a list of apps', { skip: process.platform === 'win32' }, async (t) => {
-  const requests = [];
+test('a restart is a job too: POST /v1/restart with a target', { skip: process.platform === 'win32' }, async (t) => {
+  const targets = [];
   const updater = await serverFixture(t, {
-    restart: async (request, { onAppResult }) => {
-      requests.push(request);
-      for (const { app } of restartSpecs(request)) await onAppResult({ app, status: 'restarted' });
-      return { status: 'ready' };
-    },
+    restart: async (target) => { targets.push(target); return { apps: restartSpecs(target).map(({ app }) => app), status: 'ready' }; },
   });
-  const byTarget = await postRestart(updater.socketPath, { target: 'beta', requestId: 'r-1' });
-  assert.equal(byTarget.status, 202);
-  assert.equal(byTarget.body.kind, 'restart');
+  const accepted = await postRestart(updater.socketPath, { target: 'beta' });
+  assert.equal(accepted.status, 202);
+  assert.equal(accepted.body.kind, 'restart');
   await updater.idle();
-  const byApps = await postRestart(updater.socketPath, { apps: ['superagent-alpha', 'superagent-web'], requestId: 'r-2' });
-  assert.equal(byApps.status, 202);
-  await updater.idle();
-  assert.deepEqual(requests, [{ target: 'beta' }, { apps: ['superagent-alpha', 'superagent-web'] }]);
-  const second = readJob(updater.jobsDir, byApps.body.jobId);
-  assert.equal(second.status, 'succeeded');
-  assert.deepEqual(second.apps.map(({ app, status }) => [app, status]),
-    [['superagent-alpha', 'restarted'], ['superagent-web', 'restarted']]);
+  const job = readJob(updater.jobsDir, accepted.body.jobId);
+  assert.equal(job.status, 'succeeded');
+  assert.deepEqual(job.apps, ['superagent-beta']);
+  assert.deepEqual(job.result.apps, ['superagent-beta']);
 
   // Nothing outside the manifest, and never the updater itself.
-  for (const body of [
-    { target: '../../oops' }, { apps: ['superagent-gamma'] }, { apps: [] }, { target: 'updater' },
-    { apps: ['superagent-updater'] }, { target: 'beta', apps: ['superagent-beta'] },
-  ]) {
-    const refused = await postRestart(updater.socketPath, { ...body, requestId: `bad-${JSON.stringify(body).length}` });
-    assert.equal(refused.status, 400, JSON.stringify(body));
+  for (const target of ['../../oops', 'gamma', 'updater', undefined]) {
+    assert.equal((await postRestart(updater.socketPath, { target })).status, 400, String(target));
   }
-  assert.equal(requests.length, 2);
-  assert.equal(listJobs(updater.jobsDir).length, 2);
+  assert.deepEqual(targets, ['beta']);
+  assert.equal(listJobs(updater.jobsDir).length, 1);
 });
 
 test('restartApps replaces each app from the current release under the deploy lock', { skip: process.platform === 'win32' }, async () => {
@@ -898,8 +851,7 @@ test('restartApps replaces each app from the current release under the deploy lo
         : '' };
     },
   };
-  const results = [];
-  const result = await restartApps({ target: 'alpha' }, { ...options, onAppResult: (entry) => results.push(entry) });
+  const result = await restartApps('alpha', options);
   assert.deepEqual(result.apps, ['superagent-alpha']);
   assert.deepEqual(events, [
     ['pm2', 'delete', 'superagent-alpha', true],
@@ -907,79 +859,34 @@ test('restartApps replaces each app from the current release under the deploy lo
     ['ready', 'http://127.0.0.1:3738/ready'],
     ['pm2', 'save', undefined, true],
   ]);
-  assert.deepEqual(results, [{ app: 'superagent-alpha', status: 'restarted' }]);
   assert.equal(fs.existsSync(lock), false);
 
-  // One app that cannot come back does not keep the others down.
-  results.length = 0;
-  await assert.rejects(restartApps({ target: 'all' }, { ...options, onAppResult: (entry) => results.push(entry) }),
-    /superagent-beta: beta cannot start/);
-  assert.deepEqual(results.map(({ app, status }) => [app, status]),
-    [['superagent-alpha', 'restarted'], ['superagent-beta', 'failed'], ['superagent-web', 'restarted']]);
+  // One app that cannot come back does not keep the others down, and the error
+  // says how to bring it up.
+  events.length = 0;
+  await assert.rejects(restartApps('all', options), /superagent-beta: beta cannot start; run ovsa start beta/);
+  assert.deepEqual(events.filter(([, verb]) => verb === 'start').map(([, , app]) => app),
+    ['superagent-alpha', 'superagent-beta', 'superagent-web']);
   assert.equal(fs.existsSync(lock), false);
 
   // Never alongside a deploy, an upgrade or the CLI replacing the updater.
   fs.mkdirSync(lock);
   events.length = 0;
-  await assert.rejects(restartApps({ target: 'alpha' }, options), /another ov-superagent deploy or upgrade is running/);
+  await assert.rejects(restartApps('alpha', options), /another ov-superagent deploy or upgrade is running/);
   assert.deepEqual(events, []);
   fs.rmdirSync(lock);
 });
 
-test('a restart that fails says how to bring the app back, or puts it back on the release it ran from', { skip: process.platform === 'win32' }, async () => {
-  const fixture = await fixtureRelease();
-  const older = await fixtureAppRelease(fixture, '0.3.0-test', path.join('packages', 'daemon', 'src', 'main.mjs'));
-  const entry = path.join(fixture.release, 'packages', 'daemon', 'src', 'main.mjs');
-  await mkdir(path.dirname(entry), { recursive: true });
-  await writeFile(entry, '');
-  const currentConfig = path.join(fixture.release, 'ecosystem.config.cjs');
-  // alpha runs the installed release, beta still an older one.
-  const running = new Map([['superagent-alpha', entry], ['superagent-beta', older.entry]]);
-  const starts = [];
-  const options = {
-    releaseLink: fixture.releaseLink,
-    pm2Bin: 'pm2',
-    pm2Env: {},
-    readyOptions: { attempts: 1, intervalMs: 0 },
-    fetchImpl: async () => ({ ok: true }),
-    execFileImpl: async (_command, args) => {
-      if (args[0] === 'delete') running.delete(args[1]);
-      if (args[0] === 'start') {
-        starts.push([args[3], args[1]]);
-        if (args[1] === currentConfig) throw new Error('the installed release cannot start');
-        running.set(args[3], older.entry);
-      }
-      return { stdout: args[0] === 'jlist'
-        ? JSON.stringify([...running].map(([name, script]) => ({ name, pm2_env: { status: 'online', pm_exec_path: script } })))
-        : '' };
-    },
-  };
-  const results = [];
-  await assert.rejects(restartApps({ apps: ['superagent-alpha', 'superagent-beta'] }, { ...options, onAppResult: (result) => results.push(result) }),
-    /superagent-alpha: .*run ovsa start alpha; superagent-beta: .*running again from the release it was on \(0\.3\.0-test\)/);
-  assert.deepEqual(starts, [
-    ['superagent-alpha', currentConfig],
-    ['superagent-beta', currentConfig],
-    ['superagent-beta', older.config],
-  ]);
-  assert.deepEqual([...running.keys()], ['superagent-beta']);
-  // The job record carries the same hint per app, for --wait and for the owner.
-  assert.match(results[0].error, /the installed release cannot start; it may not be running: run ovsa start alpha/);
-  assert.match(results[1].error, /running again from the release it was on/);
-});
-
 test('a deploy lock left by a process that is gone is taken over; a live or unowned one is not', async () => {
-  const { acquireDeployLock, deployLockPath } = await import('../src/deploy-lock.mjs');
+  const { acquireDeployLock } = await import('../src/deploy-lock.mjs');
   const base = await fixtureTempRoot('superagent-lock-');
-  const lock = deployLockPath(base);
+  const lock = path.join(base, 'deploy.lock');
   const logs = [];
   const log = (message) => logs.push(message);
+  const owner = async () => JSON.parse(await readFile(path.join(lock, 'owner.json'), 'utf8'));
 
   const release = await acquireDeployLock(base, { log });
-  const owner = JSON.parse(await readFile(path.join(lock, 'owner.json'), 'utf8'));
-  assert.equal(owner.pid, process.pid);
-  assert.equal(owner.host, os.hostname());
-  assert.ok(Date.parse(owner.startedAt) > 0);
+  assert.deepEqual(await owner(), { pid: process.pid, host: os.hostname() });
   // Held by a live process (this one): an error that names the holder.
   await assert.rejects(acquireDeployLock(base, { log }), (error) => error.code === 'EDEPLOYLOCKED' && error.message.includes(`pid ${process.pid}`));
   await release();
@@ -987,18 +894,16 @@ test('a deploy lock left by a process that is gone is taken over; a live or unow
 
   // Left by a process that died: taken over, and said so.
   await mkdir(lock);
-  await writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: 4_000_000, host: os.hostname(), startedAt: '2026-01-01T00:00:00.000Z' }));
+  await writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: 4_000_000, host: os.hostname() }));
   const taken = await acquireDeployLock(base, { log, isAlive: (pid) => pid !== 4_000_000 });
-  assert.equal(JSON.parse(await readFile(path.join(lock, 'owner.json'), 'utf8')).pid, process.pid);
-  assert.equal(logs.length, 1);
+  assert.equal((await owner()).pid, process.pid);
   assert.match(logs[0], /left by pid 4000000.*taking it over/);
-  assert.deepEqual(fs.readdirSync(base), ['deploy.lock'], 'the stale lock is gone, not renamed aside');
   await taken();
 
   // A dead pid on another host proves nothing, and neither does a bare
   // directory (the shell and PowerShell installers make one).
   await mkdir(lock);
-  await writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: 4_000_000, host: 'another-host', startedAt: 'x' }));
+  await writeFile(path.join(lock, 'owner.json'), JSON.stringify({ pid: 4_000_000, host: 'another-host' }));
   await assert.rejects(acquireDeployLock(base, { log, isAlive: () => false }), { code: 'EDEPLOYLOCKED' });
   fs.rmSync(lock, { recursive: true });
   await mkdir(lock);
@@ -1010,8 +915,7 @@ test('a deploy lock left by a process that is gone is taken over; a live or unow
 test('a job left open by an updater that stopped is failed when the next one starts', { skip: process.platform === 'win32' }, async (t) => {
   const root = await fixtureTempRoot('lud-');
   const jobsDir = path.join(root, 'jobs');
-  const open = createJob(jobsDir, { kind: 'restart', target: 'alpha', apps: ['superagent-alpha'], requestId: 'cut-off' });
-  updateJob(jobsDir, open, { status: 'running' });
+  const open = createJob(jobsDir, { kind: 'restart', target: 'alpha', apps: ['superagent-alpha'] });
   const updater = await createUpdaterServer({ socketPath: path.join(root, 'updater.sock'), jobsDir });
   t.after(() => updater.close());
   const job = (await getJob(updater.socketPath, open.id)).body;
@@ -1032,7 +936,7 @@ test('request body timeout does not cut a job short', { skip: process.platform =
       return { target, app: 'superagent-beta', release: '/release/current', status: 'ready' };
     },
   });
-  const response = await post(updater.socketPath, { target: 'beta', requestId: 'slow' });
+  const response = await post(updater.socketPath, { target: 'beta' });
   assert.equal(response.status, 202);
   await updater.idle();
   assert.equal(readJob(updater.jobsDir, response.body.jobId).status, 'succeeded');
@@ -1042,10 +946,10 @@ test('server rejects a non-allowlisted target without calling upgrade', { skip: 
   let called = false;
   const updater = await serverFixture(t, { upgrade: async () => { called = true; } });
 
-  const response = await post(updater.socketPath, { target: '../../oops', requestId: 'bad-target' });
+  const response = await post(updater.socketPath, { target: '../../oops' });
   assert.equal(response.status, 400);
   assert.match(response.body.error, /target must be one of/);
-  const both = await post(updater.socketPath, { target: 'alpha', requestId: 'both', release: '0.6.0', version: '0.6.0' });
+  const both = await post(updater.socketPath, { target: 'alpha', release: '0.6.0', version: '0.6.0' });
   assert.equal(both.status, 400);
   assert.equal(called, false);
   assert.deepEqual(listJobs(updater.jobsDir), []);
@@ -1062,17 +966,17 @@ test('server runs one job at a time', { skip: process.platform === 'win32' }, as
     restart: async () => ({ status: 'ready' }),
   });
 
-  const first = await post(updater.socketPath, { target: 'alpha', requestId: 'one' });
+  const first = await post(updater.socketPath, { target: 'alpha' });
   assert.equal(first.status, 202);
-  const second = await post(updater.socketPath, { target: 'beta', requestId: 'two' });
+  const second = await post(updater.socketPath, { target: 'beta' });
   assert.equal(second.status, 409);
   assert.equal(second.body.jobId, first.body.jobId);
   // A restart does not slip in beside an upgrade either.
-  assert.equal((await postRestart(updater.socketPath, { target: 'beta', requestId: 'three' })).status, 409);
+  assert.equal((await postRestart(updater.socketPath, { target: 'beta' })).status, 409);
   releaseFirst();
   await updater.idle();
   assert.equal(readJob(updater.jobsDir, first.body.jobId).status, 'succeeded');
-  assert.equal((await postRestart(updater.socketPath, { target: 'beta', requestId: 'three' })).status, 202);
+  assert.equal((await postRestart(updater.socketPath, { target: 'beta' })).status, 202);
 });
 
 test('a second updater cannot unlink the live updater socket', { skip: process.platform === 'win32' }, async (t) => {
@@ -1082,7 +986,7 @@ test('a second updater cannot unlink the live updater socket', { skip: process.p
     createUpdaterServer({ socketPath: first.socketPath, jobsDir: first.jobsDir, upgrade: async () => ({}) }),
     /already listening/,
   );
-  const response = await post(first.socketPath, { target: 'alpha', requestId: 'still-here' });
+  const response = await post(first.socketPath, { target: 'alpha' });
   assert.equal(response.status, 202);
 });
 
@@ -1104,7 +1008,7 @@ test('a release directory is checked before anything is started from it', async 
   const root = await fixtureTempRoot('superagent-release-check-');
   const release = await builtRelease(path.join(root, 'build'));
   assert.deepEqual(await validateReleaseDir(release), { version: '0.6.0-test', commit: null });
-  await assert.rejects(validateReleaseDir(path.join(root, 'missing')), /does not exist/);
+  await assert.rejects(validateReleaseDir(path.join(root, 'missing')), /is not a built release/);
   for (const file of ['ecosystem.config.cjs', path.join('packages', 'updater', 'src', 'main.mjs'), path.join('packages', 'cli', 'bin', 'ov-superagent.mjs')]) {
     const broken = await builtRelease(path.join(root, `no-${path.basename(file)}`));
     fs.rmSync(path.join(broken, file));
@@ -1113,8 +1017,6 @@ test('a release directory is checked before anything is started from it', async 
   const unversioned = await builtRelease(path.join(root, 'unversioned'));
   await writeFile(path.join(unversioned, 'package.json'), '{}');
   await assert.rejects(validateReleaseDir(unversioned), /package\.json has no version/);
-  await writeFile(path.join(unversioned, 'package.json'), 'not json');
-  await assert.rejects(validateReleaseDir(unversioned), /package\.json cannot be read/);
 });
 
 test('upgrading to a prepared release switches current to it without asking the release host', { skip: process.platform === 'win32' }, async () => {
@@ -1145,13 +1047,12 @@ test('upgrading to a prepared release switches current to it without asking the 
   assert.equal(await realpath(path.join(base, 'rollback')), fixture.release);
   assert.equal(pm2.activeEntry, path.join(next, 'packages', 'daemon', 'src', 'main.mjs'));
 
-  // Only a release directly under releases/ can be named.
+  // Only a release directly under releases/ can be named: anything else, by
+  // name or by path, is looked for there and not found.
   const outside = await builtRelease(path.join(fixture.root, 'elsewhere'));
-  await assert.rejects(publishPreparedRelease({ baseDir: base, release: outside }), /must be a directory directly under/);
-  await assert.rejects(publishPreparedRelease({ baseDir: base, release: '../elsewhere' }), /not path-safe/);
-  await assert.rejects(publishPreparedRelease({ baseDir: base, release: '9.9.9' }), /is not installed under/);
-  await assert.rejects(upgradeTarget('beta', { releaseLink: fixture.releaseLink, release: '0.6.0-test', version: '0.6.0' }),
-    /either release or version/);
+  for (const release of [outside, '../elsewhere', '9.9.9']) {
+    await assert.rejects(publishPreparedRelease({ baseDir: base, release }), /is not installed under/);
+  }
 });
 
 // ---- Windows installer publication -----------------------------------------
