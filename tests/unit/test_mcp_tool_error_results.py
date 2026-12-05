@@ -4,12 +4,12 @@
 """MCP wire-result tests for tool execution failures."""
 
 from contextlib import asynccontextmanager
-from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from mcp.types import CallToolRequest, CallToolRequestParams, CallToolResult
+from mcp import Client
+from mcp.types import CallToolResult
 
 import openviking.server.mcp_endpoint as mcp_endpoint
 from openviking.server.identity import RequestContext, Role
@@ -30,11 +30,9 @@ def _set_mcp_identity():
 
 
 async def _call_tool(name: str, arguments: dict) -> dict:
-    handler = mcp_endpoint.mcp._mcp_server.request_handlers[CallToolRequest]
-    request = CallToolRequest(
-        params=CallToolRequestParams(name=name, arguments=arguments),
-    )
-    return (await handler(request)).root.model_dump(by_alias=True, exclude_none=True)
+    async with Client(mcp_endpoint.mcp) as client:
+        result = await client.call_tool(name, arguments)
+    return result.model_dump(by_alias=True, exclude_none=True)
 
 
 async def test_whole_call_failure_sets_error_result(monkeypatch):
@@ -92,7 +90,8 @@ async def test_remote_resource_business_failure_sets_error_result(monkeypatch):
             "arguments": {"city": "Atlantis"},
         },
     )
-    assert result == upstream_error
+    assert {key: result[key] for key in upstream_error} == upstream_error
+    assert result["resultType"] == "complete"
 
 
 @pytest.mark.parametrize("timeout_seconds", [None, 65.5])
@@ -111,7 +110,7 @@ async def test_invoke_timeout_is_exposed_and_forwarded(monkeypatch, timeout_seco
         lambda: SimpleNamespace(mcps=SimpleNamespace(invoke=invoke)),
     )
     tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
-    schema = tools["invoke_mcp_tool"].inputSchema
+    schema = tools["invoke_mcp_tool"].input_schema
     assert "timeout_seconds" in schema["properties"]
     assert "timeout_seconds" not in schema.get("required", [])
     request = {"tool_uri": uri, "arguments": arguments}
@@ -120,7 +119,8 @@ async def test_invoke_timeout_is_exposed_and_forwarded(monkeypatch, timeout_seco
 
     result = await _call_tool("invoke_mcp_tool", request)
 
-    assert result == native_result
+    assert {key: result[key] for key in native_result} == native_result
+    assert result["resultType"] == "complete"
     invoke.assert_awaited_once_with(
         uri, arguments, mcp_endpoint._get_ctx(), timeout_seconds=timeout_seconds
     )
@@ -130,7 +130,10 @@ async def test_invoke_timeout_is_exposed_and_forwarded(monkeypatch, timeout_seco
     "options,expected_timeout",
     [({}, 60), ({"timeout_seconds": None}, 60), ({"timeout_seconds": 65.5}, 65.5)],
 )
-async def test_service_invoke_default_timeout(monkeypatch, options, expected_timeout):
+@pytest.mark.parametrize("actor_peer_id", [None, "alice", "bob"])
+async def test_service_invoke_timeout_and_peer_headers(
+    monkeypatch, options, expected_timeout, actor_peer_id
+):
     uri = "viking://agent/tools/weather/current.json"
     arguments = {"city": "Beijing"}
     service = MCPService(None)
@@ -146,10 +149,14 @@ async def test_service_invoke_default_timeout(monkeypatch, options, expected_tim
     }
     monkeypatch.setattr(service, "_registered", AsyncMock(return_value=(server, {})))
     monkeypatch.setattr(service, "_read_tool_document", AsyncMock(return_value=document))
-    monkeypatch.setattr(service, "_connection_headers", AsyncMock(return_value={}))
+    registered_headers = {
+        "Authorization": "Bearer service-token",
+        "x-openviking-actor-peer": "configured-peer",
+        "X-OpenViking-Actor-Peer": "another-configured-peer",
+    }
+    monkeypatch.setattr(service, "_connection_headers", AsyncMock(return_value=registered_headers))
     monkeypatch.setattr(service, "_connection_server", AsyncMock(return_value=server))
     upstream = SimpleNamespace(
-        initialize=AsyncMock(),
         call_tool=AsyncMock(return_value=CallToolResult(content=[])),
     )
 
@@ -160,13 +167,26 @@ async def test_service_invoke_default_timeout(monkeypatch, options, expected_tim
     session_factory = Mock(side_effect=session)
     monkeypatch.setattr(service, "_session", session_factory)
 
-    await service.invoke(uri, arguments, mcp_endpoint._get_ctx(), **options)
+    ctx = RequestContext(
+        user=UserIdentifier.the_default_user("mcp-error-test"),
+        role=Role.ROOT,
+        actor_peer_id=actor_peer_id,
+    )
+    await service.invoke(uri, arguments, ctx, **options)
 
-    session_factory.assert_called_once_with(server, {}, expected_timeout)
+    expected_headers = {"Authorization": "Bearer service-token"}
+    if actor_peer_id:
+        expected_headers["X-OpenViking-Actor-Peer"] = actor_peer_id
+    session_factory.assert_called_once_with(server, expected_headers, expected_timeout)
+    assert registered_headers == {
+        "Authorization": "Bearer service-token",
+        "x-openviking-actor-peer": "configured-peer",
+        "X-OpenViking-Actor-Peer": "another-configured-peer",
+    }
     upstream.call_tool.assert_awaited_once_with(
         "current",
         arguments=arguments,
-        read_timeout_seconds=timedelta(seconds=expected_timeout),
+        read_timeout_seconds=expected_timeout,
     )
 
 

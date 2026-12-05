@@ -12,6 +12,8 @@ Use a running OpenViking service and credentials for that service. For a new sel
 
 The MCP endpoint is at `http://<server>:1933/mcp`, sharing the same process and port as the REST API.
 
+The endpoint supports MCP `2026-07-28` and the legacy `2024-11-05`, `2025-03-26`, `2025-06-18`, and `2025-11-25` revisions through Python SDK v2. Legacy clients keep using the initialization handshake; `2026-07-28` requests are stateless and do not require it.
+
 ## Client Connections
 
 The following table links the available connection configurations. Verify tool discovery and a permitted data read with your client version:
@@ -121,6 +123,12 @@ Enable `oauth.enabled` on the server and configure HTTPS as described in the OAu
 - `OPENVIKING_PUBLIC_BASE_URL` and the `oauth` config block
 - Token model (`ovat_` / `ovrt_` / `ovac_` prefixes) and revocation
 
+
+### Forwarding Peer to Upstream MCP Servers
+
+Clients can identify the current interaction partner with the request header `X-OpenViking-Actor-Peer: alice`. When executing a registered MCP tool, OpenViking sends the Peer from the request context to the upstream MCP server as the same HTTP header. Tool calls triggered by live context reads follow the same rule. This overrides any case-insensitive matching header in the registration configuration; when the request has no Peer, the header is omitted.
+
+Peer does not change the authenticated OpenViking user and is not automatically inferred from session messages. If the upstream MCP server uses this header for authorization, a trusted Bot backend should set the Peer from the actual caller, and the upstream server should authenticate OpenViking's service identity.
 
 ## Available MCP Tools
 
