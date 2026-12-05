@@ -1,8 +1,9 @@
+import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h, StrictMode } from 'react';
 import { VikingBotSessionActions } from '@openviking/react/components/viking-bot';
-import { mount } from './helpers/module-dom.mjs';
+import { waitForPopup } from './helpers/popup-dom.mjs';
 
 const session = (id) => ({ id, title: id });
 const tree = (props) =>
@@ -39,6 +40,10 @@ test('opening history seeks the current session one page at a time', async () =>
   const view = await mount(tree(props));
   try {
     await click(trigger(view));
+    await waitForPopup(
+      () => document.querySelector('.ov-viking-bot__history-popover'),
+      'Session history popup',
+    );
     assert.equal(requests.length, 1);
     assert.equal(loadMore().disabled, true);
     await click(loadMore());
@@ -51,8 +56,9 @@ test('opening history seeks the current session one page at a time', async () =>
     await act(async () => pages[1].resolve());
     assert.equal(requests.length, 2);
     assert.equal(
-      document.querySelector('[role="menuitem"][aria-current="true"]')
-        ?.textContent,
+      document.querySelector(
+        '.ov-viking-bot__history-option[aria-current="true"]',
+      )?.textContent,
       'active',
     );
     assert.equal(loadMore().disabled, false);
@@ -78,6 +84,10 @@ test('unchanged history pages stop the automatic seek but allow manual retry', a
   const view = await mount(tree(props));
   try {
     await click(trigger(view));
+    await waitForPopup(
+      () => document.querySelector('.ov-viking-bot__history-popover'),
+      'Session history popup',
+    );
     assert.equal(requests.length, 1);
 
     await view.render(tree({ ...props, items: [session('first')] }));
@@ -91,7 +101,7 @@ test('unchanged history pages stop the automatic seek but allow manual retry', a
     );
     assert.equal(requests[1].aborted, true);
     await act(async () => pending.reject(new Error('late page error')));
-    assert.equal(document.querySelector('[role="alert"]'), null);
+    assert.equal(Boolean(document.querySelector('[role="alert"]')), false);
   } finally {
     pending.resolve();
     await view.unmount();
@@ -111,6 +121,10 @@ test('a page error is shown and closing history cancels a retry', async () => {
   const view = await mount(tree(props));
   try {
     await click(trigger(view));
+    await waitForPopup(
+      () => document.querySelector('.ov-viking-bot__history-popover'),
+      'Session history popup',
+    );
     assert.equal(
       document.querySelector('[role="alert"]').textContent,
       'Page unavailable',
@@ -120,12 +134,15 @@ test('a page error is shown and closing history cancels a retry', async () => {
     assert.equal(requests.length, 2);
     await click(trigger(view));
     assert.equal(requests[1].aborted, true);
-    assert.equal(loadMore(), null);
+    await waitForPopup(
+      () => !loadMore(),
+      'Session history closes after canceling the retry',
+    );
     await act(async () => retry.resolve());
 
     await click(trigger(view));
     assert.equal(requests.length, 3);
-    assert.equal(document.querySelector('[role="alert"]'), null);
+    assert.equal(Boolean(document.querySelector('[role="alert"]')), false);
   } finally {
     retry.resolve();
     await view.unmount();

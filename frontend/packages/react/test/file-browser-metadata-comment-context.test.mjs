@@ -13,11 +13,9 @@ async function assertProjection(uri, content, expected = content) {
   try {
     assert.equal(f.tab.source.content, expected);
     assert.equal(await f.tab.editing.loadContent(), expected);
-    await f.tab.editing.save(expected);
-    assert.equal(
-      f.fetch.calls.find((call) => call.body).body.content,
-      expected,
-    );
+    const edited = `${expected}\nReviewed.\n`;
+    await f.tab.editing.save(edited);
+    assert.equal(f.fetch.calls.find((call) => call.body).body.content, edited);
   } finally {
     await f.view.unmount();
   }

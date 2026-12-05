@@ -1,21 +1,31 @@
 # Internationalization
 
-Business components and blocks ship with Simplified Chinese and English text, switched through `locale`. No translation library such as i18next is required.
+Components use a dedicated i18next instance and look up interface text in the `openviking-ui` namespace. Initializing the library or switching its language leaves the host's i18next configuration and resources untouched. Simplified Chinese is the default, and English translations ship with the library.
 
 ## Setting the language
 
-`locale` accepts `'zh-CN' | 'en-US'`. The first value found in this order is used:
+Call `initI18n('en')` at the application entry to start in English, or `initI18n()` to use Chinese. All components share the current i18next language. You can pass translations as the second argument, or add them after loading them at runtime:
 
-1. The component's own `locale`
-2. The `locale` of the block it belongs to
-3. The `locale` of the nearest `OpenVikingProvider`; a nested Provider that omits it inherits from the outer one
-4. The default, `'en-US'`
+```ts
+import { getI18n, initI18n } from '@openviking/react/i18n';
 
-Set `locale` once on the `OpenVikingProvider` at the root of your app and omit it elsewhere. A block's language applies to its built-in views and to the slots you pass in.
+await initI18n('en');
+getI18n().addResourceBundle(
+  'en',
+  'openviking-ui',
+  {
+    file_browser_search_title: 'Search library files',
+  },
+  true,
+  true,
+);
+```
+
+Use `labels` to override individual strings. Existing `locale` props only affect formatting such as dates and numbers, and any layout adjustments that use the locale. The [AgentConnect](../components/agent-connect) catalog also follows the current i18next language.
 
 ## Overriding text
 
-The `labels` prop of every business component and block changes individual strings:
+Where a component or block provides `labels`, use it to change individual strings:
 
 - A field you pass takes priority over the default text of the current language.
 - An omitted or `undefined` field uses the default text of the current language and follows language changes.
@@ -26,13 +36,13 @@ Business content, slots and callback messages are supplied by you and are not tr
 
 ## Switching language
 
-Switching language only updates interface text. It does not resend requests or clear records, sessions or input drafts. Server content, original error messages, AI replies and user input are kept as they are and are never translated.
+Call `getI18n().changeLanguage('en')` to switch the language. Open components also update when new translations arrive. Records, sessions, and drafts are preserved. Requests still follow their business conditions, and server content, original error messages, AI replies, and user input are kept as they are. AgentConnect loads the matching catalog when the application language changes.
 
 ## Examples
 
-### Language inheritance
+### Switching the shared language
 
-Change the three selects, then submit `ov read` to compare the language of the error message. Requests, records, drafts and server text stay unchanged across the switch.
+Submit `ov read`, then switch languages to see the console and the file tree update together. Requests, records, drafts, and server text stay unchanged across the switch.
 
 ```tsx file="../../_demos/locale-inheritance.tsx" preview
 

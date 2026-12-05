@@ -1,8 +1,8 @@
+import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h, useState } from 'react';
 import { ContextPicker } from '@openviking/react/components/context-picker';
-import { mount } from './helpers/module-dom.mjs';
 
 const folder = (name, extra = {}) => ({
   kind: 'entry',
@@ -19,7 +19,7 @@ const click = (node) =>
     node.focus();
     node.click();
   });
-const dialog = () => document.querySelector('.ov-context-picker [role=dialog]');
+const dialog = () => document.querySelector('.ov-context-picker[role=dialog]');
 const button = (name) =>
   [...dialog().querySelectorAll('button')].find(
     (node) => node.textContent === name,
@@ -114,7 +114,10 @@ test('late rows restore URI selection; the host owns confirmation, errors and op
     );
     assert.equal(button('Confirm').disabled, true);
     assert.equal(button('Cancel').disabled, true);
-    assert.equal(dialog().querySelector('.ov-modal__close').disabled, true);
+    assert.equal(
+      Boolean(dialog().querySelector('.arco-modal-close-icon')),
+      false,
+    );
   } finally {
     await view.unmount();
   }

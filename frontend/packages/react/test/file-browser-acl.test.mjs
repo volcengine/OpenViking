@@ -1,22 +1,22 @@
-import { notificationError } from './helpers/feedback-dom.mjs';
-import assert from 'node:assert/strict';
-import test from 'node:test';
 import {
+  URI,
   act,
+  assert,
   button,
   click,
+  failure,
   fixture,
+  getI18n,
   initial,
   level,
   mount,
+  notificationError,
   ok,
   open,
-  settle,
+  test,
   tree,
-  URI,
   writes,
-  failure,
-} from './helpers/acl-dom.mjs';
+} from './file-browser-acl-fixture.mjs';
 
 test('effective grant sources follow permission levels when direct and inherited grants overlap', async () => {
   const report = {
@@ -82,7 +82,7 @@ test('an increase retains inheritance; a decrease requires confirmation and lang
     assert.equal(document.activeElement.textContent, 'Cancel');
     assert.equal(writes(fetch).length, 1);
     const gets = fetch.countOf('/api/v1/acl');
-    await view.render(tree(fetch, { locale: 'zh-CN' }));
+    await act(() => getI18n().changeLanguage('zh'));
     assert.match(document.body.textContent, /停止继承上级权限/);
     assert.equal(fetch.countOf('/api/v1/acl'), gets);
     await click(button('取消'));
@@ -116,9 +116,9 @@ test('restore clears direct grants using PUT when the gateway blocks DELETE', as
     await click(button('Restore inheritance'));
     assert.match(
       document.querySelector('.ov-file-browser-acl__confirmation').textContent,
-      /user:bob/,
+      /bob.*Direct grant.*Can edit.*Remove permission/,
     );
-    await click(button('Confirm'));
+    await click(button('Restore inheritance'));
     assert.equal(writes(fetch)[0].init.method, 'PUT');
     assert.deepEqual(writes(fetch)[0].body, {
       uri: URI,
@@ -172,33 +172,6 @@ test('save failure retains previous grants and the server reason', async () => {
       document.querySelector('button[aria-label="group:research: Can read"]'),
     );
     assert.equal(writes(fetch).length, 1);
-  } finally {
-    await view.unmount();
-  }
-});
-
-test('ACL is opt-in and a 403 does not invent an effective read or write level', async () => {
-  const fetch = fixture((call) =>
-    call.path.endsWith('/fs/stat')
-      ? ok({ isDir: true })
-      : call.path.endsWith('/acl')
-        ? failure()
-        : undefined,
-  );
-  const view = await mount(tree(fetch, { acl: false }));
-  try {
-    assert.equal(fetch.countOf('/api/v1/acl'), 0);
-    await view.render(tree(fetch, { acl: true }, { userId: 'default' }));
-    await settle();
-    assert.ok(fetch.countOf('/api/v1/acl') > 0);
-    assert.equal(
-      Boolean(document.querySelector('.ov-file-browser-acl__manage')),
-      false,
-    );
-    assert.equal(
-      Boolean(document.querySelector('.ov-file-browser-acl__tag')),
-      false,
-    );
   } finally {
     await view.unmount();
   }

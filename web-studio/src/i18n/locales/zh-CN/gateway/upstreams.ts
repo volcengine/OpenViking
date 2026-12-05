@@ -117,7 +117,7 @@ const upstreams = {
       connectionUnverified:
         '地址可达，但服务商不提供模型列表，API Key 尚未验证；仍可继续测试模型。',
       modelsResponseTruncated:
-        '服务商返回的模型列表响应超出连接测试上限。请运行模型测试验证 API Key。',
+        '模型列表请求的响应超出连接测试上限，API Key 尚未验证。仍可继续测试模型。',
       ok: '所选模型已成功生成回复。',
       auth: '服务商拒绝了 API Key 或某个请求头。',
       rateLimited: '服务商限制了请求频率，请稍后重试。',

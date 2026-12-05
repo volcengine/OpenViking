@@ -1,3 +1,7 @@
+import {
+  useSubmitMemoryCommit,
+  type MemoryCommitSubmissions,
+} from './use-submit-memory-commit.js';
 import { useEffect, useMemo, useState } from 'react';
 import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
 import type { Locale } from '../../../shared/locale.js';
@@ -5,10 +9,6 @@ import { useMonitoringBinding } from '../../../shared/monitoring/context.js';
 import { readData, tagData } from '../../../shared/monitoring/data.js';
 import { useTaskTracking } from '../../../shared/task-tracking/context.js';
 import { isTaskTerminal } from '../../../shared/task-tracking/types.js';
-import {
-  useSubmitMemoryCommit,
-  type MemoryCommitSubmissions,
-} from './use-submit-memory-commit.js';
 import type { UseVikingBotChatOptions, VikingBotChatResult } from './types.js';
 import {
   memoryCommitAction,
@@ -143,7 +143,6 @@ export function useMemoryCommit({
       : 'idle';
 
   const { run, feedback } = useSubmitMemoryCommit({
-    locale,
     chat,
     owner,
     sessionId,
@@ -156,27 +155,31 @@ export function useMemoryCommit({
     setSubmissions,
   });
 
-  const projected =
-    messageId && !restoring
-      ? messages.map((message) => {
-          if (message.id !== messageId) {
-            return message;
-          }
-          const actions =
-            message.actions ??
-            (message.action ? [{ messageId, action: message.action }] : []);
-          return {
-            ...message,
-            actions: [
-              ...actions,
-              {
-                messageId,
-                action: memoryCommitAction(locale, actionStatus),
-              },
-            ],
-          };
-        })
-      : messages;
+  const action = memoryCommitAction(locale, actionStatus);
+  const projected = useMemo(
+    () =>
+      messageId && !restoring
+        ? messages.map((message) => {
+            if (message.id !== messageId) {
+              return message;
+            }
+            const actions =
+              message.actions ??
+              (message.action ? [{ messageId, action: message.action }] : []);
+            return {
+              ...message,
+              actions: [
+                ...actions,
+                {
+                  messageId,
+                  action,
+                },
+              ],
+            };
+          })
+        : messages,
+    [messageId, restoring, messages, action],
+  );
   tagData(monitoring, projected, readData(monitoring, [messages]));
   return {
     messages: projected,

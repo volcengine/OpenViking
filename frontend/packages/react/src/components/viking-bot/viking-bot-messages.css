@@ -137,7 +137,7 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.ov-viking-bot__message-footer .ov-viking-bot__copy.ov-button {
+.ov-viking-bot__message-footer .ov-viking-bot__copy.arco-btn {
   width: 20px;
   height: 20px;
   padding: 0;
@@ -152,9 +152,10 @@
 .ov-viking-bot__message-actions {
   margin-top: 10px;
 }
-.ov-viking-bot__message-action--pill.ov-button {
+.ov-viking-bot__message-action--pill.arco-btn {
+  --ov-ui-inline-button-gap: 4px;
+
   height: 36px;
-  gap: 4px;
   border: 0;
   border-radius: 24px;
   background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
@@ -164,22 +165,22 @@
   font-size: 13px;
   font-weight: 400;
 }
-.ov-viking-bot__message-action--pill.ov-button:hover:not(:disabled) {
+.ov-viking-bot__message-action--pill.arco-btn:hover:not(:disabled) {
   background: var(--ov-ui-color-bg-7, var(--ov-ui-bg-7-default));
 }
-.ov-viking-bot__message-action--pill.ov-button:disabled {
+.ov-viking-bot__message-action--pill.arco-btn:disabled {
   opacity: 1;
 }
-.ov-viking-bot__message-action--pill.ov-viking-bot__message-action--success.ov-button:disabled {
+.ov-viking-bot__message-action--pill.ov-viking-bot__message-action--success.arco-btn:disabled {
   background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
   color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
   cursor: default;
 }
 .ov-viking-bot__message-action--pill.ov-viking-bot__message-action--success
-  .ov-button__icon {
+  .arco-btn-icon {
   color: var(--ov-ui-color-status-success, var(--ov-ui-status-success-default));
 }
-.ov-viking-bot__message-action--pill.ov-button--loading {
+.ov-viking-bot__message-action--pill.arco-btn-loading {
   cursor: wait;
 }
 .ov-viking-bot__activity {
@@ -297,7 +298,7 @@
   border-radius: 8px;
   background: var(--ov-ui-color-code-bg, var(--ov-ui-code-bg-default));
 }
-.ov-viking-bot__code .ov-viking-bot__code-copy.ov-button {
+.ov-viking-bot__code .ov-viking-bot__code-copy.arco-btn {
   position: absolute;
   inset-block-start: 12px;
   inset-inline-end: 12px;
@@ -308,8 +309,8 @@
   background: var(--ov-ui-color-bg-4, var(--ov-ui-bg-4-default));
   color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
 }
-.ov-viking-bot__code .ov-viking-bot__code-copy.ov-button:hover,
-.ov-viking-bot__code .ov-viking-bot__code-copy.ov-button:focus-visible {
+.ov-viking-bot__code .ov-viking-bot__code-copy.arco-btn:hover,
+.ov-viking-bot__code .ov-viking-bot__code-copy.arco-btn:focus-visible {
   background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
 }
 .ov-viking-bot__code pre {

@@ -1,4 +1,5 @@
-import { Button } from '../../shared/primitives/button/button.js';
+import { Button } from '@arco-design/web-react';
+
 /**
  * 请求失败时的占位：一句结论、一行原始原因、一个重试按钮。
  *

@@ -90,7 +90,7 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 | `capture_messages`、`openviking_session` | 这次请求保存了一轮时，写入 OpenViking 的消息数和 OpenViking 会话 ID |
 | `tool_skip_reason` | 请求没有拿到 OpenViking 工具的原因，见[什么时候不提供工具](../gateway/04-openviking-tools.md#when-tools-are-not-offered) |
 | `tool_stop_reason` | 工具 Token 预算用完、后续调用被拒绝时为 `token_budget`，见[上限](../gateway/04-openviking-tools.md#limits) |
-| `compaction_failed` | 压缩失败的原因（`still_over_threshold` 时摘要已保留），见[长对话超出上下文长度](../gateway/12-troubleshooting.md#long-conversations-hit-the-context-limit) |
+| `compaction_failed` | 压缩失败的原因（`still_over_threshold` 时摘要已保留；`backoff` 表示上次失败不到 60 秒，这次跳过了压缩），见[长对话超出上下文长度](../gateway/12-troubleshooting.md#long-conversations-hit-the-context-limit) |
 | `context_tokens`、`context_window` | 估算的上下文大小，以及用来比较的上下文窗口 |
 | `input_tokens`、`output_tokens`、`cached_tokens`、`cache_write_tokens` | 本次请求所有服务商调用（含 OpenViking 工具轮次）的 token 用量合计。`input_tokens` 已包含缓存命中和缓存写入的 token。 |
 | `upstream_calls` | 逐次调用元数据，包括 `kind`（`model`、`tool_continuation`、`summary`）、`upstream_id`、`model`、`auth_mode`、服务商原始 `usage`、状态及错误标识。用量保留服务商细分字段，包括缓存计数，不含消息文本或凭证。 |
@@ -234,8 +234,9 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 | 模型 | Coding Plan 上游尚未授权网关使用。网关不发请求。 | `coding_plan_blocked` | `false` |
 | 两者 | 没有可用的 API Key：没有保存，或者上游要求每个客户端自带。网关不发请求。 | `upstream_key_missing` | `false` |
 | 连接 | 2xx，响应是带 `data` 列表的 JSON 对象 | `passed` | `true` |
-| 连接 | 2xx，响应体超过 16 KiB。可继续运行模型测试来验证 API Key。 | `models_response_truncated` | `true` |
-| 连接 | 响应体在大小限制内的其他 2xx：不是合法 JSON、没有 `data` 列表，或带 `error` 字段 | `upstream_key_rejected` | `false` |
+| 连接 | 2xx，响应体超过 1 MiB，无法验证模型列表和 API Key | `models_response_truncated` | `true` |
+| 连接 | 2xx，响应带 `error` 字段 | `upstream_key_rejected` | `false` |
+| 连接 | 其他 2xx：不是合法 JSON，或没有 `data` 列表 | `invalid_response` | `false` |
 | 连接 | 404 或 405：服务商不提供模型列表，API Key 未经验证 | `models_unavailable` | `true` |
 | 连接 | 429：地址有响应，但 API Key 未经验证 | `rate_limited` | `true` |
 | 模型 | 2xx，响应符合已配置的模型协议 | `passed` | `true` |
@@ -246,7 +247,7 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 | 两者 | 401 或 403 | `upstream_key_rejected` | `false` |
 | 两者 | 网络错误、超时、重定向、5xx 或其他状态码 | `upstream_unavailable` | `false` |
 
-连接测试返回 `passed`，说明地址可达，已存凭证也有效。`models_response_truncated`、`models_unavailable` 和 `rate_limited` 只能说明地址可达。Studio 显示中性色的 **连接可用**，并允许继续运行模型测试验证 API Key。Coding Plan 授权只拦截模型测试，未授权的 Coding Plan 上游照样可以做连接测试。模型测试通过说明所选模型完成了本次请求，不代表其他模型也可用，也不会授权使用 Coding Plan。
+连接测试返回 `passed`，说明地址可达，已存凭证也有效。`models_response_truncated`、`models_unavailable` 和 `rate_limited` 只能说明地址可达，Studio 显示为中性色的 **连接可用**；要验证 API Key，请再做一次模型测试。Coding Plan 授权只拦截模型测试，未授权的 Coding Plan 上游照样可以做连接测试。模型测试通过说明所选模型完成了本次请求，不代表其他模型也可用，也不会授权使用 Coding Plan。
 
 ### 拉取上游模型 {#fetch-upstream-models}
 

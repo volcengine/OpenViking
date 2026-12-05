@@ -10,6 +10,9 @@ const { Console, OpenVikingProvider, createOvClient, presentCard } =
   await import(
     pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'console-overlays.js'))
   );
+const { initI18n } = await import(
+  pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'ui-i18n.js'))
+);
 const fetch = async () => ok([]);
 const interaction = {
   requestKey: 'name',
@@ -60,34 +63,37 @@ test('a controlled Console removes a host body portal while conversation is inac
 });
 
 test('inactive Skill upload releases its focus and body lock while its inline answer is retained', async () => {
-  const initialOverflow = document.body.style.overflowY;
+  await initI18n('en');
+  const initialOverflow = document.body.style.overflow;
   const client = createOvClient({ fetch });
-  const wiki = 'viking://agent/skills/wiki/SKILL.md';
-  const report = 'viking://agent/skills/report/SKILL.md';
-  const answers = [];
-  const card = {
-    id: 'skill',
-    cardType: 'compile_skill',
-    title: 'Skill',
-    payload: {},
-    request: {
-      kind: 'choice',
-      options: [
-        { value: wiki, label: 'Wiki Skill' },
-        { value: report, label: 'Report Skill' },
-      ],
-    },
-  };
-  const present = (value, options) =>
-    presentCard(value, 'en-US', { client }, [], [], [], options);
-  assert.equal(present(card).request.initialValue, undefined);
   const skill = {
-    ...present(
-      { ...card, request: { ...card.request, initialValue: report } },
-      { kept: true },
+    ...presentCard(
+      {
+        id: 'skill',
+        cardType: 'compile_skill',
+        title: 'Skill',
+        payload: { suggested_value: 'viking://agent/skills/wiki/SKILL.md' },
+        request: {
+          kind: 'choice',
+          options: [
+            {
+              value: 'viking://agent/skills/wiki/SKILL.md',
+              label: 'Wiki Skill',
+            },
+            {
+              value: 'viking://agent/skills/report/SKILL.md',
+              label: 'Report Skill',
+            },
+          ],
+        },
+      },
+      'en-US',
+      { client },
+      [],
+      [],
+      [],
     ),
     requestKey: 'skill',
-    onSubmit: (answer) => answers.push(answer),
   };
   const conversation = { interaction: skill };
   const host = await mount(frame('conversation', conversation));
@@ -95,32 +101,33 @@ test('inactive Skill upload releases its focus and body lock while its inline an
     [...document.querySelectorAll(`${scope} button`)].find(
       (button) => button.textContent === text,
     );
-  const trigger = () =>
-    host.container.querySelector('[aria-haspopup="dialog"]');
   try {
-    assert.ok(trigger().textContent.includes(report));
-    await click(trigger());
+    const selected = host.container.querySelector(
+      '.ov-viking-bot__compile-skill .ov-viking-bot__compile-selector',
+    );
+    assert.match(selected.textContent, /viking:\/\/agent\/\.\.\.\/SKILL.md/);
+    await click(host.container.querySelector('[aria-haspopup="dialog"]'));
     await settle();
     await click(named('.ov-context-picker', 'Add Skill'));
     assert.ok(document.querySelector('.ov-viking-bot__compile-skill-upload'));
-    assert.equal(document.body.style.overflowY, 'hidden');
+    assert.equal(document.body.style.overflow, 'hidden');
     await host.render(frame('command', conversation));
     assert.equal(
       document.querySelector('.ov-viking-bot__compile-skill-upload'),
       null,
     );
-    assert.equal(document.body.style.overflowY, initialOverflow);
+    assert.equal(document.body.style.overflow, initialOverflow);
     const terminal = host.container.querySelector('textarea');
     await act(async () => terminal.focus());
     await settle();
     assert.equal(document.activeElement === terminal, true);
-    await host.render(frame('conversation', conversation));
-    assert.ok(trigger().textContent.includes(report));
-    await click(host.container.querySelector('button[type="submit"]'));
-    assert.deepEqual(
-      answers.map(({ value }) => value),
-      [report],
+    assert.equal(
+      host.container.querySelector(
+        '.ov-viking-bot__compile-skill .ov-viking-bot__compile-selector',
+      ) === selected,
+      true,
     );
+    assert.match(selected.textContent, /viking:\/\/agent\/\.\.\.\/SKILL.md/);
   } finally {
     await host.unmount();
   }

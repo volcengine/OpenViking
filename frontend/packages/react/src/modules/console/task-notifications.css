@@ -1,29 +1,10 @@
-.ov-notification.ov-console__task-completion {
-  gap: 8px;
-  border: 0;
-  border-radius: 8px;
-  background: var(
-    --ov-ui-color-notification-bg,
-    var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default))
-  );
-  backdrop-filter: none;
+.ov-task-notice-stack {
+  position: fixed;
+  z-index: 1100;
+  inset-block-start: 24px;
+  inset-inline-end: 24px;
+  width: min(360px, calc(100vw - 48px));
 }
-
-.ov-console__task-completion .ov-notification__title {
-  line-height: 24px;
-}
-
-.ov-console__task-completion .ov-notification__icon {
-  color: var(
-    --ov-ui-color-status-success,
-    var(--ov-ui-console-task-completion-icon-default)
-  );
-}
-
-.ov-console__task-completion .ov-notification__close {
-  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
-}
-
 /* 展开/收起是行内文字入口，不是按钮：用文字加箭头，去掉按钮的底色与内边距。
  * The expand toggle is an inline text entry, not a button: text plus an arrow, without a
  * button background or padding. */
@@ -143,40 +124,21 @@
   white-space: nowrap;
 }
 
-/* 有底栏的卡片：内容仍按原来的横向排布（图标 | 正文 | 关闭），底栏单独占最后一行并铺满
- * 宽度。用 grid 而不是改 flex-direction，后者会把图标和正文也竖起来。
- * A card with a footer keeps its original horizontal layout (icon | body | close) and gives
- * the footer its own full-width row. Grid is used rather than flex-direction, which would
- * stack the icon and body vertically too. */
-.ov-notification:has(.ov-notification__footer) {
-  display: grid;
-  grid-template-areas:
-    'icon body close'
-    'footer footer footer';
-  grid-template-columns: auto 1fr auto;
-  align-items: start;
-  padding-bottom: 0;
+.ov-console__task-result-summary {
+  display: block;
+  min-width: 0;
+  white-space: normal;
 }
 
-.ov-notification:has(.ov-notification__footer) > .ov-notification__icon {
-  grid-area: icon;
+.ov-console__task-result-summary-label {
+  display: inline;
 }
 
-.ov-notification:has(.ov-notification__footer) > .ov-notification__body {
-  grid-area: body;
-}
-
-.ov-notification:has(.ov-notification__footer) > .ov-notification__close {
-  grid-area: close;
-}
-
-.ov-notification:has(.ov-notification__footer) > .ov-notification__footer {
-  grid-area: footer;
-}
-
-.ov-notification__footer {
-  width: calc(100% + 32px);
-  margin: 12px -16px 0;
+.ov-console__task-result-summary-uri {
+  display: inline;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* 折叠态触发条：浅灰底、下圆角与卡片一致，悬停文字转主色。 */
@@ -204,48 +166,19 @@
  * distinguishable. */
 .ov-task-notice-stack--collapsed
   .ov-task-notice-stack__layer:not(:first-child)
-  .ov-notification__footer {
+  .ov-task-notice-stack__more {
   border-top: 0.5px solid
     var(--ov-ui-color-border-3, var(--ov-ui-border-3-default));
 }
 
-/* 展开后底栏不再消失，只是把底色与按钮隐去：首卡高度保持不变，用户看不到空间被抽走。
- * 后两层不这么做——它们的高度变化本来就被遮挡，看不出来。
- * Expanded, the footer stays but its tint and button fade out, so the first card's height
- * never changes and the space is not visibly reclaimed. The later layers skip this: their
- * height change is hidden anyway. */
-.ov-task-notice-stack:not(.ov-task-notice-stack--collapsed)
-  .ov-task-notice-stack__layer:first-child
-  .ov-notification__footer {
-  background: transparent;
-  pointer-events: none;
-}
-
-.ov-task-notice-stack:not(.ov-task-notice-stack--collapsed)
-  .ov-task-notice-stack__layer:first-child
-  .ov-notification__footer
-  > * {
-  opacity: 0;
-}
-
-/* 后两层的底栏在展开态收起，让卡片回到原本的高度。 */
-/* The later layers' footers collapse when expanded, returning those cards to their usual
-   height. */
-.ov-task-notice-stack:not(.ov-task-notice-stack--collapsed)
-  .ov-task-notice-stack__layer:not(:first-child)
-  .ov-notification__footer {
-  height: 0;
-  margin-top: 0;
-  overflow: hidden;
-  opacity: 0;
-}
-
 /* 底栏自身参与过渡，卡片不再为它预留空间后高度也能跟着收。 */
 /* The footer transitions on its own so the card's height follows as its space collapses. */
-.ov-notification__footer {
+.ov-task-notice-stack__more {
   transition:
-    height 220ms ease,
-    margin-top 220ms ease,
+    height var(--ov-task-notice-motion-duration, 220ms)
+      var(--ov-task-notice-motion-easing, cubic-bezier(0.4, 0, 0.2, 1)),
+    margin-top var(--ov-task-notice-motion-duration, 220ms)
+      var(--ov-task-notice-motion-easing, cubic-bezier(0.4, 0, 0.2, 1)),
     opacity 160ms ease;
 }
 
@@ -299,6 +232,8 @@
  * that height, joined by a height transition, and the stacking order decreases with depth so
  * the first card always sits on top. */
 .ov-task-notice-stack {
+  --ov-task-notice-motion-duration: 220ms;
+  --ov-task-notice-motion-easing: cubic-bezier(0.4, 0, 0.2, 1);
   display: flex;
   flex-direction: column;
 }
@@ -306,7 +241,32 @@
 .ov-task-notice-stack__list {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 10px;
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  isolation: isolate;
+  max-height: calc(80vh + 24px);
+  max-height: calc(80dvh + 24px);
+  padding: 24px 40px 40px;
+  margin: -24px -40px -40px;
+  transition:
+    gap var(--ov-task-notice-motion-duration)
+      var(--ov-task-notice-motion-easing),
+    margin-bottom var(--ov-task-notice-motion-duration)
+      var(--ov-task-notice-motion-easing);
+}
+
+.ov-task-notice-stack .ov-task-notice-card {
+  background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
+  backdrop-filter: none;
+  transition:
+    padding-bottom var(--ov-task-notice-motion-duration)
+      var(--ov-task-notice-motion-easing),
+    row-gap var(--ov-task-notice-motion-duration)
+      var(--ov-task-notice-motion-easing),
+    border-radius var(--ov-task-notice-motion-duration)
+      var(--ov-task-notice-motion-easing);
 }
 
 .ov-task-notice-stack--collapsed {
@@ -322,6 +282,7 @@
  * lower so its exposed edge tucks underneath. */
 .ov-task-notice-stack__layer {
   position: relative;
+  flex-shrink: 0;
   z-index: calc(10 - var(--ov-task-notice-depth, 0));
 }
 
@@ -334,10 +295,18 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
+  width: 100%;
+  margin-inline: auto;
+  border-radius: 12px;
   overflow: hidden;
   transition:
-    height 280ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    width 280ms ease;
+    height var(--ov-task-notice-motion-duration)
+      var(--ov-task-notice-motion-easing),
+    width var(--ov-task-notice-motion-duration)
+      var(--ov-task-notice-motion-easing),
+    border-radius var(--ov-task-notice-motion-duration)
+      var(--ov-task-notice-motion-easing),
+    opacity 160ms ease;
 }
 
 .ov-task-notice-stack__layer:not(:first-child) > * {
@@ -354,23 +323,29 @@
   width: calc(100% - var(--ov-task-notice-depth) * 20px);
   height: var(--ov-task-notice-expose);
   margin-inline: auto;
-  border-bottom-right-radius: 6px;
-  border-bottom-left-radius: 6px;
+  border-radius: 0 0 6px 6px;
+  background: var(--ov-ui-color-bg-2, var(--ov-ui-bg-2-default));
+  /* The clipped layer owns the shadow so the card's crop does not cut it off. */
+  box-shadow: var(
+    --ov-ui-color-notification-shadow,
+    var(--ov-ui-notification-shadow-default)
+  );
 }
 
 .ov-task-notice-stack--collapsed
   .ov-task-notice-stack__layer:not(:first-child)
-  .ov-notification {
+  .ov-task-notice-card {
   overflow: hidden;
   border-bottom-right-radius: 6px;
   border-bottom-left-radius: 6px;
+  box-shadow: none;
 }
 
 /* 折叠态后两层只露底栏，补一道上边线让两条灰条各自可辨。 */
 /* The collapsed later layers show only their footer; a top hairline separates the strips. */
 .ov-task-notice-stack--collapsed
   .ov-task-notice-stack__layer:not(:first-child)
-  .ov-notification__footer {
+  .ov-task-notice-stack__more {
   border-top: 0.5px solid
     var(--ov-ui-color-border-3, var(--ov-ui-border-3-default));
 }
@@ -383,88 +358,57 @@
 .ov-task-notice-stack:not(.ov-task-notice-stack--collapsed)
   .ov-task-notice-stack__layer:not(:first-child) {
   width: 100%;
-  overflow: visible;
   height: auto;
 }
 
-/* 展开态新出现的层淡入，避免硬生生冒出来。 */
-/* Layers that first appear on expansion fade in rather than popping into place. */
-@keyframes ov-task-notice-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+.ov-task-notice-stack--settled .ov-task-notice-stack__layer:not(:first-child) {
+  overflow: visible;
 }
 
-.ov-task-notice-stack:not(.ov-task-notice-stack--collapsed)
-  .ov-task-notice-stack__layer:nth-child(n + 4) {
-  animation: ov-task-notice-fade-in 240ms ease both;
-}
-
-/* 底栏是卡片内部的一块区域：卡片改为 grid，内容仍按横向排布（图标 | 正文 | 关闭），
- * 底栏单独占最后一行并铺满宽度。
- * The footer is a strip inside the card: the card becomes a grid so the content keeps its
- * horizontal layout (icon | body | close) while the footer takes a full-width last row. */
-.ov-notification:has(.ov-notification__footer) {
-  display: grid;
-  grid-template-areas:
-    'icon body close'
-    'footer footer footer';
-  grid-template-columns: auto 1fr auto;
-  align-items: start;
-  padding-bottom: 0;
-}
-
-.ov-notification:has(.ov-notification__footer) > .ov-notification__icon {
-  grid-area: icon;
-}
-
-.ov-notification:has(.ov-notification__footer) > .ov-notification__body {
-  grid-area: body;
-}
-
-.ov-notification:has(.ov-notification__footer) > .ov-notification__close {
-  grid-area: close;
-}
-
-.ov-notification:has(.ov-notification__footer) > .ov-notification__footer {
-  grid-area: footer;
-}
-
-.ov-notification__footer {
-  width: calc(100% + 32px);
-  margin: 12px -16px 0;
-}
-
-/* 展开后首卡底栏保留占位，只把底色与按钮隐去：首卡高度不变，用户看不到空间被抽走。
- * 后两层不这么做——它们的高度变化本来就被遮挡，看不出来。
- * Expanded, the first card's footer keeps its space and only its tint and button fade out, so
- * the card's height never changes. The later layers skip this: their height change is hidden. */
-.ov-task-notice-stack:not(.ov-task-notice-stack--collapsed)
-  .ov-task-notice-stack__layer:first-child
-  .ov-notification__footer {
-  background: transparent;
+.ov-task-notice-stack--collapsed .ov-task-notice-stack__layer:nth-child(n + 4) {
+  opacity: 0;
   pointer-events: none;
 }
 
 .ov-task-notice-stack:not(.ov-task-notice-stack--collapsed)
-  .ov-task-notice-stack__layer:first-child
-  .ov-notification__footer
-  > * {
-  opacity: 0;
+  .ov-task-notice-stack__layer::before {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  border-radius: 12px;
+  box-shadow: var(
+    --ov-ui-color-notification-shadow,
+    var(--ov-ui-notification-shadow-default)
+  );
+  content: '';
+  pointer-events: none;
 }
 
-/* 后两层的底栏在展开态收起，让卡片回到原本的高度。 */
-/* The later layers' footers collapse when expanded, returning those cards to their height. */
 .ov-task-notice-stack:not(.ov-task-notice-stack--collapsed)
-  .ov-task-notice-stack__layer:not(:first-child)
-  .ov-notification__footer {
+  .ov-task-notice-card {
+  z-index: 1;
+  padding-bottom: 16px;
+  row-gap: 0;
+  box-shadow: none;
+}
+
+.ov-task-notice-stack__more {
+  margin: 0;
+}
+
+.ov-task-notice-stack .ov-task-notice-stack__more {
+  box-sizing: border-box;
+  height: 24px;
+  overflow: hidden;
+}
+
+/* Collapse the footer's dimensions instead of switching display in one frame. */
+.ov-task-notice-stack:not(.ov-task-notice-stack--collapsed)
+  .ov-task-notice-stack__more {
   height: 0;
   margin-top: 0;
-  overflow: hidden;
   opacity: 0;
+  pointer-events: none;
 }
 
 /* 折叠态触发条：浅灰底、下圆角与卡片一致，悬停文字转主色。 */
@@ -500,7 +444,7 @@
  * 列表自己滚动，因此这里一律放开，让阴影完整铺开。
  * The outer container scrolls via overflow: auto, which slices the card shadow. Both stack
  * states scroll in the inner list, so it is released here and the shadow renders fully. */
-.ov-notification-stack:has(.ov-task-notice-stack) {
+.ov-task-notice-stack {
   overflow: visible;
 }
 
@@ -508,22 +452,22 @@
 /* Expanded, the scroll area takes only 80% of the page height, leaving room for the collapse
  * button so a long list can never push it off screen. */
 .ov-task-notice-stack:not(.ov-task-notice-stack--collapsed)
-  .ov-task-notice-stack__list {
-  max-height: 80vh;
-  max-height: 80dvh;
-  /* 滚动容器会裁掉卡片阴影。卡片的阴影是 0 15px 35px，横向会扩散约 35px，因此左右各留
-   * 40px 才够。外层容器宽度固定，列表用负 margin 向外撑开这 40px，卡片宽度仍是外层内容
-   * 宽度，位置与大小都不变。底部也留出余量，滚到最下面时最后一张卡片不会贴着底边。
-   * A scroll container clips the card shadow. The card's shadow is 0 15px 35px and spreads
-   * about 35px horizontally, so 40px on each side is enough. The outer container keeps its
-   * fixed width and the list reaches past it with a negative margin; the cards keep the outer
-   * content width, so their position and size are unchanged. The bottom gets room too, so the
-   * last card never sits flush against the bottom edge when scrolled to the end. */
-  padding: 0 40px 20px;
-  margin: 0 -40px;
+  .ov-task-notice-stack__list,
+.ov-task-notice-stack--closing .ov-task-notice-stack__list {
+  /* Shadow gutters extend beyond the cards; the lower edge fades instead of cutting.
+   * Negative margins preserve card placement and the collapse control's spacing. */
+  padding: 24px 40px 40px;
+  margin: -24px -40px -40px;
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent
+  );
 }
 
 /* 蒙层铺满整列全高，压在页面内容之上、通知卡片之下：把列背后的页面遮成白雾，卡片本身
@@ -540,14 +484,20 @@
   height: 100dvh;
   --ov-ui-task-notice-veil: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
   background: linear-gradient(
-    171.5deg,
-    transparent 1.45%,
-    var(--ov-ui-task-notice-veil) 12.04%,
-    var(--ov-ui-task-notice-veil) 96.8%
+    to bottom,
+    transparent,
+    var(--ov-ui-task-notice-veil) 12%,
+    var(--ov-ui-task-notice-veil)
   );
-  backdrop-filter: blur(50px);
+  mask-image: linear-gradient(to right, transparent, #000 24px);
   opacity: 0.7;
   pointer-events: auto;
+  transition: opacity 180ms ease;
+}
+
+.ov-task-notice-stack--collapsed .ov-task-notice-stack__veil {
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* 收起胶囊紧跟在滚动区之后，因此滚动区一到底就能看到它。 */
@@ -559,20 +509,61 @@
   align-self: center;
   align-items: center;
   gap: 4px;
-  margin-top: 12px;
+  box-sizing: border-box;
+  height: 29px;
+  flex-shrink: 0;
+  margin-top: 10px;
   padding: 3px 16px;
   border: 0.5px solid var(--ov-ui-color-border-3, var(--ov-ui-border-3-default));
   border-radius: 99px;
   background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
+  box-shadow: var(
+    --ov-ui-color-notification-shadow,
+    var(--ov-ui-notification-shadow-default)
+  );
   color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
   font-size: 13px;
   line-height: 22px;
   cursor: pointer;
   pointer-events: auto;
+  overflow: hidden;
+  white-space: nowrap;
+  transition:
+    opacity 160ms ease,
+    height var(--ov-task-notice-motion-duration)
+      var(--ov-task-notice-motion-easing),
+    margin-top var(--ov-task-notice-motion-duration)
+      var(--ov-task-notice-motion-easing),
+    padding var(--ov-task-notice-motion-duration)
+      var(--ov-task-notice-motion-easing),
+    border-width var(--ov-task-notice-motion-duration)
+      var(--ov-task-notice-motion-easing);
+}
+
+.ov-task-notice-stack--collapsed .ov-task-notice-stack__collapse {
+  height: 0;
+  margin-top: 0;
+  padding-block: 0;
+  border-width: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .ov-task-notice-stack__collapse-icon {
   width: 12px;
   height: 12px;
   transform: rotate(-90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ov-task-notice-stack {
+    --ov-task-notice-motion-duration: 0ms;
+  }
+
+  .ov-task-notice-stack .ov-task-notice-stack__more,
+  .ov-task-notice-stack__layer:not(:first-child),
+  .ov-task-notice-stack__veil,
+  .ov-task-notice-stack__collapse {
+    transition: none;
+  }
 }

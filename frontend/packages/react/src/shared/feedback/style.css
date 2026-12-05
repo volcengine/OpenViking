@@ -1,4 +1,38 @@
-@import '../primitives/notification/style.css';
-@import '../primitives/toast/style.css';
-@import '../primitives/button/button.css';
 @import './copy-error.css';
+
+/* Preserve the accessible name while the body owns the dialog's visible heading. */
+.arco-modal-header:has(.ov-dialog-name) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  padding: 0;
+  border: 0;
+}
+
+.ov-request-notices {
+  position: fixed;
+  z-index: 1100;
+  inset-block-start: 24px;
+  inset-inline-end: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(360px, calc(100vw - 48px));
+  pointer-events: none;
+}
+
+.ov-request-notices .arco-notification-wrapper,
+.ov-task-notice-stack__card .arco-notification-wrapper {
+  position: static;
+  width: 100%;
+}
+
+.ov-request-notices .arco-notification,
+.ov-task-notice-stack__card .arco-notification {
+  width: 100%;
+  margin: 0;
+  box-sizing: border-box;
+  pointer-events: auto;
+}

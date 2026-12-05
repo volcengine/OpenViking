@@ -207,8 +207,9 @@ The **First-call cache hit rate** on the Overview tab is the share of input toke
 | `cut_not_found` | The client's latest messages did not line up with the stored history, so the gateway could not choose a cut point. Usually transient. |
 | `summary_failed` | An unexpected internal error. Check the gateway log for "OpenViking Gateway summary failed". |
 | `still_over_threshold` | The summary was written and kept, but usage is still at or above **Compact at**: the system prompt, tools and summary alone fill most of the window. Lower **Summary length**, or check the model's context window setting. |
+| `backoff` | Compaction failed for this conversation less than 60 seconds ago, so this request skipped it. See the earlier request for the reason. |
 
-For every reason except `still_over_threshold`, the request was sent with the full history. For every reason, the gateway waits 60 seconds before trying to compact that conversation again.
+For every reason except `still_over_threshold`, the request was sent with the full history. For every reason, the gateway waits 60 seconds before trying to compact that conversation again. Each of these requests shows as degraded in the request list (`compaction_failed`).
 
 ## File imports or downloads fail {#file-imports-or-downloads-fail}
 
@@ -239,6 +240,7 @@ A degraded request is one the gateway could not fully handle; the Requests and O
 | OpenViking tools failed (`hidden_tool_loop_failed`) | The model could not finish its answer while using OpenViking tools, and the client received an error. | See [Failure handling](04-openviking-tools.md#failure-handling). |
 | No usable model reply (`hidden_reply_without_anchor`) | The model used OpenViking tools during this request but returned no content to continue the conversation from. The client still got the reply, but the next request cannot reuse those tool results. | Retry the question or start a new conversation. |
 | Reply not saved (`capture_parse_failure`) | A streamed reply could not be parsed, so this request did not save its turn. The client was not affected. | Nothing to do. When the client sends the reply back in the next turn, it is saved with that turn. |
+| Compaction failed (`compaction_failed`) | The conversation was due for compaction, but it failed or was skipped after a recent failure, so the full history was usually sent. | See [Long conversations hit the context limit](#long-conversations-hit-the-context-limit). |
 | Key not verified (`revocation_check_unavailable`) | OpenViking could not confirm the gateway key, so the request was served without checking whether the key was revoked. | Check that OpenViking is reachable and healthy. |
 
 ## Redis unavailable {#redis-unavailable}

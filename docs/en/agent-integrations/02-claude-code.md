@@ -59,6 +59,8 @@ Claude Code has every event the plugin uses: session start, prompt, turn end, be
 - **Subagents:** each subagent is captured into its own session, `cc-<id>__subagent-<agent_id>`, when it stops. See [Subagents](./16-capability-reference.md#subagents).
 - **Status command:** `/openviking-memory:ov` shows the plugin's status.
 - **Statusline:** an OpenViking indicator beneath the input box shows connection, recall, capture and session state. See [STATUSLINE.md](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/claude-code/STATUSLINE.md).
+- **The `viking://` guard** reads no settings, so it keeps running when the plugin's own switch is off.
+- **The skill-experience hook** (`PostToolUse:Read`, `skillExperience`) is off by default.
 - **Source cards** and **seal secrets**, below.
 
 ## Source cards

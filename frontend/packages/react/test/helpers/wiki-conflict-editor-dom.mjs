@@ -35,14 +35,18 @@ const documentBody = `${body}\n${fixedSentence}`;
 const fileContent = `${documentBody}\n<!-- CONFLICTS_CONTENT\n${JSON.stringify(pending)},\n${JSON.stringify(fixed)}\n-->`;
 
 function wikiSaveNotice(type = 'loading') {
-  const card = document.querySelector(`.ov-notification--${type}`);
-  return (
-    card && {
-      title: card.querySelector('.ov-notification__title')?.textContent,
-      content: card.querySelector('.ov-notification__content')?.textContent,
-      closable: Boolean(card.querySelector('.ov-notification__close')),
-    }
+  const cards = document.querySelectorAll(
+    type === 'loading'
+      ? '.arco-message-info:has(.arco-icon-loading)'
+      : `.arco-message-${type}`,
   );
+  const card = [...cards].find(({ style }) => style.opacity !== '0');
+  return card
+    ? {
+        content: card.querySelector('.arco-message-content')?.textContent,
+        closable: Boolean(card.querySelector('.arco-message-close-btn')),
+      }
+    : null;
 }
 
 async function mountWikiFile(
@@ -54,7 +58,7 @@ async function mountWikiFile(
   const fetch = fixture(
     file,
     false,
-    ({ path, uri, query }) => {
+    ({ path, uri, query, body: write }) => {
       if (path.endsWith('/fs/ls')) {
         if (uri === rootUri)
           return ok([
@@ -73,7 +77,19 @@ async function mountWikiFile(
       }
       if (path.endsWith('/search/find'))
         return ok({ resources: [{ uri: file, level: 2 }] });
-      if (path.endsWith('/content/write')) return pendingWrite;
+      if (path.endsWith('/content/write'))
+        return (async () => {
+          const response = pendingWrite ? await pendingWrite : await ok({});
+          if (response.ok) {
+            const footer = content.slice(
+              content.indexOf('<!-- CONFLICTS_CONTENT'),
+            );
+            content = write.content.includes('CONFLICTS_CONTENT')
+              ? write.content
+              : `${write.content}\n${footer}`;
+          }
+          return response;
+        })();
       if (path.endsWith('/content/read') && uri === file)
         return pendingPreview && query.limit !== '-1'
           ? pendingPreview.then(() => ok(content))
@@ -87,6 +103,9 @@ async function mountWikiFile(
   return {
     view,
     fetch,
+    setContent: (value) => {
+      content = value;
+    },
     navigate: (uri) => view.render(render(uri)),
     openDashboard: () =>
       click(

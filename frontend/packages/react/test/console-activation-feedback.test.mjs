@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act } from './helpers/command-console-dom.mjs';
-import { mount } from './helpers/console-dom.mjs';
+import { mount } from './helpers/console-activation-dom.mjs';
 
 const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 10)));
 function deferred() {
@@ -15,7 +15,6 @@ const mountActivation = (activation) =>
   mount(
     async () => assert.fail('Controlled empty chat must not request data'),
     {
-      locale: 'en-US',
       defaultMode: 'conversation',
       conversation: { messages: [], composer: false },
       chatOptions: { activation },
@@ -42,7 +41,7 @@ test('eligibility failure has one error notification and a retry without a dupli
   });
   try {
     await tick();
-    const notices = document.querySelectorAll('.ov-notification--error');
+    const notices = document.querySelectorAll('.arco-notification-error');
     assert.equal(notices.length, 1);
     assert.match(notices[0].textContent, /Library permission lookup failed/);
     const card = host.container.querySelector('.ov-console-activation');

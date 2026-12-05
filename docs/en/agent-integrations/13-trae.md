@@ -44,6 +44,7 @@ For hook diagnostics, start the client with `OPENVIKING_DEBUG=1` and inspect `~/
 - **Capture reads the Stop event** (prompt and last assistant message), not a transcript.
 - **`viking://` guard:** `PreToolUse` denies `Read`, `Glob`, and `Grep` calls on a `viking://` path and points to the OpenViking MCP tools; a `Bash` or `RunCommand` command that carries a `viking://` URI still runs, with a notice.
 - **Skills** `openviking-memory`, `openviking-skills`, `ov-experience-memory`, `openviking-rule-search`, and `ov-memory-doctor` are installed into `~/.trae/skills/<name>` (TRAE CN: `~/.trae-cn/skills/<name>`). A skill you edited, or an unmanaged directory of the same name, is preserved on upgrade. TraeCode CLI also reads `~/.trae/skills`, so with both the TRAE integration and the TraeCode CLI 2.0 plugin installed, the CLI lists each of these skills twice.
+- **TRAE and TRAE CN write separate sessions** (prefixes `tr-` and `trcn-`), so the same work in the two clients shares memories only after extraction finishes.
 - **No subagent capture.**
 
 Everything else is in the [Capability Reference](./16-capability-reference.md).
@@ -56,7 +57,7 @@ Re-run the install command to upgrade. To uninstall TRAE CN:
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness trae-cn
 ```
 
-Replace `trae-cn` with `trae` for TRAE. Uninstall removes the OpenViking-managed hooks, MCP configuration, and skills; a skill you edited and an unmanaged directory of the same name are preserved. For TraeCode CLI 2.0, use `trae-cli plugin uninstall openviking-memory@openviking`.
+Replace `trae-cn` with `trae` for TRAE. Uninstall removes the OpenViking-managed hooks, MCP configuration, and skills; a skill you edited and an unmanaged directory of the same name are preserved. For TraeCode CLI 2.0, use `trae-cli plugin uninstall openviking-memory@openviking`; `--harness trae-cli --uninstall` removes a copy an old 1.0 plugin install left behind.
 
 ## Troubleshooting
 

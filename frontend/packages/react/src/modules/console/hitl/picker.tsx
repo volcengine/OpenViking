@@ -1,23 +1,24 @@
-import { isSystemUri } from '../../../shared/resource-uri.js';
+import { compilePickerSlots } from './compile-picker-slots.js';
+import { CompileSkillDialog } from './compile-skill-dialog.js';
 import { pickerOperations, pickerRows } from './picker-operations.js';
 import { useState } from 'react';
 import { useOvClient } from '../../../client/provider.js';
-import { Button } from '../../../shared/primitives/button/button.js';
+
 import type { CompilePickerProps } from './picker-types.js';
 export type { PickerScope } from './picker-types.js';
 import {
   ContextPicker,
   type ContextPickerEntry,
 } from '../../../components/context-picker/index.js';
+import { ContextPickerPanel } from '../../../components/context-picker/context-picker.js';
 import { getFileTypeIcon } from '../../../icons/index.js';
 import { useLocale } from '../../../shared/locale-context.js';
+import { isSystemUri } from '../../../shared/resource-uri.js';
 import { useConversationReferences } from '../use-conversation-references.js';
 import { hitlLabels } from './locales.js';
-import { SkillUpload } from './skill-upload.js';
-import {
-  TargetPickerCreate,
-  TargetPickerActions,
-} from './target-picker-create.js';
+
+import { useWritableTargetParent } from './target-directory-creation.js';
+import { TargetPickerCreate } from './target-picker-create.js';
 import { resolveInteractionLabels } from '../../../components/viking-bot/interaction/labels.js';
 
 /** Example skills ship with the console; a custom skill usually starts from a copy of one. */
@@ -33,18 +34,26 @@ export function CompilePicker({
   onCancel,
   onOpenUri,
   slots,
+  question,
 }: CompilePickerProps) {
   const locale = useLocale();
-  const labels = hitlLabels(locale);
+  const labels = hitlLabels();
   const uploadClient = useOvClient();
   const [browsedRoot, setBrowsedRoot] = useState<string>();
   const [creating, setCreating] = useState<string>();
   const [uploading, setUploading] = useState(false);
+  const [uploadBusy, setUploadBusy] = useState(false);
   const [draft, setDraft] = useState<readonly ContextPickerEntry[]>();
   const skill = mode === 'skill';
   const filterSelection = (items: readonly ContextPickerEntry[]) =>
     skill ? items : items.filter((entry) => !isSystemUri(entry.uri));
   const value = filterSelection(draft ?? initial);
+  const parentUri = value[0]?.uri ?? browsedRoot ?? 'viking://resources';
+  const canCreate = useWritableTargetParent(
+    scope.client,
+    mode === 'target' ? parentUri : undefined,
+    scope.requestOptions,
+  );
   const [query, setQuery] = useState('');
   const referenceState = useConversationReferences({
     ...scope,
@@ -58,9 +67,7 @@ export function CompilePicker({
     referenceState,
     mode === 'target' ? setBrowsedRoot : undefined,
   );
-  if (!open) {
-    return null;
-  }
+  if (!open) return null;
   const clearQuery = () => {
     setQuery('');
     references?.onQueryChange?.('');
@@ -72,17 +79,18 @@ export function CompilePicker({
   };
   const source = mode === 'source';
   const rows = pickerRows(references, mode).filter(
-    (row) => skill || row.kind !== 'entry' || !isSystemUri(row.uri),
+    (row) =>
+      skill ||
+      !isSystemUri(row.kind === 'entry' ? row.uri : (row.parentId ?? '')),
   );
-  const directoryLabels = resolveInteractionLabels(locale);
-  const client = scope.client;
-  if (creating && client) {
+  const directoryLabels = resolveInteractionLabels();
+  if (creating && scope.client) {
     return (
       <TargetPickerCreate
         parentUri={creating}
         locale={locale}
         triggerRef={triggerRef}
-        client={client}
+        client={scope.client}
         options={scope.requestOptions}
         onClose={() => setCreating(undefined)}
         onCreated={(uri) => {
@@ -95,25 +103,9 @@ export function CompilePicker({
       />
     );
   }
-  const parentUri = value[0]?.uri ?? browsedRoot ?? 'viking://resources';
-  const canCreate = Boolean(client && !isSystemUri(parentUri));
-  if (uploading && uploadClient) {
-    return (
-      <SkillUpload
-        client={uploadClient}
-        options={scope.requestOptions}
-        triggerRef={triggerRef}
-        onCancel={() => setUploading(false)}
-        onUploaded={(entry) => {
-          clearQuery();
-          setDraft([entry]);
-          setUploading(false);
-        }}
-      />
-    );
-  }
-  return (
-    <ContextPicker
+  const Picker = skill ? ContextPickerPanel : ContextPicker;
+  const picker = (
+    <Picker
       open
       locale={locale}
       rootOrder="context"
@@ -134,11 +126,12 @@ export function CompilePicker({
       }
       renderRowTooltip={() => null}
       title={
-        mode === 'target'
+        question ??
+        (mode === 'target'
           ? labels.titles.compile_target
           : source
             ? labels.titles.compile_source
-            : labels.wikiSkillPickerTitle
+            : labels.wikiSkillPickerTitle)
       }
       triggerRef={triggerRef}
       rows={rows}
@@ -173,30 +166,40 @@ export function CompilePicker({
         reset();
         onConfirm(filterSelection(items));
       }}
-      onOpenEntry={onOpenUri && ((entry) => onOpenUri(entry.uri))}
-      slots={
-        skill && uploadClient
-          ? {
-              ...slots,
-              footerStart: (
-                <Button type="outline" onClick={() => setUploading(true)}>
-                  {labels.addSkill}
-                </Button>
-              ),
-            }
-          : mode === 'target'
-            ? {
-                ...slots,
-                footerStart: (
-                  <TargetPickerActions
-                    label={directoryLabels.directoryCreate}
-                    disabled={!canCreate}
-                    onCreate={() => setCreating(parentUri)}
-                  />
-                ),
-              }
-            : slots
+      onOpenEntry={
+        !skill && onOpenUri ? (entry) => onOpenUri(entry.uri) : undefined
       }
+      slots={compilePickerSlots({
+        mode,
+        slots,
+        editSkill: uploadClient ? () => setUploading(true) : undefined,
+        addSkillLabel: labels.addSkill,
+        createLabel: directoryLabels.directoryCreate,
+        canCreate,
+        create: () => setCreating(parentUri),
+        disableConfirm:
+          source && filterSelection(initial).length > 0 && !value.length,
+        loading: references?.isLoading,
+      })}
+    />
+  );
+  if (!skill) return picker;
+  return (
+    <CompileSkillDialog
+      picker={picker}
+      question={question}
+      triggerRef={triggerRef}
+      onCancel={onCancel}
+      uploading={uploading}
+      client={uploadClient ?? undefined}
+      requestOptions={scope.requestOptions}
+      uploadBusy={uploadBusy}
+      setUploadBusy={setUploadBusy}
+      setUploading={setUploading}
+      onUpload={(entry) => {
+        clearQuery();
+        setDraft([entry]);
+      }}
     />
   );
 }

@@ -5,9 +5,12 @@ import type {
 } from '@ark-design/ui/file-viewer/core';
 import type { FilePreviewViewMode } from './types.js';
 
-/** Scope modes and handles to the actual file/level, including controlled navigation. */
-export function useFilePreviewViewState(identity: string) {
-  const [previous, setPrevious] = useState(identity);
+/** Scope viewer handles to the level and keep the view mode within the same tab. */
+export function useFilePreviewViewState(
+  identity: string,
+  modeIdentity = identity,
+) {
+  const [previous, setPrevious] = useState({ identity, modeIdentity });
   const [viewMode, setViewMode] = useState<FilePreviewViewMode>('preview');
   const [viewModes, setViewModes] = useState<readonly string[]>();
   // Each render identity owns its container: abandoned renders and late cleanup
@@ -16,9 +19,14 @@ export function useFilePreviewViewState(identity: string) {
     identity: string;
     current: ViewerHandle | null;
   }>(() => ({ identity, current: null }), [identity]);
-  if (previous !== identity) {
-    setPrevious(identity);
-    setViewMode('preview');
+  if (
+    previous.identity !== identity ||
+    previous.modeIdentity !== modeIdentity
+  ) {
+    setPrevious({ identity, modeIdentity });
+    if (previous.modeIdentity !== modeIdentity) {
+      setViewMode('preview');
+    }
     setViewModes(undefined);
   }
   const onHandleChange = useCallback(

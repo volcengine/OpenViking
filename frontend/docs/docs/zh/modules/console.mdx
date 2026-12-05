@@ -57,7 +57,9 @@ const panel = loading ? (
 
 请求、会话和流式状态由 Console 内部管理；可通过 `chatOptions.service` 适配其他后端，服务同时实现对话与会话契约。模块切换保留当前对话；新建或切换会话会取消旧连接。历史保存失败单独提示，不改变已成功的回答。
 
-点击「Wiki」或「定时日报」可填入空白草稿或切换预设。发送后由配置的对话服务处理请求，编译相关的确认问题通过下方介绍的流程展示。用 `conversation.quickInputs` 提供自定义列表，传入 `[]` 可隐藏快捷入口。
+点击「Wiki」或「日报 / 周报」可填入空白草稿或切换预设。发送后由配置的对话服务处理请求，内置入口在生成期间隐藏，结束后恢复。编译相关的确认问题通过下方介绍的流程展示。用 `conversation.quickInputs` 提供自定义列表，传入 `[]` 可隐藏快捷入口。
+
+通过 `chatOptions.onQuickInputSelect` 接收快捷入口点击通知，例如展示目录选择引导；内置草稿填入行为仍由 Console 管理。`conversation.onQuickInputSelect` 则用于替换草稿填入行为。
 
 ```tsx file="../../_demos/console-chat.tsx" preview
 
@@ -91,9 +93,11 @@ const panel = loading ? (
 
 `labels.activationTitle` 和 `labels.activationDescription` 覆盖默认介绍文案，空字符串隐藏相应文案。`slots.activationIntro` 替换媒体、标题和描述整块介绍；`undefined` 保留默认介绍，`null` 隐藏介绍。启用、重试和生命周期状态仍由 Console 管理。切换这些展示配置不会重新查询启用状态或清空草稿。
 
+通过 `slots.activationActions` 添加计费确认等操作，并通过 `chatOptions.isActivationStartDisabled` 控制启用按钮。`chatOptions.onSessionStateChange` 上报当前会话 ID、就绪状态和忙碌状态。
+
 ### 待确认交互
 
-可编辑的业务字段在卡片内先展示推荐项，再提供自定义输入或选择。没有推荐项时，直接展示可编辑控件。编译技能可在卡片上直接选择推荐项，也可打开自定义技能弹窗浏览和上传。审批确认和固定业务选项遵循字段允许的取值。
+编译技能有多个推荐项时，在卡片内展示选项并提供自定义技能入口；只有一个推荐项时，先检查其是否可读，再自动选中。来源目录默认为空；用户提供的目录可读且符合工具建议时，才会预选。来源选择框展示可移除的首个路径标签和其余目录数量，仅鼠标悬停时显示完整路径，移开后关闭；点击下拉箭头可调整选择。技能弹窗支持浏览和上传。
 
 发送「完整配置」体验 Wiki 配置确认卡，或发送「日报」体验定时更新。勾选「启用宿主自定义表单」可体验名称异步校验、自定义输出目录选择器、替换指令卡片以及 09:00–18:00 的更新时段限制。勾选「模拟答案发送失败」可检查输入保留、错误清理与重试。
 
@@ -103,13 +107,15 @@ const panel = loading ? (
 
 Console 在 `request_user_input` 工具成功且当前轮正常结束后展示问题，当输出目录依赖来源目录和配置名称时，先收集这两项。服务端返回产物类型问题时，始终展示该问题，只预选与选项匹配的建议值。中间步骤显示「下一步」，末步「提交」按工具原始顺序一次发送整组答案。首组 Wiki 参数齐全且没有待确认项时，先展示配置确认卡。点击「修改」可逐项调整，「确认并提交」会校验资源后发送配置。中断、截断、错误结果和不支持的协议保留普通工具展示。传入 `chatOptions.hitl={false}` 关闭自动交互；显式传入 `conversation.interaction` 时使用宿主的问题与回调。
 
-配置文件系统后，Console 使用选择器选取来源目录和技能，并在继续前检查输出目录。自定义对话服务未连接文件系统时，可以直接输入 URI。输出目录不能与来源目录相同或互相包含。只有工具明确提供已启用的计划，或用户主动启用，才会开启自动更新。
+保存目录卡片先展示推荐目录。连接文件系统时，点击「自定义目录位置」打开目录选择弹窗；未连接时可输入目录 URI。若所有推荐都与源目录重叠，卡片会保留一条推荐并说明为何不可选。配置文件系统后，Console 会在继续前检查保存目录是否可写。只有工具明确提供已启用的计划，或用户主动启用，才会开启自动更新。
+
+来源、技能和保存目录标题按已确认的日报或 Wiki 类型显示；同一次创建请求的多轮确认保留产物类型、名称与来源目录。补充要求和更新计划放在末尾，返回上一步保留用户的选择。
 
 历史消息不包含可确认的轮次终止状态，加载历史只恢复消息和答案摘要，不重新触发问题卡片。新一轮实时回复正常结束后仍可触发交互。
 
 最后一项提交后，Console 发送 `request_user_input_response` JSON 继续下一轮对话，包含 `schema_version: '1.0'`、`tool_call_id` 和按原顺序排列的 `answers: { card_type, title, value }[]`。用户气泡、复制和历史展示采用标签/值摘要；发送与存储保留协议原文，选项名称从对应问题中恢复。
 
-宿主通过 `chatOptions.hitl.cards[card_type]` 提供扩展。同一类型的多个问题可用 `configureCard(card)` 按 `card.id` 或 `card.payload` 分别配置。字段名与值类型见 [VikingBotInteractionFields](../components/viking-bot#vikingbotinteractionfields)。校验通过后才进入下一项，最后一项才调用对话服务。宿主可以添加校验，并为自定义选择器提供数据和请求。
+宿主通过 `chatOptions.hitl.cards[card_type]` 提供扩展。同一类型的多个问题可用 `configureCard(card)` 按 `card.id` 或 `card.payload` 分别配置。字段名与值类型见 [VikingBotInteractionFields](../components/viking-bot#vikingbotinteractionfields)。校验通过后才进入下一项，最后一项才调用对话服务。宿主可以添加校验，并为自定义选择器提供数据和请求。通过 `chatOptions.hitl.renderSourceTag` 可用宿主的标签组件显示已选源目录，回调会收到路径控件以及可选的移除操作和无障碍文案。
 
 ### 提交会话
 
@@ -166,25 +172,27 @@ Console 在 `request_user_input` 工具成功且当前轮正常结束后展示�
 | onOpenUri         | 点击资源链接时触发，参数为资源 URI；两种模式各自以 `conversation.onOpenUri`、`command.onOpenUri` 为准                                                                    | `(uri: string) => void`                 | -                                                                   |
 | slots             | 在面板中插入宿主内容，类型见下方 `ConsoleSlots`                                                                                                                          | `ConsoleSlots`                          | -                                                                   |
 | labels            | 覆盖界面文案，类型见下方 `ConsoleLabels`                                                                                                                                 | `ConsoleLabels`                         | -                                                                   |
-| locale            | 界面语言，规则见[国际化](../guide/i18n)                                                                                                                                  | `'zh-CN' \| 'en-US'`                    | 继承上级，默认 `'en-US'`                                            |
+| locale            | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                                                                                                                  | `'zh-CN' \| 'en-US'`                    | 继承上级，缺省跟随 i18next                                          |
 | requestOptions    | 覆盖请求配置，规则见[区块概览](./)                                                                                                                                       | `OvRequestOptions`                      | -                                                                   |
 | className、style  | 外观与布局，其余 HTML 属性透传到根元素                                                                                                                                   | HTML 属性                               | -                                                                   |
 
 ### ConsoleChatOptions
 
-| 参数               | 说明                                                                    | 类型                                             | 默认值           |
-| ------------------ | ----------------------------------------------------------------------- | ------------------------------------------------ | ---------------- |
-| taskService        | 对话后台任务查询适配器，默认共享 Console 的查询服务                     | `ConsoleTaskService`                             | 继承 Console     |
-| locale             | 对话文案语言                                                            | `'zh-CN' \| 'en-US'`                             | 继承 Console     |
-| persist            | 保存已完成的消息                                                        | `boolean`                                        | `true`           |
-| scopeKey           | 动态身份的隔离键                                                        | `string`                                         | 继承 Console     |
-| service            | 对话与会话适配器，保持引用稳定                                          | `VikingBotChatService & VikingBotSessionService` | 原生服务         |
-| activation         | 检查库是否允许使用 Bot，并在 Console 内启动                             | `ConsoleBotActivation`                           | 可选             |
-| requestOptions     | 对话请求配置                                                            | `OvRequestOptions`                               | 继承 Console     |
-| hitl               | 自动问题组、字段校验与自定义卡片配置                                    | `ConsoleHitlOptions \| false`                    | 自动启用内置卡片 |
-| referenceSelection | 内置 `@` 选择器的受控引用状态，可用 `replaceRef` 在空闲时由宿主替换引用 | `ConsoleChatOptions['referenceSelection']`       | 可选             |
-| memoryCommit       | 隐藏「提交会话」操作                                                    | `false`                                          | 服务支持时启用   |
-| autoMemoryCommit   | 自动提交及页面离开后的恢复范围                                          | `{ recoveryKey: string }`                        | 默认关闭         |
+| 参数                    | 说明                                                                    | 类型                                             | 默认值           |
+| ----------------------- | ----------------------------------------------------------------------- | ------------------------------------------------ | ---------------- |
+| taskService             | 对话后台任务查询适配器，默认共享 Console 的查询服务                     | `ConsoleTaskService`                             | 继承 Console     |
+| locale                  | 对话文案语言                                                            | `'zh-CN' \| 'en-US'`                             | 继承 Console     |
+| persist                 | 保存已完成的消息                                                        | `boolean`                                        | `true`           |
+| scopeKey                | 动态身份的隔离键                                                        | `string`                                         | 继承 Console     |
+| service                 | 对话与会话适配器，保持引用稳定                                          | `VikingBotChatService & VikingBotSessionService` | 原生服务         |
+| activation              | 检查库是否允许使用 Bot，并在 Console 内启动                             | `ConsoleBotActivation`                           | 可选             |
+| onBeforeActivationStart | 启动前校验，返回 `false` 时保留当前页面并停止启动                       | `() => boolean`                                  | 可选             |
+| onQuickInputSelect      | 快捷入口点击通知，保留内置草稿填入行为                                  | `(input: VikingBotQuickInput) => void`           | 可选             |
+| requestOptions          | 对话请求配置                                                            | `OvRequestOptions`                               | 继承 Console     |
+| hitl                    | 自动问题组、字段校验与自定义卡片配置                                    | `ConsoleHitlOptions \| false`                    | 自动启用内置卡片 |
+| referenceSelection      | 内置 `@` 选择器的受控引用状态，可用 `replaceRef` 在空闲时由宿主替换引用 | `ConsoleChatOptions['referenceSelection']`       | 可选             |
+| memoryCommit            | 隐藏「提交会话」操作                                                    | `false`                                          | 服务支持时启用   |
+| autoMemoryCommit        | 自动提交及页面离开后的恢复范围                                          | `{ recoveryKey: string }`                        | 默认关闭         |
 
 适配器每个方法都收到 `AbortSignal`，应响应取消并在失败时抛出错误。后端自动保存消息时省略 `saveMessage`。 `loadMessages` 应为已知中断的助手回复返回 `interrupted: true`，打开历史会话时这些回复不会显示「提交会话」。
 
@@ -250,9 +258,11 @@ Console 在 `request_user_input` 工具成功且当前轮正常结束后展示�
 
 ### VikingBotChatService
 
+适配器可通过 `watchMessages` 连续返回当前会话的历史快照。服务端仍在处理时返回 `status: 'streaming'`，结束后返回空闲快照。订阅期间不能发送新消息。发送流可用 `recovered-history` 作为结束事件，以已持久化的消息替换残缺时间线，并标记该轮已完成、失败或中断。
+
 | 参数                 | 说明                                                                     | 类型                                                                                                                             | 默认值 |
 | -------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| stream               | 流式请求；必须发出 complete 或 interrupted 终止事件                      | `(input: VikingBotChatInput, signal: AbortSignal) => AsyncIterable<VikingBotChatEvent>`                                          | 必填   |
+| stream               | 流式请求；必须发出终止事件                                               | `(input: VikingBotChatInput, signal: AbortSignal) => AsyncIterable<VikingBotChatEvent>`                                          | 必填   |
 | createSession        | 新建会话                                                                 | `(signal: AbortSignal) => Promise<VikingBotSession>`                                                                             | 必填   |
 | loadMessages         | 读取完整会话历史                                                         | `(id: string, signal: AbortSignal) => Promise<readonly VikingBotMessage[]>`                                                      | 必填   |
 | attachmentUpload     | 启用添加资源按钮；发送时将 `upload` 返回的标识传给 `attachment.uploadId` | `VikingBotAttachmentUpload`                                                                                                      | 可选   |
@@ -295,6 +305,19 @@ Console 按适配器是否提供方法决定停止与追问能力。`steer` 返�
 | ------- | -------------------------------------------------------------------- | ------------------------------------------------------------------- | ------ |
 | getTask | 按 ID 查询任务，返回相同 ID 和明确的任务状态，取消信号触发时中止请求 | `(id: string, signal: AbortSignal) => Promise<ConsoleTaskSnapshot>` | 必填   |
 
+### TaskNoticeCenterProps
+
+| 参数         | 说明                                                 | 类型                                                                           | 默认值 |
+| ------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------ | ------ |
+| locale       | 通知语言                                             | `'zh-CN' \| 'en-US'`                                                           | 必填   |
+| service      | 任务状态查询服务                                     | `ConsoleTaskService`                                                           | -      |
+| trackedTasks | 宿主发现的任务，保留至查询到终态；移除任务会停止追踪 | `readonly ConsoleTrackedTaskReference[]`                                       | -      |
+| notices      | 通知文案与操作覆盖                                   | `ConsoleTaskNoticeOptions`                                                     | -      |
+| onOpenUri    | 打开任务产物                                         | `(uri: string) => void`                                                        | -      |
+| children     | 页面内容或接收任务登记句柄的渲染函数                 | `ReactNode \| ((handle: ConsoleTaskTrackingHandle \| undefined) => ReactNode)` | -      |
+
+在页面级挂载 TaskNoticeCenter 并提供 `trackedTasks`，切换子页面或关闭运行中气泡后，任务仍会查询到终态。已完成的任务停止轮询，通知保留至用户关闭。任务与通知不跨页面刷新持久化。
+
 ### ConsoleTaskSnapshot
 
 | 参数       | 说明                                       | 类型                                                                               | 默认值 |
@@ -323,6 +346,8 @@ Console 按适配器是否提供方法决定停止与追问能力。`steer` 返�
 | onOpenUri | 命令模式下点击资源链接时触发；省略时使用 `Console.onOpenUri` | `(uri: string) => void` | -      |
 
 ### ConsoleCommandOptions
+
+用 `hostCommands` 注册宿主实现的命令。每项在命令定义上提供异步 `execute(argumentsText, signal)`，返回执行记录内容。参数保留原始引号。用 `hostCommandGroups` 为补全和帮助中的自定义分组提供名称。`allowCommand` 同样约束宿主命令，内置命令优先。
 
 | 参数                        | 说明                                                                                                     | 类型                                                                      | 默认值                               |
 | --------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------ |
@@ -419,7 +444,7 @@ Console 按适配器是否提供方法决定停止与追问能力。`steer` 返�
 - 命令模式的「新建会话」会中止进行中的请求并忽略迟到的响应，同时清空命令记录、错误和输入框；服务端已接收的操作不会撤销，服务端数据也不会删除。`clear` 命令只清空本地记录。
 - 命令历史列出当前面板的记录，最新的在前，时间为提交时的本地时间（`YYYY-MM-DD HH:mm`）；点击一条会把命令填回输入框，不会执行。
 - 命令记录和草稿只保存在内存中。`scopeKey`、`requestOptions` 或 Provider 的配置变化时，Console 清空记录和草稿并中止进行中的请求，卸载时同样中止。
-- 设置 `commandHistoryKey` 后，Console 将已提交的命令文本及时间保存在浏览器本地存储中。刷新后，历史菜单和方向键可回查同一份记录。浏览器存储空间不足时，新记录会按需替换当前作用域最早的记录。若新记录仍无法写入，则保留已有历史并跳过保存。「新建会话」清除当前作用域的历史。
+- 设置 `commandHistoryKey` 后，Console 将已提交的命令文本及时间保存在浏览器本地存储中。刷新后，历史菜单和方向键可回查同一份记录。浏览器存储空间不足时，新记录会按需替换当前作用域最早的记录。若新记录仍无法写入，则保留已有历史并跳过保存。「新建会话」默认清除当前作用域的历史。设置 `commandOptions.preserveHistoryOnNewSession` 可保留历史。
 - 身份字段使用函数时，保持函数引用稳定，并在身份变化时更新 `scopeKey`，或用身份作为组件的 `key`。
 - Console 撑满父容器的宽高，父容器需要有明确的高度，或是可伸展的 flex 布局。
 - 切换 `locale` 会更新已有记录里的命令帮助、参数错误和取消提示，保留记录和草稿；服务端返回的内容保持原样。

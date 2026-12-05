@@ -2,6 +2,7 @@ import { compileTargetError, isCompileDataNamespaceRoot } from './uris.js';
 import type { CompilePickerProps } from './picker-types.js';
 import type { useConversationReferences } from '../use-conversation-references.js';
 import type { ContextPickerProps } from '../../../components/context-picker/index.js';
+import { isSystemUri } from '../../../shared/resource-uri.js';
 
 export function pickerOperations(
   { references, expandDirectory }: ReturnType<typeof useConversationReferences>,
@@ -29,6 +30,11 @@ export function pickerRows(
 ) {
   const skill = mode === 'skill';
   return (references?.rows ?? [])
+    .filter(
+      (row) =>
+        skill ||
+        !isSystemUri(row.kind === 'entry' ? row.uri : (row.parentId ?? '')),
+    )
     .filter(
       (row) =>
         row.kind !== 'entry' ||

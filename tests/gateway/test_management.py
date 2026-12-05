@@ -379,16 +379,9 @@ async def test_upstream_test_status_contract(running_gateway, status, body, ok, 
     "status,body,ok,reason",
     [
         (200, {"data": []}, True, "passed"),
-        pytest.param(
-            200,
-            {"data": [{"id": f"model-{i}"} for i in range(1_000)], "object": "list"},
-            True,
-            "models_response_truncated",
-            id="oversized-model-list",
-        ),
         (200, {"error": {"code": "bad"}}, False, "upstream_key_rejected"),
+        (200, {"data": {}}, False, "invalid_response"),
         (401, {}, False, "upstream_key_rejected"),
-        (403, {}, False, "upstream_key_rejected"),
         (404, {}, True, "models_unavailable"),
         (405, {}, True, "models_unavailable"),
         (429, {}, True, "rate_limited"),
@@ -412,6 +405,64 @@ async def test_upstream_connection_status_contract(running_gateway, status, body
     assert result["reason"] == reason
     assert result["url"].endswith("/v1/models")
     assert requests == [("GET", b"")]
+
+
+@pytest.mark.parametrize(
+    "size_limit,extra_bytes,status,ok,reason",
+    [
+        ("UPSTREAM_TEST_RESPONSE_LIMIT", 1, 200, True, "passed"),
+        ("UPSTREAM_MODELS_RESPONSE_LIMIT", 0, 200, True, "passed"),
+        ("UPSTREAM_MODELS_RESPONSE_LIMIT", 1, 200, True, "models_response_truncated"),
+        ("UPSTREAM_MODELS_RESPONSE_LIMIT", 1, 401, False, "upstream_key_rejected"),
+        ("UPSTREAM_MODELS_RESPONSE_LIMIT", 1, 403, False, "upstream_key_rejected"),
+    ],
+)
+async def test_upstream_connection_large_model_lists(
+    running_gateway, size_limit, extra_bytes, status, ok, reason
+):
+    from openviking_gateway import management as module
+
+    app, client, admin, _, _, _ = running_gateway
+    # Exceed the cap inside a JSON string, so the retained prefix is not valid JSON.
+    start, end = b'{"data":[{"id":"model"}],"padding":"', b'"}'
+    raw = start + b"x" * (getattr(module, size_limit) + extra_bytes - len(start) - len(end)) + end
+
+    async def handler(request):
+        if request.path == "/v1/models":
+            return web.Response(body=raw, content_type="application/json", status=status)
+        return None
+
+    app.state.test_backend["handler"] = handler
+    result = (await client.post(P + "/upstreams/chat/test", headers=admin, json={})).json()
+    assert (result["ok"], result["kind"], result["status"], result["reason"]) == (
+        ok,
+        "connection",
+        status,
+        reason,
+    )
+    if ok:
+        assert "response" not in result
+    else:
+        assert result["response"]["truncated"] is True
+
+
+async def test_upstream_connection_reports_a_large_page_as_invalid(running_gateway):
+    from openviking_gateway.management import UPSTREAM_TEST_RESPONSE_LIMIT
+
+    app, client, admin, _, _, _ = running_gateway
+    page = b"<html>" + b"x" * UPSTREAM_TEST_RESPONSE_LIMIT
+
+    async def handler(request):
+        if request.path == "/v1/models":
+            return web.Response(body=page, content_type="text/html")
+        return None
+
+    app.state.test_backend["handler"] = handler
+    result = (await client.post(P + "/upstreams/chat/test", headers=admin, json={})).json()
+    assert not result["ok"] and result["reason"] == "invalid_response"
+    # The echoed body keeps its own, smaller limit.
+    assert result["response"]["truncated"]
+    assert len(result["response"]["body"]) == UPSTREAM_TEST_RESPONSE_LIMIT
 
 
 @pytest.mark.parametrize(

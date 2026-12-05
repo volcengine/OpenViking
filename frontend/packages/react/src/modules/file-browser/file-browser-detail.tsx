@@ -1,59 +1,16 @@
-import type { Locale } from '../../shared/locale.js';
 import {
   FilePreview,
   type FilePreviewTab,
-  type FilePreviewHandle,
-  type FilePreviewActionSource,
-  type FilePreviewToolbarOptions,
-  type FilePreviewHeaderSlots,
 } from '../../components/file-preview/index.js';
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { FilePreviewEditContext } from '../../components/file-preview/file-preview-edit-context.js';
 import { dashboardKey } from './dashboard-model.js';
 import { isEditableText } from './preview-policy.js';
-import { decorateTabs } from './file-browser-detail-tabs.js';
-
-import type { FileBrowserLabels } from './types.js';
-import type { FileBrowserOpenResourceOptions } from './resource-navigation-types.js';
-
-export interface FileBrowserDetailProps {
-  previewRef: RefObject<FilePreviewHandle | null>;
-  tabs: readonly FilePreviewTab[];
-  activeKey: string | null;
-  locale: Locale;
-  labels?: FileBrowserLabels['preview'];
-  footer?: ReactNode;
-  titleExtra?: ReactNode;
-  readOnly?: boolean;
-  previewSlots?: FilePreviewHeaderSlots;
-  toolbar?: FilePreviewToolbarOptions;
-  actions?: FilePreviewActionSource;
-  canEditConflict: boolean;
-  repairFile?: (uri: string) => void;
-  takeDirectoryRepair?: () => boolean;
-  onActiveKeyChange: (key: string) => void;
-  onOpenUri: (
-    uri: string,
-    options?: FileBrowserOpenResourceOptions,
-  ) => Promise<boolean>;
-  onSave?: () => void;
-  /**
-   * 跨文档链接的片段：目标正文渲染完成后，在本次实例的正文里定位到该锚点。
-   * Fragment of a cross-document link, located inside this instance's body once the
-   * target renders.
-   */
-  anchor?: string;
-  /** 片段定位完成后调用，避免重新进入同一文件时重放。 Called once the fragment is located. */
-  onAnchorConsumed?: () => void;
-  /** 当前摘要层级；切换层级时重新定位片段。 Current summary level. */
-  levelKey?: string;
-}
+import { decorateTabs } from './decorate-preview-tabs.js';
+import type { FileBrowserEditing } from './fs-file-editing.js';
+import type { WikiConflict } from '../../components/wiki-dashboard/types.js';
+import { type FileBrowserDetailProps } from './file-browser-detail-types.js';
+export { type FileBrowserDetailProps } from './file-browser-detail-types.js';
 
 export function FileBrowserDetail({
   previewRef,
@@ -71,20 +28,36 @@ export function FileBrowserDetail({
   repairFile,
   takeDirectoryRepair,
   onActiveKeyChange,
+  onEditingStateChange,
   onOpenUri,
   onSave,
   anchor,
   onAnchorConsumed,
   levelKey,
 }: FileBrowserDetailProps) {
-  const pendingEdit = useRef<{ key: string; matchText: string } | null>(null);
+  const pendingEdit = useRef<{
+    key: string;
+    matchText: string;
+    record?: WikiConflict;
+    snapshotContent?: string;
+  } | null>(null);
+  const currentTabs = useRef(tabs);
+  currentTabs.current = tabs;
+  const returnDashboard = useRef<string | null>(null);
   const onFileReady = useCallback(
     (key: string, startEditing?: (matchText?: string) => void) => {
       const pending = pendingEdit.current;
-      if (pending?.key === key) {
+      if (pending?.key === key && startEditing) {
         pendingEdit.current = null;
-        if (canEditConflict) startEditing?.(pending.matchText);
+        if (canEditConflict) {
+          const tab = currentTabs.current.find((item) => item.key === key);
+          const editing: FileBrowserEditing | undefined =
+            tab?.kind === 'file' ? tab.editing : undefined;
+          editing?.selectConflict?.(pending.record, pending.snapshotContent);
+          startEditing(pending.matchText);
+        }
       } else if (canEditConflict && startEditing && takeDirectoryRepair?.()) {
+        returnDashboard.current = key;
         startEditing();
       }
     },
@@ -170,8 +143,14 @@ export function FileBrowserDetail({
       )
     : undefined;
   const editFile = conflictFile
-    ? (matchText: string) => {
-        pendingEdit.current = { key: conflictFile.key, matchText };
+    ? (matchText: string, record?: WikiConflict, snapshotContent?: string) => {
+        returnDashboard.current = conflictFile.key;
+        pendingEdit.current = {
+          key: conflictFile.key,
+          matchText,
+          record,
+          snapshotContent,
+        };
         onActiveKeyChange(conflictFile.key);
       }
     : null;
@@ -201,15 +180,26 @@ export function FileBrowserDetail({
               previewSlots,
               actions,
               onOpenUri,
-              onSave,
+              (key) => {
+                onSave?.();
+                if (returnDashboard.current === key) {
+                  returnDashboard.current = null;
+                  onActiveKeyChange(dashboardKey(key));
+                }
+              },
+              () => {
+                returnDashboard.current = null;
+              },
             ) as [FilePreviewTab, ...FilePreviewTab[]]
           }
           toolbar={toolbar}
           activeKey={activeKey ?? undefined}
           locale={locale}
           labels={labels}
+          onEditingStateChange={onEditingStateChange}
           onActiveKeyChange={(key) => {
             pendingEdit.current = null;
+            returnDashboard.current = null;
             onActiveKeyChange(key);
           }}
         />

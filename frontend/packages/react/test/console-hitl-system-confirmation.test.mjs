@@ -5,6 +5,7 @@ import {
   input,
   mountHitl,
   openManualTarget,
+  settle,
   submit,
 } from './helpers/console-hitl.mjs';
 import {
@@ -70,13 +71,9 @@ test('filesystem canonical system sources and targets fail confirmation before d
       }),
     };
     await assert.rejects(
-      validateWikiConfirmation(
-        defaults,
-        client,
-        undefined,
-        new AbortController().signal,
-        'en-US',
-      ),
+      validateWikiConfirmation(defaults, client, {
+        signal: new AbortController().signal,
+      }),
       expected,
     );
   }
@@ -118,19 +115,22 @@ test('manual source and target validation blocks encoded system paths without op
     try {
       await view.start();
       if (mode === 'target') await openManualTarget(view);
-      const control = view.container.querySelector(
-        mode === 'source'
-          ? 'textarea[name=answer]'
-          : 'input[name=custom-answer]',
-      );
+      const control = () =>
+        view.container.querySelector(
+          mode === 'source'
+            ? 'textarea[name=answer]'
+            : 'input[name=custom-answer]',
+        );
       for (const uri of blocked) {
-        await input(control, uri);
+        await input(control(), uri);
         await submit(view);
+        await settle();
         assert.equal(view.requests.length, 1);
         assert.ok(view.container.querySelector('[role=alert]'));
       }
-      await input(control, mode === 'source' ? source : target);
+      await input(control(), mode === 'source' ? source : target);
       await submit(view);
+      await settle();
       assert.equal(view.requests.length, 2);
       assert.deepEqual(
         JSON.parse(view.requests[1].text).answers[0].value,

@@ -1,51 +1,30 @@
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { test } from 'node:test';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createRslib } from '@rslib/core';
+import { pathToFileURL } from 'node:url';
+import { initI18n } from './helpers/internal-i18n.mjs';
 
-const output = await mkdtemp(join(tmpdir(), 'ov-hermes-instructions-'));
-after(() => rm(output, { recursive: true, force: true }));
-const builder = await createRslib({
-  config: {
-    performance: { buildCache: false },
-    lib: [
-      {
-        format: 'esm',
-        dts: false,
-        source: {
-          entry: {
-            instructions: fileURLToPath(
-              new URL(
-                '../src/components/agent-connect/agent-connect-instructions.ts',
-                import.meta.url,
-              ),
-            ),
-          },
-        },
-      },
-    ],
-    output: { target: 'node', distPath: { root: output } },
-  },
-});
-await builder.build();
-await writeFile(join(output, 'package.json'), '{"type":"module"}');
-const {
-  DEFAULT_BASE_URL,
-  getAgentConnectContent,
-  getAgentConnectInstructions,
-} = await import(pathToFileURL(join(output, 'instructions.js')));
+const { DEFAULT_BASE_URL, getAgentConnectInstructions } = await import(
+  pathToFileURL(
+    join(process.env.OV_UI_TEST_HOOKS, 'agent-connect-instructions.js'),
+  )
+);
 
-for (const [locale, language] of [
-  ['en-US', 'en'],
-  ['zh-CN', 'zh'],
-]) {
-  test(`Hermes custom instructions handle old snapshots and updated ${locale} guides`, async () => {
-    const content = getAgentConnectContent(locale).hermes;
-    const original = content.markdown;
-    const updated = await readFile(
+for (const language of ['en', 'zh']) {
+  test(`Hermes custom instructions handle bundled and current ${language} guides`, async () => {
+    await initI18n(language);
+    const catalog = JSON.parse(
+      await readFile(
+        new URL(
+          `../src/modules/agent-connect/catalogs/${language}.json`,
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    );
+    const hermes = catalog.mainstream.find(({ id }) => id === 'hermes');
+    const current = await readFile(
       new URL(
         `../../../../docs/images/agents/${language}/hermes.md`,
         import.meta.url,
@@ -55,31 +34,30 @@ for (const [locale, language] of [
     const customUrl = 'https://custom.example/openviking';
     const apiKey = 'synthetic-hermes-key';
     const step = (value) => value.match(/^3\..*$/m)?.[0];
-    try {
-      for (const markdown of [original, updated]) {
-        content.markdown = markdown;
-        const custom = getAgentConnectInstructions(
-          'hermes',
-          locale,
-          apiKey,
-          customUrl,
-        );
-        assert.match(step(custom.copy), /\*\*Custom\*\*/);
-        assert.ok(step(custom.copy).includes(customUrl));
-        assert.ok(custom.copy.includes(apiKey));
-        assert.ok(!custom.display.includes(apiKey));
-        assert.ok(custom.display.includes('syn******key'));
+    const options = {
+      apiKey,
+      installerTemplates: catalog.labels,
+      installerCommand: catalog.installerCommand,
+      isEnterprise: false,
+    };
 
-        const managed = getAgentConnectInstructions(
-          'hermes',
-          locale,
-          apiKey,
-          DEFAULT_BASE_URL,
-        );
-        assert.equal(step(managed.copy), step(markdown));
-      }
-    } finally {
-      content.markdown = original;
+    for (const markdown of [hermes.markdown, current]) {
+      const content = { ...hermes, markdown };
+      const custom = getAgentConnectInstructions(content, {
+        ...options,
+        baseUrl: customUrl,
+      });
+      assert.match(step(custom.copy), /\*\*Custom\*\*/);
+      assert.ok(step(custom.copy).includes(customUrl));
+      assert.ok(custom.copy.includes(apiKey));
+      assert.ok(!custom.display.includes(apiKey));
+      assert.ok(custom.display.includes('syn******key'));
+
+      const managed = getAgentConnectInstructions(content, {
+        ...options,
+        baseUrl: DEFAULT_BASE_URL,
+      });
+      assert.equal(step(managed.copy), step(markdown));
     }
   });
 }
