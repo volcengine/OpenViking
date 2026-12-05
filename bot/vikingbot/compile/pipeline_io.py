@@ -1,58 +1,34 @@
-"""Bounded model calls, task-local shards and worker queues for Compile."""
+"""Task-local source snapshots and bounded worker queues for Compile."""
 
 from __future__ import annotations
 
 import asyncio
-import inspect
 import json
 import posixpath
 import shlex
-import time
 import uuid
-from collections import Counter
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable
+from pathlib import Path
 from typing import Any, TypeVar
 
-import json_repair
-from loguru import logger
+import httpx
 
-from openviking.models.model_error import ModelError
-from openviking.utils.media_limits import MAX_INLINE_TOOL_RESULT_MEDIA_BYTES
-from openviking_cli.exceptions import NotFoundError
-from vikingbot.agent.tools.base import MultimodalToolResult
-from vikingbot.compile.models import COMPILE_STAGING_ROOT, CompileFailure
-from vikingbot.utils.helpers import cal_str_tokens
+from openviking.utils.path_safety import sanitize_relative_viking_path
+from openviking_cli.exceptions import OpenVikingError
+from vikingbot.compile.hashing import content_hash, digest
+from vikingbot.compile.models import COMPILE_DRAFT_ROOT, COMPILE_STAGING_ROOT
+from vikingbot.compile.results import Document
 
 T = TypeVar("T")
 ROOT = f"{COMPILE_STAGING_ROOT}/pipeline"
-# Output-token fallback when the configured VLM provides no value.
-DEFAULT_MAX_TOKENS = 32_000
 # Total attempts per operator job or routing record, including the initial execution.
 MAX_JOB_ATTEMPTS = 4
 
 
-def retry_allowed(failures: Counter, error: str) -> bool:
-    """Allow three retries per diagnostic within one assignment, independent of other errors.
-
-    Call once after each failed attempt. Counts persist for recurring diagnostics;
-    callers retain their existing cancellation, iteration and wall-clock limits.
-    """
-    failures[error] += 1
-    return failures[error] <= 3
-
-
-class ModelCallError(OSError):
-    """A failed model request or stalled read loop; output validation errors remain separate."""
-
-
-class ModelCallLimitError(ModelCallError):
-    """A model deadline or bounded control-data read loop cannot complete."""
-
-
 class TaskFiles:
-    """Small independently replaced shards, accessed through the sandbox's file API.
+    """Read and atomically replace task-owned shards.
 
-    The task owns these paths. Same-directory rename publishes a complete JSON file;
+    Same-directory rename publishes a complete task-owned JSON file;
     host-accessible sandboxes use native replacement, remote ones use exec/mv.
     A missing or interrupted shard is absent state, never successful work.
     """
@@ -80,11 +56,161 @@ class TaskFiles:
         return reference
 
     async def get(self, path: str) -> Any:
-        """Read an optional shard; transport/permission errors remain failures."""
+        """Read a shard by relative key, returning None for missing or malformed JSON."""
         try:
             return json.loads(await self.sandbox.read_file_bytes(f"{ROOT}/{path}.json"))
         except (FileNotFoundError, json.JSONDecodeError):
             return None
+
+
+class PipelineResume:
+    """Completed work for one plan in a principal-owned session, across execution attempts."""
+
+    def __init__(self, root, plan, messages):
+        self.root = root
+        self.plan = plan
+        self.groups = {}
+        self.jobs = {}
+        # Each pair ties a target file to the workspace path of its confirmed draft.
+        self.published_drafts: set[tuple[str, str]] = set()
+        assignments = {}
+        for row in messages:
+            kind, stage = row.get("kind"), row.get("stage")
+            task = row["task_id"]
+            attempt = (task, row.get("attempt_id"))
+            if kind == "assignment":
+                assignments[attempt] = row
+            elif kind == "draft_result" and attempt in assignments:
+                assignment = assignments[attempt]
+                key = self.job_key(stage, assignment["content"], assignment)
+                self.jobs[key] = row
+            elif kind == "groups":
+                self.groups[row["worker"]] = row
+            elif kind == "compile_result":
+                outcome = json.loads(row["content"])
+                self.published_drafts.update(outcome.get("published_drafts", {}).items())
+
+    @classmethod
+    async def from_session(cls, loop, request, task_id, skill, client):
+        """Return a compatible plan and its retries, checking the Skill directory when snapshot IDs differ."""
+        if not request.conversation_id:
+            return None
+        messages = loop.sessions.get_or_create(loop.conversation_key, skip_heartbeat=True).messages
+        expected = request.model_dump(
+            by_alias=True, exclude={"conversation_id", "instruction"}, exclude_none=True
+        )
+        # A new account head does not invalidate the plan; jobs match freshly read inputs.
+        expected_changes = expected.get("changes", {})
+        expected_changes.pop("head", None)
+        snapshot = expected_changes.get("skill_snapshot")
+        skill_head = snapshot.pop("snapshot_id", None) if isinstance(snapshot, dict) else None
+        tasks = []
+        for row in messages:
+            if row["role"] != "user":
+                continue
+            if row["task_id"] == task_id:
+                break
+            previous = json.loads(row["content"])
+            if not isinstance(previous, dict):
+                continue
+            previous.pop("instruction", None)
+            changes = previous.get("changes")
+            snapshot = None
+            if isinstance(changes, dict):
+                changes.pop("head", None)
+                snapshot = changes.get("skill_snapshot")
+            skill_base = snapshot.pop("snapshot_id", None) if isinstance(snapshot, dict) else None
+            if previous != expected:
+                continue
+            # Skill snapshots point to account commits, so output writes can change the ID alone.
+            if skill_base != skill_head:
+                if not all(
+                    isinstance(ref, str) and ref.strip() for ref in (skill_base, skill_head)
+                ):
+                    continue
+                try:
+                    diff = await client.diff_paths(
+                        [request.skill], base=skill_base, head=skill_head, limit=1
+                    )
+                except (OpenVikingError, httpx.TransportError, OSError):
+                    continue
+                if diff.get("changes") != []:
+                    continue
+            tasks.append(row["task_id"])
+        else:
+            return None
+        plans = {
+            r["task_id"]: r
+            for r in messages
+            if r.get("stage") == "plan" and r.get("kind") == "decision"
+        }
+        for index in reversed(range(len(tasks))):
+            plan = plans.get(tasks[index])
+            if plan:
+                if plan.get("skill_hash") not in (None, content_hash(skill)):
+                    return None
+                owners = set(tasks[index:])
+                return cls(
+                    loop.workspace.parent.resolve(),
+                    plan,
+                    (r for r in messages if r.get("task_id") in owners),
+                )
+        return None
+
+    def path(self, task, relative):
+        """Locate a retained artifact without following symlinks or leaving its task workspace."""
+        if not task.startswith("cmp_") or Path(task).name != task:
+            raise ValueError("Invalid compile workspace")
+        path = self.root / task / sanitize_relative_viking_path(relative)
+        if path.resolve() != path:
+            raise ValueError("Invalid retained artifact path")
+        return path
+
+    @staticmethod
+    def job_key(stage, instructions, fields):
+        """Identify the work by its actual inputs, independently of worker scheduling."""
+        return (
+            stage,
+            instructions,
+            tuple(fields["source_refs"]),
+            tuple(fields["inputs"]),
+            fields.get("dependencies"),
+        )
+
+    async def drafts(self, runtime, stage, instructions, fields):
+        """Restore a successful assignment's named outputs; any missing output retries the job."""
+        # A collision worker can reject these names and request another attempt.
+        row = self.jobs.pop(self.job_key(stage, instructions, fields), None)
+        if row is None:
+            return None
+        root = f"{COMPILE_DRAFT_ROOT}/{row['attempt_id']}/output"
+        documents = []
+        hashes = {}
+        try:
+            for name in row["outputs"]:
+                relative = f"{root}/{sanitize_relative_viking_path(name)}"
+                path = self.path(row["task_id"], relative)
+                body = (await asyncio.to_thread(path.read_bytes)).decode()
+                if not name.lower().endswith(".md") or not body.strip():
+                    return None
+                hashes[name] = content_hash(body)
+                await runtime.files.sandbox.write_file(relative, body)
+                documents.append(
+                    Document(
+                        name,
+                        relative,
+                        fields["source_refs"],
+                        row["content"],
+                        row.get("target_revisions", {}).get(name),
+                    )
+                )
+        except (ValueError, OSError):
+            return None
+        if row.get("output_hash") not in (None, digest(hashes)):
+            return None
+        if row.get("read_all_evidence"):
+            runtime.recovery_evidence.update(fields["source_refs"])
+        return documents
 
 
 async def completed_jobs(
@@ -139,7 +265,6 @@ async def bounded_jobs(
     run: Callable[[T], Awaitable[Any]],
     *,
     concurrency: int,
-    metrics: Counter,
     failures: list[str] | None = None,
 ) -> list[Any]:
     """Run a finite collection with at most C workers and 2C queued assignments.
@@ -157,7 +282,6 @@ async def bounded_jobs(
     async def produce() -> None:
         for index, item in enumerate(items):
             await queue.put((index, item))
-            metrics["queue_peak"] = max(metrics["queue_peak"], queue.qsize())
         for _ in range(concurrency):
             await queue.put(None)
 
@@ -195,200 +319,3 @@ async def bounded_jobs(
             raise ValueError(message)
         failures.append(message)
     return [results[i] for i in sorted(results)]
-
-
-class JsonModel:
-    """Meter model calls and parse JSON control responses with scoped read tools.
-
-    File-generation agents share the same timeout, usage and provider-slot accounting.
-    Character estimates guide assignment sizing rather than imposing collection limits.
-    """
-
-    def __init__(self, provider, model, temperature, files, limits, usage, metrics):
-        self.provider, self.model, self.temperature = provider, model, temperature
-        self.files, self.usage, self.metrics = files, usage, metrics
-        self.limits = limits
-        self.thinking = {"map": False, "route": False, "reduce": False}
-        underlying = getattr(provider, "_provider", provider)
-        backend = getattr(underlying, "_vlm", underlying)
-        backend = getattr(backend, "primary", backend)
-        self.timeout = getattr(backend, "timeout", 600.0)
-        self.backend_settings = {
-            name: getattr(backend, name, None)
-            for name in ("model", "thinking", "temperature", "max_tokens", "reasoning_effort")
-        }
-        configured_tokens = self.backend_settings["max_tokens"]
-        self.max_tokens = (
-            configured_tokens
-            if isinstance(configured_tokens, int) and configured_tokens > 0
-            else DEFAULT_MAX_TOKENS
-        )
-        self.resources = None
-        self.agent_runner = None
-
-    async def call(self, stage, messages, tools, *, max_tokens):
-        """Measure one real request, including provider retries and semaphore waits.
-
-        Diagnostics contain budgets, usage and failure categories, never reasoning.
-        A cancelled or timed-out request cannot be accepted as a partial response.
-        """
-        from vikingbot.agent.loop import _inline_media_bytes
-
-        media_bytes = _inline_media_bytes(messages)
-        if media_bytes > MAX_INLINE_TOOL_RESULT_MEDIA_BYTES:
-            raise CompileFailure(
-                "MEDIA_LIMIT", "Compile image request exceeds the inline media budget", stage=stage
-            )
-        self.metrics[f"{stage}_calls"] += 1
-        number = self.metrics[f"{stage}_calls"]
-        started = time.monotonic()
-        seconds = max(600, self.timeout)
-        thinking = self.thinking.get(stage.split("_", 1)[0])
-        report = {
-            "stage": stage,
-            "call": number,
-            "max_tokens": max_tokens,
-            "timeout_seconds": seconds,
-            "thinking": thinking if thinking is not None else self.backend_settings["thinking"],
-            "reasoning_effort": self.backend_settings["reasoning_effort"],
-            "message_chars": sum(len(json.dumps(m, ensure_ascii=False)) for m in messages),
-            "tool_schema_chars": len(json.dumps(tools, ensure_ascii=False)),
-            "tool_result_chars": sum(
-                len(str(m.get("content", ""))) for m in messages if m.get("role") == "tool"
-            ),
-            "skill_attachment_chars": sum(len(value) for value in self.resources.snapshots.values())
-            if self.resources and stage not in {"plan", "review", "route"}
-            else 0,
-        }
-        self.metrics["estimated_input_tokens"] += cal_str_tokens(
-            json.dumps([messages, tools], ensure_ascii=False), text_type="mixed"
-        )
-        try:
-            async with asyncio.timeout(seconds):
-                response = await self.provider.chat(
-                    messages=messages,
-                    tools=tools,
-                    model=self.model,
-                    temperature=self.temperature,
-                    max_tokens=max_tokens,
-                    thinking=thinking,
-                )
-            report.update(
-                finish_reason=response.finish_reason,
-                usage={k: v for k, v in (response.usage or {}).items() if isinstance(v, int)},
-                tools_called=[call.name for call in (response.tool_calls or [])],
-            )
-            for name, value in (response.usage or {}).items():
-                if isinstance(value, int):
-                    self.usage[name] = self.usage.get(name, 0) + value
-                    self.metrics[f"{stage}_{name}"] += value
-            if response.finish_reason == "error":
-                error_kind = getattr(response, "error_kind", None)
-                if error_kind is not None:
-                    raise ModelError(
-                        error_kind,
-                        response.content or "Model transport failure; see provider diagnostics",
-                    )
-                raise OSError(
-                    response.content or "Model transport failure; see provider diagnostics"
-                )
-            return response
-        except TimeoutError as exc:
-            report["error"] = "TimeoutError"
-            raise ModelCallLimitError(
-                f"{stage}: model call wall-clock budget exhausted ({seconds:g}s)"
-            ) from exc
-        except Exception as exc:
-            report["error"] = type(exc).__name__
-            raise ModelCallError(str(exc)) from exc
-        except BaseException as exc:
-            report["error"] = type(exc).__name__
-            raise
-        finally:
-            report["milliseconds"] = round((time.monotonic() - started) * 1000)
-            await self.files.put(f"calls/{stage}-{number}", report)
-            logger.info("[COMPILE_CALL] {}", json.dumps(report))
-
-    async def ask(self, stage, system, data, schema, validate=None, *, readers=None):
-        """Parse an ordinary JSON response; only scoped read tools are offered.
-
-        Invalid plans and routing references receive bounded correction attempts.
-        File generation runs through AgentLoop rather than this control-data path.
-        """
-        readers = dict(readers or {})
-        tools = [
-            {
-                "type": "function",
-                "function": {
-                    "name": reader.name,
-                    "description": reader.description,
-                    "parameters": reader.parameters,
-                },
-            }
-            for reader in readers.values()
-        ]
-        messages = [
-            {
-                "role": "system",
-                "content": system
-                + "\nReturn one JSON object matching this schema:\n"
-                + json.dumps(schema.model_json_schema(), ensure_ascii=False),
-            },
-            {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
-        ]
-        failures = Counter()
-        for _ in range(self.limits.subagent_iterations):
-            response = await self.call(stage, messages, tools, max_tokens=self.max_tokens)
-            try:
-                if response.finish_reason in {"length", "max_tokens"}:
-                    raise ValueError("Model response was truncated")
-                if response.tool_calls:
-                    if any(c.name not in readers for c in response.tool_calls):
-                        raise ValueError("Only the supplied read tools are allowed")
-                    messages.append(
-                        {
-                            "role": "assistant",
-                            "content": response.content,
-                            "tool_calls": [
-                                {
-                                    "id": c.id,
-                                    "type": "function",
-                                    "function": {
-                                        "name": c.name,
-                                        "arguments": json.dumps(c.arguments),
-                                    },
-                                }
-                                for c in response.tool_calls
-                            ],
-                        }
-                    )
-                    for c in response.tool_calls:
-                        try:
-                            result = await readers[c.name].execute(**c.arguments)
-                        except (ValueError, OSError, NotFoundError) as exc:
-                            if not retry_allowed(failures, str(exc)):
-                                raise ModelCallLimitError(str(exc)) from exc
-                            result = "Error: " + str(exc)
-                        messages.append(
-                            {
-                                "role": "tool",
-                                "tool_call_id": c.id,
-                                "content": result.content
-                                if isinstance(result, MultimodalToolResult)
-                                else result,
-                            }
-                        )
-                    continue
-                result = schema.model_validate(json_repair.loads(response.content or ""))
-                if validate:
-                    checked = validate(result)
-                    if inspect.isawaitable(checked):
-                        await checked
-                return result
-            except (ValueError, TypeError) as exc:
-                self.metrics["validation_failures"] += 1
-                if not retry_allowed(failures, str(exc)):
-                    raise ValueError(f"{stage}: {exc}") from exc
-                messages.append({"role": "assistant", "content": response.content or ""})
-                messages.append({"role": "user", "content": f"Correct the JSON result: {exc}"})
-        raise ModelCallLimitError(f"{stage}: read/correction round limit reached")

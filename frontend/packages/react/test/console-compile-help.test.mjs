@@ -4,16 +4,16 @@ import { mount } from './helpers/console-dom.mjs';
 import { act, click, key, type } from './helpers/command-console-dom.mjs';
 
 test('Console shows the Compile guide and extended parameters in the selected locale', async () => {
-  for (const [locale, example, help, modelHelp, runtimeHelp] of [
+  for (const [language, example, help, modelHelp, runtimeHelp] of [
     [
-      'en-US',
+      'en',
       'ov find "What is the value of OpenViking?"',
       /Create a configuration to run with compile/,
       /server Runtime configuration/,
       /built-in VikingBot Runtime uses the server's agent_loop provider and model[\s\S]*If the Runtime uses an Ark endpoint/,
     ],
     [
-      'zh-CN',
+      'zh',
       'ov find "OpenViking 有什么价值？"',
       /创建编译配置，供 compile 执行/,
       /服务端 Runtime 配置决定/,
@@ -22,7 +22,7 @@ test('Console shows the Compile guide and extended parameters in the selected lo
   ]) {
     const host = await mount(
       async () => assert.fail('Examples and help are local to the Console'),
-      { locale },
+      { locale: language === 'zh' ? 'zh-CN' : 'en-US' },
     );
     try {
       const find = [
@@ -63,13 +63,13 @@ test('Console shows the Compile guide and extended parameters in the selected lo
       assert.doesNotMatch(hint.textContent, /doubao-2-1-lite/);
       assert.match(
         hint.textContent,
-        locale === 'zh-CN'
+        language === 'zh'
           ? /有有效计划则为 true/
           : /true if a valid schedule is present/,
       );
       assert.match(
         hint.textContent,
-        locale === 'zh-CN'
+        language === 'zh'
           ? /false 关闭定时自动执行，但保留已保存的 update_schedule/
           : /Set to false to disable scheduled runs while keeping the saved update_schedule/,
       );

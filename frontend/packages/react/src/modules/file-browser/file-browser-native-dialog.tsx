@@ -1,10 +1,14 @@
 import { useExposure } from '../../shared/analytics/use-exposure.js';
 import type { RefObject } from 'react';
-import { Modal } from '../../shared/primitives/modal/modal.js';
+import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
+
 import { PreviewHistory } from './preview-history.js';
 import { PreviewCompileConfig } from './preview-compile-config.js';
 import { PreviewPackImport } from './preview-pack-import.js';
-import type { PreviewWorkflowProps } from './preview-workflow-types.js';
+import type {
+  CanEditCompileSkill,
+  PreviewWorkflowProps,
+} from './preview-workflow-types.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
 
 export function FileBrowserNativeDialog({
@@ -12,7 +16,7 @@ export function FileBrowserNativeDialog({
   text,
   triggerRef,
   canWrite,
-  canSaveSnapshot,
+  canEditCompileSkill,
   versioned,
   showContent,
   directory,
@@ -24,11 +28,11 @@ export function FileBrowserNativeDialog({
   text: ResolvedLabels;
   triggerRef: RefObject<HTMLElement | null>;
   canWrite: boolean;
-  canSaveSnapshot: boolean;
+  canEditCompileSkill?: CanEditCompileSkill;
   versioned: boolean;
   showContent: boolean;
   directory: boolean;
-  onSelectPackFile?: (file: File) => void;
+  onSelectPackFile?: (_file: File) => void;
   packConfirmationPending?: boolean;
   onUpdated?: () => void;
 }) {
@@ -46,7 +50,7 @@ export function FileBrowserNativeDialog({
     text: text.workflow,
   };
   return (
-    <Modal
+    <ScopedModal
       open
       title={title}
       locale={props.locale}
@@ -70,7 +74,6 @@ export function FileBrowserNativeDialog({
       {kind === 'history' ? (
         <PreviewHistory
           {...common}
-          canSaveSnapshot={canSaveSnapshot}
           versioned={versioned}
           showContent={showContent}
           canWrite={canWrite}
@@ -89,10 +92,11 @@ export function FileBrowserNativeDialog({
         <PreviewCompileConfig
           {...common}
           canWrite={canWrite}
+          canEditCompileSkill={canEditCompileSkill}
           loadingText={text.loading}
           retryText={text.retry}
         />
       )}
-    </Modal>
+    </ScopedModal>
   );
 }

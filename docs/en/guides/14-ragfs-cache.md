@@ -198,13 +198,15 @@ Redis configuration:
 | `password_env` | `""` | Environment variable that stores the Redis password |
 | `pool_size` | `32` | Command concurrency |
 | `connect_timeout_ms` | `10000` | Connection timeout in milliseconds |
-| `command_timeout_ms` | `0` | Command timeout in milliseconds; `0` disables command timeouts |
+| `command_timeout_ms` | `5000` | Command timeout in milliseconds; must be greater than `0` |
 | `default_ttl_seconds` | `300` | Runtime default TTL used by CacheFS query buckets; `0` means no TTL |
 | `tls_insecure_skip_verify` | `false` | Skip certificate verification for `rediss://`; intended only for controlled test environments |
 
 All Redis reads are sent to the primary node so QueueFS does not observe stale queue state. CacheRuntime relies on Redis transport security when required and does not add a separate application-layer value encryption format.
 
-With `command_timeout_ms=0`, CacheRuntime does not time out slow Redis commands. It also does not automatically fall back after a fixed interval.
+Slow Redis commands are bounded by `command_timeout_ms`; a timeout does not imply automatic fallback.
+
+**Breaking configuration change:** Server Redis cache/account-store settings and native RAGFS previously defaulted to `command_timeout_ms=0`, which disabled command timeouts. The new default is `5000` ms and explicit `0` is rejected. Gateway already defaulted to `5000` ms but also accepted explicit `0`; it now rejects `0` as well. Before upgrading, replace `command_timeout_ms: 0` with a positive value such as `5000` in each affected Redis configuration. If normal commands can take longer, choose a larger finite timeout. Deployments omitting this field now use a five-second command deadline.
 
 DynamicProvider configuration:
 

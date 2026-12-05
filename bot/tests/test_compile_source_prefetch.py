@@ -18,24 +18,17 @@ async def make_service(pipeline, monkeypatch):
         mutate(task)
 
     service = BotCompileService.__new__(BotCompileService)
-    service.agent_loop = SimpleNamespace(
-        provider=pipeline.model.provider,
-        model="test-model",
-        temperature=0,
-        tools=SimpleNamespace(get=lambda _: None),
-    )
-    service._model_slots = asyncio.Semaphore(1)
     service.limits = pipeline.limits
     service.store = SimpleNamespace(
         get=AsyncMock(return_value=task), update=AsyncMock(side_effect=update)
     )
     service._set_state = AsyncMock()
-    monkeypatch.setattr("vikingbot.compile.service.Pipeline", lambda **kwargs: pipeline)
+    service._finish_task = AsyncMock(side_effect=lambda task_id, finish, **kw: finish(task))
+    service._preserve_workspace_drafts = AsyncMock()
     captured = []
 
     async def consume(batches):
         captured.extend(await pipeline.seed(batches))
-        await pipeline.files.put("summary", {"prepared": True})
         return RenderedBundle(unchanged=[pipeline.target + "/existing.md"])
 
     pipeline.run = consume
@@ -43,15 +36,7 @@ async def make_service(pipeline, monkeypatch):
 
 
 def execute(service, pipeline, uris):
-    return service._run_pipeline(
-        task_id="source-prefetch",
-        request=pipeline.request,
-        client=pipeline.client,
-        sandbox=pipeline.files.sandbox,
-        skill_text=pipeline.skill,
-        source_files=uris,
-        usage={},
-    )
+    return service._run_pipeline("source-prefetch", pipeline, source_files=uris)
 
 
 async def test_service_refills_before_the_slowest_read_without_reordering_inputs(

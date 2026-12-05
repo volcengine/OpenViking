@@ -62,25 +62,25 @@ Each level returns 12 options, more than 10, so the panel shows a search box.
 
 ### ScopeSwitcher
 
-| Property         | Description                                                                                                                       | Type                 | Default                        |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------------------------------ |
-| children         | The `ScopeSelector` of each level, laid out left to right; a `/` separator is drawn between adjacent levels                       | `ReactNode`          | -                              |
-| locale           | Interface language of every `ScopeSelector` inside, see [Internationalization](../guide/i18n); also written to `lang` on the root | `'zh-CN' \| 'en-US'` | Inherited, otherwise `'en-US'` |
-| className, style | Appearance and layout; other HTML attributes are passed to the root element                                                       | HTML attributes      | -                              |
+| Property         | Description                                                                                                 | Type                 | Default                              |
+| ---------------- | ----------------------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------ |
+| children         | The `ScopeSelector` of each level, laid out left to right; a `/` separator is drawn between adjacent levels | `ReactNode`          | -                                    |
+| locale           | Formatting and layout only; copy follows [i18next](../guide/i18n)                                           | `'zh-CN' \| 'en-US'` | Inherited, otherwise follows i18next |
+| className, style | Appearance and layout; other HTML attributes are passed to the root element                                 | HTML attributes      | -                                    |
 
 ### ScopeSelector
 
-| Property | Description                                                                                                                          | Type                      | Default                        |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | ------------------------------ |
-| kind     | Level form: `'fixed'` shows the current value and cannot be clicked; `'selectable'` shows an expandable trigger and a dropdown panel | `'fixed' \| 'selectable'` | Required                       |
-| identity | Identifier, accessible name and trailing marker of the level                                                                         | `ScopeSwitcherIdentity`   | Required                       |
-| trigger  | Text and icon shown on the trigger; a `fixed` level has no `data`, so provide `label` here                                           | `ScopeSwitcherTrigger`    | -                              |
-| data     | Options and the current selection; a `fixed` level does not accept it                                                                | `ScopeSwitcherData`       | Required for `selectable`      |
-| state    | Interaction state such as loading, error, disabled, visibility and keyword; `selectable` only                                        | `ScopeSwitcherState`      | -                              |
-| actions  | Callbacks for selection, visibility, search and scrolling; `selectable` only                                                         | `ScopeSwitcherActions`    | -                              |
-| slots    | Replaces the panel, option rows, and the empty and error content; `selectable` only                                                  | `ScopeSwitcherSlots`      | -                              |
-| labels   | Overrides interface text                                                                                                             | `ScopeSwitcherLabels`     | -                              |
-| locale   | Interface language, see [Internationalization](../guide/i18n)                                                                        | `'zh-CN' \| 'en-US'`      | Inherited, otherwise `'en-US'` |
+| Property | Description                                                                                                                          | Type                      | Default                              |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | ------------------------------------ |
+| kind     | Level form: `'fixed'` shows the current value and cannot be clicked; `'selectable'` shows an expandable trigger and a dropdown panel | `'fixed' \| 'selectable'` | Required                             |
+| identity | Identifier, accessible name and trailing marker of the level                                                                         | `ScopeSwitcherIdentity`   | Required                             |
+| trigger  | Text and icon shown on the trigger; a `fixed` level has no `data`, so provide `label` here                                           | `ScopeSwitcherTrigger`    | -                                    |
+| data     | Options and the current selection; a `fixed` level does not accept it                                                                | `ScopeSwitcherData`       | Required for `selectable`            |
+| state    | Interaction state such as loading, error, disabled, visibility and keyword; `selectable` only                                        | `ScopeSwitcherState`      | -                                    |
+| actions  | Callbacks for selection, visibility, search and scrolling; `selectable` only                                                         | `ScopeSwitcherActions`    | -                                    |
+| slots    | Replaces the panel, option rows, and the empty and error content; `selectable` only                                                  | `ScopeSwitcherSlots`      | -                                    |
+| labels   | Overrides interface text                                                                                                             | `ScopeSwitcherLabels`     | -                                    |
+| locale   | Formatting and layout only; copy follows [i18next](../guide/i18n)                                                                    | `'zh-CN' \| 'en-US'`      | Inherited, otherwise follows i18next |
 
 `ScopeSelectorProps` is the union of `ScopeSelectorFixedProps` and `ScopeSelectorSelectableProps`; the properties both share are defined in `ScopeSelectorBaseProps`.
 

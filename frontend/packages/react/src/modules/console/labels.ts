@@ -1,21 +1,14 @@
-import { useLocale } from '../../shared/locale-context.js';
-import { renderErrors as renderEn } from './locales/en-US.js';
-import { renderErrors as renderZh } from './locales/zh-CN.js';
-import {
-  resolveLocale,
-  mergeLabels,
-  type Locale,
-} from '../../shared/locale.js';
+import { getRenderErrors, getBuiltInLabels } from './built-in-labels.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
+import { mergeLabels, type Locale } from '../../shared/locale.js';
 import type { ConsoleLabels } from './types.js';
-import enUS from './locales/en-US.js';
-import zhCN from './locales/zh-CN.js';
 
-export function resolveConsoleLocale(locale: Locale) {
-  return resolveLocale({ 'en-US': enUS, 'zh-CN': zhCN }, locale);
+export function resolveConsoleLocale() {
+  return getBuiltInLabels();
 }
 
-export function consoleLabels(locale: Locale, overrides?: ConsoleLabels) {
-  const defaults = resolveConsoleLocale(locale).labels;
+export function consoleLabels(_locale: Locale, overrides?: ConsoleLabels) {
+  const defaults = resolveConsoleLocale().labels;
   const merged = mergeLabels(defaults, overrides);
   // 终端空态由 CommandConsole 内置渲染并自带默认文案；这里只转发宿主显式覆盖的三条旧字段，
   // 避免 Console 复制一份默认值而挡住 CommandConsole 后续的文案更新。
@@ -43,6 +36,7 @@ export function consoleLabels(locale: Locale, overrides?: ConsoleLabels) {
 }
 
 /** Private render-failure copy; independent of request errors and public label overrides. */
-export function useRenderErrors(locale?: Parameters<typeof useLocale>[0]) {
-  return useLocale(locale) === 'zh-CN' ? renderZh : renderEn;
+export function useRenderErrors() {
+  useI18nRevision();
+  return getRenderErrors();
 }

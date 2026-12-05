@@ -37,40 +37,40 @@ The host owns the dialog and directory data, then calls `select` to return the c
 
 ### ContextPicker
 
-| Property          | Description                                                            | Type                                                                | Default                          |
-| ----------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------------- |
-| open              | Controls whether the dialog is open                                    | `boolean`                                                           | Required                         |
-| rows              | Visible tree rows; the host owns expansion and pagination              | `readonly FileTreeRow[]`                                            | Required                         |
-| value             | Selection, matched to visible rows by URI                              | `readonly ContextPickerEntry[]`                                     | Required                         |
-| multiple          | Checks each entry independently without cascading                      | `boolean`                                                           | `false`                          |
-| query             | Controlled search query                                                | `string`                                                            | `''`                             |
-| loading           | Search or refresh pending state                                        | `boolean`                                                           | `false`                          |
-| isReady           | Whether the first load has completed                                   | `boolean`                                                           | `true`                           |
-| confirming        | Locks selection, search and dismissal during confirmation              | `boolean`                                                           | `false`                          |
-| disabled          | Disables selection, search and dismissal                               | `boolean`                                                           | `false`                          |
-| confirmDisabled   | Disables confirmation independently                                    | `boolean`                                                           | `false`                          |
-| autoReveal        | Requests ancestor expansion and paging to reveal the opening selection | `boolean`                                                           | `true`                           |
-| showSelection     | Shows the selected-entry strip                                         | `boolean`                                                           | `true` for single selection      |
-| title             | Dialog title                                                           | `string`                                                            | Select files or directories      |
-| error             | Displays an error while retaining existing rows and selection          | `ReactNode`                                                         | -                                |
-| operations        | Host handlers for expansion, paging and retry                          | `Pick<FileTreeOperations, 'toggleExpand' \| 'loadMore' \| 'retry'>` | -                                |
-| rootOrder         | Root ordering                                                          | `'input' \| 'context'`                                              | `'input'`                        |
-| loadingFallback   | Initial loading content                                                | `ReactNode`                                                         | FileTree loading state           |
-| errorFallback     | Initial error content                                                  | `ReactNode`                                                         | -                                |
-| emptyFallback     | Empty-state content                                                    | `ReactNode`                                                         | No matching files or directories |
-| triggerRef        | Theme anchor; restores the invoking element’s focus on close           | `RefObject<HTMLElement \| null>`                                    | -                                |
-| className         | Additional dialog root class                                           | `string`                                                            | -                                |
-| locale            | Interface language                                                     | `'zh-CN' \| 'en-US'`                                                | -                                |
-| onChange          | Reports the complete selection after entry activation                  | `(value: ContextPickerEntry[]) => void`                             | -                                |
-| onQueryChange     | Reports query changes; supplying it enables search                     | `(query: string) => void`                                           | -                                |
-| onConfirm         | Reports confirmation; the host saves and closes                        | `(value: readonly ContextPickerEntry[]) => void`                    | -                                |
-| onCancel          | Reports dismissal from Cancel, Close or Escape                         | `() => void`                                                        | -                                |
-| onOpenEntry       | Opens a selected entry from the strip                                  | `(entry: ContextPickerEntry) => void`                               | -                                |
-| renderRowIcon     | File icon renderer                                                     | `(row: FileTreeEntryRow) => ReactNode`                              | FileTree file icon               |
-| renderRowTooltip  | Row tooltip renderer                                                   | `(row: FileTreeEntryRow) => ReactNode`                              | FileTree tooltip                 |
-| renderRowTrailing | Trailing row content                                                   | `(row: FileTreeEntryRow) => ReactNode`                              | -                                |
-| slots             | Action and content slots                                               | `ContextPickerSlots`                                                | -                                |
-| labels            | Copy overrides                                                         | `ContextPickerLabels`                                               | -                                |
+| Property          | Description                                                            | Type                                                                | Default                              |
+| ----------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------ |
+| open              | Controls whether the dialog is open                                    | `boolean`                                                           | Required                             |
+| rows              | Visible tree rows; the host owns expansion and pagination              | `readonly FileTreeRow[]`                                            | Required                             |
+| value             | Selection, matched to visible rows by URI                              | `readonly ContextPickerEntry[]`                                     | Required                             |
+| multiple          | Checks each entry independently without cascading                      | `boolean`                                                           | `false`                              |
+| query             | Controlled search query                                                | `string`                                                            | `''`                                 |
+| loading           | Search or refresh pending state                                        | `boolean`                                                           | `false`                              |
+| isReady           | Whether the first load has completed                                   | `boolean`                                                           | `true`                               |
+| confirming        | Locks selection, search and dismissal during confirmation              | `boolean`                                                           | `false`                              |
+| disabled          | Disables selection, search and dismissal                               | `boolean`                                                           | `false`                              |
+| confirmDisabled   | Disables confirmation independently                                    | `boolean`                                                           | `false`                              |
+| autoReveal        | Requests ancestor expansion and paging to reveal the opening selection | `boolean`                                                           | `true`                               |
+| showSelection     | Shows the selected-entry strip                                         | `boolean`                                                           | `true` for single selection          |
+| title             | Dialog title                                                           | `string`                                                            | Select files or directories          |
+| error             | Displays an error while retaining existing rows and selection          | `ReactNode`                                                         | -                                    |
+| operations        | Host handlers for expansion, paging and retry                          | `Pick<FileTreeOperations, 'toggleExpand' \| 'loadMore' \| 'retry'>` | -                                    |
+| rootOrder         | Root ordering                                                          | `'input' \| 'context'`                                              | `'input'`                            |
+| loadingFallback   | Initial loading content                                                | `ReactNode`                                                         | FileTree loading state               |
+| errorFallback     | Initial error content                                                  | `ReactNode`                                                         | -                                    |
+| emptyFallback     | Empty-state content                                                    | `ReactNode`                                                         | No matching files or directories     |
+| triggerRef        | Theme anchor; restores the invoking element’s focus on close           | `RefObject<HTMLElement \| null>`                                    | -                                    |
+| className         | Additional dialog root class                                           | `string`                                                            | -                                    |
+| locale            | Formatting and layout only; copy follows [i18next](../guide/i18n)      | `'zh-CN' \| 'en-US'`                                                | Inherited, otherwise follows i18next |
+| onChange          | Reports the complete selection after entry activation                  | `(value: ContextPickerEntry[]) => void`                             | -                                    |
+| onQueryChange     | Reports query changes; supplying it enables search                     | `(query: string) => void`                                           | -                                    |
+| onConfirm         | Reports confirmation; the host saves and closes                        | `(value: readonly ContextPickerEntry[]) => void`                    | -                                    |
+| onCancel          | Reports dismissal from Cancel, Close or Escape                         | `() => void`                                                        | -                                    |
+| onOpenEntry       | Opens a selected entry from the strip                                  | `(entry: ContextPickerEntry) => void`                               | -                                    |
+| renderRowIcon     | File icon renderer                                                     | `(row: FileTreeEntryRow) => ReactNode`                              | FileTree file icon                   |
+| renderRowTooltip  | Row tooltip renderer                                                   | `(row: FileTreeEntryRow) => ReactNode`                              | FileTree tooltip                     |
+| renderRowTrailing | Trailing row content                                                   | `(row: FileTreeEntryRow) => ReactNode`                              | -                                    |
+| slots             | Action and content slots                                               | `ContextPickerSlots`                                                | -                                    |
+| labels            | Copy overrides                                                         | `ContextPickerLabels`                                               | -                                    |
 
 ### ContextPickerEntry
 
@@ -82,12 +82,13 @@ The host owns the dialog and directory data, then calls `select` to return the c
 
 ### ContextPickerSlots
 
-| Property    | Description                                              | Type                                  | Default                          |
-| ----------- | -------------------------------------------------------- | ------------------------------------- | -------------------------------- |
-| footerStart | Lower-left actions or status; null hides default content | `ReactNode`                           | Selection count in multiple mode |
-| content     | Content after the tree, such as permissions or upload UI | `ReactNode`                           | -                                |
-| selection   | Replacement for the selection strip; null hides it       | `ReactNode`                           | Selected entries                 |
-| confirm     | Wraps the confirmation button                            | `(button: ReactElement) => ReactNode` | -                                |
+| Property    | Description                                                       | Type                                  | Default                          |
+| ----------- | ----------------------------------------------------------------- | ------------------------------------- | -------------------------------- |
+| footerStart | Lower-left actions or status; null hides default content          | `ReactNode`                           | Selection count in multiple mode |
+| treeFooter  | Fixed content inside the directory frame, below scrolling results | `ReactNode`                           | -                                |
+| content     | Content after the tree, such as permissions or upload UI          | `ReactNode`                           | -                                |
+| selection   | Replacement for the selection strip; null hides it                | `ReactNode`                           | Selected entries                 |
+| confirm     | Wraps the confirmation button                                     | `(button: ReactElement) => ReactNode` | -                                |
 
 ### ContextPickerLabels
 

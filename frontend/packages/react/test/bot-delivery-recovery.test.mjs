@@ -94,3 +94,34 @@ for (const generationStarted of [false, true]) {
     }
   });
 }
+
+test('a prompt with uncertain delivery is excluded from the next submitted input', async () => {
+  const inputs = [];
+  const controller = createChatController(
+    {
+      createSession: async () => ({ id: 'session', title: 'Session' }),
+      loadMessages: async () => [],
+      async *stream(input) {
+        inputs.push(input);
+        if (inputs.length === 1)
+          throw Object.assign(new Error('Connection interrupted'), {
+            code: 'BOT_DELIVERY_UNKNOWN',
+          });
+        yield { type: 'complete', text: 'Reply' };
+      },
+    },
+    { persist: false },
+  );
+  const stop = controller.start();
+  try {
+    assert.equal(
+      await controller.send('Previous possibly accepted input'),
+      false,
+    );
+    assert.equal(await controller.send('New input'), true);
+    assert.equal(inputs.length, 2);
+    assert.equal(inputs[1].text, 'New input');
+  } finally {
+    stop();
+  }
+});

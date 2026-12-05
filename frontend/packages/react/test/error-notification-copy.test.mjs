@@ -1,48 +1,20 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { act, createElement as h } from 'react';
-import { OvClientError } from '@openviking/react/client';
-import { FilePreview } from '@openviking/react/components/file-preview';
-import { mount } from './helpers/module-dom.mjs';
-import { notificationError } from './helpers/feedback-dom.mjs';
-
-const button = (name) =>
-  [...document.querySelectorAll('button')].find(
-    (node) =>
-      node.textContent === name || node.getAttribute('aria-label') === name,
-  );
-const click = (node) =>
-  act(async () => {
-    assert.ok(node);
-    node.click();
-  });
-const clipboard = (writeText) =>
-  Object.defineProperty(navigator, 'clipboard', {
-    configurable: true,
-    value: { writeText },
-  });
-const tree = (error, locale = 'en-US') =>
-  h(FilePreview, {
-    locale,
-    labels: { actionFailed: 'Operation failed' },
-    tabs: [
-      {
-        kind: 'file',
-        key: 'file',
-        source: { fileName: 'error.md', content: 'Normal content' },
-        actions: [
-          {
-            key: 'export',
-            label: 'Export',
-            icon: h('svg'),
-            onClick: async () => {
-              throw error;
-            },
-          },
-        ],
-      },
-    ],
-  });
+import { afterEach } from 'node:test';
+import { getI18n, initI18n } from '@openviking/react/i18n';
+import {
+  OvClientError,
+  act,
+  assert,
+  button,
+  click,
+  clipboard,
+  h,
+  join,
+  mount,
+  notificationError,
+  pathToFileURL,
+  test,
+  tree,
+} from './error-notification-copy-fixture.mjs';
 
 test('copy includes the full message and existing diagnostics, without response objects or markup', async () => {
   const message = `Backend <reason>\n${'Unabridged error detail. '.repeat(200)}`;
@@ -61,7 +33,9 @@ test('copy includes the full message and existing diagnostics, without response 
   );
   try {
     await click(button('Export'));
-    await click(button('Copy error details'));
+    const copy = button('Copy error details');
+    assert.ok(copy.closest('.arco-notification-btn-wrapper'));
+    await click(copy);
     assert.deepEqual(copied, [
       `Export · Operation failed\n${message}\nError code: SERVER_ERROR\nHTTP status: 503\nRequest ID: request-42`,
     ]);
@@ -82,13 +56,17 @@ test('copy includes the full message and existing diagnostics, without response 
     );
     assert.equal(copied.length, 3);
     assert.equal(copied[2], copied[0]);
-    assert.doesNotMatch(view.container.textContent, /Backend|SERVER_ERROR/);
+    assert.doesNotMatch(
+      view.container.querySelector('.ov-file-preview').textContent,
+      /Backend|SERVER_ERROR/,
+    );
+    assert.doesNotMatch(notificationError().textContent, /SERVER_ERROR/);
   } finally {
     await view.unmount();
   }
 });
 
-test('denied clipboard access reports a local Toast and permits another copy', async () => {
+test('denied clipboard access reports an in-place failure and permits another copy', async () => {
   let fail = true;
   let copied;
   clipboard(async (value) => {
@@ -100,7 +78,7 @@ test('denied clipboard access reports a local Toast and permits another copy', a
     await click(button('Export'));
     await click(button('Copy error details'));
     assert.match(
-      document.querySelector('.ov-toast--error').textContent,
+      notificationError().querySelector('[role="status"]').textContent,
       /Could not copy/,
     );
     assert.match(notificationError().textContent, /Server reason/);
@@ -118,6 +96,70 @@ test('denied clipboard access reports a local Toast and permits another copy', a
   }
 });
 
+test('copy error details ignores a second click while a clipboard write is pending', async () => {
+  let complete;
+  let count = 0;
+  clipboard(() => {
+    count += 1;
+    return new Promise((resolve) => {
+      complete = resolve;
+    });
+  });
+  const view = await mount(tree(new Error('Server reason')));
+  try {
+    await click(button('Export'));
+    await click(button('Copy error details'));
+    await click(button('Copy error details'));
+    assert.equal(count, 1);
+    await act(async () => complete());
+    assert.equal(
+      notificationError().querySelector('[role="status"]').textContent,
+      'Copied',
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('replacing the error lets the same button copy new details while an old write is pending', async () => {
+  const { ErrorNotification } = await import(
+    pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'error-feedback.js'))
+  );
+  const notice = (message) =>
+    h(ErrorNotification, {
+      title: 'Operation failed',
+      identity: 'same-request',
+      error: new Error(message),
+      children: message,
+    });
+  const writes = [];
+  clipboard(
+    (value) =>
+      new Promise((resolve, reject) => writes.push({ value, resolve, reject })),
+  );
+  const view = await mount(notice('First reason'));
+  const status = () =>
+    notificationError().querySelector('[role="status"]').textContent;
+  try {
+    const copy = button('Copy error details');
+    await click(copy);
+    await view.render(notice('Second reason'));
+    assert.equal(status(), 'Copy error details');
+    assert.equal(button('Copy error details'), copy);
+    await click(copy);
+    assert.deepEqual(
+      writes.map(({ value }) => value),
+      ['Operation failed\nFirst reason', 'Operation failed\nSecond reason'],
+    );
+    await act(async () => writes[1].resolve());
+    assert.equal(status(), 'Copied');
+    await act(async () => writes[0].reject(new Error('Denied')));
+    assert.equal(status(), 'Copied');
+  } finally {
+    await view.unmount();
+  }
+});
+
 test('copy labels follow locale and each notification copies only its own failure', async () => {
   const copied = [];
   clipboard(async (value) => copied.push(value));
@@ -130,18 +172,28 @@ test('copy labels follow locale and each notification copies only its own failur
   let other;
   try {
     await click(button('Export'));
+    await act(() => getI18n().changeLanguage('zh'));
     await view.render(tree(first, 'zh-CN'));
     await click(button('复制错误信息'));
     assert.equal(
       copied[0],
       'Export · Operation failed\nFirst reason\n错误码: INVALID_ARGUMENT\nRequest ID: first-request',
     );
+    await act(() => getI18n().changeLanguage('en'));
     other = await mount(tree(new Error('Second reason')));
     const exports = [...document.querySelectorAll('button')].filter(
       (node) => node.getAttribute('aria-label') === 'Export',
     );
     await click(exports[1]);
-    await click(button('Copy error details'));
+    const second = [
+      ...document.querySelectorAll('.arco-notification-error'),
+    ].find((node) => node.textContent.includes('Second reason'));
+    await click(
+      second?.querySelector('button[aria-label="Copy error details"]') ??
+        [...(second?.querySelectorAll('button') ?? [])].find(
+          (node) => node.textContent === 'Copy error details',
+        ),
+    );
     assert.equal(copied[1], 'Export · Operation failed\nSecond reason');
     assert.doesNotMatch(copied[1], /First reason|first-request/);
   } finally {
@@ -150,19 +202,4 @@ test('copy labels follow locale and each notification copies only its own failur
   }
 });
 
-test('a clipboard write completing after the notice closes produces no late feedback', async () => {
-  let finish;
-  clipboard(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
-  const view = await mount(tree(new Error('Server reason')));
-  await click(button('Export'));
-  await click(button('Copy error details'));
-  await view.unmount();
-  await act(async () => finish());
-  assert.equal(Boolean(document.querySelector('.ov-toast')), false);
-  assert.equal(Boolean(document.querySelector('.ov-notification')), false);
-});
+afterEach(() => initI18n('en'));
