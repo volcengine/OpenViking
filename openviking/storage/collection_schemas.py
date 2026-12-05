@@ -364,7 +364,12 @@ async def init_context_collection(storage) -> bool:
     missing_scalar_indexes = sorted(expected_scalar_indexes - existing_scalar_indexes)
 
     async def _update_local_schema() -> None:
-        if vectordb_cfg.backend not in {"local", "cuvs"} or "Fields" not in existing_meta:
+        # Elasticsearch mappings accept new fields in place; the SQL backends
+        # add columns through their own migration paths.
+        if (
+            vectordb_cfg.backend not in {"local", "cuvs", "elasticsearch"}
+            or "Fields" not in existing_meta
+        ):
             return
         if not missing_fields and not missing_scalar_indexes:
             return

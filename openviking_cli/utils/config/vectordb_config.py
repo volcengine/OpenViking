@@ -449,6 +449,78 @@ class PgvectorConfig(BaseModel):
     model_config = {"extra": "forbid"}
 
 
+class ElasticsearchConfig(BaseModel):
+    """Elasticsearch 7.17+ as an OpenViking vector backend.
+
+    Dense vectors live in ``dense_vector`` fields. Elasticsearch 7.x has no
+    sparse vector type, so this backend is dense-only. The vector index is
+    created together with the collection mapping: Elasticsearch cannot add or
+    drop a per-index ANN structure later, so ``index_type`` and the build
+    parameters are fixed for the lifetime of a collection.
+    """
+
+    hosts: list[str] = Field(
+        default_factory=lambda: ["http://127.0.0.1:9200"],
+        description="Elasticsearch HTTP endpoints, tried in order on transport errors",
+    )
+    username: Optional[str] = Field(default=None, description="Basic auth user")
+    password: Optional[str] = Field(default=None, description="Basic auth password")
+    api_key: Optional[str] = Field(
+        default=None,
+        description="Encoded API key for the Authorization: ApiKey header (mutually exclusive with basic auth)",
+    )
+    verify_certs: bool = Field(default=True, description="Verify the server TLS certificate")
+    ca_certs: Optional[str] = Field(default=None, description="Path to a CA bundle for TLS")
+    request_timeout: float = Field(default=30.0, gt=0, allow_inf_nan=False)
+    index_type: Literal["hnsw", "flat"] = Field(
+        default="hnsw",
+        description=(
+            "'hnsw' builds an approximate graph index; 'flat' keeps vectors unindexed "
+            "and scores every candidate exactly"
+        ),
+    )
+    m: StrictInt = Field(default=16, ge=4, le=64, description="HNSW links per node")
+    ef_construction: StrictInt = Field(
+        default=100, ge=4, le=1000, description="HNSW construction candidate list size"
+    )
+    number_of_shards: StrictInt = Field(default=1, ge=1)
+    number_of_replicas: StrictInt = Field(default=0, ge=0)
+    refresh: Literal["wait_for", "false", "true"] = Field(
+        default="wait_for",
+        description=(
+            "Write visibility. 'wait_for' makes each write visible before it returns; "
+            "'false' trades read-after-write visibility for bulk import throughput "
+            "(reads lag by up to index.refresh_interval, refreshed at end_bulk_ingest)"
+        ),
+    )
+    max_result_window: StrictInt = Field(
+        default=10000,
+        ge=100,
+        description=(
+            "Mirror of index.max_result_window; paginated reads beyond it fail "
+            "instead of silently truncating"
+        ),
+    )
+    model_config = {"extra": "forbid"}
+
+    @model_validator(mode="after")
+    def validate_connection(self):
+        hosts = [host.strip().rstrip("/") for host in self.hosts if host and host.strip()]
+        if not hosts:
+            raise ValueError("elasticsearch backend requires at least one host")
+        for host in hosts:
+            if not host.startswith(("http://", "https://")):
+                raise ValueError(f"elasticsearch host must include a scheme: {host!r}")
+        self.hosts = hosts
+        if self.username and self.api_key:
+            raise ValueError("elasticsearch accepts either basic auth or api_key, not both")
+        if bool(self.username) != bool(self.password):
+            raise ValueError("elasticsearch basic auth requires both username and password")
+        if self.ef_construction < self.m:
+            raise ValueError("elasticsearch ef_construction must be at least m")
+        return self
+
+
 class VectorDBBackendConfig(BaseModel):
     """
     Configuration for VectorDB backend.
@@ -462,7 +534,8 @@ class VectorDBBackendConfig(BaseModel):
         description=(
             "VectorDB backend type: 'local', 'cuvs', 'http', "
             "'volcengine' (AK/SK signed or API key data-plane only), "
-            "'vikingdb' (private deployment), 'opengauss', or 'pgvector'"
+            "'vikingdb' (private deployment), 'opengauss', 'pgvector', "
+            "or 'elasticsearch' (7.17+)"
         ),
     )
 
@@ -542,6 +615,11 @@ class VectorDBBackendConfig(BaseModel):
 
     pgvector: Optional[PgvectorConfig] = Field(default=None)
 
+    elasticsearch: Optional[ElasticsearchConfig] = Field(
+        default_factory=ElasticsearchConfig,
+        description="Elasticsearch configuration for the 'elasticsearch' backend",
+    )
+
     @model_validator(mode="after")
     def validate_config(self):
         """Validate configuration completeness and consistency"""
@@ -553,6 +631,7 @@ class VectorDBBackendConfig(BaseModel):
             "vikingdb",
             "opengauss",
             "pgvector",
+            "elasticsearch",
         ]
 
         # Allow custom backend classes (containing dot) without standard validation
@@ -616,6 +695,18 @@ class VectorDBBackendConfig(BaseModel):
                 raise ValueError("pgvector vector supports at most 16000 dimensions")
             if self.dimension > 2000 and self.pgvector.index_type == "hnsw":
                 raise ValueError("pgvector vector HNSW supports at most 2000 dimensions; use flat")
+        elif self.backend == "elasticsearch":
+            if self.elasticsearch is None:
+                raise ValueError("VectorDB elasticsearch backend requires 'elasticsearch' config")
+            if self.distance_metric not in {"cosine", "l2", "ip"}:
+                raise ValueError("elasticsearch distance_metric must be cosine, l2 or ip")
+            if self.dimension > 4096:
+                raise ValueError("elasticsearch dense_vector supports at most 4096 dimensions")
+            if self.sparse_weight > 0:
+                raise ValueError(
+                    "elasticsearch 7.x has no sparse vector field; set sparse_weight=0 "
+                    "or use a backend with sparse support"
+                )
         elif self.backend == "opengauss":
             if not self.opengauss:
                 raise ValueError("VectorDB opengauss backend requires 'opengauss' config")

@@ -90,7 +90,7 @@ from .retrieval_config import RetrievalConfig
 from .rules_config import RulesConfig
 from .storage_config import StorageConfig
 from .telemetry_config import TelemetryConfig, TracerConfig
-from .vectordb_config import OpenGaussConfig, VectorDBBackendConfig
+from .vectordb_config import ElasticsearchConfig, OpenGaussConfig, VectorDBBackendConfig
 from .vlm_config import VLMConfig
 
 __all__ = [
@@ -155,6 +155,7 @@ __all__ = [
     "ExpiryConfig",
     "ExpirySQLiteConfig",
     "StorageConfig",
+    "ElasticsearchConfig",
     "OpenGaussConfig",
     "VectorDBBackendConfig",
     "VLMConfig",

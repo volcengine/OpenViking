@@ -41,7 +41,17 @@ PROVIDER_BINDING = frozenset(
 # are behavior/infra defaults, not tenant routing or credentials.
 PROVIDER_SPECIFIC_ISOLATED = frozenset({"extra_body", "model_path"})
 BACKEND_CONNECTIONS = frozenset(
-    {"path", "url", "volcengine", "vikingdb", "cuvs", "opengauss", "pgvector", "custom_params"}
+    {
+        "path",
+        "url",
+        "volcengine",
+        "vikingdb",
+        "cuvs",
+        "opengauss",
+        "pgvector",
+        "elasticsearch",
+        "custom_params",
+    }
 )
 
 
@@ -154,6 +164,8 @@ def validate_vector_settings(
     if vectordb.backend in {"local", "cuvs", "http", "volcengine", "vikingdb"}:
         if vectordb.distance_metric not in {"cosine", "l2", "ip"}:
             raise ValueError("vectordb.distance_metric must be cosine, l2 or ip")
+    if sparse and vectordb.backend == "elasticsearch":
+        raise ValueError("elasticsearch backend supports dense embeddings only")
     if sparse and vectordb.backend == "cuvs" and vectordb.cuvs:
         if not vectordb.cuvs.fallback_to_native:
             raise ValueError("sparse/hybrid embedding requires cuvs.fallback_to_native")
