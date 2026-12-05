@@ -136,7 +136,7 @@ describe('TaskManager', () => {
     assert.deepEqual(tasks.listForWorker('t4', { taskId: 't2' }), []);
     assert.deepEqual(tasks.listForWorker('t4', { taskId: 't3' }), []);
     assert.deepEqual(tasks.listForWorker('t4').map((line) => line.split(' ')[0]).toSorted(), ['t1', 't4']);
-    assert.deepEqual(tasks.listForWorker('t4', { query: '索引' }).map((line) => line.split(' ')[0]).toSorted(), ['t1', 't4']);
+    assert.deepEqual((await tasks.listForWorker('t4', { query: '索引' })).map((line) => line.split(' ')[0]).toSorted(), ['t1', 't4']);
     assert.deepEqual(tasks.listForWorker('t9'), []);
 
     // In a direct chat, everything they asked for, as a progress question there would see.
@@ -852,7 +852,7 @@ describe('TaskManager', () => {
     assert.deepEqual(tasks.overview().live.map((task) => [task.id, task.dormant]), [['t1', true]], 'still live');
     assert.equal(tasks.heldDirs().has(tasks.get('t1').workdir), true, 'its directory stays');
     assert.deepEqual(tasks.list(), ['Also waiting, with nothing for days: t1 (5d). task_id= shows one.']);
-    assert.match(tasks.list({ query: '飞书账号改名' })[0], /^t1 \[waiting\] "飞书账号改名"/, 'a search looks past the working set');
+    assert.match((await tasks.list({ query: '飞书账号改名' }))[0], /^t1 \[waiting\] "飞书账号改名"/, 'a search looks past the working set');
     tasks.config.taskDormantDays = 0;
     assert.deepEqual(tasks.workingSet().map((task) => task.id), ['t1'], '0 turns it off');
     delete tasks.config.taskDormantDays;
