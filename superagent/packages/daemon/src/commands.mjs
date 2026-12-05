@@ -233,6 +233,22 @@ function modelText(snapshot) {
   return snapshot.resolvedModel ? `默认（${snapshot.resolvedModel}）` : '默认';
 }
 
+// The /new reply: where the fresh session runs, then its id in small grey text.
+// A model is named only when the snapshot knows one; the bare runtime default
+// selector (e.g. "pi") without a resolved version says nothing to a reader.
+function newSessionCard(snapshot, threadId) {
+  const known = snapshot.resolvedModel || (snapshot.model && !isRuntimeDefaultModel(snapshot.runtime, snapshot.model));
+  const fact = (label, value) => ({ tag: 'column', width: 'weighted', weight: 1, elements: [
+    { tag: 'markdown', content: `<font color='grey'>${label}</font>\n**${value}**` }] });
+  return commandCard({ title: '✨ 新会话', template: 'indigo', elements: [
+    { tag: 'column_set', flex_mode: 'none', background_style: 'grey', columns: [
+      fact('Runtime', snapshot.runtime ?? 'codex'),
+      ...(known ? [fact('Model', modelText(snapshot))] : []),
+    ] },
+    note(threadId ? `会话 ID：${threadId}` : '待 Runtime 重连'),
+  ] });
+}
+
 export function statusText(snapshot, nowMs = Date.now()) {
   const { headline, queued } = statusHeadline(snapshot, nowMs);
   const lines = [
@@ -347,8 +363,7 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
     return {
       ok: true,
       text: threadId ? `已开启新会话：${threadId}` : '已清除会话，重连后将开启新会话',
-      card: commandSummary('新会话', [['状态', threadId ? '已开启' : '待 Runtime 重连'],
-        ...(threadId ? [['会话 ID', threadId]] : [])], { template: 'green' }),
+      card: newSessionCard(cached, threadId),
     };
   }
 

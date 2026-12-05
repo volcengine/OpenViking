@@ -268,12 +268,30 @@ describe('executeCommand', () => {
   });
 
   it('new rotates the session without resume', async () => {
-    const codex = fakeCodex();
+    const codex = fakeCodex({ model: 'gpt-5.5' });
     const outcome = await executeCommand({ name: 'new', arg: '' }, codex);
     assert.equal(outcome.ok, true);
     assert.match(outcome.text, /th-new/);
-    assert.deepEqual(outcome.card.body.elements[0].rows, [{ label: '状态', value: '已开启' }, { label: '会话 ID', value: 'th-new' }]);
+    assert.deepEqual(outcome.card.header, { template: 'indigo', title: { tag: 'plain_text', content: '✨ 新会话' } });
+    assert.deepEqual(outcome.card.body.elements, [
+      { tag: 'column_set', flex_mode: 'none', background_style: 'grey', columns: [
+        { tag: 'column', width: 'weighted', weight: 1, elements: [{ tag: 'markdown', content: "<font color='grey'>Runtime</font>\n**codex**" }] },
+        { tag: 'column', width: 'weighted', weight: 1, elements: [{ tag: 'markdown', content: "<font color='grey'>Model</font>\n**gpt-5.5**" }] },
+      ] },
+      { tag: 'div', text: { tag: 'plain_text', content: '会话 ID：th-new', text_size: 'notation', text_color: 'grey' } },
+    ]);
     assert.deepEqual(codex.calls, [['interrupt'], ['rotate', { resume: false }]]);
+  });
+
+  it('new shows only the runtime and a reconnect note when model and session are unknown', async () => {
+    const codex = fakeCodex();
+    codex.rotateSession = async () => null;
+    const outcome = await executeCommand({ name: 'new', arg: '' }, codex);
+    assert.equal(outcome.ok, true);
+    const [facts, line] = outcome.card.body.elements;
+    assert.deepEqual(facts.columns.map((column) => column.elements[0].content), ["<font color='grey'>Runtime</font>\n**codex**"]);
+    assert.equal(line.text.content, '待 Runtime 重连');
+    assert.equal(outcome.card.body.elements.length, 2);
   });
 
   it('treats the removed /restart command as unknown', () => {
