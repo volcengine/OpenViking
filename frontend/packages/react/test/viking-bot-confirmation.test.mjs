@@ -1,0 +1,54 @@
+import { afterEach } from 'node:test';
+import { act } from 'react';
+import { getI18n, initI18n } from '@openviking/react/i18n';
+import {
+  BundledConfirmation,
+  VikingBotConfirmation,
+  assert,
+  click,
+  h,
+  mount,
+  rows,
+  submit,
+  test,
+} from './viking-bot-confirmation-fixture.mjs';
+
+test('public confirmation preserves every row and reports editing without submitting', async () => {
+  assert.equal(VikingBotConfirmation, BundledConfirmation);
+  let edits = 0;
+  let confirmations = 0;
+  const render = (extra = {}) =>
+    h(VikingBotConfirmation, {
+      rows,
+      onEdit: () => edits++,
+      onConfirm: () => confirmations++,
+      ...extra,
+    });
+  const view = await mount(render());
+  try {
+    assert.equal(view.container.querySelectorAll('dt').length, rows.length);
+    const values = [...view.container.querySelectorAll('dd')];
+    rows.forEach((row, index) => {
+      const paths = values[index].querySelectorAll('.ov-middle-ellipsis-path');
+      const rendered = paths.length
+        ? [...paths].map((path) => path.textContent).join('\n')
+        : values[index].textContent;
+      assert.equal(rendered, row.value);
+    });
+    await click(view.container.querySelector('button[type=button]'));
+    assert.equal(edits, 1);
+    assert.equal(confirmations, 0);
+    await act(() => getI18n().changeLanguage('zh'));
+    await view.render(
+      render({ locale: 'zh-CN', labels: { edit: '检查配置' } }),
+    );
+    assert.match(view.container.textContent, /检查配置/);
+    assert.match(view.container.textContent, /确认并提交/);
+    await submit(view);
+    assert.equal(confirmations, 1);
+  } finally {
+    await view.unmount();
+  }
+});
+
+afterEach(() => initI18n('en'));

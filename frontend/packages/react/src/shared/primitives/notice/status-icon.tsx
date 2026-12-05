@@ -1,10 +1,15 @@
 import type { NoticeType } from './types.js';
 import { LoadingIcon } from '../loading-icon/loading-icon.js';
+import CheckCircleFill from '../../../../../icons/svg/notice/check-circle-fill.svg?react';
 
 /** Status symbols for the notification variants. */
 export function StatusIcon({ type }: { type: NoticeType }) {
-  if (type === 'loading')
-    return <LoadingIcon className="ov-notice__loading-icon" />;
+  if (type === 'loading') {
+    return <LoadingIcon variant="comet" className="ov-notice__loading-icon" />;
+  }
+  if (type === 'success') {
+    return <CheckCircleFill width={20} height={20} />;
+  }
   return (
     <svg
       viewBox="0 0 24 24"
@@ -24,9 +29,7 @@ export function StatusIcon({ type }: { type: NoticeType }) {
         strokeLinecap="round"
         strokeLinejoin="round"
       >
-        {type === 'success' ? (
-          <path d="m7 12 3 3 7-7" />
-        ) : type === 'error' ? (
+        {type === 'error' ? (
           <path d="m8 8 8 8m0-8-8 8" />
         ) : type === 'warning' ? (
           <path d="M12 10v4m0 3v.1" />

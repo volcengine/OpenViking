@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { getI18n, initI18n } from '@openviking/react/i18n';
 import { test } from 'node:test';
 import { createElement as h } from 'react';
 import { act, mount, type } from './helpers/command-console-dom.mjs';
@@ -17,6 +18,7 @@ const result = (id, line) => ({
 });
 
 test('one command result fails without losing adjacent results, composer DOM or draft', async (t) => {
+  await initI18n('zh');
   t.mock.method(console, 'error', () => {});
   const host = await mount({
     records: [result('healthy', 'Healthy result')],
@@ -36,6 +38,7 @@ test('one command result fails without losing adjacent results, composer DOM or 
     assert.equal(host.container.querySelector('textarea'), input);
     assert.equal(input.value, 'unfinished command');
     const attempts = renders;
+    await act(() => getI18n().changeLanguage('en'));
     await host.render({
       locale: 'en-US',
       records: [

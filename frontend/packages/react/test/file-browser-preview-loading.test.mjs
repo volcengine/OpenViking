@@ -113,7 +113,7 @@ for (const [field, label] of [
     );
     const view = await mount(tree(fetch, target));
     const picker = () =>
-      document.querySelector('.ov-context-picker [role="dialog"]');
+      document.querySelector('.ov-context-picker[role="dialog"]');
     const assertBusy = () => {
       assert.equal(
         picker()

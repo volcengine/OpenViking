@@ -50,7 +50,7 @@ test('listed memory Markdown reads once, reuses the body and invalidates on refr
   try {
     assert.equal(tab().source.content, 'Original profile');
     assert.equal(browser.previewUpdatedAt, modTime);
-    assert.equal(fetch.countOf('/api/v1/fs/stat'), 0);
+    assert.equal(fetch.countOf('/api/v1/fs/stat'), 1);
     assert.equal(fetch.countOf('/api/v1/fs/attrs'), 0);
     assert.equal(reads(), 1);
 
@@ -66,16 +66,17 @@ test('listed memory Markdown reads once, reuses the body and invalidates on refr
     assert.equal(tab().source.content, 'Refreshed profile');
 
     await act(async () => {
+      await tab().editing.loadContent();
       await tab().editing.save('Saved profile');
       tab().editing.onSave?.();
     });
     await settle();
-    assert.equal(reads(), 4);
+    assert.equal(reads(), 6);
     assert.equal(tab().source.content, 'Saved profile');
 
     body = 'Other account profile';
     await view.render(page(profile, 'two'));
-    assert.equal(reads(), 5);
+    assert.equal(reads(), 7);
     assert.equal(tab().source.content, 'Other account profile');
   } finally {
     await view.unmount();
@@ -84,14 +85,13 @@ test('listed memory Markdown reads once, reuses the body and invalidates on refr
 
 const fileTime = '2026-11-11T22:10:00.123Z';
 
-test('a listed Markdown file reads its body while Wiki attrs are pending', async () => {
+test('a controlled deep link reads its preview while the root tree is pending', async () => {
   const root = 'viking://resources';
   const uri = `${root}/chapter.md`;
-  const attrs = deferred();
+  const listing = deferred();
   const fetch = recordingFetch(({ path }) => {
-    if (path.endsWith('/fs/ls'))
-      return ok([{ uri, isDir: false, modTime: fileTime }]);
-    if (path.endsWith('/fs/attrs')) return attrs.promise;
+    if (path.endsWith('/fs/ls')) return listing.promise;
+    if (path.endsWith('/fs/stat')) return ok({ isDir: false });
     if (path.endsWith('/content/read')) return ok('Chapter text');
     return ok({});
   });
@@ -105,19 +105,93 @@ test('a listed Markdown file reads its body while Wiki attrs are pending', async
     return null;
   }
   const view = await mount(h(OpenVikingProvider, { fetch }, h(Probe)));
+  try {
+    assert.equal(fetch.countOf('/api/v1/fs/ls'), 1);
+    assert.equal(fetch.countOf('/api/v1/fs/stat'), 1);
+    assert.equal(fetch.countOf('/api/v1/content/read'), 1);
+    assert.equal(browser.previewTabs?.[0]?.source?.content, 'Chapter text');
+
+    await act(async () =>
+      listing.resolve(await ok([{ uri, isDir: false, modTime: fileTime }])),
+    );
+    await settle();
+    assert.equal(fetch.countOf('/api/v1/content/read'), 1);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('a listed file reads its body while optional stat metadata is pending', async () => {
+  const root = 'viking://resources';
+  const uri = `${root}/chapter.md`;
+  const stat = deferred();
+  const fetch = recordingFetch(({ path }) => {
+    if (path.endsWith('/fs/ls')) return ok([{ uri, isDir: false }]);
+    if (path.endsWith('/fs/stat')) return stat.promise;
+    if (path.endsWith('/content/read')) return ok('Chapter text');
+    return ok({});
+  });
+  let browser;
+  function Probe() {
+    browser = useFileBrowser({
+      rootUri: root,
+      controlled: true,
+      currentUri: uri,
+    });
+    return null;
+  }
+  const view = await mount(h(OpenVikingProvider, { fetch }, h(Probe)));
+  try {
+    assert.equal(fetch.countOf('/api/v1/fs/stat') > 0, true);
+    assert.equal(fetch.countOf('/api/v1/content/read'), 1);
+    assert.equal(browser.previewTabs?.[0]?.source?.content, 'Chapter text');
+    await act(async () => stat.resolve(await ok({ isDir: false })));
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('a listed Markdown file reads its body while Wiki attrs are pending', async () => {
+  const root = 'viking://resources';
+  const uri = `${root}/chapter.md`;
+  const attrs = deferred();
+  const fetch = recordingFetch(({ path }) => {
+    if (path.endsWith('/fs/ls'))
+      return ok([{ uri, isDir: false, modTime: fileTime }]);
+    if (path.endsWith('/fs/attrs')) return attrs.promise;
+    if (path.endsWith('/content/read')) return ok('Chapter text');
+    if (path.endsWith('/fs/stat'))
+      return ok({ isDir: false, modTime: fileTime });
+    return ok({});
+  });
+  let browser;
+  function Probe() {
+    browser = useFileBrowser({
+      rootUri: root,
+      controlled: true,
+      currentUri: uri,
+    });
+    return null;
+  }
+  const view = await mount(h(OpenVikingProvider, { fetch }, h(Probe)));
   const body = () => browser.previewTabs?.[0]?.source?.content;
+  const readLimits = () =>
+    fetch.calls
+      .filter(({ path }) => path === '/api/v1/content/read')
+      .map(({ query }) => query.limit);
   try {
     assert.equal(fetch.countOf('/api/v1/fs/attrs'), 1);
+    assert.deepEqual(readLimits(), ['2000']);
     assert.equal(body(), 'Chapter text');
     assert.equal(browser.previewUpdatedAt, fileTime);
-    assert.equal(fetch.countOf('/api/v1/fs/stat'), 0);
+    assert.equal(fetch.countOf('/api/v1/fs/stat'), 1);
     await act(async () =>
       attrs.resolve(
         await ok({ uri, attrs: { tags: ['compile_target=true'] } }),
       ),
     );
     await settle();
-    assert.equal(fetch.countOf('/api/v1/content/read'), 1);
+    assert.deepEqual(readLimits(), ['2000', '-1']);
     assert.equal(body(), 'Chapter text');
   } finally {
     await view.unmount();

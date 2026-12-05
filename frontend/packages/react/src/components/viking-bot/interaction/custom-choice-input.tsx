@@ -1,7 +1,7 @@
+import { Radio, Input, Button, type ButtonProps } from '@arco-design/web-react';
 import { useCallback, useRef, useState } from 'react';
-import { Radio } from '../../../shared/primitives/radio/radio.js';
-import { Input } from '../../../shared/primitives/input/input.js';
-import { Button } from '../../../shared/primitives/button/button.js';
+import type { ReactNode, RefObject } from 'react';
+
 import EditIcon from '../../../../../icons/svg/viking-bot/interaction-edit.svg?react';
 import { DirectoryPicker } from './directory-picker.js';
 import type { VikingBotInteractionCustomInputContext } from './types.js';
@@ -9,8 +9,45 @@ import type { Locale } from '../../../shared/locale.js';
 import type { InteractionLabels } from './labels.js';
 import type { VikingBotInteractionDirectoryPicker } from './directory-picker-types.js';
 
+const editIcon = (
+  <span className="ov-viking-bot__interaction-index" aria-hidden="true">
+    <EditIcon className="ov-viking-bot__interaction-edit" />
+  </span>
+);
+
+export type RenderCustomChoicePicker = (props: {
+  value: string;
+  triggerRef: RefObject<HTMLButtonElement | null>;
+  onCancel: () => void;
+  onConfirm: (value: string) => void;
+}) => ReactNode;
+
+export function CustomChoiceAction({
+  triggerRef,
+  selected,
+  children,
+  ...props
+}: Omit<ButtonProps, 'className'> & {
+  triggerRef: RefObject<HTMLButtonElement | null>;
+  selected: boolean;
+}) {
+  return (
+    <Button
+      {...props}
+      ref={triggerRef}
+      className={`ov-viking-bot__interaction-custom ov-viking-bot__interaction-picker-trigger${selected ? ' ov-viking-bot__interaction-custom--selected' : ''}`}
+      aria-haspopup="dialog"
+      aria-pressed={selected}
+    >
+      {editIcon}
+      <span className="ov-viking-bot__interaction-picker-value">
+        {children}
+      </span>
+    </Button>
+  );
+}
+
 export function CustomChoiceInput({
-  name,
   selected,
   value,
   config,
@@ -19,6 +56,8 @@ export function CustomChoiceInput({
   disabled,
   invalid,
   errorId,
+  renderPicker,
+  formatValue,
   onChoose,
 }: {
   name: string;
@@ -27,7 +66,7 @@ export function CustomChoiceInput({
   config?: {
     placeholder?: string;
     open?: boolean;
-    onOpen?: (context: VikingBotInteractionCustomInputContext) => void;
+    onOpen?: (_context: VikingBotInteractionCustomInputContext) => void;
     directoryPicker?: VikingBotInteractionDirectoryPicker;
   };
   labels: InteractionLabels;
@@ -35,7 +74,9 @@ export function CustomChoiceInput({
   disabled: boolean;
   invalid: boolean;
   errorId: string;
-  onChoose: (value: string) => void;
+  renderPicker?: RenderCustomChoicePicker;
+  formatValue?: (_value: string) => string;
+  onChoose: (_value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -45,69 +86,70 @@ export function CustomChoiceInput({
   );
   const current = useRef({ disabled, onChoose });
   current.current = { disabled, onChoose };
-  const icon = (
-    <span className="ov-viking-bot__interaction-index" aria-hidden="true">
-      <EditIcon className="ov-viking-bot__interaction-edit" />
-    </span>
-  );
-  const className = `ov-viking-bot__interaction-custom${selected ? ' ov-viking-bot__interaction-custom--selected' : ''}`;
-  if (config?.onOpen || config?.directoryPicker)
+  if (renderPicker || config?.onOpen || config?.directoryPicker) {
+    const picked = selected && Boolean(value);
+    const pickedLabel = formatValue?.(value) ?? value;
+    const onCancel = () => setOpen(false);
+    const onConfirm = (uri: string) => {
+      config?.directoryPicker?.onSelectionChange?.(uri);
+      setOpen(false);
+      onChoose(uri);
+    };
     return (
       <>
-        <Button
-          ref={triggerRef}
-          className={`${className} ov-viking-bot__interaction-picker-trigger`}
-          aria-haspopup="dialog"
-          aria-expanded={disabled ? false : config.onOpen ? config.open : open}
-          aria-pressed={selected}
-          aria-label={selected ? `${labels.other}: ${value}` : labels.other}
+        <CustomChoiceAction
+          triggerRef={triggerRef}
+          selected={picked}
+          aria-expanded={disabled ? false : config?.onOpen ? config.open : open}
+          aria-label={picked ? `${labels.other}: ${value}` : labels.other}
+          title={picked ? pickedLabel : undefined}
           aria-invalid={invalid || undefined}
           aria-describedby={invalid ? errorId : undefined}
           disabled={disabled}
           onClick={() =>
-            config.onOpen
+            config?.onOpen
               ? config.onOpen({
                   value,
                   select: (next) => {
-                    if (triggerRef.current && !current.current.disabled)
+                    if (triggerRef.current && !current.current.disabled) {
                       current.current.onChoose(next);
+                    }
                   },
                 })
-              : (config.directoryPicker?.onQueryChange?.(''), setOpen(true))
+              : (config?.directoryPicker?.onQueryChange?.(''), setOpen(true))
           }
         >
-          {icon}
-          <span className="ov-viking-bot__interaction-picker-value">
-            {selected ? value : labels.other}
-          </span>
-        </Button>
-        {open && !disabled && config.directoryPicker ? (
-          <DirectoryPicker
-            picker={config.directoryPicker}
-            value={value}
-            labels={labels}
-            locale={locale}
-            triggerRef={triggerRef}
-            onClose={() => setOpen(false)}
-            onConfirm={(uri) => {
-              setOpen(false);
-              config.directoryPicker?.onSelectionChange?.(uri);
-              onChoose(uri);
-            }}
-          />
-        ) : null}
+          {picked ? pickedLabel : labels.other}
+        </CustomChoiceAction>
+        {open && !disabled
+          ? renderPicker
+            ? renderPicker({ value, triggerRef, onCancel, onConfirm })
+            : config?.directoryPicker && (
+                <DirectoryPicker
+                  picker={config.directoryPicker}
+                  value={value}
+                  labels={labels}
+                  locale={locale}
+                  triggerRef={triggerRef}
+                  onClose={onCancel}
+                  onConfirm={onConfirm}
+                />
+              )
+          : null}
       </>
     );
+  }
   return (
-    <div className={className}>
+    <div
+      className={`ov-viking-bot__interaction-custom${selected ? ' ov-viking-bot__interaction-custom--selected' : ''}`}
+    >
       <Radio
-        name={name}
         checked={selected}
         disabled={disabled}
         className="ov-viking-bot__interaction-custom-choice"
         onChange={() => onChoose(value)}
       >
-        {icon}
+        {editIcon}
         <span
           className={selected ? 'ov-viking-bot__interaction-sr' : undefined}
         >
@@ -116,7 +158,7 @@ export function CustomChoiceInput({
       </Radio>
       {selected ? (
         <Input
-          ref={focusInput}
+          ref={(control) => focusInput(control?.dom ?? null)}
           name="custom-answer"
           aria-label={labels.other}
           aria-invalid={invalid || undefined}
@@ -125,7 +167,7 @@ export function CustomChoiceInput({
           value={value}
           placeholder={config?.placeholder ?? labels.other}
           disabled={disabled}
-          onChange={(event) => onChoose(event.target.value)}
+          onChange={(value) => onChoose(value)}
         />
       ) : null}
     </div>

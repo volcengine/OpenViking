@@ -5,7 +5,7 @@ import {
   getFileTypeIcon,
   resolveFileTypeIconKey,
 } from '../../icons/index.js';
-import { Tooltip } from '../../shared/primitives/tooltip/tooltip.js';
+import { Tooltip } from '@arco-design/web-react';
 import type { ExperienceDashboardLabels, ExperienceItem } from './types.js';
 
 /**
@@ -55,7 +55,12 @@ function updatedAt(value: string, locale: 'en-US' | 'zh-CN') {
  */
 function MetricHint({ label, content }: { label: string; content: string }) {
   return (
-    <Tooltip content={content} placement="top">
+    <Tooltip
+      trigger={['hover', 'focus']}
+      escToClose
+      content={content}
+      position="top"
+    >
       <button type="button" className="ov-experience-dashboard__hint-label">
         {label}
       </button>
@@ -135,14 +140,16 @@ export function ExperienceList({
                       } as CSSProperties
                     }
                   />
-                  <button
-                    type="button"
-                    className="ov-experience-dashboard__table-file-name"
-                    disabled={!onOpenUri}
-                    onClick={() => onOpenUri?.(item.uri)}
-                  >
-                    {item.name}
-                  </button>
+                  <Tooltip content={item.name}>
+                    <button
+                      type="button"
+                      className="ov-experience-dashboard__table-file-name"
+                      disabled={!onOpenUri}
+                      onClick={() => onOpenUri?.(item.uri)}
+                    >
+                      {item.name}
+                    </button>
+                  </Tooltip>
                   {item.isUpdated ? (
                     <span className="ov-experience-dashboard__updated-tag">
                       <span>{t.updatedTag}</span>
@@ -150,7 +157,9 @@ export function ExperienceList({
                   ) : null}
                 </div>
                 <div className="ov-experience-dashboard__table-file-meta">
-                  <span title={item.uri}>{item.uri}</span>
+                  <Tooltip content={item.uri}>
+                    <span>{item.uri}</span>
+                  </Tooltip>
                   {item.modTime ? (
                     <>
                       <span aria-hidden="true">·</span>

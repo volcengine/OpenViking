@@ -1,12 +1,11 @@
 """Merge grouped Markdown and resolve output path collisions with isolated file workers."""
 
 from collections import Counter
+from dataclasses import replace
 
-from openviking.core.namespace import relative_uri_path
 from vikingbot.compile.hashing import digest
 from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS, bounded_jobs
 from vikingbot.compile.renderer import output_path_key
-from vikingbot.compile.results import Document
 
 
 async def run(runtime, node, groups):
@@ -25,12 +24,11 @@ async def run(runtime, node, groups):
                 "Read selected historical files before updating; preserve unrelated content.",
                 {
                     "documents": [vars(doc) for doc in group.documents],
-                    "historical_files": [
-                        relative_uri_path(runtime.target, uri) for uri in group.target_uris
-                    ],
+                    "historical_files": group.target_uris,
                     "inputs": [{"payload": {"source_ranges": refs}}],
                 },
                 refs,
+                stage="reduce",
             )
         except BaseException:
             for ref in refs:
@@ -45,7 +43,6 @@ async def run(runtime, node, groups):
         groups,
         merge,
         concurrency=runtime.limits.merge_concurrency,
-        metrics=runtime.metrics,
         failures=runtime.failures,
     )
     return [document for job in outputs for document in job]
@@ -74,7 +71,10 @@ async def resolve_files(runtime, documents):
         try:
             # Reuse only the exact same path and bytes from completed workers.
             first = items[0]
-            if first.path.lower().endswith(".md") and all(doc.path == first.path for doc in items):
+            if first.path.lower().endswith(".md") and all(
+                doc.path == first.path and doc.target_sha256 == first.target_sha256
+                for doc in items
+            ):
                 try:
                     body = await runtime.files.sandbox.read_file_bytes(first.workspace_path)
                     if body.decode("utf-8").strip():
@@ -85,8 +85,7 @@ async def resolve_files(runtime, documents):
                             ):
                                 break
                         else:
-                            runtime.metrics["identical_collision_reuses"] += 1
-                            return [Document(first.path, first.workspace_path, refs)]
+                            return [replace(first, source_refs=refs)]
                 except (OSError, UnicodeDecodeError):
                     # An inconclusive probe leaves normal collision handling in charge.
                     pass
@@ -109,6 +108,7 @@ async def resolve_files(runtime, documents):
                         "inputs": [{"payload": {"source_ranges": refs}}],
                     },
                     refs,
+                    stage="reduce",
                 )
                 if not outputs:
                     raise ValueError(f"No Markdown outputs resolve {path}")
@@ -133,7 +133,6 @@ async def resolve_files(runtime, documents):
         ((path, items) for path, items in candidates.items() if len(items) > 1),
         resolve,
         concurrency=runtime.limits.merge_concurrency,
-        metrics=runtime.metrics,
         failures=runtime.failures,
     )
     return unique + [doc for job in resolved for doc in job]

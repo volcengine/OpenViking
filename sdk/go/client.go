@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: Apache-2.0
 
 package openviking
 
@@ -22,6 +22,7 @@ type Client struct {
 	user         string
 	actorPeerID  string
 	extraHeaders map[string]string
+	requestID    string
 	profile      bool
 	uploadMode   string
 }
@@ -62,6 +63,14 @@ func NewClient(cfg Config) (*Client, error) {
 		profile:      cfg.Profile,
 		uploadMode:   cfg.UploadMode,
 	}, nil
+}
+
+// WithOptions returns a request-scoped client view that shares the underlying
+// HTTP client and connection pool. It does not mutate the original client.
+func (c *Client) WithOptions(opts ClientOptions) *Client {
+	scoped := *c
+	scoped.requestID = strings.TrimSpace(opts.RequestID)
+	return &scoped
 }
 
 // CloseIdleConnections closes idle HTTP connections owned by the underlying client.

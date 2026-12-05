@@ -18,6 +18,7 @@ export const DEGRADATIONS = [
   'hidden_tool_history_unavailable',
   'hidden_reply_without_anchor',
   'capture_parse_failure',
+  'compaction_failed',
   'revocation_check_unavailable',
 ] as const
 

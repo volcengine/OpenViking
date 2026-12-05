@@ -1,4 +1,5 @@
-import { Button, Checkbox } from '#demo-controls';
+import { Button, Checkbox } from '@arco-design/web-react';
+
 import { useLang } from '@rspress/core/runtime';
 import { useMemo, useRef, useState } from 'react';
 import { OpenVikingProvider } from '@openviking/react/client';
