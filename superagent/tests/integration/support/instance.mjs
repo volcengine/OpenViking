@@ -16,6 +16,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // The checkout the suite lives in; run.mjs --superagent puts another one under test.
 export const superagentDir = path.resolve(here, '..', '..', '..');
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Where the stand-in keeps the owner's soul: viking://~/SOUL.md of its user, probe.
+export const SOUL_URI = 'viking://user/probe/SOUL.md';
 
 // What a Core and its harness may inherit from whoever runs the suite. The
 // runner is often started from inside another SuperAgent runtime, whose
@@ -105,7 +107,10 @@ export async function createInstance({
   effortControl = '',             // the catalog's capabilities.effortControl of `runtime`
   scheduler = 'legacy',
   prompt = '',                    // the operator's rules for the probe IM (externalConnectors[].prompt)
+  soul = '',                      // the owner's soul, viking://~/SOUL.md in the stand-in ('' = the instance has none)
   env: manifestEnv = {},          // extra OV_SUPERAGENT_* settings for the manifest
+  coreEnv: extraCoreEnv = {},     // extra variables for the Core's own process, which its harness inherits
+  fallbackRuntime = runtime,      // where automatic model fallback goes; the runtime itself turns it off
   switchTarget = null,            // { id, model, effort, effortControl } of the runtime S11C switches to
   productDir = superagentDir,     // the superagent/ checkout whose Core is started
   trace = false,                  // the Core appends every runtime protocol frame to files.trace
@@ -129,12 +134,13 @@ export async function createInstance({
 
   const ov = await startOvStandin({ user: 'probe', logFile: path.join(dirs.logs, 'ov-requests.ndjson') });
   fs.writeFileSync(files.ov, JSON.stringify({ url: ov.url, user: 'probe' }), { mode: 0o600 });
+  if (soul) ov.state.files.set(SOUL_URI, soul);
   // No real IM command-line tool is reachable from the agent's shell.
   fs.writeFileSync(files.noImCli, '#!/bin/sh\necho "IM command-line tools are disabled in this test instance" >&2\nexit 64\n', { mode: 0o700 });
   if (prompt) fs.writeFileSync(files.prompt, prompt);
   for (const file of [files.commands, files.ledger]) fs.writeFileSync(file, '', { flag: 'a' });
 
-  const port = await freePort();
+  let port = await freePort();
   const manifest = {
     version: 1,
     defaultInstance: 'sa-it',
@@ -162,8 +168,9 @@ export async function createInstance({
       ovConfig: files.ov,
       model: `${runtime}:${model}`,
       scheduler,
-      // Automatic fallback goes to the runtime under test itself, i.e. it is off.
-      fallbackRuntime: runtime,
+      // Automatic fallback goes to the runtime under test itself, i.e. it is
+      // off, unless a case asked for a real one (F1C).
+      fallbackRuntime,
     }],
   };
   fs.writeFileSync(files.manifest, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
@@ -184,6 +191,9 @@ export async function createInstance({
     ...effortSetting(runtime, effort, effortControl),
     // A product without the frame trace ignores it. Not a manifest field.
     ...(trace ? { OV_SUPERAGENT_RUNTIME_TRACE: files.trace } : {}),
+    // Last, so a case can set what the harness reads: where its config home
+    // is, where its model gateway is (support/host-ov.mjs, support/fault.mjs).
+    ...extraCoreEnv,
   };
 
   let child = null;
@@ -194,11 +204,26 @@ export async function createInstance({
   const run = Date.now().toString(36).slice(-4);   // keeps message ids apart between instances
 
   const instance = {
-    root, dirs, files, port, ov,
+    root, dirs, files, ov,
+    get port() { return port; },
     get pid() { return child?.pid ?? null; },
     get generation() { return generation; },
 
-    async start({ timeoutMs = 90_000 } = {}) {
+    // The port was free when it was picked, and the Core listens on it a
+    // second or more later: another process may have been given it meanwhile.
+    // Such a start is tried again on a new port, twice at most.
+    async start(options = {}) {
+      for (let attempt = 1; ; attempt += 1) {
+        try { return await instance.startOnce(options); } catch (error) {
+          if (attempt === 3 || !/EADDRINUSE/.test(error.message)) throw error;
+          port = await freePort();
+          manifest.agents[0].port = port;
+          fs.writeFileSync(files.manifest, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
+        }
+      }
+    },
+
+    async startOnce({ timeoutMs = 90_000 } = {}) {
       if (child) throw new Error('core is already running');
       generation += 1;
       const out = fs.openSync(files.out, 'a');

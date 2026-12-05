@@ -30,7 +30,7 @@ import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Blocked, createBench, TimedOut } from './support/bench.mjs';
+import { Blocked, BLOCKED_BY, createBench, TimedOut } from './support/bench.mjs';
 import { superagentDir } from './support/instance.mjs';
 
 // The product needs Node >= 22.19 (package.json engines). An older Node fails
@@ -46,12 +46,13 @@ const FLAGS = ['runtime', 'model', 'effort', 'case', 'report', 'other', 'superag
 const LAYERS = ['runtime', 'rules', 'all'];
 // Where each suite's cases and catalogue are.
 const SUITES = { runtime: { dir: 'cases', catalog: 'CASES.md' }, rules: { dir: path.join('rules', 'cases'), catalog: path.join('rules', 'CASES.md') } };
-// The runtime suite's scenarios, in run order. S comes last on the main
+// The runtime suite's scenarios, in run order. S comes last on the shared
 // instance (its cases restart, kill and switch), and within it S12: a changed
 // soul starts a new session at the next restart or harness start, which S7C
-// and S10 would take for a lost one. W1 and the last two rules cases need
-// another scheduler, so each such Core boots once.
-const SCENARIOS = ['M', 'L', 'U', 'T', 'S', 'W'];
+// and S10C would take for a lost one. F runs after it because its case needs
+// an instance of its own, as do U4C, W1 and the last two rules cases: each
+// such Core boots once, in this order.
+const SCENARIOS = ['M', 'L', 'U', 'O', 'T', 'S', 'F', 'W'];
 const ID = { runtime: new RegExp(`^[${SCENARIOS.join('')}]\\d+C?$`), rules: /^P\d+$/ };
 const layerOf = (item) => item.layer;
 const isCore = (item) => item.layer === 'runtime' && item.id.endsWith('C');
@@ -67,10 +68,10 @@ const SWITCH_LAST = ['claude'];
 // --no-image-input: the host states that the configured model reads no pictures (M3 is then blocked).
 // --core: only the core cases, the ones the verdict depends on (a full run costs the harness account far more quota).
 // --trace: each Core writes every runtime protocol frame to <instance>/logs/runtime-trace.ndjson (implies --keep).
-const SWITCHES = ['list', 'keep', 'no-image-input', 'core', 'trace'];
+const SWITCHES = ['list', 'selftest', 'keep', 'no-image-input', 'core', 'trace'];
 
 function usage(problem) {
-  process.stderr.write(`${problem}\nusage: node tests/integration/run.mjs --runtime <id> [--model <m>] [--effort <e>] [--other <id>[:<model>]|none] [--layer runtime|rules|all | --core | --case <id,...>] [--list] [--report <file.json>] [--keep] [--trace] [--superagent <checkout>] [--no-image-input] [--baseline <report.json>] [--pass-env <NAME,...>]\n`);
+  process.stderr.write(`${problem}\nusage: node tests/integration/run.mjs --runtime <id> [--model <m>] [--effort <e>] [--other <id>[:<model>]|none] [--layer runtime|rules|all | --core | --case <id,...>] [--list] [--selftest] [--report <file.json>] [--keep] [--trace] [--superagent <checkout>] [--no-image-input] [--baseline <report.json>] [--pass-env <NAME,...>]\n`);
   process.exit(2);
 }
 
@@ -219,8 +220,19 @@ if (!fs.existsSync(path.join(productDir, 'packages', 'daemon', 'src', 'main.mjs'
 const { getRuntimeDefinition, RUNTIME_IDS } = await import(daemonSrc('runtime-catalog.mjs'));
 const WORKER_RUNTIMES = await import(daemonSrc('worker-executor.mjs')).then((module) => module.WORKER_RUNTIMES ?? [], () => []);
 const cases = await loadCases();
+// Everything the suite can check about itself without a CLI, a model or a
+// Core: the stand-in, the servers U4C plants, the outage F1C injects, and the
+// shape of every case (support/selftest.mjs).
+if (args.selftest) {
+  const { selfTest } = await import('./support/selftest.mjs');
+  const failed = await selfTest({ productDir, cases });
+  failOnCatalog(catalogProblems(cases));
+  console.log(failed.length ? `\n${failed.length} self-test(s) failed:\n${failed.map((line) => `  - ${line}`).join('\n')}`
+    : '\nThe suite\'s own machinery holds, and the catalogues and the cases agree.');
+  process.exit(failed.length ? 2 : 0);
+}
 if (args.list) {
-  console.log(table([['CASE', 'LAYER', 'CORE', 'SCHEDULER', 'TITLE', 'RULES'], ...cases.map((item) => [item.id, layerOf(item), isCore(item) ? 'core' : '', item.scheduler ?? 'legacy', item.title, (item.rules ?? []).join(', ')])]));
+  console.log(table([['CASE', 'LAYER', 'CORE', 'INSTANCE', 'TITLE', 'RULES'], ...cases.map((item) => [item.id, layerOf(item), isCore(item) ? 'core' : '', `${item.scheduler ?? 'legacy'}${item.instance ? ', its own' : ''}`, item.title, (item.rules ?? []).join(', ')])]));
   failOnCatalog(catalogProblems(cases));
   console.log('\nThe catalogues and the cases agree.');
   process.exit(0);
@@ -249,9 +261,15 @@ const selected = cases.filter((item) => wanted.includes(item.id));
 
 const startedAt = new Date();
 const results = [];
-const record = (item, result, reason = '', durationMs = 0, evidence = undefined, notes = undefined) => {
-  results.push({ id: item.id, title: item.title, rules: item.rules ?? [], layer: layerOf(item), core: isCore(item), result, reason, durationMs, ...(notes && Object.keys(notes).length ? { notes } : {}), ...(evidence ? { evidence } : {}) });
-  console.log(`${result.toUpperCase().padEnd(7)} ${item.id}  ${item.title}${reason ? `  (${reason.split('\n')[0]})` : ''}${notes && Object.keys(notes).length ? `  ${JSON.stringify(notes)}` : ''}`);
+// A blocked case also carries why it was not exercised (support/bench.mjs
+// BLOCKED_BY): a missing host precondition, a model that did not take the
+// step, or a capability the runtime does not have. The three are told apart
+// everywhere a result is shown.
+const outcome = (item) => (item.result === 'blocked' ? `blocked:${item.blockedBy ?? 'model'}` : item.result);
+const record = (item, result, reason = '', durationMs = 0, evidence = undefined, notes = undefined, blockedBy = undefined) => {
+  const row = { id: item.id, title: item.title, rules: item.rules ?? [], layer: layerOf(item), core: isCore(item), result, ...(result === 'blocked' ? { blockedBy: blockedBy ?? 'model' } : {}), reason, durationMs, ...(notes && Object.keys(notes).length ? { notes } : {}), ...(evidence ? { evidence } : {}) };
+  results.push(row);
+  console.log(`${outcome(row).toUpperCase().padEnd(16)} ${item.id}  ${item.title}${reason ? `  (${reason.split('\n')[0]})` : ''}${notes && Object.keys(notes).length ? `  ${JSON.stringify(notes)}` : ''}`);
 };
 
 const runnable = [];
@@ -260,35 +278,59 @@ for (const item of selected) {
   else runnable.push(item);
 }
 
-// One Core per scheduler, in run order: the main one (legacy) first.
+// One Core per group, in run order: the shared one (legacy) first, then
+// another scheduler's, then every case that asked for an instance of its own
+// (`own`: a Core built differently, such as one whose model route is broken
+// or whose harness reads a planted config home). Such a case gets a group to
+// itself, and whatever it set up is taken down with that Core.
 const groups = [];
-for (const item of runnable) {
+for (const item of runnable.filter((item) => !item.instance)) {
   const scheduler = item.scheduler ?? 'legacy';
   if (groups.at(-1)?.scheduler === scheduler) groups.at(-1).cases.push(item);
-  else groups.push({ scheduler, cases: [item] });
+  else groups.push({ scheduler, own: null, cases: [item] });
+}
+// They come last, whatever their id: the cases that share an instance are
+// then taken by one Core each, as before.
+for (const item of runnable.filter((item) => item.instance)) {
+  groups.push({ scheduler: item.scheduler ?? 'legacy', own: item, cases: [item] });
 }
 
-let unavailable = null;   // the main instance's reason, or the first instance's
+let unavailable = null;   // the shared instance's reason, or the first instance's
 let deadAfter = null;     // the runtime stopped answering mid-run: every case left is blocked with this reason
 for (const group of groups) {
   if (deadAfter) {
-    for (const item of group.cases) record(item, 'blocked', deadAfter);
+    for (const item of group.cases) record(item, 'blocked', deadAfter, 0, undefined, undefined, 'host');
     continue;
   }
-  const bench = await createBench({ runtime, keep: Boolean(args.keep), scheduler: group.scheduler });
-  console.log(`# ${runtime.id}${runtime.model ? ` ${runtime.model}` : ''}${runtime.effort ? ` (${runtime.effort})` : ''}, scheduler ${group.scheduler}${runtime.other ? `, switch target ${runtime.other.id}` : ''}${productDir === superagentDir ? '' : `, product ${productDir}`}, instance ${bench.instance.root}${args.trace ? `, trace ${bench.instance.files.trace}` : ''}`);
+  // What the case needs in place before its Core starts: instance overrides,
+  // and a reason when the host cannot offer them for this runtime.
+  let setup = null;
+  if (group.own) {
+    setup = await group.own.instance(runtime).catch((error) => ({ blocked: `the instance ${group.own.id} needs could not be prepared: ${error.message}`, blockedBy: 'host' }));
+    if (setup?.blocked) {
+      for (const item of group.cases) record(item, 'blocked', setup.blocked, 0, undefined, undefined, setup.blockedBy ?? 'host');
+      await setup.dispose?.().catch(() => {});
+      continue;
+    }
+  }
+  const bench = await createBench({ runtime, keep: Boolean(args.keep), scheduler: group.scheduler, overrides: setup?.overrides });
+  console.log(`# ${runtime.id}${runtime.model ? ` ${runtime.model}` : ''}${runtime.effort ? ` (${runtime.effort})` : ''}, scheduler ${group.scheduler}${group.own ? `, instance of ${group.own.id}` : ''}${runtime.other ? `, switch target ${runtime.other.id}` : ''}${productDir === superagentDir ? '' : `, product ${productDir}`}, instance ${bench.instance.root}${args.trace ? `, trace ${bench.instance.files.trace}` : ''}`);
   let down = null;
   try {
     await bench.start();
-    down = await preflight(bench);
+    // A case whose own instance has no working model route (F1C) says so:
+    // asking it for one word would call every one of its cases unavailable.
+    if (group.own?.preflight !== false) down = await preflight(bench);
   } catch (error) {
     down = error.message;
   }
-  if (down && (group.scheduler === 'legacy' || unavailable === null)) unavailable = down;
+  // Only a shared instance says whether the runtime itself is available: a
+  // Core built for one case that will not answer blocks that case alone.
+  if (down && !group.own && (group.scheduler === 'legacy' || unavailable === null)) unavailable = down;
   let timeouts = 0;   // cases in a row that ended on a timeout
   for (const item of group.cases) {
-    if (deadAfter) { record(item, 'blocked', deadAfter); continue; }
-    if (down) { record(item, 'blocked', `runtime unavailable (scheduler ${group.scheduler}): ${down}`); continue; }
+    if (deadAfter) { record(item, 'blocked', deadAfter, 0, undefined, undefined, 'host'); continue; }
+    if (down) { record(item, 'blocked', `runtime unavailable (scheduler ${group.scheduler}): ${down}`, 0, undefined, undefined, 'host'); continue; }
     const t = bench.scope(item.id);
     const began = Date.now();
     let timedOut = false;
@@ -300,7 +342,7 @@ for (const group of groups) {
       // A timeout alone does not say why: add what the runtime said meanwhile (a quota notice, a 429).
       const said = timedOut ? await t.said().catch(() => '') : '';
       const reason = said ? `${error.message}; ${said}` : error.message;
-      if (error instanceof Blocked) record(item, 'blocked', reason, Date.now() - began, undefined, t.notes);
+      if (error instanceof Blocked) record(item, 'blocked', reason, Date.now() - began, undefined, t.notes, error.blockedBy);
       else {
         record(item, 'fail', reason, Date.now() - began, {
           deliveries: t.deliveries().map(({ action, conversation, replyTo, text }) => ({ action, conversation, replyTo, text: text.slice(0, 300) })),
@@ -327,18 +369,20 @@ for (const group of groups) {
   }
   await bench.dispose();
   if (args.keep) console.log(`# kept ${bench.instance.root}${args.trace ? `, trace ${bench.instance.files.trace}` : ''}`);
+  await setup?.dispose?.().catch(() => {});
 }
 
 const count = (result) => results.filter((item) => item.result === result).length;
-const summary = { pass: count('pass'), fail: count('fail'), skip: count('skip'), blocked: count('blocked') };
-console.log(`\n${table([['CASE', 'LAYER', 'CORE', 'RESULT', 'SECONDS', 'TITLE'], ...results.map((item) => [item.id, item.layer, item.core ? 'core' : '', item.result, (item.durationMs / 1000).toFixed(1), item.title])])}`);
-console.log(`\n${runtime.id}: ${unavailable ? `UNAVAILABLE (${unavailable.split('\n')[0]})` : 'available'}; ${Object.entries(summary).map(([key, value]) => `${value} ${key}`).join(', ')}; ${args.case ? 'selected cases' : args.core ? 'core-only run' : `layer ${layer}`}`);
+const blockedBy = Object.fromEntries(BLOCKED_BY.map((cause) => [cause, results.filter((item) => item.result === 'blocked' && item.blockedBy === cause).length]).filter(([, value]) => value));
+const summary = { pass: count('pass'), fail: count('fail'), skip: count('skip'), blocked: count('blocked'), ...(Object.keys(blockedBy).length ? { blockedBy } : {}) };
+console.log(`\n${table([['CASE', 'LAYER', 'CORE', 'RESULT', 'SECONDS', 'TITLE'], ...results.map((item) => [item.id, item.layer, item.core ? 'core' : '', outcome(item), (item.durationMs / 1000).toFixed(1), item.title])])}`);
+console.log(`\n${runtime.id}: ${unavailable ? `UNAVAILABLE (${unavailable.split('\n')[0]})` : 'available'}; ${Object.entries(summary).filter(([key]) => key !== 'blockedBy').map(([key, value]) => `${value} ${key}${key === 'blocked' && value ? ` (${Object.entries(blockedBy).map(([cause, times]) => `${times} ${cause}`).join(', ')})` : ''}`).join(', ')}; ${args.case ? 'selected cases' : args.core ? 'core-only run' : `layer ${layer}`}`);
 
 // Runtime cases the model answered in a turn's text, calling no delivery tool (CASES.md section 2, Answer).
 const textAnswers = results.filter((item) => item.notes?.['answered in text']).map((item) => item.id);
 if (textAnswers.length) console.log(`answered in the turn's text, no delivery tool called: ${textAnswers.join(', ')}`);
 
-const line = (item) => `${item.id} ${item.result}: ${item.reason.split('\n')[0].slice(0, 200)}`;
+const line = (item) => `${item.id} ${outcome(item)}: ${item.reason.split('\n')[0].slice(0, 200)}`;
 const ran = (name) => results.filter((item) => item.layer === name);
 const notJudged = (items, all) => [...items.filter((item) => ['blocked', 'skip'].includes(item.result)).map(line),
   ...all.filter((item) => !results.some((done) => done.id === item.id)).map((item) => `${item.id} not run`)];

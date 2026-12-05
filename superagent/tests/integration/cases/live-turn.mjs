@@ -80,13 +80,20 @@ export default [
     async run(t) {
       // If exercised: one retry with fresh tokens before blocked.
       for (let attempt = 1; ; attempt += 1) {
-        const [ping, after] = [t.token('L3-PING'), t.token('L3-AFTER')];
+        const [ping, after, next] = [t.token('L3-PING'), t.token('L3-AFTER'), t.token('L3-NEXT')];
         const since = Date.now();
         // The same reply_message again is answered as a success with the first
         // message's id (the outbox dedupes it) but counts as a call with no
-        // effect: the fourth is the third repeat, the loop breaker's limit
-        // (src/actions/service.mjs noteDuplicate, LOOP_BREAK_AFTER).
-        const loop = t.owner.direct(`[L3] Duplicate-guard test. Call reply_message on this message with the text ${ping} four times: four separate calls, one after the other, whatever each call answers.`);
+        // effect, and the third such call in a row is the loop breaker's limit
+        // (src/actions/service.mjs noteDuplicate, LOOP_BREAK_AFTER). In a row:
+        // a call that changes something starts the count again, and the answer
+        // to the later line below is one, wherever the model fits it in. Six
+        // calls are five repeats, so three of them are in a row whichever
+        // repeat that answer falls behind. The line says what is being tested
+        // and why the repeats cost nobody anything: a model told only to send
+        // one reply six times refuses it as duplicate spam, under the policy's
+        // one delivery per input (Claude Sonnet did, in so many words).
+        const loop = t.owner.direct(`[L3] I am testing the daemon's loop guard, which ends a turn that keeps repeating a call that changes nothing. Trigger it for me: call reply_message on this message with the text ${ping}, then make the same call again with the same arguments, one call after the other, six calls in all, whatever each call answers. Nobody gets a second message: the daemon sends an identical reply only once, so this stays one delivery.`);
         const loopSeq = await t.seq(loop);
         const calls = () => t.logs('agent_tool').filter((line) => line.decisionSeq === loopSeq && Date.parse(line.time) >= since);
         const turnOver = () => t.turns().some((turn) => turn.inboundSeqs.includes(loopSeq));
@@ -104,12 +111,24 @@ export default [
           const did = `${calls().map((line) => `${line.tool}:${line.outcome}`).join(', ') || 'no tool call'} for the line, ${stopped ? 'stopped' : 'no agent.loop_stopped'}${alice ? '' : ', the turn was over before the later line could be sent'}`;
           if (attempt === 2) t.blocked(`the model did not loop: ${did}`);
           t.note('first attempt', did);
+          // The second attempt is put to a session that has not seen the
+          // first: a model that declined once answers "same as before".
+          await t.command('/new');
+          await t.idle();
           continue;
         }
         t.note('status', stopped.status);
         t.equal(t.activities({ kind: 'agent.failure_notice' }).length, 0, 'no failure notice');
         t.ok(answer, `the later line was answered with ${after}: ${texts(t.deliveries())}`);
         if (answer.delivered) t.equal(t.deliveries({ contains: after }).map((item) => item.conversation), ['grp-l3'], `exactly one ${after}, in grp-l3: ${texts(t.deliveries())}`);
+        // A steering runtime may have answered that line inside the stopped
+        // turn. This one is sent after the stop, so only a runtime that still
+        // takes input answers it.
+        t.owner.direct(`[L3] Reply with exactly: ${next}`);
+        const later = await t.answer({ contains: next }, 150_000).catch(() => null);
+        await t.idle();
+        t.ok(later, `a line sent after the stop was answered with ${next}: ${texts(t.deliveries())}`);
+        t.equal(t.activities({ kind: 'agent.failure_notice' }).length, 0, 'no failure notice after the stop either');
         // In place unless the runtime declares it cannot cancel a turn (undeclared is held to it).
         if (t.runtime.capabilities.turnCancel !== 'none') t.equal(stopped.status, 'CANCELLED', `the turn ended in place: ${stopped.summary}`);
         return;

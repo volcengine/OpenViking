@@ -21,8 +21,10 @@ A case id says what the case is: a scenario letter, a number, and a trailing
 | M | messages and the tool channel |
 | L | input during a live turn |
 | U | unattended operation and isolation |
+| O | retrieval the model starts itself |
 | T | telemetry |
 | S | session and settings |
+| F | model failure |
 | W | background workers |
 
 The product's delivery and decision rules are not part of this gate. They do
@@ -35,6 +37,7 @@ code, or a tool changes.
 
 ```sh
 cd superagent && npm ci
+node tests/integration/run.mjs --selftest
 node tests/integration/run.mjs --list
 node tests/integration/run.mjs --runtime pi --model openai-codex/gpt-6-luna --effort low --other codex --core
 node tests/integration/run.mjs --runtime pi --model openai-codex/gpt-6-luna --effort low --other codex
@@ -58,8 +61,10 @@ node tests/integration/run.mjs --runtime pi --model openai-codex/gpt-6-luna --ef
 | `--keep` | keep the instance directory (`/tmp/sa-it-*`, printed at the start): `logs/core.out.ndjson`, `ctl/ledger.ndjson`, `data/` |
 | `--trace` | implies `--keep`; each Core writes every protocol frame to and from the CLI to `logs/runtime-trace.ndjson` (`OV_SUPERAGENT_RUNTIME_TRACE`; prompts included, for debugging; a product without the trace ignores it) |
 | `--list` | list the cases and check each catalogue against its cases |
+| `--selftest` | check the suite's own machinery, and the catalogues: no CLI, no model, no Core (`support/selftest.mjs`) |
 
-Run `--core` first, and the whole runtime suite only once the core cases pass.
+Run `--selftest` after any change to the suite, `--core` first of the real
+runs, and the whole runtime suite only once the core cases pass.
 Every case spends the harness account's quota, and a run of both suites can
 use up a week of it.
 
@@ -72,12 +77,15 @@ keeps its login, provider keys). This way a run started inside another
 SuperAgent never reaches that instance. A provider key that a harness needs
 has to be on that list.
 
-The main Core runs with the legacy scheduler and takes the cases in id order.
-W1 runs on a Core with the workers scheduler, and the rules cases P16 and P17
-on one with the inbox scheduler.
+The shared Core runs with the legacy scheduler and takes the cases in id
+order. Then come the cases that need a Core of their own, each on one that
+boots once: W1 with the workers scheduler, the rules cases P16 and P17 with
+the inbox scheduler, U4C on a Core whose harness reads a config home the case
+planted, and F1C on one whose model endpoint is a gateway that fails.
 
-On a healthy runtime the core cases take about 5 minutes, the whole runtime
-suite 10 to 15, and the rules suite about 10. A caller that must stay responsive, such as an agent,
+On a healthy runtime the core cases take about 15 minutes (two of them boot
+a Core of their own), the whole runtime suite 25 to 35, and the rules suite
+about 10. A caller that must stay responsive, such as an agent,
 starts the run in the background. It sends the output to a log file, sets the
 report path, and then polls for the report file, which is written last:
 
@@ -99,7 +107,13 @@ reason and notes.
 | `pass` | the mechanism held |
 | `fail` | the product broke the rule; the reason says what was expected and observed, the report adds the case's deliveries and latest activities |
 | `skip` | the runtime does not declare the capability the case needs (`requires`) |
-| `blocked` | the host or the model could not exercise the mechanism: no second runtime, `--no-image-input`, a model that skipped the step the case depends on (*if exercised* cases retry once first) |
+| `blocked:host` | a precondition is missing: no second runtime, no second model in the catalogue, `--no-image-input`, no way to inject the fault the case needs |
+| `blocked:model` | the model did not take the step the case depends on (*if exercised* cases retry once first) |
+| `blocked:capability` | the runtime does not provide the mechanism at all: it offers no effort levels, reports no token usage, loads no host plugin |
+
+A blocked case is never a pass. The three reasons ask different things of the
+reader: the first is the host's to fix, the second is worth one more run, the
+third is a property of the runtime. The summary line counts them separately.
 
 Some cases are **core**: their id ends in `C`. A runtime that fails a core
 case cannot be offered to users at all. After the
@@ -179,6 +193,9 @@ evidence say which.
 | `support/instance.mjs` | one isolated Core: manifest, start, stop, kill, cleanup, raw channels |
 | `support/probe.mjs` | the probe Connector (External Connector, protocol 0.2), driven through files |
 | `support/ov-standin.mjs` | the local OpenViking stand-in |
+| `support/host-ov.mjs`, `support/fake-mcp.mjs` | U4C: where each runtime reads an MCP server from, and the servers the case plants there |
+| `support/fault.mjs` | F1C: the gateway that fails, and how to point each runtime's model requests at it |
+| `support/selftest.mjs` | what `--selftest` checks of all of the above |
 
 The suite imports two product modules, `runtime-catalog.mjs` and
 `worker-executor.mjs`, to learn what a runtime declares. Everything else is
@@ -201,9 +218,31 @@ declares the runtime, run `--runtime <id>`:
   `OV_SUPERAGENT_<ID>_MODEL`. A key the product does not read is ignored.
 - If the sign-in needs an environment variable the suite does not pass
   through, add it with `--pass-env NAME[,NAME]`.
-- Any Core-tool runtime of the catalog can be S11C's switch target
-  (`--other <id>[:<model>]`). Without `--other`, the first one whose CLI is on
-  `PATH` is taken.
+- Any Core-tool runtime of the catalog can be the switch target of S11C and
+  S13C, and the fallback of F1C (`--other <id>[:<model>]`). Without `--other`,
+  the first one whose CLI is on `PATH` is taken.
+- Two cases need to know something about the runtime that the catalog does not
+  declare, and each has a table with one entry per runtime. A runtime without
+  an entry is `blocked:host`, with that entry's reason, and the case is never
+  a pass on a guess:
+  - U4C plants an OpenViking MCP server in the configuration that runtime
+    reads (`support/host-ov.mjs` `HOST_OV_CONFIG`): which file that is, and
+    which environment variable names the directory it is in, so the suite can
+    redirect it to a temporary copy and leave the operator's own alone. Say
+    whether the sign-in lives in that same directory: it is symlinked in, and
+    a runtime that keeps its login elsewhere needs nothing else.
+  - F1C points only that runtime's model requests at a local gateway
+    (`support/fault.mjs` `MODEL_FAULT`): an environment variable, or a
+    configuration file the suite writes in a temporary config home. Name the
+    runtimes the recipe disturbs as well (`breaks`), because one of them
+    cannot be the fallback.
+- U3 is `blocked:model` when no decline was recorded. If the harness, as the
+  product launches it, gives the model no dialog to open at all, say so in
+  `cases/unattended.mjs` `NO_DIALOG` with what was seen of the CLI: the case
+  is then `blocked:capability`, which no second run changes.
+- A case may ask for a Core built differently (`instance`), and for no
+  availability turn on it (`preflight: false`). Such a case runs last, on a
+  Core of its own, and what it set up is taken down with it.
 
 ## Add a case
 
@@ -246,12 +285,13 @@ Ask of every case: if the runtime lost this mechanism, which line would fail?
 | `owner`, `user(id)`, `bot(id)`, `message(text, opts)` | an inbound message (`.direct`, `.group(text, { mention, thread, parent })`; `message` adds attachments, thread roots, external) |
 | `event(fields)` | any other Connector event (non-chat subject, reaction, recall) |
 | `delivery(filter)`, `deliveries(filter)` | messages sent through the Connector: `{ action, conversation, thread, replyTo, type, text }`; filter by those or `contains` |
-| `answer(filter)`, `answered(filter)`, `spoken(filter)` | for a runtime case: the delivery, or the text a turn ended on when the model called no delivery tool (`delivered` says which); the texts themselves |
+| `answer(filter)`, `answered(filter)`, `spoken(filter)`, `answers(filter)` | for a runtime case: the delivery, or the text a turn ended on when the model called no delivery tool (`delivered` says which); the texts themselves; every answer counted once (each delivery, and each turn that ended on the text having sent no message of its own) |
 | `reactions(filter)`, `actions(filter)` | reactions with `removed`; every Connector action and query with input, result, error |
 | `activity(filter)`, `activities(filter)`, `turns()`, `seq(message)`, `logs(message)` | the activity feed; finished turns as `{ inboundSeqs, outcome, steered }`; the Core's log |
 | `command(text)`, `settings()`, `sessionId()` | a slash command's reply; the session, runtime, model and effort in force (`/help`) |
-| `rule(...)`, `release(gate)`, `world(patch)`, `ov`, `setSoul(text)` | make the Connector fail, delay or hold an action; what its queries answer; the stand-in's state; the owner's soul |
+| `rule(...)`, `release(gate)`, `world(patch)`, `ov`, `setSoul(text)` | make the Connector fail, delay or hold an action; what its queries answer; the stand-in's state; the owner's soul (`null`: the bench's own) |
+| `promptInForce(session)` | the operator prompt and the soul both answer their check lines; `'fresh'` for a session that has just begun, `'resumed'` after a restart |
 | `live(send, during)` | the catalog's LIVE: hold the turn's `chat.messages` query, run `during`, release; `blocked` if the model skipped the query |
 | `restart({ hard })`, `fresh()`, `killHarness()` | same data directory after SIGTERM or SIGKILL; a new Core; SIGKILL the harness subtree |
 | `idle()`, `waitFor(label, fn, ms)`, `note(key, value)` | synchronise on a condition; record what the catalog says to record |
-| `equal`, `ok`, `match`, `blocked(reason)` | the verdict |
+| `equal`, `ok`, `match`, `blocked(reason, by)` | the verdict; `by` is `host`, `model` or `capability` |

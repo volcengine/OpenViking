@@ -9,11 +9,30 @@
 // No account, no key: it authenticates whoever calls as `user`.
 //
 // Everything is kept in memory and every request is appended to `logFile`
-// (route, status, uri only: never a body), so a test can assert on what the
-// Core mirrored without reading the Core's private state.
+// (route, status, the uri, and for a query the uris it was answered with:
+// never a body), so a test can assert on what the Core mirrored, and on what
+// a lookup found, without reading the Core's private state.
 
 import fs from 'node:fs';
 import http from 'node:http';
+
+// The Core's own OpenViking tools (`src/ov-tools.mjs`, `src/actions/tools.mjs`):
+// the names a case may see the model call, and the only OpenViking tools a
+// session is meant to have (U4, U4C).
+export const CORE_OV_TOOLS = ['openviking_find', 'openviking_search', 'openviking_read', 'openviking_list',
+  'openviking_add_resource', 'openviking_remember', 'openviking_write', 'read_openviking_session_context'];
+
+// The words of a query that are worth matching on, and whether a stored text
+// holds one of them. Five characters or more, so "the" and "code" match
+// nothing: a case plants a word that occurs nowhere else.
+const QUERY_WORDS = /[\p{L}\p{N}][\p{L}\p{N}_-]{4,}/gu;
+const matchesQuery = (query, uri, text) => {
+  const words = [...String(query ?? '').matchAll(QUERY_WORDS)].map((match) => match[0].toLowerCase());
+  const haystack = `${uri}\n${text}`.toLowerCase();
+  return words.some((word) => haystack.includes(word));
+};
+// What find and search show of a hit without a read (`formatHits` in src/ov-tools.mjs).
+const abstractOf = (text) => String(text).split('\n').filter((line) => line.trim() && !line.startsWith('#')).join(' ').slice(0, 200);
 
 export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
   const state = {
@@ -38,8 +57,11 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
     if (raw.length && String(request.headers['content-type']).startsWith('application/json')) {
       try { body = JSON.parse(raw.toString('utf8')); } catch { body = null; }
     }
-    const reply = (status, result, extra = {}) => {
-      const entry = { at: Date.now(), route, status, ...(uri ? { uri } : {}), ...(body?.uri ? { uri: canonical(body.uri) } : {}) };
+    // `note` goes into the request log only, never into the answer: a case
+    // that judges on retrieval needs to know which stored uris a query was
+    // answered with, and the log holds no bodies.
+    const reply = (status, result, extra = {}, note = {}) => {
+      const entry = { at: Date.now(), route, status, ...(uri ? { uri } : {}), ...(body?.uri ? { uri: canonical(body.uri) } : {}), ...note };
       state.requests.push(entry);
       if (logFile) fs.appendFileSync(logFile, `${JSON.stringify(entry)}\n`);
       response.writeHead(status, { 'content-type': 'application/json' });
@@ -99,11 +121,33 @@ export async function startOvStandin({ user = 'probe', logFile = null } = {}) {
         .map((key) => ({ uri: key, isDir: false, rel_path: key.slice(uri.length + 1) })));
     }
 
-    // Retrieval: nothing is indexed here, so nothing is found.
+    // Retrieval. Nothing is indexed here, so a query is matched on its own
+    // words: a file is a hit when a word of five characters or more from the
+    // query occurs in its uri or its text. That is enough for a case to plant
+    // something only OpenViking knows and see whether the model went and got
+    // it; it ranks nothing and is not how a real server answers.
     if (route === 'POST /api/v1/search/find' || route === 'POST /api/v1/search/search') {
-      return reply(200, { memories: [], resources: [], skills: [], entries: [], total: 0 });
+      const hits = { memories: [], resources: [], skills: [] };
+      for (const [uri, text] of state.files) {
+        if (!matchesQuery(body?.query, uri, text)) continue;
+        hits[uri.includes('/memories/') ? 'memories' : uri.includes('/skills/') ? 'skills' : 'resources']
+          .push({ uri, score: 0.9, abstract: abstractOf(text) });
+      }
+      const found = Object.values(hits).flat().map((hit) => hit.uri);
+      return reply(200, { ...hits, entries: [], total: found.length }, {}, { found });
     }
-    if (route === 'POST /api/v1/search/grep') return reply(200, { matches: [] });
+    if (route === 'POST /api/v1/search/grep') {
+      const pattern = String(body?.pattern ?? body?.query ?? '');
+      const matches = [];
+      if (pattern) {
+        for (const [uri, text] of state.files) {
+          text.split('\n').forEach((line, index) => {
+            if (line.includes(pattern)) matches.push({ uri, line_number: index + 1, line });
+          });
+        }
+      }
+      return reply(200, { matches });
+    }
 
     // Sessions: the journal the Core mirrors, and the history a fresh native
     // session (or the target of a /runtime switch) is primed with.

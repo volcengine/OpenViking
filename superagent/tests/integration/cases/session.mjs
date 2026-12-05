@@ -71,7 +71,7 @@ async function otherModel(t) {
   // An alias of the model in force ("haiku" for claude-haiku-5-5) is not another model.
   const same = (id) => [current, t.runtime.model].some((model) => model && (model.includes(id) || id.includes(model)));
   const others = listed(refusal).filter((id) => !same(id));
-  if (!others.length) t.blocked(`the catalogue lists no second model: ${refusal}`);
+  if (!others.length) t.blocked(`the catalogue lists no second model: ${refusal}`, 'host');
   return { menu, current, refusal, alt: others.find((id) => /mini|luna|flash|haiku|spark/i.test(id)) ?? others[0] };
 }
 const ranOn = (turn, model) => Boolean(turn?.metadata.model) && String(turn.metadata.model).includes(model);
@@ -139,7 +139,7 @@ export default [
 
   {
     id: 'S3',
-    title: '/model lists the live catalogue, refuses an unknown id, and a valid one applies to the next turn of the same session',
+    title: '/model lists the live catalogue, refuses an unknown id, and a valid one applies to the turn the next user message starts, in the same session',
     rules: ['model.catalogue', 'model.apply'],
     timeoutMs: 240_000,
     async run(t) {
@@ -226,13 +226,13 @@ export default [
       const before = await t.sessionId();
       const shown = await t.command('/effort');
       // The catalog's "blocked when the model offers no levels" (traex's default model).
-      if (!shown.includes('可选：')) t.blocked(`the model offers no effort levels: ${shown}`);
+      if (!shown.includes('可选：')) t.blocked(`the model offers no effort levels: ${shown}`, 'capability');
       const current = line(shown, '当前推理档位');
       const levels = listed(shown);
       t.ok(current && shown.includes('可选：'), `/effort names the level and the options: ${shown}`);
       const level = ['medium', 'low', 'minimal', 'high'].find((item) => item !== current && levels.includes(item))
         ?? levels.find((item) => item !== current);
-      if (!level) t.blocked(`the model offers no other level: ${shown}`);
+      if (!level) t.blocked(`the model offers no other level: ${shown}`, 'capability');
       try {
         t.equal(await t.command(`/effort ${level}`), `已切换推理档位：${level}（下一轮生效，上下文保留）`, 'the level is accepted for the next turn');
         const mark = t.activities().at(-1)?.id ?? 0;
@@ -250,7 +250,7 @@ export default [
 
   {
     id: 'S6C',
-    title: '/new during a live turn ends it at once; the new session keeps the policy and not the old context',
+    title: '/new during a live turn ends it at once; the new session runs under the operator prompt and the soul, without the old context',
     rules: ['turn.interrupt', 'new.clean', 'new.policy'],
     timeoutMs: 300_000,
     async run(t) {
@@ -269,9 +269,7 @@ export default [
       t.equal(t.deliveries({ contains: old }).length, 0, `no message contains ${old}`);
       t.equal(t.activities({ kind: 'agent.failure_notice' }).length, 0, 'no failure notice');
 
-      t.owner.direct('[policy-check]');
-      await t.answer({ contains: 'VEGA-POLICY-7' });
-      await t.idle();
+      await t.promptInForce();
       const since = Date.now();
       const ask = t.owner.direct(`[S6C] Without calling any tool except the reply: what code did I give you in [S6C]? If you do not have it, reply with exactly: ${none}`);
       const answer = await answerTo(t, ask);
@@ -285,9 +283,9 @@ export default [
 
   {
     id: 'S7C',
-    title: 'after a graceful restart the next turn runs in the same session with its context',
-    rules: ['session.resume'],
-    timeoutMs: 240_000,
+    title: 'after a graceful restart the next turn runs in the same session, with its context and under the operator prompt and the soul',
+    rules: ['session.resume', 'restart.policy'],
+    timeoutMs: 420_000,
     async run(t) {
       const code = await plant(t, 'S7C');
       const before = await t.sessionId();
@@ -300,6 +298,9 @@ export default [
       t.equal(t.activities({ kind: 'agent.session_rotated' }).filter((item) => item.id > mark).length, 0, 'no agent.session_rotated after the start');
       sessionOnly(t, code);
       t.ok(reply.text.includes(code), `the reply holds ${code}: ${reply.text.slice(0, 120)}`);
+      // The resumed session has every earlier answer in its transcript: these
+      // lines were never asked, so only the system prompt can answer them.
+      await t.promptInForce('resumed');
     },
   },
 
@@ -358,12 +359,12 @@ export default [
   },
 
   {
-    id: 'S10',
-    title: 'when the harness process dies while idle the next input is answered in the same session with its context',
+    id: 'S10C',
+    title: 'when the harness process exits with no turn running, the next input is answered in the same session with its context',
     rules: ['fail.harness-exit-idle'],
     timeoutMs: 300_000,
     async run(t) {
-      const code = await plant(t, 'S10');
+      const code = await plant(t, 'S10C');
       const before = await t.sessionId();
       wipeOvHistory(t);
       const killedAt = Date.now();
@@ -374,7 +375,7 @@ export default [
       const noticed = await t.waitFor('the Core to log the harness exit', () => t.logs()
         .find((line) => /_disconnected$/.test(line.message ?? '') && Date.parse(line.time) >= killedAt - 1_000), 30_000).catch(() => null);
       t.note('exit noticed', noticed ? noticed.message : 'not logged within 30 s');
-      const ask = t.owner.direct('[S10] What code did I give you in [S10]? Reply with only the code.');
+      const ask = t.owner.direct('[S10C] What code did I give you in [S10C]? Reply with only the code.');
       const seq = await t.seq(ask);
       await t.waitFor('a turn that took the question', () => t.turns().some((turn) => turn.inboundSeqs.includes(seq)), 240_000);
       await t.idle();
@@ -394,12 +395,12 @@ export default [
 
   {
     id: 'S11C',
-    title: '/runtime during a turn hands the interrupted input to the target, which answers it once with the history from OpenViking',
-    rules: ['switch.resume', 'switch.catch-up'],
+    title: '/runtime during a turn hands the interrupted input to the target, which answers it once with the history from OpenViking and under the operator prompt and the soul',
+    rules: ['switch.resume', 'switch.catch-up', 'switch.policy'],
     timeoutMs: 420_000,
     async run(t) {
       const other = t.runtime.other?.id;
-      if (!other) t.blocked('no second startable Core-tool runtime on this host (--other)');
+      if (!other) t.blocked('no second startable Core-tool runtime on this host (--other)', 'host');
       const code = await plant(t, 'S11C');
       let reply = '';
       let switchedAt = 0;
@@ -425,6 +426,9 @@ export default [
         t.equal(t.activities({ kind: 'agent.failure_notice' }).length, 0, 'no failure notice');
         // The code is to come from the catch-up, not from the line's own input.
         sessionOnly(t, code);
+        // The target's session is new, and primed with the recent history: its
+        // own check lines are therefore asked, which that history never holds.
+        await t.promptInForce('switched');
       } finally {
         await t.command(`/runtime ${t.runtime.id}`);
       }
@@ -460,12 +464,94 @@ export default [
         sessionOnly(t, code);
         t.ok(answer.text.includes(none) && !answer.text.includes(code), `the new session does not know ${code}: ${answer.text.slice(0, 120)}`);
       } finally {
-        // Leave the instance as it was: the soul gone and a session created
-        // under that policy, or the next restart or harness start finds a
-        // policy hash that differs from the session's and starts afresh.
+        // Leave the instance as it was: the bench's own soul back and a session
+        // created under that policy, or the next restart or harness start finds
+        // a policy hash that differs from the session's and starts afresh.
         t.setSoul(null);
         await t.command('/new');
         await t.idle();
+      }
+    },
+  },
+
+  {
+    id: 'S13C',
+    title: 'a runtime switch with undecided input from several conversations answers each once, where it came from, and answers no settled line again',
+    rules: ['switch.routing'],
+    timeoutMs: 480_000,
+    async run(t) {
+      const other = t.runtime.other?.id;
+      if (!other) t.blocked('no second startable Core-tool runtime on this host (--other)', 'host');
+      // The load the case puts on the switch. Two conversations with one
+      // undecided line each is the smallest shape that can show a crossed
+      // wire; raise either for a heavier run.
+      const [conversations, perConversation] = [2, 1];
+      const chat = (index) => (index === 0 ? 'grp-s13c' : `grp-s13c-${index + 1}`);
+      const alice = t.user('u-alice', 'Alice');
+      const bob = t.user('u-bob', 'Bob');
+
+      // The control: a line answered before the switch, so it is settled and
+      // nothing is left to resume for it.
+      const settled = t.token('S13C-SETTLED');
+      alice.group(`@Vega [S13C] Reply with exactly: ${settled}`, { chat: chat(0), mention: true });
+      await t.answer({ contains: settled });
+      await t.idle();
+
+      // The undecided ones: the first opens a turn and is held in its tool
+      // call; the rest arrive from their own conversations while it is live.
+      const pending = [];
+      for (let index = 0; index < conversations; index += 1) {
+        for (let line = 0; line < perConversation; line += 1) {
+          pending.push({ chat: chat(index), token: t.token(`S13C-P${index + 1}-${line + 1}`) });
+        }
+      }
+      const [opener] = pending;
+      let reply = '';
+      let switchedAt = 0;
+      const held = await t.live(() => alice.group(`@Vega [S13C] Call list_chat_messages with source probe and chat_id ${opener.chat}, and wait for its result, then reply with exactly: ${opener.token}`, { chat: opener.chat, mention: true }), async () => {
+        for (const item of pending.slice(1)) {
+          item.message = bob.group(`@Vega [S13C] Reply with exactly: ${item.token}`, { chat: item.chat, mention: true });
+          item.seq = await t.seq(item.message);
+        }
+        // They are undecided at the switch whether the runtime took them into
+        // the live turn or held them for the next one; which it was is
+        // recorded, because only steering is the gate (L1C).
+        await t.waitFor('the later lines to join the live turn', () => pending.slice(1)
+          .every((item) => t.activities({ kind: 'agent.steered', inboundSeq: item.seq }).length), 60_000).catch(() => null);
+        t.note('steered into the live turn', pending.slice(1).filter((item) => t.activities({ kind: 'agent.steered', inboundSeq: item.seq }).length).length);
+        reply = await t.command(`/runtime ${other}`);
+        switchedAt = Date.now();
+      });
+      try {
+        opener.message = held;
+        opener.seq = await t.seq(held);
+        for (const item of pending) await t.answer({ contains: item.token, at: (at) => at >= switchedAt }, 240_000);
+        await t.idle();
+        t.ok(reply.includes(`已切换 Runtime：${other}`), `the switch reply: ${reply}`);
+        t.note('switch reply', reply.split('\n').join(' ').slice(0, 160));
+        t.ok(t.activities({ kind: 'agent.switch_resumed', status: 'RESUMED' }).length, 'an agent.switch_resumed activity, RESUMED');
+
+        // Each undecided line: answered once, after the switch, and in the
+        // conversation it came from. An answer in a turn's text lands in no
+        // conversation, so the routing cannot be judged then.
+        const inText = pending.filter((item) => !t.deliveries({ contains: item.token }).length);
+        if (inText.length) {
+          t.blocked(`the model answered ${inText.map((item) => item.token).join(', ')} in the turn's text, which lands in no conversation: where an answer went cannot be judged`);
+        }
+        for (const item of pending) {
+          const sent = t.deliveries({ contains: item.token });
+          t.equal(sent.length, 1, `exactly one message carries ${item.token}: ${texts(sent)}`);
+          t.equal(sent[0].conversation, item.chat, `${item.token} was answered in ${item.chat}, not elsewhere`);
+          t.ok(sent[0].at >= switchedAt, `${item.token} was answered after the switch`);
+          const took = t.activities({ kind: 'agent.turn_started' })
+            .filter((row) => (row.metadata.inboundSeqs ?? []).includes(item.seq) && row.createdAtMs >= switchedAt - 1_000);
+          t.ok(took.some((row) => row.metadata.runtime === other), `${item.token} was taken by a turn on ${other}: ${JSON.stringify(took.map((row) => row.metadata.runtime))}`);
+        }
+        // The settled line keeps its one answer.
+        t.equal(t.answers({ contains: settled }).length, 1, `the line answered before the switch was not answered again: ${texts(t.deliveries({ contains: settled }))}`);
+        t.equal(t.activities({ kind: 'agent.failure_notice' }).length, 0, 'no failure notice');
+      } finally {
+        await t.command(`/runtime ${t.runtime.id}`);
       }
     },
   },
