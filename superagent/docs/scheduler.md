@@ -80,7 +80,7 @@ Connector event → Harness (validate, dedupe, ledger) → inbox_pending
   at run time delivers everything waiting at once and routes new inputs the
   legacy way. A runtime that cannot take input mid-turn
   (`activeInput: queue-next-turn` in its snapshot: an `agy` older than 1.5.20
-  reports it once connected) gets no notices; its waiting inputs start its
+  reports it once connected, and Qoder always declares it) gets no notices; its waiting inputs start its
   next turn.
 - **Slash commands, approvals, meeting notes.** Slash commands and approval
   replies are handled by the Core before the inbox. Daemon notes about a chat
@@ -334,7 +334,7 @@ always-on rules in `config/rules/`, split between sections to stay under agy's
 
 No process runs between turns, so an idle task holds nothing. Workers run
 only on the runtimes whose catalog entry declares `worker: true` (the five
-above); Durable, DSH, OpenCode, GitHub Copilot, Factory Droid and Ark have no
+above); Durable, DSH, OpenCode, GitHub Copilot, Factory Droid, Qoder and Ark have no
 worker mode, and `task_create` tells the router to handle the request itself
 when workers are set to run there. A task keeps its
 runtime while it works (see Runtime, model and effort).

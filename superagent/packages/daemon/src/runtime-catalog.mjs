@@ -300,6 +300,39 @@ export const RUNTIME_CATALOG = Object.freeze({
       agentTools: 'core',
     },
   }),
+  qoder: runtimeDefinition({
+    id: 'qoder',
+    // The daemon starts `qoderclicn --sdk`; each session's worker runs with
+    // empty setting sources, no built-in skills and only the Core's MCP server
+    // (runtime/drivers/qoder.mjs). What still loads is checked from the
+    // session init message.
+    ovIsolation: 'launch-args',
+    aliases: ['qoder', 'qodercli', 'qoderclicn', 'qcn'],
+    directAliases: ['qoder', 'qodercli', 'qoderclicn', 'qcn'],
+    canonicalDefault: 'qoder',
+    // The live catalogue comes from daemon.get_models and the session's
+    // available_models_update messages; a bare `qoder` selector stages no
+    // model, which is the account's own default (Auto).
+    models: [],
+    // Reasoning depth is a per-model thinking parameter, not a daemon-side
+    // effort selector, so /effort is not offered for this runtime.
+    efforts: [],
+    capabilities: {
+      modelCatalog: 'dynamic',
+      effortControl: 'unsupported',
+      // One user message yields one result: the worker queues a message sent
+      // mid-turn and answers it after the running one, so input waits.
+      activeInput: 'queue-next-turn',
+      scopePolicy: 'any',
+      // The session control request `interrupt` ends the live turn in place.
+      turnCancel: 'in-place',
+      // Each result carries the model call's token counts.
+      usage: 'reported',
+      // Worker support is PR #8924's, rebased separately.
+      worker: false,
+      agentTools: 'core',
+    },
+  }),
   agy: runtimeDefinition({
     id: 'agy',
     ovIsolation: 'config-home',

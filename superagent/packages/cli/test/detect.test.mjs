@@ -204,6 +204,7 @@ test('runtimes: installed and logged-in CLIs are offered, the rest say what is m
     { id: 'traex', available: false, model: 'traex' },
     { id: 'opencode', available: false, model: 'opencode' },
     { id: 'agy', available: false, model: 'agy' },
+    { id: 'qoder', available: false, model: 'qoder' },
     { id: 'dsh', available: false, model: 'dsh' },
     { id: 'copilot', available: false, model: 'copilot' },
     { id: 'droid', available: false, model: 'droid' },
@@ -315,7 +316,7 @@ test('runtimes: a Pi with no model points the user at ovsa pi', async () => {
     execFileImpl: async () => ({ stdout: 'No models available.\n' }),
   });
   assert.deepEqual(runtimes.map(({ id, available }) => [id, available]), [
-    ['codex', false], ['claude', false], ['pi', false], ['durable', false], ['traex', false], ['opencode', false], ['agy', false], ['dsh', false], ['copilot', false], ['droid', false],
+    ['codex', false], ['claude', false], ['pi', false], ['durable', false], ['traex', false], ['opencode', false], ['agy', false], ['qoder', false], ['dsh', false], ['copilot', false], ['droid', false],
   ]);
   assert.match(runtimes[2].note, /ovsa pi/);
 });

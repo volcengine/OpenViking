@@ -13,6 +13,14 @@ import { prepareAgyGeminiDir } from '../../daemon/src/ov-isolation.mjs';
 import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
 import { assertSupportedOpencodeVersion } from '../../daemon/src/opencode-runtime.mjs';
 import { DSH_DEFAULT_MODEL, assertSupportedDshVersion, dshVersionText } from '../../daemon/src/dsh-runtime.mjs';
+import {
+  parseQoderVersion,
+  qoderAuthConfigured,
+  qoderCliBin,
+  qoderConfigDirEnv,
+  qoderDefaultCli,
+  qoderTokenEnvVars,
+} from '../../daemon/src/qoder-runtime.mjs';
 import { t } from './i18n.mjs';
 import { probeAcp, probeAgyAcp, probeAppServer, probeCopilotHeadless, probeDroidJsonRpc, probeDsh } from './runtime-probe.mjs';
 
@@ -152,6 +160,57 @@ async function detectClaude({ env, execFileImpl }) {
     : { ...result, note: t('未登录：先运行 claude auth login', 'not logged in: run claude auth login first') };
 }
 
+function qoderConfigFromEnv(env) {
+  return {
+    qoderSite: env.OV_SUPERAGENT_QODER_SITE,
+    qoderConfigDir: env[qoderConfigDirEnv({ qoderSite: env.OV_SUPERAGENT_QODER_SITE })],
+    qoderBin: env.QODER_BIN,
+  };
+}
+
+// Qoder is one CLI (the daemon driver speaks its private SDK protocol), so
+// setup checks the binary, its version and the sign-in. A PAT in the
+// environment counts as signed in.
+async function detectQoder({ env, execFileImpl }) {
+  const config = qoderConfigFromEnv(env);
+  const cliName = qoderDefaultCli(config);
+  const result = {
+    id: 'qoder', label: 'Qoder', model: 'qoder', bin: null, binEnv: 'QODER_BIN',
+    available: false, note: t('未安装', 'not installed'),
+  };
+  const bin = qoderCliBin(config, env, {
+    findExecutable: (name) => which(name, env),
+    exists: (file) => fs.existsSync(file),
+  });
+  if (!bin) {
+    return { ...result, note: t(`未安装 ${cliName}`, `${cliName} not installed`) };
+  }
+  const authenticated = qoderAuthConfigured(config, env);
+  const probe = await run(execFileImpl, bin, ['--version'], env);
+  const version = probe.ok ? parseQoderVersion(probe.stdout || probe.stderr) : null;
+  if (!version) {
+    return { ...result, bin, note: t(`${cliName} 版本无法识别`, `unrecognised ${cliName} version`) };
+  }
+  if (!authenticated) {
+    return {
+      ...result,
+      bin,
+      version: version.raw,
+      note: t(
+        `未登录或未配置 PAT：先运行 ${cliName} 登录，或设置 ${qoderTokenEnvVars(config)[0]}`,
+        `not logged in and no PAT: run ${cliName} login, or set ${qoderTokenEnvVars(config)[0]}`,
+      ),
+    };
+  }
+  return {
+    ...result,
+    bin,
+    available: true,
+    version: version.raw,
+    note: t(`已登录，v${version.raw}`, `logged in, v${version.raw}`),
+  };
+}
+
 // [{ id, label, model, bin, binEnv, available, note }], in the order setup offers them.
 export async function detectRuntimes({
   env = process.env,
@@ -187,6 +246,7 @@ export async function detectRuntimes({
   const opencode = await detectOpencode({ env, execFileImpl, probe: acpProbe });
   if (opencode) runtimes.push(opencode);
   runtimes.push(await detectAgy({ env, execFileImpl, probe: agyProbe }));
+  runtimes.push(await detectQoder({ env: spawnEnv, execFileImpl }));
   const dsh = await detectDsh({ env, execFileImpl, probe: dshProbe });
   runtimes.push(dsh);
   runtimes.push(await detectCopilot({ env, execFileImpl, probe: copilotProbe }));

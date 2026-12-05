@@ -1,0 +1,271 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, describe, it } from 'node:test';
+import { createQoderDriver } from '../src/runtime/drivers/qoder.mjs';
+import { removeTempDir } from './safe-rm.mjs';
+
+const quietLogger = { debug() {}, info() {}, warn() {}, error() {} };
+
+const HOST_EVENTS = [
+  'modelWorking', 'text', 'note', 'thinking', 'toolCalled', 'toolEnded', 'usage', 'interactionDeclined', 'settingsChanged',
+  'openVikingLoaded', 'fatal',
+];
+const LAUNCH = { authorityToken: 'token', systemPrompt: 'POLICY', resume: null, model: '' };
+const RESULT_USAGE = { input_tokens: 10, cache_read_input_tokens: 4, cache_creation_input_tokens: 2, output_tokens: 7 };
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+const dirs = [];
+after(() => dirs.forEach(removeTempDir));
+
+function tempDir() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qoder-driver-test-'));
+  dirs.push(dir);
+  return dir;
+}
+
+// A driver attached to a scripted `qoderclicn --sdk` daemon. `seen` is what
+// the driver told the engine; `written` is the other end of the pipe.
+function attachDriver({ launch = {}, controlTimeoutMs = 1_000 } = {}) {
+  const workspace = tempDir();
+  const dir = tempDir();
+  const bin = path.join(dir, 'qoderclicn');
+  fs.writeFileSync(bin, '#!/bin/sh\n', { mode: 0o755 });
+  const config = {
+    qoderBin: bin,
+    workspace,
+    profile: 'test-profile',
+    connectors: [],
+    actionMcpPath: path.join(dir, 'mcp.mjs'),
+    actionSocketPath: path.join(dir, 'actions.sock'),
+  };
+  const seen = [];
+  const host = Object.fromEntries(HOST_EVENTS.map((name) => [name, (value) => seen.push([name, value])]));
+  const checked = [];
+  const driver = createQoderDriver({
+    config,
+    logger: quietLogger,
+    host,
+    timeouts: { startTimeoutMs: 1_000, controlTimeoutMs },
+    probe: async (command, args, env) => {
+      checked.push({ command, args, env });
+      return { stdout: '1.1.104\n', stderr: '' };
+    },
+  });
+  const written = [];
+  const trace = [];
+  const launched = driver.launch({ dir, ...LAUNCH, ...launch });
+  driver.attach({ write: (text) => written.push(JSON.parse(text)), trace: (direction, frame) => trace.push([direction, frame]) });
+  const feed = async (message) => {
+    driver.receive(`${JSON.stringify(message)}\n`);
+    await settle();
+  };
+  const daemonFrames = (type) => written.filter((frame) => frame.type === 'control_request' && frame.request.type === `daemon.${type}`);
+  const sessionFrames = (subtype) => written.filter((frame) => frame.type === 'control_request'
+    && (frame.request.subtype === subtype || frame.request.type === subtype));
+  const answerDaemon = (frame, response = {}) => feed({
+    type: 'control_response',
+    response: { subtype: 'success', request_id: frame.request_id, response },
+  });
+  const answerSession = (frame, response = {}) => feed({
+    type: 'control_response',
+    session_id: 'sid-1',
+    response: { subtype: 'success', request_id: frame.request_id, response },
+  });
+  return {
+    driver, config, workspace, seen, written, trace, launched, checked, feed,
+    daemonFrames, sessionFrames, answerDaemon, answerSession,
+  };
+}
+
+async function connected(options = {}) {
+  const context = attachDriver(options);
+  const initializing = context.driver.connect();
+  const initialize = context.daemonFrames('initialize').at(-1);
+  await context.answerDaemon(initialize, {
+    daemon_protocol_version: 2,
+    daemon_version: '1.1.104',
+    capabilities: ['multi_session_v2'],
+  });
+  const connectedInfo = await initializing;
+  return { ...context, connect: connectedInfo };
+}
+
+async function opened(options = {}) {
+  const context = await connected(options);
+  const opening = context.driver.open();
+  const openSession = context.daemonFrames('open_session').at(-1);
+  await settle();
+  await context.answerDaemon(openSession, { session_id: 'sid-1' });
+  const initialize = context.sessionFrames('initialize').at(-1);
+  await context.answerSession(initialize, { commands: [] });
+  const session = await opening;
+  return { ...context, session, openSession, initialize };
+}
+
+describe('qoder driver', () => {
+  it('preflights the CLI version and launches the daemon with the isolation env', async () => {
+    const context = attachDriver();
+    await context.driver.preflight();
+    assert.deepEqual(context.checked[0].args, ['--version']);
+    assert.match(context.launched.command, /qoderclicn/);
+    assert.deepEqual(context.launched.args, ['--sdk']);
+    assert.equal(context.launched.env.QODER_AGENT_SDK_DAEMON, '1');
+    assert.equal(context.launched.env.QODER_AGENT_SDK_ENTRYPOINT, 'sdk-ts');
+    assert.equal(context.launched.env.NODE_OPTIONS, undefined);
+  });
+
+  it('initializes the daemon and reports the version, without steering', async () => {
+    const context = await connected();
+    assert.deepEqual(context.connect, { version: '1.1.104', steer: false });
+    const initialize = context.daemonFrames('initialize')[0];
+    assert.equal(initialize.request.daemon_protocol_version, 2);
+    assert.equal(initialize.request.sdk_version, '1.0.61');
+    assert.deepEqual(initialize.request.capabilities, ['multi_session_v2']);
+    assert.deepEqual(initialize.request.auth, { type: 'qodercli' });
+  });
+
+  it('opens a fresh session with an isolated worker and the appended policy', async () => {
+    const context = await opened();
+    assert.match(context.session.sessionId, /^[0-9a-f-]{36}$/);
+    assert.equal(context.session.ready, undefined);
+    assert.deepEqual(context.openSession.request.cwd, context.workspace);
+    const args = context.openSession.request.worker_args;
+    assert.ok(args.includes('--setting-sources'));
+    assert.equal(args[args.indexOf('--setting-sources') + 1], '');
+    assert.ok(args.includes('--disable-builtin-skills'));
+    assert.ok(args.includes('--strict-mcp-config'));
+    assert.ok(args.includes('--permission-mode'));
+    assert.equal(args[args.indexOf('--permission-mode') + 1], 'bypassPermissions');
+    assert.ok(args.includes('--session-id'));
+    assert.equal(args[args.indexOf('--session-id') + 1], context.session.sessionId);
+    assert.ok(!args.includes('--resume'));
+    const mcpConfig = JSON.parse(fs.readFileSync(args[args.indexOf('--mcp-config') + 1], 'utf8'));
+    assert.deepEqual(Object.keys(mcpConfig.mcpServers), ['personal_agent']);
+    assert.equal(context.initialize.request.appendSystemPrompt, 'POLICY');
+    assert.equal(context.initialize.request.modelPolicyProvider, false);
+  });
+
+  it('settles a turn from its result, with usage and the model working', async () => {
+    const context = await opened();
+    const handle = {
+      acknowledged: () => context.seen.push(['acknowledged']),
+      ended: (outcome) => context.seen.push(['ended', outcome]),
+    };
+    context.driver.prompt('hello', handle);
+    const user = context.written.filter((frame) => frame.type === 'user').at(-1);
+    assert.equal(user.session_id, 'sid-1');
+    assert.equal(user.message.content[0].text, 'hello');
+
+    await context.feed({ type: 'system', subtype: 'init', session_id: 'sid-1', model: 'Auto' });
+    assert.deepEqual(context.seen.find(([name]) => name === 'acknowledged'), ['acknowledged']);
+    assert.deepEqual(context.seen.find(([name]) => name === 'settingsChanged'), ['settingsChanged', { model: 'Auto' }]);
+
+    await context.feed({
+      type: 'assistant',
+      session_id: 'sid-1',
+      message: { content: [
+        { type: 'thinking', thinking: 'hmm' },
+        { type: 'text', text: 'hi' },
+        { type: 'tool_use', id: 't1', name: 'Read', input: { file: 'a' } },
+      ] },
+    });
+    assert.deepEqual(context.seen.filter(([name]) => name === 'thinking'), [['thinking', 'hmm']]);
+    assert.deepEqual(context.seen.filter(([name]) => name === 'note'), [['note', 'hi']]);
+    assert.deepEqual(context.seen.filter(([name]) => name === 'toolCalled'), [['toolCalled', { id: 't1', name: 'Read', input: { file: 'a' } }]]);
+    assert.deepEqual(context.seen.filter(([name]) => name === 'modelWorking').at(-1), ['modelWorking', false]);
+
+    await context.feed({
+      type: 'user',
+      session_id: 'sid-1',
+      message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'file', is_error: false }] },
+    });
+    assert.deepEqual(context.seen.filter(([name]) => name === 'toolEnded'), [['toolEnded', { id: 't1', failed: false, output: 'file' }]]);
+
+    await context.feed({ type: 'result', subtype: 'success', is_error: false, session_id: 'sid-1', usage: RESULT_USAGE });
+    const ended = context.seen.find(([name]) => name === 'ended');
+    assert.deepEqual(ended, ['ended', { error: null }]);
+    assert.deepEqual(context.seen.find(([name]) => name === 'usage'), ['usage', {
+      inputTokens: 16, cachedInputTokens: 4, outputTokens: 7,
+    }]);
+  });
+
+  it('ends a failed turn with the daemon report', async () => {
+    const context = await opened();
+    const ended = [];
+    context.driver.prompt('hello', { acknowledged() {}, ended: (outcome) => ended.push(outcome) });
+    await context.feed({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: 'sid-1', result: 'Not logged in · Please run /login before using Qoder models' });
+    assert.equal(ended.length, 1);
+    assert.match(ended[0].error.message, /Not logged in/);
+    assert.equal(ended[0].error.kind, 'auth');
+  });
+
+  it('interrupts in place and resolves cancel at the interrupted turn result', async () => {
+    const context = await opened();
+    const ended = [];
+    context.driver.prompt('count', { acknowledged() {}, ended: (outcome) => ended.push(outcome) });
+    const cancelling = context.driver.cancel();
+    const interrupt = context.sessionFrames('interrupt').at(-1);
+    assert.ok(interrupt);
+    await context.answerSession(interrupt, { still_queued: [] });
+    let resolved = false;
+    cancelling.then(() => { resolved = true; });
+    await settle();
+    assert.equal(resolved, false, 'cancel waits for the turn to let go');
+    await context.feed({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: 'sid-1' });
+    assert.equal(resolved, true);
+    assert.equal(ended.length, 1);
+  });
+
+  it('applies the model in place and lists the daemon catalogue', async () => {
+    const context = await opened();
+    const applying = context.driver.applySettings({ model: 'auto' });
+    await context.answerSession(context.sessionFrames('set_model').at(-1), {});
+    assert.deepEqual(await applying, { model: 'auto' });
+
+    const listing = context.driver.listModels();
+    const frame = context.daemonFrames('get_models').at(-1);
+    await context.answerDaemon(frame, {
+      models: [
+        { value: 'auto', displayName: 'Auto', isDefault: true, serverModel: { key: 'auto' } },
+        { value: 'qwen-max', displayName: 'Qwen Max' },
+      ],
+    });
+    const models = await listing;
+    assert.deepEqual(models.map((model) => model.id), ['auto', 'qwen-max']);
+    assert.equal(models[0].isDefault, true);
+    assert.equal(models[0].resolvedModel, 'auto');
+  });
+
+  it('resumes with --resume and relaunches fresh when the transcript is gone', async () => {
+    const context = attachDriver({ launch: { resume: 'sid-old' } });
+    const resuming = context.driver.resume('sid-old', {});
+    const rejected = assert.rejects(resuming, (error) => error.relaunch === true);
+    const openSession = context.daemonFrames('open_session').at(-1);
+    const args = openSession.request.worker_args;
+    assert.equal(args[args.indexOf('--resume') + 1], 'sid-old');
+    await context.feed({
+      type: 'control_response',
+      response: {
+        subtype: 'error',
+        request_id: openSession.request_id,
+        error: 'daemon resume/fork 找不到源会话 transcript：会话 "sid-old" 不存在（cwd=x）',
+      },
+    });
+    await rejected;
+  });
+
+  it('declines a reverse request for a person and ignores a stray result', async () => {
+    const context = await opened();
+    await context.feed({ type: 'control_request', request_id: 'daemon_sdk_1', request: { subtype: 'can_use_tool' } });
+    const response = context.written.filter((frame) => frame.type === 'control_response').at(-1);
+    assert.equal(response.response.subtype, 'error');
+    assert.equal(response.response.request_id, 'daemon_sdk_1');
+    assert.deepEqual(context.seen.filter(([name]) => name === 'interactionDeclined'), [['interactionDeclined', 'can_use_tool']]);
+    await context.feed({ type: 'result', subtype: 'success', is_error: false, session_id: 'sid-1' });
+    assert.equal(context.seen.some(([name]) => name === 'ended'), false);
+  });
+});

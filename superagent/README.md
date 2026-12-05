@@ -20,7 +20,7 @@ OpenViking SuperAgent sits between your messaging channels and your local coding
 
 - **Chat & Event Entry**: Connects Feishu / Lark, WeChat, Slack, Telegram, QQ, DingTalk, and email into one unified daemon.
 - **SuperAgent Daemon + OpenViking Brain**: Decides when to reply vs. stay silent, enforces freshness checks, dispatches subagents, and isolates multiple daemons on the same host. Backed by OpenViking (`SOUL.md` persona, long-term preferences/rules/resources, and continuous session context across restarts or runtime switches).
-- **Agent Harness**: Drives your chosen local runtime (Claude Code, Codex, TraeX, Pi, OpenCode, Antigravity, GitHub Copilot, Factory Droid, or DeepSeek Harness) directly inside your configured workspace.
+- **Agent Harness**: Drives your chosen local runtime (Claude Code, Codex, TraeX, Pi, OpenCode, Antigravity, GitHub Copilot, Factory Droid, Qoder, or DeepSeek Harness) directly inside your configured workspace.
 
 ---
 
@@ -49,7 +49,7 @@ Incoming emails and Feishu meeting notes are indexed in OpenViking. When somethi
 | Capability | What It Gives You |
 |---|---|
 | **Bring Your Own Machine** | Your agent runs directly against your local software, repos, and credentials, bridged to OpenViking and IM. |
-| **Use Your Preferred Runtime** | Connect an authenticated local coding agent (Claude Code, Codex, DeepSeek Harness) or use the bundled Pi / Durable runtime. See [runtime setup](docs/installation-reference.md#prerequisites). |
+| **Use Your Preferred Runtime** | Connect an authenticated local coding agent (Claude Code, Codex, DeepSeek Harness, Qoder) or use the bundled Pi / Durable runtime. See [runtime setup](docs/installation-reference.md#prerequisites). |
 | **Persistent Context Across Sessions** | OpenViking archives session history for fresh sessions and runtime switches, and provides long-term memory and resource search. See [session context](docs/ov-session-context.md). |
 | **Multi-Channel & Multi-Instance** | One instance can serve multiple chat channels; separate instances keep isolated workspaces, data directories, and OpenViking configurations. See [multiple instances](docs/installation-reference.md#multiple-agents). |
 
@@ -83,6 +83,7 @@ The package bundles Node, PM2, chat CLIs, Pi, and Durable. On first installation
 
 - For **Codex** or **Claude Code**, install and sign in to that CLI first.
 - For **DeepSeek Harness**, install `dsh` **0.2.x** (`0.2.2-rc.1` or later) on Node 24.9+, then manage its model routes with `ovsa dsh model`.
+- For **Qoder**, install and sign in to the `qoderclicn` CLI (`qodercli` for Qoder Global); nothing else is needed.
 
 Once configured, send the bot a task in a direct chat:
 
@@ -141,6 +142,7 @@ The release-process guide is currently in Chinese.
 | Adding message sources | [Connector protocol](docs/connector-protocol.md) |
 | Durable models and recovery | [Durable runtime](docs/pi-durable-runtime.md) |
 | DSH model routes, credentials, and limits | [DSH runtime](docs/dsh-runtime.md) |
+| Qoder CLI daemon, models, and isolation | [Qoder runtime](docs/qoder-runtime.md) |
 | Reliability and acceptance checks | [Reliability limits](docs/usage-reference.md#reliability-limits) · [Feishu acceptance](docs/usage-reference.md#feishu-acceptance-checks) |
 
 ---

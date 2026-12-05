@@ -11,6 +11,7 @@ import { bundledLarkCli } from './lark-cli-bin.mjs';
 import { managedPiBin } from './pi-runtime.mjs';
 import { OV_SOUL_URI } from './conversation-policy.mjs';
 import { defaultDshSkillRoots, dshSkillRootChoices } from './dsh-config.mjs';
+import { qoderConfigDirEnv, qoderDefaultCli } from './qoder-runtime.mjs';
 import { RUNTIME_IDS } from './runtime-catalog.mjs';
 
 // A deployment manifest may name its storage directories with POSIX paths even
@@ -264,6 +265,7 @@ export function getConfig() {
   if (pathsOverlap(workspace, dataDir)) {
     throw new Error('OV_SUPERAGENT_WORKSPACE must not overlap OV_SUPERAGENT_DATA_DIR');
   }
+  const qoderSite = enumEnv('OV_SUPERAGENT_QODER_SITE', 'cn', ['cn', 'global']);
   const dshHomeMode = enumEnv('OV_SUPERAGENT_DSH_HOME_MODE', 'isolated', ['isolated', 'shared']);
   const dshSkillRoots = jsonStringArrayEnv('OV_SUPERAGENT_DSH_SKILL_ROOTS', defaultDshSkillRoots(dshHomeMode));
   const allowedDshSkillRoots = new Set(dshSkillRootChoices(dshHomeMode));
@@ -360,6 +362,12 @@ export function getConfig() {
     ),
     opencodeModel: process.env.OV_SUPERAGENT_OPENCODE_MODEL || '',
     agyModel: process.env.OV_SUPERAGENT_AGY_MODEL || '',
+    // Qoder CN by default (the package and the CLI are separate for Global);
+    // qoderConfigDir pins the CLI's config home.
+    qoderBin: process.env.QODER_BIN || process.env.QODERCLI_PATH || qoderDefaultCli({ qoderSite }),
+    qoderModel: process.env.OV_SUPERAGENT_QODER_MODEL || '',
+    qoderSite,
+    qoderConfigDir: process.env[qoderConfigDirEnv({ qoderSite })] || '',
     copilotModel: process.env.OV_SUPERAGENT_COPILOT_MODEL || '',
     copilotEffort: enumEnv('OV_SUPERAGENT_COPILOT_EFFORT', 'medium', ['low', 'medium', 'high', 'xhigh', 'max']),
     droidModel: process.env.OV_SUPERAGENT_DROID_MODEL || '',

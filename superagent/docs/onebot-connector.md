@@ -109,7 +109,7 @@ Rebinding the same account keeps that time. Binding a different account clears t
 sent ids and waiting lines.
 
 A OneBot-only instance uses `"channel": "onebot"`, `"connectors": ["onebot"]` and no `profile`. It can also share
-an instance with Feishu, WeChat, Telegram, Slack, QQ and email. Codex, TraeX, Claude, Pi, DSH, OpenCode, Antigravity, Copilot and Droid are
+an instance with Feishu, WeChat, Telegram, Slack, QQ and email. Codex, TraeX, Claude, Pi, DSH, OpenCode, Antigravity, Copilot, Droid and Qoder are
 supported; Ark is not. The owner's private chat can be the primary channel: `notify_owner`, numbered email
 approvals (`发送 N`) and `/primary` work there. `/primary status` shows it as `QQ（onebot）`.
 
@@ -227,7 +227,7 @@ again, and each answer would be stale before it went out. So the Connector holds
 - **Grace.** After a release, more ambient lines wait until 20 s after that release, so that chatter does not make
   the answer stale while the model is still writing it. The grace ends early at the agent's first send to that
   chat written after that release; an answer to an earlier batch that is still on its way does not end it. This
-  matters most for runtimes that hold new input until the next turn (Antigravity before 1.5.20).
+  matters most for runtimes that hold new input until the next turn (Antigravity before 1.5.20, and Qoder on every version).
 - **context** never makes a chat due. It goes out with the chat's next release. Each chat keeps at most its newest
   30 context lines, none older than 6 hours; older ones are deleted unseen.
 
