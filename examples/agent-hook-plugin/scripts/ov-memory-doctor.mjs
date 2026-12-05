@@ -306,6 +306,19 @@ function checkConfig(report, cfg, host) {
   return { keyInfo, peer, ovConf };
 }
 
+// Earlier adapters kept their capture history at the top level. Antigravity's
+// legacy lastStep starts at -1 and advances to zero on the first captured step.
+function hasCapturedTurn({ data }) {
+  if (data?.hasCapturedTurn === true) return true;
+  if (data?.capturedHashes?.length || data?.capturedTurnIds?.length) return true;
+  if (Number.isInteger(data?.lastStep) && data.lastStep >= 0) return true;
+  // Older unified-flow states lack the flag. Their replay cursor also advances
+  // over filtered turns, but a positive count means a sent or queued message.
+  // A saved policy proves a send even after a commit clears the count.
+  return (Number.isInteger(data?.capturedSinceCommit) && data.capturedSinceCommit > 0)
+    || (typeof data?.commitPolicy === "string" && data.commitPolicy.length > 0);
+}
+
 function checkActivity(report, cfg, connection) {
   report.section("Recent activity");
   const dir = hookStateDir();
@@ -321,7 +334,7 @@ function checkActivity(report, cfg, connection) {
   if (states.length) {
     const newest = states[0];
     report.info(`${states.length} session state file(s) in ${homeShort(dir)}; newest ${fmtAge(newest.mtimeMs)}`);
-    const captured = states.filter((state) => (state.data?.capturedHashes?.length || state.data?.capturedTurnIds?.length || 0) > 0);
+    const captured = states.filter(hasCapturedTurn);
     if (states.length > 3 && !captured.length) {
       report.warn("no session has ever captured a turn", "the Stop hook runs but never appends messages", "check the Connection section; set OPENVIKING_DEBUG=1 and read the hook log");
     }
