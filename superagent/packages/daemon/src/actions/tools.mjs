@@ -88,6 +88,10 @@ function schema(properties, required = []) {
   return { type: 'object', additionalProperties: false, properties, required };
 }
 
+// A message the bot sent, as a delivery returned it: no input line shows it,
+// so a refusal does not point at msg=.
+const BOT_MESSAGE_ID = { type: 'string', pattern: ID, description: 'Full id of the bot message to retract.' };
+
 const TASK_ID = { type: 'string', pattern: '^t[0-9]{1,6}$' };
 const TASK_IDS = {
   task_ids: { type: 'array', maxItems: 10, items: TASK_ID,
@@ -161,7 +165,7 @@ export const TOOLS = [
     description: 'Retract a message previously sent by this bot, using the message_id a delivery returned. Destructive: only when the user explicitly asks to withdraw, recall, delete, or undo that message.',
     inputSchema: schema({
       source: SOURCE,
-      message_id: { type: 'string', pattern: ID, description: 'Full id of the bot message to retract.' },
+      message_id: BOT_MESSAGE_ID,
       decision_id: { ...DECISION, description: 'event= (never msg=) of the input that asked for this retraction, copied exactly. Records the retraction as your decision on it, so no stay_silent or reply is needed for that input. Freshness fence: blocked if anything newer has arrived there.' },
       decision_instance: DECISION_INSTANCE,
     }, ['message_id']),
@@ -599,6 +603,22 @@ export function publicTool({ name, title, description, inputSchema, annotations 
   return { name, title, description, inputSchema, annotations };
 }
 
+// The id fields an input line's tags fill, by tag. A model copying the line
+// passes the tag's own name (chat instead of chat_id), so a refusal of either
+// spelling names the other. No alias is accepted: that would only move the
+// guess to the next field.
+const TAG_FIELDS = { chat: 'chat_id', msg: 'message_id', card: 'message_id', event: 'decision_id' };
+const FIELD_TAGS = {
+  chat_id: 'the chat= value of the input line',
+  message_id: 'the msg= value of the input line (its card= value for a card action)',
+  decision_id: 'the event= value of the input line',
+};
+
+function tagHint(definition, field) {
+  if (definition.properties?.[field] === BOT_MESSAGE_ID) return '';
+  return FIELD_TAGS[field] ? `: pass ${FIELD_TAGS[field]}` : '';
+}
+
 function typeOf(value) {
   if (Array.isArray(value)) return 'array';
   if (value === null) return 'null';
@@ -636,13 +656,19 @@ export function validateInput(definition, value, label = 'input') {
     if (definition.minProperties !== undefined && count < definition.minProperties) throw new Error(`${label} needs at least ${definition.minProperties} entries`);
     if (definition.maxProperties !== undefined && count > definition.maxProperties) throw new Error(`${label} allows at most ${definition.maxProperties} entries`);
     for (const key of definition.required ?? []) {
-      if (value[key] === undefined) throw new Error(`${key} is required`);
+      if (value[key] === undefined) {
+        const misnamed = Object.keys(value).find((field) => TAG_FIELDS[field] === key);
+        throw new Error(`${key} is required${misnamed ? ` (${misnamed} is not a field)` : ''}${tagHint(definition, key)}`);
+      }
     }
     for (const [key, item] of Object.entries(value)) {
       if (definition.propertyNames) validateInput({ type: 'string', ...definition.propertyNames }, key, `${label} alias`);
       const property = Object.hasOwn(definition.properties ?? {}, key) ? definition.properties[key] : null;
       if (!property) {
-        if (definition.additionalProperties === false) throw new Error(`unknown field: ${key}`);
+        if (definition.additionalProperties === false) {
+          const field = TAG_FIELDS[key];
+          throw new Error(`unknown field: ${key}${field && definition.properties?.[field] ? ` (its value goes in ${field})` : ''}`);
+        }
         if (definition.additionalProperties && typeof definition.additionalProperties === 'object') {
           validateInput(definition.additionalProperties, item, `${label}.${key}`);
         }

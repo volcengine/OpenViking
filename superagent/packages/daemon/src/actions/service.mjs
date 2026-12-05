@@ -92,6 +92,22 @@ const WORKER_TOOLS = new Set([
 // silence that names the task (task_ids) or is made on its origin.
 const SETTLING = new Set(['send_message', 'notify_owner', 'reply_message', 'stay_silent']);
 
+// A delivery refused for its own arguments sent nothing, although the model
+// meant to answer: a script that ignores the tool error can then tell it the
+// message went out, and the stay_silent that follows loses the reply (#8906).
+// Only these answer a person with content; a reaction says too little for a
+// lost one to matter, and a refused finish_timer_occurrence leaves its
+// occurrence open, which the timer's completion check asks about again (a
+// delivery it makes is the inner call of one of these). Freshness, authority and
+// routing refusals are not arguments the model got wrong: silence after them
+// is a normal decision.
+const DELIVERIES = new Set(['send_message', 'notify_owner', 'reply_message']);
+const ARGUMENT_REFUSALS = new Set(['invalid_input', 'invalid_content', 'invalid_mentions']);
+// Refused attempts kept in this process, oldest dropped first.
+const REFUSED_LIMIT = 1_000;
+// What a nudge or a refusal quotes of the error.
+const REFUSAL_CHARS = 300;
+
 // A refusal the model can act on; `code` is what logs and activities record.
 // `detail` (an input it quotes) goes to the model after the message, never
 // into a log or an activity.
@@ -195,6 +211,33 @@ export class ActionService {
     // runtime exists; null under the legacy scheduler.
     this.inbox = null;
     this.tasks = null;
+    // Delivery attempts refused for their arguments, by decision seq, until a
+    // decision on that input (DELIVERIES). In memory like the turn-end
+    // reminders that show them (DecisionPolicy): a restart forgets both.
+    this.refusedDeliveries = new Map();
+  }
+
+  // The last delivery refused for its arguments on this input, while it has
+  // no decision: { tool, error }, or null.
+  refusedDelivery(seq) {
+    const refused = this.refusedDeliveries.get(seq);
+    return refused ? { tool: refused.tool, error: refused.error } : null;
+  }
+
+  noteRefusedDelivery(name, input, trace, error) {
+    let seq = trace.decisionSeq;
+    // A schema refusal comes before the decision is resolved.
+    if (seq === undefined && typeof input?.decision_id === 'string') {
+      const rows = this.inputEvents(input.decision_id, typeof input.decision_instance === 'string' ? input.decision_instance : null);
+      if (rows.length === 1) seq = trace.decisionSeq = rows[0].seq;
+    }
+    if (seq === undefined) return;
+    const chars = [...oneLine(error.message).trim()];
+    const text = chars.length > REFUSAL_CHARS ? `${chars.slice(0, REFUSAL_CHARS).join('')}…` : chars.join('');
+    const questioned = this.refusedDeliveries.get(seq)?.questioned ?? false;
+    this.refusedDeliveries.delete(seq);
+    this.refusedDeliveries.set(seq, { tool: name, error: text, questioned });
+    if (this.refusedDeliveries.size > REFUSED_LIMIT) this.refusedDeliveries.delete(this.refusedDeliveries.keys().next().value);
   }
 
   attachInbox(inbox) {
@@ -227,7 +270,10 @@ export class ActionService {
   // delivery over it.
   routedDecisions(rows) {
     for (const row of rows) {
-      try { this.store.recordDecision({ row, outcome: 'silent' }); } catch (error) {
+      try {
+        this.store.recordDecision({ row, outcome: 'silent' });
+        this.refusedDeliveries.delete(row.seq);
+      } catch (error) {
         this.logger.warn('decision_record_failed', { error: safeError(error) });
       }
     }
@@ -503,6 +549,9 @@ export class ActionService {
     } catch (error) {
       trace.outcome = trace.invoked ? 'failed' : 'blocked';
       trace.code = error.code ?? (trace.invoked ? 'connector_failed' : 'error');
+      if (trace.outcome === 'blocked' && DELIVERIES.has(name) && ARGUMENT_REFUSALS.has(trace.code)) {
+        this.noteRefusedDelivery(name, input, trace, error);
+      }
       this.logger.warn('agent_tool', { ...trace, durationMs: Date.now() - startedAt, error: safeError(error) });
       if (trace.outcome === 'blocked' && (tool?.action || silence)) {
         this.store.recordActivity({
@@ -738,6 +787,7 @@ export class ActionService {
     try {
       const { created, previous } = this.store.recordDecision({ row: fence, outcome: 'delivered' });
       if (created && previous === 'silent') caller.trace.overrode = 'silent';
+      this.refusedDeliveries.delete(fence.seq);
     } catch (error) {
       // Bookkeeping only: it must never stop the delivery itself.
       this.logger.warn('decision_record_failed', { error: safeError(error) });
@@ -756,8 +806,19 @@ export class ActionService {
     const superseded = newerSeq !== null;
     if (superseded) caller.trace.newerSeq = newerSeq;
     caller.trace.superseded = superseded;
+    // Silence straight after a delivery refused for its arguments is most
+    // likely a model that believes the delivery went out: asked once. A
+    // newer input there makes silence on this one normal.
+    const refused = this.refusedDeliveries.get(row.seq);
+    if (refused && !refused.questioned && !superseded) {
+      refused.questioned = true;
+      throw blocked('refused_delivery_unsent', `Silence not recorded: your ${refused.tool} for this input was refused`
+        + ` with "${refused.error}", so nothing was sent. Send it again with corrected arguments,`
+        + ' or call stay_silent again if you really mean to send nothing.');
+    }
     const reason = input.reason ? redactSensitive(input.reason).trim() || null : null;
     const { created } = this.store.recordDecision({ row, outcome: 'silent' });
+    this.refusedDeliveries.delete(row.seq);
     if (!created) {
       return { text: 'Already recorded: nothing is sent for this input. Do not call stay_silent again for it.', data: { duplicate: true } };
     }

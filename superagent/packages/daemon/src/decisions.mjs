@@ -76,12 +76,15 @@ function expected(row) {
 // gets up to `decisionReminderLimit` reminder lines (same event= and seq,
 // undecided=1). The seq lets each reminder turn settle again without moving
 // the freshness fence or counting as a new input. Later misses are recorded.
+// A reminder for an input whose delivery was refused for its arguments says so
+// (`refusedDelivery(seq)`, ActionService.refusedDelivery), and that refusal
+// makes an optional input expected: the model meant to answer it.
 export class DecisionPolicy {
   constructor({
     store, harness, logger, recordActivity, decisionReminderLimit = 3,
-    notifyFailure = null, isStopping = () => false,
+    notifyFailure = null, isStopping = () => false, refusedDelivery = () => null,
   }) {
-    Object.assign(this, { store, harness, logger, recordActivity, decisionReminderLimit, notifyFailure, isStopping });
+    Object.assign(this, { store, harness, logger, recordActivity, decisionReminderLimit, notifyFailure, isStopping, refusedDelivery });
     this.nudged = new Map();
     this.recovered = new Set();
   }
@@ -125,7 +128,8 @@ export class DecisionPolicy {
         counts.superseded += 1;
         continue;
       }
-      if (!expected(row)) {
+      const refused = this.refusedDelivery(row.seq);
+      if (!expected(row) && !refused) {
         counts.optional_unsettled += 1;
         continue;
       }
@@ -134,9 +138,10 @@ export class DecisionPolicy {
       if (reminders < this.decisionReminderLimit) {
         this.nudged.set(row.seq, reminders + 1);
         if (this.nudged.size > REMINDER_HISTORY_LIMIT) this.nudged.delete(this.nudged.keys().next().value);
-        this.harness.redeliverUndecided(row, { seq: row.seq, undecided: true });
+        this.harness.redeliverUndecided(row, { seq: row.seq, undecided: true, refused });
         this.missing(row, 'NUDGED', runtime);
-        this.logger.info('decision_nudged', { seq: row.seq, reminder: reminders + 1, conversationRef: opaqueRef(scopeKey) });
+        this.logger.info('decision_nudged', { seq: row.seq, reminder: reminders + 1, conversationRef: opaqueRef(scopeKey),
+          ...(refused ? { refusedTool: refused.tool } : {}) });
         counts.nudged += 1;
       } else {
         this.missing(row, 'MISSING', runtime);
@@ -188,7 +193,7 @@ export class DecisionPolicy {
       }
       this.remember(row.seq, this.recovered);
       // undecided=1 only where the policy explains it: Volc's has no stay_silent.
-      this.harness.redeliverUndecided(row, { seq: row.seq, undecided: coreTools(runtime) });
+      this.harness.redeliverUndecided(row, { seq: row.seq, undecided: coreTools(runtime), refused: this.refusedDelivery(row.seq) });
       this.missing(row, 'NUDGED', runtime, 'loop_stopped');
       counts.redelivered += 1;
     }

@@ -442,6 +442,7 @@ export class PersonalAgentDaemon {
         decisionReminderLimit: this.config.decisionReminderLimit,
         notifyFailure: (info) => this.failurePolicy.notifyTurnFailure(info),
         isStopping: () => this.shuttingDown,
+        refusedDelivery: (seq) => this.actions.refusedDelivery(seq),
       });
       this.meeting.attachHarness({ runtime: this.agentRuntime });
       await this.agentRuntime.start();
