@@ -36,6 +36,10 @@ export function qoderSite(config = {}) {
   return config.qoderSite === 'global' ? 'global' : 'cn';
 }
 
+export function qoderDefaultCli(config = {}) {
+  return qoderSite(config) === 'global' ? 'qodercli' : 'qoderclicn';
+}
+
 export function qoderSdkSpecifier(config = {}) {
   return QODER_SDK_PACKAGES[qoderSite(config)];
 }
@@ -157,30 +161,20 @@ export async function loadQoderSdk(config = {}) {
   }
 }
 
-// The command the daemon hands the SDK. A bare name is looked up on PATH the
-// same way every other runtime's *_BIN is. Empty means "let the SDK resolve
-// its bundled or locally installed CLI", which is also what the SDK documents.
+// Explicit overrides are authoritative. Otherwise resolve only the selected
+// site's CLI: CN and Global use different credentials and config homes.
 export function qoderCliBin(config = {}, env = process.env, lookups = {}) {
   const find = lookups.findExecutable ?? findExecutable;
   const exists = lookups.exists ?? ((file) => {
     try { return fs.statSync(file).isFile(); } catch { return false; }
   });
-  const candidates = [config.qoderBin, env.QODERCLI_PATH]
-    .map((value) => String(value ?? '').trim())
-    .filter(Boolean);
-  for (const candidate of candidates) {
-    if (path.isAbsolute(candidate) || candidate.includes('/') || candidate.includes('\\')) {
-      if (exists(candidate)) return candidate;
-      continue;
-    }
-    const found = find(candidate, env);
-    if (found) return found;
+  const candidate = String(config.qoderBin ?? '').trim()
+    || String(env.QODERCLI_PATH ?? '').trim()
+    || qoderDefaultCli(config);
+  if (path.isAbsolute(candidate) || candidate.includes('/') || candidate.includes('\\')) {
+    return exists(candidate) ? candidate : '';
   }
-  for (const name of ['qoderclicn', 'qodercli']) {
-    const found = find(name, env);
-    if (found) return found;
-  }
-  return '';
+  return find(candidate, env) || '';
 }
 
 export function qoderToken(config = {}, env = process.env) {

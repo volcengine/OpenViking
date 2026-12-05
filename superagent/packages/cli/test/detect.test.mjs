@@ -584,14 +584,15 @@ test('Antigravity: AGY_BIN is authoritative, and a bare name is a PATH lookup', 
 
 // The Qoder SDK is a library, not a command: the fixture is a package directory
 // whose manifest names the CN package, which is what qoderSdkResolvable reads.
-function qoderFixture(t, { sdk = true, authenticated = true } = {}) {
+function qoderFixture(t, { sdk = true, authenticated = true, site = 'cn' } = {}) {
   const bin = tempDir(t, 'superagent-qoder-bin-');
-  fs.writeFileSync(path.join(bin, 'qoderclicn'), '#!/bin/sh\n', { mode: 0o755 });
+  const cliName = site === 'global' ? 'qodercli' : 'qoderclicn';
+  fs.writeFileSync(path.join(bin, cliName), '#!/bin/sh\n', { mode: 0o755 });
   const sdkDir = tempDir(t, 'superagent-qoder-sdk-');
   if (sdk) {
     fs.mkdirSync(path.join(sdkDir, 'dist'));
     fs.writeFileSync(path.join(sdkDir, 'package.json'), JSON.stringify({
-      name: '@qodercn-ai/qodercn-agent-sdk', version: '1.0.61', main: 'dist/index.js',
+      name: site === 'global' ? '@qoder-ai/qoder-agent-sdk' : '@qodercn-ai/qodercn-agent-sdk', version: '1.0.61', main: 'dist/index.js',
     }));
     fs.writeFileSync(path.join(sdkDir, 'dist', 'index.js'), 'module.exports = {};\n');
   }
@@ -600,16 +601,17 @@ function qoderFixture(t, { sdk = true, authenticated = true } = {}) {
   return {
     bin,
     env: {
-      QODER_BIN: path.join(bin, 'qoderclicn'),
+      QODER_BIN: path.join(bin, cliName),
+      OV_SUPERAGENT_QODER_SITE: site,
       QODER_SDK_PATH: sdkDir,
-      QODERCN_CONFIG_DIR: home,
+      [site === 'global' ? 'QODER_CONFIG_DIR' : 'QODERCN_CONFIG_DIR']: home,
     },
   };
 }
 
 function qoderExec(version = '1.1.103\n') {
   return async (command, args) => {
-    if (String(command).includes('qoderclicn')) {
+    if (String(command).includes('qodercli')) {
       assert.deepEqual(args, ['--version']);
       return { stdout: version };
     }
@@ -627,6 +629,16 @@ test('Qoder: an installed CLI with a resolvable SDK and a login is offered', asy
   assert.equal(runtime.version, '1.1.103');
   assert.equal(runtime.available, true);
   assert.match(runtime.note, /已登录/);
+});
+
+test('Qoder: Global uses its own login when a CN config directory also exists', async (t) => {
+  const { bin, env } = qoderFixture(t, { site: 'global' });
+  env.QODERCN_CONFIG_DIR = tempDir(t, 'qoder-cn-not-logged-in-');
+  const runtime = (await detectRuntimes({
+    env, piBin: '/managed/pi.js', execFileImpl: qoderExec(),
+  })).find(({ id }) => id === 'qoder');
+  assert.equal(runtime.available, true);
+  assert.equal(runtime.bin, path.join(bin, 'qodercli'));
 });
 
 test('Qoder: a missing SDK or login is reported and not offered', async (t) => {

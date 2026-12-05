@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { Store } from '../src/store.mjs';
 import { QoderAgent } from '../src/qoder.mjs';
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
@@ -68,6 +70,8 @@ function fakeSdk() {
   const state = {
     daemonStarts: 0,
     shutdowns: 0,
+    daemons: [],
+    defaultDaemon: null,
     daemonOptions: null,
     queries: [],
     inputs: [],
@@ -148,9 +152,17 @@ function fakeSdk() {
     async startDaemon(options) {
       state.daemonStarts += 1;
       state.daemonOptions = options;
-      return { state: 'ready', onFailure() { return () => {}; } };
+      const daemon = {
+        state: 'ready',
+        stops: 0,
+        onFailure() { return () => {}; },
+        async stop() { this.stops += 1; this.state = 'stopped'; },
+      };
+      state.daemons.push(daemon);
+      state.defaultDaemon = daemon;
+      return daemon;
     },
-    async shutdownDaemon() { state.shutdowns += 1; },
+    async shutdownDaemon() { state.shutdowns += 1; await state.defaultDaemon?.stop(); },
     query(params) {
       const query = new FakeQuery(params);
       state.queries.push(query);
@@ -198,6 +210,120 @@ describe('qoder runtime', () => {
       assert.equal(options.mcpServers.superagent.type, 'stdio');
       assert.equal(options.permissionMode, 'bypassPermissions');
       assert.equal(options.resume, undefined);
+    } finally {
+      await agent.stop();
+    }
+  });
+
+  it('stops only its own daemon when a replacement is already running', async () => {
+    const { sdk, state } = fakeSdk();
+    const old = new QoderAgent(baseConfig, makeStore(), quietLogger, { sdk, probeVersion });
+    const replacement = new QoderAgent(baseConfig, makeStore(), quietLogger, { sdk, probeVersion });
+    try {
+      await old.start();
+      await replacement.start();
+      await old.stop();
+      assert.equal(state.daemons[0].state, 'stopped');
+      assert.equal(state.daemons[1].state, 'ready');
+      assert.equal(state.shutdowns, 0, 'adapter cleanup must not use the SDK global default');
+    } finally {
+      await replacement.stop();
+    }
+  });
+
+  it('cleans up its own failed start without stopping another adapter', async () => {
+    const { sdk, state } = fakeSdk();
+    const current = new QoderAgent(baseConfig, makeStore(), quietLogger, { sdk, probeVersion });
+    await current.start();
+    try {
+      const query = sdk.query;
+      sdk.query = () => { throw new Error('query failed'); };
+      const failed = new QoderAgent(baseConfig, makeStore(), quietLogger, { sdk, probeVersion });
+      await assert.rejects(failed.start(), /query failed/);
+      assert.equal(state.daemons[0].state, 'ready');
+      assert.equal(state.daemons[1].state, 'stopped');
+      sdk.query = query;
+      sdk.startDaemon = async () => { throw new Error('daemon failed'); };
+      const noDaemon = new QoderAgent(baseConfig, makeStore(), quietLogger, { sdk, probeVersion });
+      await assert.rejects(noDaemon.start(), /daemon failed/);
+      assert.equal(state.daemons[0].state, 'ready');
+      assert.equal(state.shutdowns, 0);
+    } finally {
+      await current.stop();
+    }
+  });
+
+  for (const commit of [false, true]) {
+    it(`keeps a prepared session unpublished and holds input until ${commit ? 'commit' : 'rollback'}`, async (t) => {
+      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'qoder-rotation-'));
+      t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+      const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+      store.initializeCognition('qoder', 'qoder-token');
+      const { sdk, state } = fakeSdk();
+      const agent = new QoderAgent(baseConfig, store, quietLogger, { sdk, probeVersion });
+      try {
+        await agent.start();
+        const previous = store.getGlobalSession();
+        const prepared = await agent.prepareSessionRotation();
+        assert.notEqual(prepared.id, previous.sessionId);
+        assert.deepEqual(store.getGlobalSession(), previous, 'init cannot publish the candidate under the old epoch');
+        agent.deliverBatch([{ text: 'queued during prepare' }]);
+        await delay(10);
+        assert.equal(state.inputs.length, 0);
+        assert.equal(agent.turnInProgress, false);
+        if (commit) {
+          const cognition = store.commitCognitionSessionRotation({
+            runtime: 'qoder', authorityToken: 'qoder-token', expectedEpoch: 1,
+            sessionId: prepared.id, policyHash: agent.policyHash, sessionReady: false,
+          });
+          agent.cognitionEpoch = cognition.epoch;
+          agent.commitSessionRotation(prepared, { persist: false });
+          assert.equal(store.getGlobalSession().sessionId, prepared.id);
+          assert.equal(store.getGlobalSession().epoch, 2);
+        } else {
+          await agent.cancelSessionRotation();
+          assert.equal(agent.sessionId, previous.sessionId);
+          assert.deepEqual(store.getGlobalSession(), previous);
+        }
+        await until(() => state.inputs.length === 1);
+        agent.query.push({ type: 'result', subtype: 'success', is_error: false });
+        await agent.whenIdle();
+      } finally {
+        await agent.stop();
+        store.close();
+      }
+    });
+  }
+
+  it('rebuilds an uncertain transcript with history before retrying failed input', async () => {
+    const { agent, state, store, events } = await startedAgent();
+    let unresumable = null;
+    store.markOwnedSessionUnresumable = (owner) => { unresumable = owner.sessionId; return true; };
+    store.getOVContext = () => ({ sessionId: 'ov-history', messages: [
+      { parts: [{ type: 'text', text: 'previous conversation from OpenViking' }] },
+    ] });
+    try {
+      agent.needsHistoryPrefix = false;
+      agent.deliverBatch([{ text: 'retry me', seq: 1, receiptId: 'r1' }]);
+      await until(() => state.inputs.length === 1);
+      const previous = agent.sessionId;
+      await state.queries[0].close();
+      await until(() => events.failed.length === 1);
+      assert.equal(unresumable, previous);
+      assert.equal(agent.sessionId, null);
+      assert.equal(agent.sessionInitialized, false);
+      assert.equal(agent.needsHistoryPrefix, true);
+      await agent._reconnect();
+      assert.equal(state.queries[1].options.resume, undefined);
+      assert.notEqual(agent.sessionId, previous);
+      agent.deliverBatch([{ text: 'retry me', seq: 1, receiptId: 'r1' }]);
+      await until(() => state.inputs.length === 2);
+      const body = state.inputs[1].message.content[0].text;
+      assert.match(body, /previous conversation from OpenViking/);
+      assert.match(body, /retry me/);
+      state.queries[1].push({ type: 'result', subtype: 'success', is_error: false });
+      await agent.whenIdle();
+      assert.equal(events.succeeded.length, 1);
     } finally {
       await agent.stop();
     }

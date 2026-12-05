@@ -190,7 +190,7 @@ export class QoderAgent {
     } catch (error) {
       this.stopping = true;
       await this._dropQuery();
-      try { await this.sdk?.shutdownDaemon?.(); } catch { /* the failed start owns nothing else */ }
+      try { await this.daemon?.stop(); } catch { /* the failed start owns nothing else */ }
       this.daemon = null;
       throw error;
     }
@@ -347,10 +347,19 @@ export class QoderAgent {
       this.modelWorking = false;
       this.modelStartedAtMs = null;
       this.deliveredThroughSeq = this.syncedThroughSeq;
+      // Without a result the native transcript's input acceptance is unknown.
+      // Demote it before callbacks can retry input, and rebuild from the journal.
+      this._markSessionUnresumable();
+      this.sessionId = null;
+      this.sessionInitialized = false;
+      this.needsHistoryPrefix = true;
+      this.syncedThroughSeq = 0;
+      this.deliveredThroughSeq = 0;
+      this.toolStarts.clear();
+      this.turnUsage = null;
       if (items.length > 0) {
         this._failItems(items, error ?? new Error('qoder session ended during an active turn'));
       }
-      this._markSessionUnresumable();
     }
     this._resolveIdleWaiters();
     if (this.autoReconnect) this._scheduleReconnect();
@@ -562,7 +571,7 @@ export class QoderAgent {
   }
 
   async _pumpLoop() {
-    while (!this.stopping && this.queue.length > 0) {
+    while (!this.stopping && !this.sessionRotation && this.queue.length > 0) {
       if (!this.query) {
         try {
           await this._openQuery();
@@ -900,7 +909,7 @@ export class QoderAgent {
   }
 
   _notifyAvailable() {
-    if (this.turnInProgress || this.queue.length > 0 || !this.connected) return;
+    if (this.sessionRotation || this.turnInProgress || this.queue.length > 0 || !this.connected) return;
     this._resolveIdleWaiters();
     try { this.onAvailable?.(); } catch (error) {
       this.logger.warn('qoder_available_callback_failed', { error: safe(error) });
@@ -908,7 +917,8 @@ export class QoderAgent {
   }
 
   _persistSession() {
-    if (!this.sessionPersistence || !this.sessionId) return;
+    // A prepared session is owned only after the coordinator commits its CAS.
+    if (this.sessionRotation || !this.sessionPersistence || !this.sessionId) return;
     try {
       if (this.store.publishOwnedSession) {
         const published = this.store.publishOwnedSession({
@@ -973,7 +983,7 @@ export class QoderAgent {
     this._resolveIdleWaiters();
     await this._dropQuery();
     try {
-      await this.sdk?.shutdownDaemon?.();
+      await this.daemon?.stop();
     } catch (error) {
       this.logger.warn('qoder_daemon_shutdown_failed', { error: safe(error) });
     }
