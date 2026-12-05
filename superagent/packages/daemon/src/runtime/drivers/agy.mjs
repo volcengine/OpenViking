@@ -5,6 +5,7 @@ import path from 'node:path';
 import { agentToolServer } from '../../actions/api.mjs';
 import { AGENT_TERMINATED, agyCanSteer, agyHandshakeProblem } from '../../agy-runtime.mjs';
 import { agyWorkspaceOpenVikingPieces, prepareAgyGeminiDir } from '../../ov-isolation.mjs';
+import { turnFailure } from '../../runtime-input.mjs';
 import { runtimeChildEnv } from '../child-env.mjs';
 import { createAcpDriver } from './acp.mjs';
 
@@ -99,11 +100,29 @@ export const agyDialect = Object.freeze({
     return Object.assign(new Error('agy is not logged in: run agy and sign in, or agy acp --login'), { kind: 'auth' });
   },
 
-  // A failed agent loop reaches ACP only as this closing line of text and a
-  // normal end_turn; the cause is in agy's own acp-server log.
-  turnEndError: (closingText) => (closingText.trimEnd().endsWith(AGENT_TERMINATED)
-    ? new Error('agy agent execution terminated due to error; see its acp-server log')
-    : null),
+  // A failed agent loop reaches ACP only as a closing line of text and a
+  // normal end_turn: AGENT_TERMINATED, whose cause is in agy's own acp-server
+  // log, or, for a failed model request, agy's executor error with the HTTP
+  // status and the provider's status name, which become the turn's failure.
+  turnEndError(closingText) {
+    const text = closingText.trimEnd();
+    const failed = agyModelFailure(text);
+    if (failed) return Object.assign(new Error(`agy model request failed: ${failed.line}`), { failure: failed.failure });
+    return text.endsWith(AGENT_TERMINATED)
+      ? new Error('agy agent execution terminated due to error; see its acp-server log')
+      : null;
+  },
 });
+
+// agy's last line when a model request failed for good, after its own retries:
+// `⚠ agent executor error: generating and executing: Error 429, Message: …,
+// Status: RESOURCE_EXHAUSTED, Details: []` (1.5.21). Null for any other text.
+export function agyModelFailure(text) {
+  const line = String(text ?? '').split('\n').map((item) => item.trim()).filter(Boolean).at(-1) ?? '';
+  const match = /^⚠ agent executor error:.*\bError (\d{3}),(?:.*\bStatus: ([A-Z_]+))?/.exec(line);
+  if (!match) return null;
+  const failure = turnFailure({ status: match[1], code: match[2] });
+  return failure ? { line: line.slice(0, 300), failure } : null;
+}
 
 export const createAgyDriver = (options) => createAcpDriver(agyDialect, options);

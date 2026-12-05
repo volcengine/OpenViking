@@ -653,6 +653,18 @@ describe('ACP driver: what happens inside a turn', () => {
     await cli.answer(cli.calls('session/prompt')[1], endTurn);
     assert.equal(seen.at(-1)[1].error.message, 'agy agent execution terminated due to error; see its acp-server log');
 
+    // A model request that failed after agy's own retries: the status is the turn's failure.
+    driver.prompt('third', turn);
+    await say('\n⚠ agent executor error: generating and executing: Error 429, Message: request rejected, Status: RESOURCE_EXHAUSTED, Details: []\n');
+    await cli.answer(cli.calls('session/prompt')[2], endTurn);
+    assert.deepEqual(seen.at(-1)[1].error.failure, { status: 429, code: 'RESOURCE_EXHAUSTED' });
+    assert.match(seen.at(-1)[1].error.message, /^agy model request failed: ⚠ agent executor error/);
+
+    // No HTTP status in it (agy says "Error 0" when the body is not Gemini's): no failure to read.
+    driver.prompt('fourth', turn);
+    await say('⚠ agent executor error: generating and executing: Error 0, Message: x, Status: , Details: []');
+    await cli.answer(cli.calls('session/prompt')[3], endTurn);
+    assert.deepEqual(seen.at(-1), ['ended', { error: null }]);
   });
 
   it('hands a frame over the bound to the engine as fatal', async () => {
