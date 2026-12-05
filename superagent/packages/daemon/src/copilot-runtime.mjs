@@ -61,8 +61,67 @@ export function copilotServerProblem(result) {
  * @param {unknown} result - the auth.getStatus result.
  * @returns {Error|null} a COPILOT_NOT_LOGGED_IN error, or null when signed in.
  */
-export function copilotLoginProblem(result) {
-  return result?.isAuthenticated === true ? null : notLoggedIn();
+export function copilotLoginProblem(result, env = process.env) {
+  if (result?.isAuthenticated === true || copilotOwnProvider(env)) return null;
+  return notLoggedIn();
+}
+
+/**
+ * Whether Copilot runs on a provider of the owner's own, named in the
+ * environment (`copilot help providers-env`, COPILOT_PROVIDER_*): it then needs no GitHub sign-in,
+ * and its headless server still answers auth.getStatus with
+ * `isAuthenticated: false` (1.0.119).
+ * @param {object} env - the environment the child inherits.
+ * @returns {boolean}
+ */
+export function copilotOwnProvider(env = process.env) {
+  return Boolean(copilotProvider(env));
+}
+
+export const COPILOT_ENV_PROVIDER = 'env';
+
+/**
+ * The provider COPILOT_PROVIDER_* names, as a headless session takes it: the
+ * server reads these variables only for the terminal and `-p`, and a session
+ * created without a provider or a sign-in fails its first turn ("Session was
+ * not created with authentication info or custom provider", 1.0.119).
+ * Protocol 4 takes it as `inference.providers` and `inference.models`, and
+ * the session's model as `<provider>/<id>`.
+ * @param {object} env - the Core's environment.
+ * @returns {object|null} the provider, named `env`; null when none is named.
+ */
+export function copilotProvider(env = process.env) {
+  const baseUrl = env.COPILOT_PROVIDER_BASE_URL;
+  if (!baseUrl) return null;
+  const pick = (name, key) => (env[name] ? { [key]: env[name] } : {});
+  return {
+    name: COPILOT_ENV_PROVIDER,
+    type: env.COPILOT_PROVIDER_TYPE || 'openai',
+    baseUrl,
+    ...pick('COPILOT_PROVIDER_API_KEY', 'apiKey'),
+    ...pick('COPILOT_PROVIDER_BEARER_TOKEN', 'bearerToken'),
+    ...pick('COPILOT_PROVIDER_WIRE_API', 'wireApi'),
+  };
+}
+
+/**
+ * What session.create and session.resume add for that provider: its one
+ * model (the model asked for, else COPILOT_MODEL), selected as
+ * `<provider>/<id>`, and the GitHub Copilot API off, as COPILOT_OFFLINE does.
+ * @param {object|null} provider - copilotProvider's answer.
+ * @param {string} model - the model the session is asked to run.
+ * @param {object} env - the Core's environment.
+ * @returns {object} the fields to merge, none when there is no provider.
+ */
+export function copilotProviderSession(provider, model, env = process.env) {
+  if (!provider) return {};
+  const prefix = `${provider.name}/`;
+  const id = String(model || env.COPILOT_MODEL || 'default').replace(prefix, '');
+  return {
+    model: `${prefix}${id}`,
+    inference: { providers: [provider], models: [{ id, provider: provider.name }], defaultProvider: provider.name },
+    github: { capi: { enabled: false } },
+  };
 }
 
 /**

@@ -113,6 +113,16 @@ describe('Copilot driver: server, sessions and settings', () => {
     await assert.rejects(connect({ protocolVersion: 4 }, { isAuthenticated: false }), {
       kind: 'auth', code: 'COPILOT_NOT_LOGGED_IN',
     });
+    // A provider of the owner's own needs no GitHub sign-in, and the server
+    // still says it has none.
+    const saved = process.env.COPILOT_PROVIDER_BASE_URL;
+    process.env.COPILOT_PROVIDER_BASE_URL = 'http://127.0.0.1:1/v1';
+    try {
+      assert.deepEqual(await connect({ protocolVersion: 4 }, { isAuthenticated: false }), { version: 'protocol 4' });
+    } finally {
+      if (saved === undefined) delete process.env.COPILOT_PROVIDER_BASE_URL;
+      else process.env.COPILOT_PROVIDER_BASE_URL = saved;
+    }
   });
 
   it('opens an unattended session with the policy appended and the Core\'s tools, and reads what it runs', async () => {
