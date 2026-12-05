@@ -226,6 +226,18 @@ describe('normalizeEvent', () => {
       timestamp: String(Date.now()),
     });
     assert.equal(audioEvent.content, '[audio file_key=file_v3_def456]');
+
+    const stickerEvent = normalizeEvent({
+      type: 'im.message.receive_v1',
+      message_id: 'om-sticker',
+      chat_id: 'oc-sticker',
+      chat_type: 'p2p',
+      message_type: 'sticker',
+      content: JSON.stringify({ file_key: 'v2_0e5a1b2c-3d4e-5f60-7a8b-9c0d1e2f3a4g' }),
+      sender_id: 'ou-sticker',
+      timestamp: String(Date.now()),
+    });
+    assert.equal(stickerEvent.content, '[sticker file_key=v2_0e5a1b2c-3d4e-5f60-7a8b-9c0d1e2f3a4g]');
   });
 
   it('turns a bodyless video-chat notice into an Agent-visible control signal', () => {

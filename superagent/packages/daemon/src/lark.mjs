@@ -36,7 +36,21 @@ const IMAGE_TYPES = {
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
   '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp',
 };
+// A sticker's file_key, as an inbound sticker message carries it.
+export const LARK_STICKER_KEY = /^v2_[A-Za-z0-9_-]{8,}$/;
 const MAX_CHAT_PAGES = 10;
+
+// The image type of a downloaded file from its first bytes, or null.
+function sniffImageType(file) {
+  const head = Buffer.alloc(12);
+  const fd = fs.openSync(file, 'r');
+  try { fs.readSync(fd, head, 0, 12, 0); } finally { fs.closeSync(fd); }
+  if (head.subarray(0, 4).toString('latin1') === 'GIF8') return 'image/gif';
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'image/jpeg';
+  if (head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (head.subarray(0, 4).toString('latin1') === 'RIFF' && head.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+  return null;
+}
 // Reading one comment: each lark-cli call, the reply pages read when the
 // comment's own page lacks the reply, and how long a looked-up name is kept.
 const COMMENT_READ_MS = 10_000;
@@ -332,6 +346,8 @@ export class LarkClient {
         { cwd: path.dirname(content.path) });
     } else if (content.type === 'file_key') {
       data = await this.im([...target, '--file', content.key, ...suffix], 'send attachment');
+    } else if (content.type === 'sticker') {
+      data = await this.sendSticker(target, content.key, idempotencyKey);
     } else if (content.type === 'card') {
       const card = content.card_images ? await this.cardWithImages(content) : content.card;
       data = await this.im([...target, '--msg-type', 'interactive', '--content', JSON.stringify(card), ...suffix], 'send card');
@@ -339,6 +355,24 @@ export class LarkClient {
       throw new Error(`unsupported Lark content type: ${content.type}`);
     }
     return deliveredMessage(data);
+  }
+
+  // lark-cli's send/reply shortcuts take no sticker type, so a sticker goes
+  // through the raw message API with the same target and idempotency uuid.
+  async sendSticker(target, key, idempotencyKey) {
+    const flag = (name) => (target.includes(name) ? target[target.indexOf(name) + 1] : null);
+    const body = { msg_type: 'sticker', content: JSON.stringify({ file_key: key }), uuid: idempotencyKey };
+    const replyTo = flag('--message-id');
+    if (target[0] === '+messages-reply' && replyTo) {
+      return this.cli(['api', 'POST', `/open-apis/im/v1/messages/${replyTo}/reply`, '--as', 'bot',
+        '--data', JSON.stringify({ ...body, reply_in_thread: target.includes('--reply-in-thread') }), '--format', 'json'], 'send sticker');
+    }
+    const userId = flag('--user-id');
+    const receiveId = userId ?? flag('--chat-id');
+    if (!receiveId) throw new Error('a Lark sticker needs a chat, a user or a message to reply to');
+    return this.cli(['api', 'POST', '/open-apis/im/v1/messages', '--as', 'bot',
+      '--params', JSON.stringify({ receive_id_type: userId ? 'open_id' : 'chat_id' }),
+      '--data', JSON.stringify({ receive_id: receiveId, ...body }), '--format', 'json'], 'send sticker');
   }
 
   // Sends .mp4/.mov as a playable media message with a cover from the video
@@ -651,20 +685,36 @@ export class LarkClient {
 
   // Downloads one message resource into the private media directory. The
   // file name is derived from (message, key) so a repeated view reuses it.
+  // A sticker key (v2_...) is fetched as type=file (type=image is refused for
+  // it) and comes back as the original GIF/JPEG. Lark does not document
+  // sticker resources as supported, so a failed sticker read is reported as
+  // unreadable instead of failing the tool call.
   async getMedia({ message_id: messageId, key }) {
-    if (!key) throw new Error('Lark media requires the image_key or file_key from the message placeholder');
+    if (!key) throw new Error('Lark media requires the image_key, file_key or sticker file_key from the message placeholder');
+    const sticker = LARK_STICKER_KEY.test(key);
     const kind = key.startsWith('img_') ? 'image' : 'file';
     const directory = prepareLarkMediaDirectory(this.config.tempDir);
     const output = `lark-${createHash('sha256').update(`${messageId}:${key}`).digest('hex').slice(0, 24)}`;
-    const data = await this.im([
-      '+messages-resources-download', '--as', 'bot', '--message-id', messageId, '--file-key', key,
-      '--type', kind, '--output', output, '--format', 'json',
-    ], 'download message resource', { cwd: directory });
-    const saved = path.resolve(directory, typeof data?.saved_path === 'string' ? data.saved_path : output);
+    let saved;
+    try {
+      const data = await this.im([
+        '+messages-resources-download', '--as', 'bot', '--message-id', messageId, '--file-key', key,
+        '--type', kind, '--output', output, '--format', 'json',
+      ], 'download message resource', { cwd: directory });
+      saved = path.resolve(directory, typeof data?.saved_path === 'string' ? data.saved_path : output);
+      fs.statSync(saved);
+    } catch (error) {
+      if (!sticker) throw error;
+      this.logger.warn('lark_sticker_unreadable', { error: redactSensitive(String(error?.message ?? error)).slice(-500) });
+      return { media: [], notice: `The sticker file_key=${key} could not be read; only its [sticker file_key=...] placeholder is known.` };
+    }
     const name = path.basename(saved);
+    const sniffed = sticker ? sniffImageType(saved) : null;
+    const mimeType = sniffed ?? IMAGE_TYPES[path.extname(name).toLowerCase()]
+      ?? (kind === 'image' ? 'image/jpeg' : 'application/octet-stream');
     return { media: [{
-      path: saved, name, kind,
-      mime_type: IMAGE_TYPES[path.extname(name).toLowerCase()] ?? (kind === 'image' ? 'image/jpeg' : 'application/octet-stream'),
+      path: saved, name, kind: sticker ? (mimeType.startsWith('image/') ? 'image' : 'file') : kind,
+      mime_type: mimeType,
       size: fs.statSync(saved).size,
     }] };
   }

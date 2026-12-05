@@ -374,6 +374,7 @@ describe('agent tools', () => {
     inbound({ source: 'weixin', messageId: 'wx_peer_1', chatId: 'peer@im.wechat', chatType: 'p2p' });
     const base = { message_id: 'wx_peer_1', decision_id: 'message:wx_peer_1' };
     await assert.rejects(() => call('reply_message', { ...base, card: { elements: [] } }), /weixin cannot send card messages/);
+    await assert.rejects(() => call('reply_message', { ...base, sticker: 'v2_sticker12345678' }), /weixin cannot send sticker messages/);
     await assert.rejects(() => call('reply_message', { ...base, markdown: 'x', mention_user_ids: ['ou_someone12345'] }),
       /mentions are not supported/);
     await assert.rejects(() => call('reply_message', { ...base, markdown: 'x', reply_in_thread: true }), /does not support thread replies/);

@@ -112,6 +112,26 @@ it('rejects traversal, URLs, escaped symlinks, directories, oversized files, and
   assert.equal(f.calls.length, 0);
 });
 
+it('sends an existing sticker by file_key once, and refuses malformed or mixed sticker bodies', async (t) => {
+  const f = fixture(t);
+  for (const sticker of ['img_v3_notasticker', 'file_v3_notasticker', 'v2_short', 'v2_has space1234']) {
+    await assert.rejects(() => f.call('send_message', { chat_id: chatId, decision_id: decisionEvent, sticker }));
+  }
+  await assert.rejects(() => f.call('send_message', { chat_id: chatId, decision_id: decisionEvent,
+    markdown: 'hi', sticker: 'v2_sticker12345678' }), /exactly one of/);
+  assert.equal(f.calls.length, 0);
+  const input = { message_id: decisionId, decision_id: decisionEvent, reply_in_thread: true, sticker: 'v2_sticker12345678' };
+  const result = await f.call('reply_message', input);
+  assert.equal(result.data.message_id, remoteId);
+  const args = f.calls[0].args;
+  assert.deepEqual(args.slice(args.indexOf('api'), args.indexOf('api') + 3), ['api', 'POST', `/open-apis/im/v1/messages/${decisionId}/reply`]);
+  const body = JSON.parse(args[args.indexOf('--data') + 1]);
+  assert.deepEqual({ ...body, uuid: typeof body.uuid }, { msg_type: 'sticker', content: JSON.stringify({ file_key: 'v2_sticker12345678' }),
+    reply_in_thread: true, uuid: 'string' });
+  assert.equal((await f.call('reply_message', input)).data.duplicate, true);
+  assert.equal(f.calls.length, 1);
+});
+
 it('supports existing file keys, dry runs, and cleanup after an uncertain upload/send', async (t) => {
   const f = fixture(t, { run: () => { throw new Error('network lost'); } });
   f.service.config.dryRun = true;
