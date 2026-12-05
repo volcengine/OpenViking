@@ -150,7 +150,10 @@ export async function directSharedImports({ root, dir }) {
       if (!spec.startsWith(".") || spec.endsWith(".d.mts")) continue;
       const resolved = resolvePath(dirname(file), spec);
       if (!resolved.startsWith(dir + sep)) continue;
-      const name = resolved.slice(dir.length + 1);
+      // Seed names are matched against lib/ paths and each other, so they are
+      // posix: on Windows a `flow\index.mjs` seed would resolve its own
+      // relative imports from `.` and drop the whole subdirectory's closure.
+      const name = relative(dir, resolved).split(sep).join("/");
       seeds.add(name);
       // A module this sync has not generated yet is not missing — it is the
       // reason to run the sync. What is missing is a module that exists
