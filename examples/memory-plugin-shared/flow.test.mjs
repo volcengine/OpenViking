@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { appendFileSync, chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import os from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import claudeHost from "../agent-hook-plugin/hosts/claude-code/host.mjs";
 import { turnMessages } from "../agent-hook-plugin/lib/flow/capture.mjs";
 import { mayDetach, runStage, toolCall } from "../agent-hook-plugin/lib/flow/index.mjs";
 import { parseJsonl, resumeTurns } from "../agent-hook-plugin/lib/flow/turns.mjs";
@@ -92,6 +95,80 @@ async function withFlow(t, answers, fn, { env = {}, as = host } = {}) {
       .flatMap((entry) => entry.body.messages)
       .map((message) => message.parts.map((part) => part.text).join(""));
     await fn({ run, say, seen, calls, sentTexts, dir: files.dir, transcript });
+  });
+}
+
+for (const [restricted, fails] of [[true, false], [false, false], [true, true]]) {
+  test(`Claude recall compression with restricted=${restricted}, failure=${fails}`, {
+    skip: process.platform === "win32" && "The fake Claude executable uses a POSIX shebang",
+  }, async (t) => {
+    const uri = "viking://user/default/memories/entities/compression.md";
+    const diagnostic = "Synthetic stderr 例\n";
+    await withFlow(t, { "POST /api/v1/search/search": {
+      entries: [{ uri, text: "Original fact." }],
+      rendered: `Original fact. source: ${uri}`,
+    } }, async ({ run, dir }) => {
+      const home = t.mock.method(os, "homedir", () => dir);
+      syncBuiltinESMExports();
+      t.after(() => {
+        home.mock.restore();
+        syncBuiltinESMExports();
+      });
+
+      const command = join(dir, "claude");
+      const callLog = join(dir, "claude-calls.jsonl");
+      const hookLog = join(dir, "claude-hook.jsonl");
+      process.env.OPENVIKING_DEBUG_LOG = hookLog;
+      const state = join(dir, ".openviking", "state");
+      mkdirSync(state, { recursive: true });
+      writeFileSync(join(state, "host-cli-probe.json"), JSON.stringify({
+        command, available: true, checkedAt: Date.now(),
+      }));
+      writeFileSync(command, `#!${process.execPath}
+const { appendFileSync } = require("node:fs");
+const args = process.argv.slice(2);
+appendFileSync(${JSON.stringify(callLog)}, JSON.stringify(args) + "\\n");
+if (args[0] === "--help") {
+  console.log(${JSON.stringify(restricted ? "Usage: claude\n  --restricted  Skip settings" : "Usage: claude")});
+} else {
+  process.stdin.resume();
+  process.stdin.on("end", () => {
+    if (${fails}) {
+      process.stderr.write(${JSON.stringify(diagnostic)});
+      process.exitCode = 9;
+    } else console.log(${JSON.stringify(`- Compressed fact. source: ${uri}`)});
+  });
+}
+`, { mode: 0o700 });
+
+      for (const sequence of ["first", "second"]) {
+        const { context } = await run("UserPromptSubmit", { prompt: `Recall a ${sequence} synthetic fact` });
+        assert.ok(context.includes(fails ? "Original fact." : "Compressed fact."));
+        assert.ok(context.includes(uri));
+      }
+      const calls = readFileSync(callLog, "utf8").trimEnd().split("\n").map(JSON.parse);
+      assert.deepEqual(calls[0], ["--help"]);
+      assert.equal(calls.filter((args) => args[0] === "--help").length, 1);
+      assert.deepEqual(calls.slice(1).map((args) => args.includes("--restricted")), [restricted, restricted]);
+      if (fails) {
+        const raw = readFileSync(hookLog, "utf8");
+        const events = raw.trimEnd().split("\n").map(JSON.parse).filter((row) => row.stage === "host_compressor_failed");
+        assert.equal(events.length, 2);
+        for (const event of events) assert.deepEqual(event.data, {
+          code: 9, timedOut: false, stderrBytes: Buffer.byteLength(diagnostic),
+        });
+        assert.ok(!raw.includes(diagnostic.trim()));
+      }
+    }, {
+      as: {
+        ...claudeHost,
+        compress: (cfg, log, ctx) => claudeHost.compress({ ...cfg, recallCompressCommand: join(ctx.cwd, "claude") }, log),
+      },
+      env: {
+        OPENVIKING_AUTO_RECALL: "1", OPENVIKING_AUTO_CAPTURE: "0", OPENVIKING_RECALL_COMPRESS: "client",
+        OPENVIKING_RECALL_COMPRESS_MIN_INPUT_CHARS: "0", OPENVIKING_DEBUG: "1",
+      },
+    });
   });
 }
 
