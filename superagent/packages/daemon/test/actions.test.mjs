@@ -625,6 +625,14 @@ describe('agent tools', () => {
       [{ type: 'card', card }, { type: 'markdown', text: '模型列表暂不可用' }]);
   });
 
+  it('passes a command card header icon to the connector by name', async (t) => {
+    const { service, connectors, inbound } = setup(t);
+    const event = inbound({ messageId: 'om_cmdicon1234567', chatId: 'oc_chat12345678' });
+    const card = { schema: '2.0', header: { title: { tag: 'plain_text', content: '新会话' } }, body: { elements: [] } };
+    assert.deepEqual(await service.replyToEvent(event, '已开启新会话', 'command-reply', { card, headerIcon: 'ov-logo' }), { ok: true });
+    assert.deepEqual(connectors.calls.map(({ input }) => input.content), [{ type: 'card', card, header_icon: 'ov-logo' }]);
+  });
+
   it('sends daemon runtime notices only to the owner without settling the input', async (t) => {
     const { store, service, connectors, inbound } = setup(t);
     const event = inbound({ messageId: 'om_runtimeFail123', chatId: 'oc_group12345678' });

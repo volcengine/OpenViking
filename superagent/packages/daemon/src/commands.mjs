@@ -240,7 +240,7 @@ function newSessionCard(snapshot, threadId) {
   const known = snapshot.resolvedModel || (snapshot.model && !isRuntimeDefaultModel(snapshot.runtime, snapshot.model));
   const fact = (label, value) => ({ tag: 'column', width: 'weighted', weight: 1, elements: [
     { tag: 'markdown', content: `<font color='grey'>${label}</font>\n**${value}**` }] });
-  return commandCard({ title: '✨ 新会话', template: 'indigo', elements: [
+  return commandCard({ title: '新会话', template: 'indigo', elements: [
     { tag: 'column_set', flex_mode: 'none', background_style: 'grey', columns: [
       fact('Runtime', snapshot.runtime ?? 'codex'),
       ...(known ? [fact('Model', modelText(snapshot))] : []),
@@ -364,6 +364,7 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
       ok: true,
       text: threadId ? `已开启新会话：${threadId}` : '已清除会话，重连后将开启新会话',
       card: newSessionCard(cached, threadId),
+      cardIcon: 'ov-logo',
     };
   }
 
