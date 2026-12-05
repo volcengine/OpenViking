@@ -247,8 +247,8 @@ skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` �
 跨轮去重（`dedup_turns`）：
 
 - 服务端在 context 模式下的默认值是 **0**，即关闭。共享流程发送 5（`recallDedupTurns`）。直接调用 API 时必须自己发送 `dedup_turns`，只带会话 ID 不会开启去重。
-- 窗口按消息条数计算，不按对话轮。同时捕获用户和助手消息时，5 大约覆盖两轮。
-- 关闭自动捕获但开启召回时，消息数不会增长，已注入过的记忆会在整个会话里一直被抑制。设置 `OPENVIKING_RECALL_DEDUP_TURNS=0` 可以关闭去重。
+- 窗口按该会话的 context 召回请求次数计算，不按消息条数。5 表示最近五次召回，与每个 coding-agent 轮次追加多少条消息无关。
+- 每次召回都会推进时钟，即使没有返回任何内容，因此关闭自动捕获时跨轮去重仍然有效。设置 `OPENVIKING_RECALL_DEDUP_TURNS=0` 可以关闭去重。
 - OpenClaw 用 context 检索并发送会话 ID，但在上下文组装时关闭去重，因为它注入的上下文每轮重建，不写入历史。
 
 <a id="_3-2-2-decision-matrix"></a>
