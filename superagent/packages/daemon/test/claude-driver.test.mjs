@@ -8,7 +8,6 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import * as posix from '../src/platform/posix.mjs';
 import * as windows from '../src/platform/win32.mjs';
-import { maxCommandLineLength as hostMaxCommandLineLength } from '../src/platform/index.mjs';
 import { createClaudeDriver } from '../src/runtime/drivers/claude.mjs';
 import { removeTempDir } from './safe-rm.mjs';
 
@@ -138,10 +137,7 @@ describe('Claude driver: preflight and launch', () => {
     assert.equal(argAfter(args, '--input-format'), 'stream-json');
     assert.equal(argAfter(args, '--output-format'), 'stream-json');
     assert.equal(argAfter(args, '--disallowed-tools'), 'EnterPlanMode,ExitPlanMode');
-    // Windows caps a command line, so there the policy goes through a file
-    // (still the system role); the file route is covered on its own below.
-    if (hostMaxCommandLineLength === null) assert.equal(argAfter(args, '--append-system-prompt'), 'POLICY');
-    else assert.equal(fs.readFileSync(argAfter(args, '--append-system-prompt-file'), 'utf8'), 'POLICY');
+    assert.equal(argAfter(args, '--append-system-prompt'), 'POLICY');
     assert.equal(argAfter(args, '--model'), 'sonnet');
     assert.equal(argAfter(args, '--effort'), 'medium');
     // The owner's other MCP servers load alongside personal_agent; OpenViking's

@@ -6,11 +6,6 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import * as posix from '../src/platform/posix.mjs';
 import * as windows from '../src/platform/win32.mjs';
-import { maxCommandLineLength as hostMaxCommandLineLength } from '../src/platform/index.mjs';
-
-// On a host with a command-line cap (Windows) the policy rides thread/start and
-// thread/resume instead of `-c developer_instructions=`; both carry it.
-const policyByRpc = hostMaxCommandLineLength !== null;
 import { createCodexDriver } from '../src/runtime/drivers/codex.mjs';
 import { createTraexDriver } from '../src/runtime/drivers/traex.mjs';
 
@@ -95,7 +90,7 @@ describe('app-server driver: launch and handshake', () => {
     assert.equal(command, 'codex');
     assert.deepEqual(args.slice(0, 3), ['app-server', '--listen', 'stdio://']);
     const rendered = args.join('\n');
-    assert.equal(args.includes('developer_instructions="POLICY"'), !policyByRpc);
+    assert.ok(args.includes('developer_instructions="POLICY"'));
     const toolArgs = JSON.parse(args.find((arg) => arg.startsWith('mcp_servers.personal_agent.args=')).split('=').slice(1).join('='));
     assert.deepEqual(toolArgs, ['/release/packages/daemon/src/actions/mcp.mjs', '--socket', '/data/actions.sock', '--authority', 'token']);
     assert.match(rendered, /mcp_servers\.personal_agent\.command=/);
@@ -170,7 +165,6 @@ describe('app-server driver: launch and handshake', () => {
     const opened = driver.open({ ...PARAMS, model: 'gpt-x', effort: 'high' });
     const [start] = cli.calls('thread/start');
     assert.deepEqual(start.params, {
-      ...(policyByRpc ? { developerInstructions: 'POLICY' } : {}),
       cwd: '/tmp/superagent-workspace', approvalPolicy: 'never', sandbox: 'danger-full-access',
       config: { model_reasoning_effort: 'high' }, model: 'gpt-x',
     });

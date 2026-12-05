@@ -12,7 +12,6 @@ import {
   shortenId,
 } from '../src/runtime-input.mjs';
 import { GroupBurstRouter } from '../src/group-burst.mjs';
-import { maxCommandLineLength as hostMaxCommandLineLength } from '../src/platform/index.mjs';
 import { registerNameResolver } from '../src/roster.mjs';
 import { FakeAppServer, deliver, flush, handshake, makeStore, newAgent, waitFor } from './helpers/app-server-runtime.mjs';
 
@@ -224,9 +223,7 @@ describe('Codex runtime: start', () => {
 
     const [{ bin, args, options }] = spawnCalls;
     assert.equal(bin, 'codex');
-    // A capped command line (Windows) carries the policy in thread/start instead.
-    if (hostMaxCommandLineLength === null) assert.match(args.join('\n'), /developer_instructions="# Operating policy/);
-    else assert.match(start.developerInstructions, /^# Operating policy/);
+    assert.match(args.join('\n'), /developer_instructions="# Operating policy/);
     const toolArgs = JSON.parse(args.find((arg) => arg.startsWith('mcp_servers.personal_agent.args=')).split('=').slice(1).join('='));
     assert.deepEqual(toolArgs.slice(-2), ['--authority', 'token-1']);
     assert.equal(options.cwd, '/tmp/superagent-workspace');
