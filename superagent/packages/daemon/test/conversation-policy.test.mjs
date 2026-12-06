@@ -386,7 +386,7 @@ describe('loading the soul', () => {
     assert.equal(config.soulText, 'the historical soul');
   });
 
-  it('retries a failing read, then runs with the pointer alone and no local fallback', async () => {
+  it('retries a failing read, then keeps the last soul with no local fallback', async () => {
     const { warnings, logger } = quiet();
     const sleeps = [];
     let calls = 0;
@@ -396,16 +396,21 @@ describe('loading the soul', () => {
     assert.equal(loaded, false);
     assert.equal(calls, 3);
     assert.deepEqual(sleeps, [500, 1000]);
-    assert.equal(config.soulText, '');
+    assert.equal(config.soulText, 'an older soul');
     assert.deepEqual(warnings.map(([event, fields]) => [event, fields.attempts]), [['ov_soul_unavailable', 3]]);
-    assert.match(assembleConversationPolicy(config), /## Role\n\nYour soul [^\n]*\n\nRole boundary:/);
+    const first = { connectors: ['lark'] };
+    assert.equal(await loadSoul(first, { read: async () => { throw failure(503); } }, { attempts: 1, logger }), false);
+    assert.equal(first.soulText, '');
+    assert.match(assembleConversationPolicy(first), /## Role\n\nYour soul [^\n]*\n\nRole boundary:/);
   });
 
-  it('keeps the last soul for /new on read failure, but applies a deletion', async () => {
+  it('keeps the last soul on any transient read failure, but applies a deletion', async () => {
     const config = { soulText: 'last loaded soul' };
-    const options = { attempts: 1, keepLastOnError: true };
-    await loadSoul(config, { read: async () => { throw failure(503); } }, options);
-    assert.equal(config.soulText, 'last loaded soul');
+    const options = { attempts: 1, logger: quiet().logger };
+    for (const status of [undefined, 500, 503, 408, 429]) {
+      await loadSoul(config, { read: async () => { throw failure(status); } }, options);
+      assert.equal(config.soulText, 'last loaded soul', `HTTP ${status}`);
+    }
     await loadSoul(config, { read: async () => { throw failure(404); } }, options);
     assert.equal(config.soulText, '');
   });
@@ -443,6 +448,12 @@ describe('a soul kept in a local file', () => {
     const absent = { connectors: ['lark'], soulUri: path.join(dir, 'missing.md') };
     assert.equal(await loadSoul(absent, {}), false);
     assert.equal(absent.soulMissing, true);
+    const kept = { soulUri: dir, soulText: 'last loaded soul' };
+    assert.equal(await loadSoul(kept, {}, { logger: { warn() {} } }), false);
+    assert.equal(kept.soulText, 'last loaded soul');
+    kept.soulUri = path.join(dir, 'missing.md');
+    await loadSoul(kept, {});
+    assert.equal(kept.soulText, '');
   });
 });
 
@@ -786,4 +797,25 @@ describe('policy text is independent of the host', () => {
     assert.equal(policyHashOf(text, '/srv/superagent/workspace', 'steer-v2'), before(text));
     assert.equal(policyHashOf(text.replace(/\n/g, '\r\n'), '/srv/superagent/workspace', 'steer-v2'), before(text));
   });
+});
+
+it('loadSoul falls back to the cached soul when OpenViking is unreachable at start', async () => {
+  const { loadSoul } = await import('../src/conversation-policy.mjs');
+  const os = await import('node:os');
+  const fsm = await import('node:fs');
+  const dir = fsm.mkdtempSync(`${os.tmpdir()}/soul-cache-`);
+  const cachePath = `${dir}/soul-cache.json`;
+  const uri = 'viking://~/memories/soulx.md';
+  const ok = { read: async () => 'I am Zayn' };
+  await loadSoul({ soulUri: uri }, ok, { cachePath });
+  const down = { read: async () => { throw Object.assign(new Error('down'), { httpStatus: 503 }); } };
+  const cold = { soulUri: uri };
+  assert.equal(await loadSoul(cold, down, { cachePath, attempts: 1 }), true);
+  assert.equal(cold.soulText, 'I am Zayn');
+  const other = { soulUri: 'viking://~/memories/other.md' };
+  assert.equal(await loadSoul(other, down, { cachePath, attempts: 1 }), false);
+  assert.equal(other.soulText, '');
+  const gone = { read: async () => { throw Object.assign(new Error('nf'), { httpStatus: 404 }); } };
+  await loadSoul({ soulUri: uri }, gone, { cachePath });
+  assert.equal(fsm.existsSync(cachePath), false);
 });
