@@ -102,7 +102,13 @@ class CompileInputs(BaseModel):
     to: str = Field(min_length=1)
     skill: str = Field(min_length=1)
     instruction: str | None = None
-    args: dict[str, Any] | None = None
+    args: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Runtime arguments. owner_user_id is accepted only for GLOBAL callers; "
+            "ordinary users must omit it."
+        ),
+    )
 
     @property
     def is_memory_mode(self) -> bool:
@@ -166,8 +172,8 @@ class CompileRequest(BaseModel):
     args: dict[str, Any] | None = Field(
         default=None,
         description=(
-            "Ordinary runs accept owner_user_id as the task owner and session-id to "
-            "resume a conversation. Named runs accept only these arguments and loop_turn."
+            "Runtime arguments. session-id resumes a conversation and loop_turn caps rounds. "
+            "owner_user_id is accepted only for GLOBAL callers; ordinary users must omit it."
         ),
     )
 
