@@ -163,6 +163,30 @@ def canonical_user_root(ctx: RequestContext) -> str:
     return f"viking://user/{user_space_fragment(ctx)}"
 
 
+_LEGACY_DEFAULT_USER_SPACE = "default"
+
+
+def resolve_legacy_default_user_uri(uri: str, ctx: RequestContext) -> str:
+    """Expand the historical ``viking://user/default`` sentinel to the caller's space.
+
+    Older releases used ``default`` as a fallback user space when writing memory
+    URIs. Those stored URIs still mean "the current user" for anyone whose id is
+    not literally ``default``; treating the sentinel as a literal user id makes
+    the caller's own stored data unreadable.
+    """
+    if not ctx or not ctx.user or ctx.user.user_id == _LEGACY_DEFAULT_USER_SPACE:
+        return uri
+    try:
+        parts = uri_parts(uri)
+    except ValueError:
+        return uri
+    if len(parts) < 2 or parts[0] != "user" or parts[1] != _LEGACY_DEFAULT_USER_SPACE:
+        return uri
+    suffix = "/".join(parts[2:])
+    root = canonical_user_root(ctx)
+    return f"{root}/{suffix}" if suffix else root
+
+
 def user_space_fragment(ctx: RequestContext) -> str:
     return ctx.user.user_id
 
@@ -271,6 +295,8 @@ def resolve_request_uri(uri: str, ctx: RequestContext) -> str:
     parts = uri_parts(uri)
     if parts and parts[0] == "~":
         return resolve_current_user_uri(uri, ctx)
+    if len(parts) >= 2 and parts[0] == "user" and parts[1] == _LEGACY_DEFAULT_USER_SPACE:
+        return resolve_current_user_uri(uri, ctx)
     if ctx.role in {Role.USER, Role.ADMIN}:
         return resolve_current_user_uri(uri, ctx)
     return resolve_uri(uri).uri
@@ -287,6 +313,10 @@ def resolve_current_user_uri(uri: str, ctx: RequestContext) -> str:
     parts = uri_parts(uri)
     if not parts:
         return "viking://"
+
+    legacy_default_uri = resolve_legacy_default_user_uri(uri, ctx)
+    if legacy_default_uri != uri:
+        return legacy_default_uri
 
     if parts[0] == "~":
         if len(parts) == 1:
@@ -319,7 +349,7 @@ def is_accessible(uri: str, ctx: RequestContext) -> bool:
         return True
 
     try:
-        target = resolve_uri(uri)
+        target = resolve_uri(resolve_legacy_default_user_uri(uri, ctx))
     except NamespaceShapeError:
         return False
 

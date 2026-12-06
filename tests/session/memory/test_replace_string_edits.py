@@ -11,6 +11,7 @@ import pytest
 from pydantic import ValidationError
 from test_extraction_output_protocol import _bind, _context
 
+from openviking.server.identity import RequestContext, Role
 from openviking.session.memory.dataclass import (
     MemoryField,
     MemoryFile,
@@ -33,6 +34,7 @@ from openviking.session.memory.merge_op import (
 )
 from openviking.session.memory.schema_model_generator import SchemaModelGenerator
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+from openviking_cli.session.user_id import UserIdentifier
 
 URI = "viking://user/alice/memories/notes/example.md"
 OLD = "before\nold line\nafter"
@@ -290,6 +292,35 @@ async def test_replace_identity_edit_resolves_to_the_edited_uri():
     assert await loop._updated_uri_for_existing_operation(
         operations.upsert_operations[0], schema=renamed_schema, source_uri=URI
     ) == URI.replace("example.md", "renamed.md")
+
+
+@pytest.mark.asyncio
+async def test_identity_update_of_legacy_default_uri_uses_current_user_space():
+    legacy_uri = "viking://user/default/memories/notes/example.md"
+    memory = MemoryFile(
+        uri=legacy_uri,
+        memory_type="notes",
+        content=OLD,
+        extra_fields={"key": "example", "title": "old title", "count": 1},
+    )
+    operation = ResolvedOperation(
+        memory_type="notes",
+        uris=[legacy_uri],
+        old_memory_file_content=memory,
+        memory_fields={"key": "renamed"},
+    )
+    renamed_schema = schema()
+    renamed_schema.fields[0].merge_op = MergeOp.REPLACE
+    loop = object.__new__(ExtractLoop)
+    loop._extract_context = None
+    loop.ctx = RequestContext(user=UserIdentifier("acct", "alice"), role=Role.USER)
+
+    assert (
+        await loop._updated_uri_for_existing_operation(
+            operation, schema=renamed_schema, source_uri=legacy_uri
+        )
+        == "viking://user/alice/memories/notes/renamed.md"
+    )
 
 
 @pytest.mark.asyncio

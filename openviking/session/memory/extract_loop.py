@@ -1139,6 +1139,8 @@ class ExtractLoop:
         if not separator or not namespace.startswith(prefix):
             return source_uri
         user_space = namespace.removeprefix(prefix)
+        if user_space == "default" and self.ctx and self.ctx.user:
+            user_space = self.ctx.user.user_id
         candidate_uri = generate_uri(
             memory_type=schema,
             fields=uri_fields,

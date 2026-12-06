@@ -16,6 +16,7 @@ from openviking.core.context import ContextLevel
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
     may_include_hidden_actor_peers,
+    resolve_legacy_default_user_uri,
     uri_parts,
 )
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log, short_hash
@@ -1163,7 +1164,7 @@ class _OpsMixin:
         Account scoping is enforced by the vector store's get() post-filter.
         """
         if not is_vector_record_id(uri_or_id):
-            return uri_or_id
+            return resolve_legacy_default_user_uri(uri_or_id, ctx)
         missing_reason = "The data may not have been indexed yet or may have been deleted"
         vector_store = self._get_vector_store()
         if vector_store is None:
@@ -1174,7 +1175,7 @@ class _OpsMixin:
         resolved = records[0].get("uri")
         if not resolved or not isinstance(resolved, str):
             raise NotFoundError(uri_or_id, "file", reason=missing_reason)
-        return resolved
+        return resolve_legacy_default_user_uri(resolved, ctx)
 
     async def stat(
         self,

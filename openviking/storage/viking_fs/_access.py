@@ -16,6 +16,7 @@ from openviking.core.namespace import (
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
     may_include_hidden_actor_peers,
+    resolve_legacy_default_user_uri,
 )
 from openviking.core.namespace_policy import (
     is_system_compile_global_uri,
@@ -270,6 +271,7 @@ class _AccessMixin:
         )
 
     def _access_decision(self, uri: str, ctx: RequestContext) -> AccessDecision:
+        uri = resolve_legacy_default_user_uri(uri, ctx)
         parts = self._safe_uri_parts(uri)
         if ctx.data_access is not None and parts[:1] == ["user"]:
             return ctx.data_access.decide(uri)
@@ -320,10 +322,15 @@ class _AccessMixin:
     ) -> Dict[str, bool]:
         if not isinstance(action, AclAction):
             raise TypeError(f"action must be AclAction, got {type(action).__name__}")
-        permissions = await self._permissions_many(uris, ctx)
+        real_ctx = self._ctx_or_default(ctx)
+        aliases = {
+            uri: resolve_legacy_default_user_uri(uri, real_ctx) for uri in dict.fromkeys(uris)
+        }
+        permissions = await self._permissions_many(list(dict.fromkeys(aliases.values())), real_ctx)
         return {
-            uri: permission is not None and permission.allows(action)
-            for uri, permission in permissions.items()
+            uri: (permission := permissions.get(canonical_uri)) is not None
+            and permission.allows(action)
+            for uri, canonical_uri in aliases.items()
         }
 
     async def _permissions_many(
@@ -926,6 +933,7 @@ class _AccessMixin:
         No implicit space injection — URIs must include space segments explicitly.
         """
         real_ctx = self._ctx_or_default(ctx)
+        uri = resolve_legacy_default_user_uri(uri, real_ctx)
         account_id = real_ctx.account_id
         parts = self._safe_uri_parts(uri)
         if parts[:1] == ["session"]:
@@ -1042,6 +1050,7 @@ class _AccessMixin:
 
     def _is_accessible(self, uri: str, ctx: RequestContext) -> bool:
         """Check whether a URI is visible/accessible under current request context."""
+        uri = resolve_legacy_default_user_uri(uri, ctx)
         parts = self._safe_uri_parts(uri)
         if is_system_uri(uri):
             return self._system_permission_allows(uri, ctx, AclAction.READ)
