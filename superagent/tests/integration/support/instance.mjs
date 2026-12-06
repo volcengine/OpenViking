@@ -66,15 +66,29 @@ async function freePort() {
   return port;
 }
 
-// pid -> { ppid, born } from ps(1), the same on Linux and macOS. `born` tells
-// a process from a later one that reuses its pid.
-function processTable() {
-  const table = new Map();
-  for (const line of execFileSync('ps', ['-A', '-o', 'pid=,ppid=,lstart='], { encoding: 'utf8' }).split('\n')) {
-    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
-    if (match) table.set(Number(match[1]), { ppid: Number(match[2]), born: match[3].trim() });
+// Every process as { pid, ppid, born, args }: from ps(1), the same on Linux
+// and macOS, or from CIM on Windows, which has no ps. `born` tells a process
+// from a later one that reuses its pid.
+function processList() {
+  if (process.platform === 'win32') {
+    const script = 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.CreationDate.Ticks)`t$($_.CommandLine)" }';
+    const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true });
+    return out.split(/\r?\n/).map((line) => line.split('\t')).filter((cols) => cols.length >= 4 && /^\d+$/.test(cols[0]))
+      .map(([pid, ppid, born, ...args]) => ({ pid: Number(pid), ppid: Number(ppid), born, args: args.join('\t') }));
   }
-  return table;
+  // lstart is a fixed 24 characters ("Fri Dec  5 15:04:46 2026") ahead of args.
+  const out = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,lstart=,args='], { encoding: 'utf8' });
+  const list = [];
+  for (const line of out.split('\n')) {
+    const match = /^\s*(\d+)\s+(\d+)\s+(\S+\s+\S+\s+\d+\s+[\d:]+\s+\d+)\s?(.*)$/.exec(line);
+    if (match) list.push({ pid: Number(match[1]), ppid: Number(match[2]), born: match[3], args: match[4] });
+  }
+  return list;
+}
+
+// pid -> { ppid, born }.
+function processTable() {
+  return new Map(processList().map(({ pid, ppid, born }) => [pid, { ppid, born }]));
 }
 
 function descendants(rootPid) {
@@ -289,9 +303,8 @@ export async function createInstance({
     async killHarness() {
       const probeFile = path.join(here, 'probe.mjs');
       const found = [];
-      for (const line of execFileSync('ps', ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'utf8' }).split('\n')) {
-        const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
-        if (match && Number(match[2]) === child?.pid && !match[3].includes(probeFile)) found.push({ pid: Number(match[1]), command: match[3] });
+      for (const { pid, ppid, args } of processList()) {
+        if (ppid === child?.pid && !args.includes(probeFile)) found.push({ pid, command: args });
       }
       if (found.length !== 1) throw new Error(`expected one harness process among the Core's children, found ${JSON.stringify(found)}`);
       const [harness] = found;

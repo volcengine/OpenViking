@@ -183,12 +183,15 @@ test('the ov-superagent command is named by its launcher until ~/.ov-superagent/
 });
 
 test('the ovsa short command is named once its launcher is installed', async (t) => {
-  const posix = await import('../../daemon/src/platform/posix.mjs');
+  // A real directory has host paths (C:\\... on Windows), so this runs under the
+  // host's own adapter: a POSIX one would split a drive letter off at its `:`.
+  const host = await import('../../daemon/src/platform/index.mjs');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-name-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const bin = path.join(home, '.ov-superagent', 'bin');
   fs.mkdirSync(bin, { recursive: true });
-  fs.writeFileSync(path.join(bin, 'ovsa'), '');
-  assert.equal(superagentCommand({ HOME: home, PATH: '' }, posix), '~/.ov-superagent/bin/ovsa');
-  assert.equal(superagentCommand({ HOME: home, PATH: bin }, posix), 'ovsa');
+  fs.writeFileSync(path.join(bin, host.supportsShellScripts ? 'ovsa' : 'ovsa.cmd'), '');
+  assert.equal(superagentCommand({ HOME: home, PATH: '' }, host),
+    host.supportsShellScripts ? '~/.ov-superagent/bin/ovsa' : path.join(bin, 'ovsa.cmd'));
+  assert.equal(superagentCommand({ HOME: home, PATH: bin }, host), 'ovsa');
 });
