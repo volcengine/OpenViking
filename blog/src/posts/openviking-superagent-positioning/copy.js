@@ -17,12 +17,12 @@ export const SUPERAGENT_URL = 'https://github.com/volcengine/OpenViking/tree/fea
 
 export const META = {
   title: {
-    zh: '存上下文和发消息是两回事：OpenViking 与 SuperAgent 的分工',
-    en: 'Storing Context and Talking Are Different Jobs: How OpenViking and SuperAgent Split the Work',
+    zh: '记得全，说得少：为什么 Agent 的记忆和发言要拆成两个系统',
+    en: 'Remember Everything, Say Less: Why Agent Memory and Agent Chat Live in Separate Systems',
   },
   description: {
-    zh: '一个能干活的 Agent 系统可以拆成四块：Agent、信息渠道、上下文存储和运行环境。OpenViking 负责持久、准实时、精确地存上下文；SuperAgent 负责即时、实时、有损地接渠道与对外沟通。这篇讲清楚为什么两件事不能揉在一起，以及它们怎么配合。',
-    en: 'A working agent system breaks into four parts: the agent, its channels, a context store, and a runtime. OpenViking handles persistent, near-real-time, exact context; SuperAgent handles ephemeral, real-time, lossy communication. Here is why we built them separately and how they work together.',
+    zh: '接进飞书的 Agent 常见两种翻车：半年前的报价记不准，别人答过的问题它又答一遍。我们把“记”交给 OpenViking，把“说”交给 SuperAgent，这篇讲为什么要拆、拆完怎么配合。',
+    en: 'Agents wired into team chat tend to fail in two ways: they misremember a quote from six months ago, and they re-answer a question someone already handled. We gave remembering to OpenViking and speaking to SuperAgent; here is why we split them and how they work together.',
   },
 };
 

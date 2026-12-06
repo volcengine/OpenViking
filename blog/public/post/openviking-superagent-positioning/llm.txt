@@ -1,6 +1,6 @@
-# Storing Context and Talking Are Different Jobs: How OpenViking and SuperAgent Split the Work
+# Remember Everything, Say Less: Why Agent Memory and Agent Chat Live in Separate Systems
 
-A working agent system breaks into four parts: the agent, its channels, a context store, and a runtime. OpenViking handles persistent, near-real-time, exact context; SuperAgent handles ephemeral, real-time, lossy communication. Here is why we built them separately and how they work together.
+Agents wired into team chat tend to fail in two ways: they misremember a quote from six months ago, and they re-answer a question someone already handled. We gave remembering to OpenViking and speaking to SuperAgent; here is why we split them and how they work together.
 
 People ask us this all the time: OpenViking can already ingest Feishu and email, so why build SuperAgent too? And the flip side: SuperAgent is already wired into Feishu, so why not just save those messages and call it memory?
 
