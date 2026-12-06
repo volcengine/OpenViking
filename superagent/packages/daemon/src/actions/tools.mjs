@@ -510,6 +510,20 @@ export const TOOLS = [
     annotations: READ,
   },
   {
+    // Compiled Rules are constraints on the work itself, not memory to look
+    // up: a Rule search judges the task and returns each applicable Rule
+    // whole, so the model can check applicability before it acts.
+    name: 'openviking_rule_search',
+    openviking: true,
+    title: 'Search OpenViking Rules',
+    description: 'Retrieve the compiled OpenViking Rules that constrain a concrete task: call it before you plan or take an action that changes something, gives something to people, spends money, or follows a standing instruction, and again when new facts change which Rules apply. Pass the goal, the object, the planned action, the known facts and the material unknowns; the server judges applicability and returns every matching Rule with its complete applies_when, exception and guidance. A Rule constrains how you do the task and never authorizes what the Core policy forbids. An empty result means no Rule matched at the current thresholds, not that acting is safe; when the result says its delivery is incomplete, read the omitted Rule URIs with openviking_read before acting.',
+    inputSchema: schema({
+      task_context: { type: 'string', minLength: 1, maxLength: 64_000, description: 'The concrete task: goal, object, planned action, known facts, and material unknowns. Never leave out a known fact to get a preferred answer.' },
+      rule_probability_threshold: { type: 'number', minimum: 0, maximum: 1, default: 0.65, description: 'Optional match threshold between 0 and 1; the server default is 0.65. Lower it only to see weaker candidates.' },
+    }, ['task_context']),
+    annotations: READ,
+  },
+  {
     name: 'openviking_read',
     openviking: true,
     title: 'Read OpenViking content',
