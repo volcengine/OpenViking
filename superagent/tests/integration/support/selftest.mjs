@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 
 import { FAKE_MCP, HOST_OV_CONFIG, CONTROL, IMPOSTOR, plantHostOv } from './host-ov.mjs';
@@ -105,8 +106,9 @@ check('planting writes one file per runtime and nothing of the operator\'s', asy
       const text = fs.readFileSync(planted.planted.file, 'utf8');
       assert.ok(text.includes(IMPOSTOR) && text.includes(CONTROL), `${id}: both servers are declared`);
       assert.ok(text.includes('HOST-7'), `${id}: the impostor answers with the case's code`);
-      assert.equal(planted.overrides.coreEnv[entry.variable], planted.planted.dir, `${id}: ${entry.variable} names the planted directory`);
-      assert.ok(!planted.planted.file.startsWith(source), `${id}: nothing was written into ${source}`);
+      assert.equal(planted.overrides.coreEnv[entry.variable], entry.fileVariable ? planted.planted.file : planted.planted.dir,
+        `${id}: ${entry.variable} names the planted configuration`);
+      assert.ok(!source || !planted.planted.file.startsWith(source), `${id}: nothing was written into ${source}`);
       assert.deepEqual(planted.events(), [], `${id}: no server has run yet`);
     } finally {
       await planted.dispose?.();
@@ -126,6 +128,14 @@ check('the fault gateway fails every request with a 429 that only its status mar
     const body = await response.json();
     await fetch(`${gateway.url}/v1/responses`, { method: 'POST', body: 'x' });
     assert.equal(gateway.requests.length, 2, 'every request is counted');
+    const tunnelStatus = await new Promise((resolve, reject) => {
+      const request = http.request(gateway.url, { method: 'CONNECT', path: 'model.invalid:443' });
+      request.once('connect', (response, socket) => { socket.destroy(); resolve(response.statusCode); });
+      request.once('error', reject);
+      request.end();
+    });
+    assert.equal(tunnelStatus, 429, 'HTTPS model tunnel is rejected by the real gateway');
+    assert.equal(gateway.requests.at(-1).method, 'CONNECT');
 
     const { classifyRuntimeFailure } = await import(pathToFileURL(path.join(productDir, 'packages', 'daemon', 'src', 'notices.mjs')).href);
     const said = `API Error: Request rejected (429) · ${body.error.message} ${JSON.stringify(body)}`;
@@ -149,7 +159,8 @@ check('every fault recipe points its runtime at the gateway, or says why it cann
       const named = Object.values(fault.overrides.coreEnv);
       assert.ok(named.some((value) => String(value).includes(fault.gateway.url)) || named.some((value) => String(value).startsWith('/tmp/sa-it-fault-')),
         `${id}: the environment names the gateway or the directory it was written in: ${JSON.stringify(fault.overrides.coreEnv)}`);
-      for (const dir of named.filter((value) => String(value).startsWith('/tmp/sa-it-fault-'))) {
+      for (const value of named.filter((value) => String(value).startsWith('/tmp/sa-it-fault-'))) {
+        const dir = fs.statSync(value).isDirectory() ? value : path.dirname(value);
         const written = fs.readdirSync(dir).filter((name) => !fs.lstatSync(path.join(dir, name)).isSymbolicLink());
         assert.ok(written.length, `${id}: a configuration file of the suite's was written`);
         assert.ok(written.some((name) => fs.readFileSync(path.join(dir, name), 'utf8').includes(fault.gateway.url)),
