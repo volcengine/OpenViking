@@ -935,6 +935,35 @@ async def test_overlapping_empty_recall_preserves_concurrently_recorded_uri():
     assert repeat_fresh.stats["dedup"]["cooled"] == 2
 
 
+async def test_concurrent_write_preserves_entries_when_updated_turn_is_missing():
+    manual_uri = f"{USER_ROOT}/memories/preferences/manual.md"
+    fresh_uri = f"{USER_ROOT}/memories/preferences/fresh.md"
+    files = {}
+    fs, _ = _ledger_fs(files)
+    session = await _materialized_session("missing-updated-turn")
+    ledger_uri = f"{session.uri}/.recall_log.json"
+
+    ledger = await pipeline_module.RecallLedger.load(
+        service=SimpleNamespace(viking_fs=fs),
+        ctx=_ctx(),
+        session=session,
+        dedup_turns=5,
+    )
+    assert ledger is not None and ledger.turn == 1
+
+    files[ledger_uri] = json.dumps(
+        {
+            "version": 1,
+            "entries": {manual_uri: {"turn": 10, "detail": "abstract"}},
+        }
+    )
+    await ledger.record([SimpleNamespace(uri=fresh_uri, detail="abstract")])
+
+    persisted = json.loads(files[ledger_uri])
+    assert persisted["updated_turn"] == 10
+    assert set(persisted["entries"]) == {manual_uri, fresh_uri}
+
+
 def _skill_hit(uri, score, abstract="hit abstract", level=2):
     return {"uri": uri, "score": score, "abstract": abstract, "level": level}
 

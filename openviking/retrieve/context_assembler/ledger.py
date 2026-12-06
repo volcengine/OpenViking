@@ -53,16 +53,25 @@ def _stored_entries(data: Any) -> Dict[str, Any]:
     return entries if isinstance(entries, dict) else {}
 
 
+def _persisted_turn(data: Any) -> Optional[int]:
+    """Highest persisted recall turn across ``updated_turn`` and stored entries."""
+    if not isinstance(data, dict):
+        return None
+    stored = _non_negative_int(data.get("updated_turn"))
+    turns = [
+        turn
+        for turn in (
+            stored,
+            *(_record_turn(record) for record in _stored_entries(data).values()),
+        )
+        if turn is not None
+    ]
+    return max(turns) if turns else None
+
+
 def _next_turn(data: Dict[str, Any]) -> int:
     """Advance the session recall clock by one from the persisted ledger."""
-    stored = _non_negative_int(data.get("updated_turn"))
-    entry_turns = [
-        turn
-        for record in _stored_entries(data).values()
-        if (turn := _record_turn(record)) is not None
-    ]
-    base = max([turn for turn in [stored, *entry_turns] if turn is not None], default=0)
-    return base + 1
+    return (_persisted_turn(data) or 0) + 1
 
 
 class RecallLedger:
@@ -193,7 +202,7 @@ class RecallLedger:
         served_items: list[tuple[str, str]],
     ) -> Optional[Dict[str, Any]]:
         latest_entries = _stored_entries(latest)
-        latest_turn = _non_negative_int(latest.get("updated_turn"))
+        latest_turn = _persisted_turn(latest)
         if not served_items:
             if not latest_entries:
                 return None
