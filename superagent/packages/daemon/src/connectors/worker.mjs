@@ -15,6 +15,7 @@ import { EmailClient } from '../email/client.mjs';
 import { MeetingNoteSync } from '../meeting/note-sync.mjs';
 import { getConnectorManifest } from './catalog.mjs';
 import { normalizeLarkEvent } from './lark-events.mjs';
+import { LarkMessageReadBack, orderedEmit } from '../lark-message-readback.mjs';
 import { isDocCommentEvent, parseCommentNotice } from '../lark-doc-comments.mjs';
 import { invokeOperation } from './operations.mjs';
 import {
@@ -89,6 +90,20 @@ let stopping = false;
 let inputBuffer = '';
 // Comment events of one comment thread, written in arrival order.
 const commentWrites = new Map();
+const readBack = connectorId === 'lark'
+  ? new LarkMessageReadBack({
+    lookup: (messageIds) => client.getMessageVersions({ message_ids: messageIds }),
+    botId: () => client.selfId,
+    logger: logger.child({ component: 'lark-read-back' }),
+  })
+  : null;
+// Chat events are written in arrival order: reading one message back must not
+// let the events behind it overtake it.
+const emitLarkEvent = readBack ? orderedEmit({
+  refresh: (envelope) => readBack.refresh(envelope),
+  write: (envelope) => { if (!stopping) write(envelope); },
+  onError: (error) => logger.warn('connector_event_rejected', { error: safeError(error) }),
+}) : null;
 
 // A document comment carries ids only. The Lark client reads it first (in
 // parallel with others), then it is written after the earlier ones of the
@@ -120,7 +135,8 @@ async function handleRequest(message) {
         try {
           const raw = JSON.parse(line);
           if (connectorId === 'lark' && isDocCommentEvent(raw)) emitDocComment(raw);
-          else write(connectorId === 'lark' ? normalizeLarkEvent(raw) : parseProtocolLine(line));
+          else if (connectorId === 'lark') emitLarkEvent(normalizeLarkEvent(raw));
+          else write(parseProtocolLine(line));
         } catch (error) {
           logger.warn('connector_event_rejected', { error: safeError(error) });
         }
