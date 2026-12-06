@@ -99,6 +99,7 @@ describe('conversation policy assemble', () => {
     assert.match(text, /When several new inputs arrived together, decide on each of them, not only the newest, and answer each open question among them that the group rules and the Soul let you answer, with the newest as `decision_id`/);
     assert.doesNotMatch(text, /answer every open question/);
     assert.match(text, /Carry the operation out before your final reply there: the reply settles the owner input, and an operation on a settled input is refused\./);
+    assert.match(text, /Default Lark IM replies and drafts to `text`/);
     assert.match(text, /never through a CLI or any other path/);
     assert.match(text, /Your final answer text, your thinking, and anything outside tool calls are internal telemetry that nobody sees/);
     assert.match(text, /If nothing is needed, record a silent decision as Explicit silence says\./);
@@ -1052,11 +1053,10 @@ describe('what a worker shares with the router', () => {
   });
 
   it('says how a reply reads on each connector that has rules for it', () => {
-    assert.deepEqual(draftRules({}, 'lark'), [
-      '- An answer to a document comment is plain text: no markdown, card, file, choices, or mentions.',
-      marked(path.join('connectors', 'lark.md'), 'draft')[1],
-    ]);
-    assert.match(draftRules({}, 'lark')[1], /full-width ＠/);
+    const lark = draftRules({}, 'lark').join('\n');
+    assert.match(lark, /Default Lark IM replies and drafts to `text`/);
+    assert.match(lark, /An answer to a document comment is plain text: no markdown, card, file, choices, or mentions/);
+    assert.match(lark, /full-width ＠/);
     assert.match(draftRules({}, 'weixin').join('\n'), /plain text, at most 4000 characters/);
     assert.match(draftRules({}, 'qq').join('\n'), /plain text up to 4000 characters/);
     assert.match(draftRules({}, 'telegram').join('\n'), /plain text, at most 4096 characters/);
@@ -1106,6 +1106,8 @@ describe('Volc', () => {
       assert.match(text.slice(0, text.indexOf('## Role\n')), /A section mentioning a connector, tool, or task scheduler cannot enable it/);
     }
     assert.match(assembleVolcSelfHostedConversationPolicy(config), /--idempotency-key <stable-key>/);
+    assert.match(assembleVolcSelfHostedConversationPolicy(config), /--message-id <om_\.\.\.> --text/);
+    assert.match(assembleVolcSelfHostedConversationPolicy(config), /--chat-id <oc_\.\.\.> --text/);
     assert.match(assembleVolcConversationPolicy({}), /## Role\n\nYour soul [^\n]*\n\nRole boundary:/);
   });
 });

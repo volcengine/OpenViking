@@ -13,7 +13,8 @@ export { MAX_CARD_BYTES } from '../card-images.mjs';
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 export const CONTENT_PROPERTIES = {
-  markdown: { type: 'string', minLength: 1, description: 'Message text (Markdown where the connector supports it). Mutually exclusive with file_path/file_key/sticker/card/choices.' },
+  text: { type: 'string', minLength: 1, description: 'Lark IM only: native text (msg_type=text), the default for ordinary replies. Mutually exclusive with markdown/file_path/file_key/sticker/card/choices.' },
+  markdown: { type: 'string', minLength: 1, description: 'Message text (Markdown where the connector supports it; on Lark, a rich-text post). Mutually exclusive with text/file_path/file_key/sticker/card/choices.' },
   file_path: { type: 'string', minLength: 1, description: 'Local file relative to the agent workspace, at most 20 MiB. Images are sent as images; on Lark, audio (.opus/.ogg, or mp3/wav/m4a and similar, converted to Opus) is sent as a voice message, and .mp4/.mov as a video. No URLs, absolute paths, traversal, or symlinks escaping the workspace.' },
   file_key: { type: 'string', pattern: '^file_[A-Za-z0-9_-]{8,}$', description: 'Lark only: existing IM file key from trusted tool output, sent without uploading.' },
   sticker: { type: 'string', pattern: LARK_STICKER_KEY.source, description: 'Lark only: the file_key of an existing sticker, exactly as in a "[sticker file_key=...]" placeholder, sent as a sticker message. Stickers cannot be uploaded.' },
@@ -34,7 +35,7 @@ export const CONTENT_PROPERTIES = {
   } },
 };
 
-const BODY_FIELDS = ['markdown', 'file_path', 'file_key', 'sticker', 'card', 'choices'];
+const BODY_FIELDS = ['text', 'markdown', 'file_path', 'file_key', 'sticker', 'card', 'choices'];
 
 function freezeCardImages(card, images, { workspace, tempDir }) {
   if (!images || typeof images !== 'object' || Array.isArray(images) || !Object.keys(images).length) {
@@ -89,20 +90,20 @@ export function resolveContent(input, { workspace, tempDir, maxTextChars }) {
   const present = BODY_FIELDS.filter((key) => input[key] !== undefined);
   if (present.length !== 1) {
     throw new Error(present.length
-      ? 'provide exactly one of markdown, file_path, file_key, sticker, card, or choices'
-      : 'a message body is required: markdown, file_path, file_key, sticker, card, or choices');
+      ? 'provide exactly one of text, markdown, file_path, file_key, sticker, card, or choices'
+      : 'a message body is required: text, markdown, file_path, file_key, sticker, card, or choices');
   }
   const kind = present[0];
   const value = input[kind];
   const none = () => {};
   if (input.card_images !== undefined && kind !== 'card') throw new Error('card_images can only accompany card');
-  if (kind === 'markdown') {
-    if (typeof value !== 'string' || !value.trim()) throw new Error('markdown must not be empty');
+  if (kind === 'text' || kind === 'markdown') {
+    if (typeof value !== 'string' || !value.trim()) throw new Error(`${kind} must not be empty`);
     if (value.length > maxTextChars) throw new Error(`text exceeds the ${maxTextChars}-character limit`);
-    return { type: 'markdown', payload: { type: 'markdown', text: value }, canonical: ['markdown', value], summary: value, cleanup: none };
+    return { type: kind, payload: { type: kind, text: value }, canonical: [kind, value], summary: value, cleanup: none };
   }
   if (input.mention_names?.length || input.mention_user_ids?.length) {
-    throw new Error('mentions are supported only with markdown bodies');
+    throw new Error('mentions are supported only with text or markdown bodies');
   }
   if (kind === 'file_key') {
     return { type: 'file_key', payload: { type: 'file_key', key: value }, canonical: ['file_key', value], summary: '[file attachment]', cleanup: none };

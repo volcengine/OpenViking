@@ -173,6 +173,18 @@ describe('Lark IM operations', () => {
       '--reply-in-thread', '--file', 'file_existing123', '--idempotency-key', 'ld_key2', '--format', 'json']);
   });
 
+  it('renders native text mentions without trimming or interpreting Markdown', async () => {
+    const { lark, calls } = client(() => ({ message_id: 'om_sent123456789' }));
+    await lark.sendMessage({ chat_id: 'oc_chat12345678', idempotency_key: 'text-mention', content: {
+      type: 'text', text: '  @Alice **literal**\nnext line  ',
+      mentions: [{ id: 'ou_alice12345678', name: 'Alice' }, { id: 'ou_bob1234567890' }],
+    } });
+    const args = calls[0].args;
+    assert.equal(args[args.indexOf('--text') + 1], '<at user_id="ou_bob1234567890"></at>   <at user_id="ou_alice12345678"></at> **literal**\nnext line  ');
+    assert.equal(args.includes('--markdown'), false);
+    assert.equal(renderMentions('  <at user_id="all">everyone</at>  ', [], { trim: false }), '  所有人  ');
+  });
+
   it('sends a sticker through the message API with the idempotency key as uuid', async () => {
     const { lark, calls } = client(() => ({ message_id: 'om_sent123456789' }));
     const sticker = { type: 'sticker', key: 'v2_sticker12345678' };

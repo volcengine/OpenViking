@@ -109,11 +109,11 @@ function messageList(data) {
   return raw.map(cleanMessage).filter((message) => message.message_id);
 }
 
-// Lark rich text supports <at> tags. A resolved name written inline as
+// Lark plain and rich text support <at> tags. A resolved name written inline as
 // "@Name" becomes that person's mention in place; every other mention is
 // prefixed. @all is never sent.
-export function renderMentions(text, mentions = []) {
-  let rendered = text.trim().replace(/<at\b[^>]*\buser_id=["']all["'][^>]*>.*?<\/at>/gis, '所有人');
+export function renderMentions(text, mentions = [], { trim = true } = {}) {
+  let rendered = (trim ? text.trim() : text).replace(/<at\b[^>]*\buser_id=["']all["'][^>]*>.*?<\/at>/gis, '所有人');
   const inline = new Set();
   for (const { id, name } of [...mentions].filter((item) => item.name).sort((a, b) => b.name.length - a.name.length)) {
     if (!rendered.includes(`@${name}`)) continue;
@@ -341,7 +341,9 @@ export class LarkClient {
   async deliver(target, content, idempotencyKey) {
     const suffix = ['--idempotency-key', idempotencyKey, '--format', 'json'];
     let data;
-    if (content.type === 'markdown') {
+    if (content.type === 'text') {
+      data = await this.im([...target, '--text', renderMentions(content.text, content.mentions, { trim: false }), ...suffix], 'send message');
+    } else if (content.type === 'markdown') {
       data = await this.im([...target, '--markdown', renderMentions(content.text, content.mentions), ...suffix], 'send message');
     } else if (content.type === 'file') {
       if (isLarkVideo(content.path)) return deliveredMessage(await this.deliverVideo(target, content, suffix));

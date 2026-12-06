@@ -112,7 +112,11 @@ describe('TaskManager', () => {
     tasks.create({ rows: [row({ source: 'weixin', chat_id: 'wx_1', chat_type: 'p2p', sender_id: 'wx_alice' })], title: 'W', requester: 'Alice', runtime: 'pi' });
     tasks.create({ rows: [row({ source: 'calendar', chat_id: null, sender_id: null })], title: 'C', runtime: 'pi' });
     const brief = (id) => executor.turns.find((turn) => turn.task.id === id).prompt;
-    assert.match(brief('t1'), /\nYour draft goes out on lark, where:\n- An answer to a document comment is plain text[^\n]*\n- In message text, quote with "double quotes"[^\n]*full-width ＠[^\n]*\n/);
+    const lark = brief('t1');
+    assert.match(lark, /\nYour draft goes out on lark, where:\n/);
+    assert.match(lark, /Default Lark IM replies and drafts to `text`/);
+    assert.match(lark, /An answer to a document comment is plain text/);
+    assert.match(lark, /full-width ＠/);
     assert.match(brief('t2'), /\nYour draft goes out on weixin, where:\n- Bodies: `markdown` as plain text, at most 4000 characters/);
     assert.doesNotMatch(brief('t3'), /Your draft goes out/);
   });

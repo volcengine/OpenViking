@@ -74,7 +74,7 @@ const DELIVERY_FIELDS = { ...DECISION_FIELDS, decision_id: FENCE, covers: COVERS
 const INTERIM = {
   interim: {
     type: 'boolean', default: false,
-    description: 'true for an intermediate finding while you keep working on the request: not your final delivery, so your temporary OnIt stays and no decision is recorded. markdown only, landing where decision_id is: its chat, or its thread there (reply to its msg= with reply_in_thread). Leave it out for the result, a question you wait on, or anything after which you stop working.',
+    description: 'true for an intermediate finding while you keep working on the request: not your final delivery, so your temporary OnIt stays and no decision is recorded. markdown or, on Lark IM, text only, landing where decision_id is: its chat, or its thread there (reply to its msg= with reply_in_thread). Leave it out for the result, a question you wait on, or anything after which you stop working.',
   },
 };
 const IDEMPOTENCY = {
@@ -120,7 +120,7 @@ export const TOOLS = [
     name: 'send_message',
     action: 'message.send',
     title: 'Send a message to a chat',
-    description: 'Start one new bot message in a chat, outside any thread: exactly one of markdown, file_path, file_key, sticker, card, or choices. Use a full chat id from daemon-authenticated metadata or list_chats. Never answer a thread= message with it: reply to its msg= with reply_in_thread instead. choices returns immediately; the answer arrives later as authenticated card input. The decision must be a chat message; a non-chat event (email, calendar, issue, ...) can only notify_owner. Follow the system\'s decision and task-report delivery protocols, only when the user asked for the delivery or a requested follow-up is due.',
+    description: 'Start one new bot message in a chat, outside any thread: exactly one of text (Lark IM plain text), markdown, file_path, file_key, sticker, card, or choices. Use a full chat id from daemon-authenticated metadata or list_chats. Never answer a thread= message with it: reply to its msg= with reply_in_thread instead. choices returns immediately; the answer arrives later as authenticated card input. The decision must be a chat message; a non-chat event (email, calendar, issue, ...) can only notify_owner. Follow the system\'s decision and task-report delivery protocols, only when the user asked for the delivery or a requested follow-up is due.',
     inputSchema: schema({
       source: SOURCE,
       chat_id: { type: 'string', pattern: ID, description: 'Full chat id (the chat= value). Never guess or shorten.' },
@@ -134,7 +134,7 @@ export const TOOLS = [
     name: 'notify_owner',
     action: 'message.send',
     title: 'Notify the owner',
-    description: 'Send one bot message to the owner (the person this agent works for) in their direct chat. The daemon picks the IM and the recipient; there is no chat id to pass. This is the only delivery a non-chat event (email, calendar, issue, ...) allows: use it when the owner should know about that event now. Exactly one of markdown, file_path, file_key, sticker, card, or choices. From a chat, it tells or asks the owner something and never replaces the answer that belongs in that chat.',
+    description: 'Send one bot message to the owner (the person this agent works for) in their direct chat. The daemon picks the IM and the recipient; there is no chat id to pass. This is the only delivery a non-chat event (email, calendar, issue, ...) allows: use it when the owner should know about that event now. Exactly one of text (Lark IM plain text), markdown, file_path, file_key, sticker, card, or choices. From a chat, it tells or asks the owner something and never replaces the answer that belongs in that chat.',
     inputSchema: schema({
       source: {
         type: 'string', pattern: '^[a-z][a-z0-9-]{0,63}$',
@@ -150,7 +150,7 @@ export const TOOLS = [
     name: 'reply_message',
     action: 'message.reply',
     title: 'Reply to a message',
-    description: 'Reply as the bot to one message with exactly one of markdown, file_path, file_key, sticker, card, or choices. Lark and Slack: set reply_in_thread to continue or start its thread (on Slack a reply to a message inside a thread always stays in it); for a card action, message_id is its card= id. A mail (source=email) is never answered directly: your markdown becomes a draft the owner confirms in their direct chat on the primary IM (a card on Lark, a numbered message elsewhere), and it is sent only if the owner confirms it there, possibly after editing it. Follow the system\'s decision and task-report delivery protocols, only when the user asked for the delivery or a requested follow-up is due.',
+    description: 'Reply as the bot to one message with exactly one of text (Lark IM plain text), markdown, file_path, file_key, sticker, card, or choices. Lark and Slack: set reply_in_thread to continue or start its thread (on Slack a reply to a message inside a thread always stays in it); for a card action, message_id is its card= id. A mail (source=email) is never answered directly: your markdown becomes a draft the owner confirms in their direct chat on the primary IM (a card on Lark, a numbered message elsewhere), and it is sent only if the owner confirms it there, possibly after editing it. Follow the system\'s decision and task-report delivery protocols, only when the user asked for the delivery or a requested follow-up is due.',
     inputSchema: schema({
       source: SOURCE,
       message_id: { type: 'string', pattern: ID, description: 'Full message id (msg= or card=) to reply to. Never guess or shorten.' },

@@ -139,7 +139,7 @@ describe('agent tools', () => {
   it('validates input against the tool schema before any connector call', async (t) => {
     const { call, connectors, inbound } = setup(t);
     inbound({ messageId: 'om_a' });
-    await assert.rejects(() => call('send_message', { chat_id: 'oc_chat12345678', text: 'legacy', decision_id: 'message:om_a' }), /unknown field: text/);
+    await assert.rejects(() => call('send_message', { chat_id: 'oc_chat12345678', unknown_body: 'legacy', decision_id: 'message:om_a' }), /unknown field: unknown_body/);
     await assert.rejects(() => call('send_message', { chat_id: 'oc_chat12345678', markdown: 'x' }), /decision_id is required/);
     await assert.rejects(() => call('react_to_message', { message_id: 'om_a', emoji_type: '1bad', decision_id: 'message:om_a' }), /emoji_type has an invalid format/);
     await assert.rejects(() => call('send_message', { chat_id: 'oc_chat12345678', decision_id: 'message:om_a' }), /message body is required/);
@@ -387,6 +387,51 @@ describe('agent tools', () => {
       /mentions are not supported/);
     await assert.rejects(() => call('reply_message', { ...base, markdown: 'x', reply_in_thread: true }), /does not support thread replies/);
     assert.equal(connectors.calls.length, 0);
+  });
+
+  it('validates native text before reserving an outbox entry', async (t) => {
+    const { call, inbound, connectors, store } = setup(t);
+    inbound({ messageId: 'om_text123456789', chatId: 'oc_text123456789' });
+    const base = { chat_id: 'oc_text123456789', decision_id: 'message:om_text123456789' };
+    for (const [body, pattern] of [
+      [{ text: '' }, /text is too short/],
+      [{ text: ' \n\t' }, /text must not be empty/],
+      [{ text: 'x'.repeat(1001) }, /1000-character limit/],
+      [{ text: 'hello', markdown: 'hello' }, /provide exactly one/],
+      [{ text: 'hello', file_path: 'hello.txt' }, /provide exactly one/],
+      [{ text: 'hello', card: { elements: [] } }, /provide exactly one/],
+      [{ text: 'hello', card_images: { cover: 'cover.png' } }, /card_images can only accompany card/],
+    ]) await assert.rejects(call('send_message', { ...base, ...body }), pattern);
+    assert.equal(connectors.calls.length, 0);
+    assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM outbox').get().n, 0);
+  });
+
+  it('keeps native text idempotent and distinct from a Markdown post with identical words', async (t) => {
+    const { call, inbound, connectors, store } = setup(t);
+    inbound({ messageId: 'om_text123456789', chatId: 'oc_text123456789' });
+    const base = { chat_id: 'oc_text123456789', decision_id: 'message:om_text123456789' };
+    const text = '**literal**\n下一行';
+    await call('send_message', { ...base, text });
+    const repeat = await call('send_message', { ...base, text });
+    assert.equal(repeat.data.duplicate, true);
+    await call('send_message', { ...base, markdown: text });
+    assert.deepEqual(connectors.calls.map(({ input }) => input.content), [
+      { type: 'text', text }, { type: 'markdown', text },
+    ]);
+    const rows = store.db.prepare('SELECT status, idempotency_key FROM outbox').all();
+    assert.deepEqual(rows.map((row) => row.status), ['SENT', 'SENT']);
+    assert.notEqual(rows[0].idempotency_key, rows[1].idempotency_key);
+  });
+
+  it('refuses Lark native text on other built-in connectors', async (t) => {
+    for (const source of ['weixin', 'slack', 'telegram', 'qq', 'onebot', 'dingtalk']) {
+      const { call, inbound, connectors, store } = setup(t, { ids: [source], channel: source });
+      inbound({ source, messageId: 'm_text123456789', chatId: 'c_text123456789' });
+      await assert.rejects(call('reply_message', { message_id: 'm_text123456789', text: 'hello',
+        decision_id: 'message:m_text123456789' }), new RegExp(`${source} cannot send text messages`));
+      assert.equal(connectors.calls.length, 0, source);
+      assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM outbox').get().n, 0, source);
+    }
   });
 
   it('freezes a workspace file for the upload and removes the snapshot afterwards', async (t) => {
@@ -980,6 +1025,44 @@ describe('agent tool front-ends', () => {
     t.after(() => stopActionApi(server));
     if (supportsFileModes) assert.equal(fs.statSync(socketPath).mode & 0o077, 0);
     return { ...state, socketPath };
+  }
+
+  for (const name of ['send_message', 'reply_message', 'notify_owner']) {
+    it(`delivers native text from MCP ${name} through the real Lark client`, async (t) => {
+      const lark = larkConnectors({ tempDir: os.tmpdir(), run: async () => ({
+        code: 0, stdout: JSON.stringify({ ok: true, data: { message_id: 'om_textDelivered1' } }), stderr: '',
+      }) });
+      lark.owner = () => OWNER;
+      const { socketPath, inbound, store } = await serve(t, { connectors: lark });
+      const threaded = name === 'reply_message';
+      inbound({ messageId: 'om_text123456789', chatId: 'oc_text123456789',
+        ...(threaded ? { threadId: 'omt_text12345678' } : {}) });
+      const handle = createMcpHandler({ socketPath, authority: TOKEN, client: 'mcp' });
+      const listed = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+      const definition = listed.result.tools.find((tool) => tool.name === name);
+      assert.equal(definition.inputSchema.properties.text.type, 'string');
+      assert.match(definition.inputSchema.properties.text.description, /msg_type=text/);
+      const text = '  **literal** "引号" \'single\'\n`code` \\n user@example.com\t  ';
+      const target = name === 'send_message' ? { chat_id: 'oc_text123456789' }
+        : threaded ? { message_id: 'om_text123456789', reply_in_thread: true } : {};
+      const request = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name,
+        arguments: { ...target, text, decision_id: 'message:om_text123456789' } } };
+      const result = await handle(request);
+      assert.equal(result.result.isError, undefined, result.result.content[0].text);
+      assert.equal(result.result.structuredContent.message_id, 'om_textDelivered1');
+      const args = lark.calls[0].args;
+      assert.deepEqual(args.slice(0, 6), ['--profile', 'test-profile', 'im', threaded ? '+messages-reply' : '+messages-send', '--as', 'bot']);
+      const flag = name === 'notify_owner' ? '--user-id' : threaded ? '--message-id' : '--chat-id';
+      assert.equal(args[args.indexOf(flag) + 1], name === 'notify_owner' ? OWNER.id : threaded ? 'om_text123456789' : 'oc_text123456789');
+      assert.equal(args.includes('--reply-in-thread'), threaded);
+      assert.equal(args[args.indexOf('--text') + 1], text);
+      assert.equal(args.includes('--markdown'), false);
+      assert.ok(args.includes('--idempotency-key'));
+      assert.equal(store.decisionFor('lark', 'message:om_text123456789').outcome, 'delivered');
+      const repeated = await handle({ ...request, id: 3 });
+      assert.equal(repeated.result.structuredContent.duplicate, true);
+      assert.equal(lark.calls.length, 1, 'the repeated MCP call sends nothing twice');
+    });
   }
 
   it('shows the model the input a stale refusal quotes, and keeps it out of the log', async (t) => {
@@ -2036,7 +2119,7 @@ describe('staged replies', () => {
     inbound({ messageId: 'om_task123456789', chatId: 'oc_task123456789' });
     const decision = { decision_id: 'message:om_task123456789' };
     await call('react_to_message', { message_id: 'om_task123456789', emoji_type: 'OnIt', temporary: true, ...decision });
-    await call('send_message', { chat_id: 'oc_task123456789', markdown: '注意到 14:05 起上游调用量翻了一倍', interim: true, ...decision });
+    await call('send_message', { chat_id: 'oc_task123456789', text: '注意到 14:05 起上游调用量翻了一倍', interim: true, ...decision });
     await call('reply_message', { message_id: 'om_task123456789', markdown: '上游这段时间有大量限流报错', interim: true, ...decision });
     assert.equal(service.temporaryReactions.size, 1);
     assert.equal(outcome(store, 'message:om_task123456789'), undefined);
