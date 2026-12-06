@@ -257,6 +257,12 @@ export function statusText(snapshot, nowMs = Date.now()) {
     `模型：${modelText(snapshot)}`,
     ...(snapshot.effort ? [`推理档位：${snapshot.effort}`] : []),
   ];
+  if (snapshot.account) {
+    const account = snapshot.account;
+    lines.push(account.signedOut ? 'Codex 账号：未登录（新消息等待登录）'
+      : `Codex 账号：${account.email || account.type || '未确认'}${account.planType ? `（${account.planType}）` : ''}`);
+    if (account.switching) lines.push('账号切换：等待当前轮结束后重新连接');
+  }
   if (queued > 0) lines.push(`排队消息：${queued}`);
   return lines.join('\n');
 }
