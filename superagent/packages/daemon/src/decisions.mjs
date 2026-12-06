@@ -41,7 +41,10 @@ export function switchNotice({ from, to, failed = false, sent = [] }) {
     `[daemon notice] /runtime switched from ${from} to you while ${from} was working. Its turn was stopped before it finished,`
       + ' and the inputs it was working on are shown again below. Its reasoning and tool results did not carry over.'
       + ' Before redoing anything, check what it already did: files it may have changed and commands it may have run'
-      + ' (look at their current state), and what it sent.',
+      + ' (look at their current state), and what it sent.'
+      + ' When answering an input below, copy its own msg= as the reply target; do not substitute a message id from'
+      + ' earlier history or a chat listing unless that input explicitly asks you to reply there.'
+      + ' Once a delivery for that input succeeds, do not send the same answer again merely to change its reply target.',
   ];
   if (shown.length === 0) lines.push('It sent nothing after the first of these inputs.');
   else {
