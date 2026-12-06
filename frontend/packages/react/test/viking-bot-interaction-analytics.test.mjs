@@ -57,7 +57,7 @@ for (const kind of ['text', 'target', 'custom']) {
         if (context) context.cancel();
         else
           [...view.container.querySelectorAll('button')]
-            .find((button) => button.textContent === 'Cancel')
+            .find((button) => button.getAttribute('aria-label') === 'Cancel')
             .click();
       });
     try {

@@ -1,3 +1,4 @@
+import { Button } from '@arco-design/web-react';
 import {
   ErrorNotification,
   errorMessage,
@@ -6,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { Button } from '../../shared/primitives/button/button.js';
+
 import {
   loadPrismLanguage,
   prismLanguage,

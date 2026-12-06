@@ -8,8 +8,10 @@ Provides search operations: search, find.
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
+from openviking.core.item_search import validate_item_search_request
 from openviking.core.namespace_policy import is_system_uri
 from openviking.core.retrieval_types import SearchType
+from openviking.core.search_args import validate_search_args
 from openviking.models.rerank import RerankClient
 from openviking.retrieve.rerank_scoring import Reranker
 from openviking.server.identity import RequestContext
@@ -21,6 +23,7 @@ from openviking.utils.image_search import (
     is_viking_uri,
 )
 from openviking.utils.model_retry import model_retry_scope
+from openviking.utils.tags import item_tag_terms
 from openviking_cli.exceptions import InvalidArgumentError, NotInitializedError
 from openviking_cli.retrieve import ContextType
 from openviking_cli.utils import get_logger
@@ -42,6 +45,7 @@ def _validate_query(
     query: str,
     image_url: str | list[str] | None = None,
     filter: Optional[Dict] = None,
+    tags: Optional[List[str]] = None,
 ) -> None:
     """Reject malformed query text or a request with nothing to search for.
 
@@ -54,7 +58,7 @@ def _validate_query(
         query.encode("utf-8")
     except UnicodeEncodeError as exc:
         raise InvalidArgumentError("Search query must contain valid Unicode text.") from exc
-    if query.strip() or image_url or filter:
+    if query.strip() or image_url or filter or tags:
         return
     raise InvalidArgumentError(
         "Search query or image_url must not be empty unless a filter is provided."
@@ -160,6 +164,9 @@ class SearchService:
         events_time_decay_protection: Optional[str] = None,
         search_type: SearchType = "semantic",
         context_types: Optional[List[ContextType]] = None,
+        args: Optional[Dict[str, Any]] = None,
+        search_as_item: bool = False,
+        item_tags: Optional[List[str]] = None,
     ) -> Any:
         """Search with session context.
 
@@ -171,22 +178,41 @@ class SearchService:
             score_threshold: Score threshold
             filter: Metadata filters
             level: Filter by level (0=abstract, 1=overview, 2=file)
+            args: Advanced keyword-search options; keywords only
 
         Returns:
             FindResult
         """
+        try:
+            item_tags = item_tag_terms(item_tags) if search_as_item else None
+            validate_item_search_request(
+                search_as_item,
+                events_time_decay_protection=events_time_decay_protection,
+            )
+        except ValueError as exc:
+            raise InvalidArgumentError(str(exc)) from exc
         if search_type == "keywords" and image_url:
             raise InvalidArgumentError("image_url is not supported when search_type='keywords'")
+        try:
+            args = validate_search_args(
+                args, search_type=search_type, limit=limit, search_as_item=search_as_item
+            )
+        except ValueError as exc:
+            raise InvalidArgumentError(str(exc)) from exc
         resolved_image_url = await self._resolve_image_url(image_url, ctx)
-        _validate_query(query, resolved_image_url)
+        _validate_query(query, resolved_image_url, filter if search_as_item else None, item_tags)
         _reject_system_targets(target_uri)
-        if search_type == "keywords":
+        if search_type == "keywords" and not search_as_item:
             await self.ensure_keywords_search_supported(ctx)
         viking_fs = self._ensure_initialized()
 
         session_info = None
-        # Intent off: session_info is unused by VikingFS — skip the archive/message scan.
-        if session is not None and self.is_intent_enabled() and not resolved_image_url:
+        if (
+            not search_as_item
+            and session is not None
+            and self.is_intent_enabled()
+            and not resolved_image_url
+        ):
             session_info = await session.get_context_for_search(query)
 
         result = await viking_fs.search(
@@ -202,6 +228,8 @@ class SearchService:
             events_time_decay_protection=events_time_decay_protection,
             search_type=search_type,
             context_types=context_types,
+            args=args,
+            **({"search_as_item": True, "item_tags": item_tags} if search_as_item else {}),
         )
         return result
 
@@ -218,6 +246,9 @@ class SearchService:
         image_url: str | list[str] | None = None,
         events_time_decay_protection: Optional[str] = None,
         search_type: SearchType = "semantic",
+        search_as_item: bool = False,
+        item_tags: Optional[List[str]] = None,
+        args: Optional[Dict[str, Any]] = None,
     ) -> Any:
         """Search without session context.
 
@@ -234,8 +265,19 @@ class SearchService:
         """
         if search_type == "keywords" and image_url:
             raise InvalidArgumentError("image_url is not supported when search_type='keywords'")
+        try:
+            args = validate_search_args(
+                args, search_type=search_type, limit=limit, search_as_item=search_as_item
+            )
+            item_tags = item_tag_terms(item_tags) if search_as_item else None
+            validate_item_search_request(
+                search_as_item,
+                events_time_decay_protection=events_time_decay_protection,
+            )
+        except ValueError as exc:
+            raise InvalidArgumentError(str(exc)) from exc
         resolved_image_url = await self._resolve_image_url(image_url, ctx)
-        _validate_query(query, resolved_image_url, filter)
+        _validate_query(query, resolved_image_url, filter, item_tags)
         _reject_system_targets(target_uri)
         viking_fs = self._ensure_initialized()
         result = await viking_fs.find(
@@ -249,6 +291,11 @@ class SearchService:
             image_url=resolved_image_url,
             events_time_decay_protection=events_time_decay_protection,
             search_type=search_type,
+            **(
+                {"search_as_item": True, "args": args, "item_tags": item_tags}
+                if search_as_item
+                else {}
+            ),
         )
         return result
 

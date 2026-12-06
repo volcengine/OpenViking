@@ -1,22 +1,60 @@
-import { useId, type ReactNode } from 'react';
+import { getBuiltInLabels } from './built-in-labels.js';
+import { Button } from '@arco-design/web-react';
+import { useId, type MouseEventHandler, type ReactNode } from 'react';
 import {
   ArrowRightIcon,
   DocumentIcon,
   WikiBookIcon,
 } from '../../../icons/index.js';
-import { useLocale } from '../../../shared/locale-context.js';
-import { resolveLocale, type Locale } from '../../../shared/locale.js';
-import { Button } from '../../../shared/primitives/button/button.js';
-import { LoadingIcon } from '../../../shared/primitives/loading-icon/loading-icon.js';
-import enUS from './locales/en-US.js';
-import zhCN from './locales/zh-CN.js';
+import { useI18nRevision } from '../../../shared/locale-context.js';
+import { type Locale } from '../../../shared/locale.js';
+
+import { IconLoading } from '@arco-design/web-react/icon/index.js';
+
+import type { BotActivationState } from '../use-bot-activation.js';
+import { useActivationAnnouncement } from './use-activation-announcement.js';
 
 interface ConsoleActivationCardProps {
-  status: 'checking' | 'inactive' | 'activating' | 'error';
+  status: 'checking' | 'cancelled' | 'inactive' | 'activating' | 'error';
   locale?: Locale;
-  onAction?: () => void;
+  onAction?: MouseEventHandler<HTMLButtonElement>;
+  actionDisabled?: boolean;
+  actions?: ReactNode;
   media?: ReactNode;
-  error?: ReactNode;
+  intro?: ReactNode;
+  title?: string;
+  description?: string;
+}
+
+export function ConsoleActivationStatus({
+  status,
+  active,
+  identity,
+}: {
+  status: BotActivationState['status'];
+  active: boolean;
+  identity: object;
+  locale?: Locale;
+}) {
+  useI18nRevision();
+  const labels = getBuiltInLabels();
+  const messages: Partial<Record<BotActivationState['status'], string>> = {
+    checking: labels.checking,
+    starting: labels.activating,
+    cancelled: labels.cancelled,
+    ready: labels.ready,
+    'not-started': labels.inactive,
+  };
+  const message = messages[status] ?? '';
+  const announce = useActivationAnnouncement(active, message, identity);
+  return (
+    <span
+      ref={announce}
+      className="ov-console-activation__announcement"
+      role="status"
+      aria-atomic="true"
+    />
+  );
 }
 
 function ActivationArtwork() {
@@ -53,21 +91,27 @@ function ActivationArtwork() {
 
 export function ConsoleActivationCard({
   status,
-  locale: localeProp,
   onAction,
+  actionDisabled,
+  actions,
   media,
-  error,
+  intro,
+  title,
+  description,
 }: ConsoleActivationCardProps) {
-  const locale = useLocale(localeProp);
-  const labels = resolveLocale({ 'en-US': enUS, 'zh-CN': zhCN }, locale);
+  useI18nRevision();
+  const labels = getBuiltInLabels();
   const titleId = useId();
+  const defaultIntro = intro === undefined;
+  const heading = title ?? labels.title;
+  const detail = description ?? labels.description;
 
-  if (status === 'checking')
+  if (status === 'checking' || status === 'cancelled')
     return (
-      <div className="ov-console-activation">
-        <p className="ov-console-activation__checking" role="status">
-          <LoadingIcon />
-          {labels.checking}
+      <div className="ov-console-activation" aria-busy={status === 'checking'}>
+        <p className="ov-console-activation__checking">
+          {status === 'checking' ? <IconLoading /> : null}
+          {status === 'checking' ? labels.checking : labels.cancelled}
         </p>
       </div>
     );
@@ -75,42 +119,66 @@ export function ConsoleActivationCard({
   const activating = status === 'activating';
   const failed = status === 'error';
   return (
-    <section className="ov-console-activation" aria-labelledby={titleId}>
-      <div className="ov-console-activation__main">
-        <div className="ov-console-activation__cover">
-          {media ?? <ActivationArtwork />}
-        </div>
-        <div className="ov-console-activation__copy">
-          <h2 className="ov-console-activation__title" id={titleId}>
-            {labels.title}
-          </h2>
-          <p className="ov-console-activation__description">
-            {labels.description}
-          </p>
-        </div>
-        <div className="ov-console-activation__actions">
-          {failed ? (
-            <div className="ov-console-activation__error" role="alert">
-              {error ?? labels.failed}
+    <section
+      className="ov-console-activation"
+      aria-labelledby={defaultIntro && heading ? titleId : undefined}
+    >
+      <div
+        className={[
+          'ov-console-activation__main',
+          !defaultIntro &&
+            intro !== null &&
+            'ov-console-activation__main--custom-intro',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
+        {defaultIntro ? (
+          <>
+            <div className="ov-console-activation__cover">
+              {media ?? <ActivationArtwork />}
             </div>
-          ) : null}
+            {heading || detail ? (
+              <div className="ov-console-activation__copy">
+                {heading ? (
+                  <h2 className="ov-console-activation__title" id={titleId}>
+                    {heading}
+                  </h2>
+                ) : null}
+                {detail ? (
+                  <p className="ov-console-activation__description">{detail}</p>
+                ) : null}
+              </div>
+            ) : null}
+          </>
+        ) : intro !== null ? (
+          <div className="ov-console-activation__intro">{intro}</div>
+        ) : null}
+        <div className="ov-console-activation__actions">
           <Button
             type="primary"
-            className="ov-console-activation__action"
-            disabled={!onAction && !activating}
+            className="ov-console-activation__action ov-inline-button"
+            disabled={actionDisabled || (!onAction && !activating)}
             loading={activating}
-            onClick={onAction}
+            onClick={
+              onAction
+                ? (event) =>
+                    onAction(
+                      event as unknown as React.MouseEvent<HTMLButtonElement>,
+                    )
+                : undefined
+            }
           >
             {activating
               ? labels.activating
               : failed
                 ? labels.retry
                 : labels.enable}
-            {status === 'inactive' ? <ArrowRightIcon /> : null}
+            {status === 'inactive' ? (
+              <ArrowRightIcon aria-hidden="true" />
+            ) : null}
           </Button>
-          <span className="ov-console-activation__announcement" role="status">
-            {activating ? labels.activating : ''}
-          </span>
+          {actions}
         </div>
       </div>
     </section>

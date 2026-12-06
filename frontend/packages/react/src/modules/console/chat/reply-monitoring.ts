@@ -1,3 +1,8 @@
+import {
+  errorKind,
+  type AnalyticsReporter,
+  type startOperation,
+} from '../../../shared/analytics/reporter.js';
 import { readData } from '../../../shared/monitoring/data.js';
 import { scopeBinding } from '../../../shared/monitoring/binding.js';
 import type { MonitoringBinding } from '../../../shared/monitoring/binding.js';
@@ -85,4 +90,22 @@ export function persistenceSpan(
     binding &&
     startSpan(scopeBinding(binding, 'persistence', parent), 'reply-persistence')
   );
+}
+
+export function reportReplyFailure(
+  reporter: AnalyticsReporter | undefined,
+  operation: ReturnType<typeof startOperation> | undefined,
+  aborted: boolean,
+  error: unknown,
+) {
+  if (operation) {
+    if (aborted) {
+      reporter?.emit('viking_bot_reply_cancel', operation.finish);
+    } else {
+      reporter?.emit('viking_bot_reply_fail', () => ({
+        ...operation.finish(),
+        error_kind: errorKind(error),
+      }));
+    }
+  }
 }

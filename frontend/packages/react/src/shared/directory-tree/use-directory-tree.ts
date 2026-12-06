@@ -1,3 +1,9 @@
+import {
+  emptyDirectoryRef,
+  getEmptyDirectorySnapshot,
+  subscribeEmpty,
+} from './empty-directory-state.js';
+import { observedDirectory } from './observed-directory.js';
 import { tagData } from '../monitoring/data.js';
 import { useDirectoryMonitoring } from './use-directory-monitoring.js';
 import {
@@ -15,17 +21,15 @@ import { useDirectoryExpansion } from './use-directory-expansion.js';
 import { useDirectoryRows } from './use-directory-rows.js';
 import { DirectoryQueries } from './directory-queries.js';
 import { useQueryScope } from '../request/use-query-scope.js';
-import type { DirState, UseDirectoryTreeOptions } from './types.js';
+import type { UseDirectoryTreeOptions } from './types.js';
+import { useUserRootMode } from './user-root-context.js';
 
-const empty: Record<string, DirState> = {};
-const subscribeEmpty = () => () => {};
-const emptySnapshot = () => empty;
-const emptyDirectoryRef = { current: empty };
 const DIRECTORY_LOAD = 'file_browser_directory_load';
 
 export function useDirectoryTree({
   client,
   rootUri,
+  hideDeniedEntries,
   cacheScopeKey,
   defaultExpandedUri,
   defaultExpandedUris,
@@ -34,6 +38,7 @@ export function useDirectoryTree({
   onExpansionSnapshotChange,
   requestOptions,
 }: UseDirectoryTreeOptions) {
+  const userRootMode = useUserRootMode();
   const {
     request,
     aborted,
@@ -41,12 +46,14 @@ export function useDirectoryTree({
     retry: retryScope,
   } = useQueryScope(client, requestOptions, DIRECTORY_LOAD, cacheScopeKey);
   const session = useMemo(
-    () => request && new DirectoryQueries(request, rootUri, cacheScopeKey),
-    [request, rootUri, cacheScopeKey],
+    () =>
+      request &&
+      new DirectoryQueries(request, rootUri, cacheScopeKey, userRootMode),
+    [request, rootUri, cacheScopeKey, userRootMode],
   );
   const dirs = useSyncExternalStore(
     aborted ? subscribeEmpty : (session?.subscribe ?? subscribeEmpty),
-    session?.getSnapshot ?? emptySnapshot,
+    session?.getSnapshot ?? getEmptyDirectorySnapshot,
   );
   const activeSession = useRef(session);
   // Publish the committed query scope before event or restore callbacks run.
@@ -63,7 +70,7 @@ export function useDirectoryTree({
     defaultExpandedUris,
     defaultExpansionSnapshot,
   });
-  const { expanded, isExpanded, edit } = expansion;
+  const { expanded, isExpanded, edit, identifyUri } = expansion;
   const {
     initialLoad,
     initializing,
@@ -80,15 +87,11 @@ export function useDirectoryTree({
     request?.client ?? null,
     request?.options,
     rootUri,
+    userRootMode,
   );
   const fetchPage = useCallback(
-    async (...args: Parameters<DirectoryQueries['load']>) => {
-      try {
-        return await activeSession.current?.load(...args);
-      } catch {
-        return undefined;
-      }
-    },
+    async (...args: Parameters<DirectoryQueries['load']>) =>
+      activeSession.current?.load(...args).catch(() => undefined),
     [],
   );
   const expandForNavigation = useCallback(
@@ -119,16 +122,17 @@ export function useDirectoryTree({
         edit(row.uri, !isOpen);
         if (!isOpen) await fetchPage(row.uri, 0);
       },
-      loadMore: async (uri: string) => {
-        await fetchPage(uri, 1);
-      },
+      loadMore: (uri: string) => fetchPage(uri, 1).then(() => undefined),
       retry: async (uri: string) =>
         activeSession.current ? retryDirectory(uri) : retryScope(),
-      refresh: async () => {
+      refresh: async (directoryUri?: string) => {
         const current = activeSession.current;
         if (!current) return retryScope();
-        await current.refresh();
-        if (activeSession.current === current) retryExpansion();
+        const target = directoryUri
+          ? observedDirectory(current.dirs.current, directoryUri, identifyUri)
+          : undefined;
+        await current.refresh(target);
+        if (!target && activeSession.current === current) retryExpansion();
       },
     }),
     [
@@ -136,6 +140,7 @@ export function useDirectoryTree({
       rootUri,
       isExpanded,
       edit,
+      identifyUri,
       fetchPage,
       retryScope,
       retryDirectory,
@@ -146,6 +151,7 @@ export function useDirectoryTree({
     session,
     rootUri,
     dirs,
+    hideDeniedEntries,
     expanded,
     collapsed: expansion.collapsed,
     pendingEdits: expansion.pendingEdits,
@@ -157,11 +163,8 @@ export function useDirectoryTree({
     dirs,
     dirs[rootUri]?.ready ?? false,
   );
-  tagData(
-    monitoring[0]?.span.binding,
-    rows,
-    monitoring.map((operation) => operation.span),
-  );
+  const spans = monitoring.map((operation) => operation.span);
+  tagData(spans[0]?.binding, rows, spans);
   const isInitializing = !identityError && initializing;
   const root = dirs[rootUri];
   const isReady = root?.ready ?? false;

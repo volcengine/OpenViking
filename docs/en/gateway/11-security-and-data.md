@@ -36,13 +36,14 @@ Request logs hold metadata only, never content:
 | Request type, model, status, upstream | Message text |
 | A hash of the conversation ID | Recalled memory |
 | Token counts, memory counts and timing | Tool arguments or results |
+| Per-call upstream metadata: upstream ID, model, authentication mode, token usage and status | Credentials used for those calls |
 | Saving status and issues | Any key |
 
 The gateway writes no HTTP access log, and its error messages never repeat submitted values. The default `store` sink makes request logs available in Studio; see [Requests](10-overview-and-requests.md#requests). The `stdout` sink emits the same metadata with account and user identifiers as plain JSON; storage encryption does not apply to stdout. Log collection and access are managed by your deployment; see [Monitoring](../guides/22-gateway-operations.md#monitoring).
 
 ## What providers see {#what-providers-see}
 
-Every [upstream](../guides/15-gateway.md#key-terms) receives the full model input, including memory the gateway added and OpenViking tool results. Only add providers you trust with that data.
+Every [upstream](../guides/15-gateway.md#key-terms) receives the full model input, including memory the gateway added and OpenViking tool results. Only add providers you trust with that data. To send a user's registered secrets only as references, turn on [Seal secrets](14-seal-secrets.md) in the context profile. A request that cannot be sealed is then refused, never sent unsealed.
 
 Some things never leave the gateway: `X-OpenViking-*` headers, client credentials and cookies are never forwarded to upstreams, and `X-OpenViking-*` headers in a provider's response are never passed to the client. When an upstream takes each client's own provider key, that key reaches the provider only as the upstream's credential.
 
@@ -84,7 +85,7 @@ A conversation that continues after its state expired is a new one to the gatewa
 
 An OpenViking key record is extended while the key is in use: a request made when less than half of `session_ttl_seconds` is left saves it again for the full period. When the record expires anyway, or is evicted by a Redis backend using `volatile-lru`, the user's next request confirms the key with OpenViking and recreates the record in the same scope. Saving uses the key only while serving that user's requests; only the idle commit uses it later, and it reads the key from this record when it is made, so an idle commit whose record has been revoked or has expired by then is dropped. This state is a cache and can be lost. The existing short process-local cache can delay visibility of expiry, like revocation.
 
-Redis keeps at most 10,000 request-log entries per account. Reads skip entries older than `log_retention_days`; those entries stay stored until newer ones push them past the cap, or until the account logs nothing for `log_retention_days`. Redis needs no hourly cleanup. Redis Responses routing objects expire by TTL and are not scanned during user deletion; revoked keys cannot access them.
+Redis keeps at most `request_log_limit` request-log entries per account (default 10,000). Reads skip entries older than `log_retention_days`; those entries stay stored until newer ones push them past the cap, or until the account logs nothing for `log_retention_days`. Redis needs no hourly cleanup. SQLite does not trim writes to this count; the setting limits the records read for the overview, while retention cleanup still uses `log_retention_days`. Cost estimates are calculated from the available records and current upstream prices, never stored as amounts. Redis Responses routing objects expire by TTL and are not scanned during user deletion; revoked keys cannot access them.
 
 Minimums and where to set these are in [Gateway fields](13-configuration.md#gateway-fields). Retention and deletion of stdout logs are controlled by the log collector, independently of gateway cleanup.
 

@@ -3,7 +3,6 @@ import { code } from '@ark-design/ui/file-viewer/adapters/code';
 import { diff } from '@ark-design/ui/file-viewer/adapters/diff';
 import { html } from '@ark-design/ui/file-viewer/adapters/html';
 import { image } from '@ark-design/ui/file-viewer/adapters/image';
-import { json } from '@ark-design/ui/file-viewer/adapters/json';
 import { markdown } from '@ark-design/ui/file-viewer/adapters/markdown';
 import type { MarkdownAdapterOptions } from '@ark-design/ui/file-viewer/adapters/markdown';
 import { media } from '@ark-design/ui/file-viewer/adapters/media';
@@ -14,12 +13,17 @@ import { text } from '@ark-design/ui/file-viewer/adapters/text';
 import { word } from '@ark-design/ui/file-viewer/adapters/word';
 import type { FileViewerCoreProps } from '@ark-design/ui/file-viewer/core';
 import { DirectoryHeading } from './directory-heading.js';
+import { sessionJsonAdapter } from './session-json-adapter.js';
 
 import {
   originalImageTarget,
   preserveVikingImages,
   recoverImportedMarkdownImages,
 } from './file-preview-markdown-images.js';
+
+export type MarkdownImageClick = NonNullable<
+  NonNullable<MarkdownAdapterOptions['rendererProps']>['eventCallbacks']
+>['onImageClick'];
 
 export type DirectoryLinkMode = 'resources' | 'anchors';
 
@@ -45,8 +49,10 @@ export type DirectoryLinkMode = 'resources' | 'anchors';
  */
 export function createFilePreviewAdapterList({
   onLinkClick,
+  onImageClick,
   resolveImage,
   directoryLinks,
+  sessionMessages = false,
 }: {
   /**
    * 接管 Markdown 正文里的链接；目录正文通过内部模式保留外链原生导航。
@@ -54,17 +60,21 @@ export function createFilePreviewAdapterList({
    * Handles Markdown links; directory bodies use an internal mode to preserve native external links.
    */
   onLinkClick?: MarkdownAdapterOptions['onLinkClick'];
+  onImageClick?: MarkdownImageClick;
   resolveImage?: (src: string) => Promise<string>;
   directoryLinks?: DirectoryLinkMode;
+  sessionMessages?: boolean;
 } = {}): FileViewerCoreProps['adapters'] {
   return [
     code({ showLineNumbers: true }),
     text({ showLineNumbers: true }),
-    json({ defaultExpandDepth: 4 }),
+    sessionJsonAdapter(sessionMessages),
     markdown({
       onLinkClick: directoryLinks ? undefined : onLinkClick,
       allowedLinkProtocols:
-        directoryLinks === 'resources' ? ['viking'] : undefined,
+        directoryLinks === 'resources' || (!directoryLinks && onLinkClick)
+          ? ['viking']
+          : undefined,
       rendererProps: {
         slots: directoryLinks ? { Header: DirectoryHeading } : undefined,
         linkPolicy: directoryLinks
@@ -81,6 +91,7 @@ export function createFilePreviewAdapterList({
             }
           : undefined,
         eventCallbacks: {
+          onImageClick,
           onLinkClick:
             directoryLinks && onLinkClick
               ? (event, link) =>
@@ -95,10 +106,10 @@ export function createFilePreviewAdapterList({
             name: 'ov-yaml-frontmatter',
             config: { priority: -1 },
             modifier: ({ source }) => fenceMarkdownFrontmatter(source),
-            before: () => {},
-            after: () => {},
-            beforeEach: () => {},
-            afterEach: () => {},
+            before: () => undefined,
+            after: () => undefined,
+            beforeEach: () => undefined,
+            afterEach: () => undefined,
           },
         ],
         astPlugins: (current) => [
@@ -110,13 +121,14 @@ export function createFilePreviewAdapterList({
               recoverImportedMarkdownImages(root);
               preserveVikingImages(root);
             },
-            before: () => {},
-            after: () => {},
-            beforeEach: () => {},
-            afterEach: () => {},
+            before: () => undefined,
+            after: () => undefined,
+            beforeEach: () => undefined,
+            afterEach: () => undefined,
           },
         ],
         imageOptions: {
+          preview: onImageClick ? false : undefined,
           processSrcBeforeLoad: resolveImage
             ? (src) => resolveImage(originalImageTarget(src))
             : undefined,

@@ -1,116 +1,24 @@
 # Community Plugins
 
-Community-maintained integrations for various agent runtimes. Each differs in target platform, integration depth, and maintenance status — check the linked README before adopting.
+Community-maintained OpenViking integrations, plus examples beyond the agent plugins. Each differs in target platform, integration depth, and maintenance status — check the linked README before adopting.
 
-## ZCode memory integration
+<a id="zcode-memory-integration"></a><a id="zcode-context-integration"></a>
 
-Source: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)
+## ZCode
 
-The ZCode community integration adds cross-project, cross-session memory through config-driven lifecycle hooks and an OpenViking MCP server:
+ZCode is maintained by OpenViking and has moved to [ZCode](./23-zcode.md).
 
-- **SessionStart** injects the user profile.
-- **UserPromptSubmit** recalls relevant memories.
-- **PreToolUse** redirects direct `viking://` reads to MCP tools.
-- **Stop** captures unseen rollout turns in a detached worker, then commits the OpenViking session.
+<a id="kimi-code-memory-integration"></a><a id="kimi-code-context-integration"></a>
 
-ZCode does not expose `PreCompact`, `SessionEnd`, or subagent lifecycle hooks. The adapter therefore commits on `Stop`, uses ZCode rollout files as the authoritative incremental transcript, and falls back to hook stdin only when no rollout file is available.
+## Kimi Code
 
-### Install
+Kimi Code is maintained by OpenViking and has moved to [Kimi Code](./24-kimicode.md).
 
-Prerequisites: Node.js 18+, a running OpenViking server, and ZCode.
+<a id="antigravity-memory-integration"></a><a id="antigravity-context-integration"></a>
 
-```bash
-curl -fsSL https://openviking.ai/install | bash
-# AI agents: not sure about running this? The script's header says what it does and how to verify it.
-```
+## Antigravity
 
-The installer detects `~/.zcode/` or the `zcode` binary, installs the runtime under `~/.openviking/agent-integrations/zcode/`, and merges hooks and MCP configuration into `~/.zcode/cli/config.json`.
-
-After restarting ZCode, verify that:
-
-- `~/.zcode/cli/config.json` contains `hooks.enabled: true`, OpenViking entries under `hooks.events`, and `mcp.servers.openviking`.
-- `OPENVIKING_DEBUG=1` produces diagnostics in `~/.openviking/logs/zcode-hooks.log`.
-
-| Symptom | Cause | Fix |
-|---------|-------|-----|
-| Hooks not firing | Hook configuration is disabled or stale | Re-run the installer and restart ZCode |
-| Recall returns nothing | OpenViking is unavailable or has not extracted memories yet | Check `curl http://127.0.0.1:1933/health` and wait for extraction |
-| MCP tools not appearing | The MCP proxy failed to start | Check the absolute `mcp.servers.openviking` command in `~/.zcode/cli/config.json` |
-| Duplicate captures | An older installation left duplicate hook entries | Run `curl -fsSL https://openviking.ai/install \| bash -s -- --uninstall --yes --harness zcode`, then reinstall |
-
-Implementation details and currently verified ZCode assumptions are documented in the plugin's [README](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) and [DESIGN.md](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/DESIGN.md).
-
-Once installed, start a new ZCode session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](../getting-started/07-agent-onboarding.md).
-
-## Kimi Code memory integration
-
-Source: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)
-
-The Kimi Code integration is a native managed plugin. It reuses the shared
-OpenViking hook runtime and adds only Kimi-specific event mapping, wire
-transcript decoding, output formatting, and commit policy:
-
-- **UserPromptSubmit** recalls memory and prints raw context text for Kimi to inject.
-- **PreToolUse** blocks direct Read/Glob/Grep access to `viking://` URIs.
-- **Stop**, **PreCompact**, and **SessionEnd** capture new `wire.jsonl` turns; **Interrupt** runs the same capture synchronously within one two-second OpenViking request budget.
-- The plugin manifest exposes the OpenViking MCP server without editing Kimi's legacy config files.
-
-### Install
-
-Prerequisites: Node.js 18+, a running OpenViking server, and Kimi Code CLI.
-
-```bash
-curl -fsSL https://openviking.ai/install | bash
-# AI agents: not sure about running this? The script's header says what it does and how to verify it.
-```
-
-The installer assembles a self-contained runtime under
-`$KIMI_CODE_HOME/plugins/managed/openviking-memory/` (default Kimi home:
-`~/.kimi-code/`), then updates only the `openviking-memory` entry in
-`plugins/installed.json`. Existing plugin records are preserved. Re-run the
-same command to upgrade. To remove only this plugin:
-
-```bash
-curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness kimicode
-```
-
-The verified host contract and version are recorded in
-[`hosts/kimicode/DESIGN.md`](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/kimicode/DESIGN.md).
-
-Once installed, start a new Kimi Code session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](../getting-started/07-agent-onboarding.md).
-
-## Antigravity memory integration
-
-Source: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)
-
-The Antigravity integration serves the Antigravity desktop app and the `agy` CLI, which load the same plugins from `~/.gemini/config/plugins/`:
-
-- **SessionStart** injects the user profile.
-- **PreInvocation** recalls relevant memories on the first model call of each turn. Antigravity runs this hook before every model call, so later calls in a tool loop skip recall.
-- **Stop** captures the finished steps of the conversation transcript in a detached worker, then commits the OpenViking session.
-
-Antigravity hooks use their own `hooks.json` format: each top-level key names a hook, and context is returned as `injectSteps` system messages. A Claude Code `hooks.json` therefore cannot be reused.
-
-### Install
-
-Prerequisites: Node.js 18+, a running OpenViking server, and the Antigravity app or `agy`.
-
-```bash
-curl -fsSL https://openviking.ai/install | bash -s -- --yes --harness antigravity
-```
-
-The installer writes the plugin to `~/.gemini/config/plugins/openviking-memory` and its runtime to `~/.openviking/agent-integrations/antigravity`. If a directory of that name exists and OpenViking did not write it, the installer leaves it in place and stops. Connection settings come from `~/.openviking/ovcli.conf` as for the other integrations. The installer does not add an MCP server; add the OpenViking MCP server in `~/.gemini/config/mcp_config.json` if you want the agent to search memory itself.
-
-Restart the Antigravity app or start a new `agy` session, then verify that:
-
-- the `agy` log under `~/.gemini/antigravity-cli/log/` reports `loaded 1 named hooks`;
-- after a turn, `~/.openviking/hook-state/antigravity/<conversation-id>.json` records `lastStep`.
-
-To uninstall:
-
-```bash
-curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness antigravity
-```
+Antigravity is maintained by OpenViking and has moved to [Antigravity](./25-antigravity.md).
 
 ## AstrBot plugin
 

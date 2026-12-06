@@ -1,7 +1,9 @@
-import { Select, SelectOption } from '../../shared/primitives/select/index.js';
+import { Select } from '@arco-design/web-react';
+
 import type { ReactNode } from 'react';
 import { useCallback, useState } from 'react';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
+import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
 import { PreviewQueryState } from './preview-query-state.js';
 import { useDashboardQuery } from './use-dashboard-query.js';
 import { readHistoryFiles } from './preview-history-files.js';
@@ -9,7 +11,6 @@ import { PreviewHistoryFile } from './preview-history-file.js';
 import type { PreviewWorkflowProps } from './preview-workflow-types.js';
 
 export type PreviewHistoryProps = PreviewWorkflowProps & {
-  canSaveSnapshot: boolean;
   canWrite: boolean;
   versioned: boolean;
   showContent: boolean;
@@ -41,10 +42,14 @@ export function PreviewHistory(props: PreviewHistoryProps) {
   return (
     <>
       {props.directory && !file ? (
-        <div className="ov-file-history__body ov-file-history__single-pane">
+        <div className="ov-file-history__body ov-file-history__directory-state">
           <PreviewQueryState query={files} text={text} />
           {files.data?.length === 0 ? (
-            <p className="ov-file-history__state">{text.historyEmpty}</p>
+            <IllustratedEmpty
+              size="compact"
+              illustration="tray"
+              title={text.historyEmpty}
+            />
           ) : null}
         </div>
       ) : null}
@@ -60,18 +65,20 @@ export function PreviewHistory(props: PreviewHistoryProps) {
           directoryFileSelector={
             props.directory ? (
               <div className="ov-file-history__file-navigation">
-                <Select<string>
-                  name="history-file"
+                <Select
                   aria-label={text.selectFile}
-                  value={file ? [file] : []}
-                  locale={props.locale}
+                  value={file ? file : undefined}
                   disabled={!files.data?.length}
-                  onChange={(values) => setSelectedFile(values[0])}
+                  onChange={(value: unknown) =>
+                    setSelectedFile(
+                      typeof value === 'string' ? value : undefined,
+                    )
+                  }
                 >
                   {files.data?.map((uri) => (
-                    <SelectOption key={uri} value={uri}>
+                    <Select.Option key={uri} value={uri}>
                       {uri}
-                    </SelectOption>
+                    </Select.Option>
                   ))}
                 </Select>
               </div>

@@ -12,12 +12,20 @@ from dataclasses import dataclass, field, replace
 import async_timeout
 import orjson
 
-from .blocks import RECALL_PROVENANCE_NOTE, block, gateway_note, history_hint, token_estimate
+from .blocks import (
+    RECALL_PROVENANCE_NOTE,
+    block,
+    database_line,
+    gateway_note,
+    history_hint,
+    token_estimate,
+)
 from .capture import CapturePipeline, lineage
 from .capture_store import Document
 from .client import VikingError, peer_argument
 from .compaction import (
     BACKOFF_SECONDS,
+    TOOLS_UNAVAILABLE,
     active_cut,
     apply_cut,
     cut_hint,
@@ -48,6 +56,7 @@ from .protocols import (
     unwrap_client,
 )
 from .records import RecordKind as K
+from .sealing import SESSION_NOTE, secret_note
 from .state_store import get_state
 from .storage import KernelStore, digest
 from .tool_catalog import reply_block_reason, select_tools, tool_block_reason
@@ -102,6 +111,10 @@ class Prepared:
     reply_lead: str = ""
     # The OpenViking peer this conversation is with; None leaves OpenViking unscoped.
     peer: str | None = None
+    # The current profile seals secrets, and the temporary references in this turn's user
+    # text, which the turn's injection notes.
+    sealed: bool = False
+    temporary: list[str] = field(default_factory=list)
 
 
 class Budget:
@@ -241,6 +254,8 @@ class MemoryKernel:
         summarize=None,
         peer=None,
         budget=None,
+        sealed=False,
+        temporary=(),
     ):
         """Build the upstream body; ``summarize(prepared, body)`` sends a summary request.
 
@@ -273,24 +288,34 @@ class MemoryKernel:
         upstream = next((u for u in upstreams if u["id"] == root["upstream_id"]), upstream)
         policy = Policy.model_validate(root["policy"])
         kind, anchor = classify(body, headers, messages)
-        if body.get("tools"):
-            if (K.CLIENT_TOOLS, "") not in records:
-                await self.store.replay.put(scope, sid, K.CLIENT_TOOLS, "", {})
-        elif (
-            kind == "user"
-            and (K.CLIENT_TOOLS, "") in records
-            and not any(adapter.is_reply(m) for m in messages)
-        ):
-            # Clients such as Claude Code send side requests, like summarizing a fetched
-            # page, under the conversation's session header: a fresh exchange without
-            # tools. A turn of the conversation itself resends its replies.
-            kind = "auxiliary"
+        # A count measures the client's prompt without changing the session. Registering
+        # its tools, or treating its empty tool list as a side request, would make later
+        # identical counts depend on what happened to be counted before.
+        if not counting:
+            if body.get("tools"):
+                if (K.CLIENT_TOOLS, "") not in records:
+                    await self.store.replay.put(scope, sid, K.CLIENT_TOOLS, "", {})
+            elif (
+                kind == "user"
+                and (K.CLIENT_TOOLS, "") in records
+                and not any(adapter.is_reply(m) for m in messages)
+            ):
+                # Clients such as Claude Code send side requests, like summarizing a fetched
+                # page, under the conversation's session header: a fresh exchange without
+                # tools. A turn of the conversation itself resends its replies.
+                kind = "auxiliary"
         disabled = (K.DISABLED, "") in records
         if plugin and not disabled:
             await self.store.replay.put(scope, sid, K.DISABLED, "", {"reason": "plugin_present"})
             disabled = True
-        # A token count gets gateway tools exactly when the request it measures would.
-        owner = not disabled and kind in {"user", "continuation"}
+        # A token count for a request with its own tools gets the gateway catalogue too.
+        # Tool-less counts measure context sections separately; each would otherwise
+        # repeat the whole catalogue, inflating client totals such as Claude Code /context.
+        owner = (
+            not disabled
+            and kind in {"user", "continuation"}
+            and (not counting or bool(body.get("tools")))
+        )
         root = await self.session_tools(
             records,
             scope,
@@ -303,6 +328,7 @@ class MemoryKernel:
             owner,
             body_chain,
             counting,
+            sealed,
         )
         kind = "count" if counting else kind
         result = {**body, adapter.field: [dict(m) for m in sent]}
@@ -329,6 +355,8 @@ class MemoryKernel:
             thinking=thinking,
             thinking_as_text=as_text,
             peer=peer,
+            sealed=sealed,
+            temporary=list(temporary),
             metrics={
                 "kind": kind,
                 "replay_hits": 0,
@@ -427,6 +455,7 @@ class MemoryKernel:
         owner,
         body_chain,
         counting=False,
+        sealed=False,
     ):
         """The root with the session's gateway tools and why there are none."""
         policy = root["policy"]
@@ -455,6 +484,10 @@ class MemoryKernel:
             decision = await self.store.replay.put(scope, sid, K.TOOLS, "", value)
             records[K.TOOLS, ""] = decision
         tools, reason = decision["tools"], decision.get("tool_skip_reason", "")
+        if sealed:
+            # Sealed sessions never offer the value behind a reference, even ones whose
+            # tools were chosen before sealing was on.
+            tools = [t for t in tools if t["function"]["name"] != PREFIX + "privacy_resolve"]
         closed = records.get((K.TOOLS_CLOSED, ""))
         # Client OpenViking tools may appear late, as when MCP servers connect after the
         # first turn. Until the model has called a gateway tool, they turn gateway tools
@@ -593,8 +626,10 @@ class MemoryKernel:
         overhead = token_estimate(block("gateway-recall", lead + "\n"))
         # The search entries a recall returned, for the notice.
         entries = []
-        # Whether this turn's opening tells the model about the gateway tools.
+        # Whether this turn's opening tells the model about the gateway tools, and about
+        # secret references.
         noted = False
+        seal_noted = False
 
         async def retrieve():
             if not reserved:
@@ -628,21 +663,38 @@ class MemoryKernel:
                 return {**decision, "reason": getattr(error, "reason", "recall_timeout")}
 
         async def opening():
-            nonlocal noted
+            nonlocal noted, seal_noted
             if existing:
                 late = request.records.get((K.TOOLS, ""), {}).get("late")
-                if not (late and tools) or any(v.get("tools_noted") for _, v in existing):
+                noted = bool(late and tools) and not any(v.get("tools_noted") for _, v in existing)
+                # Sealing turned on for a session that started without it.
+                seal_noted = request.sealed and not any(v.get("seal_noted") for _, v in existing)
+                if not (noted or seal_noted):
                     return "", []
-                noted = True
-                return block("gateway-session-start", gateway_note(policy, tools)), []
+                note = gateway_note(
+                    policy, tools if noted else [], sealed=SESSION_NOTE if seal_noted else ""
+                )
+                return block("gateway-session-start", note), []
             noted = bool(tools)
+            seal_noted = request.sealed
             profile = await build_profile(self.viking, credential["openviking_key"], policy, tools)
             request.metrics["profile_reason"] = profile["reason"]
             # After client-side compaction, the capture document still names the earlier sessions.
             hint = history_hint(
                 credential["user_id"], lineage(request.capture.value), tools, policy.capture
             )
-            note = gateway_note(policy, tools, "soul" in profile["parts"])
+            note = gateway_note(
+                policy,
+                tools,
+                "soul" in profile["parts"],
+                sealed=SESSION_NOTE if request.sealed else "",
+                database=database_line(
+                    self.viking.base_url,
+                    credential.get("openviking_account", credential["account"]),
+                    credential["user_id"],
+                    tools,
+                ),
+            )
             text = block(
                 "gateway-session-start",
                 "\n\n".join(part for part in (note, hint, profile["text"]) if part),
@@ -655,11 +707,15 @@ class MemoryKernel:
             degrade(request.metrics, "recall_failed", primary=False)
         status, reminder = status_line(request, policy)
         recalled = block("gateway-recall", "\n\n".join(p for p in (decision["text"], status) if p))
+        # Recorded with the turn, so later turns replay the note byte for byte.
+        temporary = block("gateway-secrets", secret_note(request.temporary))
         # The opening block is immutable with recall but has its own budget, and
         # the window status line costs nothing.
-        decision["text"] = "\n\n".join(part for part in (start, recalled) if part)
+        decision["text"] = "\n\n".join(part for part in (start, recalled, temporary) if part)
         if noted:
             decision["tools_noted"] = True
+        if seal_noted:
+            decision["seal_noted"] = True
         if reminder:
             decision["reminder"] = reminder
         if policy.show_recall:
@@ -908,7 +964,12 @@ class MemoryKernel:
         """
         failed_at = request.observation.value.get("compaction", {}).get("failed_at", 0)
         cut = cut_point(request)
-        if cut <= active_cut(request) or time.time() - failed_at < BACKOFF_SECONDS:
+        if cut <= active_cut(request):
+            return
+        if time.time() - failed_at < BACKOFF_SECONDS:
+            # The full history goes out again; the backoff runs from the failure itself.
+            request.metrics["compaction_failed"] = "backoff"
+            degrade(request.metrics, "compaction_failed", keep=True)
             return
         adapter = tool_protocol(request.protocol)
         body, kept = self.assembled(request), request.body[adapter.field][cut + 1 :]
@@ -921,20 +982,30 @@ class MemoryKernel:
             # Messages after the cut are new client input that hidden history never expands.
             if messages[len(span) :] != kept:
                 raise SummaryError("cut_not_found")
-            instruction = summary_instruction(policy.summary_max_tokens, in_progress)
+            lookup = policy.capture and any(
+                t["function"]["name"] == "openviking_session_history" for t in request.root["tools"]
+            )
+            instruction = summary_instruction(policy.summary_max_tokens, in_progress, lookup)
             limit = policy.summary_max_tokens
+            ask = adapter.summary_request(body, span, instruction, limit)
             try:
-                response = await summarize(
-                    request, adapter.summary_request(body, span, instruction, limit)
-                )
+                response = await summarize(request, ask)
             except SummaryError as error:
                 # Models with a small output limit reject the headroom; ask for the bare cap.
                 if error.reason != "summary_http_400":
                     raise
-                response = await summarize(
-                    request, adapter.summary_request(body, span, instruction, limit, headroom=0)
-                )
-            summary = adapter.summary_text(response).strip()
+                ask = adapter.summary_request(body, span, instruction, limit, headroom=0)
+                response = await summarize(request, ask)
+            try:
+                summary = adapter.summary_text(response)
+            except SummaryError as error:
+                # Anthropic summaries keep the tool choice for the cache, so a model may still
+                # call a tool. Refusing its calls extends the request, which keeps the cache.
+                if error.reason != "summary_tool_call":
+                    raise
+                ask = adapter.refuse_calls(ask, response, TOOLS_UNAVAILABLE)
+                summary = adapter.summary_text(await summarize(request, ask))
+            summary = summary.strip()
             if not summary:
                 raise SummaryError("summary_empty")
         except SummaryError as error:
@@ -976,6 +1047,8 @@ class MemoryKernel:
 
     async def compaction_failed(self, request, reason):
         request.metrics["compaction_failed"] = reason
+        # Kept behind an earlier degradation, which may explain a cache miss.
+        degrade(request.metrics, "compaction_failed", keep=True)
         failure = {"failed_at": time.time(), "reason": reason}
         await self.update_observation(request, lambda value: {**value, "compaction": failure})
 

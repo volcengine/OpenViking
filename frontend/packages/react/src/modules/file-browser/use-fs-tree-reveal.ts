@@ -9,7 +9,7 @@ import type { DirState } from '../../shared/directory-tree/types.js';
 import type { RequestScopeHandle } from '../../shared/request/use-request-scope.js';
 
 const childPrefix = (uri: string) => (uri.endsWith('/') ? uri : `${uri}/`);
-function isTimeoutReason(reason: unknown) {
+export function isTimeoutReason(reason: unknown) {
   return (
     typeof reason === 'object' &&
     reason !== null &&
@@ -86,6 +86,7 @@ export function useFsTreeReveal({
       if (target !== root && !target.startsWith(childPrefix(root)))
         return false;
       await initialLoad.current;
+      if (!valid()) return false;
       const expand = async (uri: string) => {
         if (!valid()) return false;
         expandForNavigation(uri);

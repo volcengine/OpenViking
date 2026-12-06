@@ -28,7 +28,7 @@ test('pending save rejects close and duplicate mutations until it finishes', asy
     await open();
     await level('group:research', 'Can edit');
     const close = document.querySelector(
-      '.ov-file-browser-acl .ov-modal__close',
+      '.ov-file-browser-acl .arco-modal-close-icon button',
     );
     await click(close);
     await act(async () =>
@@ -36,7 +36,7 @@ test('pending save rejects close and duplicate mutations until it finishes', asy
         new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
       ),
     );
-    assert.ok(document.querySelector('.ov-file-browser-acl [role="dialog"]'));
+    assert.ok(document.querySelector('.ov-file-browser-acl[role="dialog"]'));
     assert.equal(
       document.querySelector('button[aria-label^="user:bob:"]').disabled,
       true,
@@ -70,7 +70,7 @@ test('account switch aborts a pending save and prevents stale change notificatio
     await view.render(tree(fetch, { acl }, { accountId: 'second' }));
     assert.equal(signal.aborted, true);
     assert.equal(
-      document.querySelector('.ov-file-browser-acl [role="dialog"]'),
+      document.querySelector('.ov-file-browser-acl[role="dialog"]'),
       null,
     );
     await act(async () => response.resolve(await ok(initial())));
@@ -99,7 +99,9 @@ test('host read-only mode leaves the grants visible and disables every mutation'
     assert.deepEqual(writes(fetch), []);
     await click(
       button('Can manage', document.querySelector('.ov-file-browser-acl')) ??
-        document.querySelector('.ov-file-browser-acl .ov-modal__close'),
+        document.querySelector(
+          '.ov-file-browser-acl .arco-modal-close-icon button',
+        ),
     );
   } finally {
     await view.unmount();

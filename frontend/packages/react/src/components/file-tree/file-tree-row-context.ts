@@ -1,4 +1,4 @@
-import type { HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 
 import type {
   FileTreeEntryRow,
@@ -7,7 +7,6 @@ import type {
   FileTreeLabels,
   FileTreeLoadMoreRow,
   FileTreeProps,
-  FileTreeRow,
 } from './types.js';
 
 /**
@@ -32,7 +31,7 @@ export interface FileTreeRowContext {
   rowTrailingPosition?: FileTreeProps['rowTrailingPosition'];
   /** 当前展示浮层的行 id。Row whose tooltip is showing. */
   /** 为行追加属性。Extra attributes for a row. */
-  getRowAttributes?: (row: FileTreeRow) => HTMLAttributes<HTMLDivElement>;
+  getRowAttributes?: FileTreeProps['getRowAttributes'];
   /** 行尾标记。Row-end marker. */
   renderRowTrailing?: (row: FileTreeEntryRow) => ReactNode;
   /** 悬停浮层内容。Hover content. */
@@ -43,6 +42,8 @@ export interface FileTreeRowContext {
   renderSpinner?: () => ReactNode;
   /** 选中。Selects a row. */
   onSelect?: (row: FileTreeEntryRow) => void;
+  /** 不可选目录行的整行点击是否切换展开。Whether an unselectable row click toggles expansion. */
+  expandOnUnselectableClick?: boolean;
   /** 展开或折叠。Expands or collapses a directory. */
   onToggleExpand?: (row: FileTreeEntryRow) => void;
   /** 加载下一页。Loads the next page. */

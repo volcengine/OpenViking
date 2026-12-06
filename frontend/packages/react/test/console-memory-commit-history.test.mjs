@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { act, createElement } from 'react';
 import { mount, ok, settle } from './helpers/module-dom.mjs';
@@ -9,6 +9,9 @@ const bundled = (name) =>
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, name));
 const { useConversation } = await import(bundled('console-conversation.js'));
 const { OpenVikingProvider } = await import(bundled('provider.js'));
+const { initI18n } = await import(bundled('ui-i18n.js'));
+
+beforeEach(() => initI18n('en'));
 
 for (const persistsFlag of [true, false]) {
   test(`interrupted native history stays ineligible ${persistsFlag ? 'across mounts' : 'with a legacy server in the same scope'}`, async () => {
@@ -36,6 +39,7 @@ for (const persistsFlag of [true, false]) {
         stored.push(item);
         return ok({});
       }
+      if (pathname === '/api/v1/tasks') return ok([]);
       if (pathname === '/api/v1/content/read')
         return ok(stored.map((message) => JSON.stringify(message)).join('\n'));
       if (pathname === '/bot/v1/chat/stream') {
@@ -94,7 +98,7 @@ for (const persistsFlag of [true, false]) {
       assert.equal(view.messages.at(-1)?.parts[0]?.text, 'Complete answer.');
       assert.equal(
         view.messages.at(-1)?.actions?.[0]?.action.label,
-        'Commit session',
+        'Extract long-term memory',
       );
     } finally {
       await host.unmount();

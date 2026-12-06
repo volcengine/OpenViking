@@ -2,10 +2,10 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 8px;
 }
 .ov-viking-bot__interaction-option,
-.ov-viking-bot__interaction-custom {
+.ov-viking-bot__interaction-custom,
+.ov-viking-bot__interaction-picker-trigger.arco-btn {
   box-sizing: border-box;
   display: flex;
   min-width: 0;
@@ -16,13 +16,51 @@
   font-size: 14px;
   line-height: 22px;
 }
-.ov-viking-bot__interaction-option .ov-radio__mask,
-.ov-viking-bot__interaction-custom .ov-radio__mask,
-.ov-viking-bot__schedule-mode .ov-radio__mask {
+.ov-viking-bot__interaction-option {
+  position: relative;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.ov-viking-bot__interaction-option[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+/* A row with a trailing action: the label takes the remaining width. */
+.ov-viking-bot__interaction-option-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+.ov-viking-bot__interaction-option-row > .ov-viking-bot__interaction-option,
+.ov-viking-bot__interaction-option-row
+  > .ov-viking-bot__interaction-picker-trigger.arco-btn {
+  flex: 1 1 0;
+  width: auto;
+}
+.ov-viking-bot__interaction-option-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 22px;
+  white-space: nowrap;
+}
+.ov-viking-bot__interaction-option-action.ov-resource-link {
+  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+  text-decoration: none;
+}
+.ov-viking-bot__interaction-option-action.ov-resource-link:hover {
+  text-decoration: underline;
+}
+.ov-viking-bot__interaction-custom .arco-radio-mask,
+.ov-viking-bot__schedule-mode .arco-radio-mask {
   display: none;
 }
-.ov-viking-bot__interaction-option .ov-radio__text,
-.ov-viking-bot__interaction-custom-choice .ov-radio__text {
+.ov-viking-bot__interaction-custom-choice .arco-radio-text {
   display: flex;
   min-width: 0;
   align-items: center;
@@ -39,6 +77,8 @@
   border: 0.5px solid var(--ov-ui-color-border-1, var(--ov-ui-border-1-default));
   border-radius: 6px;
   color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+  font-size: 14px;
+  line-height: 22px;
 }
 .ov-viking-bot__interaction-option-content {
   display: flex;
@@ -47,18 +87,27 @@
   gap: 4px;
   overflow-wrap: anywhere;
 }
+.ov-viking-bot__interaction-path-option {
+  min-width: 0;
+}
+.ov-viking-bot__interaction-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ov-viking-bot__interaction-option-content code {
   white-space: pre-wrap;
 }
-.ov-viking-bot__interaction-option.ov-radio--checked,
-.ov-viking-bot__interaction-option:not(.ov-radio--disabled):hover,
+.ov-viking-bot__interaction-option--selected,
+.ov-viking-bot__interaction-option:not([aria-disabled='true']):hover,
 .ov-viking-bot__interaction-custom--selected {
   background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
 }
-.ov-viking-bot__interaction-option.ov-radio--checked
-  .ov-viking-bot__interaction-index,
+.ov-viking-bot__interaction-option--selected .ov-viking-bot__interaction-index,
 .ov-viking-bot__interaction-custom--selected .ov-viking-bot__interaction-index {
+  border-color: var(--ov-ui-color-border-1, var(--ov-ui-border-1-default));
   background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
 }
 .ov-viking-bot__interaction-option:focus-within,
 .ov-viking-bot__interaction-custom:focus-within {
@@ -75,7 +124,12 @@
   min-width: 0;
   color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
 }
-.ov-viking-bot__interaction-custom-input.ov-input {
+.ov-viking-bot__interaction-custom-choice .ov-viking-bot__interaction-index {
+  color: inherit;
+}
+.ov-viking-bot__interaction-custom-input.arco-input-inner-wrapper {
+  /* As tall as the row's content box, so opening the input does not change the card height. */
+  --ov-ui-input-height: 28px;
   min-width: 0;
   flex: 1;
   padding-inline: 0;
@@ -91,8 +145,10 @@
 .ov-viking-bot__interaction-edit path {
   fill: currentColor;
 }
-.ov-viking-bot__interaction-option.ov-radio--disabled:not([aria-busy='true'] *),
-.ov-viking-bot__interaction-custom:has(.ov-radio--disabled):not(
+.ov-viking-bot__interaction-option[aria-disabled='true']:not(
+    [aria-busy='true'] *
+  ),
+.ov-viking-bot__interaction-custom:has(.arco-radio-disabled):not(
     [aria-busy='true'] *
   ) {
   opacity: 0.6;
@@ -102,6 +158,10 @@
   min-width: 0;
   flex-direction: column;
   gap: 16px;
+}
+.ov-viking-bot__schedule > .ov-interaction-field > .arco-form-label-item {
+  width: fit-content;
+  max-width: 100%;
 }
 .ov-viking-bot__schedule-modes {
   display: flex;
@@ -123,7 +183,7 @@
   font-size: 13px;
   text-align: center;
 }
-.ov-viking-bot__schedule-mode.ov-radio--checked {
+.ov-viking-bot__schedule-mode.arco-radio-checked {
   border-color: var(
     --ov-ui-color-primary-disabled,
     var(--ov-ui-primary-disabled-default)
@@ -141,17 +201,20 @@
   box-shadow: 0 0 0 2px
     var(--ov-ui-color-focus-ring, var(--ov-ui-focus-ring-default));
 }
-.ov-viking-bot__schedule-mode.ov-radio--disabled:not([aria-busy='true'] *) {
+.ov-viking-bot__schedule-mode.arco-radio-disabled:not([aria-busy='true'] *) {
   background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
   color: var(--ov-ui-color-text-4, var(--ov-ui-text-4-default));
 }
-.ov-viking-bot__schedule .ov-select,
-.ov-viking-bot__schedule .ov-input {
+.ov-viking-bot__schedule .arco-select,
+.ov-viking-bot__schedule .arco-input-inner-wrapper {
   width: 100%;
   min-width: 0;
 }
-/* The enclosing custom row owns the one focus ring. */
-.ov-viking-bot__interaction-custom-input.ov-input:is(
+/* The enclosing custom row owns the one focus ring. The input's own hover rule
+   (.ov-input:not(.ov-input--disabled):not(:focus-within):hover) is more specific,
+   so repeat the class to outrank it. */
+.ov-viking-bot__interaction-custom
+  .ov-viking-bot__interaction-custom-input.arco-input-inner-wrapper:is(
     :hover,
     :focus-within,
     :has([aria-invalid='true'])
@@ -161,26 +224,27 @@
   box-shadow: none;
   background: transparent;
 }
-.ov-viking-bot__interaction-custom-input .ov-input__element:focus-visible {
+.ov-viking-bot__interaction-custom-input .arco-input:focus-visible {
   outline: none;
   box-shadow: none;
 }
-.ov-viking-bot__interaction-picker-trigger.ov-button {
+.ov-viking-bot__interaction-picker-trigger.arco-btn {
   width: 100%;
   height: auto;
   justify-content: flex-start;
+  gap: 8px;
   border: 0;
   background: transparent;
   color: inherit;
-  font: inherit;
+  font-weight: inherit;
   text-align: start;
   white-space: normal;
 }
-.ov-viking-bot__interaction-picker-trigger.ov-button[aria-pressed='true'],
-.ov-viking-bot__interaction-picker-trigger.ov-button:not(:disabled):hover {
+.ov-viking-bot__interaction-picker-trigger.arco-btn[aria-pressed='true'],
+.ov-viking-bot__interaction-picker-trigger.arco-btn:not(:disabled):hover {
   background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
 }
-.ov-viking-bot__interaction-picker-trigger.ov-button:focus-visible {
+.ov-viking-bot__interaction-picker-trigger.arco-btn:focus-visible {
   outline: none;
   box-shadow:
     inset 0 0 0 1px var(--ov-ui-color-focus, var(--ov-ui-focus-default)),
@@ -191,11 +255,35 @@
   overflow-wrap: anywhere;
 }
 
+.ov-viking-bot__compile-card--compile_target:has([aria-invalid='true'])
+  :is(
+    .ov-viking-bot__interaction-option.ov-viking-bot__interaction-option--selected,
+    .ov-viking-bot__interaction-custom.ov-viking-bot__interaction-custom--selected
+  ) {
+  background: var(--color-alpha-danger1, rgb(255 0 52 / 4%));
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+}
+.ov-viking-bot__compile-card--compile_target:has([aria-invalid='true'])
+  :is(
+    .ov-viking-bot__interaction-option--selected,
+    .ov-viking-bot__interaction-custom--selected
+  )
+  .ov-viking-bot__interaction-index {
+  border-color: transparent;
+  background: var(--color-alpha-danger2, rgb(255 0 52 / 10%));
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+}
+.ov-viking-bot__compile-card--compile_target:has([aria-invalid='true'])
+  .ov-viking-bot__interaction-custom--selected
+  .ov-viking-bot__interaction-edit {
+  color: inherit;
+}
+
 @media (forced-colors: active) {
   .ov-viking-bot__interaction-option:focus-within,
   .ov-viking-bot__interaction-custom:focus-within,
   .ov-viking-bot__schedule-mode:focus-within,
-  .ov-viking-bot__interaction-picker-trigger.ov-button:focus-visible {
+  .ov-viking-bot__interaction-picker-trigger.arco-btn:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }

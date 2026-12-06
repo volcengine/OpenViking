@@ -1,5 +1,8 @@
-import { Button } from '../../../shared/primitives/button/button.js';
+import { Button } from '@arco-design/web-react';
+
 import { useEffect, useId, useRef } from 'react';
+
+import { AclEntry } from './acl-entry.js';
 import type { AclText } from './acl-labels.js';
 import { restoreDiff } from './acl-model.js';
 import type { AclModel } from './use-acl-report.js';
@@ -7,9 +10,11 @@ import type { AclModel } from './use-acl-report.js';
 export function AclConfirmation({
   model,
   text,
+  title,
 }: {
   model: AclModel;
   text: AclText;
+  title: string;
 }) {
   const cancel = useRef<HTMLButtonElement>(null);
   const titleId = useId();
@@ -24,23 +29,31 @@ export function AclConfirmation({
   }, []);
   return (
     <section
-      className="ov-file-browser-acl__confirmation"
+      className={
+        restore
+          ? 'ov-file-browser-acl__confirmation ov-file-browser-acl__confirmation--restore'
+          : 'ov-file-browser-acl__confirmation'
+      }
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
     >
-      <h3 id={titleId}>{restore ? text.restoreTitle : text.stopTitle}</h3>
+      <h2 id={titleId}>{title}</h2>
       <p id={descriptionId}>
         {restore ? text.restoreDescription : text.stopDescription}
       </p>
       {removed.length ? (
-        <>
-          <p>{text.restoreRemoved}</p>
-          <ul>
-            {removed.map((entry) => (
-              <li key={entry.principal}>{entry.principal}</li>
-            ))}
-          </ul>
-        </>
+        <ul className="ov-file-browser-acl__removed-grants">
+          {removed.map((entry) => (
+            <AclEntry
+              key={entry.principal}
+              entry={entry}
+              source={text.direct}
+              text={text}
+              disabled
+              removing
+            />
+          ))}
+        </ul>
       ) : null}
       <div className="ov-file-browser-acl__buttons">
         <Button
@@ -61,7 +74,11 @@ export function AclConfirmation({
           disabled={model.phase === 'saving'}
           onClick={model.confirm}
         >
-          {model.phase === 'saving' ? text.saving : text.confirm}
+          {model.phase === 'saving'
+            ? text.saving
+            : restore
+              ? text.restore
+              : text.confirm}
         </Button>
       </div>
     </section>

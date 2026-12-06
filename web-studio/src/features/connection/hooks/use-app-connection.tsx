@@ -47,11 +47,13 @@ import {
 import type { ConnectionProfiles } from '#/features/connection/lib/profiles'
 import {
   activateIdentityProfile,
+  changedProfileIds,
   connectionProfileFingerprint,
   isValidConnectionUrl,
   normalizeProfileConnection,
   persistConnectionProfiles,
   readConnectionProfiles,
+  removeConnectionProfile,
   updateActiveProfile,
 } from '#/features/connection/lib/profiles'
 import type {
@@ -127,8 +129,11 @@ export function AppConnectionProvider({
 
   const [profileState, setProfileState] = React.useState(profilesRef.current!)
   const storeProfiles = React.useCallback((next: ConnectionProfiles) => {
+    // Persist only this window's own edits, so an unrelated save cannot roll
+    // back a profile another window changed since this page loaded.
+    const changed = changedProfileIds(profilesRef.current!, next)
     profilesRef.current = next
-    persistConnectionProfiles(next)
+    persistConnectionProfiles(next, changed)
     setProfileState(next)
   }, [])
 
@@ -724,10 +729,7 @@ export function AppConnectionProvider({
       deleteProfile: (id) => {
         const current = profilesRef.current!
         if (id === current.activeId) return
-        storeProfiles({
-          ...current,
-          profiles: current.profiles.filter((p) => p.id !== id),
-        })
+        storeProfiles(removeConnectionProfile(current, id))
       },
       clearGeneratedCredential: () => setGeneratedCredential(null),
       connection,

@@ -9,8 +9,17 @@ import type { CommandConsoleRecordContent } from '../../components/command-conso
 import type { Locale } from '../../shared/locale.js';
 import { COMMAND_SPECS } from './command-specs.js';
 import { parseArguments, tokenize } from './command-parser.js';
-import { ConsoleCommandError } from './command-messages.js';
+import {
+  ConsoleCommandError,
+  formatConsoleMessage,
+  type ConsoleResultNotice,
+} from './command-messages.js';
+import {
+  isRemoteResourceSource,
+  RESOURCE_COMMAND_SPEC,
+} from './resource-command-spec.js';
 import { consoleCommands, createCommandHelp } from './command-catalog.js';
+import { formatListResult } from './list-results.js';
 import { formatResult } from './results.js';
 import { browserCommandFiles, type CommandExecution } from './command-files.js';
 import type { ConsoleCommandOptions } from './types.js';
@@ -35,12 +44,37 @@ export async function executeCommand(
 ): Promise<{
   content: CommandConsoleRecordContent;
   telemetry?: Record<string, unknown>;
+  resultNotice?: ConsoleResultNotice;
 }> {
   const tokens = tokenize(input);
   const spec = resolveCommandSpec(tokens);
-  if (!spec) throw new ConsoleCommandError('unknownCommand');
-  if (spec.admin && !commandOptions?.allowAdminCommands)
+  if (!spec) {
+    const command = commandOptions?.hostCommands
+      ?.filter(({ name }) =>
+        name.split(' ').every((part, index) => tokens[index]?.value === part),
+      )
+      .sort((a, b) => b.name.length - a.name.length)[0];
+    if (!command) {
+      throw new ConsoleCommandError('unknownCommand');
+    }
+    if (commandOptions?.allowCommand?.(command.name) === false) {
+      throw new ConsoleCommandError('unavailableCommand', command.name);
+    }
+    options.signal?.throwIfAborted();
+    const last = tokens[command.name.split(' ').length - 1]!;
+    return {
+      content: await command.execute(
+        input.trim().slice(last.end).trim(),
+        options.signal,
+      ),
+    };
+  }
+  if (
+    (spec.admin && !commandOptions?.allowAdminCommands) ||
+    commandOptions?.allowCommand?.(spec.name) === false
+  ) {
     throw new ConsoleCommandError('unavailableCommand', spec.name);
+  }
   let values;
   try {
     values = parseArguments(
@@ -49,15 +83,39 @@ export async function executeCommand(
       spec.flags,
     );
   } catch (error) {
-    const usage = consoleCommands(locale, commandOptions).find(
+    const { usage } = consoleCommands(locale, commandOptions).find(
       (item) => item.name === spec.name,
-    )!.usage;
-    if (error instanceof ConsoleCommandError)
+    )!;
+    if (error instanceof ConsoleCommandError) {
       throw new ConsoleCommandError(error.code, error.value, usage);
+    }
     throw error;
   }
-  if (!spec.request && !spec.execute)
+  if (!spec.request && !spec.execute) {
     return { content: createCommandHelp(locale, commandOptions) };
+  }
+  if (
+    spec === RESOURCE_COMMAND_SPEC &&
+    commandOptions?.onOpenLocalResourceImport
+  ) {
+    const { path, temp_file_id, ...flags } = values;
+    if (!temp_file_id && !isRemoteResourceSource(path, flags.add_type)) {
+      if (Object.keys(flags).length) {
+        throw new ConsoleCommandError('localResourceImportFlags');
+      }
+      options.signal?.throwIfAborted();
+      commandOptions.onOpenLocalResourceImport();
+      return {
+        content: {
+          variant: 'text',
+          text: formatConsoleMessage(
+            { code: 'localResourceImportOpened' },
+            locale,
+          ),
+        },
+      };
+    }
+  }
   const execution: CommandExecution = {
     signal: options.signal,
     files: commandOptions?.files ?? browserCommandFiles,
@@ -85,5 +143,9 @@ export async function executeCommand(
     }
   }
   onTasks?.(readTaskReferences(spec.name, data));
-  return { content: formatResult(spec.name, data, values), telemetry };
+  const listResult = formatListResult(spec.name, data);
+  return {
+    ...(listResult ?? { content: formatResult(spec.name, data, values) }),
+    telemetry,
+  };
 }

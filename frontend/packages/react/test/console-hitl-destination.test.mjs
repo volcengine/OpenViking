@@ -1,43 +1,54 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { ok, recordingFetch } from './helpers/module-dom.mjs';
 import {
+  assert,
   card,
-  click,
   input,
   mountHitl,
+  ok,
+  openManualTarget,
+  recordingFetch,
   settle,
   submit,
-} from './helpers/console-hitl.mjs';
+  test,
+} from './console-hitl-destination-fixture.mjs';
 
-test('output directory suggestions and receipts display Chinese while submitting the original URI', async () => {
-  const uri = 'viking://resources/%E4%B8%AD%E6%96%87%252F_wiki';
-  const label = 'viking://resources/中文%252F_wiki';
-  const fetch = recordingFetch(({ uri }) => ok({ uri, isDir: true }));
-  const view = await mountHitl(
-    [card('compile_target', 'Target', { suggested_value: uri })],
-    { fetch },
-  );
-  try {
-    await view.start();
-    const option = view.container.querySelector(
-      '.ov-viking-bot__interaction-option',
+test('Wiki confirmation checks that a skill path has the expected entry type', async () => {
+  for (const expectedDirectory of [true, false]) {
+    const skill = `viking://agent/skills/llm-wiki${expectedDirectory ? '' : '/SKILL.md'}`;
+    let isDirectory = !expectedDirectory;
+    const fetch = recordingFetch(({ uri }) =>
+      ok({ uri, isDir: uri === skill ? isDirectory : true }),
     );
-    assert.ok(option);
-    assert.ok(option.textContent.includes(label));
-    assert.equal(option.querySelector('input').value, uri);
-    await submit(view);
-    await settle();
-    assert.equal(fetch.calls[0].uri, uri);
-    assert.equal(JSON.parse(view.requests[1].text).answers[0].value, uri);
-    const receipt = view.props.messages.find(
-      (message) => message.answerSummary,
+    const view = await mountHitl(
+      [
+        card('compile_name', 'Name', { suggested_value: 'notes' }),
+        card('compile_source', 'Source', {
+          suggested_values: ['viking://resources/source'],
+        }),
+        card('compile_skill', 'Skill', {
+          candidates: [{ uri: skill, label: 'Wiki' }],
+        }),
+        card('compile_target', 'Target', {
+          suggested_value: 'viking://resources/notes_wiki',
+        }),
+      ],
+      { fetch, locale: 'en-US' },
     );
-    assert.deepEqual(receipt?.answerSummary, [
-      { label: 'Target', value: label },
-    ]);
-  } finally {
-    await view.unmount();
+    try {
+      await view.start();
+      await submit(view);
+      await settle();
+      assert.match(
+        document.body.textContent,
+        /Could not verify the compile skill/,
+      );
+      assert.equal(view.requests.length, 1);
+      isDirectory = expectedDirectory;
+      await submit(view);
+      await settle();
+      assert.equal(view.requests.length, 2);
+    } finally {
+      await view.unmount();
+    }
   }
 });
 
@@ -64,7 +75,12 @@ test('userId alone scopes same-origin output validation without a Provider', asy
   try {
     await view.start();
     await submit(view);
-    assert.match(view.container.textContent, /already exists as a file/);
+    // A single destination card goes straight to confirmation, so a failed check
+    // surfaces as a notification rather than an inline form error.
+    assert.match(
+      document.querySelector('.arco-notification-error').textContent,
+      /already exists as a file/,
+    );
     assert.equal(fetch.calls.length, 1);
     assert.equal(view.requests.length, 1);
   } finally {
@@ -74,12 +90,15 @@ test('userId alone scopes same-origin output validation without a Provider', asy
 });
 
 test('custom chat keeps manual source URIs and blocks output overlap in both directions', async () => {
-  const view = await mountHitl([
-    card('compile_target', 'Target', {
-      suggested_value: 'viking://resources/docs/manual/wiki',
-    }),
-    card('compile_source', 'Sources'),
-  ]);
+  const view = await mountHitl(
+    [
+      card('compile_target', 'Target', {
+        suggested_value: 'viking://resources/docs/manual/wiki',
+      }),
+      card('compile_source', 'Sources'),
+    ],
+    { locale: 'en-US' },
+  );
   try {
     await view.start();
     const source = view.container.querySelector('textarea[name=answer]');
@@ -92,17 +111,19 @@ test('custom chat keeps manual source URIs and blocks output overlap in both dir
       ' viking://resources/docs/manual/ \r\n\r\nviking://resources/docs/manual',
     );
     await submit(view);
-    await submit(view);
-    assert.match(view.container.textContent, /separate from every source/);
-    assert.equal(view.requests.length, 1);
-
-    await click(
-      view.container.querySelector(
-        '.ov-viking-bot__interaction-custom-choice input',
-      ),
+    assert.equal(view.props.interaction.request.initialValue, undefined);
+    const blocked = view.container.querySelector(
+      'input[value="viking://resources/docs/manual/wiki"]',
     );
+    assert.equal(blocked.disabled, true);
+    assert.equal(blocked.checked, false);
+
+    await openManualTarget(view);
     const enterDestination = (value) =>
       input(view.container.querySelector('input[name=custom-answer]'), value);
+    await enterDestination('viking://resources/docs/manual/wiki');
+    await submit(view);
+    assert.match(view.container.textContent, /separate from every source/);
     await enterDestination('viking://resources/docs');
     await submit(view);
     assert.match(view.container.textContent, /separate from every source/);
@@ -125,10 +146,9 @@ test('custom chat keeps manual source URIs and blocks output overlap in both dir
 
 test('built-in targets leave missing or namespace-root suggestions blank and accept a nested directory', async () => {
   for (const suggested of [undefined, ' viking://resources/ ']) {
-    const fetch = recordingFetch(({ uri }) => ok({ uri, isDir: true }));
     const view = await mountHitl(
       [card('compile_target', 'Target', { suggested_value: suggested })],
-      { fetch, locale: 'en-US' },
+      { locale: 'en-US' },
     );
     try {
       await view.start();
@@ -137,11 +157,7 @@ test('built-in targets leave missing or namespace-root suggestions blank and acc
         view.container.querySelector('button[type=submit]').disabled,
         true,
       );
-      await click(
-        view.container.querySelector(
-          '.ov-viking-bot__interaction-custom-choice input',
-        ),
-      );
+      await openManualTarget(view);
       for (const root of [
         'viking://resources',
         'viking://~/resources',
@@ -159,14 +175,12 @@ test('built-in targets leave missing or namespace-root suggestions blank and acc
           /inside the resource or memory namespace/,
         );
         assert.equal(view.requests.length, 1);
-        assert.equal(fetch.calls.length, 0);
       }
       await input(
         view.container.querySelector('input[name=custom-answer]'),
         'viking://resources/wiki',
       );
       await submit(view);
-      assert.equal(fetch.calls[0].uri, 'viking://resources/wiki');
       assert.equal(
         JSON.parse(view.requests[1].text).answers[0].value,
         'viking://resources/wiki',

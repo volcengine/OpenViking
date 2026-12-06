@@ -1,113 +1,24 @@
 # 社区插件
 
-社区维护的各运行时集成。各插件在目标平台、集成深度和维护状态上各有差异，使用前请先阅读各自的 README。
+社区维护的 OpenViking 集成，以及 Agent 插件之外的示例。各插件在目标平台、集成深度和维护状态上各有差异，使用前请先阅读各自的 README。
 
-## ZCode 记忆集成
+<a id="zcode-记忆集成"></a><a id="zcode-上下文集成"></a>
 
-源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)
+## ZCode
 
-ZCode 社区集成通过配置驱动的生命周期 Hook 和 OpenViking MCP 服务提供跨项目、跨会话记忆：
+ZCode 由 OpenViking 官方维护，已移到 [ZCode](./23-zcode.md)。
 
-- **SessionStart** 注入用户画像。
-- **UserPromptSubmit** 召回相关记忆。
-- **PreToolUse** 将直接读取 `viking://` 的操作引导至 MCP 工具。
-- **Stop** 在 detached worker 中捕获 rollout 里的未处理回合，并 commit OpenViking session。
+<a id="kimi-code-记忆集成"></a><a id="kimi-code-上下文集成"></a>
 
-ZCode 不提供 `PreCompact`、`SessionEnd` 和 subagent 生命周期 Hook。因此该适配器在 `Stop` 时 commit，以 ZCode rollout 文件作为权威增量对话源，只有 rollout 文件不可用时才回退到 Hook stdin。
+## Kimi Code
 
-### 安装
+Kimi Code 由 OpenViking 官方维护，已移到 [Kimi Code](./24-kimicode.md)。
 
-前置条件：Node.js 18+、正在运行的 OpenViking 服务，以及 ZCode。
+<a id="antigravity-记忆集成"></a><a id="antigravity-上下文集成"></a>
 
-```bash
-curl -fsSL https://openviking.ai/install | bash
-# AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
-```
+## Antigravity
 
-安装器通过 `~/.zcode/` 或 `zcode` 二进制检测 ZCode，将运行时安装到 `~/.openviking/agent-integrations/zcode/`，并把 Hook 与 MCP 配置合并到 `~/.zcode/cli/config.json`。
-
-重启 ZCode 后，请确认：
-
-- `~/.zcode/cli/config.json` 包含 `hooks.enabled: true`、`hooks.events` 下的 OpenViking 条目，以及 `mcp.servers.openviking`。
-- 设置 `OPENVIKING_DEBUG=1` 后，可在 `~/.openviking/logs/zcode-hooks.log` 查看诊断日志。
-
-| 现象 | 原因 | 处理方式 |
-|------|------|----------|
-| Hook 未执行 | Hook 配置被禁用或已过期 | 重跑安装器并重启 ZCode |
-| 召回为空 | OpenViking 不可用或记忆尚未提取 | 检查 `curl http://127.0.0.1:1933/health`，并等待提取完成 |
-| MCP 工具未出现 | MCP proxy 启动失败 | 检查 `~/.zcode/cli/config.json` 中 `mcp.servers.openviking` 的绝对路径命令 |
-| 重复捕获 | 旧安装留下了重复 Hook 条目 | 先运行 `curl -fsSL https://openviking.ai/install \| bash -s -- --uninstall --yes --harness zcode`，再重新安装 |
-
-实现细节与当前已验证的 ZCode 假设见插件目录中的 [README](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) 和 [DESIGN.md](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/DESIGN.md)。
-
-安装完成后，在 ZCode 中新开一个会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 执行。它会检查连接，并带你完成首次使用，详见[一键接入](../getting-started/07-agent-onboarding.md)。
-
-## Kimi Code 记忆集成
-
-源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)
-
-Kimi Code 集成是原生 managed plugin。它复用 OpenViking 的共享 Hook 运行时，只在适配层保留 Kimi 特有的事件映射、wire transcript 解码、输出格式和 commit 策略：
-
-- **UserPromptSubmit** 召回记忆，并输出 Kimi 可直接注入的原始文本。
-- **PreToolUse** 拒绝 Read/Glob/Grep 直接访问 `viking://` URI。
-- **Stop**、**PreCompact** 和 **SessionEnd** 增量捕获 `wire.jsonl` 回合；**Interrupt** 同步执行同一捕获流程，全部 OpenViking 请求共用 2 秒总预算。
-- 原生插件 manifest 提供 OpenViking MCP server，不修改 Kimi 的旧式配置文件。
-
-### 安装
-
-前置条件：Node.js 18+、正在运行的 OpenViking 服务，以及 Kimi Code CLI。
-
-```bash
-curl -fsSL https://openviking.ai/install | bash
-# AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
-```
-
-安装器会在 `$KIMI_CODE_HOME/plugins/managed/openviking-memory/`
-下组装自包含运行时（Kimi home 默认为 `~/.kimi-code/`），并且只更新
-`plugins/installed.json` 中的 `openviking-memory` 记录，不动其他插件。
-重跑同一命令可升级。只卸载该插件：
-
-```bash
-curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness kimicode
-```
-
-已验证的宿主契约和版本见
-[`hosts/kimicode/DESIGN.md`](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/kimicode/DESIGN.md)。
-
-安装完成后，在 Kimi Code 中新开一个会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 执行。它会检查连接，并带你完成首次使用，详见[一键接入](../getting-started/07-agent-onboarding.md)。
-
-## Antigravity 记忆集成
-
-源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)
-
-Antigravity 集成同时服务 Antigravity 桌面 app 与 `agy` CLI，两者从 `~/.gemini/config/plugins/` 加载同一批插件：
-
-- **SessionStart** 注入用户画像。
-- **PreInvocation** 在每轮的第一次模型调用时召回相关记忆。Antigravity 在每次模型调用前都会运行这个 Hook，工具循环中的后续调用会跳过召回。
-- **Stop** 在后台进程中采集对话 transcript 里已完成的步骤，然后 commit OpenViking 会话。
-
-Antigravity 的 `hooks.json` 格式与 Claude Code 不同：顶层 key 是 Hook 名，上下文以 `injectSteps` 系统消息返回，因此不能直接复用 Claude Code 的 `hooks.json`。
-
-### 安装
-
-前置条件：Node.js 18+、运行中的 OpenViking 服务，以及 Antigravity app 或 `agy`。
-
-```bash
-curl -fsSL https://openviking.ai/install | bash -s -- --yes --harness antigravity
-```
-
-安装脚本把插件写到 `~/.gemini/config/plugins/openviking-memory`，运行时写到 `~/.openviking/agent-integrations/antigravity`。如果同名目录已存在且不是 OpenViking 写入的，安装脚本会保留它并停止。连接配置与其他集成一样读取 `~/.openviking/ovcli.conf`。安装脚本不添加 MCP 服务；如果希望 Agent 主动检索记忆，另外在 `~/.gemini/config/mcp_config.json` 中添加 OpenViking MCP 服务。
-
-重启 Antigravity app 或开启新的 `agy` 会话后，确认：
-
-- `~/.gemini/antigravity-cli/log/` 下的 `agy` 日志出现 `loaded 1 named hooks`；
-- 一轮对话结束后，`~/.openviking/hook-state/antigravity/<conversation-id>.json` 记录了 `lastStep`。
-
-卸载：
-
-```bash
-curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness antigravity
-```
+Antigravity 由 OpenViking 官方维护，已移到 [Antigravity](./25-antigravity.md)。
 
 ## AstrBot 插件
 

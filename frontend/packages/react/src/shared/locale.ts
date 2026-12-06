@@ -1,6 +1,5 @@
 /** Internal language resources shared by components and modules. */
 export type Locale = 'en-US' | 'zh-CN';
-export type LocaleMessages<T> = Record<Locale, T>;
 
 /** 是否是应当逐键合并的普通对象（数组按值整体替换）。Whether a value is a plain object to merge key by key. */
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -29,13 +28,4 @@ export function mergeLabels<T extends object>(
         : value;
   }
   return result;
-}
-
-export function resolveLocale<T extends object>(
-  messages: LocaleMessages<T>,
-  locale: Locale = 'en-US',
-  overrides?: Partial<T>,
-): T {
-  const defaults = messages[locale] ?? messages['en-US'];
-  return overrides ? mergeLabels(defaults, overrides) : defaults;
 }

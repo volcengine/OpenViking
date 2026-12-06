@@ -41,7 +41,7 @@ test('a rejected Wiki write retains the draft and does not show success', async 
     assert.equal(wikiSaveNotice(), null);
     assert.equal(wikiSaveNotice('success'), null);
     assert.match(
-      document.querySelector('.ov-notification--error')?.textContent ?? '',
+      document.querySelector('.arco-notification-error')?.textContent ?? '',
       /The write was rejected/,
     );
     assert.match(

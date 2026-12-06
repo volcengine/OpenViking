@@ -291,6 +291,10 @@ class MatchedContext:
     time_score: Optional[float] = None
     # Seed URI whose explicit `related` link introduced this hit (relation expansion).
     related_from: Optional[str] = None
+    # Populated only for declared Item roots; ordinary hits keep their protocol.
+    item_uuid: Optional[str] = None
+    item_attrs: Optional[Dict[str, str]] = None
+    item_extra_info: Optional[Dict[str, Any]] = None
 
 
 @dataclass
@@ -390,6 +394,11 @@ class FindResult:
             result["time_score"] = ctx.time_score
         if ctx.related_from is not None:
             result["related_from"] = ctx.related_from
+        if ctx.item_uuid is not None:
+            result["item_uuid"] = ctx.item_uuid
+            result["item_attrs"] = ctx.item_attrs or {}
+            if ctx.item_extra_info is not None:
+                result["item_extra_info"] = ctx.item_extra_info
         return result
 
     def _query_to_dict(self, q: TypedQuery) -> Dict[str, Any]:
@@ -445,6 +454,9 @@ class FindResult:
                 related_from=d.get("related_from"),
                 match_reason=d.get("match_reason", ""),
                 search_tags=list(d.get("tags") or d.get("search_tags") or []),
+                item_uuid=d.get("item_uuid"),
+                item_attrs=d.get("item_attrs"),
+                item_extra_info=d.get("item_extra_info"),
             )
 
         return cls(

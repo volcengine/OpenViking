@@ -20,22 +20,22 @@ The parser handles scenarios:
 import asyncio
 import hashlib
 import os
+import posixpath
 import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 import yaml
 
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
 from openviking.parse.accessors.mime_types import IANA_MEDIA_TYPE_TO_EXTENSION
 from openviking.parse.base import NodeType, ParseResult, ResourceNode, create_parse_result
+from openviking.parse.image_rewrite import is_remote_image_target, unwrap_link_destination
 from openviking.parse.image_validation import is_valid_image
 from openviking.parse.output import (
-    AgfsParseOutputStore,
-    ParseArtifactRef,
     ParseArtifactWriter,
     create_parse_artifact_writer,
 )
@@ -46,6 +46,7 @@ from openviking.parse.parsers.constants import (
     DOCUMENTATION_EXTENSIONS,
     IGNORE_EXTENSIONS,
 )
+from openviking.utils.path_safety import normalize_storage_path_segments
 from openviking_cli.utils.config.parser_config import ParserConfig
 from openviking_cli.utils.logger import get_logger
 
@@ -65,8 +66,8 @@ KNOWN_EXTENSIONS.update(IGNORE_EXTENSIONS)
 # contains ")" is captured truncated; it then fails the on-disk existence check
 # and is left unchanged (conservative). Such filenames are unsupported.
 _MD_LINK_RE = re.compile(r"(!?)\[([^\]]*)\]\(([^)]+)\)")
-# Splits a link target into its path part and optional "#fragment"/"?query" suffix.
-_MD_FRAGMENT_RE = re.compile(r"^([^#?]*)([#?].*)?$")
+# Keep the original query and fragment spelling while resolving the local path.
+_MD_DESTINATION_RE = re.compile(r"([^#?\r\n]*)(\?[^#\r\n]*)?(#[^\r\n]*)?")
 # Extensions whose targets become directories on ingest (see _rewrite_single_link).
 _MD_DIR_EXTS = {".md", ".markdown", ".mdown", ".mkd"}
 
@@ -216,7 +217,10 @@ class MarkdownParser(BaseParser):
 
         # Compile regex patterns for better performance
         self._heading_pattern = re.compile(r"^(#{1,6})[ \t]+(.+)$", re.MULTILINE)
-        self._code_block_pattern = re.compile(r"```(\w*)\n(.*?)```", re.DOTALL)
+        self._code_block_pattern = re.compile(
+            r"^[ \t]*(`{3,}|~{3,})[^\n]*\n(.*?)^[ \t]*\1[^\n]*$",
+            re.DOTALL | re.MULTILINE,
+        )
         self._inline_code_pattern = re.compile(r"`([^`]+)`")
         self._link_pattern = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
         self._image_pattern = re.compile(r"!\[([^\]]*)\]\(((?:[^()]|\([^()]*\))+)\)")
@@ -468,7 +472,7 @@ class MarkdownParser(BaseParser):
         self,
         layout: _Layout,
         *,
-        writer: Optional[ParseArtifactWriter] = None,
+        writer: ParseArtifactWriter,
         rewrite_ctx: Optional[_RewriteContext] = None,
         base_dir: Optional[Path] = None,
         allowed_media_dirs: Optional[List[Path]] = None,
@@ -477,11 +481,6 @@ class MarkdownParser(BaseParser):
         create dirs, write each section (rewriting relative links when enabled), then
         ingest the local images those sections reference."""
         started = time.perf_counter()
-        if writer is None:
-            writer = ParseArtifactWriter(
-                AgfsParseOutputStore(viking_fs=self._get_viking_fs()),
-                ParseArtifactRef(backend="agfs", root=layout.temp_uri),
-            )
         mkdir_ops = [op for op in layout.ops if op.kind == "mkdir"]
         write_ops = [op for op in layout.ops if op.kind == "write"]
         write_chars = sum(len(op.content or "") for op in write_ops)
@@ -558,11 +557,11 @@ class MarkdownParser(BaseParser):
             content = op.content or ""
             if "![" in content:
                 for match in self._image_pattern.finditer(content):
-                    if not self._is_remote_uri(match.group(2)):
+                    if not is_remote_image_target(match.group(2)):
                         return True
             if "<img" in content.lower():
                 for match in HTML_IMG_PATTERN.finditer(content):
-                    if not self._is_remote_uri(match.group(2)):
+                    if not is_remote_image_target(match.group(2)):
                         return True
         return False
 
@@ -580,7 +579,7 @@ class MarkdownParser(BaseParser):
         image_refs.extend(match.group(2) for match in HTML_IMG_PATTERN.finditer(content))
         seen: set[Path] = set()
         for image_ref in image_refs:
-            if self._is_remote_uri(image_ref):
+            if is_remote_image_target(image_ref):
                 continue
             resolved = self._resolve_image_path(image_ref, base_dir, allowed_media_dirs)
             if resolved is None or resolved in seen:
@@ -663,7 +662,8 @@ class MarkdownParser(BaseParser):
                 continue
 
             level = len(match.group(1))
-            title = match.group(2).strip()
+            title = match.group(2).removesuffix("\r")
+            title = re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", title).strip(" \t")
             if not title:
                 continue
             headings.append((match.start(), match.end(), title, level))
@@ -798,8 +798,8 @@ class MarkdownParser(BaseParser):
         base_dir: Optional[Path] = None,
         allowed_media_dirs: Optional[List[Path]] = None,
         *,
-        writer: Optional[ParseArtifactWriter] = None,
-        markdown_files: Optional[List[Tuple[str, str]]] = None,
+        writer: ParseArtifactWriter,
+        markdown_files: List[Tuple[str, str]],
     ) -> None:
         """
         Scan every processed markdown file under ``root_dir`` and copy the local
@@ -817,14 +817,6 @@ class MarkdownParser(BaseParser):
             allowed_media_dirs: Additional directories from which derived media
                 may be read (passed through to ``_resolve_image_path``)
         """
-        if writer is None:
-            writer = ParseArtifactWriter(
-                AgfsParseOutputStore(viking_fs=self._get_viking_fs()),
-                ParseArtifactRef(backend="agfs", root=root_dir),
-            )
-        if markdown_files is None:
-            raise ValueError("markdown_files are required for artifact image ingestion")
-
         root_prefix = root_dir.rstrip("/")
 
         # mapping: rel_md_path -> {original_path_str -> unique_filename}
@@ -849,7 +841,7 @@ class MarkdownParser(BaseParser):
 
             for path_str in image_refs:
                 # Skip remote URIs
-                if self._is_remote_uri(path_str):
+                if is_remote_image_target(path_str):
                     continue
 
                 resolved_path = self._resolve_image_path(path_str, base_dir, allowed_media_dirs)
@@ -957,7 +949,7 @@ class MarkdownParser(BaseParser):
             allowed root, otherwise None
         """
         try:
-            path = Path(unquote(self._unwrap_link_destination(path_str), errors="strict"))
+            path = Path(unquote(unwrap_link_destination(path_str), errors="strict"))
 
             # Reject absolute paths: they can point anywhere on the host
             if path.is_absolute():
@@ -1033,28 +1025,6 @@ class MarkdownParser(BaseParser):
         return is_valid_image(image_bytes, source_path)
 
     @staticmethod
-    def _unwrap_link_destination(path: str) -> str:
-        """Return the path represented by a Markdown ``<destination>``."""
-        path = path.strip()
-        if len(path) >= 2 and path.startswith("<") and path.endswith(">"):
-            return path[1:-1]
-        return path
-
-    @classmethod
-    def _is_remote_uri(cls, path: str) -> bool:
-        """
-        Check if a path is a remote URI.
-
-        Args:
-            path: Path to check
-
-        Returns:
-            True if path starts with http://, https://, viking://, data:, or ftp://
-        """
-        remote_prefixes = ("http://", "https://", "viking://", "data:", "ftp://")
-        return cls._unwrap_link_destination(path).startswith(remote_prefixes)
-
-    @staticmethod
     def _deduplicate_filename(filename: str, used_names: set[str]) -> str:
         """
         Generate a unique filename by appending _1, _2, etc. when collision occurs.
@@ -1122,41 +1092,49 @@ class MarkdownParser(BaseParser):
     ) -> str:
         """Rewrite one link target; return original `link` if it must not change."""
         raw = link.strip()
-        if (
-            not raw
-            or raw.startswith("#")
-            or raw.startswith("/")
-            or raw.startswith("mailto:")
-            or "://" in raw
-        ):
+        destination = unwrap_link_destination(raw)
+        match = _MD_DESTINATION_RE.fullmatch(destination)
+        if match is None:
+            return link
+        path_part, query, fragment = match.groups(default="")
+        if not path_part or path_part.startswith(("/", "mailto:")) or "://" in path_part:
             return link
 
-        m = _MD_FRAGMENT_RE.match(raw)
-        if m is None:
-            return link
-        path_part = m.group(1)
-        suffix = m.group(2) or ""
-        if not path_part:
-            return link  # pure fragment/query
-
-        target_disk = os.path.normpath(os.path.join(src_dir, path_part))
-        if not os.path.exists(target_disk):
-            return link
         try:
-            if os.path.commonpath([import_root_abs, target_disk]) != import_root_abs:
+            local_path = unquote(path_part, errors="strict")
+        except UnicodeDecodeError:
+            # Existing source filenames can contain literal percent sequences like %FF.
+            local_path = path_part
+        if os.path.isabs(local_path):
+            return link
+
+        target_disk = os.path.normpath(os.path.join(src_dir, local_path))
+        try:
+            target_source_path = Path(target_disk).relative_to(import_root_abs)
+            import_root = os.path.realpath(import_root_abs)
+            if os.path.commonpath([import_root, os.path.realpath(target_disk)]) != import_root:
                 return link
         except ValueError:
-            return link  # different drives, etc.
+            return link  # outside the import root or on a different drive
+        if not os.path.exists(target_disk):
+            return link
 
-        def _to_rel(new_disk: str, keep_suffix: bool) -> str:
-            r = os.path.relpath(new_disk, source_new_dir).replace(os.sep, "/")
-            return (r + suffix) if keep_suffix else (r if r.endswith("/") else r + "/")
+        target_output_path = normalize_storage_path_segments(target_source_path.as_posix())
+
+        def _to_rel(output_path: str, keep_suffix: bool) -> str:
+            relative = posixpath.relpath(output_path, source_new_dir)
+            if local_path != path_part:
+                relative = quote(relative, safe="/")
+            if keep_suffix:
+                relative += query + fragment
+            elif not relative.endswith("/"):
+                relative += "/"
+            return f"<{relative}>" if destination != raw else relative
 
         ext = os.path.splitext(target_disk)[1].lower()
         if ext not in _MD_DIR_EXTS:
-            # Non-.md target (image, sibling directory, ...): keep its path; only the
-            # source's added depth shifts the relative prefix.
-            return _to_rel(target_disk, keep_suffix=True)
+            # Non-Markdown targets use the directory import's storage path.
+            return _to_rel(target_output_path, keep_suffix=True)
 
         # .md target → on ingest MarkdownParser turns it into some layout (a directory
         # of section files, or — in future variants — a single file). Resolve against
@@ -1168,33 +1146,33 @@ class MarkdownParser(BaseParser):
         if not layout:
             return link  # target unparsable → leave the link untouched
 
-        target_parent = os.path.dirname(target_disk)
+        target_parent = posixpath.dirname(target_output_path)
         landing, landing_is_dir = self._doc_landing(layout)
 
-        if suffix:
+        if query or fragment:
             # A) #anchor uniquely located in a real section → point at that section file.
-            if suffix.startswith("#"):
-                anchor = suffix[1:]
+            if fragment:
+                anchor = unquote(fragment[1:])
                 hits = [
                     rel
                     for rel, text in layout.items()
                     if any(
-                        _gh_slug(h) == anchor for h in re.findall(r"^#{1,6}\s+(.+)$", text, re.M)
+                        _gh_slug(title) == anchor for _, _, title, _ in self._find_headings(text)
                     )
                 ]
                 if len(hits) == 1:
-                    return _to_rel(os.path.join(target_parent, hits[0]), keep_suffix=True)
+                    return _to_rel(posixpath.join(target_parent, hits[0]), keep_suffix=True)
             # B) Single-file document (a bare file, or a directory holding exactly one
             #    file) → the anchor/query lives in that one file; keep the suffix.
             if len(layout) == 1:
-                return _to_rel(os.path.join(target_parent, next(iter(layout))), keep_suffix=True)
+                return _to_rel(posixpath.join(target_parent, next(iter(layout))), keep_suffix=True)
 
         # C) Single bare file with no suffix to place (e.g. a future small .md kept as
         #    a file) → point at the file itself (empty suffix ⇒ no trailing slash).
         if not landing_is_dir:
-            return _to_rel(os.path.join(target_parent, landing), keep_suffix=True)
+            return _to_rel(posixpath.join(target_parent, landing), keep_suffix=True)
         # D) Directory landing → point at the directory and drop any suffix.
-        return _to_rel(os.path.join(target_parent, landing), keep_suffix=False)
+        return _to_rel(posixpath.join(target_parent, landing), keep_suffix=False)
 
     async def _ingest_will_handle_image(self, link: str, rewrite_ctx: _RewriteContext) -> bool:
         """Whether ``_ingest_local_images`` will take this image reference: it must
@@ -1224,7 +1202,7 @@ class MarkdownParser(BaseParser):
         section_subpath: str,
         rewrite_ctx: _RewriteContext,
     ) -> str:
-        """Rewrite relative markdown links in `content` (disk-coordinate).
+        """Resolve local Markdown links on disk and rewrite them relative to the imported output.
 
         Image embeds (``![...]``) that ingestion will take are left untouched —
         ``_ingest_local_images`` (PR #2429) copies them next to the section and
@@ -1237,10 +1215,13 @@ class MarkdownParser(BaseParser):
 
         src_dir = os.path.dirname(os.path.abspath(rewrite_ctx.source_path))
         import_root_abs = os.path.abspath(rewrite_ctx.import_root)
+        source_parent = normalize_storage_path_segments(
+            os.path.relpath(src_dir, import_root_abs).replace(os.sep, "/")
+        )
         if rewrite_ctx.flatten_single_output:
-            source_new_dir = os.path.join(src_dir, section_subpath)
+            source_new_dir = posixpath.join(source_parent, section_subpath)
         else:
-            source_new_dir = os.path.join(src_dir, rewrite_ctx.doc_name, section_subpath)
+            source_new_dir = posixpath.join(source_parent, rewrite_ctx.doc_name, section_subpath)
 
         out: List[str] = []
         last = 0
@@ -1359,7 +1340,7 @@ class MarkdownParser(BaseParser):
         uri: str,
         content: str,
         *,
-        writer: Optional[ParseArtifactWriter] = None,
+        writer: ParseArtifactWriter,
         rewrite_ctx: Optional[_RewriteContext] = None,
     ) -> str:
         """Write a markdown section file, rewriting relative links when enabled."""
@@ -1368,11 +1349,6 @@ class MarkdownParser(BaseParser):
                 content,
                 section_subpath=self._section_subpath(uri, rewrite_ctx.root_dir),
                 rewrite_ctx=rewrite_ctx,
-            )
-        if writer is None:
-            writer = ParseArtifactWriter(
-                AgfsParseOutputStore(viking_fs=self._get_viking_fs()),
-                ParseArtifactRef(backend="agfs", root=uri.rsplit("/", 1)[0]),
             )
         await writer.write_text(uri, content)
         return content
@@ -1550,7 +1526,17 @@ class MarkdownParser(BaseParser):
         if pending:
             # No next section exists. Fold a single tiny pending section back into
             # the previous saved candidate instead of emitting a standalone file.
-            if buffered_section is not None and self._should_merge_pending_into_next(pending):
+            # Direct content precedes children when a parent becomes a directory.
+            # Keep the trailing section outside that subtree in that case.
+            if (
+                buffered_section is not None
+                and self._should_merge_pending_into_next(pending)
+                and (
+                    not buffered_section["has_children"]
+                    or len(buffered_section["content"].strip()) + len(pending[0][1].strip()) + 2
+                    <= max_size
+                )
+            ):
                 buffered_section = self._merge_pending_into_previous_section(
                     buffered_section, pending
                 )

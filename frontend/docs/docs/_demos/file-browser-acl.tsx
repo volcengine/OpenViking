@@ -1,4 +1,4 @@
-import { Checkbox, Select, SelectOption } from '#demo-controls';
+import { Checkbox, Select } from '@arco-design/web-react';
 
 import { useLang } from '@rspress/core/runtime';
 import { useState } from 'react';
@@ -12,17 +12,20 @@ export default function FileBrowserAclDemo() {
   const locale = useLang() === 'zh' ? 'zh-CN' : 'en-US';
   const zh = locale === 'zh-CN';
   const [demo] = useState(createAclDemo);
-  const [revision, setRevision] = useState(0);
+  const [hideDeniedEntries, setHideDeniedEntries] = useState(false);
   return (
     <div lang={locale}>
       <p>
         {zh
-          ? '离线模拟数据 · 不修改真实授权。'
-          : 'Offline simulation · no real grants are changed.'}
+          ? '离线模拟数据 · 切换当前权限后点击刷新，不修改真实授权。'
+          : 'Offline simulation · change the permission, then click Refresh. No real grants are changed.'}
       </p>
       <div
         style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginBottom: 16 }}
       >
+        <Checkbox checked={hideDeniedEntries} onChange={setHideDeniedEntries}>
+          {zh ? '隐藏无权限节点' : 'Hide denied entries'}
+        </Checkbox>
         <Checkbox onChange={(next) => demo.setFailSave(next)}>
           {' '}
           {zh ? '模拟保存失败' : 'Simulate save failure'}
@@ -40,31 +43,31 @@ export default function FileBrowserAclDemo() {
           }}
         >
           {zh ? '当前权限 ' : 'Current permission '}
-          <Select<'read' | 'write' | 'manage'>
-            defaultValue={['manage']}
-            onChange={([value]) => {
-              if (value === undefined) return;
-              demo.setLevel(value);
-              setRevision((value) => value + 1);
+          <Select
+            defaultValue={'manage'}
+            onChange={(value: unknown) => {
+              if (value === 'read' || value === 'write' || value === 'manage') {
+                demo.setLevel(value);
+              }
             }}
           >
-            <SelectOption value="manage">
+            <Select.Option value="manage">
               {zh ? '可管理' : 'Can manage'}
-            </SelectOption>
-            <SelectOption value="write">
+            </Select.Option>
+            <Select.Option value="write">
               {zh ? '可编辑' : 'Can edit'}
-            </SelectOption>
-            <SelectOption value="read">
+            </Select.Option>
+            <Select.Option value="read">
               {zh ? '可阅读' : 'Can read'}
-            </SelectOption>
+            </Select.Option>
           </Select>
         </label>
       </div>
       <div style={{ height: 580 }}>
         <OpenVikingProvider fetch={demo.fetch} accountId="demo" userId="alice">
           <FileBrowser
-            key={revision}
             acl
+            hideDeniedEntries={hideDeniedEntries}
             locale={locale}
             rootUri="viking://resources"
             defaultUri={ACL_URI}

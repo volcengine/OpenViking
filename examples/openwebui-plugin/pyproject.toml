@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,7 +8,8 @@ version = "0.1.1"
 description = "OpenAPI tool server that exposes a curated set of OpenViking endpoints to Open WebUI."
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "AGPL-3.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 authors = [{ name = "OpenViking Contributors" }]
 keywords = ["openviking", "open-webui", "openwebui", "openapi", "tools", "memory"]
 dependencies = [

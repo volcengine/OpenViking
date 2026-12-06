@@ -7,7 +7,12 @@ import { pluginReact } from '@rsbuild/plugin-react';
 import { JSDOM, ResourceLoader } from 'jsdom';
 
 /** Exercise lazy browser renderers through the bundled public preview entry. */
-export async function withBundledPreview(fixture, run) {
+export async function withBundledPreview(
+  fixture,
+  run,
+  search = '',
+  { holdViewer = false } = {},
+) {
   const output = await mkdtemp(join(tmpdir(), 'ov-preview-'));
   let dom;
   try {
@@ -16,7 +21,7 @@ export async function withBundledPreview(fixture, run) {
       rsbuildConfig: {
         mode: 'production',
         plugins: [pluginReact()],
-        performance: { printFileSize: false },
+        performance: { printFileSize: false, buildCache: false },
         source: {
           entry: { index: `./packages/react/test/fixtures/${fixture}.tsx` },
         },
@@ -25,12 +30,17 @@ export async function withBundledPreview(fixture, run) {
     });
     await builder.build();
     dom = new JSDOM(await readFile(join(output, 'index.html'), 'utf8'), {
-      url: 'https://preview.test/',
+      url: `https://preview.test/${search}`,
       runScripts: 'dangerously',
       pretendToBeVisual: true,
       resources: new (class extends ResourceLoader {
         fetch(url) {
           const { origin, pathname } = new URL(url);
+          if (holdViewer && pathname.startsWith('/static/js/async/')) {
+            const pending = new Promise(() => {});
+            pending.abort = () => {};
+            return pending;
+          }
           return origin === 'https://preview.test' &&
             pathname.startsWith('/static/js/')
             ? super.fetch(pathToFileURL(join(output, pathname)).href)
@@ -47,6 +57,8 @@ export async function withBundledPreview(fixture, run) {
         window.structuredClone = structuredClone;
         window.Blob = Blob;
         window.Response = Response;
+        window.fetch = (input) =>
+          Promise.reject(new Error(`Unexpected browser fetch: ${input}`));
         window.CSS = { escape: (value) => value };
         window.HTMLElement.prototype.scrollIntoView = () => {};
         window.ResizeObserver = class {

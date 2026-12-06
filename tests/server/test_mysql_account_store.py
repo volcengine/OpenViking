@@ -4,7 +4,6 @@
 
 Set OV_TEST_MYSQL to connection JSON for an isolated, pre-provisioned database.
 OV_TEST_MYSQL_ACCOUNT_RUNTIME optionally selects a DML-only runtime account.
-These tests also run against the implementation before relational extraction.
 """
 
 import asyncio
@@ -74,17 +73,19 @@ async def mysql_accounts(mysql_params):
                     cursor.execute("DELETE FROM ov_accounts WHERE service_name=%s", (name,))
 
 
-def _runtime(store):
-    return getattr(store, "_sql_runtime", None) or store._mysql_runtime
-
-
 async def test_mysql_preprovisioned_low_privilege_startup_and_reload(mysql_accounts, mysql_params):
     manager = await mysql_accounts()
-    peer = await mysql_accounts()
-    assert [a["account_id"] for a in await manager.list_accounts()] == ["default"]
+    accounts = await manager.list_accounts()
+    assert [account["account_id"] for account in accounts] == ["default"]
+    assert accounts[0]["user_count"] == 0
     key = await manager.create_account("acme", "admin")
     await manager.close()
-    await asyncio.gather(manager.load(), manager.load(), peer.load())
+    await asyncio.gather(manager.load(), manager.load())
+    assert [account["account_id"] for account in await manager.list_accounts()] == [
+        "default",
+        "acme",
+    ]
+    peer = await mysql_accounts()
     assert (await peer.resolve_identity(key)).user_id == "admin"
     assert (await manager.get_account("acme"))["user_count"] == 1
     raw_runtime = os.environ.get("OV_TEST_MYSQL_ACCOUNT_RUNTIME")
@@ -105,8 +106,16 @@ async def test_mysql_credentials_groups_conditional_rotation_and_service_isolati
     writer = await mysql_accounts(mode=mode)
     peer = await mysql_accounts(mode=mode)
     other = await mysql_accounts(mode=mode, service_name="other-" + uuid4().hex)
-    await writer.create_account("acme", "admin")
+    admin_key = await writer.create_account("acme", "admin")
     key = await writer.register_user("acme", "alice")
+    assert await peer._store.get_auth_snapshot(
+        key, account_id_hint="acme", user_id_hint="alice"
+    ) == {
+        "account_id": "acme",
+        "user_id": "alice",
+        "role": "user",
+        "group_ids": (),
+    }
     await other.create_account("acme", "admin")
     with pytest.raises(UnauthenticatedError):
         await other.resolve_identity(key)
@@ -117,6 +126,24 @@ async def test_mysql_credentials_groups_conditional_rotation_and_service_isolati
     assert (await peer.resolve_identity(key)).group_ids == ("team",)
     await writer.set_role("acme", "alice", "admin")
     assert (await peer.resolve_identity(key)).role == "admin"
+    for hints in (
+        {},
+        {"account_id_hint": "acme"},
+        {"user_id_hint": "alice"},
+        {"account_id_hint": "acme", "user_id_hint": "alice"},
+    ):
+        snapshot = await peer._store.get_auth_snapshot(key, **hints)
+        assert snapshot["user_id"] == "alice"
+        assert snapshot["group_ids"] == ("team",)
+        assert await other._store.get_auth_snapshot(key, **hints) is None
+        assert await peer._store.get_auth_snapshot("unknown-key", **hints) is None
+    for hints in (
+        {"account_id_hint": "missing"},
+        {"user_id_hint": "missing"},
+        {"account_id_hint": "acme", "user_id_hint": "missing"},
+        {"account_id_hint": "missing", "user_id_hint": "alice"},
+    ):
+        assert await peer._store.get_auth_snapshot(key, **hints) is None
     page = await peer.list_users_page("acme", name_filter="ali*", limit=1)
     assert (page["total"], page["account_total"], page["manager_count"], page["key_count"]) == (
         1,
@@ -124,7 +151,10 @@ async def test_mysql_credentials_groups_conditional_rotation_and_service_isolati
         2,
         2,
     )
-    assert ("api_key" in page["users"][0]) == (mode == "encrypted")
+    if mode == "encrypted":
+        assert page["users"][0]["api_key"] == key
+    else:
+        assert "api_key" not in page["users"][0]
     import pymysql
 
     with pymysql.connect(**mysql_params, autocommit=True) as connection:
@@ -133,7 +163,11 @@ async def test_mysql_credentials_groups_conditional_rotation_and_service_isolati
                 "SELECT material FROM ov_accounts_credentials WHERE service_name=%s",
                 (writer._store._service_name,),
             )
-            assert all(key not in material for (material,) in cursor.fetchall())
+            materials = cursor.fetchall()
+            assert len(materials) == 2
+            assert all(
+                key not in material and admin_key not in material for (material,) in materials
+            )
     new_key = await writer.regenerate_key("acme", "alice", expected_api_key=key)
     with pytest.raises(UnauthenticatedError):
         await peer.resolve_identity(key)
@@ -260,7 +294,7 @@ async def test_mysql_cancelled_transaction_rolls_back_before_pool_reuse(mysql_ac
             started.set()
             await session.execute(text("SELECT SLEEP(30)"))
 
-    task = asyncio.create_task(_runtime(store).run(write))
+    task = asyncio.create_task(store._sql_runtime.run(write))
     assert await asyncio.to_thread(started.wait, 5)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -301,3 +335,49 @@ def test_mysql_account_runtime_across_caller_event_loops(mysql_params):
                 cursor.execute(
                     "DELETE FROM ov_accounts WHERE service_name=%s", (store._service_name,)
                 )
+
+
+async def test_mysql_frozen_files_use_independent_user_rows(mysql_accounts, monkeypatch):
+    from openviking_cli.exceptions import InvalidArgumentError
+
+    manager = await mysql_accounts()
+    await manager.create_account("frozen-users", "admin")
+    for user_id in ("alice", "bob"):
+        await manager.register_user("frozen-users", user_id)
+        for i in range(10):
+            await manager.set_frozen_file("frozen-users", user_id, f"resources/{i}.md", True)
+        with pytest.raises(InvalidArgumentError):
+            await manager.set_frozen_file("frozen-users", user_id, "resources/overflow.md", True)
+        assert len(await manager.get_frozen_files("frozen-users", user_id)) == 10
+    assert set(await manager.list_frozen_files("frozen-users")) == {"alice", "bob"}
+
+    entered, release = threading.Event(), threading.Event()
+    store = manager._store
+    original_lock = store._lock_user
+
+    async def hold_alice(session, account, user_id):
+        user = await original_lock(session, account, user_id)
+        if user_id == "alice":
+            entered.set()
+            if not await asyncio.to_thread(release.wait, 10):
+                raise TimeoutError("Alice row lock was not released")
+        return user
+
+    monkeypatch.setattr(store, "_lock_user", hold_alice)
+    alice = asyncio.create_task(
+        manager.set_frozen_file("frozen-users", "alice", "resources/0.md", True)
+    )
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        assert (
+            len(
+                await asyncio.wait_for(
+                    manager.set_frozen_file("frozen-users", "bob", "resources/0.md", True), 5
+                )
+            )
+            == 10
+        )
+        assert not alice.done()
+    finally:
+        release.set()
+        await alice

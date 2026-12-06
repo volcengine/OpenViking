@@ -11,6 +11,7 @@ import {
 } from './ark-message-row.js';
 import { resolveVikingBotLabels } from './labels.js';
 import type { VikingBotMessageListProps } from './types.js';
+import { createMessageDebugText } from './message-debug.js';
 
 const INITIAL_TARGET = { kind: 'end', behavior: 'auto' } as const;
 const SCROLLER_STYLE = { paddingLeft: 16, paddingRight: 16, paddingBottom: 48 };
@@ -46,6 +47,7 @@ export function VikingBotMessageListView({
   streaming,
   footer,
   listKey,
+  debugContext,
   onOpenUri,
   onCopy,
   onMessageAction,
@@ -53,8 +55,8 @@ export function VikingBotMessageListView({
   locale,
   labels: overrides,
 }: VikingBotMessageListProps & { locale: Locale }) {
-  const labels = resolveVikingBotLabels(locale, overrides);
-  const errors = useRenderErrors(locale);
+  const labels = resolveVikingBotLabels(overrides);
+  const errors = useRenderErrors();
   // 同一轮的连续 assistant 消息先合并，列表才按轮次呈现而不是逐条堆叠。
   // 边界必须在原始消息序列上确定：先按 insertIndex 切分，两侧分别合并，
   // 否则先整体合并会让下标含义漂移，把边界两侧的助手消息并到一起。
@@ -120,6 +122,18 @@ export function VikingBotMessageListView({
             ) : item.message ? (
               <VikingBotMessageRow
                 message={item.message}
+                debugSource={JSON.stringify([
+                  debugContext?.sessionId ?? listKey,
+                  item.id,
+                ])}
+                debugText={() =>
+                  createMessageDebugText({
+                    message: item.message!,
+                    messages,
+                    context: debugContext,
+                    isStreaming,
+                  })
+                }
                 labels={labels}
                 onOpenUri={onOpenUri}
                 onCopy={onCopy}

@@ -2,8 +2,16 @@
 export const normalizeResourceUri = (uri: string) =>
   uri === 'viking://' ? uri : uri.replace(/\/+$/, '');
 
-export const isSystemUri = (uri: string) =>
-  /^viking:\/\/system(?:\/|$)/i.test(normalizeResourceUri(uri));
+/** Decode only the namespace, once; encoded path separators are not URI boundaries. */
+export function isSystemUri(uri: string) {
+  const namespace = /^viking:\/\/([^/]+)/i.exec(uri.trim())?.[1];
+  if (!namespace) return false;
+  try {
+    return decodeURIComponent(namespace).toLowerCase() === 'system';
+  } catch {
+    return false;
+  }
+}
 
 export const HOME_URI = 'viking://~';
 export const isHomeResourceUri = (uri: string) =>
@@ -23,3 +31,18 @@ export const isUserResourceUri = (uri: string) =>
 export const needsHomeIdentity = (left: string, right: string) =>
   (isHomeResourceUri(left) && isUserResourceUri(right)) ||
   (isHomeResourceUri(right) && isUserResourceUri(left));
+
+/** Resource targets permit only explicit resource or web navigation schemes. */
+export function getResourceLinkHref(uri?: string): string | undefined {
+  const href = uri?.trim();
+  if (href === 'viking://') {
+    return href;
+  }
+  if (
+    href &&
+    /^viking:\/\/[^\s\p{Cc}][^\p{Cc}\r\n\u2028\u2029]*$/iu.test(href)
+  ) {
+    return href;
+  }
+  return href && /^https?:\/\/[^\s]+$/i.test(href) ? href : undefined;
+}

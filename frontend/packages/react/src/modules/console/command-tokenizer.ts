@@ -26,6 +26,8 @@ export function tokenizeArguments(input: string): CommandToken[] {
     }
     if (start === -1) start = index;
     if (escaped) {
+      // Double quotes preserve backslashes before ordinary characters, such as \d.
+      if (quote === '"' && !/["\\$`\n]/.test(character)) value += '\\';
       value += character;
       escaped = false;
     } else if (character === '\\' && quote !== "'") {
@@ -38,6 +40,14 @@ export function tokenizeArguments(input: string): CommandToken[] {
       quote = character;
       literal ||= !/^--?[\w-]+=/.test(value);
     } else {
+      if (character === '<' && (value === '' || /^--[\w-]+=$/.test(value))) {
+        const placeholder = input
+          .slice(index)
+          .match(/^<[a-z][a-z0-9-]*>(?=\s|$)/i)?.[0];
+        if (placeholder) {
+          throw new ConsoleCommandError('templatePlaceholder', placeholder);
+        }
+      }
       if ('|;&<>`$'.includes(character))
         throw new ConsoleCommandError('shellSyntax');
       value += character;

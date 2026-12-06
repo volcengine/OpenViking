@@ -22,6 +22,8 @@ from .semantic_queue import SemanticQueue
 if TYPE_CHECKING:
     from openviking.config.vlm import VLMResolver
 
+    from .semantic_processor import SemanticProcessor
+
 logger = get_logger(__name__)
 
 DEFAULT_MAX_CONCURRENT_SESSION_COMMIT = 8
@@ -95,6 +97,7 @@ class QueueManager:
     EXTERNAL_PARSE = "ExternalParse"
     ADD_RESOURCE = "AddResource"
     REINDEX = "Reindex"
+    PACK = "Pack"
     CONTENT_WRITE = "ContentWrite"
     COMPILE_TARGET_TAG = "CompileTargetTag"
     SESSION_COMMIT = "SessionCommit"
@@ -137,6 +140,7 @@ class QueueManager:
         self._queue_stop_events: Dict[str, threading.Event] = {}
         self._embedding_worker_stopped = threading.Event()
         self._poll_interval = 0.2
+        self.semantic_processor: Optional[SemanticProcessor] = None
         self._vlm_resolver: Optional["VLMResolver"] = None
         self._runtime_config_manager: Any = None
         # Import at composition time to avoid a service <-> queue package cycle.
@@ -252,6 +256,7 @@ class QueueManager:
 
         # Semantic Queue
         semantic_processor = SemanticProcessor(
+            write_embedding=embedding_handler.write_embedding,
             max_concurrent_llm=self._max_concurrent_semantic,
             embedding_worker_stopped=self._embedding_worker_stopped.is_set,
             vlm_resolver=self._vlm_resolver,
@@ -264,6 +269,7 @@ class QueueManager:
         )
         logger.info("Semantic queue initialized with SemanticProcessor")
 
+        self.semantic_processor = semantic_processor
         if start:
             self.start()
 
@@ -275,21 +281,11 @@ class QueueManager:
 
     def set_vlm_resolver(self, resolver: "VLMResolver") -> None:
         """Bind the owning service's resolver before queue workers start."""
-        from openviking.storage.queuefs import SemanticProcessor
-
         if self._started:
             raise RuntimeError("Cannot replace the VLM resolver after queue workers start")
         self._vlm_resolver = resolver
-        queue = self._queues.get(self.SEMANTIC)
-        if queue is not None:
-            queue.set_dequeue_handler(
-                SemanticProcessor(
-                    max_concurrent_llm=self._max_concurrent_semantic,
-                    embedding_worker_stopped=self._embedding_worker_stopped.is_set,
-                    vlm_resolver=resolver,
-                    runtime_config_manager=self._runtime_config_manager,
-                )
-            )
+        if self.semantic_processor is not None:
+            self.semantic_processor.set_vlm_resolver(resolver)
 
     def _start_queue_worker(self, queue: NamedQueue) -> None:
         """Start a dedicated worker thread for a queue if not already running."""
@@ -313,7 +309,7 @@ class QueueManager:
 
     def _max_concurrent_for_queue(self, queue_name: str) -> int:
         """Return the worker concurrency limit for a named queue."""
-        if queue_name == self.DATA_CLEANUP:
+        if queue_name in {self.DATA_CLEANUP, self.PACK}:
             return 1
         if queue_name == self.COMPILE_TARGET_TAG:
             return 2
@@ -465,12 +461,8 @@ class QueueManager:
                     t.cancel()
                 await asyncio.gather(*active_tasks, return_exceptions=True)
 
-    def stop(self) -> None:
-        """Stop QueueManager and release resources."""
-        global _instance
-        if not self._started:
-            return
-
+    def stop_workers(self) -> None:
+        """Drain consumers while retaining queue clients and handlers for reuse."""
         # Stop queue workers
         for stop_event in self._queue_stop_events.values():
             stop_event.set()
@@ -488,10 +480,15 @@ class QueueManager:
             raise RuntimeError(f"Queue workers did not stop: {', '.join(alive_workers)}")
         self._queue_threads.clear()
         self._queue_stop_events.clear()
+        self._started = False
+        logger.info("[QueueManager] Workers stopped")
 
+    def stop(self) -> None:
+        """Stop QueueManager and release resources."""
+        global _instance
+        self.stop_workers()
         self._agfs = None
         self._queues.clear()
-        self._started = False
 
         if _instance is self:
             _instance = None
@@ -581,13 +578,26 @@ class QueueManager:
 
     # ========== Status check interface ==========
 
-    async def check_status(self, queue_name: Optional[str] = None) -> Dict[str, QueueStatus]:
+    async def check_status(
+        self, queue_name: Optional[str] = None, *, account_id: str | None = None
+    ) -> Dict[str, QueueStatus]:
         """Check queue status."""
         if queue_name:
             if queue_name not in self._queues:
                 return {}
-            return {queue_name: await self._queues[queue_name].get_status()}
-        return {name: await q.get_status() for name, q in self._queues.items()}
+            queues = {queue_name: self._queues[queue_name]}
+        else:
+            queues = self._queues
+        statuses = {name: await q.get_status(account_id) for name, q in queues.items()}
+        if account_id is not None and statuses:
+            from openviking.service.task_tracker import get_task_tracker
+
+            counts = await get_task_tracker().get_queue_work_counts(account_id=account_id)
+            for name, status in statuses.items():
+                bucket = counts.get(name, {})
+                status.pending = bucket.get("pending", 0)
+                status.in_progress = bucket.get("running", 0)
+        return statuses
 
     def has_errors(self, queue_name: Optional[str] = None) -> bool:
         """Check if there are errors."""
