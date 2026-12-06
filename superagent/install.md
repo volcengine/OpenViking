@@ -20,11 +20,14 @@ Install OpenViking SuperAgent and verify that it can receive and answer messages
 | Antigravity | Install the `agy` CLI and sign in; tested with 1.5.21. Input sent mid-turn needs 1.5.20 or later; older versions take it when the turn ends |
 | GitHub Copilot | Install the `copilot` CLI and run `copilot login`; it runs as a headless server (protocol 3 or later, tested with 1.0.117) and needs a signed-in GitHub account, bring-your-own-key is not read |
 | Factory Droid | Install `droid` and sign in, or set `FACTORY_API_KEY`; tested with 1.23.0 |
+| Qoder | Install and sign in to the `qoderclicn` CLI (`qodercli` for Qoder Global); tested with 1.1.104 |
 | DeepSeek Harness | Install `dsh` **0.2.x**, 0.2.2-rc.1 or later, on Node 24.9+; model routes and credentials are managed with `ovsa dsh model` |
 
 See [runtime configuration](docs/installation-reference.md#prerequisites) for models, version detection, and environment variables. Do not put API keys in `config.json` or commit them to a repository.
 
 DeepSeek Harness has no separate sign-in. Its model routes and credentials belong to the instance's own DSH settings document, `<dataDir>/dsh/home/profiles/sdk/cordis.patch.yml`, with the key values in `<dataDir>/dsh/home/.credentials.yaml` beside it; `ovsa dsh model` adds, removes and imports routes, repairs an unreadable settings document, and stores or removes keys, all through DSH's own services, and the isolated DSH home never reads routes or credentials from your `~/.dsh`. Only the built-in `deepseek-official` route needs `DEEPSEEK_API_KEY`. `dsh` is found on PATH or named by `DSH_BIN`: like every other `*_BIN`, a bare command name also goes through PATH and a path is used as-is, and the value may come from the manifest `env` or from the shell (setup reads the manifest copy too). `OV_SUPERAGENT_DSH_EFFORT` sets the effort a new instance starts with and is read from the process environment only. See [DSH runtime](docs/dsh-runtime.md).
+
+Qoder runs on the Qoder CLI's own daemon protocol rather than a terminal harness: OpenViking SuperAgent starts `qoderclicn --sdk` and drives it over NDJSON, so no SDK package is installed with the release. The CLI is not bundled either — install it and sign in once, or set `QODERCN_PERSONAL_ACCESS_TOKEN` (Global: `QODER_PERSONAL_ACCESS_TOKEN`) for an unattended host. `QODER_BIN` names the executable, `QODERCN_CONFIG_DIR` (Global: `QODER_CONFIG_DIR`) pins the CLI's config home, `OV_SUPERAGENT_QODER_SITE=global` selects Qoder Global, and `OV_SUPERAGENT_QODER_MODEL` or `/model` selects from the live catalogue. See [Qoder runtime](docs/qoder-runtime.md).
 
 ## Install
 
@@ -88,6 +91,7 @@ Configuration defaults to `~/.ov-superagent/config.json`. For a custom location,
 | Antigravity is not offered | `agy models` works for this user, and `AGY_BIN` points at the Antigravity CLI |
 | Copilot is not offered | `copilot login` was run for this user, and `COPILOT_BIN` points at the GitHub Copilot CLI |
 | Droid is not offered | `droid` is signed in for this user or `FACTORY_API_KEY` is set, and `DROID_BIN` points at Factory Droid |
+| Qoder is not offered | `qoderclicn --version` works for this user and its login is there, or a personal access token is set; `QODER_BIN` may name the executable |
 | DeepSeek Harness is not offered, or a route is missing from `/model` | `dsh --version` is 0.2.x on Node 24.9+ and `DSH_BIN` points at it; `ovsa dsh model list` names unready routes and why |
 | Feishu receives no messages | Long connection, message events, app publication / approval, and competing bot services |
 | Messages work but tools fail with permission errors | App permissions and user authorization; see [manual Feishu setup](docs/installation-reference.md#manual-feishu-setup) |

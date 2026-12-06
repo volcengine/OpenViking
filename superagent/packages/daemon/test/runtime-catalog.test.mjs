@@ -20,7 +20,7 @@ import {
 describe('runtime catalog', () => {
   it('owns runtime ids, aliases, static models, efforts, and capabilities', () => {
     assert.equal(DEFAULT_RUNTIME_ID, 'codex');
-    assert.deepEqual(RUNTIME_IDS, ['codex', 'traex', 'claude', 'volc', 'pi', 'dsh', 'opencode', 'agy', 'copilot', 'droid']);
+    assert.deepEqual(RUNTIME_IDS, ['codex', 'traex', 'claude', 'volc', 'pi', 'dsh', 'opencode', 'qoder', 'agy', 'copilot', 'droid']);
     assert.deepEqual(RUNTIME_ALIASES, {
       codex: 'codex',
       traex: 'traex',
@@ -35,6 +35,10 @@ describe('runtime catalog', () => {
       dsh: 'dsh',
       'deepseek-harness': 'dsh',
       opencode: 'opencode',
+      qoder: 'qoder',
+      qodercli: 'qoder',
+      qoderclicn: 'qoder',
+      qcn: 'qoder',
       agy: 'agy',
       antigravity: 'agy',
       copilot: 'copilot',
@@ -59,6 +63,21 @@ describe('runtime catalog', () => {
     ]);
     assert.deepEqual(getRuntimeDefinition('opencode').directAliases, ['opencode']);
     assert.deepEqual(getRuntimeDefinition('opencode').efforts, []);
+    assert.deepEqual(getRuntimeDefinition('qoder').directAliases, ['qoder', 'qodercli', 'qoderclicn', 'qcn']);
+    assert.deepEqual(getRuntimeDefinition('qoder').models, []);
+    assert.deepEqual(getRuntimeDefinition('qoder').efforts, []);
+    assert.equal(getRuntimeDefinition('qoder').defaultModel, '');
+    assert.equal(getRuntimeDefinition('qoder').ovIsolation, 'launch-args');
+    assert.deepEqual(getRuntimeDefinition('qoder').capabilities, {
+      modelCatalog: 'dynamic',
+      effortControl: 'unsupported',
+      activeInput: 'steer',
+      scopePolicy: 'any',
+      turnCancel: 'in-place',
+      usage: 'reported',
+      worker: true,
+      agentTools: 'core',
+    });
     assert.deepEqual(getRuntimeDefinition('agy').directAliases, ['agy', 'antigravity']);
     assert.deepEqual(getRuntimeDefinition('agy').models, []);
     assert.equal(getRuntimeDefinition('agy').ovIsolation, 'config-home');
@@ -74,6 +93,7 @@ describe('runtime catalog', () => {
       ['codex', 'core'], ['traex', 'core'], ['claude', 'core'], ['volc', 'lark-cli'], ['pi', 'core'],
       ['dsh', 'core'],
       ['opencode', 'core'],
+      ['qoder', 'core'],
       ['agy', 'core'],
       ['copilot', 'core'],
       ['droid', 'core'],

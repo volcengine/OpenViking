@@ -31,7 +31,7 @@ ${code ? `process.stderr.write('upstream said HTTP 429'); process.exit(${code});
 const calls = (dir, name) => fs.readFileSync(path.join(dir, `${name}.calls`), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
 
 function setup(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-exec-'));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'worker-exec-')));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const previous = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = path.join(dir, 'pi-agent');
@@ -413,6 +413,150 @@ describe('WorkerExecutor', () => {
     assert.ok(!call.argv.includes('--resume'));
     assert.equal(call.argv[call.argv.indexOf('--session-id') + 1], task().session_id);
     assert.equal(call.argv.at(-1), 'replayed original');
+  });
+
+  it('runs Qoder with --print, resuming its own session after the first turn, isolated to this turn\'s tools', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.qoderMcpConfig = path.join(dir, 'router-only-do-not-read.json');
+    config.qoderBin = fakeCli(dir, 'qoderclicn', [
+      { type: 'system', subtype: 'init', session_id: task().session_id, mcp_servers: [{ name: 'personal_agent', status: 'connected' }], plugins: [] },
+      { type: 'assistant', message: { content: [{ type: 'text', text: 'thinking aloud' }] } },
+      { type: 'result', subtype: 'success', result: '结果是 A', is_error: false,
+        usage: { input_tokens: 7, cache_read_input_tokens: 3, output_tokens: 1 } },
+    ]);
+    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'qoder', model: 'auto', effort: null }) });
+    assert.ok(executor.supports('qoder'));
+    const first = await executor.start({ task: task({ runtime: 'qoder', turns: 0 }), prompt: 'one', authority: 'tok' }).done;
+    assert.deepEqual(first, {
+      text: '结果是 A', usage: { inputTokens: 10, cachedInputTokens: 3, outputTokens: 1 },
+      error: null, nativeSession: task().session_id, transient: false,
+    });
+    // A fork never applies: the CLI resumes only a session of the current
+    // working directory, and another task's session is not there.
+    await executor.start({ task: task({ runtime: 'qoder', turns: 0 }), prompt: 'fresh', authority: 'tok',
+      fork: { taskId: 't3', runtime: 'qoder', sessionId: 'parent' } }).done;
+    await executor.start({ task: task({ runtime: 'qoder', native_session: task().session_id, turns: 1 }), prompt: 'two', authority: 'tok' }).done;
+    const [one, fresh, two] = calls(dir, 'qoderclicn');
+    const arg = (call, flag) => call.argv[call.argv.indexOf(flag) + 1];
+    assert.deepEqual(one.argv.slice(0, 3), ['--print', '--output-format', 'stream-json']);
+    assert.ok(one.argv.includes('--dangerously-skip-permissions'));
+    assert.equal(arg(one, '--disallowed-tools'), 'AskUserQuestion');
+    assert.equal(arg(one, '--setting-sources'), '', 'no owner plugin, skill or MCP server');
+    assert.ok(one.argv.includes('--strict-mcp-config'), 'only the server this turn configures');
+    assert.ok(one.argv.includes('--disable-builtin-skills'));
+    assert.equal(arg(one, '--session-id'), task().session_id);
+    assert.equal(arg(one, '--model'), 'auto');
+    const mcp = JSON.parse(fs.readFileSync(arg(one, '--mcp-config'), 'utf8'));
+    assert.deepEqual(Object.keys(mcp.mcpServers), ['personal_agent']);
+    assert.deepEqual(mcp.mcpServers.personal_agent.args.slice(-2), ['--authority', 'tok']);
+    assert.match(fs.readFileSync(arg(one, '--append-system-prompt-file'), 'utf8'), /^## Worker\n\nYou are a worker for Vika\./);
+    assert.equal(one.cwd, task().workdir);
+    assert.equal(one.authority, 'tok');
+    assert.equal(arg(fresh, '--session-id'), task().session_id);
+    assert.ok(!fresh.argv.includes('--resume'), 'no fork of a session another task\'s directory keeps');
+    assert.equal(arg(two, '--resume'), task().session_id);
+    assert.ok(!two.argv.includes('--session-id'), 'the session keeps the id its first turn was given');
+  });
+
+  it('keeps a Global Qoder worker on the Global CLI and config home', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.qoderSite = 'global';
+    config.qoderConfigDir = path.join(dir, 'global-config');
+    const saved = Object.fromEntries(['PATH', 'QODERCLI_PATH', 'NODE_OPTIONS', 'QODER_PERSONAL_ACCESS_TOKEN',
+      'QODERCN_PERSONAL_ACCESS_TOKEN'].map(key => [key, process.env[key]]));
+    process.env.PATH = dir; // No CLI installed: exercise the launch fallback.
+    delete process.env.QODERCLI_PATH;
+    delete process.env.QODER_PERSONAL_ACCESS_TOKEN;
+    process.env.QODERCN_PERSONAL_ACCESS_TOKEN = 'test-fallback-token';
+    process.env.NODE_OPTIONS = '--require /host-only-module.cjs';
+    t.after(() => {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    });
+    let launched;
+    const spawn = (command, args, options) => {
+      launched = { command, args, env: options.env };
+      const child = new EventEmitter();
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      setImmediate(() => {
+        child.stdout.end(JSON.stringify({ type: 'result', result: 'ok', is_error: false }) + '\n');
+        child.stderr.end();
+        child.emit('close', 0, null);
+      });
+      return child;
+    };
+    const result = await new WorkerExecutor({ config, spawn }).start({
+      task: task({ runtime: 'qoder' }), prompt: 'p', authority: 'tok',
+    }).done;
+    assert.equal(result.error, null);
+    assert.equal(launched.command, 'qodercli');
+    assert.equal(launched.env.QODER_CONFIG_DIR, config.qoderConfigDir);
+    assert.equal(launched.env.QODER_PERSONAL_ACCESS_TOKEN, 'test-fallback-token');
+    assert.equal(launched.env.NODE_OPTIONS, undefined);
+  });
+
+  it('finds Qoder task transcripts in the selected home for resume and handover', (t) => {
+    const { dir, config, task } = setup(t);
+    config.qoderSite = 'global';
+    config.qoderConfigDir = path.join(dir, 'global-config');
+    const file = path.join(config.qoderConfigDir, 'projects', 'encoded-task-dir', `${task().session_id}.jsonl`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{}\n');
+    const executor = new WorkerExecutor({ config });
+    const mine = task({ runtime: 'qoder', native_session: task().session_id });
+    assert.equal(executor.transcriptFile('qoder', mine.id, mine.native_session), fs.realpathSync(file));
+    assert.equal(executor.sessionState(mine), 'kept');
+    assert.equal(executor.sessionState(mine, { maxBytes: 1 }), 'large');
+    fs.unlinkSync(file);
+    assert.equal(executor.sessionState(mine), 'deleted');
+    assert.equal(executor.transcriptFile('qoder', mine.id, mine.native_session), null);
+  });
+
+  it('reports Qoder missing sessions, structured outages and incomplete or failed results', async (t) => {
+    const { dir, config, task } = setup(t);
+    const executor = new WorkerExecutor({ config });
+    config.qoderBin = fakeCli(dir, 'qoder-lost', [
+      { type: 'result', subtype: 'error_during_execution', result: 'No conversation found with session ID abc' },
+    ]);
+    const lost = await executor.start({ task: task({ runtime: 'qoder', native_session: 'abc' }), prompt: 'p', authority: 'tok' }).done;
+    assert.equal(lost.sessionLost, true);
+    assert.equal(lost.transient, false);
+    for (const [name, events, expected, transient] of [
+      ['status', [{ type: 'result', is_error: true, result: 'upstream rejected the request', status_code: 429 }], 'upstream rejected the request', true],
+      ['notice', [{ type: 'error_notification', error_details: { status_code: 503 } }, { type: 'result', is_error: true, result: 'request failed' }], 'request failed', true],
+      ['recovered', [{ type: 'error_notification', status_code: 429 }, { type: 'result', subtype: 'success', result: 'ok' }], null, false],
+      ['subtype', [{ type: 'result', subtype: 'error_max_turns', is_error: false }], 'qoder turn ended: error_max_turns', false],
+      ['incomplete', [{ type: 'system', subtype: 'init', session_id: 'abc' }], 'qoder exited without a result', false],
+    ]) {
+      config.qoderBin = fakeCli(dir, `qoder-${name}`, events);
+      const result = await executor.start({ task: task({ runtime: 'qoder' }), prompt: 'p', authority: 'tok' }).done;
+      assert.equal(result.error, expected, name);
+      assert.equal(result.transient, transient, name);
+    }
+  });
+
+  it('stops a running Qoder process and does not launch one stopped while reading preferences', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.qoderBin = installNodeCommand(dir, 'slow-qoder', { commonjs: true,
+      body: '#!/usr/bin/env node\nsetTimeout(() => {}, 60_000);\n' });
+    let launched;
+    const spawned = new Promise(resolve => { launched = resolve; });
+    const { spawn: nodeSpawn } = await import('../src/platform/index.mjs');
+    const executor = new WorkerExecutor({ config, spawn: (...args) => { const child = nodeSpawn(...args); launched(); return child; } });
+    const handle = executor.start({ task: task({ runtime: 'qoder' }), prompt: 'p', authority: 'tok' });
+    await spawned;
+    handle.stop();
+    assert.equal((await handle.done).error, 'stopped');
+    let finishPreferences;
+    const waiting = new WorkerExecutor({ config, preferences: () => new Promise(resolve => { finishPreferences = resolve; }),
+      spawn: () => { assert.fail('stopped turn must not spawn'); } });
+    const stopped = waiting.start({ task: task({ runtime: 'qoder' }), prompt: 'p', authority: 'tok' });
+    stopped.stop();
+    finishPreferences(null);
+    assert.equal((await stopped.done).error, 'stopped');
   });
 
   it('runs agy in print mode from a config home of its own, resuming the conversation it named on the first turn', async (t) => {

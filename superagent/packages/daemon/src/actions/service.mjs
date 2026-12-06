@@ -24,6 +24,7 @@ import {
 import { resolveContent } from './content.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
 import { TOOLS, publicTool, toolDefinition, validateInput } from './tools.mjs';
+import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
 
@@ -242,7 +243,7 @@ export class ActionService {
     const tasks = this.requireTasks();
     const runtime = this.taskRuntime();
     if (!this.taskRuntimeSupported(runtime)) {
-      throw blocked('unsupported', `Workers run on pi, codex, traex, claude or agy; this runtime is ${runtime}. Handle the request yourself. ${NO_ACTION}`);
+      throw blocked('unsupported', `Workers run on ${WORKER_RUNTIMES.join(', ')}; this runtime is ${runtime}. Handle the request yourself. ${NO_ACTION}`);
     }
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
     // One request, one task: a line a live task already holds as its request

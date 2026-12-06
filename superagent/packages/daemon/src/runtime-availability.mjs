@@ -22,6 +22,7 @@ import path from 'node:path';
 import { RUNTIME_IDS } from './runtime-catalog.mjs';
 import { findExecutable } from './platform/index.mjs';
 import { managedPiBin } from './pi-runtime.mjs';
+import { qoderCliBin } from './qoder-runtime.mjs';
 
 // The command the daemon spawns for one runtime, or '' where it spawns none.
 function spawnCommand(id, config) {
@@ -68,6 +69,15 @@ export function runtimeAvailability(config = {}, options = {}) {
   return Object.fromEntries(RUNTIME_IDS.map((id) => {
     if (id === 'volc') {
       return [id, { available: Boolean(String(config.volcApiKey ?? probe.env.ARK_API_KEY ?? '').trim()) }];
+    }
+    if (id === 'qoder') {
+      // Only the selected site's CLI counts: CN and Global use different
+      // binaries, credentials and config homes.
+      const cli = qoderCliBin(config, probe.env, {
+        findExecutable: probe.find,
+        exists: probe.exists,
+      });
+      return [id, { available: Boolean(cli) }];
     }
     return [id, { available: resolves(spawnCommand(id, config), probe) }];
   }));

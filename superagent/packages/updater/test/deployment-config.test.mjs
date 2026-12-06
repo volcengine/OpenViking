@@ -122,6 +122,20 @@ test('loads any number of agents from one absolute deployment manifest', () => {
   });
 });
 
+test('accepts Qoder as primary and fallback runtime and forwards both to the daemon', () => {
+  const value = validManifest();
+  value.agents[0].model = 'qoder:auto';
+  value.agents[0].primaryRuntime = 'qoder';
+  value.agents[0].fallbackRuntime = 'qoder';
+  withManifest(value, manifestPath => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    const env = {};
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_PRIMARY_RUNTIME, 'qoder');
+    assert.equal(env.OV_SUPERAGENT_FALLBACK_RUNTIME, 'qoder');
+  });
+});
+
 test('passes timer storage selection from the manifest into the daemon environment', () => {
   const manifest = validManifest();
   manifest.env.OV_SUPERAGENT_TIMER_STORAGE = 'sqlite';
@@ -131,6 +145,49 @@ test('passes timer storage selection from the manifest into the daemon environme
     applyDeploymentDaemonEnv(env, deployment);
     assert.equal(env.OV_SUPERAGENT_TIMER_STORAGE, 'sqlite');
     assert.equal(resolvedDeploymentDaemonEnv(deployment, { OV_SUPERAGENT_TIMER_STORAGE: 'ov' }).OV_SUPERAGENT_TIMER_STORAGE, 'ov');
+  });
+});
+
+test('preserves Qoder site, CLI overrides and config homes across managed daemon restarts', () => {
+  const value = validManifest();
+  const settings = {
+    OV_SUPERAGENT_QODER_SITE: 'global', QODER_BIN: '/opt/qoder/bin/qodercli',
+    QODERCLI_PATH: '/opt/qoder/alternate', QODER_CONFIG_DIR: '/srv/qoder/global',
+    QODERCN_CONFIG_DIR: '/srv/qoder/cn', OV_SUPERAGENT_QODER_MODEL: 'auto',
+    OV_SUPERAGENT_QODER_MCP_CONFIG: '/srv/qoder/mcp.json',
+  };
+  Object.assign(value.env, settings);
+  withManifest(value, manifestPath => {
+    const source = { OV_SUPERAGENT_CONFIG: manifestPath };
+    const deployment = loadDeploymentManifest(source);
+    assert.deepEqual(deployment.ignoredFields, []);
+    const started = {};
+    applyDeploymentDaemonEnv(started, deployment, source);
+    for (const [key, expected] of Object.entries(settings)) assert.equal(started[key], expected, key);
+    const restarted = resolvedDeploymentDaemonEnv(deployment, started);
+    for (const [key, expected] of Object.entries(settings)) assert.equal(restarted[key], expected, key);
+    const overrides = { ...source, OV_SUPERAGENT_QODER_SITE: 'cn', QODER_BIN: '/custom/qoderclicn' };
+    assert.equal(resolvedDeploymentDaemonEnv(deployment, overrides).QODER_BIN, '/custom/qoderclicn');
+    assert.equal(deploymentDaemonEnvOverrides(overrides).OV_SUPERAGENT_QODER_SITE, 'cn');
+  });
+});
+
+test('loads Qoder tokens from secrets.env on restart and keeps them out of manifest env', () => {
+  const value = validManifest();
+  value.env.QODER_PERSONAL_ACCESS_TOKEN = 'manifest-token-is-ignored';
+  value.env.QODERCN_PERSONAL_ACCESS_TOKEN = 'manifest-token-is-ignored';
+  withManifest(value, manifestPath => {
+    const secretsPath = path.join(path.dirname(manifestPath), 'secrets.env');
+    fs.writeFileSync(secretsPath, 'QODER_PERSONAL_ACCESS_TOKEN=global-test-token\nQODERCN_PERSONAL_ACCESS_TOKEN=cn-test-token\n', { mode: 0o600 });
+    const source = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_SECRETS_FILE: secretsPath };
+    const deployment = loadDeploymentManifest(source);
+    assert.deepEqual([...deployment.ignoredFields].sort(), ['env.QODERCN_PERSONAL_ACCESS_TOKEN', 'env.QODER_PERSONAL_ACCESS_TOKEN'].sort());
+    assert.equal(deployment.env.QODER_PERSONAL_ACCESS_TOKEN, undefined);
+    const restored = resolvedDeploymentDaemonEnv(deployment, source);
+    assert.equal(restored.QODER_PERSONAL_ACCESS_TOKEN, 'global-test-token');
+    assert.equal(restored.QODERCN_PERSONAL_ACCESS_TOKEN, 'cn-test-token');
+    assert.equal(deploymentDaemonEnvOverrides(source).QODER_PERSONAL_ACCESS_TOKEN, 'global-test-token');
+    assert.equal(resolvedDeploymentDaemonEnv(deployment, { ...source, QODER_PERSONAL_ACCESS_TOKEN: 'shell-token' }).QODER_PERSONAL_ACCESS_TOKEN, 'shell-token');
   });
 });
 
