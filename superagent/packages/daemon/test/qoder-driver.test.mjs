@@ -344,6 +344,7 @@ describe('qoder driver', () => {
     const cancelling = context.driver.cancel();
     assert.equal(context.driver.canSteer(), false, 'no steer joins a turn that is letting go');
     await context.answerSession(context.sessionFrames('interrupt').at(-1), { still_queued: [steer.uuid] });
+    await context.answerSession(context.sessionFrames('cancel_async_message').at(-1), { cancelled: true });
     await settle();
     assert.deepEqual(outcome, ['qoder ended its turn with the steer still queued']);
     assert.equal(context.sessionFrames('cancel_async_message').at(-1).request.message_uuid, steer.uuid,
@@ -352,6 +353,81 @@ describe('qoder driver', () => {
     await context.feed({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: 'sid-1' });
     await cancelling;
     assert.equal(ended.length, 1);
+  });
+
+  for (const resultFirst of [true, false]) {
+    it(`waits for the result and withdrawal confirmation (result first: ${resultFirst})`, async () => {
+      const context = await opened();
+      let ended = 0;
+      let dropped = 0;
+      context.driver.prompt('first', { acknowledged() {}, ended() { ended++; } });
+      context.driver.steer('unread', { taken() {}, dropped() { dropped++; } });
+      const uuid = context.written.filter(f => f.type === 'user').at(-1).uuid;
+      let finished = false;
+      const cancelled = context.driver.cancel().then(() => { finished = true; });
+      const result = { type: 'result', subtype: 'error_during_execution', is_error: true, session_id: 'sid-1' };
+      if (resultFirst) await context.feed(result);
+      await context.answerSession(context.sessionFrames('interrupt').at(-1), { still_queued: [uuid] });
+      if (!resultFirst) await context.feed(result);
+      assert.equal(ended, 0);
+      assert.equal(finished, false);
+      await context.answerSession(context.sessionFrames('cancel_async_message').at(-1), { cancelled: true });
+      await cancelled;
+      assert.equal(ended, 1);
+      assert.equal(dropped, 1);
+      assert.equal(finished, true);
+    });
+  }
+
+  it('fails closed when the worker refuses to withdraw an unread input', async () => {
+    const context = await opened();
+    let ended = false;
+    context.driver.prompt('first', { acknowledged() {}, ended() { ended = true; } });
+    context.driver.steer('unread', { taken() {}, dropped() {} });
+    const uuid = context.written.filter(f => f.type === 'user').at(-1).uuid;
+    const rejected = assert.rejects(context.driver.cancel(), /could not withdraw/);
+    await context.feed({ type: 'result', subtype: 'error_during_execution', is_error: true });
+    await context.answerSession(context.sessionFrames('interrupt').at(-1), { still_queued: [uuid] });
+    await context.answerSession(context.sessionFrames('cancel_async_message').at(-1), { cancelled: false });
+    await rejected;
+    assert.equal(ended, false);
+    assert.equal(context.seen.some(([name]) => name === 'fatal'), true);
+  });
+
+  for (const phase of ['interrupt', 'withdrawal']) {
+    it(`fails cancellation when the ${phase} acknowledgement times out`, async () => {
+      const context = await opened({ controlTimeoutMs: 30 });
+      let ended = 0;
+      context.driver.prompt('one', { acknowledged() {}, ended() { ended++; } });
+      context.driver.steer('unread', { taken() {}, dropped() {} });
+      const uuid = context.written.filter(frame => frame.type === 'user').at(-1).uuid;
+      const cancellation = context.driver.cancel();
+      assert.equal(context.driver.cancel(), cancellation, 'repeated cancel shares the same cleanup');
+      const rejected = assert.rejects(cancellation, /timed out/);
+      const keepAlive = setTimeout(() => {}, 500);
+      try {
+        await context.feed({ type: 'result', subtype: 'error_during_execution', is_error: true });
+        if (phase === 'withdrawal') await context.answerSession(context.sessionFrames('interrupt').at(-1), { still_queued: [uuid] });
+        await rejected;
+        assert.equal(ended, 0, 'the process must retire before another turn starts');
+        assert.equal(context.seen.filter(([name]) => name === 'fatal').length, 1);
+      } finally { clearTimeout(keepAlive); }
+    });
+  }
+
+  it('drops a withdrawn steer once when its lifecycle arrives before the control response', async () => {
+    const context = await opened();
+    let dropped = 0;
+    context.driver.prompt('one', { acknowledged() {}, ended() {} });
+    context.driver.steer('unread', { taken() {}, dropped() { dropped++; } });
+    const uuid = context.written.filter(frame => frame.type === 'user').at(-1).uuid;
+    const cancellation = context.driver.cancel();
+    await context.answerSession(context.sessionFrames('interrupt').at(-1), { still_queued: [uuid] });
+    await context.feed({ type: 'command_lifecycle', command_uuid: uuid, state: 'cancelled' });
+    await context.answerSession(context.sessionFrames('cancel_async_message').at(-1), { cancelled: true });
+    await context.feed({ type: 'result', subtype: 'error_during_execution', is_error: true });
+    await cancellation;
+    assert.equal(dropped, 1);
   });
 
   it('counts an unseen steer as read when the turn answered, and not when it failed', async () => {

@@ -13,6 +13,7 @@ import { execFile as execFileCallback } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import { findExecutable } from './platform/index.mjs';
+import { turnFailure as runtimeFailure } from './runtime-input.mjs';
 import { isOpenViking } from './ov-isolation.mjs';
 
 const execFile = promisify(execFileCallback);
@@ -167,4 +168,22 @@ export function qoderModelEntries(models, currentModel = '') {
       isDefault: Boolean(model?.isDefault ?? model?.is_default ?? (currentModel && id === currentModel)),
     };
   }).filter(Boolean);
+}
+
+// Router and one-shot workers interpret Qoder result errors identically.
+export function qoderResultError(message) {
+  const subtype = typeof message.subtype === 'string' ? message.subtype : '';
+  const detail = typeof message.result === 'string' && message.result
+    ? message.result
+    : Array.isArray(message.errors) ? message.errors.filter(Boolean).join(' | ') : '';
+  let error = null;
+  if (subtype && subtype !== 'success') error = new Error(detail || `qoder turn ended: ${subtype}`);
+  else if (message.is_error === true) error = new Error(detail || 'qoder turn failed');
+  if (error && /not logged in|please run \/login/i.test(error.message)) error.kind = 'auth';
+  // Bun's HTTP proxy transport reports tunnel refusals only in this exact
+  // CLI error format (measured on 1.1.106), without error_notification.
+  const tunnelStatus = /^Proxy refused to open a tunnel:\s*([1-5]\d\d)(?:\s|$)/.exec(detail)?.[1];
+  if (error) error.failure = runtimeFailure({ status: message.status_code ?? tunnelStatus,
+    code: String(message.error_code ?? '') });
+  return error;
 }

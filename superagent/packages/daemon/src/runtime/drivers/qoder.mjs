@@ -15,6 +15,7 @@ import {
   qoderLaunchEnv,
   qoderModelEntries,
   qoderAdditionalMcpServers,
+  qoderResultError,
 } from '../../qoder-runtime.mjs';
 import { runtimeChildEnv } from '../child-env.mjs';
 import { turnFailure as runtimeFailure } from '../../runtime-input.mjs';
@@ -159,25 +160,8 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
     answer(attached, message.request_id, { subtype: 'error', error: UNATTENDED });
   }
 
-  function resultError(message) {
-    const subtype = typeof message.subtype === 'string' ? message.subtype : '';
-    const detail = typeof message.result === 'string' && message.result
-      ? message.result
-      : Array.isArray(message.errors) ? message.errors.filter(Boolean).join(' | ') : '';
-    let error = null;
-    if (subtype && subtype !== 'success') error = new Error(detail || `qoder turn ended: ${subtype}`);
-    else if (message.is_error === true) error = new Error(detail || 'qoder turn failed');
-    if (error && /not logged in|please run \/login/i.test(error.message)) error.kind = 'auth';
-    // Bun's HTTP proxy transport reports tunnel refusals only in this exact
-    // CLI error format (measured on 1.1.106), without error_notification.
-    const tunnelStatus = /^Proxy refused to open a tunnel:\s*([1-5]\d\d)(?:\s|$)/.exec(detail)?.[1];
-    if (error) error.failure = runtimeFailure({ status: message.status_code ?? tunnelStatus,
-      code: String(message.error_code ?? '') });
-    return error;
-  }
-
   function turnFailure(turn, message) {
-    turn.error ??= resultError(message);
+    turn.error ??= qoderResultError(message);
     if (turn.error && turn.reportedFailure) turn.error.failure = { ...turn.reportedFailure, ...turn.error.failure };
   }
 
@@ -223,6 +207,10 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
 
   function settle(attached, turn, message) {
     if (attached.turn !== turn) return;
+    if (turn.cancelling && !turn.cancelClean) {
+      turn.pendingResult = message;
+      return;
+    }
     turnFailure(turn, message);
     turnUsage(turn, message);
     attached.turn = null;
@@ -260,15 +248,18 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
   // a turn of their own once the interrupted one lets go, so the driver takes
   // them back (the engine queues them for the next turn) and asks the worker to
   // forget them.
-  function releaseQueued(attached, turn, queued) {
+  async function releaseQueued(attached, turn, queued) {
+    const pending = [];
     for (const uuid of Array.isArray(queued) ? queued : []) {
       if (typeof uuid !== 'string' || !turn.queued.has(uuid)) continue;
       const steer = turn.queued.get(uuid);
-      turn.queued.delete(uuid);
-      sessionRequest(attached, { subtype: 'cancel_async_message', message_uuid: uuid }, timeouts.controlTimeoutMs)
-        .catch((error) => logger.warn('qoder_cancel_queued_failed', { error: safe(error) }));
-      steer?.dropped(new Error('qoder ended its turn with the steer still queued'));
+      pending.push(sessionRequest(attached, { subtype: 'cancel_async_message', message_uuid: uuid }, timeouts.controlTimeoutMs)
+        .then(response => {
+          if (response.cancelled !== true) throw new Error(`Qoder could not withdraw queued input ${uuid}`);
+          if (turn.queued.delete(uuid)) steer?.dropped(new Error('qoder ended its turn with the steer still queued'));
+        }));
     }
+    await Promise.all(pending);
   }
 
   function sessionFrame(attached, message) {
@@ -314,7 +305,7 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
       } else if (!attached.ready) {
         // The worker ended before its session was initialized: the transcript
         // it was launched to resume is not there, or it refused to start.
-        attached.unloadableReject(resultError(message) ?? new Error('qoder session ended before initialization'));
+        attached.unloadableReject(qoderResultError(message) ?? new Error('qoder session ended before initialization'));
       }
     }
   }
@@ -564,18 +555,28 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
       writeMessage(link, turn, body, handle);
     },
 
-    // Resolves when the interrupted turn is over, at its result. What the worker
-    // still held is taken back, so it does not answer it on its own.
+    // Both the result and confirmed withdrawal of unread messages are needed
+    // before the engine can start another turn in this process.
     cancel() {
       const attached = link;
       const { turn } = attached;
       if (!turn) return Promise.resolve();
+      if (turn.cancelPromise) return turn.cancelPromise;
       turn.cancelling = true;
       const settled = new Promise((resolve, reject) => { turn.cancels.push({ resolve, reject }); });
-      sessionRequest(attached, { subtype: 'interrupt' }, timeouts.controlTimeoutMs)
+      settled.catch(() => {});
+      turn.cancelPromise = sessionRequest(attached, { subtype: 'interrupt' }, timeouts.controlTimeoutMs)
         .then((response) => releaseQueued(attached, turn, response?.still_queued))
-        .catch((error) => logger.warn('qoder_turn_cancel_failed', { error: safe(error) }));
-      return settled;
+        .then(() => {
+          turn.cancelClean = true;
+          if (turn.pendingResult) settle(attached, turn, turn.pendingResult);
+          return settled;
+        }).catch(error => {
+          for (const { reject } of turn.cancels) reject(error);
+          if (link === attached) host.fatal(error);
+          throw error;
+        });
+      return turn.cancelPromise;
     },
   };
 }

@@ -60,6 +60,11 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_DROID_EFFORT',
   'OV_SUPERAGENT_QODER_MODEL',
   'OV_SUPERAGENT_QODER_MCP_CONFIG',
+  'OV_SUPERAGENT_QODER_SITE',
+  'QODER_BIN',
+  'QODERCLI_PATH',
+  'QODERCN_CONFIG_DIR',
+  'QODER_CONFIG_DIR',
   'OV_SUPERAGENT_VOLC_SESSION_ID',
   'OV_SUPERAGENT_VOLC_ENVIRONMENT_ID',
   'OV_SUPERAGENT_VOLC_BASE_URL',
@@ -83,6 +88,8 @@ const DAEMON_SHELL_ENV_FIELDS = Object.freeze([
 // Secrets may flow from the operator environment into daemon/updater PM2
 // processes, but are deliberately excluded from the deployment manifest.
 const DAEMON_SECRET_ENV_FIELDS = Object.freeze([
+  'QODERCN_PERSONAL_ACCESS_TOKEN',
+  'QODER_PERSONAL_ACCESS_TOKEN',
   'ARK_API_KEY',
   // Pi's providers (pi-ai) read their key from the child
   // environment. They may come from the operator environment or ~/.ov-superagent/secrets
