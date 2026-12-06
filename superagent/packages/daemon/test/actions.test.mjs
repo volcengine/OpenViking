@@ -982,8 +982,8 @@ describe('agent tool front-ends', () => {
     return { ...state, socketPath };
   }
 
-  for (const name of ['send_message', 'reply_message', 'notify_owner']) {
-    it(`delivers the shared markdown body as native text from MCP ${name} through the real Lark client`, async (t) => {
+  for (const name of ['send_message', 'reply_message', 'notify_owner']) for (const format of ['text', 'post']) {
+    it(`delivers the shared body as ${format} from MCP ${name} through the real Lark client`, async (t) => {
       const lark = larkConnectors({ tempDir: os.tmpdir(), run: async () => ({
         code: 0, stdout: JSON.stringify({ ok: true, data: { message_id: 'om_textDelivered1' } }), stderr: '',
       }) });
@@ -997,7 +997,7 @@ describe('agent tool front-ends', () => {
       const definition = listed.result.tools.find((tool) => tool.name === name);
       assert.equal(definition.inputSchema.properties.markdown.type, 'string');
       assert.equal(definition.inputSchema.properties.text, undefined);
-      const text = '  **literal** "引号" \'single\'\n`code` \\n user@example.com\t  ';
+      const text = (format === 'post' ? '**加粗**\n' : '') + '  literal "引号" \'single\'\ncode \\n user@example.com\t  ';
       const target = name === 'send_message' ? { chat_id: 'oc_text123456789' }
         : threaded ? { message_id: 'om_text123456789', reply_in_thread: true } : {};
       const request = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name,
@@ -1010,8 +1010,9 @@ describe('agent tool front-ends', () => {
       const flag = name === 'notify_owner' ? '--user-id' : threaded ? '--message-id' : '--chat-id';
       assert.equal(args[args.indexOf(flag) + 1], name === 'notify_owner' ? OWNER.id : threaded ? 'om_text123456789' : 'oc_text123456789');
       assert.equal(args.includes('--reply-in-thread'), threaded);
-      assert.equal(args[args.indexOf('--text') + 1], text.trim());
-      assert.equal(args.includes('--markdown'), false);
+      const bodyFlag = format === 'post' ? '--markdown' : '--text';
+      assert.equal(args[args.indexOf(bodyFlag) + 1], text.trim());
+      assert.equal(args.includes(format === 'post' ? '--text' : '--markdown'), false);
       assert.ok(args.includes('--idempotency-key'));
       assert.equal(store.decisionFor('lark', 'message:om_text123456789').outcome, 'delivered');
       const repeated = await handle({ ...request, id: 3 });

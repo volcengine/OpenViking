@@ -99,7 +99,7 @@ describe('conversation policy assemble', () => {
     assert.match(text, /When several new inputs arrived together, decide on each of them, not only the newest, and answer each open question among them that the group rules and the Soul let you answer, with the newest as `decision_id`/);
     assert.doesNotMatch(text, /answer every open question/);
     assert.match(text, /Carry the operation out before your final reply there: the reply settles the owner input, and an operation on a settled input is refused\./);
-    assert.match(text, /plain text in the shared `markdown` field/);
+    assert.match(text, /Use the shared `markdown` field for IM replies/);
     assert.match(text, /plain text in the `markdown` field of `reply_message`/);
     assert.match(text, /never through a CLI or any other path/);
     assert.match(text, /Your final answer text, your thinking, and anything outside tool calls are internal telemetry that nobody sees/);
@@ -1055,7 +1055,7 @@ describe('what a worker shares with the router', () => {
 
   it('says how a reply reads on each connector that has rules for it', () => {
     const lark = draftRules({}, 'lark').join('\n');
-    assert.match(lark, /Default drafts to plain text; do not add Lark styling tags or delivery-tool fields/);
+    assert.match(lark, /Default drafts to plain text; use Markdown when formatting is needed/);
     assert.doesNotMatch(lark, /<b>|`text`|`markdown`|msg_type/);
     assert.match(lark, /full-width ＠/);
     assert.match(draftRules({}, 'weixin').join('\n'), /plain text, at most 4000 characters/);

@@ -114,14 +114,14 @@ describe('TaskManager', () => {
     const brief = (id) => executor.turns.find((turn) => turn.task.id === id).prompt;
     const lark = brief('t1');
     assert.match(lark, /Your draft goes out on lark/);
-    assert.match(lark, /Default drafts to plain text; do not add Lark styling tags or delivery-tool fields/);
+    assert.match(lark, /Default drafts to plain text; use Markdown when formatting is needed/);
     assert.doesNotMatch(lark, /<b>|msg_type/);
     assert.match(lark, /full-width ＠/);
     assert.match(brief('t2'), /\nYour draft goes out on weixin, where:\n- Bodies: `markdown` as plain text, at most 4000 characters/);
     assert.doesNotMatch(brief('t3'), /Your draft goes out/);
     tasks.create({ rows: [row({ chat_id: 'doc:docx:token', chat_type: 'doc_comment', message_id: 'comment:docx:token:1:2' })],
       title: 'Document comment', requester: 'Alice', runtime: 'pi' });
-    assert.match(brief('t4'), /Default drafts to plain text; do not add Lark styling tags or delivery-tool fields/);
+    assert.match(brief('t4'), /Default drafts to plain text; use Markdown when formatting is needed/);
     assert.doesNotMatch(brief('t4'), /<b>|msg_type/);
   });
 
