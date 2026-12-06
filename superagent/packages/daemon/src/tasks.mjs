@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { draftRules } from './conversation-policy.mjs';
-import { chatTag, metadataTag, oneLine } from './runtime-input.mjs';
+import { chatTag, isoMinute, metadataTag, oneLine, senderLabel } from './runtime-input.mjs';
+import { normalizeEvent } from './event.mjs';
 import { safeError } from './logger.mjs';
 import { emptyTrash, formatBytes, isDirectory, isDirectoryWithin, moveToTrash, scanDir, TRASH, unsavedWork } from './task-dirs.mjs';
 import { classifyWorkerFailure } from './worker-settings.mjs';
@@ -77,6 +78,9 @@ const TRANSIENT_RETRIES = 2;
 // two runtimes that both fail are not tried back and forth.
 const MOVES_PER_ROUND = 2;
 const SUMMARY_CHARS = 600;
+// A report's latest-input hint follows the refusal quote bound: enough to
+// reconsider on, without turning a report into another transcript.
+const LATEST_INPUT_CHARS = 200;
 const REPORT_RETRY_MS = 1_000;
 const CANDIDATES = 3;
 // Tasks of one thread an input's hint may draw on past the working set.
@@ -1462,13 +1466,31 @@ export class TaskManager {
     return true;
   }
 
+  // The newest accepted word in this exact report round's scope after its
+  // request. Regenerated for every offer; the delivery fence, not this hint,
+  // remains authoritative when another input arrives afterwards.
+  latestInput(origin) {
+    if (!origin.origin_scope || origin.origin_seq == null) return null;
+    const row = this.db.prepare(`SELECT * FROM connector_events
+      WHERE scope_key = ? AND status = 'DONE' AND seq > ? AND kind NOT LIKE 'message.reaction.%'
+      ORDER BY seq DESC LIMIT 1`).get(origin.origin_scope, origin.origin_seq);
+    if (!row) return null;
+    const envelope = JSON.parse(row.event_json);
+    const event = { ...normalizeEvent(envelope), source: row.source || 'lark',
+      senderId: row.sender_id, senderName: envelope.actor?.name ?? null };
+    const text = oneLine([event.title, event.content].filter(Boolean).join(' '));
+    return `latest_input: event=${metadataTag(event.eventId)} time=${isoMinute(Number(row.create_time_ms))} from=${metadataTag(senderLabel(event))}: ${clip(text, LATEST_INPUT_CHARS)}`;
+  }
+
   reportText(task, report, { again = false, working = false } = {}) {
     // The answer goes where the report's round was asked.
     const origin = this.roundOf(task, report.round ?? 1);
     const round = (report.round ?? 1) > 1 || task.round > 1 ? ` round=${report.round ?? 1}` : '';
+    const latest = this.latestInput(origin);
     return [
       `[task report] task=${task.id}${round} state=${report.state} title="${oneLine(clip(task.title, 80))}" requester=${metadataTag(origin.requester_name ?? task.requester_name ?? 'unknown')}${report.structured ? '' : ' unstructured=1'}${working ? ' working=1' : ''}${again ? ' undelivered=1' : ''}`,
       `origin: ${origin.origin_chat ? `chat=${chatTag(metadataTag(origin.origin_chat), origin.origin_thread)} ` : ''}source=${origin.origin_source} msg=${metadataTag(origin.origin_message ?? '')} event=${metadataTag(origin.origin_event ?? '')}`,
+      ...(latest ? [latest] : []),
       // The router's own routing note, such as where the result goes.
       ...(task.note ? [`note: ${oneLine(task.note)}`] : []),
       ...(working ? [`The requester kept adding to ${task.id} while its worker wrote this, and the worker is on their latest input now: relay this as the result so far with task_ids=["${task.id}"], and say the rest follows in a later [task report].`] : []),
@@ -1579,6 +1601,13 @@ export class TaskManager {
       const task = this.get(id);
       return ['queued', 'running'].includes(task?.status) && !ahead.get(id) && !earlier.get(id, task.round ?? 1);
     });
+  }
+
+  // Tasks among these with a round asked in this chat/thread.
+  askedIn(taskIds, scopeKey) {
+    if (!scopeKey) return [];
+    const asked = this.db.prepare('SELECT 1 FROM task_rounds WHERE task_id = ? AND origin_scope = ? LIMIT 1');
+    return [...new Set(taskIds)].filter((id) => asked.get(id, scopeKey));
   }
 
   // A router turn ended. A report it was shown and did not settle is offered
