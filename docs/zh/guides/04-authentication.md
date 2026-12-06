@@ -515,7 +515,9 @@ curl -X POST http://localhost:1933/api/v1/admin/accounts/acme/users \
 # 返回: {"result": {"account_id": "acme", "user_id": "bob", "user_key": "..."}}
 ```
 
-ACL 用户组是例外：组和成员通过 [Admin API](../api/08-admin.md#用户组) 维护，成员必须是当前 account 已注册的用户。客户端不能通过 header 或 token claim 声明组；服务端认证用户后查询组注册表，并把结果写入本次请求的 `RequestContext.group_ids`。
+ACL 用户组和成员通过 [Admin API](../api/08-admin.md#用户组) 维护，成员必须是当前 account 已注册的用户。通常由服务端认证用户后查询组注册表，并把结果写入本次请求的 `RequestContext.group_ids`；普通客户端不能通过 header 或 token claim 覆盖组身份。
+
+在 trusted 模式下，携带匹配的部署 `root_api_key` 的可信上游可以通过 `X-OpenViking-Groups` 断言本次租户请求的组身份，多个组 ID 用逗号分隔。明确传空值表示本次请求没有组，服务端不会补入当前成员关系；省略该 header 则使用服务端当前组注册表。该断言不修改注册表中的成员关系，也不跳过用户或账号的删除检查。
 
 受信部署也可以通过受信网关调用 Admin API，目前支持两种方式：
 

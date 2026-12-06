@@ -81,7 +81,10 @@ async def test_key_identity_supplies_groups_to_both_contexts(runtime, groups, mo
         await runtime.create_group("acme", group)
         await runtime.add_group_members("acme", group, ["bob"])
 
-    request = await make_request(runtime, headers=[(b"x-openviking-user", b"spoof")])
+    request = await make_request(
+        runtime,
+        headers=[(b"x-openviking-user", b"spoof"), (b"x-openviking-groups", b"spoof-team")],
+    )
     plugin = request.app.state.auth_plugin
     identity = await plugin.resolve_identity(
         request, api_key=key, x_openviking_user="spoof", x_openviking_account="spoof"
@@ -189,7 +192,12 @@ async def test_trusted_explicit_user_role_with_root_key(runtime, monkeypatch):
         )
 
 
-async def test_trusted_group_header_overrides_internal_group_lookup(runtime):
+@pytest.mark.parametrize(
+    "groups_header,expected_groups", [(b"team, finance, team", ("team", "finance")), (b"", ())]
+)
+async def test_trusted_group_header_overrides_internal_group_lookup(
+    runtime, groups_header, expected_groups
+):
     await runtime.create_group("acme", "local-team")
     await runtime.add_group_members("acme", "local-team", ["alice"])
     request = await make_request(
@@ -221,7 +229,7 @@ async def test_trusted_group_header_overrides_internal_group_lookup(runtime):
             "trusted",
             headers=[
                 (b"x-openviking-role", b"user"),
-                (b"x-openviking-groups", b"team, finance, team"),
+                (b"x-openviking-groups", groups_header),
             ],
         )
         fast_plugin = fast_req.app.state.auth_plugin
@@ -230,7 +238,7 @@ async def test_trusted_group_header_overrides_internal_group_lookup(runtime):
         )
         store.get_deletion.assert_not_awaited()
         fast_ctx = await builder(fast_req, fast_id, x_api_key_ctx="root", authorization_ctx=None)
-        assert (fast_ctx.role, fast_ctx.group_ids) == (Role.USER, ("team", "finance"))
+        assert (fast_ctx.role, fast_ctx.group_ids) == (Role.USER, expected_groups)
         store.get_deletion.assert_awaited_once_with("acme", "alice")
         store.get_trusted_auth_snapshot.assert_not_awaited()
         assert fast_plugin._pending == {}
@@ -241,7 +249,7 @@ async def test_trusted_group_header_overrides_internal_group_lookup(runtime):
     err_req = await make_request(
         APIKeyManager("root", store),
         "trusted",
-        headers=[(b"x-openviking-role", b"user"), (b"x-openviking-groups", b"team")],
+        headers=[(b"x-openviking-role", b"user"), (b"x-openviking-groups", groups_header)],
     )
     err_id = await err_req.app.state.auth_plugin.resolve_identity(
         err_req, api_key="root", x_openviking_account="acme", x_openviking_user="alice"
@@ -262,7 +270,7 @@ async def test_trusted_group_header_overrides_internal_group_lookup(runtime):
         fenced = await make_request(
             runtime,
             "trusted",
-            headers=[(b"x-openviking-role", b"user"), (b"x-openviking-groups", b"team")],
+            headers=[(b"x-openviking-role", b"user"), (b"x-openviking-groups", groups_header)],
         )
         fenced_id = await fenced.app.state.auth_plugin.resolve_identity(
             fenced, api_key="root", x_openviking_account="acme", x_openviking_user="bob"
@@ -271,32 +279,54 @@ async def test_trusted_group_header_overrides_internal_group_lookup(runtime):
             await get_request_context(fenced, fenced_id, None, "root", None)
 
 
-async def test_trusted_empty_group_header_falls_back_to_internal_group_lookup(
-    runtime, monkeypatch
+@pytest.mark.parametrize(
+    "groups_header,expected_identity_groups,expected_groups",
+    [(None, None, ("local-team",)), (b"", (), ()), (b" , ", (), ())],
+)
+@pytest.mark.parametrize("builder", [get_request_context, get_session_request_context])
+@pytest.mark.parametrize(
+    "role_header,expected_role", [(None, Role.ADMIN), (b"user", Role.USER), (b"admin", Role.ADMIN)]
+)
+@pytest.mark.parametrize("flush_interval", [0, 300])
+async def test_trusted_absent_and_empty_groups_have_distinct_contexts(
+    runtime,
+    groups_header,
+    expected_identity_groups,
+    expected_groups,
+    builder,
+    role_header,
+    expected_role,
+    flush_interval,
 ):
     await runtime.create_group("acme", "local-team")
     await runtime.add_group_members("acme", "local-team", ["alice"])
-    snapshot = AsyncMock(wraps=runtime.get_trusted_auth_snapshot)
-    monkeypatch.setattr(runtime, "get_trusted_auth_snapshot", snapshot)
+    headers = []
+    if groups_header is not None:
+        headers.append((b"x-openviking-groups", groups_header))
+    if role_header is not None:
+        headers.append((b"x-openviking-role", role_header))
     request = await make_request(
         runtime,
         "trusted",
         "root",
-        headers=[(b"x-openviking-groups", b" , ")],
+        headers=headers,
+        trusted_flush_interval=flush_interval,
     )
     plugin = request.app.state.auth_plugin
 
     identity = await plugin.resolve_identity(
         request, api_key="root", x_openviking_account="acme", x_openviking_user="alice"
     )
-    ctx = await get_request_context(request, identity, None, "root", None)
+    ctx = await builder(request, identity, x_api_key_ctx="root", authorization_ctx=None)
 
-    assert identity.group_ids == ()
-    assert ctx.group_ids == ("local-team",)
-    snapshot.assert_awaited_once_with("acme", "alice")
+    assert identity.group_ids == expected_identity_groups
+    assert (ctx.role, ctx.group_ids) == (expected_role, expected_groups)
+    assert ctx.api_key == "root"
 
-    # Auto-register still requires the snapshot even with explicit role and groups.
-    snapshot.reset_mock()
+
+async def test_trusted_auto_registration_keeps_snapshot_with_asserted_groups(runtime, monkeypatch):
+    snapshot = AsyncMock(wraps=runtime.get_trusted_auth_snapshot)
+    monkeypatch.setattr(runtime, "get_trusted_auth_snapshot", snapshot)
     auto_req = await make_request(
         runtime,
         "trusted",
