@@ -161,28 +161,27 @@ describe('Lark IM operations', () => {
     return { lark, calls, tempDir };
   }
 
+  it('sends shared text bodies natively with mentions, threads and the existing whitespace trimming', async () => {
+    const { lark, calls } = client(() => ({ message_id: 'om_sent123456789' }));
+    await lark.replyMessage({ message_id: 'om_target1234567', reply_in_thread: true, idempotency_key: 'native-mention',
+      content: { type: 'markdown', text: '\n  @Alice 收到。[思考]\n下一行  \n',
+        mentions: [{ id: 'ou_alice12345678', name: 'Alice' }, { id: 'ou_bob1234567890' }] } });
+    const { args } = calls[0];
+    assert.equal(args[args.indexOf('--text') + 1], '<at user_id="ou_bob1234567890"></at> <at user_id="ou_alice12345678"></at> 收到。[思考]\n下一行');
+    assert.ok(args.includes('--reply-in-thread'));
+    assert.ok(!args.includes('--markdown'));
+  });
+
   it('sends and replies with the fixed bot profile and the Core idempotency key', async () => {
     const { lark, calls } = client(() => ({ message_id: 'om_sent123456789' }));
     const sent = await lark.sendMessage({ chat_id: 'oc_chat12345678', content: { type: 'markdown', text: 'hi' }, idempotency_key: 'ld_key' });
     assert.deepEqual(sent, { message_id: 'om_sent123456789' });
     assert.deepEqual(calls[0].args, ['--profile', 'bot-profile', 'im', '+messages-send', '--as', 'bot',
-      '--chat-id', 'oc_chat12345678', '--markdown', 'hi', '--idempotency-key', 'ld_key', '--format', 'json']);
+      '--chat-id', 'oc_chat12345678', '--text', 'hi', '--idempotency-key', 'ld_key', '--format', 'json']);
     await lark.replyMessage({ message_id: 'om_target1234567', reply_in_thread: true,
       content: { type: 'file_key', key: 'file_existing123' }, idempotency_key: 'ld_key2' });
     assert.deepEqual(calls[1].args.slice(3), ['+messages-reply', '--as', 'bot', '--message-id', 'om_target1234567',
       '--reply-in-thread', '--file', 'file_existing123', '--idempotency-key', 'ld_key2', '--format', 'json']);
-  });
-
-  it('renders native text mentions without trimming or interpreting Markdown', async () => {
-    const { lark, calls } = client(() => ({ message_id: 'om_sent123456789' }));
-    await lark.sendMessage({ chat_id: 'oc_chat12345678', idempotency_key: 'text-mention', content: {
-      type: 'text', text: '  @Alice **literal**\nnext line  ',
-      mentions: [{ id: 'ou_alice12345678', name: 'Alice' }, { id: 'ou_bob1234567890' }],
-    } });
-    const args = calls[0].args;
-    assert.equal(args[args.indexOf('--text') + 1], '<at user_id="ou_bob1234567890"></at>   <at user_id="ou_alice12345678"></at> **literal**\nnext line  ');
-    assert.equal(args.includes('--markdown'), false);
-    assert.equal(renderMentions('  <at user_id="all">everyone</at>  ', [], { trim: false }), '  所有人  ');
   });
 
   it('sends a sticker through the message API with the idempotency key as uuid', async () => {

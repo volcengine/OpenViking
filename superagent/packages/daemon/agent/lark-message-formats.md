@@ -1,16 +1,16 @@
 # Lark 消息格式
 
-`send_message` / `reply_message` / `notify_owner` 在飞书上支持原生纯文本、Markdown、图片/文件附件、语音条、视频、表情包、原始卡片与标准单选卡片（微信只支持 Markdown 文本和 `file_path`）。每次调用只能提供一种正文；daemon 统一做 decision_id 新鲜度、runtime authority、幂等和 outbox 投递账本检查。
+`send_message` / `reply_message` / `notify_owner` 在飞书上支持文字、图片/文件附件、语音条、视频、表情包、原始卡片与标准单选卡片（微信只支持 Markdown 文本和 `file_path`）。每次调用只能提供一种正文；daemon 统一做 decision_id 新鲜度、runtime authority、幂等和 outbox 投递账本检查。
 
 ## 发送文字、图片与文件
 
-- 飞书 IM 普通回复默认使用 `text`，底层 `--text` 发送为 `msg_type=text`；支持换行、`<b>加粗</b>`、`<i>斜体</i>`、`<u>下划线</u>`、`<s>删除线</s>`、链接和 `[思考]` 等飞书表情。CLI 不做 Markdown 转换，API 读回可能不保留样式标签。
-- Agent 按用户要求及内容需要显式选择正文类型：`markdown` 转成富文本 `post`，`card`/`choices` 用于卡片或交互；daemon 按所选类型投递。命令、系统通知和邮件审批沿用原有流程。
-- `text` 与其他正文互斥，支持 `mention_names` / `mention_user_ids`、线程回复及 `interim: true`；其他 Connector、邮件草稿和文档评论继续使用 `markdown`。不要传顶层 `msg_type` 参数。
+- 普通文字沿用跨渠道统一的 `markdown` 字段；飞书 IM 内部使用 `--text` 发送为原生 `msg_type=text`，不再转成 post。支持换行、飞书表情（如 `[思考]`）和现有 mentions；首尾空白沿用原有 trim 行为。不要传 `text` 或 `msg_type` 工具参数。
+- 飞书 IM 不转换 Markdown 排版，`**加粗**` 等标记会成为正文；富排版使用 `card`，交互问题使用 `choices`。原生 text 的 `<b>` 等样式标签仅适用于 IM，不用于文档评论。
+- 文档评论继续用 `reply_message` 的 `markdown` 字段，沿用原有转纯文本与 Drive API 路径。Worker 默认写普通文字草稿，不添加飞书样式标签或投递字段；Core 按目标组织投递。其他 Connector 的行为不变。
 - 本地附件使用 `file_path`，例如 `reports/result.pdf`；相对于 Agent workspace，非空且最多 20 MiB。jpg/png/gif/webp/bmp 作为图片发送，音频作为语音条发送（见下），`.mp4`/`.mov` 作为视频发送，其他（PDF、Word、Excel 等）作为文件发送。不允许 URL、绝对路径、`..` 或逃出 workspace 的符号链接。上传使用经过校验的文件快照。
 - 已上传的 IM 文件可以使用可信工具返回的 `file_key`。它不是云文档 token。
 - 表情包使用 `sticker`，值是已有表情包的 file_key（`v2_`/`v3_...`，即收到的 `[sticker file_key=...]` 占位里的那个），以 `msg_type=sticker` 发出。只能发已有的表情包，不能上传；表情包消息不带文字。
-- 文件消息没有文字说明区，不能同时带 text、markdown 或 mentions。一次决策只发送所需附件。
+- 文件消息没有文字说明区，不能同时带 markdown 或 mentions。一次决策只发送所需附件。
 - 话题内使用 `reply_message`，设置 `reply_in_thread: true`。`send_message` 创建群内独立消息。
 
 ```json
@@ -45,11 +45,11 @@
 
 部署可以按实例选两种取舍：`agents[].larkVoiceExactDuration` 用精确毫秒上传（气泡显示真实时长，多一次 lark-cli 调用），默认关，走 lark-cli 一次调用、时长按整秒向上取整；`agents[].larkVoiceFileFallback` 在音频无法变成语音条时改发文件附件，默认关，改为直接报错。
 
-语音条没有文字说明区，一次决策只发一条语音；要附带说明就另发一条 `text`。文本转语音不在 daemon 里做：需要语音回复时，先用工作区里可用的 TTS 工具生成音频文件再 `file_path` 发送，生成 `.opus` 最省事。
+语音条没有文字说明区，一次决策只发一条语音；要附带说明就另发一条 `markdown`。文本转语音不在 daemon 里做：需要语音回复时，先用工作区里可用的 TTS 工具生成音频文件再 `file_path` 发送，生成 `.opus` 最省事。
 
 ## 卡片与用户选择
 
-飞书 `send_message`、`reply_message`、`notify_owner` 可在 `card` 旁增加 `card_images`，将工作区图片嵌入 Card 1.0 或 2.0。它是卡片的附属资源，不是第二种正文，不能与 text、markdown、file_path、file_key 或 choices 搭配，也不适用于其他 Connector。
+飞书 `send_message`、`reply_message`、`notify_owner` 可在 `card` 旁增加 `card_images`，将工作区图片嵌入 Card 1.0 或 2.0。它是卡片的附属资源，不是第二种正文，不能与 markdown、file_path、file_key 或 choices 搭配，也不适用于其他 Connector。
 
 ```json
 {

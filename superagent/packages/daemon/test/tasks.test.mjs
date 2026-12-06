@@ -113,12 +113,16 @@ describe('TaskManager', () => {
     tasks.create({ rows: [row({ source: 'calendar', chat_id: null, sender_id: null })], title: 'C', runtime: 'pi' });
     const brief = (id) => executor.turns.find((turn) => turn.task.id === id).prompt;
     const lark = brief('t1');
-    assert.match(lark, /\nYour draft goes out on lark, where:\n/);
-    assert.match(lark, /Default Lark IM replies and drafts to `text`/);
-    assert.match(lark, /An answer to a document comment is plain text/);
+    assert.match(lark, /Your draft goes out on lark/);
+    assert.match(lark, /Default drafts to plain text; do not add Lark styling tags or delivery-tool fields/);
+    assert.doesNotMatch(lark, /<b>|msg_type/);
     assert.match(lark, /full-width ＠/);
     assert.match(brief('t2'), /\nYour draft goes out on weixin, where:\n- Bodies: `markdown` as plain text, at most 4000 characters/);
     assert.doesNotMatch(brief('t3'), /Your draft goes out/);
+    tasks.create({ rows: [row({ chat_id: 'doc:docx:token', chat_type: 'doc_comment', message_id: 'comment:docx:token:1:2' })],
+      title: 'Document comment', requester: 'Alice', runtime: 'pi' });
+    assert.match(brief('t4'), /Default drafts to plain text; do not add Lark styling tags or delivery-tool fields/);
+    assert.doesNotMatch(brief('t4'), /<b>|msg_type/);
   });
 
   it('supplies authenticated conversation kinds even when stored request text or routing notes omit or contradict them', async (t) => {

@@ -280,8 +280,6 @@ describe('agent tools on document comments', () => {
 
   it('answers in plain text only, posts nothing new to a document, and keeps a working Typing until the answer', async (t) => {
     const { store, connectors, call } = setup(t);
-    await assert.rejects(() => call('reply_message', { message_id: MSG, text: 'hi', decision_id: decision }),
-      /cannot send text messages here/);
     await assert.rejects(() => call('reply_message', { message_id: MSG, card: { elements: [] }, decision_id: decision }),
       /cannot send card messages here/);
     await assert.rejects(() => call('reply_message', { message_id: MSG, markdown: 'hi', mention_names: ['Bob'], decision_id: decision }),

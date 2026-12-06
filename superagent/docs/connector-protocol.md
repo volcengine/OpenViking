@@ -85,7 +85,7 @@ Capabilities are optional modules:
 - `sync`: bulk or incremental records destined for OpenViking.
 
 `actions` declares the outbound operations the Core may route to this
-Connector. `content` lists the message bodies an action accepts (`text`, `markdown`,
+Connector. `content` lists the message bodies an action accepts (`markdown`,
 `file`, `file_key`, `sticker`, `card`); `mentions` and `thread` opt into those Lark
 features; `idempotent: true` means the provider honours the idempotency key, so
 the Core may retry an `UNCERTAIN` attempt with the same key; `interim: false`
@@ -110,12 +110,14 @@ plus a 2-second response margin. The worker must bound the complete operation
 keeps the existing timeout behavior; existing Lark payload-dependent budgets
 remain unchanged.
 
-Lark IM accepts `{ "type": "text", "text": "..." }` for native `msg_type=text`
-messages, including mentions and thread replies.
-
 Version 0.2 implements `events`, `actions` and `queries`. Future `search` results should
 reuse the team's normalized Document shape. Future `sync` implementations
 should reuse `spec/check/discover/read` and `RECORD/SCHEMA/STATE` semantics.
+
+The shared `markdown` body is rendered according to the Connector. Lark IM sends
+it as native `msg_type=text`, with cards for rich layout; document-comment replies
+retain the existing conversion to plain text through the document API. The body
+type, capability manifest and idempotency key remain unchanged.
 
 ## Event envelope
 
