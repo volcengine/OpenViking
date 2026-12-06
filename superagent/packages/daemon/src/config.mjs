@@ -408,6 +408,8 @@ export function getConfig() {
     maxReplyChars: intEnv('OV_SUPERAGENT_MAX_REPLY_CHARS', 30_000, { min: 100, max: 100_000 }),
     maxEventBytes: intEnv('OV_SUPERAGENT_MAX_EVENT_BYTES', 1_000_000, { min: 1_024, max: 10_000_000 }),
     maxEventAgeMs: intEnv('OV_SUPERAGENT_MAX_EVENT_AGE_MS', 86_400_000, { min: 60_000 }),
+    // 0 turns it off.
+    maxLarkDeliveryLagMs: intEnv('OV_SUPERAGENT_MAX_LARK_DELIVERY_LAG_MS', 600_000, { min: 0 }),
     idleReactionAfterMs: intEnv('OV_SUPERAGENT_IDLE_REACTION_AFTER_MS', 600_000, {
       min: 0,
       max: 604_800_000,

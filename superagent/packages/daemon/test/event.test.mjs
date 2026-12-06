@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { normalizeLarkMessage as normalizeEvent } from '../src/connectors/lark-events.mjs';
 import { deterministicFilter as filterEvent } from '../src/event.mjs';
-import { chatEvent } from './event-fixture.mjs';
+import { chatEvent, mailEvent } from './event-fixture.mjs';
 const deterministicFilter = (event, config) => filterEvent(event.envelope ? event : chatEvent(event), config);
 
 function config(overrides = {}) {
@@ -592,5 +592,22 @@ describe('a composite interactive content string', () => {
     const content = `请升级\n${JSON.stringify({ config: { streaming_mode: false }, schema: '2.0' })}`;
     const event = cardEvent(content, 'om-composite-notext');
     assert.equal(event.content, '[card]');
+  });
+});
+
+describe('late Lark delivery', () => {
+  const lag = { maxLarkDeliveryLagMs: 600_000 };
+  it('keeps a Lark message redelivered hours later out of the reply path', () => {
+    const now = Date.now();
+    const late = chatEvent({ createTimeMs: now - 7 * 3_600_000 });
+    assert.equal(filterEvent(late, config(lag), now), 'late_delivery');
+    assert.equal(filterEvent(chatEvent({ createTimeMs: now - 60_000 }), config(lag), now), null);
+  });
+  it('leaves other connectors, non-message events and the off switch alone', () => {
+    const now = Date.now();
+    const at = now - 7 * 3_600_000;
+    assert.equal(filterEvent(chatEvent({ source: 'slack', createTimeMs: at }), config(lag), now), null);
+    assert.equal(filterEvent(mailEvent({ createTimeMs: at }), config(lag), now), null);
+    assert.equal(filterEvent(chatEvent({ createTimeMs: at }), config({ maxLarkDeliveryLagMs: 0 }), now), null);
   });
 });
