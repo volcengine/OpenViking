@@ -333,6 +333,31 @@ describe('qoder driver', () => {
     assert.deepEqual(outcome, ['taken'], 'a steer is settled once');
   });
 
+  it('keeps the turn open for a steer the worker held, and answers it in a run of its own', async () => {
+    const context = await opened();
+    const outcome = [];
+    let ended = 0;
+    context.driver.prompt('one', { acknowledged() {}, ended() { ended++; } });
+    context.driver.steer('late', { taken: () => outcome.push('taken'), dropped: () => outcome.push('dropped') });
+    const steer = context.written.filter((frame) => frame.type === 'user').at(-1);
+    await context.feed({ type: 'command_lifecycle', command_uuid: steer.uuid, state: 'queued', session_id: 'sid-1' });
+    await context.feed({ type: 'result', subtype: 'success', is_error: false, session_id: 'sid-1',
+      usage: { input_tokens: 1, output_tokens: 1 } });
+    assert.deepEqual(outcome, [], 'the answer of the first run does not claim the held steer');
+    assert.equal(ended, 0, 'the turn stays open while the worker still owes it a run');
+    assert.equal(context.driver.canSteer(), true, 'input still joins the open turn');
+    assert.equal(context.sessionFrames('cancel_async_message').length, 0, 'nothing is withdrawn');
+
+    await context.feed({ type: 'command_lifecycle', command_uuid: steer.uuid, state: 'started', session_id: 'sid-1' });
+    assert.deepEqual(outcome, ['taken']);
+    await context.feed({ type: 'result', subtype: 'success', is_error: false, session_id: 'sid-1',
+      usage: { input_tokens: 2, output_tokens: 3 } });
+    await settle();
+    assert.equal(ended, 1, 'the turn ends at the last run it owes');
+    assert.deepEqual(context.seen.filter(([name]) => name === 'usage').at(-1),
+      ['usage', { inputTokens: 3, cachedInputTokens: 0, outputTokens: 4 }]);
+  });
+
   it('takes back what the interrupted turn left unread', async () => {
     const context = await opened();
     const ended = [];
