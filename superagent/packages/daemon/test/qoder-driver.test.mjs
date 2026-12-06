@@ -175,6 +175,18 @@ describe('qoder driver', () => {
     assert.equal(ended[0].error, null);
   });
 
+  it('keeps the reported status when a later error notification names none', async () => {
+    const context = await opened();
+    const ended = [];
+    context.driver.prompt('hello', { acknowledged() {}, ended: value => ended.push(value) });
+    await context.feed({ type: 'error_notification', session_id: 'sid-1', status_code: 429,
+      error_code: 'rate_limit_error', message: 'request rejected by the test gateway' });
+    await context.feed({ type: 'error_notification', session_id: 'sid-1', message: 'still failing' });
+    await context.feed({ type: 'result', session_id: 'sid-1', subtype: 'error_during_execution',
+      is_error: true, result: 'request rejected by the test gateway' });
+    assert.deepEqual(ended[0].error.failure, { status: 429, code: 'RATE_LIMIT_ERROR' });
+  });
+
   it('extracts the actual CLI proxy tunnel status without treating arbitrary numbers as status codes', async () => {
     for (const [detail, expected] of [
       ['Proxy refused to open a tunnel: 429 Rejected', { status: 429 }],

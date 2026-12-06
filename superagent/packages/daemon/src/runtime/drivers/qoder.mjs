@@ -319,10 +319,12 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
       }
     } else if (type === 'error_notification' && attached.turn) {
       const detail = message.error_details;
+      // A later notice without a status or code must not erase what an earlier
+      // one named: the classification is decided when the turn ends.
       attached.turn.reportedFailure = runtimeFailure({
         status: message.status_code ?? detail?.status_code,
         code: String(message.error_code ?? detail?.code ?? ''),
-      });
+      }) ?? attached.turn.reportedFailure;
     } else if (type === 'assistant') {
       assistantFrame(attached, message);
     } else if (type === 'user') {
