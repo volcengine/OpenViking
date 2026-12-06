@@ -307,8 +307,8 @@ export const RUNTIME_CATALOG = Object.freeze({
       turnCancel: 'in-place',
       // Each result carries the model call's token counts.
       usage: 'reported',
-      // Worker support is PR #8924's, rebased separately.
-      worker: false,
+      // One-shot print workers resume their own task session.
+      worker: true,
       agentTools: 'core',
     },
   }),

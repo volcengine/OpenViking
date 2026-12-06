@@ -75,7 +75,7 @@ describe('runtime catalog', () => {
       scopePolicy: 'any',
       turnCancel: 'in-place',
       usage: 'reported',
-      worker: false,
+      worker: true,
       agentTools: 'core',
     });
     assert.deepEqual(getRuntimeDefinition('agy').directAliases, ['agy', 'antigravity']);

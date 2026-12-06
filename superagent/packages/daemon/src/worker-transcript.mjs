@@ -28,6 +28,7 @@ export const TRANSCRIPT_FORMATS = Object.freeze({
   codex: 'Codex rollout JSONL: one event per line; `"type":"response_item"` lines hold the messages, tool calls and their output',
   traex: 'TraeX rollout JSONL (Codex\'s format): `"type":"response_item"` lines hold the messages, tool calls and their output',
   claude: 'Claude Code session JSONL: one event per line; `"type":"user"` and `"type":"assistant"` lines hold the conversation',
+  qoder: 'Qoder CLI session JSONL (Claude Code format): `"type":"user"` and `"type":"assistant"` lines hold the conversation',
 });
 
 function oneLine(text) {
@@ -112,6 +113,7 @@ const READERS = {
   },
 };
 READERS.traex = READERS.codex;
+READERS.qoder = READERS.claude;
 
 // The last entries of a session file: inputs and the worker's own words, each
 // clipped, and between them its tool calls, one line each, gathered into one

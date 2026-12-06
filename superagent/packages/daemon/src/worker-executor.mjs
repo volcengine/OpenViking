@@ -12,11 +12,13 @@ import { sanitizePiEnv } from './pi-runtime.mjs';
 import { sanitizeClaudeEnv } from './claude-runtime.mjs';
 import { sanitizeCodexEnv, sanitizeTraexEnv } from './codex-runtime.mjs';
 import { sanitizeRuntimeEnv } from './runtime/child-env.mjs';
+import { qoderCliBin, qoderConfigDirEnv, qoderDefaultConfigDir, qoderDefaultCli, qoderLaunchEnv, qoderResultError, qoderToken, qoderTokenEnvVars } from './qoder-runtime.mjs';
 import { AGENT_TERMINATED } from './agy-runtime.mjs';
 import { PI_MCP_EXTENSION, PI_SHELL_MAX_S, piCommand, piShellTimeoutEnv, piToolArgs } from './pi-runtime.mjs';
 import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs, prepareAgyGeminiDir, traexConfigFile } from './ov-isolation.mjs';
 import { safeError } from './logger.mjs';
-import { RUNTIME_CATALOG, RUNTIME_IDS } from './runtime-catalog.mjs';
+import { RUNTIME_CATALOG, RUNTIME_IDS, classifyModelError } from './runtime-catalog.mjs';
+import { turnFailure } from './runtime-input.mjs';
 import { TASK_INPUT_EVENTS, taskInputHookCommand } from './task-input-hook.mjs';
 
 // The hooks that bring new task inputs into a running Claude Code or Codex
@@ -49,7 +51,7 @@ const TRANSIENT = /\b(429|5\d\d)\b|rate.?limit|overloaded|ECONNRESET|ETIMEDOUT|E
 // What Claude Code, Codex and agy say when the session a turn resumes is gone
 // (`claude --resume`, `codex exec resume`, `agy --conversation`): the task
 // starts a new session from its record instead of failing.
-const SESSION_LOST = /No conversation found with session ID|no rollout found for thread id|conversation "[^"]*" not found/i;
+const SESSION_LOST = /No conversation found with session ID|Invalid session identifier|找不到源会话 transcript|transcript.*(?:不存在|not found)|no rollout found for thread id|conversation "[^"]*" not found/i;
 
 function tail(text, chars = 1_500) {
   const value = String(text ?? '').trim();
@@ -100,6 +102,19 @@ function piSessionFile(config, taskId, sessionId) {
 // Claude Code keeps a session as projects/<its directory, encoded>/<id>.jsonl.
 function claudeSessionFile(env, sessionId) {
   const root = path.join(env.CLAUDE_CONFIG_DIR || path.join(env.HOME || os.homedir(), '.claude'), 'projects');
+  let dirs;
+  try { dirs = fs.readdirSync(root); } catch { return null; }
+  for (const dir of dirs) {
+    const file = path.join(root, dir, `${sessionId}.jsonl`);
+    if (fs.existsSync(file)) return file;
+  }
+  return null;
+}
+
+// Qoder sessions are scoped to the selected site's config home and cwd.
+function qoderSessionFile(config, env, sessionId) {
+  const home = config.qoderConfigDir || env[qoderConfigDirEnv(config)] || qoderDefaultConfigDir(config, env);
+  const root = path.join(home, 'projects');
   let dirs;
   try { dirs = fs.readdirSync(root); } catch { return null; }
   for (const dir of dirs) {
@@ -160,6 +175,7 @@ function agyRuleParts(policy) {
 // Where a runtime keeps one of a task's sessions, if it is still there.
 function sessionFile(config, env, runtime, taskId, sessionId) {
   if (runtime === 'claude') return claudeSessionFile(env, sessionId);
+  if (runtime === 'qoder') return qoderSessionFile(config, env, sessionId);
   if (runtime === 'codex') return codexSessionFile(env, sessionId);
   if (runtime === 'traex') return traexSessionFile(env, sessionId);
   if (runtime === 'agy') return agySessionFile(env, sessionId);
@@ -319,6 +335,70 @@ const RUNTIMES = {
       };
     },
   },
+  // A Qoder worker is one `qoderclicn --print` turn of the CLI's own session,
+  // resumed with --resume after the first. Session lookup is per working
+  // directory (the CLI searches only the current project), so it cannot resume
+  // a session another task's directory started: a task that follows one starts
+  // from the brief, as an Antigravity one does. The launch isolation is the
+  // router's: no settings sources, so neither the owner's
+  // OpenViking plugin nor an MCP server of theirs joins the turn, and the only
+  // server is this turn's Core tools.
+  qoder: {
+    async command({ config, task, prompt, authority, model, policyFile, scratch }) {
+      const mcpConfig = path.join(scratch, 'mcp-config.json');
+      fs.writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { personal_agent: agentToolServer(config, authority) } }), { mode: 0o600 });
+      const args = [
+        '--print', '--output-format', 'stream-json',
+        '--dangerously-skip-permissions',
+        '--disallowed-tools', 'AskUserQuestion',
+        '--setting-sources', '',
+        '--disable-builtin-skills',
+        '--tools', 'default',
+        '--strict-mcp-config',
+        '--mcp-config', mcpConfig,
+        '--append-system-prompt-file', policyFile,
+        ...(model ? ['--model', model] : []),
+        ...(task.native_session ? ['--resume', task.native_session] : ['--session-id', task.session_id]),
+        prompt,
+      ];
+      const env = {
+        ...sanitizeRuntimeEnv(process.env, config.profile, agentToolEnv(config, authority), config),
+        ...qoderLaunchEnv(config, process.env),
+      };
+      const token = qoderToken(config, process.env);
+      if (token) env[qoderTokenEnvVars(config)[0]] = token;
+      delete env.NODE_OPTIONS;
+      return { command: qoderCliBin(config, process.env) || config.qoderBin || process.env.QODERCLI_PATH || qoderDefaultCli(config), args, env };
+    },
+    reader() {
+      const state = { text: '', usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 },
+        error: null, nativeSession: null };
+      let failure = null;
+      let completed = false;
+      return {
+        state,
+        get failure() { return failure; },
+        get incompleteError() { return completed ? null : 'qoder exited without a result'; },
+        line(event) {
+          if (event.type === 'system' && event.subtype === 'init' && event.session_id) state.nativeSession = String(event.session_id);
+          if (event.type === 'error_notification') failure = turnFailure({
+            status: event.status_code ?? event.error_details?.status_code,
+            code: event.error_code ?? event.error_details?.code,
+          });
+          if (event.type !== 'result') return;
+          completed = true;
+          if (typeof event.result === 'string') state.text = event.result.trim();
+          const error = qoderResultError(event);
+          state.error = error?.message ?? null;
+          failure = error ? { ...failure, ...error.failure } : null;
+          state.usage.inputTokens += Number(event.usage?.input_tokens ?? 0)
+            + Number(event.usage?.cache_read_input_tokens ?? 0) + Number(event.usage?.cache_creation_input_tokens ?? 0);
+          state.usage.cachedInputTokens += Number(event.usage?.cache_read_input_tokens ?? 0);
+          state.usage.outputTokens += Number(event.usage?.output_tokens ?? 0);
+        },
+      };
+    },
+  },
   // agy takes its MCP servers and rules only from its config home, so each
   // turn builds its own, as the router's is built, and adds this turn's tools
   // and the worker policy (always-on rules). Print mode spells the flag
@@ -454,9 +534,9 @@ export class WorkerExecutor {
         // exit can precede the last stdout/stderr data. Wait for both pipes
         // to close so the final result or model error is included.
         child.once('close', (code, signal) => {
-          const failed = stopped ? 'stopped' : reader.state.error ?? (code === 0 ? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
+          const failed = stopped ? 'stopped' : reader.state.error ?? (code === 0 ? reader.incompleteError ?? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
           const sessionLost = Boolean(failed && !stopped && task.native_session && SESSION_LOST.test(`${failed}\n${stderr}`));
-          resolve({ ...reader.state, error: failed, transient: Boolean(failed && !stopped && TRANSIENT.test(failed)), ...(sessionLost ? { sessionLost } : {}) });
+          resolve({ ...reader.state, error: failed, transient: Boolean(failed && !stopped && (TRANSIENT.test(failed) || classifyModelError(reader.failure).retryable)), ...(sessionLost ? { sessionLost } : {}) });
         });
       });
     })();

@@ -65,8 +65,11 @@ daemon handshake decides compatibility.
   `command_lifecycle` frame — `queued`, then `started` when the run reads it, or
   `cancelled` when it is taken back — and the driver marks the steer taken at the
   first `started` for that message's uuid.
-- `stop` sends the session's `interrupt` control request and settles at the
-  result the interrupted turn reports; the process and the session stay in place.
+- `stop` sends the session's `interrupt` control request and waits for both the
+  turn's result and confirmation that unread messages were withdrawn. A result
+  arriving before the interrupt response does not clear the queue. The process
+  and session stay in place after successful cancellation; failed or timed-out
+  cleanup retires the process.
   `interrupt` answers with the `still_queued` message ids the turn never read,
   and the driver takes each of those back for the next turn and tells the worker
   to forget it (`cancel_async_message`) — left alone, the worker runs them as a
@@ -102,6 +105,48 @@ resolves, and the setup wizard additionally requires a login or a token. Being
 signed out is not probed for availability at switch time: the runtime starts and
 reports its own authentication error.
 
+Managed installations forward the site, CLI path, config homes, model and MCP
+file through the deployment manifest's `env` object. For example:
+
+```json
+"env": {
+  "OV_SUPERAGENT_QODER_SITE": "global",
+  "QODER_BIN": "/opt/qoder/bin/qodercli",
+  "QODER_CONFIG_DIR": "/srv/qoder/global",
+  "OV_SUPERAGENT_QODER_MODEL": "auto"
+}
+```
+
+These settings survive managed restarts. Tokens belong in `secrets.env` or the
+launch environment; token keys in manifest `env` are ignored. The launch
+environment takes precedence over the manifest and secrets file.
+
+Ordinary MCP servers configured in Qoder's own settings are not discovered
+automatically. To use them in the router, set
+`OV_SUPERAGENT_QODER_MCP_CONFIG` to a JSON file containing `mcpServers`.
+OpenViking entries are filtered; without this option only Core is loaded.
+
+## Workers
+
+With the workers scheduler, Qoder tasks run through `WorkerExecutor`, using one
+`<cli> --print --output-format stream-json` process per turn. They share the
+runtime's CLI resolution, selected site, login and result-error handling; no SDK
+package is needed. The task's model and worker policy are applied on each turn.
+
+Each task runs in its own directory with `--session-id <task session>` on its
+first turn and `--resume <native session>` thereafter. Transcripts in the selected
+config home's `projects/` tree support later rounds and handover to another
+runtime. A missing transcript starts a new session from the persisted task
+record. Qoder cannot resume another task's session from a different working
+directory, so a task that follows another starts from its brief rather than a
+fork of that session.
+
+Workers receive only their task-authorized `personal_agent` server; the router's
+optional ordinary MCP file is not imported. Owner settings, built-in skills and
+`AskUserQuestion` remain disabled. New inputs reach a running worker through
+`task_check` or its next turn. Stopping a task terminates its process tree; no
+process remains between turns.
+
 ## Troubleshooting
 
 | Symptom | Check |
@@ -120,6 +165,7 @@ Logs: `ovsa logs <instance>`. The driver logs `qoder_control_response_failed`,
 
 ```bash
 node --test packages/daemon/test/qoder-driver.test.mjs
+node --test packages/daemon/test/worker-executor.test.mjs packages/daemon/test/worker-handover.test.mjs
 node --test packages/daemon/test/runtime-availability.test.mjs
 node --test packages/cli/test/detect.test.mjs
 ```

@@ -297,6 +297,7 @@ mode, resuming the task's own session (`worker-executor.mjs`):
 | Codex | `codex exec --json ...`, then `codex exec resume <thread>` | `codex exec ... fork <its thread>` |
 | TraeX | `traex exec --json ...`, then `traex exec resume <thread>` | `traex exec ... fork <its thread>` |
 | Claude Code | `claude --print --output-format stream-json --session-id/--resume <task>` | `--resume <its session> --fork-session --session-id <task>` |
+| Qoder | `qoderclicn --print --output-format stream-json --session-id/--resume <task>` (Global: `qodercli`) | none: the summary in its brief |
 | Antigravity | `agy --gemini_dir=<its config home> --output-format stream-json -p ...`, then `--conversation <id>` | none: the summary in its brief |
 
 A task that follows another starts from a copy of that task's session when the
@@ -333,11 +334,15 @@ always-on rules in `config/rules/`, split between sections to stay under agy's
 24 KB rule limit.
 
 No process runs between turns, so an idle task holds nothing. Workers run
-only on the runtimes whose catalog entry declares `worker: true` (the five
-above); DSH, OpenCode, GitHub Copilot, Factory Droid, Qoder and Ark have no
+only on the runtimes whose catalog entry declares `worker: true` (the six
+above); DSH, OpenCode, GitHub Copilot, Factory Droid and Ark have no
 worker mode, and `task_create` tells the router to handle the request itself
 when workers are set to run there. A task keeps its
 runtime while it works (see Runtime, model and effort).
+Qoder workers use the same launch isolation as its router, with only the
+task-authorized Core MCP server. They resume sessions in their task directory;
+new inputs reach them through `task_check` or the next turn. See
+[Qoder runtime](qoder-runtime.md#workers).
 Three turns run at once by default, plus one slot only a follow-up to an
 existing task may take; both counts can be set in the daemon env and changed
 for one instance at runtime (see Slots). Each task works in a directory under
