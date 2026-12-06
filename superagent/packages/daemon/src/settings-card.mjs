@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { TONE, factLines, factStrip, heading, markdown, note, plain } from './command-cards.mjs';
+import { TONE, factLines, factStrip, heading, markdown, md, note, plain } from './command-cards.mjs';
 import { RUNTIME_IDS, compatibleModelEffort, currentModelEntry, getRuntimeDefinition, isRuntimeDefaultModel, modelIdPattern, staticModelEntries } from './runtime-catalog.mjs';
 import { isWorkerRuntime } from './worker-settings.mjs';
 import { WORKER_RUNTIMES } from './worker-executor.mjs';
@@ -308,7 +308,7 @@ export function settledCard({ stale = false, cancelled = false, steps = [], snap
       : failed ? [`设置部分未应用（${failed} 项）`, TONE.attention] : ['设置已应用', TONE.done];
   const elements = [];
   if (steps.length) {
-    elements.push(markdown(steps.map((entry) => `${entry.ok ? '✅' : '❌'} **${entry.label}**　${String(entry.text).replace(/</g, '＜').replace(/>/g, '＞')}`).join('\n')));
+    elements.push(markdown(steps.map((entry) => `${entry.ok ? '✅' : '❌'} **${entry.label}**　${md(entry.text)}`).join('\n')));
   }
   if (stale) elements.push(note('卡片发出后设置被其他命令改过：请重新发送 /runtime，在最新的设置上修改'));
   elements.push(nowStrip(snapshot, settings), note('/runtime 再次修改'));

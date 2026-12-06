@@ -19,7 +19,7 @@ export const COMMAND_CARD_ICON = 'ov-logo';
 export function cardText(value) {
   return String(value ?? '').replace(/@/g, '＠');
 }
-const md = (value) => cardText(value).replace(/</g, '＜').replace(/>/g, '＞');
+export const md = (value) => cardText(value).replace(/</g, '＜').replace(/>/g, '＞');
 const grey = (text) => `<font color='grey'>${text}</font>`;
 
 export const heading = (content) => ({ tag: 'markdown', content: `**${md(content)}**` });

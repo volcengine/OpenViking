@@ -14,7 +14,7 @@
 // be refused, the text goes. Direct-chat cards can refresh in place.
 
 import { formatBytes } from './task-dirs.mjs';
-import { TONE, cardText, commandCard, commandSummary, factLines, factStrip, heading, markdown, note } from './command-cards.mjs';
+import { TONE, cardText, commandCard, commandSummary, factLines, factStrip, heading, markdown, md, note } from './command-cards.mjs';
 import { isWorkerRuntime } from './worker-settings.mjs';
 
 const TASK_ID = /^t[0-9]{1,6}$/;
@@ -243,9 +243,9 @@ function taskRows(tasks, now, { result }) {
   return tasks.slice(0, LIVE_SHOWN).map((task) => {
     const [label, color] = TAG[task.status] ?? [task.status, 'wathet'];
     const more = extras(task);
-    const title = cardText(`${oneLine(task.title, 120)}${more.length ? `（${more.join(' · ')}）` : ''}`).replace(/</g, '＜').replace(/>/g, '＞');
-    const detail = cardText([ranBetween(task), task.requester_name ?? '未知', where(task),
-      ...(result ? [delivered(task, CELL_DELIVERY)] : [])].filter(Boolean).join(' · ')).replace(/</g, '＜').replace(/>/g, '＞');
+    const title = md(`${oneLine(task.title, 120)}${more.length ? `（${more.join(' · ')}）` : ''}`);
+    const detail = md([ranBetween(task), task.requester_name ?? '未知', where(task),
+      ...(result ? [delivered(task, CELL_DELIVERY)] : [])].filter(Boolean).join(' · '));
     return { tag: 'column_set', flex_mode: 'none', horizontal_spacing: '8px', columns: [
       cell('32px', `**${task.id}**`),
       cell('64px', `<text_tag color='${color}'>${label}</text_tag>`),
