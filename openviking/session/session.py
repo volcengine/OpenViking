@@ -339,6 +339,7 @@ class SessionMeta:
     updated_at: str = ""
     created_by_account_id: str = ""
     created_by_user_id: str = ""
+    harness: Optional[str] = None
     message_count: int = 0
     total_message_count: Optional[int] = 0
     commit_count: int = 0
@@ -419,6 +420,8 @@ class SessionMeta:
             "last_auto_commit_at": self.last_auto_commit_at,
             "last_idle_commit_accepted_at": self.last_idle_commit_accepted_at,
         }
+        if self.harness is not None:
+            data["harness"] = self.harness
         if self.total_message_count is not None:
             data["total_message_count"] = self.total_message_count
         if self.event_search_tags is not None:
@@ -445,6 +448,7 @@ class SessionMeta:
             created_by_account_id=data.get("created_by_account_id", "")
             or data.get("account_id", ""),
             created_by_user_id=data.get("created_by_user_id", ""),
+            harness=data.get("harness"),
             message_count=data.get("message_count", 0),
             total_message_count=data.get("total_message_count"),
             commit_count=data.get("commit_count", 0),
@@ -808,6 +812,7 @@ class Session:
                 "",
                 ctx=self.ctx,
             )
+            self._meta.harness = self.ctx.client_harness
             await self._save_meta()
             return True
         finally:
@@ -929,6 +934,7 @@ class Session:
         async with self._state_lock("messages.jsonl", ".meta.json") as lease:
             content = await self._reload()
             await self._apply_appended_messages_to_state(messages)
+            self._meta.harness = self._meta.harness or self.ctx.client_harness
             batch_content = "".join(message.to_jsonl() + "\n" for message in messages)
             # Payloads are already protected. Bytes bypass the generic sanitizer
             # so it cannot rewrite JSON keys or identity fields.

@@ -29,6 +29,11 @@ Create a new session. Sessions are containers for conversations, storing message
 3. Create session directory structure in storage
 4. Return session info
 
+Native memory plugins identify themselves with `User-Agent: openviking-memory-<harness>/<version>`.
+The create response returns the normalized `harness` label or `null`. The first valid
+label is saved on creation or message append and appears in subsequent Get Session
+responses. This client-reported label is for diagnostics.
+
 **Code Entries:**
 - `openviking/session/session.py:Session.__init__()` - Core Session class
 - `openviking/session/auto_commit_policy.py:AutoCommitPolicy` - Auto-commit policy defaults and validation

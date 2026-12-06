@@ -133,6 +133,48 @@ async def test_create_session(client: httpx.AsyncClient, service):
     ]
 
 
+@pytest.mark.parametrize(
+    ("create_user_agent", "created_harness", "batch"),
+    [
+        ("openviking-memory-agent-plugins/1.2.3", "agent_plugins", False),
+        ("openviking-memory-hermes/1.2.3 extra", None, True),
+    ],
+)
+async def test_session_harness_survives_create_and_append(
+    client: httpx.AsyncClient,
+    create_user_agent: str,
+    created_harness: str | None,
+    batch: bool,
+):
+    created = await client.post(
+        "/api/v1/sessions", json={}, headers={"User-Agent": create_user_agent}
+    )
+    assert created.status_code == 200, created.text
+    assert created.json()["result"]["harness"] == created_harness
+    url = f"/api/v1/sessions/{created.json()['result']['session_id']}"
+
+    retrieved = await client.get(url)
+    assert retrieved.status_code == 200, retrieved.text
+    metadata = retrieved.json()["result"]
+    if created_harness is None:
+        assert "harness" not in metadata
+    else:
+        assert metadata["harness"] == created_harness
+
+    message = {"role": "user", "content": "First captured message"}
+    appended = await client.post(
+        f"{url}/messages/batch" if batch else f"{url}/messages",
+        json={"messages": [message]} if batch else message,
+        headers={"User-Agent": "openviking-memory-opencode/1.2.3"},
+    )
+    assert appended.status_code == 200, appended.text
+    assert appended.json()["result"]["message_count"] == 1
+
+    retrieved = await client.get(url)
+    assert retrieved.status_code == 200, retrieved.text
+    assert retrieved.json()["result"]["harness"] == (created_harness or "opencode")
+
+
 @pytest.mark.parametrize("artifact", ["empty", "recall_ledger", "meta"])
 async def test_add_message_repairs_session_directory_without_live_messages(
     client: httpx.AsyncClient,

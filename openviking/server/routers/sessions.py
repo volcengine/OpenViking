@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Sessions endpoints for OpenViking HTTP Server."""
 
+from dataclasses import replace
 from typing import Annotated, Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, BeforeValidator, Field, StrictBool, field_validator, model_validator
 
 from openviking.core.path_variables import resolve_path_variables
@@ -12,6 +13,7 @@ from openviking.core.peer_id import normalize_peer_id
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.message.part import Part, TextPart, part_from_dict
 from openviking.server.auth import get_session_request_context
+from openviking.server.client_harness import client_harness_from_user_agent
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext
 from openviking.server.models import Response
@@ -25,6 +27,14 @@ from openviking_cli.utils import get_logger
 
 router = APIRouter(prefix="/api/v1/sessions", tags=["sessions"])
 logger = get_logger(__name__)
+
+
+async def _get_session_write_context(
+    request: Request,
+    ctx: RequestContext = Depends(get_session_request_context),
+) -> RequestContext:
+    harness = client_harness_from_user_agent(request.headers.get("user-agent", ""))
+    return replace(ctx, client_harness=harness)
 
 
 class TextPartRequest(BaseModel):
@@ -300,7 +310,7 @@ def _to_jsonable(value: Any) -> Any:
 @router.post("")
 async def create_session(
     request: CreateSessionRequest = Body(default_factory=CreateSessionRequest),
-    _ctx: RequestContext = Depends(get_session_request_context),
+    _ctx: RequestContext = Depends(_get_session_write_context),
 ):
     """Create a new session.
 
@@ -329,6 +339,7 @@ async def create_session(
             "session_id": session.session_id,
             "uri": session.uri,
             "user": session.user.to_dict(),
+            "harness": session.meta.harness,
             "auto_commit_policy": service.sessions.effective_auto_commit_policy(session),
             "memory_extraction_config": service.sessions.effective_memory_extraction_config(
                 session
@@ -830,7 +841,7 @@ async def commit_session(
 async def add_message(
     request: AddMessageRequest,
     session_id: str = Path(..., description="Session ID"),
-    _ctx: RequestContext = Depends(get_session_request_context),
+    _ctx: RequestContext = Depends(_get_session_write_context),
 ):
     """Add a message to a session.
 
@@ -896,7 +907,7 @@ async def add_message(
 async def batch_add_messages(
     request: BatchAddMessageRequest,
     session_id: str = Path(..., description="Session ID"),
-    _ctx: RequestContext = Depends(get_session_request_context),
+    _ctx: RequestContext = Depends(_get_session_write_context),
 ):
     """Add multiple messages to a session in a single request.
 
