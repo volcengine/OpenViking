@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { noticeDir, writeRestartNotices } from '../../daemon/src/restart-notice.mjs';
+import { superagentHome } from './manifest.mjs';
 import http from 'node:http';
 import { t } from './i18n.mjs';
 
@@ -80,6 +82,29 @@ export async function prepareUpdater({
     if (ready?.status === 'ready' && ready.pid !== state.pid && ready.release === state.release) return state;
   }
   throw new Error(t(`升级服务没有在 ${state.release} 上重新就绪`, `The updater did not come back on ${state.release}`));
+}
+
+// Before step 2: one notice per instance the job restarts, read once by that
+// instance when it comes back (daemon/src/restart-notice.mjs).
+export function leaveRestartNotices({ env = process.env, target, targets, action, note = null }) {
+  const ids = target === 'all' ? Object.keys(targets) : Object.hasOwn(targets, target) ? [target] : [];
+  if (ids.length === 0) return;
+  const dir = env.OV_SUPERAGENT_RESTART_NOTICE_DIR || noticeDir(superagentHome(env));
+  writeRestartNotices(dir, ids, { action, note });
+}
+
+// Takes `--note <text>` out of args.
+export function takeNote(args) {
+  const rest = [];
+  let note = null;
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === '--note') {
+      note = args[i + 1];
+      if (note === undefined) throw new Error('--note needs a text');
+      i += 1;
+    } else rest.push(args[i]);
+  }
+  return { note, rest };
 }
 
 // Step 2 and, with `wait`, step 3. Returns the exit code.

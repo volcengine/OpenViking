@@ -25,7 +25,7 @@ import {
   waitUntilReady,
 } from '../../updater/src/pm2.mjs';
 import { SHARED_WEB, defaultReleaseLink, defaultUpdaterEndpoint, loadTargets, readUpdaterToken } from '../../updater/src/targets.mjs';
-import { prepareUpdater, runUpdaterJob } from './updater-client.mjs';
+import { leaveRestartNotices, prepareUpdater, runUpdaterJob } from './updater-client.mjs';
 import { ignoredFieldsNotice, imList, loadInstances } from './instances.mjs';
 import { manifestPath } from './manifest.mjs';
 import { t } from './i18n.mjs';
@@ -254,10 +254,11 @@ export async function restartCommand(target, options) {
 // installed release (restarting it when asked to, or when it is behind), then
 // hand the restart to it as a job. Setup, login and web auth keep calling
 // restartCommand, which restarts in-process.
-export async function updaterRestartCommand(target, { wait = false, ...options } = {}) {
+export async function updaterRestartCommand(target, { wait = false, note = null, ...options } = {}) {
   if (!capabilities.updater) return restartCommand(target, options);
   const context = defaults(options);
-  appsFor(target, loadTargets(context.env));
+  const targets = loadTargets(context.env);
+  appsFor(target, targets);
   const token = await readUpdaterToken(homeDir(context.env)).catch(() => '');
   const state = await prepareUpdater({
     socketPath: context.socketPath,
@@ -270,6 +271,7 @@ export async function updaterRestartCommand(target, { wait = false, ...options }
     context.stdout.write(t(`${UPDATER_APP} 已就绪（${state.release}）\n`, `${UPDATER_APP} is ready (${state.release})\n`));
     return 0;
   }
+  leaveRestartNotices({ env: context.env, target: target ?? 'all', targets, action: 'restart', note });
   return runUpdaterJob({
     socketPath: context.socketPath,
     token,

@@ -8,6 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+// Restart and upgrade leave notices for the instances they restart; keep them out of the real home.
+process.env.OV_SUPERAGENT_RESTART_NOTICE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'restart-notices-'));
+
 process.env.OV_SUPERAGENT_UPDATER_TARGETS_JSON = JSON.stringify({
   beta: { app: 'superagent-beta', readyUrl: 'http://127.0.0.1:3740/ready', upgradeSharedWeb: false },
 });

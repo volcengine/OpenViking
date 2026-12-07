@@ -3,10 +3,10 @@
 
 import { capabilities } from '../../daemon/src/capabilities.mjs';
 
-import { assertUpgradeTarget, defaultUpdaterEndpoint, readUpdaterToken, upgradeTargetNames } from '../../updater/src/targets.mjs';
+import { assertUpgradeTarget, defaultUpdaterEndpoint, loadTargets, readUpdaterToken, upgradeTargetNames } from '../../updater/src/targets.mjs';
 import { restartCommand } from './control.mjs';
 import { t } from './i18n.mjs';
-import { prepareUpdater, runUpdaterJob } from './updater-client.mjs';
+import { leaveRestartNotices, prepareUpdater, runUpdaterJob, takeNote } from './updater-client.mjs';
 
 // `ovsa upgrade [target] [--wait]`. First a blocking request: the updater
 // publishes the latest release and moves itself onto it. Then the upgrade of
@@ -24,9 +24,11 @@ export async function upgradeCommand(args, {
     return 1;
   }
   const wait = args.includes('--wait');
-  const [target = 'all', ...extra] = args.filter((arg) => arg !== '--wait');
+  let parsed;
+  try { parsed = takeNote(args); } catch { parsed = null; }
+  const [target = 'all', ...extra] = (parsed?.rest ?? ['-']).filter((arg) => arg !== '--wait');
   if (extra.length > 0 || target.startsWith('-')) {
-    stderr.write(`usage: ovsa upgrade [${upgradeTargetNames().join('|')}] [--wait]\n`);
+    stderr.write(`usage: ovsa upgrade [${upgradeTargetNames().join('|')}] [--note <text>] [--wait]\n`);
     return 2;
   }
   assertUpgradeTarget(target);
@@ -37,6 +39,7 @@ export async function upgradeCommand(args, {
   stdout.write(state.published
     ? t(`已发布${version}，升级服务已切换到该版本（${state.release}）\n`, `Published${version}; the updater now runs it (${state.release})\n`)
     : t(`已是最新版本${version}（${state.release}）\n`, `Already on the latest release${version} (${state.release})\n`));
+  leaveRestartNotices({ env, target, targets: loadTargets(env), action: 'upgrade', note: parsed.note });
   return runUpdaterJob({
     socketPath,
     token,

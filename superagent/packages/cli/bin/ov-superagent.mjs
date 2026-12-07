@@ -26,14 +26,14 @@ const commands = () => {
     [t('运行', 'Run'), [
       ['start', target, t('启动本机已安装的版本；不写实例时启动全部', 'Start the installed release; everything when no instance is named')],
       ['stop', target, t('停止', 'Stop')],
-      ['restart', `${target} [--wait]`, t('交给升级服务重启并立即返回；--wait 等待结果', 'Restart through the updater and return; --wait follows it to the end')],
+      ['restart', `${target} [--note <text>] [--wait]`, t('交给升级服务重启并立即返回；--wait 等待结果；--note 留给重启后的实例', 'Restart through the updater and return; --wait follows it to the end; --note is handed to the restarted instance')],
       ['status', '', t('查看各进程状态和接入的 IM', 'Show each process and its IMs')],
       ['logs', t('[实例]', '[instance]'), t('查看日志', 'Show the logs')],
       ['web auth', '[--key|--host|--show]', t('设置网页控制台的 API key 和监听地址，并重启 Web',
         'Set the web console API key and listen address, then restart the Web')],
     ]],
     [t('维护', 'Maintain'), [
-      ['upgrade', t('[实例|all] [--wait]', '[instance|all] [--wait]'), t('升级到最新版本；不写时升级全部；--wait 等待结果', 'Upgrade to the latest release; everything when no instance is named; --wait follows it to the end')],
+      ['upgrade', t('[实例|all] [--note <text>] [--wait]', '[instance|all] [--note <text>] [--wait]'), t('升级到最新版本；不写时升级全部；--wait 等待结果；--note 留给重启后的实例', 'Upgrade to the latest release; everything when no instance is named; --wait follows it to the end; --note is handed to the restarted instance')],
       ['autostart', '<enable|disable>', t('开机自动启动（不需要 sudo）', 'Start at login (no sudo needed)')],
       ['pi', t('[参数...]', '[arguments...]'), t('打开内置的 Pi（例如用 /login 登录模型）', 'Open the built-in Pi (e.g. /login to a model)')],
     ]],
@@ -102,11 +102,13 @@ async function main([command, ...args], lang) {
     case 'stop':
     case 'restart': {
       const wait = command === 'restart' && args.includes('--wait');
-      const rest = wait ? args.filter((arg) => arg !== '--wait') : args;
+      const { takeNote } = await import('../src/updater-client.mjs');
+      const { note, rest: noteless } = command === 'restart' ? takeNote(args) : { note: null, rest: args };
+      const rest = wait ? noteless.filter((arg) => arg !== '--wait') : noteless;
       if (rest.length > 1 || rest.some((arg) => arg.startsWith('-'))) break;
       await needInstances();
       const control = await import('../src/control.mjs');
-      if (command === 'restart') return control.updaterRestartCommand(rest[0], { wait });
+      if (command === 'restart') return control.updaterRestartCommand(rest[0], { wait, note });
       return control[`${command}Command`](rest[0]);
     }
     case 'status': {

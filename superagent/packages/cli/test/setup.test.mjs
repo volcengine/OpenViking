@@ -1807,7 +1807,7 @@ test('the ovsa command prints usage, and upgrade lists the configured targets', 
   });
   if (capabilities.updater) {
     assert.equal(upgrade.status, 2);
-    assert.equal(upgrade.stderr, 'usage: ovsa upgrade [beta|all] [--wait]\n');
+    assert.equal(upgrade.stderr, 'usage: ovsa upgrade [beta|all] [--note <text>] [--wait]\n');
   } else {
     assert.equal(upgrade.status, 1);
     assert.equal(upgrade.stderr, 'Automatic release upgrades are not available on this platform. Stop OpenViking SuperAgent and update the installation manually.\n');
