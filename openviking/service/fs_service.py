@@ -1718,7 +1718,9 @@ class FSService:
         acl_checked: bool = False,
     ) -> Dict[str, str]:
         """Read public content for multiple URIs, loading privacy settings once."""
-        unique_uris = list(dict.fromkeys(uris))
+        unique_uris = [
+            uri for uri in dict.fromkeys(uris) if _uri_suffix(uri) not in _KNOWN_BINARY_EXTENSIONS
+        ]
         if not unique_uris:
             return {}
         try:
