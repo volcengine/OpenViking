@@ -31,6 +31,8 @@ describe("OpenClaw message decoding", () => {
     expect(sessionId(uuid, "agent:main:room")).toBe(uuid.toLowerCase());
     expect(sessionId("other", "agent:main:room")).toMatch(/^[a-f0-9]{64}$/);
     expect(host.read("commitTurn", { sessionId: uuid }, {} as any)).toMatchObject({ cwd: null, peer: "", session: uuid.toLowerCase() });
+    expect(host.read("commitTurn", { sessionId: uuid, isHeartbeat: true }, {} as any).skip).toBe("heartbeat");
+    expect(host.read("afterTurn", { sessionId: uuid, isHeartbeat: true }, {} as any).skip).toBe("heartbeat");
     expect(actorPeer({ senderId: "owner:id" }, { peer_role: "sender" })).toBe("owner_id");
     expect(actorPeer({}, { peer_role: "sender", peerId: "must-not-fallback" })).toBe("");
   });

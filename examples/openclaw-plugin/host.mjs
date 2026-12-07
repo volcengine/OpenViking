@@ -17,7 +17,9 @@ export default {
     const session = sessionId(payload.sessionId, payload.sessionKey);
     return {
       sessionId: session, session, cwd: null, peer: payload.peer || "",
-      skip: !session ? "missing_session" : payload.skip,
+      // Heartbeat turns are host keep-alives, not conversation; earlier versions never captured them.
+      skip: !session ? "missing_session"
+        : (event === "commitTurn" || event === "afterTurn") && payload.isHeartbeat ? "heartbeat" : payload.skip,
       ...(event === "before_prompt_build" ? {
         prompt: cleanText(typeof payload.currentUserMessage === "string" ? payload.currentUserMessage : payload.prompt || ""),
         eventId: payload.currentUserMessageId,
