@@ -64,9 +64,9 @@ You need a configured model runtime and **an OpenViking service (required; local
 **macOS / Linux / WSL2 (x64 or arm64):**
 
 ```bash
-curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/install.sh | sh
-# or, the same installer through openviking.ai:
 curl -fsSL https://openviking.ai/superagent/install | sh
+# or, the installer straight from the TOS bucket:
+curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/install.sh | sh
 ```
 
 To pin a specific release:
@@ -78,12 +78,12 @@ curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/releases/<vers
 **Windows 10/11 (x64, preview), in PowerShell 5.1 or 7:**
 
 ```powershell
-irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
-# or, the same installer through openviking.ai:
 irm https://openviking.ai/superagent/install.ps1 | iex
+# or, the installer straight from the TOS bucket:
+irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 ```
 
-The package bundles Node, PM2, chat CLIs, Pi, and Durable. On first installation, `ovsa setup` connects OpenViking, selects a runtime and workspace, and authorizes your chat channels. You do not need to install `lark-cli` globally.
+Releases are published to the TOS bucket in Beijing and to [GitHub Releases](https://github.com/volcengine/OpenViking/releases); the installers download from whichever answers first and fall back to the other. The package bundles Node, PM2, chat CLIs, Pi, and Durable. On first installation, `ovsa setup` connects OpenViking, selects a runtime and workspace, and authorizes your chat channels. You do not need to install `lark-cli` globally.
 
 - For **Codex** or **Claude Code**, install and sign in to that CLI first.
 - For **DeepSeek Harness**, install `dsh` **0.2.x** (`0.2.2-rc.1` or later) on Node 24.9+, then manage its model routes with `ovsa dsh model`.

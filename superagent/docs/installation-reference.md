@@ -13,12 +13,14 @@ Both platforms use the same [installation and setup guide](../install.md).
 **macOS / Linux / WSL2:**
 
 ```bash
-curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/install.sh | sh
-# or, the same installer through openviking.ai:
 curl -fsSL https://openviking.ai/superagent/install | sh
+# or, the installer straight from the TOS bucket:
+curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/install.sh | sh
 ```
 
-The `openviking.ai` commands serve a short bootstrap ([`scripts/bootstrap.sh`](../scripts/bootstrap.sh), [`scripts/windows/bootstrap.ps1`](../scripts/windows/bootstrap.ps1)) that downloads the installer above from the release bucket, checks that it is the SuperAgent installer, and runs it with your arguments; it honors `OV_SUPERAGENT_DOWNLOAD_BASE`.
+The `openviking.ai` commands serve a short bootstrap ([`scripts/bootstrap.sh`](../scripts/bootstrap.sh), [`scripts/windows/bootstrap.ps1`](../scripts/windows/bootstrap.ps1)) that downloads the installer from the TOS bucket and from the `openviking-superagent-latest` GitHub release at once, checks that the first copy to arrive is the SuperAgent installer, and runs it with your arguments, telling it which source answered (`OV_SUPERAGENT_SOURCE=tos|github`).
+
+Every release is published to both places: the TOS bucket (`<base>/latest`, `<base>/releases/<version>/`, `<base>/windows-preview/<version>/`) and GitHub Releases (`openviking-superagent-latest`, `openviking-superagent@<version>`, `openviking-superagent-windows@<version>`). Without a pinned version the installers ask both for the latest version at once and download from the one that answers first; the checksum and the archive always come from that one source, and when either fails (missing, network error, SHA-256 mismatch) the same version is fetched from the other. A source named by `OV_SUPERAGENT_SOURCE` is asked first, alone; a pinned version is tried on TOS first. `OV_SUPERAGENT_DOWNLOAD_BASE` replaces the TOS bucket and then is the only source, unless `OV_SUPERAGENT_GITHUB_BASE` (the `.../releases/download` URL of a GitHub repository; empty skips GitHub) is set as well.
 
 This installs the version in `superagent/latest` (currently `0.5.7-preview`; until a stable release ships, `latest` follows previews). To pin a version, use `curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/releases/<version>/install.sh | sh -s -- --version <version>`.
 
@@ -27,9 +29,9 @@ The installer detects Linux or macOS and x64 or arm64 (including WSL2), download
 **Windows 10/11 x64 (preview), PowerShell 5.1 or 7:**
 
 ```powershell
-irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
-# or, the same installer through openviking.ai:
 irm https://openviking.ai/superagent/install.ps1 | iex
+# or, the installer straight from the TOS bucket:
+irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 ```
 
 The Windows installer downloads the latest Windows preview, verifies SHA-256, installs bundled Node, PM2 and chat/runtime dependencies, updates PATH, and opens the same `ovsa setup` on first interactive installation. No separate community wizard is needed. OpenViking SuperAgent uses `$env:HOME` when set, otherwise `$env:USERPROFILE`. Pi requires Git Bash; Durable uses native PowerShell. Slack requires a separately installed `SLACK_CLI_BIN`.
@@ -421,7 +423,7 @@ ovsa upgrade <instance-id>
 ovsa upgrade all        # Also rolls shared Web and removes instances deleted from the manifest
 ```
 
-On macOS / Linux the command asks `superagent-updater` to read the release host's `latest`, download the platform archive, verify manifest SHA-256 and size, and smoke-test bundled Node, managed Pi, and `ovsa --version`. Only then does it switch `~/.ov-superagent/current`, retaining the previous version as `~/.ov-superagent/rollback`. It restarts target instances one at a time and waits for `/ready`; failed instances revert to their previous release. The updater restarts itself last. User machines do not run `npm ci` or tests and need no git; packaging already ran tests. Repeating an upgrade to the same version reuses it. This flow requires a published `latest` endpoint; the pinned preview above does not make that endpoint available.
+On macOS / Linux the command asks `superagent-updater` to read the release host's `latest`, download the platform archive, verify manifest SHA-256 and size, and smoke-test bundled Node, managed Pi, and `ovsa --version`. Only then does it switch `~/.ov-superagent/current`, retaining the previous version as `~/.ov-superagent/rollback`. It restarts target instances one at a time and waits for `/ready`; failed instances revert to their previous release. The updater restarts itself last. User machines do not run `npm ci` or tests and need no git; packaging already ran tests. Repeating an upgrade to the same version reuses it. This flow requires a published `latest` endpoint; the pinned preview above does not make that endpoint available. The release hosts are the `sources` in the installed release's `release.json`, tried in order - the TOS bucket, then GitHub Releases - with `latest`, the manifest and the archive always from one host; a host that cannot serve a verified archive gives way to the next. Releases from before `sources` keep upgrading from their `downloadBase` (TOS) alone, and `OV_SUPERAGENT_DOWNLOAD_BASE` limits upgrades to that host unless `OV_SUPERAGENT_GITHUB_BASE` is also set.
 
 On Windows, releases are ZIP previews with their own channel (`.../superagent/windows-preview/latest`), so the updater does not fetch them itself: it runs the `install-preview.ps1` that ships inside the installed release, with `-NoSetup`. That installer verifies the ZIP SHA-256, rejects unsafe archive entries, checks the bundled runtime, unpacks into `~\.ov-superagent\releases\<version>`, and moves `current`/`rollback` with recovery, so a failed download, verification or unpack leaves the running release untouched. The updater then restarts the target instances one at a time and waits for `/ready`. If a release installs but an instance cannot start, the publication is switched back to the previous version and the instances that had already moved are restarted from it, so `current`, `rollback` and the next `restart` all name the release that was working. Windows follows the preview channel: `upgrade` installs the newest Windows preview, not the stable macOS/Linux `latest`. The installer keeps every installed release under `~\.ov-superagent\releases`, and the deployment lock is the installer's own, so a manual install and an upgrade never overlap while the lock is held - that covers downloading, verifying, unpacking and switching `current`/`rollback`; the instance restarts that follow run after the installer exits and take no lock. A Windows install made before `upgrade` existed ships no updater, so it needs one manual install of a release that has it before `upgrade` works; and when an instance cannot start after a publication, the rollback switches back to the release still on disk, so it works without the channel or the network.
 
@@ -458,7 +460,7 @@ Local packages are for testing:
 node scripts/build-release.mjs --all --download-base https://ovrelease.tos-cn-beijing.volces.com/superagent
 ```
 
-Published `install.sh` and each archive record the download base used by the updater.
+Published `install.sh` and each archive record the download base used by the updater; each archive's `release.json` also lists the updater's `sources` (that base, then GitHub Releases; `--github-base ''` or an empty `OV_SUPERAGENT_GITHUB_BASE` leaves GitHub out).
 
 ## Multiple agents
 

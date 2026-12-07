@@ -29,9 +29,9 @@ DeepSeek Harness has no separate sign-in. Its model routes and credentials belon
 **macOS / Linux / WSL2:**
 
 ```bash
-curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/install.sh | sh
-# or, the same installer through openviking.ai:
 curl -fsSL https://openviking.ai/superagent/install | sh
+# or, the installer straight from the TOS bucket:
+curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/install.sh | sh
 ```
 
 This installs the version in `superagent/latest`. To pin a version, use `curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/releases/<version>/install.sh | sh -s -- --version <version>`.
@@ -39,14 +39,14 @@ This installs the version in `superagent/latest`. To pin a version, use `curl -f
 **Windows (PowerShell):**
 
 ```powershell
-irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
-# or, the same installer through openviking.ai:
 irm https://openviking.ai/superagent/install.ps1 | iex
+# or, the installer straight from the TOS bucket:
+irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 ```
 
 This downloads the latest Windows x64 preview. No separate ZIP or setup wrapper is needed. See [installer options](docs/installation-reference.md#one-command-installation) to pin a Windows version.
 
-Both installers verify the downloaded archive, install it under `~/.ov-superagent/releases/`, and open `ovsa setup` on a first interactive installation. Follow the same setup steps below on either platform. If your shell cannot find `ovsa`, reopen the terminal. On macOS / Linux you can also use `~/.ov-superagent/bin/ovsa`; on Windows the launcher is `bin\ovsa.cmd` under the OpenViking SuperAgent home (`$env:HOME` when set, otherwise `$env:USERPROFILE`).
+Releases are published to the TOS bucket in Beijing and to [GitHub Releases](https://github.com/volcengine/OpenViking/releases); the installers download from whichever answers first and fall back to the other. Both installers verify the downloaded archive, install it under `~/.ov-superagent/releases/`, and open `ovsa setup` on a first interactive installation. Follow the same setup steps below on either platform. If your shell cannot find `ovsa`, reopen the terminal. On macOS / Linux you can also use `~/.ov-superagent/bin/ovsa`; on Windows the launcher is `bin\ovsa.cmd` under the OpenViking SuperAgent home (`$env:HOME` when set, otherwise `$env:USERPROFILE`).
 
 ```bash
 ovsa setup
