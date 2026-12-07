@@ -466,6 +466,8 @@ function taskCard(task) {
     h('div', { class: 'card-title' }, task.title),
     h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' },
       h('span', { class: 'chip' }, runtimeLabel(task.runtime)),
+      task.model ? h('span', { class: 'chip num' }, task.model) : null,
+      task.effort ? h('span', { class: 'chip num' }, task.effort) : null,
       ['blocked', 'failed', 'dropped', 'stopped'].includes(task.status) ? h('span', { class: 'chip' }, statusText) : null,
       task.requester ? h('span', { class: 'chip' }, task.requester) : null));
 }
@@ -526,7 +528,9 @@ async function openTask(taskId, card) {
   body.replaceChildren(
     h('div', { class: 'drawer-title' }, h('h3', {}, task.title),
       h('div', { style: 'display:flex;gap:8px;align-items:center' }, h('span', { class: `chip ${tone}` }, statusText), h('span', { class: 'muted num' }, task.id),
-        task.runtime ? h('span', { class: 'chip' }, runtimeLabel(task.runtime)) : null)),
+        task.runtime ? h('span', { class: 'chip' }, runtimeLabel(task.runtime)) : null,
+        task.model ? h('span', { class: 'chip num', title: '模型' }, task.model) : null,
+        task.effort ? h('span', { class: 'chip num', title: '推理档位' }, task.effort) : null)),
     tabs, content);
 }
 
