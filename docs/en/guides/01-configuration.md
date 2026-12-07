@@ -1299,7 +1299,7 @@ Grep engine configuration for content pattern search. These settings are server-
 
 For VikingDB / Volcengine FullText grep, OpenViking writes a `content` text field for BM25 recall. The source context keeps the full content, while the vector-store write payload truncates this field to **1 MB** at the final adapter boundary to stay within backend payload limits. The SQL backends (`opengauss`, `pgvector`) also store `content`; pgvector grep uses the filesystem fallback. The field is not written on `local`, `cuvs` or `http`.
 
-For a frozen local resource, `storage.agfs.grep_snapshot` can mount an exported corpus with an ordered scan or a trigram index. Select `grep.engine = "fs"` to use the filesystem on every request. See the [snapshot build, configuration and replay instructions](../../../benchmark/retrieval/grep/snapshot/README.md).
+For a frozen local resource, `storage.agfs.grep_snapshot` can mount one exported corpus with an ordered scan or a trigram index. Eligible filesystem queries at the parent resource directory delegate the snapshot subtree to its mount. Ancestor queries requiring per-file ACLs or content projections use visibility-aware traversal. Select `grep.engine = "fs"` to use the filesystem on every request. See the [snapshot build, configuration and replay instructions](../../../benchmark/retrieval/grep/snapshot/README.md).
 
 ### glob
 

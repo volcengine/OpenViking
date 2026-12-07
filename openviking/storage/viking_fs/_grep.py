@@ -5,6 +5,7 @@
 import asyncio
 import sys
 import time
+from itertools import groupby
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set
 
 from openviking.core.namespace import is_session_uri
@@ -377,10 +378,25 @@ class _GrepMixin:
         ):
             resource = f"viking://resources/{snapshot.resource}"
             scopes = [uri] if isinstance(uri, str) else list(uri)
-            if exclude_uri:
-                scopes.append(exclude_uri)
-            # Native grep and exclusions only see their own mount.
             if any(resource.startswith(scope.rstrip("/") + "/") for scope in scopes):
+                native_safe = False
+                # Per-file ACLs must be applied before a parent walk consumes its cap.
+                if not await self._acl_enabled(ctx):
+                    return await self._grep_snapshot_ancestor(
+                        scopes,
+                        resource,
+                        pattern,
+                        exclude_uri,
+                        case_insensitive,
+                        node_limit,
+                        level_limit,
+                        ctx,
+                        before_context,
+                        after_context,
+                        is_dir_by_uri,
+                    )
+            elif exclude_uri and resource.startswith(exclude_uri.rstrip("/") + "/"):
+                # A native exclusion in the parent mount cannot reach this snapshot.
                 native_safe = False
         if native_safe:
             try:
@@ -424,6 +440,104 @@ class _GrepMixin:
             after_context=after_context,
             is_dir_by_uri=is_dir_by_uri,
         )
+
+    async def _grep_snapshot_ancestor(
+        self,
+        scopes,
+        resource,
+        pattern,
+        exclude_uri,
+        case_insensitive,
+        node_limit,
+        level_limit,
+        ctx,
+        before_context,
+        after_context,
+        is_dir_by_uri,
+    ):
+        """Walk visible live files in order and search each snapshot subtree at its DFS position."""
+        compiled = await _compile_grep_pattern(pattern, case_insensitive)
+        excluded = exclude_uri.rstrip("/") if exclude_uri else None
+        if excluded:
+            await self._ensure_access(excluded, ctx)
+
+        def snapshot_scope(uri):
+            return uri if uri == resource or uri.startswith(resource + "/") else None
+
+        async def batches():
+            for scope in scopes:
+                entries = await self._collect_grep_files(
+                    scope,
+                    excluded,
+                    level_limit,
+                    ctx,
+                    is_dir_by_uri=is_dir_by_uri,
+                    stop_at=resource,
+                )
+                # Adjacent live files use the existing parallel reader. A mount is a single entry.
+                for snapshot_uri, group in groupby(entries, key=snapshot_scope):
+                    yield scope, snapshot_uri, list(group)
+
+        matches = []
+        snapshot_hits = set()
+        scanned_live = set()
+        files_scanned = 0
+        capped = False
+        async for scope, snapshot_uri, entries in batches():
+            remaining = node_limit - len(matches) if node_limit else None
+            if snapshot_uri is None:
+                files = [f for f in entries if f not in scanned_live]
+                hits, count = await self._grep_files_parallel(
+                    files,
+                    compiled,
+                    remaining,
+                    ctx,
+                    before_context=before_context,
+                    after_context=after_context,
+                    authorized=True,
+                )
+                scanned_live.update(files)
+            else:
+                depth = level_limit
+                if depth is not None and snapshot_uri != scope:
+                    # Parent traversal counts directory expansions. Native grep counts segments.
+                    distance = len(self._safe_uri_parts(snapshot_uri)) - len(
+                        self._safe_uri_parts(scope)
+                    )
+                    depth = depth - distance + 1
+                # Allow for prior snapshot hits when the caller supplies overlapping scopes.
+                fetch_limit = remaining + len(snapshot_hits) if remaining else None
+                result = await self._grep_with_agfs(
+                    snapshot_uri,
+                    pattern,
+                    exclude_uri,
+                    case_insensitive,
+                    fetch_limit,
+                    depth,
+                    ctx,
+                    before_context,
+                    after_context,
+                )
+                capped |= result["limit_reached"]
+                count = result["files_scanned"]
+                hits = []
+                for hit in result["matches"]:
+                    key = (hit["uri"], hit["line"])
+                    if key not in snapshot_hits:
+                        hits.append(hit)
+                        snapshot_hits.add(key)
+            matches.extend(hits[:remaining])
+            files_scanned += count
+            if node_limit and len(matches) == node_limit:
+                capped = True
+                break
+        return {
+            "matches": matches,
+            "count": len(matches),
+            "match_count": len(matches),
+            "files_scanned": files_scanned,
+            "limit_reached": capped,
+        }
 
     async def _grep_vikingdb_then_fs(
         self,
@@ -889,12 +1003,13 @@ class _GrepMixin:
         ctx: Optional[RequestContext] = None,
         allowed_uris: Optional[Set[str]] = None,
         is_dir_by_uri: Optional[Dict[str, bool]] = None,
+        stop_at: Optional[str] = None,
     ) -> List[str]:
         uris = [uri] if isinstance(uri, str) else list(dict.fromkeys(uri))
         file_uris: List[str] = []
 
         async def search_recursive(current_uri: str, current_depth: int) -> None:
-            if current_depth > level_limit:
+            if level_limit is not None and current_depth > level_limit:
                 return
 
             normalized_current_uri = current_uri
@@ -906,6 +1021,11 @@ class _GrepMixin:
                     "Skipping excluded uri during grep: %s",
                     safe_uri_for_log(str(normalized_current_uri)),
                 )
+                return
+
+            # The caller searches this whole subtree via its native mount.
+            if stop_at and (current_uri == stop_at or current_uri.startswith(stop_at + "/")):
+                file_uris.append(current_uri)
                 return
 
             offset = 0

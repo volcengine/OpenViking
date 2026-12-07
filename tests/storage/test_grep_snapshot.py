@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from benchmark.retrieval.grep.snapshot.build import build
 from openviking.server.identity import RequestContext, Role
+from openviking.storage.grep_snapshot import build
 from openviking.storage.viking_fs import VikingFS
 from openviking.utils.agfs_utils import RagfsBindingConfig, create_agfs_client
 from openviking_cli.session.user_id import UserIdentifier
@@ -139,3 +139,101 @@ def test_mount_preserves_existing_resource(snapshot, tmp_path):
     with pytest.raises(ValueError, match="empty local resource"):
         mount(workspace, snapshot, "pace")
     assert live.read_text() == "original"
+
+
+@pytest.mark.asyncio
+async def test_parent_delegates_snapshot_in_order_and_shares_cap(snapshot, tmp_path, monkeypatch):
+    workspace = tmp_path / "workspace"
+    config = GrepSnapshotConfig(account="test", resource="books", file=str(snapshot))
+    fs = VikingFS(agfs=mount(workspace, snapshot, "pace"), grep_snapshot=config)
+    ctx = RequestContext(user=UserIdentifier("test", "reader"), role=Role.USER)
+    parent = "viking://resources"
+    books = parent + "/books"
+    for resource in ("aardvark", "zebra"):
+        file = workspace / f"viking/test/resources/{resource}/live.md"
+        file.parent.mkdir()
+        file.write_text("abc")
+
+    real_ls = fs.ls
+
+    async def list_live(uri, **kwargs):
+        assert not uri.startswith(books), "parent grep enumerated the snapshot"
+        return await real_ls(uri, **kwargs)
+
+    monkeypatch.setattr(fs, "ls", list_live)
+    expected = [
+        (parent + "/aardvark/live.md", 1),
+        (books + "/1.md", 2),
+        (books + "/sub/2.md", 1),
+        (books + "/sub/2.md", 2),
+        (parent + "/zebra/live.md", 1),
+    ]
+
+    async def query(scope=parent, **kwargs):
+        result = await fs.grep(scope, "abc", ctx=ctx, force_fs=True, **kwargs)
+        return [(m["uri"], m["line"]) for m in result["matches"]]
+
+    native = AsyncMock(wraps=fs._async_agfs.grep)
+    monkeypatch.setattr(fs._async_agfs, "grep", native)
+    assert await query(node_limit=1) == expected[:1]
+    native.assert_not_awaited()
+    assert await query() == expected
+    assert native.await_count == 1
+    assert await query(level_limit=None) == expected
+    assert await query(node_limit=3) == expected[:3]
+    assert await query(level_limit=0) == []
+    assert await query(level_limit=1) == [expected[i] for i in (0, 1, 4)]
+    assert await query(exclude_uri=books) == [expected[0], expected[-1]]
+    assert await query(exclude_uri=books + "/sub") == [expected[i] for i in (0, 1, 4)]
+    assert await query([books + "/sub", parent], node_limit=4) == [
+        expected[i] for i in (2, 3, 0, 1)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_parent_acl_filters_denied_subtree_before_cap(snapshot, tmp_path, monkeypatch):
+    from openviking.storage.acl import AclEntry, AclLevel, AclMode, DirectAcl, EffectiveAcl
+
+    config = GrepSnapshotConfig(account="test", resource="books", file=str(snapshot))
+    fs = VikingFS(agfs=mount(tmp_path / "workspace", snapshot, "pace"), grep_snapshot=config)
+    ctx = RequestContext(user=UserIdentifier("test", "reader"), role=Role.USER)
+    denied = "viking://resources/books/sub"
+
+    readable = EffectiveAcl(
+        AclMode.RESTRICTED,
+        DirectAcl.from_entries([AclEntry("user:reader", AclLevel.READ)]),
+        DirectAcl(),
+    )
+    restricted = EffectiveAcl(AclMode.RESTRICTED, DirectAcl(), DirectAcl())
+
+    async def resolve(uris, ctx):
+        return {
+            u: restricted if u == denied or u.startswith(denied + "/") else readable for u in uris
+        }
+
+    fs.acl_manager = AsyncMock()
+    fs.acl_manager.is_enabled.return_value = True
+    fs.acl_manager.resolve_many.side_effect = resolve
+    monkeypatch.setattr(fs._async_agfs, "grep", AsyncMock(side_effect=AssertionError))
+    result = await fs.grep("viking://resources", "abc", ctx=ctx, force_fs=True, node_limit=1)
+    assert [(m["uri"], m["line"]) for m in result["matches"]] == [
+        ("viking://resources/books/1.md", 2)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_parent_projects_content_before_matching(snapshot, tmp_path, monkeypatch):
+    config = GrepSnapshotConfig(account="test", resource="books", file=str(snapshot))
+    fs = VikingFS(agfs=mount(tmp_path / "workspace", snapshot, "pace"), grep_snapshot=config)
+    ctx = RequestContext(user=UserIdentifier("test", "reader"), role=Role.USER)
+    monkeypatch.setattr(fs._async_agfs, "grep", AsyncMock(side_effect=AssertionError))
+    visible = "viking://resources/books/sub/2.md"
+    result = await fs.grep(
+        "viking://resources",
+        "projected",
+        ctx=ctx,
+        force_fs=True,
+        node_limit=1,
+        content_transform=lambda text, uri: "projected" if uri == visible else "",
+    )
+    assert [(m["uri"], m["content"]) for m in result["matches"]] == [(visible, "projected")]
