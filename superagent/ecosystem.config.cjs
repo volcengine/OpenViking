@@ -6,22 +6,19 @@
 const fs = require('node:fs');
 const { homeDir: platformHomeDir } = require('./packages/daemon/src/platform/index.mjs');
 const { capabilities } = require('./packages/daemon/src/capabilities.mjs');
-const { ecosystemSearchPath, pm2Bin, pm2Options } = require('./packages/updater/src/pm2-platform.mjs');
-const { defaultUpdaterEndpoint } = require('./packages/updater/src/targets.mjs');
+const { ecosystemSearchPath, pm2Bin, pm2Options } = require('./packages/console/src/pm2-platform.mjs');
+const { defaultConsoleEndpoint } = require('./packages/console/src/targets.mjs');
 const path = require('node:path');
 const {
-  CONTROL_ENV_MAX_BYTES,
   deploymentDaemonEnvOverrides,
   loadDeploymentManifest,
   openVikingAgentEnv,
   resolvedDeploymentDaemonEnv,
-  webProcessEnv,
 } = require('./deployment-config.cjs');
 
 const releaseDir = __dirname;
 const daemonDir = path.join(releaseDir, 'packages', 'daemon');
-const webDir = path.join(releaseDir, 'packages', 'web');
-const updaterDir = path.join(releaseDir, 'packages', 'updater');
+const consoleDir = path.join(releaseDir, 'packages', 'console');
 // The caller's PATH first; the usual system directories only as a fallback.
 // Put first, they once handed the managed Pi a system Node v10.
 const fallbackPath = '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin';
@@ -54,7 +51,7 @@ function buildEcosystem(sourceEnv = process.env) {
   const baseDir = path.join(homeDir, '.ov-superagent');
   const deployment = loadDeploymentManifest(sourceEnv);
   if (deployment.agents.some((agent) => agent.port === 3737)) {
-    throw new Error('agent port 3737 conflicts with the shared Web port');
+    throw new Error('agent port 3737 conflicts with the console port');
   }
   const sharedDaemonEnv = resolvedDeploymentDaemonEnv(deployment, sourceEnv);
   const systemDaemonEnvOverrides = deploymentDaemonEnvOverrides(sourceEnv);
@@ -97,74 +94,44 @@ function buildEcosystem(sourceEnv = process.env) {
     }),
   }));
 
-  const webTargets = deployment.agents.map((agent) => ({
-    id: agent.id,
-    label: agent.displayName,
-    host: '127.0.0.1',
-    port: agent.port,
-  }));
-  const webTargetsJson = JSON.stringify(webTargets);
-  for (const [name, value] of [
-    ['OV_SUPERAGENT_WEB_INSTANCES', webTargetsJson],
-  ]) {
-    if (Buffer.byteLength(value) > CONTROL_ENV_MAX_BYTES) {
-      throw new Error(`${name} exceeds ${CONTROL_ENV_MAX_BYTES} bytes`);
-    }
-  }
+  const consoleApp = {
+    ...common,
+    name: 'superagent-console',
+    script: path.join(consoleDir, 'src', 'main.mjs'),
+    cwd: consoleDir,
+    restart_delay: 1000,
+    min_uptime: '10s',
+    max_restarts: 10,
+    kill_timeout: 5000,
+    listen_timeout: 10000,
+    env: {
+      ...systemDaemonEnvOverrides,
+      NODE_ENV: 'production',
+      OV_SUPERAGENT_CONFIG: deployment.manifestPath,
+      OV_SUPERAGENT_CONSOLE_RELEASE_LINK: path.join(baseDir, 'current'),
+      OV_SUPERAGENT_CONSOLE_SOCKET: defaultConsoleEndpoint(homeDir),
+      // The console drives the same pm2 daemon the ov-superagent command uses.
+      PM2_HOME: sourceEnv.PM2_HOME || path.join(baseDir, 'pm2'),
+      // bin\pm2 on POSIX, bin\pm2.cmd on Windows: the console's PM2 comes
+      // from the release it drives either way.
+      PM2_BIN: pm2Bin(releaseDir),
+      PATH: ecosystemSearchPath(sourceEnv, fallbackPath),
+    },
+  };
 
   return {
     apps: [
       ...daemonApps,
-      {
-        ...common,
-        filter_env: [
-          ...common.filter_env,
-          'ARK_',
-          'VOLCENGINE_',
-          'OV_SUPERAGENT_VOLC_',
-          'SESSION_ID',
-        ],
-        name: 'superagent-web',
-        script: path.join(webDir, 'src', 'main.mjs'),
-        cwd: webDir,
-        restart_delay: 1000,
-        min_uptime: '10s',
-        max_restarts: 10,
-        kill_timeout: 5000,
-        listen_timeout: 10000,
-        env: {
-          NODE_ENV: 'production',
-          ...webProcessEnv(deployment, sourceEnv),
-          OV_SUPERAGENT_WEB_PORT: '3737',
-          OV_SUPERAGENT_WEB_DEFAULT_INSTANCE: deployment.defaultInstance,
-          OV_SUPERAGENT_WEB_INSTANCES: webTargetsJson,
-          PATH: ecosystemSearchPath(sourceEnv, fallbackPath),
-        },
-      },
-      ...(capabilities.updater ? [{
-        ...common,
-        name: 'superagent-updater',
-        script: path.join(updaterDir, 'src', 'main.mjs'),
-        cwd: updaterDir,
-        restart_delay: 1000,
-        min_uptime: '10s',
-        max_restarts: 10,
-        kill_timeout: 5000,
-        listen_timeout: 10000,
-        env: {
-          ...systemDaemonEnvOverrides,
-          NODE_ENV: 'production',
-          OV_SUPERAGENT_CONFIG: deployment.manifestPath,
-          OV_SUPERAGENT_UPDATER_RELEASE_LINK: path.join(baseDir, 'current'),
-          OV_SUPERAGENT_UPDATER_SOCKET: defaultUpdaterEndpoint(homeDir),
-          // The updater drives the same pm2 daemon the ov-superagent command uses.
-          PM2_HOME: sourceEnv.PM2_HOME || path.join(baseDir, 'pm2'),
-          // bin\pm2 on POSIX, bin\pm2.cmd on Windows: the updater's PM2 comes
-          // from the release it drives either way.
-          PM2_BIN: pm2Bin(releaseDir),
-          PATH: ecosystemSearchPath(sourceEnv, fallbackPath),
-        },
-      }] : []),
+      ...(capabilities.upgrade ? [
+        consoleApp,
+        // Hand-over from a release whose console was still the pm2 app
+        // superagent-updater. That release's code is what moves an install onto
+        // this one, and it starts this file with `--only superagent-updater`.
+        // Under that name main.mjs only replaces itself with superagent-console.
+        // Nothing else starts this entry. Delete it, with the two other places
+        // marked "hand-over", once no install from before the rename is upgraded.
+        { ...consoleApp, name: 'superagent-updater' },
+      ] : []),
     ],
   };
 }

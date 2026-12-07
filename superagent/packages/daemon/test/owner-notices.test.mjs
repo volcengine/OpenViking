@@ -29,10 +29,10 @@ function inbox(t, { send = async () => ({ ok: true }), clock = () => NOW } = {})
 
 const notice = (id, extra = {}) => ({ version: 1, id, kind: 'upgrade', createdAt: new Date(NOW - 1000).toISOString(), text: `notice ${id}`, ...extra });
 
-test('a notice the updater left goes to the owner once and is removed', async (t) => {
+test('a notice the console left goes to the owner once and is removed', async (t) => {
   const { box, sent, activity, write, files } = inbox(t);
   write('upgrade-a-00000001.json', notice('upgrade-a-00000001'));
-  // Still being written by the updater: not touched.
+  // Still being written by the console: not touched.
   write('.upgrade-a-00000002.123.tmp', notice('upgrade-a-00000002'));
   await box.deliver();
   assert.deepEqual(sent, [{ ref: 'upgrade-a-00000001', text: 'notice upgrade-a-00000001', purpose: 'owner-notice:upgrade' }]);

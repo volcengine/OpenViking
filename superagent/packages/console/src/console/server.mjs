@@ -1,0 +1,104 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0
+
+// The console's web server, next to the upgrade socket in the console
+// process: /api/* is the JSON API (api.mjs), /ready the probe, and every other
+// path a file of the frontend directory. The frontend is only files: point
+// OV_SUPERAGENT_CONSOLE_PUBLIC_DIR at another build to replace it. GET only,
+// loopback only.
+
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createConsoleApi } from './api.mjs';
+
+// Just below the instances, which count up from 3738.
+export const DEFAULT_CONSOLE_PORT = 3737;
+const PUBLIC_DIR = fileURLToPath(new URL('../../console/', import.meta.url));
+
+const HEADERS = {
+  'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'cross-origin-resource-policy': 'same-origin',
+  'cache-control': 'no-store',
+};
+
+const JSON_TYPE = 'application/json; charset=utf-8';
+const FILE_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': JSON_TYPE,
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+};
+
+// The console has no login, so any page the browser has open could ask it. A
+// page elsewhere can even point its own name at 127.0.0.1 (DNS rebinding) and
+// read this one as same-origin: only requests addressed to a loopback name on
+// our port, from our own pages, pass.
+function isLocalRequest(request, port) {
+  const host = URL.parse(`http://${request.headers.host}`);
+  if (!host || !['localhost', '127.0.0.1', '[::1]'].includes(host.hostname) || Number(host.port || 80) !== port) return false;
+  const { origin } = request.headers;
+  return origin === undefined || origin === `http://${host.host}`;
+}
+
+// A path with an extension is a file of the frontend; any other path is one of
+// its pages, which index.html routes.
+async function readFrontend(publicDir, pathname) {
+  const type = FILE_TYPES[path.extname(pathname) || '.html'];
+  const file = path.join(publicDir, path.extname(pathname) ? pathname : 'index.html');
+  if (!type || !file.startsWith(publicDir)) return null;
+  return fs.promises.readFile(file).then((body) => ({ type, body }), () => null);
+}
+
+export async function createConsoleServer({
+  port = Number(process.env.OV_SUPERAGENT_CONSOLE_PORT || DEFAULT_CONSOLE_PORT),
+  host = '127.0.0.1',
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+  publicDir = env.OV_SUPERAGENT_CONSOLE_PUBLIC_DIR || PUBLIC_DIR,
+  logger = null,
+  larkReader = undefined,
+} = {}) {
+  const api = createConsoleApi({ env, fetchImpl, lark: larkReader });
+  const frontendDir = path.join(path.resolve(publicDir), path.sep);
+
+  async function respond(request) {
+    if (!isLocalRequest(request, server.address().port)) return { status: 403, body: { error: 'forbidden' } };
+    if (request.method !== 'GET' && request.method !== 'HEAD') return { status: 405, body: { error: 'method_not_allowed' } };
+    const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/ready') return { status: 200, body: { status: 'ready' } };
+    if (url.pathname.startsWith('/api/')) return api.handle(url);
+    const file = await readFrontend(frontendDir, url.pathname);
+    return file ? { status: 200, ...file } : { status: 404, body: { error: 'not_found' } };
+  }
+
+  const server = http.createServer(async (request, response) => {
+    const { status, type = JSON_TYPE, body } = await respond(request).catch((error) => {
+      logger?.error?.('console_request_failed', { path: request.url, error: String(error?.message ?? error) });
+      return { status: 500, body: { error: 'internal_error' } };
+    });
+    const payload = Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
+    response.writeHead(status, { ...HEADERS, 'content-type': type, 'content-length': payload.length });
+    response.end(payload);
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, resolve);
+  });
+  const boundPort = server.address().port;
+  return {
+    server,
+    port: boundPort,
+    url: `http://127.0.0.1:${boundPort}/`,
+    close: () => new Promise((resolve) => server.close(resolve)),
+  };
+}

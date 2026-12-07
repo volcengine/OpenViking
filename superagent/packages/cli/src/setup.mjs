@@ -2292,12 +2292,10 @@ async function setupFlow({
     if (code) noteFailure(id, instanceErrors.text() || thrown || t('没有就绪', 'not ready'));
   }
   if (!current) {
-    // The instance is up. The shared Web (it routes to every instance, so it
-    // restarts to pick this one up) and the updater are helpers: report, go on.
-    for (const [action, target, label] of [
-      ['restart', 'web', t(`控制台 http://127.0.0.1:${WEB_PORT}`, `Console http://127.0.0.1:${WEB_PORT}`)],
-      ...(capabilities.updater ? [['start', 'updater', t('自动升级服务', 'Auto-upgrade service')]] : []),
-    ]) {
+    // The instance is up. The console, which also runs upgrades (it reads
+    // the manifest on every request, so it needs no restart), is a helper: report, go on.
+    for (const [action, target, label] of capabilities.upgrade
+      ? [['start', 'console', t(`控制台 http://127.0.0.1:${WEB_PORT} 和自动升级服务`, `Console http://127.0.0.1:${WEB_PORT} and auto-upgrade service`)]] : []) {
       const spinning = prompter.spin(t(`启动${label}`, `Starting the ${label.toLowerCase()}`));
       const errors = capture();
       let code = 0;
@@ -2375,8 +2373,8 @@ async function setupFlow({
           `Message the account in a private QQ chat; groups ${policy} does not name are "${kept}", and a group it names follows its own entry`)]);
   }
   if (!current) {
-    next.push([t('控制台', 'Console'), t(`http://127.0.0.1:${WEB_PORT}  每一轮在做什么都在这里`, `http://127.0.0.1:${WEB_PORT}  what every turn did`)]);
-    if (env.SSH_CONNECTION) {
+    if (capabilities.upgrade) next.push([t('控制台', 'Console'), t(`http://127.0.0.1:${WEB_PORT}  每一轮在做什么都在这里`, `http://127.0.0.1:${WEB_PORT}  what every turn did`)]);
+    if (capabilities.upgrade && env.SSH_CONNECTION) {
       next.push(['', t(`远程机器：本地 ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} 再打开`, `Remote machine: ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} first, then open it`)]);
     }
     next.push([t('常用命令', 'Commands'), 'ovsa status · ovsa logs · ovsa setup']);

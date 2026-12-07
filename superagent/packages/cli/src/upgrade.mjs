@@ -3,14 +3,14 @@
 
 import { capabilities } from '../../daemon/src/capabilities.mjs';
 
-import { assertUpgradeTarget, defaultUpdaterEndpoint, readUpdaterToken, upgradeTargetNames } from '../../updater/src/targets.mjs';
+import { assertUpgradeTarget, defaultConsoleEndpoint, readConsoleToken, upgradeTargetNames } from '../../console/src/targets.mjs';
 import { pm2Defaults, restartCommand } from './control.mjs';
 import { t } from './i18n.mjs';
-import { prepareUpdater, runUpdaterJob } from './updater-client.mjs';
+import { prepareConsole, runConsoleJob } from './console-client.mjs';
 
 // What the blocking step amounts to, for the terminal that ran it. A published
 // preview can be older than the installed release (the Windows channel only
-// publishes some builds); the updater keeps the newer one, and saying
+// publishes some builds); the console keeps the newer one, and saying
 // "published" there would describe a downgrade nobody wanted.
 export function upgradeAnnouncement(state) {
   const version = state.version ? ` ${state.version}` : '';
@@ -22,24 +22,24 @@ export function upgradeAnnouncement(state) {
     );
   }
   return state.published
-    ? t(`已发布${version}，升级服务已切换到该版本（${state.release}）\n`, `Published${version}; the updater now runs it (${state.release})\n`)
+    ? t(`已发布${version}，升级服务已切换到该版本（${state.release}）\n`, `Published${version}; the console now runs it (${state.release})\n`)
     : t(`已是最新版本${version}（${state.release}）\n`, `Already on the latest release${version} (${state.release})\n`);
 }
 
-// `ovsa upgrade [target] [--wait]`. First a blocking request: the updater
+// `ovsa upgrade [target] [--wait]`. First a blocking request: the console
 // publishes the latest release and moves itself onto it. Then the upgrade of
 // the instances is handed to it as a job; --wait follows the job to its end.
-// The updater remembers what it published, so the job needs no word of it
+// The console remembers what it published, so the job needs no word of it
 // from here, and an interrupted command loses nothing by being run again.
 export async function upgradeCommand(args, {
   stdout = process.stdout,
   stderr = process.stderr,
   env = process.env,
-  restartDirect = () => restartCommand('updater', { env, stdout, stderr }),
-  updaterReadyOptions,
+  restartDirect = () => restartCommand('console', { env, stdout, stderr }),
+  consoleReadyOptions,
   pollIntervalMs,
 } = {}) {
-  if (!capabilities.updater) {
+  if (!capabilities.upgrade) {
     stderr.write('Automatic release upgrades are not available on this platform. Stop OpenViking SuperAgent and update the installation manually.\n');
     return 1;
   }
@@ -50,16 +50,16 @@ export async function upgradeCommand(args, {
     return 2;
   }
   assertUpgradeTarget(target);
-  const socketPath = env.OV_SUPERAGENT_UPDATER_SOCKET || defaultUpdaterEndpoint();
-  const token = await readUpdaterToken().catch(() => '');
-  // The environment this command would restart the apps with (updater-client.mjs).
+  const socketPath = env.OV_SUPERAGENT_CONSOLE_SOCKET || defaultConsoleEndpoint();
+  const token = await readConsoleToken().catch(() => '');
+  // The environment this command would restart the apps with (console-client.mjs).
   const { pm2Env } = pm2Defaults(env);
-  const state = await prepareUpdater({ socketPath, token, env: pm2Env, upgrade: true, restartDirect, readyOptions: updaterReadyOptions });
+  const state = await prepareConsole({ socketPath, token, env: pm2Env, upgrade: true, restartDirect, readyOptions: consoleReadyOptions });
   stdout.write(upgradeAnnouncement(state));
   // Nothing moved: there is no release to roll the apps onto, so a job would
   // only restart them on the release they already run.
   if (state.skippedOlder) return 0;
-  return runUpdaterJob({
+  return runConsoleJob({
     socketPath,
     token,
     env: pm2Env,

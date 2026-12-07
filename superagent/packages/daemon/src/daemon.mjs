@@ -524,7 +524,7 @@ export class PersonalAgentDaemon {
         summary: '可以接收消息并按需回复',
         status: 'READY',
       }, 'ready');
-      // What the updater has to tell the owner (an upgrade that ended) goes
+      // What the console has to tell the owner (an upgrade that ended) goes
       // out once the connectors are up.
       this.ownerNotices = new OwnerNoticeInbox({
         dir: path.join(this.config.dataDir, OWNER_NOTICE_DIR),

@@ -143,10 +143,10 @@ function accountIdentity() {
 
 // `shared` names the endpoint from the install directory and the account, so a
 // client and the process serving it can agree on it without passing the name (the
-// updater outlives any one CLI call). A same-named pipe already bound by another
+// console outlives any one CLI call). A same-named pipe already bound by another
 // process makes listen fail instead of being reused. The name is per-account, but
 // it does not by itself prove who answers, so an upgrade request also carries the
-// per-install token the updater writes (targets.mjs, server.mjs).
+// per-install token the console writes (targets.mjs, server.mjs).
 export function localSocketPath(directory, name = 'actions', { shared = false } = {}) {
   const identity = path.win32.resolve(directory).toLowerCase()
     + `\0${shared ? `user:${accountIdentity()}` : os.homedir()}`;
