@@ -99,7 +99,7 @@ test('principal search placeholder stays consistent when picker opens and closes
     const input = document.querySelector('.ov-file-browser-acl__add input');
     assert.ok(input);
     const placeholder = input.placeholder;
-    assert.equal(placeholder, 'Search users or groups');
+    assert.equal(placeholder, 'Add a User or Group');
     await click(input);
     assert.equal(input.placeholder, placeholder);
     await click(

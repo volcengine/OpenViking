@@ -1,14 +1,32 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ContentRendererProps } from '@ark-design/ui/file-viewer/core';
+import { Prism } from '../../shared/prism-language.js';
+import 'prismjs/components/prism-json.js';
 import { resolveJsonPreviewLabels } from './file-preview-labels.js';
 import {
   visibleJsonPreviewLines,
   type JsonPreviewModel,
 } from './json-preview-model.js';
 
+function renderJsonToken(token: string | Prism.Token, index: number) {
+  if (typeof token === 'string') {
+    return token;
+  }
+  const classes = [token.type, ...[token.alias ?? []].flat()];
+  return (
+    <span
+      className={classes
+        .map((name) => `ov-file-preview__token--${name}`)
+        .join(' ')}
+      key={index}
+    >
+      {[token.content].flat().map(renderJsonToken)}
+    </span>
+  );
+}
+
 export function JsonPreview({
   fileName,
-  locale,
   model,
   onLoadingChange,
   onViewerStateChange,
@@ -34,11 +52,21 @@ export function JsonPreview({
     onViewerStateChange({ viewMode: 'preview' });
     registerHandle(null);
   }, [onLoadingChange, onViewerStateChange, registerHandle]);
-  const lines = useMemo(
-    () => visibleJsonPreviewLines(model, collapsed),
-    [collapsed, model],
-  );
-  const labels = resolveJsonPreviewLabels(locale);
+  const lines = useMemo(() => {
+    const grammar = Prism.languages.json;
+    return visibleJsonPreviewLines(model, collapsed).map((line) => {
+      const isCollapsed = collapsed.has(line.lineNumber - 1);
+      const text = (isCollapsed ? line.collapsedText : line.text) || ' ';
+      return {
+        line,
+        isCollapsed,
+        content: grammar
+          ? Prism.tokenize(text, grammar).map(renderJsonToken)
+          : text,
+      };
+    });
+  }, [collapsed, model]);
+  const labels = resolveJsonPreviewLabels();
   const action = (expanded: boolean, lineNumber: number) =>
     expanded ? labels.collapseLine(lineNumber) : labels.expandLine(lineNumber);
 
@@ -49,10 +77,9 @@ export function JsonPreview({
       data-file-preview-json="true"
       role="region"
     >
-      {lines.map((line) => {
+      {lines.map(({ line, isCollapsed, content }) => {
         const index = line.lineNumber - 1;
         const foldable = line.closeLine !== undefined;
-        const isCollapsed = collapsed.has(index);
         return (
           <div
             className="ov-file-preview__json-line"
@@ -70,8 +97,11 @@ export function JsonPreview({
                 onClick={() =>
                   setCollapsed((current) => {
                     const next = new Set(current);
-                    if (next.has(index)) next.delete(index);
-                    else next.add(index);
+                    if (next.has(index)) {
+                      next.delete(index);
+                    } else {
+                      next.add(index);
+                    }
                     return next;
                   })
                 }
@@ -82,9 +112,7 @@ export function JsonPreview({
             ) : (
               <span className="ov-file-preview__json-toggle-spacer" />
             )}
-            <code className="ov-file-preview__json-code">
-              {isCollapsed ? line.collapsedText : line.text || ' '}
-            </code>
+            <code className="ov-file-preview__json-code">{content}</code>
           </div>
         );
       })}

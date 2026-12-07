@@ -34,7 +34,7 @@ for (const [label, hasConflict] of [
   ['Open Wiki dashboard', false],
   ['View pending Wiki conflicts', true],
 ]) {
-  test(`${label} shows the directory name while the preview is loading`, async () => {
+  test(`${label} preserves directory selection while hiding a known-empty board`, async () => {
     const summary = deferred();
     const fetch = fixture(
       target,
@@ -58,7 +58,13 @@ for (const [label, hasConflict] of [
         `[role="tab"][data-key="${target}"] .ov-file-preview__tab-title`,
       )?.textContent;
     try {
-      await click(row('wiki')?.querySelector(`[aria-label="${label}"]`));
+      const indicator = row('wiki')?.querySelector(`[aria-label="${label}"]`);
+      if (hasConflict) {
+        await click(indicator);
+      } else {
+        assert.equal(indicator, null);
+        await click(row('wiki'));
+      }
       assert.ok(fetch.calls.some(({ path }) => path.endsWith('/abstract')));
       assert.equal(tabTitle(), 'wiki');
       await act(async () => summary.resolve('Summary'));
@@ -129,9 +135,17 @@ test('descendant conflicts mark every collapsed Wiki ancestor across pages and c
     conflicts = false;
     await click(document.querySelector('[aria-label="Refresh"]'));
     assert.equal(pending('wiki'), false);
+    assert.equal(
+      row('wiki').querySelector('.ov-file-browser__dashboard'),
+      null,
+    );
     assert.equal(indexed().length, 10);
     await toggle('wiki');
     assert.equal(pending('concept'), false);
+    assert.equal(
+      row('concept').querySelector('.ov-file-browser__dashboard'),
+      null,
+    );
   } finally {
     await view.unmount();
   }

@@ -1,4 +1,5 @@
-import { Select, SelectOption } from '#demo-controls';
+import { Select } from '@arco-design/web-react';
+
 import { botDemoService } from '#bot-demo-service';
 import { consoleTransport } from '#console-transport';
 import { OpenVikingProvider } from '@openviking/react/client';
@@ -70,41 +71,43 @@ export default function ConsoleActivation() {
     <>
       <label>
         {zh ? '模拟库状态 ' : 'Simulated library state '}
-        <Select<Scenario>
-          value={[scenario]}
-          onChange={([value]: Scenario[]) => {
+        <Select
+          value={scenario}
+          onChange={(value: Scenario) => {
             if (value) setScenario(value);
           }}
         >
-          <SelectOption value="enabled">
+          <Select.Option value="enabled">
             {zh ? '允许启用' : 'Eligible'}
-          </SelectOption>
-          <SelectOption value="disabled">
+          </Select.Option>
+          <Select.Option value="disabled">
             {zh ? '库未开启 Bot' : 'Bot disabled'}
-          </SelectOption>
-          <SelectOption value="start-failure">
+          </Select.Option>
+          <Select.Option value="start-failure">
             {zh ? '首次启用失败' : 'First start fails'}
-          </SelectOption>
+          </Select.Option>
         </Select>
       </label>
       <label>
         {zh ? '介绍区域 ' : 'Introduction '}
-        <Select<Intro>
-          value={[intro]}
-          onChange={([value]: Intro[]) => {
+        <Select
+          value={intro}
+          onChange={(value: Intro) => {
             if (value) setIntro(value);
           }}
         >
-          <SelectOption value="default">{zh ? '默认' : 'Default'}</SelectOption>
-          <SelectOption value="text">
+          <Select.Option value="default">
+            {zh ? '默认' : 'Default'}
+          </Select.Option>
+          <Select.Option value="text">
             {zh ? '覆盖文案' : 'Custom text'}
-          </SelectOption>
-          <SelectOption value="custom">
+          </Select.Option>
+          <Select.Option value="custom">
             {zh ? '替换整块' : 'Custom content'}
-          </SelectOption>
-          <SelectOption value="hidden">
+          </Select.Option>
+          <Select.Option value="hidden">
             {zh ? '隐藏介绍' : 'Hide introduction'}
-          </SelectOption>
+          </Select.Option>
         </Select>
       </label>
       <OpenVikingProvider fetch={transport}>

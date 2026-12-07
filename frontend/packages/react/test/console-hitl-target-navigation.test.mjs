@@ -74,7 +74,7 @@ test('the full-width target field opens the directory picker and can create and 
         { uri: uri === destination ? child : destination, isDir: true },
       ]);
     }
-    return ok({ uri, isDir: true });
+    return ok({ uri, isDir: true, access: 'write' });
   });
   const view = await mountHitl(
     [card('compile_target', 'Target', { suggested_value: suggested })],
@@ -84,9 +84,12 @@ test('the full-width target field opens the directory picker and can create and 
     await view.start();
     await customizeHitl(view);
     const trigger = view.container.querySelector(
-      '.ov-viking-bot__compile-target button',
+      '.ov-viking-bot__compile-target button[aria-haspopup="dialog"]',
     );
-    assert.match(trigger.textContent, /viking:\/\/resources\/suggested/);
+    const recommendation = view.container.querySelector(
+      `.ov-viking-bot__compile-target input[type="radio"][value="${suggested}"]`,
+    );
+    assert.equal(recommendation.checked, true);
     await click(trigger);
     await settle();
     const picker = document.querySelector('.ov-context-picker');
@@ -118,10 +121,10 @@ test('the full-width target field opens the directory picker and can create and 
     await click(
       returned.querySelector('.ov-context-picker__actions button:last-child'),
     );
-    assert.equal(trigger.textContent, child);
+    assert.equal(trigger.textContent, `Save to ${child}`);
     await submit(view);
     assert.equal(
-      fetch.calls.find(({ path }) => path === '/api/v1/fs/stat').uri,
+      fetch.calls.findLast(({ path }) => path === '/api/v1/fs/stat').uri,
       child,
     );
     assert.equal(JSON.parse(view.requests[1].text).answers[0].value, child);

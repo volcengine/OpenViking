@@ -63,9 +63,10 @@ class ModelsObserver(BaseObserver):
 
         if self._embedding_instance:
             try:
-                embedding = self._get_embedding_usage() or []
+                embedding = self._get_embedding_usage() or self._get_configured_embedding() or []
             except Exception as e:
                 logger.info("Error getting Embedding usage: %s", type(e).__name__)
+                embedding = self._get_configured_embedding() or []
 
         if self._rerank_instance:
             try:
@@ -104,12 +105,15 @@ class ModelsObserver(BaseObserver):
 
         # Embedding section
         if self._embedding_instance:
+            embedding_data = None
             try:
                 embedding_data = self._get_embedding_usage()
-                if embedding_data:
-                    sections.append(("Embedding", embedding_data))
             except Exception as e:
                 logger.info("Error getting Embedding usage: %s", type(e).__name__)
+            if not embedding_data:
+                embedding_data = self._get_configured_embedding()
+            if embedding_data:
+                sections.append(("Embedding", embedding_data))
 
         # Rerank section
         if self._rerank_instance:
@@ -204,6 +208,21 @@ class ModelsObserver(BaseObserver):
                 )
 
         return data
+
+    def _get_configured_embedding(self) -> Optional[list]:
+        """Return configured Embedding identity when usage data is unavailable."""
+        configured_models = getattr(self._embedding_instance, "configured_models", ())
+        if not configured_models:
+            return None
+
+        return [
+            {
+                "Model": model,
+                "Provider": provider or "unknown",
+                "Status": "configured",
+            }
+            for model, provider in configured_models
+        ]
 
     def _get_rerank_usage(self) -> Optional[list]:
         """Get Rerank token usage data."""

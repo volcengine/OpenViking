@@ -69,8 +69,11 @@ bundle 也能在 macOS 和 Windows 上的桌面应用中运行。Desktop 把插�
 ## DSH 上的不同之处
 
 - **版本：** DSH 0.1.7-rc.2 及以后。
-- **Cordis patch：** 除 `ovcli.conf`（`plugin.dsh` 覆盖 `plugin`）外，行为键也可以写在 profile 的 `cordis.patch.yml` 中 `openviking-memory-runtime` 条目的 `config` 下；`ovcli.conf` 和环境变量优先于 patch。
+- **Cordis patch：** 除 `ovcli.conf`（`plugin.dsh` 覆盖 `plugin`）外，行为键也可以写在 profile 的 `cordis.patch.yml` 中 `openviking-memory-runtime` 条目的 `config` 下；`ovcli.conf` 和环境变量优先于 patch。凭据相反：patch 中写明的凭据优先于其他所有来源。
 - **事件：** 在 `agent/pre-step` 召回，在 `session/event` 捕获，在 `compaction/start` 和 `session/dispose` 时提交，`session/dispose` 的预算为 3 秒。压缩把 session-start 块摘要掉后，下一步会重新发送。
+- **注入方式：** 注入的上下文是一条插件消息：会话开始时是指引，step 之前是召回。Agent 忙碌时，会话开始的上下文随下一个 step 发送。
+- **默认捕获工具结果**（`captureToolResults: true`），所以 `ov-experience-memory` 能完整运行；关闭后只能检索和应用 Experience。
+- **`mcpEnabled: false`**（写在 `ovcli.conf` 的 `plugin` 或 `plugin.dsh` 中，或写在 Cordis patch 中）既不挂载 MCP 工具，也不挂载内置 skill。
 - **子 agent** 被标记为子会话；`skipSubagentSessions` 可跳过。
 - **工具** 通过共享 MCP 代理以 `mcp__openviking__*` 发布，该代理每个 profile 运行一份。
 - **客户端召回压缩：** `recallCompress: "client"`（放在 `plugin.dsh` 下）用 DSH 自己配置的模型、通过一次不带工具的调用压缩召回结果，而不是交给服务端；`recallCompressModel` 选择同一 provider 下的其他模型，`recallCompressThinking` 设置推理强度。`auto` 在可用时使用它，否则使用服务端 rewrite。压缩默认关闭。

@@ -22,13 +22,13 @@
   align-items: center;
   gap: 12px;
 }
-.ov-agent-connect__code-actions .ov-button:not(:disabled) svg {
+.ov-agent-connect__code-actions .arco-btn:not(:disabled) svg {
   color: var(
     --color-fill-3,
     var(--ov-ui-color-text-2, var(--ov-ui-text-2-default))
   );
 }
-.ov-agent-connect__code-actions button:not(.ov-button) {
+.ov-agent-connect__code-actions button:not(.arco-btn) {
   display: inline-flex;
   width: 24px;
   height: 24px;
@@ -41,10 +41,10 @@
   color: var(--ov-ui-agent-connect-secondary);
   font-size: 12px;
 }
-.ov-agent-connect__code-actions button:not(.ov-button):hover {
+.ov-agent-connect__code-actions button:not(.arco-btn):hover {
   color: var(--ov-ui-agent-connect-primary);
 }
-.ov-agent-connect__code-actions button:not(.ov-button):disabled {
+.ov-agent-connect__code-actions button:not(.arco-btn):disabled {
   opacity: 0.6;
   cursor: wait;
 }

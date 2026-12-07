@@ -1,4 +1,5 @@
 import { useId, useRef } from 'react';
+import { resolveCompileScheduleWeekday } from '../../client/compile-schedule.js';
 import { Radio } from '../../shared/primitives/radio/radio.js';
 import { Select, SelectOption } from '../../shared/primitives/select/index.js';
 import { TimePicker } from '../../shared/primitives/time-picker/time-picker.js';
@@ -33,14 +34,23 @@ export function PreviewCompileSchedule({
     timeZone: 'UTC',
   });
   const previous = useRef(value);
+  const previousWeekday = useRef(value.weekday);
   const changeMode = (mode: CompileScheduleDraft['mode']) => {
     const draft = value.mode === 'none' ? previous.current : value;
     previous.current = draft;
+    if (value.mode === 'weekly') previousWeekday.current = value.weekday;
     const minutes = Math.floor(Math.random() * 1440);
     const time =
       draft.time ||
       `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
-    onChange({ ...draft, mode, time });
+    onChange({
+      ...draft,
+      mode,
+      time,
+      ...(mode === 'weekly'
+        ? { weekday: resolveCompileScheduleWeekday(previousWeekday.current) }
+        : {}),
+    });
   };
   return (
     <div className="ov-compile-schedule">

@@ -1,14 +1,15 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { ok, recordingFetch } from './helpers/module-dom.mjs';
 import {
+  assert,
   card,
   input,
   mountHitl,
+  ok,
   openManualTarget,
+  recordingFetch,
   settle,
   submit,
-} from './helpers/console-hitl.mjs';
+  test,
+} from './console-hitl-destination-fixture.mjs';
 
 test('Wiki confirmation checks that a skill path has the expected entry type', async () => {
   for (const expectedDirectory of [true, false]) {
@@ -77,7 +78,7 @@ test('userId alone scopes same-origin output validation without a Provider', asy
     // A single destination card goes straight to confirmation, so a failed check
     // surfaces as a notification rather than an inline form error.
     assert.match(
-      document.querySelector('.ov-notification--error').textContent,
+      document.querySelector('.arco-notification-error').textContent,
       /already exists as a file/,
     );
     assert.equal(fetch.calls.length, 1);
@@ -111,12 +112,11 @@ test('custom chat keeps manual source URIs and blocks output overlap in both dir
     );
     await submit(view);
     assert.equal(view.props.interaction.request.initialValue, undefined);
-    assert.equal(
-      view.container.querySelector(
-        'input[value="viking://resources/docs/manual/wiki"]',
-      ),
-      null,
+    const blocked = view.container.querySelector(
+      'input[value="viking://resources/docs/manual/wiki"]',
     );
+    assert.equal(blocked.disabled, true);
+    assert.equal(blocked.checked, false);
 
     await openManualTarget(view);
     const enterDestination = (value) =>
@@ -141,5 +141,52 @@ test('custom chat keeps manual source URIs and blocks output overlap in both dir
     );
   } finally {
     await view.unmount();
+  }
+});
+
+test('built-in targets leave missing or namespace-root suggestions blank and accept a nested directory', async () => {
+  for (const suggested of [undefined, ' viking://resources/ ']) {
+    const view = await mountHitl(
+      [card('compile_target', 'Target', { suggested_value: suggested })],
+      { locale: 'en-US' },
+    );
+    try {
+      await view.start();
+      assert.equal(view.props.interaction.request.initialValue, undefined);
+      assert.equal(
+        view.container.querySelector('button[type=submit]').disabled,
+        true,
+      );
+      await openManualTarget(view);
+      for (const root of [
+        'viking://resources',
+        'viking://~/resources',
+        'viking://user/alice/resources/',
+        'viking://user/alice/peers/research/resources',
+        'viking://~/memories',
+      ]) {
+        await input(
+          view.container.querySelector('input[name=custom-answer]'),
+          root,
+        );
+        await submit(view);
+        assert.match(
+          view.container.textContent,
+          /inside the resource or memory namespace/,
+        );
+        assert.equal(view.requests.length, 1);
+      }
+      await input(
+        view.container.querySelector('input[name=custom-answer]'),
+        'viking://resources/wiki',
+      );
+      await submit(view);
+      assert.equal(
+        JSON.parse(view.requests[1].text).answers[0].value,
+        'viking://resources/wiki',
+      );
+    } finally {
+      await view.unmount();
+    }
   }
 });

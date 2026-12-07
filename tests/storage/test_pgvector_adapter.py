@@ -17,7 +17,10 @@ from openviking_cli.exceptions import FailedPreconditionError
 from openviking_cli.utils.config.vectordb_config import PgvectorConfig, VectorDBBackendConfig
 
 
-@pytest.fixture(params=["flat", "hnsw"])
+@pytest.fixture(
+    params=[("flat", 0), ("hnsw", 0), ("flat", 2), ("hnsw", 2)],
+    ids=["flat-shared", "hnsw-shared", "flat-split", "hnsw-split"],
+)
 def adapter(request):
     if not os.environ.get("OV_PGVECTOR_TEST_DSN"):
         pytest.skip("Set OV_PGVECTOR_TEST_DSN for real PostgreSQL tests")
@@ -27,7 +30,11 @@ def adapter(request):
             name="test_pg_" + uuid.uuid4().hex[:12],
             dimension=3,
             sparse_weight=0.5,
-            pgvector={"dsn_env": "OV_PGVECTOR_TEST_DSN", "index_type": request.param},
+            pgvector={
+                "dsn_env": "OV_PGVECTOR_TEST_DSN",
+                "index_type": request.param[0],
+                "connection_pool_write_size": request.param[1],
+            },
         )
     )
     schema = {
@@ -175,6 +182,10 @@ def test_4096_flat_roundtrip():
     "settings",
     [
         {"connection_pool_min_size": 3, "connection_pool_max_size": 2},
+        {"connection_pool_write_size": -1},
+        {"connection_pool_write_size": 10},
+        {"connection_pool_write_size": 11},
+        {"connection_pool_max_size": 1, "connection_pool_write_size": 1},
         {"m": 40, "ef_construction": 64},
         {"ef_search": 0},
         {"candidate_limit": 10001},
@@ -365,7 +376,8 @@ def test_missing_driver_dsn(monkeypatch):
 @pytest.mark.parametrize(
     "failure_stage", ["proxy", "checkout", "cursor", "version", "metadata", "close"]
 )
-def test_connect_failure_closes_pool(monkeypatch, failure_stage):
+@pytest.mark.parametrize("write_size", [0, 2])
+def test_connect_failure_closes_pool(monkeypatch, failure_stage, write_size):
     error = RuntimeError(f"{failure_stage} failed")
     cursor = Mock()
     cursor.fetchone.return_value = ("0.8.0",)
@@ -374,7 +386,8 @@ def test_connect_failure_closes_pool(monkeypatch, failure_stage):
     pool = Mock()
     pool.getconn.return_value = connection
     driver = Mock()
-    driver.pool.ThreadedConnectionPool.return_value = pool
+    read_pool = Mock()
+    driver.pool.ThreadedConnectionPool.side_effect = [read_pool, pool] if write_size else [pool]
     ensure_meta = Mock()
     if failure_stage == "proxy":
         monkeypatch.setattr(pgvector_adapter, "_PooledConnectionProxy", Mock(side_effect=error))
@@ -394,16 +407,43 @@ def test_connect_failure_closes_pool(monkeypatch, failure_stage):
     adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
         pgvector_adapter.PgvectorCollectionAdapter
     )
-    adapter._config = PgvectorConfig(dsn_env="OV_PGVECTOR_TEST_DSN")
+    adapter._config = PgvectorConfig(
+        dsn_env="OV_PGVECTOR_TEST_DSN", connection_pool_write_size=write_size
+    )
 
     with pytest.raises(RuntimeError) as caught:
         adapter._connect()
     assert caught.value is error
     pool.closeall.assert_called_once_with()
+    if write_size:
+        read_pool.closeall.assert_called_once_with()
     assert adapter._conn is None
     assert adapter._pool is None
     if failure_stage not in {"proxy", "checkout", "cursor"}:
         cursor.close.assert_called_once_with()
+
+
+def test_reserved_write_pool_survives_read_saturation(adapter):
+    if not adapter._config.connection_pool_write_size:
+        pytest.skip("Requires separate read/write pools")
+    seed(adapter)
+    read = adapter._conn._read
+    held = []
+    try:
+        for _ in range(
+            adapter._config.connection_pool_max_size - adapter._config.connection_pool_write_size
+        ):
+            held.append(read._pool.getconn())
+        read._timeout = 0.05
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            executor.submit(adapter.upsert, {"id": "new", "vector": [1, 0, 0]}).result(timeout=5)
+        with pytest.raises(TimeoutError, match="pooled connection"):
+            adapter.query(query_vector=[1, 0, 0])
+    finally:
+        for connection in held:
+            read._pool.putconn(connection)
+    assert adapter.get(["new"])[0]["vector"] == [1, 0, 0]
+    assert adapter.query(query_vector=[1, 0, 0])
 
 
 @pytest.mark.parametrize("failure_stage", ["table", "metadata", "wrap"])
@@ -541,7 +581,24 @@ def test_ttl_rejected_without_writes(adapter):
     assert adapter.count() == 0
 
 
-@pytest.mark.parametrize("adapter", ["hnsw"], indirect=True)
+@pytest.mark.parametrize(
+    "adapter", [("hnsw", 0), ("hnsw", 2)], ids=["hnsw-shared", "hnsw-split"], indirect=True
+)
+def test_hnsw_search_does_not_wait_for_collection_lock(adapter):
+    seed(adapter)
+    collection = adapter.get_collection()._Collection__collection
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        collection._lock.acquire()
+        try:
+            future = executor.submit(adapter.query, query_vector=[1, 0, 0], limit=1)
+            assert future.result(timeout=5)[0]["id"] == "a"
+        finally:
+            collection._lock.release()
+
+
+@pytest.mark.parametrize(
+    "adapter", [("hnsw", 0), ("hnsw", 2)], ids=["hnsw-shared", "hnsw-split"], indirect=True
+)
 def test_hnsw_physical_plan_and_missing_index(adapter):
     seed(adapter)
     meta = adapter.get_collection().get_index_meta_data("default")
@@ -570,7 +627,9 @@ def test_hnsw_physical_plan_and_missing_index(adapter):
 
 
 @pytest.mark.parametrize("physical_index", ["missing", "wrong_operator_class"])
-@pytest.mark.parametrize("adapter", ["hnsw"], indirect=True)
+@pytest.mark.parametrize(
+    "adapter", [("hnsw", 0), ("hnsw", 2)], ids=["hnsw-shared", "hnsw-split"], indirect=True
+)
 def test_drop_collection_with_unavailable_hnsw_after_reload(adapter, physical_index):
     seed(adapter)
     collection = adapter.get_collection()._Collection__collection
@@ -805,7 +864,9 @@ def test_cosine_zero_vectors_scoped_pagination_and_ranked(adapter, depth):
         assert adapter.query(query_vector=[1, 0, 0], filter=scope, limit=3, offset=20) == []
 
 
-@pytest.mark.parametrize("adapter", ["hnsw"], indirect=True)
+@pytest.mark.parametrize(
+    "adapter", [("hnsw", 0), ("hnsw", 2)], ids=["hnsw-shared", "hnsw-split"], indirect=True
+)
 def test_cosine_ranked_candidates_use_hnsw_without_forcing_planner(adapter):
     collection = adapter.get_collection()._Collection__collection
     meta = collection._indexes["default"]
