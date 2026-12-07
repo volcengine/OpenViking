@@ -49,6 +49,7 @@ case "$*" in
   "plugin marketplace add "*)
     case "$4" in https://*) [ -z "$FAKE_CLAUDE_URL_FAILS" ] || exit 1 ;; esac
     printf '[{"name":"openviking","path":"%s"}]' "$4" > "$FAKE_CLAUDE_DIR/marketplaces.json" ;;
+  "plugin list") [ -z "$FAKE_CLAUDE_LISTED" ] || echo "openviking-memory@openviking" ;;
   "plugin install "*)
     case "$(cat "$FAKE_CLAUDE_DIR/marketplaces.json" 2>/dev/null)" in *https://*) [ -z "$FAKE_CLAUDE_INSTALL_FAILS" ] || exit 1 ;; esac ;;
 esac
@@ -144,14 +145,16 @@ test("TOS installs register Claude Code's URL marketplace when the CLI supports 
       autoUpdate: true,
     });
 
-    // A re-run refreshes the same registration and leaves a user's choice to
-    // turn auto-update off alone.
+    // A re-run refreshes the same registration, updates the plugin Claude Code
+    // already lists, and leaves a user's choice to turn auto-update off alone.
     const settings = readSettings();
     settings.extraKnownMarketplaces.openviking.autoUpdate = false;
     writeFileSync(settingsPath, JSON.stringify(settings));
-    install("2.1.284");
+    install("2.1.284", { FAKE_CLAUDE_LISTED: "1" });
     log = calls();
     assert.ok(log.includes("plugin marketplace update openviking"), log.join("\n"));
+    assert.ok(log.includes("plugin update openviking-memory@openviking"), log.join("\n"));
+    assert.equal(log.includes("plugin install openviking-memory@openviking"), false, log.join("\n"));
     assert.equal(log.some((line) => line.startsWith("plugin marketplace add")), false, log.join("\n"));
     assert.equal(readSettings().extraKnownMarketplaces.openviking.autoUpdate, false);
 
