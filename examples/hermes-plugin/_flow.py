@@ -101,6 +101,9 @@ class Flow:
                 input=json.dumps(payload), text=True, capture_output=True,
                 env=child_env(provider), cwd=provider._hermes_home,
                 timeout=remaining, check=False,
+                # Ctrl-C and service managers signal Hermes's whole process group. Hermes
+                # drains its turn writes on that signal; a child in the group would die first.
+                start_new_session=True,
             )
             return result.stdout.strip() if result.returncode == 0 else ""
         except (OSError, subprocess.TimeoutExpired):

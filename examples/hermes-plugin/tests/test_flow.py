@@ -42,10 +42,12 @@ def test_process_contract_and_profile_environment(external_provider, monkeypatch
     monkeypatch.setenv("OV_HOOK_WORKER", "1")
     monkeypatch.setattr(bridge, "find_node", lambda: executable(home, """
 import json, os, sys
-print(json.dumps({'event': sys.argv[2], 'payload': json.load(sys.stdin), 'cwd': os.getcwd(), 'env': dict(os.environ)}))
+print(json.dumps({'event': sys.argv[2], 'payload': json.load(sys.stdin), 'cwd': os.getcwd(), 'env': dict(os.environ),
+                  'own_group': os.name == 'nt' or os.getpgid(0) == os.getpid()}))
 """))
     result = json.loads(provider._flow.run("prompt", {"query": "tea"}))
     assert result["event"] == "prompt"
+    assert result["own_group"]  # a signal sent to Hermes's process group must not stop a write
     assert result["payload"] == {"query": "tea"}
     assert result["cwd"] == str(home)
     env = result["env"]
