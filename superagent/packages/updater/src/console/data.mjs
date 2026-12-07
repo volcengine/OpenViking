@@ -294,7 +294,7 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
     if (!reader.has('activities')) return { rounds: [], nextBefore: null, context: null, router: null };
     const messages = reader.all(`
       SELECT a.id, a.inbound_seq, a.occurred_at_ms, a.source_type, a.source_name, a.summary,
-             e.content, e.source, e.message_type, e.sender_type
+             a.source_ref, e.content, e.source, e.message_type, e.sender_type, e.sender_id, e.message_id, e.mentions_json
       FROM activities a LEFT JOIN connector_events e ON e.seq = a.inbound_seq
       WHERE a.kind = 'message.received' ${before ? 'AND a.id < ?' : ''}
       ORDER BY a.id DESC LIMIT ?`, ...(before ? [before, limit + 1] : [limit + 1]));
@@ -309,6 +309,12 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
     const outbox = new Map(outboxIds.length && reader.has('outbox')
       ? reader.all(`SELECT id, action, payload_json, status FROM outbox WHERE id IN (${outboxIds.map(() => '?').join(',')})`, ...outboxIds)
         .map((row) => [row.id, row]) : []);
+    const senders = senderNames(reader, page);
+    const taskIds = [...new Set(related.filter((row) => row.kind === 'task.created' || row.kind === 'task.reopened')
+      .map((row) => parseJson(row.detail_json, {}).task).filter((id) => typeof id === 'string'))];
+    const tasks = new Map(taskIds.length && reader.has('tasks')
+      ? reader.all(`SELECT id, title, status, runtime FROM tasks WHERE id IN (${taskIds.map(() => '?').join(',')})`, ...taskIds)
+        .map((row) => [row.id, row]) : []);
     const bySeq = new Map();
     for (const row of related) {
       if (!bySeq.has(row.inbound_seq)) bySeq.set(row.inbound_seq, []);
@@ -321,6 +327,9 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
       let durationMs = 0;
       let tools = 0;
       let runtime = null;
+      let started = false;
+      let completed = false;
+      const handed = [];
       for (const row of rows) {
         const detail = parseJson(row.detail_json, {});
         if (DELIVERY_STATES[row.kind]) {
@@ -346,25 +355,46 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
         } else if (row.kind === 'agent.turn_completed') {
           durationMs += Number(detail.durationMs) || 0;
           runtime = detail.runtime ?? runtime;
-        } else if (row.kind === 'agent.turn_started') {
+          completed = true;
+        } else if (row.kind === 'agent.turn_started' || row.kind === 'agent.steered' || row.kind === 'inbox.delivered') {
           runtime = detail.runtime ?? runtime;
+          started = true;
         } else if (row.kind.startsWith('task.')) {
+          if ((row.kind === 'task.created' || row.kind === 'task.reopened') && tasks.has(detail.task)
+            && !handed.some((task) => task.id === detail.task)) {
+            const task = tasks.get(detail.task);
+            handed.push({ id: task.id, title: task.title, status: task.status, runtime: task.runtime, reopened: row.kind === 'task.reopened' });
+          }
           steps.push({ kind: 'task', label: `${row.title} ${row.summary}`.trim(), at: row.occurred_at_ms });
         }
       }
+      const said = replies.filter((reply) => !reply.reaction && reply.state !== 'silent');
+      const missing = replies.length === 0 && rows.some((row) => row.kind === 'agent.decision_missing');
+      const decision = handed.length ? 'task'
+        : said.length ? 'reply'
+          : replies.some((reply) => reply.state === 'silent') ? 'silent'
+            : missing ? 'missing'
+              : replies.length ? 'reaction'
+                : completed ? 'none'
+                  : 'processing';
       return {
         id: message.id,
         seq: message.inbound_seq,
         at: message.occurred_at_ms,
+        chat: message.source_ref ?? message.source_type ?? '',
         from: sourceLabel(message),
-        text: clip(message.content || message.summary),
+        sender: senders.get(message.message_id) ?? (message.sender_type === 'app' ? 'Bot' : null),
+        decision,
+        tasks: handed,
+        started,
+        text: clip(withMentions(message.content || message.summary, message.mentions_json)),
         messageType: message.message_type,
         replies,
         steps: steps.slice(0, 40),
         tools,
         durationMs: durationMs || null,
         runtime,
-        missing: replies.length === 0 && rows.some((row) => row.kind === 'agent.decision_missing'),
+        missing,
       };
     });
     const router = routerSettings(reader);
@@ -375,6 +405,36 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
       context: contextEstimate(reader),
     };
   });
+}
+
+// Lark writes a mention as @_user_N in the text and its name beside it.
+function withMentions(text, mentionsJson) {
+  const mentions = parseJson(mentionsJson ?? '[]', []);
+  if (!Array.isArray(mentions) || !mentions.length) return text;
+  return String(text ?? '').replace(/@_user_\d+/g, (key) => {
+    const found = mentions.find((mention) => mention?.key === key);
+    return found?.name ? `@${found.name}` : key;
+  });
+}
+
+// Who sent each message, as the router was told: its input lines carry
+// `msg=<id> … from=<name>` metadata. Read from the turns around the page.
+function senderNames(reader, page) {
+  const names = new Map();
+  const wanted = new Set(page.map((row) => row.message_id).filter(Boolean));
+  if (!wanted.size) return names;
+  const rows = reader.all(`SELECT detail_json FROM activities
+    WHERE kind IN ('agent.turn_started', 'agent.steered') AND id >= ? AND id <= ? ORDER BY id`,
+  page[0].id, page.at(-1).id + 2_000);
+  for (const row of rows) {
+    const input = parseJson(row.detail_json, {}).input;
+    if (typeof input !== 'string') continue;
+    for (const match of input.matchAll(/\[[^\]\n]*\bmsg=(\S+)[^\]\n]*\bfrom=([^\]\s]+)[^\]\n]*\]/g)) {
+      if (wanted.has(match[1]) && !names.has(match[1])) names.set(match[1], match[2].slice(0, 64));
+    }
+    if (names.size === wanted.size) break;
+  }
+  return names;
 }
 
 // The last completed router turn's input against its window: an estimate, and
