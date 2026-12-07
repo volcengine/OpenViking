@@ -658,7 +658,13 @@ class SemanticProcessor(DequeueHandlerBase):
 
                     # Resolving a deleted root can recreate it for lock metadata.
                     # Settle queued ownership before acknowledging skipped work.
-                    if not await get_viking_fs().exists(msg.uri, ctx=current_ctx):
+                    # Confirm a miss against the backend: another instance may
+                    # have committed the root after this process cached a miss.
+                    viking_fs = get_viking_fs()
+                    root_exists = await viking_fs.exists(
+                        msg.uri, ctx=current_ctx
+                    ) or await viking_fs.exists(msg.uri, ctx=current_ctx, bypass_cache=True)
+                    if not root_exists:
                         logger.info(
                             "Skipping semantic message for missing root: uri=%s",
                             safe_uri_for_log(str(msg.uri)),
