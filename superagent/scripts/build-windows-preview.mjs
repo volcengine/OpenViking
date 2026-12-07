@@ -2,14 +2,14 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// Separate from the stable release/updater protocol. Run on Windows x64.
+// Separate from the stable release/upgrade protocol. Run on Windows x64.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { assertSha256, checksumFor, download, fetchText, sha256File } from '../packages/updater/src/artifacts.mjs';
+import { assertSha256, checksumFor, download, fetchText, sha256File } from '../packages/console/src/artifacts.mjs';
 
 // Same walk and byte layout as the installer's release digest: relative path,
 // NUL, byte length, NUL, bytes. windows-preview.json carries the result, so it

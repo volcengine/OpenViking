@@ -24,7 +24,7 @@ describe('module boundaries', () => {
     assert.equal(daemonProjectDir, root);
   });
 
-  it('builds every daemon plus the updater from one manifest', () => {
+  it('builds every daemon plus the console from one manifest', () => {
     const require = createRequire(import.meta.url);
     const ecosystemPath = path.join(root, 'ecosystem.config.cjs');
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-ecosystem-'));
@@ -93,9 +93,10 @@ describe('module boundaries', () => {
     }
     assert.deepEqual(
       ecosystem.apps.map((app) => app.name),
-      ['superagent-alpha', 'superagent-beta', ...(capabilities.updater ? ['superagent-updater'] : [])],
+      // superagent-updater: the name a release from before the console starts it by.
+      ['superagent-alpha', 'superagent-beta', ...(capabilities.upgrade ? ['superagent-console', 'superagent-updater'] : [])],
     );
-    const [alpha, beta, updater] = ecosystem.apps;
+    const [alpha, beta, consoleApp] = ecosystem.apps;
     assert.match(alpha.script, /packages[\\/]daemon[\\/]src[\\/]main\.mjs$/);
     assert.equal(alpha.env.OV_SUPERAGENT_PORT, '3738');
     assert.equal(alpha.env.OV_SUPERAGENT_TEMP_DIR, '/tmp/superagent-alpha');
@@ -122,48 +123,49 @@ describe('module boundaries', () => {
     assert.equal(beta.env.OV_SUPERAGENT_LARK_PROFILE, 'cli_beta');
     assert.equal(beta.env.OV_SUPERAGENT_MODEL, 'claude:sonnet');
     assert.equal(beta.env.OV_SUPERAGENT_CODEX_MODEL, undefined);
-    if (capabilities.updater) {
-      assert.match(updater.script, /packages[\\/]updater[\\/]src[\\/]main\.mjs$/);
+    if (capabilities.upgrade) {
+      assert.match(consoleApp.script, /packages[\\/]console[\\/]src[\\/]main\.mjs$/);
       // POSIX names a socket file; Windows has none, so the same install
       // directory maps to one stable named pipe the CLI derives too.
       assert.ok(
-        /updater\.sock$/.test(updater.env.OV_SUPERAGENT_UPDATER_SOCKET)
-        || updater.env.OV_SUPERAGENT_UPDATER_SOCKET.startsWith('\\\\.\\pipe\\superagent-updater-'),
-        updater.env.OV_SUPERAGENT_UPDATER_SOCKET,
+        /updater\.sock$/.test(consoleApp.env.OV_SUPERAGENT_CONSOLE_SOCKET)
+        || consoleApp.env.OV_SUPERAGENT_CONSOLE_SOCKET.startsWith('\\\\.\\pipe\\superagent-updater-'),
+        consoleApp.env.OV_SUPERAGENT_CONSOLE_SOCKET,
       );
-      assert.equal(updater.env.OV_SUPERAGENT_CONFIG, manifestPath);
-      assert.equal(updater.env.OV_SUPERAGENT_LOG_LEVEL, 'debug');
-      assert.equal(updater.env.ARK_API_KEY, 'system-only-secret');
-      assert.equal(updater.env.OV_SUPERAGENT_DRY_RUN, undefined);
+      assert.equal(consoleApp.env.OV_SUPERAGENT_CONFIG, manifestPath);
+      assert.equal(consoleApp.env.OV_SUPERAGENT_LOG_LEVEL, 'debug');
+      assert.equal(consoleApp.env.ARK_API_KEY, 'system-only-secret');
+      assert.equal(consoleApp.env.OV_SUPERAGENT_DRY_RUN, undefined);
     }
-    const [manifestOnlyAlpha, , manifestOnlyUpdater] = manifestOnlyEcosystem.apps;
+    const [manifestOnlyAlpha, , manifestOnlyConsole] = manifestOnlyEcosystem.apps;
     assert.equal(manifestOnlyAlpha.env.OV_SUPERAGENT_LOG_LEVEL, 'info');
     assert.equal(manifestOnlyAlpha.env.OV_SUPERAGENT_DRY_RUN, 'false');
-    if (capabilities.updater) {
-      assert.equal(manifestOnlyUpdater.env.OV_SUPERAGENT_LOG_LEVEL, undefined);
-      assert.equal(manifestOnlyUpdater.env.OV_SUPERAGENT_DRY_RUN, undefined);
-      // The updater reads its targets from the manifest per request, not a list
+    if (capabilities.upgrade) {
+      assert.equal(manifestOnlyConsole.env.OV_SUPERAGENT_LOG_LEVEL, undefined);
+      assert.equal(manifestOnlyConsole.env.OV_SUPERAGENT_DRY_RUN, undefined);
+      // The console reads its targets from the manifest per request, not a list
       // frozen into its environment at start.
-      assert.equal(updater.env.OV_SUPERAGENT_UPDATER_TARGETS_JSON, undefined);
-      assert.equal(updater.wait_ready, true);
+      assert.equal(consoleApp.env.OV_SUPERAGENT_CONSOLE_TARGETS_JSON, undefined);
+      assert.equal(consoleApp.wait_ready, true);
+      assert.deepEqual(ecosystem.apps[3], { ...consoleApp, name: 'superagent-updater' });
     } else {
-      assert.equal(updater, undefined);
-      assert.equal(manifestOnlyUpdater, undefined);
+      assert.equal(consoleApp, undefined);
+      assert.equal(manifestOnlyConsole, undefined);
     }
     assert.equal(alpha.wait_ready, true);
     assert.equal(beta.wait_ready, true);
   });
 
-  it('keeps the updater independent from daemon source code', () => {
-    const updaterSource = sourceFiles(path.join(root, 'packages', 'updater', 'src'))
+  it('keeps the console independent from daemon source code', () => {
+    const consoleSource = sourceFiles(path.join(root, 'packages', 'console', 'src'))
       .map((file) => fs.readFileSync(file, 'utf8')).join('\n');
-    assert.doesNotMatch(updaterSource, /packages\/daemon|store\.mjs|lark\.mjs/);
+    assert.doesNotMatch(consoleSource, /packages\/daemon|store\.mjs|lark\.mjs/);
   });
 
   it('runs all package test suites from the root command', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
     assert.match(manifest.scripts.test, /packages\/daemon\/test\/\*\.test\.mjs/);
-    assert.match(manifest.scripts.test, /packages\/updater\/test\/\*\.test\.mjs/);
+    assert.match(manifest.scripts.test, /packages\/console\/test\/\*\.test\.mjs/);
     assert.match(manifest.scripts.test, /packages\/cli\/test\/\*\.test\.mjs/);
   });
 

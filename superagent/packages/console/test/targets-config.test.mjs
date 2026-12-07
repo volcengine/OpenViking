@@ -26,7 +26,7 @@ fs.writeFileSync(manifestPath, `${JSON.stringify({
     model: 'gpt-5.6-sol',
   })),
 }, null, 2)}\n`);
-delete process.env.OV_SUPERAGENT_UPDATER_TARGETS_JSON;
+delete process.env.OV_SUPERAGENT_CONSOLE_TARGETS_JSON;
 process.env.OV_SUPERAGENT_CONFIG = manifestPath;
 
 const {
@@ -36,7 +36,7 @@ const {
 } = await import('../src/targets.mjs');
 after(() => fs.rmSync(directory, { recursive: true, force: true }));
 
-test('updater derives every allowlisted target from the deployment manifest', () => {
+test('console derives every allowlisted target from the deployment manifest', () => {
   assert.deepEqual(upgradeTargetNames(), ['alpha', 'beta', 'gamma', 'all']);
   assert.deepEqual(loadTargets().beta, {
     app: 'superagent-beta',
@@ -47,7 +47,7 @@ test('updater derives every allowlisted target from the deployment manifest', ()
   assert.throws(() => assertUpgradeTarget('not-configured'), /alpha, beta, gamma, all/);
 });
 
-test('an instance added to the manifest is a target without restarting the updater', () => {
+test('an instance added to the manifest is a target without restarting the console', () => {
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   manifest.agents.push({ ...manifest.agents[0], id: 'delta', profile: 'cli_delta', port: 3750,
     dataDir: '/srv/superagent/data/delta', workspace: '/srv/superagent/workspaces/delta', ovConfig: '/srv/superagent/ov/delta.json' });

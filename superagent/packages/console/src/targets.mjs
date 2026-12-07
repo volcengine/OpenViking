@@ -11,23 +11,23 @@ const require = createRequire(import.meta.url);
 const {
   CONTROL_ENV_MAX_BYTES,
   loadDeploymentManifest,
-  updaterTargetsFor,
+  consoleTargetsFor,
 } = require('../../../deployment-config.cjs');
 
-function parseUpdaterTargets(raw) {
+function parseConsoleTargets(raw) {
   if (Buffer.byteLength(raw) > CONTROL_ENV_MAX_BYTES) {
-    throw new Error(`OV_SUPERAGENT_UPDATER_TARGETS_JSON exceeds ${CONTROL_ENV_MAX_BYTES} bytes`);
+    throw new Error(`OV_SUPERAGENT_CONSOLE_TARGETS_JSON exceeds ${CONTROL_ENV_MAX_BYTES} bytes`);
   }
   let value;
   try { value = JSON.parse(raw); } catch {
-    throw new Error('OV_SUPERAGENT_UPDATER_TARGETS_JSON must be valid JSON');
+    throw new Error('OV_SUPERAGENT_CONSOLE_TARGETS_JSON must be valid JSON');
   }
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length === 0) {
-    throw new Error('OV_SUPERAGENT_UPDATER_TARGETS_JSON must be a non-empty object');
+    throw new Error('OV_SUPERAGENT_CONSOLE_TARGETS_JSON must be a non-empty object');
   }
   return Object.fromEntries(Object.entries(value).map(([id, spec]) => {
-    if (!/^[a-z][a-z0-9-]{0,31}$/.test(id) || ['all', 'web', 'updater'].includes(id)) {
-      throw new Error(`invalid updater target id: ${id}`);
+    if (!/^[a-z][a-z0-9-]{0,31}$/.test(id) || ['all', 'console', 'web', 'updater'].includes(id)) {
+      throw new Error(`invalid console target id: ${id}`);
     }
     const expectedApp = `superagent-${id}`;
     if (spec?.app !== expectedApp) throw new Error(`${id}.app must be ${expectedApp}`);
@@ -43,12 +43,12 @@ function parseUpdaterTargets(raw) {
   }));
 }
 
-// Read on every call: the manifest can gain an instance while the updater
-// runs. OV_SUPERAGENT_UPDATER_TARGETS_JSON replaces the manifest, for tests.
+// Read on every call: the manifest can gain an instance while the console
+// runs. OV_SUPERAGENT_CONSOLE_TARGETS_JSON replaces the manifest, for tests.
 export function loadTargets(env = process.env) {
-  const raw = env.OV_SUPERAGENT_UPDATER_TARGETS_JSON
-    || JSON.stringify(updaterTargetsFor(loadDeploymentManifest(env)));
-  return Object.freeze(parseUpdaterTargets(raw));
+  const raw = env.OV_SUPERAGENT_CONSOLE_TARGETS_JSON
+    || JSON.stringify(consoleTargetsFor(loadDeploymentManifest(env)));
+  return Object.freeze(parseConsoleTargets(raw));
 }
 
 export function upgradeTargetNames(targets = loadTargets()) {
@@ -74,23 +74,23 @@ export function assertUpgradeTarget(target, targets = loadTargets()) {
   return target;
 }
 
-// Where the updater listens. A POSIX install uses a socket file; Windows has no
+// Where the console listens. A POSIX install uses a socket file; Windows has no
 // socket files, so the same directory maps to one stable named pipe that the CLI
-// and the updater both derive without being told.
-export function defaultUpdaterEndpoint(homeDir = platformHomeDir() || os.homedir()) {
+// and the console both derive without being told.
+export function defaultConsoleEndpoint(homeDir = platformHomeDir() || os.homedir()) {
   return localSocketPath(path.join(homeDir, '.ov-superagent'), 'updater', { shared: true });
 }
 
-// A named pipe's name says nothing about who answers on it, so the updater writes
+// A named pipe's name says nothing about who answers on it, so the console writes
 // a per-install token and an upgrade request has to carry it: a process that
 // squats the pipe name without being able to read this file is refused, and the
-// CLI cannot be told "published" by anyone but this installation's updater.
-export function updaterTokenPath(homeDir = platformHomeDir() || os.homedir()) {
+// CLI cannot be told "published" by anyone but this installation's console.
+export function consoleTokenPath(homeDir = platformHomeDir() || os.homedir()) {
   return path.join(homeDir, '.ov-superagent', 'updater.token');
 }
 
-export async function readUpdaterToken(homeDir = platformHomeDir() || os.homedir()) {
-  const token = await readFile(updaterTokenPath(homeDir), 'utf8').catch(() => '');
+export async function readConsoleToken(homeDir = platformHomeDir() || os.homedir()) {
+  const token = await readFile(consoleTokenPath(homeDir), 'utf8').catch(() => '');
   const trimmed = String(token).trim();
   return /^[0-9a-f]{32,}$/i.test(trimmed) ? trimmed : '';
 }

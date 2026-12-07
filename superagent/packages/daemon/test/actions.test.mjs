@@ -683,7 +683,7 @@ describe('agent tools', () => {
     assert.equal(store.decisionFor(event.connectorInstance, event.eventId), null);
   });
 
-  it('sends a notice the updater left to the owner once per notice id', async (t) => {
+  it('sends a notice the console left to the owner once per notice id', async (t) => {
     const { service, connectors } = setup(t);
     assert.deepEqual(await service.notifyOwnerOf('upgrade-a-00000001', '✅ 已升级到 0.6.0', 'owner-notice:upgrade'), { ok: true });
     // Sent again after a crash between sending and removing the file: a duplicate.

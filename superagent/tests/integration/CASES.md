@@ -29,7 +29,7 @@ Every case judges what the runtime did with a line. Only M1C holds the model to 
 | Outbox idempotency, uncertain retries, `response_to_id` attribution, tool offering by manifest | Settled inside the Core's tool handler; a runtime only carries the call | `test/actions.test.mjs`, `test/store.test.mjs`, `test/tool-schemas.test.mjs` |
 | OV session sync, recall and preference injection, timer schedule arithmetic, idle liveness | Core work around the turn | `test/ov-*.test.mjs`, `test/timers.test.mjs`, `test/idle-liveness.test.mjs` |
 | `/primary`, `/tasks`, `/task`, `/worker`, the settings card | Core commands with no runtime transition | `test/task-commands.test.mjs`, `test/settings-card.test.mjs` |
-| Installer, CLI, updater, PM2 | Not part of a turn | their packages' tests |
+| Installer, CLI, console, PM2 | Not part of a turn | their packages' tests |
 | OpenViking server behaviour | The suite talks to a stand-in (`support/ov-standin.mjs`) | the OpenViking repository |
 | Addressing by name or by continuation (A2A C6, C7) | The model's reading of the policy text; the only runtime mechanism is that the policy arrives (`policy.delivered`) | `tests/a2a` |
 

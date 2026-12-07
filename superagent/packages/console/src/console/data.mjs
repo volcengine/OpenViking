@@ -48,7 +48,7 @@ function parseJson(text, fallback = null) {
 }
 
 // The instances in the deployment manifest, in its order. Read on every call:
-// setup can add or remove one while the updater runs.
+// setup can add or remove one while the console runs.
 export function listInstances(env = process.env) {
   const deployment = loadDeploymentManifest(env);
   return deployment.agents.map((agent) => ({

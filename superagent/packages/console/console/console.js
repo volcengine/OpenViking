@@ -108,7 +108,7 @@ async function api(path) {
 const instancePath = (view) => `/api/instances/${encodeURIComponent(state.instance)}/${view}`;
 
 function errorText(error) {
-  if (error?.code === 'network') return '无法连接管理台服务，请确认 superagent-updater 正在运行。';
+  if (error?.code === 'network') return '无法连接管理台服务，请确认 superagent-console 正在运行。';
   if (error?.status === 401 || error?.status === 403) return '没有权限读取：管理台只接受本机访问。';
   if (error?.code === 'database_missing') return '这个实例还没有数据库，可能还没启动过。';
   if (error?.code === 'database_unreadable') return '读取实例数据库失败。';

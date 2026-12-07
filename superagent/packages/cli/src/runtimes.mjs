@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { cleanPm2ControlEnv } from '../../updater/src/pm2.mjs';
+import { cleanPm2ControlEnv } from '../../console/src/pm2.mjs';
 import { safeError } from '../../daemon/src/logger.mjs';
 import { prepareAgyGeminiDir } from '../../daemon/src/ov-isolation.mjs';
 import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';

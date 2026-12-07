@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { tryDeployLock } from '../../updater/src/deploy-lock.mjs';
+import { tryDeployLock } from '../../console/src/deploy-lock.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { removeManagedApps } from './control.mjs';
@@ -10,7 +10,7 @@ import { t } from './i18n.mjs';
 
 // No data or credentials are deleted. The last instance returns the machine
 // to first setup by backing up and removing its manifest, rather than writing
-// an empty deployment that the daemon, Web and updater cannot load.
+// an empty deployment that the daemon and the console cannot load.
 export async function removeInstance({ prompter, manifest, configPath, env, control = {} }) {
   const agent = await prompter.select(t('删除哪个实例', 'Which instance to remove'), manifest.agents.map((agent) => ({
     label: `${agent.displayName} (${agent.id})`, value: agent,
@@ -37,7 +37,7 @@ export async function removeInstance({ prompter, manifest, configPath, env, cont
     return 0;
   }
   prompter.navigable = false;
-  const releaseLink = env.OV_SUPERAGENT_UPDATER_RELEASE_LINK || path.join(superagentHome(env), 'current');
+  const releaseLink = env.OV_SUPERAGENT_CONSOLE_RELEASE_LINK || path.join(superagentHome(env), 'current');
   const unlock = tryDeployLock(path.dirname(releaseLink));
   if (!unlock) throw new Error(t('正在部署、升级或删除实例，完成后再试。', 'A deployment, upgrade or instance removal is running; try again when it finishes.'));
   const cli = superagentCommand(env);
@@ -50,7 +50,7 @@ export async function removeInstance({ prompter, manifest, configPath, env, cont
     unchanged();
     if (!last) validateManifest(configPath, next);
     const options = { env, releaseLink, stdout: { write() {} } };
-    await (control.remove ?? removeManagedApps)(last ? ['updater', agent.id] : [agent.id], options);
+    await (control.remove ?? removeManagedApps)(last ? ['console', agent.id] : [agent.id], options);
     unchanged();
     if (last) {
       fs.copyFileSync(configPath, `${configPath}.bak`);

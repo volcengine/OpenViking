@@ -20,7 +20,7 @@ import {
 const execFile = promisify(execFileCallback);
 export const RELEASE_METADATA = 'release.json';
 // A Windows preview package describes itself in windows-preview.json; both files
-// name the version, platform and commit the updater reports.
+// name the version, platform and commit the console reports.
 export const WINDOWS_RELEASE_METADATA = 'windows-preview.json';
 const RELEASE_METADATA_FILES = [RELEASE_METADATA, WINDOWS_RELEASE_METADATA];
 

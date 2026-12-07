@@ -8,9 +8,10 @@ const { homeDir } = require('./packages/daemon/src/platform/index.mjs');
 const path = require('node:path');
 
 const INSTANCE_ID = /^[a-z][a-z0-9-]{0,31}$/;
-// `all` is the upgrade target for every instance; superagent-updater (and, before the console, superagent-web)
-// are the shared control-plane pm2 apps, so these ids cannot name an instance.
-const RESERVED_INSTANCE_IDS = Object.freeze(['all', 'web', 'updater']);
+// `all` is the upgrade target for every instance; superagent-console is the
+// shared control-plane pm2 app (superagent-updater, and superagent-web, in releases
+// before it), so these ids cannot name an instance.
+const RESERVED_INSTANCE_IDS = Object.freeze(['all', 'console', 'web', 'updater']);
 const CONTROL_ENV_MAX_BYTES = 262_144;
 const DEPLOYMENT_MANIFEST_MAX_BYTES = 1_048_576;
 const TOP_LEVEL_FIELDS = Object.freeze(['version', 'defaultInstance', 'env', 'agents']);
@@ -71,7 +72,7 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS',
   'OV_SUPERAGENT_HISTORY_LIMIT',
 ]);
-// Read from the operator environment only: forwarded to the daemon and updater
+// Read from the operator environment only: forwarded to the daemon and console
 // processes, but never accepted from the deployment manifest. DSH owns its model
 // configuration (`ovsa dsh model`, the instance's DSH settings document), so a
 // manifest copy would be a second source that only some callers ever read.
@@ -80,7 +81,7 @@ const DAEMON_ENV_FIELDS = Object.freeze([
 const DAEMON_SHELL_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_DSH_EFFORT',
 ]);
-// Secrets may flow from the operator environment into daemon/updater PM2
+// Secrets may flow from the operator environment into daemon/console PM2
 // processes, but are deliberately excluded from the deployment manifest.
 const DAEMON_SECRET_ENV_FIELDS = Object.freeze([
   'QODERCN_PERSONAL_ACCESS_TOKEN',
@@ -780,7 +781,7 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   return agent;
 }
 
-function updaterTargetsFor(deployment) {
+function consoleTargetsFor(deployment) {
   return Object.fromEntries(deployment.agents.map((agent) => [
     agent.id,
     {
@@ -813,5 +814,5 @@ module.exports = {
   resolveSecretsFilePath,
   resolvedDeploymentDaemonEnv,
   selectDeploymentAgent,
-  updaterTargetsFor,
+  consoleTargetsFor,
 };

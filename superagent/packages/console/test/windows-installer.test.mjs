@@ -8,7 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { publishWithInstaller, republishPrevious } from '../src/windows-installer.mjs';
 import { readReleaseMetadata } from '../src/publisher.mjs';
-import { updaterMode } from '../src/artifacts.mjs';
+import { upgradeMode } from '../src/artifacts.mjs';
 
 // These run wherever the suite runs: the installer is simulated by an injected
 // execFile that does what the real PowerShell installer does (unpack the new
@@ -26,7 +26,7 @@ const linkType = process.platform === 'win32' ? 'junction' : 'dir';
 const linkDir = (target, at) => symlink(target, at, linkType);
 
 // The temporary root by its canonical name: on a Windows runner os.tmpdir()
-// is an 8.3 short path (C:\Users\RUNNER~1\...), while the updater reports a
+// is an 8.3 short path (C:\Users\RUNNER~1\...), while the console reports a
 // release by its realpath, which is the long one.
 async function fixture(version = VERSION_A) {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-windows-installer-')));
@@ -69,7 +69,7 @@ function installerStub({ baseDir, releasesRoot, calls, installVersion, fail = nu
   };
 }
 
-test('the updater hands the Windows publication to the shipped installer', async (t) => {
+test('the console hands the Windows publication to the shipped installer', async (t) => {
   const { root, baseDir, releasesRoot, installerPath } = await fixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const calls = [];
@@ -152,7 +152,7 @@ test('a package for another platform is not accepted as this machine\'s release'
   );
 });
 
-test('without the shipped installer the updater says so instead of guessing', async (t) => {
+test('without the shipped installer the console says so instead of guessing', async (t) => {
   const { root, baseDir } = await fixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   await assert.rejects(
@@ -175,11 +175,11 @@ test('release metadata is read from the Windows preview package too', async (t) 
 });
 
 test('each published platform names how its builds reach a machine', () => {
-  assert.equal(updaterMode('win32-x64'), 'installer');
-  assert.equal(updaterMode('linux-x64'), 'release');
-  assert.equal(updaterMode('darwin-arm64'), 'release');
+  assert.equal(upgradeMode('win32-x64'), 'installer');
+  assert.equal(upgradeMode('linux-x64'), 'release');
+  assert.equal(upgradeMode('darwin-arm64'), 'release');
   // Windows on ARM is not a published build, so it has no upgrade path at all.
-  assert.throws(() => updaterMode('win32-arm64'), /no automatic upgrade path/);
+  assert.throws(() => upgradeMode('win32-arm64'), /no automatic upgrade path/);
 });
 
 test('a rollback switches to the release on disk instead of downloading it', async (t) => {

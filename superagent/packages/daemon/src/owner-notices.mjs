@@ -5,8 +5,8 @@ import { readFile, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { safeError } from './logger.mjs';
 
-// Notices the updater leaves for this instance's owner when an upgrade or
-// restart job ends (packages/updater/src/owner-notices.mjs writes them into
+// Notices the console leaves for this instance's owner when an upgrade or
+// restart job ends (packages/console/src/owner-notices.mjs writes them into
 // <dataDir>/owner-notices). Each goes out once, through the route of the
 // daemon's own operational notices to the owner, and is removed when it has
 // gone. One that cannot go yet (the owner is learned from the connector, which
@@ -73,7 +73,7 @@ export class OwnerNoticeInbox {
       if (error?.code === 'ENOENT') return [];
       throw error;
     });
-    // Dot files are notices the updater is still writing.
+    // Dot files are notices the console is still writing.
     for (const name of names.filter((entry) => entry.endsWith('.json') && !entry.startsWith('.')).sort()) {
       if (this.stopped) return;
       const file = path.join(this.dir, name);

@@ -113,7 +113,7 @@ test('a Windows install upgrades, rolls back and refuses a corrupt package', { s
   );
   assert.equal(current(), fs.realpathSync.native(path.join(homeDir, 'releases', VERSION_B)));
 
-  // The rollback the updater performs after a release that installed but could
+  // The rollback the console performs after a release that installed but could
   // not start: pin the previous version and read `current` back.
   corrupt = false;
   const reverted = await republishPrevious({

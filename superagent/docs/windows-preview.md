@@ -8,7 +8,7 @@ triggers; Windows output is always a preview artifact, including on a release ta
 Manual and tag runs also publish it to the release bucket under
 `superagent/windows-preview/` (see [Download and install](#download-and-install));
 PR runs only keep the GitHub Actions artifact (sign-in required, expires after
-14 days). It is not an entry in the stable updater feed: `superagent/latest` is
+14 days). It is not an entry in the stable release feed: `superagent/latest` is
 only for macOS/Linux releases, so a Windows `ovsa upgrade` follows this
 preview channel (see [Upgrade and rollback](installation-reference.md#upgrade-and-rollback))
 instead of the stable `latest` pointer.
@@ -163,7 +163,7 @@ $config = Join-Path $destination 'config.json'
 & "$destination\superagent-preview.ps1" -Action stop
 ```
 
-Both paths use the package's Node and PM2 and manage only `superagent-primary`/`superagent-updater` (which serves the console). `-Action start` and `-Action restart` first remove those apps (and an older `superagent-web`/`vika-primary`/`vika-web`, if present) and then start them, so an old copy never runs beside the new one.
+Both paths use the package's Node and PM2 and manage only `superagent-primary`/`superagent-console`. `-Action start` and `-Action restart` first remove those apps (and an older `superagent-updater`/`superagent-web`/`vika-primary`/`vika-web`, if present) and then start them, so an old copy never runs beside the new one.
 Windows PM2 is unmodified: a different `PM2_HOME` is **not** proof of process
 isolation. Do not run alongside an existing instance with those names, reuse a
 running PM2 daemon from another Node installation, or use `pm2 kill` on a shared
@@ -183,7 +183,7 @@ Windows/PowerShell versions, results and sanitized errors. `ovsa upgrade <instan
 installs the newest preview through the `install-preview.ps1` inside the installed
 release, restarts the instances and rolls a release back if it cannot start; see
 [Upgrade and rollback](installation-reference.md#upgrade-and-rollback). Only a
-release that ships the updater can run this: an older preview install updates by
+release that ships the console can run this: an older preview install updates by
 running `install.ps1` once from a newer package, after which `upgrade` works. A default install keeps
 the version it replaced under `~\.ov-superagent\releases` and names it in
 `~\.ov-superagent\rollback`, so a manual rollback means installing that version again

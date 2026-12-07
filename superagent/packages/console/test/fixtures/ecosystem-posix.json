@@ -65,9 +65,9 @@
       "filter_env": [
         "OPENVIKING_"
       ],
-      "name": "superagent-updater",
-      "script": "<RELEASE>/packages/updater/src/main.mjs",
-      "cwd": "<RELEASE>/packages/updater",
+      "name": "superagent-console",
+      "script": "<RELEASE>/packages/console/src/main.mjs",
+      "cwd": "<RELEASE>/packages/console",
       "restart_delay": 1000,
       "min_uptime": "10s",
       "max_restarts": 10,
@@ -76,8 +76,8 @@
       "env": {
         "NODE_ENV": "production",
         "OV_SUPERAGENT_CONFIG": "<HOME>/config.json",
-        "OV_SUPERAGENT_UPDATER_RELEASE_LINK": "<HOME>/.ov-superagent/current",
-        "OV_SUPERAGENT_UPDATER_SOCKET": "<HOME>/.ov-superagent/updater.sock",
+        "OV_SUPERAGENT_CONSOLE_RELEASE_LINK": "<HOME>/.ov-superagent/current",
+        "OV_SUPERAGENT_CONSOLE_SOCKET": "<HOME>/.ov-superagent/updater.sock",
         "PM2_HOME": "<HOME>/.ov-superagent/pm2",
         "PM2_BIN": "<RELEASE>/bin/pm2",
         "PATH": "/fixture/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"

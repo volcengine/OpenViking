@@ -7,12 +7,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import nodeTest from 'node:test';
-// The Windows preview does not ship the updater (docs/windows.md), so its
+// The Windows preview does not ship the console (docs/windows.md), so its
 // suite has no Windows behavior to measure. Keep the same cases for POSIX.
 const test = (name, ...rest) => {
   const fn = rest.pop();
   const options = typeof rest[0] === 'object' && rest[0] !== null ? rest[0] : {};
-  const skip = process.platform === 'win32' ? 'the Windows preview does not ship the updater' : false;
+  const skip = process.platform === 'win32' ? 'the Windows preview does not ship the console' : false;
   return nodeTest(name, { ...options, ...(skip ? { skip } : {}) }, fn);
 };
 
@@ -366,7 +366,7 @@ test('a missing secrets file is not an error', () => {
 test('manifest env passes on only the daemon-wide allowlist and drops every other key', () => {
   const dropped = [
     ['reserved identity', 'OV_SUPERAGENT_LARK_PROFILE', 'cli_wrong'],
-    ['reserved control plane', 'OV_SUPERAGENT_UPDATER_SOCKET', '/tmp/wrong'],
+    ['reserved control plane', 'OV_SUPERAGENT_CONSOLE_SOCKET', '/tmp/wrong'],
     ['system-only secret', 'ARK_API_KEY', 'must-not-live-in-manifest'],
     ['removed Codex model', 'OV_SUPERAGENT_CODEX_MODEL', 'gpt-5.6-sol'],
     ['retired history cap', 'OV_SUPERAGENT_COGNITION_MAX_CHARS', '120000'],
@@ -894,12 +894,12 @@ test('rejects missing and invalid manifest fields instead of guessing', () => {
 });
 
 test('an instance id cannot take the name of a shared control-plane app', () => {
-  for (const id of ['all', 'web', 'updater']) {
+  for (const id of ['all', 'console', 'web', 'updater']) {
     const manifest = validManifest();
     manifest.agents[1].id = id;
     manifest.defaultInstance = 'alpha';
     withManifest(manifest, (manifestPath) => {
-      assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /cannot be all, web, updater/, id);
+      assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /cannot be all, console, web, updater/, id);
     });
   }
 });

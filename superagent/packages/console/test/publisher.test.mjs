@@ -8,12 +8,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import nodeTest from 'node:test';
-// The Windows preview does not ship the updater (docs/windows.md), so its
+// The Windows preview does not ship the console (docs/windows.md), so its
 // suite has no Windows behavior to measure. Keep the same cases for POSIX.
 const test = (name, ...rest) => {
   const fn = rest.pop();
   const options = typeof rest[0] === 'object' && rest[0] !== null ? rest[0] : {};
-  const skip = process.platform === 'win32' ? 'the Windows preview does not ship the updater' : false;
+  const skip = process.platform === 'win32' ? 'the Windows preview does not ship the console' : false;
   return nodeTest(name, { ...options, ...(skip ? { skip } : {}) }, fn);
 };
 import { activateRelease, ensureShortLauncher, publishLatestRelease } from '../src/publisher.mjs';
@@ -123,7 +123,7 @@ test('the download base comes from the installed release', async (t) => {
   await assert.rejects(publishLatestRelease({ ...empty.options, env: {} }), /set OV_SUPERAGENT_DOWNLOAD_BASE/);
 });
 
-test('a release records TOS and GitHub Releases as its sources, keeping downloadBase for older updaters', async () => {
+test('a release records TOS and GitHub Releases as its sources, keeping downloadBase for older releases', async () => {
   const { downloadSources, releaseSources } = await import('../src/artifacts.mjs');
   assert.deepEqual(releaseSources(`${BASE}/`), [
     { kind: 'tos', base: BASE }, { kind: 'github', base: 'https://github.com/volcengine/OpenViking/releases/download' },

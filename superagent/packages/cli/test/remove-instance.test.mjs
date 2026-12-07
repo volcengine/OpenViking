@@ -73,7 +73,7 @@ test('a default replacement can be chosen; removing another instance keeps the c
 test('last removal stops shared services, backs up the manifest and returns to first setup', async (t) => {
   const f = fixture(t, ['alpha']);
   assert.equal(await removeInstance(f.options), 0);
-  assert.deepEqual(f.calls, [['remove', ['updater', 'alpha']]]);
+  assert.deepEqual(f.calls, [['remove', ['console', 'alpha']]]);
   assert.equal(readManifest(f.options.env).value, null);
   assert.deepEqual(JSON.parse(fs.readFileSync(`${f.options.configPath}.bak`)), f.options.manifest);
   for (const file of f.keptFiles) assert.equal(fs.readFileSync(file, 'utf8'), 'keep');
@@ -107,7 +107,7 @@ function managedFixture(t) {
   const f = fixture(t, ['alpha']);
   const releaseLink = path.join(f.home, '.ov-superagent', 'current');
   const release = path.join(f.home, '.ov-superagent', 'releases', 'older');
-  const processes = ['alpha', 'updater'].map((id, pm_id) => {
+  const processes = ['alpha', 'console'].map((id, pm_id) => {
     const component = id === 'alpha' ? 'daemon' : id;
     const script = path.join(release, 'packages', component, 'src', 'main.mjs');
     fs.mkdirSync(path.dirname(script), { recursive: true });
@@ -129,7 +129,7 @@ function managedFixture(t) {
 
 test('managed removal accepts older releases and stopped apps, deletes exact ids and saves an empty list', async (t) => {
   const f = managedFixture(t);
-  await removeManagedApps(['updater', 'alpha'], f.controlOptions);
+  await removeManagedApps(['console', 'alpha'], f.controlOptions);
   assert.deepEqual(f.commands, [['jlist'], ['delete', '1'], ['delete', '0'], ['save', '--force']]);
   f.processes.length = 0;
   f.commands.length = 0;
@@ -161,7 +161,7 @@ test('all processes are checked before removal: duplicates, foreign scripts and 
         throw error;
       }
     }
-    await assert.rejects(removeManagedApps(['updater', 'alpha'], f.controlOptions));
+    await assert.rejects(removeManagedApps(['console', 'alpha'], f.controlOptions));
     assert.deepEqual(f.commands, [['jlist']], invalid);
   }
 });

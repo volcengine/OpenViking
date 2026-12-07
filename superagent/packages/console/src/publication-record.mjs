@@ -6,7 +6,7 @@ import { readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 // What the blocking self-update published, kept next to `current` until an
-// upgrade job rolls apps onto it. The updater restarts between the two steps,
+// upgrade job rolls apps onto it. The console restarts between the two steps,
 // and the `ovsa` that asked can be stopped between them, so neither process
 // memory nor the request can carry the fact that `current` moved under the
 // apps. A Windows job needs it to put the publication back when the release

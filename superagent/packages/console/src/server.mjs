@@ -16,15 +16,15 @@ import * as platform from '../../daemon/src/platform/index.mjs';
 import {
   assertUpgradeTarget,
   defaultReleaseLink,
-  defaultUpdaterEndpoint,
+  defaultConsoleEndpoint,
   getUpgradeTargets,
   loadTargets,
-  updaterTokenPath,
+  consoleTokenPath,
 } from './targets.mjs';
 import { currentRelease, publishLatestRelease, readReleaseMetadata } from './publisher.mjs';
 import { clearPublication, readPublication, recordPublication } from './publication-record.mjs';
 import { notifyJobOwners } from './owner-notices.mjs';
-import { updaterMode } from './artifacts.mjs';
+import { upgradeMode } from './artifacts.mjs';
 import { pm2Bin as releasePm2Bin } from './pm2-platform.mjs';
 import { publishWithInstaller, republishPrevious } from './windows-installer.mjs';
 import {
@@ -45,9 +45,10 @@ const execFile = promisify(platform.execFile);
 // A request carries the caller's pm2 control environment (requestPm2Env), so it
 // is allowed the size of one.
 const MAX_BODY_BYTES = 262_144;
-// superagent-<instance>; superagent-updater shares the prefix but is never pruned.
-// The superagent-web of a release from before the console is pruned like a removed instance.
-const MANAGED_DAEMON_APP = /^superagent-(?!updater$)[a-z][a-z0-9-]{0,31}$/;
+// superagent-<instance>; superagent-console shares the prefix but is never pruned.
+// The superagent-web or superagent-updater of a release from before the console
+// is pruned like a removed instance.
+const MANAGED_DAEMON_APP = /^superagent-(?!console$)[a-z][a-z0-9-]{0,31}$/;
 
 function writeJson(response, statusCode, body) {
   const text = JSON.stringify(body);
@@ -198,11 +199,13 @@ function releaseOfProcess(baseDir, processInfo) {
 
 
 
-// After an upgrade the updater still runs the old release. It cannot
+// After an upgrade the console still runs the old release. It cannot
 // replace itself from inside its own pm2 process (pm2 kills the process tree
 // on delete), so a detached shell outlives it: the inner subshell is orphaned
-// before the delete, then starts superagent-updater from the new release.
-export function scheduleUpdaterRestart({
+// before the delete, then starts superagent-console from the new release.
+// Hand-over (ecosystem.config.cjs): the superagent-updater it also deletes is
+// this process when a release from before the rename started it.
+export function scheduleConsoleRestart({
   release,
   pm2Bin,
   pm2Env,
@@ -215,17 +218,18 @@ export function scheduleUpdaterRestart({
   if (!implementation.supportsShellScripts) {
     // Windows has no `/bin/sh` and pm2 deletes an app as a process tree, so the
     // restart runs from a batch file that `start` hands to a new process and
-    // that outlives the updater. It is written with the paths it needs, so no
+    // that outlives the console. It is written with the paths it needs, so no
     // environment has to survive either.
-    const helper = path.join(os.tmpdir(), `superagent-updater-restart-${process.pid}-${Date.now()}.cmd`);
+    const helper = path.join(os.tmpdir(), `superagent-console-restart-${process.pid}-${Date.now()}.cmd`);
     const script = [
       '@echo off',
-      'rem Restart the updater from the release that was just installed.',
+      'rem Restart the console from the release that was just installed.',
       'ping -n 3 127.0.0.1 >nul',
       // `call` is what keeps this batch going: without it cmd hands control to
       // bin\pm2.cmd and the remaining lines never run.
       `call "${pm2}" delete superagent-updater >nul 2>&1`,
-      `call "${pm2}" start "${configPath}" --only superagent-updater --update-env >nul 2>&1`,
+      `call "${pm2}" delete superagent-console >nul 2>&1`,
+      `call "${pm2}" start "${configPath}" --only superagent-console --update-env >nul 2>&1`,
       `call "${pm2}" save >nul 2>&1`,
       'del "%~f0" >nul 2>&1',
     ].join('\r\n');
@@ -236,7 +240,7 @@ export function scheduleUpdaterRestart({
       windowsHide: true,
       // Node quotes the command string itself, which turns `start "" /b "<path>"`
       // into something cmd cannot parse: the helper is then never launched and the
-      // updater keeps running the release it just replaced. Hand cmd the line as
+      // console keeps running the release it just replaced. Hand cmd the line as
       // written.
       windowsVerbatimArguments: true,
       env: { ...pm2Env },
@@ -245,7 +249,8 @@ export function scheduleUpdaterRestart({
     return;
   }
   const shell = '(sleep 2; "$PM2" delete superagent-updater >/dev/null 2>&1; '
-    + '"$PM2" start "$CONFIG" --only superagent-updater --update-env >/dev/null 2>&1; '
+    + '"$PM2" delete superagent-console >/dev/null 2>&1; '
+    + '"$PM2" start "$CONFIG" --only superagent-console --update-env >/dev/null 2>&1; '
     + '"$PM2" save >/dev/null 2>&1) </dev/null >/dev/null 2>&1 &';
   const child = spawnImpl('/bin/sh', ['-c', shell], {
     detached: true,
@@ -260,7 +265,7 @@ export function scheduleUpdaterRestart({
 }
 
 export async function upgradeTarget(target, {
-  releaseLink = process.env.OV_SUPERAGENT_UPDATER_RELEASE_LINK || defaultReleaseLink(),
+  releaseLink = process.env.OV_SUPERAGENT_CONSOLE_RELEASE_LINK || defaultReleaseLink(),
   pm2Bin = process.env.PM2_BIN || 'pm2',
   execFileImpl = execFile,
   fetchImpl = globalThis.fetch,
@@ -268,13 +273,13 @@ export async function upgradeTarget(target, {
   pm2Env = cleanPm2ControlEnv(),
   publishReleaseImpl = null,
   publishOptions = {},
-  mode = updaterMode(),
+  mode = upgradeMode(),
   republishPreviousImpl = republishPrevious,
   restartSelfImpl = null,
   selfEntry = fileURLToPath(import.meta.url),
 } = {}) {
   // The manifest is read on every request, so an instance added since the
-  // updater started is already a valid target.
+  // console started is already a valid target.
   assertUpgradeTarget(target, loadTargets());
   const baseDir = path.dirname(path.resolve(releaseLink));
   const installerMode = mode === 'installer';
@@ -284,7 +289,7 @@ export async function upgradeTarget(target, {
     ? (options) => publishWithInstaller({ baseDir, env: process.env, execFileImpl, ...options })
     : publishLatestRelease);
   // The Windows installer takes the same lock itself and refuses to start while
-  // it is held, so the updater must not hold it for the publication.
+  // it is held, so the console must not hold it for the publication.
   const unlock = installerMode ? async () => {} : await acquireDeployLock(baseDir);
   try {
     // Setup may remove an instance while this request is acquiring the lock.
@@ -379,11 +384,11 @@ export async function upgradeTarget(target, {
       : [];
     await execFileImpl(pm2Bin, ['save'], { timeout: 30_000, env: pm2Env });
     const realSelf = await realpath(selfEntry).catch(() => selfEntry);
-    // The updater follows the release it is running from, whatever the instances
+    // The console follows the release it is running from, whatever the instances
     // did: a no-op for them must still move it forward, and one already inside
     // the release is never replaced.
-    const restartsUpdater = Boolean(restartSelfImpl) && !isInside(release, realSelf);
-    if (restartsUpdater) restartSelfImpl({ release, pm2Bin, pm2Env });
+    const restartsConsole = Boolean(restartSelfImpl) && !isInside(release, realSelf);
+    if (restartsConsole) restartSelfImpl({ release, pm2Bin, pm2Env });
 
     return {
       target,
@@ -397,7 +402,7 @@ export async function upgradeTarget(target, {
       commit: publication.commit,
       version: publication.version,
       published: publication.published === true,
-      restartsUpdater,
+      restartsConsole,
       status: 'ready',
     };
   } finally {
@@ -412,12 +417,12 @@ async function acquireDeployLock(baseDir) {
 }
 
 // The first, blocking half of `ovsa upgrade`: publish the latest release
-// (move `current`) so the updater can move itself onto it before it is asked
+// (move `current`) so the console can move itself onto it before it is asked
 // to roll any app. Same download, checks and lock as an upgrade.
 export async function publishLatest({
-  releaseLink = process.env.OV_SUPERAGENT_UPDATER_RELEASE_LINK || defaultReleaseLink(),
+  releaseLink = process.env.OV_SUPERAGENT_CONSOLE_RELEASE_LINK || defaultReleaseLink(),
   execFileImpl = execFile,
-  mode = updaterMode(),
+  mode = upgradeMode(),
   publishReleaseImpl = null,
 } = {}) {
   const baseDir = path.dirname(path.resolve(releaseLink));
@@ -462,7 +467,7 @@ export function installedPublication(record) {
 // onto it, whatever came of that; a job that never got that far (another
 // deploy held the lock) leaves it for the retry.
 export async function upgradeInstalled(target, {
-  releaseLink = process.env.OV_SUPERAGENT_UPDATER_RELEASE_LINK || defaultReleaseLink(),
+  releaseLink = process.env.OV_SUPERAGENT_CONSOLE_RELEASE_LINK || defaultReleaseLink(),
   ...options
 } = {}) {
   const baseDir = path.dirname(path.resolve(releaseLink));
@@ -491,7 +496,7 @@ export async function upgradeInstalled(target, {
 }
 
 // The apps a restart job replaces: one instance, or `all` (every
-// instance). The updater is never a job target: it is
+// instance). The console is never a job target: it is
 // restarted by the blocking /v1/updater request instead.
 export function restartSpecs(target, targets = loadTargets()) {
   if (target === 'all') return Object.values(targets);
@@ -504,7 +509,7 @@ export function restartSpecs(target, targets = loadTargets()) {
 // and carries, app by app, which came back (`restarted`) and why the others
 // did not (`failed`), for each owner's notice.
 export async function restartApps(target, {
-  releaseLink = process.env.OV_SUPERAGENT_UPDATER_RELEASE_LINK || defaultReleaseLink(),
+  releaseLink = process.env.OV_SUPERAGENT_CONSOLE_RELEASE_LINK || defaultReleaseLink(),
   pm2Bin = process.env.PM2_BIN || 'pm2',
   execFileImpl = execFile,
   fetchImpl = globalThis.fetch,
@@ -555,11 +560,11 @@ async function removeStaleSocket(socketPath) {
     socket.setTimeout(500);
     socket.once('connect', () => {
       socket.destroy();
-      reject(new Error(`updater is already listening on ${socketPath}`));
+      reject(new Error(`console is already listening on ${socketPath}`));
     });
     socket.once('timeout', () => {
       socket.destroy();
-      reject(new Error(`updater socket is busy: ${socketPath}`));
+      reject(new Error(`console socket is busy: ${socketPath}`));
     });
     socket.once('error', (error) => {
       if (error?.code === 'ECONNREFUSED' || error?.code === 'ENOENT') resolve(true);
@@ -578,16 +583,16 @@ async function removeStaleSocket(socketPath) {
     || confirmed.ino !== info.ino
     || (typeof process.getuid === 'function' && confirmed.uid !== process.getuid())
   ) {
-    throw new Error(`updater socket changed during stale check: ${socketPath}`);
+    throw new Error(`console socket changed during stale check: ${socketPath}`);
   }
   await rm(socketPath);
 }
 
-// A named pipe cannot say who is on the other end, so the updater keeps a token
+// A named pipe cannot say who is on the other end, so the console keeps a token
 // in the install directory (readable only by this account) and an upgrade
 // request has to present it. A process that merely learns the pipe name is
 // refused.
-async function ensureUpdaterToken(file = updaterTokenPath()) {
+async function ensureConsoleToken(file = consoleTokenPath()) {
   const existing = String(await readFile(file, 'utf8').catch(() => '')).trim();
   if (/^[0-9a-f]{32,}$/i.test(existing)) return existing;
   const token = randomBytes(32).toString('hex');
@@ -596,13 +601,13 @@ async function ensureUpdaterToken(file = updaterTokenPath()) {
   return token;
 }
 
-// The release this updater runs from; /ready reports it so `ovsa` can tell
-// when the updater is on the release it expects.
+// The release this console runs from; /ready reports it so `ovsa` can tell
+// when the console is on the release it expects.
 const SELF_RELEASE = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 const KEPT_JOBS = 50;
 // How long a scheduled self-restart may take before this process, still
 // alive, takes work again: a restart that never took (its helper did not
-// start, pm2 failed) must not leave the updater refusing every request.
+// start, pm2 failed) must not leave the console refusing every request.
 const RESTART_GRACE_MS = 90_000;
 
 const newJobId = () => `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
@@ -619,29 +624,29 @@ function requestEnvOf(body) {
 }
 
 // The blocking half of restart / upgrade: optionally publish the latest
-// release, then say which release the updater should run from.
+// release, then say which release the console should run from.
 async function defaultUpdateSelf({ upgrade }) {
   const publication = upgrade ? await publishLatest() : null;
-  const release = await resolveRelease(process.env.OV_SUPERAGENT_UPDATER_RELEASE_LINK || defaultReleaseLink());
+  const release = await resolveRelease(process.env.OV_SUPERAGENT_CONSOLE_RELEASE_LINK || defaultReleaseLink());
   const metadata = await readReleaseMetadata(release);
   return { release, version: metadata?.version, commit: metadata?.commit, published: publication?.published === true };
 }
 
-export async function createUpdaterServer({
-  socketPath = process.env.OV_SUPERAGENT_UPDATER_SOCKET || defaultUpdaterEndpoint(),
+export async function createUpgradeServer({
+  socketPath = process.env.OV_SUPERAGENT_CONSOLE_SOCKET || defaultConsoleEndpoint(),
   upgrade = (target, { pm2Env }) => upgradeInstalled(target, { pm2Env }),
   restart = (target, { pm2Env }) => restartApps(target, { pm2Env }),
   updateSelf = defaultUpdateSelf,
-  restartSelf = ({ release, pm2Env }) => scheduleUpdaterRestart({ release, pm2Bin: process.env.PM2_BIN || 'pm2', pm2Env }),
+  restartSelf = ({ release, pm2Env }) => scheduleConsoleRestart({ release, pm2Bin: process.env.PM2_BIN || 'pm2', pm2Env }),
   notifyOwners = notifyJobOwners,
   selfRelease = SELF_RELEASE,
   restartGraceMs = RESTART_GRACE_MS,
   requestBodyTimeoutMs = 5000,
-  tokenPath = updaterTokenPath(),
+  tokenPath = consoleTokenPath(),
 } = {}) {
   const realSelfRelease = await realpath(selfRelease).catch(() => selfRelease);
   // One piece of work at a time: the blocking self-update or one job. Holding
-  // it is also what keeps the updater from restarting itself under a job.
+  // it is also what keeps the console from restarting itself under a job.
   let active = null;
   // Set once a self-restart is scheduled: this process is about to go away.
   let restarting = false;
@@ -702,7 +707,7 @@ export async function createUpdaterServer({
     }
     jobs.set(job.id, job);
     // Jobs live in memory only, so finishing one cannot fail: no write that
-    // could throw and take the updater down with an unhandled rejection.
+    // could throw and take the console down with an unhandled rejection.
     const done = Promise.resolve()
       .then(() => runJob(action, job.id, target, options))
       .then(
@@ -736,7 +741,7 @@ export async function createUpdaterServer({
       return;
     }
     if (pipeToken && request.headers['x-superagent-token'] !== pipeToken) {
-      writeJson(response, 403, { error: 'updater token mismatch' });
+      writeJson(response, 403, { error: 'console token mismatch' });
       return;
     }
     if (jobId) {
@@ -745,13 +750,13 @@ export async function createUpdaterServer({
       return;
     }
     if (restarting) {
-      writeJson(response, 503, { error: 'the updater is restarting; try again in a moment', pid: process.pid });
+      writeJson(response, 503, { error: 'the console is restarting; try again in a moment', pid: process.pid });
       return;
     }
     if (active) {
       writeJson(response, 409, {
         error: active.kind === 'job' ? `job ${active.id} is still running`
-          : active.kind === 'legacy' ? 'an upgrade is already running' : 'the updater is updating itself',
+          : active.kind === 'legacy' ? 'an upgrade is already running' : 'the console is updating itself',
         ...(active.kind === 'job' ? { jobId: active.id } : {}),
       });
       return;
@@ -788,8 +793,8 @@ export async function createUpdaterServer({
     if (post === '/v1/upgrade') {
       // An `ovsa` from before jobs (one running from an older `current`, as
       // after a Windows rollback) asks for the whole upgrade in one request and
-      // waits for it, as that version's updater did it: publish, roll the
-      // apps, answer, then move the updater onto `current`.
+      // waits for it, as that version's console did it: publish, roll the
+      // apps, answer, then move the console onto `current`.
       active = { kind: 'legacy' };
       let moveSelf = null;
       try {
@@ -810,7 +815,7 @@ export async function createUpdaterServer({
     }
 
     // POST /v1/updater: blocking. Publish when asked, then restart this
-    // updater if it is not on `current` (or when asked to). The caller waits
+    // console if it is not on `current` (or when asked to). The caller waits
     // for /ready to report a new pid on that release.
     active = { kind: 'self' };
     try {
@@ -829,7 +834,7 @@ export async function createUpdaterServer({
   // A Windows endpoint is a named pipe: nothing to create, check or remove on
   // disk, and the name belongs to this user alone.
   const namedPipe = platform.isNamedPipe(socketPath);
-  pipeToken = namedPipe ? await ensureUpdaterToken(tokenPath) : '';
+  pipeToken = namedPipe ? await ensureConsoleToken(tokenPath) : '';
   const resolvedSocketPath = namedPipe ? socketPath : path.resolve(socketPath);
   if (!namedPipe) {
     await mkdir(path.dirname(resolvedSocketPath), { recursive: true, mode: 0o700 });

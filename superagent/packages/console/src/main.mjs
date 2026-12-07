@@ -5,16 +5,32 @@
 
 import { onShutdown } from '../../daemon/src/platform/index.mjs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ensureShortLauncher } from './publisher.mjs';
-import { createUpdaterServer } from './server.mjs';
+import { cleanPm2ControlEnv, createUpgradeServer, scheduleConsoleRestart } from './server.mjs';
 import { createConsoleServer } from './console/server.mjs';
 import { defaultReleaseLink } from './targets.mjs';
 
-// The updater restarts on the new release after an upgrade, so the first one
-// that knows `ovsa` adds its launcher to a home that predates it.
-await ensureShortLauncher(path.dirname(path.resolve(process.env.OV_SUPERAGENT_UPDATER_RELEASE_LINK || defaultReleaseLink()))).catch(() => {});
+// Hand-over (ecosystem.config.cjs): a release from before the rename started
+// this one as superagent-updater. Serve nothing under that name: the `ovsa`
+// that asked is waiting for /ready, and gets it from superagent-console.
+if (process.env.name === 'superagent-updater') {
+  scheduleConsoleRestart({
+    release: fileURLToPath(new URL('../../../', import.meta.url)),
+    pm2Bin: process.env.PM2_BIN || 'pm2',
+    pm2Env: cleanPm2ControlEnv(),
+  });
+  if (typeof process.send === 'function') process.send('ready');
+  // Still here after a minute: the restart did not take. Exit, and pm2 tries again.
+  await new Promise((resolve) => setTimeout(resolve, 60_000));
+  process.exit(1);
+}
 
-const updater = await createUpdaterServer();
+// The console restarts on the new release after an upgrade, so the first one
+// that knows `ovsa` adds its launcher to a home that predates it.
+await ensureShortLauncher(path.dirname(path.resolve(process.env.OV_SUPERAGENT_CONSOLE_RELEASE_LINK || defaultReleaseLink()))).catch(() => {});
+
+const upgradeServer = await createUpgradeServer();
 
 // The console is a read-only view next to the upgrade socket. It must never
 // keep upgrades from working: while its port is in use (the superagent-web of
@@ -32,7 +48,7 @@ if (typeof process.send === 'function') process.send('ready');
 
 async function stop() {
   await consoleServer?.close();
-  await updater.close();
+  await upgradeServer.close();
   process.exit(0);
 }
 

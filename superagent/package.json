@@ -11,7 +11,7 @@
   },
   "workspaces": [
     "packages/daemon",
-    "packages/updater",
+    "packages/console",
     "packages/cli"
   ],
   "engines": {
@@ -26,7 +26,7 @@
     "start": "node packages/daemon/src/main.mjs",
     "start:daemon": "node packages/daemon/src/main.mjs",
     "check": "node scripts/check.mjs",
-    "test": "node --test packages/daemon/test/*.test.mjs packages/updater/test/*.test.mjs packages/cli/test/*.test.mjs",
+    "test": "node --test packages/daemon/test/*.test.mjs packages/console/test/*.test.mjs packages/cli/test/*.test.mjs",
     "simulator:claude-runtime": "node packages/daemon/simulator/claude-runtime-simulator.mjs"
   },
   "superagent": {

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const ecosystem = fileURLToPath(new URL('../../../ecosystem.config.cjs', import.meta.url));
 
-test('ecosystem runs the updater everywhere and preserves mixed-case Path', (t) => {
+test('ecosystem runs the console everywhere and preserves mixed-case Path', (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-ecosystem-review-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const config = path.join(home, 'config.json');
@@ -26,14 +26,14 @@ test('ecosystem runs the updater everywhere and preserves mixed-case Path', (t) 
     `], { env: { ...process.env, HOME: home, OV_SUPERAGENT_CONFIG: config }, encoding: 'utf8' });
     const apps = JSON.parse(output).apps;
     // Windows upgrades through the PowerShell installer, so it runs there too.
-    const updater = apps.find(app => app.name === 'superagent-updater');
-    assert.ok(updater, platform);
+    const consoleApp = apps.find(app => app.name === 'superagent-console');
+    assert.ok(consoleApp, platform);
     if (platform === 'win32') {
-      assert.match(updater.env.OV_SUPERAGENT_UPDATER_SOCKET, /^\\\\\.\\pipe\\superagent-updater-[0-9a-f]{24}$/);
+      assert.match(consoleApp.env.OV_SUPERAGENT_CONSOLE_SOCKET, /^\\\\\.\\pipe\\superagent-updater-[0-9a-f]{24}$/);
     } else {
       // The POSIX implementation joins with path.posix, so the expectation must
       // too when a POSIX platform is simulated on a Windows host.
-      assert.equal(updater.env.OV_SUPERAGENT_UPDATER_SOCKET,
+      assert.equal(consoleApp.env.OV_SUPERAGENT_CONSOLE_SOCKET,
         path.posix.join(path.join(home, '.ov-superagent'), 'updater.sock'));
     }
     const daemon = apps.find(app => app.name === 'superagent-primary');
@@ -68,6 +68,9 @@ test('Linux and macOS config selection match the full upstream POSIX snapshot (h
     const result = JSON.parse(output);
     const normalized = JSON.parse(JSON.stringify(result.ecosystem).replaceAll(home, '<HOME>')
       .replaceAll(path.dirname(ecosystem), '<RELEASE>').replaceAll(process.execPath, '<NODE>'));
+    // The hand-over entry is the console under the name older releases start.
+    const handOver = normalized.apps.pop();
+    assert.deepEqual(handOver, { ...normalized.apps.at(-1), name: 'superagent-updater' }, platform);
     assert.deepEqual(normalized, expected, platform);
     assert.deepEqual(result.control, { HOME: home, PATH: '/fixture/bin', OV_SUPERAGENT_CONFIG: config }, platform);
   }

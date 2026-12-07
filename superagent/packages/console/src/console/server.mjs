@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// The SuperAgent console: a loopback web page the updater serves next to its
-// upgrade socket. The updater already runs once per installation and knows
-// every instance, so the console reads each instance's SQLite file directly
+// The SuperAgent console page: a loopback web page the console process serves
+// next to its upgrade socket. That process already runs once per installation and
+// knows every instance, so the page reads each instance's SQLite file directly
 // (read-only) instead of asking every daemon for its data. GET only.
 
 import fs from 'node:fs';

@@ -10,7 +10,7 @@ const { loadDeploymentManifest } = require('../../../deployment-config.cjs');
 
 // When an upgrade or restart job ends, the owner of each instance it moved,
 // restarted, or failed to, is told: also when the instance restarted itself
-// (`ovsa restart <id>` from its own shell), whose turn ends with it. The updater has no IM of its own: it leaves the notice in the
+// (`ovsa restart <id>` from its own shell), whose turn ends with it. The console has no IM of its own: it leaves the notice in the
 // instance's data directory, and the instance's daemon sends it to the owner
 // once it is up (the daemon's own owner-notices.mjs reads the same
 // directory). A file outlives the daemon being restarted, or still starting,
@@ -21,10 +21,10 @@ const MAX_ERROR_CHARS = 600;
 // Every configured instance: its data directory and the name its owner knows.
 // A manifest that cannot be read leaves nobody to tell, never a failed job.
 export function configuredAgents(env = process.env) {
-  // OV_SUPERAGENT_UPDATER_TARGETS_JSON stands in for the manifest (targets.mjs,
-  // for tests): then the instances the updater works on are not the ones a
+  // OV_SUPERAGENT_CONSOLE_TARGETS_JSON stands in for the manifest (targets.mjs,
+  // for tests): then the instances the console works on are not the ones a
   // manifest under HOME names, and nobody there may be told anything.
-  if (env.OV_SUPERAGENT_UPDATER_TARGETS_JSON) return new Map();
+  if (env.OV_SUPERAGENT_CONSOLE_TARGETS_JSON) return new Map();
   try {
     return new Map(loadDeploymentManifest(env).agents.map((agent) => [
       agent.id, { dataDir: agent.dataDir, name: agent.displayName || agent.id },

@@ -11,7 +11,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 // What an OpenViking SuperAgent release is made of and where it is downloaded from, shared by
-// the build and publish scripts and the updater.
+// the build and publish scripts and the console.
 
 // The platforms an OpenViking SuperAgent release ships for, and how Node.js and lark-cli name them.
 // Source-only targets may download dependencies but cannot build releases.
@@ -36,11 +36,11 @@ export function artifactName(version, id) {
 }
 
 // How a published build reaches a machine. `release` downloads the tar.gz the
-// updater publishes itself; `installer` hands the platform's own installer the
+// console publishes itself; `installer` hands the platform's own installer the
 // job, because a Windows release is a ZIP that only that installer can verify,
 // unpack and switch the release links for (see windows-installer.mjs).
-export function updaterMode(id = hostPlatformId) {
-  const mode = PLATFORMS[id]?.updater;
+export function upgradeMode(id = hostPlatformId) {
+  const mode = PLATFORMS[id]?.upgrade;
   if (mode !== 'release' && mode !== 'installer') {
     throw new Error(`no automatic upgrade path for ${id}`);
   }
@@ -98,7 +98,7 @@ function source(kind, base) {
 }
 
 // The sources a release build records in its release.json: `downloadBase`
-// (still read by updaters from before `sources`) first, then GitHub Releases.
+// (still read by releases from before `sources`) first, then GitHub Releases.
 // An empty githubBase leaves GitHub out.
 export function releaseSources(downloadBase, githubBase = GITHUB_DOWNLOAD_BASE) {
   return [source('tos', downloadBase), source('github', githubBase)].filter(Boolean);
