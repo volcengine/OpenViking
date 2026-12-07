@@ -1,0 +1,70 @@
+{
+  "what": "compatible.jsonl user/assistant turns decode with tool_use folded into the assistant turn",
+  "decode": {
+    "transcript": "compatible.jsonl"
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Remember that my favorite color is teal."
+        }
+      ],
+      "turn_id": "u1"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Got it — teal it is."
+        }
+      ],
+      "turn_id": "a1"
+    },
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "What is my favorite color?"
+        }
+      ],
+      "turn_id": "u2"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "call_1",
+          "tool_name": "read",
+          "tool_status": "running",
+          "tool_input": {
+            "path": "notes.md"
+          }
+        },
+        {
+          "type": "text",
+          "text": "Your favorite color is teal."
+        }
+      ],
+      "turn_id": "a2"
+    },
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "call_1",
+          "tool_name": "read",
+          "tool_status": "completed",
+          "tool_output": "# notes\nteal"
+        }
+      ],
+      "turn_id": "u3"
+    }
+  ]
+}

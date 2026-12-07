@@ -145,6 +145,13 @@ const CLIENTS = {
     mcp: () => copilotHome("mcp-config.json"),
     skills: () => copilotHome("skills"),
   },
+  mcode: {
+    cliName: "mcode",
+    launcherHint: "MiniMax Code",
+    hooks: () => join(process.env.MINIMAX_DATA_DIR || join(homedir(), ".minimax"), "hooks.json"),
+    mcp: () => join(process.env.MINIMAX_DATA_DIR || join(homedir(), ".minimax"), "mcp.json"),
+    skills: () => join(process.env.MINIMAX_DATA_DIR || join(homedir(), ".minimax"), "skills"),
+  },
   kimicode: {
     cliName: "kimi",
     launcherHint: "Kimi Code",

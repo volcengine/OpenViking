@@ -52,7 +52,7 @@ export const KNOBS = [
     default: 15000,
     // opencode drives an editor session that tolerates a slower call; dsh runs
     // inside a chat host that does not.
-    harness: { opencode: 30000, dsh: 10000 },
+    harness: { opencode: 30000, dsh: 10000, mcode: 8000 },
     min: 1000,
     max: 300000,
     env: "OPENVIKING_TIMEOUT_MS",
@@ -182,7 +182,7 @@ export const KNOBS = [
     name: "sessionStartMaxBytes",
     type: "int",
     default: 0,
-    harness: { claude_code: 9500, codex: 9500, zcode: 20000 },
+    harness: { claude_code: 9500, codex: 9500, zcode: 20000, mcode: 9500 },
     min: 0,
     max: 1000000,
     env: "OPENVIKING_SESSION_START_MAX_BYTES",
@@ -285,6 +285,7 @@ export const HARNESS_KEYS = {
   qoder: "qoder",
   antigravity: "antigravity",
   copilot: "copilot",
+  mcode: "mcode",
 };
 
 export function harnessKey(harness) {
