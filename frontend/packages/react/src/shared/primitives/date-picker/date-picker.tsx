@@ -1,7 +1,7 @@
 /**
  * Adapted from Arco Design DatePicker (MIT), commit 4e087a0fe7d5ae2f222fbce4a9518ba047b01772.
  * https://github.com/arco-design/arco-design/tree/4e087a0fe7d5ae2f222fbce4a9518ba047b01772/components/DatePicker
- * Copyright (c) 2021 Bytedance, Inc. and its affiliates. See LICENSE.arco-design.
+ * Copyright (c) 2021 Bytedance, Inc. and its affiliates.
  * Keeps the single-day picker: a text field, a month grid with prev/next navigation,
  * today and a clear action. Omits the range picker, time and week/quarter/year modes,
  * shortcuts, timezones and ConfigProvider — none of them is used here, and

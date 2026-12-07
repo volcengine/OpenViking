@@ -45,7 +45,6 @@ tests/
 # Docs
 *.md
 !README.md
-LICENSE
 
 # Build artifacts
 *.log

@@ -2,7 +2,6 @@
  * Adapted from Arco Design's Drawer (MIT), limited to the right-side panel.
  * https://github.com/arco-design/arco-design/tree/main/components/Drawer
  * Copyright (c) 2021 Bytedance, Inc. and its affiliates.
- * License: ../../../../LICENSE.arco-design (included in the published package).
  */
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';

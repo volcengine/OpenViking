@@ -1,6 +1,6 @@
 /**
  * Adapted from Arco Design TimePicker/time-column.tsx (MIT), commit
- * 4e087a0fe7d5ae2f222fbce4a9518ba047b01772. See LICENSE.arco-design.
+ * 4e087a0fe7d5ae2f222fbce4a9518ba047b01772.
  * Keeps list cells, selected-value scrolling and debounced wheel selection;
  * uses native scrolling instead of b-tween and adds keyboard listbox navigation.
  * https://github.com/arco-design/arco-design/blob/4e087a0fe7d5ae2f222fbce4a9518ba047b01772/components/TimePicker/time-column.tsx

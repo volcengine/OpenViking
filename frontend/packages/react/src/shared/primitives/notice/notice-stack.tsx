@@ -1,4 +1,4 @@
-/** Shared Arco Message/Notification stack (MIT); see LICENSE.arco-design. */
+/** Shared Arco Message/Notification stack (MIT). */
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { TransitionGroup, CSSTransition } from 'react-transition-group';

@@ -1,7 +1,7 @@
 /**
  * Adapted from Arco Design Pagination (MIT), commit 4e087a0fe7d5ae2f222fbce4a9518ba047b01772.
  * https://github.com/arco-design/arco-design/tree/4e087a0fe7d5ae2f222fbce4a9518ba047b01772/components/Pagination
- * Copyright (c) 2021 Bytedance, Inc. and its affiliates. See LICENSE.arco-design.
+ * Copyright (c) 2021 Bytedance, Inc. and its affiliates.
  * Keeps the numbered pager: previous/next steps, page items, `...` jumpers, the active
  * and disabled states. Omits page-size switching, the quick jumper, simple mode, total
  * text, custom icons, ConfigProvider and RTL — none of them is used here, and each

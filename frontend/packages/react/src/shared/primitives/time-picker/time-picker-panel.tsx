@@ -1,6 +1,6 @@
 /**
  * Adapted from Arco Design TimePicker/time-picker.tsx (MIT), commit
- * 4e087a0fe7d5ae2f222fbce4a9518ba047b01772. See LICENSE.arco-design.
+ * 4e087a0fe7d5ae2f222fbce4a9518ba047b01772.
  * Retains the HH:mm hour/minute columns and immediate selection (disableConfirm).
  * Omits seconds, AM/PM, ranges, disabled-time rules and footer actions.
  * https://github.com/arco-design/arco-design/blob/4e087a0fe7d5ae2f222fbce4a9518ba047b01772/components/TimePicker/time-picker.tsx

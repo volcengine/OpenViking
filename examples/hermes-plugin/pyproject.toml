@@ -3,7 +3,6 @@ name = "hermes-plugin-openviking"
 version = "2.1.7"
 description = "Hermes Agent memory provider plugin: openviking"
 requires-python = ">=3.11"
-license = { text = "MIT" }
 # Installed into the Hermes venv by `hermes plugins install` / `enable` and re-applied after
 # every `hermes update` (hermes-agent#113851). Keep upper bounds: Hermes pins its own deps exactly
 # and refuses a plugin whose requirements cannot resolve against them.

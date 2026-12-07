@@ -4,8 +4,7 @@ React imports these SVG files directly during its build. This file records where
 
 - `svg/notice/check-circle-fill.svg` — unchanged `IconCheckCircleFill` artwork
   from `@arco-design/web-react` 2.66.15, used by the AML notification.
-  It retains the 48 × 48 viewBox and path and follows the MIT license in
-  [LICENSE.arco-design](../react/LICENSE.arco-design).
+  It retains the 48 × 48 viewBox and path.
 
 - `svg/command-console/cli-title.svg` — the first-party OpenViking CLI title artwork.
   The 245 × 40 viewBox, paths and cursor are unchanged; fills use `currentColor`
@@ -67,7 +66,7 @@ React imports these SVG files directly during its build. This file records where
   from the OpenViking Console design (Figma node `10674:69790`). The module
   uses the original artwork and applies the active theme's stroke color.
 - `svg/file-type/` — the file-type icon set vendored from `@pierre/trees`
-  (Apache-2.0, see that directory's `LICENSE.md`). One SVG per icon.
+  (Apache-2.0). One SVG per icon.
 - `file-browser-empty-figma.png` — source artwork for the file browser's light empty state
 - `empty-state.png` — transparent illustration for the file browser's dark empty state
   (258 × 140 at 2×). Supplied by the designer; the module imports it and the build
@@ -113,7 +112,7 @@ React imports these SVG files directly during its build. This file records where
   `8632:463133`). SVG geometry and viewBoxes are unchanged; HITL styles map paint
   to the active theme.
 
-`file-preview/history-info.svg` comes from Arco Design IconInfoCircleFill (MIT); see [Arco Design license](../react/LICENSE.arco-design).
+`file-preview/history-info.svg` comes from Arco Design IconInfoCircleFill (MIT).
 
 - `svg/empty/documents.svg` — transparent 68 × 73 artwork supplied by Wang Ladi
   on 2026-11-24 for the Wiki conflict empty state. It retains the original

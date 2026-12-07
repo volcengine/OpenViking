@@ -1,5 +1,5 @@
 /* Adapted from Arco Design TimePicker/style/{index,token}.less (MIT),
- * commit 4e087a0fe7d5ae2f222fbce4a9518ba047b01772. See LICENSE.arco-design.
+ * commit 4e087a0fe7d5ae2f222fbce4a9518ba047b01772.
  * Retains 64px columns, 224px scrolling height, 24px cells and 4px row spacing.
  * Colors use the package theme; focus follows the shared Input halo. */
 .ov-time-picker {

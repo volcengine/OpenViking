@@ -59,6 +59,6 @@ What the six forms in `components/auth/` share: the `<form>` frame with title, d
 
 ## Notes
 
-- Button and Input reuse Arco's interaction logic. Their visual rules adapt `@arco-design/theme-ve-o-aml-design@0.0.36` (MIT) instead of Arco's default skin, with colors mapped to `--ov-ui-color-*` in `src/theme.css` so hosts can override them. No global reset, private icon or font asset is imported. The Arco notice is in [`LICENSE.arco-design`](../../LICENSE.arco-design).
+- Button and Input reuse Arco's interaction logic. Their visual rules adapt `@arco-design/theme-ve-o-aml-design@0.0.36` (MIT) instead of Arco's default skin, with colors mapped to `--ov-ui-color-*` in `src/theme.css` so hosts can override them. No global reset, private icon or font asset is imported.
 
 Development commands are in the [workspace README](../../../../README.md); component conventions are in the [components guide](../components/AGENTS.md).

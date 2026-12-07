@@ -106,7 +106,3 @@ export function Browser({ apiKey }: { apiKey: string }) {
 - [业务组件](../../docs/docs/zh/components/index.mdx)：概览页链接到每个业务组件的页面
 - [区块](../../docs/docs/zh/modules/index.mdx)：概览页介绍 `OpenVikingProvider` 与 `requestOptions`，每个区块一个页面
 - [请求客户端](./src/client/README_CN.md)：`createOvClient`、事件流、错误与接口路径
-
-## 第三方声明
-
-图标的来源与授权（包括 Apache-2.0 的文件类型图标）记录在 [`packages/icons`](../icons/README.md)。

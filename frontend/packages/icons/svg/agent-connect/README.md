@@ -14,6 +14,6 @@ DeepSeek Harness, DeerFlow, pi, ZCode and Kimi Code use the original PNG logos f
 
 Agent logos remain their respective owners' marks. No new icon package or external CDN is required.
 
-The eye and eye-invisible SVGs reuse Arco Design's `IconEye` and `IconEyeInvisible` paths from the console reference. They are bundled locally under the [Arco MIT notice](../../../react/LICENSE.arco-design). Copy buttons reuse the existing copy artwork and the scope-switcher check icon for success feedback.
+The eye and eye-invisible SVGs reuse Arco Design's `IconEye` and `IconEyeInvisible` paths from the console reference. Copy buttons reuse the existing copy artwork and the scope-switcher check icon for success feedback.
 
 Codex's connected outer white backdrop is made transparent while its internal white symbol is retained. Its list icon uses no multiply blending, and the detail outline reads the component's theme border variable so both variants work on dark backgrounds.

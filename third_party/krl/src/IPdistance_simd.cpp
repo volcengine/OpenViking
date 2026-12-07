@@ -1,5 +1,4 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: Apache-2.0
 // Adapted from KRL (Kunpeng Retrieval Library) for ARM NEON optimizations.
 
 #include "krl.h"

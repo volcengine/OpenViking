@@ -258,7 +258,6 @@ def main() -> int:
         "repository": REPOSITORY,
         "ref": args.ref,
         "sha256": hashlib.sha256(source).hexdigest(),
-        "license": "MIT, see BETTERLEAKS_LICENSE.txt",
         "generator": "scripts/maintenance/privacy_rules/sync_betterleaks.py",
     }
     lines = ",\n".join(f"    {json.dumps(detector)}" for detector in detectors)

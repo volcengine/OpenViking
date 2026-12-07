@@ -1,5 +1,5 @@
 @import "./fonts/tosaki/typography.css";
-/* Self-hosted fonts. IPA and OFL licenses: fonts/tosaki/ and fonts/reading/. */
+/* Self-hosted fonts: fonts/tosaki/ and fonts/reading/. */
 @import "./fonts/reading/subsets.css";
 
 @font-face {

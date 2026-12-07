@@ -1,4 +1,4 @@
-/* Arco Design Drawer structure and right-side transition; see LICENSE.arco-design. */
+/* Arco Design Drawer structure and right-side transition. */
 .ov-drawer {
   position: fixed;
   z-index: var(--ov-ui-drawer-z-index, 1001);

@@ -106,7 +106,3 @@ Every stylesheet entry works on its own and includes the styles of the component
 - [Business components](../../docs/docs/en/components/index.mdx): the overview links to one page per business component
 - [Blocks](../../docs/docs/en/modules/index.mdx): the overview covers `OpenVikingProvider` and `requestOptions`, with one page per block
 - [Request client](./src/client/README.md): `createOvClient`, event streams, errors and endpoint paths
-
-## Third-party notices
-
-The internal Button, Input, Modal, Drawer, Notification and TimePicker adapt Arco Design (MIT), whose notice ships in `LICENSE.arco-design`; the visual rules of Button and Input adapt `@arco-design/theme-ve-o-aml-design@0.0.36` (MIT). Icon sources and their licenses, including the Apache-2.0 file-type icons, are recorded in [`packages/icons`](../icons/README.md).

@@ -19,7 +19,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
- * SPDX-License-Identifier: Apache-2.0
  */
 /*
  * MIT License
@@ -50,7 +49,6 @@
  * IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  * DEALINGS IN THE SOFTWARE.
  *
- * SPDX-License-Identifier: MIT
  */
 
 // copied from https://github.com/RoaringBitmap/CRoaring/blob/master/benchmarks/benchmark.h

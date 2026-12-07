@@ -292,7 +292,6 @@ gtag('config', '${gaMeasurementId}', { linker: { domains: ['openviking.ai', 'doc
       { icon: 'github', link: githubRepositoryUrl }
     ],
     footer: {
-      message: `<a href="${base}font-licenses.html" target="_self">Font licenses</a>`,
       copyright: 'Copyright OpenViking contributors'
     }
   },

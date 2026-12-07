@@ -419,7 +419,3 @@ To propose a partnership, [open an issue](https://github.com/volcengine/OpenViki
 ## Security and privacy
 
 For vulnerability reporting and supported versions, see [SECURITY.md](SECURITY.md)
-
-## Third-party notices
-
-`third_party/` and other bundled components keep their original licenses, shipped beside each component.
