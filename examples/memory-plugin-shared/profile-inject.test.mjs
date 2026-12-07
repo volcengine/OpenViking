@@ -446,3 +446,55 @@ test("a peer profile left with only headings after dedup is omitted", async () =
   assert.ok(out.block.includes("- a"));
   assert.equal((out.block.match(/<user-profile /g) || []).length, 1);
 });
+
+test("recallExcludeUris filters exact files, subtrees, and viking://~ paths from available-memories", async () => {
+  const USER_PREFS = "viking://user/default/memories/preferences";
+  const USER_ENTS = "viking://user/default/memories/entities";
+  const PEER_PREFS = `viking://user/default/peers/${PEER}/memories/preferences`;
+  const PEER_ENTS = `viking://user/default/peers/${PEER}/memories/entities`;
+  const { calls, fetchJSON } = fakeServer({
+    memoriesByUri: {
+      [USER_PREFS]: [
+        { name: "dup.md", rel_path: "alice/dup.md", abstract: "Restates AGENTS.md" },
+        { name: "keep.md", rel_path: "alice/keep.md", abstract: "Real preference" },
+        { name: "nested.md", rel_path: "al/nested.md", abstract: "Prefix boundary check" },
+        { name: "skip.md", rel_path: "bot/skip.md", abstract: "Bot subtree" },
+      ],
+      [USER_ENTS]: [
+        { name: "dup.md", rel_path: "alice/dup.md", abstract: "Entity sharing filename with excluded pref" },
+        { name: "e1.md", rel_path: "infra/e1.md", abstract: "Individual excluded entity" },
+      ],
+      [PEER_PREFS]: [
+        { name: "p_dup.md", rel_path: "repo/p_dup.md", abstract: "Peer duplicate" },
+        { name: "p_keep.md", rel_path: "repo/p_keep.md", abstract: "Peer keep" },
+      ],
+      [PEER_ENTS]: [
+        { name: "pe1.md", rel_path: "infra/pe1.md", abstract: "Whole peer entities dir excluded" },
+      ],
+    },
+  });
+
+  const result = await buildProfileBlock(fetchJSON, 2000, PEER, {
+    recallExcludeUris: [
+      `${USER_PREFS}/alice/dup.md`,
+      "viking://~/memories/preferences/bot/",
+      `${USER_PREFS}/a`,
+      `${USER_ENTS}/infra/e1.md`,
+      `${PEER_PREFS}/repo/p_dup.md`,
+      PEER_ENTS,
+    ],
+  });
+
+  assert.ok(result.block.includes("alice/keep.md"));
+  assert.ok(result.block.includes("al/nested.md"));
+  assert.ok(result.block.includes("repo/p_keep.md"));
+  assert.ok(result.block.includes("Entity sharing filename with excluded pref"));
+  assert.ok(!result.block.includes("Restates AGENTS.md"));
+  assert.ok(!result.block.includes("bot/skip.md"));
+  assert.ok(!result.block.includes("infra/e1.md"));
+  assert.ok(!result.block.includes("repo/p_dup.md"));
+  assert.ok(!result.block.includes("infra/pe1.md"));
+  assert.equal(result.prefCount, 3);
+  assert.equal(result.entCount, 1);
+  assert.ok(!calls.some((c) => c.includes(encodeURIComponent(PEER_ENTS))), "excluded directory should skip lsDir");
+});
