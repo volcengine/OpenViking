@@ -13,7 +13,7 @@ import { loginWeixin } from '../../daemon/src/weixin/auth.mjs';
 import { WeixinState } from '../../daemon/src/weixin/state.mjs';
 import { bundledLarkCli } from '../../daemon/src/lark-cli-bin.mjs';
 import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
-import { LEGACY_OV_SOUL_URI, OV_SOUL_URI, rolePresetText } from '../../daemon/src/conversation-policy.mjs';
+import { LEGACY_OV_SOUL_URI, OV_SOUL_URI, rolePresetText, substitutePromptPlaceholders } from '../../daemon/src/conversation-policy.mjs';
 import { LarkCli } from './lark-cli.mjs';
 import {
   COMMENT_EVENT, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, MESSAGE_EVENT, grantedUserScopes, inspectApp, lacksAny, missingConfig, readApp,
@@ -398,10 +398,10 @@ function soulExcerpt(text, { lines = 12, chars = 800 } = {}) {
   return shown.split('\n').map((line) => `    ${line}`).join('\n');
 }
 
-// The chosen role goes into the soul in OpenViking, read and written as the
-// instance's own OV user. An empty or missing soul is seeded; one with text is
-// shown and replaced only when the owner says so. Nothing here stops a save.
-async function seedSoul({ prompter, soul }, { role, configPath, uri }) {
+// The chosen persona and bundled habits seed one Soul as the instance's OV
+// user. A Soul with text is shown and replaced only when the owner says so.
+// Nothing here stops a save.
+async function seedSoul({ prompter, soul }, { role, configPath, uri, agentName }) {
   if (!role) return;
   const label = ROLE_CHOICES()[role].label;
   let text;
@@ -426,7 +426,7 @@ async function seedSoul({ prompter, soul }, { role, configPath, uri }) {
   }
   try {
     await step(prompter, t(`把「${label}」写入 soul`, `Writing ${label} into the soul`),
-      () => soul.write({ configPath, uri, content: rolePresetText(role) }),
+      () => soul.write({ configPath, uri, content: substitutePromptPlaceholders(rolePresetText(role), { agentName }) }),
       () => t(`角色已写入 ${uri}`, `The role is in ${uri}`));
   } catch (error) {
     prompter.warn(t(`没能写入 soul：${error.message}；之后再运行 setup 选角色`,
@@ -2255,7 +2255,7 @@ async function setupFlow({
   const id = state.id;
   const mail = mailPlan(state);
   for (const { config, account } of mail.write) writeEmailAccount(config, account);
-  await seedSoul(ctx, { role: state.role, configPath: agent.ovConfig, uri: agent.soulUri ?? OV_SOUL_URI });
+  await seedSoul(ctx, { role: state.role, configPath: agent.ovConfig, uri: agent.soulUri ?? OV_SOUL_URI, agentName: agent.displayName || agent.id });
 
   fs.mkdirSync(state.workspace, { recursive: true, mode: 0o700 });
   // The DSH route stayed in memory until here: this is where the instance is

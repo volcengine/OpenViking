@@ -110,6 +110,10 @@ export class AgentRuntime {
     this.cachedModels = [];
   }
 
+  hasTurnInput(seq) {
+    return !this.stopping && !this.switching && !this.transitioning && this.backend?.hasTurnInput(seq) === true;
+  }
+
   get threadId() { return this.backend?.threadId ?? null; }
   // `null` is a real value now: it means the model has no effort override. Only
   // an absent one falls back to the transport default.

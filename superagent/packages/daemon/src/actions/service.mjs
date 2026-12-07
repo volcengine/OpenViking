@@ -12,18 +12,18 @@ import { meetingFolder, meetingNotesRoot, meetingReadTarget } from '../meeting/n
 import { meetingContextLines } from '../meeting/index.mjs';
 import { OVUnavailableError } from '../ov-connection.mjs';
 import { OVSessionClient, withoutWorkingMemory } from '../ov-session-context.mjs';
-import { OVToolClient } from '../ov-tools.mjs';
+import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
 import { BOT_SENDERS, isoMinute, larkEditNotice, metadataTag, oneLine, readMetadataTag, senderLabel } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
-import { TimerSchedule } from '../timers.mjs';
+import { TimerSchedule, deferredTaskText, timerRecordUri } from '../timers.mjs';
 import {
   APPROVAL_SECONDS, approvalCard, approvalMessage, approvalNote, approvalQuestion, approvalStatusText, approvedText,
   parseApprovalReply, settledApprovalCard,
 } from './approval.mjs';
 import { resolveContent } from './content.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
-import { TOOLS, publicTool, toolDefinition, validateInput } from './tools.mjs';
+import { TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from './tools.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
 
@@ -78,15 +78,6 @@ const HANDLERS = {
   openviking_remember: 'openvikingRemember',
   openviking_write: 'openvikingWrite',
 };
-
-// What a worker's authority may call (workers scheduler): its own task's
-// tools and reads. Never a delivery, a decision, a timer or a memory write:
-// the router is the only outlet.
-const WORKER_TOOLS = new Set([
-  'task_check', 'task_report', 'task_handback', 'task_list', 'list_chats', 'list_chat_members', 'list_chat_messages', 'search_messages',
-  'list_thread_messages', 'get_message_media', 'read_email', 'read_meeting_note', 'read_openviking_session_context',
-  'get_time', 'openviking_find', 'openviking_search', 'openviking_read', 'openviking_list',
-]);
 
 // What answers for a task's report (workers scheduler): a final delivery or a
 // silence that names the task (task_ids) or is made on its origin.
@@ -168,6 +159,7 @@ export class ActionService {
     ovTools = null,
     timers = null,
     clock = () => Date.now(),
+    hasTurnInput = () => false,
     onTimersChanged = () => {},
     onPreferencesChanged = () => {},
     onNoProgress = null,
@@ -177,7 +169,7 @@ export class ActionService {
     logger,
   }) {
     Object.assign(this, {
-      config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, clock, onTimersChanged, onPreferencesChanged,
+      config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, clock, hasTurnInput, onTimersChanged, onPreferencesChanged,
       onNoProgress, onStaleDecision, beforeFinalFreshnessCheck, loopBreakAfter, logger,
     });
     // Loop guard: duplicate outcomes per input in the current turn, cleared
@@ -260,7 +252,7 @@ export class ActionService {
     const task = tasks.create({ rows, title: input.title, note: input.note ?? '', leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null });
     this.routedDecisions(rows);
     return {
-      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}. Tell the requester once that you are on it; the result comes back as a [task report] input.`,
+      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}. Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`,
       data: { task_id: task.id, status: task.status },
     };
   }
@@ -286,7 +278,7 @@ export class ActionService {
     this.routedDecisions(rows);
     if ((task.round ?? 1) > before) {
       return {
-        text: `Reopened ${task.id} for round ${task.round}: its worker takes this request on in its own session and directory. Tell the requester once that you are on it; the result comes back as a [task report] input with round=${task.round}.`,
+        text: `Reopened ${task.id} for round ${task.round}: its worker takes this request on in its own session and directory. Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input with round=${task.round}.`,
         data: { task_id: task.id, status: task.status, round: task.round },
       };
     }
@@ -445,7 +437,7 @@ export class ActionService {
   }
 
   workerMay(tool) {
-    return Boolean(tool) && WORKER_TOOLS.has(tool.name) && (tool.worker || this.offered(tool));
+    return isWorkerTool(tool) && (tool.worker || this.offered(tool));
   }
 
   definition(tool) {
@@ -733,6 +725,53 @@ export class ActionService {
     return row;
   }
 
+  // SOUL and recalled text are not authorization. Resolve the accepted event,
+  // then use the connector's bound owner identity before reading private state
+  // or issuing a write. Approval is a new owner input, not a model assertion.
+  // decision_id is the freshness fence, as on any action; the checks below are
+  // on the input the operation carries out, response_to_id (decision_id when
+  // left out), so an owner request someone else wrote after still works.
+  ownerOrTimerDecision(input, caller) {
+    let fence;
+    try {
+      fence = this.fence(input, caller);
+    } catch (error) {
+      // The shared refusal speaks of covers, which these operations do not take.
+      if (error.code !== 'stale_decision') throw error;
+      throw blocked('stale_decision', `Blocked: newer input arrived in that chat/thread${error.detail ? ', quoted below' : ''}. Read it; if this operation still fits, pass the newest event= there as decision_id and the owner input it carries out as response_to_id. ${NO_ACTION}`, error.detail);
+    }
+    const row = this.attribution(caller, input.response_to_id, fence);
+    this.assertAuthority(caller.authority);
+    if (!this.hasTurnInput(row.seq) || this.store.decisionOutcome(row.seq)) {
+      throw blocked('inactive_decision', `This operation requires an undecided input in the current turn. ${NO_ACTION}`);
+    }
+    if (this.isTimerReminder(row)) {
+      const envelope = JSON.parse(row.event_json);
+      const occurrence = envelope.data?.timer?.occurrence_id;
+      const check = envelope.connector === 'timer' && typeof occurrence === 'string'
+        ? this.timers?.getOccurrenceCheck(occurrence) : null;
+      // A retry is submitted before the scheduler persists its new attempt.
+      // Exhausted means there will be no more automated nudges; the last
+      // delivered nudge can still finish its work in its own turn.
+      const attempt = envelope.data?.timer?.check_attempt;
+      const retry = Number.isSafeInteger(attempt) && attempt > 0 && check
+        && (attempt === check.attempt || attempt === check.attempt + 1)
+        && row.event_id === `timer-check:${occurrence}:${attempt}`;
+      if (check && check.status !== 'completed' && (row.event_id === check.eventId || retry)) {
+        return { row, check };
+      }
+      throw blocked('inactive_occurrence', `This reminder occurrence is no longer pending. ${NO_ACTION}`);
+    }
+    const event = normalizeEvent(JSON.parse(row.event_json));
+    if (!event.chatId || event.senderType !== 'user'
+      || ['reaction', 'recall'].includes(event.messageType) || !this.isOwnerEvent(event)) {
+      const earlier = input.response_to_id === undefined
+        ? 'If the owner asked for this earlier in that chat/thread, keep decision_id and pass the owner\'s event= as response_to_id. Otherwise ask' : 'Ask';
+      throw blocked('owner_required', `${earlier} the owner with notify_owner and tell the requester it is waiting for approval. Use the owner's actual request or approval in its own turn. ${NO_ACTION}`);
+    }
+    return { row };
+  }
+
   // The inputs an action settles (covers). decision_id is only the freshness
   // fence; covers lists what the action handled. Left out, a silence settles
   // decision_id alone and a delivery the input it answers (attribution()).
@@ -743,7 +782,7 @@ export class ActionService {
     if (input.covers === undefined) return decision ? [decision] : [];
     if (!decision) throw blocked('invalid_input', `${verb}: covers needs decision_id. ${NO_ACTION}`);
     if (input.covers.length === 0) {
-      throw blocked('covers_rejected', `${verb}: covers is empty, so this would settle no input. List the inputs it handles, or leave covers out when it handles decision_id alone. ${NO_ACTION}`);
+      throw blocked('covers_rejected', `${verb}: covers is empty, so this would settle no input. List the inputs it handles, or leave covers out when it handles only ${verb === 'Delivery blocked' ? 'the input it answers' : 'decision_id'}. ${NO_ACTION}`);
     }
     const rows = new Map();
     input.covers.forEach((ref, index) => {
@@ -1018,7 +1057,7 @@ export class ActionService {
     if (input.interim !== true) return false;
     if (spec?.interim === false) {
       throw blocked('unsupported', 'No interim message here: this conversation takes only the result. Do not send this message at all, '
-        + `with or without interim; finish the work, then give the result in one short final reply. ${NO_ACTION}`);
+        + `with or without interim; finish the work, then give the result in one final reply. ${NO_ACTION}`);
     }
     if (input.markdown === undefined) throw blocked('invalid_input', `An interim message is text only: use markdown. ${NO_ACTION}`);
     if (connector !== fence.connector_instance || !convKey || convKey !== fence.conv_key) {
@@ -1830,9 +1869,18 @@ export class ActionService {
 
   async createTimer(input, caller) {
     if (!this.timers) throw blocked('unknown_tool', 'timer tools are not available');
-    const fence = this.fence(input, caller);
-    const existing = this.timers.needsRefresh ? null
-      : this.timers.findByDecision(fence.connector_instance, fence.event_id);
+    const { row: request, check } = this.ownerOrTimerDecision(input, caller);
+    const delivery = this.normalizeDelivery(input.delivery);
+    const decisionId = check?.eventId ?? request.event_id;
+    if (check) {
+      const target = check.event.data.timer.delivery;
+      if (input.schedule.type !== 'once' || (input.max_runs ?? 1) !== 1 || delivery.mode !== target.mode
+        || delivery.source !== target.source || delivery.chat_id !== target.chat_id) {
+        throw blocked('timer_scope', 'A reminder can defer its own work once to the same delivery target.');
+      }
+    }
+    const existing = check?.event.data.timer.deferred_timer ?? (this.timers.needsRefresh ? null
+      : this.timers.findByDecision(request.connector_instance, decisionId));
     if (existing) {
       this.onTimersChanged?.();
       return this.timerResult(existing, { duplicate: true });
@@ -1847,19 +1895,28 @@ export class ActionService {
       nowMs,
       timezone,
     });
-    const timer = await Promise.resolve().then(() => this.timers.create({
-      title: input.title,
-      text: input.text,
+    if (check && normalized.nextRunAtMs <= nowMs) throw blocked('invalid_input', 'Choose a future time for the deferred reminder.');
+    const definition = {
+      title: check ? check.event.content.title : input.title,
+      text: check ? deferredTaskText(check.event) : input.text,
       timezone,
       schedule: normalized.schedule,
       nextRunAtMs: normalized.nextRunAtMs,
       maxRuns,
-      delivery: this.normalizeDelivery(input.delivery),
-      createdFromEventId: fence.event_id,
-      createdFromSource: fence.connector_instance,
+      delivery,
+      createdFromEventId: decisionId,
+      createdFromSource: request.connector_instance,
       createdAtMs: nowMs,
-    })).finally(() => this.onTimersChanged?.());
-    return this.timerResult(timer, { duplicate: false });
+    };
+    try {
+      if (check) {
+        const { timer, duplicate } = await this.timers.defer(check.occurrenceId, definition);
+        return this.timerResult(timer, { duplicate });
+      }
+      return this.timerResult(await this.timers.create(definition));
+    } finally {
+      this.onTimersChanged?.();
+    }
   }
 
   timerResult(timer, { duplicate = false } = {}) {
@@ -1883,9 +1940,11 @@ export class ActionService {
     };
   }
 
-  listTimers() {
+  listTimers(input, caller) {
     if (!this.timers) throw blocked('unknown_tool', 'timer tools are not available');
-    const timers = this.timers.listActive().map((timer) => ({
+    const { check } = this.ownerOrTimerDecision(input, caller);
+    const active = check ? [this.timers.get(check.event.data.timer.id)].filter(Boolean) : this.timers.listActive();
+    const timers = active.map((timer) => ({
       timer_id: timer.timerId,
       title: timer.title,
       text: timer.text,
@@ -1901,10 +1960,18 @@ export class ActionService {
     return { text: `Active timers (${timers.length}):\n${lines.join('\n')}`, data: { timers } };
   }
 
-  async cancelTimer(input) {
+  async cancelTimer(input, caller) {
     if (!this.timers) throw blocked('unknown_tool', 'timer tools are not available');
-    const cancelled = await Promise.resolve().then(() => this.timers.cancel(input.timer_id))
-      .finally(() => this.onTimersChanged?.());
+    const { check } = this.ownerOrTimerDecision(input, caller);
+    if (check && input.timer_id !== check.event.data.timer.id) {
+      throw blocked('timer_scope', 'A reminder can cancel only itself.');
+    }
+    let cancelled;
+    try {
+      cancelled = await this.timers.cancel(input.timer_id, check?.occurrenceId);
+    } finally {
+      this.onTimersChanged?.();
+    }
     return {
       text: cancelled ? `Timer cancelled: timer_id=${input.timer_id}.` : `Timer was not active: timer_id=${input.timer_id}.`,
       data: { timer_id: input.timer_id, cancelled },
@@ -2053,6 +2120,14 @@ export class ActionService {
 
   // One text file in OpenViking (the soul, notes), written whole or appended to.
   async openvikingWrite(input, caller) {
+    const { check } = this.ownerOrTimerDecision(input, caller);
+    if (check) {
+      const uri = timerRecordUri(check.occurrenceId);
+      const soul = (this.config.soulUri?.startsWith('viking://') ? normalizeOVUri(this.config.soulUri) : '').replace(/^viking:\/\/user\/[^/]+\//, 'viking://~/');
+      if (input.uri !== uri || input.mode === 'append' || soul === uri) {
+        throw blocked('timer_scope', `A reminder can write only its own occurrence record with mode replace: ${uri}`);
+      }
+    }
     caller.trace.invoked = true;
     return await this.ovToolClient().write({ uri: input.uri, content: input.content, mode: input.mode });
   }

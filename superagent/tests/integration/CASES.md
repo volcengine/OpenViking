@@ -55,9 +55,9 @@ One line per rule. "Varies with" names the declared capability or setting that c
 
 | Rule | Statement | Source | Varies with |
 |---|---|---|---|
-| `in.line` | When a Connector reports a chat message, the model gets it as one line whose `event=`, `msg=` and `chat=` work verbatim as tool arguments. | `src/runtime-input.mjs:180-215`, `agent/core.md:11-15` | |
-| `out.same-conversation` | When the model answers a line without `thread=`, the message lands in that line's conversation. | `agent/core.md:40-44` | |
-| `out.tools-only` | When a turn ends, its final text and thinking produce no Connector action: only delivery tools reach people. | `agent/core.md:34` | |
+| `in.line` | When a Connector reports a chat message, the model gets it as one line whose `event=`, `msg=` and `chat=` work verbatim as tool arguments. | `src/runtime-input.mjs:180-215`, `agent/facts.md:9-15` | |
+| `out.same-conversation` | When the model answers a line without `thread=`, the message lands in that line's conversation. | `agent/mechanisms.md:15-19` | |
+| `out.tools-only` | When a turn ends, its final text and thinking produce no Connector action: only delivery tools reach people. | `agent/mechanisms.md:7` | |
 | `in.file` | When the model calls `get_message_media` on a line with a file attachment, it can read the file's content. | `src/actions/service.mjs:1585-1592` | |
 | `in.image` | When the attachment is an image, the picture itself reaches the model inline with the tool result. | `src/actions/mcp.mjs:60-63`, `src/inline-images.mjs:7-16` | model image input (not declared; the host states it with `--no-image-input`) |
 | `read.query` | When the model calls a read tool (`list_chat_messages`, `search_messages`), the Connector gets the query and the model gets its result. | `src/actions/service.mjs:1512-1583` | |
@@ -76,9 +76,9 @@ One line per rule. "Varies with" names the declared capability or setting that c
 | Rule | Statement | Source | Varies with |
 |---|---|---|---|
 | `policy.delivered` | When a session starts, the assembled conversation policy is in force, the Connector's operator prompt and the owner's soul included. | `src/conversation-policy.mjs:217-237,241-260,463-481`, `src/daemon.mjs:181` | |
-| `unattended.exec` | When the model runs a shell command or writes a file in the workspace, it completes without any approval. | `src/codex.mjs:1005-1007`, `src/claude.mjs:316`, `agent/core.md:123` | |
+| `unattended.exec` | When the model runs a shell command or writes a file in the workspace, it completes without any approval. | `src/codex.mjs:1005-1007`, `src/claude.mjs:316`, `agent/mechanisms.md:69` | |
 | `iso.workspace` | When the harness runs a command, its working directory is the instance workspace. | `src/codex.mjs:1005`, `src/claude.mjs:341`, `src/pi.mjs:251`, `src/opencode.mjs:415` | |
-| `unattended.interaction` | When the harness asks for user input or permission, the request is declined or cancelled and the turn goes on. | `agent/core.md:133`, `test/runtime-interactions.test.mjs:27-81` | |
+| `unattended.interaction` | When the harness asks for user input or permission, the request is declined or cancelled and the turn goes on. | `agent/mechanisms.md:69`, `test/runtime-interactions.test.mjs:27-81` | |
 | `iso.ov-plugin` | When a session runs, the only OpenViking tools the model has are the Core's. | `src/ov-isolation.mjs:10-21`, `src/runtime-catalog.mjs:16` | `ovIsolation` |
 | `iso.ov-backoff` | When the harness's own configuration declares an OpenViking MCP server, that server is not called, and a lookup of the model's reaches the Core's OpenViking instead. | `src/ov-isolation.mjs:64-98,112-150,174-204,470-492,535-554` | `ovIsolation` |
 
@@ -102,7 +102,7 @@ One line per rule. "Varies with" names the declared capability or setting that c
 
 | Rule | Statement | Source | Varies with |
 |---|---|---|---|
-| `session.continuity` | When a later turn needs what an earlier turn of the same session learned, the model has it without any tool. | `agent/core.md:9` | |
+| `session.continuity` | When a later turn needs what an earlier turn of the same session learned, the model has it without any tool. | `agent/facts.md:3` | |
 | `cmd.no-wait` | When a read-only command arrives during a live turn, the Core answers it at once and it never becomes model input. | `src/harness.mjs:184-200`, `docs/usage-reference.md:248` | |
 | `status.fields` | When the owner sends `/status`, the reply names the work state, the runtime and the model in force. | `src/commands.mjs:209-246` | |
 | `model.catalogue` | When the owner sends `/model`, the reply lists the current runtime's live catalogue, and an id that is not in it is refused with nothing changed. | `src/commands.mjs:394-457`, `src/agent-runtime.mjs:475-489` | `modelCatalog` |
@@ -325,13 +325,13 @@ These are places where runtimes behave differently and no declared capability sa
 4. **The failure policy differs by name.** An unconfigured claude primary falls back on any failure that is not blocked (`legacyClaude`, `src/notices.mjs:212`). codex has a built-in fallback model (`:225`).
 5. **Durable resumes a run the previous daemon left unfinished** (`src/runtime-catalog.mjs:219-221`). The others drop a cut turn (`docs/usage-reference.md:471-472`). S8 records which one happened.
 6. **Telemetry differs.** codex records a finished tool as `agent.tool` (`src/codex.mjs:107`); the others record `agent.tool_completed`. Only codex sets `turnId`. opencode never sets token usage (`src/opencode.mjs:135,644,971`), while agy, built on it, does (`src/agy.mjs:273-299`). `agent.thinking` is absent on opencode and agy. `agent.ov_plugin_loaded` exists only on claude (`src/claude.mjs:643`), and `agent.ready` only on durable (`src/durable.mjs:512`). T1 asserts only the common part, and `tel.usage` fails on opencode unless the catalog declares `usage: 'none'`.
-7. **Image input is a property of the model**, with no declared capability (`agent/core.md:65`). The host states it with `--no-image-input`.
+7. **Image input is a property of the model**, with no declared capability (`agent/mechanisms.md:39`). The host states it with `--no-image-input`.
 8. **Ending a turn in place is optional** on the contract (`cancelTurn`, `src/runtime-adapter.mjs:47-50`), and no capability says whether a runtime does it. L3 expects `CANCELLED` unless the runtime declares `turnCancel: 'none'`.
 9. **What besides OpenViking stays out is not declared.** claude loads the owner's other MCP servers (`src/claude.mjs:323`), while opencode, agy and dsh run on a daemon-owned config home. `ovIsolation` names the mechanism, not the result.
 10. **Model routing special-cases claude by id** (`src/runtime-catalog.mjs:557,592`).
 11. **OpenViking isolation covers a different piece per runtime.** For codex, traex and claude it turns off OV plugins and OV-named MCP servers with launch arguments (`src/ov-isolation.mjs:64-98`); for opencode, agy, copilot and droid it builds a filtered config home (`:174-204,219-267,470-492,535-554`); for pi it filters extensions and switches off, in `<workspace>/.pi/mcp.json`, every server of the agent directory's or the workspace's `mcp.json` that names or runs OpenViking (`piDisableOpenVikingMcp`); the agent directory itself is never written. durable loads nothing of the host's, and dsh reads a config home inside its own data directory unless `OV_SUPERAGENT_DSH_HOME_MODE=shared`. U4C is the case that shows what each one covers (item 9). One piece no case can plant: a connector of the claude.ai account, which Claude Code fetches when it starts and loads as `claude.ai <name>` whatever the launch settings disable. The product denies the ones whose name says OpenViking (`claudeIsolationSettings`); U4 and U4C see one that got through as `agent.ov_plugin_loaded`, on a host whose account has it. A connector that serves OpenViking under a name that does not say so cannot be recognised: its address is in no local file.
 12. **A failed turn used to be classified by the words of its error.** `classifyRuntimeFailure` matched the text a driver stringified (`src/notices.mjs:12-25`), so whether a rate limit led to the automatic fallback rested on the CLI's wording: `exceeded retry limit, last status: 429 Too Many Requests` (codex) was recoverable, `API Error: Request rejected (429)` (claude) and `pi stop: error: 429: {"type":"rate_limit_error"}` (pi) were not. A runtime now hands on the status and the error code its CLI reported (`failure` of `onTurnFailed`: claude from `api_error_status`, codex and traex from `codexErrorInfo`, pi from the status it puts in front of the provider's body) and the Core classifies on those (`src/agent-runtime.mjs` `_turnEnded`). F1C's gateway answers an ordinary 429 whose body has no such words. The engine drivers (opencode, agy, copilot, droid) and durable, dsh still report text only.
-13. **`outputOwnership` is declared by every runtime and read by nothing** outside the catalog. The rule it seems to name (`out.tools-only`) therefore rests on the prompt alone (`agent/core.md:34`). The runtime refactor removes the field.
+13. **`outputOwnership` is declared by every runtime and read by nothing** outside the catalog. The rule it seems to name (`out.tools-only`) therefore rests on the prompt alone (`agent/mechanisms.md:7`). The runtime refactor removes the field.
 
 ## 8. Open questions
 

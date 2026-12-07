@@ -72,7 +72,7 @@ describe('automatic claude fallback', () => {
     assert.match(ownerNotices[0].text, /受影响消息/);
     assert.equal(delivered.length, 1);
     assert.equal(delivered[0][0].seq, 1);
-    assert.match(delivered[0][0].text, /^\[chat=oc_chat123456 source=lark msg=om_failed_123456 .*\] 帮我看下这个$/);
+    assert.match(delivered[0][0].text, /^\[chat=oc_chat123456 source=lark chat_type=p2p msg=om_failed_123456 .*\] 帮我看下这个$/);
     const fallback = activities.find((entry) => entry.kind === 'agent.fallback');
     assert.equal(fallback.status, 'SWITCHED');
     assert.equal(fallback.metadata.model, 'gpt-5.6-sol');

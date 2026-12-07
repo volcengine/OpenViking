@@ -295,7 +295,7 @@ describe('AgyAgent ACP backend', () => {
       args: ['/release/packages/daemon/src/actions/mcp.mjs', '--socket', '/tmp/superagent-agy-data/actions.sock', '--authority', 'agy-token'],
       env: [],
     }]);
-    assert.match(sessionNew.params._meta.antigravity.systemPrompt.append, /Operating policy/);
+    assert.match(sessionNew.params._meta.antigravity.systemPrompt.append, /# Facts/);
     await agent.stop();
   });
 
@@ -442,7 +442,7 @@ describe('AgyAgent ACP backend', () => {
     const load = requests(child).find((message) => message.method === 'session/load');
     assert.equal(load.params.sessionId, 'agy-saved');
     assert.equal(load.params.mcpServers[0].name, 'personal_agent');
-    assert.match(load.params._meta.antigravity.systemPrompt.append, /Operating policy/);
+    assert.match(load.params._meta.antigravity.systemPrompt.append, /# Facts/);
     assert.equal(requests(child).some((message) => message.method === 'session/new'), false);
     assert.equal(agent.threadId, 'agy-saved');
     assert.equal(agent.noteText, '');

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
 import { terminateProcessTree } from './process-utils.mjs';
 import { agentToolEnv, agentToolServer } from './actions/api.mjs';
-import { assembleWorkerPolicy } from './conversation-policy.mjs';
+import { assembleWorkerPolicy, workerPreferencesContext } from './conversation-policy.mjs';
 import { sanitizePiEnv } from './pi.mjs';
 import { sanitizeClaudeEnv } from './claude.mjs';
 import { sanitizeCodexEnv } from './codex.mjs';
@@ -433,12 +433,26 @@ export class WorkerExecutor {
       const scratch = path.join(this.config.dataDir, 'workers', task.id);
       fs.mkdirSync(scratch, { recursive: true, mode: 0o700 });
       fs.mkdirSync(task.workdir, { recursive: true });
-      const policy = assembleWorkerPolicy(this.config, { runtime: task.runtime, preferences: await this.preferencesFor(task) });
+      const policy = assembleWorkerPolicy(this.config, { runtime: task.runtime });
       const policyFile = path.join(scratch, 'worker-policy.md');
+      const cachedPolicy = (taskId) => {
+        try { return fs.readFileSync(path.join(this.config.dataDir, 'workers', taskId, 'worker-policy.md'), 'utf8'); }
+        catch { return null; }
+      };
+      // Native resume keeps the original developer/system prompt. Rebuild from
+      // the task ledger rather than silently resume a different or legacy policy.
+      if (task.native_session && cachedPolicy(task.id) !== policy) {
+        return { text: '', error: 'The fixed Worker policy changed; rebuild this session from the task record.', sessionLost: true, policyChanged: true };
+      }
+      // A followed task is still useful through its brief and artifacts when
+      // its native session predates this fixed policy; do not fork that policy.
+      const compatibleFork = fork?.taskId && cachedPolicy(fork.taskId) === policy ? fork : null;
+      const preferences = workerPreferencesContext(await this.preferencesFor(task));
+      const turnPrompt = [prompt, preferences].filter(Boolean).join('\n\n');
       fs.writeFileSync(policyFile, policy, { mode: 0o600 });
       const { model, effort } = this.modelFor(task);
       const { command, args, env } = await definition.command({
-        config: this.config, task, prompt, authority, model, effort, policy, policyFile, scratch, fork,
+        config: this.config, task, prompt: turnPrompt, authority, model, effort, policy, policyFile, scratch, fork: compatibleFork,
       });
       if (stopped) return { text: '', error: 'stopped' };
       const reader = definition.reader();

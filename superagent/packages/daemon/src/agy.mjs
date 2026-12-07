@@ -159,6 +159,12 @@ export class AgyAgent extends OpencodeAgent {
   // The steer becomes the prompt that decides the turn. Its agent.steered row
   // waits until agy is seen to take it, so a refused steer never shows its
   // inputs as part of this turn.
+  hasTurnInput(seq) {
+    const prompt = this.decidingPrompt;
+    if (prompt?.steered && prompt.items.some((item) => item.seq === seq)) return false;
+    return super.hasTurnInput(seq);
+  }
+
   _steerBatch(items) {
     const notice = this.turnNotice;
     let prepared;
