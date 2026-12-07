@@ -1377,12 +1377,84 @@ function route() {
   if (state.page === 'status') state.timer = setInterval(() => { if (!document.hidden && drawer.hidden) render(); }, 15_000);
 }
 
-picker.addEventListener('change', () => {
-  state.instance = picker.value;
-  localStorage.setItem('superagent-console-instance', state.instance);
+// ---------------------------------------------------------------- instance picker
+// A button and a listbox in the console's own style. The active option follows the pointer and
+// the arrow keys; Enter, Space or a click picks it, Escape or a click elsewhere closes the menu.
+const pickerMenu = document.getElementById('instance-menu');
+const pickerOptions = () => [...pickerMenu.children];
+const SVG = 'http://www.w3.org/2000/svg';
+function checkMark() {
+  const el = document.createElementNS(SVG, 'svg');
+  el.setAttribute('viewBox', '0 0 24 24');
+  el.setAttribute('aria-hidden', 'true');
+  el.append(document.createElementNS(SVG, 'path'));
+  el.firstChild.setAttribute('d', 'm5 12.5 4.5 4.5L19 7.5');
+  return el;
+}
+
+function setActiveOption(index) {
+  const options = pickerOptions();
+  if (!options.length) return;
+  const at = (index + options.length) % options.length;
+  options.forEach((option, i) => option.classList.toggle('active', i === at));
+  pickerMenu.setAttribute('aria-activedescendant', options[at].id);
+  options[at].scrollIntoView({ block: 'nearest' });
+}
+const activeOption = () => pickerOptions().findIndex((option) => option.classList.contains('active'));
+
+function openPicker() {
+  if (!pickerMenu.hidden || picker.disabled) return;
+  pickerMenu.hidden = false;
+  picker.setAttribute('aria-expanded', 'true');
+  setActiveOption(Math.max(0, state.instances.findIndex((item) => item.id === state.instance)));
+  pickerMenu.focus();
+}
+function closePicker({ focus = false } = {}) {
+  if (pickerMenu.hidden) return;
+  pickerMenu.hidden = true;
+  picker.setAttribute('aria-expanded', 'false');
+  if (focus) picker.focus();
+}
+function pickInstance(id) {
+  closePicker({ focus: true });
+  if (id === state.instance) return;
+  state.instance = id;
+  localStorage.setItem('superagent-console-instance', id);
+  renderPicker();
+  updateDot('');
   closeDrawer();
   main.dataset.page = '';
   render();
+}
+function renderPicker() {
+  const current = state.instances.find((item) => item.id === state.instance);
+  document.getElementById('instance-name').textContent = current ? `${current.displayName} · ${current.id}` : '没有实例';
+  picker.disabled = state.instances.length < 2;
+  pickerMenu.replaceChildren(...state.instances.map((item, index) => h('li', {
+    class: 'instance-option', role: 'option', id: `instance-option-${index}`, 'aria-selected': String(item.id === state.instance),
+    onclick: () => pickInstance(item.id), onpointermove: () => { if (activeOption() !== index) setActiveOption(index); },
+  }, h('b', {}, item.displayName), h('small', {}, item.id), checkMark())));
+}
+
+picker.addEventListener('click', () => (pickerMenu.hidden ? openPicker() : closePicker()));
+picker.addEventListener('keydown', (event) => {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  event.preventDefault();
+  openPicker();
+});
+pickerMenu.addEventListener('keydown', (event) => {
+  const keys = { ArrowDown: () => setActiveOption(activeOption() + 1), ArrowUp: () => setActiveOption(activeOption() - 1),
+    Home: () => setActiveOption(0), End: () => setActiveOption(-1),
+    Enter: () => pickInstance(state.instances[activeOption()].id), ' ': () => pickInstance(state.instances[activeOption()].id),
+    Escape: () => closePicker({ focus: true }), Tab: () => closePicker() };
+  const act = keys[event.key];
+  if (!act) return;
+  if (event.key !== 'Tab') event.preventDefault();
+  event.stopPropagation();
+  act();
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!event.target.closest?.('#instance-picker')) closePicker();
 });
 backdrop.addEventListener('click', closeDrawer);
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeDrawer(); });
@@ -1429,8 +1501,7 @@ async function start() {
   const saved = localStorage.getItem('superagent-console-instance');
   state.instance = state.instances.find((item) => item.id === saved)?.id
     ?? state.instances.find((item) => item.isDefault)?.id ?? state.instances[0]?.id ?? null;
-  picker.replaceChildren(...state.instances.map((item) => h('option', { value: item.id }, `${item.displayName} · ${item.id}`)));
-  if (state.instance) picker.value = state.instance;
+  renderPicker();
   route();
 }
 

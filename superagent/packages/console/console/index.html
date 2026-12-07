@@ -11,10 +11,14 @@
   <div class="app">
     <aside class="sidebar">
       <a class="brand" href="#/status" aria-label="SuperAgent 管理台"><span class="brand-mark"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M19 84H31L70 16.45H65.5ZM37 84 76 16.45V84Z"/></svg></span><span class="brand-text"><b>SuperAgent</b><small>OpenViking</small></span></a>
-      <label class="instance-picker">
-        <span class="dot" id="instance-dot"></span>
-        <select id="instance" aria-label="实例"></select>
-      </label>
+      <div class="instance-picker" id="instance-picker">
+        <button type="button" class="instance-trigger" id="instance" aria-haspopup="listbox" aria-expanded="false" aria-controls="instance-menu" aria-label="实例">
+          <span class="dot" id="instance-dot"></span>
+          <span class="instance-name" id="instance-name"></span>
+          <svg class="instance-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+        </button>
+        <ul class="instance-menu" id="instance-menu" role="listbox" aria-label="实例" tabindex="-1" hidden></ul>
+      </div>
       <nav class="nav" id="nav">
         <a href="#/status" data-page="status"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>概览</span></a>
         <a href="#/conversation" data-page="conversation"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 8h8M8 12h5"/></svg><span>Router 会话</span></a>
