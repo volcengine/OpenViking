@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 
-import { localSocketPath, supportsFileModes } from './platform/index.mjs';
+import { homeDir as platformHomeDir, localSocketPath, supportsFileModes } from './platform/index.mjs';
+import { noticeDir } from './restart-notice.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -112,8 +113,9 @@ function jsonStringArrayEnv(name, fallback = []) {
 
 const BUILTIN_CONNECTORS = Object.freeze(['lark', 'weixin', 'email', 'telegram', 'slack', 'qq', 'onebot', 'dingtalk']);
 const BUILTIN_CHANNELS = Object.freeze(['lark', 'weixin', 'telegram', 'slack', 'qq', 'onebot']);
-// Internal event sources. `timer` is how a reminder is delivered.
-const RESERVED_CONNECTOR_IDS = Object.freeze(['timer']);
+// Internal event sources. `timer` is how a reminder is delivered, `updater`
+// the notice after `ovsa restart` / `ovsa upgrade` (restart-notice.mjs).
+const RESERVED_CONNECTOR_IDS = Object.freeze(['timer', 'updater']);
 const EXTERNAL_CONNECTOR_ID = /^[a-z][a-z0-9-]{0,63}$/;
 
 function readablePromptFile(filePath, label) {
@@ -313,6 +315,8 @@ export function getConfig() {
     agentName: process.env.OV_SUPERAGENT_AGENT_NAME || process.env.OV_SUPERAGENT_INSTANCE_ID || 'Agent',
     instanceId: process.env.OV_SUPERAGENT_INSTANCE_ID || 'default',
     timerStorage: enumEnv('OV_SUPERAGENT_TIMER_STORAGE', 'ov', ['ov', 'sqlite']),
+    restartNoticeDir: process.env.OV_SUPERAGENT_RESTART_NOTICE_DIR
+      || noticeDir(path.join(platformHomeDir() || os.homedir(), '.ov-superagent')),
     upgradeTarget: process.env.OV_SUPERAGENT_UPGRADE_TARGET || process.env.OV_SUPERAGENT_INSTANCE_ID || '',
     channel,
     connectors: Object.freeze(connectors),

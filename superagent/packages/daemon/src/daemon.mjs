@@ -27,6 +27,7 @@ import { startActionApi, stopActionApi } from './actions/api.mjs';
 import { ChatRoster, registerNameResolver } from './roster.mjs';
 import { ChatNameTracker } from './chat-names.mjs';
 import { FailurePolicy } from './notices.mjs';
+import { restartNoticeEvent, takeRestartNotice } from './restart-notice.mjs';
 import { DecisionPolicy } from './decisions.mjs';
 import { startHttpApi } from './http-api.mjs';
 import { InstanceLock } from './lock.mjs';
@@ -106,6 +107,17 @@ export class PersonalAgentDaemon {
 
   // A turn's end takes its OnIt reactions down, except where a task's worker
   // is still at work: the relayed result takes those down.
+  // The notice `ovsa restart` / `ovsa upgrade` left for this instance, handed
+  // to the agent once (restart-notice.mjs).
+  deliverRestartNotice() {
+    try {
+      const notice = takeRestartNotice(this.config.restartNoticeDir, this.config.instanceId);
+      if (notice) this.harness.handleConnectorEvent(restartNoticeEvent(notice, this.config.instanceId));
+    } catch (error) {
+      this.logger.warn('restart_notice_failed', { error: safeError(error) });
+    }
+  }
+
   keepReactions() {
     const live = this.tasks?.liveScopes();
     return live?.size ? { keep: (scope) => live.has(scope) } : {};
@@ -501,6 +513,7 @@ export class PersonalAgentDaemon {
         this.larkMessageEdits.start();
       }
       this.chatNames.refresh();
+      this.deliverRestartNotice();
       this.maintenanceTimer = setInterval(() => this.runMaintenance(), 86_400_000);
       this.ovSyncTimer = setInterval(() => {
         if (this.shuttingDown || this.ovSyncBusy || this.harness.pendingIngress > 0 || this.agentRuntime.turnInProgress

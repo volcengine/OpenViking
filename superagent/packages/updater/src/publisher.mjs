@@ -149,8 +149,11 @@ export async function publishLatestRelease({
   tarBin = env.TAR_BIN || 'tar',
   execFileImpl = execFile,
   smokeTestImpl = defaultSmokeTest,
+  // Takes deploy.lock. The download and checksum run before it, so a slow
+  // download never holds the lock; unpack, smoke test and activation run in it.
+  lock = null,
 } = {}) {
-  const previousRelease = await currentRelease(baseDir);
+  let previousRelease = await currentRelease(baseDir);
   const previousMetadata = await readReleaseMetadata(previousRelease);
   const base = downloadBase(env, previousMetadata);
   const version = assertVersion((await fetchText(`${base}/latest`, { fetchImpl })).trim());
@@ -167,21 +170,37 @@ export async function publishLatestRelease({
   await mkdir(releasesRoot, { recursive: true, mode: 0o700 });
   const archive = path.join(releasesRoot, `.download-${process.pid}-${Date.now()}.tar.gz`);
   let release = null;
+  let unlock = null;
   try {
     await download(urls.artifact, archive, { fetchImpl });
     assertSha256(archive, file.sha256);
     if (Number.isInteger(file.size) && (await stat(archive)).size !== file.size) {
       throw new Error(`release archive size mismatch for ${version}`);
     }
+    if (lock) {
+      unlock = await lock(baseDir);
+      // Another deploy may have moved `current` while we downloaded.
+      previousRelease = await currentRelease(baseDir);
+      const now = await readReleaseMetadata(previousRelease);
+      if (now?.version === version && now?.platform === platformId) {
+        return { release: previousRelease, version, commit: now.commit, published: false, previousRelease };
+      }
+    }
     release = await unpackRelease(archive, { releasesRoot, version, platformId, keep: previousRelease, tarBin, execFileImpl });
     await smokeTestImpl(release, { execFileImpl });
   } catch (error) {
     // Never leave a half-checked release where `current` could later point.
     if (release && release !== previousRelease) await rm(release, { recursive: true, force: true });
+    if (unlock) await unlock();
     throw error;
   } finally {
     await rm(archive, { force: true });
+    if (unlock && !release) await unlock(); // unchanged after the lock
   }
-  await activateRelease(baseDir, release, previousRelease);
+  try {
+    await activateRelease(baseDir, release, previousRelease);
+  } finally {
+    if (unlock) await unlock();
+  }
   return { release, version, commit: manifest.commit, published: true, previousRelease };
 }

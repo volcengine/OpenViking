@@ -26,14 +26,14 @@ const commands = () => {
     [t('运行', 'Run'), [
       ['start', target, t('启动本机已安装的版本；不写实例时启动全部', 'Start the installed release; everything when no instance is named')],
       ['stop', target, t('停止', 'Stop')],
-      ['restart', target, t('重启', 'Restart')],
+      ['restart', `${target} [--note <text>] [--wait]`, t('交给升级服务重启并立即返回；--wait 等待结果；--note 留给重启后的实例', 'Restart through the updater and return; --wait follows it to the end; --note is handed to the restarted instance')],
       ['status', '', t('查看各进程状态和接入的 IM', 'Show each process and its IMs')],
       ['logs', t('[实例]', '[instance]'), t('查看日志', 'Show the logs')],
       ['web auth', '[--key|--host|--show]', t('设置网页控制台的 API key 和监听地址，并重启 Web',
         'Set the web console API key and listen address, then restart the Web')],
     ]],
     [t('维护', 'Maintain'), [
-      ['upgrade', t('[实例|all]', '[instance|all]'), t('升级到最新版本；不写时升级全部', 'Upgrade to the latest release; everything when no instance is named')],
+      ['upgrade', t('[实例|all] [--note <text>] [--wait]', '[instance|all] [--note <text>] [--wait]'), t('升级到最新版本；不写时升级全部；--wait 等待结果；--note 留给重启后的实例', 'Upgrade to the latest release; everything when no instance is named; --wait follows it to the end; --note is handed to the restarted instance')],
       ['autostart', '<enable|disable>', t('开机自动启动（不需要 sudo）', 'Start at login (no sudo needed)')],
       ['pi', t('[参数...]', '[arguments...]'), t('打开内置的 Pi（例如用 /login 登录模型）', 'Open the built-in Pi (e.g. /login to a model)')],
     ]],
@@ -101,10 +101,15 @@ async function main([command, ...args], lang) {
     case 'start':
     case 'stop':
     case 'restart': {
-      if (args.length > 1) break;
+      const wait = command === 'restart' && args.includes('--wait');
+      const { takeNote } = await import('../src/updater-client.mjs');
+      const { note, rest: noteless } = command === 'restart' ? takeNote(args) : { note: null, rest: args };
+      const rest = wait ? noteless.filter((arg) => arg !== '--wait') : noteless;
+      if (rest.length > 1 || rest.some((arg) => arg.startsWith('-'))) break;
       await needInstances();
       const control = await import('../src/control.mjs');
-      return control[`${command}Command`](args[0]);
+      if (command === 'restart') return control.updaterRestartCommand(rest[0], { wait, note });
+      return control[`${command}Command`](rest[0]);
     }
     case 'status': {
       if (args.length) break;
@@ -145,7 +150,7 @@ async function main([command, ...args], lang) {
     }
     case 'upgrade': {
       const { upgradeCommand } = await import('../src/upgrade.mjs');
-      return upgradeCommand(args.length ? args : ['all']);
+      return upgradeCommand(args);
     }
     case 'autostart': {
       const { autostartCommand } = await import('../src/autostart.mjs');
