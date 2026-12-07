@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """Expose SDK metric data using the official Prometheus client serializer."""
 
 from itertools import accumulate, chain

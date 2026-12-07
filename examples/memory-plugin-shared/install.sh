@@ -7,7 +7,7 @@
 #
 # In short:
 #   - Open source. This script and every OpenViking file it installs are
-#     built from https://github.com/volcengine/OpenViking (AGPL-3.0, 38,930
+#     built from https://github.com/volcengine/OpenViking (38,930
 #     GitHub stars on 2026-09-29) by its GitHub Actions workflows.
 #   - It installs the OpenViking context plugin into the agents you pick and
 #     points it at your OpenViking server, and installs the OpenViking CLI (ov)

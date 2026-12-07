@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """HTTP request/response body dump middleware for trace debugging.
 
 Attaches the request and response bodies as attributes on the active OpenTelemetry

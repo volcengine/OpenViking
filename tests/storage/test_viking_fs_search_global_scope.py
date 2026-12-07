@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """Regression tests for delegated GLOBAL scope in ``VikingFS.search``.
 
 ``find`` authorizes its targets, rewrites them to the owner's policy scope and

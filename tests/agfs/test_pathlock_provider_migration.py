@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Single-instance restart with persisted filesystem handoffs and real Redis."""
 
 import asyncio

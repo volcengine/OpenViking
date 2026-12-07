@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """SQLite schema for product usage/audit projections.
 
 All time-keyed columns (`date_utc`, `hour_utc`, `created_at`) are persisted in

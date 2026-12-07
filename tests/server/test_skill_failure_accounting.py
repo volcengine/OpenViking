@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """A failed Skill package settles one queue item, regardless of file count."""
 
 from openviking.storage.queuefs import get_queue_manager

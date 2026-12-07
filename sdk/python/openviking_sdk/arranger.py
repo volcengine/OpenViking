@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: Apache-2.0
-
 """Declarative context orchestration for the OpenViking Python SDK."""
 
 from __future__ import annotations

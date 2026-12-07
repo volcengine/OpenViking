@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Process-local observability event bus.
 
 The bus is intentionally small and best-effort. It lets one emitted event feed

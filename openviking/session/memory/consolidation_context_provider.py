@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Consolidate selected memory types in one isolation space and extraction loop."""
 
 from __future__ import annotations

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: Apache-2.0
 """LangChain and LangGraph integrations for OpenViking.
 
 The base distribution depends on ``langchain-core``. LangGraph middleware is

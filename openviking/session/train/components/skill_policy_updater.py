@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """PolicyUpdater that writes skill files via SkillProcessor / SkillOperationUpdater."""
 
 from __future__ import annotations

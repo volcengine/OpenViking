@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Compile may read outside --to, but explicit writes must stay inside it."""
 
 from types import SimpleNamespace

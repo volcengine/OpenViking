@@ -381,12 +381,6 @@ overview = client.overview(uri="viking://resources")
 3. **使用本地存储**：开发阶段使用 `local` 后端减少网络延迟
 4. **异步操作**：应用自身已有事件循环（FastAPI、agent 框架）时用 `AsyncHTTPClient`；脚本和 notebook 用 `SyncHTTPClient`，它是异步客户端的包装
 
-## 部署相关
-
-### OpenViking 是开源的吗？
-
-OpenViking 主体（服务端、前端、VikingBot）采用 AGPLv3，SDK、CLI、插件和大部分示例采用 Apache 2.0。各组件及例外见仓库的[许可证说明](https://github.com/volcengine/OpenViking/blob/main/LICENSING.md)。
-
 ## 相关文档
 
 - [简介](../getting-started/01-introduction.md) - 了解 OpenViking 的设计理念

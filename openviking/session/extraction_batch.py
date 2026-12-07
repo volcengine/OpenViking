@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Phase 2 extraction batches derived from a session's auto-commit policy."""
 
 from __future__ import annotations

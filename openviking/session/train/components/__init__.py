@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Default replaceable components for the session train framework."""
 
 from openviking.session.train.components.case_loader import ListCaseLoader

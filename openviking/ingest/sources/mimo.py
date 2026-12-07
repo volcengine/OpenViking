@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Xiaomi MiMo Desktop / MiMoCode adapter — EXPERIMENTAL.
 
 Logs: ``~/.local/share/mimocode/mimocode.db`` (SQLite, WAL). Schema::

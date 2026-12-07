@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Driver-independent event-loop runtime for asynchronous relational stores."""
 
 from __future__ import annotations

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Flat XML rendering of assembled context.
 
 Metadata lives in node attributes and the body is the tag content, so the

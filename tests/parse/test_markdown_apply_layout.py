@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Tests for MarkdownParser layout application.
 
 ``_apply_layout`` replays ``layout.ops`` verbatim: every mkdir op runs, and each

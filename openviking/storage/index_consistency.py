@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Data consistency checks between VikingFS content and vector index records."""
 
 from __future__ import annotations

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Recover durable handoffs by acquiring fresh, complete logical coverage."""
 
 from __future__ import annotations

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """SQLAlchemy models for the relational Task/Work store."""
 
 from __future__ import annotations

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Media parsers must honor a caller-supplied resource_name / source_name for
 the resource's internal filename, URI and title, instead of leaking the temp
 upload id (upload_<uuid>) — matching the markdown parser. Regression test for

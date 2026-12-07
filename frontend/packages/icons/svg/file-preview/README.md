@@ -4,4 +4,4 @@ The 14px cancel and save glyphs are direct SVG exports of the console edit heade
 
 The version note close glyph is exported from the version note dialog in the console design. It is used as a CSS mask at its original size.
 
-- `rollback.svg`: first-party rollback artwork supplied with the compilation history interface; SVG paths and viewBox are unchanged, bundled inline under the repository license.
+- `rollback.svg`: first-party rollback artwork supplied with the compilation history interface; SVG paths and viewBox are unchanged, bundled inline.

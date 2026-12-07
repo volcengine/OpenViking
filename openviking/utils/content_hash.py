@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Single source of truth for the file-content fingerprint used by incremental diff.
 
 The fingerprint is the md5 of the *final stored* file bytes for a resource URI

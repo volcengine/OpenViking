@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Cron is opt-in for both tool registration and scheduler startup."""
 
 from types import SimpleNamespace

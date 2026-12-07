@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """End-to-end parity tests for client.snapshot.* over HTTP.
 
 These exercise the AsyncHTTPClient.snapshot namespace surface, routed through

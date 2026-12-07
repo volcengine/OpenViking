@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Tests for ExtractLoop truncation handling and thinking passthrough.
 
 Regression tests for https://github.com/volcengine/issues/6096, reworked after

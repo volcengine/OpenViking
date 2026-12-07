@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Client for the external Connector service (knowledge-base doc/add pipeline)."""
 
 from __future__ import annotations

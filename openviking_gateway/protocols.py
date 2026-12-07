@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Protocol-independent request operations; unknown protocol fields survive unchanged.
 
 What differs between wire protocols lives in their adapters in ``tool_protocols``.

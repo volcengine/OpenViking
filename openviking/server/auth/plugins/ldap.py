@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """LDAP authentication plugin.
 
 Supports authenticating users against an LDAP server (Active Directory, OpenLDAP, etc.)

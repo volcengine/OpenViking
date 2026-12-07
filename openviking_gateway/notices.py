@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Lines the gateway shows the user and the model never sees.
 
 Tool notices name each call the hidden tool loop runs: ``> OpenViking search: "blue" — done``.

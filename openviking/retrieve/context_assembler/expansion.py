@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Bounded, session-aware query expansion.
 
 Short prompts retrieve badly because the raw user sentence carries little

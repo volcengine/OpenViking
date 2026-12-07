@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Generate an interactive graph for one or more compiled LLM-Wiki URIs.
 
 The script connects to an OpenViking service, verifies that the service is

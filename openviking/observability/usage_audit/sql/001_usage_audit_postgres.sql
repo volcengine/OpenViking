@@ -1,5 +1,3 @@
--- Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
--- SPDX-License-Identifier: AGPL-3.0
 -- Run once as a provisioning role. For a custom schema, replace every
 -- openviking_usage_audit identifier before executing this script.
 -- Runtime needs USAGE on schema, SELECT/INSERT/UPDATE/DELETE on tables,

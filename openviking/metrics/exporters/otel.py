@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """Refresh OpenViking state and send SDK metric data through official OTLP exporters."""
 
 from __future__ import annotations

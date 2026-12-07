@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 from openviking.observability.http_error_context import (
     MAX_ERROR_CODE_CHARS,
     MAX_ERROR_DETAILS_BYTES,

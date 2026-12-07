@@ -20,7 +20,6 @@
     "servers/",
     "skills/",
     "scripts/",
-    "LICENSE",
     "README.md",
     "INSTALL.md",
     "INSTALL-ZH.md"
@@ -47,6 +46,5 @@
     "memory",
     "rag",
     "code-search"
-  ],
-  "license": "Apache-2.0"
+  ]
 }

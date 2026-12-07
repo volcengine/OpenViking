@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """PostgreSQL dialect and connection settings for the relational account store."""
 
 from sqlalchemy import exists, func, literal, select

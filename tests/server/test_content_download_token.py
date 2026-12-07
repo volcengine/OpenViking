@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Tests for the signed-token path on GET /api/v1/content/download.
 
 The MCP ``download`` tool mints a single-use ``?token=`` bound to the caller's identity and

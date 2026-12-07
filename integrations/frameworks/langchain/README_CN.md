@@ -72,6 +72,3 @@ pip install -e 'integrations/frameworks/langchain[langgraph,test,dev]'
 python -m pytest -q --noconftest -o addopts='' \
   integrations/frameworks/langchain/tests tests/unit/test_langchain_package_boundary.py
 ```
-
-包元数据和源码声明 Apache-2.0，详见 [LICENSE](https://github.com/volcengine/OpenViking/blob/main/integrations/frameworks/langchain/LICENSE)。
-可运行[示例](https://github.com/volcengine/OpenViking/blob/main/integrations/frameworks/langchain/examples/LICENSE)同样采用 Apache-2.0 许可。

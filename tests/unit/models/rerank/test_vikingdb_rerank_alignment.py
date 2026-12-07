@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """VikingDB scores must remain attached to their input documents."""
 
 from unittest.mock import Mock, patch

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Unit tests for directory pre-scan validation module (RFC #83 T1)."""
 
 from pathlib import Path

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Tool-output externalization for OpenViking sessions.
 
 Coding-agent tool calls can emit very large outputs. To keep the active

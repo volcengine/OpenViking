@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Memory isolation helpers for resolving session memory write targets."""
 
 from dataclasses import dataclass, field

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Session Compressor V3.
 
 V3 keeps the V2 extraction interface with a patch-merge flow and no directory-level

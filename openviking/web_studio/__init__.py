@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Built web-studio assets, populated by the docker web-studio-builder stage.
 
 The actual SPA source lives at the repository root in ``web-studio/``. During

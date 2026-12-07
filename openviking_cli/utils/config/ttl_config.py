@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Directory TTL (time-to-live) recycling configuration.
 
 TTL execution is provided by the optional, default-off Redis implementation in

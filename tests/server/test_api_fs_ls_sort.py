@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """End-to-end coverage for ordered, limited filesystem listings."""
 
 from types import SimpleNamespace

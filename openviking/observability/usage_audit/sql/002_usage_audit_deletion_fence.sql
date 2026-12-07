@@ -1,5 +1,3 @@
--- Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
--- SPDX-License-Identifier: AGPL-3.0
 -- Administrator-run additive migration for preview PostgreSQL schema v1.
 -- Replace all openviking_usage_audit identifiers for a custom schema.
 -- Stop all writers before migration; restart all instances with the new code.

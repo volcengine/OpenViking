@@ -66,7 +66,3 @@ Run commands from `frontend/` and format only the files you changed: the reposit
 - The [release workflow](../.github/workflows/react-release.yml) publishes source changes on `main` as npm betas. Merging a prepared stable release request into official `main` triggers the stable release after its checks. See the Changesets README for the release workflow. Local builds and tests never publish.
 
 Do not deploy this site as a second independent GitHub Pages site in this repository: a new artifact would replace the product documentation. The deployment rules are in [Static deployment](./AGENTS.md#静态部署).
-
-## License
-
-The workspace inherits the repository's AGPL-3.0-only license. See [LICENSE](../LICENSE).

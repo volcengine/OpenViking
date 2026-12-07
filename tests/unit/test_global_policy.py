@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Contracts for the GLOBAL access policy described in Discussion #6183."""
 
 from itertools import permutations

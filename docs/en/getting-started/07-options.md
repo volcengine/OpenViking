@@ -18,9 +18,9 @@ Open-source/commercial describes software and support arrangements; self-hosted/
 
 ## Open-source self-hosting
 
-Choose this to control the environment, debug locally, or build an application. The open-source server uses AGPLv3; local trials do not need enterprise deployment materials. The [quickstart](02-quickstart.md) walks through model setup, starting the server and VikingBot, and asking about a sample source.
+Choose this to control the environment, debug locally, or build an application. Local trials do not need enterprise deployment materials. The [quickstart](02-quickstart.md) walks through model setup, starting the server and VikingBot, and asking about a sample source.
 
-Before sharing a service, configure authentication, persistence, backup, and operations. See [Server deployment](../guides/03-deployment.md) for Docker and open-source Helm options, and [LICENSE](https://github.com/volcengine/OpenViking/blob/main/LICENSE) for the license text.
+Before sharing a service, configure authentication, persistence, backup, and operations. See [Server deployment](../guides/03-deployment.md) for Docker and open-source Helm options.
 
 ## Managed service
 

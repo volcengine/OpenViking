@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Selectable model-output protocols for the memory extraction loop."""
 
 from openviking.session.memory.extraction_output_protocol.base import (

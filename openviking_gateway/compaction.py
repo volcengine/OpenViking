@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Cuts: replacing the history up to an anchor with text, and the summaries that make them.
 
 A REPLACEMENT record keyed by a cut anchor holds the text that stands in for

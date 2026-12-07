@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Process-local execution context and cancellable handles for Task Work."""
 
 from __future__ import annotations

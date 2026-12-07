@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """Unindexed deletion avoids vector work while retaining storage safety checks."""
 
 import asyncio

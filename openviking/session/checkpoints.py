@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Turn-checkpoint planning for OpenViking sessions.
 
 When Turn-budget retention keeps a still-active User Turn but archives the

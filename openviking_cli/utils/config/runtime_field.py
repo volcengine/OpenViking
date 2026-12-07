@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Declarative marker for config fields the runtime config API may touch.
 
 A plain Pydantic ``Field`` is not on the config API surface: PATCH requests

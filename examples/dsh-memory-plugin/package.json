@@ -29,7 +29,6 @@
     "locale/",
     "docs/",
     "cordis.patch.yml",
-    "LICENSE",
     "README.md"
   ],
   "dsh": {
@@ -93,6 +92,5 @@
     "context",
     "auto-recall",
     "auto-capture"
-  ],
-  "license": "Apache-2.0"
+  ]
 }

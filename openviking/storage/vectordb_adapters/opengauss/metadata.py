@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Normalize persisted pre-release metadata at the database read boundary only."""
 
 from typing import Any

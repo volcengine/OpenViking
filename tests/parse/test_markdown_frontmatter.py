@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Tests for YAML frontmatter handling in MarkdownParser.
 
 Frontmatter is parsed into ``ParseResult.meta`` but that metadata is never written

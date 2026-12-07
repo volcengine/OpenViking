@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Processing and capability policy for Viking URI namespaces."""
 
 from dataclasses import dataclass

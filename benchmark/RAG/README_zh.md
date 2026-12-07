@@ -664,10 +664,6 @@ FinanceBench 有 3 种问题类型：
 **问：我在哪里可以找到评估结果？**
 答：结果保存在配置文件中 `output_dir` 指定的目录中。默认情况下，这是 `Output/{dataset_name}/experiment_{experiment_name}/`。
 
-### 许可证
-
-与 OpenViking 相同的许可证。
-
 ### BrowseComp-Plus
 
 按数据集官方说明生成 `data/browsecomp_plus_decrypted.jsonl`，将

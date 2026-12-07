@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """Unit tests for WM v2 guards, regex recovery, merge, and pending_tokens.
 
 These tests target pure/static methods on Session and related helpers,

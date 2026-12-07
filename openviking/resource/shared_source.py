@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Shared-upload SOURCE references for durable resource ingestion.
 
 Unlike :mod:`openviking.resource.staged_source`, a shared upload already lives in

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Experimental agent-managed context windows: native tools, window header and signals.
 
 The model starts a fresh window itself with openviking_new_context and writes

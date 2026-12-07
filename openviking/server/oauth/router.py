@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """OpenViking-side OAuth routes.
 
 The OAuth 2.1 protocol surface (DCR, /authorize parsing, /token, well-known

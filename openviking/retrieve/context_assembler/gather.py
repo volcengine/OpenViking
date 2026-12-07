@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Candidate gathering for context assembly.
 
 Generalizes the memory-only type-quota fan-out to every context category and

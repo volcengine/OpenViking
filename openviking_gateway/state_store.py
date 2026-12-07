@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Small operational documents, separate from immutable replay decisions.
 
 Response observations, relayed thinking digests and tool receipts use the same

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Regression coverage for canonical options and distributed capability enforcement."""
 
 from unittest.mock import Mock, patch

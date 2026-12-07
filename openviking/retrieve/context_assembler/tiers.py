@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Detail-tier text resolution.
 
 Every tier always carries the URI; the tiers differ only in how much body text

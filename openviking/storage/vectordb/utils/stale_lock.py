@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Stale RocksDB LOCK file cleanup for Windows and containerized startup.
 
 On Windows, RocksDB LOCK files can persist after a process crash because

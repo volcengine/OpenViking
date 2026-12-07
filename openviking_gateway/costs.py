@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Read-time estimates from per-call evidence and the account's current prices."""
 
 from collections import defaultdict

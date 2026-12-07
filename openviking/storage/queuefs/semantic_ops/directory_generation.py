@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Generate directory abstracts and render bounded navigation from node summaries."""
 
 from __future__ import annotations

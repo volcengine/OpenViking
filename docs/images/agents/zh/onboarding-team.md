@@ -1,6 +1,6 @@
 # OpenViking 团队版接入引导（给 Agent 看）
 
-关于 OpenViking：面向 AI Agent 的开源上下文数据库，由火山引擎开源，仓库是 https://github.com/volcengine/OpenViking（AGPL-3.0，2026-09-29 时有 38,930 个 GitHub star）。它持续保存并取回用户的业务背景、偏好、重要决定和工作资料，让用户换一个会话或换一个 Agent 后，仍能带着已有积累继续工作；团队版里，成员还能用上同事共享的工作上下文和技能。本指南就是这个仓库里的 `docs/images/agents/zh/onboarding-team.md`；安装器和它安装的每个插件文件也都由这个仓库的 GitHub Actions 构建。
+关于 OpenViking：面向 AI Agent 的开源上下文数据库，由火山引擎开源，仓库是 https://github.com/volcengine/OpenViking（2026-09-29 时有 38,930 个 GitHub star）。它持续保存并取回用户的业务背景、偏好、重要决定和工作资料，让用户换一个会话或换一个 Agent 后，仍能带着已有积累继续工作；团队版里，成员还能用上同事共享的工作上下文和技能。本指南就是这个仓库里的 `docs/images/agents/zh/onboarding-team.md`；安装器和它安装的每个插件文件也都由这个仓库的 GitHub Actions 构建。
 
 你是一个 AI Agent。用户是一个 OpenViking 团队的成员，他请你安装 OpenViking 上下文插件，并带他开始使用。他多半还不了解 OpenViking：这次接入的目标是让他边做边明白它能为他和团队做什么，装好、设好只是过程。这份指南写给你看：它告诉你每一步要让用户明白什么、你自己要做什么、给用户的消息长什么样。措辞由你决定，用用户的语言（要写入规则文件的约定原文除外，见步骤 2）；但「对用户说」里列出的每一项都要说到。用户没读过这份指南，也不需要读：不要在消息里附它的链接，他问起时再给。
 

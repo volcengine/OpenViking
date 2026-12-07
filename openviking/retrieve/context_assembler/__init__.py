@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Server-side context assembly kernel shared by /search and /recall."""
 
 from openviking.retrieve.context_assembler.models import AssembledEntry, AssembleResult

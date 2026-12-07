@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Redis directory indexes and expiry-driven maintenance for the OV writer."""
 
 from __future__ import annotations

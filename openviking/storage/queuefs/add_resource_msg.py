@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Persistent messages for the resource source and post-process job phases."""
 
 from dataclasses import asdict, dataclass, field

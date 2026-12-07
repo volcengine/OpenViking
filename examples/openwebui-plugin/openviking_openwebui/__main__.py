@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: Apache-2.0
 """``python -m openviking_openwebui`` entry point."""
 
 from __future__ import annotations

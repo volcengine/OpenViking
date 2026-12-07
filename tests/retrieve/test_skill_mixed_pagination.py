@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """General search keeps item results; package grouping belongs to the Skills API."""
 
 from types import SimpleNamespace

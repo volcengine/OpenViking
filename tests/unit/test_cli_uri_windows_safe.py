@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Tests for Windows-reserved-name safety in resource URI segments.
 
 Mirrors the Win32 device-name guard that PR #4517 added to the memory path

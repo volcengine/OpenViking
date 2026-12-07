@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Leader-polled Watch triggers and observation of existing resource Tasks."""
 
 import asyncio

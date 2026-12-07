@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """AGFS Python Binding Tests for VikingFS interface
 
 Tests the python binding mode of VikingFS which directly uses AGFS implementation

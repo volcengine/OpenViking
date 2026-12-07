@@ -46,7 +46,6 @@
     "capture-worker.mjs",
     "shared/",
     "marketplace.json",
-    "LICENSE",
     "README.md",
     "README_CN.md",
     "models/"
@@ -71,7 +70,6 @@
     "url": "git+https://github.com/volcengine/OpenViking.git",
     "directory": "examples/magpie-memory-plugin"
   },
-  "license": "Apache-2.0",
   "publishConfig": {
     "access": "public"
   }

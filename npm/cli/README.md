@@ -96,7 +96,3 @@ ov grep "TODO"
 
 - [GitHub](https://github.com/volcengine/openviking)
 - [Documentation](https://github.com/volcengine/openviking#readme)
-
-## License
-
-Apache-2.0

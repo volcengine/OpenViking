@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Schedule automatic maintenance of a directory after its children change."""
 
 from openviking.core.namespace import context_type_for_uri

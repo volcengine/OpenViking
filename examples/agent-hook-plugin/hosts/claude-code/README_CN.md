@@ -284,7 +284,3 @@ agent-hook-plugin/
     ├── setup.mjs                # 交互式 ovcli.conf 向导
     └── STATUSLINE.md            # 状态行说明
 ```
-
-## License
-
-Apache-2.0，与 [OpenViking](https://github.com/volcengine/OpenViking) 相同。

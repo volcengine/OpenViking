@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """Live-model regression. Run with pytest benchmark/policy_optimization_real_llm_e2e.py."""
 
 from __future__ import annotations

@@ -8,7 +8,7 @@ import subprocess
 LANGUAGES = ["python", "cpp"]
 DOCS = re.compile(
     r"^(docs/|bot/docs/)|\.(md|mdx|rst|png|jpg|jpeg|gif|svg)$"
-    r"|^(LICENSE|\.gitignore|\.editorconfig)$",
+    r"|^(\.gitignore|\.editorconfig)$",
     re.IGNORECASE,
 )
 SHARED = re.compile(

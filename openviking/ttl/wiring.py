@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Process-wide registry and service wiring for the TTL adapter.
 
 The adapter is a singleton per server process. ``OpenVikingService`` creates the built-in

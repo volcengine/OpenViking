@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """openviking-server doctor - validate OpenViking subsystems and report actionable diagnostics.
 
 Unlike ``ov health`` (which pings a running server), ``openviking-server doctor`` checks

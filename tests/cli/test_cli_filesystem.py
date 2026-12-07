@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """CLI filesystem operation tests (ls, tree, stat, mkdir, rm, mv)."""
 
 import os

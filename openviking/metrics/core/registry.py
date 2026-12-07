@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """Bind OpenViking metric names and tags to OpenTelemetry SDK instruments.
 
 The SDK owns event aggregation. Already accumulated native/state values are kept

@@ -383,12 +383,6 @@ Each query runs one global vector search within its directory scope, permission 
 3. **Use local storage**: Use `local` backend during development to reduce network latency
 4. **Async operations**: Use `AsyncHTTPClient` when your application already runs an event loop (FastAPI, agent frameworks); `SyncHTTPClient` wraps it for scripts and notebooks
 
-## Deployment
-
-### Is OpenViking open source?
-
-The main project (server, frontend, and VikingBot) uses AGPLv3; the SDKs, CLI, plugins, and most examples use Apache 2.0. See [LICENSING.md](https://github.com/volcengine/OpenViking/blob/main/LICENSING.md) for component licenses and exceptions.
-
 ## Related Documentation
 
 - [Introduction](../getting-started/01-introduction.md) - Understand OpenViking's design philosophy

@@ -22,6 +22,6 @@ The `edit`, `success`, and `history` action SVGs come from the same `WikiPreview
 
 The `file-input`, `scan-search`, and `activity` metric SVGs are extracted from the authorized console cases rendered by that implementation. They retain the source geometry and use `currentColor`.
 
-Removed redundant global IDs and full-viewBox clip definitions; SVG viewports preserve clipping. Kept path geometry and stroke widths. Monochrome strokes/fills use `currentColor`; the conflict badge background uses a host-overridable surface variable. React wrappers ship through `@openviking/react/icons` under the repository AGPL-3.0-only license.
+Removed redundant global IDs and full-viewBox clip definitions; SVG viewports preserve clipping. Kept path geometry and stroke widths. Monochrome strokes/fills use `currentColor`; the conflict badge background uses a host-overridable surface variable. React wrappers ship through `@openviking/react/icons`.
 
 The dashboard dot texture in `../../dashboard-background.png` is copied from the same implementation's `WikiPreview/assets/background.png` and bundled by the stylesheet build.

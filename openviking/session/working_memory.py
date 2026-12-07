@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Working Memory v2 document logic for OpenViking sessions.
 
 Phase 2 of a commit generates / updates a structured 7-section Working

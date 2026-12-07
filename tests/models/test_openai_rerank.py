@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Wire contracts for the native DashScope and OpenAI-compatible rerank endpoints."""
 
 import json

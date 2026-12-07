@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """PostgreSQL adapter for Compile persistence."""
 
 from sqlalchemy.exc import DBAPIError, IntegrityError

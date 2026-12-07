@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Privacy config utilities for OpenViking."""
 
 from openviking.privacy.data_policy import UserDataPolicyService

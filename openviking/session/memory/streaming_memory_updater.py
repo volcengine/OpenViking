@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Streaming updater for ordinary user memories.
 
 This module provides a realtime batching layer for session user-memory writes.

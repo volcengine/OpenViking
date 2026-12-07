@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Integration tests for the OAuth opaque-token discriminator in auth.py."""
 
 from __future__ import annotations

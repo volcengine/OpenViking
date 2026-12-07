@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 from openviking.service.task_domain import (
     QueueWorkSummary,
     TaskRecord,

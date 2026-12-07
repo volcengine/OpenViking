@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """A find() carrying a filter but no query resolves from the filter alone.
 
 Looking a record up by an exact tag (an external id carried on the record, say)

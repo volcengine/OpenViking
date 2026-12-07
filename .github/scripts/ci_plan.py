@@ -37,7 +37,7 @@ def plan(paths, full=False):
     independent = re.compile(
         r"^(docs/|bot/docs/|sdk/|integrations/frameworks/|agent-plugins/|npm/|"
         r"examples/[^/]*(plugin|extension)[^/]*/|examples/memory-plugin-shared/)"
-        r"|^(README(?:\.[^/]+)?|CONTRIBUTING|SECURITY|LICENSE)\.md$"
+        r"|^(README(?:\.[^/]+)?|CONTRIBUTING|SECURITY)\.md$"
         r"|(\.png|\.jpg|\.jpeg|\.gif|\.svg)$"
     )
     api = full or any(not independent.search(path) for path in paths)

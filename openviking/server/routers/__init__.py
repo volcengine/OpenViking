@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """OpenViking HTTP Server routers."""
 
 from openviking.server.routers.acl import router as acl_router

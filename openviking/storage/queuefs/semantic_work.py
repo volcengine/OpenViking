@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Per-message semantic lifecycle, including Skill update cancellation and locks."""
 
 from __future__ import annotations

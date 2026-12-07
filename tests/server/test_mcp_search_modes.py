@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """MCP search mode validation and context assembly through the tool entrypoint."""
 
 from types import SimpleNamespace

@@ -292,7 +292,7 @@ gtag('config', '${gaMeasurementId}', { linker: { domains: ['openviking.ai', 'doc
       { icon: 'github', link: githubRepositoryUrl }
     ],
     footer: {
-      message: `Open source under the AGPL-3.0 License. <a href="${base}font-licenses.html" target="_self">Font licenses</a>`,
+      message: `<a href="${base}font-licenses.html" target="_self">Font licenses</a>`,
       copyright: 'Copyright OpenViking contributors'
     }
   },

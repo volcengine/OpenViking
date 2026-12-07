@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Message class definition - based on opencode Message design.
 
 Message = role + parts, supports serialization to JSONL.

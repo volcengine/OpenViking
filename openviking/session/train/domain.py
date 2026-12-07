@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Domain models for session experience-policy optimization.
 
 This module defines the new training domain model alongside the existing

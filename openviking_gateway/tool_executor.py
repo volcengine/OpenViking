@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Bounded, user-authenticated MCP calls, native tools and signed file link handoff."""
 
 import asyncio

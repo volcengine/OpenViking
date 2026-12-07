@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Server-side user selection with optional stored-key requirements."""
 
 from fastapi import HTTPException

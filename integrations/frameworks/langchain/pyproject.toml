@@ -11,8 +11,6 @@ requires-python = ">=3.10"
 authors = [
     {name = "ByteDance", email = "noreply@bytedance.com"},
 ]
-license = "Apache-2.0"
-license-files = ["LICENSE", "examples/LICENSE"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",

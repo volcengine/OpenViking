@@ -493,11 +493,6 @@ The Codex marketplace catalog that exposes this plugin for `codex plugin marketp
 | Default config file | `~/.openviking/ov.conf` | `~/.openviking/ovcli.conf`, falls back to `ov.conf` |
 | MCP server | Local stdio proxy to OpenViking `/mcp` | Local stdio proxy to OpenViking `/mcp` |
 
-## License
-
-Apache-2.0 — same as [OpenViking](https://github.com/volcengine/OpenViking).
-
-
 ### Cloud recall compression
 
 Set `OPENVIKING_RECALL_COMPRESS=server` to request `POST /api/v1/search/search`

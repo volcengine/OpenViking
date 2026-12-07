@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Constants shared by runtime namespace policy and package build tooling."""
 
 SYSTEM_ROOT_URI = "viking://system"

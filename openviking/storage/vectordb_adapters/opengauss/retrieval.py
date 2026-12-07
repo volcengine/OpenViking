@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Explicit sparse posting lifecycle and bounded, snapshot-consistent ranking.
 
 The collection owns transactions. Mutation hooks accept its active cursor and

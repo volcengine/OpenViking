@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Typed R/N/F/V inputs for resource update planning.
 
 R is normalized request intent, N is the parser artifact snapshot, F is the

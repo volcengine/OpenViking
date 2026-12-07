@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """Bounded ZIP uploads for a fixed benchmark corpus in a dedicated OV workspace."""
 
 import time

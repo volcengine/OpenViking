@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """
 Memory graph generator — builds a self-contained D3.js force-directed HTML graph
 from all links stored in MEMORY_FIELDS across one or more memory spaces.

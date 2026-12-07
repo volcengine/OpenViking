@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Backfill orchestration: replay each discovered session cursor->end, then commit.
 
 Incremental watch mode is handled by ``IngestPoller`` (``poller.py``).

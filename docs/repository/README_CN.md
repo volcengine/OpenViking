@@ -18,7 +18,6 @@
   <a href="https://github.com/volcengine/OpenViking"><img src="https://img.shields.io/github/stars/volcengine/OpenViking?labelColor&style=flat-square&color=ffcb47" alt="stars"></a>
   <a href="https://github.com/volcengine/OpenViking/issues"><img src="https://img.shields.io/github/issues/volcengine/OpenViking?labelColor=black&style=flat-square&color=ff80eb" alt="issues"></a>
   <a href="https://github.com/volcengine/OpenViking/graphs/contributors"><img src="https://img.shields.io/github/contributors/volcengine/OpenViking?color=c4f042&labelColor=black&style=flat-square" alt="contributors"></a>
-  <a href="https://github.com/volcengine/OpenViking/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-AGPLv3-white?labelColor=black&style=flat-square" alt="license"></a>
   <a href="https://github.com/volcengine/OpenViking/commits/main"><img src="https://img.shields.io/github/last-commit/volcengine/OpenViking?color=c4f042&labelColor=black&style=flat-square" alt="last commit"></a>
 </p>
 
@@ -342,7 +341,7 @@ ov chat   # 在另一个终端运行
 
 ## 生产部署
 
-开源服务器采用 [AGPLv3](../../LICENSE)，可在自己的环境部署，无需激活码。见[服务器配置](https://docs.openviking.ai/zh/getting-started/03-quickstart-server)和 [Docker 与部署指南](https://docs.openviking.ai/zh/guides/03-deployment)。
+开源服务器可在自己的环境部署，无需激活码。见[服务器配置](https://docs.openviking.ai/zh/getting-started/03-quickstart-server)和 [Docker 与部署指南](https://docs.openviking.ai/zh/guides/03-deployment)。
 
 服务器支持[账号与用户隔离](https://docs.openviking.ai/zh/concepts/11-multi-tenant)，并可按需启用[资源 ACL](https://docs.openviking.ai/zh/concepts/15-acl)。开放非本机访问前，需配置[身份认证](https://docs.openviking.ai/zh/guides/04-authentication)。
 
@@ -418,13 +417,6 @@ ov chat   # 在另一个终端运行
 
 漏洞报告方式和受支持的版本，见 [SECURITY.md](../../SECURITY.md)
 
-## 许可证
+## 第三方声明
 
-OpenViking 各组件采用不同的许可证（完整目录映射见 [LICENSING.md](../../LICENSING.md)）：
-
-- **主项目（服务端、前端、VikingBot）**：AGPLv3——详见 [LICENSE](../../LICENSE)
-- **SDK（`sdk/python`、`sdk/typescript`、`sdk/go`）**：Apache 2.0——详见 [sdk/python/LICENSE](../../sdk/python/LICENSE)、[sdk/typescript/LICENSE](../../sdk/typescript/LICENSE) 和 [sdk/go/LICENSE](../../sdk/go/LICENSE)
-- **CLI（`crates/ov\_cli`、`npm/cli`）**：Apache 2.0——详见 [crates/LICENSE](../../crates/LICENSE) 和 [npm/cli/LICENSE](../../npm/cli/LICENSE)
-- **插件与示例（`agent-plugins`、`examples`）**：Apache 2.0——详见 [agent-plugins/LICENSE](../../agent-plugins/LICENSE) 和 [examples/LICENSE](../../examples/LICENSE)。`examples/hermes-plugin` 中的 Hermes 插件保留其 [MIT 许可证](../../examples/hermes-plugin/LICENSE)。
-- **框架集成（`integrations/frameworks`）**：LangChain/LangGraph 适配器采用 Apache 2.0，Microsoft Agent Framework 适配器采用 MIT，详见各包的 `LICENSE`；可运行示例采用 Apache 2.0。
-- **third\_party**：各三方项目保留其原有协议
+`third_party/` 及其他随仓库附带的组件保留其原有协议，协议文件位于各组件目录中。

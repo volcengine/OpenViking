@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Local-artifact-mode parsing for CodeRepositoryParser.
 
 When a parse_output_store is threaded through parse kwargs (local mode), the

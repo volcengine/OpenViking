@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """One versioned document per session. Every CAS affects exactly one document.
 
 A document whose ``idle_at`` is set is listed by ``waiting`` once that time is reached,

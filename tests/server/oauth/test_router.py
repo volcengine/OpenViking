@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """End-to-end tests for the OAuth flow: DCR → authorize page → verify → token.
 
 The flow is:

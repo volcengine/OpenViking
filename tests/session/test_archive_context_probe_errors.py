@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Archive probe failures must not produce a successful, incomplete context."""
 
 from types import SimpleNamespace

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """End-to-end-ish test for the local-artifact persist branch.
 
 Rather than faking the whole process_resource pipeline (tree/stat/pathlock), this

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Read the R / N / F / V snapshots used by resource update planning.
 
 This module gathers the typed R/N/F/V inputs used by the canonical resource

@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 import pytest
 
 from openviking.utils.path_safety import safe_join_viking_uri, sanitize_relative_viking_path

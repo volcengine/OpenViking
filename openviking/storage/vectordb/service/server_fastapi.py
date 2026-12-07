@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """FastAPI server for VikingDB vector database service.
 
 This module provides a REST API server for VikingDB operations including

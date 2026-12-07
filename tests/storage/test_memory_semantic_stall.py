@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: Apache-2.0
-
 """Tests for memory semantic queue stall fix (issue #864).
 
 Ensures that directory generation error paths propagate exceptions

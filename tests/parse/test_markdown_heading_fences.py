@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Heading detection must ignore lines inside every fenced code block form."""
 
 from openviking.parse.parsers.markdown import MarkdownParser

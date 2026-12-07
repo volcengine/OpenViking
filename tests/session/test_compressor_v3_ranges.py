@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """Range indices must survive image normalization and the write-request boundary."""
 
 from types import SimpleNamespace

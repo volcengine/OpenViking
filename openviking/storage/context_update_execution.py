@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Execute a single-file :class:`ContextUpdatePlan` outside the parser pipeline.
 
 ``add_resources`` already builds and executes a :class:`ContextUpdatePlan`
