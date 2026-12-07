@@ -282,15 +282,6 @@ export function getConfig() {
   // of the agent workspace too. Bare command names keep their PATH semantics.
   const cliBin = (value) => (value?.includes('/') || value?.includes(path.sep))
     ? path.resolve(projectDir, value) : value;
-  const volcBaseUrl = (process.env.OV_SUPERAGENT_VOLC_BASE_URL
-    || 'https://ark.cn-beijing.volces.com/api/v3').replace(/\/+$/, '');
-  let parsedVolcBaseUrl;
-  try { parsedVolcBaseUrl = new URL(volcBaseUrl); } catch {
-    throw new Error('OV_SUPERAGENT_VOLC_BASE_URL must be a valid HTTPS URL');
-  }
-  if (parsedVolcBaseUrl.protocol !== 'https:') {
-    throw new Error('OV_SUPERAGENT_VOLC_BASE_URL must be a valid HTTPS URL');
-  }
 
   return {
     projectDir,
@@ -394,21 +385,6 @@ export function getConfig() {
     // while an unpack and a second instance start at the same time. A start that
     // times out fails the daemon, so the bound is adjustable.
     dshStartTimeoutMs: intEnv('OV_SUPERAGENT_DSH_START_TIMEOUT_MS', 30_000, { min: 1_000 }),
-    volcApiKey: process.env.ARK_API_KEY || '',
-    volcSessionId: process.env.OV_SUPERAGENT_VOLC_SESSION_ID
-      || process.env.ARK_SESSION_ID
-      || process.env.SESSION_ID
-      || '',
-    volcEnvironmentId: (process.env.OV_SUPERAGENT_VOLC_ENVIRONMENT_ID || '').trim(),
-    volcBaseUrl,
-    volcRequestTimeoutMs: intEnv('OV_SUPERAGENT_VOLC_REQUEST_TIMEOUT_MS', 30_000, {
-      min: 1_000,
-      max: 300_000,
-    }),
-    volcStreamIdleTimeoutMs: intEnv('OV_SUPERAGENT_VOLC_STREAM_IDLE_TIMEOUT_MS', 900_000, {
-      min: 30_000,
-      max: 3_600_000,
-    }),
     // Only Codex uses the legacy model default; other backends keep their own
     // saved/configured model and effort unless explicitly overridden.
     fallbackModel: process.env.FALLBACK_MODEL || (fallbackRuntime === 'codex' ? 'gpt-5.6-sol' : ''),

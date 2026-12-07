@@ -321,12 +321,6 @@ describe('global Codex/Claude hard switch', () => {
     assert.deepEqual(parseRuntimeModelTarget('trae:gpt-5.6-sol'), {
       runtime: 'traex', model: 'gpt-5.6-sol', canonical: 'gpt-5.6-sol',
     });
-    assert.deepEqual(parseRuntimeModelTarget('ark'), {
-      runtime: 'volc', model: 'ark', canonical: 'ark',
-    });
-    assert.deepEqual(parseRuntimeModelTarget('volcengine'), {
-      runtime: 'volc', model: 'ark', canonical: 'ark',
-    });
     assert.deepEqual(parseRuntimeModelTarget('pi'), {
       runtime: 'pi', model: '', canonical: 'pi',
     });
@@ -476,37 +470,6 @@ describe('global Codex/Claude hard switch', () => {
       assert.equal(runtime.model, 'gpt-5.6-sol');
       assert.equal(initialOptions.initialModel, 'gpt-5.6-sol');
       assert.equal(store.getCognitionState().runtime, 'traex');
-    } finally {
-      await runtime.stop();
-      store.close();
-      fs.rmSync(directory, { recursive: true, force: true });
-    }
-  });
-
-  it('starts Ark rather than Codex on a fresh database configured with model ark', async () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-fresh-ark-'));
-    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
-    const selected = [];
-    const runtime = new AgentRuntime({
-      connectors: ['lark'],
-      initialModel: 'ark',
-    }, store, quietLogger, {
-      codexFactory: () => {
-        selected.push('codex');
-        return fakeRuntime('codex');
-      },
-      volcFactory: (options) => {
-        selected.push('volc');
-        return fakeRuntime('volc', options);
-      },
-    });
-    try {
-      assert.equal(store.hasCognitionRuntime(), false);
-      await runtime.start();
-      assert.deepEqual(selected, ['volc']);
-      assert.equal(runtime.runtime, 'volc');
-      assert.equal(store.getCognitionState().runtime, 'volc');
-      assert.equal(store.hasCognitionRuntime(), true);
     } finally {
       await runtime.stop();
       store.close();
@@ -718,40 +681,6 @@ describe('global Codex/Claude hard switch', () => {
     assert.equal(Object.isFrozen(snapshot.session), true);
     assert.equal(Object.isFrozen(snapshot.work), true);
     await assert.rejects(async () => { snapshot.session.id = 'mutated'; }, /read only|Cannot assign/);
-  });
-
-  it('rejects targetless or mixed managed-agent scope before ownership transfers', async () => {
-    const runtime = new AgentRuntime({}, {}, quietLogger);
-    runtime.runtime = 'volc';
-    runtime.backend = fakeRuntime('volc');
-    const calls = runtime.backend.submitted;
-
-    assert.deepEqual(runtime.submit([{ text: 'targetless', receiptId: 'meeting-1' }]), {
-      accepted: false,
-      reason: 'invalid-scope',
-    });
-    assert.equal(runtime.submit([
-      { text: 'a', conversationKey: 'chat-a' },
-      { text: 'b', conversationKey: 'chat-b' },
-    ]).accepted, false);
-    assert.equal(runtime.submit([
-      { text: 'a', scope: { conversationKey: 'chat-a' } },
-      { text: 'b', scope: { conversationKey: 'chat-a' } },
-    ]).accepted, true);
-    assert.equal(calls.length, 1);
-
-    assert.equal(runtime.submit([
-      { text: 'issue opened', scope: { kind: 'github', key: '["github","issue","owner/repo#123"]' } },
-      { text: 'issue labeled', scopeKey: '["github","issue","owner/repo#123"]' },
-    ]).accepted, true);
-    assert.equal(calls.length, 2);
-
-    const effort = await runtime.transition({ kind: 'select-effort', effort: 'high' });
-    assert.deepEqual(effort, {
-      ok: false,
-      kind: 'select-effort',
-      reason: 'remote-managed',
-    });
   });
 
   it('live-validates a direct Codex name before switching from Claude', async () => {
@@ -1108,24 +1037,6 @@ describe('global Codex/Claude hard switch', () => {
         decision_id: 'message:om_restart123456',
       }, stale), /no longer owns/);
       assert.equal(connectors.calls.length, 0);
-    } finally {
-      await runtime.stop();
-      store.close();
-      fs.rmSync(directory, { recursive: true, force: true });
-    }
-  });
-
-  for (const connector of ['weixin', 'telegram', 'qq', 'onebot']) it(`serves ${connector} through local agent tools and rejects a switch to Volc`, async () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), `lark-runtime-${connector}-`));
-    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
-    const runtime = new AgentRuntime({ connectors: [connector] }, store, quietLogger, {
-      codexFactory: (options) => fakeRuntime('codex', options),
-    });
-    try {
-      await runtime.start();
-      assert.equal(runtime.runtime, 'codex');
-      await assert.rejects(() => runtime.transition({ kind: 'select-runtime', runtime: 'volc' }), /Volc/);
-      assert.equal(runtime.runtime, 'codex');
     } finally {
       await runtime.stop();
       store.close();
@@ -1784,16 +1695,6 @@ describe('[contract] a /runtime switch hands on what it cut off', () => {
     assert.deepEqual(lines.map((item) => /msg=(om-\w+)/.exec(item.text)[1]), ['om-a1', 'om-b1', 'om-c1']);
     assert.deepEqual(backends.codex.submitted, []);
     assert.deepEqual(seen.failed, []);
-  });
-
-  it('gives a one-conversation runtime each conversation as a batch of its own', async (t) => {
-    const { runtime, rows, backends, scopeOf } = ledgerSwitch(t, { target: 'volc' });
-    await runtime.start();
-    await runtime.transition({ kind: 'select-runtime', runtime: 'volc', resumeInterrupted: true });
-    assert.deepEqual(seqsOf(backends.volc.submitted), [[null, rows.opened.seq], [rows.steered.seq], [rows.unstarted.seq]]);
-    for (const batch of backends.volc.submitted) {
-      assert.equal(new Set(batch.filter((item) => item.seq !== null).map((item) => scopeOf(item.seq))).size, 1);
-    }
   });
 
   it('resumes the same inputs on the old runtime when the target cannot start', async (t) => {

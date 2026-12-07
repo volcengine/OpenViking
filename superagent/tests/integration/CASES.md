@@ -24,7 +24,6 @@ Every case judges what the runtime did with a line. Only M1C holds the model to 
 
 | What | Why | Tested in |
 |---|---|---|
-| The volc runtime | No Core tools, and it cannot run an external Connector (`src/agent-runtime.mjs:256`) | `test/volc.test.mjs` |
 | Cards, `card_images`, `choices`, voice, video, document comments, mail drafts, meeting notes, roster names | Connector-specific rendering and platform tools (`choices` needs a Lark `ou_` id, `src/actions/service.mjs:987`) | `tests/a2a`, `test/lark*.test.mjs`, `test/slack.test.mjs`, `test/email.test.mjs` |
 | Event validation, dedupe, filters, slash-command parsing, group commands (Lark only, `src/commands.mjs:84`) | The Core settles them before any runtime is involved | `test/connector-events.test.mjs`, `test/commands.test.mjs`, `test/group-commands.test.mjs` |
 | Outbox idempotency, uncertain retries, `response_to_id` attribution, tool offering by manifest | Settled inside the Core's tool handler; a runtime only carries the call | `test/actions.test.mjs`, `test/store.test.mjs`, `test/tool-schemas.test.mjs` |
@@ -291,7 +290,6 @@ suite does today.
 | droid | Unknown: Factory's documentation mentions compacting history but names no method | Unknown | `src/runtime/drivers/droid.mjs`; Factory `droid exec` documentation |
 | agy | Unknown: ACP has no compaction method, and whether agy offers one as a command is unverified | Unknown | `src/runtime/drivers/agy.mjs:24-44` |
 | dsh | Unknown: the bridge's method list has no compaction method, and DSH's own compaction service is not reachable through it | Unknown | `src/dsh-runtime.mjs:55-69` |
-| volc | No: context is managed on the server | Unknown | `src/volc.mjs:367-378` |
 
 What it would take to test it: one method on the runtime contract, implemented
 where the protocol already has one (codex, pi, copilot, opencode), plus

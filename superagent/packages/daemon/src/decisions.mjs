@@ -257,7 +257,7 @@ export class DecisionPolicy {
         continue;
       }
       this.remember(row.seq, this.recovered);
-      // undecided=1 only where the policy explains it: Volc's has no stay_silent.
+      // undecided=1 only where the policy explains it: a runtime with the Core tools.
       this.harness.redeliverUndecided(row, { seq: row.seq, undecided: coreTools(runtime) });
       this.missing(row, 'NUDGED', runtime, 'loop_stopped');
       counts.redelivered += 1;

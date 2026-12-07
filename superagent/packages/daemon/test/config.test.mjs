@@ -438,24 +438,6 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.throws(() => getConfig(), /OV_SUPERAGENT_PI_EFFORT/);
   });
 
-  it('loads the managed-agent seed session without exposing the API key publicly', () => {
-    setEnv('ARK_API_KEY', 'secret-test-key');
-    setEnv('OV_SUPERAGENT_MODEL', 'ark');
-    setEnv('OV_SUPERAGENT_VOLC_SESSION_ID', 'sesn-test12345678');
-    setEnv('OV_SUPERAGENT_VOLC_ENVIRONMENT_ID', 'env-test12345678');
-    setEnv('SESSION_ID', 'sesn-generic-wins-only-as-fallback');
-    const config = getConfig();
-    assert.equal(config.volcApiKey, 'secret-test-key');
-    assert.equal(config.volcSessionId, 'sesn-test12345678');
-    assert.equal(config.volcEnvironmentId, 'env-test12345678');
-    assert.equal(config.volcBaseUrl, 'https://ark.cn-beijing.volces.com/api/v3');
-    assert.equal(config.initialModel, 'ark');
-  });
-
-  it('rejects a non-HTTPS managed-agent endpoint', () => {
-    setEnv('OV_SUPERAGENT_VOLC_BASE_URL', 'http://ark.example.test/api/v3');
-    assert.throws(() => getConfig(), /valid HTTPS URL/);
-  });
 });
 
 describe('release-owned prompts and the instance role', () => {

@@ -110,7 +110,7 @@ sent ids and waiting lines.
 
 A OneBot-only instance uses `"channel": "onebot"`, `"connectors": ["onebot"]` and no `profile`. It can also share
 an instance with Feishu, WeChat, Telegram, Slack, QQ and email. Codex, TraeX, Claude, Pi, DSH, OpenCode, Antigravity, Copilot, Droid and Qoder are
-supported; Ark is not. The owner's private chat can be the primary channel: `notify_owner`, numbered email
+supported. The owner's private chat can be the primary channel: `notify_owner`, numbered email
 approvals (`发送 N`) and `/primary` work there. `/primary status` shows it as `QQ（onebot）`.
 
 ## The policy file

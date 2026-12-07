@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { VolcAgent } from './volc.mjs';
 import { DshAgent } from './dsh.mjs';
 import { RUNTIME_IDS, getRuntimeDefinition } from './runtime-catalog.mjs';
 import { SessionRuntime } from './runtime/engine.mjs';
@@ -20,7 +19,6 @@ import { createTraexDriver } from './runtime/drivers/traex.mjs';
 export function createRuntimeFactories(config, store, logger, overrides = {}) {
   const definitions = RUNTIME_IDS.map(getRuntimeDefinition);
   const constructors = {
-    volc: VolcAgent,
     dsh: DshAgent,
   };
   // The runtimes on the shared engine (runtime/engine.mjs): one driver each.

@@ -4,7 +4,7 @@ How accepted inputs reach the model. Set per instance with `agents[].scheduler`
 in `config.json` (`OV_SUPERAGENT_SCHEDULER` in the daemon env), read once at start.
 `ovsa setup` writes it for a new instance: `workers` on Pi, Codex,
 TraeX, Claude Code or Antigravity, `legacy` on other runtimes. An instance without it runs
-`workers` (`legacy` on Ark, which cannot read the inbox), and editing an
+`workers`, and editing an
 instance in setup keeps what it has; to change it, edit `config.json` and
 restart the instance.
 
@@ -75,10 +75,7 @@ Connector event → Harness (validate, dedupe, ledger) → inbox_pending
   again; rows older than the event age limit (`OV_SUPERAGENT_MAX_EVENT_AGE_MS`) are
   dropped like a stale event. Legacy keeps its known gap: an input inside the
   400 ms group window when the process dies is not delivered.
-- **Runtimes.** The inbox needs the Core tools (`message_check`). Ark has none,
-  so a manifest with `scheduler: "inbox"` on Ark is rejected; switching to Ark
-  at run time delivers everything waiting at once and routes new inputs the
-  legacy way. A runtime that cannot take input mid-turn
+- **Runtimes.** The inbox needs the Core tools (`message_check`). A runtime that cannot take input mid-turn
   (`activeInput: queue-next-turn` in its snapshot: an `agy` older than 1.5.20
   reports it once connected) gets no notices; its waiting inputs start its
   next turn.
@@ -335,7 +332,7 @@ always-on rules in `config/rules/`, split between sections to stay under agy's
 
 No process runs between turns, so an idle task holds nothing. Workers run
 only on the runtimes whose catalog entry declares `worker: true` (the six
-above); DSH, OpenCode, GitHub Copilot, Factory Droid and Ark have no
+above); DSH, OpenCode, GitHub Copilot, and Factory Droid have no
 worker mode, and `task_create` tells the router to handle the request itself
 when workers are set to run there. A task keeps its
 runtime while it works (see Runtime, model and effort).
@@ -421,7 +418,7 @@ Workers have settings of their own, apart from the router's
 model and effort. The owner sets them on the worker side of the `/runtime` card in a direct chat. Unset, they follow the router, as workers did before: the router's
 runtime, and its model and effort when the worker runs on the same runtime
 (the CLI's own default on another). So the router can run where workers
-cannot (DSH, Ark) and hand work to workers on Codex, or the two can use
+cannot (DSH) and hand work to workers on Codex, or the two can use
 different models on one runtime.
 
 A task takes its runtime, model and effort when it starts, and keeps them as

@@ -311,35 +311,35 @@ describe('Store', () => {
     // Even with a complete local ledger, an OV handoff is never reconstructed from it.
   });
 
-  it('atomically advances cognition and publishes a prepared managed session', () => {
-    const before = store.initializeCognition('volc', 'volc-authority');
+  it('atomically advances cognition and publishes a prepared session', () => {
+    const before = store.initializeCognition('claude', 'claude-authority');
     store.setGlobalSession('sesn-old123456', 'old-policy', {
-      runtime: 'volc',
+      runtime: 'claude',
       epoch: before.epoch,
       syncedThroughSeq: 7,
     });
     const cognition = store.commitCognitionSessionRotation({
-      runtime: 'volc',
-      authorityToken: 'volc-authority',
-      nextAuthorityToken: 'volc-authority-next',
+      runtime: 'claude',
+      authorityToken: 'claude-authority',
+      nextAuthorityToken: 'claude-authority-next',
       sessionId: 'sesn-new123456',
       policyHash: 'new-policy',
       expectedEpoch: before.epoch,
-      settings: { volc_model: 'ark' },
+      settings: { claude_model: 'sonnet' },
     });
     assert.equal(cognition.epoch, before.epoch + 1);
-    assert.equal(cognition.authorityToken, 'volc-authority-next');
+    assert.equal(cognition.authorityToken, 'claude-authority-next');
     assert.deepEqual(store.getGlobalSession(), {
       sessionId: 'sesn-new123456',
       policyHash: 'new-policy',
-      runtime: 'volc',
+      runtime: 'claude',
       epoch: cognition.epoch,
       syncedThroughSeq: 0,
       sessionReady: true,
     });
-    assert.equal(store.getSetting('volc_model'), 'ark');
+    assert.equal(store.getSetting('claude_model'), 'sonnet');
     assert.throws(() => store.commitCognitionSessionRotation({
-      runtime: 'volc',
+      runtime: 'claude',
       authorityToken: 'stale-authority',
       sessionId: 'sesn-phantom123',
       policyHash: 'phantom-policy',
@@ -469,146 +469,6 @@ describe('Store', () => {
       syncedThroughSeq: 7,
       sessionReady: true,
     });
-  });
-
-  it('persists the accepted managed turn fence for crash recovery', () => {
-    const cognition = store.initializeCognition('volc', 'volc-authority');
-    store.setGlobalSession('sesn-active1234', 'volc-policy', {
-      runtime: 'volc',
-      epoch: cognition.epoch,
-    });
-    store.beginManagedTurn({
-      runtime: 'volc',
-      authorityToken: cognition.authorityToken,
-      sessionId: 'sesn-active1234',
-      epoch: cognition.epoch,
-      inboundSeqs: [7, 7, 8],
-      conversationKey: 'default:tenant:chat:main',
-      deliveredThroughSeq: 11,
-      atMs: 1234,
-    });
-    assert.deepEqual(store.getManagedTurn('volc'), {
-      runtime: 'volc',
-      authorityToken: cognition.authorityToken,
-      sessionId: 'sesn-active1234',
-      epoch: cognition.epoch,
-      status: 'POSTING',
-      inboundSeqs: [7, 8],
-      conversationKey: 'default:tenant:chat:main',
-      deliveredThroughSeq: 11,
-      expectedUserEventId: null,
-      atMs: 1234,
-    });
-    store.acceptManagedTurn('volc', 'sesn-active1234', 'sevt-user1234');
-    assert.equal(store.getManagedTurn('volc').status, 'ACCEPTED');
-    assert.equal(store.getGlobalSession().syncedThroughSeq, 11);
-    assert.equal(store.clearManagedTurn('volc', {
-      sessionId: 'sesn-active1234',
-      expectedUserEventId: 'wrong',
-    }), false);
-    assert.equal(store.clearManagedTurn('volc', {
-      sessionId: 'sesn-active1234',
-      expectedUserEventId: 'sevt-user1234',
-    }), true);
-    assert.equal(store.getManagedTurn('volc'), null);
-  });
-
-
-  it('rejects a managed-turn fence after its authority token is superseded', () => {
-    const cognition = store.initializeCognition('volc', 'volc-old-authority');
-    store.setGlobalSession('sesn-active1234', 'volc-policy', {
-      runtime: 'volc',
-      epoch: cognition.epoch,
-    });
-    store.beginManagedTurn({
-      runtime: 'volc',
-      authorityToken: cognition.authorityToken,
-      sessionId: 'sesn-active1234',
-      epoch: cognition.epoch,
-      inboundSeqs: [7],
-      conversationKey: 'default:tenant:chat:main',
-      deliveredThroughSeq: 11,
-    });
-    store.initializeCognition('volc', 'volc-new-authority');
-
-    assert.throws(
-      () => store.acceptManagedTurn('volc', 'sesn-active1234', 'sevt-user1234'),
-      /no longer owns/,
-    );
-    assert.equal(store.getManagedTurn('volc').status, 'POSTING');
-    assert.equal(store.getGlobalSession().syncedThroughSeq, 0);
-  });
-
-  it('atomically rolls back managed acceptance and its cursor', () => {
-    const cognition = store.initializeCognition('volc', 'volc-authority');
-    store.setGlobalSession('sesn-active1234', 'volc-policy', {
-      runtime: 'volc',
-      epoch: cognition.epoch,
-    });
-    store.beginManagedTurn({
-      runtime: 'volc',
-      authorityToken: cognition.authorityToken,
-      sessionId: 'sesn-active1234',
-      epoch: cognition.epoch,
-      inboundSeqs: [7],
-      conversationKey: 'default:tenant:chat:main',
-      deliveredThroughSeq: 11,
-    });
-    const statement = store.setMetaStatement;
-    let writes = 0;
-    store.setMetaStatement = {
-      run(...args) {
-        writes += 1;
-        if (writes === 2) throw new Error('injected acceptance cursor failure');
-        return statement.run(...args);
-      },
-    };
-
-    assert.throws(
-      () => store.acceptManagedTurn('volc', 'sesn-active1234', 'sevt-user1234'),
-      /injected acceptance cursor failure/,
-    );
-    store.setMetaStatement = statement;
-    assert.equal(store.getManagedTurn('volc').status, 'POSTING');
-    assert.equal(store.getGlobalSession().syncedThroughSeq, 0);
-  });
-
-  it('quarantines ambiguous sessions and atomically replaces cognition before reuse', () => {
-    const before = store.initializeCognition('volc', 'volc-authority');
-    store.setGlobalSession('sesn-ambiguous12', 'volc-policy', {
-      runtime: 'volc',
-      epoch: before.epoch,
-      syncedThroughSeq: 9,
-    });
-    assert.equal(store.poisonManagedSession(
-      'volc',
-      'sesn-ambiguous12',
-      before.epoch,
-      1234,
-    ), true);
-    assert.deepEqual(store.getManagedSessionPoison('volc'), {
-      runtime: 'volc',
-      sessionId: 'sesn-ambiguous12',
-      epoch: before.epoch,
-      atMs: 1234,
-    });
-    const after = store.replacePoisonedManagedSession({
-      runtime: 'volc',
-      authorityToken: 'volc-authority',
-      nextAuthorityToken: 'replacement-authority',
-      expectedSessionId: 'sesn-ambiguous12',
-      sessionId: 'sesn-clean123456',
-      policyHash: 'volc-policy',
-      expectedEpoch: before.epoch,
-    });
-    assert.deepEqual(after, {
-      runtime: 'volc',
-      epoch: before.epoch + 1,
-      authorityToken: 'replacement-authority',
-    });
-    assert.equal(store.getManagedSessionPoison('volc'), null);
-    assert.equal(store.getGlobalSession().sessionId, 'sesn-clean123456');
-    assert.equal(store.getGlobalSession().syncedThroughSeq, 0);
   });
 
   it('prunes old inbound but keeps the append-only activity ledger', () => {

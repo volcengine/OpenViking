@@ -922,7 +922,7 @@ test('a role file from before the soul moved to OpenViking still loads, and is d
   assert.deepEqual(h.souls, []);
 });
 
-test('dropping the primary IM moves the primary to what is left; a change the daemon would reject goes back to the list', async (t) => {
+test('dropping the primary IM moves the primary to what is left', async (t) => {
   //                    change  IMs  weixin  save
   const h = harness(t, ['2',    '5', '2',    '11']);
   existing(h, { connectors: ['lark', 'weixin'], channel: 'lark' });
@@ -932,14 +932,6 @@ test('dropping the primary IM moves the primary to what is left; a change the da
   assert.match(h.written(), /主渠道原来是飞书，它不再接入，改成微信[\s\S]*不再接飞书\n  主渠道：飞书 → 微信/);
   assert.deepEqual(h.calls, [['restart', 'asd']]);
 
-  //                     change IMs  +weixin save  (refused)  leave
-  const ark = harness(t, ['2',  '5', '1,2',  '11',            '12']);
-  const config = existing(ark, { model: 'ark', volcSessionId: 'sesn-seed12345678', volcEnvironmentId: 'env-12345678' });
-  assert.equal(await setupCommand(ark.options), 0);
-  assert.match(ark.written(), /4\) Agent 运行时\s+ark\n/);
-  assert.match(ark.written(), /这样改不行：.*cannot use the ark runtime[\s\S]*12\) 放弃修改/);
-  assert.deepEqual(ark.manifest().agents, [config]);
-  assert.deepEqual(ark.calls, []);
 });
 
 test('an instance\'s mailboxes are changed from their own menu until done', async (t) => {

@@ -66,11 +66,6 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'QODERCLI_PATH',
   'QODERCN_CONFIG_DIR',
   'QODER_CONFIG_DIR',
-  'OV_SUPERAGENT_VOLC_SESSION_ID',
-  'OV_SUPERAGENT_VOLC_ENVIRONMENT_ID',
-  'OV_SUPERAGENT_VOLC_BASE_URL',
-  'OV_SUPERAGENT_VOLC_REQUEST_TIMEOUT_MS',
-  'OV_SUPERAGENT_VOLC_STREAM_IDLE_TIMEOUT_MS',
   'FALLBACK_MODEL',
   'OV_SUPERAGENT_PRIMARY_RUNTIME',
   'OV_SUPERAGENT_FALLBACK_RUNTIME',
@@ -141,8 +136,6 @@ const AGENT_FIELDS = Object.freeze([
   'dshHomeMode',
   'dshSkillRoots',
   'dwsAuthMode',
-  'volcSessionId',
-  'volcEnvironmentId',
   'meetingNotes',
   'emailAccounts',
   'privacyConsent',
@@ -183,8 +176,7 @@ const SOUL_URI = /^viking:\/\/[^\s%\\?#]+$/;
 // inputs wait and it gets a notice; it reads them, oldest first, at a
 // checkpoint (message_check), or they start the next turn. workers: the inbox,
 // and the main session hands longer work to worker sessions (tasks). An
-// instance without the field runs workers; Ark, which has no Core tools to
-// read the inbox with, runs legacy.
+// instance without the field runs workers.
 const SCHEDULERS = Object.freeze(['legacy', 'inbox', 'workers']);
 // Each mailbox is its own email Connector instance; the id is how the model
 // and the logs tell them apart.
@@ -373,7 +365,7 @@ function parseAgent(value, index, ignored) {
     throw new Error(`${label}.port must be an integer between 1 and 65535`);
   }
   const model = manifestString(value.model, `${label}.model`);
-  const runtimeIds = ['codex', 'traex', 'claude', 'pi', 'opencode', 'agy', 'dsh', 'volc', 'copilot', 'droid', 'qoder'];
+  const runtimeIds = ['codex', 'traex', 'claude', 'pi', 'opencode', 'agy', 'dsh', 'copilot', 'droid', 'qoder'];
   for (const field of ['primaryRuntime', 'fallbackRuntime']) {
     if (value[field] !== undefined && !runtimeIds.includes(value[field])) throw new Error(`${label}.${field} must name a supported runtime`);
   }
@@ -413,41 +405,9 @@ function parseAgent(value, index, ignored) {
   if (externalConnectors.some((item) => !connectors.includes(item.id))) {
     throw new Error(`${label}.externalConnectors is not listed in ${label}.connectors`);
   }
-  const volcSessionId = optionalManifestString(value.volcSessionId, `${label}.volcSessionId`);
-  const volcEnvironmentId = optionalManifestString(
-    value.volcEnvironmentId,
-    `${label}.volcEnvironmentId`,
-  );
-  if (Boolean(volcSessionId) !== Boolean(volcEnvironmentId)) {
-    throw new Error(`${label}.volcSessionId and ${label}.volcEnvironmentId must be configured together`);
-  }
-  if (model === 'ark' && !volcSessionId) {
-    throw new Error(`${label} using ark must configure volcSessionId and volcEnvironmentId`);
-  }
-  if (connectors.includes('telegram') && model === 'ark') {
-    throw new Error(`${label} using the telegram connector cannot use the ark runtime`);
-  }
-  if (connectors.includes('qq') && model === 'ark') {
-    throw new Error(`${label} using the qq connector cannot use the ark runtime`);
-  }
-  if (connectors.includes('slack') && model === 'ark') {
-    throw new Error(`${label} using the slack connector cannot use the ark runtime`);
-  }
-  if (connectors.includes('onebot') && model === 'ark') {
-    throw new Error(`${label} using the onebot connector cannot use the ark runtime`);
-  }
-  if (connectors.includes('weixin') && model === 'ark') {
-    throw new Error(`${label} using the weixin connector cannot use the ark runtime`);
-  }
-  if (externalConnectors.length > 0 && model === 'ark') {
-    throw new Error(`${label} using an external connector cannot use the ark runtime`);
-  }
   const emailAccounts = manifestEmailAccounts(value.emailAccounts, `${label}.emailAccounts`, ignored);
   if (connectors.includes('email') !== (emailAccounts.length > 0)) {
     throw new Error(`${label}.emailAccounts and the email connector must be configured together`);
-  }
-  if (connectors.includes('email') && model === 'ark') {
-    throw new Error(`${label} using the email connector cannot use the ark runtime`);
   }
   // The lark-cli profile belongs to the lark connector; other instances have none.
   if (!connectors.includes('lark') && value.profile !== undefined) {
@@ -492,10 +452,6 @@ function parseAgent(value, index, ignored) {
   }
   if (value.scheduler !== undefined && !SCHEDULERS.includes(value.scheduler)) {
     throw new Error(`${label}.scheduler must be ${SCHEDULERS.join(' or ')}`);
-  }
-  // The inbox is read with a Core tool, which Ark has not got.
-  if (value.scheduler !== undefined && value.scheduler !== 'legacy' && model === 'ark') {
-    throw new Error(`${label}.scheduler ${value.scheduler} needs a runtime with Core tools; ark has none`);
   }
   if (value.meetingNotes !== undefined && typeof value.meetingNotes !== 'boolean') {
     throw new Error(`${label}.meetingNotes must be a boolean`);
@@ -545,7 +501,7 @@ function parseAgent(value, index, ignored) {
     ovConfig: manifestAbsolutePath(value.ovConfig, `${label}.ovConfig`),
     ovAutoRecall: value.ovAutoRecall ?? false,
     soulUri: value.soulUri ?? null,
-    scheduler: value.scheduler ?? (model === 'ark' ? 'legacy' : 'workers'),
+    scheduler: value.scheduler ?? 'workers',
     // In groups, speak only when addressed, whatever the Role says. Setup turns
     // it on for a new instance; a manifest without it keeps the Role's rules.
     groupAddressedOnly: value.groupAddressedOnly ?? false,
@@ -556,8 +512,6 @@ function parseAgent(value, index, ignored) {
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
     dwsAuthMode,
-    volcSessionId,
-    volcEnvironmentId,
     meetingNotes: value.meetingNotes ?? false,
     emailAccounts: Object.freeze(emailAccounts),
     privacyConsent,
@@ -605,8 +559,6 @@ function assertUniqueAgentFields(agents) {
     'dataDir',
     'workspace',
     'ovConfig',
-    'volcSessionId',
-    'volcEnvironmentId',
   ]) {
     const seen = new Set();
     for (const agent of agents) {
@@ -852,13 +804,6 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   } else delete env.OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON;
   if (agent.emailAccounts.length > 0) env.OV_SUPERAGENT_EMAIL_ACCOUNTS_JSON = JSON.stringify(agent.emailAccounts);
   else delete env.OV_SUPERAGENT_EMAIL_ACCOUNTS_JSON;
-  if (agent.volcSessionId) {
-    env.OV_SUPERAGENT_VOLC_SESSION_ID = agent.volcSessionId;
-    env.OV_SUPERAGENT_VOLC_ENVIRONMENT_ID = agent.volcEnvironmentId;
-  } else {
-    delete env.OV_SUPERAGENT_VOLC_SESSION_ID;
-    delete env.OV_SUPERAGENT_VOLC_ENVIRONMENT_ID;
-  }
   return agent;
 }
 

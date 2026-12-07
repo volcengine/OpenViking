@@ -6,13 +6,13 @@
 // runtime-catalog.mjs answers what OpenViking SuperAgent supports, and it is the same
 // list on every machine. This answers the other question the Runtime dropdown asks:
 // whether the runtime is here. The card used to offer every id in the catalogue, so an
-// install running on the runtimes it ships with showed codex, traex, claude, volc,
+// install running on the runtimes it ships with showed codex, traex, claude,
 // opencode and agy as if they were choices: picking one interrupted the running turn
 // and then failed to start.
 //
 // A local runtime is available when the command the daemon would spawn resolves, using
 // the same PATH lookup the spawn uses (the daemon's own environment, fixed at start).
-// Ark runs remotely and needs its key instead. Being signed in is a separate question
+// Being signed in is a separate question
 // this does not answer: a CLI that is installed but logged out still starts, and says
 // so in its own words.
 
@@ -67,9 +67,6 @@ export function runtimeAvailability(config = {}, options = {}) {
     exists: options.exists ?? defaultExists,
   };
   return Object.fromEntries(RUNTIME_IDS.map((id) => {
-    if (id === 'volc') {
-      return [id, { available: Boolean(String(config.volcApiKey ?? probe.env.ARK_API_KEY ?? '').trim()) }];
-    }
     if (id === 'qoder') {
       // Only the selected site's CLI counts: CN and Global use different
       // binaries, credentials and config homes.

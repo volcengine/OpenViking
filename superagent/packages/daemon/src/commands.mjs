@@ -371,7 +371,7 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
   if (command.name === 'runtime') {
     const startable = availability
       ? RUNTIME_IDS.filter((id) => availability[id]?.available !== false) : RUNTIME_IDS;
-    const options = (startable.length ? startable : RUNTIME_IDS).map((id) => id === 'volc' ? 'volc（ark）' : id).join('、');
+    const options = (startable.length ? startable : RUNTIME_IDS).join('、');
     if (!command.arg) {
       let card;
       if (runtimeCard) {
@@ -494,12 +494,6 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
       text: '当前 Runtime 不支持 daemon 侧 /effort 配置',
     };
   }
-  if (effortControl === 'remote-managed') {
-    return {
-      ok: false,
-      text: 'Ark managed agent 的推理档位由远端 Agent 配置管理，不能通过 /effort 修改',
-    };
-  }
 
   const supported = supportedModelEfforts(current);
   if (!supported.length) {
@@ -534,12 +528,6 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
     return {
       ok: false,
       text: 'Runtime 在命令排队期间已变更，请重试 /effort',
-    };
-  }
-  if (applied.ok === false && applied.reason === 'remote-managed') {
-    return {
-      ok: false,
-      text: '当前 Runtime 的推理档位由远端配置管理，不能通过 /effort 修改',
     };
   }
   if (applied.ok === false && applied.reason === 'unsupported-effort-control') {

@@ -424,8 +424,6 @@ test('foreground selection defaults to defaultInstance and pins every identity b
   withManifest(validManifest(), (manifestPath) => {
     const env = {
       OV_SUPERAGENT_CONFIG: manifestPath,
-      OV_SUPERAGENT_VOLC_SESSION_ID: 'legacy-global-seed',
-      OV_SUPERAGENT_VOLC_ENVIRONMENT_ID: 'legacy-global-environment',
     };
     const deployment = loadDeploymentManifest(env);
     applyDeploymentAgentEnv(env, deployment);
@@ -454,8 +452,6 @@ test('foreground selection defaults to defaultInstance and pins every identity b
       model: 'gpt-5.6-sol',
     });
     assert.equal(env.OV_SUPERAGENT_CODEX_MODEL, undefined);
-    assert.equal(env.OV_SUPERAGENT_VOLC_SESSION_ID, undefined);
-    assert.equal(env.OV_SUPERAGENT_VOLC_ENVIRONMENT_ID, undefined);
   });
 });
 
@@ -470,48 +466,6 @@ test('DWS host login reuse is explicit and belongs to the selected instance', ()
     applyDeploymentAgentEnv(env, deployment, 'beta');
     assert.equal(env.OV_SUPERAGENT_DWS_AUTH_MODE, 'isolated');
   });
-});
-
-test('pins Ark as a generic initial model without misconfiguring Codex', () => {
-  const manifest = validManifest();
-  manifest.agents[1].model = 'ark';
-  manifest.agents[1].volcSessionId = 'sesn-beta-self-hosted';
-  manifest.agents[1].volcEnvironmentId = 'env-beta-self-hosted';
-  withManifest(manifest, (manifestPath) => {
-    const env = { OV_SUPERAGENT_CONFIG: manifestPath };
-    const deployment = loadDeploymentManifest(env);
-    applyDeploymentAgentEnv(env, deployment);
-    assert.equal(env.OV_SUPERAGENT_MODEL, 'ark');
-    assert.equal(env.OV_SUPERAGENT_CODEX_MODEL, undefined);
-    assert.equal(env.OV_SUPERAGENT_VOLC_SESSION_ID, 'sesn-beta-self-hosted');
-    assert.equal(env.OV_SUPERAGENT_VOLC_ENVIRONMENT_ID, 'env-beta-self-hosted');
-  });
-});
-
-test('requires a complete per-agent self-hosted binding for Ark', () => {
-  const cases = [
-    [
-      'missing binding',
-      (agent) => { agent.model = 'ark'; },
-      /using ark must configure volcSessionId and volcEnvironmentId/,
-    ],
-    [
-      'partial binding',
-      (agent) => { agent.volcSessionId = 'sesn-partial'; },
-      /volcSessionId and agents\[1\]\.volcEnvironmentId must be configured together/,
-    ],
-  ];
-  for (const [name, mutate, error] of cases) {
-    const manifest = validManifest();
-    mutate(manifest.agents[1]);
-    withManifest(manifest, (manifestPath) => {
-      assert.throws(
-        () => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }),
-        error,
-        name,
-      );
-    });
-  }
 });
 
 test('starts an external connector program and can make it the primary channel', () => {
@@ -552,15 +506,6 @@ test('starts an external connector program and can make it the primary channel',
     }, /does not exist/],
     ['relative command', (agent) => { agent.externalConnectors = [{ id: 'discord', command: 'ovsa-discord' }]; agent.connectors = ['lark', 'discord']; }, /absolute path/],
     ['unused program', (agent) => { agent.externalConnectors = [{ id: 'discord', command: '/usr/local/bin/ovsa-discord' }]; }, /not listed/],
-    ['ark runtime', (agent) => {
-      agent.model = 'ark';
-      agent.volcSessionId = 'sesn-1';
-      agent.volcEnvironmentId = 'env-1';
-      agent.connectors = ['mattermost'];
-      agent.channel = 'mattermost';
-      agent.externalConnectors = [external];
-      delete agent.profile;
-    }, /ark runtime/],
   ]) {
     const next = validManifest();
     mutate(next.agents[1]);
@@ -701,7 +646,7 @@ test('replying in groups only when addressed is off unless the instance turns it
   });
 });
 
-test('the scheduler is workers unless an instance picks legacy or the inbox, legacy on Ark, and is always pinned in the daemon env', () => {
+test('the scheduler is workers unless an instance picks legacy or the inbox, and is always pinned in the daemon env', () => {
   const manifest = validManifest();
   manifest.agents[1].scheduler = 'inbox';
   manifest.agents[2].scheduler = 'legacy';
@@ -715,16 +660,6 @@ test('the scheduler is workers unless an instance picks legacy or the inbox, leg
     assert.equal(env.OV_SUPERAGENT_SCHEDULER, 'inbox');
     applyDeploymentAgentEnv(env, deployment, 'gamma');
     assert.equal(env.OV_SUPERAGENT_SCHEDULER, 'legacy');
-  });
-  // Ark has no Core tools to read the inbox with: legacy unless set, and only legacy.
-  const ark = validManifest();
-  Object.assign(ark.agents[0], { model: 'ark', volcSessionId: 'sess', volcEnvironmentId: 'env' });
-  withManifest(ark, (manifestPath) => {
-    assert.equal(selectDeploymentAgent(loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), 'alpha').scheduler, 'legacy');
-  });
-  ark.agents[0].scheduler = 'workers';
-  withManifest(ark, (manifestPath) => {
-    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.scheduler workers needs a runtime with Core tools; ark has none/);
   });
   const broken = validManifest();
   broken.agents[0].scheduler = 'parallel';

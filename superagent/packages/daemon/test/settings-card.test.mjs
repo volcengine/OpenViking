@@ -64,7 +64,6 @@ const ONE_MACHINE = {
   opencode: { available: false },
   qoder: { available: false },
   agy: { available: false },
-  volc: { available: false },
   copilot: { available: false },
   droid: { available: false },
 };
@@ -295,7 +294,7 @@ describe('runtime settings card', () => {
     // Drawn without a probe (older callers), the card keeps the whole catalogue.
     const unprobed = settingsCard({ snapshot: snapshotFor() });
     assert.deepEqual(runtimeOptions(unprobed).options.map((option) => option.value),
-      ['codex', 'traex', 'claude', 'volc', 'pi', 'dsh', 'opencode', 'qoder', 'agy', 'copilot', 'droid']);
+      ['codex', 'traex', 'claude', 'pi', 'dsh', 'opencode', 'qoder', 'agy', 'copilot', 'droid']);
   });
 
   it('keeps the runtimes in use listed even when the probe no longer finds them', () => {

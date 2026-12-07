@@ -118,7 +118,7 @@ export class MessageInbox {
   get size() { return this.entries.length; }
 
   // The inbox needs the message_check tool: a runtime without the Core tools
-  // (Volc) gets every input the legacy way, at once.
+  // gets every input the legacy way, at once.
   usable() {
     return this.capabilities()?.agentTools === 'core';
   }

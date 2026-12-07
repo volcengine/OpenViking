@@ -50,12 +50,6 @@ function selectorNamesModel(value) {
   return !isDirectRuntimeAlias(raw);
 }
 
-// The conversation an input belongs to, for a runtime that serves one
-// conversation per session.
-function scopeOf(item) {
-  return item?.scope?.key ?? item?.scopeKey ?? item?.scope?.conversationKey ?? item?.conversationKey;
-}
-
 // The provider route a model id is on. The first slash splits it: a route name
 // cannot contain one while a model id may (dsh's `openrouter/deepseek/deepseek-chat`).
 function routeOf(model) {
@@ -196,7 +190,6 @@ export class AgentRuntime {
       ? `${this.config.primaryRuntime}:` : initialSelector || (this.config.primaryRuntime ? `${this.config.primaryRuntime}:` : '');
     const freshTarget = resolveRuntimeModelTarget(configuredSelector);
     const freshCognition = this.store.hasCognitionRuntime?.() === false;
-    this._assertConnectorSupport(freshTarget.runtime);
     this.runtime = freshCognition ? freshTarget.runtime : persistedRuntime;
     // A daemon generation must never inherit the previous process's authority.
     // If that process crashed with a detached MCP sidecar still alive, rotating
@@ -248,29 +241,6 @@ export class AgentRuntime {
     this.onAvailable?.();
   }
 
-  // Volc's tool executor is the remote Environment Worker, which only has the
-  // Lark CLI path; it cannot reach the daemon's agent tools.
-  _assertConnectorSupport(runtime) {
-    if (runtime === 'volc' && this.config.connectors.includes('qq')) {
-      throw new Error('QQ is not supported on the Volc runtime');
-    }
-    if (runtime === 'volc' && this.config.connectors.includes('telegram')) {
-      throw new Error('Telegram is not supported on the Volc runtime');
-    }
-    if (runtime === 'volc' && this.config.connectors.includes('slack')) {
-      throw new Error('Slack is not supported on the Volc runtime');
-    }
-    if (runtime === 'volc' && this.config.connectors.includes('onebot')) {
-      throw new Error('OneBot is not supported on the Volc runtime');
-    }
-    if (runtime === 'volc' && this.config.connectors.includes('weixin')) {
-      throw new Error('Weixin is not supported on the Volc runtime');
-    }
-    if (runtime === 'volc' && (this.config.externalConnectors ?? []).some((item) => this.config.connectors.includes(item.id))) {
-      throw new Error('An external connector is not supported on the Volc runtime');
-    }
-  }
-
   // A session that has read none of the journal opens its first prompt with
   // OpenViking's recent history, which the runtime composes synchronously
   // from the last fetch (cognition.mjs). The runtime fetches when its session
@@ -296,12 +266,6 @@ export class AgentRuntime {
     if (!Array.isArray(items) || items.length === 0) {
       return { accepted: false, reason: 'empty-batch' };
     }
-    if (this._singleConversation()) {
-      const scopes = new Set(items.map(scopeOf));
-      if (scopes.has(undefined) || scopes.has(null) || scopes.has('') || scopes.size !== 1) {
-        return { accepted: false, reason: 'invalid-scope' };
-      }
-    }
     return this._send(withDocCommentRules(items, this.config), { admission });
   }
 
@@ -311,10 +275,6 @@ export class AgentRuntime {
     const result = this.backend.submit(notice ? [{ text: notice, seq: null }, ...items] : items, { admission });
     if (notice && result?.accepted === true) this.notice = null;
     return result;
-  }
-
-  _singleConversation() {
-    return getRuntimeDefinition(this.runtime)?.capabilities.scopePolicy === 'single-conversation';
   }
 
   // Ends whatever the backend is doing, now: a transition never waits for a
@@ -686,9 +646,7 @@ export class AgentRuntime {
           return {
             ok: false,
             kind: request.kind,
-            reason: effortControl === 'remote-managed'
-              ? 'remote-managed'
-              : 'unsupported-effort-control',
+            reason: 'unsupported-effort-control',
           };
         }
         const models = await this._listModels();
@@ -822,7 +780,6 @@ export class AgentRuntime {
   async _selectRuntime(value, requestedModel, { persistPreference = true, resumeInterrupted = false } = {}) {
     const definition = getRuntimeDefinition(value);
     if (!definition) throw new Error(`Unknown runtime: ${value}`);
-    this._assertConnectorSupport(definition.id);
     if (definition.id === this.runtime) {
       if (persistPreference) await this.persistRuntimePreference?.(definition.id);
       return { runtimeChanged: false, runtime: this.runtime, model: this.model, unchanged: true };
@@ -1111,14 +1068,11 @@ export class AgentRuntime {
   }
 
   // Admission is still closed, so these start the backend's next turn ahead
-  // of anything that arrived meanwhile. A runtime that serves one conversation
-  // per session takes them a conversation at a time. One the backend does not
+  // of anything that arrived meanwhile. One the backend does not
   // take ends as failed: its sender is told, its task gets the receipt back.
   _handOn(items) {
     if (items.length === 0 || !this.backend) return;
-    const batches = this._singleConversation()
-      ? [...Map.groupBy(items, (item) => this.store.inboundBySeq(item.seq)?.scopeKey).values()]
-      : [items];
+    const batches = [items];
     for (const batch of batches) {
       const result = this._send(batch);
       if (result?.accepted === true) continue;
@@ -1146,11 +1100,7 @@ export class AgentRuntime {
     }
     const items = plan?.items ?? [];
     if (items.length === 0) return 0;
-    // A runtime that serves one conversation per session takes them a
-    // conversation at a time, in order.
-    const batches = this._singleConversation()
-      ? [...Map.groupBy(items, scopeOf).values()]
-      : [items];
+    const batches = [items];
     if (plan.notice) this.notice = plan.notice;
     let resumed = 0;
     for (const batch of batches) {

@@ -13,7 +13,7 @@ function frozenStrings(values) {
 // - config-home: the launcher points the runtime at an OpenViking SuperAgent-owned config home;
 // - closed: the runtime loads no plugins at all;
 // - remote: the runtime runs elsewhere and loads nothing from this machine.
-export const OV_ISOLATION = Object.freeze(['launch-args', 'config-home', 'closed', 'remote']);
+export const OV_ISOLATION = Object.freeze(['launch-args', 'config-home', 'closed']);
 
 function runtimeDefinition({
   id,
@@ -190,25 +190,6 @@ export const RUNTIME_CATALOG = Object.freeze({
       usage: 'reported',
       worker: true,
       agentTools: 'core',
-    },
-  }),
-  volc: runtimeDefinition({
-    id: 'volc',
-    ovIsolation: 'remote',
-    aliases: ['volc', 'volcengine', 'ark'],
-    directAliases: ['volc', 'volcengine', 'ark'],
-    defaultModel: 'ark',
-    models: ['ark'],
-    efforts: ['managed'],
-    capabilities: {
-      modelCatalog: 'static',
-      effortControl: 'remote-managed',
-      activeInput: 'queue-next-turn',
-      scopePolicy: 'single-conversation',
-      turnCancel: 'none',
-      usage: 'none',
-      worker: false,
-      agentTools: 'lark-cli',
     },
   }),
   pi: runtimeDefinition({
@@ -398,7 +379,7 @@ export function getRuntimeDefinition(runtimeOrAlias) {
  * Whether a reported model is only the runtime's canonical default: the
  * manifest's runtime selector ("pi", "opencode"), which stands for "no model
  * chosen" and is not an id anyone can pick. A runtime whose own list serves that
- * name (DSH's deepseek-flash, Volc's ark) has a real model and answers false, so
+ * name (DSH's deepseek-flash) has a real model and answers false, so
  * its default keeps being named as a model.
  * @param {unknown} runtimeOrAlias - runtime id or alias.
  * @param {unknown} model - the model a snapshot reports.

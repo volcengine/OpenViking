@@ -12,9 +12,9 @@ import { runtimeAvailability } from '../src/runtime-availability.mjs';
 // commands resolved on PATH, as the platform launcher does.
 const BUNDLED = ['cli.js'];
 
-function machine({ commands = ['dsh'], bundled = BUNDLED, key = '', env = {} } = {}) {
+function machine({ commands = ['dsh'], bundled = BUNDLED, env = {} } = {}) {
   return {
-    env: { PATH: '/usr/bin', ...(key ? { ARK_API_KEY: key } : {}), ...env },
+    env: { PATH: '/usr/bin', ...env },
     findExecutable: (name) => (commands.includes(name) ? `/opt/bin/${name}` : null),
     exists: (file) => bundled.includes(path.basename(file)),
   };
@@ -25,8 +25,6 @@ describe('runtime availability', () => {
     const availability = runtimeAvailability({}, machine());
 
     assert.deepEqual(RUNTIME_IDS.filter((id) => availability[id].available), ['pi', 'dsh']);
-    // Ark is remote: the question is its key, not a command.
-    assert.equal(availability.volc.available, false);
     // Every runtime in the catalogue is answered for, so a caller never has to guess.
     assert.deepEqual(Object.keys(availability), [...RUNTIME_IDS]);
   });
@@ -38,11 +36,6 @@ describe('runtime availability', () => {
     assert.equal(availability.codex.available, true);
     assert.equal(availability.claude.available, true);
     assert.equal(availability.traex.available, false);
-  });
-
-  it('offers Ark once its key is configured', () => {
-    assert.equal(runtimeAvailability({ volcApiKey: 'sk-ark' }, machine()).volc.available, true);
-    assert.equal(runtimeAvailability({}, machine({ key: 'sk-ark' })).volc.available, true);
   });
 
   it('uses the configured command, and does not trust one that is not there', () => {

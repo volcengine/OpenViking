@@ -8,7 +8,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { ActionService } from '../src/actions/service.mjs';
-import { AgentRuntime } from '../src/agent-runtime.mjs';
 import { childConfig, connectorInstances, ConnectorProcess } from '../src/connectors/process.mjs';
 import { assembleConversationPolicy } from '../src/conversation-policy.mjs';
 import { Harness } from '../src/harness.mjs';
@@ -195,10 +194,3 @@ test('an inbound line wakes the model and the reply, then /help, is delivered ba
   );
 });
 
-test('Volc cannot run an external connector', () => {
-  const runtime = Object.create(AgentRuntime.prototype);
-  runtime.config = { connectors: ['mattermost'], externalConnectors: [{ id: 'mattermost' }] };
-  assert.throws(() => runtime._assertConnectorSupport('volc'), /external connector/);
-  runtime.config = { connectors: ['lark'], externalConnectors: [] };
-  assert.doesNotThrow(() => runtime._assertConnectorSupport('volc'));
-});
