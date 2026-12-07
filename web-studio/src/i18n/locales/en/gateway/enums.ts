@@ -169,6 +169,13 @@ const enums = {
         "The streamed reply couldn't be read, so it wasn't saved to OpenViking. The client wasn't affected.",
       action: 'No action needed unless it happens often.',
     },
+    compaction_failed: {
+      label: 'Compaction failed',
+      explanation:
+        'Compaction did not shrink the context enough. Usually the summary failed, or was skipped after a recent failure, so the full history was sent.',
+      action:
+        'See the reason in the request details. The gateway tries again 60 seconds after a failure.',
+    },
     revocation_check_unavailable: {
       label: 'Key not verified',
       explanation:

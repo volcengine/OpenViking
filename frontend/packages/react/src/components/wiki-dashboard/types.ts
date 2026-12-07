@@ -22,12 +22,13 @@ export interface WikiConflict {
 
 export interface WikiDirectoryData {
   files: readonly string[];
+  /** 文件 URI 对应的状态，未提供时显示有冲突。States keyed by file URI; omitted entries show a conflict. */
+  fileStates?: Readonly<Record<string, WikiConflict['state']>>;
   conflictFileCount?: number;
   limited?: boolean;
 }
 export interface WikiFileData {
   conflicts: readonly WikiConflict[];
-  currentVersion?: number | string;
   /** Identifies the document and enables its open-file action when no editor is configured. */
   path?: string;
 }
@@ -44,11 +45,12 @@ export interface WikiDashboardLabels {
   title: string;
   pendingLabel: string;
   conflicts: string;
+  allConflictFiles?: string;
+  hasConflict?: string;
   conflictFiles: string;
   pending: string;
   all: string;
   conflictStatusFilter?: string;
-  currentVersion?: string;
   severity: string;
   high: string;
   medium: string;
@@ -56,9 +58,20 @@ export interface WikiDashboardLabels {
   fixed: string;
   fact?: string;
   opinion?: string;
+  factDescription?: string;
+  opinionDescription?: string;
   human_conclusion?: string;
   resolvedBy?: string;
+  repairBy?: (
+    name: string,
+    source?: WikiConflict['resolutionSource'],
+  ) => string;
+  repairDetails?: string;
+  repairHistory?: string;
+  repairSummary?: string;
+  repairSummaryUnavailable?: string;
   reason: string;
+  repairedBy?: (name: string) => string;
   file: string;
   empty: string;
   loading: string;
@@ -81,7 +94,11 @@ interface WikiDashboardCommonProps extends Omit<
   locale?: 'en-US' | 'zh-CN';
   onRetry?: () => void;
   /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
-  slots?: { errorFallback?: ErrorFallback };
+  slots?: {
+    errorFallback?: ErrorFallback;
+    /** Expanded content for a pending conflict. */
+    conflictDetails?: (conflict: WikiConflict) => ReactNode;
+  };
   labels?: Partial<WikiDashboardLabels>;
 }
 

@@ -1,19 +1,12 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { act, createElement as h } from 'react';
-import { WikiDashboard } from '@openviking/react/components/wiki-dashboard';
-import { mount } from './helpers/module-dom.mjs';
-
-const key = (node, value) =>
-  act(async () =>
-    node.dispatchEvent(
-      new window.KeyboardEvent('keydown', {
-        key: value,
-        bubbles: true,
-        cancelable: true,
-      }),
-    ),
-  );
+import {
+  WikiDashboard,
+  act,
+  assert,
+  h,
+  key,
+  mount,
+  test,
+} from './wiki-dashboard-filter-fixture.mjs';
 
 test('Wiki severity picker supports selection, arrows, Escape, trigger toggle and outside dismissal', async () => {
   const view = await mount(
@@ -21,48 +14,45 @@ test('Wiki severity picker supports selection, arrows, Escape, trigger toggle an
   );
   const trigger = view.container.querySelector('[aria-haspopup="listbox"]');
   assert.equal(Boolean(view.container.querySelector('select')), false);
+  const expanded = () => trigger.getAttribute('aria-expanded') === 'true';
+  const activeOption = () =>
+    document.querySelector('[role="option"].arco-select-option-hover');
+
+  await act(() => trigger.focus());
+  await key(trigger, 'Enter');
+  assert.equal(expanded(), true);
+  assert.ok(document.querySelector('[role="listbox"]'));
   await key(trigger, 'ArrowDown');
-  let list = document.querySelector('[role="listbox"]');
-  assert.ok(list);
-  assert.equal(document.activeElement.textContent, 'All');
-  await key(document.activeElement, 'End');
-  assert.equal(document.activeElement.textContent, 'Low');
-  await act(async () => document.activeElement.click());
-  assert.equal(Boolean(document.querySelector('[role="listbox"]')), false);
-  assert.ok(
-    document.activeElement === trigger,
-    'focus returns to the filter trigger',
-  );
-  assert.match(trigger.textContent, /Low/);
-  await act(async () => trigger.click());
+  assert.equal(activeOption()?.textContent, 'High');
   await key(trigger, 'ArrowDown');
-  assert.equal(document.activeElement.textContent, 'Low');
+  assert.equal(activeOption()?.textContent, 'Medium');
+  await key(trigger, 'ArrowUp');
+  assert.equal(activeOption()?.textContent, 'High');
+
+  await key(trigger, 'Enter');
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  assert.equal(expanded(), false);
+  assert.match(view.container.textContent, /High/);
+
+  await act(() => trigger.click());
+  assert.equal(expanded(), true);
   assert.equal(
-    document.querySelector('[aria-selected="true"]').textContent,
-    'Low',
+    document.querySelector('[aria-selected="true"]')?.textContent,
+    'High',
   );
-  await key(document.activeElement, 'End');
-  await key(document.activeElement, 'ArrowUp');
-  assert.equal(document.activeElement.textContent, 'Medium');
-  await key(document.activeElement, 'Escape');
-  assert.equal(Boolean(document.querySelector('[role="listbox"]')), false);
-  assert.ok(
-    document.activeElement === trigger,
-    'focus returns to the filter trigger',
-  );
-  await act(async () => trigger.click());
-  await act(async () => {
-    trigger.focus();
-    trigger.click();
-  });
-  assert.equal(Boolean(document.querySelector('[role="listbox"]')), false);
-  await act(async () => trigger.click());
-  await act(async () =>
+  await key(trigger, 'Escape');
+  assert.equal(expanded(), false);
+  await act(() => trigger.click());
+  assert.equal(expanded(), true);
+  await act(() => trigger.click());
+  assert.equal(expanded(), false);
+  await act(() => trigger.click());
+  await act(() =>
     document.body.dispatchEvent(
       new window.MouseEvent('mousedown', { bubbles: true }),
     ),
   );
-  assert.equal(Boolean(document.querySelector('[role="listbox"]')), false);
+  assert.equal(expanded(), false);
   await view.unmount();
 });
 
@@ -128,6 +118,7 @@ test('disabled Wiki actions expose their reason on focus and ignore activation',
     false,
   );
   await key(button, 'Escape');
+  await act(() => new Promise((resolve) => setTimeout(resolve, 130)));
   assert.equal(Boolean(document.querySelector('[role="tooltip"]')), false);
   await view.unmount();
 });

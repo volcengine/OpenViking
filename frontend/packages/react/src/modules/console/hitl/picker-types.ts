@@ -21,4 +21,5 @@ export interface CompilePickerProps {
   onCancel: () => void;
   onOpenUri?: (_uri: string) => void;
   slots?: ContextPickerSlots;
+  question?: string;
 }

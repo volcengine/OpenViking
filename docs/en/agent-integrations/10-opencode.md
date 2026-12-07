@@ -68,6 +68,8 @@ If something is wrong, run `node ~/.config/opencode/plugins/openviking/scripts/o
 
 - **OpenCode 2 only**; OpenCode 1.x users pin `@openviking/opencode-plugin@2026.11.26`.
 - **Profile at the first prompt:** the session-start block (profile and skill catalog) is delivered with the first prompt, not at session creation.
+- **One recall per prompt:** the result is stored in the user message's metadata, and later model steps reuse it without new requests, which keeps the prompt cache stable.
+- **`viking://` guard:** `read`, `glob`, and `grep` calls whose path is a `viking://` URI are denied before they run, with an example call to the matching `openviking_*` tool.
 - **Tool names:** OpenCode prefixes MCP tools with the server name, so the tools are `openviking_find`, `openviking_read`, `openviking_search`, and so on. The plugin sets the MCP server to `codemode: false`, so the tools stay directly callable instead of being folded into Code Mode.
 - **Subagents:** a subagent session is captured into its own OpenViking session `oc-<parent>__subagent-<child>`; `skipSubagentSessions` skips them.
 - **Events:** capture at `execution.ended`, commit before compaction and at `session.deleted`. There is no transcript file; the plugin reads the session's messages from OpenCode.

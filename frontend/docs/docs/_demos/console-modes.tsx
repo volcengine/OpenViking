@@ -1,5 +1,6 @@
+import { Select } from '@arco-design/web-react';
 import { useMemo, useState } from 'react';
-import { Select, SelectOption } from '#demo-controls';
+
 import { useLang } from '@rspress/core/runtime';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { Console } from '@openviking/react/modules/console';
@@ -23,16 +24,20 @@ export default function ConsoleModes() {
     <>
       <label>
         {zh ? '启用功能：' : 'Enabled modes: '}
-        <Select<keyof typeof choices>
-          locale={zh ? 'zh-CN' : 'en-US'}
-          value={[choice]}
-          onChange={([value]) => {
-            if (value !== undefined) setChoice(value);
+        <Select
+          value={choice}
+          onChange={(value: unknown) => {
+            if (
+              value === 'both' ||
+              value === 'command' ||
+              value === 'conversation'
+            )
+              setChoice(value);
           }}
         >
-          <SelectOption value="both">{zh ? '两者' : 'Both'}</SelectOption>
-          <SelectOption value="conversation">VikingBot</SelectOption>
-          <SelectOption value="command">TUI</SelectOption>
+          <Select.Option value="both">{zh ? '两者' : 'Both'}</Select.Option>
+          <Select.Option value="conversation">VikingBot</Select.Option>
+          <Select.Option value="command">TUI</Select.Option>
         </Select>
       </label>
       <OpenVikingProvider fetch={transport}>

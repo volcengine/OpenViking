@@ -207,8 +207,9 @@ OpenViking 异常期间，请求照常发给模型，只是不带记忆，结束
 | `cut_not_found` | 客户端最新的消息和网关存下的历史对不上，网关无法确定截断点。通常是暂时的。 |
 | `summary_failed` | 意外的内部错误。在网关日志里查找 "OpenViking Gateway summary failed"。 |
 | `still_over_threshold` | 摘要已经写好并保留，但用量仍达到**压缩时机**：系统提示词、工具和摘要本身就占满了大部分窗口。调小**摘要长度上限**，或者检查模型的上下文窗口设置。 |
+| `backoff` | 这段对话不到 60 秒前压缩失败过，这次请求跳过了压缩。原因见之前那次请求。 |
 
-除 `still_over_threshold` 外，其他原因下这次请求都发送了完整历史。无论哪种原因，网关都会等 60 秒再尝试压缩这段对话。
+除 `still_over_threshold` 外，其他原因下这次请求都发送了完整历史。无论哪种原因，网关都会等 60 秒再尝试压缩这段对话。这些请求在请求列表中都显示为降级（`compaction_failed`）。
 
 ## 文件导入或下载失败 {#file-imports-or-downloads-fail}
 
@@ -239,6 +240,7 @@ OpenViking 异常期间，请求照常发给模型，只是不带记忆，结束
 | OpenViking 工具调用失败（`hidden_tool_loop_failed`） | 模型使用 OpenViking 工具时未能完成回答，客户端收到错误。 | 见[失败处理](04-openviking-tools.md#failure-handling)。 |
 | 模型未返回回答（`hidden_reply_without_anchor`） | 模型在这次请求中使用了 OpenViking 工具，但没有返回可用于继续对话的内容。客户端仍收到了回复，但下一轮无法沿用这次工具调用的结果。 | 重试本次提问，或开始一段新对话。 |
 | 回复未保存（`capture_parse_failure`） | 流式回复无法解析，这次请求没有保存这一轮，客户端不受影响。 | 无需处理。客户端在下一轮发回这条回复时，它随下一轮一起保存。 |
+| 压缩失败（`compaction_failed`） | 对话已到压缩时机，但压缩失败，或因最近一次失败而跳过，通常发送了完整历史。 | 见[长对话超出上下文长度](#long-conversations-hit-the-context-limit)。 |
 | 密钥未校验（`revocation_check_unavailable`） | OpenViking 无法确认这把网关密钥，请求在没有检查是否已吊销的情况下照常处理。 | 检查 OpenViking 是否可达、运行是否正常。 |
 
 ## Redis 不可用 {#redis-unavailable}

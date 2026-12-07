@@ -1,6 +1,6 @@
 import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
 import { useTrack } from '../../shared/analytics/use-track.js';
-import { useLocale } from '../../shared/locale-context.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import ChevronDownIcon from '../../../../icons/svg/scope-switcher/chevron-down.svg?react';
 import { resolveScopeLabels } from './labels.js';
@@ -11,8 +11,8 @@ import type { ScopeSelectorProps } from './types.js';
 function ScopeSelectorView(props: ScopeSelectorProps) {
   const track = useTrack();
   const { identity, trigger: triggerContent } = props;
-  const locale = useLocale(props.locale);
-  const labels = resolveScopeLabels(locale, props.labels);
+  useI18nRevision();
+  const labels = resolveScopeLabels(props.labels);
   const selectable = props.kind === 'selectable' ? props : undefined;
   const data = selectable?.data;
   const state = selectable?.state;

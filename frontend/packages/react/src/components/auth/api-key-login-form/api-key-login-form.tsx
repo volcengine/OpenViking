@@ -11,14 +11,14 @@ import type { ApiKeyLoginFormProps } from './types.js';
 function ApiKeyLoginFormView({
   alternateLogin,
   onSubmit,
-  locale,
+  locale: _locale,
   labels: overrides,
   ...options
 }: ApiKeyLoginFormProps) {
   const track = useTrack();
   const exposure = useExposure('api_key_login_form_show');
   const id = useId();
-  const labels = useAuthLabels(locale, overrides);
+  const labels = useAuthLabels(overrides);
   const form = useForm({ apiKey: '' }, ({ apiKey }) => ({
     apiKey: apiKey.trim() ? undefined : { key: 'required' },
   }));

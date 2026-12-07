@@ -39,6 +39,7 @@ from openviking_cli.exceptions import (
     ConflictError,
     FailedPreconditionError,
     InvalidArgumentError,
+    PermissionDeniedError,
 )
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.encryption_config import EncryptionConfig
@@ -601,6 +602,20 @@ async def test_add_resource_routes_tos_to_connector(
     assert queued["meta"]["request"]["submit"]["tos_path"] == tos_path
     assert queued["auth"]["external_request_private"]["api_key"] == "secret"
     assert "secret" not in json.dumps(queued["meta"])
+
+
+@pytest.mark.asyncio
+async def test_connector_import_checks_target_write_before_submit(
+    monkeypatch, connector_config, ctx, service
+):
+    connector_client = SimpleNamespace(submit_doc_add=AsyncMock())
+    _install_connector_dependencies(monkeypatch, _task_tracker(), connector_client)
+    service._viking_fs._ensure_access = AsyncMock(side_effect=PermissionDeniedError("read-only"))
+    with pytest.raises(PermissionDeniedError):
+        await service.add_resource(
+            path="tos://bucket/docs/a.txt", ctx=ctx, to="viking://resources/x/y"
+        )
+    connector_client.submit_doc_add.assert_not_awaited()
 
 
 @pytest.mark.asyncio

@@ -48,9 +48,33 @@ export async function executeCommand(
 }> {
   const tokens = tokenize(input);
   const spec = resolveCommandSpec(tokens);
-  if (!spec) throw new ConsoleCommandError('unknownCommand');
-  if (spec.admin && !commandOptions?.allowAdminCommands)
+  if (!spec) {
+    const command = commandOptions?.hostCommands
+      ?.filter(({ name }) =>
+        name.split(' ').every((part, index) => tokens[index]?.value === part),
+      )
+      .sort((a, b) => b.name.length - a.name.length)[0];
+    if (!command) {
+      throw new ConsoleCommandError('unknownCommand');
+    }
+    if (commandOptions?.allowCommand?.(command.name) === false) {
+      throw new ConsoleCommandError('unavailableCommand', command.name);
+    }
+    options.signal?.throwIfAborted();
+    const last = tokens[command.name.split(' ').length - 1]!;
+    return {
+      content: await command.execute(
+        input.trim().slice(last.end).trim(),
+        options.signal,
+      ),
+    };
+  }
+  if (
+    (spec.admin && !commandOptions?.allowAdminCommands) ||
+    commandOptions?.allowCommand?.(spec.name) === false
+  ) {
     throw new ConsoleCommandError('unavailableCommand', spec.name);
+  }
   let values;
   try {
     values = parseArguments(
@@ -59,23 +83,26 @@ export async function executeCommand(
       spec.flags,
     );
   } catch (error) {
-    const usage = consoleCommands(locale, commandOptions).find(
+    const { usage } = consoleCommands(locale, commandOptions).find(
       (item) => item.name === spec.name,
-    )!.usage;
-    if (error instanceof ConsoleCommandError)
+    )!;
+    if (error instanceof ConsoleCommandError) {
       throw new ConsoleCommandError(error.code, error.value, usage);
+    }
     throw error;
   }
-  if (!spec.request && !spec.execute)
+  if (!spec.request && !spec.execute) {
     return { content: createCommandHelp(locale, commandOptions) };
+  }
   if (
     spec === RESOURCE_COMMAND_SPEC &&
     commandOptions?.onOpenLocalResourceImport
   ) {
     const { path, temp_file_id, ...flags } = values;
     if (!temp_file_id && !isRemoteResourceSource(path, flags.add_type)) {
-      if (Object.keys(flags).length)
+      if (Object.keys(flags).length) {
         throw new ConsoleCommandError('localResourceImportFlags');
+      }
       options.signal?.throwIfAborted();
       commandOptions.onOpenLocalResourceImport();
       return {

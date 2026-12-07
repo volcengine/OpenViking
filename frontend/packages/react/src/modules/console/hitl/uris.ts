@@ -95,11 +95,16 @@ export function compileTargetError(uri: string) {
   if (skillNamespace && content.length !== 1) return 'targetSkillNamespace';
 }
 
-export function overlapsSource(
+export type SourceOverlap = {
+  source: string;
+  relation: 'same' | 'inside-source' | 'contains-source';
+};
+
+export function findSourceOverlap(
   target: string,
   sources: readonly string[],
   userId?: string,
-) {
+): SourceOverlap | undefined {
   const home = `${scheme}~`;
   const identity = (uri: string) =>
     formatCompileUriLabel(
@@ -108,14 +113,22 @@ export function overlapsSource(
         : uri,
     );
   const destination = identity(target);
-  return sources.some((source) => {
+  for (const source of sources) {
     const candidate = identity(source);
-    return (
-      candidate === destination ||
-      candidate.startsWith(destination + '/') ||
-      destination.startsWith(candidate + '/')
-    );
-  });
+    if (candidate === destination) return { source, relation: 'same' };
+    if (destination.startsWith(candidate + '/'))
+      return { source, relation: 'inside-source' };
+    if (candidate.startsWith(destination + '/'))
+      return { source, relation: 'contains-source' };
+  }
+}
+
+export function overlapsSource(
+  target: string,
+  sources: readonly string[],
+  userId?: string,
+) {
+  return Boolean(findSourceOverlap(target, sources, userId));
 }
 
 export function validCompileName(name: string) {

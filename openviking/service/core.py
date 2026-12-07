@@ -815,7 +815,6 @@ class OpenVikingService:
         )
 
         # Wire up sub-services
-        await self._live_context_mount_store.initialize()
         self._fs_service.set_dependencies(
             viking_fs=self._viking_fs,
             vikingdb=self._vikingdb_manager,
