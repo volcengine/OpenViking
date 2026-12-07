@@ -81,7 +81,9 @@ test('the banner is the 85-column shadow-font wordmark, and a 79-column cut of i
     assert.equal(lines.length, BANNER_ROWS);
     assert.ok(lines.every((line) => width(line) <= span), lines.map(stripAnsi).join('\n'));
     assert.equal(width(lines[2]), span, 'SUPERAGENT spans the banner');
-    assert.match(stripAnsi(lines[0]), /^OPENVIKING ━+ DAEMON SETUP$/);
+    // The header is the name and a rule out to the wordmark's right edge, nothing after it.
+    assert.match(stripAnsi(lines[0]), /^OPENVIKING ━+$/);
+    assert.equal(width(stripAnsi(lines[0])), span);
     assert.match(stripAnsi(lines.at(-1)), /v0\.4\.0-cdb22789fc75$/);
     // Solid cells are coloured spaces, not █, so no font can leave gaps
     // between them; the font's ╗║╝ strokes are the shadow.
@@ -111,7 +113,7 @@ test('openingBanner adapts cleanly across 80-col, 100-col, and 256-colour termin
     assert.equal(banner.top(), null);
     const plain = stripAnsi(written());
     assert.match(plain, /OPENVIKING/);
-    assert.match(plain, /DAEMON SETUP/);
+    assert.doesNotMatch(plain, /DAEMON|SETUP/);
     assert.ok(plain.split('\n').every((line) => width(line) <= expectedMax));
     assert.match(written(), ansiPattern);
     assert.doesNotMatch(plain, /aboard|带上船/);

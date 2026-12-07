@@ -3,11 +3,11 @@
 
 import { RESET, bgCode, colorDepth, fgCode, mix, scale, styler } from './ui.mjs';
 
-// The OpenViking SuperAgent banner: an "OPENVIKING ━━━ DAEMON SETUP" header
-// above the SUPERAGENT wordmark in the Vika wordmark's style: the "ANSI
-// Shadow" font Vika was drawn in, solid letters in the sail gradient (pink ->
-// violet -> sky and back to pink) with the font's ╗║╝ strokes as a shadow the
-// same colour at 62%. Terminals of 85 columns or more get the font as is; 80
+// The OpenViking SuperAgent banner: an "OPENVIKING ━━━" header above the
+// SUPERAGENT wordmark in the Vika wordmark's style: the "ANSI Shadow" font
+// Vika was drawn in, solid letters in the sail gradient (pink -> violet ->
+// sky and back to pink) with the font's ╗║╝ strokes as a shadow the same
+// colour at 62%. Terminals of 85 columns or more get the font as is; 80
 // column ones a 79-column cut with narrower U, G, N and T. Both are 6 rows.
 // The solid cells are painted as background colour rather than drawn with █:
 // a background fills the whole cell in every terminal, while a █ glyph is only
@@ -18,7 +18,6 @@ import { RESET, bgCode, colorDepth, fgCode, mix, scale, styler } from './ui.mjs'
 const ESC = '\x1b[';
 const PRODUCT_NAME = 'OpenViking SuperAgent';
 const HEADER_LEFT = 'OPENVIKING';
-const HEADER_RIGHT = 'DAEMON SETUP';
 const CHANNELS_FULL = 'Lark · WeChat · Slack · Telegram · QQ · Email';
 const CHANNELS_SHORT = 'Lark · WeChat · Slack · TG · QQ · Mail';
 
@@ -100,11 +99,11 @@ function render(rows, depth) {
 export function bannerLines({ depth = 24, version = '', columns = BANNER_WIDTH } = {}) {
   const wide = columns >= BANNER_WIDTH;
   const widthCols = wide ? BANNER_WIDTH : COMPACT_BANNER_WIDTH;
-  const ruleWidth = Math.max(1, widthCols - HEADER_LEFT.length - HEADER_RIGHT.length - 2);
+  // The name and a rule out to the wordmark's right edge; nothing after it.
+  const ruleWidth = Math.max(1, widthCols - HEADER_LEFT.length - 1);
   const header = [
     ...text(`${HEADER_LEFT} `, { bold: true }),
     ...text('━'.repeat(ruleWidth), { rgb: RULE_RGB }),
-    ...text(` ${HEADER_RIGHT}`, { rgb: SAIL_STOPS[0], bold: true }),
   ];
 
   const versionText = version ? `v${version}` : '';
