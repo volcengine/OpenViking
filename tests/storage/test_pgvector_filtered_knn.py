@@ -34,7 +34,7 @@ SCHEMA = {
 EVIDENCE: list[dict[str, Any]] = []
 
 
-def test_nonzero_generated_migration_and_reload():
+def test_nonzero_generated_explicit_migration_and_reload():
     from concurrent.futures import ThreadPoolExecutor
 
     with collection() as a:
@@ -49,19 +49,42 @@ def test_nonzero_generated_migration_and_reload():
         raw._execute(f'ALTER TABLE "{a.collection_name}" DROP COLUMN _ov_vector_nonzero')
         cfg = config(name=a.collection_name)
 
-        def reload():
+        def migrate():
             b = create_collection_adapter(cfg)
             try:
-                b.get_collection()
+                c = b.get_collection()
+                c.create_index("default", c.get_index_meta_data("default"))
             finally:
                 b.close()
 
+        b = create_collection_adapter(cfg)
+        try:
+            assert b.collection_exists()
+            assert b.get(["a"])[0]["vector"] == [1, 0, 0]
+            assert raw._execute(
+                "SELECT count(*) FROM pg_attribute WHERE attrelid=%s::regclass "
+                "AND attname='_ov_vector_nonzero' AND NOT attisdropped",
+                (a.collection_name,),
+                fetch=True,
+            ) == [(0,)]
+        finally:
+            b.close()
         with ThreadPoolExecutor(max_workers=2) as pool:
-            list(pool.map(lambda _: reload(), range(2)))
+            list(pool.map(lambda _: migrate(), range(2)))
         assert raw._execute(
             f'SELECT id,_ov_vector_nonzero FROM "{a.collection_name}" ORDER BY id',
             fetch=True,
         ) == [("a", True), ("z", False)]
+        filenode = raw._execute(
+            "SELECT pg_relation_filenode(%s::regclass)", (a.collection_name,), fetch=True
+        )
+        migrate()
+        assert (
+            raw._execute(
+                "SELECT pg_relation_filenode(%s::regclass)", (a.collection_name,), fetch=True
+            )
+            == filenode
+        )
         a.upsert([{"id": "a", "vector": [0, 0, 0]}, {"id": "z", "vector": [1, 0, 0]}])
         assert raw._execute(
             f'SELECT id,_ov_vector_nonzero FROM "{a.collection_name}" ORDER BY id',
@@ -73,7 +96,140 @@ def test_nonzero_generated_migration_and_reload():
             "GENERATED ALWAYS AS (vector_norm(vector) >= '0'::float8) STORED"
         )
         with pytest.raises(Exception, match="invalid stored nonzero"):
-            reload()
+            migrate()
+
+
+def test_nonzero_reload_query_and_drop_never_migrate(monkeypatch):
+    with collection() as a:
+        a.upsert([{"id": "a", "vector": [1, 0, 0]}])
+        raw = a.get_collection()._Collection__collection
+        raw._execute(f'ALTER TABLE "{a.collection_name}" DROP COLUMN _ov_vector_nonzero')
+        b = create_collection_adapter(config(name=a.collection_name))
+        writer = psycopg2.connect(os.environ["OV_ENHANCED_TEST_DSN"])
+        try:
+
+            def unexpected(*args, **kwargs):
+                pytest.fail("ordinary collection operations must not run migration or preflight")
+
+            monkeypatch.setattr(pgvector_adapter, "_require_stored_nonzero_capability", unexpected)
+            monkeypatch.setattr(
+                pgvector_adapter.PgvectorCollection, "_ensure_nonzero_column", unexpected
+            )
+            with writer.cursor() as cursor:
+                cursor.execute(f'LOCK TABLE "{a.collection_name}" IN ROW EXCLUSIVE MODE')
+            cursor = b._conn.cursor()
+            try:
+                cursor.execute("SET lock_timeout = '500ms'")
+                b._conn.commit()
+            finally:
+                cursor.close()
+            assert b.collection_exists()
+            assert b.get(["a"])[0]["id"] == "a"
+            assert b.count() == 1
+            # The ordinary extension retains norm computation without a marker;
+            # querying must not try an ALTER behind the writer lock.
+            assert b.query(query_vector=[1, 0, 0])[0]["id"] == "a"
+            writer.rollback()
+            assert b.drop_collection()
+        finally:
+            writer.close()
+            b.close()
+
+
+def test_stored_nonzero_capability_probe_cleans_temp_objects():
+    connection = psycopg2.connect(os.environ["OV_ENHANCED_TEST_DSN"])
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("CREATE TEMP TABLE probe_sentinel (id integer)")
+            pgvector_adapter._require_stored_nonzero_capability(cursor, "public")
+            cursor.execute(
+                "SELECT relname FROM pg_class WHERE relnamespace=pg_my_temp_schema() "
+                "AND starts_with(relname, 'ov_nonzero_probe_')"
+            )
+            assert cursor.fetchall() == []
+            cursor.execute("SELECT count(*) FROM probe_sentinel")
+            assert cursor.fetchone() == (0,)
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def test_legacy_envelope_v1_rejected_before_business_ddl():
+    if not os.environ.get("OV_LEGACY_TEST_DSN"):
+        pytest.skip("Set OV_LEGACY_TEST_DSN for a pre-marker envelope-v1 binary")
+    with collection(db="legacy", implementation="native") as a:
+        a.upsert([{"id": "a", "vector": [1, 0, 0]}])
+        b = create_collection_adapter(config(db="legacy", name=a.collection_name))
+        try:
+            c = b.get_collection()
+            raw = c._Collection__collection
+            assert raw._execute("SELECT ov_filtered_knn_version()", fetch=True) == [(1,)]
+            assert b.query(query_vector=[1, 0, 0])[0]["id"] == "a"
+            filenode = raw._execute(
+                "SELECT pg_relation_filenode(%s::regclass)", (a.collection_name,), fetch=True
+            )
+            with pytest.raises(FailedPreconditionError, match="upgrade the extension first"):
+                c.create_index("default", c.get_index_meta_data("default"))
+            assert (
+                raw._execute(
+                    "SELECT pg_relation_filenode(%s::regclass)", (a.collection_name,), fetch=True
+                )
+                == filenode
+            )
+            assert raw._execute(
+                "SELECT count(*) FROM pg_attribute WHERE attrelid=%s::regclass "
+                "AND attname='_ov_vector_nonzero' AND NOT attisdropped",
+                (a.collection_name,),
+                fetch=True,
+            ) == [(0,)]
+            assert b.get(["a"])[0]["vector"] == [1, 0, 0]
+        finally:
+            b.close()
+
+    b = create_collection_adapter(config(db="legacy"))
+    try:
+        with pytest.raises(FailedPreconditionError, match="upgrade the extension first"):
+            b.create_collection(
+                b.collection_name,
+                SCHEMA,
+                distance="cosine",
+                sparse_weight=0.5,
+                index_name="default",
+            )
+        assert not b._table_exists(b.collection_name)
+    finally:
+        b.close()
+
+
+def test_unmigrated_collection_loads_without_table_ownership(monkeypatch):
+    role = "e2e_nonzero_" + uuid.uuid4().hex[:8]
+    with collection() as owner, admin() as cursor:
+        owner.upsert([{"id": "a", "vector": [1, 0, 0]}])
+        table = owner.collection_name
+        cursor.execute(f'ALTER TABLE "{table}" DROP COLUMN _ov_vector_nonzero')
+        cursor.execute(f'CREATE ROLE "{role}" LOGIN')
+        restricted = None
+        try:
+            cursor.execute(f'GRANT USAGE, CREATE ON SCHEMA public TO "{role}"')
+            cursor.execute(f'GRANT SELECT ON ALL TABLES IN SCHEMA public TO "{role}"')
+            monkeypatch.setenv(
+                "OV_NONZERO_ROLE_DSN", os.environ["OV_ENHANCED_TEST_DSN"] + f" user={role}"
+            )
+            cfg = config(name=table)
+            cfg.pgvector.dsn_env = "OV_NONZERO_ROLE_DSN"
+            restricted = create_collection_adapter(cfg)
+            assert restricted.collection_exists()
+            assert restricted.get(["a"])[0]["vector"] == [1, 0, 0]
+            assert restricted.count() == 1
+            c = restricted.get_collection()
+            with pytest.raises(psycopg2.errors.InsufficientPrivilege):
+                c.create_index("default", c.get_index_meta_data("default"))
+            assert restricted.get(["a"])[0]["id"] == "a"
+        finally:
+            if restricted:
+                restricted.close()
+            cursor.execute(f'DROP OWNED BY "{role}"')
+            cursor.execute(f'DROP ROLE "{role}"')
 
 
 @pytest.mark.parametrize(

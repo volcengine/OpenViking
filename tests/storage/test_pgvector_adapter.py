@@ -345,6 +345,90 @@ def test_enhanced_capability_probe_fails_explicitly(row, version, error):
         adapter._discover_filtered_knn(cursor)
 
 
+class _ProbeError(RuntimeError):
+    def __init__(self, code, message):
+        from types import SimpleNamespace
+
+        super().__init__(message)
+        self.pgcode = code
+        self.diag = SimpleNamespace(message_primary=message)
+
+
+@pytest.mark.parametrize(
+    "error,accepted",
+    [
+        (None, False),  # Old envelope-v1 binary ignores the invalid marker.
+        (_ProbeError("22023", "ov_filtered_knn: invalid stored nonzero expression"), True),
+        (_ProbeError("42501", "permission denied"), False),
+        (_ProbeError("22023", "ov_filtered_knn: unsupported vector operator class"), False),
+    ],
+)
+def test_stored_nonzero_preflight_requires_expression_validation(error, accepted):
+    cursor = Mock()
+
+    def execute(sql, params=None):
+        if "ov_filtered_knn(" in sql and error:
+            raise error
+
+    cursor.execute.side_effect = execute
+    if accepted:
+        pgvector_adapter._require_stored_nonzero_capability(cursor, "public")
+    else:
+        with pytest.raises(type(error) if error else FailedPreconditionError):
+            pgvector_adapter._require_stored_nonzero_capability(cursor, "public")
+    sqls = [call.args[0] for call in cursor.execute.call_args_list]
+    assert sqls[-2:] == [
+        "ROLLBACK TO SAVEPOINT ov_nonzero_capability",
+        "RELEASE SAVEPOINT ov_nonzero_capability",
+    ]
+    assert not any("ALTER TABLE" in sql for sql in sqls)
+
+
+@pytest.mark.parametrize("operation", ["create_index", "migrate"])
+def test_old_envelope_binary_rejected_before_business_ddl(
+    dense_pagination_collection, monkeypatch, operation
+):
+    raw = dense_pagination_collection
+    raw._conn = Mock()
+    raw._conn.cursor.return_value = Mock()  # Old binary succeeds on invalid marker.
+    monkeypatch.setattr(raw, "_execute", Mock())
+    monkeypatch.setattr(raw, "create_sparse_index", Mock())
+    monkeypatch.setattr(raw, "_persist_index_meta_and_scalar_indexes", Mock())
+    monkeypatch.setattr(raw, "_normalized_index_meta", lambda *_: raw._indexes["default"])
+    with pytest.raises(FailedPreconditionError, match="upgrade the extension first"):
+        if operation == "create_index":
+            raw.create_index("default", {})
+        else:
+            raw._ensure_nonzero_column()
+    raw._execute.assert_not_called()
+    raw.create_sparse_index.assert_not_called()
+    raw._persist_index_meta_and_scalar_indexes.assert_not_called()
+    sqls = [call.args[0] for call in raw._conn.cursor.return_value.execute.call_args_list]
+    assert not any("ALTER TABLE" in sql or "pg_advisory" in sql for sql in sqls)
+    raw._conn.rollback.assert_called_once()
+
+
+def test_new_collection_old_binary_rejected_before_business_ddl():
+    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
+        pgvector_adapter.PgvectorCollectionAdapter
+    )
+    adapter._config = PgvectorConfig(search_implementation="enhanced")
+    adapter._filtered_knn_schema = "public"
+    adapter._index_type = "hnsw"
+    adapter._distance_metric = "cosine"
+    adapter._conn = Mock()
+    with pytest.raises(FailedPreconditionError, match="upgrade the extension first"):
+        adapter.create_collection(
+            "preflight",
+            {"Fields": []},
+            distance="cosine",
+            sparse_weight=0.5,
+            index_name="default",
+        )
+    sqls = [call.args[0] for call in adapter._conn.cursor.return_value.execute.call_args_list]
+    assert not any("CREATE TABLE" in sql or "pg_advisory_lock(" in sql for sql in sqls)
+
+
 def test_enhanced_dense_zero_limit_skips_budget_check(dense_pagination_collection):
     collection = dense_pagination_collection
     assert collection.search_by_vector("default", [1, 0, 0], limit=0, offset=100001).data == []
