@@ -34,6 +34,8 @@ Qoder runs on the Qoder CLI's own daemon protocol rather than a terminal harness
 **macOS / Linux / WSL2:**
 
 ```bash
+curl -fsSL https://openviking.ai/superagent/install | sh
+# or, the installer straight from the TOS bucket:
 curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/install.sh | sh
 ```
 
@@ -42,12 +44,14 @@ This installs the version in `superagent/latest`. To pin a version, use `curl -f
 **Windows (PowerShell):**
 
 ```powershell
+irm https://openviking.ai/superagent/install.ps1 | iex
+# or, the installer straight from the TOS bucket:
 irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 ```
 
 This downloads the latest Windows x64 preview. No separate ZIP or setup wrapper is needed. See [installer options](docs/installation-reference.md#one-command-installation) to pin a Windows version.
 
-Both installers verify the downloaded archive, install it under `~/.ov-superagent/releases/`, and open `ovsa setup` on a first interactive installation. Follow the same setup steps below on either platform. If your shell cannot find `ovsa`, reopen the terminal. On macOS / Linux you can also use `~/.ov-superagent/bin/ovsa`; on Windows the launcher is `bin\ovsa.cmd` under the OpenViking SuperAgent home (`$env:HOME` when set, otherwise `$env:USERPROFILE`).
+Releases are published to the TOS bucket in Beijing and to [GitHub Releases](https://github.com/volcengine/OpenViking/releases); the installers download from whichever answers first and fall back to the other. Both installers verify the downloaded archive, install it under `~/.ov-superagent/releases/`, and open `ovsa setup` on a first interactive installation. Follow the same setup steps below on either platform. If your shell cannot find `ovsa`, reopen the terminal. On macOS / Linux you can also use `~/.ov-superagent/bin/ovsa`; on Windows the launcher is `bin\ovsa.cmd` under the OpenViking SuperAgent home (`$env:HOME` when set, otherwise `$env:USERPROFILE`).
 
 ```bash
 ovsa setup
@@ -76,7 +80,8 @@ Open `http://127.0.0.1:3737` to view activity. Send a specific task in a direct 
 
 - Add or edit instances and channels, or remove an instance: `ovsa setup`.
 - Renew expired authentication: `ovsa login <channel> [instance]`.
-- Upgrade: `ovsa upgrade primary`. It works on macOS / Linux and on Windows, where it installs the newest Windows preview through the PowerShell installer the release ships. See [upgrade and rollback](docs/installation-reference.md#upgrade-and-rollback).
+- Restart: `ovsa restart primary` hands the restart to the updater and returns; add `--wait` to follow it. The instance's owner gets a message in their IM once it is back, also when the instance restarted itself.
+- Upgrade: `ovsa upgrade primary` (`--wait` to follow it, or `ovsa job <id>` later); the instance's owner gets a message in their IM when it has finished. It works on macOS / Linux and on Windows, where it installs the newest Windows preview through the PowerShell installer the release ships. See [upgrade and rollback](docs/installation-reference.md#upgrade-and-rollback).
 - Enable startup at login: `ovsa autostart enable`. On Linux, use `loginctl enable-linger` if the service must continue after logout; on Windows it adds a per-user Startup-folder entry, with no service or administrator.
 - Change the interface language: `ovsa --lang zh` or `ovsa --lang en`.
 

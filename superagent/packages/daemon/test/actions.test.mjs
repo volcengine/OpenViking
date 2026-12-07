@@ -683,6 +683,17 @@ describe('agent tools', () => {
     assert.equal(store.decisionFor(event.connectorInstance, event.eventId), null);
   });
 
+  it('sends a notice the updater left to the owner once per notice id', async (t) => {
+    const { service, connectors } = setup(t);
+    assert.deepEqual(await service.notifyOwnerOf('upgrade-a-00000001', '✅ 已升级到 0.6.0', 'owner-notice:upgrade'), { ok: true });
+    // Sent again after a crash between sending and removing the file: a duplicate.
+    assert.deepEqual(await service.notifyOwnerOf('upgrade-a-00000001', '✅ 已升级到 0.6.0', 'owner-notice:upgrade'), { ok: true });
+    assert.deepEqual(await service.notifyOwnerOf('upgrade-a-00000002', '⚠️ 升级没有完成', 'owner-notice:upgrade'), { ok: true });
+    assert.equal(connectors.calls.length, 2);
+    assert.equal(connectors.calls[0].input.user_id, OWNER.id);
+    assert.deepEqual(connectors.calls.map((call) => call.input.content.text), ['✅ 已升级到 0.6.0', '⚠️ 升级没有完成']);
+  });
+
   it('does not reserve or invoke anything in dry-run mode', async (t) => {
     const { store, service, call, connectors, inbound } = setup(t);
     service.config.dryRun = true;

@@ -17,8 +17,11 @@ const test = (name, ...rest) => {
   return nodeTest(name, { ...options, ...(skip ? { skip } : {}) }, fn);
 };
 import { activateRelease, ensureShortLauncher, publishLatestRelease } from '../src/publisher.mjs';
+import { tryDeployLock } from '../src/deploy-lock.mjs';
 
 const BASE = 'https://releases.example/superagent';
+const GITHUB = 'https://github.example/releases/download';
+const SOURCES = [{ kind: 'tos', base: BASE }, { kind: 'github', base: GITHUB }];
 
 // A bucket with real archives built the way build-release.mjs lays them out.
 function bucket(t) {
@@ -26,7 +29,9 @@ function bucket(t) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const objects = new Map();
   const requests = [];
-  const publish = (version, { platform = 'linux-x64', corrupt = false, inner = {} } = {}) => {
+  // Published to TOS and, unless `on` says otherwise, to GitHub Releases too;
+  // `corrupt` names the hosts whose manifest lists a wrong checksum (true: all).
+  const publish = (version, { platform = 'linux-x64', corrupt = false, inner = {}, on = ['tos', 'github'] } = {}) => {
     const work = path.join(root, 'build', version);
     const directory = path.join(work, `superagent-${version}-${platform}`);
     fs.mkdirSync(path.join(directory, 'node', 'bin'), { recursive: true });
@@ -35,15 +40,21 @@ function bucket(t) {
     const archive = path.join(work, 'archive.tar.gz');
     execFileSync('tar', ['-czf', archive, '-C', work, path.basename(directory)]);
     const bytes = fs.readFileSync(archive);
-    const sha256 = createHash('sha256').update(corrupt ? 'other' : bytes).digest('hex');
-    objects.set(`${BASE}/releases/${version}/superagent-${version}-linux-x64.tar.gz`, bytes);
-    objects.set(`${BASE}/releases/${version}/release.json`, Buffer.from(JSON.stringify({
-      version, commit: `c-${version}`, files: { 'linux-x64': { name: `superagent-${version}-linux-x64.tar.gz`, sha256, size: bytes.length } },
-    })));
-    objects.set(`${BASE}/latest`, Buffer.from(`${version}\n`));
+    for (const host of on) {
+      const bad = corrupt === true || (Array.isArray(corrupt) && corrupt.includes(host));
+      const sha256 = createHash('sha256').update(bad ? 'other' : bytes).digest('hex');
+      const directory = host === 'tos' ? `${BASE}/releases/${version}` : `${GITHUB}/openviking-superagent@${version}`;
+      objects.set(`${directory}/superagent-${version}-linux-x64.tar.gz`, bytes);
+      objects.set(`${directory}/release.json`, Buffer.from(JSON.stringify({
+        version, commit: `c-${version}`, files: { 'linux-x64': { name: `superagent-${version}-linux-x64.tar.gz`, sha256, size: bytes.length } },
+      })));
+      objects.set(host === 'tos' ? `${BASE}/latest` : `${GITHUB}/openviking-superagent-latest/latest`, Buffer.from(`${version}\n`));
+    }
   };
+  const down = new Set();
   const fetchImpl = async (url, init = {}) => {
     requests.push({ url, headers: init.headers ?? {} });
+    if ([...down].some(prefix => url.startsWith(prefix))) throw new TypeError('fetch failed');
     const body = objects.get(url);
     return body ? new Response(body) : new Response('missing', { status: 404 });
   };
@@ -55,7 +66,7 @@ function bucket(t) {
     smokeTestImpl: async (release) => { smoked.push(release); },
   };
   const current = () => fs.realpathSync(path.join(baseDir, 'current'));
-  return { root, baseDir, publish, options, requests, smoked, current };
+  return { root, baseDir, publish, options, requests, smoked, current, objects, down };
 }
 
 test('installs the latest release, then reuses it until a newer one is published', async (t) => {
@@ -112,6 +123,88 @@ test('the download base comes from the installed release', async (t) => {
   await assert.rejects(publishLatestRelease({ ...empty.options, env: {} }), /set OV_SUPERAGENT_DOWNLOAD_BASE/);
 });
 
+test('a release records TOS and GitHub Releases as its sources, keeping downloadBase for older updaters', async () => {
+  const { downloadSources, releaseSources } = await import('../src/artifacts.mjs');
+  assert.deepEqual(releaseSources(`${BASE}/`), [
+    { kind: 'tos', base: BASE }, { kind: 'github', base: 'https://github.com/volcengine/OpenViking/releases/download' },
+  ]);
+  assert.deepEqual(releaseSources(BASE, ''), [{ kind: 'tos', base: BASE }]);
+  // A release from before `sources` keeps upgrading from its downloadBase alone.
+  assert.deepEqual(downloadSources({}, { downloadBase: BASE }), [{ kind: 'tos', base: BASE }]);
+  assert.deepEqual(downloadSources({}, { downloadBase: BASE, sources: SOURCES }), SOURCES);
+  // OV_SUPERAGENT_DOWNLOAD_BASE alone keeps upgrades on that location, as for the installers.
+  assert.deepEqual(downloadSources({ OV_SUPERAGENT_DOWNLOAD_BASE: 'https://mirror.example/' }, { sources: SOURCES }), [{ kind: 'tos', base: 'https://mirror.example' }]);
+  assert.deepEqual(downloadSources({ OV_SUPERAGENT_DOWNLOAD_BASE: 'https://mirror.example', OV_SUPERAGENT_GITHUB_BASE: GITHUB }, {}), [
+    { kind: 'tos', base: 'https://mirror.example' }, { kind: 'github', base: GITHUB },
+  ]);
+  assert.deepEqual(downloadSources({ OV_SUPERAGENT_GITHUB_BASE: '' }, { sources: SOURCES }), [{ kind: 'tos', base: BASE }]);
+  assert.deepEqual(downloadSources({}, { downloadBase: BASE, sources: [{ kind: 'ftp', base: 'ftp://x' }] }), [{ kind: 'tos', base: BASE }]);
+});
+
+test('upgrades from GitHub Releases when TOS cannot serve a checked archive, latest, manifest and archive from one source', async (t) => {
+  const b = bucket(t);
+  // Every release records both sources, as build-release.mjs writes them.
+  const inner = { downloadBase: BASE, sources: SOURCES };
+  b.publish('0.5.0', { inner });
+  await publishLatestRelease(b.options);
+  const options = { ...b.options, env: {} };
+  const tarballs = () => b.requests.map(({ url }) => url).filter(url => url.endsWith('.tar.gz'));
+
+  // TOS answers first in the order and serves the whole upgrade.
+  b.requests.length = 0;
+  b.publish('0.6.0', { inner });
+  assert.equal((await publishLatestRelease(options)).version, '0.6.0');
+  assert.deepEqual(b.requests.map(({ url }) => url), [
+    `${BASE}/latest`, `${BASE}/releases/0.6.0/release.json`, `${BASE}/releases/0.6.0/superagent-0.6.0-linux-x64.tar.gz`,
+  ]);
+
+  // TOS is down: GitHub Releases serves latest, manifest and archive.
+  b.requests.length = 0;
+  b.publish('0.7.0', { inner });
+  b.down.add(BASE);
+  const github = await publishLatestRelease(options);
+  assert.equal(github.version, '0.7.0');
+  assert.equal(b.current(), path.join(b.baseDir, 'releases', '0.7.0'));
+  assert.deepEqual(b.requests.map(({ url }) => url).filter(url => url.startsWith(GITHUB)), [
+    `${GITHUB}/openviking-superagent-latest/latest`, `${GITHUB}/openviking-superagent@0.7.0/release.json`,
+    `${GITHUB}/openviking-superagent@0.7.0/superagent-0.7.0-linux-x64.tar.gz`,
+  ]);
+  b.down.clear();
+
+  // A checksum mismatch on TOS: the same check passes against GitHub's manifest.
+  b.requests.length = 0;
+  b.publish('0.8.0', { inner, corrupt: ['tos'] });
+  assert.equal((await publishLatestRelease(options)).version, '0.8.0');
+  assert.deepEqual(tarballs(), [
+    `${BASE}/releases/0.8.0/superagent-0.8.0-linux-x64.tar.gz`,
+    `${GITHUB}/openviking-superagent@0.8.0/superagent-0.8.0-linux-x64.tar.gz`,
+  ]);
+  assert.deepEqual(fs.readdirSync(path.join(b.baseDir, 'releases')).filter(name => name.startsWith('.')), [], 'no download is left behind');
+
+  // TOS already serves the running version: nothing is asked of GitHub.
+  b.requests.length = 0;
+  b.publish('0.9.0', { inner, on: ['github'] });
+  const same = await publishLatestRelease(options);
+  assert.equal(same.published, false);
+  assert.deepEqual(b.requests.map(({ url }) => url), [`${BASE}/latest`]);
+});
+
+test('when every source fails the upgrade fails and current stays', async (t) => {
+  const b = bucket(t);
+  b.publish('0.5.0', { inner: { downloadBase: BASE, sources: SOURCES } });
+  const good = await publishLatestRelease(b.options);
+  const options = { ...b.options, env: {} };
+  b.publish('0.6.0', { corrupt: true });
+  await assert.rejects(publishLatestRelease(options), (error) => {
+    assert.match(error.message, new RegExp(`^${BASE.replaceAll('.', '\\.')}: SHA-256 mismatch.*; ${GITHUB.replaceAll('.', '\\.')}: SHA-256 mismatch`));
+    return true;
+  });
+  b.down.add(BASE).add(GITHUB);
+  await assert.rejects(publishLatestRelease(options), /fetch failed.*fetch failed/);
+  assert.equal(b.current(), good.release);
+  assert.deepEqual(fs.readdirSync(path.join(b.baseDir, 'releases')), ['0.5.0']);
+});
+
 test('a running release without metadata is never reinstalled over itself', async (t) => {
   const b = bucket(t);
   const running = path.join(b.baseDir, 'releases', '0.5.0');
@@ -143,4 +236,29 @@ nodeTest('an in-place upgrade adds the ovsa launchers a home from before them la
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-empty-'));
   t.after(() => fs.rmSync(empty, { recursive: true, force: true }));
   assert.deepEqual(await ensureShortLauncher(empty), []);
+});
+
+test('takes deploy.lock only after the download, and releases it', async (t) => {
+  const b = bucket(t);
+  b.publish('0.5.0');
+  const events = [];
+  const lock = async (baseDir) => {
+    events.push(`lock after ${b.requests.filter(({ url }) => url.endsWith('.tar.gz')).length} download(s)`);
+    const unlock = tryDeployLock(baseDir);
+    return async () => { events.push('unlock'); await unlock(); };
+  };
+  const result = await publishLatestRelease({ ...b.options, lock });
+  assert.equal(result.published, true);
+  assert.deepEqual(events, ['lock after 1 download(s)', 'unlock']);
+  assert.equal(fs.existsSync(path.join(b.baseDir, 'deploy.lock')), false);
+
+  // A release that fails its smoke test under the lock releases it once, and
+  // is not retried from another host: the archive verified, the build is bad.
+  b.publish('0.6.0');
+  events.length = 0;
+  await assert.rejects(publishLatestRelease({
+    ...b.options, lock, smokeTestImpl: async () => { throw new Error('bundled node does not start'); },
+  }), /bundled node does not start/);
+  assert.deepEqual(events, ['lock after 2 download(s)', 'unlock']);
+  assert.equal(fs.existsSync(path.join(b.baseDir, 'deploy.lock')), false);
 });

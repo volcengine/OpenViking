@@ -24,7 +24,8 @@ import {
   verifyPm2App,
   waitUntilReady,
 } from '../../updater/src/pm2.mjs';
-import { SHARED_WEB, defaultReleaseLink, defaultUpdaterEndpoint, loadTargets } from '../../updater/src/targets.mjs';
+import { SHARED_WEB, defaultReleaseLink, defaultUpdaterEndpoint, loadTargets, readUpdaterToken } from '../../updater/src/targets.mjs';
+import { JOB_ID, followJob, prepareUpdater, runUpdaterJob } from './updater-client.mjs';
 import { ignoredFieldsNotice, imList, loadInstances } from './instances.mjs';
 import { manifestPath } from './manifest.mjs';
 import { t } from './i18n.mjs';
@@ -247,6 +248,56 @@ export async function restartCommand(target, options) {
   }
   await context.execFileImpl(context.pm2Bin, ['save'], { timeout: 30_000, env: context.pm2Env });
   return 0;
+}
+
+// `ovsa restart [target] [--wait]`: first make sure the updater runs the
+// installed release (restarting it when asked to, or when it is behind), then
+// hand the restart to it as a job. Setup, login and web auth keep calling
+// restartCommand, which restarts in-process.
+export async function updaterRestartCommand(target, { wait = false, ...options } = {}) {
+  if (!capabilities.updater) return restartCommand(target, options);
+  const context = defaults(options);
+  appsFor(target, loadTargets(context.env));
+  const token = await readUpdaterToken(homeDir(context.env)).catch(() => '');
+  const state = await prepareUpdater({
+    socketPath: context.socketPath,
+    token,
+    // The environment this command would restart with (updater-client.mjs).
+    env: context.pm2Env,
+    restart: target === 'updater',
+    restartDirect: () => restartCommand('updater', options),
+    readyOptions: options.updaterReadyOptions,
+  });
+  if (target === 'updater') {
+    context.stdout.write(t(`${UPDATER_APP} 已就绪（${state.release}）\n`, `${UPDATER_APP} is ready (${state.release})\n`));
+    return 0;
+  }
+  return runUpdaterJob({
+    socketPath: context.socketPath,
+    token,
+    env: context.pm2Env,
+    body: { action: 'restart', target: target ?? 'all' },
+    wait,
+    stdout: context.stdout,
+    stderr: context.stderr,
+    ...(options.pollIntervalMs ? { intervalMs: options.pollIntervalMs } : {}),
+  });
+}
+
+// `ovsa job <id> [--wait]`: how a restart or upgrade job handed to the updater
+// went; with --wait, follows it to its end.
+export async function jobCommand(jobId, { wait = false, ...options } = {}) {
+  const context = defaults(options);
+  if (!JOB_ID.test(String(jobId))) throw new Error(t(`不是任务编号：${jobId}`, `not a job id: ${jobId}`));
+  return followJob({
+    socketPath: context.socketPath,
+    token: await readUpdaterToken(homeDir(context.env)).catch(() => ''),
+    jobId,
+    wait,
+    stdout: context.stdout,
+    stderr: context.stderr,
+    ...(options.pollIntervalMs ? { intervalMs: options.pollIntervalMs } : {}),
+  });
 }
 
 export async function stopCommand(target, options) {

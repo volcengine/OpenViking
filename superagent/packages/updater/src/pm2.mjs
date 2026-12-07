@@ -47,6 +47,27 @@ export function cleanPm2ControlEnv(source = process.env) {
   return allowedPm2Environment(source, PM2_CONTROL_ENV_KEYS, { allowEmpty: DAEMON_ENV_FIELD_SET });
 }
 
+// Where the installation and its pm2 live: always the updater's own.
+const UPDATER_LOCATION_ENV_KEYS = Object.freeze(['HOME', 'USERPROFILE', 'PM2_HOME', 'OV_SUPERAGENT_CONFIG']);
+
+// The environment the updater runs pm2 in for one request. `ovsa` sends its
+// own control environment, the one it used when it restarted apps itself, so a
+// key added to secrets.env since the updater started, or exported in the
+// caller's shell, reaches the apps. The updater's own environment holds
+// secrets.env as it was when the updater started, and the ecosystem prefers an
+// environment value to the file. A request without one (an older `ovsa`) gets
+// the updater's environment, as before.
+export function requestPm2Env(requestEnv = null, own = process.env) {
+  const base = cleanPm2ControlEnv(own);
+  if (!requestEnv) return base;
+  const env = cleanPm2ControlEnv(requestEnv);
+  for (const key of UPDATER_LOCATION_ENV_KEYS) {
+    if (typeof base[key] === 'string') env[key] = base[key];
+    else delete env[key];
+  }
+  return env;
+}
+
 export function cleanWebPm2ControlEnv(source = {}) {
   return Object.fromEntries(Object.entries(source).filter(([key]) => (
     !WEB_FORBIDDEN_ENV_PREFIXES.some((prefix) => key.startsWith(prefix))

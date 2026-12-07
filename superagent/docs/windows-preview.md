@@ -31,17 +31,24 @@ branch; pinned lark-cli/preflight compatibility still needs real-account testing
 The newest preview is always at
 `https://ovrelease.tos-cn-beijing.volces.com/superagent/windows-preview/latest/`
 (the build's version is in `latest/version`; every build also stays at
-`superagent/windows-preview/<version>/`). No GitHub account is needed.
+`superagent/windows-preview/<version>/`). No GitHub account is needed. Tag
+releases are also attached to the `openviking-superagent-windows@<version>`
+GitHub release, and the `openviking-superagent-latest` release carries the
+newest version in `windows-preview-version`; manual previews are on TOS only.
 
 Use a normal, non-administrator Windows 10/11 x64 account. Paste this into
 PowerShell 7 or Windows PowerShell 5.1:
 
 ```powershell
+irm https://openviking.ai/superagent/install.ps1 | iex
+# or, the installer straight from the TOS bucket:
 irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 ```
 
-The installer resolves `windows-preview/latest/version` once, downloads that
-version's ZIP and required SHA-256, verifies it, and uses the same install,
+The installer asks TOS and GitHub Releases for the latest version at once and
+resolves it from whichever answers first, downloads that version's ZIP and
+required SHA-256 from the same source (falling back to the other source for the
+same version when the download or the check fails), verifies it, and uses the same install,
 self-check, PATH and first-run setup steps as the local installer. Download or
 verification failure leaves the installed release unchanged. Temporary downloads
 are removed on success and failure. The current terminal can run `ovsa` afterwards.
@@ -54,7 +61,9 @@ To pin a preview version or pass options without `iex`:
 
 `OV_SUPERAGENT_VERSION` and `OV_SUPERAGENT_DOWNLOAD_BASE` environment variables are also accepted
 by the one-line command. The download base is the OpenViking SuperAgent root (before
-`/windows-preview`), must use HTTPS, and defaults to the release bucket above.
+`/windows-preview`), must use HTTPS, and defaults to the release bucket above;
+setting it (or `-DownloadBase`) makes it the only source unless
+`OV_SUPERAGENT_GITHUB_BASE` is set as well.
 The existing `install-preview.ps1 -File <zip>` offline entry remains available.
 
 ## Install a local artifact

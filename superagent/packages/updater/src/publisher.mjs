@@ -8,7 +8,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { directoryLinkType } from '../../daemon/src/platform/index.mjs';
 import {
-  assertSha256, assertVersion, download, downloadBase, fetchText, hostPlatform, releaseUrls,
+  assertSha256, assertVersion, download, downloadSources, fetchText, hostPlatform, latestUrl, releaseUrls,
 } from './artifacts.mjs';
 
 // Installs the latest published release: download the archive CI built for
@@ -141,6 +141,29 @@ export async function ensureShortLauncher(baseDir) {
   return created;
 }
 
+// Downloads the latest release from one source and checks it: `latest`, the
+// manifest and the archive all come from that source. Returns null when the
+// installed release is already the latest one there.
+async function downloadFromSource(from, { previousMetadata, platformId, fetchImpl, releasesRoot, archive }) {
+  const version = assertVersion((await fetchText(latestUrl(from), { fetchImpl })).trim());
+  if (previousMetadata?.version === version && previousMetadata?.platform === platformId) return { version, current: true };
+  const urls = releaseUrls(from, version, platformId);
+  const manifest = JSON.parse(await fetchText(urls.manifest, { fetchImpl }));
+  const file = manifest?.files?.[platformId];
+  if (manifest?.version !== version || !file?.sha256) throw new Error(`release ${version} has no build for ${platformId}`);
+  await mkdir(releasesRoot, { recursive: true, mode: 0o700 });
+  await download(urls.artifact, archive, { fetchImpl });
+  assertSha256(archive, file.sha256);
+  if (Number.isInteger(file.size) && (await stat(archive)).size !== file.size) {
+    throw new Error(`release archive size mismatch for ${version}`);
+  }
+  return { version, manifest };
+}
+
+// The sources are tried in order (TOS first, then GitHub Releases, as the
+// release recorded them): a source that cannot serve a checked archive gives
+// way to the next. Unpacking and the smoke test are not retried elsewhere: the
+// archive already matched its published checksum.
 export async function publishLatestRelease({
   baseDir = path.join(os.homedir(), '.ov-superagent'),
   env = process.env,
@@ -149,39 +172,57 @@ export async function publishLatestRelease({
   tarBin = env.TAR_BIN || 'tar',
   execFileImpl = execFile,
   smokeTestImpl = defaultSmokeTest,
+  // Takes deploy.lock. The download and checksum run before it, so a slow
+  // download never holds the lock; unpack, smoke test and activation run in it.
+  lock = null,
 } = {}) {
-  const previousRelease = await currentRelease(baseDir);
+  let previousRelease = await currentRelease(baseDir);
   const previousMetadata = await readReleaseMetadata(previousRelease);
-  const base = downloadBase(env, previousMetadata);
-  const version = assertVersion((await fetchText(`${base}/latest`, { fetchImpl })).trim());
-  if (previousMetadata?.version === version && previousMetadata?.platform === platformId) {
-    return { release: previousRelease, version, commit: previousMetadata.commit, published: false, previousRelease };
-  }
-
-  const urls = releaseUrls(base, version, platformId);
-  const manifest = JSON.parse(await fetchText(urls.manifest, { fetchImpl }));
-  const file = manifest?.files?.[platformId];
-  if (manifest?.version !== version || !file?.sha256) throw new Error(`release ${version} has no build for ${platformId}`);
+  const sources = downloadSources(env, previousMetadata);
 
   const releasesRoot = path.join(baseDir, 'releases');
-  await mkdir(releasesRoot, { recursive: true, mode: 0o700 });
-  const archive = path.join(releasesRoot, `.download-${process.pid}-${Date.now()}.tar.gz`);
-  let release = null;
-  try {
-    await download(urls.artifact, archive, { fetchImpl });
-    assertSha256(archive, file.sha256);
-    if (Number.isInteger(file.size) && (await stat(archive)).size !== file.size) {
-      throw new Error(`release archive size mismatch for ${version}`);
+  const failures = [];
+  for (const from of sources) {
+    const archive = path.join(releasesRoot, `.download-${process.pid}-${Date.now()}.tar.gz`);
+    let fetched;
+    try {
+      fetched = await downloadFromSource(from, { previousMetadata, platformId, fetchImpl, releasesRoot, archive });
+    } catch (error) {
+      await rm(archive, { force: true });
+      failures.push({ from, error });
+      continue;
     }
-    release = await unpackRelease(archive, { releasesRoot, version, platformId, keep: previousRelease, tarBin, execFileImpl });
-    await smokeTestImpl(release, { execFileImpl });
-  } catch (error) {
-    // Never leave a half-checked release where `current` could later point.
-    if (release && release !== previousRelease) await rm(release, { recursive: true, force: true });
-    throw error;
-  } finally {
-    await rm(archive, { force: true });
+    if (fetched.current) {
+      return { release: previousRelease, version: fetched.version, commit: previousMetadata.commit, published: false, previousRelease };
+    }
+    const { version, manifest } = fetched;
+    let release = null;
+    let unlock = null;
+    try {
+      if (lock) {
+        unlock = await lock(baseDir);
+        // Another deploy may have moved `current` while we downloaded.
+        previousRelease = await currentRelease(baseDir);
+        const now = await readReleaseMetadata(previousRelease);
+        if (now?.version === version && now?.platform === platformId) {
+          return { release: previousRelease, version, commit: now.commit, published: false, previousRelease };
+        }
+      }
+      try {
+        release = await unpackRelease(archive, { releasesRoot, version, platformId, keep: previousRelease, tarBin, execFileImpl });
+        await smokeTestImpl(release, { execFileImpl });
+      } catch (error) {
+        // Never leave a half-checked release where `current` could later point.
+        if (release && release !== previousRelease) await rm(release, { recursive: true, force: true });
+        throw error;
+      }
+      await activateRelease(baseDir, release, previousRelease);
+      return { release, version, commit: manifest.commit, published: true, previousRelease };
+    } finally {
+      await rm(archive, { force: true });
+      if (unlock) await unlock();
+    }
   }
-  await activateRelease(baseDir, release, previousRelease);
-  return { release, version, commit: manifest.commit, published: true, previousRelease };
+  if (failures.length === 1) throw failures[0].error;
+  throw new Error(failures.map(({ from, error }) => `${from.base}: ${error.message}`).join('; '), { cause: failures.at(-1).error });
 }

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { tryDeployLock } from './deploy-lock.mjs';
 import { execFile as execFileCallback } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,11 +12,12 @@ import { hostPlatform } from './artifacts.mjs';
 import { activateRelease, currentRelease, readReleaseMetadata } from './publisher.mjs';
 
 // A Windows release is a ZIP preview with its own channel
-// (<base>/windows-preview/latest and <base>/windows-preview/<version>), so the
-// updater does not download or unpack it: the installer the release ships does,
-// and it already verifies the SHA-256, rejects unsafe archive entries, checks the
-// bundled runtime, keeps the previous directory, and moves `current`/`rollback`
-// with recovery. The updater hands it the publication and then reads back which
+// (<base>/windows-preview/latest and <base>/windows-preview/<version>, and the
+// same versions on GitHub Releases), so the updater does not download or unpack
+// it: the installer the release ships does. It picks between TOS and GitHub as
+// a manual install does, verifies the SHA-256, rejects unsafe archive entries,
+// checks the bundled runtime, keeps the previous directory, and moves
+// `current`/`rollback` with recovery. The updater hands it the publication and then reads back which
 // release `current` names.
 
 const execFile = promisify(execFileCallback);
@@ -54,7 +56,8 @@ async function runInstaller({
   try {
     return await execFileImpl(powershell, args, {
       timeout: timeoutMs,
-      env: { ...env },
+      // An upgrade is not an install: no version query to the install resolver.
+      env: { ...env, DO_NOT_TRACK: '1' },
       windowsHide: true,
       maxBuffer: 8 * 1024 * 1024,
     });
@@ -121,17 +124,8 @@ export async function publishWithInstaller({
 // install-preview.ps1 for the whole run and by the POSIX publisher for its own
 // deployments. Holding it means no install can move `current` while the links are
 // switched back.
-const DEPLOY_LOCK = 'deploy.lock';
-
 async function acquireDeployLock(baseDir) {
-  const lock = path.join(baseDir, DEPLOY_LOCK);
-  try {
-    await fs.promises.mkdir(lock, { mode: 0o700 });
-  } catch (error) {
-    if (error?.code === 'EEXIST') return null;
-    throw error;
-  }
-  return async () => { await fs.promises.rmdir(lock).catch(() => {}); };
+  return tryDeployLock(baseDir);
 }
 
 export async function republishPrevious({
