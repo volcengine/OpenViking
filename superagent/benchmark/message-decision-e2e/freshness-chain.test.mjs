@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { startMockEnv, textMessage } from '../../packages/daemon/test/mock-env.mjs';
 import { createIsolatedTraex } from './environment.mjs';
+import { beforeFreshnessCheck } from '../../packages/daemon/test/freshness-fixture.mjs';
 
 const enabled = process.env.RUN_FRESHNESS_CHAIN === '1';
 const messages = [
@@ -28,7 +29,7 @@ test('four successive replies are stale and the fifth settles all five inputs', 
   fs.mkdirSync(output, { recursive: true, mode: 0o700 });
   const isolated = createIsolatedTraex(path.join(output, 'runtime'), {
     authPath: process.env.FRESHNESS_CHAIN_AUTH || path.join(process.env.HOME, '.trae/cli/auth.json'),
-    binary: process.env.FRESHNESS_CHAIN_BIN || '/Users/bytedance/.local/bin/traecli',
+    binary: process.env.FRESHNESS_CHAIN_BIN || 'traecli',
   });
   let env;
   let next = 1;
@@ -50,17 +51,17 @@ test('four successive replies are stale and the fifth settles all five inputs', 
       decisionReminderLimit: 1,
       initialModel: `traex:${process.env.FRESHNESS_CHAIN_MODEL || 'GPT-5.6-Sol'}`,
       traexBin: isolated.bin,
-      beforeFinalFreshnessCheck: async ({ action, decision }) => {
-        if (action !== 'message.reply' || !decision || next >= messages.length) return;
-        const index = next;
-        next += 1;
-        inject(index);
-        await env.waitFor(() => env.daemon.store.db.prepare(
-          'SELECT COUNT(*) AS count FROM connector_events WHERE event_id = ? AND status = ?',
-        ).get(eventId(index), 'DONE').count === 1);
-      },
     },
     codex: { behavior: 'complete' },
+  });
+  beforeFreshnessCheck(env.daemon.actions, async ({ action, decision }) => {
+    if (action !== 'message.reply' || !decision || next >= messages.length) return;
+    const index = next;
+    next += 1;
+    inject(index);
+    await env.waitFor(() => env.daemon.store.db.prepare(
+      'SELECT COUNT(*) AS count FROM connector_events WHERE event_id = ? AND status = ?',
+    ).get(eventId(index), 'DONE').count === 1);
   });
 
   try {
@@ -71,6 +72,11 @@ test('four successive replies are stale and the fifth settles all five inputs', 
     await env.waitFor(() => env.daemon.store.db.prepare(
       "SELECT COUNT(*) AS count FROM outbox WHERE status = 'PENDING'",
     ).get().count === 0, 10_000);
+    await env.waitFor(() => !env.daemon.agentRuntime.snapshot().work.turnInProgress
+      && env.daemon.harness.pendingIngress === 0, 60_000);
+    assert.equal(env.daemon.store.db.prepare(
+      "SELECT COUNT(*) AS count FROM activities WHERE kind = 'agent.turn_completed' AND lower(status) = 'failed'",
+    ).get().count, 0);
 
     const decisions = env.daemon.store.db.prepare(
       'SELECT event_id, outcome, covered_by FROM decisions WHERE event_id LIKE ? ORDER BY seq',
@@ -84,7 +90,7 @@ test('four successive replies are stale and the fifth settles all five inputs', 
       ORDER BY e.seq
     `).all().map(({ event_id: id }) => id);
     const replies = env.daemon.store.db.prepare(
-      "SELECT status FROM outbox WHERE action = 'message.reply' ORDER BY id",
+      "SELECT status, payload_json FROM outbox WHERE action = 'message.reply' ORDER BY id",
     ).all();
     const result = { decisions, stale, replies };
     fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify(result, null, 2));
@@ -93,6 +99,16 @@ test('four successive replies are stale and the fifth settles all five inputs', 
     assert.deepEqual(decisions.map(({ outcome }) => outcome), Array(5).fill('delivered'));
     assert.equal(decisions.some(({ outcome }) => outcome === 'missing'), false);
     assert.equal(replies.filter(({ status }) => status === 'SENT').length, 1);
+    const text = JSON.parse(replies.find(({ status }) => status === 'SENT').payload_json).content.text;
+    for (const answer of [
+      /1\s*[+＋]\s*1\s*(?:=|＝|等于|是)\s*2|(?:第一题|第1题|1[.、)）])[^；;\n]*?(?:2|二|两)/,
+      /(?:巴黎|Paris)/i,
+      /H[2₂]O/i,
+      /(?:一周|每周|星期)[^；;\n]*?(?:7|七)\s*天|(?:7|七)\s*天/,
+      /(?:1|一)\s*颗[^；;\n]*?(?:天然卫星|月球)|(?:天然卫星|月球)[^；;\n]*?(?:1|一)\s*颗/,
+    ]) {
+      assert.match(text, answer);
+    }
   } finally {
     await env.stop();
   }

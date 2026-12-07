@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { EDITABLE_CHARS, approvalCard, approvalNote, approvedText } from '../src/actions/approval.mjs';
 import { TOOLS, isWorkerTool } from '../src/actions/tools.mjs';
 import { ActionService } from '../src/actions/service.mjs';
+import { DecisionPolicy } from '../src/decisions.mjs';
 import { startActionApi, stopActionApi } from '../src/actions/api.mjs';
 import { createMcpHandler } from '../src/actions/mcp.mjs';
 import { resolveCardAction } from '../src/card-messages.mjs';
@@ -27,6 +28,7 @@ import { Store } from '../src/store.mjs';
 import { LarkClient } from '../src/lark.mjs';
 import { chatEvent, mailEvent, subjectEvent } from './event-fixture.mjs';
 import { fakeConnectors, larkConnectors } from './action-fixture.mjs';
+import { beforeFreshnessCheck } from './freshness-fixture.mjs';
 
 const TOKEN = 'runtime-token';
 const OWNER = { id: 'ou_owner12345678', target: { user_id: 'ou_owner12345678' } };
@@ -53,9 +55,9 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
       larkMessageAccess, serverFence, ...(privacyConsent !== undefined ? { privacyConsent } : {}), ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
       ...(scheduler !== undefined ? { scheduler } : {}) },
     store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, onNoProgress, onStaleDecision,
-    beforeFinalFreshnessCheck,
     logger: { debug() {}, info: record('info'), warn: record('warn'), error: record('error'), child() { return this; } },
   });
+  if (beforeFinalFreshnessCheck) beforeFreshnessCheck(service, beforeFinalFreshnessCheck);
   t.after(() => { store.close(); fs.rmSync(directory, { recursive: true, force: true }); });
   const call = (tool, input, authority = TOKEN) => service.call(tool, input, { authority });
   const inbound = (fields) => {
@@ -1916,6 +1918,48 @@ describe('stay_silent decisions', () => {
       /A delivery is already recorded for every input it covers/);
   });
 
+  for (const threadId of [null, 'omt_topics123456']) {
+    it(`covers unrelated questions together within ${threadId ? 'one thread' : 'one main conversation'}`, async (t) => {
+      const { store, call, inbound, connectors } = setup(t);
+      const chatId = 'oc_topics12345678';
+      const capital = inbound({ chatId, threadId, messageId: 'om_capital1234567', content: '法国首都是哪里？' });
+      const chemistry = inbound({ chatId, threadId, messageId: 'om_chemistry12345', content: '水的化学式是什么？' });
+      const text = '法国首都是巴黎；水的化学式是 H₂O。';
+      await call(threadId ? 'reply_message' : 'send_message', {
+        ...(threadId ? { message_id: chemistry.messageId, reply_in_thread: true } : { chat_id: chatId }),
+        markdown: text, decision_id: chemistry.eventId, covers: [capital.eventId, chemistry.eventId],
+      });
+      assert.deepEqual([capital.seq, chemistry.seq].map((seq) => store.decisionOutcome(seq)), ['delivered', 'delivered']);
+      assert.equal(store.decisionFor('lark', capital.eventId).covered_by, chemistry.eventId);
+      assert.equal(store.db.prepare('SELECT COUNT(*) AS count FROM outbox').get().count, 1);
+      const sent = connectors.calls.find(({ action }) => action === (threadId ? 'message.reply' : 'message.send'));
+      assert.equal(sent.input.content.text, text);
+      if (threadId) assert.equal(sent.input.reply_in_thread, true);
+    });
+  }
+
+  it('rejects cross-thread covers in the same chat on every delivery and silence tool', async (t) => {
+    const { store, call, inbound, connectors } = setup(t);
+    const chatId = 'oc_crossTopics123';
+    const first = inbound({ chatId, threadId: 'omt_first1234567', messageId: 'om_firstTopic1234' });
+    const second = inbound({ chatId, threadId: 'omt_second123456', messageId: 'om_secondTopic123' });
+    for (const [tool, target] of [
+      ['send_message', { chat_id: chatId, markdown: 'answer' }],
+      ['reply_message', { message_id: second.messageId, reply_in_thread: true, markdown: 'answer' }],
+      ['notify_owner', { markdown: 'answer' }],
+      ['react_to_message', { message_id: second.messageId, emoji_type: 'OK' }],
+      ['retract_message', { message_id: 'om_delivered123456' }],
+      ['stay_silent', {}],
+    ]) {
+      await assert.rejects(call(tool, {
+        ...target, decision_id: second.eventId, covers: [first.eventId, second.eventId],
+      }), (error) => error.code === 'covers_rejected' && /another chat\/thread/.test(error.message), tool);
+    }
+    assert.equal(connectors.calls.length, 0);
+    assert.equal(store.db.prepare('SELECT COUNT(*) AS count FROM outbox').get().count, 0);
+    assert.deepEqual([first.seq, second.seq].map((seq) => store.decisionOutcome(seq)), [null, null]);
+  });
+
   it('refuses a whole call whose covers name another scope, a newer input or an unknown one', async (t) => {
     const { store, call, inbound, connectors } = setupOn(t);
     inbound({ messageId: 'om_scopeA1234567', chatId: 'oc_scopeA1234567' });
@@ -1948,6 +1992,33 @@ describe('stay_silent decisions', () => {
     // A retraction without decision_id cannot cover anything.
     await assert.rejects(call('retract_message', { message_id: 'om_x123456789012', covers: ['message:om_olderC1234567'] }),
       (error) => error.code === 'invalid_input' && /covers needs decision_id/.test(error.message));
+    await assert.rejects(call('retract_message', { message_id: 'om_x123456789012', covers: [] }),
+      (error) => error.code === 'invalid_input' && /covers needs decision_id/.test(error.message));
+  });
+
+  it('protects every covered input when a newer arrival blocks its delivery with turn-end reminders off', async (t) => {
+    const timers = [];
+    const { service, store, call, inbound, connectors } = setup(t);
+    const policy = new DecisionPolicy({
+      store, harness: { redeliverUndecided() {} }, logger, recordActivity() {},
+      decisionReminderLimit: 0,
+      setTimer: (callback) => { timers.push(callback); return callback; },
+      clearTimer() {},
+    });
+    service.onStaleDecision = (info) => policy.onStaleDecision(info);
+    const older = inbound({ messageId: 'om_coverTimerA123', chatId: 'oc_coverTimer123' });
+    const fence = inbound({ messageId: 'om_coverTimerB123', chatId: 'oc_coverTimer123' });
+    inbound({ messageId: 'om_coverTimerC123', chatId: 'oc_coverTimer123' });
+    await assert.rejects(call('reply_message', {
+      message_id: older.messageId, markdown: 'answer A',
+      decision_id: fence.eventId, covers: [older.eventId],
+    }), { code: 'stale_decision' });
+    policy.onTurnSucceeded({ inboundSeqs: [older.seq, fence.seq] });
+    assert.equal(store.decisionOutcome(older.seq), null);
+    assert.equal(store.decisionOutcome(fence.seq), null);
+    assert.equal(timers.length, 2);
+    assert.equal(connectors.calls.length, 0);
+    policy.stop();
   });
 
   it('tells the decision policy when the freshness fence holds a delivery', async (t) => {
@@ -2440,6 +2511,74 @@ describe('workers scheduler', () => {
     store.ingest(chatEvent({ messageId: 'om_progDirect1234', chatType: 'p2p', chatId: 'oc_aliceDm1234567' }));
     assert.match((await call('task_list', { for_event: 'message:om_progDirect1234' })).text, /^t1 \[done\]/, 'a direct chat sees all of theirs');
     await assert.rejects(call('task_list', { for_event: 'message:om_neverSeen12345' }), (error) => error.code === 'unknown_decision');
+  });
+
+  for (const tool of ['send_message', 'reply_message', 'notify_owner', 'stay_silent']) {
+    it(`${tool} settles only covered worker reports, not the freshness or attribution input`, async (t) => {
+      const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+      const { tasks, turns } = attachTasks(service, store, workspace);
+      const older = inbound({ messageId: 'om_reportCoverA12', content: '查 A' });
+      await call('task_create', { trigger_ids: [older.eventId], title: 'A' });
+      tasks.report('t1', { state: 'done', draft: 'answer A' });
+      turns[0].finish({ text: '' });
+      await new Promise((resolve) => setImmediate(resolve));
+      const newest = inbound({ messageId: 'om_reportCoverB12', content: '查 B' });
+      await call('task_create', { trigger_ids: [newest.eventId], title: 'B' });
+      tasks.report('t2', { state: 'done', draft: 'answer B' });
+      turns[1].finish({ text: '' });
+      await new Promise((resolve) => setImmediate(resolve));
+      await call(tool, {
+        decision_id: newest.eventId, covers: [older.eventId],
+        ...(tool === 'stay_silent' ? {} : { markdown: 'answer A', response_to_id: newest.eventId }),
+        ...(tool === 'send_message' ? { chat_id: newest.chatId } : {}),
+        ...(tool === 'reply_message' ? { message_id: newest.messageId } : {}),
+      });
+      const deliveries = store.db.prepare(`SELECT r.task_id, d.settled_by FROM task_reports r
+        JOIN task_report_deliveries d ON d.report_id = r.id ORDER BY r.id`).all();
+      assert.deepEqual(deliveries.map((row) => [row.task_id, row.settled_by]), [['t1', tool], ['t2', null]]);
+      assert.equal(tasks.routerTurnEnded({ receiptIds: ['task-report:2'], ok: true }), 1);
+    });
+  }
+
+  it('settles a covered worker report once its delivery enters outbox even if the connector fails', async (t) => {
+    const { service, store, workspace, call, inbound } = setup(t, {
+      scheduler: 'workers', run: () => { throw new Error('delivery timeout'); },
+    });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const origin = inbound({ messageId: 'om_reportTimeout12', content: '查 A' });
+    await call('task_create', { trigger_ids: [origin.eventId], title: 'A' });
+    tasks.report('t1', { state: 'done', draft: 'answer A' });
+    turns[0].finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    await assert.rejects(call('reply_message', {
+      message_id: origin.messageId, markdown: 'answer A', decision_id: origin.eventId, task_ids: ['t1'],
+    }), /delivery timeout/);
+    const delivery = store.db.prepare('SELECT settled_by, outbox_id FROM task_report_deliveries').get();
+    assert.equal(delivery.settled_by, 'reply_message');
+    assert.ok(delivery.outbox_id);
+    assert.equal(tasks.routerTurnEnded({ receiptIds: ['task-report:1'], ok: true }), 0);
+  });
+
+  it('uses covers to select the round of a named task instead of the newest fence', async (t) => {
+    const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const older = inbound({ messageId: 'om_namedRoundA123', content: '查 A' });
+    await call('task_create', { trigger_ids: [older.eventId], title: 'A' });
+    tasks.report('t1', { state: 'done', draft: 'answer A' });
+    turns[0].finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    const newest = inbound({ messageId: 'om_namedRoundB123', content: '继续查 B' });
+    await call('task_route', { task_id: 't1', trigger_ids: [newest.eventId], role: 'owner' });
+    tasks.report('t1', { state: 'done', draft: 'answer B' });
+    turns[1].finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    await call('reply_message', {
+      message_id: older.messageId, markdown: 'answer A', decision_id: newest.eventId,
+      covers: [older.eventId], task_ids: ['t1'],
+    });
+    assert.deepEqual(store.db.prepare(`SELECT r.round, d.settled_by FROM task_reports r
+      JOIN task_report_deliveries d ON d.report_id = r.id ORDER BY r.round`).all()
+      .map((row) => [row.round, row.settled_by]), [[1, 'reply_message'], [2, null]]);
   });
 
   it('settles a report on the delivery that names its task, and refuses one whose worker is working again', async (t) => {

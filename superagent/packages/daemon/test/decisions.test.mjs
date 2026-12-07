@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DecisionPolicy } from '../src/decisions.mjs';
 import { Harness } from '../src/harness.mjs';
+import { MessageInbox } from '../src/inbox.mjs';
 import { Store } from '../src/store.mjs';
 import { chatEvent, mailEvent } from './event-fixture.mjs';
 
@@ -50,6 +51,7 @@ function setup(t, { runtime = 'codex', decisionReminderLimit = undefined, notify
     const due = timers.filter((timer) => !timer.cleared && !timer.fired);
     for (const timer of due) { timer.fired = true; timer.fn(); }
     await harness.ingressBarrier;
+    await Promise.all([...policy.pending.values()].map((entry) => entry.delivery));
     harness.flushBufferedIngress();
     return due.length;
   };
@@ -57,18 +59,138 @@ function setup(t, { runtime = 'codex', decisionReminderLimit = undefined, notify
   const turn = async (inboundSeqs) => {
     policy.onTurnSucceeded({ inboundSeqs });
     await harness.ingressBarrier;
+    await Promise.all([...policy.pending.values()].map((entry) => entry.delivery));
     // A group line waits out the burst window otherwise.
     harness.flushBufferedIngress();
   };
   const stopped = async (inboundSeqs) => {
     policy.onTurnStopped({ inboundSeqs });
     await harness.ingressBarrier;
+    await Promise.all([...policy.pending.values()].map((entry) => entry.delivery));
     harness.flushBufferedIngress();
   };
   return { store, policy, submitted, activities, logs, state, timers, ingest, silence, deliver, fire, settlement, turn, stopped };
 }
 
 describe('turn-end decision settlement', () => {
+  it('keeps one owned timer when a failed turn-end reminder is later blocked as stale', async (t) => {
+    const { policy, timers, ingest, turn } = setup(t);
+    policy.harness.runtime.prepareInputContext = async () => { throw new Error('context unavailable'); };
+    const row = ingest({ messageId: 'om_retryThenStale123' });
+    await turn([row.seq]);
+    const retry = timers.at(-1);
+    policy.onStaleDecision({ seq: row.seq });
+    assert.equal(timers.filter((timer) => !timer.cleared && !timer.fired).length, 1);
+    assert.equal(policy.pending.get(row.seq).timer, retry);
+    policy.stop();
+    assert.equal(retry.cleared, true);
+  });
+
+  it('does not retain a reminder when shutdown begins during context preparation', async (t) => {
+    const { policy, submitted, activities, ingest } = setup(t);
+    let release;
+    let stopping = false;
+    policy.harness.isStopping = () => stopping;
+    policy.harness.runtime.prepareInputContext = () => new Promise((resolve) => { release = resolve; });
+    const row = ingest({ messageId: 'om_shutdownReminder123' });
+    policy.onTurnSucceeded({ inboundSeqs: [row.seq] });
+    await Promise.resolve();
+    const delivery = policy.pending.get(row.seq).delivery;
+    stopping = true;
+    policy.stop();
+    release();
+    await delivery;
+    assert.equal(submitted.length, 0);
+    assert.deepEqual(activities, []);
+  });
+
+  it('does not enqueue or charge a reminder decided while context preparation waits', async (t) => {
+    const { policy, submitted, activities, ingest, silence } = setup(t);
+    let release;
+    policy.harness.runtime.prepareInputContext = () => new Promise((resolve) => { release = resolve; });
+    const row = ingest({ messageId: 'om_lateReminder123' });
+    policy.onTurnSucceeded({ inboundSeqs: [row.seq] });
+    await Promise.resolve();
+    silence(row);
+    release();
+    await policy.pending.get(row.seq).delivery;
+    assert.equal(submitted.length, 0);
+    assert.deepEqual(activities, []);
+    assert.equal(policy.pending.get(row.seq).reminded, 0);
+    policy.stop();
+  });
+
+  it('cancels a failed reminder retry when the policy stops', async (t) => {
+    const { policy, timers, ingest, fire } = setup(t, { decisionReminderLimit: 0 });
+    policy.harness.runtime.prepareInputContext = async () => { throw new Error('context unavailable'); };
+    const row = ingest({ messageId: 'om_stopRetry123' });
+    policy.onStaleDecision({ seq: row.seq });
+    await fire();
+    const retry = timers.at(-1);
+    assert.equal(retry.cleared, false);
+    policy.stop();
+    assert.equal(retry.cleared, true);
+    assert.equal(policy.pending.size, 0);
+  });
+
+  it('retries a failed reminder without consuming the zero-limit compensation opportunity', async (t) => {
+    const { store, policy, activities, submitted, timers, ingest, fire, turn } = setup(t, { decisionReminderLimit: 0 });
+    let fail = true;
+    policy.harness.runtime.prepareInputContext = async () => {
+      if (fail) throw new Error('temporary context failure');
+    };
+    const row = ingest({ messageId: 'om_retryReminder123' });
+    policy.onStaleDecision({ seq: row.seq });
+    await fire();
+    await new Promise((resolve) => setImmediate(resolve));
+    await turn([row.seq]);
+    assert.equal(policy.pending.get(row.seq).reminded, 0);
+    assert.equal(store.decisionOutcome(row.seq), null);
+    assert.deepEqual(activities, []);
+    assert.equal(submitted.length, 0);
+    assert.equal(timers.filter((timer) => !timer.cleared && !timer.fired).length, 1);
+    fail = false;
+    await fire();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(submitted.length, 1);
+    assert.equal(policy.pending.get(row.seq).reminded, 1);
+    await turn([row.seq]);
+    assert.equal(store.decisionOutcome(row.seq), 'missing');
+  });
+
+  it('does not duplicate a waiting turn-end reminder when the stale timer fires', async (t) => {
+    const { store, policy, ingest, turn, fire } = setup(t);
+    const inbox = new MessageInbox({
+      db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) },
+      capabilities: () => ({ agentTools: 'core' }),
+    });
+    policy.harness.inbox = inbox;
+    t.after(() => { policy.stop(); inbox.stop(); });
+    const row = ingest({ messageId: 'om_beforeTimer123' });
+    await turn([row.seq]);
+    policy.onStaleDecision({ seq: row.seq });
+    await fire();
+    assert.equal(inbox.size, 1);
+    assert.equal(policy.pending.get(row.seq).reminded, 1);
+  });
+
+  it('does not spend another reminder while the timer reminder is still waiting in the inbox', async (t) => {
+    const { store, policy, timers, ingest, turn } = setup(t);
+    const runtime = {
+      snapshot: () => ({ work: { turnInProgress: true } }),
+      submit: () => ({ accepted: true }),
+    };
+    const inbox = new MessageInbox({ db: store.db, runtime, capabilities: () => ({ agentTools: 'core' }) });
+    policy.harness.inbox = inbox;
+    t.after(() => inbox.stop());
+    const row = ingest({ messageId: 'om_queuedTimer12' });
+    policy.onStaleDecision({ seq: row.seq });
+    timers[0].fn();
+    await turn([row.seq]);
+    assert.equal(inbox.size, 1);
+    assert.equal(policy.pending.get(row.seq).reminded, 1);
+  });
+
   it('leaves a decided input alone', async (t) => {
     const { activities, submitted, ingest, silence, settlement, turn } = setup(t);
     const row = ingest({ messageId: 'om_decided123456' });
@@ -268,6 +390,44 @@ describe('turn-end decision settlement', () => {
 });
 
 describe('loop-stopped turn recovery', () => {
+  it('retries a failed Volc recovery untagged even without Core decision tools', async (t) => {
+    const { policy, submitted, ingest, stopped, fire } = setup(t, { runtime: 'volc' });
+    let fail = true;
+    policy.harness.runtime.prepareInputContext = async () => {
+      if (fail) throw new Error('Volc context unavailable');
+    };
+    const row = ingest({ messageId: 'om_volcRetry123' });
+    await stopped([row.seq]);
+    assert.equal(policy.recovered.has(row.seq), false);
+    fail = false;
+    await fire();
+    assert.equal(submitted.length, 1);
+    assert.doesNotMatch(submitted[0].text, /undecided=1/);
+    assert.equal(policy.recovered.has(row.seq), true);
+    policy.stop();
+  });
+
+  it('retries failed loop-stop admission without recording a successful recovery', async (t) => {
+    const { policy, activities, submitted, timers, ingest, stopped, fire } = setup(t);
+    let fail = true;
+    policy.harness.runtime.prepareInputContext = async () => {
+      if (fail) throw new Error('loop-stop context unavailable');
+    };
+    const row = ingest({ messageId: 'om_loopRetry123' });
+    await stopped([row.seq]);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(policy.recovered.has(row.seq), false);
+    assert.equal(submitted.length, 0);
+    assert.deepEqual(activities, []);
+    assert.equal(timers.filter((timer) => !timer.fired && !timer.cleared).length, 1);
+    fail = false;
+    await fire();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(submitted.length, 1);
+    assert.equal(policy.recovered.has(row.seq), true);
+    policy.stop();
+  });
+
   it('brings back once, with its seq, every input the stopped turn left undecided, then tells the sender', async (t) => {
     const notices = [];
     const { store, submitted, activities, logs, ingest, silence, stopped } = setup(t, {

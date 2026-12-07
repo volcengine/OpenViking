@@ -263,11 +263,10 @@ export class Harness {
   // tools) gets inputs the legacy way, after anything still waiting there.
   route(item, meta) {
     if (this.inbox?.usable()) {
-      this.inbox.add(item, meta);
-      return;
+      return this.inbox.add(item, meta);
     }
     this.inbox?.drain();
-    this.groupBurst.route(item);
+    return this.groupBurst.route(item);
   }
 
   // A line the Core composed about an accepted chat event (what an approval
@@ -292,8 +291,11 @@ export class Harness {
   redeliverUndecided(row, { seq = null, undecided = true } = {}) {
     return this.enqueueIngress(async () => {
       await this.runtime.prepareInputContext?.();
+      if (this.isStopping()) return false;
+      if (undecided && this.store.decisionOutcome(row.seq)) return false;
       const { item, meta } = this.redelivery(row, { seq, undecided });
-      this.route(item, meta);
+      if (!this.route(item, meta)) throw new Error('reminder input was not retained');
+      return true;
     });
   }
 
@@ -311,7 +313,7 @@ export class Harness {
           undecided,
         }),
       }),
-      meta: inputMeta(row, { owner, mention }),
+      meta: { ...inputMeta(row, { owner, mention }), undecided },
     };
   }
 
@@ -321,7 +323,8 @@ export class Harness {
   enqueueIngress(action) {
     this.pendingIngress += 1;
     const run = this.ingressBarrier.then(async () => {
-      if (!this.isStopping()) await action();
+      if (!this.isStopping()) return await action();
+      return false;
     }).finally(() => { this.pendingIngress -= 1; });
     this.ingressBarrier = run.catch((error) => {
       this.logger.error('ingress_barrier_action_failed', { error: safeError(error) });

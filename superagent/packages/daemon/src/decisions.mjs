@@ -135,6 +135,7 @@ export class DecisionPolicy {
       const limit = this.decisionReminderLimit + 1;
       if (entry.blocked || entry.reminded >= limit) return;
       Object.assign(entry, { blocked: true, limit });
+      if (entry.timer) return;
       entry.timer = this.setTimer(() => this.remindBlocked(row.seq), this.blockedDelayMs);
       entry.timer?.unref?.();
     } catch (error) {
@@ -147,7 +148,7 @@ export class DecisionPolicy {
     if (!entry) return;
     entry.timer = null;
     try {
-      const runtime = this.checking();
+      const runtime = entry.recovery && !this.isStopping() ? this.store.getCognitionState().runtime : this.checking();
       const row = runtime ? this.store.inboundBySeq(seq) : null;
       if (!row || this.store.decisionOutcome(seq)) {
         this.pending.delete(seq);
@@ -176,10 +177,24 @@ export class DecisionPolicy {
   }
 
   remind(row, entry, runtime) {
-    entry.reminded += 1;
-    this.harness.redeliverUndecided(row, { seq: row.seq, undecided: true });
-    this.missing(row, 'NUDGED', runtime);
-    this.logger.info('decision_nudged', { seq: row.seq, reminder: entry.reminded, conversationRef: opaqueRef(row.scopeKey) });
+    if (entry.queueing || this.harness.inbox?.entries.some((waiting) => waiting.item.seq === row.seq)) return;
+    entry.queueing = true;
+    entry.delivery = (async () => this.harness.redeliverUndecided(row, { seq: row.seq, undecided: coreTools(runtime) }))()
+      .then((retained) => {
+        if (retained === false || this.pending.get(row.seq) !== entry) return;
+        if (entry.recovery) this.remember(row.seq, this.recovered);
+        else entry.reminded += 1;
+        this.missing(row, 'NUDGED', runtime, entry.recovery ? 'loop_stopped' : null);
+        entry.recovery = false;
+        this.logger.info('decision_nudged', { seq: row.seq, reminder: entry.reminded, conversationRef: opaqueRef(row.scopeKey) });
+      })
+      .catch((error) => {
+        this.logger.warn('decision_reminder_failed', { error: safeError(error) });
+        if (this.pending.get(row.seq) !== entry || this.isStopping() || (!entry.recovery && !this.checking()) || entry.timer) return;
+        entry.timer = this.setTimer(() => this.remindBlocked(row.seq), this.blockedDelayMs);
+        entry.timer?.unref?.();
+      })
+      .finally(() => { entry.queueing = false; });
   }
 
   // Every accepted input this turn consumed, each on its own.
@@ -204,7 +219,7 @@ export class DecisionPolicy {
       counts.expected_unsettled += 1;
       const entry = this.track(row.seq);
       // A blocked input's first reminder is its timer's.
-      if (entry.timer) continue;
+      if (entry.timer || entry.queueing || this.harness.inbox?.entries.some((waiting) => waiting.item.seq === row.seq)) continue;
       if (entry.reminded < entry.limit) {
         this.remind(row, entry, runtime);
         counts.nudged += 1;
@@ -256,10 +271,9 @@ export class DecisionPolicy {
           .catch((error) => this.logger.warn('stopped_turn_notice_failed', { error: safeError(error) }));
         continue;
       }
-      this.remember(row.seq, this.recovered);
-      // undecided=1 only where the policy explains it: a runtime with the Core tools.
-      this.harness.redeliverUndecided(row, { seq: row.seq, undecided: coreTools(runtime) });
-      this.missing(row, 'NUDGED', runtime, 'loop_stopped');
+      const entry = this.track(row.seq);
+      entry.recovery = true;
+      this.remind(row, entry, runtime);
       counts.redelivered += 1;
     }
     if (checked > 0) this.logger.info('stopped_turn_settlement', counts);

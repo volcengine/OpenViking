@@ -63,6 +63,24 @@ function input(chat, { chatType = 'group', thread = null, from = 'Alice', owner 
 const texts = (submission) => submission.items.map((item) => item.text);
 
 describe('MessageInbox while the runtime is idle', () => {
+  it('discards an obsolete reminder before it can start another turn', () => {
+    const { db, runtime, clock } = setup();
+    let decided = false;
+    const inbox = new MessageInbox({
+      db, runtime, capabilities: () => CORE_STEER, now: clock.now,
+      setTimer: clock.setTimer, clearTimer: clock.clearTimer,
+      isObsolete: (entry) => entry.meta.undecided && decided,
+    });
+    const [item, meta] = input('oc_dm', { chatType: 'p2p' });
+    inbox.add(item, { ...meta, undecided: true });
+    decided = true;
+    clock.advance(0);
+    assert.equal(runtime.submissions.length, 0);
+    assert.equal(inbox.size, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM inbox_pending').get().count, 0);
+    inbox.stop();
+  });
+
   it('starts a turn at once for a direct line and after the burst window for a group line', () => {
     const { inbox, runtime, clock } = setup();
     inbox.add(...input('oc_dm', { chatType: 'p2p' }));

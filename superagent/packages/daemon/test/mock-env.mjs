@@ -293,7 +293,7 @@ function fakeCodexSource(dir, { behavior, failBlob }) {
               response_to_id: events[0],
               covers: [...new Set(events)],
               message_id: targets[0],
-              markdown: 'mock combined reply',
+              markdown: '2+2=4；3+3=6',
             };
             fs.appendFileSync(INPUT_LOG, JSON.stringify({ method: 'action-call', tool: 'reply_message', input }) + '\\n');
             callTool(actionEndpoint('fake-codex'), 'reply_message', input)
