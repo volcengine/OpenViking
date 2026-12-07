@@ -4,27 +4,27 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SuperAgent 管理台</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" type="image/svg+xml" href="/brand/superagent.svg">
   <link rel="stylesheet" href="/console.css">
 </head>
 <body>
   <div class="app">
     <aside class="sidebar">
-      <div class="brand"><span class="brand-mark">S</span><span>SuperAgent</span></div>
+      <a class="brand" href="#/status" aria-label="SuperAgent 管理台"><span class="brand-mark"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M19 84H31L70 16.45H65.5ZM37 84 76 16.45V84Z"/></svg></span><span class="brand-text"><b>SuperAgent</b><small>OpenViking</small></span></a>
       <label class="instance-picker">
         <span class="dot" id="instance-dot"></span>
         <select id="instance" aria-label="实例"></select>
       </label>
       <nav class="nav" id="nav">
-        <a href="#/status" data-page="status"><span class="nav-icon">◈</span>Status</a>
-        <a href="#/conversation" data-page="conversation"><span class="nav-icon">▤</span>Router 会话</a>
-        <a href="#/tasks" data-page="tasks"><span class="nav-icon">▥</span>Tasks</a>
-        <a href="#/channels" data-page="channels"><span class="nav-icon">◇</span>渠道</a>
-        <a href="#/openviking" data-page="openviking"><span class="nav-icon">◉</span>OpenViking</a>
-        <a href="#/timers" data-page="timers"><span class="nav-icon">◷</span>定时任务</a>
-        <a href="#/settings" data-page="settings"><span class="nav-icon">⚙</span>实例设置</a>
+        <a href="#/status" data-page="status"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>概览</span></a>
+        <a href="#/conversation" data-page="conversation"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 8h8M8 12h5"/></svg><span>Router 会话</span></a>
+        <a href="#/tasks" data-page="tasks"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M8 7.5v8M12 7.5v4.5M16 7.5v6"/></svg><span>后台任务</span></a>
+        <a href="#/channels" data-page="channels"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.9 19.1a10 10 0 0 1 0-14.2M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4M19.1 4.9a10 10 0 0 1 0 14.2"/><circle cx="12" cy="12" r="2"/></svg><span>消息渠道</span></a>
+        <a href="#/timers" data-page="timers"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M5 3 2 6M22 6l-3-3"/></svg><span>定时任务</span></a>
+        <a href="#/openviking" data-page="openviking"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span>OpenViking</span></a>
+        <a href="#/settings" data-page="settings"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>实例设置</span></a>
       </nav>
-      <div class="sidebar-foot"><span>SuperAgent 管理台</span><span>只读</span></div>
+      <div class="sidebar-foot"><span>管理台</span><span>只读</span></div>
     </aside>
     <main class="main" id="main" tabindex="-1"></main>
   </div>
