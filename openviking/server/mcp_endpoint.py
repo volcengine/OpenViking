@@ -681,8 +681,8 @@ _EXCLUDE_URIS_DESCRIPTION = (
 )
 _EXTRA_SCOPES_DESCRIPTION = (
     "In mode='context', up to 5 auxiliary scopes searched with their own quota, each "
-    '{"target_uri": uri, "limit": 1..10, "min_score": 0..1}; their entries do not '
-    "compete with the category quotas."
+    '{"target_uri": uri, "type": optional_type, "limit": 1..10 (default 3), '
+    '"min_score": 0..1 (default 0.2)}; their entries do not compete with the category quotas.'
 )
 _REWRITE_MAX_BULLETS_DESCRIPTION = (
     "In mode='context' with rewrite='auto', maximum number of bullets in the digest."

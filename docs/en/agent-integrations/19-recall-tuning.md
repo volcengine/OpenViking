@@ -43,7 +43,7 @@ Query expansion, retrieval, and digest compression run in sequence. Query expans
 
 ### Recall from an extra scope
 
-`OPENVIKING_RECALL_EXTRA_SCOPE_URI` or `plugin.recallExtraScopeUri` recalls one extra directory — a team's standards space, say — alongside the ordinary recall, with its own quota instead of competing for the main slots. `OPENVIKING_RECALL_EXTRA_SCOPE_LIMIT` (`recallExtraScopeLimit`, default `5`, `1`–`10`) caps that scope's slots and `OPENVIKING_RECALL_EXTRA_SCOPE_MIN_SCORE` (`recallExtraScopeMinScore`, default `0.2`, `0`–`1`) sets its threshold. The empty URI, which is the default, keeps the feature off; every integration built on the shared plugin code and the Hermes external plugin read these settings.
+`OPENVIKING_RECALL_EXTRA_SCOPES` or `plugin.recallExtraScopes` optionally overrides auxiliary recall scopes as a JSON array of `{ type, uri, quota? }` objects (`quota` defaults to `3`, range `1`–`10`; for example `[{"type": "TEAM_EXPERIENCE", "uri": "viking://resources/team-experiences/", "quota": 3}]`). Leaving it unset (`null`, the default) omits `extra_scopes` so the server or cloud proxy applies its default policy; setting it to `[]` explicitly disables auxiliary recall; setting a non-empty array replaces the server default. Every integration built on the shared plugin code and the Hermes external plugin read this setting.
 
 A server that predates `extra_scopes` rejects the field once. The plugin then retries the same request without it and records the downgrade in `~/.openviking/state/extra-scopes.json` for six hours, so later requests skip the rejected field instead of failing.
 

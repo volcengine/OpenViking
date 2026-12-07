@@ -20,6 +20,7 @@ class AssembledEntry:
     detail: Tier
     text: str = ""
     origin: str = ""
+    scope_type: str = ""
     tags: List[str] = field(default_factory=list)
     tokens: int = 0
 
@@ -33,6 +34,8 @@ class AssembledEntry:
         }
         if self.origin:
             data["origin"] = self.origin
+        if self.scope_type:
+            data["scope_type"] = self.scope_type
         data["tags"] = list(self.tags)
         return data
 

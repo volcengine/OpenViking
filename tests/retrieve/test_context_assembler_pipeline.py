@@ -1731,7 +1731,7 @@ async def test_extra_scope_entries_serve_beyond_the_category_quotas():
             purpose="coding",
             peer_scope="actor",
             max_tokens=10000,
-            extra_scopes=[ExtraScope(target_uri=SCOPE_TARGET, limit=5)],
+            extra_scopes=[ExtraScope(target_uri=SCOPE_TARGET, limit=5, type="TEAM_EXPERIENCE")],
         ),
     )
 
@@ -1743,15 +1743,10 @@ async def test_extra_scope_entries_serve_beyond_the_category_quotas():
     assert len(result.entries) == 15
     assert Counter(entry.category for entry in result.entries)["resources"] == 8
     assert result.stats["quotas"]["resources"] == 3
-    assert result.stats["extra_scopes"] == [
-        {
-            "target_uri": SCOPE_TARGET,
-            "limit": 5,
-            "min_score": None,
-            "searched": 5,
-            "selected": 5,
-        }
-    ]
+    by_uri = {entry.uri: entry for entry in result.entries}
+    assert by_uri[f"{SCOPE_TARGET}/0.md"].scope_type == "TEAM_EXPERIENCE"
+    assert by_uri[f"{SCOPE_TARGET}/0.md"].to_dict()["scope_type"] == "TEAM_EXPERIENCE"
+    assert "extra_scopes" not in result.stats
 
 
 async def test_extra_scope_min_score_filters_scope_hits():
@@ -1788,8 +1783,6 @@ async def test_extra_scope_min_score_filters_scope_hits():
     scope_calls = [call for call in finds if call["target_uri"] == SCOPE_TARGET]
     assert {call["score_threshold"] for call in scope_calls} == {0.9}
     assert [entry.uri for entry in result.entries] == [f"{SCOPE_TARGET}/strong.md"]
-    assert result.stats["extra_scopes"][0]["searched"] == 1
-    assert result.stats["extra_scopes"][0]["selected"] == 1
 
 
 async def test_extra_scope_min_score_admits_hits_below_the_request_threshold():
@@ -1847,15 +1840,7 @@ async def test_a_scope_hit_already_served_by_a_category_bucket_is_dropped():
 
     served = {entry.uri: entry.score for entry in result.entries}
     assert served == {shared: 0.9}
-    assert result.stats["extra_scopes"] == [
-        {
-            "target_uri": SCOPE_TARGET,
-            "limit": 5,
-            "min_score": None,
-            "searched": 1,
-            "selected": 0,
-        }
-    ]
+    assert result.entries[0].scope_type == ""
 
 
 async def test_extra_scope_drops_caller_excluded_uris():
@@ -1955,7 +1940,6 @@ async def test_extra_scope_reranks_once_with_its_own_threshold():
     # "scope two" clears rerank.threshold (0.1) but not the scope's min_score.
     assert _scored(result) == [("a.md", 0.5), ("b.md", 0.45), ("one.md", 0.3)]
     assert result.stats["rerank"] == {"used": True, "candidates": 4, "capped": 0}
-    assert result.stats["extra_scopes"][0]["selected"] == 1
 
 
 async def test_scope_min_score_serves_a_shared_page_the_bucket_threshold_rejects():
@@ -2004,14 +1988,7 @@ async def test_scope_min_score_serves_a_shared_page_the_bucket_threshold_rejects
     }
     # 0.3 sits below the request threshold 0.35 governing the resources bucket
     # and above the scope's min_score 0.2, so the scope serves the page the
-    # bucket rejected: it is one of the scope's two picks, not a bucket pick.
-    assert result.stats["extra_scopes"][0] == {
-        "target_uri": SCOPE_TARGET,
-        "limit": 5,
-        "min_score": 0.2,
-        "searched": 2,
-        "selected": 2,
-    }
+    # bucket rejected.
     assert result.stats["rerank"] == {"used": True, "candidates": 4, "capped": 0}
 
 
@@ -2046,5 +2023,3 @@ async def test_a_failed_extra_scope_find_is_reported_not_fatal():
 
     assert [entry.uri for entry in result.entries] == [f"{events}/e.md"]
     assert result.stats["retrieval_errors"] == ["RuntimeError: scope embedder unavailable"]
-    assert result.stats["extra_scopes"][0]["searched"] == 0
-    assert result.stats["extra_scopes"][0]["selected"] == 0

@@ -509,7 +509,12 @@ async def _search_context(
         peer_scope=request.peer_scope,
         other_peer_penalty=request.other_peer_penalty,
         extra_scopes=[
-            ExtraScope(target_uri=target, limit=scope.limit, min_score=scope.min_score)
+            ExtraScope(
+                target_uri=target,
+                limit=scope.limit,
+                min_score=scope.min_score,
+                type=scope.type,
+            )
             for scope, target in zip(requested_scopes, resolved_scope_uris, strict=True)
         ],
         rewrite=request.rewrite,

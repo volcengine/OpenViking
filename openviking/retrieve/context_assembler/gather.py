@@ -30,7 +30,7 @@ from openviking.retrieve.rerank_scoring import Reranker, RerankScores
 from openviking.retrieve.skill_results import package_abstract, skill_root_uri
 from openviking.server.identity import RequestContext
 from openviking.utils.search_filters import merge_context_type_filter
-from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 from openviking_cli.retrieve import ContextType
 from openviking_cli.utils.logger import get_logger
 
@@ -53,6 +53,7 @@ class Candidate:
     origin: str
     is_directory: bool
     read_ctx: RequestContext
+    scope_type: str = ""
     tags: List[str] = field(default_factory=list)
 
 
@@ -190,7 +191,14 @@ def dedupe_keep_best(items: Sequence[Any]) -> List[Any]:
     return out
 
 
-async def _safe_find(service: Any, errors: List[str], method: str, **kwargs: Any) -> Any:
+async def _safe_find(
+    service: Any,
+    errors: List[str],
+    method: str,
+    *,
+    ignore_not_found: bool = False,
+    **kwargs: Any,
+) -> Any:
     """Retrieval must never fail the whole assembly for one scope.
 
     Failures are counted into stats rather than swallowed silently, so an empty
@@ -204,6 +212,11 @@ async def _safe_find(service: Any, errors: List[str], method: str, **kwargs: Any
         return await getattr(service.search, method)(**kwargs)
     except InvalidArgumentError:
         raise
+    except NotFoundError:
+        if ignore_not_found:
+            return None
+        errors.append("NotFoundError")
+        return None
     except Exception as exc:
         errors.append(f"{type(exc).__name__}: {exc}"[:200])
         return None
@@ -254,7 +267,9 @@ async def gather_candidates(
     rerank_stats: Dict[str, Any] = {}
     excluded_count = 0
 
-    def _build(items: Sequence[Tuple[Any, Optional[str]]]) -> List[Candidate]:
+    def _build(
+        items: Sequence[Tuple[Any, Optional[str]]], *, scope_type: str = ""
+    ) -> List[Candidate]:
         nonlocal excluded_count
         built: List[Candidate] = []
         for item, bucket in items:
@@ -302,6 +317,7 @@ async def gather_candidates(
                     origin=origin,
                     is_directory=is_directory,
                     read_ctx=open_ctx if origin == "other_peer" else ctx,
+                    scope_type=scope_type,
                     tags=list(_get_attr(item, "search_tags", ()) or ()),
                 )
             )
@@ -324,11 +340,13 @@ async def gather_candidates(
         find_limit: int,
         find_filter: Optional[Dict[str, Any]] = None,
         find_threshold: Optional[float] = recall_threshold,
+        ignore_not_found: bool = False,
     ) -> Any:
         return _safe_find(
             service,
             retrieval_errors,
             "find",
+            ignore_not_found=ignore_not_found,
             query=query,
             ctx=find_ctx,
             target_uri=target_uri,
@@ -481,7 +499,7 @@ async def gather_candidates(
             return candidates[: max(0, limit)]
         return candidates
 
-    async def gather_scope(scope: ExtraScope) -> Tuple[List[Candidate], int]:
+    async def gather_scope(scope: ExtraScope) -> List[Candidate]:
         # A scope recalls with its own threshold: `min_score` if given, else the
         # request threshold. With a reranker recall stays unfiltered like the
         # other buckets, and the threshold applies to the reranked scores.
@@ -493,6 +511,7 @@ async def gather_candidates(
                 target_uri=scope.target_uri,
                 find_limit=_overfetch(scope.limit),
                 find_threshold=None if reranker is not None else threshold,
+                ignore_not_found=True,
             )
             for query in planned
         ]
@@ -502,20 +521,15 @@ async def gather_candidates(
             for bucket in ("memories", "resources", "skills"):
                 found.extend(_extract(result, bucket))
         found = dedupe_keep_best(found)
-        candidates = _build([(item, None) for item in found])
+        candidates = _build([(item, None) for item in found], scope_type=scope.type)
         skills = [c for c in candidates if c.category == "skills"]
         if skills:
             candidates = [c for c in candidates if c.category != "skills"]
             candidates.extend(_dedupe_candidates(skills))
         candidates.sort(key=_rank_key, reverse=True)
-        return candidates, len(found)
+        return candidates
 
     scope_groups: List[List[Candidate]] = []
-    scope_searched: List[int] = []
-    if extra_scopes:
-        outcomes = await asyncio.gather(*(gather_scope(scope) for scope in extra_scopes))
-        scope_groups = [group for group, _ in outcomes]
-        scope_searched = [count for _, count in outcomes]
     scope_thresholds = [
         scope.min_score if scope.min_score is not None else score_threshold
         for scope in extra_scopes
@@ -546,7 +560,12 @@ async def gather_candidates(
     rerank_thresholds: List[Optional[float]] = []
     capped = 0
     if quotas is None:
-        candidates = await gather_flat()
+        if extra_scopes:
+            candidates, *scope_groups = await asyncio.gather(
+                gather_flat(), *(gather_scope(scope) for scope in extra_scopes)
+            )
+        else:
+            candidates = await gather_flat()
         if reranker is not None:
             # Several planned queries and the peer scan can return more than
             # one search's worth; the vector-best `flat_width` of them are reranked.
@@ -565,7 +584,12 @@ async def gather_candidates(
                 return total
             return max(total, quota * RERANK_CANDIDATE_MULTIPLIER)
 
-        buckets = await asyncio.gather(*(gather_bucket(b, q, width(q)) for b, q in active))
+        gathered = await asyncio.gather(
+            *(gather_bucket(b, q, width(q)) for b, q in active),
+            *(gather_scope(scope) for scope in extra_scopes),
+        )
+        buckets = list(gathered[: len(active)])
+        scope_groups = list(gathered[len(active) :])
         if reranker is not None:
             rerank_groups, capped = _cap_rerank_pool(active, buckets)
             rerank_thresholds = [score_threshold] * len(rerank_groups)
@@ -588,20 +612,16 @@ async def gather_candidates(
             candidates = apply_quotas(active, total, groups[: len(rerank_groups)])
 
     picks: List[Candidate] = []
-    selected_counts: List[int] = []
     if extra_scopes:
         # A shared URI is served once: the category result wins it, and an
         # earlier scope wins it over a later one.
         taken = {c.base_uri for c in candidates}
         for scope, group in zip(extra_scopes, scope_groups, strict=True):
-            selected = 0
             for candidate in group[: scope.limit]:
                 if candidate.base_uri in taken:
                     continue
                 taken.add(candidate.base_uri)
                 picks.append(candidate)
-                selected += 1
-            selected_counts.append(selected)
         candidates.extend(picks)
         candidates.sort(key=_rank_key, reverse=True)
 
@@ -624,17 +644,6 @@ async def gather_candidates(
         stats["retrieval_errors"] = retrieval_errors[:5]
     if reranker is not None:
         stats["rerank"] = rerank_stats
-    if extra_scopes:
-        stats["extra_scopes"] = [
-            {
-                "target_uri": scope.target_uri,
-                "limit": scope.limit,
-                "min_score": scope.min_score,
-                "searched": scope_searched[index],
-                "selected": selected_counts[index],
-            }
-            for index, scope in enumerate(extra_scopes)
-        ]
     return candidates, stats
 
 

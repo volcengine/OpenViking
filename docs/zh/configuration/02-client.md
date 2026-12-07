@@ -163,7 +163,7 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
 
 按阈值和按空闲提交需要 OpenViking 服务端 0.4.14 或更高版本；服务端更旧时，会话只在压缩前和会话结束时提交。这些插件不再读取 `commitTurnThreshold` 和 `commitKeepRecentCount`（OpenClaw 保留自己的 `commitKeepRecentCount`）。所有插件的 `recallCompress` 默认都是 `off`，包括 Claude Code 和 Codex；需要召回摘要时设为 `auto`。
 
-召回默认按 `recallLimit`（`OPENVIKING_RECALL_LIMIT`）和 `scoreThreshold`（`OPENVIKING_SCORE_THRESHOLD`）执行；`recallExtraScopeUri` 与 `recallExtraScopeLimit`、`recallExtraScopeMinScore`（`OPENVIKING_RECALL_EXTRA_SCOPE_URI`、`OPENVIKING_RECALL_EXTRA_SCOPE_LIMIT`、`OPENVIKING_RECALL_EXTRA_SCOPE_MIN_SCORE`）会额外召回一个拥有独立配额的目录。这些配置的行为见[调整召回延迟](../agent-integrations/19-recall-tuning.md#从额外目录召回)。
+召回默认按 `recallLimit`（`OPENVIKING_RECALL_LIMIT`）和 `scoreThreshold`（`OPENVIKING_SCORE_THRESHOLD`）执行；`recallExtraScopes`（`OPENVIKING_RECALL_EXTRA_SCOPES`）可按需覆盖额外召回范围（`[{"type": "TEAM_EXPERIENCE", "uri": "...", "quota": 3}]`，传 `[]` 显式关闭，不配置则沿用服务端默认）。这些配置的行为见[调整召回延迟](../agent-integrations/19-recall-tuning.md#从额外目录召回)。
 
 ## 工作区配置
 

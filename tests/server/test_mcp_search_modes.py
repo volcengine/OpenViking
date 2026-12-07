@@ -181,15 +181,25 @@ async def test_context_mode_validates_and_forwards_extra_scopes(monkeypatch):
         query="notes",
         mode="context",
         extra_scopes=[
-            {"target_uri": "viking://~/team-notes", "limit": 5, "min_score": 0.2},
-            {"target_uri": "viking://user/test_user/other-notes", "limit": 1},
+            {"type": "TEAM_EXPERIENCE", "target_uri": "viking://~/team-notes", "limit": 5, "min_score": 0.2},
+            {"target_uri": "viking://user/test_user/other-notes"},
         ],
     )
 
     assert result == "scoped context"
     assert captured["params"].extra_scopes == [
-        ExtraScope(target_uri="viking://user/test_user/team-notes", limit=5, min_score=0.2),
-        ExtraScope(target_uri="viking://user/test_user/other-notes", limit=1, min_score=None),
+        ExtraScope(
+            target_uri="viking://user/test_user/team-notes",
+            limit=5,
+            min_score=0.2,
+            type="TEAM_EXPERIENCE",
+        ),
+        ExtraScope(
+            target_uri="viking://user/test_user/other-notes",
+            limit=3,
+            min_score=0.2,
+            type="",
+        ),
     ]
 
 

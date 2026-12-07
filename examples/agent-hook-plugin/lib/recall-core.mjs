@@ -21,8 +21,6 @@ const SOURCES = [
 const DEFAULT_CONTEXT_LIMIT = 10;
 const DEFAULT_CONTEXT_MAX_TOKENS = 1600;
 const DEFAULT_REWRITE_MAX_BULLETS = 6;
-const DEFAULT_EXTRA_SCOPE_LIMIT = 5;
-const DEFAULT_EXTRA_SCOPE_MIN_SCORE = 0.2;
 const CODING_QUOTA_WEIGHTS = {
   events: 1,
   entities: 2,
@@ -135,20 +133,26 @@ export function buildContextSearchBody(cfg = {}, options = {}) {
   const decayProtection = String(cfg.recallEventsDecayProtection ?? "").trim();
   if (decayProtection && decayProtection !== "off") body.events_time_decay_protection = decayProtection;
 
-  const extraScopeUri = String(cfg.recallExtraScopeUri || "").trim();
-  if (extraScopeUri) {
-    const extraLimit = Math.max(
-      1,
-      Math.min(10, Math.floor(Number(cfg.recallExtraScopeLimit) || DEFAULT_EXTRA_SCOPE_LIMIT)),
-    );
-    const extraMinScore = Number(cfg.recallExtraScopeMinScore);
-    body.extra_scopes = [{
-      target_uri: extraScopeUri,
-      limit: extraLimit,
-      min_score: Number.isFinite(extraMinScore)
-        ? Math.max(0, Math.min(1, extraMinScore))
-        : DEFAULT_EXTRA_SCOPE_MIN_SCORE,
-    }];
+  // Tri-state semantics: null/undefined omits extra_scopes so the server or
+  // cloud proxy applies its default policy; an explicit array (including `[]`
+  // to disable auxiliary scopes) is sent verbatim to override the server.
+  if (Array.isArray(cfg.recallExtraScopes)) {
+    const scopes = [];
+    for (const item of cfg.recallExtraScopes) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      const targetUri = String(item.uri ?? item.target_uri ?? "").trim();
+      if (!targetUri) continue;
+      const scope = { target_uri: targetUri };
+      const scopeType = String(item.type ?? "").trim();
+      if (scopeType) scope.type = scopeType;
+      const rawQuota = item.quota ?? item.limit;
+      if (rawQuota !== undefined && rawQuota !== null && rawQuota !== "") {
+        const quota = Math.floor(Number(rawQuota));
+        if (Number.isFinite(quota)) scope.limit = Math.max(1, Math.min(10, quota));
+      }
+      scopes.push(scope);
+    }
+    body.extra_scopes = scopes;
   }
 
   const sessionId = String(options.sessionId || "").trim();
@@ -570,7 +574,7 @@ export async function fetchAssembledContext(fetchJSON, cfg, query, options = {})
   const body = buildContextSearchBody(cfg, options);
   body.query = query;
   const memoPath = options.extraScopesMemoPath || extraScopesMemoPath();
-  if (body.extra_scopes && await readDowngradeMemo(memoPath)) {
+  if ("extra_scopes" in body && await readDowngradeMemo(memoPath)) {
     delete body.extra_scopes;
   }
   const post = () => fetchJSON("/api/v1/search/search", {
@@ -579,7 +583,7 @@ export async function fetchAssembledContext(fetchJSON, cfg, query, options = {})
   }, { actorPeerId, timeoutMs: contextRequestTimeoutMs(cfg, body) });
 
   let res = await post();
-  if (!res.ok && body.extra_scopes && (res.status === 400 || res.status === 422)
+  if (!res.ok && "extra_scopes" in body && (res.status === 400 || res.status === 422)
     && looksLikeExtraScopesUnknownField(res)) {
     // Unknown field: remember the downgrade so the turns that follow skip the request.
     const status = res.status || 0;
@@ -626,6 +630,9 @@ export function normalizeContextEntry(entry = {}) {
     category: String(entry.category || entry.type || "memory").trim() || "memory",
     detail: String(entry.detail || entry.mode || "").trim(),
     score: Number(entry.score) || 0,
+    ...(typeof entry.scope_type === "string" && entry.scope_type.trim()
+      ? { scope_type: entry.scope_type.trim() }
+      : {}),
     tags: Array.isArray(entry.tags) ? entry.tags.filter((tag) => typeof tag === "string") : [],
     text: String(
       entry.text || entry.content || entry.summary || entry.abstract || entry.uri || "",

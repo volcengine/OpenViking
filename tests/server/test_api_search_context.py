@@ -516,7 +516,7 @@ async def test_context_mode_extra_scope_searches_its_own_target(
             "query": "decision",
             "mode": "context",
             "peer_scope": "actor",
-            "extra_scopes": [{"target_uri": scope_target, "limit": 5}],
+            "extra_scopes": [{"type": "TEAM_EXPERIENCE", "target_uri": scope_target}],
         },
     )
 
@@ -524,19 +524,13 @@ async def test_context_mode_extra_scope_searches_its_own_target(
     result = response.json()["result"]
     scope_calls = [call for call in finds if call["target_uri"] == scope_target]
     assert len(scope_calls) == 1
-    assert scope_calls[0]["limit"] == 5
+    assert scope_calls[0]["limit"] == 3
     by_uri = {entry["uri"]: entry for entry in result["entries"]}
     assert by_uri[f"{scope_target}/decision.md"]["tags"] == ["team=platform"]
+    assert by_uri[f"{scope_target}/decision.md"]["scope_type"] == "TEAM_EXPERIENCE"
     assert by_uri["viking://user/default/memories/events/plan.md"]["tags"] == []
-    assert result["stats"]["extra_scopes"] == [
-        {
-            "target_uri": scope_target,
-            "limit": 5,
-            "min_score": None,
-            "searched": 1,
-            "selected": 1,
-        }
-    ]
+    assert "scope_type" not in by_uri["viking://user/default/memories/events/plan.md"]
+    assert "extra_scopes" not in result["stats"]
 
 
 async def test_context_mode_without_extra_scopes_has_no_scope_stats(

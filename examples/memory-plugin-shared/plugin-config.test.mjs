@@ -305,21 +305,23 @@ test("shared compression settings reach the HTTP request", () => {
   });
 });
 
-test("the extra recall scope defaults off and its quota and threshold clamp to the declared range", () => {
+test("recallExtraScopes defaults to null (omitted), supports [] to disable, and clamps overrides", () => {
   withFixture({}, ({ otherDir }) => {
     const load = () => buildPluginConfig("codex", { cwd: otherDir });
     const defaults = load();
-    assert.equal(defaults.recallExtraScopeUri, "");
-    assert.equal(defaults.recallExtraScopeLimit, 5);
-    assert.equal(defaults.recallExtraScopeMinScore, 0.2);
+    assert.equal(defaults.recallExtraScopes, null);
     assert.equal(buildContextSearchBody(defaults).extra_scopes, undefined);
 
-    process.env.OPENVIKING_RECALL_EXTRA_SCOPE_URI = "viking://user/acme-team/standards";
-    process.env.OPENVIKING_RECALL_EXTRA_SCOPE_LIMIT = "99";
-    process.env.OPENVIKING_RECALL_EXTRA_SCOPE_MIN_SCORE = "-1";
+    process.env.OPENVIKING_RECALL_EXTRA_SCOPES = "[]";
+    assert.deepEqual(buildContextSearchBody(load()).extra_scopes, []);
+
+    process.env.OPENVIKING_RECALL_EXTRA_SCOPES = JSON.stringify([
+      { type: "TEAM_EXPERIENCE", uri: "viking://resources/team-experiences/", quota: 99 },
+    ]);
     const overridden = buildContextSearchBody(load());
     assert.deepEqual(overridden.extra_scopes, [
-      { target_uri: "viking://user/acme-team/standards", limit: 10, min_score: 0 },
+      { type: "TEAM_EXPERIENCE", target_uri: "viking://resources/team-experiences/", limit: 10 },
     ]);
+    delete process.env.OPENVIKING_RECALL_EXTRA_SCOPES;
   });
 });

@@ -112,6 +112,8 @@ DEFAULT_QUOTAS: Dict[str, int] = {
 
 MAX_EXTRA_SCOPES = 5
 MAX_EXTRA_SCOPE_LIMIT = 10
+DEFAULT_EXTRA_SCOPE_LIMIT = 3
+DEFAULT_EXTRA_SCOPE_MIN_SCORE = 0.2
 
 DEFAULT_OTHER_PEER_PENALTIES: Dict[str, float] = {
     "events": 0.1,
@@ -161,8 +163,9 @@ class ExtraScope:
     competing with the category buckets."""
 
     target_uri: str
-    limit: int
-    min_score: Optional[float] = None
+    limit: int = DEFAULT_EXTRA_SCOPE_LIMIT
+    min_score: Optional[float] = DEFAULT_EXTRA_SCOPE_MIN_SCORE
+    type: str = ""
 
 
 def normalize_quotas(
@@ -231,39 +234,54 @@ def normalize_extra_scopes(values: Optional[Sequence[Any]]) -> Tuple[ExtraScope,
     for index, item in enumerate(items):
         if not isinstance(item, Mapping):
             raise InvalidArgumentError(
-                f"extra_scopes[{index}] must be an object with target_uri and limit"
+                f"extra_scopes[{index}] must be an object with target_uri"
             )
-        unknown = sorted(set(item) - {"target_uri", "limit", "min_score"})
+        unknown = sorted(set(item) - {"type", "target_uri", "limit", "min_score"})
         if unknown:
             raise InvalidArgumentError(
                 f"extra_scopes[{index}] has unknown keys: {', '.join(unknown)}; "
-                "allowed: limit, min_score, target_uri"
+                "allowed: limit, min_score, target_uri, type"
             )
+        scope_type = item.get("type")
+        if scope_type is not None:
+            if not isinstance(scope_type, str) or not scope_type.strip():
+                raise InvalidArgumentError(
+                    f"extra_scopes[{index}].type must be a non-blank string"
+                )
+            scope_type = scope_type.strip()
+        else:
+            scope_type = ""
         target_uri = item.get("target_uri")
         if not isinstance(target_uri, str) or not target_uri.strip():
             raise InvalidArgumentError(
                 f"extra_scopes[{index}].target_uri must be a non-blank string"
             )
         limit = item.get("limit")
-        if isinstance(limit, bool) or not isinstance(limit, int):
+        if limit is None:
+            limit = DEFAULT_EXTRA_SCOPE_LIMIT
+        elif isinstance(limit, bool) or not isinstance(limit, int):
             raise InvalidArgumentError(f"extra_scopes[{index}].limit must be an integer")
-        if not 1 <= limit <= MAX_EXTRA_SCOPE_LIMIT:
+        elif not 1 <= limit <= MAX_EXTRA_SCOPE_LIMIT:
             raise InvalidArgumentError(
                 f"extra_scopes[{index}].limit must be between 1 and {MAX_EXTRA_SCOPE_LIMIT}"
             )
         min_score = item.get("min_score")
-        if min_score is not None:
+        if min_score is None:
+            resolved_min_score: Optional[float] = DEFAULT_EXTRA_SCOPE_MIN_SCORE
+        else:
             if isinstance(min_score, bool) or not isinstance(min_score, (int, float)):
                 raise InvalidArgumentError(f"extra_scopes[{index}].min_score must be a number")
             if not 0.0 <= float(min_score) <= 1.0:
                 raise InvalidArgumentError(
                     f"extra_scopes[{index}].min_score must be between 0 and 1"
                 )
+            resolved_min_score = float(min_score)
         scopes.append(
             ExtraScope(
                 target_uri=target_uri,
                 limit=limit,
-                min_score=None if min_score is None else float(min_score),
+                min_score=resolved_min_score,
+                type=scope_type,
             )
         )
     return tuple(scopes)

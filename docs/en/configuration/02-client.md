@@ -166,7 +166,7 @@ The memory plugins built on the shared loader commit before a host compaction an
 
 Threshold and idle commits need OpenViking server 0.4.14 or later; on an older server the session is committed only at a compaction or a session end. `commitTurnThreshold` and `commitKeepRecentCount` are no longer read by these plugins (OpenClaw keeps its own `commitKeepRecentCount`). `recallCompress` defaults to `off` for every plugin, Claude Code and Codex included; set it to `auto` for a recall digest.
 
-Recall runs on `recallLimit` (`OPENVIKING_RECALL_LIMIT`) and `scoreThreshold` (`OPENVIKING_SCORE_THRESHOLD`) unless told otherwise; `recallExtraScopeUri` with `recallExtraScopeLimit` and `recallExtraScopeMinScore` (`OPENVIKING_RECALL_EXTRA_SCOPE_URI`, `OPENVIKING_RECALL_EXTRA_SCOPE_LIMIT`, `OPENVIKING_RECALL_EXTRA_SCOPE_MIN_SCORE`) recalls one extra directory with its own quota. What these knobs do is in [Tune recall latency](../agent-integrations/19-recall-tuning.md#recall-from-an-extra-scope).
+Recall runs on `recallLimit` (`OPENVIKING_RECALL_LIMIT`) and `scoreThreshold` (`OPENVIKING_SCORE_THRESHOLD`) unless told otherwise; `recallExtraScopes` (`OPENVIKING_RECALL_EXTRA_SCOPES`) optionally overrides auxiliary recall scopes (`[{"type": "TEAM_EXPERIENCE", "uri": "...", "quota": 3}]`; `[]` explicitly disables them; unset defers to the server default). What this knob does is in [Tune recall latency](../agent-integrations/19-recall-tuning.md#recall-from-an-extra-scope).
 
 ## Workspace Configuration
 

@@ -110,38 +110,40 @@ test("context requests omit defaults owned by the server", () => {
   assert.equal(body.dedup_turns, 5);
 });
 
-test("context requests give the configured extra scope its own quota", () => {
+test("context requests map recallExtraScopes with tri-state semantics", () => {
   const body = buildContextSearchBody({
-    recallExtraScopeUri: " viking://user/acme-team/standards ",
-    recallExtraScopeLimit: 7,
-    recallExtraScopeMinScore: 0.4,
+    recallExtraScopes: [
+      { type: "TEAM_EXPERIENCE", uri: " viking://resources/team-experiences/ ", quota: 7 },
+    ],
   });
 
   assert.deepEqual(body.extra_scopes, [
-    { target_uri: "viking://user/acme-team/standards", limit: 7, min_score: 0.4 },
+    { type: "TEAM_EXPERIENCE", target_uri: "viking://resources/team-experiences/", limit: 7 },
   ]);
-  assert.deepEqual(buildContextSearchBody({ recallExtraScopeUri: "viking://user/acme-team/notes" }).extra_scopes, [
-    { target_uri: "viking://user/acme-team/notes", limit: 5, min_score: 0.2 },
-  ]);
+  assert.deepEqual(
+    buildContextSearchBody({
+      recallExtraScopes: [{ type: "TEAM_EXPERIENCE", uri: "viking://resources/team-experiences/" }],
+    }).extra_scopes,
+    [{ type: "TEAM_EXPERIENCE", target_uri: "viking://resources/team-experiences/" }],
+  );
+  // Explicit [] disables server defaults; null/undefined omits the field.
+  assert.deepEqual(buildContextSearchBody({ recallExtraScopes: [] }).extra_scopes, []);
+  assert.equal(buildContextSearchBody({ recallExtraScopes: null }).extra_scopes, undefined);
+  assert.equal(buildContextSearchBody({}).extra_scopes, undefined);
 });
 
-test("context requests clamp the extra scope quota and omit it while unset", () => {
+test("context requests clamp extra scope quota", () => {
   const clamped = buildContextSearchBody({
-    recallExtraScopeUri: "viking://user/acme-team/standards",
-    recallExtraScopeLimit: 99,
-    recallExtraScopeMinScore: 4,
+    recallExtraScopes: [
+      { type: "TEAM_EXPERIENCE", uri: "viking://user/acme-team/standards", quota: 99 },
+    ],
   });
   assert.equal(clamped.extra_scopes[0].limit, 10);
-  assert.equal(clamped.extra_scopes[0].min_score, 1);
-
-  for (const uri of [undefined, "", "   "]) {
-    assert.equal(buildContextSearchBody({ recallExtraScopeUri: uri }).extra_scopes, undefined);
-  }
 });
 
 test("context recall retries a field-not-permitted extra_scopes 400 once and later turns skip it", async () => {
   const memoPath = await tempPath("extra-scopes.json");
-  const cfg = { recallExtraScopeUri: "viking://user/acme-team/standards" };
+  const cfg = { recallExtraScopes: [{ type: "TEAM_EXPERIENCE", uri: "viking://user/acme-team/standards" }] };
   const message = "Invalid request parameters: body.extra_scopes: Extra inputs are not permitted";
   const kernelUnknownField = {
     ok: false,
@@ -187,7 +189,7 @@ test("context recall keeps a rejected extra_scopes value failing loudly", async 
         { loc: ["body", "extra_scopes", 0, "target_uri"], message, type: "value_error" },
       ] } },
     };
-  }, { recallExtraScopeUri: "viking://user/acme-team/standards" }, "hello", { extraScopesMemoPath: memoPath });
+  }, { recallExtraScopes: [{ type: "TEAM_EXPERIENCE", uri: "viking://user/acme-team/standards" }] }, "hello", { extraScopesMemoPath: memoPath });
 
   assert.equal(calls.length, 1);
   assert.ok(Array.isArray(calls[0].extra_scopes));
@@ -202,7 +204,7 @@ test("context recall returns an unrelated 400 without dropping the extra scope",
   const result = await buildRecallBlockDetailed(async (_path, init) => {
     calls.push(JSON.parse(init.body));
     return { ok: false, status: 400, error: "score_threshold must be a number" };
-  }, { recallExtraScopeUri: "viking://user/acme-team/standards" }, "hello", { extraScopesMemoPath: memoPath });
+  }, { recallExtraScopes: [{ type: "TEAM_EXPERIENCE", uri: "viking://user/acme-team/standards" }] }, "hello", { extraScopesMemoPath: memoPath });
 
   assert.equal(calls.length, 1);
   assert.ok(Array.isArray(calls[0].extra_scopes));

@@ -88,22 +88,29 @@ test("the schema is internally consistent", () => {
   }
 });
 
-test("the extra scope knobs resolve through every layer and clamp out-of-range values", () => {
+test("recallExtraScopes resolves through layers, supports [] and clamps quota", () => {
   const { settings } = resolveKnobs({
     layers: [{
       name: "file",
-      data: { recallExtraScopeUri: "  ", recallExtraScopeLimit: "0", recallExtraScopeMinScore: "2" },
+      data: {
+        recallExtraScopes: [{ type: "TEAM_EXPERIENCE", uri: "viking://resources/old/", quota: 0 }],
+      },
     }],
     env: {
-      OPENVIKING_RECALL_EXTRA_SCOPE_URI: "viking://user/acme-team/standards",
-      OPENVIKING_RECALL_EXTRA_SCOPE_LIMIT: "3",
-      OPENVIKING_RECALL_EXTRA_SCOPE_MIN_SCORE: "0.4",
+      OPENVIKING_RECALL_EXTRA_SCOPES: JSON.stringify([
+        { type: "TEAM_EXPERIENCE", uri: "viking://resources/team-experiences/", quota: 3 },
+      ]),
     },
   });
 
-  assert.equal(settings.recallExtraScopeUri, "viking://user/acme-team/standards");
-  assert.equal(settings.recallExtraScopeLimit, 3);
-  assert.equal(settings.recallExtraScopeMinScore, 0.4);
+  assert.deepEqual(settings.recallExtraScopes, [
+    { type: "TEAM_EXPERIENCE", uri: "viking://resources/team-experiences/", quota: 3 },
+  ]);
+
+  const disabled = resolveKnobs({
+    layers: [{ name: "file", data: { recallExtraScopes: [] } }],
+  });
+  assert.deepEqual(disabled.settings.recallExtraScopes, []);
 });
 
 // A file may carry both spellings — a plugin that renamed a knob leaves the old

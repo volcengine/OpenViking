@@ -12,7 +12,7 @@ export type ContextSearchBody = {
   query_expansion?: "off" | "auto";
   dedup_turns?: number;
   exclude_uris?: string[];
-  extra_scopes?: Array<{ target_uri: string; limit: number; min_score: number }>;
+  extra_scopes?: Array<{ type?: string; target_uri: string; limit?: number; min_score?: number }>;
   rewrite?: boolean | "auto";
   rewrite_max_bullets?: number;
 };
@@ -22,6 +22,7 @@ export type NormalizedContextEntry = {
   category: string;
   detail: string;
   score: number;
+  scope_type?: string;
   tags: string[];
   text: string;
 };
