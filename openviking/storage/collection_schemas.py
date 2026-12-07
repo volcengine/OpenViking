@@ -20,7 +20,9 @@ from typing import Any, Dict, List, Optional
 from openviking.core.context import ContextType, ResourceContentType
 from openviking.models.embedder.base import embed_compat
 from openviking.models.model_error import ModelErrorKind, model_error_kind
+from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext, Role
+from openviking.service.task_domain import make_work_error
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.acl import ACL_GRANT_FIELDS, ACL_MODE_FIELD, EMPTY_ACL_GRANT, AclMode
 from openviking.storage.errors import (
@@ -569,6 +571,21 @@ class TextEmbeddingHandler(DequeueHandlerBase):
         return f"{message} ({cls._embedding_msg_log_context(embedding_msg)})"
 
     @classmethod
+    def _embedding_failed(
+        cls,
+        message: str,
+        *,
+        error: Optional[Exception] = None,
+    ) -> ProcessResult:
+        """Fail with one structured per-work error preserving canonical API error code."""
+        mapped = map_upstream_model_error(error) if error is not None else None
+        code = mapped.code if mapped is not None else None
+        if code is None and isinstance(error, CircuitBreakerOpen):
+            code = "UNAVAILABLE"
+        detail = make_work_error(message=message, code=code)
+        return ProcessResult.failed(message, errors=(detail,))
+
+    @classmethod
     def _log_embedding_error(
         cls, level: int, message: str, embedding_msg: Optional[EmbeddingMsg]
     ) -> None:
@@ -764,7 +781,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         request_failed_message = self._embedding_error_msg(
                             embedding_msg, "Circuit breaker open and no queue manager"
                         )
-                        return ProcessResult.failed(request_failed_message)
+                        return self._embedding_failed(request_failed_message, error=embed_err)
                     except Exception as embed_err:
                         error_msg = self._embedding_error_msg(
                             embedding_msg,
@@ -781,46 +798,22 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         except Exception:
                             pass
 
-                        if kind is ModelErrorKind.INPUT_TOO_LARGE:
-                            execute_status = "error"
-                            self._log_embedding_error(logging.ERROR, error_msg, embedding_msg)
-                            self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
-                            request_failed_message = error_msg
-                            return ProcessResult.failed(error_msg)
-
-                        if kind in {
-                            ModelErrorKind.MODEL_NOT_FOUND,
-                            ModelErrorKind.UNSUPPORTED,
-                            ModelErrorKind.INVALID_REQUEST,
-                            ModelErrorKind.CONTENT_SAFETY,
-                        }:
-                            execute_status = "error"
-                            self._log_embedding_error(logging.CRITICAL, error_msg, embedding_msg)
-                            self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
-                            request_failed_message = error_msg
-                            return ProcessResult.failed(error_msg)
-
-                        if kind in {
-                            ModelErrorKind.AUTHENTICATION_ERROR,
-                            ModelErrorKind.PERMISSION_DENIED,
-                        }:
-                            execute_status = "error"
-                            # Bad/expired credential: retrying cannot succeed. Fail
-                            # terminally instead of re-enqueueing, which would cycle
-                            # forever and hold this resource's tree lock and its
-                            # add-resource --wait open. Don't trip the breaker: an open
-                            # breaker re-enqueues later messages and reintroduces the
-                            # same leak. See #2916.
-                            self._log_embedding_error(logging.ERROR, error_msg, embedding_msg)
-                            self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
-                            request_failed_message = error_msg
-                            return ProcessResult.failed(error_msg)
-
-                        self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
                         execute_status = "error"
-                        self._log_embedding_error(logging.ERROR, error_msg, embedding_msg)
+                        self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
+                        log_level = (
+                            logging.CRITICAL
+                            if kind
+                            in {
+                                ModelErrorKind.MODEL_NOT_FOUND,
+                                ModelErrorKind.UNSUPPORTED,
+                                ModelErrorKind.INVALID_REQUEST,
+                                ModelErrorKind.CONTENT_SAFETY,
+                            }
+                            else logging.ERROR
+                        )
+                        self._log_embedding_error(log_level, error_msg, embedding_msg)
                         request_failed_message = error_msg
-                        return ProcessResult.failed(error_msg)
+                        return self._embedding_failed(error_msg, error=embed_err)
 
                     # Add dense vector
                     if result.dense_vector:
@@ -984,7 +977,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                 self._merge_request_stats(embedding_msg.telemetry_id, error_count=1)
                 execute_status = "error"
                 request_failed_message = error_msg
-            return ProcessResult.failed(error_msg)
+            return self._embedding_failed(error_msg, error=e)
         finally:
             if embedding_msg is not None and execute_started_at is not None:
                 from openviking.metrics.datasources.resource import ResourceIngestionEventDataSource

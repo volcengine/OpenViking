@@ -934,6 +934,7 @@ async def test_embedding_auth_error_fails_terminally_without_reenqueue(monkeypat
     )
     assert vikingdb.enqueued == []  # terminal: not re-enqueued
     (await handler.breaker()).check()  # breaker not tripped (would raise if open)
+    assert result.errors == ({"message": result.error, "code": "UNAUTHENTICATED"},)
 
 
 @pytest.mark.asyncio
@@ -1203,7 +1204,11 @@ async def test_embedding_handler_drops_input_too_large_without_requeue(monkeypat
 
         def embed(self, text: str, is_query: bool = False) -> EmbedResult:
             del text, is_query
-            raise RuntimeError("Malformed input request: expected maxLength: 50000, actual: 75000")
+            raise ModelError(
+                ModelErrorKind.INPUT_TOO_LARGE,
+                "Malformed input request: expected maxLength: 50000, actual: 75000",
+                status_code=413,
+            )
 
         async def embed_async(self, text: str, is_query: bool = False) -> EmbedResult:
             return self.embed(text, is_query=is_query)
@@ -1227,6 +1232,7 @@ async def test_embedding_handler_drops_input_too_large_without_requeue(monkeypat
     )
     assert vikingdb.enqueued == []
     assert (await handler.breaker())._failure_count == 0
+    assert result.errors == ({"message": result.error, "code": "INVALID_ARGUMENT"},)
 
 
 @pytest.mark.asyncio
@@ -1577,6 +1583,8 @@ def test_private_vikingdb_client_wraps_connection_error(monkeypatch):
 
 
 def test_resource_service_raises_on_queue_status_errors():
+    from openviking_cli.exceptions import OpenVikingError
+
     status = {
         "embedding": {"processed_count": 1, "error_count": 1, "errors": ["AccessDenied"]},
         "indexing": {"processed_count": 0, "error_count": 0, "errors": []},
@@ -1586,6 +1594,21 @@ def test_resource_service_raises_on_queue_status_errors():
         ResourceService._raise_queue_status_errors(status)
 
     assert "AccessDenied" in str(exc_info.value)
+
+    coded_status = {
+        "Embedding": {
+            "processed": 0,
+            "error_count": 1,
+            "errors": [{"message": "401 Unauthorized", "code": "UNAUTHENTICATED"}],
+        },
+        "Semantic": {"processed": 1, "error_count": 0, "errors": []},
+    }
+    with pytest.raises(OpenVikingError) as coded_exc:
+        ResourceService._raise_queue_status_errors(coded_status)
+    assert coded_exc.value.code == "UNAUTHENTICATED"
+    assert coded_exc.value.details == {
+        "errors": [{"message": "401 Unauthorized", "code": "UNAUTHENTICATED"}]
+    }
 
 
 def _exercise_fetch_and_search_apis(collection):

@@ -32,6 +32,10 @@ def test_result_preserves_value_and_empty_error():
     payload = {"value": 1}
     assert ProcessResult.success(payload).value is payload
     assert ProcessResult.failed("").error == ""
+    coded = ProcessResult.failed(
+        "auth failed", errors=({"message": "auth failed", "code": "UNAUTHENTICATED"},)
+    )
+    assert coded.errors == ({"message": "auth failed", "code": "UNAUTHENTICATED"},)
 
 
 @pytest.mark.parametrize("errors", [(), ("valid", 1)])

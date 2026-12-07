@@ -11,7 +11,14 @@ from uuid import uuid4
 
 import pytest
 
-from openviking.service.task_domain import TaskRetentionPolicy, TaskStatus, WorkState
+from openviking.service.task_domain import (
+    TaskRetentionPolicy,
+    TaskStatus,
+    WorkState,
+    make_work_error,
+    resolve_work_errors_code,
+    task_failure_to_error,
+)
 from openviking.service.task_store import PersistentTaskStore, WorkRegistration
 from openviking.service.task_tracker import TaskTracker
 from tests.test_task_tracker import _FakeAgfs
@@ -298,6 +305,33 @@ async def test_terminal_work_result_is_monotonic_and_bounded():
         "errors": [{"message": error} for error in errors[:100]],
     }
     assert await tracker.get_context_count("task", **OWNER) == 0
+
+    await tracker.create("content_write", task_id="coded-task", **OWNER)
+    await tracker.register_work("coded-task", "embed-1", "Embedding", **OWNER)
+    await tracker.complete("coded-task", {"done": True}, **OWNER)
+    await tracker.mark_work_failed(
+        "coded-task",
+        "embed-1",
+        "401 Unauthorized",
+        errors=[make_work_error("401 Unauthorized", code="UNAUTHENTICATED")],
+        **OWNER,
+    )
+    coded = await TaskTracker(PersistentTaskStore(agfs)).get("coded-task", **OWNER)
+    assert coded.status is TaskStatus.FAILED
+    assert coded.result["code"] == "UNAUTHENTICATED"
+    raised = task_failure_to_error(coded)
+    assert raised.code == "UNAUTHENTICATED"
+    assert raised.details["task_id"] == "coded-task"
+    assert raised.details["errors"] == [{"message": "401 Unauthorized", "code": "UNAUTHENTICATED"}]
+    assert (
+        resolve_work_errors_code(
+            [
+                make_work_error("e1", code="UNAUTHENTICATED"),
+                make_work_error("e2", code="INVALID_ARGUMENT"),
+            ]
+        )
+        == "PROCESSING_ERROR"
+    )
 
 
 @pytest.mark.asyncio
