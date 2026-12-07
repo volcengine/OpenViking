@@ -48,6 +48,7 @@ from openviking.service.task_domain import (
     project_work_error,
     sanitize_error,
     sanitize_task_result,
+    task_failure_to_error,
 )
 from openviking.service.task_events import PROCESS_EVENT_KINDS
 from openviking.service.task_store import (
@@ -276,13 +277,17 @@ async def run_tracked_operation(
                 result.setdefault("task_id", task.task_id)
             return result
         except BaseException as exc:
+            from openviking.server.error_mapping import mapped_error_result
+
             failure_message = str(exc) or type(exc).__name__
+            failure_result = mapped_error_result(exc) if isinstance(exc, Exception) else None
             await run_to_completion(
                 lambda: tracker.fail(
                     task.task_id,
                     failure_message,
                     account_id=account_id,
                     user_id=user_id,
+                    result=failure_result,
                 )
             )
             raise
@@ -309,11 +314,7 @@ async def run_tracked_operation(
                 if terminal.status == TaskStatus.FAILED and not (
                     accept_failed_result is not None and accept_failed_result(result)
                 ):
-                    raise OpenVikingError(
-                        terminal.error or "Task processing failed",
-                        code="PROCESSING_ERROR",
-                        details={"task_id": task.task_id},
-                    )
+                    raise task_failure_to_error(terminal)
                 if terminal.status == TaskStatus.CANCELLED:
                     raise OpenVikingError(
                         "Task processing was cancelled",
