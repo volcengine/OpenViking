@@ -2681,6 +2681,7 @@ async def grep(
         bool,
         Field(description=_INCLUDE_TAGS_DESCRIPTION),
     ] = False,
+    strict: bool = False,
 ) -> str:
     """Search content in viking:// files using regex patterns (like grep).
 
@@ -2688,6 +2689,10 @@ async def grep(
     If a pattern reaches the limit, more matches may exist. Increase node_limit
     or narrow the pattern or URI to check. Candidate search may also be capped
     before regex matching. Use search for semantic retrieval.
+
+    Index-based results may be incomplete. Set strict=true to search filesystem
+    content without index candidate retrieval, including when verifying no matches.
+    Strict search still respects node_limit and access permissions.
     """
     import asyncio
 
@@ -2699,7 +2704,7 @@ async def grep(
     patterns = [pattern] if isinstance(pattern, str) else pattern
     semaphore = asyncio.Semaphore(10)
 
-    async def _grep_one(p: str) -> tuple[str, list[dict], bool, bool, Optional[str]]:
+    async def _grep_one(p: str) -> tuple[str, list[dict], bool, bool, Optional[str], Optional[str]]:
         async with semaphore:
             try:
                 result = await service.fs.grep(
@@ -2710,13 +2715,21 @@ async def grep(
                     node_limit=node_limit,
                     tags=tags,
                     include_tags=include_tags,
+                    strict=strict,
                 )
                 matches = result.get("matches", [])
                 limit_reached = bool(result.get("limit_reached")) or (
                     node_limit > 0 and len(matches) >= node_limit
                 )
                 candidate_limit_reached = bool(result.get("candidate_limit_reached"))
-                return (p, matches, limit_reached, candidate_limit_reached, None)
+                return (
+                    p,
+                    matches,
+                    limit_reached,
+                    candidate_limit_reached,
+                    result.get("notice"),
+                    None,
+                )
             except Exception as exc:
                 # One bad pattern must not cost the others their matches -- that is what
                 # the fan-out is for -- but an empty list is indistinguishable from a real
@@ -2724,7 +2737,7 @@ async def grep(
                 # and re-raises these; reporting them is what keeps the two faces agreeing
                 # about whether a failure is a result.
                 code = exc.code if isinstance(exc, OpenVikingError) else type(exc).__name__
-                return (p, [], False, False, f"{code}: {exc}")
+                return (p, [], False, False, None, f"{code}: {exc}")
 
     results = await asyncio.gather(*[_grep_one(p) for p in patterns])
 
@@ -2734,13 +2747,16 @@ async def grep(
     capped_patterns: list[str] = []
     capped_candidate_patterns: list[str] = []
     failures: list[tuple[str, str]] = []
-    for p, matches, limit_reached, candidate_limit_reached, error in results:
+    notices: list[str] = []
+    for p, matches, limit_reached, candidate_limit_reached, notice, error in results:
         if error is not None:
             failures.append((p, error))
         if limit_reached:
             capped_patterns.append(p)
         if candidate_limit_reached:
             capped_candidate_patterns.append(p)
+        if notice and notice not in notices:
+            notices.append(notice)
         total += len(matches)
         for m in matches:
             m_uri = m.get("uri", "?")
@@ -2756,10 +2772,11 @@ async def grep(
     if merged:
         lines = [f"Found {total} match(es) across {len(patterns)} pattern(s):"]
     else:
-        successful = [p for p, _, _, _, error in results if error is None]
-        action = "returned" if capped_patterns or capped_candidate_patterns else "found"
+        successful = [p for p, _, _, _, _, error in results if error is None]
+        action = "returned" if notices or capped_patterns or capped_candidate_patterns else "found"
         label = "successful pattern(s)" if failures else "pattern(s)"
         lines = [f"No matches {action} for {label}: {', '.join(successful)}"]
+    lines = notices + lines
     if capped_patterns:
         lines.append(
             f"Result limit reached ({node_limit} matches per pattern); more matches may exist. "

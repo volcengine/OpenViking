@@ -155,7 +155,20 @@ class _GrepMixin:
         if tag_filter is not None and resolved_engine in {"fs", "opengauss_fs"}:
             vector_store = self._get_vector_store()
             if vector_store is None:
-                return {"matches": [], "count": 0, "match_count": 0, "files_scanned": 0}
+                return {
+                    "matches": [],
+                    "count": 0,
+                    "match_count": 0,
+                    "files_scanned": 0,
+                    "search_mode": "filesystem",
+                }
+            account_id = getattr(ctx, "account_id", None)
+            backend = (
+                await vector_store.get_account_backend(account_id)
+                if account_id and hasattr(vector_store, "get_account_backend")
+                else vector_store
+            )
+            backend_type = getattr(backend, "_mode", getattr(backend, "_backend_type", "unknown"))
             records = await self._grep_tag_records(
                 vector_store,
                 _build_grep_scope_filter(
@@ -164,7 +177,9 @@ class _GrepMixin:
                     tag_filter=tag_filter,
                 ),
                 ctx,
-                ordered=resolved_engine == "opengauss_fs",
+                # force_fs bypasses engine resolution, but OG tag enumeration
+                # must still avoid the unordered filter's ANN sampling path.
+                ordered=resolved_engine == "opengauss_fs" or backend_type == "opengauss",
             )
             allowed_uris = {
                 str(record["uri"])
@@ -172,7 +187,13 @@ class _GrepMixin:
                 if record.get("uri") and record.get("level") not in (0, 1)
             }
             if not allowed_uris:
-                return {"matches": [], "count": 0, "match_count": 0, "files_scanned": 0}
+                return {
+                    "matches": [],
+                    "count": 0,
+                    "match_count": 0,
+                    "files_scanned": 0,
+                    "search_mode": "filesystem",
+                }
             tags_by_uri = {
                 str(record["uri"]): list(record.get("search_tags") or [])
                 for record in records
@@ -394,7 +415,7 @@ class _GrepMixin:
                     if isinstance(uri, str) and is_session_uri(uri) and level_limit is not None
                     else level_limit
                 )
-                return await self._grep_with_agfs(
+                result = await self._grep_with_agfs(
                     uri=uri,
                     pattern=pattern,
                     exclude_uri=exclude_uri,
@@ -405,13 +426,14 @@ class _GrepMixin:
                     before_context=before_context,
                     after_context=after_context,
                 )
+                return dict(result, search_mode="filesystem")
             except (AttributeError, AGFSNotSupportedError, NotImplementedError) as e:
                 logger.info(
                     "agfs grep unavailable, falling back to VikingFS implementation: %s",
                     type(e).__name__,
                 )
 
-        return await self._grep_encrypted(
+        result = await self._grep_encrypted(
             uri=uri,
             pattern=pattern,
             exclude_uri=exclude_uri,
@@ -425,6 +447,7 @@ class _GrepMixin:
             after_context=after_context,
             is_dir_by_uri=is_dir_by_uri,
         )
+        return dict(result, search_mode="filesystem")
 
     async def _grep_vikingdb_then_fs(
         self,
@@ -515,14 +538,26 @@ class _GrepMixin:
                         "grep tag-filter fallback failed; returning no results: %s",
                         type(filter_error).__name__,
                     )
-                    return {"matches": [], "count": 0, "match_count": 0, "files_scanned": 0}
+                    return {
+                        "matches": [],
+                        "count": 0,
+                        "match_count": 0,
+                        "files_scanned": 0,
+                        "search_mode": "filesystem",
+                    }
                 allowed_uris = {
                     str(record["uri"])
                     for record in records
                     if record.get("uri") and record.get("level") not in (0, 1)
                 }
                 if not allowed_uris:
-                    return {"matches": [], "count": 0, "match_count": 0, "files_scanned": 0}
+                    return {
+                        "matches": [],
+                        "count": 0,
+                        "match_count": 0,
+                        "files_scanned": 0,
+                        "search_mode": "filesystem",
+                    }
                 tags_by_uri = {
                     str(record["uri"]): list(record.get("search_tags") or [])
                     for record in records
@@ -576,6 +611,7 @@ class _GrepMixin:
         else:
             grep_result = {"matches": [], "count": 0, "match_count": 0, "files_scanned": 0}
 
+        grep_result["search_mode"] = "indexed"
         if candidate_limit_reached:
             grep_result["candidate_limit_reached"] = True
         if not candidate_uris or (tag_filter is None and not include_tags):

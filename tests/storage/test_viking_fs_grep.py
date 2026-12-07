@@ -164,6 +164,40 @@ async def test_grep_custom_fulltext_does_not_rescan_empty_or_capped_results(
     assert result.get("candidate_limit_reached", False) is saturated
 
 
+@pytest.mark.asyncio
+async def test_indexed_grep_notice_omits_internal_search_mode(monkeypatch, fs):
+    store = _CustomFulltextStore()
+    monkeypatch.setattr(fs, "_get_vector_store", lambda: store)
+    monkeypatch.setattr(fs, "_ensure_traversable", AsyncMock())
+    fs.grep_config = GrepConfig(engine="fulltext")
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+
+    result = await FSService(viking_fs=fs).grep("viking://resources", "needle", ctx=ctx)
+
+    assert result["matches"] == []
+    assert "strict=true" in result["notice"]
+    assert "search_mode" not in result
+
+
+@pytest.mark.asyncio
+async def test_strict_grep_finds_file_without_index_candidates(tmp_path, monkeypatch):
+    agfs = MockLocalAGFS(root_path=tmp_path)
+    agfs.write("/local/acc/resources/a.md", "needle")
+    store = _CustomFulltextStore()
+    fs = VikingFS(agfs=agfs, vector_store=store, grep_config=GrepConfig(engine="fulltext"))
+    monkeypatch.setattr(fs._async_agfs, "grep", AsyncMock(side_effect=NotImplementedError))
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+
+    for uri in ("viking://resources", ["viking://resources", "viking://resources/a.md"]):
+        result = await FSService(viking_fs=fs).grep(uri, "needle", ctx=ctx, strict=True)
+
+        assert result["matches"] == [
+            {"uri": "viking://resources/a.md", "line": 1, "content": "needle"}
+        ]
+        assert "notice" not in result and "search_mode" not in result
+        assert not store.calls
+
+
 class _FulltextMetaFailureStore:
     def __init__(self):
         self.calls = 0
@@ -438,6 +472,7 @@ async def test_opengauss_auto_grep_only_matches_bm25_candidates(monkeypatch):
         "count": 1,
         "match_count": 1,
         "files_scanned": 1,
+        "search_mode": "indexed",
     }
 
     store.search_by_keywords.return_value = []
@@ -447,6 +482,7 @@ async def test_opengauss_auto_grep_only_matches_bm25_candidates(monkeypatch):
         "count": 0,
         "match_count": 0,
         "files_scanned": 0,
+        "search_mode": "indexed",
     }
     fs._read_bytes.assert_not_awaited()
 
@@ -577,7 +613,7 @@ async def test_session_grep_uses_native_agfs(monkeypatch):
         ctx=None,
     )
 
-    assert result == native_result
+    assert result == {**native_result, "search_mode": "filesystem"}
     native_grep.assert_awaited_once_with(
         uri="viking://user/alice/sessions/session-1",
         pattern="needle",
@@ -618,7 +654,13 @@ async def test_grep_vikingdb_auto_remote_limit_uses_five_times_node_limit(
         ctx=None,
     )
 
-    assert result == {"matches": [], "count": 0, "match_count": 0, "files_scanned": 0}
+    assert result == {
+        "matches": [],
+        "count": 0,
+        "match_count": 0,
+        "files_scanned": 0,
+        "search_mode": "indexed",
+    }
     assert vector_store.calls[0]["limit"] == expected_remote_limit
     assert vector_store.calls[0]["output_fields"] == ["uri"]
     assert vector_store.calls[0]["mode"] == "bm25"
@@ -743,7 +785,8 @@ async def test_grep_vikingdb_remote_error_falls_back_to_fs(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_opengauss_tagged_grep_fallback_enumerates_all_matching_pages(monkeypatch):
+@pytest.mark.parametrize("force_fs", [False, True])
+async def test_opengauss_tagged_grep_fallback_enumerates_all_matching_pages(monkeypatch, force_fs):
     store = _SequencedFulltextMetaStore([_fulltext_meta(True)])
     store.backend._mode = "opengauss"
     store._backend_type = "local"
@@ -783,6 +826,7 @@ async def test_opengauss_tagged_grep_fallback_enumerates_all_matching_pages(monk
         level_limit=3,
         ctx=ctx,
         tag_filter={"op": "must", "field": "search_tags", "conds": ["env=prod"]},
+        force_fs=force_fs,
     )
 
     assert result["matches"] == [
@@ -793,7 +837,10 @@ async def test_opengauss_tagged_grep_fallback_enumerates_all_matching_pages(monk
             "tags": ["env=prod"],
         }
     ]
-    store.search_by_keywords.assert_awaited_once()
+    if force_fs:
+        store.search_by_keywords.assert_not_awaited()
+    else:
+        store.search_by_keywords.assert_awaited_once()
     pages = [call.kwargs for call in store.filter.await_args_list]
     assert [page["offset"] for page in pages] == [0, 100000]
     assert all(page["order_by"] == "id" and page["order_desc"] is False for page in pages)
@@ -1196,7 +1243,9 @@ async def test_grep_stops_scheduling_later_batches_after_node_limit(monkeypatch)
         lambda uri, ctx=None: uri.replace("viking://", "/"),
     )
     monkeypatch.setattr(fs.agfs, "read", fake_agfs_read, raising=False)
-    monkeypatch.setattr(viking_fs_module, "_DEFAULT_GREP_FILE_CONCURRENCY", 2)
+    # Patch the wrapped module so pytest restores the existing constant instead
+    # of deleting it through the compatibility proxy after this test.
+    monkeypatch.setattr(viking_fs_module._wrapped, "_DEFAULT_GREP_FILE_CONCURRENCY", 2)
 
     result = await fs.grep("viking://resources", pattern="match", node_limit=2)
 
@@ -1230,6 +1279,7 @@ async def test_grep_delegates_to_agfs_with_expected_filters(monkeypatch, fs):
         "match_count": 0,
         "files_scanned": 0,
         "limit_reached": False,
+        "search_mode": "filesystem",
     }
     assert calls == [
         {
@@ -1330,6 +1380,7 @@ async def test_grep_maps_agfs_matches_to_viking_uris(monkeypatch, fs):
         "match_count": 2,
         "files_scanned": 7,
         "limit_reached": False,
+        "search_mode": "filesystem",
     }
 
 

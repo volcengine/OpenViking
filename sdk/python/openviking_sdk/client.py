@@ -2006,6 +2006,7 @@ class AsyncHTTPClient:
         tags: Optional[List[str]] = None,
         include_tags: bool = False,
         level_limit: Optional[int] = None,
+        strict: bool = False,
     ) -> Dict[str, Any]:
         request_json = {
             "uri": self._normalize_target_uri(uri),
@@ -2013,6 +2014,8 @@ class AsyncHTTPClient:
             "case_insensitive": case_insensitive,
             "node_limit": node_limit,
         }
+        if strict:
+            request_json["strict"] = True
         if level_limit is not None:
             request_json["level_limit"] = level_limit
         if exclude_uri is not None:
@@ -3860,6 +3863,7 @@ class SyncHTTPClient:
         tags: Optional[List[str]] = None,
         include_tags: bool = False,
         level_limit: Optional[int] = None,
+        strict: bool = False,
     ) -> Dict[str, Any]:
         return run_async(
             self._async_client.grep(
@@ -3871,6 +3875,7 @@ class SyncHTTPClient:
                 tags=tags,
                 include_tags=include_tags,
                 level_limit=level_limit,
+                strict=strict,
             )
         )
 
