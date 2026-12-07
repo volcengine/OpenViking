@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SuperAgent 管理台</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/console.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">S</span><span>SuperAgent</span></div>
+      <label class="instance-picker">
+        <span class="dot" id="instance-dot"></span>
+        <select id="instance" aria-label="实例"></select>
+      </label>
+      <nav class="nav" id="nav">
+        <a href="#/status" data-page="status"><span class="nav-icon">◈</span>Status</a>
+        <a href="#/conversation" data-page="conversation"><span class="nav-icon">▤</span>Router 会话</a>
+        <a href="#/tasks" data-page="tasks"><span class="nav-icon">▥</span>Tasks</a>
+        <a href="#/runtime" data-page="runtime"><span class="nav-icon">⌘</span>Runtime 与设置</a>
+        <a href="#/channels" data-page="channels"><span class="nav-icon">◇</span>渠道</a>
+        <a href="#/openviking" data-page="openviking"><span class="nav-icon">◉</span>OpenViking</a>
+        <a href="#/timers" data-page="timers"><span class="nav-icon">◷</span>定时任务</a>
+      </nav>
+      <div class="sidebar-foot"><span>SuperAgent 管理台</span><span>只读</span></div>
+    </aside>
+    <main class="main" id="main" tabindex="-1"></main>
+  </div>
+  <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
+  <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden></aside>
+  <script src="/console.js" type="module"></script>
+</body>
+</html>
