@@ -13,7 +13,7 @@ Select OpenViking. The wizard supports a managed service, your own server, an ex
 
 ## Upgrading to 3.0.0
 
-**Run `hermes memory setup` once after upgrading**, including Quick Local installations. This connects the server's tools; without this step automatic capture and recall can continue but OpenViking tools are absent. The plugin adds a visible setup reminder to its system prompt and logs it once. Runtime never rewrites your MCP configuration.
+**Run `hermes memory setup` once after upgrading**, including Quick Local installations. This installs the Node bridge that automatic capture and recall now need and connects the server's tools; without it neither works. The plugin adds a visible setup reminder to its system prompt and logs it once. Runtime never rewrites your MCP configuration.
 
 - Tool names change from `viking_*` to `mcp__openviking__*`. The server supplies the complete catalog, including `search`, `read`, `remember`, `forget`, `write`, `set_acl` and `privacy_upsert`. They are available in cron and delegated agents too; the automatic-capture restriction on those contexts does not restrict tools. Hermes's MCP include/exclude settings remain available to users.
 - Local file/directory packing from the old `viking_add_resource` tool is removed. Remote servers cannot receive local uploads through that removed plugin tool.
