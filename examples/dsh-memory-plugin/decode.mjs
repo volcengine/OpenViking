@@ -68,18 +68,20 @@ export function decode({ cursor, payload = {}, cfg = {} }) {
   }
   const message = eventMessage(event);
   if (!message || isSyntheticUserMessage(message)) return done([]);
-  if (message.source?.kind === "tool" && !tools) return done([]);
-  if (event.type === "tool/result") {
-    delete toolNames[String(message.source?.callId || message.content?.[0]?.toolCallId || "")];
+  const isToolResult = event.type === "tool/result";
+  if ((isToolResult || message.source?.kind === "tool") && !tools) return done([]);
+  if (isToolResult) {
+    delete toolNames[String(message.toolCallId || message.source?.callId || message.content?.[0]?.toolCallId || "")];
   }
-  const role = message.role === "assistant" ? "assistant" : "user";
+  // Preserve the SDK's tool-role payload (or the legacy nested result block).
+  const role = isToolResult ? "tool" : message.role === "assistant" ? "assistant" : "user";
   // The event's own time: a write replayed from the offline queue must not
   // land on the day of the replay.
   const time = Number(event.time);
   return done([{
     role,
     content: extractTextFromPayload(message),
-    payload: { role, content: message.content },
+    payload: isToolResult ? message : { role, content: message.content },
     ...(Number.isFinite(time) && time >= 0 ? { createdAt: new Date(time).toISOString() } : {}),
   }]);
 }
