@@ -22,7 +22,7 @@ export function decode({ cursor, payload = {}, cfg = {} }) {
     const content = typeof message.content === "string" ? cleanText(message.content)
       : Array.isArray(message.content) ? message.content.map((block) => block?.type === "text" ? { ...block, text: cleanText(block.text) } : block) : [];
     const text = typeof content === "string" ? content : content.filter((block) => block?.type === "text").map((block) => block.text).join("\n");
-    const peer = cfg.peer_role === "sender" && role === "user" ? peerId(message.__openclaw?.senderId, cfg.peer_prefix)
+    const peer = cfg.peer_role === "sender" && role === "user" ? peerId(message.__openclaw?.senderId)
       : cfg.peer_role === "assistant" && role === "assistant" ? payload.peer : "";
     return [{
       role, content: text, turnId: `${prefix}#${index}`,

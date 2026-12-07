@@ -78,7 +78,7 @@ ov-install --base-url https://openviking.example.com
 openclaw openviking setup --base-url https://openviking.example.com --api-key sk-xxx --peer-role sender --json
 ```
 
-旧值 `person` 仍作为 `sender` 的别名兼容；新配置使用 `sender`。`peer_prefix` 为 peer ID 添加配置的前缀。切换归属不会搬迁已有上下文。
+旧值 `person` 仍作为 `sender` 的别名兼容；新配置使用 `sender`。`peer_prefix` 仅在 `peer_role` 为 `assistant` 时生效：为由 agent ID 得到的 peer ID 添加前缀；sender 的 peer ID 不加前缀。切换归属不会搬迁已有上下文。
 
 `sender` 模式下，主人的消息和其他发送者一样使用自己的发送者 ID。同一个人在不同渠道可能拥有不同 ID：一个渠道 peer 下的上下文不会被另一个渠道召回。召回始终包含用户共享根目录，插件不合并跨渠道身份。
 
@@ -151,7 +151,7 @@ python examples/openclaw-plugin/health_check_tools/ov-healthcheck.py
 | `baseUrl` | `http://127.0.0.1:1933` | OpenViking 服务端点 |
 | `apiKey` | 空 | OpenViking API Key |
 | `peer_role` | `sender` | `none`、`assistant` 或 `sender`；旧值 `person` 作为 `sender` 的别名兼容 |
-| `peer_prefix` | 空 | 所选 peer 身份的可选前缀 |
+| `peer_prefix` | 空 | agent peer ID 的可选前缀；仅在 `peer_role` 为 `assistant` 时使用 |
 | `autoRecallTimeoutMs` | `15000` | 整个 auto-recall 流程的外层超时（毫秒）；本地嵌入硬件较慢时可调大（取值范围 1000–300000） |
 
 ```bash

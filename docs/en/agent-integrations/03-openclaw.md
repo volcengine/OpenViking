@@ -78,7 +78,7 @@ For example:
 openclaw openviking setup --base-url https://openviking.example.com --api-key sk-xxx --peer-role sender --json
 ```
 
-The legacy value `person` remains an alias for `sender`; use `sender` in new configuration. `peer_prefix` applies the configured prefix to the peer ID. Changing the scope does not move existing context.
+The legacy value `person` remains an alias for `sender`; use `sender` in new configuration. `peer_prefix` applies only when `peer_role` is `assistant`: it prefixes the peer ID derived from the agent ID. Sender peer IDs are never prefixed. Changing the scope does not move existing context.
 
 In `sender` mode, the owner's messages use the owner's sender ID, just like any other sender. Different channels can assign the same person different IDs: context under one channel's peer is not recalled for the other channel. Recall still includes the user's shared root. The plugin does not merge identities across channels.
 
@@ -151,7 +151,7 @@ Plugin config lives under `plugins.entries.openviking.config`. Setup usually wri
 | `baseUrl` | `http://127.0.0.1:1933` | OpenViking server endpoint |
 | `apiKey` | empty | OpenViking API key |
 | `peer_role` | `sender` | `none`, `assistant`, or `sender`; legacy `person` is accepted as `sender` |
-| `peer_prefix` | empty | Optional prefix for the selected peer identity |
+| `peer_prefix` | empty | Optional prefix for the agent peer ID; used only when `peer_role` is `assistant` |
 | `autoRecallTimeoutMs` | `15000` | Outer timeout (ms) for the whole auto-recall flow; increase for slow local embedding hardware (clamped 1000–300000) |
 
 ```bash

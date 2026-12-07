@@ -7,7 +7,7 @@ export function createMcpConnectionResolver(cfg: Record<string, any>) {
     resolve(ctx: { requesterSenderId?: string }) {
       // Match the host's fail-closed requester contract, including direct calls.
       if (!cfg.baseUrl || !ctx.requesterSenderId) return null;
-      const actorPeerId = cfg.peer_role === "sender" ? peerId(ctx.requesterSenderId, cfg.peer_prefix) : "";
+      const actorPeerId = cfg.peer_role === "sender" ? peerId(ctx.requesterSenderId) : "";
       return {
         url: `${cfg.baseUrl.replace(/\/+$/, "")}/mcp`,
         headers: buildOvHeaders(cfg, { actorPeerId, extraHeaders: cfg.extraHeaders }),

@@ -13,7 +13,7 @@ const decodeTurn = (cfg: Record<string, unknown>, cursor: unknown = {}) => decod
 describe("OpenClaw message decoding", () => {
   it("uses each persisted sender, including the owner, and never stamps synthetic/tool/assistant turns", () => {
     const first = decodeTurn({ peer_role: "sender", peer_prefix: "chat" });
-    expect(first.turns.map((turn) => (turn as any).peer)).toEqual(["chat_alice_1", undefined, undefined, "chat_bob_2", undefined, undefined]);
+    expect(first.turns.map((turn) => (turn as any).peer)).toEqual(["alice_1", undefined, undefined, "bob_2", undefined, undefined]);
     expect(first.turns[0].content).toBe("Remember I prefer jasmine tea.");
     expect(first.turns.map((turn) => turn.turnId)).toEqual(messages.map((_: unknown, i: number) => `admit-1#${i}`));
     expect(first.turns[1].payload?.content).toEqual(messages[1].content);
@@ -102,5 +102,5 @@ it.each(["sender", "assistant", "none"])("resolves MCP credentials and %s peer p
   const connection = resolver.resolve({ requesterSenderId: "alice:1" })!;
   expect(connection.url).toBe("https://ov.example/mcp");
   expect(connection.headers).toMatchObject({ Authorization: "Bearer test-key", "X-OpenViking-Account": "a", "X-OpenViking-User": "u", "X-Gateway": "configured" });
-  expect(connection.headers["X-OpenViking-Actor-Peer"]).toBe(peer_role === "sender" ? "team_alice_1" : undefined);
+  expect(connection.headers["X-OpenViking-Actor-Peer"]).toBe(peer_role === "sender" ? "alice_1" : undefined);
 });

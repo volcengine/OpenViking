@@ -17,7 +17,8 @@ export function peerId(value, prefix = "") {
 }
 
 export function actorPeer(payload, cfg) {
-  if (cfg.peer_role === "sender") return peerId(payload.senderId, cfg.peer_prefix);
+  // peer_prefix names the agent peer only; sender peers stay where earlier versions wrote them.
+  if (cfg.peer_role === "sender") return peerId(payload.senderId);
   if (cfg.peer_role === "assistant") {
     const agent = payload.agentId || String(payload.sessionKey || "").match(/^agent:([^:]+):/)?.[1] || "main";
     return peerId(agent, cfg.peer_prefix);

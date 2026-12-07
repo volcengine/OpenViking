@@ -300,7 +300,7 @@ export const memoryOpenVikingConfigSchema = {
     apiKey: { label: "OpenViking API Key", sensitive: true, placeholder: "${OPENVIKING_API_KEY}" },
     peer_role: { label: "Memory Scope", placeholder: "sender",
       help: '"sender" (default) isolates each sender; "none" shares user memory; "assistant" scopes recall and capture to the agent.' },
-    peer_prefix: { label: "Peer Prefix", help: "Optional prefix for peer identifiers." },
+    peer_prefix: { label: "Peer Prefix", help: "Only used when Memory Scope is assistant. Prefix added to the peer id derived from the OpenClaw agent id." },
   },
 };
 
