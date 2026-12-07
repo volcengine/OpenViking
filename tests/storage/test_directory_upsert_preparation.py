@@ -11,6 +11,7 @@ import pytest
 
 from openviking.storage.acl import ACL_CONTEXT_FIELDS, ACL_GRANT_FIELDS, EMPTY_ACL_GRANT
 from openviking.storage.viking_vector_index_backend import (
+    UpsertOptions,
     VikingVectorIndexBackend,
     _SingleAccountBackend,
 )
@@ -26,6 +27,53 @@ def make_backend(adapter):
     backend = object.__new__(VikingVectorIndexBackend)
     backend._get_backend_for_context = AsyncMock(return_value=bound)
     return backend, bound
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("partial_update", [False, True])
+async def test_directory_acl_updates_and_partial_writes_keep_original_locked_path(
+    monkeypatch, partial_update
+):
+    from openviking.storage.acl import AclSpec, AclUpdate
+    from openviking.storage.collection_schemas import TextEmbeddingHandler
+
+    events = []
+    uri = "viking://resources/team"
+    options = UpsertOptions(
+        partial_update=partial_update,
+        acl_update=None if partial_update else AclUpdate(uri=uri, acl=AclSpec(entries=())),
+    )
+
+    async def acquire(path, *, timeout_secs):
+        events.append("lock")
+        return "lease"
+
+    async def release(lease):
+        assert lease == "lease"
+        events.append("unlock")
+
+    async def upsert(data, *, ctx, options):
+        assert events == ["lock"]
+        events.append("write")
+        return data["id"]
+
+    fs = SimpleNamespace(
+        _uri_to_path=lambda uri, ctx: "/resources/team",
+        _async_agfs=SimpleNamespace(pathlock_acquire_exact=acquire, pathlock_release=release),
+    )
+    # Patch the wrapped module directly: VikingFS exposes a module proxy.
+    import openviking.storage.viking_fs as fs_module
+
+    monkeypatch.setattr(getattr(fs_module, "_wrapped", fs_module), "get_viking_fs", lambda: fs)
+    handler = object.__new__(TextEmbeddingHandler)
+    handler._vikingdb = SimpleNamespace(upsert=upsert)
+    assert (
+        await handler._upsert_directory_refresh(
+            {"id": "record", "uri": uri}, SimpleNamespace(account_id="acct"), options
+        )
+        == "record"
+    )
+    assert events == ["lock", "write", "unlock"]
 
 
 @pytest.mark.asyncio

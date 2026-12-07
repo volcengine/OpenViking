@@ -749,6 +749,12 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             finally:
                 await fs._async_agfs.pathlock_release(lease)
 
+        if options.partial_update or options.acl_update is not None:
+            # Explicit ACL updates may also converge descendant records. Preserve
+            # their existing lock scope rather than treating them as refresh-only.
+            async with commit_guard():
+                return await self._vikingdb.upsert(data, ctx=ctx, options=options)
+
         return await self._vikingdb.upsert(
             data, ctx=ctx, options=options, _commit_guard=commit_guard
         )
