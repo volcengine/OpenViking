@@ -614,7 +614,7 @@ describe('executeCommand in a group', () => {
 
 describe('/status and listen', () => {
   // The daemon's /status path with listen.json and the store stubbed.
-  function daemonWith(t, listen) {
+  function daemonWith(t, listen, { judge = null } = {}) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'status-listen-'));
     t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
     const file = path.join(directory, 'listen.json');
@@ -631,7 +631,8 @@ describe('/status and listen', () => {
         heldCount: (sinceMs) => { since.push(sinceMs); return 5; },
         chatName: (chatId) => (chatId === 'oc_release' ? '发版群' : null),
       },
-      listenFile: new ListenFile({ file }),
+      listenFile: new ListenFile({ file, judge: Boolean(judge) }),
+      harness: { listen: { judgeStatus: () => judge } },
       listenStatus: PersonalAgentDaemon.prototype.listenStatus,
       tasks: null, workerSettings: null, runtimesAvailableHere: () => null, recordSystemActivity() {},
     };
@@ -653,6 +654,15 @@ describe('/status and listen', () => {
       /listen\.json：有错误，仍用上一份：listen\.json key "chat" is unknown/);
   });
 
+  it('shows the owner the judge backend and its last error', async (t) => {
+    const { run } = daemonWith(t, { '*': 'smart' }, { judge: { api: 'systemone', model: 'doubao-lite', error: 'systemone judge: HTTP 401 AuthenticationError' } });
+    const owner = await run({ chatType: 'p2p', chatId: 'oc_dm', senderId: 'ou_owner' });
+    assert.match(owner.text, /\n群里叫醒它：判断相关时（默认）\n/);
+    assert.match(owner.text, /\n判定后端：systemone · doubao-lite\n判定上次失败：systemone judge: HTTP 401 AuthenticationError\n/);
+    const group = await run({ chatType: 'group', chatId: 'oc_x', senderId: 'ou_owner' });
+    assert.doesNotMatch(group.text, /判定/, 'a group sees only its level');
+  });
+
   it('shows a group only its own level, and someone else\'s direct chat nothing of it', async (t) => {
     const { run } = daemonWith(t, { '*': 'all', chats: { oc_release: 'mention' } });
     const group = await run({ chatType: 'group', chatId: 'oc_release', senderId: 'ou_lisi' });
@@ -660,5 +670,30 @@ describe('/status and listen', () => {
     assert.doesNotMatch(group.text, /单独设置|压下|看不到/);
     assert.match((await run({ chatType: 'group', chatId: 'oc_other', senderId: 'ou_owner' })).text, /\n本群叫醒它：每条消息$/);
     assert.doesNotMatch((await run({ chatType: 'p2p', chatId: 'oc_dm2', senderId: 'ou_lisi' })).text, /叫醒/);
+  });
+});
+
+describe('the listen judge profile', () => {
+  it('names the agent, its owner, the soul, open tasks, the chat and its focus', (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'judge-profile-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const file = path.join(directory, 'listen.json');
+    fs.writeFileSync(file, JSON.stringify({ names: ['小维'], chats: { oc_team: { level: 'smart', focus: '发版' } } }));
+    const tasks = [{ title: '修登录', status: 'running' }, { title: '旧的', status: 'done' }];
+    const daemon = {
+      config: { agentName: 'Vika', soulText: '我是 Vika。\n\n第二段' },
+      connectors: { owner: (id) => (id === 'weixin' ? { id: 'wx_owner', target: {} } : null) },
+      store: { chatName: (chatId) => (chatId === 'oc_team' ? '发版群' : null) },
+      listenFile: new ListenFile({ file, judge: true }),
+      tasks: { workingSet: () => tasks, isLive: (task) => task.status !== 'done' },
+    };
+    const profile = (event) => PersonalAgentDaemon.prototype.judgeProfile.call(daemon, event);
+    assert.deepEqual(profile({ connectorInstance: 'lark', source: 'lark', chatId: 'oc_team' }), {
+      name: 'Vika', names: ['小维'], owner: '', role: '我是 Vika。\n\n第二段', tasks: ['修登录'], chat: '发版群', focus: '发版',
+    });
+    const other = profile({ connectorInstance: 'weixin', source: 'weixin', chatId: 'oc_x' });
+    assert.ok(other.owner, 'the owner is named where the connector reports one');
+    assert.equal(other.chat, '');
+    assert.equal(other.focus, '');
   });
 });

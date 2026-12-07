@@ -238,7 +238,8 @@ export class Store {
         turn_id INTEGER,
         last_error TEXT,
         -- NULL: routed to the model (every row before the listen gate).
-        -- 'pending': waits until the chat is quiet. 'held': context only.
+        -- 'pending': waits until the chat is quiet. 'judge': waits until the
+        -- chat is quiet, then for the judge. 'held': context only.
         listen TEXT,
         FOREIGN KEY (conv_key) REFERENCES conversations(conv_key),
         UNIQUE(connector_instance, event_id)
@@ -789,7 +790,7 @@ export class Store {
 
   // One event ledger for all sources. Chat columns are nullable indexes into the
   // canonical envelope, not a separate message ledger. No provider raw is stored.
-  // `listen` is the gate's verdict for a gated group line ('pending' or 'held';
+  // `listen` is the gate's verdict for a gated group line ('pending', 'judge' or 'held';
   // null = routed); `listenMeta` ({ level, reasons }) goes into its activity.
   ingest(event, filterReason = null, now = Date.now(), { journal = true, listen = null, listenMeta = null } = {}) {
     return this.transaction(() => {
@@ -1732,31 +1733,32 @@ export class Store {
     `).get(chatId, sinceMs, connector, threadRootId));
   }
 
-  // The scope's lines waiting for a quiet chat up to seq `upto`, oldest first.
-  pendingListen(scopeKey, upto) {
+  // The scope's lines waiting for a quiet chat up to seq `upto`, oldest first:
+  // 'pending' lines and 'judge' candidates alike.
+  waitingListen(scopeKey, upto) {
     return this.db.prepare(`SELECT * FROM connector_events
-      WHERE scope_key = ? AND status = 'DONE' AND listen = 'pending' AND seq <= ? ORDER BY seq`)
+      WHERE scope_key = ? AND status = 'DONE' AND listen IN ('pending', 'judge') AND seq <= ? ORDER BY seq`)
       .all(scopeKey, upto).map(rowToInbound);
   }
 
   // The newest seq waiting in the scope, null when none waits.
-  newestPendingListen(scopeKey) {
+  newestWaitingListen(scopeKey) {
     const row = this.db.prepare(`SELECT MAX(seq) AS seq FROM connector_events
-      WHERE scope_key = ? AND status = 'DONE' AND listen = 'pending'`).get(scopeKey);
+      WHERE scope_key = ? AND status = 'DONE' AND listen IN ('pending', 'judge')`).get(scopeKey);
     return row?.seq == null ? null : number(row.seq);
   }
 
   // Scopes that still have lines waiting, e.g. after a restart.
-  pendingListenScopes() {
-    return this.db.prepare("SELECT DISTINCT scope_key FROM connector_events WHERE listen = 'pending'")
+  waitingListenScopes() {
+    return this.db.prepare("SELECT DISTINCT scope_key FROM connector_events WHERE listen IN ('pending', 'judge')")
       .all().map((row) => row.scope_key);
   }
 
   // Settles waiting lines: null routes them, 'held' keeps them as context.
-  // Only 'pending' rows change; returns how many did.
+  // Only waiting rows change; returns how many did.
   setListen(seqs, value) {
     if (value !== null && value !== 'held') throw new Error(`unknown listen value: ${value}`);
-    const update = this.db.prepare("UPDATE connector_events SET listen = ? WHERE seq = ? AND listen = 'pending'");
+    const update = this.db.prepare("UPDATE connector_events SET listen = ? WHERE seq = ? AND listen IN ('pending', 'judge')");
     return this.transaction(() => seqs.reduce((changed, seq) => changed + number(update.run(value, seq).changes), 0));
   }
 

@@ -51,7 +51,9 @@ function writeObject(file, value) {
 // so they get level `all` when the resulting default is not `all`. An invalid
 // listen.json throws its own error.
 function addToListen(listenFile, { chats = {}, ambient = [], level = null, names = [] }) {
-  const config = new ListenFile({ file: listenFile }).current().config;
+  // Read and written as with a judge: whether `smart` may be used is the
+  // daemon's to check when it reads the file next.
+  const config = new ListenFile({ file: listenFile, judge: true }).current().config;
   const added = {};
   if ((config.default ?? level ?? 'all') !== 'all') {
     chats = { ...Object.fromEntries(ambient.map((id) => [id, 'all'])), ...chats };
@@ -69,7 +71,7 @@ function addToListen(listenFile, { chats = {}, ambient = [], level = null, names
     }
     if (added.default) value['*'] ??= added.default;
     if (added.names) value.names = [...(value.names ?? []), ...added.names];
-  });
+  }, { judge: true });
   return added;
 }
 

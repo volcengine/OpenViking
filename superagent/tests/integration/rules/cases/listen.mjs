@@ -3,15 +3,17 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { JUDGE_REASON } from '../../support/judge-standin.mjs';
 
-// Pins a group's level in the instance's listen.json. The Core reads the file
+// Pins a group's level (or its whole entry, `{ level, focus }`) in the
+// instance's listen.json. The Core reads the file
 // again when the next line arrives, so the level holds from the case's first
 // line on. Written whole and renamed into place: the Core never reads half a
 // file. A product without the gate ignores the file.
-export function setLevel(t, chat, level) {
+export function setLevel(t, chat, entry) {
   const file = path.join(t.instance.dirs.data, 'listen.json');
   const value = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
-  value.chats = { ...value.chats, [chat]: level };
+  value.chats = { ...value.chats, [chat]: entry };
   fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
   fs.renameSync(`${file}.tmp`, file);
 }
@@ -82,6 +84,49 @@ export default [
         `Alice's line without an @ waits to wake on sticky_person: ${JSON.stringify(sticky)}`);
       await turnOn(t, followUp);
       t.equal(startedWith(t, await t.seq(followUp)).length, 1, 'one turn took Alice\'s line');
+    },
+  },
+
+  {
+    id: 'P20',
+    title: 'at smart, the judge wakes the agent for a line without an @ that it finds relevant, and leaves an irrelevant one held',
+    rules: ['listen.judge'],
+    timeoutMs: 300_000,
+    async run(t) {
+      setLevel(t, 'grp-p20', { level: 'smart', focus: 'the release build and anything blocking it' });
+      const word = t.token('MIGRATION');
+      // The judge stand-in answers notify for a batch holding this word, ignore otherwise.
+      t.judge.wakeOn.add(word);
+      const calls = () => t.judge.requests.filter((item) => item.material.includes('[P20]'));
+
+      // Irrelevant first: a no starts no cooldown, so the next batch is asked as well.
+      const lunch = t.user('u-bob', 'Bob').group('[P20] Lunch is at noon today.');
+      const lunchVerdict = await verdict(t, lunch);
+      const lunchSeq = await t.seq(lunch);
+      t.equal([lunchVerdict.listen, lunchVerdict.level, lunchVerdict.reasons], ['judge', 'smart', ['judge']],
+        `a line with no signal at smart waits for the judge: ${JSON.stringify(lunchVerdict)}`);
+      const no = await t.activity({ kind: 'listen.judged', inboundSeq: lunchSeq });
+      t.equal(no.status, 'NO', `the judge said no: ${no.summary}`);
+
+      const blocker = t.user('u-alice', 'Alice').group(`[P20] The release build is blocked on ${word}: can anyone take a look?`);
+      const blockerVerdict = await verdict(t, blocker);
+      t.equal(blockerVerdict.listen, 'judge', `the relevant line waits for the judge too: ${JSON.stringify(blockerVerdict)}`);
+      const blockerSeq = await turnOn(t, blocker);
+      const yes = t.activities({ kind: 'listen.judged', inboundSeq: blockerSeq });
+      t.equal(yes.map((item) => item.status), ['YES'], `the judge said yes: ${JSON.stringify(yes.map((item) => item.summary))}`);
+      const started = startedWith(t, blockerSeq);
+      t.equal(started.length, 1, 'one turn took the line the judge woke for');
+      t.ok(!String(started[0].metadata.input ?? '').includes(JUDGE_REASON), 'the judge\'s answer is not in the turn input');
+
+      t.equal(startedWith(t, lunchSeq).length, 0, 'no turn took the held line');
+      t.equal(t.activities({ inboundSeq: lunchSeq }).filter((item) => ['delivery.silent', 'delivery.sent', 'agent.decision_missing'].includes(item.kind)).map((item) => item.kind),
+        [], 'the held line got no decision and no reminder');
+      // What the judge was asked: once per quiet batch, with the key, the chat's focus and only that batch's lines.
+      const asked = calls();
+      t.equal(asked.map((item) => item.verdict), ['ignore', 'notify'], `one call per batch: ${JSON.stringify(asked.map((item) => item.verdict))}`);
+      t.ok(asked.every((item) => item.authorized), 'every call carried the configured key');
+      t.ok(asked.every((item) => item.material.includes('focus: the release build')), 'every call showed the chat\'s focus');
+      t.ok(!asked[1].material.includes('Lunch is at noon'), 'the second call showed only its own batch');
     },
   },
 ];

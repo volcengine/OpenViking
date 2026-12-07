@@ -11,7 +11,7 @@ import { MessageInbox } from './inbox.mjs';
 import { TaskManager } from './tasks.mjs';
 import { WorkerExecutor } from './worker-executor.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
-import { formatInboundLine, resolveReplyTarget } from './runtime-input.mjs';
+import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
 import { executeCommand, statusHeadline } from './commands.mjs';
@@ -39,11 +39,12 @@ import { LarkMessageEdits } from './lark-message-edits.mjs';
 import { ListenFile, seedDefaultLevel } from './listen-config.mjs';
 import { migrateDingTalkPolicy, migrateOneBotPolicy } from './policy-migration.mjs';
 import { Listen } from './listen.mjs';
+import { createJudge } from './listen-judge.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
 import { OVUnavailableError } from './ov-connection.mjs';
 import { OVRecall } from './ov-recall.mjs';
-import { loadSoul } from './conversation-policy.mjs';
+import { loadSoul, rolePrompt } from './conversation-policy.mjs';
 import { TimerConnector, TimerRepository } from './timers.mjs';
 import { OVTimerRepository } from './ov-timers.mjs';
 import { updateRuntimePreference } from './runtime-preference.mjs';
@@ -217,11 +218,11 @@ export class PersonalAgentDaemon {
       // The legacy manifest switch becomes listen.json's "*" once.
       // TODO(2027-03-01): Remove no later than this date: this and seedDefaultLevel in
       // listen-config.mjs.
-      if (this.config.groupAddressedOnly && seedDefaultLevel(this.config.listenFile)) {
+      if (this.config.groupAddressedOnly && seedDefaultLevel(this.config.listenFile, { judge: Boolean(this.config.listenJudge) })) {
         this.logger.info('listen_default_migrated', { level: 'mention' });
       }
       // Read now so an invalid listen.json fails start with its message.
-      this.listenFile = new ListenFile({ file: this.config.listenFile });
+      this.listenFile = new ListenFile({ file: this.config.listenFile, judge: Boolean(this.config.listenJudge) });
       this.listenFile.current();
 
       this.connectors = new ConnectorManager(
@@ -416,6 +417,17 @@ export class PersonalAgentDaemon {
           agentName: this.config.agentName,
           mentionsOwner: (event) => this.connectors.mentionsOwner(event),
           release: (scope) => this.harness.release(scope),
+          judge: this.config.listenJudge ? {
+            ask: createJudge(this.config.listenJudge),
+            threshold: this.config.listenJudge.threshold,
+            api: this.config.listenJudge.api,
+            model: this.config.listenJudge.model,
+          } : null,
+          profile: (event) => this.judgeProfile(event),
+          isOwner: (event) => this.connectors.isOwner(event),
+          tellOwner: (key, text) => this.actions.tellOwner('listen-judge', [key], text),
+          logger: this.logger.child({ component: 'listen' }),
+          recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         }),
         canListMessages: (event) => this.actions.supporting(event.threadId ? 'thread.messages' : 'chat.messages', 'queries')
           .includes(event.connectorInstance),
@@ -712,9 +724,26 @@ export class PersonalAgentDaemon {
     return { model: this.store.getSetting(`${runtime}_model`) || '', effort: this.store.getSetting(`${runtime}_effort`) || '' };
   }
 
+  // Who the agent is, for the judge asked about a line's chat: names, owner,
+  // the soul's opening, open tasks, the chat and its focus. The judge
+  // sanitizes and clips every string.
+  judgeProfile(event) {
+    const owner = this.connectors.owner(event.connectorInstance ?? event.source);
+    return {
+      name: this.config.agentName,
+      names: this.listenFile.names(),
+      owner: owner ? senderLabel({ chatId: event.chatId, senderId: owner.id, source: event.source }) : '',
+      role: rolePrompt(this.config),
+      tasks: this.tasks ? this.tasks.workingSet().filter((task) => this.tasks.isLive(task)).map((task) => task.title) : [],
+      chat: this.store.chatName(event.chatId) ?? '',
+      focus: this.listenFile.focus(event.chatId) ?? '',
+    };
+  }
+
   // The listen gate's part of /status: a group sees only its own level; the
   // owner's direct chat sees every configured chat, what was held, a broken
-  // listen.json, and the instances whose @mentions the Core cannot see.
+  // listen.json, the instances whose @mentions the Core cannot see, and the
+  // judge backend with its last error.
   listenStatus(event, owner) {
     const file = this.listenFile;
     if (event.chatType === 'group') return { level: file.level(event.chatId) };
@@ -731,6 +760,7 @@ export class PersonalAgentDaemon {
       error,
       blind: this.connectors.manifests().filter(([id, manifest]) => manifest.actions['message.send'] && !this.connectors.self(id))
         .map(([id]) => id),
+      judge: this.harness?.listen.judgeStatus() ?? null,
     };
   }
 

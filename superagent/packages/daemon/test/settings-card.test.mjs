@@ -362,6 +362,14 @@ describe('listen in /status', () => {
       '群里叫醒它：被找时（默认）\n近 24 小时压下：0 条（只作上下文）');
   });
 
+  it('shows the owner the judge backend, and its error while the last call failed', () => {
+    const healthy = { ...owner, chats: [], error: null, blind: [], held: 0, level: 'smart' };
+    assert.equal(listenStatusText({ ...healthy, judge: { api: 'systemone', model: 'doubao-lite', error: null } }),
+      '群里叫醒它：判断相关时（默认）\n近 24 小时压下：0 条（只作上下文）\n判定后端：systemone · doubao-lite');
+    assert.match(listenStatusText({ ...healthy, judge: { api: 'chat', model: 'm', error: 'chat judge: HTTP 401' } }),
+      /判定后端：chat · m\n判定上次失败：chat judge: HTTP 401$/);
+  });
+
   it('says nothing about listen where it has no part (a non-owner direct chat)', () => {
     assert.equal(listenStatusText(null), '');
     assert.equal(tables(statusCard({ headline: '状态：空闲', snapshot: snapshotFor() })).length, 1);

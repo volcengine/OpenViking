@@ -706,28 +706,29 @@ describe('listen gate rows', () => {
     assert.equal(store.listActivities({ limit: 1 }).activities[0].metadata.listen, undefined, 'ungated lines carry no verdict');
   });
 
-  it('lists pending lines by scope in seq order and settles only pending ones', () => {
+  it('lists waiting lines (pending and judge) by scope in seq order and settles only those', () => {
     const a = say('a', {}, 'pending');
     say('b', {}, 'held');
-    const c = say('c', {}, 'pending');
-    const t = say('t', { threadId: 'omt_1' }, 'pending');
-    assert.deepEqual(store.pendingListenScopes().sort(), [a.scopeKey, t.scopeKey].sort());
-    assert.equal(store.newestPendingListen(a.scopeKey), c.seq);
-    assert.deepEqual(store.pendingListen(a.scopeKey, a.seq).map((row) => row.messageId), ['om_a'], 'only up to the bound');
-    const pending = store.pendingListen(a.scopeKey, c.seq);
-    assert.deepEqual(pending.map((row) => [row.messageId, row.seq, row.listen]), [['om_a', a.seq, 'pending'], ['om_c', c.seq, 'pending']]);
-    assert.equal(pending[0].content, 'line a', 'the event itself, ready to route');
+    const c = say('c', {}, 'judge');
+    const t = say('t', { threadId: 'omt_1' }, 'judge');
+    assert.deepEqual(store.waitingListenScopes().sort(), [a.scopeKey, t.scopeKey].sort());
+    assert.equal(store.newestWaitingListen(a.scopeKey), c.seq);
+    assert.deepEqual(store.waitingListen(a.scopeKey, a.seq).map((row) => row.messageId), ['om_a'], 'only up to the bound');
+    const waiting = store.waitingListen(a.scopeKey, c.seq);
+    assert.deepEqual(waiting.map((row) => [row.messageId, row.seq, row.listen]), [['om_a', a.seq, 'pending'], ['om_c', c.seq, 'judge']]);
+    assert.equal(waiting[0].content, 'line a', 'the event itself, ready to route');
     assert.throws(() => store.setListen([a.seq], 'pending'), /unknown listen value/);
     assert.equal(store.setListen([a.seq, a.seq + 1, c.seq], null), 2, 'a held row is not released');
     assert.equal(store.setListen([t.seq], 'held'), 1);
-    assert.deepEqual(store.pendingListenScopes(), []);
-    assert.equal(store.newestPendingListen(a.scopeKey), null);
+    assert.deepEqual(store.waitingListenScopes(), []);
+    assert.equal(store.newestWaitingListen(a.scopeKey), null);
     assert.equal(store.inboundBySeq(a.seq + 1).listen, 'held');
   });
 
   it('fences a reply only with routed lines', () => {
     const asked = say('asked');
     say('waiting', {}, 'pending');
+    say('candidate', {}, 'judge');
     say('aside', {}, 'held');
     assert.equal(store.newerAcceptedSeq(asked.scopeKey, asked.seq), null);
     assert.deepEqual(store.newerAccepted(asked.scopeKey, asked.seq, 5), { total: 0, rows: [] });

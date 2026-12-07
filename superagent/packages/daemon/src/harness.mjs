@@ -248,7 +248,7 @@ export class Harness {
         level: verdict.level,
         reasons: verdict.reasons,
       });
-      if (verdict.listen === 'pending') this.listen.staged(event, verdict);
+      if (verdict.listen !== 'held') this.listen.staged(event, verdict);
       return;
     }
     this.logger.info('event_delivered', {
@@ -274,10 +274,20 @@ export class Harness {
   // with a later release, so no batch overtakes a later trigger. Each row is
   // marked routed just before it is delivered, so a stop leaves the rest
   // pending for the next start. Only the first line carries the context block.
+  // Judge candidates wake the model only through the judge: when it is woken
+  // anyway they become context, and when they are all that waits the judge is
+  // asked.
   release(scope, trigger = null) {
-    const upto = trigger ? trigger.inbound.seq : this.store.newestPendingListen(scope);
+    const upto = trigger ? trigger.inbound.seq : this.store.newestWaitingListen(scope);
     return this.enqueueIngress(async () => {
-      const batch = this.store.pendingListen(scope, upto).map((row) => ({ event: row, inbound: row, facts: this.facts(row) }));
+      const waiting = this.store.waitingListen(scope, upto);
+      const candidates = waiting.filter((row) => row.listen === 'judge');
+      if (!trigger && candidates.length === waiting.length) {
+        this.listen.judgeBatch(scope, candidates, (rows, wake) => this.enqueueIngress(() => this.settleJudged(scope, rows, wake)));
+        return;
+      }
+      this.store.setListen(candidates.map((row) => row.seq), 'held');
+      const batch = waiting.filter((row) => row.listen === 'pending').map((row) => ({ event: row, inbound: row, facts: this.facts(row) }));
       if (trigger) batch.push(trigger);
       let released = 0;
       for (const [index, { event, inbound, facts }] of batch.entries()) {
@@ -287,6 +297,23 @@ export class Harness {
       }
       if (released) this.logger.info('event_listen', { scopeRef: opaqueRef(scope), released });
     });
+  }
+
+  // The judge's answer for candidates that are still waiting: a line that
+  // woke the model in the meantime has made them context already. On a wake
+  // the newest goes to the model with the context block, the rest stay
+  // context, and the cooldown starts. A cooldown another wake started in the
+  // meantime holds them all.
+  async settleJudged(scope, rows, wake) {
+    const newest = rows.at(-1);
+    const woke = wake && !this.listen.cooled(scope);
+    const held = this.store.setListen((woke ? rows.slice(0, -1) : rows).map((row) => row.seq), 'held');
+    // Rows still waiting mean no release woke the model since: none answers.
+    if (!woke && held) this.listen.judgeUnanswered(scope);
+    if (!woke || !this.store.setListen([newest.seq], null)) return;
+    this.listen.judgeWoke(scope);
+    this.logger.info('event_listen', { scopeRef: opaqueRef(scope), released: 1, judged: rows.length });
+    await this.deliver(newest, newest, this.facts(newest));
   }
 
   facts(event) {

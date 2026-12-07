@@ -7,6 +7,7 @@ const DEFINITIONS = Object.freeze({
   'message.received': { category: 'message', severity: 'info', priority: 55, title: '收到消息' },
   'message.duplicate': { category: 'message', severity: 'info', priority: 5, title: '重复事件' },
   'message.ignored': { category: 'message', severity: 'info', priority: 20, title: '规则忽略' },
+  'listen.judged': { category: 'message', severity: 'info', priority: 35, title: '判断群消息是否叫醒' },
   'agent.turn_started': { category: 'agent', severity: 'info', priority: 60, title: '开始一轮' },
   'agent.turn_completed': { category: 'agent', severity: 'info', priority: 62, title: '完成一轮' },
   'agent.steered': { category: 'agent', severity: 'info', priority: 58, title: '中途追加' },

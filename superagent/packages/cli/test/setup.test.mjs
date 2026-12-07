@@ -803,14 +803,14 @@ test('changing an instance runtime saves the setup selector before restarting it
 
 test('其他设置 switches each setting where it is, says what changes, and saves it', async (t) => {
   //                    change  other  meeting  listen  meeting  done  save
-  const h = harness(t, ['2',    '10',  '1',     '2',    '1',     '4',  '11']);
+  const h = harness(t, ['2',    '10',  '1',     '2',    '1',     '5',  '11']);
   const before = existing(h, {});
   assert.equal(await setupCommand(h.options), 0);
   assert.deepEqual(h.manifest().agents, [before]);
   const listenFile = path.join(before.dataDir, 'listen.json');
   assert.deepEqual(JSON.parse(fs.readFileSync(listenFile, 'utf8')), { '*': 'mention' });
   const text = h.written();
-  assert.match(text, /1\) 会议纪要入库\s+关 · [^\n]+\n  2\) 群里叫醒它\s+每条消息 · 被找时：[^\n]+回不回由它决定\n  3\) 隐私授权\s+以你的身份读文档、以你的身份看日历和通讯录\n  4\) 完成/);
+  assert.match(text, /1\) 会议纪要入库\s+关 · [^\n]+\n  2\) 群里叫醒它\s+每条消息 · 被找时：[^\n]+回不回由它决定\n  3\) 判定后端\s+不用 · [^\n]+\n  4\) 隐私授权\s+以你的身份读文档、以你的身份看日历和通讯录\n  5\) 完成/);
   assert.match(text, /1\) 会议纪要入库\s+开 · /, 'a switch shows its new value at once');
   assert.match(text, /10\) 其他设置\s+群里叫醒它：被找时 · 都关着（已改）/);
   assert.match(text, /将修改 ASD \(asd\)：\n  群里叫醒它：每条消息 → 被找时\n/, 'only what wakes it changes, not the session');
@@ -821,7 +821,7 @@ test('其他设置 switches each setting where it is, says what changes, and sav
   // OpenViking memory has no switch: a manifest's own ovAutoRecall stays as
   // written, and the retired peer-scope and remember options are dropped on
   // save, as are the switches for what is now always on.
-  const recall = harness(t, ['2', '10', '2', '4', '11']);
+  const recall = harness(t, ['2', '10', '2', '5', '11']);
   const old = existing(recall, { ovAutoRecall: true, ovRemember: true, ovRecallScope: 'actor',
     stagedReplies: false, naturalWriting: false, explicitSilence: false });
   assert.equal(await setupCommand(recall.options), 0);
@@ -861,6 +861,86 @@ test('saving an instance moves its legacy group switch into listen.json and keep
   assert.equal(fs.existsSync(path.join(bare.dataDir, 'listen.json')), false);
 });
 
+test('其他设置 sets up a judge backend, saves its key to secrets.env, and only then offers the smart level', async (t) => {
+  //                    change  other  judge  systemone  model  url  key var  key           listen×2   done  save
+  const h = harness(t, ['2',    '10',  '3',   '2',       '',    '',  '',      'ark-secret', '2', '2',  '5',  '11']);
+  const before = existing(h, {});
+  assert.equal(await setupCommand(h.options), 0);
+  assert.deepEqual(h.manifest().agents, [{ ...before, listenJudge: { api: 'systemone', model: 'doubao-seed-2-1-lite-260915' } }],
+    'only what differs from the API defaults is written');
+  assert.match(fs.readFileSync(path.join(h.home, '.ov-superagent', 'secrets.env'), 'utf8'), /^ARK_API_KEY=ark-secret$/m);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(before.dataDir, 'listen.json'), 'utf8')), { '*': 'smart' });
+  const text = h.written();
+  assert.match(text, /群里叫醒它\s+被找时 · /, 'every line → when addressed → when judged relevant');
+  assert.match(text, /10\) 其他设置\s+群里叫醒它：判断相关时 · 判定后端：systemone · doubao-seed-2-1-lite-260915 · 都关着（已改）/);
+  assert.match(text, /将修改 ASD \(asd\)：\n  群里叫醒它：每条消息 → 判断相关时\n  判定后端：不用 → systemone · doubao-seed-2-1-lite-260915\n  把 ARK_API_KEY 写入 secrets\.env\n/);
+  assert.doesNotMatch(text, /ark-secret/, 'the key is never shown');
+
+  // Without a judge the level cycles past smart.
+  const plain = harness(t, ['2', '10', '2', '2', '5', '12']);
+  existing(plain, {});
+  assert.equal(await setupCommand(plain.options), 0);
+  assert.match(plain.written(), /群里叫醒它\s+被找时 · [\s\S]*群里叫醒它\s+每条消息 · /);
+  assert.doesNotMatch(plain.written(), /群里叫醒它\s+判断相关时/);
+});
+
+test('a chat judge names its address and key variable; a key already saved is kept unless replaced', async (t) => {
+  //                    change  other  judge  chat  model            url with the path, then without                   DEEPSEEK  keep  done  save
+  const h = harness(t, ['2',    '10',  '3',   '4',  'deepseek-chat', 'https://api.deepseek.com/v1/chat/completions', 'https://api.deepseek.com/v1/', '3', '', '5', '11']);
+  const before = existing(h, {});
+  fs.writeFileSync(path.join(h.home, '.ov-superagent', 'secrets.env'), 'DEEPSEEK_API_KEY=saved\n');
+  assert.equal(await setupCommand(h.options), 0);
+  assert.deepEqual(h.manifest().agents, [{ ...before,
+    listenJudge: { api: 'chat', model: 'deepseek-chat', baseUrl: 'https://api.deepseek.com/v1', apiKeyEnv: 'DEEPSEEK_API_KEY' } }]);
+  assert.match(h.written(), /不要带结尾的 \/chat\/completions，它会自动加上/);
+  assert.match(h.written(), /已经有 DEEPSEEK_API_KEY，换一个？/);
+  assert.equal(fs.readFileSync(path.join(h.home, '.ov-superagent', 'secrets.env'), 'utf8'), 'DEEPSEEK_API_KEY=saved\n');
+  assert.doesNotMatch(h.written(), /写入 secrets\.env\n/);
+});
+
+test('removing the judge moves a smart default back, and is refused while listen.json still uses smart elsewhere', async (t) => {
+  const judge = { api: 'systemone', model: 'doubao-seed-2-1-lite-260915', threshold: 0.7 };
+  //                    change  other  judge  none  done  save
+  const h = harness(t, ['2',    '10',  '3',   '1',  '5',  '11']);
+  const before = existing(h, { listenJudge: judge });
+  fs.mkdirSync(before.dataDir, { recursive: true });
+  fs.writeFileSync(path.join(before.dataDir, 'listen.json'), '{"*": "smart"}');
+  assert.equal(await setupCommand(h.options), 0);
+  const { listenJudge: _judge, ...rest } = before;
+  assert.deepEqual(h.manifest().agents, [rest]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(before.dataDir, 'listen.json'), 'utf8')), { '*': 'mention' });
+  assert.match(h.written(), /10\) 其他设置\s+群里叫醒它：判断相关时 · 判定后端：systemone · /);
+  assert.match(h.written(), /群里叫醒它：判断相关时 → 被找时\n  判定后端：systemone · doubao-seed-2-1-lite-260915 → 不用\n/);
+
+  const refused = harness(t, ['2', '10', '3', '1', '5', '11']);
+  const kept = existing(refused, { listenJudge: judge });
+  fs.mkdirSync(kept.dataDir, { recursive: true });
+  fs.writeFileSync(path.join(kept.dataDir, 'listen.json'), '{"chats": {"oc_a": "smart"}}');
+  assert.equal(await setupCommand(refused.options), 0);
+  assert.match(refused.written(), /listen\.json 还要用判定后端（[^\n]*smart[^\n]*），先把那里的 smart 改掉/);
+  assert.match(refused.written(), /没有改动/);
+  assert.deepEqual(refused.manifest().agents, [kept]);
+
+  // Picking the same API again keeps a threshold set by hand.
+  const again = harness(t, ['2', '10', '3', '2', 'doubao-other', '', '', 'n', '5', '11']);
+  const tuned = existing(again, { listenJudge: judge });
+  fs.mkdirSync(path.join(again.home, '.ov-superagent'), { recursive: true });
+  fs.writeFileSync(path.join(again.home, '.ov-superagent', 'secrets.env'), 'ARK_API_KEY=saved\n');
+  assert.equal(await setupCommand(again.options), 0);
+  assert.deepEqual(again.manifest().agents, [{ ...tuned, listenJudge: { ...judge, model: 'doubao-other' } }]);
+});
+
+test('an instance whose listen.json uses smart without a judge still opens, so the judge can be added back', async (t) => {
+  //                    change  other  judge  systemone  model  url  key var  key           done  save
+  const h = harness(t, ['2',    '10',  '3',   '2',       '',    '',  '',      'ark-secret', '5',  '11']);
+  const before = existing(h, {});
+  fs.mkdirSync(before.dataDir, { recursive: true });
+  fs.writeFileSync(path.join(before.dataDir, 'listen.json'), '{"*": "smart"}');
+  assert.equal(await setupCommand(h.options), 0);
+  assert.deepEqual(h.manifest().agents, [{ ...before, listenJudge: { api: 'systemone', model: 'doubao-seed-2-1-lite-260915' } }]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(before.dataDir, 'listen.json'), 'utf8')), { '*': 'smart' });
+});
+
 test('an invalid listen.json is named and nothing is saved', async (t) => {
   const h = harness(t, ['2', '1', 'New name', '11']);
   const before = existing(h, {});
@@ -888,7 +968,7 @@ test('a Feishu instance without consent to the current notice is asked first; �
 
   // Confirmed for this notice, it is not asked again; 其他设置 opens it.
   //                       change  other  privacy  none  agree   done  save
-  const later = harness(t, ['2',    '10',  '3',     '0',  '同意', '4',  '11']);
+  const later = harness(t, ['2',    '10',  '4',     '0',  '同意', '5',  '11']);
   existing(later, {});
   later.options.consent = askPrivacyConsent;
   assert.equal(await setupCommand(later.options), 0);
@@ -2045,7 +2125,7 @@ test('meeting notes are read as the owner, so a bot-only Feishu/Lark bot never s
 
   // Switching them on is refused, and nothing changes.
   //                          change asd  other  notes  done  discard
-  const refused = harness(t, ['2',        '10',  '1',   '4',  '12']);
+  const refused = harness(t, ['2',        '10',  '1',   '5',  '12']);
   const before = existing(refused, { larkMessageAccess: 'bot' });
   assert.equal(await setupCommand(refused.options), 0);
   assert.match(refused.written(), /会议纪要要以你的身份读取：仅机器人权限下不能开\n[\s\S]*1\) 会议纪要入库\s+关 · /);
@@ -2064,7 +2144,7 @@ test('meeting notes are read as the owner, so a bot-only Feishu/Lark bot never s
 
 test('会议纪要入库 is one instance\'s: refused while another has it, switched on like any other setting', async (t) => {
   //                    change asd  other  notes  done  discard
-  const h = harness(t, ['2',        '10',  '1',   '4',  '12']);
+  const h = harness(t, ['2',        '10',  '1',   '5',  '12']);
   const asd = existing(h, {});
   const bee = { ...asd, id: 'bee', displayName: 'BEE', profile: 'superagent-bee', port: 3739, dataDir: path.join(h.home, '.ov-superagent', 'data', 'bee'),
     workspace: path.join(h.home, 'ws-bee'), ovConfig: path.join(h.home, '.ov-superagent', 'ov', 'bee.json'), meetingNotes: true };
@@ -2076,7 +2156,7 @@ test('会议纪要入库 is one instance\'s: refused while another has it, switc
   assert.deepEqual(h.calls, []);
 
   //                     change asd  other  notes  done  save
-  const on = harness(t, ['2',        '10',  '1',   '4',  '11']);
+  const on = harness(t, ['2',        '10',  '1',   '5',  '11']);
   const before = existing(on, {});
   assert.equal(await setupCommand(on.options), 0);
   assert.deepEqual(on.manifest().agents, [{ ...before, meetingNotes: true }]);

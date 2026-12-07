@@ -93,6 +93,8 @@ const DAEMON_SECRET_ENV_FIELDS = Object.freeze([
   'OPENAI_API_KEY',
   'OPENROUTER_API_KEY',
   'XAI_API_KEY',
+  // Alibaba Bailian, for a listen judge on its System One endpoint.
+  'DASHSCOPE_API_KEY',
   // Claude Code on an Anthropic-compatible endpoint (a gateway, Ollama,
   // OpenRouter) instead of the Anthropic login: the URL travels with its token.
   'ANTHROPIC_BASE_URL',
@@ -135,6 +137,7 @@ const AGENT_FIELDS = Object.freeze([
   'meetingNotes',
   'emailAccounts',
   'privacyConsent',
+  'listenJudge',
 ]);
 // The roles shipped with the release (packages/daemon/agent/roles/<name>.md),
 // which setup can seed the instance's soul in OpenViking with.
@@ -178,6 +181,20 @@ const SCHEDULERS = Object.freeze(['legacy', 'inbox', 'workers']);
 // Each mailbox is its own email Connector instance; the id is how the model
 // and the logs tell them apart.
 const EMAIL_INSTANCE_ID = /^email-[a-z0-9][a-z0-9-]{0,39}$/;
+// agents[].listenJudge: the small model the `smart` listen level asks whether a
+// quiet batch of group lines should wake the agent. In the manifest, not in
+// listen.json, because the agent can write listen.json. Each api's defaults:
+// `path` is what the adapter appends to baseUrl; chat has no default endpoint
+// or key, so the manifest names both.
+const LISTEN_JUDGE_APIS = Object.freeze({
+  systemone: Object.freeze({ path: '/systemone', baseUrl: 'https://ark.cn-beijing.volces.com/api/v1', keyEnv: 'ARK_API_KEY' }),
+  decisions: Object.freeze({ path: '/decisions', baseUrl: 'https://api.openai.com/v1', keyEnv: 'OPENAI_API_KEY' }),
+  chat: Object.freeze({ path: '/chat/completions', baseUrl: null, keyEnv: null }),
+});
+const LISTEN_JUDGE_THRESHOLD = 0.5;
+// The key reaches the daemon the way runtime provider keys do (the operator
+// environment or secrets.env), so it can only be one of those variables.
+const LISTEN_JUDGE_KEY_ENV = Object.freeze(DAEMON_SECRET_ENV_FIELDS.filter((name) => /_(API_KEY|AUTH_TOKEN)$/.test(name)));
 
 function resolveDeploymentManifestPath(env = process.env) {
   env = env ?? process.env;
@@ -497,6 +514,7 @@ function parseAgent(value, index, ignored) {
     throw new Error(`${label}.meetingNotes needs the owner's user access, which larkMessageAccess bot does not have`);
   }
   const privacyConsent = manifestPrivacyConsent(value.privacyConsent, `${label}.privacyConsent`, ignored);
+  const listenJudge = manifestListenJudge(value.listenJudge, `${label}.listenJudge`, ignored);
   const dwsAuthMode = value.dwsAuthMode ?? 'isolated';
   if (!['isolated', 'shared'].includes(dwsAuthMode)) {
     throw new Error(`${label}.dwsAuthMode must be isolated or shared`);
@@ -551,7 +569,38 @@ function parseAgent(value, index, ignored) {
     meetingNotes: value.meetingNotes ?? false,
     emailAccounts: Object.freeze(emailAccounts),
     privacyConsent,
+    listenJudge,
   });
+}
+
+// With each api's defaults applied, which is what the daemon receives.
+function manifestListenJudge(value, label, ignored) {
+  if (value === undefined || value === null) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label} must be an object`);
+  ignoreUnknownFields(value, ['api', 'model', 'baseUrl', 'threshold', 'apiKeyEnv'], `${label}.`, ignored);
+  if (typeof value.api !== 'string' || !Object.hasOwn(LISTEN_JUDGE_APIS, value.api)) {
+    throw new Error(`${label}.api must be ${Object.keys(LISTEN_JUDGE_APIS).join(', ')}`);
+  }
+  const api = LISTEN_JUDGE_APIS[value.api];
+  const model = manifestString(value.model, `${label}.model`);
+  if (value.baseUrl == null && !api.baseUrl) throw new Error(`${label}.baseUrl is required for api ${value.api}`);
+  const baseUrl = value.baseUrl == null ? api.baseUrl
+    : manifestString(value.baseUrl, `${label}.baseUrl`, { maxLength: 2048 }).replace(/\/+$/, '');
+  let url = null;
+  try { url = new URL(baseUrl); } catch {}
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.search || url.hash) {
+    throw new Error(`${label}.baseUrl must be an http(s) URL`);
+  }
+  if (baseUrl.endsWith(api.path)) throw new Error(`${label}.baseUrl must not end in ${api.path}, which is added to it`);
+  // chat answers notify or ignore (1 or 0), not a probability to set a bar for.
+  if (value.threshold != null && value.api === 'chat') throw new Error(`${label}.threshold is not used by api chat`);
+  if (value.threshold != null && (typeof value.threshold !== 'number' || !(value.threshold > 0 && value.threshold <= 1))) {
+    throw new Error(`${label}.threshold must be a number above 0 and at most 1`);
+  }
+  if (value.apiKeyEnv == null && !api.keyEnv) throw new Error(`${label}.apiKeyEnv is required for api ${value.api}`);
+  const apiKeyEnv = value.apiKeyEnv ?? api.keyEnv;
+  if (!LISTEN_JUDGE_KEY_ENV.includes(apiKeyEnv)) throw new Error(`${label}.apiKeyEnv must be one of ${LISTEN_JUDGE_KEY_ENV.join(', ')}`);
+  return Object.freeze({ api: value.api, model, baseUrl, threshold: value.threshold ?? LISTEN_JUDGE_THRESHOLD, apiKeyEnv });
 }
 
 function manifestPrivacyConsent(value, label, ignored) {
@@ -830,6 +879,10 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   // Set or removed, so another instance's consent never leaks in.
   if (agent.privacyConsent) env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON = JSON.stringify(agent.privacyConsent.capabilities);
   else delete env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON;
+  // Set or removed, so another instance's judge never leaks in. The key itself
+  // comes from the process environment (applyDeploymentDaemonEnv).
+  if (agent.listenJudge) env.OV_SUPERAGENT_LISTEN_JUDGE_JSON = JSON.stringify(agent.listenJudge);
+  else delete env.OV_SUPERAGENT_LISTEN_JUDGE_JSON;
   env.OV_SUPERAGENT_DSH_HOME_MODE = agent.dshHomeMode;
   env.OV_SUPERAGENT_DWS_AUTH_MODE = agent.dwsAuthMode;
   env.OV_SUPERAGENT_DSH_SKILL_ROOTS = JSON.stringify(agent.dshSkillRoots);
@@ -868,6 +921,8 @@ function updaterTargetsFor(deployment) {
 module.exports = {
   AGENT_FIELDS,
   INSTANCE_ID,
+  LISTEN_JUDGE_APIS,
+  LISTEN_JUDGE_KEY_ENV,
   PRIVACY_CAPABILITIES,
   PRIVACY_CONSENT_VERSION,
   RESERVED_INSTANCE_IDS,
