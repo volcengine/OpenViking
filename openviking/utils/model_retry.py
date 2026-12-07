@@ -122,6 +122,36 @@ def is_retryable_api_error(error: Exception) -> bool:
     return model_error_kind(error) in _RETRYABLE_MODEL_ERROR_KINDS
 
 
+_RATE_LIMIT_TEXT_MARKERS = (
+    "toomanyrequests",
+    "too many requests",
+    "ratelimit",
+    "rate limit",
+    "rate_limit",
+    "tpm (tokens per minute) limit",
+    "rpm (requests per minute) limit",
+)
+_RATE_LIMIT_STATUS_RE = re.compile(
+    r"\b(?:HTTP|status(?:\s+code)?|error(?:\s+code)?)\s*[:=]?\s*429\b",
+    re.IGNORECASE,
+)
+
+
+def is_retryable_rate_limit_error(exc: BaseException) -> bool:
+    """Return True for retryable model rate-limit errors."""
+    kind = model_error_kind(exc)
+    if kind is not None and kind is not ModelErrorKind.UNKNOWN:
+        return kind is ModelErrorKind.RATE_LIMIT_ERROR
+    model_error = model_error_from_exception(exc)
+    if model_error is not None and model_error.status_code == 429:
+        return True
+    text = str(exc or "")
+    lowered = text.lower()
+    return any(marker in lowered for marker in _RATE_LIMIT_TEXT_MARKERS) or bool(
+        _RATE_LIMIT_STATUS_RE.search(text)
+    )
+
+
 def rate_limit_retry_delay(attempt: int) -> float:
     """Exponential backoff delay with jitter for LLM rate-limit retries."""
     delay = min(
@@ -153,10 +183,7 @@ def _retry_delay(
     jitter: bool,
 ) -> float:
     """Pick the backoff to wait before the next attempt."""
-    model_error = model_error_from_exception(error)
-    if model_error_kind(error) is ModelErrorKind.RATE_LIMIT_ERROR or (
-        model_error is not None and model_error.status_code == 429
-    ):
+    if is_retryable_rate_limit_error(error):
         return rate_limit_retry_delay(attempt + 1)
     return _compute_delay(
         attempt,
