@@ -486,7 +486,7 @@ export class ActionService {
       }
       let result = await this[HANDLERS[name]](input, caller);
       if (this.tasks && SETTLING.has(name) && !trace.interim && !result.data?.dry_run) {
-        const settled = this.tasks.settleReports({ taskIds, seqs: [trace.decisionSeq, trace.responseSeq],
+        const settled = this.tasks.settleReports({ taskIds, seqs: caller.covers?.map((row) => row.seq) ?? [],
           by: name, outboxId: name === 'stay_silent' ? null : trace.outboxId ?? result.outbox_id ?? null });
         if (settled) trace.settledReports = settled;
       }
@@ -728,18 +728,19 @@ export class ActionService {
   fence(input, caller) {
     const row = this.resolveDecision(input, caller);
     if (!this.isTimerReminder(row)) this.assertFresh(row, caller);
-    caller.covers = this.resolveCovers(input, row);
+    // Left out, covers is the input the delivery answers: attribution() sets it.
+    caller.covers = input.covers === undefined ? null : this.resolveCovers(input, row);
     return row;
   }
 
   // The inputs an action settles (covers). decision_id is only the freshness
-  // fence; covers lists what the action handled. Left out, it is the one input
-  // the action answers: response_to_id when given, else decision_id. Each
-  // entry is one accepted input on the decision's instance, in its scope and
-  // no newer than it. Any bad entry, or an empty list, refuses the whole call
-  // before anything is sent or recorded.
+  // fence; covers lists what the action handled. Left out, a silence settles
+  // decision_id alone and a delivery the input it answers (attribution()).
+  // Each entry is one accepted input on the decision's instance, in its scope
+  // and no newer than it. Any bad entry, or an empty list, refuses the whole
+  // call before anything is sent or recorded.
   resolveCovers(input, decision, verb = 'Delivery blocked') {
-    if (input.covers === undefined) return decision ? [this.answered(input, decision)] : [];
+    if (input.covers === undefined) return decision ? [decision] : [];
     if (!decision) throw blocked('invalid_input', `${verb}: covers needs decision_id. ${NO_ACTION}`);
     if (input.covers.length === 0) {
       throw blocked('covers_rejected', `${verb}: covers is empty, so this would settle no input. List the inputs it handles, or leave covers out when it handles decision_id alone. ${NO_ACTION}`);
@@ -762,27 +763,17 @@ export class ActionService {
     return [...rows.values()].sort((one, two) => one.seq - two.seq);
   }
 
-  // The input response_to_id names, when it is one accepted input in the
-  // decision's scope and no newer; else the decision. attribution() refuses
-  // the call for any other response_to_id before anything is recorded.
-  answered(input, decision) {
-    if (input.response_to_id === undefined) return decision;
-    const rows = this.inputEvents(input.response_to_id, decision.connector_instance);
-    const [row] = rows;
-    return rows.length === 1 && row.scope_key === decision.scope_key && row.seq <= decision.seq ? row : decision;
-  }
-
   // covered_by: the decision_id that fenced the action settling an input,
   // null when that is the input itself.
   coveredBy(row, fence) {
     return row.seq === fence.seq ? null : fence.event_id;
   }
 
-  // A delivery settles the inputs it covers (by default response_to_id, else
-  // decision_id) in the ledger, even when the send then fails or turns
-  // uncertain: the model did decide, and a nudge must not invite a resend.
-  // Kept after a loop stop: the ledger tells the inputs that were answered
-  // from those the stopped turn left behind.
+  // A delivery settles the inputs it covers (by default the one it answers) in
+  // the ledger, even when the send then fails or turns uncertain: the model
+  // did decide, and a nudge must not invite a resend. Kept after a loop stop:
+  // the ledger tells the inputs that were answered from those the stopped
+  // turn left behind.
   settleDecision(caller, fence, final) {
     if (!caller.authority || !fence || !final) return;
     try {
@@ -806,6 +797,7 @@ export class ActionService {
   async staySilent(input, caller) {
     const row = this.resolveDecision(input, caller, 'Silence not recorded');
     const covers = this.resolveCovers(input, row, 'Silence not recorded');
+    caller.covers = covers;
     const single = covers.length === 1 && covers[0].seq === row.seq;
     if (!single) caller.trace.covers = covers.length;
     const delivered = (other) => this.store.decisionFor(other.connector_instance, other.event_id)?.outcome === 'delivered';
@@ -931,7 +923,8 @@ export class ActionService {
   }
 
   // Attribution is separate from freshness: a response may fulfill an earlier
-  // input in the decision's scope, never a newer one. response_to_id resolves on
+  // input in the decision's scope, never a newer one. With covers left out, the
+  // input it fulfills is also the one it settles. response_to_id resolves on
   // the decision's instance; an implicit target (the message replied or reacted
   // to) counts only when exactly one such event carried it on that connector.
   attribution(caller, explicit, fence, implicit = null) {
@@ -948,6 +941,7 @@ export class ActionService {
       if (rows.length === 1 && inScope(rows[0])) [responseTo] = rows;
     }
     caller.trace.responseSeq = responseTo.seq;
+    caller.covers ??= [responseTo];
     return responseTo;
   }
 

@@ -1772,6 +1772,12 @@ describe('stay_silent decisions', () => {
     assert.deepEqual({ ...store.db.prepare('SELECT outcome, covered_by FROM decisions WHERE event_id = ?').get('message:om_olderA1234567') },
       { outcome: 'delivered', covered_by: 'message:om_newestB123456' });
     assert.equal(store.decisionOutcome(newest.seq), null);
+    // The same when it only replies to the older input, with no response_to_id.
+    inbound({ messageId: 'om_replyA12345678', chatId: 'oc_implied1234567' });
+    const replyNewest = inbound({ messageId: 'om_replyB12345678', chatId: 'oc_implied1234567' });
+    await call('reply_message', { message_id: 'om_replyA12345678', markdown: 'older', decision_id: 'message:om_replyB12345678' });
+    assert.equal(outcome('message:om_replyA12345678'), 'delivered');
+    assert.equal(store.decisionOutcome(replyNewest.seq), null);
 
     // A dry run is a decision too.
     service.config.dryRun = true;
@@ -2337,6 +2343,25 @@ describe('workers scheduler', () => {
     legacy.store.ingest(chatEvent({ messageId: 'om_legacyTaskIds1', chatType: 'group' }));
     await assert.rejects(legacy.call('reply_message', { message_id: 'om_legacyTaskIds1', markdown: 'x', decision_id: 'message:om_legacyTaskIds1', task_ids: ['t1'] }),
       (error) => error.code === 'invalid_input', 'task_ids only with the workers scheduler');
+  });
+
+  it('settles only the reports of the inputs a relay covers, not one whose origin is its freshness fence', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    for (const [id, text] of [['om_fenceAlice1234', '查 X'], ['om_fenceBob123456', '查 Y']]) {
+      store.ingest(chatEvent({ messageId: id, chatType: 'group', content: text }));
+      await call('task_create', { trigger_ids: [`message:${id}`], title: text });
+    }
+    tasks.report('t1', { state: 'done', draft: 'X 的结论' });
+    tasks.report('t2', { state: 'done', draft: 'Y 的结论' });
+    turns.forEach((turn) => turn.finish({ text: '' }));
+    await new Promise((resolve) => setImmediate(resolve));
+    // Alice's report, fenced on Bob's newer request, with covers left out.
+    await call('reply_message', { message_id: 'om_fenceAlice1234', markdown: 'X 的结论', decision_id: 'message:om_fenceBob123456', task_ids: ['t1'] });
+    const unsettled = store.db.prepare(`SELECT r.task_id FROM task_report_deliveries d JOIN task_reports r ON r.id = d.report_id
+      WHERE d.settled_at_ms IS NULL`).all().map((row) => row.task_id);
+    assert.deepEqual(unsettled, ['t2']);
+    assert.equal(store.decisionFor('lark', 'message:om_fenceBob123456').outcome, 'silent', 'Bob\'s request is not answered by it');
   });
 
   it('delivers a report relayed past the catch-up turns although its worker is working again', async (t) => {
