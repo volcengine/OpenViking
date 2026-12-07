@@ -14,7 +14,7 @@ hermes memory setup openviking
 hermes
 ```
 
-安装时接受依赖安装提示。如果当前 Hermes 版本仍内置 OpenViking，请跳过安装命令。
+安装时接受依赖安装提示（Python 与 Node 各一个）。如果当前 Hermes 版本仍内置 OpenViking，请跳过安装命令。
 该版本会使用内置副本，不提供 Quick Local。
 
 对话历史用于理解当前聊天，OpenViking 保存有用的上下文供后续聊天使用。共享上下文不关联某个发送者。
@@ -37,7 +37,7 @@ hermes
 
 向导还会在 profile 的 `config.yaml` 中写入 HTTP MCP 连接 `mcp_servers.openviking`，覆盖已有同名条目前会询问。API Key 通过 profile `.env` 中的变量引用，不会以明文复制到 YAML；key 仅存在于 `ovcli.conf` 时，向导提示将其移到 `.env`。
 
-自动召回和采集需要 **Node.js**。向导会检查 Node.js，运行时不会下载。缺少 Node.js 时，插件提示并跳过这些自动操作，HTTP MCP 工具仍然可用。
+自动召回和采集由一个 **Node.js** 桥接程序完成，即与插件同版本的 npm 包 `@openviking/hermes-plugin`。Hermes 安装插件时会询问是否安装它；Node.js 或桥接程序缺失、版本不符时，向导会安装，运行时不会下载。缺少时插件提示一次并跳过这些自动操作，HTTP MCP 工具仍然可用。
 
 ## 自动上下文与身份
 

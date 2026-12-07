@@ -14,7 +14,7 @@ hermes memory setup openviking
 hermes
 ```
 
-Accept the dependency prompt during installation. If your Hermes release still
+Accept the dependency prompts during installation. If your Hermes release still
 includes OpenViking, skip the install command. That release uses its built-in
 copy and does not provide Quick Local.
 
@@ -39,7 +39,7 @@ Volcengine and **Custom** for BytePlus.
 
 Setup also writes an HTTP MCP connection under `mcp_servers.openviking` in the profile's `config.yaml`. It asks before replacing an existing entry. API keys are referenced from the profile's `.env`, not copied into YAML; if a key exists only in `ovcli.conf`, setup asks you to move it to `.env`.
 
-The plugin needs **Node.js** for automatic recall and capture. Setup checks for Node.js; the runtime does not download it. Without Node.js, the plugin warns and skips these automatic operations, while HTTP MCP tools remain usable.
+Automatic recall and capture run in a Node.js bridge, the npm package `@openviking/hermes-plugin` at the plugin's own version. Hermes offers to install it with the plugin, and setup installs Node.js and the bridge when they are missing or outdated; the runtime downloads neither. Without them, the plugin warns once and skips these automatic operations, while HTTP MCP tools remain usable.
 
 ## Automatic context and identity
 

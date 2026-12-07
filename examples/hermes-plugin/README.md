@@ -9,7 +9,7 @@ hermes plugins install /path/to/OpenViking/examples/hermes-plugin
 hermes memory setup
 ```
 
-Select OpenViking. The wizard supports a managed service, your own server, an existing OpenViking CLI profile, or Quick Local. It ensures Hermes's Node runtime for automatic capture and recall, then adds `mcp_servers.openviking` to the active profile's `config.yaml`. An existing entry is replaced only after confirmation. Restart Hermes or use `/reload-mcp` after configuring tools.
+Select OpenViking. The wizard supports a managed service, your own server, an existing OpenViking CLI profile, or Quick Local. Automatic capture and recall run in a small Node bridge, the npm package `@openviking/hermes-plugin` at the exact version this plugin's `package.json` pins. Hermes offers to install it when you install the plugin; the wizard installs it too when it is missing or outdated, using Hermes's Node and npm. The wizard then adds `mcp_servers.openviking` to the active profile's `config.yaml`. An existing entry is replaced only after confirmation. Restart Hermes or use `/reload-mcp` after configuring tools.
 
 ## Upgrading to 3.0.0
 
@@ -44,6 +44,6 @@ New instances prefer ports 1934–1953; existing instances may keep 1933. The se
 
 Turns captured while the local server starts are queued for replay at the next session start or compaction restart. MCP discovery can finish before a cold local server is ready; if tools are absent, run `/reload-mcp` after the server becomes available.
 
-Automatic context needs Node. If it is missing, the plugin logs one warning and skips automatic capture/recall; HTTP MCP tools continue to work. Each Node process is killed and reaped within seven seconds, below Hermes's eight-second prefetch cap.
+Automatic context needs Node and the bridge. If either is missing, or the bridge version differs from the plugin's, the plugin logs one warning naming `hermes memory setup openviking` and skips automatic capture/recall; HTTP MCP tools continue to work. Setup that cannot install the bridge says so and still saves the connection and tools. Each Node process is killed and reaped within seven seconds, below Hermes's eight-second prefetch cap.
 
 See [CONFIGURATION.md](CONFIGURATION.md) for settings and credentials and [DEVELOPMENT.md](DEVELOPMENT.md) for architecture and validation.
