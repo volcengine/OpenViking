@@ -480,13 +480,27 @@ stop_legacy_instances() {
 mkdir -p "$OV_SUPERAGENT_HOME/releases"
 # The updater takes the same lock while it upgrades.
 # A lock not renewed for 5 minutes was left by a deploy that died: take it over.
-if [ -n "$(find "$OV_SUPERAGENT_HOME/deploy.lock" -maxdepth 0 -mmin +5 2>/dev/null)" ]; then
-  rmdir "$OV_SUPERAGENT_HOME/deploy.lock" 2>/dev/null || true
+# It is moved aside and checked again before it goes, so a lock another deploy
+# took in its place meanwhile is put back, never removed (deploy-lock.mjs does
+# the same). A plain file left there by an older installer's lease goes too.
+stale_lock() { [ -n "$(find "$1" -maxdepth 0 -mmin +5 2>/dev/null)" ]; }
+if stale_lock "$OV_SUPERAGENT_HOME/deploy.lock"; then
+  STALE="$OV_SUPERAGENT_HOME/deploy.lock.stale-$$"
+  rm -rf "$STALE"
+  if mv "$OV_SUPERAGENT_HOME/deploy.lock" "$STALE" 2>/dev/null; then
+    if stale_lock "$STALE" || [ -e "$OV_SUPERAGENT_HOME/deploy.lock" ]; then
+      rm -rf "$STALE"
+    else
+      mv "$STALE" "$OV_SUPERAGENT_HOME/deploy.lock" 2>/dev/null || rm -rf "$STALE"
+    fi
+  fi
 fi
 mkdir "$OV_SUPERAGENT_HOME/deploy.lock" 2>/dev/null || die "$(m "另一个安装或升级正在进行（${OV_SUPERAGENT_HOME}/deploy.lock）" "another install or upgrade is running (${OV_SUPERAGENT_HOME}/deploy.lock)")"
 LOCK="$OV_SUPERAGENT_HOME/deploy.lock"
-# Renew the 5 minute lease while we hold it.
-( while sleep 60; do touch "$LOCK" 2>/dev/null || exit 0; done ) </dev/null >/dev/null 2>&1 &
+# Renew the 5 minute lease while this installer runs. `touch -c` never creates
+# a lock that is gone, and the loop ends with the installer even when it is
+# killed before its cleanup can stop the loop.
+( while sleep 60 && kill -0 $$ 2>/dev/null; do touch -c "$LOCK" 2>/dev/null || exit 0; done ) </dev/null >/dev/null 2>&1 &
 LEASE=$!
 
 PENDING="$OV_SUPERAGENT_HOME/releases/.pending-$$"

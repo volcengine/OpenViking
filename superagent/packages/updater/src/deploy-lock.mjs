@@ -31,7 +31,10 @@ function takeOver(lock, now) {
     if (error?.code === 'ENOENT') return;
     throw error;
   }
-  if (expired(aside, now)) {
+  // A rename onto an empty directory replaces it, so the lock goes back only
+  // while nobody has taken its place (install.sh and install-preview.ps1 do
+  // the same). A stray file left where the lock goes is taken over like one.
+  if (expired(aside, now) || fs.existsSync(lock)) {
     fs.rmSync(aside, { recursive: true, force: true });
   } else {
     try { fs.renameSync(aside, lock); } catch {}

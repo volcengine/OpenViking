@@ -34,3 +34,17 @@ test('a lock untouched past the 5 minute lease is taken over', async () => {
   assert.deepEqual(fs.readdirSync(dir), ['deploy.lock']);
   await unlock();
 });
+
+test('a stray file where the lock goes is taken over once it is past the lease', async () => {
+  const dir = tmp();
+  const lock = path.join(dir, 'deploy.lock');
+  fs.writeFileSync(lock, '');
+  assert.equal(tryDeployLock(dir), null, 'a fresh one is somebody\'s');
+  const old = new Date(Date.now() - LEASE_MS - 1000);
+  fs.utimesSync(lock, old, old);
+  const unlock = tryDeployLock(dir);
+  assert.ok(unlock);
+  assert.ok(fs.statSync(lock).isDirectory());
+  assert.deepEqual(fs.readdirSync(dir), ['deploy.lock']);
+  await unlock();
+});
