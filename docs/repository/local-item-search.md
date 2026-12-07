@@ -12,6 +12,8 @@ Native snapshots written by preview builds that split path values at semicolons 
 
 OVPack restores files and, when present, portable vector records. Explicit Item declarations stay in the source collection's Catalog, including root UUIDs and attributes. Importing an OVPack into an empty collection starts with an empty Item Catalog, with or without a vector snapshot.
 
+OVPack follows the same destination lifecycle for Item declarations as for directly assigned ACLs. A resource import with `on_conflict="overwrite"` replaces the destination subtree and removes its existing declarations. Imported members can still contribute to declared ancestors above that subtree. Account restore merges into existing directories and preserves their declarations. If it replaces a directory with a file, it removes the replaced directory's declaration.
+
 ## Retrieval
 
 The native Flat scorer visits eligible rows in index order. The existing account, path, and ACL predicates constrain this visit. Member filters narrow the candidate bitmap first. Small candidate sets check the attributes of their declared ancestors directly. Wider searches can narrow the bitmap with root attributes before scoring. Each group must satisfy the complete filter for that member. Ancestor lookup uses the in-memory URI projection and a read view of the sparse Catalog. The scorer contributes each eligible member score to its groups directly. Only the returned groups and their bounded evidence are sorted and serialized. Filter-only queries use the same candidate and group predicates with zero scores.
