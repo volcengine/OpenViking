@@ -407,6 +407,7 @@ export function assembleWorkerPolicy(config = {}, { runtime = null } = {}) {
   return joinSections([
     renderPrompt(config, 'worker.md'),
     ...workerSharedSections(config),
+    bundledCliSection(config, { worker: true }),
     shellSection(config, { runtime, worker: true }),
     runtimeCompletionSection(runtime),
   ]);
@@ -452,11 +453,11 @@ function shellSection(config, { runtime = null, worker = false } = {}) {
   return ['## Shell execution', '', ...lines].join('\n');
 }
 
-function bundledCliSection(config) {
+function bundledCliSection(config, { worker = false } = {}) {
   return [
     '## Bundled command-line tools',
     '',
-    'These CLIs are installed with OpenViking SuperAgent and available in your shell. Use the configured commands below, including when a login shell resets PATH. Follow the connector rules for their use; messages still go through the Core tools.',
+    'These CLIs are installed with OpenViking SuperAgent and available in your shell. Use the configured commands below, including when a login shell resets PATH. Follow the connector rules for their use; ' + (worker ? 'never use a CLI to message people. The router delivers your report.' : 'messages still go through the Core tools.'),
     'Use only the identities configured by the daemon; do not log in, configure accounts, or change profiles.',
     ...agentCliCommands(config).map(({ name, bin }) => `- ${name}: ${cliCommandCode(bin)}`),
   ].join('\n');

@@ -40,6 +40,18 @@ export function connectorManifest(input) {
   if (!Array.isArray(queries) || queries.some((query) => typeof query !== 'string')) {
     throw new Error('connector manifest queries are invalid');
   }
+  // Optional minimum operation budgets (ms), restricted to declared operations.
+  let operationTimeouts;
+  if (value.operation_timeouts_ms !== undefined) {
+    const budgets = record(value.operation_timeouts_ms, 'connector operation timeouts');
+    for (const [operation, ms] of Object.entries(budgets)) {
+      if ((!Object.hasOwn(actions, operation) && !queries.includes(operation))
+        || !Number.isInteger(ms) || ms < 1 || ms > 600_000) {
+        throw new Error('connector operation timeout is invalid');
+      }
+    }
+    operationTimeouts = Object.freeze({ ...budgets });
+  }
   return Object.freeze({
     protocol_version: CONNECTOR_PROTOCOL_VERSION,
     name,
@@ -47,6 +59,7 @@ export function connectorManifest(input) {
     capabilities: Object.freeze(capabilities),
     actions,
     queries,
+    ...(operationTimeouts ? { operation_timeouts_ms: operationTimeouts } : {}),
     auth_schema: record(value.auth_schema ?? {}, 'connector auth schema'),
     config_schema: record(value.config_schema ?? {}, 'connector config schema'),
   });

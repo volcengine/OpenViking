@@ -19,7 +19,7 @@ import {
 } from '../src/onebot/events.mjs';
 import { outboundSegments, plainText, TEXT_LIMIT } from '../src/onebot/format.mjs';
 import { admitted, classify, EMPTY_POLICY, groupMode, parsePolicy, PolicyFile } from '../src/onebot/policy.mjs';
-import { CONTEXT_AGE_MS, CONTEXT_LINES, MAX_HOLD_MS, ReleaseGate, TURN_GRACE_MS } from '../src/onebot/gate.mjs';
+import { CONTEXT_AGE_MS, CONTEXT_LINES, MAX_HOLD_MS, ReleaseGate, TURN_GRACE_MS } from '../src/release-gate.mjs';
 import { OneBotClient } from '../src/onebot/client.mjs';
 import { getConnectorManifest } from '../src/connectors/catalog.mjs';
 import { ConnectorProcess } from '../src/connectors/process.mjs';
