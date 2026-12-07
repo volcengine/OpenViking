@@ -11,6 +11,7 @@ import pytest
 
 from openviking.core.context import ContextLevel
 from openviking.message import Message, TextPart
+from openviking.message.part import ImagePart
 from openviking.server.identity import RequestContext, Role
 from openviking.session.memory.dataclass import (
     MemoryField,
@@ -27,6 +28,7 @@ from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
 from openviking.session.memory.memory_updater import ExtractContext, MemoryUpdateResult
 from openviking.session.memory.merge_op.base import FieldType, MergeOp, SearchReplaceBlock, StrPatch
 from openviking.session.memory.patch_merge_context_provider import PatchMergeContextProvider
+from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
 from openviking.session.memory.streaming_memory_updater import (
     MemoryMergeGroupKey,
     MemoryUpdateRequest,
@@ -50,6 +52,7 @@ from openviking.storage.abstract_overview import (
     render_abstract_overview,
 )
 from openviking.storage.errors import LockAcquisitionError
+from openviking.system_assets import builtin_memory_templates_dir
 from openviking_cli.exceptions import ConflictError, NotFoundError, PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config import OpenVikingConfig, OpenVikingConfigSingleton
@@ -651,6 +654,71 @@ async def test_cached_updater_restores_vectorization_for_tool_and_skill_memories
         operation.uris[0] for operation in operations
     )
     assert vikingdb.enqueue_embedding_msg.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("ranges", "include_tail"), [("0,2", False), ("0,2-3", True)])
+async def test_append_only_event_writes_the_numbered_mixed_message_parts(
+    monkeypatch, ranges, include_tail
+):
+    fs = InMemoryVikingFS()
+    monkeypatch.setattr(
+        "openviking.session.memory.streaming_memory_updater.get_viking_fs", lambda: fs
+    )
+    monkeypatch.setattr("openviking.session.memory.memory_updater.get_viking_fs", lambda: fs)
+    _patch_language_config(monkeypatch)
+    registry = MemoryTypeRegistry(load_schemas=False)
+    registry.load_from_yaml(str(builtin_memory_templates_dir() / "events.yaml"))
+
+    leading = "FIRST_UNSELECTED " + "a" * 110 + "\n"
+    state = "State: Closed Complete " + "b" * 110 + "\n"
+    tail = "TAIL_FRAGMENT " + "c" * 110 + "\n"
+    image = ImagePart(url="https://example.invalid/task.png")
+    messages = [
+        Message(id="user", role="user", parts=[TextPart("Close the task.")]),
+        Message(id="page", role="assistant", parts=[TextPart(leading + state + tail), image]),
+        Message(id="other", role="assistant", parts=[TextPart("UNRELATED_MESSAGE")]),
+    ]
+    ctx = _ctx()
+    provider = SessionExtractContextProvider(messages=messages, ctx=ctx)
+    extraction = provider.get_extract_context()
+    numbered = provider._assemble_conversation(extraction.messages)
+    assert "[2][assistant][assistant]: State: Closed Complete" in numbered
+    assert "[3][assistant][assistant]: TAIL_FRAGMENT" in numbered
+    assert extraction.messages[3].parts == [TextPart(tail), image]
+
+    uri = "viking://user/u/memories/events/closed-task.md"
+    result = await StreamingMemoryUpdater(registry=registry).submit(
+        MemoryUpdateRequest(
+            operations=ResolvedOperations(
+                upsert_operations=[
+                    ResolvedOperation(
+                        memory_type="events",
+                        uris=[uri],
+                        memory_fields={
+                            "event_name": "closed-task",
+                            "goal": "Close the task.",
+                            "summary": "Task completed.",
+                            "ranges": ranges,
+                        },
+                    )
+                ],
+                delete_file_contents=[],
+                errors=[],
+            ),
+            messages=provider.messages,
+            ctx=ctx,
+        )
+    )
+
+    assert result.metadata["flush_reason"] == "append_only_fast_path"
+    assert result.apply_result.written_uris == [uri]
+    rendered = fs.files[_canonical_user_uri(uri, ctx)]
+    assert extraction.get_event_content(ranges, "Task completed.", 0) in rendered
+    assert "State: Closed Complete" in rendered
+    assert ("TAIL_FRAGMENT" in rendered) == include_tail
+    assert "FIRST_UNSELECTED" not in rendered
+    assert "UNRELATED_MESSAGE" not in rendered
 
 
 @pytest.mark.asyncio
