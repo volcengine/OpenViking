@@ -273,7 +273,11 @@ export async function listDirectory(
   return {
     entries,
     hasMore: Boolean(response.data.has_more),
-    nextOffset: offset + entries.length,
+    nextOffset:
+      offset +
+      (Array.isArray(response.data.result)
+        ? response.data.result.length
+        : entries.length),
   }
 }
 
@@ -305,6 +309,19 @@ export async function readLiveContext(uri: string): Promise<unknown> {
         raw: false,
       },
     }),
+  )
+}
+
+export async function invokeMcpTool(
+  uri: string,
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  return getOvResult<unknown>(
+    getOvClient().instance.post(
+      '/api/v1/mcps/invoke',
+      { uri: normalizeVikingUri(uri), arguments: args },
+      { baseURL: apiBaseUrl() },
+    ),
   )
 }
 
@@ -392,50 +409,50 @@ export async function copyResource(
   )
 }
 
+export async function moveResource(
+  source: string,
+  target: string,
+): Promise<void> {
+  await getOvResult(
+    getOvClient().instance.post(
+      '/api/v1/fs/mv',
+      {
+        from_uri: normalizeVikingUri(source),
+        to_uri: normalizeVikingUri(target),
+      },
+      { baseURL: apiBaseUrl() },
+    ),
+  )
+}
+
 export async function removeResource(
   uri: string,
   recursive: boolean,
+  wait = false,
 ): Promise<void> {
-  await getOvClient().instance.delete('/api/v1/fs', {
-    baseURL: apiBaseUrl(),
-    params: { uri: normalizeVikingUri(uri), recursive, wait: false },
-  })
+  await getOvResult(
+    getOvClient().instance.delete('/api/v1/fs', {
+      baseURL: apiBaseUrl(),
+      params: { uri: normalizeVikingUri(uri), recursive, wait },
+    }),
+  )
 }
 
 export async function loadLiveMounts(rootUri: string): Promise<LiveMountIndex> {
   try {
-    const serverResult = await getOvResult<unknown>(
-      getOvClient().instance.get('/api/v1/mcps', {
+    const mountResult = await getOvResult<unknown>(
+      getOvClient().instance.get('/api/v1/mcps/mounts', {
         baseURL: apiBaseUrl(),
       }),
     )
-    const servers = parseMcpServers(serverResult)
-    const settled = await Promise.allSettled(
-      servers.map(async ({ name, root_uri }) => {
-        const mountResult = await getOvResult<unknown>(
-          getOvClient().instance.get('/api/v1/mcps/mounts', {
-            baseURL: apiBaseUrl(),
-            params: { mcp: name, target_uri: root_uri },
-          }),
-        )
-        return parseMcpMounts(mountResult)
-      }),
-    )
     const mounts = new Map<string, LiveContextMount>()
-    for (const item of settled) {
-      if (item.status !== 'fulfilled') continue
-      for (const mount of item.value) {
-        if (isWithinRoot(mount.node_uri, rootUri)) {
-          mounts.set(normalizeVikingUri(mount.node_uri), mount)
-        }
+    for (const mount of parseMcpMounts(mountResult)) {
+      if (isWithinRoot(mount.node_uri, rootUri)) {
+        mounts.set(normalizeVikingUri(mount.node_uri), mount)
       }
     }
-    const failed = settled.find(
-      (item): item is PromiseRejectedResult => item.status === 'rejected',
-    )
     return {
-      complete: !failed,
-      error: failed ? normalizeOvClientError(failed.reason).message : undefined,
+      complete: true,
       mounts,
     }
   } catch (error) {
@@ -447,15 +464,20 @@ export async function loadLiveMounts(rootUri: string): Promise<LiveMountIndex> {
   }
 }
 
-export async function mountLiveContext(input: MountInput): Promise<void> {
-  await getOvClient().instance.post(
-    '/api/v1/mcps/mount',
-    {
-      ...input,
-      node_uri: normalizeVikingUri(input.node_uri),
-      wait: false,
-    },
-    { baseURL: apiBaseUrl() },
+export async function mountLiveContext(
+  input: MountInput,
+  wait = false,
+): Promise<void> {
+  await getOvResult(
+    getOvClient().instance.post(
+      '/api/v1/mcps/mount',
+      {
+        ...input,
+        node_uri: normalizeVikingUri(input.node_uri),
+        wait,
+      },
+      { baseURL: apiBaseUrl() },
+    ),
   )
 }
 
@@ -478,11 +500,16 @@ export async function batchMountLiveContexts(
   return response.data.result
 }
 
-export async function unmountLiveContext(nodeUri: string): Promise<void> {
-  await getOvClient().instance.delete('/api/v1/mcps/mount', {
-    baseURL: apiBaseUrl(),
-    params: { node_uri: normalizeVikingUri(nodeUri), wait: false },
-  })
+export async function unmountLiveContext(
+  nodeUri: string,
+  wait = false,
+): Promise<void> {
+  await getOvResult(
+    getOvClient().instance.delete('/api/v1/mcps/mount', {
+      baseURL: apiBaseUrl(),
+      params: { node_uri: normalizeVikingUri(nodeUri), wait },
+    }),
+  )
 }
 
 export async function batchUnmountLiveContexts(
@@ -624,10 +651,66 @@ export async function mutateOrdinaryResource(options: {
   target?: string
   liveIndex: LiveMountIndex
 }): Promise<void> {
-  await preflightOrdinaryMutation(options)
   if (options.kind === 'delete') {
-    await removeResource(options.source.uri, options.source.isDir)
-  } else if (options.target) {
+    assertMutationBoundary(options.source.uri, undefined, options.rootUri)
+    if (!options.liveIndex.complete) {
+      throw new Error(i18n.t('arranger:errors.mountInventoryIncomplete'))
+    }
+    const source = normalizeVikingUri(options.source.uri)
+    const entries = new Map<string, VikingFsEntry>([
+      [source, { ...options.source, uri: source }],
+    ])
+    if (options.source.isDir) {
+      let offset = 0
+      for (;;) {
+        const page = await listDirectory(source, offset, 500, true)
+        for (const entry of page.entries) {
+          const uri = normalizeVikingUri(entry.uri)
+          if (uri === source || !isWithinRoot(uri, source)) {
+            throw new Error(i18n.t('arranger:errors.preflightFailed'))
+          }
+          entries.set(uri, { ...entry, uri })
+        }
+        if (!page.hasMore) break
+        if (page.nextOffset <= offset) {
+          throw new Error(i18n.t('arranger:errors.preflightFailed'))
+        }
+        offset = page.nextOffset
+      }
+    }
+
+    // Classify the complete subtree before deleting anything.
+    const files: Array<{ uri: string; live: boolean }> = []
+    const directories: string[] = []
+    for (const entry of entries.values()) {
+      if (entry.isDir) {
+        directories.push(entry.uri)
+        continue
+      }
+      const liveDocument = entry.uri.toLowerCase().endsWith('.md')
+        ? isLiveContextDocument((await readTextDocument(entry.uri)).content)
+        : false
+      files.push({
+        uri: entry.uri,
+        live: liveDocument || options.liveIndex.mounts.has(entry.uri),
+      })
+    }
+    for (const file of files) {
+      if (file.live) {
+        await unmountLiveContext(file.uri, true)
+      } else {
+        await removeResource(file.uri, false, true)
+      }
+    }
+    // Remove generated sidecars together with the directory after its files.
+    directories.sort((a, b) => b.split('/').length - a.split('/').length)
+    for (const uri of directories) {
+      await removeResource(uri, true, true)
+    }
+    return
+  }
+  await preflightOrdinaryMutation(options)
+  if (options.target) {
     await copyResource(options.source.uri, options.target, options.source.isDir)
   }
 }

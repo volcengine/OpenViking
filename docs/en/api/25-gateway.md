@@ -90,7 +90,7 @@ The log holds metadata only, never message content, keys or error messages. Ever
 | `capture_messages`, `openviking_session` | On a request that saved its turn: how many messages it wrote, and the OpenViking session it wrote them to |
 | `tool_skip_reason` | Why the request got no OpenViking tools; see [When tools are not offered](../gateway/04-openviking-tools.md#when-tools-are-not-offered) |
 | `tool_stop_reason` | `token_budget` when the tool token budget refused further calls; see [Limits](../gateway/04-openviking-tools.md#limits) |
-| `compaction_failed` | Why compaction failed (with `still_over_threshold` the summary was kept); see [Long conversations hit the context limit](../gateway/12-troubleshooting.md#long-conversations-hit-the-context-limit) |
+| `compaction_failed` | Why compaction failed (with `still_over_threshold` the summary was kept; `backoff` means it was skipped after a failure less than 60 seconds ago); see [Long conversations hit the context limit](../gateway/12-troubleshooting.md#long-conversations-hit-the-context-limit) |
 | `context_tokens`, `context_window` | Estimated context size, and the window it was compared with |
 | `input_tokens`, `output_tokens`, `cached_tokens`, `cache_write_tokens` | Token usage summed over every provider call of the request, OpenViking tool rounds included. `input_tokens` includes cached and cache-write tokens. |
 | `upstream_calls` | Per-call metadata, including `kind` (`model`, `tool_continuation`, `summary`), `upstream_id`, `model`, `auth_mode`, original provider `usage`, status and error identifiers. Usage retains provider details, including cache counters; it never contains message text or credentials. |
@@ -233,8 +233,9 @@ The two tests read the provider's response differently:
 | Connection | The upstream is an exact endpoint (`append_endpoint_path` is `false`), which has no model list. No request is sent; run a model test instead. | `exact_endpoint_untestable` | `false` |
 | Model | The Coding Plan upstream has not been approved for gateway use. No request is sent. | `coding_plan_blocked` | `false` |
 | Both | No API key to use: none is stored, or the upstream expects each client to send its own. No request is sent. | `upstream_key_missing` | `false` |
-| Connection | 2xx with a JSON object that holds a `data` list | `passed` | `true` |
-| Connection | Any other 2xx: invalid JSON, a body over 16 KiB, no `data` list, or an `error` field | `upstream_key_rejected` | `false` |
+| Connection | 2xx with a JSON object that holds a `data` list, or a 2xx body over 1 MiB, which is too large to check | `passed` | `true` |
+| Connection | 2xx with an `error` field | `upstream_key_rejected` | `false` |
+| Connection | Any other 2xx: invalid JSON or no `data` list | `invalid_response` | `false` |
 | Connection | 404 or 405: the provider has no model list, so the key is not verified | `models_unavailable` | `true` |
 | Connection | 429: the address answered, but the key is not verified | `rate_limited` | `true` |
 | Model | 2xx with a response matching the configured model protocol | `passed` | `true` |

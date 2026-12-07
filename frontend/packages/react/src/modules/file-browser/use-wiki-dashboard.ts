@@ -5,7 +5,6 @@ import { parseWikiFileConflicts } from './wiki-conflicts.js';
 import { readFileContent } from './fs-read-content.js';
 import { readDashboardStat } from './dashboard-resource.js';
 import { readWikiConflictSummary } from './wiki-conflict-summary.js';
-import { readCurrentWikiVersion } from './preview-history-data.js';
 import type {
   WikiDirectoryData,
   WikiFileData,
@@ -13,7 +12,7 @@ import type {
 
 export type WikiDashboardResult =
   | { kind: 'directory'; data: WikiDirectoryData }
-  | { kind: 'file'; data: WikiFileData };
+  | { kind: 'file'; data: WikiFileData; snapshotContent: string };
 
 export async function readWikiDashboard(
   client: OvClient,
@@ -23,19 +22,18 @@ export async function readWikiDashboard(
   const stat = await readDashboardStat(client, uri, options);
   uri = stat.uri;
   if (!stat.isDir) {
-    const [result, currentVersion] = await Promise.all([
-      readFileContent(client, uri, options, -1, true),
-      readCurrentWikiVersion(client, uri, options).catch(() => undefined),
-    ]);
-    const parsed = parseWikiFileConflicts(result.wikiSource ?? result.content);
-    if (parsed.status === 'invalid')
+    const result = await readFileContent(client, uri, options, -1, true);
+    const snapshotContent = result.wikiSource ?? result.content;
+    const parsed = parseWikiFileConflicts(snapshotContent);
+    if (parsed.status === 'invalid') {
       throw new TypeError('Invalid CONFLICTS_CONTENT metadata');
+    }
     return {
       kind: 'file',
+      snapshotContent,
       data: {
         path: uri,
         conflicts: parsed.status === 'available' ? parsed.records : [],
-        currentVersion,
       },
     };
   }

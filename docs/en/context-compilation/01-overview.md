@@ -65,6 +65,34 @@ Besides compiling source material into new knowledge artifacts with a Skill, `ov
 - Paths beginning with `examples/...` are relative to the repository. Download the [OpenViking repository](https://github.com/volcengine/OpenViking) and run the commands from its root.
 - Python 3 for the visualization scripts. The [LLM Wiki script](https://github.com/volcengine/OpenViking/blob/main/examples/compile/graph-show/llm-wiki/wiki_graph.py) also requires the `openviking` Python package.
 
+## Using VikingBot to compile with a Skill that includes scripts
+
+If the Skill needs to run a script during compilation. Choose where the script will run, merge the corresponding settings below into your existing `ov.conf`, and restart VikingBot.
+
+**Run on the host (Direct).** Direct is the default backend. Scripts run with the permissions of the VikingBot process. For a trusted Skill, enable `allow_compile_exec`. If you have explicitly disabled `allow_exec` under the same node, set it back to its default value of `true`.
+
+```json
+{
+  "bot": {
+    "sandbox": {
+      "backends": {
+        "direct": { "allow_compile_exec": true }
+      }
+    }
+  }
+}
+```
+
+**Run in a container (OpenSandbox).** For a locally managed OpenSandbox, start Docker and select the `opensandbox` backend. Make sure the interpreter and commands the script uses are available inside the container.
+
+```json
+{
+  "bot": {
+    "sandbox": { "backend": "opensandbox" }
+  }
+}
+```
+
 ## Related docs
 
 - [VikingBot concepts](../concepts/15-vikingbot.md) — the built-in Compile runtime

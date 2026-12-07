@@ -1,6 +1,6 @@
 {
   "name": "@openviking/dsh-memory-plugin",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "OpenViking context bundle for DeepSeek Harness",
   "icon": "./icon.svg",
   "type": "module",

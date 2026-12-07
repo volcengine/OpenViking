@@ -69,8 +69,11 @@ The installer needs Node.js 18 or later, which Desktop does not provide; without
 ## What is different on DSH
 
 - **Versions:** DSH 0.1.7-rc.2 and later.
-- **Cordis patch:** besides `ovcli.conf` (`plugin.dsh` overrides `plugin`), behaviour keys can go in the profile's `cordis.patch.yml` entry `openviking-memory-runtime` under `config`; `ovcli.conf` and environment variables take precedence over the patch.
+- **Cordis patch:** besides `ovcli.conf` (`plugin.dsh` overrides `plugin`), behaviour keys can go in the profile's `cordis.patch.yml` entry `openviking-memory-runtime` under `config`; `ovcli.conf` and environment variables take precedence over the patch. Credentials work the other way: credentials named in the patch override every other source.
 - **Events:** recall at `agent/pre-step`, capture at `session/event`, commit at `compaction/start` and at `session/dispose`, which has a 3-second budget. When a compaction summarizes the session-start block away, the next step sends it again.
+- **Injection:** injected context is a plugin message: instructions at session start, recall before a step. While the agent is busy, the session-start context goes with the next step.
+- **Tool results are captured by default** (`captureToolResults: true`), so `ov-experience-memory` runs its full loop; with capture off it can only find and apply Experience.
+- **`mcpEnabled: false`** (in `ovcli.conf` `plugin` or `plugin.dsh`, or in the Cordis patch) mounts neither the MCP tools nor the bundled skills.
 - **Subagents** are marked as child sessions; `skipSubagentSessions` skips them.
 - **Tools** are published as `mcp__openviking__*` through the shared MCP proxy, which runs once per profile.
 - **Client-side recall compression:** `recallCompress: "client"` (under `plugin.dsh`) digests recall with DSH's own configured model through one tool-free call instead of the server; `recallCompressModel` picks another model on the same provider and `recallCompressThinking` sets a reasoning effort. `auto` uses it when available and otherwise the server's rewrite. Compression is off by default.

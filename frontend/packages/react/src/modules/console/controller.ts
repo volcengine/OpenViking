@@ -47,11 +47,12 @@ export function createConsoleController(
     listeners.forEach((listener) => listener());
   };
   const cancel = () => cancelRunning?.(true);
-  const clear = () => {
+  const clear = (preserveHistory = false) => {
     cancel();
-    const history = commandHistoryKey
-      ? clearCommandHistory(commandHistoryKey)
-      : [];
+    let history = state.history;
+    if (!preserveHistory) {
+      history = commandHistoryKey ? clearCommandHistory(commandHistoryKey) : [];
+    }
     update({
       records: [],
       history,

@@ -1,8 +1,7 @@
-import { useId } from 'react';
+import { Checkbox, Radio } from '@arco-design/web-react';
 
 import type { OvRequestOptions } from '../../client/types.js';
-import { Checkbox } from '../../shared/primitives/checkbox/checkbox.js';
-import { Radio } from '../../shared/primitives/radio/radio.js';
+
 import { formatVikingUriLabel } from '../../shared/path-label.js';
 import { FileBrowserSearchScopePicker } from './file-browser-search-scope-picker.js';
 import { isSearchScopeAllowed, setSearchScope } from './search-model.js';
@@ -43,7 +42,6 @@ export function FileBrowserSearchScopes({
   //
   // In single-select mode the name must be unique per instance, or the two FileBrowser
   // components on one page would share one radio group.
-  const scopeName = useId();
 
   const toggle = (uri: string) => {
     if (!isSearchScopeAllowed(scopes, uri)) return;
@@ -77,7 +75,6 @@ export function FileBrowserSearchScopes({
                 <li key={option.uri}>
                   {availability.scope === 'single' ? (
                     <Radio
-                      name={scopeName}
                       checked={selected}
                       onChange={() => toggle(option.uri)}
                     >

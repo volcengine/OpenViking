@@ -206,7 +206,8 @@ class PgvectorCollection(OpenGaussCollection):
     def _physical_index_definition(self, physical_index_name):
         # Reject incomplete concurrent builds, partial indexes and expression
         # indexes: their presence does not certify this collection's ANN index.
-        rows = self._execute(
+        # Use the concurrent read path rather than queue behind other collection operations.
+        _, rows = self._query_rows(
             """
             SELECT pg_get_indexdef(i.indexrelid)
             FROM pg_index i
@@ -221,7 +222,6 @@ class PgvectorCollection(OpenGaussCollection):
               AND a.attname = 'vector'
             """,
             (self._name, physical_index_name),
-            fetch=True,
         )
         return rows[0][0] if rows else None
 

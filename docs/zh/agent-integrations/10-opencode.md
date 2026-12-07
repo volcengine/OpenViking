@@ -68,6 +68,8 @@ cp -r examples/opencode-plugin/servers ~/.config/opencode/plugins/openviking/
 
 - **只支持 OpenCode 2**；OpenCode 1.x 用户固定使用 `@openviking/opencode-plugin@2026.11.26`。
 - **画像在首个 prompt 注入：** session-start 块（画像和 skill 目录）随第一个 prompt 送达，而不是在会话创建时。
+- **每次提问只召回一次：** 结果存进用户消息的 metadata，后续模型 step 直接复用，不发新请求，prompt 缓存因此保持稳定。
+- **`viking://` 防护：** 工具执行前拒绝路径为 `viking://` URI 的 `read`、`glob` 和 `grep` 调用，并给出对应的 `openviking_*` 工具调用示例。
 - **工具名：** OpenCode 给 MCP 工具加上 server 名前缀，所以工具是 `openviking_find`、`openviking_read`、`openviking_search` 等。插件把 MCP server 设为 `codemode: false`，工具保持可直接调用，不会被折叠进 Code Mode。
 - **子 agent：** 子 agent 会话捕获进独立的 OpenViking session `oc-<parent>__subagent-<child>`；`skipSubagentSessions` 可跳过。
 - **事件：** 在 `execution.ended` 捕获，压缩前和 `session.deleted` 时提交。没有 transcript 文件，插件从 OpenCode 读取会话消息。

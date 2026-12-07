@@ -39,6 +39,7 @@ from openviking_cli.exceptions import (
     ConflictError,
     FailedPreconditionError,
     InvalidArgumentError,
+    PermissionDeniedError,
 )
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.encryption_config import EncryptionConfig
@@ -537,6 +538,35 @@ async def test_feishu_document_connector_separates_private_auth(
             None,
             id="multiple-prefixes-to-user-root",
         ),
+        *[
+            (path, "viking://resources/x/y", {}, tos_path)
+            for path, tos_path in [
+                ("tos://bucket/a/b/c", "bucket/a/b/c"),
+                ("tos://bucket/", "bucket/"),
+                ("tos://bucket/docs/a?b#c.txt", "bucket/docs/a?b#c.txt"),
+                ("tos://bucket/docs/a%20b.txt", "bucket/docs/a%20b.txt"),
+                ("tos://bucket/docs/a%invalid.txt", "bucket/docs/a%invalid.txt"),
+                ("tos://bucket/docs/a?#", "bucket/docs/a?#"),
+                ("tos://bucket/docs/name@host:443.txt", "bucket/docs/name@host:443.txt"),
+                ("tos://bucket/ a.txt ", "bucket/ a.txt"),
+                ("tos://bucket/中文目录/a b.txt ", "bucket/中文目录/a b.txt"),
+            ]
+        ],
+        pytest.param(
+            "tos://bucket-a/docs/a?b#c%20.txt ",
+            "viking://user/alice/resources",
+            {
+                "args": {
+                    "tos_prefix": [
+                        "tos://bucket-a/docs/a?b#c%20.txt ",
+                        "tos://bucket-b/ manual.pdf ",
+                    ],
+                    "exclude": ["tos://bucket-a/docs/private%?#.txt "],
+                }
+            },
+            None,
+            id="literal-keys-in-multiple-prefixes",
+        ),
     ],
 )
 async def test_add_resource_routes_tos_to_connector(
@@ -572,6 +602,20 @@ async def test_add_resource_routes_tos_to_connector(
     assert queued["meta"]["request"]["submit"]["tos_path"] == tos_path
     assert queued["auth"]["external_request_private"]["api_key"] == "secret"
     assert "secret" not in json.dumps(queued["meta"])
+
+
+@pytest.mark.asyncio
+async def test_connector_import_checks_target_write_before_submit(
+    monkeypatch, connector_config, ctx, service
+):
+    connector_client = SimpleNamespace(submit_doc_add=AsyncMock())
+    _install_connector_dependencies(monkeypatch, _task_tracker(), connector_client)
+    service._viking_fs._ensure_access = AsyncMock(side_effect=PermissionDeniedError("read-only"))
+    with pytest.raises(PermissionDeniedError):
+        await service.add_resource(
+            path="tos://bucket/docs/a.txt", ctx=ctx, to="viking://resources/x/y"
+        )
+    connector_client.submit_doc_add.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -1113,14 +1157,20 @@ async def test_add_resource_rejects_invalid_multiple_tos_sources(
 @pytest.mark.parametrize(
     ("path", "args", "message"),
     [
-        ("tos://bucket-a/docs?version=1", {}, "path"),
         ("tos://Bucket-a/docs", {}, "path"),
+        ("tos://bucket_a/docs", {}, "path"),
+        ("tos://ab/docs", {}, "path"),
+        (f"tos://{'a' * 64}/docs", {}, "path"),
         ("tos://bucket-a:443/docs", {}, "path"),
         ("tos://user@bucket-a/docs", {}, "path"),
-        ("tos://bucket-a/docs%2Fv1", {}, "path"),
+        ("tos://user:password@bucket-a/docs", {}, "path"),
+        ("tos://bucket-a /docs", {}, "path"),
         ("tos://bucket-a//docs", {}, "path"),
         ("tos://bucket-a/a\x00b", {}, "path"),
         ("tos://bucket-a/a\x7fb", {}, "path"),
+        ("tos://bucket-a/a\nb", {}, "path"),
+        ("tos://bucket-a/a\rb", {}, "path"),
+        ("tos://bucket-a/a\tb", {}, "path"),
         (
             "tos://bucket-a",
             {"tos_prefix": ["tos://bucket-a"]},
@@ -1131,7 +1181,7 @@ async def test_add_resource_rejects_invalid_multiple_tos_sources(
             {
                 "tos_prefix": [
                     "tos://bucket-a/docs/",
-                    "tos://bucket-b/manual?version=1",
+                    "tos://bucket-b//manual",
                 ]
             },
             r"args\.tos_prefix\[1\]",
@@ -1140,7 +1190,7 @@ async def test_add_resource_rejects_invalid_multiple_tos_sources(
             "tos://bucket-a/docs/",
             {
                 "tos_prefix": ["tos://bucket-a/docs/"],
-                "exclude": ["tos://bucket-a/private#latest"],
+                "exclude": ["tos://bucket-a//private"],
             },
             r"args\.exclude\[0\]",
         ),

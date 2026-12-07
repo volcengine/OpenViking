@@ -1,0 +1,23 @@
+{
+  "#configure_custom_openviking_services_for_hermes__to_connect_to_the_openviking_s": "# 为 Hermes 配置自定义 OpenViking 服务\n\n连接调用方指定的 OpenViking 服务，使用以下步骤填写服务地址和 API Key。\n\n",
+  "3_select_**_custom_**_and_fill_in_{{openviking_base_url}}_for_the_service_addres": "3. 选择 **Custom**，服务地址填写 {{OPENVIKING_BASE_URL}}。",
+  "_user_agreement_": "《用户协议》",
+  "access": "接入",
+  "access_to_mainstream_agents": "接入主流 Agent",
+  "after_connecting__the_agent_can_read_that_you_are_in_openviking__the_content_tha": "接入后 Agent 能读到你在 OpenViking\n        里能看到的内容，若接入境外服务数据有可能传到境外。",
+  "agent_access_guide_failed_to_load_": "Agent 接入指南加载失败。",
+  "connection_agent": "连接 Agent",
+  "copied": "已复制",
+  "copy_complete_instructions_with_one_click": "一键复制完整指令",
+  "copy_failed__please_try_again": "复制失败，请重试",
+  "copy_{blocktype}": "复制 {blockType}",
+  "developing_your_own_agent": "开发自己的 Agent",
+  "for_details__see": "详见",
+  "hide_api_key": "隐藏 API Key",
+  "loading_agent_access_guide___": "正在加载 Agent 接入指南…",
+  "overseas": "境外",
+  "retry": "重试",
+  "send_complete_instructions_to_the_agent": "将完整指令发送给 Agent",
+  "show_api_key": "显示 API Key",
+  "{blocktype}_copied": "{blockType} 已复制"
+}

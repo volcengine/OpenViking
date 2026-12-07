@@ -24,7 +24,15 @@ from openviking.observability.log_safety import safe_log_fields, safe_uri_for_lo
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task_domain import make_work_error
 from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.storage.acl import ACL_GRANT_FIELDS, ACL_MODE_FIELD, EMPTY_ACL_GRANT, AclMode
+from openviking.service.task_work_index import get_task_context
+from openviking.storage.acl import (
+    ACL_GRANT_FIELDS,
+    ACL_MODE_FIELD,
+    DIRECTORY_ACL_LOCK_TIMEOUT_SECS,
+    EMPTY_ACL_GRANT,
+    AclMode,
+    is_acl_uri,
+)
 from openviking.storage.errors import (
     CollectionNotFoundError,
     EmbeddingConfigurationError,
@@ -41,6 +49,7 @@ from openviking.storage.queuefs.process_result import ProcessOutcome, ProcessRes
 from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.viking_vector_index_backend import (
     VIKINGDB_CONTENT_MAX_SIZE,
+    UpsertOptions,
     VikingVectorIndexBackend,
     normalize_upsert_options,
 )
@@ -720,6 +729,22 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             )
         return True
 
+    async def _upsert_directory_refresh(
+        self, data: Dict[str, Any], ctx: RequestContext, options: UpsertOptions
+    ) -> str:
+        from openviking.storage.viking_fs import get_viking_fs
+
+        fs = get_viking_fs()
+        # SetACL takes a tree lock. An exact lock serializes its ACL update
+        # with this record's ACL lookup and write, without locking child files.
+        lease = await fs._async_agfs.pathlock_acquire_exact(
+            fs._uri_to_path(data["uri"], ctx=ctx), timeout_secs=DIRECTORY_ACL_LOCK_TIMEOUT_SECS
+        )
+        try:
+            return await self._vikingdb.upsert(data, ctx=ctx, options=options)
+        finally:
+            await fs._async_agfs.pathlock_release(lease)
+
     async def _apply_message(self, embedding_msg: EmbeddingMsg, *, delivery=None) -> ProcessResult:
         queue_stats_id = embedding_msg.telemetry_id if delivery is not None else ""
         request_failed_message: Optional[str] = None
@@ -969,6 +994,14 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             if field_patch is not None
                             else {}
                         )
+                        if (
+                            inserted_data.get("item_uuids")
+                            and inserted_data.get("context_type") == "skill"
+                            and base.get("item_uuids")
+                        ):
+                            # A first Skill install can already have a declared L0.
+                            inserted_data.pop("item_uuids")
+                            inserted_data.pop("item_attrs", None)
                         # Fresh content/model outputs win over the stored record;
                         # scalar patches are then interpreted against that latest
                         # exact-get result.
@@ -991,7 +1024,22 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     upsert_options = normalize_upsert_options(
                         {**raw_upsert_options, "partial_update": False}
                     )
-                    if inserted_data.get("context_type") == ContextType.SKILL.value:
+                    # Standalone directory refreshes have no caller-owned write lease.
+                    task = get_task_context()
+                    if (
+                        delivery is not None
+                        and task is not None
+                        and task.task_type == "semantic_refresh"
+                        and inserted_data.get("is_leaf") is False
+                        and uri
+                        and is_acl_uri(uri)
+                    ):
+                        result = await run_to_completion(
+                            lambda: self._upsert_directory_refresh(
+                                inserted_data, ctx, upsert_options
+                            )
+                        )
+                    elif inserted_data.get("context_type") == ContextType.SKILL.value:
                         # Cancelling the waiter cannot stop a threaded DB write.
                         # Keep this task active until that write has settled.
                         result = await run_to_completion(

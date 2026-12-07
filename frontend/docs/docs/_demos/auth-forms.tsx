@@ -1,4 +1,5 @@
-import { Button, Checkbox } from '#demo-controls';
+import { Button, Checkbox } from '@arco-design/web-react';
+
 import { useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
 import {

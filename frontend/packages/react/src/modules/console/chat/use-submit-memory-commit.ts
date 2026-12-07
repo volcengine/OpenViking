@@ -1,13 +1,12 @@
 import {
   createElement,
+  useId,
   useRef,
   type Dispatch,
   type SetStateAction,
 } from 'react';
 import { isAbortError } from '../../../client/response.js';
-import type { Locale } from '../../../shared/locale.js';
-import { Button } from '../../../shared/primitives/button/button.js';
-import { useNotification } from '../../../shared/primitives/notification/index.js';
+import { Button, Notification } from '@arco-design/web-react';
 import type {
   TaskReference,
   TaskSnapshot,
@@ -28,7 +27,6 @@ export interface MemoryCommitSubmissions {
 }
 
 export function useSubmitMemoryCommit({
-  locale,
   chat,
   owner,
   sessionId,
@@ -40,7 +38,6 @@ export function useSubmitMemoryCommit({
   automaticTask,
   setSubmissions,
 }: {
-  locale: Locale;
   chat: VikingBotChatResult;
   owner: MemoryCommitOwner;
   sessionId?: string;
@@ -52,8 +49,9 @@ export function useSubmitMemoryCommit({
   automaticTask?: Pick<TaskSnapshot, 'status'>;
   setSubmissions: Dispatch<SetStateAction<MemoryCommitSubmissions | undefined>>;
 }) {
-  const [notification, feedback] = useNotification({ locale });
-  const copy = resolveConsoleLocale(locale).memoryCommit;
+  const [notification, feedback] = Notification.useNotification();
+  const notificationScope = useId();
+  const copy = resolveConsoleLocale().memoryCommit;
   const currentCopy = useRef(copy);
   currentCopy.current = copy;
   const retry = useRef(
@@ -116,7 +114,9 @@ export function useSubmitMemoryCommit({
           update(empty ? { messageId: message, status: 'success' } : undefined);
           const labels = currentCopy.current;
           if (result.reason === 'submission_unconfirmed') {
-            const notice = notification.info({
+            const noticeId = `memory-commit-${notificationScope}-${sessionId}`;
+            notification.info?.({
+              id: noticeId,
               content: labels.unconfirmed,
               duration: 0,
               btn: createElement(
@@ -124,7 +124,7 @@ export function useSubmitMemoryCommit({
                 {
                   size: 'small',
                   onClick: () => {
-                    notification.remove(notice);
+                    notification.remove?.(noticeId);
                     retry.current(owner, sessionId, message);
                   },
                 },
@@ -132,7 +132,7 @@ export function useSubmitMemoryCommit({
               ),
             });
           } else {
-            notification.info({
+            notification.info?.({
               content:
                 result.reason === 'storage_unavailable'
                   ? labels.storageUnavailable
@@ -154,7 +154,7 @@ export function useSubmitMemoryCommit({
         }
         update();
         if (!isAbortError(error)) {
-          notification.error({
+          notification.error?.({
             title: currentCopy.current.failed,
             content: error instanceof Error ? error.message : String(error),
           });

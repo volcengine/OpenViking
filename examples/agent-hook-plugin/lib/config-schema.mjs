@@ -284,6 +284,7 @@ export const HARNESS_KEYS = {
   openclaw: "openclaw",
   qoder: "qoder",
   antigravity: "antigravity",
+  copilot: "copilot",
 };
 
 export function harnessKey(harness) {

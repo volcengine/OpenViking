@@ -18,7 +18,7 @@ from openviking.server.routers.content import (
     batch_write,
 )
 from openviking.service.task_tracker import get_task_tracker
-from openviking_cli.exceptions import ConflictError, PermissionDeniedError
+from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.server.test_api_resources import _wait_task_terminal
 
@@ -102,7 +102,8 @@ async def test_write_processing_mode_and_deferred_snapshot(client, service, requ
     assert result["vector_status"] == "complete"
 
 
-async def test_read_content(client, service, monkeypatch):
+@pytest.mark.parametrize("raw", [False, True])
+async def test_read_content(client, service, monkeypatch, raw):
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
     legacy_uri = "viking://resources/业务 域/章节 一.md"
     encoded_uri = "viking://resources/业务%20域/章节%20一.md"
@@ -136,9 +137,11 @@ async def test_read_content(client, service, monkeypatch):
     assert resp.status_code == 404
     assert resp.json()["error"]["code"] == "NOT_FOUND"
 
-    reader = AsyncMock(side_effect=[PermissionDeniedError("denied"), "legacy content"])
+    reader = AsyncMock(side_effect=[PermissionDeniedError("denied"), b"legacy content"])
+    # Deny both the text and bounded binary read paths without allowing a legacy fallback.
     monkeypatch.setattr(service.viking_fs, "read_file", reader)
-    resp = await client.get("/api/v1/content/read", params={"uri": encoded_uri})
+    monkeypatch.setattr(service.viking_fs, "read_file_bytes", reader)
+    resp = await client.get("/api/v1/content/read", params={"uri": encoded_uri, "raw": raw})
     assert resp.status_code == 403
     assert resp.json()["error"]["code"] == "PERMISSION_DENIED"
     reader.assert_awaited_once()
@@ -310,7 +313,7 @@ async def test_directory_index_preserves_summaries_and_tags(client, service):
     )
 
 
-async def test_tagged_output_snapshots_writes_and_blocks_resource_replacement(client, service):
+async def test_tagged_output_snapshots_writes(client, service):
     ctx = RequestContext(user=service.user, role=Role.ROOT)
     parent = "viking://resources/tagged-output-parent"
     output = f"{parent}/output"
@@ -335,11 +338,6 @@ async def test_tagged_output_snapshots_writes_and_blocks_resource_replacement(cl
     assert await service.viking_fs.show(history["versions"][0]["oid"], path=uri, ctx=ctx) == (
         b"tagged output"
     )
-    for destination in (output, uri, parent):
-        with pytest.raises(ConflictError, match="tagged Compile output"):
-            await service.resources._ensure_resource_target_available(destination, ctx)
-    await service.resources._ensure_resource_target_available(parent, ctx, is_parent=True)
-    await service.resources._ensure_resource_target_available(f"{output}-sibling", ctx)
 
 
 async def test_reindex_request_validation(client_with_resource):

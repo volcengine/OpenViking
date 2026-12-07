@@ -181,6 +181,8 @@ Connector 要求精确的 `to` 目标，不支持 `wait=true`。`tos://` 来源�
 | temp_file_id | string | 否 | - | 临时上传文件 ID。与 `path` 二选一 |
 | to | string | 否 | - | 本次导入的最终保存位置。目标已存在时会覆盖该目标；与 `parent` 互斥 |
 | parent | string | 否 | - | 父级 Viking URI（资源放入此目录下）。与 `to` 互斥 |
+| as_item | bool | 否 | False | 将新导入目录声明为 [Item](06-retrieval.md#item-search-preview)，或复用已有 Item 根。仅商业版 VikingDB 支持，目标须为目录 |
+| item_attrs | object | 否 | 省略 | Item 根的字符串键值对。要求 `as_item=true` |
 | create_parent | bool | 否 | False | 如果父目录不存在，自动创建父目录（服务端标志） |
 | add_type | string | 否 | None | 显式指定 Connector 类型；要求同时传 `path` 和精确的 `to`，不能与 `parent` 或 `temp_file_id` 组合 |
 | source_name | string | 否 | None | 来源显示名；上传文件省略时使用原始文件名 |

@@ -53,36 +53,40 @@
   flex: 1;
 }
 
-/* Only the line participates in layout; the hit area overlaps each pane's inset. */
 .ov-file-browser__resizer {
   position: relative;
-  z-index: 1;
-  width: var(--ov-ui-resizable-handle-line);
-}
-
-.ov-file-browser__resizer .ov-resizable-handle__line {
-  flex: none;
-}
-
-.ov-file-browser__resizer::before {
-  position: absolute;
-  inset-block: 0;
-  inset-inline: calc(
-    (var(--ov-ui-resizable-handle-line) - var(--ov-ui-resizable-handle-hit)) / 2
-  );
-  content: '';
+  display: block;
+  width: 8px;
+  height: 100%;
+  outline-offset: -2px;
 }
 
 .ov-file-browser__resizer[aria-orientation='horizontal'] {
-  width: auto;
-  height: var(--ov-ui-resizable-handle-line);
+  width: 100%;
+  height: 12px;
 }
 
-.ov-file-browser__resizer[aria-orientation='horizontal']::before {
-  inset-inline: 0;
-  inset-block: calc(
-    (var(--ov-ui-resizable-handle-line) - var(--ov-ui-resizable-handle-hit)) / 2
-  );
+.ov-file-browser__resizer::after {
+  position: absolute;
+  inset: 0;
+  border-right: var(--ov-ui-resizable-handle-line, 1px) solid
+    var(--ov-ui-color-border-1, var(--ov-ui-border-1-default));
+  content: '';
+  pointer-events: none;
+}
+
+.ov-file-browser__resizer[aria-orientation='horizontal']::after {
+  border-right: 0;
+  border-bottom: var(--ov-ui-resizable-handle-line, 1px) solid
+    var(--ov-ui-color-border-1, var(--ov-ui-border-1-default));
+}
+
+.ov-file-browser__resizer:is(:hover, :active, :focus-visible)::after {
+  border-color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+}
+
+.ov-file-browser__resizer:focus-visible {
+  outline: 2px solid var(--ov-ui-color-primary, var(--ov-ui-primary-default));
 }
 
 /* 搜索行：搜索框形态的入口 + 内嵌高级筛选 + 独立刷新，对齐设计稿的三段式。 */
@@ -234,6 +238,15 @@
   min-height: 0;
 }
 
+.ov-file-browser__tree-footer {
+  flex: none;
+  min-width: 0;
+}
+
+.ov-file-browser__tree-footer:empty {
+  display: none;
+}
+
 /* ── 右栏：详情 ─────────────────────────────────────────────────── */
 
 .ov-file-browser__preview-pane,
@@ -312,7 +325,7 @@ html.dark .ov-file-browser__empty-art {
 }
 
 .ov-file-browser--stacked
-  > .ov-file-browser__tree:not(:has(+ .ov-file-browser__resizer)) {
+  > .ov-file-browser__tree:not(:has(.ov-file-browser__resizer)) {
   border-block-end: 1px solid
     var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
 }
@@ -507,7 +520,7 @@ html.dark .ov-file-browser__empty-art {
   cursor: pointer;
 }
 .ov-file-browser__dashboard--wiki {
-  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+  color: var(--ov-ui-color-dashboard-success, #0aa6a6);
 }
 .ov-file-browser__dashboard--pending {
   color: var(
@@ -544,8 +557,10 @@ html.dark .ov-file-browser__empty-art {
   transform: scale(0.92);
 }
 
-.ov-dropdown__item.ov-file-browser__preview-action--danger:not(:disabled),
-.ov-dropdown__item.ov-file-browser__preview-action--danger:not(:disabled)
+.ov-file-preview__menu
+  .ov-file-browser__preview-action--danger:not(.arco-dropdown-menu-disabled),
+.ov-file-preview__menu
+  .ov-file-browser__preview-action--danger:not(.arco-dropdown-menu-disabled)
   .ov-file-preview__action-icon {
   color: var(--ov-ui-color-danger, var(--ov-ui-danger-default));
 }

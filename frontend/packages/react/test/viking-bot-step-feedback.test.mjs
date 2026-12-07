@@ -1,8 +1,8 @@
+import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
-import { mount } from './helpers/module-dom.mjs';
 import { notificationContent } from './helpers/feedback-dom.mjs';
 
 const click = (node) => act(async () => node.click());
@@ -38,13 +38,13 @@ for (const first of [
       await click(button(view, 'Next'));
       await view.render(render('Host failure'));
       assert.equal(
-        document.querySelectorAll('.ov-notification--error').length,
+        document.querySelectorAll('.arco-notification-error').length,
         1,
       );
       assert.equal(notificationContent().textContent, 'Host failure');
       await click(button(view, 'Previous'));
       assert.equal(
-        document.querySelectorAll('.ov-notification--error').length,
+        document.querySelectorAll('.arco-notification-error').length,
         1,
       );
     } finally {

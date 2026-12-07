@@ -1,6 +1,7 @@
 import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
 import type { ScopeSwitcherProps } from './types.js';
 import { LocaleProvider, useLocale } from '../../shared/locale-context.js';
+import { getI18nLocale } from '../../i18n/instance.js';
 export { ScopeSelector } from './scope-selector.js';
 export { SCOPE_SWITCHER_SEARCH_THRESHOLD } from './types.js';
 export type {
@@ -32,7 +33,7 @@ function ScopeSwitcherView({
   return (
     <LocaleProvider locale={locale}>
       <div
-        lang={locale}
+        lang={getI18nLocale()}
         {...props}
         className={`ov-scope-switcher ${className}`}
       >

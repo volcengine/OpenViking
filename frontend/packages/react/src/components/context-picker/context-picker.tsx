@@ -1,19 +1,20 @@
+import { getBuiltInLabels } from './built-in-labels.js';
+import { Button } from '@arco-design/web-react';
 import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
 import { useRef } from 'react';
 import { useLocale } from '../../shared/locale-context.js';
-import { resolveLocale } from '../../shared/locale.js';
-import { Modal } from '../../shared/primitives/modal/modal.js';
-import { Button } from '../../shared/primitives/button/button.js';
+
+import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
+
 import { ResourceLink } from '../../shared/resource-link/resource-link.js';
 import { FolderIcon, DocumentIcon } from '../../icons/index.js';
 import { PickerTree } from './picker-tree.js';
 import type { FileTreeHandle, FileTreeEntryRow } from '../file-tree/types.js';
 import { normalizeUri, useContextReveal } from './use-context-reveal.js';
 import type { ContextPickerProps } from './types.js';
-import enUS from './locales/en-US.js';
-import zhCN from './locales/zh-CN.js';
 
-function Picker(props: ContextPickerProps) {
+/** Private panel content for flows that retain one modal across several views. */
+export function ContextPickerPanel(props: ContextPickerProps) {
   const {
     rows,
     value,
@@ -26,7 +27,7 @@ function Picker(props: ContextPickerProps) {
     slots,
   } = props;
   const locale = useLocale(props.locale);
-  const defaults = resolveLocale({ 'en-US': enUS, 'zh-CN': zhCN }, locale);
+  const defaults = getBuiltInLabels();
   const text = {
     ...defaults,
     ...Object.fromEntries(
@@ -35,7 +36,6 @@ function Picker(props: ContextPickerProps) {
       ),
     ),
   };
-  const anchor = useRef<HTMLElement>(null);
   const tree = useRef<FileTreeHandle>(null);
   const stopReveal = useContextReveal(props, tree);
   const blocked = disabled || confirming;
@@ -81,20 +81,7 @@ function Picker(props: ContextPickerProps) {
     </Button>
   );
   return (
-    <Modal
-      open
-      title={props.title ?? text.title}
-      locale={locale}
-      triggerRef={props.triggerRef ?? anchor}
-      onClose={blocked ? undefined : onCancel}
-      className={[
-        'ov-context-picker',
-        multiple && 'ov-context-picker--multiple',
-        props.className,
-      ]
-        .filter(Boolean)
-        .join(' ')}
-    >
+    <>
       <h2 className="ov-context-picker__title">{props.title ?? text.title}</h2>
       <div
         className="ov-context-picker__content"
@@ -167,7 +154,35 @@ function Picker(props: ContextPickerProps) {
           {slots?.confirm ? slots.confirm(confirmButton) : confirmButton}
         </div>
       </div>
-    </Modal>
+    </>
+  );
+}
+
+function Picker(props: ContextPickerProps) {
+  const locale = useLocale(props.locale);
+  const text = getBuiltInLabels();
+  const anchor = useRef<HTMLElement>(null);
+  return (
+    <ScopedModal
+      open
+      title={props.title ?? props.labels?.title ?? text.title}
+      style={{
+        width: 'var(--ov-ui-modal-width)',
+        maxWidth: 'calc(100vw - 48px)',
+      }}
+      locale={locale}
+      triggerRef={props.triggerRef ?? anchor}
+      onClose={props.disabled || props.confirming ? undefined : props.onCancel}
+      className={[
+        'ov-context-picker',
+        props.multiple && 'ov-context-picker--multiple',
+        props.className,
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
+      <ContextPickerPanel {...props} />
+    </ScopedModal>
   );
 }
 

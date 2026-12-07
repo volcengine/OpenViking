@@ -1,8 +1,8 @@
+import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h, StrictMode, useState } from 'react';
 import { VikingBotSessionActions } from '@openviking/react/components/viking-bot';
-import { mount } from './helpers/module-dom.mjs';
 
 for (const activation of ['click', 'Enter', ' ']) {
   test(`session selection notifies once for current and different sessions (${activation})`, async () => {

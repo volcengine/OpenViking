@@ -56,7 +56,8 @@ const bytes = (text) => Buffer.byteLength(text || "", "utf8");
  * What opens the session: the profile and, where asked for, the archive
  * overview. Under `sessionStartMaxBytes` the archive takes up to half and the
  * profile what is left beside the note. A resumed session still holds the
- * profile it was given, so an unchanged one is not sent again.
+ * profile it was given, unless the host's resume replaces the start answer, so
+ * an unchanged one is not sent again.
  */
 async function opening(ctx, pointer, sentHash) {
   const max = Number(ctx.cfg.sessionStartMaxBytes) || 0;
@@ -64,7 +65,8 @@ async function opening(ctx, pointer, sentHash) {
   const room = max > 0 ? Math.max(1, max - bytes(archive) - bytes(pointer) - 100) : 0;
   let text = await profile(ctx, { ...ctx.cfg, sessionStartMaxBytes: room });
   const profileHash = text ? stableHash(text) : sentHash;
-  if (text && ctx.read.resumed === "resume" && profileHash === sentHash) text = null;
+  const held = ctx.read.resumed === "resume" && !ctx.host.facts?.resumeDropsStart;
+  if (text && held && profileHash === sentHash) text = null;
   return { block: contextBlock("session-start", [text, archive].filter(Boolean).join("\n")), profileHash };
 }
 
