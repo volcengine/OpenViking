@@ -1109,9 +1109,17 @@ async def test_directory_refresh_locks_only_its_index_commit(
     monkeypatch.setattr("openviking.storage.viking_fs.get_viking_fs", lambda: fs)
 
     async def upsert(data, **kwargs):
-        events.append("write")
-        if fail_write:
-            raise RuntimeError("index write failed")
+        async def write():
+            events.append("write")
+            if fail_write:
+                raise RuntimeError("index write failed")
+
+        if guard := kwargs.get("_commit_guard"):
+            events.append("prepare")
+            async with guard():
+                await write()
+        else:
+            await write()
         return data["id"]
 
     handler = TextEmbeddingHandler(
@@ -1124,7 +1132,7 @@ async def test_directory_refresh_locks_only_its_index_commit(
     with bind_task_context("task", "default", "user", task_type=task_type):
         result = await handler.on_dequeue({"data": msg.to_json()})
     assert result.outcome is (ProcessOutcome.FAILED if fail_write else ProcessOutcome.SUCCESS)
-    assert events == (["lock", "write", "unlock"] if needs_lock else ["write"])
+    assert events == (["prepare", "lock", "write", "unlock"] if needs_lock else ["write"])
 
 
 @pytest.mark.asyncio

@@ -91,6 +91,54 @@ def seed(a):
     )
 
 
+def test_prepared_directory_write_with_current_acl_and_additive_schema_change(adapter, monkeypatch):
+    from openviking.storage.acl import ACL_GRANT_FIELDS, EMPTY_ACL_GRANT
+
+    collection = adapter.get_collection()
+    collection.update(
+        fields=[
+            {"FieldName": "acl_mode", "FieldType": "string"},
+            *[{"FieldName": field, "FieldType": "list<string>"} for field in ACL_GRANT_FIELDS],
+        ]
+    )
+    prepared = adapter.prepare_upsert(
+        {
+            "id": "directory",
+            "uri": "viking://resources/team",
+            "account_id": "one",
+            "vector": [1, 0, 0],
+            "sparse_vector": {"summary": 2},
+            "search_tags": ["directory"],
+            "content": "",
+        }
+    )
+    assert adapter.get(["directory"]) == []
+    # Another supported schema update may finish while this write awaits its lease.
+    collection.update(fields=[{"FieldName": "extra", "FieldType": "string"}])
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            prepared.collection, "_get_all_columns", Mock(side_effect=AssertionError("catalog"))
+        )
+        patch.setattr(
+            prepared.collection, "_get_column_types", Mock(side_effect=AssertionError("catalog"))
+        )
+        assert adapter.upsert_prepared(
+            prepared,
+            {
+                "acl_mode": "restricted",
+                ACL_GRANT_FIELDS[0]: ["current"],
+                ACL_GRANT_FIELDS[1]: [EMPTY_ACL_GRANT],
+            },
+        ) == ["directory"]
+    record = adapter.get(["directory"])[0]
+    assert record["uri"] == "viking://resources/team"
+    assert record["vector"] == [1, 0, 0]
+    assert record["search_tags"] == ["directory"]
+    assert record[ACL_GRANT_FIELDS[0]] == ["current"]
+    assert record[ACL_GRANT_FIELDS[1]] == [EMPTY_ACL_GRANT]
+    assert record["content"] == ""
+
+
 def test_crud_filter_reload(adapter):
     seed(adapter)
     assert adapter.count() == 3

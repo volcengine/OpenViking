@@ -13,7 +13,7 @@ import json
 import logging
 import threading
 import time
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
@@ -735,15 +735,23 @@ class TextEmbeddingHandler(DequeueHandlerBase):
         from openviking.storage.viking_fs import get_viking_fs
 
         fs = get_viking_fs()
-        # SetACL takes a tree lock. An exact lock serializes its ACL update
-        # with this record's ACL lookup and write, without locking child files.
-        lease = await fs._async_agfs.pathlock_acquire_exact(
-            fs._uri_to_path(data["uri"], ctx=ctx), timeout_secs=DIRECTORY_ACL_LOCK_TIMEOUT_SECS
+
+        @asynccontextmanager
+        async def commit_guard():
+            # SetACL takes a tree lock. Only the latest ACL lookup and commit
+            # need serialization; payload and SQL preparation precede this lease.
+            lease = await fs._async_agfs.pathlock_acquire_exact(
+                fs._uri_to_path(data["uri"], ctx=ctx),
+                timeout_secs=DIRECTORY_ACL_LOCK_TIMEOUT_SECS,
+            )
+            try:
+                yield
+            finally:
+                await fs._async_agfs.pathlock_release(lease)
+
+        return await self._vikingdb.upsert(
+            data, ctx=ctx, options=options, _commit_guard=commit_guard
         )
-        try:
-            return await self._vikingdb.upsert(data, ctx=ctx, options=options)
-        finally:
-            await fs._async_agfs.pathlock_release(lease)
 
     async def _apply_message(self, embedding_msg: EmbeddingMsg, *, delivery=None) -> ProcessResult:
         queue_stats_id = embedding_msg.telemetry_id if delivery is not None else ""

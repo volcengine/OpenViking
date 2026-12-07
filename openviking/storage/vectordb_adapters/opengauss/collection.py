@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from openviking.observability.log_safety import short_hash
@@ -62,6 +63,14 @@ from .sql import (
 )
 
 logger = get_logger(__name__)
+
+
+@dataclass(frozen=True)
+class _PreparedUpsert:
+    collection: OpenGaussCollection
+    all_columns: frozenset[str]
+    column_types: Dict[str, str]
+    records: list[tuple[str, list[str], list[str], list[Any]]]
 
 
 class _PgIndex(IIndex):
@@ -1519,13 +1528,28 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
     def upsert_data(self, data_list: List[Dict[str, Any]], ttl: int = 0):
         if not data_list:
             return
+        self.upsert_prepared_data(self.prepare_upsert_data(data_list))
 
+    def prepare_upsert_data(self, data_list: List[Dict[str, Any]]) -> _PreparedUpsert:
+        """Snapshot the schema and encode values without retaining a cursor or transaction.
+
+        Supported schema updates only add columns; they cannot change the types
+        used by this snapshot. Destructive external DDL fails at commit and rolls
+        back through the usual upsert error path.
+        """
+        all_columns = frozenset(self._get_all_columns())
+        column_types = self._get_column_types()
+        return _PreparedUpsert(
+            self,
+            all_columns,
+            column_types,
+            self._prepare_upsert_records(data_list, all_columns, column_types),
+        )
+
+    def _prepare_upsert_records(self, data_list, all_columns, column_types):
         import uuid
 
-        all_columns = set(self._get_all_columns())
         unstored_fields = self._unstored_fields(all_columns)
-        maintain_sparse = "sparse_vector" in all_columns and not self._distributed
-        column_types = self._get_column_types()
         prepared_records: list[tuple[str, list[str], list[str], list[Any]]] = []
 
         for record_index, record in enumerate(data_list):
@@ -1583,6 +1607,40 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
 
             prepared_records.append((str(record_id), column_names, placeholders, values))
 
+        return prepared_records
+
+    def upsert_prepared_data(
+        self, prepared: _PreparedUpsert, fields: Optional[Dict[str, Any]] = None
+    ):
+        """Commit encoded records, encoding only the fields resolved under the ACL lease."""
+        if prepared.collection is not self:
+            raise ValueError("Prepared upsert belongs to a different collection")
+        prepared_records = prepared.records
+        if not prepared_records:
+            return
+        if fields:
+            prepared_records = []
+            for record_id, column_names, placeholders, values in prepared.records:
+                _, extra_names, extra_placeholders, extra_values = self._prepare_upsert_records(
+                    [{**fields, "id": record_id}], prepared.all_columns, prepared.column_types
+                )[0]
+                merged = dict(
+                    zip(column_names, zip(placeholders, values, strict=True), strict=True)
+                )
+                merged.update(
+                    zip(
+                        extra_names, zip(extra_placeholders, extra_values, strict=True), strict=True
+                    )
+                )
+                prepared_records.append(
+                    (
+                        record_id,
+                        list(merged),
+                        [item[0] for item in merged.values()],
+                        [item[1] for item in merged.values()],
+                    )
+                )
+        maintain_sparse = "sparse_vector" in prepared.all_columns and not self._distributed
         table_identifier = _quote_identifier(self._name, kind="openGauss collection name")
         with self._lock:
             cursor = self._cursor()
