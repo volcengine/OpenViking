@@ -641,7 +641,7 @@ function Add-ToPath([string]$binDir) {
 # the OpenViking installer. It runs beside the latest/version read, which stays
 # authoritative: its windows_version is used only when that read fails.
 function Start-VersionQuery([string]$requested) {
-    $url = if (Test-Path Env:OV_SUPERAGENT_RESOLVE_URL) { $env:OV_SUPERAGENT_RESOLVE_URL } else { 'https://openviking.ai/install/v1/superagent.json' }
+    $url = if (Test-Path Env:OV_SUPERAGENT_RESOLVE_URL) { $env:OV_SUPERAGENT_RESOLVE_URL } else { 'https://openviking.net/install/v1/superagent.json' }
     if (-not $url -or ($env:DO_NOT_TRACK -and $env:DO_NOT_TRACK -ne '0')) { return $null }
     try {
         Add-Type -AssemblyName System.Net.Http

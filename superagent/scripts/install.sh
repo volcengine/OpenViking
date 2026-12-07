@@ -26,7 +26,7 @@ set -eu
 # UTF-8 lead bytes as name characters, so "$VERSION（" names another variable.
 
 BASE="${OV_SUPERAGENT_DOWNLOAD_BASE:-__OV_SUPERAGENT_DOWNLOAD_BASE__}"
-RESOLVE_URL="${OV_SUPERAGENT_RESOLVE_URL-https://openviking.ai/install/v1/superagent.json}"
+RESOLVE_URL="${OV_SUPERAGENT_RESOLVE_URL-https://openviking.net/install/v1/superagent.json}"
 OV_SUPERAGENT_HOME="$HOME/.ov-superagent"
 VERSION="${OV_SUPERAGENT_VERSION:-}"
 FILE=""
