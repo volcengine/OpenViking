@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { bundledDwsCli } from './dws-cli-bin.mjs';
 import { bundledLarkCli } from './lark-cli-bin.mjs';
 import { bundledRipgrep } from './ripgrep-bin.mjs';
 import { bundledSlackCli } from './slack/cli.mjs';
@@ -8,9 +9,11 @@ import { bundledSlackCli } from './slack/cli.mjs';
 // One catalog for every local runtime's PATH and command discovery prompt.
 // Add future bundled CLIs here after wiring their installation and config.
 export function agentCliCommands(config = {}) {
+  const dws = config.dwsCliBin === undefined ? bundledDwsCli() : config.dwsCliBin;
   return [
     { name: 'lark-cli', bin: config.larkCliBin || bundledLarkCli(), versionArgs: ['--version'] },
     { name: 'slack', bin: config.slackCliBin || bundledSlackCli(), versionArgs: ['version', '--skip-update', '--no-color'] },
+    ...(config.connectors?.includes('dingtalk') && dws ? [{ name: 'dws', bin: dws, versionArgs: ['--version'] }] : []),
     { name: 'rg', bin: config.ripgrepBin || bundledRipgrep(), versionArgs: ['--version'] },
   ];
 }

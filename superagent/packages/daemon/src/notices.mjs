@@ -86,20 +86,19 @@ export class FailurePolicy {
   }
 
   // A transport can report a late failure after the turn already made every
-  // decision it owed. The decisions ledger is terminal by definition, and a
-  // decision on a newer input covers earlier inputs in the same scope. Treat
-  // any recorded outcome as terminal so new delivery kinds do not need to be
-  // hard-coded here.
+  // decision it owed. The decisions ledger is terminal by definition, with
+  // one explicit outcome per input. Treat any recorded outcome as terminal so
+  // new delivery kinds do not need to be hard-coded here.
   terminalDecisions(inboundSeqs) {
     const seqs = [...new Set((Array.isArray(inboundSeqs) ? inboundSeqs : [])
       .filter((seq) => seq !== null && seq !== undefined))];
-    if (seqs.length === 0 || typeof this.store.coveringDecision !== 'function') return null;
+    if (seqs.length === 0 || typeof this.store.decisionOutcome !== 'function') return null;
     const decisions = [];
     try {
       for (const seq of seqs) {
         const row = this.store.inboundBySeq(seq);
         if (!row?.scopeKey) return null;
-        const outcome = this.store.coveringDecision(row.scopeKey, row.seq);
+        const outcome = this.store.decisionOutcome(row.seq);
         if (!outcome) return null;
         decisions.push({ seq: row.seq, outcome, row });
       }

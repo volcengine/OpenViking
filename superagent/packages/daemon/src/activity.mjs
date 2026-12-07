@@ -119,6 +119,7 @@ export function reasonLabel(reason) {
     unsupported_message_type: '暂不支持的消息类型',
     empty_content: '消息没有可处理的正文',
     stale_event: '消息到达时已经过旧',
+    late_delivery: '飞书补投的离线期间消息，只记录不回复',
     slash_command: '本机命令',
   };
   return labels[reason] ?? cleanActivityText(reason || '未说明原因', 120);

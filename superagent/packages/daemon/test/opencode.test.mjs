@@ -270,7 +270,7 @@ describe('OpencodeAgent ACP backend', () => {
     assert.equal(config.mcp.personal_agent.enabled, true);
     assert.equal(config.mcp.personal_agent.timeout, 10_000);
     const policy = fs.readFileSync(config.instructions[0], 'utf8');
-    assert.match(policy, /Operating policy/);
+    assert.match(policy, /# Facts/);
     await agent.stop();
   });
 
