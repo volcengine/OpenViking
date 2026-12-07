@@ -724,13 +724,21 @@ class OpenVikingConfig(BaseModel):
             warn_unknown_config_fields(
                 data=config_copy,
                 model=cls,
-                extra_valid_fields={"server", "bot", "parsers"},
+                extra_valid_fields={
+                    "server",
+                    "bot",
+                    "parsers",
+                    "metric_tracking_logs",
+                    "openviking_store",
+                },
                 logger=_get_config_logger(),
             )
 
             # Remove sections managed by other loaders (e.g. server config)
             config_copy.pop("server", None)
             config_copy.pop("bot", None)
+            config_copy.pop("metric_tracking_logs", None)
+            config_copy.pop("openviking_store", None)
 
             # Handle parser configurations from nested "parsers" section
             parser_configs = {}

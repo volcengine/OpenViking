@@ -13,7 +13,6 @@ from openviking.telemetry import get_ingestion_source_type
 
 from .config import load_configuration
 from .file_reporter import FileEventReporter
-from .reporter import KafkaEventReporter
 from .token_sources import get_dashboard_token_source_type
 
 logger = logging.getLogger(__name__)
@@ -194,18 +193,12 @@ async def start_reporting(settings):
     global _reporter
     if not settings.enabled:
         return None
+    if not settings.file_log_path.strip():
+        logger.error("Dashboard reporting requires openviking_store.file_log_path")
+        return None
     try:
-        config = await asyncio.to_thread(load_configuration, settings)
-        if not config.get("telemetry", {}).get("enabled", False):
-            return None
-        if config.get("kafka"):
-            reporter_class = KafkaEventReporter
-        elif config.get("file_log"):
-            reporter_class = FileEventReporter
-        else:
-            logger.error("Event reporting is enabled but no output is configured")
-            return None
-        reporter = await asyncio.to_thread(reporter_class, config)
+        config = load_configuration(settings)
+        reporter = await asyncio.to_thread(FileEventReporter, config)
         register_event_subscriber(_SUBSCRIBER, make_subscriber(reporter, config))
         _reporter = reporter
         return reporter
