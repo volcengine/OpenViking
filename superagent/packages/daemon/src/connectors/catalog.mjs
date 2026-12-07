@@ -18,7 +18,7 @@ const EMPTY_SCHEMA = Object.freeze({ type: 'object', additionalProperties: false
 // there. `conversations` narrows an action for targets in
 // one type of conversation (null: not there at all). `queries` are read-only
 // operations.
-const LARK_CONTENT = ['markdown', 'file', 'file_key', 'card'];
+const LARK_CONTENT = ['markdown', 'file', 'file_key', 'sticker', 'card'];
 // A Lark document comment takes a plain-text reply in its own thread, and
 // the comment API has no idempotency key, so an uncertain reply is never
 // retried. It is read in the document's narrow side panel, so it takes the

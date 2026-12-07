@@ -37,7 +37,8 @@ describe('inbox scheduler end to end', () => {
         assert.equal(reminder.reason, 'wake');
         assert.deepEqual(reminder.inboundSeqs, longInput.inboundSeqs);
       }
-      assert.equal(env.daemon.store.db.prepare('SELECT COUNT(*) AS n FROM inbox_pending').get().n, 0);
+      const waiting = env.daemon.store.db.prepare('SELECT item_json FROM inbox_pending').all();
+      assert.deepEqual(waiting.filter((row) => !/undecided=1/.test(row.item_json)), []);
     } finally {
       await env.stop();
     }

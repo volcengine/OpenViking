@@ -126,5 +126,11 @@ export function deterministicFilter(event, config, now = Date.now()) {
   if (!event.content.trim() && !event.title.trim() && event.attachments.length === 0
     && event.kind === 'message.created') return 'empty_content';
   if (event.createTimeMs < now - config.maxEventAgeMs) return 'stale_event';
+  // Lark pushes messages live and redelivers the ones a bot missed while it
+  // was offline, hours later. Such a line is kept (it is context) but is not
+  // a request any more: answering it now replies to a conversation that has
+  // moved on. Only Lark chat messages: other connectors backfill on purpose.
+  if (event.source === 'lark' && event.kind === 'message.created' && event.chatId
+    && config.maxLarkDeliveryLagMs > 0 && event.createTimeMs < now - config.maxLarkDeliveryLagMs) return 'late_delivery';
   return null;
 }
