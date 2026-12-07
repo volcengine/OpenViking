@@ -184,7 +184,7 @@ async function renderStatus(seq) {
 
   const tasks = data.tasks;
   const taskPanel = tasks ? h('section', { class: 'panel' },
-    h('div', { class: 'panel-head' }, h('h2', {}, '后台任务'), h('a', { class: 'link', href: '#/tasks' }, '查看 Tasks ›')),
+    h('div', { class: 'panel-head' }, h('h2', {}, '后台任务'), h('a', { class: 'link', href: '#/tasks' }, '查看后台任务 ›')),
     h('div', { class: 'stat-row' },
       h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, h('span', { class: 'dot info' }), '运行中'), h('div', { class: 'stat-value num' }, tasks.running)),
       h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, h('span', { class: 'dot warn' }), '等待回复'), h('div', { class: 'stat-value num' }, tasks.waiting))),
@@ -207,7 +207,7 @@ async function renderStatus(seq) {
         worker.unavailable ? kv('状态', `暂不可用，${time(worker.unavailable.until, { date: true })} 恢复`) : null) : null));
 
   show(
-    pageHead('Status', [instanceName(), stale ? `最近一次成功更新 ${clock(data.generatedAt)}` : `${clock(data.generatedAt)} 更新`],
+    pageHead('概览', [instanceName(), stale ? `最近一次成功更新 ${clock(data.generatedAt)}` : `${clock(data.generatedAt)} 更新`],
       h('button', { class: 'btn', onclick: () => render() }, '↻ 刷新')),
     stale ? h('div', { class: 'banner warn' }, `刷新失败：${errorText(stale)} 下面是 ${clock(data.generatedAt)} 的数据。`) : null,
     h('section', { class: `hero ${tone}` },
@@ -435,7 +435,7 @@ async function renderTasks(seq) {
   const data = await api(instancePath('tasks'));
   if (seq !== state.seq) return;
   if (!data.enabled && !data.tasks.length) {
-    show(pageHead('Tasks', [instanceName()]), h('div', { class: 'note-box' }, '这个实例没有启用 Workers，Router 自己处理所有消息，没有后台任务。'));
+    show(pageHead('后台任务', [instanceName()]), h('div', { class: 'note-box' }, '这个实例没有启用 Workers，Router 自己处理所有消息，没有后台任务。'));
     return;
   }
   const columns = BOARD.map(([key, label, statuses, tone]) => {
@@ -446,7 +446,7 @@ async function renderTasks(seq) {
       columnCards(tasks, statuses.includes('done') || key === 'other' ? 8 : Infinity));
   }).filter(Boolean);
   const board = h('div', { class: 'board', style: `--cols:${columns.length}` }, columns);
-  show(pageHead('Tasks', [instanceName(), `${data.tasks.length} 项近期任务`], h('button', { class: 'btn', onclick: () => render() }, '↻ 刷新')), board);
+  show(pageHead('后台任务', [instanceName(), `${data.tasks.length} 项近期任务`], h('button', { class: 'btn', onclick: () => render() }, '↻ 刷新')), board);
 }
 
 function columnCards(tasks, limit) {
@@ -636,7 +636,7 @@ async function renderChannels(seq) {
   const hasLark = data.connectors.some((item) => item.id === 'lark');
   const larkPane = h('div', {});
   show(
-    pageHead('渠道', [`${data.connectors.length} 个已配置渠道`, `${connected} 个已连接`],
+    pageHead('消息渠道', [`${data.connectors.length} 个已配置渠道`, `${connected} 个已连接`],
       h('button', { class: 'btn primary', onclick: (event) => openAddChannel(event.currentTarget) }, '＋ 添加渠道')),
     data.reachable && !data.failure ? null : h('div', { class: 'banner bad' }, '实例的 /health 读不到，下面的连接状态无法确认。'),
     h('div', { class: 'conn-row' }, data.connectors.map((item) => h('div', { class: `conn ${item.primary ? 'primary-conn' : ''}` },
@@ -811,12 +811,12 @@ function openTimer(timer, row) {
 // ---------------------------------------------------------------- Shell
 
 const PAGES = {
-  status: ['Status', renderStatus],
+  status: ['概览', renderStatus],
   conversation: ['Router 会话', renderConversation],
-  tasks: ['Tasks', renderTasks],
-  channels: ['渠道', renderChannels],
-  openviking: ['OpenViking', renderOpenViking],
+  tasks: ['后台任务', renderTasks],
+  channels: ['消息渠道', renderChannels],
   timers: ['定时任务', renderTimers],
+  openviking: ['OpenViking', renderOpenViking],
   settings: ['实例设置', renderSettings],
 };
 
