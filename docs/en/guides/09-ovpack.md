@@ -3,8 +3,8 @@
 To repair missing source indexes before exporting, opt in explicitly:
 
 ```bash
-ov export viking://resources/my-project my-project --include-vectors --fix
-ov backup openviking-backup --include-vectors --fix
+ov export viking://resources/my-project my-project.ovpack --include-vectors --fix
+ov backup openviking-backup.ovpack --include-vectors --fix
 ```
 
 `--fix` requires `--include-vectors`. It checks write access only for missing targets, tries all authorized repairs, waits for embedding work, then reloads the inventory and checks consistency before packaging. Skill files are merged into one repair per skill root; directory markers are embedded from saved summaries. Remaining missing records stop packaging and are listed in the error details. INFO logs show attempt counts; DEBUG logs show each source/target, level and safe error code/type with masked URI locators. Without this option, export never calls models and vector export rejects missing indexes.
@@ -64,8 +64,8 @@ For more details, see the [Multi-Write Storage Guide](./13-multi-write-storage.m
 ### Export and Import a Resource Directory
 
 ```bash
-ov export viking://resources/my-project ./exports/my-project
-ov import ./exports/my-project viking://resources/imported/
+ov export viking://resources/my-project ./exports/my-project.ovpack
+ov import ./exports/my-project.ovpack viking://resources/imported/
 ```
 
 The import target is the parent directory, not the final root. If the package
@@ -78,7 +78,7 @@ viking://resources/imported/my-project
 To replace an existing root, first back up that target and confirm its entire subtree may be removed:
 
 ```bash
-ov import ./exports/my-project viking://resources/imported/ --on-conflict overwrite
+ov import ./exports/my-project.ovpack viking://resources/imported/ --on-conflict overwrite
 ```
 
 ### Export Vector Snapshots
@@ -87,16 +87,16 @@ By default, export does not store dense vectors. Import recomputes vectors in
 the target environment:
 
 ```bash
-ov export viking://resources/my-project ./exports/my-project
-ov import ./exports/my-project viking://resources/imported/
+ov export viking://resources/my-project ./exports/my-project.ovpack
+ov import ./exports/my-project.ovpack viking://resources/imported/
 ```
 
 If the export and import environments use the same embedding configuration, you
 can explicitly include a dense vector snapshot:
 
 ```bash
-ov export viking://resources/my-project ./exports/my-project --include-vectors
-ov import ./exports/my-project viking://resources/imported/ --vector-mode auto
+ov export viking://resources/my-project ./exports/my-project.ovpack --include-vectors
+ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode auto
 ```
 
 `--vector-mode` controls how import handles package vectors:
@@ -160,21 +160,15 @@ curl -X POST http://localhost:1933/api/v1/system/consistency \
 Do not use `export viking://` for full migration. Use a backup package:
 
 ```bash
-ov backup ./backups/openviking
+ov backup ./backups/openviking.ovpack
 ```
 
-CLI `export` and `backup` default to `--max-part-size 256MB` (268,435,456 bytes), producing an OVPack v3 bundle directory (`manifest.json` + `part-0001.ovpack`...). Small exports still use a bundle with one part. Use `--max-part-size` to change the threshold or `--single-file` to request one `.ovpack` file; these flags are mutually exclusive. A source file larger than the part threshold occupies its own part, so the threshold is not a strict archive byte limit.
-
-HTTP API and SDK calls retain their single-file default when `max_part_size` is omitted. Single-file exports above `pack.max_single_file_bytes` (default `256MB`) are rejected with instructions to use sharding. CLI `--single-file` uses this same server limit.
+When exported or backed-up content exceeds the single-file threshold (default `256MB`, configurable via `pack.max_single_file_bytes`), the server rejects single-file mode and instructs callers to use multi-part sharding. Both `export` and `backup` accept `--max-part-size` to produce an OVPack v3 multi-part directory (`manifest.json` + `part-0001.ovpack`...); a single file larger than the part threshold occupies its own part:
 
 ```bash
-# Default bundle export and backup (256MB parts)
-ov export viking://resources/my-project ./exports/my-project
-ov backup ./backups/openviking
-
-# Custom threshold or explicit single-file mode
-ov export viking://resources/my-project ./exports/my-project-128 --max-part-size 128MB
-ov export viking://resources/my-project ./exports/my-project.ovpack --single-file
+# Multi-part export and backup (defaults to 256MB when no size value is given)
+ov export viking://resources/my-project ./exports/my-project --max-part-size 256MB
+ov backup ./backups/openviking --max-part-size 256MB
 
 # Import and restore auto-detect a single .ovpack file or a multi-part directory / manifest.json
 ov import ./exports/my-project viking://resources/imported/
@@ -210,7 +204,7 @@ Account initialization already creates scope directories. Consequently, `fail` r
 
 ```bash
 OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
-  ov restore ./backups/openviking --on-conflict overwrite
+  ov restore ./backups/openviking.ovpack --on-conflict overwrite
 ```
 
 For an existing target account, use its admin key instead of creating it again. If it contains business data, do not run this command unchanged: pause writes, back up the target, and review the package paths against target content before deciding what may be overwritten, or use a separate clean target. `overwrite` replaces matching paths; a file/directory type conflict can remove the existing subtree. `fail` checks for existing scope roots, not individual file conflicts, and `skip` skips the whole restore when a scope exists. Each backup/restore is account-scoped; repeat with the appropriate identity for other accounts.
@@ -531,8 +525,8 @@ Regular subtree packages import into a parent directory in the same scope and
 keep the package root:
 
 ```bash
-ov export viking://resources/a ./exports/a
-ov import ./exports/a viking://resources/imported/
+ov export viking://resources/a ./exports/a.ovpack
+ov import ./exports/a.ovpack viking://resources/imported/
 ```
 
 Result:
@@ -544,8 +538,8 @@ viking://resources/imported/a
 Top-level scope packages can only be imported to `viking://`. Overwriting an existing `resources` or `agent` root requires the ROOT role.
 
 ```bash
-ov export viking://resources ./exports/resources
-ov import ./exports/resources viking:// --on-conflict overwrite
+ov export viking://resources ./exports/resources.ovpack
+ov import ./exports/resources.ovpack viking:// --on-conflict overwrite
 ```
 
 These imports are rejected:
@@ -570,15 +564,15 @@ parent directory to avoid duplicate path segments.
 User memories:
 
 ```bash
-ov export viking://user/default/memories ./exports/user-memories
-ov import ./exports/user-memories viking://user/default/ --on-conflict overwrite
+ov export viking://user/default/memories ./exports/user-memories.ovpack
+ov import ./exports/user-memories.ovpack viking://user/default/ --on-conflict overwrite
 ```
 
 Session data:
 
 ```bash
-ov export viking://user/alice/sessions/sess_123 ./exports/sess_123
-ov import ./exports/sess_123 viking://user/alice/sessions/ --on-conflict overwrite
+ov export viking://user/alice/sessions/sess_123 ./exports/sess_123.ovpack
+ov import ./exports/sess_123.ovpack viking://user/alice/sessions/ --on-conflict overwrite
 ```
 
 Sessions restore file state only and do not trigger vectorization.

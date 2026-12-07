@@ -145,15 +145,12 @@ fmt.Println(outPath)
 
 ```bash
 # 导出资源
-ov export viking://resources/my-project/ ./exports/my-project
+ov export viking://resources/my-project/ ./exports/my-project.ovpack
 
 # 导出 dense 向量快照
-ov export viking://resources/my-project/ ./exports/my-project --include-vectors
+ov export viking://resources/my-project/ ./exports/my-project.ovpack --include-vectors
 ```
 
-CLI 默认导出每片 256MB 的分片目录，可用 `--max-part-size` 调整阈值，
-或用 `--single-file` 输出单个 `.ovpack` 文件。HTTP API 和 SDK 未传
-`max_part_size` 时仍默认单文件。
 
 **响应示例**
 
@@ -299,13 +296,13 @@ fmt.Println(uri)
 
 ```bash
 # 导入 .ovpack 文件
-ov import ./exports/my-project viking://resources/imported/
+ov import ./exports/my-project.ovpack viking://resources/imported/
 
 # 显式冲突策略
-ov import ./exports/my-project viking://resources/imported/ --on-conflict overwrite
+ov import ./exports/my-project.ovpack viking://resources/imported/ --on-conflict overwrite
 
 # 要求恢复兼容 dense 向量快照
-ov import ./exports/my-project viking://resources/imported/ --vector-mode require
+ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode require
 ```
 
 
@@ -382,8 +379,8 @@ fmt.Println(outPath)
 CLI：
 
 ```bash
-ov backup ./backups/openviking
-ov backup ./backups/openviking --include-vectors
+ov backup ./backups/openviking.ovpack
+ov backup ./backups/openviking.ovpack --include-vectors
 ```
 
 **响应**
@@ -464,8 +461,8 @@ fmt.Println(uri)
 CLI：
 
 ```bash
-ov restore ./backups/openviking --on-conflict overwrite
-ov restore ./backups/openviking --on-conflict overwrite --vector-mode require
+ov restore ./backups/openviking.ovpack --on-conflict overwrite
+ov restore ./backups/openviking.ovpack --on-conflict overwrite --vector-mode require
 ```
 
 **响应**

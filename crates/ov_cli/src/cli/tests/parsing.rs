@@ -727,10 +727,7 @@ fn cli_import_rejects_removed_force_flag() {
         result.is_err(),
         "removed import force flag should not parse"
     );
-}
 
-#[test]
-fn cli_pack_part_size_options() {
     let default_part = Cli::try_parse_from(["ov", "backup", "./out", "--max-part-size"])
         .expect("--max-part-size without value should default to 256MB");
     assert!(matches!(
@@ -762,62 +759,6 @@ fn cli_pack_part_size_options() {
         Cli::try_parse_from(["ov", "backup", "./out", "--max-part-size", "0"]).is_err(),
         "zero max-part-size must be rejected"
     );
-}
-
-#[test]
-fn cli_pack_defaults_to_bundles_and_allows_explicit_single_file() {
-    for command in [
-        vec!["ov", "export", "viking://resources/demo"],
-        vec!["ov", "backup"],
-    ] {
-        for asynchronous in [false, true] {
-            let mut args = command.clone();
-            if asynchronous {
-                args.extend(["--wait", "false"]);
-            } else {
-                args.push("./out");
-            }
-            let cli = Cli::try_parse_from(args.clone()).expect("default bundle should parse");
-            match cli.command {
-                Commands::Export {
-                    max_part_size,
-                    single_file,
-                    wait,
-                    ..
-                }
-                | Commands::Backup {
-                    max_part_size,
-                    single_file,
-                    wait,
-                    ..
-                } => {
-                    assert_eq!(max_part_size, Some(268_435_456));
-                    assert!(!single_file);
-                    assert_eq!(wait, !asynchronous);
-                }
-                _ => panic!("expected pack command"),
-            }
-            args.push("--single-file");
-            let cli = Cli::try_parse_from(args.clone())
-                .expect("single-file must not conflict with default part size");
-            match cli.command {
-                Commands::Export { single_file, .. } | Commands::Backup { single_file, .. } => {
-                    assert!(single_file)
-                }
-                _ => panic!("expected pack command"),
-            }
-            args.push("--max-part-size");
-            assert!(Cli::try_parse_from(args.clone()).is_err());
-            args.push("128MB");
-            assert!(Cli::try_parse_from(args).is_err());
-        }
-        let mut without_output = command;
-        without_output.extend(["--wait", "true"]);
-        assert!(
-            Cli::try_parse_from(without_output).is_err(),
-            "waiting requires an output path"
-        );
-    }
 }
 
 #[test]

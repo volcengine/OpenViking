@@ -371,23 +371,15 @@ pub(super) async fn dispatch(
             include_vectors,
             fix,
             max_part_size,
-            single_file,
             wait,
-        } => {
-            let max_part_size = if single_file { None } else { max_part_size };
-            handlers::handle_export(uri, to, include_vectors, fix, max_part_size, wait, ctx).await
-        }
+        } => handlers::handle_export(uri, to, include_vectors, fix, max_part_size, wait, ctx).await,
         Commands::Backup {
             to,
             include_vectors,
             fix,
             max_part_size,
-            single_file,
             wait,
-        } => {
-            let max_part_size = if single_file { None } else { max_part_size };
-            handlers::handle_backup(to, include_vectors, fix, max_part_size, wait, ctx).await
-        }
+        } => handlers::handle_backup(to, include_vectors, fix, max_part_size, wait, ctx).await,
         Commands::Import {
             file_path,
             target_uri,
