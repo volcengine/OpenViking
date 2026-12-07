@@ -114,7 +114,7 @@ describe('module boundaries', () => {
     assert.equal(beta.env.OPENVIKING_AUTO_RECALL, '0');
     assert.equal(beta.env.OPENVIKING_RECALL_PEER_SCOPE, 'all');
     assert.equal(alpha.env.OPENVIKING_AUTO_CAPTURE, '0');
-    assert.equal(alpha.env.OPENVIKING_PENDING_DIR, '/Users/test/.ov-superagent/data/alpha/openviking/pending');
+    assert.equal(alpha.env.OPENVIKING_PENDING_DIR, path.join('/Users/test/.ov-superagent/data/alpha', 'openviking', 'pending'));
     assert.equal(alpha.env.OV_SUPERAGENT_CODEX_MODEL, undefined);
     assert.equal(alpha.env.OV_SUPERAGENT_MODEL, 'gpt-5.6-sol');
     assert.equal(alpha.env.OV_SUPERAGENT_LOG_LEVEL, 'debug');
