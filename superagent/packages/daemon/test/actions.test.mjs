@@ -1763,14 +1763,15 @@ describe('stay_silent decisions', () => {
     failing.fail = false;
     assert.equal(outcome('message:om_failed1234567'), 'delivered');
 
-    // Attribution to an older input settles the fence, not the older one: a
-    // newer input's decision no longer settles it either.
-    const older = inbound({ messageId: 'om_olderA1234567', chatId: 'oc_attrib1234567' });
-    inbound({ messageId: 'om_newestB123456', chatId: 'oc_attrib1234567' });
-    await call('send_message', { chat_id: 'oc_attrib1234567', markdown: 'both', decision_id: 'message:om_newestB123456',
+    // With covers left out, attribution to an older input settles that input,
+    // not the fence: the newer one still needs its own decision.
+    inbound({ messageId: 'om_olderA1234567', chatId: 'oc_attrib1234567' });
+    const newest = inbound({ messageId: 'om_newestB123456', chatId: 'oc_attrib1234567' });
+    await call('send_message', { chat_id: 'oc_attrib1234567', markdown: 'older', decision_id: 'message:om_newestB123456',
       response_to_id: 'message:om_olderA1234567' });
-    assert.equal(outcome('message:om_olderA1234567'), undefined);
-    assert.equal(store.decisionOutcome(older.seq), null);
+    assert.deepEqual({ ...store.db.prepare('SELECT outcome, covered_by FROM decisions WHERE event_id = ?').get('message:om_olderA1234567') },
+      { outcome: 'delivered', covered_by: 'message:om_newestB123456' });
+    assert.equal(store.decisionOutcome(newest.seq), null);
 
     // A dry run is a decision too.
     service.config.dryRun = true;

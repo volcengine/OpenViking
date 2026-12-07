@@ -42,7 +42,8 @@ const DECISION = {
   description: 'The input this action decides on: event= (never msg=) of the newest daemon-authenticated input you have seen in that chat/thread, or about that subject for a non-chat event. Copy the value exactly. Freshness fence: the action is blocked if anything newer has arrived there.',
 };
 // On a delivery or silence decision_id is only the freshness fence; covers
-// is exactly what the action settles, decision_id alone when left out.
+// is exactly what the action settles; left out, response_to_id, else
+// decision_id.
 const FENCE = {
   ...DECISION,
   description: 'Freshness fence: event= (never msg=) of the newest daemon-authenticated input you have seen in that chat/thread, or about that subject for a non-chat event, copied exactly. The action is blocked if anything newer has arrived there. It proves you saw the newest input; which inputs the action settles is covers.',
@@ -60,7 +61,12 @@ const RESPONSE_TO = {
   description: 'Optional event= of the earlier input this delivery fulfills. Defaults to decision_id. Attribution only; it must be from the same chat/thread or subject and no newer than decision_id.',
 };
 const DECISION_FIELDS = { decision_id: DECISION, decision_instance: DECISION_INSTANCE, response_to_id: RESPONSE_TO };
-const DELIVERY_FIELDS = { ...DECISION_FIELDS, decision_id: FENCE, covers: COVERS };
+// On a delivery, response_to_id is also what it settles when covers is left out.
+const ANSWERED = {
+  ...RESPONSE_TO,
+  description: 'Optional event= of the earlier input this delivery fulfills. Defaults to decision_id. With covers left out, it is the one input the delivery settles. It must be from the same chat/thread or subject and no newer than decision_id.',
+};
+const DELIVERY_FIELDS = { ...DECISION_FIELDS, decision_id: FENCE, response_to_id: ANSWERED, covers: COVERS };
 const INTERIM = {
   interim: {
     type: 'boolean', default: false,
