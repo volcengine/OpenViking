@@ -235,7 +235,7 @@ export const RUNTIME_CATALOG = Object.freeze({
     capabilities: {
       modelCatalog: 'dynamic', effortControl: 'selectable', activeInput: 'steer',
       scopePolicy: 'any',
-      turnCancel: 'in-place', usage: 'reported', worker: false,
+      turnCancel: 'in-place', usage: 'reported', worker: true,
       agentTools: 'core',
     },
   }),

@@ -718,8 +718,8 @@ describe('WorkerExecutor', () => {
     const { dir, config, task } = setup(t);
     const executor = new WorkerExecutor({ config });
     assert.deepEqual(['pi', 'codex', 'claude', 'agy', 'dsh', 'opencode'].map((id) => executor.supports(id)),
-      [true, true, true, true, false, false]);
-    assert.throws(() => executor.start({ task: task({ runtime: 'dsh' }), prompt: 'p', authority: 'x' }), /workers do not run on dsh/);
+      [true, true, true, true, true, false]);
+    assert.throws(() => executor.start({ task: task({ runtime: 'opencode' }), prompt: 'p', authority: 'x' }), /workers do not run on opencode/);
     const slow = installNodeCommand(dir, 'slow-pi', { commonjs: true, body: '#!/usr/bin/env node\nsetTimeout(() => {}, 60_000);\n' });
     config.piBin = slow;
     const handle = executor.start({ task: task(), prompt: 'p', authority: 'x' });
