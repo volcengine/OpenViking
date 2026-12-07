@@ -22,6 +22,14 @@ Agent Runtime Server executes Agent tasks and currently supports Compile. Applic
 
 The entire `args` object is optional, and the model endpoint ID is not a top-level field. Use `args.model_name` to select a model; when omitted, the execution backend uses its default model configuration.
 
+Targets are registered per account: an existing target may be reused, but another target
+cannot be its parent or child (`409`). Source and target directories must not overlap.
+Registration survives task completion and restart; moving or deleting a target updates it,
+and unfinished tasks must settle before the target can be moved or deleted. This registration
+applies to requests accepted by this version; older unregistered outputs are not inferred.
+For bundled VikingBot, `page_count` counts unique acknowledged output files, including
+unchanged files; skipped write conflicts are excluded. The existing output URI arrays remain.
+
 The model-selection examples below require a backend that accepts `args.model_name`. When using bundled VikingBot, omit `args` and CLI `--args`; it rejects non-empty arguments. The Python example uses `SyncHTTPClient`; await `compile()` with `AsyncHTTPClient`.
 
 **HTTP API**

@@ -24,6 +24,12 @@ Agent Runtime Server 负责执行 Agent 任务，当前支持 Compile。应用�
 
 下面的模型选择示例要求执行端支持 `args.model_name`。使用内置 VikingBot 时，省略 `args` 和 CLI 的 `--args`，它不接受非空扩展参数。Python 示例使用 `SyncHTTPClient`；使用 `AsyncHTTPClient` 时需 `await compile()`。
 
+Compile 目标按账号登记：同一目标可复用，但另一目标不能是其父目录或子目录（返回 `409`），
+来源与目标目录也不能重叠。登记在任务结束、服务重启后仍保留；移动或删除目标会同步更新登记，
+有未终结任务时须先等待任务完成或取消清理。登记仅覆盖本版本接受的请求，不推测旧输出的目标身份。
+内置 VikingBot 的 `page_count` 统计已确认交付的唯一文件，包括未改动文件，不包含跳过的写入冲突；
+原有产物 URI 数组保持不变。
+
 **HTTP API**
 
 ```http

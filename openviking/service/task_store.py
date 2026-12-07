@@ -345,6 +345,7 @@ class TaskWorkStore(Protocol):
         *,
         account_id: str,
         user_id: str,
+        fresh: bool = False,
     ) -> Optional[TaskStatus]: ...
 
 
@@ -907,7 +908,17 @@ class PersistentTaskStore(TaskWorkStore):
         *,
         account_id: str,
         user_id: str,
+        fresh: bool = False,
     ) -> Optional[TaskStatus]:
+        if fresh:
+            # 跨进程准入读取持久状态，不覆盖本进程Task/Work缓存。
+            try:
+                payload = json.loads(
+                    _decode_bytes(await self._read(self._task_path(account_id, user_id, task_id)))
+                )
+            except (AGFSNotFoundError, FileNotFoundError):
+                return None
+            return _task_from_payload(payload, account_id=account_id, user_id=user_id).status
         task = await self._load_task(task_id, account_id, user_id)
         if task is None:
             return None
