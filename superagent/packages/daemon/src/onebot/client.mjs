@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { OneBotError, OneBotSocket, ONEBOT_VERSION } from './api.mjs';
 import { OneBotState } from './state.mjs';
 import { PolicyFile, admitted, classify, groupMode } from './policy.mjs';
-import { CONTEXT_AGE_MS, CONTEXT_LINES, ReleaseGate } from './gate.mjs';
+import { CONTEXT_AGE_MS, CONTEXT_LINES, ReleaseGate } from '../release-gate.mjs';
 import {
   chatOf, cleanName, groupChat, historyMessage, messageId, namedUsers, normalizeMessage, parseChat, parseMessageId, privateChat,
 } from './events.mjs';
@@ -118,7 +118,7 @@ export class OneBotClient {
 
   async preflight() {
     this.account = this.state.account();
-    if (!this.account) throw new Error('OneBot is not connected; run ov-superagent login onebot <instance> first');
+    if (!this.account) throw new Error('OneBot is not connected; run ovsa login onebot <instance> first');
     // An invalid policy file is an error here, naming the file; later edits
     // that do not parse keep the last good policy.
     this.policy();

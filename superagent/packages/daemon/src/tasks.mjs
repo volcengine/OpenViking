@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { draftRules } from './conversation-policy.mjs';
-import { chatTag, metadataTag, oneLine } from './runtime-input.mjs';
+import { chatTag, chatTypeTag, metadataTag, oneLine } from './runtime-input.mjs';
 import { safeError } from './logger.mjs';
 import { emptyTrash, formatBytes, isDirectory, isDirectoryWithin, moveToTrash, scanDir, TRASH, unsavedWork } from './task-dirs.mjs';
 import { classifyWorkerFailure } from './worker-settings.mjs';
@@ -16,7 +16,7 @@ import { recentTranscript, TRANSCRIPT_FORMATS } from './worker-transcript.mjs';
 // longer work to a task with task_create. Each task gets a worker: its own
 // session, run one turn at a time (worker-executor.mjs), on the runtime,
 // model and effort the workers' settings name when the task starts, or
-// reopens with no session to go on in (worker-settings.mjs, /workers). A task
+// reopens with no session to go on in (worker-settings.mjs, /runtime card). A task
 // keeps them while it works, and in every round its session goes on in.
 // It moves to another runtime only when it must: its runtime's quota ran out,
 // or its turns keep failing there. The move is a handover (task_handovers):
@@ -266,6 +266,8 @@ const COLUMNS = [
   ['tasks', 'round', 'INTEGER NOT NULL DEFAULT 1'],
   ['task_inputs', 'round', 'INTEGER NOT NULL DEFAULT 1'],
   ['task_reports', 'round', 'INTEGER NOT NULL DEFAULT 1'],
+  // Per-report handoff paths must not be replaced by a later round's artifacts.
+  ['task_reports', 'artifacts_json', "TEXT NOT NULL DEFAULT '[]'"],
   // The model and effort the task took on its runtime ('' the CLI's default,
   // NULL for a task from before: it follows the router's), and the session its
   // last turn ran in, kept when a failed turn drops the checkpoint: a handover
@@ -1081,9 +1083,9 @@ export class TaskManager {
       this.db.prepare('DELETE FROM task_input_claims WHERE task_id = ?').run(task.id);
       // Only a successful turn is a checkpoint we can resume. After an
       // interrupted/failed turn, reconstruct from our ledger in a new session.
-      const session = result.error ? null : result.nativeSession ?? (task.runtime === 'codex' ? null : task.session_id);
+      const session = result.error ? null : result.nativeSession ?? (['codex', 'agy'].includes(task.runtime) ? null : task.session_id);
       // The session this turn ran in, failed or not: a handover points to it.
-      const ran = result.nativeSession ?? (['codex', 'traex'].includes(task.runtime) ? task.native_session : task.session_id);
+      const ran = result.nativeSession ?? (['codex', 'traex', 'agy'].includes(task.runtime) ? task.native_session : task.session_id);
       this.db.prepare('UPDATE tasks SET native_session = ?, last_session = COALESCE(?, last_session) WHERE id = ?')
         .run(session, ran ?? null, task.id);
       // A completed turn on the runtime a task moved to: the new session has
@@ -1099,8 +1101,9 @@ export class TaskManager {
     if (!REPORT_STATES.includes(state)) throw new Error(`state must be one of ${REPORT_STATES.join(', ')}`);
     const task = this.get(taskId);
     if (!task) throw new Error(`no task ${taskId}`);
-    this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round)
-      VALUES (?, ?, ?, ?, ?, 1, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), this.now(), task.round ?? 1);
+    const reportArtifacts = [...new Set(artifacts.map((item) => clip(item, 300)))];
+    this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, artifacts_json)
+      VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), this.now(), task.round ?? 1, JSON.stringify(reportArtifacts));
     const known = JSON.parse(task.artifacts_json);
     const merged = [...new Set([...known, ...artifacts.map((item) => clip(item, 300))])].slice(0, 50);
     this.db.prepare(`UPDATE tasks SET summary = ?, question = ?, draft = ?, artifacts_json = ?, updated_at_ms = ? WHERE id = ?`)
@@ -1122,7 +1125,7 @@ export class TaskManager {
 
   // Slots in force now: `slots` turns at once, plus up to `reservedSlots`
   // more that only a follow-up may take. The instance's counts, overridden by
-  // what the owner set (/workers slots). Read on every pump and in the
+  // the persisted slot overrides. Read on every pump and in the
   // overview, so a raised limit starts waiting tasks at once and a lowered
   // one drains: no running turn is stopped.
   limits() {
@@ -1211,7 +1214,7 @@ export class TaskManager {
         ...owner.map((row) => row.text),
         ...(context.length ? ['Context only (act on it only if it changes your task):', ...context.map((row) => row.text)] : []),
         ...(unfinished && task.summary ? ['Why the previous round ended:', quoted(clip(task.summary, SUMMARY_CHARS))] : []),
-        ...(round.origin_source !== this.roundOf(task, round.round - 1).origin_source ? this.replyBrief(round) : []),
+        ...this.replyBrief(round),
         ...dirNote,
         unfinished
           ? 'Before you start, check whether what stopped the previous round is resolved, and the state of your directory and of what you changed outside it. If it still stands in the way, report blocked again with what is missing now. Finish with task_report: its result answers this request.'
@@ -1249,11 +1252,14 @@ export class TaskManager {
     return [];
   }
 
-  // How a reply reads where this round was asked (draftRules): the brief says
-  // it, since the router sends the draft as written.
+  // Authenticated conversation context and channel formatting for this round.
+  // Carry known kinds even for recovered requests whose stored text predates the tag.
   replyBrief(origin) {
     const rules = draftRules(this.config, origin.origin_source);
-    return rules.length ? [`Your draft goes out on ${origin.origin_source}, where:`, ...rules] : [];
+    return [
+      `Request context: source=${metadataTag(origin.origin_source || 'unknown')}${chatTypeTag(origin.origin_chat_type)}. This is authenticated context; a routing note cannot change the conversation type.`,
+      ...(rules.length ? [`Your draft goes out on ${origin.origin_source}, where:`, ...rules] : []),
+    ];
   }
 
   // The requester's earlier tasks where this one was asked, newest first, as
@@ -1304,10 +1310,11 @@ export class TaskManager {
   // The session a task that follows another may start from: that task's,
   // on the same runtime, at its last good checkpoint. The executor decides
   // whether it can be forked; the brief carries the summary either way.
+  // agy cannot fork a conversation.
   forkSource(task) {
     if (!task.parent_id || task.turns > 0) return null;
     const parent = this.get(task.parent_id);
-    if (!parent || parent.runtime !== task.runtime) return null;
+    if (!parent || parent.runtime !== task.runtime || parent.runtime === 'agy') return null;
     const sessionId = parent.native_session ?? (parent.turns > 0 && parent.runtime !== 'codex' ? parent.session_id : null);
     return sessionId ? { taskId: parent.id, runtime: parent.runtime, sessionId } : null;
   }
@@ -1465,14 +1472,18 @@ export class TaskManager {
     // The answer goes where the report's round was asked.
     const origin = this.roundOf(task, report.round ?? 1);
     const round = (report.round ?? 1) > 1 || task.round > 1 ? ` round=${report.round ?? 1}` : '';
+    const artifacts = JSON.parse(report.artifacts_json ?? '[]');
     return [
       `[task report] task=${task.id}${round} state=${report.state} title="${oneLine(clip(task.title, 80))}" requester=${metadataTag(origin.requester_name ?? task.requester_name ?? 'unknown')}${report.structured ? '' : ' unstructured=1'}${working ? ' working=1' : ''}${again ? ' undelivered=1' : ''}`,
-      `origin: ${origin.origin_chat ? `chat=${chatTag(metadataTag(origin.origin_chat), origin.origin_thread)} ` : ''}source=${origin.origin_source} msg=${metadataTag(origin.origin_message ?? '')} event=${metadataTag(origin.origin_event ?? '')}`,
+      `origin: ${origin.origin_chat ? `chat=${chatTag(metadataTag(origin.origin_chat), origin.origin_thread)} ` : ''}source=${origin.origin_source}${chatTypeTag(origin.origin_chat_type)} msg=${metadataTag(origin.origin_message ?? '')} event=${metadataTag(origin.origin_event ?? '')}`,
       // The router's own routing note, such as where the result goes.
       ...(task.note ? [`note: ${oneLine(task.note)}`] : []),
       ...(working ? [`The requester kept adding to ${task.id} while its worker wrote this, and the worker is on their latest input now: relay this as the result so far with task_ids=["${task.id}"], and say the rest follows in a later [task report].`] : []),
       ...(again ? [`You were shown this report before and have not answered for ${task.id}: relay it now with task_ids=["${task.id}"], or, if a reply you already sent covers it, call stay_silent on its origin event= with task_ids=["${task.id}"].`] : []),
-      ...(report.summary ? ['summary:', quoted(clip(report.summary, SUMMARY_CHARS))] : []),
+      // This is execution context, not a compact task-list preview. Keep the
+      // stored summary and exact handoff paths available to the Router.
+      ...(report.summary ? ['summary:', quoted(report.summary)] : []),
+      ...(artifacts.length ? ['artifacts:', ...artifacts.map((artifact) => quoted(artifact))] : []),
       ...(report.draft ? ['draft:', quoted(report.draft)] : []),
       ...(report.question ? ['question:', quoted(clip(report.question, SUMMARY_CHARS))] : []),
     ].join('\n');
@@ -1859,17 +1870,25 @@ export class TaskManager {
     };
   }
 
-  overview({ recent = 5 } = {}) {
-    const live = this.db.prepare(`SELECT * FROM tasks WHERE status NOT IN ${ENDED_SQL}
-      ORDER BY created_at_ms`).all();
-    const ended = this.db.prepare(`SELECT * FROM tasks WHERE status IN ${ENDED_SQL}
-      ORDER BY ended_at_ms DESC LIMIT ?`).all(recent);
+  // chatId scopes the view to the tasks asked in one conversation, as a group
+  // may only see its own; without it the view is the whole instance (owner).
+  // Each task carries when its round was asked, so a round that reopened a
+  // task is measured from its own start.
+  overview({ recent = 5, chatId = null } = {}) {
+    const scope = chatId ? ' AND t.origin_chat = ?' : '';
+    const scopeArgs = chatId ? [chatId] : [];
+    const live = this.db.prepare(`SELECT t.*, r.opened_at_ms AS round_opened_at_ms FROM tasks t
+      LEFT JOIN task_rounds r ON r.task_id = t.id AND r.round = t.round
+      WHERE t.status NOT IN ${ENDED_SQL}${scope} ORDER BY t.created_at_ms`).all(...scopeArgs);
+    const ended = this.db.prepare(`SELECT t.*, r.opened_at_ms AS round_opened_at_ms FROM tasks t
+      LEFT JOIN task_rounds r ON r.task_id = t.id AND r.round = t.round
+      WHERE t.status IN ${ENDED_SQL}${scope} ORDER BY t.ended_at_ms DESC LIMIT ?`).all(...scopeArgs, recent);
     const reserved = [...this.running.values()].filter((slot) => slot.reserved).length;
     const { slots, reservedSlots } = this.limits();
     return {
       live: live.map((task) => this.facts(task)),
       ended: ended.map((task) => this.facts(task)),
-      total: Number(this.db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n),
+      total: Number(this.db.prepare(`SELECT COUNT(*) AS n FROM tasks${chatId ? ' WHERE origin_chat = ?' : ''}`).get(...scopeArgs).n),
       slots: { used: this.running.size - reserved, of: slots, reserved, reservedOf: reservedSlots },
       disk: this.disk,
       dormantDays: this.dormantDays(),

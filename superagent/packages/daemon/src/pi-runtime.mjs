@@ -55,3 +55,36 @@ export function assertPiVersion(output) {
     throw new Error(`Pi ${PI_VERSION} is required by this release; run npm ci and remove PI_BIN to use the managed version, or point PI_BIN at Pi ${PI_VERSION}`);
   }
 }
+
+// The flags the daemon passes on every start. `check-pi.mjs` asserts the same
+// list against `pi --help`, so one definition keeps the check from drifting
+// away from the start it is supposed to predict.
+export const PI_PREFLIGHT_FLAGS = [
+  '--mode', '--append-system-prompt', '--thinking',
+  '--session-id', '--session-dir', '--model', '--extension', '--approve', '--no-extensions',
+];
+
+// `pi --help` lists the flags Pi supports. Pi loads every extension it
+// discovers to list their flags, OpenViking's own included (ov-isolation.mjs),
+// so a broken extension shows up here rather than on the first message. Only
+// the core flags are checked: a third-party extension may add or hide its own.
+export function assertPiHelp(output) {
+  const help = String(output);
+  for (const flag of PI_PREFLIGHT_FLAGS) {
+    if (!help.includes(flag)) throw new Error(`pi preflight is missing required flag ${flag}`);
+  }
+  if (!help.includes('rpc')) throw new Error('pi preflight is missing required flag --mode rpc');
+}
+
+// The check's budget covers both probes, not each one: a cold machine pays the
+// cost once per process, and the two probes run back to back. It is deliberately
+// below the 60s the updater allows the whole script, so a slow machine gets this
+// message instead of an opaque outer timeout. The measured cold start is ~7s.
+export const PI_CHECK_DEADLINE_MS = 30_000;
+
+export function piCheckDeadlineMs(env = process.env) {
+  const raw = String(env.OV_SUPERAGENT_PI_CHECK_MS ?? '').trim();
+  if (!raw) return PI_CHECK_DEADLINE_MS;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : PI_CHECK_DEADLINE_MS;
+}

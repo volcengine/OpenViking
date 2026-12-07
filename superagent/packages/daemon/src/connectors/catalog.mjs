@@ -15,14 +15,14 @@ const EMPTY_SCHEMA = Object.freeze({ type: 'object', additionalProperties: false
 // outbox. `content` lists the message bodies an action accepts; `idempotent`
 // means the provider honours the idempotency key, so an UNCERTAIN attempt may
 // be retried with the same key; `interim: false` refuses interim messages
-// (staged replies) there. `conversations` narrows an action for targets in
+// there. `conversations` narrows an action for targets in
 // one type of conversation (null: not there at all). `queries` are read-only
 // operations.
-const LARK_CONTENT = ['markdown', 'file', 'file_key', 'card'];
+const LARK_CONTENT = ['markdown', 'file', 'file_key', 'sticker', 'card'];
 // A Lark document comment takes a plain-text reply in its own thread, and
 // the comment API has no idempotency key, so an uncertain reply is never
 // retried. It is read in the document's narrow side panel, so it takes the
-// result alone: no interim message (staged replies). A document takes no new
+// result alone: no interim message. A document takes no new
 // message outside a comment.
 const LARK_DOC_COMMENT = Object.freeze({
   content: ['markdown'], mentions: false, idempotent: false, card_images: false, max_text_chars: MAX_COMMENT_CHARS,
@@ -32,11 +32,12 @@ const WEIXIN_CONTENT = ['markdown', 'file'];
 
 const MANIFESTS = Object.freeze({
   dingtalk: connectorManifest({
-    name: 'dingtalk', version: 'stream-openapi-v1', capabilities: ['events', 'actions'],
+    name: 'dingtalk', version: 'stream-openapi-v1', capabilities: ['events', 'actions', 'search'],
     actions: {
       'message.send': { content: ['markdown'] },
       'message.reply': { content: ['markdown'] },
     },
+    queries: ['chat.list', 'chat.messages', 'message.search', 'chat.members.list', 'message.media'],
     auth_schema: EMPTY_SCHEMA, config_schema: EMPTY_SCHEMA,
   }),
   qq: connectorManifest({
@@ -93,7 +94,7 @@ const MANIFESTS = Object.freeze({
       'message.react': {},
       'message.retract': {},
     },
-    queries: ['chat.list', 'chat.messages', 'message.search', 'thread.messages', 'message.media'],
+    queries: ['chat.list', 'chat.messages', 'message.search', 'thread.messages', 'message.media', 'message.versions'],
     auth_schema: EMPTY_SCHEMA,
     config_schema: EMPTY_SCHEMA,
   }),

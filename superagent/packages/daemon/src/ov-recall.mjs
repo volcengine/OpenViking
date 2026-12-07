@@ -19,7 +19,7 @@ import { OV_PREFERENCES, directoryPerson, findPersonDirectory, personDirectory, 
 // tools.
 //
 // Bounded like the roster warm-up beside it: past the deadline, or on any
-// failure, the line goes on with what arrived in time. The policy (core.md)
+// failure, the line goes on with what arrived in time. The policy (boundaries.md)
 // says what each part means for disclosure.
 
 const DEFAULT_TIMEOUT_MS = 3_000;

@@ -4,7 +4,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkerSettings, WORKER_RUNTIME_COOLDOWN_MS, classifyWorkerFailure } from '../src/worker-settings.mjs';
-import { executeWorkersCommand } from '../src/worker-commands.mjs';
+import { applyWorkerSetting } from '../src/worker-settings-actions.mjs';
+import { applySettings, currentSettings } from '../src/settings-card.mjs';
 
 function memoryStore() {
   const map = new Map();
@@ -34,7 +35,14 @@ describe('classifyWorkerFailure', () => {
     ]) {
       assert.deepEqual(classifyWorkerFailure(message), { exhausted: true, recoverable: true }, message);
     }
-    for (const message of ['429 Too Many Requests', 'upstream overloaded, retry later', 'exit 1: ECONNRESET', '503 Service Unavailable']) {
+    for (const message of [
+      '429 Too Many Requests',
+      'upstream overloaded, retry later',
+      'exit 1: ECONNRESET',
+      '503 Service Unavailable',
+      'Trae API error (code 3003): llm response empty stream',
+      'Model Request failed. Please try again later. (3003)',
+    ]) {
       assert.deepEqual(classifyWorkerFailure(message), { exhausted: false, recoverable: true }, message);
     }
     for (const message of ['stopped', '', 'pi turn aborted', '401 Unauthorized: invalid api key', 'exit 1: SyntaxError: unexpected token']) {
@@ -64,6 +72,14 @@ describe('WorkerSettings', () => {
     state.router = { runtime: 'codex', model: 'codex', effort: '' };
     assert.equal(settings.modelFor('codex').model, null);
     assert.throws(() => settings.setRuntime('dsh'), /workers do not run on dsh/);
+  });
+
+  it('runs workers on agy, whose model id names its effort', () => {
+    const { settings } = settingsWith({ router: { runtime: 'agy', model: 'gemini-4-hydrogen-low', effort: '' } });
+    settings.setRuntime('agy');
+    assert.equal(settings.preferred(), 'agy');
+    assert.equal(settings.modelFor('agy').model, 'gemini-4-hydrogen-low');
+    assert.deepEqual(settings.efforts('agy'), [], 'no effort apart from the model');
   });
 
   it('sends new work and moving tasks past a runtime whose quota ran out, and back once the pause is over', () => {
@@ -97,97 +113,26 @@ describe('WorkerSettings', () => {
   });
 });
 
-describe('/workers', () => {
-  const OWNER_DM = { chatType: 'p2p', senderType: 'user', senderId: 'ou_owner' };
-  const connectors = { isOwner: (event) => event.senderId === 'ou_owner' };
-  const tasks = { overview: () => ({ live: [{ runtime: 'codex' }, { runtime: 'codex' }, { runtime: 'pi' }] }) };
-  const router = { runtime: 'codex', snapshot: async () => ({ runtime: 'codex', models: [{ id: 'gpt-5.6-sol' }, { id: 'gpt-6-astra' }] }) };
+describe('worker settings from the runtime card', () => {
+  const tasks = { overview: () => ({ live: [{ runtime: 'codex' }, { runtime: 'pi' }] }) };
+  const router = { runtime: 'codex', snapshot: async () => ({ runtime: 'codex', models: [{ id: 'gpt-6-astra' }] }) };
 
-  function run(settings, arg) {
-    return executeWorkersCommand({ name: 'workers', arg }, { event: OWNER_DM, connectors, settings, tasks, router, now: 1_000_000 });
-  }
-
-  it('is for the owner in a direct chat, on an instance with workers', async () => {
-    const { settings } = settingsWith();
-    for (const event of [{ ...OWNER_DM, chatType: 'group' }, { ...OWNER_DM, senderId: 'ou_alice' }]) {
-      assert.match((await executeWorkersCommand({ name: 'workers', arg: '' }, { event, connectors, settings })).text, /^仅限已绑定的 owner/);
-    }
-    assert.match((await executeWorkersCommand({ name: 'workers', arg: '' }, { event: OWNER_DM, connectors, settings: null })).text, /没有启用 workers 调度/);
-  });
-
-  it('shows what workers run on, apart from the router, and the tasks at work on each runtime', async () => {
-    const { settings } = settingsWith({ config: { fallbackRuntime: 'pi' } });
-    settings.markUnavailable('claude', 'quota', 10 * 60_000);
-    const { ok, text } = await run(settings, '');
-    assert.equal(ok, true);
-    assert.match(text, /\nRuntime：codex（跟随 router）\n模型：gpt-5\.6-sol（跟随 router）\n推理档位：medium（跟随 router）\n/);
-    assert.match(text, /\n备用 Runtime：pi（同 router 的备用 Runtime）/);
-    assert.match(text, /\n暂不可用：claude（额度用尽，约 10 分钟后再试/);
-    assert.match(text, /\n进行中的任务：codex 2 · pi 1\n用法：/);
-  });
-
-  it('sets the runtime new tasks take, and says that tasks at work stay where they are', async () => {
-    const { settings } = settingsWith();
-    const reply = await run(settings, 'runtime pi');
-    assert.equal(reply.ok, true);
-    assert.match(reply.text, /进行中的 2 个任务继续在原 Runtime 上做完。/);
+  it('applies the worker runtime, model and effort independently of the router', async () => {
+    const { settings, state } = settingsWith();
+    const apply = (name, value) => applyWorkerSetting(name, value, { settings, tasks, router });
+    const result = await applySettings({
+      interaction: {
+        value: { draft: { router: 'codex', worker: 'pi' }, seen: JSON.stringify(currentSettings(state.router, settings)) },
+        form: { worker_model: 'volcengine-ark/ep-2', worker_effort: 'high' },
+      },
+      snapshot: state.router, settings, run: () => assert.fail('router settings should not change'), runWorkers: apply,
+    });
+    assert.equal(result.stale, false);
+    assert.deepEqual(result.steps.map(({ ok }) => ok), [true, true, true]);
     assert.equal(settings.preferred(), 'pi');
-    // By alias and prefix; a runtime workers cannot run on is refused.
-    assert.equal((await run(settings, 'run trae')).ok, true);
-    assert.equal(settings.preferred(), 'traex');
-    assert.match((await run(settings, 'runtime dsh')).text, /worker 不能运行在 dsh 上/);
-    assert.match((await run(settings, 'runtime router')).text, /^worker 改为跟随 router，当前是 codex。/);
-    assert.equal(settings.configuredRuntime(), null);
-  });
-
-  it('sets the model and effort per runtime, checked against what that runtime is known to serve', async () => {
-    const { settings } = settingsWith();
-    // On the router's runtime, its live catalogue: a prefix picks one.
-    assert.match((await run(settings, 'model gpt-6')).text, /^worker 在 codex 上的模型已设为 gpt-6-astra。/);
-    assert.match((await run(settings, 'model gpt-9')).text, /^未找到模型：gpt-9\n可选：gpt-5\.6-sol、gpt-6-astra$/);
-    // Another runtime, named in the selector; no catalogue there, taken as typed.
-    assert.match((await run(settings, 'model pi:volcengine-ark/ep-2')).text, /^worker 在 pi 上的模型已设为 volcengine-ark\/ep-2。/);
-    assert.equal(settings.own('pi').model, 'volcengine-ark/ep-2');
-    assert.match((await run(settings, 'model default')).text, /^worker 在 codex 上的模型已恢复默认：gpt-5\.6-sol（跟随 router）/);
-    assert.match((await run(settings, 'effort x')).text, /^worker 在 codex 上的推理档位已设为 xhigh。/);
-    assert.match((await run(settings, 'effort max')).text, /^worker 在 codex 上的推理档位已设为 max。/);
-    assert.match((await run(settings, 'effort ultra')).text, /^worker 在 codex 上的推理档位已设为 ultra。/);
-    assert.match((await run(settings, 'effort turbo')).text, /^不支持的档位：turbo\n可选：none、minimal、low、medium、high、xhigh、max、ultra$/);
-    assert.match((await run(settings, 'bogus')).text, /^用法：/);
-  });
-
-  it('sets how many worker turns run at once, plus how many more only follow-ups may take', async () => {
-    const { settings, store } = settingsWith();
-    let pumped = 0;
-    const instance = { slots: 3, reservedSlots: 1 };
-    const taskApi = { overview: () => ({ live: [] }), limits: () => settings.limits(instance), pump: () => { pumped += 1; } };
-    const send = (arg) => executeWorkersCommand({ name: 'workers', arg }, { event: OWNER_DM, connectors, settings, tasks: taskApi, router, now: 1_000_000 });
-    assert.match((await send('slots')).text, /^并发槽位：3，另有 1 个只给跟进任务（最多同时 4 轮）\n用法：/);
-    assert.match((await send('')).text, /\n并发槽位：3，另有 1 个只给跟进任务（最多同时 4 轮）\n/, 'the overview shows them too');
-
-    const set = await send('slots 6 2');
-    assert.equal(set.ok, true);
-    assert.match(set.text, /^已设置。并发槽位：6，另有 2 个只给跟进任务（最多同时 8 轮）/);
-    assert.equal(pumped, 1, 'a raised limit starts queued work now');
-    assert.deepEqual(settings.limits(instance), { slots: 6, reservedSlots: 2 });
-
-    assert.equal((await send('slots 2')).ok, true, 'a reserved count above the new slots is fine: they come on top');
-    assert.deepEqual(settings.limits(instance), { slots: 2, reservedSlots: 2 }, 'without a reserved count, the one set stays');
-    assert.match((await send('slots 4 0')).text, /并发槽位：4（不另留跟进专用槽位）/);
-
-    for (const bad of ['slots 0', 'slots 65', 'slots 6x', 'slots 6 65', 'slots 6 default', 'slots 6 2 9']) {
-      const reply = await send(bad);
-      assert.equal(reply.ok, false, bad);
-      assert.match(reply.text, /用法：\/workers slots/, bad);
-    }
-    assert.deepEqual(settings.limits(instance), { slots: 4, reservedSlots: 0 }, 'a refused value changes nothing');
-
-    assert.match((await send('slots default')).text, /^已恢复实例配置。并发槽位：3，另有 1 个/);
-    assert.deepEqual(settings.limits(instance), { slots: 3, reservedSlots: 1 });
-
-    assert.equal((await send('slots 5')).ok, true);
-    assert.equal(store.getSetting('worker_reserved_slots'), '', 'a reserved count never typed is not written');
-    instance.reservedSlots = 3;
-    assert.deepEqual(settings.limits(instance), { slots: 5, reservedSlots: 3 }, 'so it still follows the instance');
+    assert.deepEqual(settings.own('pi'), { model: 'volcengine-ark/ep-2', effort: 'high' });
+    assert.equal((await apply('runtime', 'router')).ok, true);
+    assert.equal((await apply('model', 'gpt-6-astra')).ok, true);
+    assert.equal(settings.modelFor('codex').model, 'gpt-6-astra');
   });
 });

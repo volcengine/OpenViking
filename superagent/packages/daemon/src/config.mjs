@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bundledDwsCli } from './dws-cli-bin.mjs';
 import { bundledLarkCli } from './lark-cli-bin.mjs';
 import { managedPiBin } from './pi-runtime.mjs';
 import { OV_SOUL_URI } from './conversation-policy.mjs';
@@ -298,8 +299,6 @@ export function getConfig() {
     workspace,
     promptDir,
     soulUri: soulUriEnv(),
-    // On by default; agents[].naturalWriting: false turns it off.
-    naturalWriting: boolEnv('OV_SUPERAGENT_NATURAL_WRITING', true),
     // agents[].groupAddressedOnly: in groups, speak only when addressed,
     // whatever the Role says. Off, the policy is what it was without it.
     groupAddressedOnly: boolEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', false),
@@ -322,6 +321,10 @@ export function getConfig() {
     actionSocketPath: localSocketPath(dataDir),
     actionMcpPath: path.join(sourceDir, 'actions', 'mcp.mjs'),
     larkCliBin: cliBin(process.env.LARK_CLI_BIN || bundledLarkCli()),
+    // Only advertise a bundled or explicitly configured DWS binary.
+    dwsCliBin: cliBin(process.env.DWS_CLI_BIN || bundledDwsCli()),
+    dwsConfigDir: path.join(dataDir, 'dws-cli'),
+    dwsAuthMode: enumEnv('OV_SUPERAGENT_DWS_AUTH_MODE', 'isolated', ['isolated', 'shared']),
     slackCliBin: cliBin(process.env.SLACK_CLI_BIN || undefined),
     ripgrepBin: cliBin(process.env.RIPGREP_BIN || undefined),
     emailAccounts,
@@ -365,7 +368,7 @@ export function getConfig() {
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
     // Model routes are DSH's own settings document, not a daemon setting and not
     // a manifest field: DSH's own settings service is the only writer, and
-    // `ov-superagent dsh model` plus `/model` are the only callers. This is the effort a
+    // `ovsa dsh model` plus `/model` are the only callers. This is the effort a
     // fresh instance starts with; the union is what DSH understands for a route
     // (llm-pi-ai/src/catalog.ts).
     dshEffort: enumEnv(
@@ -410,6 +413,8 @@ export function getConfig() {
     maxReplyChars: intEnv('OV_SUPERAGENT_MAX_REPLY_CHARS', 30_000, { min: 100, max: 100_000 }),
     maxEventBytes: intEnv('OV_SUPERAGENT_MAX_EVENT_BYTES', 1_000_000, { min: 1_024, max: 10_000_000 }),
     maxEventAgeMs: intEnv('OV_SUPERAGENT_MAX_EVENT_AGE_MS', 86_400_000, { min: 60_000 }),
+    // 0 turns it off.
+    maxLarkDeliveryLagMs: intEnv('OV_SUPERAGENT_MAX_LARK_DELIVERY_LAG_MS', 600_000, { min: 0 }),
     idleReactionAfterMs: intEnv('OV_SUPERAGENT_IDLE_REACTION_AFTER_MS', 600_000, {
       min: 0,
       max: 604_800_000,
@@ -418,28 +423,25 @@ export function getConfig() {
       min: 1_000,
       max: 86_400_000,
     }),
-    // Per instance (agents[].explicitSilence; the manifest defaults it on except
-    // on Ark and always pins this env): the stay_silent tool, the decisions
-    // ledger and the turn-end decision check. Off, the daemon offers the same
-    // tools and assembles the same policy text as without them. Unpinned (a
-    // daemon started without a manifest) it stays off.
-    explicitSilence: boolEnv('OV_SUPERAGENT_EXPLICIT_SILENCE', false),
-    // Number of times an undecided chat input is offered again. Its seq comes
-    // with each reminder so the next turn end can settle it, up to this limit.
-    decisionReminderLimit: intEnv('OV_SUPERAGENT_DECISION_REMINDER_LIMIT', 3, { min: 0, max: 100 }),
-    // Opt-in per instance (agents[].stagedReplies): a longer task may get an
-    // OnIt and interim findings before its final delivery.
-    stagedReplies: boolEnv('OV_SUPERAGENT_STAGED_REPLIES', false),
+    // Turn-end reminders an undecided chat input gets before it is recorded
+    // missing. Its seq comes with each reminder so the next turn end can
+    // settle it. One whose delivery the freshness fence held gets one more,
+    // first, from a timer.
+    decisionReminderLimit: intEnv('OV_SUPERAGENT_DECISION_REMINDER_LIMIT', 2, { min: 0, max: 100 }),
+    // How long after the fence held its delivery that timer reminds about a
+    // still undecided input (see DecisionPolicy).
+    decisionReminderDelayMs: intEnv('OV_SUPERAGENT_DECISION_REMINDER_DELAY_MS', 60_000, { min: 1_000, max: 3_600_000 }),
     ovCommitOnly: boolEnv('EXPERIMENTAL_OV_COMMIT_ONLY', false),
     // agents[].scheduler: legacy puts every input into the running turn at
     // once; inbox holds inputs while the model works, notifies it, and lets it
     // read them at a checkpoint (inbox.mjs); workers adds worker sessions
-    // the main session hands longer work to (tasks.mjs). Read at start only.
-    scheduler: enumEnv('OV_SUPERAGENT_SCHEDULER', 'legacy', ['legacy', 'inbox', 'workers']),
+    // the main session hands longer work to (tasks.mjs), and is the default.
+    // Read at start only.
+    scheduler: enumEnv('OV_SUPERAGENT_SCHEDULER', 'workers', ['legacy', 'inbox', 'workers']),
     // Worker turns running at once, plus how many more only a follow-up to
     // an existing task may take (tasks.mjs, whose built-in WORKER_SLOTS /
     // RESERVED_SLOTS these defaults must equal; worker-settings.mjs
-    // MAX_WORKER_SLOTS bounds both). /workers slots overrides them for one
+    // MAX_WORKER_SLOTS bounds both). Persisted slot settings override them for one
     // instance.
     workerSlots: intEnv('OV_SUPERAGENT_WORKER_SLOTS', 3, { min: 1, max: 64 }),
     workerReservedSlots: intEnv('OV_SUPERAGENT_WORKER_RESERVED_SLOTS', 1, { min: 0, max: 64 }),
@@ -457,6 +459,9 @@ export function getConfig() {
     // agents[].larkMessageAccess: `bot` keeps every Lark read (history and
     // search) inside the chats the bot has joined, read as the bot.
     larkMessageAccess: enumEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', 'owner', ['owner', 'bot']),
+    // agents[].privacyConsent.capabilities: what the owner switched on at
+    // setup (conversation-policy.mjs ownerAllows); null for an instance set up before the question.
+    privacyConsent: jsonStringArrayEnv('OV_SUPERAGENT_PRIVACY_CONSENT_JSON', null),
     // agents[].larkOwnerOpenId: the owner of a bot-only instance, which has no
     // user login to tell them by (setup keeps who confirmed the app's scan).
     larkOwnerOpenId: openIdEnv('OV_SUPERAGENT_LARK_OWNER_OPEN_ID'),

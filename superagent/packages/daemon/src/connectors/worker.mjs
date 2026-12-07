@@ -108,7 +108,7 @@ async function handleRequest(message) {
   try {
     let result;
     if (message.operation === 'spec') {
-      result = { manifest };
+      result = { manifest: await (client.describeManifest?.(manifest) ?? manifest) };
     } else if (message.operation === 'check') {
       result = await client.preflight();
       checked = true;

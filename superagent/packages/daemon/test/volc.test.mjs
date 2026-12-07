@@ -270,9 +270,9 @@ describe('Volc managed-agent runtime', () => {
     // The Ark agent template's own system field only carries persona; the
     // injected policy must also explain the [chat=... msg=...] line format
     // and the reply/silence rules, or MA has no way to know them.
-    assert.match(messageText, /^## Inputs\n/);
+    assert.match(messageText, /^# Facts\n/);
     assert.match(messageText, /source=github kind=issue.opened/);
-    assert.match(messageText, /Unless the Role below says otherwise/);
+    assert.match(messageText, /Identity and purpose take precedence over conflicting default behavior/);
     assert.match(messageText, /hello$/);
     assert.equal(agent.turnInProgress, false);
     assert.ok(data.activities.some((activity) => activity.kind === 'agent.tool_called'));
@@ -654,7 +654,7 @@ describe('Volc managed-agent runtime', () => {
     assert.match(agent.transportPolicy, /ROLE_MARKER: Alpha answers garden questions\./);
     assert.doesNotMatch(agent.transportPolicy, /editor note/);
     const plain = new VolcAgent(config(), store(), quietLogger, { fetch: async () => json({}) });
-    assert.match(plain.transportPolicy, /^## Inputs\n/);
+    assert.match(plain.transportPolicy, /^# Facts\n/);
     assert.doesNotMatch(plain.transportPolicy, /ROLE_MARKER/);
   });
 

@@ -291,11 +291,12 @@ export const RUNTIME_CATALOG = Object.freeze({
     canonicalDefault: 'agy',
     // Antigravity encodes the effort in the model id suffix (see `agy models`),
     // so there is no separate effort control. A session/prompt sent during a
-    // live turn ends that turn early, so input arriving mid-turn must wait.
+    // live turn takes that turn over, so input arriving mid-turn goes straight
+    // in; an agy older than 1.5.20 gets it as the next turn (agy.mjs).
     capabilities: {
       modelCatalog: 'dynamic',
       effortControl: 'unsupported',
-      activeInput: 'queue-next-turn',
+      activeInput: 'steer',
       scopePolicy: 'any',
       outputOwnership: 'runtime',
       sessionAuthority: 'preserve-process',
@@ -315,6 +316,23 @@ export function getRuntimeDefinition(runtimeOrAlias) {
     ? RUNTIME_ALIASES[runtimeOrAlias]
     : runtimeOrAlias;
   return Object.hasOwn(RUNTIME_CATALOG, id) ? RUNTIME_CATALOG[id] : null;
+}
+
+/**
+ * Whether a reported model is only the runtime's canonical default: the
+ * manifest's runtime selector ("pi", "opencode"), which stands for "no model
+ * chosen" and is not an id anyone can pick. A runtime whose own list serves that
+ * name (DSH's deepseek-flash, Volc's ark) has a real model and answers false, so
+ * its default keeps being named as a model.
+ * @param {unknown} runtimeOrAlias - runtime id or alias.
+ * @param {unknown} model - the model a snapshot reports.
+ * @returns {boolean}
+ */
+export function isRuntimeDefaultModel(runtimeOrAlias, model) {
+  const definition = getRuntimeDefinition(runtimeOrAlias);
+  const raw = String(model ?? '');
+  if (!definition || !raw || raw !== definition.canonicalDefault) return false;
+  return !definition.models.includes(raw);
 }
 
 // Resolve the selected model before consulting capabilities. Never combine
