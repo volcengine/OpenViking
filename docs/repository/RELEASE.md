@@ -168,9 +168,19 @@ The workflow injects the version from the tag into the platform packages and wra
 OpenViking SuperAgent (`superagent/`) ships as one self-contained archive per platform: linux-x64, linux-arm64, darwin-x64 and darwin-arm64, each with its own Node and dependencies. The `OpenViking SuperAgent Release` workflow (`superagent-release.yml`) tests, builds and uploads them to the TOS release bucket under `superagent/`:
 
 - `superagent/releases/<version>/`: the archives with their `.sha256` files, `install.sh`, and `release.json`, which is uploaded last. A version is published once: a run stops when a different build of it is uploaded already, while re-running a failed publish job finishes the same build. Publish jobs run one at a time.
-- `superagent/install.sh` and `superagent/latest`: written last, and only by a formal release newer than the current `superagent/latest`. Users install with `curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/install.sh | sh`, and `ov-superagent upgrade` follows `superagent/latest`. A tag with an older version, such as a hotfix on an earlier line, or with a `-` in it, such as `openviking-superagent@0.6.0-rc.1`, publishes only its own directory; a `-` version's GitHub Release is marked as a pre-release.
+- `superagent/install.sh`, `superagent/bootstrap.sh` and `superagent/latest`: written last (`latest` last of all), and only by a formal release newer than the current `superagent/latest`. Users install with `curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/install.sh | sh`, and `ov-superagent upgrade` follows `superagent/latest`. A tag with an older version, such as a hotfix on an earlier line, or with a `-` in it, such as `openviking-superagent@0.6.0-rc.1`, publishes only its own directory; a `-` version's GitHub Release is marked as a pre-release.
 
-Formal release: set the version in `superagent/package.json`, merge, then push the matching `openviking-superagent@X.Y.Z` tag. The tag must not start with `v`: `v*.*.*` tag pushes and Releases of `v*` tags run the main package workflows. The workflow also creates a GitHub Release for the tag that is not marked as the repository's latest release.
+- `superagent/windows-preview/<windows version>/` and `superagent/windows-preview/latest/`: the Windows x64 preview, `<package version>-windows-preview-<commit>`, published by every tag push or manual run. It also rewrites `superagent/install.ps1` and `superagent/bootstrap.ps1`, and writes `superagent/windows-preview/latest/version` last.
+
+Formal release: set the version in `superagent/package.json`, merge, then push the matching `openviking-superagent@X.Y.Z` tag. The tag must not start with `v`: `v*.*.*` tag pushes and Releases of `v*` tags run the main package workflows.
+
+A tag push also publishes to GitHub Releases, so clients can download from either source. None of these releases is marked as the repository's latest release:
+
+- `openviking-superagent@X.Y.Z`: the POSIX archives with their `.sha256` files, `install.sh` (the same file as `superagent/releases/<version>/install.sh`) and `release.json`.
+- `openviking-superagent-windows@<windows version>`: a pre-release with the files of `superagent/windows-preview/<windows version>/`. Manual runs create no GitHub Release.
+- `openviking-superagent-latest`: a rolling pre-release that mirrors the TOS pointers. The POSIX job replaces `install.sh`, `bootstrap.sh` and then `latest` when `superagent/latest` moves; the Windows job replaces `install.ps1`, `bootstrap.ps1` and then `windows-preview-version` on every tag push. Each runs only after that platform's TOS upload and versioned Release are complete. The workflow creates this release if it is missing.
+
+Files download from `https://github.com/volcengine/OpenViking/releases/download/<tag>/<file>`. A failed GitHub upload fails the run without undoing the TOS upload; re-running the failed job finishes the publish. These tags do not match the workflow's `openviking-superagent@*` trigger.
 
 Preview of a branch: run the workflow on that branch, from the Actions page or with `gh workflow run superagent-release.yml --ref <branch>`. It publishes `<package version>-<commit>` without moving `superagent/latest`, and the run summary shows the install command. Only branches in this repository can be previewed, because publishing needs the TOS secrets.
 
