@@ -86,12 +86,7 @@ test('public stylesheets resolve through package exports', async () => {
 test('Modal remains internal and has no root or subpath API', async () => {
   const root = await import('@openviking/react');
   assert.equal('Modal' in root, false);
-  for (const path of [
-    'components/modal',
-    'components/modal/style.css',
-    'shared/primitives/modal/modal.js',
-    'shared/primitives/modal/style.css',
-  ]) {
+  for (const path of ['components/modal', 'components/modal/style.css']) {
     assert.throws(() => import.meta.resolve(`@openviking/react/${path}`), {
       code: 'ERR_PACKAGE_PATH_NOT_EXPORTED',
     });

@@ -1,8 +1,8 @@
+import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { FilePreview } from '@openviking/react/components/file-preview';
-import { mount } from './helpers/module-dom.mjs';
 
 const feedback = () => document.querySelector('.ov-path-copy-feedback');
 
@@ -63,7 +63,7 @@ test('copy content keeps its menu item open and resets after the write succeeds'
     const original = item();
     assert.equal(label(), 'Copy content');
     await act(async () => original.click());
-    assert.equal(item(), original);
+    assert.equal(item() === original, true);
     assert.equal(label(), 'Copy content');
     assert.equal(original.disabled, false);
     assert.equal(original.getAttribute('aria-disabled'), 'true');
@@ -72,7 +72,7 @@ test('copy content keeps its menu item open and resets after the write succeeds'
         new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
       ),
     );
-    assert.equal(menu(), null);
+    assert.equal(menu() === null, true);
     await openMenu();
     await act(async () => complete.reject(new Error('Clipboard denied')));
     assert.equal(label(), 'Could not copy');
@@ -81,16 +81,16 @@ test('copy content keeps its menu item open and resets after the write succeeds'
     await act(async () => reopened.click());
     await act(async () => complete.resolve());
     assert.equal(contents, 'Original\n  indented');
-    assert.equal(item(), reopened);
+    assert.equal(item() === reopened, true);
     assert.equal(label(), 'Content copied');
     assert.ok(reopened.querySelector('svg'));
     await wait(2100);
-    assert.equal(item(), reopened);
+    assert.equal(item() === reopened, true);
     assert.equal(label(), 'Copy content');
     await act(async () =>
       menu().querySelectorAll('[role="menuitem"]')[1].click(),
     );
-    assert.equal(menu(), null);
+    assert.equal(menu() === null, true);
   } finally {
     await view.unmount();
   }
@@ -138,13 +138,13 @@ test('a standalone copy blocks clicks during another action and resets for a dif
     assert.equal(toolbarButton().getAttribute('aria-disabled'), 'true');
     await act(async () => toolbarButton().click());
     assert.deepEqual(calls, []);
-    assert.equal(feedback(), null);
+    assert.equal(feedback() === null, true);
     await act(async () => finish());
     await act(async () => toolbarButton().click());
     assert.deepEqual(calls, ['copyA']);
     assert.equal(feedback()?.textContent, 'Output copied');
     await view.render(withAction(action('copyB')));
-    assert.equal(feedback(), null);
+    assert.equal(feedback() === null, true);
   } finally {
     await view.unmount();
   }

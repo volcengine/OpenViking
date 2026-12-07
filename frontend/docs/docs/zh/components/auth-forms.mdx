@@ -52,18 +52,18 @@ import '@openviking/react/components/auth/invitation-confirmation/style.css';
 
 `EmailLoginForm`、`ApiKeyLoginForm`、`PasswordResetRequestForm` 和 `PasswordSetupForm` 都支持以下属性。
 
-| 参数        | 说明                                                                   | 类型                  | 默认值                   |
-| ----------- | ---------------------------------------------------------------------- | --------------------- | ------------------------ |
-| loading     | 宿主处理提交期间设置：禁用输入和提交，并显示忙碌状态                   | `boolean`             | `false`                  |
-| disabled    | 禁用输入和提交                                                         | `boolean`             | `false`                  |
-| error       | 显示在提交按钮上方的错误提示，组件不解析后端错误码                     | `ReactNode`           | -                        |
-| title       | 表单标题，渲染为 `h2`                                                  | `ReactNode`           | -                        |
-| description | 标题下方的说明                                                         | `ReactNode`           | -                        |
-| back        | 表单顶部的返回入口，没有 `onClick` 时不显示                            | `AuthAction`          | -                        |
-| agreements  | 协议配置；`items` 非空时显示协议勾选框，未勾选的提交会先弹出确认对话框 | `AuthAgreements`      | -                        |
-| labels      | 覆盖界面文案，字段见 `AuthLabels`                                      | `Partial<AuthLabels>` | -                        |
-| locale      | 界面语言，规则见[国际化](../guide/i18n)                                | `'zh-CN' \| 'en-US'`  | 继承上级，默认 `'en-US'` |
-| className   | 附加到根元素的类名                                                     | `string`              | -                        |
+| 参数        | 说明                                                                   | 类型                  | 默认值                     |
+| ----------- | ---------------------------------------------------------------------- | --------------------- | -------------------------- |
+| loading     | 宿主处理提交期间设置：禁用输入和提交，并显示忙碌状态                   | `boolean`             | `false`                    |
+| disabled    | 禁用输入和提交                                                         | `boolean`             | `false`                    |
+| error       | 显示在提交按钮上方的错误提示，组件不解析后端错误码                     | `ReactNode`           | -                          |
+| title       | 表单标题，渲染为 `h2`                                                  | `ReactNode`           | -                          |
+| description | 标题下方的说明                                                         | `ReactNode`           | -                          |
+| back        | 表单顶部的返回入口，没有 `onClick` 时不显示                            | `AuthAction`          | -                          |
+| agreements  | 协议配置；`items` 非空时显示协议勾选框，未勾选的提交会先弹出确认对话框 | `AuthAgreements`      | -                          |
+| labels      | 覆盖界面文案，字段见 `AuthLabels`                                      | `Partial<AuthLabels>` | -                          |
+| locale      | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                | `'zh-CN' \| 'en-US'`  | 继承上级，缺省跟随 i18next |
+| className   | 附加到根元素的类名                                                     | `string`              | -                          |
 
 ### EmailLoginForm
 
@@ -121,20 +121,20 @@ import '@openviking/react/components/auth/invitation-confirmation/style.css';
 
 ### InvitationConfirmation
 
-| 参数        | 说明                                                            | 类型                                             | 默认值                   |
-| ----------- | --------------------------------------------------------------- | ------------------------------------------------ | ------------------------ |
-| details     | 邀请信息，每项显示为一行，`label` 在左，`value` 在右            | `readonly { label: string; value: ReactNode }[]` | 必填                     |
-| onAccept    | 点击接受按钮时触发                                              | `() => void`                                     | -                        |
-| acceptLabel | 接受按钮的文案，默认值随 `locale` 切换                          | `string`                                         | `'接受邀请'`             |
-| decline     | 拒绝邀请的入口，显示在接受按钮之后，没有 `onClick` 时不显示     | `AuthAction`                                     | -                        |
-| defer       | 稍后处理邀请的入口，显示在拒绝入口之后，没有 `onClick` 时不显示 | `AuthAction`                                     | -                        |
-| loading     | 宿主处理接受期间设置：禁用全部按钮，并显示忙碌状态              | `boolean`                                        | `false`                  |
-| disabled    | 禁用全部按钮                                                    | `boolean`                                        | `false`                  |
-| error       | 显示在按钮上方的错误提示                                        | `ReactNode`                                      | -                        |
-| title       | 标题，渲染为 `h2`                                               | `ReactNode`                                      | -                        |
-| description | 标题下方的说明                                                  | `ReactNode`                                      | -                        |
-| locale      | 界面语言，规则见[国际化](../guide/i18n)                         | `'zh-CN' \| 'en-US'`                             | 继承上级，默认 `'en-US'` |
-| className   | 附加到根元素的类名                                              | `string`                                         | -                        |
+| 参数        | 说明                                                            | 类型                                             | 默认值                     |
+| ----------- | --------------------------------------------------------------- | ------------------------------------------------ | -------------------------- |
+| details     | 邀请信息，每项显示为一行，`label` 在左，`value` 在右            | `readonly { label: string; value: ReactNode }[]` | 必填                       |
+| onAccept    | 点击接受按钮时触发                                              | `() => void`                                     | -                          |
+| acceptLabel | 接受按钮的文案，默认值随 `locale` 切换                          | `string`                                         | `'接受邀请'`               |
+| decline     | 拒绝邀请的入口，显示在接受按钮之后，没有 `onClick` 时不显示     | `AuthAction`                                     | -                          |
+| defer       | 稍后处理邀请的入口，显示在拒绝入口之后，没有 `onClick` 时不显示 | `AuthAction`                                     | -                          |
+| loading     | 宿主处理接受期间设置：禁用全部按钮，并显示忙碌状态              | `boolean`                                        | `false`                    |
+| disabled    | 禁用全部按钮                                                    | `boolean`                                        | `false`                    |
+| error       | 显示在按钮上方的错误提示                                        | `ReactNode`                                      | -                          |
+| title       | 标题，渲染为 `h2`                                               | `ReactNode`                                      | -                          |
+| description | 标题下方的说明                                                  | `ReactNode`                                      | -                          |
+| locale      | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)         | `'zh-CN' \| 'en-US'`                             | 继承上级，缺省跟随 i18next |
+| className   | 附加到根元素的类名                                              | `string`                                         | -                          |
 
 ### AuthAction
 

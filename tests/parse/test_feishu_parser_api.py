@@ -507,6 +507,7 @@ async def test_submit_feishu_url_sends_explicit_nested_options(monkeypatch, opti
     assert seen["payload"] == {
         "input": [{"role": "user", "content": [content]}],
         "tools": [{"type": "understanding"}],
+        "output_format": "zip",
         "store": True,
         **options,
     }
@@ -527,6 +528,7 @@ async def test_submit_non_feishu_url_omits_nested_options():
         {
             "input": [{"role": "user", "content": [{"type": "input_file", "file_url": url}]}],
             "tools": [{"type": "understanding"}],
+            "output_format": "zip",
             "store": True,
         }
     )

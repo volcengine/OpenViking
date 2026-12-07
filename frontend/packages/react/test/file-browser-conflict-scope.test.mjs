@@ -59,8 +59,9 @@ for (const [field, header] of [
         ),
         null,
       );
-      assert.ok(
+      assert.equal(
         view.container.querySelector('[aria-label="Open Wiki dashboard"]'),
+        null,
       );
     } finally {
       await view.unmount();

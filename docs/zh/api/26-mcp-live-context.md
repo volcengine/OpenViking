@@ -11,11 +11,12 @@
 
 ## 使用前提与约束
 
-- MCP Server 只支持 Streamable HTTP，地址可以使用 HTTP 或 HTTPS。HTTP 不提供传输加密，使用方需自行评估凭证和工具数据的暴露风险。
+- MCP Server 只支持 Streamable HTTP，地址支持 HTTP 和 HTTPS。
 - Server 名称只能包含字母、数字、`_` 和 `-`，最长 64 个字符。工具名必须能作为 OpenViking 文件名使用。
-- 注册时提交的 HTTP Header 按账号保存，但 API 只返回按字母排序的 `header_names`，不会返回 Header 值。
+- 注册时提交的机密 HTTP Header 和 URL 查询参数值保存至当前用户 Privacy，注册表和 API 中只包含普通值和相对 Privacy 引用，不包含机密明文。
 - 工具目录可以位于用户空间 `viking://~/tools/<server>/<tool>.json`，也可以位于账号共享空间 `viking://agent/tools/<server>/<tool>.json`。调用和挂载参数会按工具的 `inputSchema` 校验。
-- `target_uri` 只接受 `viking://~/tools` 或 `viking://agent/tools`。注册及名称型操作未指定时使用用户空间；列出和检索未指定时合并两个空间。同名 Server 可以同时存在于两个空间。
+- `target_uri` 只接受 `viking://~/tools` 或 `viking://agent/tools`。注册未指定时使用用户空间；`show`、`status`、`sync`、`remove` 和指定 `mcp` 的 `mounts` 未指定时先找个人 MCP，个人不存在才找公共 MCP，同名时操作个人 MCP。显式指定后只操作目标空间，未找到时不回退。列出和检索未指定时合并两个空间，同名 Server 均保留。
+- 按名称操作的响应通过 `root_uri` 标识实际命中的空间。已找到个人 MCP 后，权限不足、凭证缺失或连接失败不会回退到公共 MCP。
 - 两个 tools 目录都是受管目录，不能通过普通 `mkdir`、`rm`、`cp` 或 `mv` 修改，应使用 MCP 管理接口。
 - 实时上下文节点 URI 必须是当前账号可访问的 Viking URI，并以 `.md` 结尾。
 - `wait` 只控制目录或节点写入是否等待后台处理完成，不是 MCP 工具调用超时。`timeout_seconds` 是每次实时工具调用的超时时间。
@@ -43,19 +44,70 @@
 
 ### 校验和注册
 
-`POST /api/v1/mcps/validate` 会连接 Server、完成 MCP 初始化并列出工具，但不会写入注册表或工具目录。`POST /api/v1/mcps` 执行相同校验，然后注册 Server 并发布工具定义。默认发布到 `viking://~/tools/<name>/`；通过 `target_uri` 可以选择 `viking://agent/tools/<name>/`。同一空间内的同名 Server 已存在时注册失败。
+`POST /api/v1/mcps/validate` 仅接收原生连接信息 `name`、`url`、`headers`，连接 Server、完成 MCP 初始化并列出工具，不读取或写入 Privacy，也不写入注册表或工具目录。下表为 `POST /api/v1/mcps` 的注册参数；注册时解析或提取 Privacy 凭证，检查连接并发布工具定义。默认发布到 `viking://~/tools/<name>/`；通过 `target_uri` 可以选择 `viking://agent/tools/<name>/`。同一空间内的同名 Server 已存在时注册失败。
 
 **请求体**
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
 | `name` | string | 是 | - | Server 名称 |
-| `url` | string | 是 | - | Streamable HTTP 地址 |
-| `headers` | object | 否 | `{}` | 发往上游的 HTTP Header |
+| `url` | string | 是 | - | Streamable HTTP 地址；可包含查询参数，注册时自动提取其中的凭证 |
+| `headers` | object | 否 | `{}` | 原生 Header；自动将含机密信息的 Header 值提取到当前用户 Privacy |
 | `target_uri` | string | 否 | `viking://~/tools` | 用户或共享 tools 根目录 |
 | `wait` | boolean | 否 | `false` | 仅注册接口使用；是否等待工具目录处理完成 |
 
 未知字段会返回 `INVALID_ARGUMENT`。凭证应从环境变量或密钥系统注入请求，不要写入资源文件或提交到代码仓库。
+
+### 自动提取凭证与公共 MCP
+
+`ov mcps add` 沿用原生 `mcpServers` 配置，不需要额外凭证参数。认证 Header（如 `Authorization`、`X-API-Key`、`Cookie`）以及 Skills 同款规则识别出机密信息的 Header，自动将完整值保存至当前用户的 Privacy。`Accept`、地域等普通 Header 保留在注册表中。
+
+个人 MCP 默认位于 `viking://~/tools`，凭证目标为 `credential/mcp.user.<name>`。公共 MCP 发布到 `viking://agent/tools`，凭证目标为每个用户自己的 `credential/mcp.agent.<name>`。两者的 Privacy 字段名都是 Header 名；注册表仅保存机密 Header 的相对引用，连接时使用调用者当前生效的 Privacy 版本。
+
+例如，Alice 使用自己的 token 注册公共 MCP：
+
+```bash
+ov mcps add -p viking://agent/tools --wait "{
+  \"mcpServers\": {
+    \"weather\": {
+      \"url\": \"https://mcp.example.com/mcp\",
+      \"headers\": {
+        \"Authorization\": \"Bearer $WEATHER_MCP_TOKEN\",
+        \"Accept\": \"application/json\"
+      }
+    }
+  }
+}"
+```
+
+Bob 使用此公共 MCP 前，只需以自己的身份配置对应凭证，无需重复注册：
+
+```bash
+ov privacy upsert credential mcp.agent.weather \
+  --field "Authorization=Bearer $WEATHER_MCP_TOKEN"
+```
+
+缺失目标或字段时返回 `NOT_FOUND`，不会回退使用 Alice 的凭证。本版本不支持共享用户凭证；公共工具的调用仍遵循工具 ACL。无认证 MCP 无需配置 Privacy。`sync` 和 `remove` 根据目录 ACL 校验写权限。
+
+自动提取沿用 Skills 的 Privacy 写入流程：保留已有其他字段，相同值不产生新版本，拒绝用已轮换的历史值覆盖当前凭证。`headers` 也可以使用 Skills 同款 <code v-pre>{{ov_privacy:&lt;当前用户&gt;:viking://~/privacy/&lt;category&gt;/&lt;target&gt;#/values/&lt;field&gt;}}</code> 引用，或在引用前加 `Bearer `；注册时检查引用所属用户，再转换为相对引用。公共 MCP 的其他用户仍需在自己的同名目标和字段中配置凭证。
+
+所有 Header 统一保存在 `headers` 中，例如机密值替换为 <code v-pre>{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather#/values/Authorization}}</code>，普通值保持原样。`mcps show` 返回这些安全的 Header 值和引用，连接时才按调用者解析；引用前后的文本会保留。
+
+历史注册且使用明文 `headers` 的公共 MCP 若需启用按调用者的 Privacy 凭证隔离，应先移除再重新注册。
+
+URL 查询参数也会自动提取凭证：非空的 `key`、名称包含 `api_key`、`token`、`secret`、`password` 等认证字段，或值被识别为机密的参数，保存至 `credential/mcp.user.<name>.query`（个人 MCP）或 `credential/mcp.agent.<name>.query`（公共 MCP），字段名为查询参数名。注册后的 `url` 不含查询串，参数单独保存在 `query_params` 中，机密值使用相对 Privacy 引用，普通值保持原样；连接时再解析并拼回 URL。`query_params` 是返回字段，不是注册请求参数，仍通过 `url` 传入查询参数。
+
+例如注册 URL 为 `https://mcp.example.com/mcp?key=<token>&region=cn` 的公共 MCP 后，其他用户应在自己的 Privacy 中配置 `ov privacy upsert credential mcp.agent.weather.query --field "key=$WEATHER_MCP_TOKEN"`。查询参数中的显式 Privacy 引用同样按当前用户检查和解析，凭证轮换与撤销规则与 Header 一致。
+
+Python、TypeScript、Go SDK 的 `add` 参数保持原样，直接传入 `headers`。CLI `add` 支持 `-p`，也可在 Server 配置中填写 `target_uri`。`validate` 继续直接使用原生 URL 和 headers 测试连接，不涉及 Privacy。
+
+**轮换与撤销**
+
+更新或激活自己的 Privacy 版本后，下一次连接即使用新值，无需 `mcps sync`。删除自己的凭证目标或字段后，后续调用失败；已发出的请求不会被取消。
+
+删除 MCP 会保留 Privacy 及独立的实时上下文节点，凭证是否删除需通过 `ov privacy delete` 显式管理。
+
+调用时使用已注册工具定义校验参数，实时读取也按该定义检查只读标记；解析当前调用者凭证后直接调用上游工具，不额外执行 `list_tools` 预检。上游 MCP Server 负责最终权限校验。工具定义变化时通过 `mcps sync` 更新。
 
 **Python SDK**
 
@@ -176,7 +228,7 @@ ov mcps add -p viking://agent/tools --wait '{"mcpServers":{"weather":{"url":"htt
 
 ### 列出、查看和检查状态
 
-`GET /api/v1/mcps` 未指定 `target_uri` 时合并用户空间和共享空间的 Server，每项用 `root_uri` 标识所属空间。`GET /api/v1/mcps/{name}` 和 `GET /api/v1/mcps/status?name=...` 默认操作用户空间；使用同名共享 Server 时必须指定 `target_uri=viking://agent/tools`。连接失败仍是成功的 HTTP 响应，但 `result.status` 为 `error`。
+`GET /api/v1/mcps` 未指定 `target_uri` 时合并用户空间和共享空间的 Server，每项用 `root_uri` 标识所属空间。`GET /api/v1/mcps/{name}` 和 `GET /api/v1/mcps/status?name=...` 默认先找用户空间，未找到才找共享空间；因此仅存在公共 MCP 时，`ov mcps show weather` 无需额外参数。同名时默认操作个人 MCP，指定 `target_uri=viking://agent/tools` 可操作公共 MCP。连接失败仍是成功的 HTTP 响应，但 `result.status` 为 `error`。
 
 **SDK 与 CLI**
 
@@ -261,7 +313,7 @@ curl -H "X-API-Key: your-key" \
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
 | `wait` | boolean | 否 | `false` | 是否等待工具目录处理完成；也可以省略整个请求体 |
-| `target_uri` | string | 否 | `viking://~/tools` | Server 所属 tools 根目录 |
+| `target_uri` | string | 否 | 个人优先，公共回退 | 指定后只操作该 tools 根目录 |
 
 **SDK、HTTP 与 CLI**
 
@@ -316,7 +368,7 @@ ov mcps sync -p viking://agent/tools --wait weather
 
 ### 删除 Server
 
-`DELETE /api/v1/mcps/{name}` 删除指定空间中的注册信息和工具目录。它不删除已挂载的实时上下文节点；这些节点之后无法执行，应先查询并卸载挂载。
+`DELETE /api/v1/mcps/{name}` 删除命中空间中的注册信息和工具目录。未指定 `target_uri` 时个人优先，个人不存在才删除公共 MCP；指定后只操作目标空间。它不删除已挂载的实时上下文节点；这些节点之后无法执行，应先查询并卸载挂载。
 
 ```python
 result = client.remove_mcp("weather", target_uri="viking://agent/tools")
@@ -393,11 +445,13 @@ ov mcps find --limit 5 "查询城市当前天气"
 |------|------|------|--------|------|
 | `uri` | string | 是 | - | `viking://agent/tools/<server>/<tool>.json` |
 | `arguments` | object | 否 | `{}` | 符合工具 `inputSchema` 的参数 |
+| `timeout_seconds` | number | 否 | `60` | 单次工具调用超时，必须为有限正数；与客户端 HTTP 请求超时独立 |
 
 ```python
 result = client.invoke_mcp_tool(
     "viking://agent/tools/weather/current.json",
     {"city": "Beijing"},
+    timeout_seconds=120,
 )
 ```
 
@@ -405,12 +459,13 @@ result = client.invoke_mcp_tool(
 const result = await client.invokeMCPTool(
   "viking://agent/tools/weather/current.json",
   { city: "Beijing" },
+  120,
 );
 ```
 
 ```bash
 ov mcps invoke viking://agent/tools/weather/current.json \
-  --args '{"city":"Beijing"}'
+  --args '{"city":"Beijing"}' --timeout-seconds 120
 ```
 
 ```json
@@ -549,16 +604,38 @@ ov mcps mount \
 
 ### 查询挂载
 
-`GET /api/v1/mcps/mounts` 的 `mcp` 查询参数必填，`tool` 可选，`target_uri` 用于选择同名 Server 所属空间；未指定时使用用户空间。Server 必须仍处于已注册状态。
+`GET /api/v1/mcps/mounts` 的 `mcp` 和 `tool` 查询参数均可选。不传 `mcp` 时列出当前用户个人空间和公共空间的全部可读挂载节点，包括 Server 删除后仍保留的节点；传入 `target_uri` 后只查询该空间。`tool` 可以独立筛选工具名。
+传入 `mcp` 时，未指定 `target_uri` 则先找个人 MCP，个人不存在才找公共 MCP，同名时只返回个人 MCP 的挂载。显式指定后只查询目标空间；此时 Server 必须仍处于已注册状态。查询两个空间时响应返回 `root_uris`，查询单一空间时返回 `root_uri`。
 响应中的 `tags` 从向量索引读取，挂载数据库不再保存独立副本。
 
+查询会根据本地工具定义动态计算状态，不连接上游 MCP，也不保存状态文件。同一个工具定义在一次查询中只读取一次；只有 input revision 变化时才重新校验预设参数，和 `sync` 共用判断逻辑。状态反映最近一次同步到本地的工具定义。
+
+| 状态 | 含义 |
+|------|------|
+| `VALID` | 本地工具 input revision 与挂载时一致 |
+| `REVIEW` | input revision 已变化，预设参数仍符合新 schema |
+| `INVALID` | input revision 已变化，预设参数不再符合新 schema |
+| `REMOVED` | 本地工具定义已不存在 |
+| `UNKNOWN` | 本地工具定义无法读取或损坏，无法判断状态 |
+
+`status=INVALID`（CLI：`--status INVALID`）按状态筛选，支持逗号分隔的多个值，例如 `status=INVALID,REMOVED,UNKNOWN`；省略时返回全部状态。支持 `VALID`、`REVIEW`、`INVALID`、`REMOVED`、`UNKNOWN`，大小写不敏感。每项包含 `status` 和 `reason`。`total` 为返回的节点数，`matched_total` 为按 MCP、工具、空间和权限筛选后的节点总数，`counts` 为这些节点的各状态统计；状态筛选不改变 `matched_total` 和 `counts`。
+
+CLI 显示总数、各状态数量和实际显示数量；`VALID` 节点省略 `status` 和 `reason`，其他状态仍显示原因。JSON 响应保留全部状态字段。
+
 ```python
+result = client.list_mcp_mounts()
 result = client.list_mcp_mounts("weather", tool="current")
 ```
 
 ```bash
+ov mcps mounts
+ov mcps mounts -p viking://agent/tools
 ov mcps mounts --mcp weather --tool current
+ov mcps mounts --status INVALID
+ov mcps mounts --status INVALID,REMOVED,UNKNOWN
 ```
+
+TypeScript 使用 `client.listMCPMounts()` 查询全部挂载；Go 使用 `client.ListMCPMounts(ctx, "", "")` 省略 MCP 和工具筛选。
 
 ```json
 {
@@ -574,10 +651,14 @@ ov mcps mounts --mcp weather --tool current
       "title": "北京实时天气",
       "description": "查询北京当前天气",
       "timeout_seconds": 60,
+      "status": "VALID",
+      "reason": "Tool input revision matches the mounted definition",
       "tags": ["source=mcp"],
       "created_at": "2026-10-21T08:30:00+00:00"
     }],
-    "total": 1
+    "total": 1,
+    "matched_total": 1,
+    "counts": {"VALID": 1, "REVIEW": 0, "INVALID": 0, "REMOVED": 0, "UNKNOWN": 0}
   }
 }
 ```
@@ -590,7 +671,7 @@ ov mcps mounts --mcp weather --tool current
 ov read viking://resources/live/weather-beijing.md
 ```
 
-实时读取支持 MCP 文本结果和 `structuredContent`。多个文本块用换行连接；只有结构化结果时返回格式化 JSON。上游 `isError=true`、只有图片或音频等非文本内容，或者工具显式声明为非只读或破坏性时，读取返回 `PROCESSING_ERROR`。直接调用 `/invoke` 可以执行写工具，并仍会保留原生 MCP 内容。
+实时读取保留节点定义（YAML frontmatter、预设参数和正文指引），然后在 `## Live Result` 下追加工具执行结果。支持 MCP 文本结果和 `structuredContent`：多个文本块用换行连接；只有结构化结果时，追加格式化 JSON。REST `read?raw=true` 和 MCP `read(raw=true)` 只返回已存储的定义，不调用工具；分页读取也不执行工具。上游 `isError=true`、只有图片或音频等非文本内容，或者工具显式声明为非只读或破坏性时，读取返回 `PROCESSING_ERROR`。直接调用 `/invoke` 可以执行写工具，并仍会保留原生 MCP 内容。
 
 ### 删除挂载
 
@@ -634,7 +715,9 @@ curl -X DELETE \
 |--------|----------|
 | `INVALID_ARGUMENT` | 名称或 URL 不合法、查询为空、URI 格式错误、节点不是 `.md`、参数不符合工具 schema、批量 URI 重复 |
 | `ALREADY_EXISTS` | 注册了同名 MCP Server |
+| `CONFLICT` | 重新注册时提交了已轮换字段的旧凭证值 |
 | `NOT_FOUND` | Server、工具或挂载不存在 |
+| `PERMISSION_DENIED` | 目录或工具 ACL 不允许访问、越权引用 Privacy、当前凭证不可用该工具 |
 | `UNAVAILABLE` | 无法连接 MCP Server、初始化失败、工具调用失败或工具调用超时 |
 
 工具调用失败不会自动重试。收到 `UNAVAILABLE` 或超时后，不应假设上游没有执行具有副作用的操作。
@@ -643,5 +726,6 @@ curl -X DELETE \
 
 - [实时上下文接入和编排](../guides/24-live-context-arrangement.md)
 - [MCP 集成](../guides/06-mcp-integration.md)
+- [Privacy API](10-privacy.md)
 - [内容 API](12-content.md)
 - [SDK、HTTP 与 CLI 约定](01-overview.md)

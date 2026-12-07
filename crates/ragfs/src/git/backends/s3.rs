@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
+use aws_sdk_s3::config::retry::RetryConfig;
 use aws_sdk_s3::config::BehaviorVersion;
 use aws_sdk_s3::config::Credentials;
 use aws_sdk_s3::config::Region;
@@ -87,10 +88,13 @@ impl S3ObjectStore {
 
     /// Create a new S3ObjectStore from configuration
     pub async fn from_config(config: S3Config) -> Result<Self, ObjectStoreError> {
+        // Bare Config::builder() does not enable retries; attach the SDK standard
+        // strategy so transient DispatchFailure / 5xx / SlowDown are retried.
         let mut s3_config_builder = aws_sdk_s3::Config::builder()
             .behavior_version(BehaviorVersion::latest())
             .region(Region::new(config.region))
-            .force_path_style(config.use_path_style);
+            .force_path_style(config.use_path_style)
+            .retry_config(RetryConfig::standard());
 
         // Set endpoint if provided (MinIO, LocalStack, TOS)
         if let Some(ep) = config.endpoint {
@@ -652,10 +656,13 @@ impl S3RefStore {
 
     /// Create a new S3RefStore from configuration
     pub async fn from_config(config: S3Config) -> Result<Self, RefStoreError> {
+        // Bare Config::builder() does not enable retries; attach the SDK standard
+        // strategy so transient DispatchFailure / 5xx / SlowDown are retried.
         let mut s3_config_builder = aws_sdk_s3::Config::builder()
             .behavior_version(BehaviorVersion::latest())
             .region(Region::new(config.region))
-            .force_path_style(config.use_path_style);
+            .force_path_style(config.use_path_style)
+            .retry_config(RetryConfig::standard());
 
         // Set endpoint if provided (MinIO, LocalStack, TOS)
         if let Some(ep) = config.endpoint {
@@ -920,10 +927,13 @@ impl S3IndexStore {
     /// Create a new `S3IndexStore` from configuration. Reuses the same
     /// credential / endpoint setup as [`S3ObjectStore::from_config`].
     pub async fn from_config(config: S3Config) -> Result<Self, IndexStoreError> {
+        // Bare Config::builder() does not enable retries; attach the SDK standard
+        // strategy so transient DispatchFailure / 5xx / SlowDown are retried.
         let mut s3_config_builder = aws_sdk_s3::Config::builder()
             .behavior_version(BehaviorVersion::latest())
             .region(Region::new(config.region))
-            .force_path_style(config.use_path_style);
+            .force_path_style(config.use_path_style)
+            .retry_config(RetryConfig::standard());
 
         if let Some(ep) = config.endpoint {
             s3_config_builder = s3_config_builder.endpoint_url(ep);

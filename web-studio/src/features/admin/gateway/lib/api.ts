@@ -387,6 +387,24 @@ export type LogRecord = {
   duration_ms?: number
   /** Profile fields the client set with `X-OpenViking-Context`; values are not logged. */
   context_override?: string[]
+  /**
+   * Texts in which secrets were sealed, outbound sweep included. Set (to 0 or
+   * more) once Seal secrets handles the request.
+   */
+  secrets_sealed?: number
+  /** Distinct values this request newly stored; absent when none. */
+  secrets_enrolled?: number
+  /** Distinct references unsealed in the reply's tool calls. */
+  secrets_unsealed?: number
+  /** Calls to OpenViking's seal endpoint, and how many texts came from cache. */
+  seal_calls?: number
+  seal_cache_hits?: number
+  /** Time spent sealing; absent when no seal pass ran. */
+  seal_ms?: number
+  /** Fixed reason code of a failed request. */
+  error_reason?: string
+  /** Why a response body that had started did not end normally. */
+  stream_error?: string
 }
 
 /** Where clients reach the gateway. */

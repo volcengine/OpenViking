@@ -40,6 +40,14 @@ export function tokenizeArguments(input: string): CommandToken[] {
       quote = character;
       literal ||= !/^--?[\w-]+=/.test(value);
     } else {
+      if (character === '<' && (value === '' || /^--[\w-]+=$/.test(value))) {
+        const placeholder = input
+          .slice(index)
+          .match(/^<[a-z][a-z0-9-]*>(?=\s|$)/i)?.[0];
+        if (placeholder) {
+          throw new ConsoleCommandError('templatePlaceholder', placeholder);
+        }
+      }
       if ('|;&<>`$'.includes(character))
         throw new ConsoleCommandError('shellSyntax');
       value += character;

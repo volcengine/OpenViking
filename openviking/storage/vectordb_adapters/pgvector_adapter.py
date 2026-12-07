@@ -26,7 +26,12 @@ from openviking_cli.utils.config.vectordb_config import FilteredKnnOptions, Pgve
 
 from .opengauss.catalog import _create_collection_table, _ensure_meta_table, _load_collection_meta
 from .opengauss.collection import OpenGaussCollection, _PgIndex
-from .opengauss.connection import _import_psycopg2, _PooledConnectionProxy
+from .opengauss.connection import (
+    _import_psycopg2,
+    _PooledConnectionProxy,
+    _ReadWriteConnectionProxy,
+    read_operation,
+)
 from .opengauss.retrieval import _validate_search_parameters
 from .opengauss.sql import (
     _META_TABLE,
@@ -206,7 +211,8 @@ class PgvectorCollection(OpenGaussCollection):
     def _physical_index_definition(self, physical_index_name):
         # Reject incomplete concurrent builds, partial indexes and expression
         # indexes: their presence does not certify this collection's ANN index.
-        rows = self._execute(
+        # Use the concurrent read path rather than queue behind other collection operations.
+        _, rows = self._query_rows(
             """
             SELECT pg_get_indexdef(i.indexrelid)
             FROM pg_index i
@@ -221,7 +227,6 @@ class PgvectorCollection(OpenGaussCollection):
               AND a.attname = 'vector'
             """,
             (self._name, physical_index_name),
-            fetch=True,
         )
         return rows[0][0] if rows else None
 
@@ -307,6 +312,7 @@ class PgvectorCollection(OpenGaussCollection):
             [vector_text, *filter_params, budget],
         )
 
+    @read_operation
     def search_by_vector(
         self,
         index_name,
@@ -430,17 +436,38 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
             raise ImportError(
                 'Install the PostgreSQL driver: pip install "openviking[pgvector]"'
             ) from error
-        self._pool = driver.pool.ThreadedConnectionPool(
-            self._config.connection_pool_min_size,
-            self._config.connection_pool_max_size,
-            dsn=dsn,
-            connect_timeout=10,
-            options="-c client_encoding=UTF8 -c search_path=public",
-        )
+        pools = []
+        self._pool = None
         self._conn = None
         self._filtered_knn_schema = None
+
+        def create_pool(minimum, maximum):
+            pool = driver.pool.ThreadedConnectionPool(
+                minimum,
+                maximum,
+                dsn=dsn,
+                connect_timeout=10,
+                options="-c client_encoding=UTF8 -c search_path=public",
+            )
+            pools.append(pool)
+            return pool
+
         try:
-            self._conn = _PooledConnectionProxy(self._pool)
+            minimum = self._config.connection_pool_min_size
+            maximum = self._config.connection_pool_max_size
+            write_size = self._config.connection_pool_write_size
+            if write_size:
+                # Each pool needs one connection; min/max remain aggregate budgets.
+                minimum = max(minimum, 2)
+                write_min = max(1, minimum * write_size // maximum)
+                read_pool = create_pool(minimum - write_min, maximum - write_size)
+                self._pool = create_pool(write_min, write_size)
+                self._conn = _ReadWriteConnectionProxy(
+                    _PooledConnectionProxy(read_pool), _PooledConnectionProxy(self._pool)
+                )
+            else:
+                self._pool = create_pool(minimum, maximum)
+                self._conn = _PooledConnectionProxy(self._pool)
             cursor = self._conn.cursor()
             try:
                 cursor.execute("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
@@ -466,7 +493,13 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
                 if self._conn is not None:
                     self._conn.close()
                 else:
-                    self._pool.closeall()
+                    for pool in pools:
+                        try:
+                            pool.closeall()
+                        except Exception:
+                            logger.exception("Failed to close pgvector pool during initialization")
+            except Exception:
+                logger.exception("Failed to close pgvector connection during initialization")
             finally:
                 self._conn = None
                 self._pool = None

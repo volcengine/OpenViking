@@ -4,8 +4,12 @@
 
 from __future__ import annotations
 
+import os
+import shutil
 import struct
+import tempfile
 import zipfile
+from contextlib import suppress
 from typing import Any
 
 from openviking.core.namespace import (
@@ -18,12 +22,11 @@ from openviking.server.identity import RequestContext
 from openviking.server.skill_history import is_skill_history_uri
 from openviking.storage.ovpack.format import (
     OVPACK_DENSE_PATH,
-    dense_values_bytes,
+    OVPACK_IO_CHUNK_SIZE,
     internal_zip_path,
-    sha256_hex,
 )
 from openviking.storage.ovpack.manifest import manifest_dense_info, manifest_entry_target_uri
-from openviking.storage.ovpack.validation import dense_record_count, record_dense_ref
+from openviking.storage.ovpack.validation import iter_index_records, record_dense_ref
 from openviking.storage.vector_ids import vector_record_id
 from openviking.utils.time_utils import get_current_timestamp
 from openviking_cli.exceptions import InvalidArgumentError
@@ -98,73 +101,22 @@ def embedding_snapshot_metadata(dimensions: int | None, embedding_cfg) -> dict[s
     return {key: value for key, value in metadata.items() if value is not None}
 
 
-def build_dense_snapshot_manifest(
-    index_records: list[dict[str, Any]],
-    dense_values: list[float],
-    embedding_cfg,
-) -> tuple[bytes, dict[str, Any]] | None:
-    if not dense_values:
-        return None
-
-    dense_bytes = dense_values_bytes(dense_values)
-    dense_dimensions_set: set[int] = set()
-    dense_count = 0
-    for record in index_records:
-        dense = record_dense_ref(record)
-        if dense is None:
-            continue
-        dense_dimensions_set.add(dense["dimensions"])
-        dense_count += 1
-    if len(dense_dimensions_set) != 1:
-        raise InvalidArgumentError(
-            "Cannot export ovpack vectors with mixed dimensions",
-            details={"dimensions": sorted(dense_dimensions_set)},
-        )
-    dense_dimensions = next(iter(dense_dimensions_set))
-    return dense_bytes, {
-        "path": OVPACK_DENSE_PATH,
-        "count": dense_count,
-        "dtype": "float32",
-        "byte_order": "little",
-        "dimensions": dense_dimensions,
-        "sha256": sha256_hex(dense_bytes),
-        "embedding": embedding_snapshot_metadata(dense_dimensions, embedding_cfg),
+def attach_dense_embedding_metadata(dense_info: dict[str, Any], embedding_cfg) -> dict[str, Any]:
+    """Attach canonical embedding metadata to a finalized dense snapshot manifest entry."""
+    return {
+        **dense_info,
+        "embedding": embedding_snapshot_metadata(dense_info["dimensions"], embedding_cfg),
     }
-
-
-def read_dense_vectors(
-    zf: zipfile.ZipFile,
-    manifest: dict[str, Any],
-    base_name: str,
-    index_records: list[dict[str, Any]],
-) -> dict[str, list[float]]:
-    dense_info = manifest_dense_info(manifest)
-    if dense_info is None:
-        return {}
-    data = zf.read(internal_zip_path(base_name, OVPACK_DENSE_PATH))
-    vectors: dict[str, list[float]] = {}
-    for record in index_records:
-        record_id = record.get("record_id")
-        dense = record_dense_ref(record)
-        if not isinstance(record_id, str) or dense is None:
-            continue
-        offset = dense["offset"] * 4
-        dimensions = dense["dimensions"]
-        values = struct.unpack_from(f"<{dimensions}f", data, offset)
-        vectors[record_id] = [float(value) for value in values]
-    return vectors
 
 
 def current_embedding_metadata(embedding_cfg) -> dict[str, Any]:
     return embedding_snapshot_metadata(None, embedding_cfg)
 
 
-def _embedding_snapshot_compatible(manifest: dict[str, Any], embedding_cfg) -> tuple[bool, str]:
-    dense_info = manifest_dense_info(manifest)
-    if dense_info is None:
-        return False, "missing dense vector snapshot"
-
-    package_embedding = dense_info.get("embedding")
+def _embedding_metadata_compatible(
+    package_embedding: Any,
+    embedding_cfg,
+) -> tuple[bool, str]:
     if not isinstance(package_embedding, dict):
         return False, "missing embedding metadata"
 
@@ -181,31 +133,32 @@ def _embedding_snapshot_compatible(manifest: dict[str, Any], embedding_cfg) -> t
     return True, ""
 
 
+def _embedding_snapshot_compatible(manifest: dict[str, Any], embedding_cfg) -> tuple[bool, str]:
+    dense_info = manifest_dense_info(manifest)
+    if dense_info is None:
+        return False, "missing dense vector snapshot"
+    return _embedding_metadata_compatible(dense_info.get("embedding"), embedding_cfg)
+
+
 async def choose_vector_restore_action(
     manifest: dict[str, Any],
-    index_records: list[dict[str, Any]],
-    dense_vectors: dict[str, list[float]],
     *,
+    dense_count: int,
     vector_store,
     vector_config_resolver,
     vector_mode: str,
     ctx: RequestContext,
+    package_embedding: dict[str, Any] | None = None,
 ) -> str:
     if vector_mode == "recompute":
         return "recompute"
 
-    dense_count = dense_record_count(index_records)
-    if dense_count == 0 or not dense_vectors:
+    if dense_count == 0:
         if vector_mode == "require":
             raise InvalidArgumentError(
                 "ovpack package does not contain a dense vector snapshot",
                 details={"vector_mode": vector_mode},
             )
-        return "recompute"
-
-    if dense_count != len(dense_vectors):
-        if vector_mode == "require":
-            raise InvalidArgumentError("ovpack dense vector snapshot is incomplete")
         return "recompute"
 
     if not vector_store or not hasattr(vector_store, "upsert"):
@@ -231,7 +184,10 @@ async def choose_vector_restore_action(
         return "recompute"
 
     settings = await vector_config_resolver.resolve(ctx.account_id)
-    compatible, reason = _embedding_snapshot_compatible(manifest, settings.embedding)
+    if package_embedding is not None:
+        compatible, reason = _embedding_metadata_compatible(package_embedding, settings.embedding)
+    else:
+        compatible, reason = _embedding_snapshot_compatible(manifest, settings.embedding)
     if not compatible:
         if vector_mode == "require":
             raise InvalidArgumentError(
@@ -285,36 +241,56 @@ async def _upsert_vector_snapshot_record(
         await vector_store.upsert(payload)
 
 
-async def restore_vector_snapshot(
+async def restore_vector_snapshot_from_zip(
+    zf: zipfile.ZipFile,
+    base_name: str,
     vector_store,
     root_uri: str,
-    index_records: list[dict[str, Any]],
-    dense_vectors: dict[str, list[float]],
+    manifest: dict[str, Any],
     manifest_entries: dict[str, dict[str, Any]],
     ctx: RequestContext,
 ) -> None:
-    for record in index_records:
-        record_id = record.get("record_id")
-        if not isinstance(record_id, str) or record_id not in dense_vectors:
-            continue
-        rel_path = record.get("path")
-        if not isinstance(rel_path, str):
-            continue
-        manifest_entry = manifest_entries.get(rel_path)
-        if manifest_entry is None:
-            continue
-        target_uri = manifest_entry_target_uri(root_uri, rel_path, manifest_entry)
-        if (
-            target_uri == "viking://user"
-            or is_session_uri(target_uri)
-            or is_skill_history_uri(target_uri)
-        ):
-            continue
-        owner_ctx = content_owner_context_for_uri(target_uri, ctx)
-        await _upsert_vector_snapshot_record(
-            vector_store,
-            target_uri,
-            record,
-            dense_vectors[record_id],
-            owner_ctx,
-        )
+    """Stream dense vectors from an OVPack ZIP into the vector store one record at a time."""
+    if manifest_dense_info(manifest) is None:
+        return
+
+    dense_zip_path = internal_zip_path(base_name, OVPACK_DENSE_PATH)
+    fd, dense_temp_path = tempfile.mkstemp(prefix="ovpack_dense_", suffix=".f32")
+    os.close(fd)
+    try:
+        with zf.open(dense_zip_path, "r") as src, open(dense_temp_path, "wb") as dst:
+            shutil.copyfileobj(src, dst, length=OVPACK_IO_CHUNK_SIZE)
+
+        with open(dense_temp_path, "rb") as dense_fp:
+            for record in iter_index_records(zf, base_name, manifest_entries):
+                dense = record_dense_ref(record)
+                if dense is None:
+                    continue
+                rel_path = record.get("path")
+                if not isinstance(rel_path, str):
+                    continue
+                manifest_entry = manifest_entries.get(rel_path)
+                if manifest_entry is None:
+                    continue
+                target_uri = manifest_entry_target_uri(root_uri, rel_path, manifest_entry)
+                if (
+                    target_uri == "viking://user"
+                    or is_session_uri(target_uri)
+                    or is_skill_history_uri(target_uri)
+                ):
+                    continue
+                dimensions = dense["dimensions"]
+                dense_fp.seek(dense["offset"] * 4)
+                raw = dense_fp.read(dimensions * 4)
+                dense_vector = [float(value) for value in struct.unpack(f"<{dimensions}f", raw)]
+                owner_ctx = content_owner_context_for_uri(target_uri, ctx)
+                await _upsert_vector_snapshot_record(
+                    vector_store,
+                    target_uri,
+                    record,
+                    dense_vector,
+                    owner_ctx,
+                )
+    finally:
+        with suppress(FileNotFoundError):
+            os.unlink(dense_temp_path)

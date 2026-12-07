@@ -69,6 +69,7 @@ export function CompileScheduleTarget({
       return updateCompileConfig({
         compile_name: target.compile_name,
         from: config.from,
+        to: config.to,
         skill: config.skill,
         instruction: config.instruction,
         // Updates replace args, so carry the saved ones forward.
@@ -118,9 +119,7 @@ export function CompileScheduleTarget({
     : ''
   const nextRun = parseTime(target.next_triggered_slot)
   const lastRun =
-    target.last_run_time == null
-      ? null
-      : new Date(target.last_run_time * 1000)
+    target.last_run_time == null ? null : new Date(target.last_run_time * 1000)
   const formatTime = (value: Date) =>
     value.toLocaleString(i18n.language, { timeZone: SCHEDULE_TIME_ZONE })
 

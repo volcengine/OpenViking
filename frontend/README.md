@@ -63,7 +63,7 @@ Run commands from `frontend/` and format only the files you changed: the reposit
 - The [UI workflow](../.github/workflows/ui.yml) lints, type-checks, tests and builds the workspace for pull requests and pushes that touch `frontend/**`, through the shared [build action](../.github/actions/build-ui/action.yml).
 - The product documentation workflows ([GitHub Pages](../.github/workflows/docs.yml) and [TOS](../.github/workflows/docs-tos.yml)) also watch `frontend/**`. They build both sites and copy this site's output into the product documentation's `ui/` directory before publishing. On GitHub Pages, `/ui/` is part of the existing complete site artifact; on TOS, it is uploaded to the existing documentation bucket with the existing repository secrets.
 - A branch push does not publish the production website; production publication follows the `main` workflows. The domain, the Pages environment rules and the TOS secrets are repository administration settings.
-- The [release workflow](../.github/workflows/react-release.yml) publishes source changes on `main` as npm betas. A stable release needs a manual workflow run or a matching `react@<version>` tag. Local builds and tests never publish.
+- The [release workflow](../.github/workflows/react-release.yml) publishes source changes on `main` as npm betas. Merging a prepared stable release request into official `main` triggers the stable release after its checks. See the Changesets README for the release workflow. Local builds and tests never publish.
 
 Do not deploy this site as a second independent GitHub Pages site in this repository: a new artifact would replace the product documentation. The deployment rules are in [Static deployment](./AGENTS.md#静态部署).
 

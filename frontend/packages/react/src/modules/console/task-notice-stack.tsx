@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 
-import type { NoticeListRenderInput } from '../../shared/primitives/notice/notice-stack.js';
+import { FloatingNotification } from '../../shared/feedback/floating-notification.js';
+import type { TaskNotice } from './use-task-notices.js';
 import { ChevronRightIcon } from '../../icons/index.js';
 
 /** 折叠态最多露出几层，含最前面那张。 Collapsed shows at most this many layers. */
 const MAX_VISIBLE = 3;
+/** 展开过渡时长，与样式里的过渡保持一致。 Matches the transition in CSS. */
+const UNFOLD_MS = 220;
 /** 折叠态每层露出的高度，与样式里的 --ov-task-notice-expose 一致。 */
 /** Exposure per layer while collapsed; mirrors --ov-task-notice-expose in the stylesheet. */
 const EXPOSE_PX = 10;
@@ -20,182 +23,198 @@ const EXPOSE_PX = 10;
  */
 export function TaskNoticeStack({
   notices,
-  renderAnimatedNotice,
+  onRemove,
   moreLabel,
   collapseLabel,
-}: NoticeListRenderInput & {
-  moreLabel: (count: number) => string;
+  closeLabel,
+}: {
+  notices: TaskNotice[];
+  onRemove: (_id: string) => void;
+  moreLabel: (_count: number) => string;
   collapseLabel: string;
+  closeLabel: string;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  // 折叠态后两层在展开时要长高，高度只能从当前 DOM 量；展开后才出现的层由 settled 后的
-  // 补测写入，避免停在 0 高度。
-  // The two layers present while collapsed grow on expand and their heights can only be
-  // measured from the current DOM. Layers that first appear on expansion get theirs from a
-  // measurement after settling, so they never stay at zero height.
-  const [heights, setHeights] = useState<readonly number[] | null>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+  const [phase, setPhase] = useState<
+    'collapsed' | 'opening' | 'expanded' | 'closing'
+  >('collapsed');
+  const expanded = phase === 'opening' || phase === 'expanded';
   const stacking = notices.length > 1;
   const showHistory = stacking && expanded;
   const collapsed = stacking && !showHistory;
+  const [heights, setHeights] = useState<readonly number[] | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const collapseRef = useRef<HTMLButtonElement>(null);
   const focusToggle = useRef(false);
-  const setToggle = useCallback((button: HTMLButtonElement | null) => {
-    if (button && focusToggle.current) {
-      focusToggle.current = false;
-      button.focus({ preventScroll: true });
+  // Effect necessity: controls stay mounted for animation, so move focus after their
+  // accessibility state commits rather than relying on a new control mounting.
+  // 必要性：控件为动效保持挂载，焦点需在可访问状态更新后移动，不能依赖新控件挂载。
+  useEffect(() => {
+    if (!focusToggle.current) {
+      return;
     }
-  }, []);
-  // Effect necessity: 层高只在 DOM 提交后才量得到，且折叠态与展开态的层数不同，必须分两次
-  // 量；定时器给出过渡结束的明确时刻，清理时取消，避免打断后残留旧定时器覆盖新状态。
-  // Effect necessity: layer heights exist only after commit, and the collapsed and expanded
-  // states have different layer counts, so two passes are required. The timer marks the end of
-  // the transition; cleanup cancels it so an interrupted transition cannot overwrite a newer
-  // state.
+    focusToggle.current = false;
+    (expanded ? collapseRef.current : moreRef.current)?.focus({
+      preventScroll: true,
+    });
+  }, [expanded]);
+  // Keep every layer mounted until closing finishes, including on a quick reversal.
+  useEffect(() => {
+    if (phase !== 'opening' && phase !== 'closing') {
+      return;
+    }
+    const timer = window.setTimeout(
+      () => setPhase(phase === 'opening' ? 'expanded' : 'collapsed'),
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        ? 0
+        : UNFOLD_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [phase]);
+  // Effect necessity: measure committed card content and the layers first mounted on opening.
+  // Arco publishes cards after the layer mounts, so observe the card slots while
+  // opening. Cancel the deferred measurement and observer on reversal or unmount.
   useEffect(() => {
     const list = listRef.current;
-    if (!list) return;
+    if (!list) {
+      return;
+    }
     const measure = () =>
       Array.from(
         list.querySelectorAll<HTMLElement>('.ov-task-notice-stack__layer'),
-      ).map((layer) => {
-        const card = layer.querySelector<HTMLElement>('.ov-notification');
-        const footer = layer.querySelector<HTMLElement>(
-          '.ov-notification__footer',
-        );
-        // 首卡保留底栏占位，后两层会收起底栏，因此只有它们要减掉。
-        // The first card keeps its footer's space; the later ones collapse it.
-        const isFirst = layer === list.firstElementChild;
-        return card
-          ? Math.max(
-              0,
-              card.offsetHeight - (isFirst ? 0 : (footer?.offsetHeight ?? 0)),
-            )
-          : 0;
-      });
+      ).map(
+        (layer) => layer.firstElementChild?.getBoundingClientRect().height ?? 0,
+      );
     if (!showHistory) {
       setHeights(measure());
       return;
     }
     // 展开后延迟一帧补测：第 4 层起这次才渲染，先以 0 高度出现在页面上，浏览器记下这个
-    // 起点；下一帧再写入实测高度，才会产生 0 → 内容高度这条过渡。同一次提交里写两端，
-    // 浏览器只会看到终值。
-    // Measure one frame after expanding: the fourth layer onwards render in this pass at height
-    // 0, so the browser records that as the start; writing the measured heights on the next
-    // frame produces the 0 → content height transition. Writing both ends in one commit shows
-    // only the final value.
+    // 起点；下一帧再写入实测高度，才会产生 0 → 内容高度这条过渡。
+    // Measure one frame after expanding: new layers start at zero so the next frame's
+    // measured heights produce a transition rather than only showing the final value.
     const timer = window.setTimeout(() => setHeights(measure()), 0);
-    return () => window.clearTimeout(timer);
-    // 条数变化也要重新补测：展开态下来一条新通知时，它没有实测高度，会以 0 渲染并停在那里。
-    // Re-measure when the count changes too: while expanded, a newly arrived notice has no
-    // measured height and would stay at 0.
+    const observer =
+      typeof ResizeObserver === 'undefined'
+        ? undefined
+        : new ResizeObserver(() => setHeights(measure()));
+    list
+      .querySelectorAll('.ov-task-notice-stack__card')
+      .forEach((slot) => observer?.observe(slot));
+    return () => {
+      window.clearTimeout(timer);
+      observer?.disconnect();
+    };
   }, [showHistory, notices.length]);
   const expand = () => {
     focusToggle.current = true;
-    setExpanded(true);
+    setPhase('opening');
   };
   const collapse = () => {
     focusToggle.current = true;
-    setExpanded(false);
-    if (listRef.current) listRef.current.scrollTop = 0;
+    setPhase('closing');
+    if (listRef.current) {
+      listRef.current.scrollTop = 0;
+    }
   };
-  // 最新在前：useNotices 按到达顺序追加，堆叠要的是「刚发生的在最上面」，因此倒序渲染。
-  // 折叠态取倒序后的前几层，露出的就是最近几条。
-  // Newest first: useNotices appends in arrival order, while the stack wants the latest notice
-  // on top, so rendering reverses it. Collapsed takes the first few of that reversed list, so
-  // the strips belong to the most recent notices.
+  // 最新在前：useNotices 按到达顺序追加，折叠态露出最近几条。
+  // Newest first: useNotices appends in arrival order, while collapsed strips show the latest.
   const ordered = [...notices].reverse();
-  const visible = collapsed ? ordered.slice(0, MAX_VISIBLE) : ordered;
+  const visible =
+    collapsed && phase === 'collapsed'
+      ? ordered.slice(0, MAX_VISIBLE)
+      : ordered;
+  if (!notices.length) {
+    return null;
+  }
   return (
     <div
       className={[
         'ov-task-notice-stack',
         collapsed ? 'ov-task-notice-stack--collapsed' : '',
+        phase === 'expanded' ? 'ov-task-notice-stack--settled' : '',
+        phase === 'closing' ? 'ov-task-notice-stack--closing' : '',
       ]
         .filter(Boolean)
         .join(' ')}
     >
-      {/* 列表单独一层承载滚动，收起按钮留在外面，展开时不会被内容顶出屏幕。 */}
-      {/* The list has its own scrolling layer; the collapse button stays outside so a long
-            list cannot push it off screen. */}
+      {/* 列表单独承载滚动，收起按钮留在外面，避免长列表把它顶出屏幕。 */}
+      {/* The list scrolls independently so a long list cannot push the collapse button away. */}
       <div ref={listRef} className="ov-task-notice-stack__list">
         {visible.map((notice, index) => (
           <div
             key={notice.id}
             ref={(layer) => {
-              if (layer) layer.inert = collapsed && index > 0;
+              if (layer) {
+                layer.inert = collapsed && index > 0;
+              }
             }}
             className="ov-task-notice-stack__layer"
             style={
               {
                 '--ov-task-notice-depth': index,
-                // 后两层的高度始终由内联值给出：折叠态是露出量，展开态是卡片高度。两端
-                // 都是具体像素，浏览器才能在一次提交里看到变化并补上过渡；若一端交给样式
-                // 的 auto，过渡会丢失。
-                // The later layers always take their height from an inline value: the exposure
-                // while collapsed, the card's height while expanded. Both ends are concrete
-                // pixels, so the browser sees the change within one commit and transitions it;
-                // leaving one end to the stylesheet's auto loses the transition.
+                // Both ends use concrete heights so opening and closing can transition.
                 ...(index > 0
                   ? {
-                      // 展开态里还没量到高度的层先写 0：它们在折叠态不存在，插入 DOM 时
-                      // 若直接是内容高度就没有过渡可言。写 0 之后由 effect 立即补上实测值，
-                      // 浏览器才会看到 0 → 内容高度这条变化。
-                      // Layers whose height has not been measured yet start at 0: they do not
-                      // exist while collapsed, and entering the DOM at their content height
-                      // leaves nothing to transition. Writing 0 lets the effect fill in the
-                      // measured value right after, so the browser sees 0 → content height.
                       height: showHistory
                         ? heights && index < heights.length
                           ? `${heights[index]}px`
                           : '0px'
-                        : `${EXPOSE_PX}px`,
+                        : `${index < MAX_VISIBLE ? EXPOSE_PX : 0}px`,
                     }
                   : {}),
               } as CSSProperties
             }
           >
-            {renderAnimatedNotice(
-              notice,
-              // 底栏在堆叠时始终渲染：折叠态显示「N 个更多通知」，展开态由样式收起，
-              // 这样切换时能过渡而不是整块消失。
-              // The footer stays mounted while stacking: collapsed it reads "N more", and
-              // expanded the styles collapse it, so the switch animates instead of popping.
-              stacking ? (
-                index === 0 && collapsed ? (
-                  <button
-                    ref={setToggle}
-                    type="button"
-                    aria-expanded={false}
-                    className="ov-task-notice-stack__more"
-                    onClick={expand}
-                  >
-                    {moreLabel(notices.length - 1)}
-                  </button>
-                ) : (
-                  <span
-                    className="ov-task-notice-stack__more ov-task-notice-stack__more--placeholder"
-                    aria-hidden="true"
-                  >
-                    {index === 0 ? moreLabel(notices.length - 1) : undefined}
-                  </span>
-                )
-              ) : undefined,
-            )}
+            <div className="ov-task-notice-stack__card">
+              <FloatingNotification
+                className={`ov-task-notice-card ${notice.className ?? ''}`.trim()}
+                type={notice.type}
+                title={notice.title}
+                content={notice.content}
+                btn={notice.btn}
+                closeLabel={closeLabel}
+                dismiss={() => {
+                  notice.onDismiss?.();
+                  onRemove(notice.id);
+                }}
+              />
+            </div>
+            {stacking ? (
+              index === 0 ? (
+                <button
+                  ref={moreRef}
+                  type="button"
+                  aria-expanded={expanded}
+                  className="ov-task-notice-stack__more"
+                  onClick={expand}
+                  tabIndex={expanded ? -1 : 0}
+                  aria-hidden={expanded}
+                >
+                  {moreLabel(notices.length - 1)}
+                </button>
+              ) : (
+                <span
+                  className="ov-task-notice-stack__more ov-task-notice-stack__more--placeholder"
+                  aria-hidden="true"
+                />
+              )
+            ) : null}
           </div>
         ))}
       </div>
-      {/* 蒙层与收起按钮都只在展开态出现：折叠态本来就是收起的样子，不需要收起入口。 */}
-      {/* Both the veil and the collapse button exist only while expanded: collapsed already
-            is the collapsed state, so no collapse affordance is needed. */}
-      {showHistory ? (
+      {/* Keep controls mounted so both opening and closing can fade smoothly. */}
+      {stacking ? (
         <>
           <div className="ov-task-notice-stack__veil" aria-hidden="true" />
           <button
-            ref={setToggle}
+            ref={collapseRef}
             type="button"
-            aria-expanded={true}
+            aria-expanded={expanded}
             className="ov-task-notice-stack__collapse"
             onClick={collapse}
+            tabIndex={expanded ? 0 : -1}
+            aria-hidden={!expanded}
           >
             <span>{collapseLabel}</span>
             <ChevronRightIcon

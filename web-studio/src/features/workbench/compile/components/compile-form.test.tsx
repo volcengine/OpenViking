@@ -385,6 +385,7 @@ it('loads a registered target and disables its schedule without requiring an exe
     expect(api.updateCompileConfig).toHaveBeenCalledWith({
       compile_name: configuredTarget.compile_name,
       from: configuredTarget.from,
+      to: configuredTarget.to,
       skill: savedDraft.skill,
       instruction: savedDraft.instruction,
       args: configuredTarget.args,
@@ -464,6 +465,7 @@ it('loads fresh configuration after a failed read instead of submitting cached s
     expect(api.updateCompileConfig).toHaveBeenCalledWith({
       compile_name: configuredTarget.compile_name,
       from: freshConfig.from,
+      to: freshConfig.to,
       skill: freshConfig.skill,
       instruction: freshConfig.instruction,
       args: freshConfig.args,

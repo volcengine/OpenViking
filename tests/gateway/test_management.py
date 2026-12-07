@@ -380,6 +380,7 @@ async def test_upstream_test_status_contract(running_gateway, status, body, ok, 
     [
         (200, {"data": []}, True, "passed"),
         (200, {"error": {"code": "bad"}}, False, "upstream_key_rejected"),
+        (200, {"data": {}}, False, "invalid_response"),
         (401, {}, False, "upstream_key_rejected"),
         (404, {}, True, "models_unavailable"),
         (405, {}, True, "models_unavailable"),
@@ -404,6 +405,46 @@ async def test_upstream_connection_status_contract(running_gateway, status, body
     assert result["reason"] == reason
     assert result["url"].endswith("/v1/models")
     assert requests == [("GET", b"")]
+
+
+@pytest.mark.parametrize(
+    "limit", ["UPSTREAM_TEST_RESPONSE_LIMIT", "UPSTREAM_MODELS_RESPONSE_LIMIT"]
+)
+async def test_upstream_connection_accepts_large_model_lists(running_gateway, limit):
+    from openviking_gateway import management as module
+
+    app, client, admin, _, _, _ = running_gateway
+    raw = b'{"data": [{"id": "model"}]}'
+    raw += b" " * (getattr(module, limit) - len(raw) + 1)
+
+    async def handler(request):
+        if request.path == "/v1/models":
+            return web.Response(body=raw)
+        return None
+
+    app.state.test_backend["handler"] = handler
+    result = (await client.post(P + "/upstreams/chat/test", headers=admin, json={})).json()
+    assert result["ok"] and result["reason"] == "passed"
+    assert "response" not in result
+
+
+async def test_upstream_connection_reports_a_large_page_as_invalid(running_gateway):
+    from openviking_gateway.management import UPSTREAM_TEST_RESPONSE_LIMIT
+
+    app, client, admin, _, _, _ = running_gateway
+    page = b"<html>" + b"x" * UPSTREAM_TEST_RESPONSE_LIMIT
+
+    async def handler(request):
+        if request.path == "/v1/models":
+            return web.Response(body=page, content_type="text/html")
+        return None
+
+    app.state.test_backend["handler"] = handler
+    result = (await client.post(P + "/upstreams/chat/test", headers=admin, json={})).json()
+    assert not result["ok"] and result["reason"] == "invalid_response"
+    # The echoed body keeps its own, smaller limit.
+    assert result["response"]["truncated"]
+    assert len(result["response"]["body"]) == UPSTREAM_TEST_RESPONSE_LIMIT
 
 
 @pytest.mark.parametrize(

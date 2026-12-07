@@ -37,7 +37,7 @@ Once installed, start a new Cursor session and ask it to follow https://docs.ope
 
 - **No usable session end.** Cursor registers `sessionEnd`, but it fires only on window close after Cursor has stopped running hook commands, so it does not commit in practice. The plugin does not commit the last stretch of a session. Enable `memory.session_auto_commit.enabled` on the server so the idle commit covers it. The OpenViking managed service on Volcengine has it on by default. See [What happens at exit](./16-capability-reference.md#what-happens-at-exit).
 - **Tool results are captured with the turn.** Cursor's own tools report through `postToolUse` / `postToolUseFailure`, and MCP calls through `afterMCPExecution`; each result is captured as a tool part with its call ID, input, output and success or failure. A result without a call ID or tool name is skipped.
-- **`viking://` guard:** `beforeReadFile` denies reading a `viking://` path as a local file and points the Agent to the OpenViking MCP tools.
+- **`viking://` guard:** `beforeReadFile` denies reading a `viking://` path as a local file and points the Agent to the OpenViking MCP tools. Shell commands are not checked.
 - **`session_history`:** `preToolUse` matches only `MCP:session_history` and fills in the current conversation as its `session` when the Agent leaves it out.
 - **No subagent capture.**
 

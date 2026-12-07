@@ -428,6 +428,20 @@ test("a session opens with the profile, and a resume adds only what the model no
   }, { as: { ...host, facts: { profileAt: "firstPrompt" } }, env: { OPENVIKING_RESUME_ARCHIVE_INJECT: "1", OPENVIKING_AUTO_RECALL: "0" } });
 });
 
+test("every resume sends the profile and the note again where the host's resume replaces the start answer", async (t) => {
+  await withFlow(t, { "/content/read": "- prefers short answers" }, async ({ run }) => {
+    assert.match((await run("start")).context, /prefers short answers/);
+
+    const stateFile = join(process.env.OPENVIKING_HOOK_STATE_DIR, "flowtest", "s1.json");
+    for (let resume = 0; resume < 2; resume += 1) {
+      writeFileSync(stateFile, JSON.stringify({ ...JSON.parse(readFileSync(stateFile, "utf8")), lastSessionStartAt: 0 }));
+      const resumed = (await run("start", { source: "resume" })).context;
+      assert.match(resumed, /prefers short answers/);
+      assert.match(resumed, /source="session-history"/);
+    }
+  }, { as: { ...host, facts: { resumeDropsStart: true } } });
+});
+
 test("the host is told what each event did", async (t) => {
   const told = [];
   const watched = {

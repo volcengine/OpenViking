@@ -6,6 +6,9 @@ from volcengine.base.Request import Request
 
 from openviking.storage.errors import ConnectionError
 from openviking.storage.vectordb.collection.collection import Collection
+from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
+    VolcengineApiKeyCollection,
+)
 from openviking.storage.vectordb.collection.volcengine_clients import (
     ClientForConsoleApi,
     ClientForDataApi,
@@ -1090,3 +1093,28 @@ def test_http_collection_update_index_preserves_explicit_empty_scalar_index(monk
 
     assert captured["url"].endswith("UpdateVikingdbIndex")
     assert captured["json"]["ScalarIndex"] == "[]"
+
+
+def test_api_key_retries_ordinary_query_when_unsharded_index_rejects_inferred_partition():
+    collection = VolcengineApiKeyCollection(
+        "test-key", host="unused.invalid", meta_data={"CollectionName": "context"}
+    )
+    calls = []
+
+    def record(method, path, *, req_body):
+        calls.append(req_body)
+        if "partition" in req_body:
+            return SimpleNamespace(status_code=400, text="invalid request, partition_by not found")
+        return SimpleNamespace(
+            status_code=200,
+            json=lambda: {"result": {"data": [{"id": "existing", "score": 1}]}},
+        )
+
+    collection.data_client = SimpleNamespace(do_req=record)
+    account = {"op": "must", "field": "account_id", "conds": ["tenant-a"]}
+    result = collection.search_by_vector("index", dense_vector=[1.0], filters=account)
+
+    assert [item.id for item in result.data] == ["existing"]
+    assert len(calls) == 2
+    assert calls[0] == {**calls[1], "partition": "tenant-a"}
+    assert calls[1]["filter"] == account

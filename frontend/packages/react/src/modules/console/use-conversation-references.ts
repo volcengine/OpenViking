@@ -183,5 +183,6 @@ export function useConversationReferences({
     clearReferences,
     prepareReferenceClear,
     expandDirectory,
+    refreshDirectory: tree.refresh,
   };
 }

@@ -46,3 +46,5 @@ export {
   buildVikingBotMessage,
   isVikingBotMessage,
 } from './chat/viking-bot-message.js';
+
+export { readTaskReferences as readVikingBotTaskReferences } from '../../shared/task-tracking/read-references.js';
