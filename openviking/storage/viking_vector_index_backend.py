@@ -42,6 +42,7 @@ from openviking.storage.acl import (
     EMPTY_ACL_GRANT,
     AclAction,
     AclManager,
+    AclMode,
     AclUpdate,
     acl_filter,
     is_acl_uri,
@@ -784,6 +785,10 @@ class _SingleAccountBackend:
 
     async def end_bulk_ingest(self) -> None:
         await self._async_adapter.call("end_bulk_ingest")
+
+    @property
+    def supports_field_updates(self) -> bool:
+        return callable(getattr(self._adapter, "update_data", None))
 
     @_backend_operation
     async def update(self, data: Dict[str, Any]) -> UpdateResult:
@@ -1604,6 +1609,27 @@ class VikingVectorIndexBackend:
         if not self.acl_manager or not records:
             return records
         return await self.acl_manager.materialize_context_records(records, ctx, update=update)
+
+    async def refresh_directory_record(
+        self, data: Dict[str, Any], *, ctx: RequestContext, options: UpsertOptions
+    ) -> str:
+        """Refresh an index level under the caller's directory lock."""
+        backend = await self._get_backend_for_context(ctx)
+        if options.acl_update is None and backend.supports_field_updates:
+            record_id = data["id"]
+            existing = await backend.get_strict([record_id])
+            if existing and existing[0].get(ACL_MODE_FIELD) in (
+                AclMode.INHERIT,
+                AclMode.RESTRICTED,
+            ):
+                # update() omits all permission fields, including any in a merged payload.
+                result = await self.update(data, ctx=ctx)
+                if not result.ok:
+                    raise RuntimeError(result.error_message or "Directory index update failed")
+                return record_id
+
+        # New levels need inherited permissions. Some stores only support full writes.
+        return await self.upsert(data, ctx=ctx, options=options)
 
     async def update(self, data: Dict[str, Any], *, ctx: RequestContext) -> UpdateResult:
         """Strict update path. The target record must already exist."""

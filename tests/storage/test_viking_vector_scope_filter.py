@@ -9,11 +9,19 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.storage.acl import AclAction, AclManager, acl_allows, acl_filter
+from openviking.storage.acl import (
+    AclAction,
+    AclManager,
+    AclMode,
+    acl_allows,
+    acl_filter,
+)
 from openviking.storage.collection_schemas import CollectionSchemas
 from openviking.storage.expr import And, Eq, In, Or, PathScope, RawDSL
+from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb_adapters.opengauss_adapter import OpenGaussCollectionAdapter
 from openviking.storage.viking_vector_index_backend import (
+    UpsertOptions,
     VikingVectorIndexBackend,
     _SingleAccountBackend,
 )
@@ -244,6 +252,97 @@ async def test_acl_resolution_preserves_revocation_and_inheritance(
         assert {row["id"] for row in await backend.search_in_tenant(**search)} == visible
     finally:
         await backend.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("visible_levels", [(), (0,), (1,), (0, 1)])
+async def test_directory_acl_with_lagging_index(
+    vector_backend_factory, tmp_path, monkeypatch, visible_levels
+):
+    admin = _ctx(role=Role.ADMIN)
+    parent = "viking://resources/team"
+
+    def store(name):
+        return vector_backend_factory(
+            config=VectorDBBackendConfig(
+                backend="local", name="context", dimension=4, path=str(tmp_path / name)
+            )
+        )
+
+    def record(uri, level):
+        return {
+            "id": vector_record_id(admin.account_id, uri, level),
+            "uri": uri,
+            "account_id": admin.account_id,
+            "context_type": "resource",
+            "level": level,
+            "updated_at": "2026-01-01T00:00:00Z",
+            "vector": [1.0, 0.0, 0.0, 0.0],
+        }
+
+    primary, index = store("primary"), store("index")
+    try:
+        for backend in (primary, index):
+            assert await backend.create_collection(
+                "context", CollectionSchemas.context_collection("context", 4)
+            )
+        acl = primary.acl_manager = AclManager(primary, _AclConfigReader(True))
+        levels = [record(parent, level) for level in (0, 1)]
+        ids = [row["id"] for row in levels]
+        await primary.upsert_many(levels, ctx=admin)
+        # Keep search on an older snapshot while collection reads and writes proceed.
+        if visible_levels:
+            await index._upsert_many_raw(
+                [{**levels[level], "acl_mode": "inherit"} for level in visible_levels], ctx=admin
+            )
+        monkeypatch.setattr(primary, "scroll", index.scroll)
+
+        child_ids = []
+        for entries, grants, name in [
+            ([{"principal": "user:reader", "level": "read"}], ["1:user:reader"], "first"),
+            ([], ["none"], "second"),
+        ]:
+            await acl.set_acl(parent, entries, admin, acl_mode=AclMode.RESTRICTED)
+            saved = await primary.get_strict(ids, ctx=admin)
+            assert {row["id"]: row["acl_direct_grants"] for row in saved} == dict.fromkeys(
+                ids, grants
+            )
+            for row in levels:
+                await primary.upsert({**row, "abstract": name}, ctx=admin)
+            refreshed = await primary.get_strict(ids, ctx=admin)
+            assert len(refreshed) == 2
+            for row in refreshed:
+                assert row["abstract"] == name
+                assert row["acl_mode"] == "restricted"
+                assert row["acl_direct_grants"] == grants
+
+            effective = await acl.resolve(parent, admin)
+            assert effective.mode == AclMode.RESTRICTED
+            assert acl.to_report(parent, effective)["direct_entries"] == entries
+
+            child = record(f"{parent}/{name}.md", 2)
+            await primary.upsert(child, ctx=admin)
+            child_ids.append(child["id"])
+            children = await primary.get_strict(child_ids, ctx=admin)
+            assert {row["id"]: row["acl_inherited_grants"] for row in children} == dict.fromkeys(
+                child_ids, grants
+            )
+            await index._upsert_many_raw([child], ctx=admin)
+
+        # A newly generated overview must pick up the existing abstract's permissions.
+        await primary.strict_delete([ids[1]], ctx=admin)
+        await primary.refresh_directory_record(levels[1], ctx=admin, options=UpsertOptions())
+        (overview,) = await primary.get_strict([ids[1]], ctx=admin)
+        assert overview["acl_mode"] == "restricted"
+        assert overview["acl_direct_grants"] == ["none"]
+
+        # A successful write acknowledgement alone cannot confirm the new mode.
+        monkeypatch.setattr(primary, "_upsert_many_raw", AsyncMock(return_value=ids + child_ids))
+        with pytest.raises(RuntimeError, match="confirm the saved ACL"):
+            await acl.set_acl(parent, [], admin, acl_mode=AclMode.INHERIT)
+    finally:
+        await index.close()
+        await primary.close()
 
 
 def test_descendant_target_elides_only_visible_root_path_filter():

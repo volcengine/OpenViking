@@ -6,6 +6,7 @@ from volcengine.base.Request import Request
 
 from openviking.storage.errors import ConnectionError
 from openviking.storage.vectordb.collection.collection import Collection
+from openviking.storage.vectordb.collection.result import parse_remote_fetch_result
 from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
     VolcengineApiKeyCollection,
 )
@@ -63,7 +64,9 @@ def test_adapter_routes_management_and_data_calls_to_separate_hosts(
     def data_request(client, method, path, req_params=None, req_body=None):
         request = client.prepare_request(method, path, params=req_params, data=req_body)
         captured.append(("data", request.host, request.headers["X-Security-Token"]))
-        return SimpleNamespace(status_code=200, json=lambda: {"result": {}})
+        return SimpleNamespace(
+            status_code=200, json=lambda: {"result": {"ids_not_exist": ["test-record"]}}
+        )
 
     monkeypatch.setattr(ClientForConsoleApi, "do_req", console_request)
     monkeypatch.setattr(ClientForDataApi, "do_req", data_request)
@@ -119,7 +122,9 @@ def test_collection_creation_keeps_both_custom_hosts(monkeypatch, custom_console
 
     def data_request(client, method, path, req_params=None, req_body=None):
         hosts.append(("data", client.host))
-        return SimpleNamespace(status_code=200, json=lambda: {"result": {}})
+        return SimpleNamespace(
+            status_code=200, json=lambda: {"result": {"ids_not_exist": ["test-record"]}}
+        )
 
     monkeypatch.setattr(ClientForConsoleApi, "do_req", console_request)
     monkeypatch.setattr(ClientForDataApi, "do_req", data_request)
@@ -961,10 +966,19 @@ def test_local_adapter_does_not_apply_remote_abstract_limit():
         ({"updated": 2, "ids": ["stored-1", "stored-2"]}, ["stored-1", "stored-2"]),
         ({"updated": 2}, ["doc-1", "doc-2"]),
         ({"updated": 2, "ids": "invalid", "primary_keys": "invalid"}, ["doc-1", "doc-2"]),
-        ({"updated": 0}, []),
+        ({"token_usage": {}}, ["doc-1", "doc-2"]),
+        ({"updated": 0, "token_usage": {}}, []),
         ({"status": "ok"}, []),
     ],
-    ids=["primary-keys", "ids", "count-only", "malformed-ids", "zero-updates", "no-update-count"],
+    ids=[
+        "primary-keys",
+        "ids",
+        "count-only",
+        "malformed-ids",
+        "usage-only",
+        "zero-updates",
+        "no-update-count",
+    ],
 )
 def test_volcengine_adapter_update_data_returns_updated_ids(response, expected_ids):
     adapter = VolcengineCollectionAdapter(
@@ -1118,3 +1132,11 @@ def test_api_key_retries_ordinary_query_when_unsharded_index_rejects_inferred_pa
     assert len(calls) == 2
     assert calls[0] == {**calls[1], "partition": "tenant-a"}
     assert calls[1]["filter"] == account
+
+
+@pytest.mark.parametrize("payload", [{}, {"fetch": [{"id": "dir"}]}, {"fetch": "invalid"}])
+def test_invalid_collection_read_is_not_a_missing_record(payload):
+    with pytest.raises(ValueError):
+        parse_remote_fetch_result(payload)
+    assert parse_remote_fetch_result({"fetch": []}).items == []
+    assert parse_remote_fetch_result({"ids_not_exist": ["dir"]}).ids_not_exist == ["dir"]

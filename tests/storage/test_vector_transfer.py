@@ -11,7 +11,7 @@ import pytest
 
 from openviking.core.namespace import uri_parts
 from openviking.server.identity import RequestContext, Role
-from openviking.storage.acl import AclManager
+from openviking.storage.acl import ACL_CONTEXT_FIELDS, AclManager
 from openviking.storage.collection_schemas import CollectionSchemas
 from openviking.storage.expr import And, Contains, Eq, In, Or, PathScope, Range, RawDSL
 from openviking.storage.vectordb import engine as vectordb_engine
@@ -21,6 +21,7 @@ from openviking.storage.vectordb_adapters.vikingdb_private_adapter import (
     VikingDBPrivateCollectionAdapter,
 )
 from openviking.storage.viking_vector_index_backend import (
+    UpsertOptions,
     VectorTransferRollbackError,
     VikingVectorIndexBackend,
     _SingleAccountBackend,
@@ -141,6 +142,8 @@ class _MemoryTransferBackend(VikingVectorIndexBackend):
     async def get(self, ids: list[str], *, ctx: RequestContext) -> list[dict[str, Any]]:
         del ctx
         return [dict(self.records[record_id]) for record_id in ids if record_id in self.records]
+
+    get_strict = get
 
     async def upsert(self, data: dict[str, Any], *, ctx: RequestContext, options=None) -> str:
         del ctx, options
@@ -577,6 +580,72 @@ async def test_transfer_scan_emits_supported_aggregate_request(
     assert {record["id"] for record in found} == (
         {"file", "chunk"} if recursive and not selected_entries else {"file"}
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sharded", [False, True])
+async def test_private_directory_refresh_omits_acl_fields(monkeypatch, sharded):
+    adapter = VikingDBPrivateCollectionAdapter(
+        host="unused.invalid",
+        headers=None,
+        project_name="test",
+        collection_name="context",
+        index_name="default",
+    )
+    meta = CollectionSchemas.context_collection("context", 2)
+    meta["ProjectName"] = "test"
+    if sharded:
+        meta["ShardBy"] = "account_id"
+    collection = VikingDBCollection(host="unused.invalid", meta_data=meta)
+    adapter._collection = Collection(collection)
+    account = _SingleAccountBackend(
+        VectorDBBackendConfig(dimension=2), "acct", shared_adapter=adapter
+    )
+    account._meta_data_cache = meta
+    backend = object.__new__(VikingVectorIndexBackend)
+    monkeypatch.setattr(backend, "_get_backend_for_context", AsyncMock(return_value=account))
+    calls = []
+
+    def post(path, data):
+        calls.append(path)
+        assert data.get("partition_by") == ("acct" if sharded else None)
+        if path.endswith("/fetch_in_collection"):
+            assert data["ids"] == ["dir"]
+            return {
+                "fetch": [
+                    {
+                        "id": "dir",
+                        "fields": {
+                            "account_id": "acct",
+                            "uri": "/resources/team",
+                            "acl_mode": "restricted",
+                        },
+                    }
+                ]
+            }
+        assert path.endswith("/update")
+        (row,) = data["data"]
+        assert row["id"] == "dir" and row["abstract"] == "new summary"
+        assert row["vector"] == [0.1, 0.2]
+        assert not ACL_CONTEXT_FIELDS.intersection(row)
+        return {"primary_keys": ["dir"]}
+
+    monkeypatch.setattr(collection, "_data_post", post)
+    result = await backend.refresh_directory_record(
+        {
+            "id": "dir",
+            "uri": "viking://resources/team",
+            "abstract": "new summary",
+            "vector": [0.1, 0.2],
+            "acl_mode": "inherit",
+            "acl_direct_grants": ["none"],
+            "acl_inherited_grants": ["none"],
+        },
+        ctx=_ctx(),
+        options=UpsertOptions(),
+    )
+    assert result == "dir"
+    assert [path.split("/")[-1] for path in calls] == ["fetch_in_collection", "update"]
 
 
 @pytest.mark.asyncio

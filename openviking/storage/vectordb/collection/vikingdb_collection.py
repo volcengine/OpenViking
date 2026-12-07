@@ -8,9 +8,9 @@ from openviking.storage.errors import VikingDBException
 from openviking.storage.vectordb.collection.collection import ICollection
 from openviking.storage.vectordb.collection.result import (
     AggregateResult,
-    DataItem,
     FetchDataInCollectionResult,
     SearchResult,
+    parse_remote_fetch_result,
     parse_remote_search_result,
 )
 from openviking.storage.vectordb.collection.vikingdb_clients import (
@@ -250,7 +250,7 @@ class VikingDBCollection(VikingDBItemCollectionMixin, ICollection):
         if partition_by is not None and is_account_sharded(self.meta_data):
             data["partition_by"] = partition_by
         resp_data = self._data_post(path, data)
-        return self._parse_fetch_result(resp_data)
+        return parse_remote_fetch_result(resp_data)
 
     def delete_data(self, primary_keys: List[Any], *, partition_by: str | None = None):
         path = "/api/vikingdb/data/delete"
@@ -271,22 +271,6 @@ class VikingDBCollection(VikingDBItemCollectionMixin, ICollection):
             "del_all": True,
         }
         return self._data_post(path, data)
-
-    def _parse_fetch_result(self, data: Dict[str, Any]) -> FetchDataInCollectionResult:
-        result = FetchDataInCollectionResult()
-        if isinstance(data, dict):
-            if "fetch" in data:
-                fetch = data.get("fetch", [])
-                result.items = [
-                    DataItem(
-                        id=item.get("id"),
-                        fields=item.get("fields"),
-                    )
-                    for item in fetch
-                ]
-            if "ids_not_exist" in data:
-                result.ids_not_exist = data.get("ids_not_exist", [])
-        return result
 
     def _parse_search_result(self, data: Dict[str, Any]) -> SearchResult:
         return parse_remote_search_result(data)

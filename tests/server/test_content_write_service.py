@@ -61,6 +61,42 @@ async def test_directory_acl_after_synchronous_file_write(service):
 
 
 @pytest.mark.asyncio
+async def test_directory_acl_covers_unlisted_children_and_copy(service, monkeypatch):
+    admin = RequestContext(user=service.user, role=Role.ADMIN)
+    actor = RequestContext(user=service.user, role=Role.USER)
+    await service.runtime_config_manager.patch_account(admin.account_id, {"acl": {"enabled": True}})
+    source = "viking://resources/source"
+    target = "viking://resources/team/shared"
+    for directory in (source, "viking://resources/team", target):
+        await service.fs.mkdir(directory, ctx=admin)
+    await service.resources.wait_processed()
+    await service.fs.write(f"{source}/new.md", "New", admin, mode="create", wait=True)
+    await service.fs.write(f"{target}/old.md", "Old", admin, mode="create", wait=True)
+
+    principal = f"user:{actor.user.user_id}"
+    read = [{"principal": principal, "level": "read"}]
+    manage = [{"principal": principal, "level": "manage"}]
+    # A recently written file can be absent from the directory search listing.
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            service.vikingdb_manager.acl_manager, "_scroll_all", AsyncMock(return_value=[])
+        )
+        for directory, grants in ((source, read), (target, manage)):
+            await service.fs.set_acl(directory, grants, ctx=admin, acl_mode=AclMode.RESTRICTED)
+            assert (await service.fs.get_acl(directory, ctx=admin))["direct_entries"] == grants
+    await service.resources.wait_processed()
+    assert (await service.fs.get_acl(f"{source}/new.md", ctx=admin))["effective_entries"] == read
+    assert (await service.fs.get_acl(f"{target}/old.md", ctx=admin))["effective_entries"] == manage
+
+    await service.fs.cp(source, target, recursive=True, ctx=actor)
+    await service.resources.wait_processed()
+    for name in ("old.md", "new.md"):
+        report = await service.fs.get_acl(f"{target}/{name}", ctx=admin)
+        assert report["effective_entries"] == manage
+    assert (await service.fs.get_acl(target, ctx=admin))["acl_mode"] == "restricted"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("overview_failure", [False, True])
 async def test_write_updates_memory_file_and_parent_overview(
     service, monkeypatch, overview_failure
