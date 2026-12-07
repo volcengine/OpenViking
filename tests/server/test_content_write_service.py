@@ -23,6 +23,40 @@ from openviking_cli.session.user_id import UserIdentifier
 
 
 @pytest.mark.asyncio
+async def test_child_write_preserves_parent_acl_and_summary_permissions(service):
+    """An explicit child grant permits writing, not reading the parent summary."""
+    admin = RequestContext(service.user, Role.ADMIN)
+    writer = RequestContext(UserIdentifier(admin.account_id, "writer"), Role.USER)
+    reader = RequestContext(UserIdentifier(admin.account_id, "reader"), Role.USER)
+    parent = "viking://resources/restricted_parent"
+    uri = parent + "/a.md"
+    await service.runtime_config_manager.patch_account(admin.account_id, {"acl": {"enabled": True}})
+    await service.fs.mkdir(parent, ctx=admin)
+    await service.fs.write(uri, "before", ctx=admin, wait=True)
+    await service.resources.wait_processed()
+    entries = [{"principal": "user:reader", "level": "read"}]
+    await service.fs.set_acl(parent, entries, acl_mode=AclMode.RESTRICTED, ctx=admin)
+    await service.fs.set_acl(uri, [{"principal": "user:writer", "level": "write"}], ctx=admin)
+    with pytest.raises(PermissionDeniedError):
+        await service.viking_fs.read_file(parent + "/.overview.md", ctx=writer)
+    with pytest.raises(PermissionDeniedError):
+        await service.fs.batch_write(
+            root_uri=parent,
+            operations=[{"uri": uri, "content": "after", "mode": "replace"}],
+            ctx=writer,
+            wait=True,
+        )
+    await service.fs.write(uri, "after", ctx=writer, wait=True)
+    assert await service.viking_fs.read_file(uri, ctx=reader) == "after"
+    with pytest.raises(PermissionDeniedError):
+        await service.viking_fs.read_file(parent + "/.overview.md", ctx=writer)
+    with pytest.raises(PermissionDeniedError):
+        await service.fs.write(uri, "denied", ctx=reader, wait=True)
+    assert not writer.bypass_acl
+    assert (await service.fs.get_acl(parent, ctx=admin))["effective_entries"] == entries
+
+
+@pytest.mark.asyncio
 async def test_write_updates_memory_file_and_parent_overview(service):
     ctx = RequestContext(user=service.user, role=Role.USER)
     memory_dir = f"viking://user/{ctx.user.user_space_name()}/memories/preferences"
