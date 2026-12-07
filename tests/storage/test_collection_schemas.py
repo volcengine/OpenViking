@@ -992,14 +992,25 @@ async def test_embedding_auth_error_fails_terminally_without_reenqueue(monkeypat
     assert vikingdb.enqueued == []  # terminal: not re-enqueued
     (await handler.breaker()).check()  # breaker not tripped (would raise if open)
 
-    # The failing resource carries a structured per-resource error: exact uri
-    # plus the actionable, kind-specific brief.
+    # The failing resource carries a structured per-resource error: exact uri,
+    # canonical API error code, and the actionable kind-specific brief.
     assert len(result.errors) == 1
     detail = result.errors[0]
     assert isinstance(detail, dict)
     assert detail["uri"] == "viking://resources/sample"
     assert detail["err_brief"] == brief_for(ModelErrorKind.AUTHENTICATION_ERROR.value)
+    assert detail["code"] == "UNAUTHENTICATED"
     assert detail["message"] == result.error
+
+    # Synchronous inline write_embedding preserves the same canonical error code
+    # instead of collapsing it to PROCESSING_ERROR (500).
+    from openviking_cli.exceptions import OpenVikingError
+
+    inline_msg = EmbeddingMsg.from_json(_build_queue_payload_for_account("acct")["data"])
+    with pytest.raises(OpenVikingError) as exc_info:
+        await handler.write_embedding(inline_msg)
+    assert exc_info.value.code == "UNAUTHENTICATED"
+    assert exc_info.value.details["errors"][0]["code"] == "UNAUTHENTICATED"
 
 
 @pytest.mark.asyncio
@@ -1326,7 +1337,11 @@ async def test_embedding_handler_drops_input_too_large_without_requeue(monkeypat
 
         def embed(self, text: str, is_query: bool = False) -> EmbedResult:
             del text, is_query
-            raise RuntimeError("Malformed input request: expected maxLength: 50000, actual: 75000")
+            raise ModelError(
+                ModelErrorKind.INPUT_TOO_LARGE,
+                "Malformed input request: expected maxLength: 50000, actual: 75000",
+                status_code=413,
+            )
 
         async def embed_async(self, text: str, is_query: bool = False) -> EmbedResult:
             return self.embed(text, is_query=is_query)
@@ -1624,6 +1639,8 @@ def test_private_vikingdb_client_wraps_connection_error(monkeypatch):
 
 
 def test_resource_service_raises_on_queue_status_errors():
+    from openviking_cli.exceptions import OpenVikingError
+
     status = {
         "embedding": {"processed_count": 1, "error_count": 1, "errors": ["AccessDenied"]},
         "indexing": {"processed_count": 0, "error_count": 0, "errors": []},
@@ -1633,6 +1650,18 @@ def test_resource_service_raises_on_queue_status_errors():
         ResourceService._raise_queue_status_errors(status)
 
     assert "AccessDenied" in str(exc_info.value)
+
+    coded_status = {
+        "Embedding": {
+            "processed": 0,
+            "error_count": 1,
+            "errors": [{"message": "401 Unauthorized", "code": "UNAUTHENTICATED"}],
+        },
+        "Semantic": {"processed": 1, "error_count": 0, "errors": []},
+    }
+    with pytest.raises(OpenVikingError) as coded_exc:
+        ResourceService._raise_queue_status_errors(coded_status)
+    assert coded_exc.value.code == "UNAUTHENTICATED"
 
 
 @pytest.mark.parametrize(
