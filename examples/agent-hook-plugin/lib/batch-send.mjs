@@ -1,4 +1,4 @@
-import { enqueue, listPending } from "./pending-queue.mjs";
+import { drainSessionPending, enqueue } from "./pending-queue.mjs";
 import { isRetryableWriteFailure } from "./retryable.mjs";
 
 export const BATCH_LIMIT = 100;
@@ -100,10 +100,10 @@ export async function sendSessionMessages(fetchJSON, sessionId, payloads, opts =
   const messages = Array.isArray(payloads) ? payloads : [];
   if (messages.length === 0) return result;
 
-  // An offline cursor may already have advanced past older turns. New turns
-  // must join those pending writes, never overtake them after a failed replay.
+  // Earlier turns of this session may still be queued. Replay them first so the
+  // new turns follow them; queue the new turns behind them only if they stay queued.
   if (opts.enqueueOnRetryable) {
-    const pending = (await listPending(opts)).filter(({ entry }) => entry.sessionId === sessionId);
+    const pending = await drainSessionPending(fetchJSON, sessionId, opts.log, opts);
     if (pending.length) {
       const createdAfter = pending.reduce((latest, { entry }) => Math.max(latest, Number(entry.createdAt) || 0), 0);
       return enqueueRemainder(sessionId, messages, 0, result, true,

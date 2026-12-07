@@ -420,7 +420,7 @@ No integration commits after `kill -9` or a crash; the idle commit is the only f
 
 The shared flow's offline queue:
 
-- Coding hosts default to `~/.openviking/pending`. OpenClaw, Hermes, and magpie use their own state and queue directories, including separate recall caches. Each session start replays up to 50 entries (2 for Kimi Code), with up to 3 attempts per entry; a failed entry stops replay to preserve order.
+- Coding hosts default to `~/.openviking/pending`. OpenClaw, Hermes, and magpie use their own state and queue directories, including separate recall caches. Each session start replays up to 50 entries (2 for Kimi Code), with up to 3 attempts per entry; a failed entry stops replay to preserve order. A capture first replays its own session's queued entries and queues the new turn behind them only if they cannot be sent yet.
 - Delivery is **at least once**. If the server accepts a write but its acknowledgement is lost, retrying can duplicate a message. Stable `turn_id` metadata does not provide server-side idempotency.
 - Network errors, 408, 429, 5xx, and a 2xx that is not the server's answer (such as a gateway's login page) are queued; other 4xx responses are not, and content the server refused is not sent again.
 - A write refused for its credentials, or one that could not be queued, stays for the next capture.

@@ -373,6 +373,7 @@ export async function cleanStale(options = {}) {
  * @param {Function} fetchJSON - the configured fetchJSON from makeFetchJSON
  * @param {Function} log - logger function
  * @param {object} [options]
+ * @param {string} [options.sessionId] - replay only this session's entries
  * @param {boolean} [options.consumeRetries=true] - when false, retryable
  *   failures release their claim instead of incrementing the retry count, so
  *   a background drainer can keep retrying a transient failure without
@@ -382,7 +383,8 @@ export async function cleanStale(options = {}) {
  */
 export async function replayPending(fetchJSON, log, options = {}) {
   const consumeRetries = options.consumeRetries !== false;
-  const pending = await listPending(options);
+  const pending = (await listPending(options))
+    .filter(({ entry }) => !options.sessionId || entry.sessionId === options.sessionId);
 
   if (pending.length === 0) {
     return { replayed: 0, failed: 0, skipped: 0, deferred: 0 };
@@ -488,6 +490,28 @@ export async function replayPending(fetchJSON, log, options = {}) {
   });
 
   return { replayed, failed, skipped, deferred };
+}
+
+/**
+ * Replay this session's queued rows in order while the queue keeps moving, so
+ * a live write can follow them instead of overtaking them.
+ *
+ * @returns the session's rows still queued afterwards (empty when drained).
+ */
+export async function drainSessionPending(fetchJSON, sessionId, log = () => {}, options = {}) {
+  const left = async () => (await listPending(options)).filter(({ entry }) => entry.sessionId === sessionId);
+  let rows = await left();
+  while (rows.length) {
+    let round;
+    try {
+      round = await replayPending(fetchJSON, log, { consumeRetries: false, pendingDir: options.pendingDir, sessionId });
+    } catch {
+      break;
+    }
+    rows = await left();
+    if (!(round.replayed > 0) || round.failed > 0) break;
+  }
+  return rows;
 }
 
 /** Whether the queue still holds messages for this session. */

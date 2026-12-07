@@ -819,7 +819,7 @@ test("a failed peer profile read can recover on a later turn", async (t) => {
 });
 
 
-test("deferred starts replay immediately and a failed replay queues new turns in order", async (t) => {
+test("queued turns replay before a new turn, which queues behind them only while replay fails", async (t) => {
   let offline = false;
   await withFlow(t, {
     "/messages/batch": () => offline ? 503 : {},
@@ -838,7 +838,8 @@ test("deferred starts replay immediately and a failed replay queues new turns in
     await run("stop");
     assert.deepEqual(seen.filter(({ call }) => /\/messages(?:\/batch)?$/.test(call)).flatMap(({ body }) => body.messages || [body]).map((message) => message.parts[0].text), ["first offline turn", "second online turn"]);
 
-    // A retry that still fails must not let a fresh capture overtake its queue.
+    // While the server is down a new turn replays the queue first and, when
+    // that fails, queues behind it, even if the queued row is stamped ahead.
     offline = true;
     say("user", "third offline turn");
     await run("stop");
@@ -847,17 +848,20 @@ test("deferred starts replay immediately and a failed replay queues new turns in
     const older = JSON.parse(readFileSync(olderFile, "utf8"));
     older.createdAt = Date.now() + 1000;
     writeFileSync(olderFile, JSON.stringify(older));
-    await run("start");
-    offline = false;
     say("assistant", "fourth queued behind third");
-    seen.length = 0;
     await run("stop");
-    assert.equal(calls("/messages/batch").length, 0, "new capture waits in the queue");
     const entries = readdirSync(pendingDir).map((name) => JSON.parse(readFileSync(join(pendingDir, name), "utf8"))).sort((a, b) => a.createdAt - b.createdAt);
     assert.deepEqual(entries.map((entry) => entry.payload.parts[0].text), ["third offline turn", "fourth queued behind third"]);
     assert.ok(entries[1].createdAt > entries[0].createdAt);
-    await run("start");
-    assert.deepEqual(calls("/messages").map(({ body }) => body.parts[0].text), ["third offline turn", "fourth queued behind third"]);
+
+    // Once it is back, the next capture of the same session drains the queue
+    // in order and then goes out live, without waiting for a session start.
+    offline = false;
+    say("user", "fifth online turn");
+    seen.length = 0;
+    await run("stop");
+    assert.deepEqual(seen.filter(({ call }) => /\/messages(?:\/batch)?$/.test(call)).flatMap(({ body }) => body.messages || [body]).map((message) => message.parts[0].text), ["third offline turn", "fourth queued behind third", "fifth online turn"]);
+    assert.deepEqual(readdirSync(pendingDir), []);
   }, { as: { ...host, facts: { profileAt: "firstPrompt" } } });
 });
 
