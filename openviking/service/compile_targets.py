@@ -115,7 +115,7 @@ CompileName = Annotated[
     ),
 ]
 _COMPILE_NAME = TypeAdapter(CompileName)
-HISTORY_RETENTION_SECONDS = 7 * 24 * 3600
+HISTORY_RETENTION_SECONDS = 60 * 24 * 3600
 GIT_RETRIES = 3
 SNAPSHOT_BUSY_SECONDS = 30.0
 TERMINAL = frozenset({"completed", "failed", "cancelled"})

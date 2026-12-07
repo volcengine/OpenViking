@@ -1288,7 +1288,7 @@ async def test_cleanup_checks_owner_then_executor_task(setup, registered):
 
     reads = tasks._agfs.read = AsyncMock(wraps=tasks._agfs.read)
     listings = tasks._agfs.ls = AsyncMock(wraps=tasks._agfs.ls)
-    assert await setup.lifecycle.delete_expired(now=8 * 24 * 3600, limit=10) == 0
+    assert await setup.lifecycle.delete_expired(now=60 * 24 * 3600 + 1000, limit=10) == 0
     assert await setup.store.get_run("acme", "alice", name, task.task_id) == run
     # Owner-scoped lookup first, then the executor fallback for scheduled runs.
     reads.assert_has_awaits(
@@ -1314,7 +1314,7 @@ async def test_cleanup_resumes_past_new_runs_and_retains_pending_recovery(setup)
         tasks.append(task)
     # The oldest run still owns unsettled Work and must remain available for recovery.
     setup.tracker.tasks[tasks[0].task_id].status = TaskStatus.RUNNING
-    now = 7 * 24 * 3600 + 250
+    now = 60 * 24 * 3600 + 250
     reads = setup.files.read = AsyncMock(wraps=setup.files.read)
     removed = 0
     for checked in range(1, len(tasks) + 1):
