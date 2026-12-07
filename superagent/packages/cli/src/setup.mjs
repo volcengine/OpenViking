@@ -9,7 +9,6 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { loginWeixin } from '../../daemon/src/weixin/auth.mjs';
 import { WeixinState } from '../../daemon/src/weixin/state.mjs';
 import { bundledLarkCli } from '../../daemon/src/lark-cli-bin.mjs';
@@ -1419,14 +1418,9 @@ export async function loginPi({ prompter, env }) {
   });
 }
 
-// The hello, then a picture of the console for a new instance. The picture is
-// an extra: when it does not go out, the hello still counts.
-export async function greet({ larkCliBin, profile, userId, text, image }) {
-  const cli = new LarkCli(larkCliBin);
-  await cli.sendText({ profile, userId, text });
-  if (image) await cli.sendImage({ profile, userId, file: image }).catch(() => {});
+export function greet({ larkCliBin, profile, userId, text }) {
+  return new LarkCli(larkCliBin).sendText({ profile, userId, text });
 }
-export const CONSOLE_IMAGE = fileURLToPath(new URL('../assets/console.png', import.meta.url));
 
 // Weixin delivers a bot's message only after the owner has written to it
 // since the scan, so the bot cannot say hello first: the owner does.
@@ -1522,11 +1516,7 @@ function greeting({ name, newInstance, primary }) {
     ? `${hello}${t('以后我主动找你的消息（比如新邮件提醒、待你确认的邮件回复）会发到这里。',
       ' When I need to reach you on my own (new-mail alerts, replies waiting for your OK), it will be here.')}`
     : hello;
-  const consoleHint = newInstance
-    ? `\n\n${t('跟我说一声，我来帮你设置网页端后台 superagent-console，在浏览器里看我在做什么。',
-      'Ask me to set up the web console, superagent-console, to watch what I am doing from a browser.')}`
-    : '';
-  return `${message}${consoleHint}\n\n${t('使用 /help 了解如何使用命令。', 'Use /help to learn how to use commands.')}`;
+  return `${message}\n\n${t('使用 /help 了解如何使用命令。', 'Use /help to learn how to use commands.')}`;
 }
 
 // What the machine offers once the check is done: the runtimes that come
@@ -2344,7 +2334,7 @@ async function setupFlow({
   if (lark) {
     const text = greeting({ name: state.displayName, newInstance: !current, primary: state.channel === 'lark' });
     const spinning = prompter.spin(t('在飞书里跟你打个招呼', 'Saying hello on Feishu/Lark'));
-    await connect.greet({ larkCliBin, profile: lark.profile, userId: lark.ownerOpenId, text, image: current ? null : CONSOLE_IMAGE }).then(
+    await connect.greet({ larkCliBin, profile: lark.profile, userId: lark.ownerOpenId, text }).then(
       () => { greeted = true; spinning.succeed(t('已在飞书私聊里跟你打了招呼', 'Said hello in your Feishu/Lark chat')); },
       (error) => spinning.warn(t(`飞书打招呼的消息没发出去：${error.message}`, `The hello on Feishu/Lark did not go out: ${error.message}`)),
     );

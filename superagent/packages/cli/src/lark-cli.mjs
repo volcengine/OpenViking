@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import path from 'node:path';
 import { spawn } from '../../daemon/src/platform/index.mjs';
 import { AGENT_WORKSPACE_ENV } from '../../daemon/src/agent-workspace-env.mjs';
 
@@ -23,9 +22,9 @@ export function larkCliEnv(env = process.env) {
   return next;
 }
 
-export function runLarkCli(bin, args, { input = '', env = larkCliEnv(), timeoutMs = 120_000, spawnImpl = spawn, cwd } = {}) {
+export function runLarkCli(bin, args, { input = '', env = larkCliEnv(), timeoutMs = 120_000, spawnImpl = spawn } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawnImpl(bin, args, { env, stdio: ['pipe', 'pipe', 'pipe'], ...(cwd ? { cwd } : {}) });
+    const child = spawnImpl(bin, args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     const timer = timeoutMs ? setTimeout(() => child.kill('SIGTERM'), timeoutMs) : null;
@@ -151,12 +150,5 @@ export class LarkCli {
     const result = await this.run(['--profile', profile, 'im', '+messages-send', '--as', 'bot',
       '--user-id', userId, '--text', text], { timeoutMs: 30_000 });
     if (result.code !== 0) throw new Error(`sending the greeting failed: ${failure(result)}`);
-  }
-
-  // lark-cli takes a local image only as a path relative to where it runs.
-  async sendImage({ profile, userId, file }) {
-    const result = await this.run(['--profile', profile, 'im', '+messages-send', '--as', 'bot',
-      '--user-id', userId, '--image', path.basename(file)], { timeoutMs: 60_000, cwd: path.dirname(file) });
-    if (result.code !== 0) throw new Error(`sending the image failed: ${failure(result)}`);
   }
 }

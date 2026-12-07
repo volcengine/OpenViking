@@ -24,10 +24,9 @@ test('larkCliEnv strips a host agent workspace lark-cli refuses to run in', () =
 });
 
 function spawnResult({ code = 0, stdout = '', stderr = '' } = {}) {
-  return (_bin, args, options) => {
+  return (_bin, args) => {
     const child = new EventEmitter();
     child.args = args;
-    child.options = options;
     child.stdin = new PassThrough();
     child.stdout = new PassThrough();
     child.stderr = new PassThrough();
@@ -60,11 +59,4 @@ test('logoutUser fails closed when lark-cli cannot revoke an existing login', as
   const failed = spawnResult({ code: 1, stderr: 'token revoke failed' });
   await assert.rejects(new LarkCli('lark-cli', { spawnImpl: failed }).logoutUser({ profile: 'superagent-asd' }),
     /lark-cli auth logout failed: token revoke failed/);
-});
-
-test('sendImage sends a local image by its name from the directory it is in', async () => {
-  const ok = spawnResult({ stdout: '{"ok":true}\n' });
-  await new LarkCli('lark-cli', { spawnImpl: ok }).sendImage({ profile: 'superagent-asd', userId: 'ou_owner', file: '/release/packages/cli/assets/console.png' });
-  assert.deepEqual(spawnResult.last.args, ['--profile', 'superagent-asd', 'im', '+messages-send', '--as', 'bot', '--user-id', 'ou_owner', '--image', 'console.png']);
-  assert.equal(spawnResult.last.options.cwd, '/release/packages/cli/assets');
 });
