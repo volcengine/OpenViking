@@ -984,18 +984,13 @@ class ExtractLoop:
                         extra={"degraded": True, "error_type": type(exc).__name__},
                     )
 
-                old_uri = (
-                    resolved_op.old_memory_file_content.uri
-                    if resolved_op.old_memory_file_content is not None
-                    else None
-                )
                 if (
                     getattr(self.context_provider, "is_consolidation", False)
                     and schema.requires_messages()
                     and resolved_op.uris
                     and (
-                        not old_uri
-                        or resolved_op.uris not in ([old_uri], [re.sub(r"\s+", "_", old_uri)])
+                        resolved_op.old_memory_file_content is None
+                        or resolved_op.uris != [resolved_op.old_memory_file_content.uri]
                     )
                 ):
                     raise ValueError(f"Cannot create {memory_type} without original messages")
@@ -1136,15 +1131,13 @@ class ExtractLoop:
             if new_value != current_value:
                 identity_field_changed = True
             uri_fields[field_name] = new_value
+        if not identity_field_changed:
+            return source_uri
+
         prefix = "viking://user/"
-        namespace, separator, rel_path = source_uri.partition("/memories/")
+        namespace, separator, _ = source_uri.partition("/memories/")
         if not separator or not namespace.startswith(prefix):
             return source_uri
-        if not identity_field_changed:
-            if not any(character.isspace() for character in rel_path):
-                return source_uri
-            normalized_rel_path = re.sub(r"\s+", "_", rel_path)
-            return f"{namespace}{separator}{normalized_rel_path}"
         user_space = namespace.removeprefix(prefix)
         candidate_uri = generate_uri(
             memory_type=schema,

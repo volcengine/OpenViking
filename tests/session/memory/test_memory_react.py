@@ -401,8 +401,6 @@ class TestExtractLoopFinalJsonRetry:
             delete_ids: list = Field(default_factory=list)
 
         source_uri = "viking://user/user_a/memories/preferences/Alice/food.md"
-        legacy_ws_uri = "viking://user/user_a/memories/preferences/alice/tea style.md"
-        canonical_ws_uri = "viking://user/user_a/memories/preferences/alice/tea_style.md"
         schema = MemoryTypeSchema(
             memory_type="preferences",
             directory="viking://user/{{ user_space }}/memories/preferences",
@@ -431,23 +429,15 @@ class TestExtractLoopFinalJsonRetry:
             content="- 喜欢辣的",
             extra_fields={"user": "Alice", "topic": "food"},
         )
-        old_ws_file = MemoryFile(
-            uri=legacy_ws_uri,
-            memory_type="preferences",
-            content="- 绿茶",
-            extra_fields={"user": "alice", "topic": "tea style"},
-        )
         context_provider = MagicMock()
-        context_provider.is_consolidation = False
         context_provider.get_memory_schemas.return_value = [schema]
-        context_provider.read_file_contents = {source_uri: old_file, legacy_ws_uri: old_ws_file}
+        context_provider.read_file_contents = {source_uri: old_file}
         ctx = MagicMock()
         ctx.user.user_id = "user_a"
         extract_context = MagicMock()
         extract_context.messages = []
         extract_context.page_id_map = PageIdMap()
         page_id = extract_context.page_id_map.get_page_id(source_uri)
-        ws_page_id = extract_context.page_id_map.get_page_id(legacy_ws_uri)
         loop = object.__new__(ExtractLoop)
         loop.ctx = ctx
         loop.context_provider = context_provider
@@ -455,21 +445,13 @@ class TestExtractLoopFinalJsonRetry:
         loop._isolation_handler = MemoryIsolationHandler(ctx, extract_context)
 
         resolved, _ = await loop.resolve_operations(
-            Operations(
-                preferences=[
-                    PreferenceItem(page_id=page_id, content="- 微辣"),
-                    PreferenceItem(page_id=ws_page_id, content="- 乌龙茶"),
-                ]
-            )
+            Operations(preferences=[PreferenceItem(page_id=page_id, content="- 微辣")])
         )
 
-        case_op, ws_op = resolved.upsert_operations
-        assert case_op.uris == [source_uri]
-        assert case_op.old_memory_file_content is old_file
-        assert not MemoryUpdater._is_uri_migration(case_op)
-        assert ws_op.uris == [canonical_ws_uri]
-        assert ws_op.old_memory_file_content is old_ws_file
-        assert MemoryUpdater._is_uri_migration(ws_op)
+        operation = resolved.upsert_operations[0]
+        assert operation.uris == [source_uri]
+        assert operation.old_memory_file_content is old_file
+        assert not MemoryUpdater._is_uri_migration(operation)
 
     @pytest.mark.asyncio
     async def test_rename_conflict_refetches_target_then_requires_explicit_merge(self):

@@ -19,7 +19,6 @@ from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.vector_ids import vector_record_id
 from openviking.utils.tags import build_search_tags_filter
 from openviking_cli.exceptions import (
-    ConflictError,
     InvalidArgumentError,
     PermissionDeniedError,
 )
@@ -407,40 +406,30 @@ async def test_shared_resource_creation_inherits_acl_and_preserves_plain_append(
 @pytest.mark.asyncio
 async def test_memory_append_preserves_metadata(service):
     ctx = RequestContext(user=service.user, role=Role.USER)
-    legacy_uri = f"viking://user/{ctx.user.user_space_name()}/memories/preferences/theme style.md"
-    canonical_uri = (
-        f"viking://user/{ctx.user.user_space_name()}/memories/preferences/theme_style.md"
-    )
+    memory_uri = f"viking://user/{ctx.user.user_space_name()}/memories/preferences/theme.md"
     metadata = {
         "tags": ["ui", "preference"],
         "created_at": "2026-04-01T10:00:00",
         "updated_at": "2026-04-01T10:05:00",
-        "fields": {"topic": "theme style"},
+        "fields": {"topic": "theme"},
     }
     original_mf = MemoryFile(content="Original preference", extra_fields=metadata)
     full_content = MemoryFileUtils.write(original_mf)
     expected_mf = MemoryFileUtils.read(full_content)
-    await service.viking_fs.write_file(legacy_uri, full_content, ctx=ctx)
+    await service.viking_fs.write_file(memory_uri, full_content, ctx=ctx)
 
-    await service.viking_fs.write_file(canonical_uri, "Different memory", ctx=ctx)
-    with pytest.raises(ConflictError):
-        await service.fs.write(legacy_uri, "Bad edit", ctx=ctx)
-    await service.viking_fs.rm(canonical_uri, ctx=ctx)
-
-    result = await service.fs.write(
-        legacy_uri,
+    await service.fs.write(
+        memory_uri,
         content="\nUpdated preference",
         ctx=ctx,
         mode="append",
-        wait=True,
     )
-    assert result["uri"] == canonical_uri
-    assert not await service.viking_fs.exists(legacy_uri, ctx=ctx)
 
-    stored_result = MemoryFileUtils.read(await service.viking_fs.read_file(canonical_uri, ctx=ctx))
+    stored = await service.viking_fs.read_file(memory_uri, ctx=ctx)
+    stored_result = MemoryFileUtils.read(stored)
+
     assert stored_result.content == "Original preference\nUpdated preference"
     assert stored_result.extra_fields == expected_mf.extra_fields
-    await service.resources.wait_processed()
 
 
 @pytest.mark.asyncio

@@ -547,8 +547,9 @@ class ContentWriteCoordinator:
     ) -> Dict[str, Any]:
         self._validate_mode(mode)
         processing_mode = normalize_processing_mode(processing_mode)
-        requested_uri = self._validate_uri_path(uri, field_name="uri")
-        normalized_uri = normalize_storage_target_uri(requested_uri)
+        normalized_uri = normalize_storage_target_uri(
+            self._validate_uri_path(uri, field_name="uri")
+        )
         self._ensure_content_write_policy(normalized_uri)
         await self._viking_fs._ensure_access(normalized_uri, ctx, action=AclAction.WRITE)
         namespace_policy = namespace_policy_for_uri(normalized_uri)
@@ -584,27 +585,6 @@ class ContentWriteCoordinator:
             mode = "replace"
 
         context_type = context_type_for_uri(normalized_uri)
-        if context_type == "skill":
-            raise InvalidArgumentError(
-                f"generic content writes cannot modify Skills; use the Skill API instead: {normalized_uri}"
-            )
-        if context_type == "memory" and not isinstance(content, str):
-            raise InvalidArgumentError(f"memory content must be text: {normalized_uri}")
-        if mode == "append" and not isinstance(content, str):
-            raise InvalidArgumentError(f"append only supports text content: {normalized_uri}")
-
-        if requested_uri != normalized_uri and not is_abstract_overview_uri(normalized_uri):
-            await self._rename_existing_whitespace_file(
-                requested_uri,
-                normalized_uri,
-                ctx=ctx,
-                vector_mode=(
-                    "none"
-                    if namespace_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY
-                    else "transfer"
-                ),
-            )
-
         if namespace_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY:
             parent = VikingURI(normalized_uri).parent
             root_uri = parent.uri if parent is not None else normalized_uri
@@ -618,6 +598,11 @@ class ContentWriteCoordinator:
                 ctx=ctx,
                 root_operation=root_operation,
                 root_task_factory=root_task_factory,
+            )
+
+        if context_type == "skill":
+            raise InvalidArgumentError(
+                f"generic content writes cannot modify Skills; use the Skill API instead: {normalized_uri}"
             )
 
         root_uri = await self._resolve_root_uri(
@@ -2384,69 +2369,6 @@ class ContentWriteCoordinator:
         finally:
             if lock_guard.lease is not None:
                 await lock_guard.close()
-
-    async def _rename_existing_whitespace_file(
-        self,
-        source_uri: str,
-        target_uri: str,
-        *,
-        ctx: RequestContext,
-        vector_mode: str,
-    ) -> None:
-        """Auto-rename a legacy whitespace file to its underscore URI before writing."""
-        self._ensure_content_write_policy(source_uri)
-        await self._viking_fs._ensure_access(source_uri, ctx, action=AclAction.WRITE)
-        source_stat = await self._safe_stat(source_uri, ctx=ctx, allow_not_found=True)
-        if source_stat.get("not_found"):
-            return
-        if source_stat.get("isDir"):
-            raise InvalidArgumentError(
-                f"write only supports existing files, got directory: {source_uri}"
-            )
-
-        source_path = self._viking_fs._uri_to_path(source_uri, ctx=ctx)
-        target_path = self._viking_fs._uri_to_path(target_uri, ctx=ctx)
-        lock_guard = PathLockGuard(self._viking_fs._async_agfs)
-        try:
-            lease = await lock_guard.acquire(
-                lambda: self._viking_fs._async_agfs.pathlock_acquire_exact_batch(
-                    [source_path, target_path]
-                )
-            )
-        except LockAcquisitionError as exc:
-            raise ResourceBusyError(
-                f"resource is busy and cannot be written now: {target_uri}",
-                uri=target_uri,
-            ) from exc
-        except BaseException:
-            await lock_guard.close()
-            raise
-
-        try:
-            source_stat = await self._safe_stat(source_uri, ctx=ctx, allow_not_found=True)
-            if source_stat.get("not_found"):
-                return
-            if source_stat.get("isDir"):
-                raise InvalidArgumentError(
-                    f"write only supports existing files, got directory: {source_uri}"
-                )
-            target_stat = await self._safe_stat(target_uri, ctx=ctx, allow_not_found=True)
-            if not target_stat.get("not_found"):
-                raise ConflictError(
-                    "Cannot rename legacy whitespace file because target already exists: "
-                    f"{source_uri} -> {target_uri}",
-                    resource=target_uri,
-                )
-            await self._viking_fs.mv(
-                source_uri,
-                target_uri,
-                ctx=ctx,
-                lease_ref=lease,
-                vector_mode=vector_mode,
-                copy_semantic_sidecars=False,
-            )
-        finally:
-            await lock_guard.close()
 
     async def _safe_stat(
         self, uri: str, *, ctx: RequestContext, allow_not_found: bool = False
