@@ -1002,7 +1002,7 @@ export async function registerApp({
     mode,
     appId,
     name: plan.displayName,
-    description: t('OpenViking SuperAgent：把本机的 coding agent 接进飞书', 'OpenViking SuperAgent: the coding agent on your computer, in Feishu/Lark'),
+    description: t('https://openviking.ai/superagent 本机 coding agent 接入 Agent IM', 'https://openviking.ai/superagent Your local coding agent in Agent IM'),
     scopes,
     signal: controller.signal,
     ...(register ? { register } : {}),
