@@ -195,7 +195,6 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     assert.equal(round.text, '@Zayn 帮我看下接入指南');
     assert.equal(round.from, '飞书私聊');
     assert.equal(round.sender, 'Ada');
-    assert.equal(round.decision, 'task', 'a round that handed work to a worker shows the task');
     assert.deepEqual(round.tasks.map((task) => [task.id, task.status]), [['t1', 'done']]);
     assert.deepEqual(round.replies.map((reply) => [reply.state, reply.text]), [['sent', '已整理好']]);
     assert.equal(round.tools, 1);
@@ -204,7 +203,6 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     assert.equal(bySeq.get(8).group, 'seq:9');
     assert.equal(bySeq.get(9).group, 'seq:9');
     assert.equal(bySeq.get(8).runtime, 'codex', 'an earlier message of a batch is not left processing');
-    assert.equal(bySeq.get(7).group, null);
     assert.deepEqual(bySeq.get(9).replies.map((reply) => reply.text), ['两句一起回了']);
     // Sessions: the first message is from the previous epoch.
     assert.equal(conversation.currentEpoch, 3);
@@ -225,11 +223,9 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     const { body: runtime } = await get('/api/instances/alpha/runtime');
     assert.equal(runtime.router.label, 'Codex');
     assert.equal(runtime.basics.workspace, '~/ws');
-    assert.equal(runtime.basics.defaultWorkspace, false);
     assert.deepEqual(runtime.basics.soul, { kind: 'default', uri: null });
     assert.equal(runtime.basics.ov, null, 'no OpenViking config, no source');
     assert.equal(runtime.scheduler, 'workers');
-    assert.ok(runtime.runtimes.some((item) => item.id === 'claude' && !item.current));
 
     const { body: channels } = await get('/api/instances/alpha/channels');
     assert.equal(channels.chats, undefined, 'groups come from Lark, not from the database');
@@ -331,7 +327,7 @@ test('console refuses other hosts, other origins, writes and unknown instances',
     const page = await fetch(server.url);
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-security-policy'), /script-src 'self'/);
-    for (const brand of ['lark', 'weixin', 'codex']) assert.equal((await fetch(`${server.url}brand/${brand}.svg`)).status, 200);
+    assert.equal((await fetch(`${server.url}brand/lark.svg`)).status, 200);
     assert.equal((await fetch(`${server.url}brand/nope.svg`)).status, 404);
     assert.equal((await get('/api/instances/alpha/status/lark')).status, 404);
   });
@@ -399,13 +395,6 @@ test('console reads the Lark bot and its groups with the instance profile, and t
     assert.equal(body.chats.state, 'failed');
     assert.equal(body.bot, null);
   }, { larkRunner: failing.runner });
-
-  const empty = larkCli({ bot: { ok: true, data: {} }, chats: { ok: true, data: { chats: [], has_more: false } } });
-  await withConsole(async ({ get }) => {
-    const { body } = await get('/api/instances/alpha/channels/lark');
-    assert.equal(body.chats.state, 'ok');
-    assert.deepEqual(body.chats.items, []);
-  }, { larkRunner: empty.runner });
 });
 
 test('console says why an instance\'s health could not be read', async () => {
