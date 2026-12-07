@@ -5,6 +5,10 @@
 // It has no dependency on the page, so another frontend can take this file as
 // it is, in a browser or on a server (pass baseUrl there).
 //
+// A console opened to other machines has an API key (`ovsa console auth`):
+// pass it as apiKey, or a function that returns the current one, and every
+// request carries it as `Authorization: Bearer <key>`.
+//
 //   const client = createConsoleClient();
 //   const { instances } = await client.instances();
 //   const alpha = client.instance(instances[0].id);
@@ -15,7 +19,8 @@
 // and code the API's error code:
 //   network               the console server did not answer
 //   invalid_query (400)   a query parameter is not what the route takes
-//   forbidden (403)       the request did not come from this machine
+//   unauthorized (401)    the console has an API key and the request's is missing or wrong
+//   forbidden (403)       the console has no API key and the request did not come from this machine
 //   instance_not_found, task_not_found, chat_not_found, not_found (404)
 //   database_missing, database_unreadable (503)   the instance has no readable database
 //   internal_error (500)
@@ -162,19 +167,23 @@ export class ConsoleError extends Error {
  * @typedef {{ storage: 'sqlite' | 'ov', state: 'ok' | 'not_configured' | 'error', timers: Timer[] }} Timers
  */
 
-export function createConsoleClient({ baseUrl = '', fetch = globalThis.fetch } = {}) {
+export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globalThis.fetch } = {}) {
   function url(path, query = {}) {
     const params = new URLSearchParams(Object.entries(query).filter(([, value]) => value != null));
     return `${baseUrl}${path}${params.size ? `?${params}` : ''}`;
   }
 
-  async function get(path, query) {
-    let response;
+  async function request(path, query) {
+    const key = typeof apiKey === 'function' ? apiKey() : apiKey;
     try {
-      response = await fetch(url(path, query), { headers: { accept: 'application/json' } });
+      return await fetch(url(path, query), { headers: key ? { authorization: `Bearer ${key}` } : {} });
     } catch {
       throw new ConsoleError(0, 'network');
     }
+  }
+
+  async function get(path, query) {
+    const response = await request(path, query);
     const body = await response.json().catch(() => null);
     if (!response.ok) throw new ConsoleError(response.status, body?.error ?? 'error');
     if (!body || typeof body !== 'object') throw new ConsoleError(response.status, 'malformed');
@@ -211,8 +220,16 @@ export function createConsoleClient({ baseUrl = '', fetch = globalThis.fetch } =
         channels: () => get(`${base}/channels`),
         /** @returns {Promise<LarkProfile>} */
         lark: () => get(`${base}/channels/lark`),
-        /** The URL of the Lark bot's avatar, or of a group's: for an <img>, where LarkProfile says there is one. */
-        larkAvatarUrl: (chatId) => url(`${base}/channels/lark/avatar`, { chat: chatId }),
+        /**
+         * The Lark bot's avatar, or a group's, where LarkProfile says there is one. An <img> cannot send the key,
+         * so this is the image itself: show it with URL.createObjectURL.
+         * @returns {Promise<Blob>}
+         */
+        async larkAvatar(chatId) {
+          const response = await request(`${base}/channels/lark/avatar`, { chat: chatId });
+          if (!response.ok) throw new ConsoleError(response.status, 'not_found');
+          return response.blob();
+        },
         /** @returns {Promise<Chats>} */
         chats: () => get(`${base}/chats`),
         /** `before` is a time. @returns {Promise<Chat>} */

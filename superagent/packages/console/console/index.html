@@ -11,10 +11,14 @@
   <div class="app">
     <aside class="sidebar">
       <a class="brand" href="#/status" aria-label="SuperAgent 管理台"><span class="brand-mark"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M19 84H31L70 16.45H65.5ZM37 84 76 16.45V84Z"/></svg></span><span class="brand-text"><b>SuperAgent</b><small>OpenViking</small></span></a>
-      <label class="instance-picker">
-        <span class="dot" id="instance-dot"></span>
-        <select id="instance" aria-label="实例"></select>
-      </label>
+      <div class="instance-picker" id="instance-picker">
+        <button type="button" class="instance-trigger" id="instance" aria-haspopup="listbox" aria-expanded="false" aria-controls="instance-menu" aria-label="实例">
+          <span class="dot" id="instance-dot"></span>
+          <span class="instance-name" id="instance-name"></span>
+          <svg class="instance-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+        </button>
+        <ul class="instance-menu" id="instance-menu" role="listbox" aria-label="实例" tabindex="-1" hidden></ul>
+      </div>
       <nav class="nav" id="nav">
         <a href="#/status" data-page="status"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>概览</span></a>
         <a href="#/conversation" data-page="conversation"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 8h8M8 12h5"/></svg><span>Router 会话</span></a>
@@ -25,7 +29,7 @@
         <a href="#/openviking" data-page="openviking"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span>OpenViking</span></a>
         <a href="#/settings" data-page="settings"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>实例设置</span></a>
       </nav>
-      <div class="sidebar-foot"><span>管理台</span><span>只读</span></div>
+      <div class="sidebar-foot"><span>管理台 · 只读</span><span id="access"></span></div>
     </aside>
     <main class="main" id="main" tabindex="-1"></main>
   </div>

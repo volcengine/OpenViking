@@ -4,21 +4,31 @@
 // The console's web server, next to the upgrade socket in the console
 // process: /api/* is the JSON API (api.mjs), /ready the probe, and every other
 // path a file of the frontend directory. The frontend is only files: point
-// OV_SUPERAGENT_CONSOLE_PUBLIC_DIR at another build to replace it. GET only,
-// loopback only.
+// OV_SUPERAGENT_CONSOLE_PUBLIC_DIR at another build to replace it. GET only.
+//
+// Without an API key the console listens on loopback and answers this machine
+// only. With OV_SUPERAGENT_CONSOLE_API_KEY it listens on every interface
+// (OV_SUPERAGENT_CONSOLE_HOST picks another address) and /api/* needs
+// `Authorization: Bearer <key>`; the frontend's files and /ready stay open, so
+// the page can load and ask for the key.
 
+import { createHash, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createConsoleApi } from './api.mjs';
+
+const require = createRequire(import.meta.url);
+const { loadSecretsFile } = require('../../../../deployment-config.cjs');
 
 // Just below the instances, which count up from 3738.
 export const DEFAULT_CONSOLE_PORT = 3737;
 const PUBLIC_DIR = fileURLToPath(new URL('../../console/', import.meta.url));
 
 const HEADERS = {
-  'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+  'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
   'cross-origin-resource-policy': 'same-origin',
@@ -39,13 +49,28 @@ const FILE_TYPES = {
   '.woff2': 'font/woff2',
 };
 
-// The console has no login, so any page the browser has open could ask it. A
-// page elsewhere can even point its own name at 127.0.0.1 (DNS rebinding) and
-// read this one as same-origin: only requests addressed to a loopback name on
-// our port, from our own pages, pass.
+export const API_KEY_ENV = 'OV_SUPERAGENT_CONSOLE_API_KEY';
+export const HOST_ENV = 'OV_SUPERAGENT_CONSOLE_HOST';
+const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
+
+// The key and the listen address: from the environment, else from secrets.env,
+// where `ovsa console auth` saves them.
+export function consoleAccess(env = process.env) {
+  const saved = loadSecretsFile(env, [API_KEY_ENV, HOST_ENV]);
+  const apiKey = env[API_KEY_ENV] || saved[API_KEY_ENV] || null;
+  return { apiKey, host: env[HOST_ENV] || saved[HOST_ENV] || (apiKey ? '0.0.0.0' : '127.0.0.1') };
+}
+
+const digest = (text) => createHash('sha256').update(text).digest();
+
+// Without a key the console has no login, so any page the browser has open
+// could ask it. A page elsewhere can even point its own name at 127.0.0.1 (DNS
+// rebinding) and read this one as same-origin: only requests addressed to a
+// loopback name on our port, from our own pages, pass. A Bearer key is never
+// sent by the browser on its own, so with one any Host and Origin is fine.
 function isLocalRequest(request, port) {
   const host = URL.parse(`http://${request.headers.host}`);
-  if (!host || !['localhost', '127.0.0.1', '[::1]'].includes(host.hostname) || Number(host.port || 80) !== port) return false;
+  if (!host || !LOOPBACK.includes(host.hostname) || Number(host.port || 80) !== port) return false;
   const { origin } = request.headers;
   return origin === undefined || origin === `http://${host.host}`;
 }
@@ -61,8 +86,9 @@ async function readFrontend(publicDir, pathname) {
 
 export async function createConsoleServer({
   port = Number(process.env.OV_SUPERAGENT_CONSOLE_PORT || DEFAULT_CONSOLE_PORT),
-  host = '127.0.0.1',
   env = process.env,
+  apiKey = consoleAccess(env).apiKey,
+  host = consoleAccess(env).host,
   fetchImpl = globalThis.fetch,
   publicDir = env.OV_SUPERAGENT_CONSOLE_PUBLIC_DIR || PUBLIC_DIR,
   logger = null,
@@ -70,24 +96,35 @@ export async function createConsoleServer({
 } = {}) {
   const api = createConsoleApi({ env, fetchImpl, lark: larkReader });
   const frontendDir = path.join(path.resolve(publicDir), path.sep);
+  if (!apiKey && !LOOPBACK.includes(host === '::1' ? '[::1]' : host)) {
+    throw new Error(`the console listens beyond this machine (${host}) only with ${API_KEY_ENV} set`);
+  }
+  const keyDigest = apiKey ? digest(apiKey) : null;
+  const hasKey = (request) => {
+    const presented = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? '')?.[1];
+    return Boolean(presented) && timingSafeEqual(digest(presented), keyDigest);
+  };
 
   async function respond(request) {
-    if (!isLocalRequest(request, server.address().port)) return { status: 403, body: { error: 'forbidden' } };
+    if (!apiKey && !isLocalRequest(request, server.address().port)) return { status: 403, body: { error: 'forbidden' } };
     if (request.method !== 'GET' && request.method !== 'HEAD') return { status: 405, body: { error: 'method_not_allowed' } };
     const url = new URL(request.url, 'http://localhost');
     if (url.pathname === '/ready') return { status: 200, body: { status: 'ready' } };
-    if (url.pathname.startsWith('/api/')) return api.handle(url);
+    if (url.pathname.startsWith('/api/')) {
+      if (apiKey && !hasKey(request)) return { status: 401, headers: { 'www-authenticate': 'Bearer' }, body: { error: 'unauthorized' } };
+      return api.handle(url);
+    }
     const file = await readFrontend(frontendDir, url.pathname);
     return file ? { status: 200, ...file } : { status: 404, body: { error: 'not_found' } };
   }
 
   const server = http.createServer(async (request, response) => {
-    const { status, type = JSON_TYPE, body } = await respond(request).catch((error) => {
+    const { status, type = JSON_TYPE, headers, body } = await respond(request).catch((error) => {
       logger?.error?.('console_request_failed', { path: request.url, error: String(error?.message ?? error) });
       return { status: 500, body: { error: 'internal_error' } };
     });
     const payload = Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
-    response.writeHead(status, { ...HEADERS, 'content-type': type, 'content-length': payload.length });
+    response.writeHead(status, { ...HEADERS, ...headers, 'content-type': type, 'content-length': payload.length });
     response.end(payload);
   });
   await new Promise((resolve, reject) => {

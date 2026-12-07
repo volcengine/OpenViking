@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { DEFAULT_CONSOLE_PORT, createConsoleServer } from '../src/console/server.mjs';
+import { DEFAULT_CONSOLE_PORT, consoleAccess, createConsoleServer } from '../src/console/server.mjs';
 import { createLarkReader } from '../src/console/lark.mjs';
 
 const NOW = Date.now();
@@ -138,7 +138,7 @@ const HEALTHY = (request, response) => {
     connectors: { lark: { state: 'running', running: true }, weixin: { state: 'reconnecting', running: false, retryAt: NOW + 5000 } } }));
 };
 
-async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fetchImpl = undefined } = {}) {
+async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fetchImpl = undefined, apiKey = undefined } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-console-'));
   const dataDir = path.join(root, 'data');
   fs.mkdirSync(dataDir);
@@ -158,7 +158,7 @@ async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fe
   }));
   const before = fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs;
   const env = { OV_SUPERAGENT_CONFIG: manifest, HOME: root };
-  const server = await createConsoleServer({ port: 0, env,
+  const server = await createConsoleServer({ port: 0, env, host: '127.0.0.1', ...(apiKey ? { apiKey } : {}),
     ...(fetchImpl ? { fetchImpl } : {}),
     larkReader: createLarkReader({ env, runner: larkRunner ?? (async () => ({ code: 1, stdout: '' })) }) });
   const get = async (route, headers = {}) => {
@@ -434,7 +434,7 @@ test('the client reads every route, and the frontend directory can be replaced',
     assert.equal((await alpha.taskSession('t1')).state, 'none');
     assert.equal((await alpha.channels()).connectors.length, 2);
     assert.equal((await alpha.lark()).chats.state, 'failed');
-    assert.equal(alpha.larkAvatarUrl('oc_1'), `${server.url}api/instances/alpha/channels/lark/avatar?chat=oc_1`);
+    await assert.rejects(alpha.larkAvatar('oc_1'), { status: 404 });
     assert.equal((await alpha.chats()).chats.length, 1);
     assert.equal((await alpha.chat('oc_1', { before: NOW - 45_000 })).messages.length, 3);
     assert.equal((await alpha.openviking()).state, 'not_configured');
@@ -454,11 +454,78 @@ test('the client reads every route, and the frontend directory can be replaced',
 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-console-frontend-'));
   fs.writeFileSync(path.join(root, 'index.html'), '<p>another frontend</p>');
-  const server = await createConsoleServer({ port: 0, env: { OV_SUPERAGENT_CONSOLE_PUBLIC_DIR: root } });
+  const server = await createConsoleServer({ port: 0, env: { HOME: root, OV_SUPERAGENT_CONSOLE_PUBLIC_DIR: root } });
   try {
     assert.equal(await (await fetch(server.url)).text(), '<p>another frontend</p>');
   } finally {
     await server.close();
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('with an API key the API needs it as a Bearer token, from any host, and the page stays open', async () => {
+  const { createConsoleClient } = await import('../console/client.js');
+  const apiKey = 'k'.repeat(32);
+  const lark = larkCli({
+    bot: { ok: true, data: { bot: { app_name: 'Alpha Bot', avatar_url: 'https://s1-imfile.feishucdn.com/a.png' } } },
+    chats: { ok: true, data: { chats: [], has_more: false } },
+  });
+  const realFetch = globalThis.fetch;
+  const fetchImpl = async (url, options) => (String(url).startsWith('https://')
+    ? new Response(Buffer.from('PNG'), { status: 200, headers: { 'content-type': 'image/png' } }) : realFetch(url, options));
+  await withConsole(async ({ get, server }) => {
+    const refused = await get('/api/instances');
+    assert.equal(refused.status, 401);
+    assert.deepEqual(refused.body, { error: 'unauthorized' });
+    assert.equal(refused.headers.get('www-authenticate'), 'Bearer');
+    assert.equal((await get('/api/instances', { authorization: 'Bearer wrong' })).status, 401);
+    assert.equal((await get('/api/instances', { authorization: apiKey })).status, 401);
+    assert.equal((await get('/api/instances/alpha/channels/lark/avatar')).status, 401);
+    assert.equal((await get('/api/instances', { authorization: `Bearer ${apiKey}` })).status, 200);
+
+    // What a browser needs before it has the key.
+    assert.equal((await fetch(server.url)).status, 200);
+    assert.equal((await fetch(`${server.url}client.js`)).status, 200);
+    assert.deepEqual((await get('/ready')).body, { status: 'ready' });
+
+    // Reached by another name: the key, not the address, is what lets a request in.
+    const named = await new Promise((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port: server.port, path: '/api/instances',
+        headers: { host: 'console.example:8443', authorization: `Bearer ${apiKey}` } },
+      (response) => { response.resume(); resolve(response.statusCode); }).on('error', reject);
+    });
+    assert.equal(named, 200);
+
+    const base = server.url.replace(/\/$/, '');
+    await assert.rejects(createConsoleClient({ baseUrl: base }).instances(), { status: 401, code: 'unauthorized' });
+    const client = createConsoleClient({ baseUrl: base, apiKey: () => apiKey });
+    const alpha = client.instance((await client.instances()).instances[0].id);
+    assert.equal((await alpha.status()).instance.id, 'alpha');
+    await alpha.lark();
+    assert.equal((await alpha.larkAvatar()).type, 'image/png');
+  }, { apiKey, larkRunner: lark.runner, fetchImpl });
+});
+
+test('the key and the listen address come from the environment or secrets.env', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-console-access-'));
+  try {
+    assert.deepEqual(consoleAccess({ HOME: home }), { apiKey: null, host: '127.0.0.1' });
+    fs.mkdirSync(path.join(home, '.ov-superagent'));
+    fs.writeFileSync(path.join(home, '.ov-superagent', 'secrets.env'), `OV_SUPERAGENT_CONSOLE_API_KEY=${'s'.repeat(32)}\n`);
+    assert.deepEqual(consoleAccess({ HOME: home }), { apiKey: 's'.repeat(32), host: '0.0.0.0' });
+    assert.deepEqual(consoleAccess({ HOME: home, OV_SUPERAGENT_CONSOLE_HOST: '127.0.0.1', OV_SUPERAGENT_CONSOLE_API_KEY: 'e'.repeat(32) }),
+      { apiKey: 'e'.repeat(32), host: '127.0.0.1' });
+    // Never beyond this machine without a key.
+    await assert.rejects(createConsoleServer({ port: 0, env: { HOME: fs.mkdtempSync(path.join(home, 'empty-')) }, host: '0.0.0.0' }),
+      /OV_SUPERAGENT_CONSOLE_API_KEY/);
+    const open = await createConsoleServer({ port: 0, env: { HOME: home } });
+    try {
+      assert.equal(open.server.address().address, '0.0.0.0');
+      assert.equal((await fetch(`${open.url}api/instances`)).status, 401);
+    } finally {
+      await open.close();
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
   }
 });
