@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-// Group messages taken from the Stream and not yet handed to the Core. A
-// message is committed here before DingTalk is acknowledged and removed once
-// written to the Core, so one caught between the two goes after a restart.
+// Group messages received and not yet handed to the Core. A Stream message is
+// committed here before DingTalk is acknowledged, and every message is removed
+// once written to the Core, so one caught between the two goes after a restart.
 export class DingTalkState {
   constructor(dataDir, profile = null) {
     this.profile = profile;
@@ -30,17 +30,17 @@ export class DingTalkState {
       );
     `);
     const columns = this.db.prepare('PRAGMA table_info(pending)').all().map(({ name }) => name);
-    if (!columns.includes('group_id')) this.db.exec('ALTER TABLE pending ADD COLUMN group_id TEXT');
     if (!columns.includes('kind')) this.db.exec("ALTER TABLE pending ADD COLUMN kind TEXT NOT NULL DEFAULT 'stream'");
-    if (!columns.includes('created_at')) this.db.exec('ALTER TABLE pending ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0');
     if (!columns.includes('profile')) this.db.exec('ALTER TABLE pending ADD COLUMN profile TEXT');
-    // Every staged message prunes and every release reads one group; without
-    // these both scanned the whole table.
+    // The two pending indexes served the release schedule the Core now runs.
     this.db.exec(`
-      CREATE INDEX IF NOT EXISTS pending_age ON pending(kind, created_at);
-      CREATE INDEX IF NOT EXISTS pending_group ON pending(group_id, kind, seq);
+      DROP INDEX IF EXISTS pending_age;
+      DROP INDEX IF EXISTS pending_group;
       CREATE INDEX IF NOT EXISTS dws_sent_age ON dws_sent(sent_at);
     `);
+    // A line the connector used to keep as context stays context only.
+    this.db.exec(`UPDATE pending SET envelope = json_set(envelope, '$.data.context_only', json('true'))
+      WHERE kind = 'context'`);
     // Old DWS rows without a Profile cannot be attributed to the new receiver.
     this.db.prepare("DELETE FROM pending WHERE kind <> 'stream' AND (profile IS NULL OR profile IS NOT ?)").run(profile);
   }
@@ -56,39 +56,13 @@ export class DingTalkState {
   }
 
   // A redelivery of a message still waiting here is the same message.
-  stage(event, group = null, kind = 'stream') {
-    const { changes } = this.db.prepare(
-      'INSERT OR IGNORE INTO pending (event_id, envelope, group_id, kind, created_at, profile) VALUES (?, ?, ?, ?, ?, ?)',
-    ).run(event.id, JSON.stringify(event), group, kind, Date.now(), kind === 'stream' ? null : this.profile);
-    return changes > 0;
+  stage(event, kind = 'stream') {
+    this.db.prepare('INSERT OR IGNORE INTO pending (event_id, envelope, kind, profile) VALUES (?, ?, ?, ?)')
+      .run(event.id, JSON.stringify(event), kind, kind === 'stream' ? null : this.profile);
   }
 
   pending(limit = 100) {
-    return this.db.prepare("SELECT seq, envelope FROM pending WHERE kind = 'stream' ORDER BY seq LIMIT ?").all(limit);
-  }
-
-  pendingGroup(group, limit = 100) {
-    return this.db.prepare("SELECT seq, envelope, kind FROM pending WHERE group_id = ? AND kind <> 'stream' ORDER BY seq LIMIT ?").all(group, limit);
-  }
-
-  pendingKinds() {
-    return this.db.prepare("SELECT DISTINCT group_id, kind FROM pending WHERE kind <> 'stream'").all();
-  }
-
-  reconcileGroup(group, route) {
-    if (route.channel !== 'dws') this.db.prepare("DELETE FROM pending WHERE group_id = ? AND kind <> 'stream'").run(group);
-    else if (route.strategy === 'reply-only') this.db.prepare("UPDATE pending SET kind = 'context' WHERE group_id = ? AND kind = 'ambient'").run(group);
-  }
-
-  // Expired context lines go, and a group keeps its newest `maxLines`. Split in
-  // two so each side uses its index; the old OR form scanned the whole table.
-  pruneContext(group, before, maxLines) {
-    this.db.prepare("DELETE FROM pending WHERE kind = 'context' AND created_at < ?").run(before);
-    this.db.prepare(`
-      DELETE FROM pending WHERE kind = 'context' AND group_id = ? AND seq NOT IN (
-        SELECT seq FROM pending WHERE group_id = ? AND kind = 'context' ORDER BY seq DESC LIMIT ?
-      )
-    `).run(group, group, maxLines);
+    return this.db.prepare('SELECT seq, envelope, kind FROM pending ORDER BY seq LIMIT ?').all(limit);
   }
 
   // Delete the batch after writing it to the Worker output pipe. A crash

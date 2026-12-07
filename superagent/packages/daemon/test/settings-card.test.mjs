@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { applySettings, currentSettings, redrawn, settingsCard, settledCard } from '../src/settings-card.mjs';
+import { applySettings, currentSettings, listenStatusText, redrawn, settingsCard, settledCard, statusCard } from '../src/settings-card.mjs';
 import { settingsModels } from '../src/settings-models.mjs';
 import { WorkerSettings } from '../src/worker-settings.mjs';
 
@@ -331,5 +331,39 @@ describe('runtime settings card', () => {
       snapshot, settings, run, runWorkers });
     assert.deepEqual(applied.steps.map((step) => [step.label, step.ok]), [['router 模型', true]]);
     assert.deepEqual(ran, [['router', 'model', 'ollama/deepseek-v4.1-flash:1017']]);
+  });
+});
+
+describe('listen in /status', () => {
+  const owner = {
+    level: 'mention', held: 7, error: 'listen.json key "chat" is unknown', blind: ['weixin'],
+    chats: [{ name: '发版群', level: 'all', own: true }, { name: 'oc_quiet12345678', level: 'mention', own: false }],
+  };
+
+  it('shows a group only its own level', () => {
+    assert.equal(listenStatusText({ level: 'all' }), '本群叫醒它：每条消息');
+    const card = statusCard({ headline: '状态：空闲', snapshot: snapshotFor(), listen: { level: 'mention' } });
+    assert.deepEqual(tables(card)[0], [{ key: '本群叫醒它', value: '被找时' }]);
+  });
+
+  it('shows the owner the default, each configured chat, what was held, a broken file and blind instances', () => {
+    assert.equal(listenStatusText(owner), [
+      '群里叫醒它：被找时（默认）',
+      '单独设置的群：发版群 每条消息 · oc_quiet12345678 被找时（默认）',
+      '近 24 小时压下：7 条（只作上下文）',
+      'listen.json：有错误，仍用上一份：listen.json key "chat" is unknown',
+      '看不到 @ 的实例：weixin',
+    ].join('\n'));
+    const card = statusCard({ headline: '状态：空闲', snapshot: snapshotFor(), listen: owner });
+    assert.deepEqual(tables(card)[0].map((row) => row.key),
+      ['群里叫醒它', '单独设置的群', '近 24 小时压下', 'listen.json', '看不到 @ 的实例']);
+    // A healthy file with no chat of its own and every instance seeing @mentions says only that.
+    assert.equal(listenStatusText({ ...owner, chats: [], error: null, blind: [], held: 0 }),
+      '群里叫醒它：被找时（默认）\n近 24 小时压下：0 条（只作上下文）');
+  });
+
+  it('says nothing about listen where it has no part (a non-owner direct chat)', () => {
+    assert.equal(listenStatusText(null), '');
+    assert.equal(tables(statusCard({ headline: '状态：空闲', snapshot: snapshotFor() })).length, 1);
   });
 });

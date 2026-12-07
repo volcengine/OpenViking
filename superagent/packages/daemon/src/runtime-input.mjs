@@ -226,18 +226,23 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
   return edit ? `${edit} ${line}` : line;
 }
 
-// `[daemon context …]` after a group line: the last lines before it in its
-// chat, or in its thread (with the message that opened the thread while the
-// thread is short), oldest first. A continuous session holds a chat's lines
-// among those of every other chat; here they sit next to the line they lead up
-// to, so whom it answers can be read off them. They are history the agent was
-// shown, not inputs: no msg= or event= to decide on, and each one clipped.
-export const CONTEXT_LINES = 5;
+// `[daemon context …]` after a group line: the lines of its chat, or of its
+// thread (with the message that opened the thread while the thread is short),
+// that came since the model last had an input from that scope, oldest first.
+// Lines the daemon kept as context without waking the model are among them. A
+// continuous session holds a chat's lines among those of every other chat;
+// here they sit next to the line they lead up to, so whom it answers can be
+// read off them. They are history, not inputs: no event= to decide on, but a
+// msg= to reply or react to (a held line is shown nowhere else), and each one
+// clipped. At most CONTEXT_MAX, and never fewer than CONTEXT_MIN
+// when the chat has that many, so a busy chat still shows what led up to it.
+const CONTEXT_MAX = 20;
+const CONTEXT_MIN = 5;
 const CONTEXT_CHARS = 200;
 const NOT_SAID = new Set(['reaction', 'recall', 'card_action']);
 
 export function scopeContext(store, event, inboundSeq, options = {}) {
-  if (event.chatType !== 'group' || !event.chatId || NOT_SAID.has(event.messageType) || !store?.scopeJournalBefore) return '';
+  if (event.chatType !== 'group' || !event.chatId || NOT_SAID.has(event.messageType) || !store?.catchUp) return '';
   // Context only helps: a failure to read it never holds up the line.
   try {
     return contextBlock(store, event, inboundSeq, options);
@@ -246,20 +251,25 @@ export function scopeContext(store, event, inboundSeq, options = {}) {
   }
 }
 
-function contextBlock(store, event, inboundSeq, { isOwner = () => false, limit = CONTEXT_LINES }) {
+function contextBlock(store, event, inboundSeq, { isOwner = () => false, canList = false }) {
   const threadId = event.threadId ?? null;
-  // Reactions and clicks are journaled too but say nothing: read past them.
-  let lines = store.scopeJournalBefore({ chatId: event.chatId, threadId, inboundSeq, limit: limit * 3 })
-    .map((item) => contextLine(store, item, isOwner)).filter(Boolean).slice(-limit);
-  if (threadId && lines.length < limit && event.threadRootId) {
+  const { rows, total } = store.catchUp({
+    scopeKey: event.scopeKey, chatId: event.chatId, threadId, inboundSeq, limit: CONTEXT_MAX, min: CONTEXT_MIN,
+  });
+  let lines = rows.map((item) => contextLine(store, item, isOwner));
+  // Fewer than the floor means the whole thread is shown: open it with its root.
+  if (threadId && rows.length < CONTEXT_MIN && event.threadRootId) {
     const root = store.journalMessage(event.chatId, event.threadRootId);
-    const line = root ? contextLine(store, root, isOwner) : null;
-    if (line) lines = [line, ...lines];
+    if (root) lines = [contextLine(store, root, isOwner), ...lines];
   }
   if (lines.length === 0) return '';
   const label = event.messageId ? `msg=${event.messageId}` : `event=${event.eventId}`;
-  return [`[daemon context ${label}: the last ${lines.length} lines before it in this ${threadId ? 'thread' : 'chat'}, oldest first]`,
-    ...lines].join('\n');
+  const scope = threadId ? 'thread' : 'chat';
+  const header = total > rows.length
+    ? `the last ${lines.length} of the ${total} lines in this ${scope} since your last input from it, oldest first`
+      + (canList ? `; ${threadId ? 'list_thread_messages' : 'list_chat_messages'} reads the earlier ones` : '')
+    : `the last ${lines.length} lines before it in this ${scope}, oldest first`;
+  return [`[daemon context ${label}: ${header}]`, ...lines].join('\n');
 }
 
 function clipped(text) {
@@ -275,7 +285,6 @@ function contextLine(store, item, isOwner) {
     message = item.metadata?.event ? normalizeEvent(item.metadata.event) : null;
   } catch { /* an older row: its text and sender still do */ }
   if (!message) return `- ${time} from=${fromLabel(item.chatId, item.actor)}: ${clipped(item.text)}`;
-  if (NOT_SAID.has(message.messageType)) return null;
   const replyTo = resolveReplyTarget(store, message);
   const replyTag = replyTo?.kind === 'me'
     ? ' reply_to=me'
@@ -284,6 +293,7 @@ function contextLine(store, item, isOwner) {
       : '';
   return `- ${time} from=${fromLabel(message.chatId, message.senderId, null, message.source, message.senderName)}`
     + `${isOwner(message) ? ' owner=1' : ''}${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${replyTag}`
+    + `${message.messageId ? ` msg=${metadataTag(message.messageId)}` : ''}`
     + `: ${clipped(quotedContent(message))}`;
 }
 

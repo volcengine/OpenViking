@@ -60,8 +60,14 @@ async function runScenario(scenario) {
       authPath,
       binary,
     });
+    // The scenarios' lines do not address the agent: they reach it only at
+    // level `all`, once the chat has been quiet for a moment.
+    const listenFile = path.join(directory, 'listen.json');
+    fs.writeFileSync(listenFile, JSON.stringify({ '*': 'all' }), { mode: 0o600 });
     env = await startMockEnv({
       config: {
+        listenFile,
+        agentName: '机器人',
         explicitSilence: true,
         naturalWriting: false,
         decisionReminderDelayMs: 1_000,

@@ -31,6 +31,7 @@ import {
 } from './dsh-model-wizard.mjs';
 import { resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
 import { WORKER_RUNTIMES } from '../../daemon/src/worker-executor.mjs';
+import { ListenFile, updateListenFile } from '../../daemon/src/listen-config.mjs';
 import {
   DSH_HOME_SHARED, defaultDshSkillRoots, dshHomePath, dshSkillDirectories, dshSkillRootChoices,
 } from '../../daemon/src/dsh-config.mjs';
@@ -48,7 +49,7 @@ import { IM_LABELS, connectorsOf, ignoredFieldsNotice, imLabel, imList, imNames,
 import { connectTelegram } from './telegram.mjs';
 import { connectQQ } from './qq.mjs';
 import { connectSlack } from './slack.mjs';
-import { connectOneBot, groupDefault, policyPath } from './onebot.mjs';
+import { connectOneBot, groupDefault, migrateStarterPolicy, policyPath } from './onebot.mjs';
 import { connectDingTalk } from './dingtalk.mjs';
 import { askPrivacyConsent, consentOutdated, consentShown } from './privacy-consent.mjs';
 
@@ -304,6 +305,7 @@ function keptRuntime(current, runtimes) {
 // instance's own values when changing one. Mailboxes change only at the end.
 function initialState({ id, env, homeDir, current, runtimes, kept }) {
   const connectors = current ? [...connectorsOf(current)] : ['lark'];
+  const listen = current ? savedListenLevel(current) : null;
   return {
     id,
     dataDir: current?.dataDir ?? path.join(superagentHome(env), 'data', id),
@@ -324,7 +326,11 @@ function initialState({ id, env, homeDir, current, runtimes, kept }) {
     dshProbedHome: null,
     dshHomeMode: current?.dshHomeMode === DSH_HOME_SHARED ? DSH_HOME_SHARED : 'isolated',
     dshSkillRoots: [...(current?.dshSkillRoots ?? defaultDshSkillRoots(current?.dshHomeMode))],
-    switches: Object.fromEntries(Object.keys(SWITCH_DEFAULTS).map((key) => [key, current?.[key] ?? switchDefault(key, current)])),
+    switches: Object.fromEntries(Object.keys(SWITCH_DEFAULTS).map((key) => [key, current?.[key] ?? SWITCH_DEFAULTS[key]])),
+    // The default listen level, listen.json's "*". A new instance's follows
+    // its role (newListenLevel); `listenWas` is what an existing one had.
+    listen: listen ?? newListenLevel(ROLE_PRESETS[0]),
+    listenWas: listen,
     larkApp: null,
     // agents[].privacyConsent: what the owner agreed to (privacy-consent.mjs).
     privacyConsent: current?.privacyConsent ?? null,
@@ -696,16 +702,24 @@ async function askMailboxes(ctx, state) {
 // The instance's on/off settings, under 其他设置, and what each is when the
 // manifest does not say. OpenViking memory has no switch here: OpenViking SuperAgent always
 // owns it (agents[].ovAutoRecall stays a config-file-only option).
-const SWITCH_DEFAULTS = Object.freeze({ groupAddressedOnly: true, meetingNotes: false });
-// Replying in groups only when addressed is on for a new instance; one saved
-// without the field keeps replying as its Role says (as the manifest defaults
-// it).
-const switchDefault = (key, current) => {
-  if (key === 'groupAddressedOnly' && current) return false;
-  return SWITCH_DEFAULTS[key];
-};
+const SWITCH_DEFAULTS = Object.freeze({ meetingNotes: false });
 // Switching one of these changes the model's policy: a new session.
-const POLICY_SWITCHES = new Set(['groupAddressedOnly', 'meetingNotes']);
+const POLICY_SWITCHES = new Set(['meetingNotes']);
+
+// The default listen levels setup offers, in the order 其他设置 cycles them
+// (`smart` needs a judge backend, which setup cannot configure yet).
+const LISTEN_CHOICES = ['mention', 'all'];
+const listenLabel = (level) => (level === 'all' ? t('每条消息', 'every line') : t('被找时', 'when addressed'));
+const listenPath = (dataDir) => path.join(dataDir, 'listen.json');
+// An AI colleague is woken in groups when addressed; a Q&A assistant answers
+// questions nobody @mentions it for, so every line wakes it.
+const newListenLevel = (role) => (role === 'qa' ? 'all' : 'mention');
+// What a saved instance's groups default to now: listen.json's "*", else the
+// legacy manifest switch, as the daemon reads them.
+// TODO(2027-03-01): drop the legacy switch with agents[].groupAddressedOnly.
+const savedListenLevel = (agent) => new ListenFile({
+  file: listenPath(agent.dataDir), legacyAddressedOnly: agent.groupAddressedOnly ?? false,
+}).defaultLevel();
 
 // Whether the instance's Feishu/Lark bot has no user access: a new app as
 // chosen for it, the app kept as it is.
@@ -735,20 +749,22 @@ function meetingNotesRefusal(ctx, state) {
     `${instanceName(holder)} stores the meeting notes already: only one instance on a machine can; switch it off there first`) : null;
 }
 
+const LISTEN_SETTING = () => ({ label: t('群里叫醒它', 'Woken in groups by'),
+  hint: t('被找时：被 @、被引用回复、被叫到名字或接着跟它聊；每条消息：群里安静几秒后都叫醒它。没叫醒它的消息照样读到，回不回由它决定',
+    'when addressed: @mentioned, quote-replied to, called by name or talked to in a follow-up; every line: any line, after a few quiet seconds. It still reads the lines that do not wake it, and decides itself whether to reply') });
+
 const SWITCHES = () => [
   { key: 'meetingNotes', label: t('会议纪要入库', 'Meeting notes'),
     hint: t('你参加的飞书会议，智能纪要和文字记录存进 OpenViking；一台机器上只有一个实例能开',
       'the Feishu/Lark AI notes and transcripts of your meetings go into OpenViking; one instance per machine') },
-  { key: 'groupAddressedOnly', label: t('群里被找才回', 'Group replies when addressed'),
-    hint: t('群聊里只在被 @、被引用回复或被叫到名字时回应；@所有人和一般讨论不接话，但照样读',
-      'in groups, replies only when @mentioned, quote-replied to or called by name; not to @all or general discussion, which it still reads') },
 ];
 
 const onOff = (value) => (value ? t('开', 'on') : t('关', 'off'));
 
 function switchesShown(state) {
   const on = SWITCHES().filter(({ key }) => state.switches[key]).map(({ label }) => label);
-  return on.length ? t(`开着：${list(on)}`, `on: ${list(on)}`) : t('都关着', 'all off');
+  const switches = on.length ? t(`开着：${list(on)}`, `on: ${list(on)}`) : t('都关着', 'all off');
+  return `${LISTEN_SETTING().label}${t('：', ': ')}${listenLabel(state.listen)} · ${switches}`;
 }
 
 // Each switch with what it does, flipped where it is until Done; ← leaves
@@ -756,6 +772,7 @@ function switchesShown(state) {
 async function askSwitches(ctx, state) {
   const { prompter } = ctx;
   const before = { ...state.switches };
+  const listenBefore = state.listen;
   const consentBefore = state.privacyConsent;
   const privacy = state.connectors.includes('lark');
   const mark = prompter.mark();
@@ -767,15 +784,22 @@ async function askSwitches(ctx, state) {
       if (notice) prompter.warn(notice);
       notice = null;
       const switches = SWITCHES();
-      const labelWidth = Math.max(...switches.map(({ label }) => width(label))) + 2;
+      const listen = LISTEN_SETTING();
+      const labelWidth = Math.max(width(listen.label), ...switches.map(({ label }) => width(label))) + 2;
       const choice = await prompter.select(t('其他设置（选一项就切换开关）', 'Other settings (pick one to switch it)'), [
         ...switches.map(({ key, label, hint }, index) => ({ label: padEnd(label, labelWidth), hint: `${onOff(state.switches[key])} · ${hint}`, value: index })),
+        { label: padEnd(listen.label, labelWidth), hint: `${listenLabel(state.listen)} · ${listen.hint}`, value: 'listen' },
         ...(privacy ? [{ label: padEnd(t('隐私授权', 'Privacy consent'), labelWidth), hint: privacyShown(state, ctx), value: 'privacy' }] : []),
         { label: t('完成', 'Done'), value: 'done' },
       ], { initial: cursor, label: t('其他设置', 'Other settings') });
       if (choice === 'done') return;
-      if (choice === 'privacy') {
+      if (choice === 'listen') {
         cursor = switches.length;
+        state.listen = LISTEN_CHOICES[(LISTEN_CHOICES.indexOf(state.listen) + 1) % LISTEN_CHOICES.length];
+        continue;
+      }
+      if (choice === 'privacy') {
+        cursor = switches.length + 1;
         try { await askConsent(ctx, state); } catch (error) { if (!(error instanceof GoBack)) throw error; }
         continue;
       }
@@ -787,6 +811,7 @@ async function askSwitches(ctx, state) {
   } catch (error) {
     if (error instanceof GoBack) {
       Object.assign(state.switches, before);
+      state.listen = listenBefore;
       state.privacyConsent = consentBefore;
     }
     throw error;
@@ -2067,6 +2092,8 @@ async function setupFlow({
     delete agent.naturalWriting;
     delete agent.explicitSilence;
     Object.assign(agent, state.switches);
+    // The default listen level is saved in listen.json instead.
+    delete agent.groupAddressedOnly;
     // How inputs reach the model (agents[].scheduler), chosen once, for a new
     // instance: workers on a runtime workers run on, legacy elsewhere. An edit
     // keeps what the instance has, set here or by hand. Without the field the
@@ -2115,6 +2142,7 @@ async function setupFlow({
   };
   const confirmNew = async () => {
     state.switches.meetingNotes = defaultMeetingNotes(state, ctx.agents, current);
+    state.listen = newListenLevel(state.role);
     const addresses = mailPlan(state).added;
     const channels = ims(state).length > 1
       ? t(`${imList(ims(state))}，主渠道：${imLabel(state.channel)}`, `${imList(ims(state))}; primary: ${imLabel(state.channel)}`)
@@ -2304,6 +2332,18 @@ async function setupFlow({
       throw new Error(t('DSH 配置没有写好，实例未保存。', 'The DSH configuration was not written; the instance was not saved.'));
     }
   }
+  // A new or changed default listen level goes into listen.json, keeping
+  // whatever else the owner or the agent wrote there, and so does the legacy
+  // switch the manifest drops. A policy file OneBot setup once started from
+  // moves to the shape the daemon now reads.
+  if (state.listen !== state.listenWas || current?.groupAddressedOnly !== undefined) {
+    try {
+      updateListenFile(listenPath(state.dataDir), (value) => { value['*'] = state.listen; });
+    } catch (error) {
+      throw new Error(`${error.message}: ${listenPath(state.dataDir)}`);
+    }
+  }
+  if (current && state.connectors.includes('onebot')) migrateStarterPolicy(state.dataDir);
   writeManifest(configPath, manifestWith(agent), { expected: manifest });
   pendingOV.delete(agent.ovConfig);
   registrations?.keep(agent.ovConfig);
@@ -2417,8 +2457,8 @@ async function setupFlow({
     const policy = shortenHome(policyPath(plan.dataDir), homeDir);
     // What is in force: the default, or what a policy file the owner wrote says.
     const kept = groupDefault(plan.dataDir);
-    next.push([IM_LABELS.onebot, kept === null ? t(`在 QQ 里私聊这个号发任务；它会跟进所在的每个群，在 ${policy} 里可以把群改成 "mention" 或 "off"`,
-      `Message the account in a private QQ chat; it follows every group it is in, and ${policy} can set a group to "mention" or "off"`)
+    next.push([IM_LABELS.onebot, kept === null ? t(`在 QQ 里私聊这个号发任务；它会跟进所在的每个群，在 ${policy} 里可以把群改成 "off"`,
+      `Message the account in a private QQ chat; it follows every group it is in, and ${policy} can set a group to "off"`)
       : kept === 'invalid' ? t(`在 QQ 里私聊这个号发任务；${policy} 保留不动，它读不成有效的策略文件`,
         `Message the account in a private QQ chat; ${policy} is kept as it is, and could not be read as a valid policy`)
         : t(`在 QQ 里私聊这个号发任务；${policy} 里没写的群按 "${kept}"，写了的群各按自己那一项`,
@@ -2525,8 +2565,12 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
     changes.push(t(`DSH 技能目录：${beforeRoots.length} 个 → ${afterRoots.length} 个`,
       `DSH skill roots: ${beforeRoots.length} → ${afterRoots.length}`));
   }
+  if (state.listenWas !== state.listen) {
+    const arrow = `${listenLabel(state.listenWas)} → ${listenLabel(state.listen)}`;
+    changes.push(`${LISTEN_SETTING().label}${t('：', ': ')}${arrow}`);
+  }
   for (const { key, label } of SWITCHES()) {
-    const was = before[key] ?? switchDefault(key, before);
+    const was = before[key] ?? SWITCH_DEFAULTS[key];
     if (was === after[key]) continue;
     const arrow = `${onOff(was)} → ${onOff(after[key])}`;
     const policy = POLICY_SWITCHES.has(key);

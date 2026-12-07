@@ -192,7 +192,7 @@ Use this after token changes, to rebind, or to switch apps/bots. Enter both toke
 
 OneBot connects a personal QQ account through NapCat, LLOneBot or Lagrange.OneBot, unlike the official-bot QQ channel above. A platform may restrict an account driven by a third-party client; use one you can afford to lose. First add a WebSocket server with a token to the OneBot implementation (NapCat: `websocketServers`, `messagePostFormat: array`; optional `reportSelfMessage`), on loopback or a private network. Then select OneBot in setup, enter the `ws://` / `wss://` address and the token (hidden input), and send the one-time `superagent-xxxxxxxx` code to the account in a private message from your own QQ, which must be its friend, within five minutes. Setup lists the account's groups with their numbers. Only a successful binding saves the account; credentials live in `<dataDir>/onebot/state.sqlite3`, not `config.json`.
 
-Every group the account is in is followed by default, and the agent may speak in any of them. `<dataDir>/onebot/config.json`, which the Connector rereads when it changes, sets a group to `"mention"` or `"off"`; `{"groups": {"*": "off"}}` connects only the groups it names, and is the setting for an account that is in groups the agent should stay out of. Of the private chats only yours is connected. OneBot-only instances use `"channel": "onebot"`, `"connectors": ["onebot"]`, and omit `profile`; Codex, TraeX, Claude, Pi, DSH, OpenCode, and Antigravity are supported, Ark is not. Use one account per instance. See [OneBot Connector](onebot-connector.md) for the implementation settings, the policy file, when group messages reach the agent, and sharing the account with another bot program.
+Every group the account is in is followed by default, and the agent may speak in any of them. `<dataDir>/onebot/config.json`, which the Connector rereads when it changes, sets a group to `"on"` or `"off"`; `{"groups": {"*": "off"}}` connects only the groups it names `"on"`, and is the setting for an account that is in groups the agent should stay out of. Which lines in a connected group wake the agent is the group's [level in `listen.json`](usage-reference.md#what-wakes-the-agent-in-groups). Of the private chats only yours is connected. OneBot-only instances use `"channel": "onebot"`, `"connectors": ["onebot"]`, and omit `profile`; Codex, TraeX, Claude, Pi, DSH, OpenCode, and Antigravity are supported, Ark is not. Use one account per instance. See [OneBot Connector](onebot-connector.md) for the implementation settings, the policy file, when group messages reach the agent, and sharing the account with another bot program.
 
 ```bash
 ovsa login onebot [instance]
@@ -304,7 +304,7 @@ identifiers. DWS retains the user credential in its own profile store.
     "robotOpenId": "robot-sender-open-id-as-seen-by-dws"
   },
   "groups": {
-    "authorizedOpenConversationId": { "channel": "dws", "strategy": "ambient" },
+    "authorizedOpenConversationId": { "channel": "dws" },
     "disabledOpenConversationId": { "channel": "off" }
   }
 }
@@ -324,7 +324,7 @@ By default, unlisted groups keep Stream mention-only reception. Set
 is disabled.
 An explicit DWS route
 opens one targeted group subscription. Change that group's route to
-`{"channel":"stream","strategy":"mention"}` and restart the instance to roll
+`{"channel":"stream"}` and restart the instance to roll
 it back. `{"channel":"off"}` blocks both inbound processing and robot sends for
 that group. The route is checked again before forwarding persisted messages.
 Before switching an existing group from Stream to DWS, let the Stream
@@ -332,11 +332,12 @@ backlog drain under its old route. Legacy pending rows are classified as
 Stream; changing the route discards pending rows for that transport rather
 than replaying them under the new receiver.
 
-DWS `ambient` lets ordinary group text trigger model processing through
-ReleaseGate batches. DWS `reply-only` stages ordinary text as context and
-triggers processing on a same-group quote of the configured sender identity
-(the robot by default, or the authorized user with `sendAs: "user"`). Stream
-`mention` continues to use actual robot mentions. DWS 1.0.69 exposes structured
+DWS hands every ordinary group text to the Core, and the group's
+[level in `listen.json`](usage-reference.md#what-wakes-the-agent-in-groups)
+decides which lines wake the agent. A same-group quote of the configured
+sender identity (the robot by default, or the authorized user with
+`sendAs: "user"`) is marked as addressed to the agent and wakes it at any
+level. Stream receives only actual robot mentions. DWS 1.0.69 exposes structured
 quote data and omits structured mentions from its flattened events. DWS
 handles text and file descriptors. Files download on request through
 `get_message_media`, using the configured DWS user. There is no independent per-group
@@ -347,7 +348,7 @@ the `dws` object. Set `userOpenId` to the authenticated account's open
 DingTalk ID as represented in DWS events. Personal sends and quoted replies
 reuse the Core idempotency key and wait for a DWS receipt. Confirmed Agent
 sends are matched to incoming echoes by message ID. Other messages from the
-same account are staged as context. A failed DWS user send stays on the user
+same account reach the Core as context only and never wake the agent. A failed DWS user send stays on the user
 route. Personal proactive messages and timers use Markdown, and quoted
 replies use plain text. Inline local image links in that Markdown are replaced
 with their alt text so missing files do not block the send. HTTP(S) images and
@@ -358,7 +359,8 @@ Stream groups retain robot sending.
 
 Set `"allGroups": true` under `dws` to subscribe to all group messages visible
 to this profile with one consumer. This setting authorizes the instance to
-process unlisted groups in DWS ambient mode. Explicit `off` and `stream`
+receive unlisted groups; what wakes the agent there is their level in
+`listen.json`, the default `"*"` unless a chat is listed. Explicit `off` and `stream`
 routes still apply. Use a dedicated account that joins only internal groups
 authorized for processing and storage. The DWS events contain no reliable
 external-group marker, so operators enforce this boundary through account

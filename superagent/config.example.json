@@ -51,7 +51,6 @@
       "workspace": "/Users/you/Documents/work/primary-workspace",
       "ovConfig": "/Users/you/.openviking/ovcli.conf.primary",
       "ovAutoRecall": false,
-      "groupAddressedOnly": true,
       "larkVoiceExactDuration": false,
       "larkVoiceFileFallback": false,
       "scheduler": "workers",

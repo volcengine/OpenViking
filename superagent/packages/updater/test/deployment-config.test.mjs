@@ -624,7 +624,7 @@ test('explicit silence, staged replies and natural writing are always on: their 
   });
 });
 
-test('replying in groups only when addressed is off unless the instance turns it on, and is always pinned in the daemon env', () => {
+test('the legacy group switch (listen.json\'s default level) is off unless the instance turns it on, and is always pinned in the daemon env', () => {
   const manifest = validManifest();
   manifest.agents[1].groupAddressedOnly = true;
   withManifest(manifest, (manifestPath) => {

@@ -4,13 +4,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseUniqueJson } from '../unique-json.mjs';
+import { groupChat } from './events.mjs';
 
-// The owner's hand-written policy: how closely the agent listens in each
-// group, and which groups it stays out of. A typo must fail loudly rather than
-// silently change a group, so unknown keys and repeated keys are errors.
+// The owner's hand-written policy: which groups and private chats the account
+// is connected to. How closely the agent listens in a group is the Core's
+// (listen.json). A typo must fail loudly rather than silently change a group,
+// so unknown keys and repeated keys are errors.
 
-const KEYS = new Set(['groups', 'private', 'commandPrefixes', 'names', 'settleMs']);
-const MODES = new Set(['ambient', 'mention', 'off']);
+const KEYS = new Set(['groups', 'private', 'commandPrefixes']);
+// Settings this file had before the Core decided which group lines wake the
+// agent: each error says where the setting lives now.
+const MOVED = {
+  names: 'OneBot policy "names" moved to "names" in listen.json in the instance data directory',
+  settleMs: 'OneBot policy "settleMs" was removed; the Core waits 3 s of quiet in every chat',
+};
+const MOVED_MODES = { ambient: 'all', mention: 'mention' };
+const GROUP_VALUES = new Set(['on', 'off']);
 const PRIVATE = new Set(['owner', 'friends']);
 const FILE_BYTES = 256 * 1024;
 const ENTRY_CHARS = 32;
@@ -34,27 +43,31 @@ export function parsePolicy(text) {
     throw new Error(String(error.message).startsWith('duplicate JSON key') ? `OneBot policy has a ${error.message}` : 'OneBot policy is not valid JSON');
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('OneBot policy must be a JSON object');
-  for (const key of Object.keys(value)) if (!KEYS.has(key)) throw new Error(`OneBot policy key ${label(key)} is unknown`);
+  for (const key of Object.keys(value)) {
+    if (Object.hasOwn(MOVED, key)) throw new Error(MOVED[key]);
+    if (!KEYS.has(key)) throw new Error(`OneBot policy key ${label(key)} is unknown`);
+  }
   const groupsInput = value.groups === undefined ? {} : value.groups;
   if (!groupsInput || typeof groupsInput !== 'object' || Array.isArray(groupsInput)) throw new Error('OneBot policy groups must be an object');
-  // A group that is not named takes the mode of "*", which is "ambient" unless set.
+  // A group that is not named takes the value of "*", which is "on" unless set.
   const groups = new Map();
-  let otherGroups = 'ambient';
+  let otherGroups = 'on';
   for (const [id, mode] of Object.entries(groupsInput)) {
     if (id !== '*' && (!/^[1-9]\d{0,15}$/.test(id) || !Number.isSafeInteger(Number(id)))) {
       throw new Error(`OneBot policy group id ${label(id)} must be a group number or "*"`);
     }
-    if (!MODES.has(mode)) throw new Error(`OneBot policy group ${id} must be "ambient", "mention" or "off"`);
+    if (Object.hasOwn(MOVED_MODES, mode)) {
+      const key = id === '*' ? '"*"' : `chat "${groupChat(id)}"`;
+      throw new Error(`OneBot policy group ${id} is "${mode}": set it to "on", and set ${key} to "${MOVED_MODES[mode]}" in listen.json`);
+    }
+    if (!GROUP_VALUES.has(mode)) throw new Error(`OneBot policy group ${id} must be "on" or "off"`);
     if (id === '*') otherGroups = mode;
     else groups.set(id, mode);
   }
   const privateChats = value.private === undefined ? 'owner' : value.private;
   if (!PRIVATE.has(privateChats)) throw new Error('OneBot policy private must be "owner" or "friends"');
-  const settleMs = value.settleMs === undefined ? 3000 : value.settleMs;
-  if (!Number.isInteger(settleMs) || settleMs < 0 || settleMs > 60_000) throw new Error('OneBot policy settleMs must be an integer from 0 to 60000');
   return Object.freeze({
     groups, otherGroups, private: privateChats, commandPrefixes: entries(value.commandPrefixes, 'commandPrefixes', 50),
-    names: entries(value.names, 'names', 10), settleMs,
   });
 }
 
@@ -63,7 +76,7 @@ export const EMPTY_POLICY = parsePolicy('{}');
 // `<dataDir>/onebot/config.json`, read again whenever it changes. A changed
 // file that does not parse keeps the last good policy, because a half-saved
 // edit must not change every group; with no good policy yet it is an error.
-// Missing is the empty policy: every group ambient, the owner's private chat.
+// Missing is the empty policy: every group, and the owner's private chat.
 export class PolicyFile {
   constructor(dataDir, logger = null) {
     if (!path.isAbsolute(dataDir)) throw new Error('OneBot data directory must be absolute');
@@ -101,33 +114,25 @@ export class PolicyFile {
   }
 }
 
-// A group's own entry, else "*". Null for a group that is "off" and for
-// anything that is not a group: neither is connected.
-export function groupMode(policy, chat) {
-  const match = /^group:([1-9]\d{0,15})$/.exec(String(chat ?? ''));
-  if (!match || !Number.isSafeInteger(Number(match[1]))) return null;
-  const mode = policy.groups.get(match[1]) ?? policy.otherGroups;
-  return mode === 'off' ? null : mode;
-}
-
-// Which chats exist for the agent: every group that is not "off", and the
-// owner's private chat or, with `"private": "friends"`, every private chat
-// (normalizeMessage keeps friends only). Everything else is neither
-// delivered nor answered.
+// Which chats exist for the agent: every group that is not "off" by its own
+// entry, else by "*", and the owner's private chat or, with
+// `"private": "friends"`, every private chat (normalizeMessage keeps friends
+// only). Everything else is neither delivered nor answered.
 export function admitted(policy, account, chat) {
   const match = /^(group|private):(\d+)$/.exec(String(chat ?? ''));
   if (!match || !account) return false;
-  if (match[1] === 'group') return groupMode(policy, chat) !== null;
+  if (match[1] === 'group') {
+    return /^[1-9]\d{0,15}$/.test(match[2]) && Number.isSafeInteger(Number(match[2]))
+      && (policy.groups.get(match[2]) ?? policy.otherGroups) === 'on';
+  }
   return match[2] === String(account.ownerId) || policy.private === 'friends';
 }
 
-// What an admitted line is to the agent:
-// `direct` wakes it now, `ambient` once the chat is quiet, `context` only
-// rides along with the next release, `drop` is never shown. `text` is the
-// message's `bareText` from normalizeMessage: what was typed, after a leading
-// quote and @self. `spoken` is its `spokenText`, the text without any
-// @mention, where `names` are looked for.
-export function classify({ kind, chat, self, own, fromOwner, text, spoken, atSelf, replyToOwn }, policy) {
+// What becomes of an admitted line: `drop` is never shown, `context` reaches
+// the Core marked `data.context_only` so it never wakes the agent, `event`
+// reaches it as any line does. `text` is the message's `bareText` from
+// normalizeMessage: what was typed, after a leading quote and @self.
+export function classify({ kind, self, own, fromOwner, text }, policy) {
   // The agent's own words as an event would wake it with them. In a private
   // chat a line another client sent from the account is not shown either:
   // the Core submits every private line on its own, so it would cost a turn
@@ -144,13 +149,8 @@ export function classify({ kind, chat, self, own, fromOwner, text, spoken, atSel
     // handleSlashCommand), and /new or /model would change the session every
     // chat shares: only the owner's reach it.
     if (!fromOwner && typed.startsWith('/')) return 'drop';
-    return fromOwner || policy.private === 'friends' ? 'direct' : 'drop';
+    return fromOwner || policy.private === 'friends' ? 'event' : 'drop';
   }
-  const mode = groupMode(policy, chat);
-  if (kind !== 'group' || !mode) return 'drop';
-  if (command) return 'context';
-  // An @ of someone whose name contains one of `names` does not address the agent.
-  const lower = String(spoken ?? '').toLowerCase();
-  if (atSelf || replyToOwn || policy.names.some((name) => lower.includes(name.toLowerCase()))) return 'direct';
-  return mode === 'ambient' ? 'ambient' : 'context';
+  // A command to the other program is part of the conversation, not for the agent.
+  return command ? 'context' : 'event';
 }

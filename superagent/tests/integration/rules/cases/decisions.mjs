@@ -2,6 +2,8 @@
 // delivery, a recorded silence, a reminder turn), and where a non-chat
 // event's answer goes.
 
+import { setLevel } from './listen.mjs';
+
 const DELIVERIES = ['message.send', 'message.reply'];
 const EFFECTS = [...DELIVERIES, 'message.react', 'message.reaction.delete', 'message.retract'];
 
@@ -65,6 +67,7 @@ export default [
     rules: ['dec.silence'],
     timeoutMs: 120_000,
     async run(t) {
+      setLevel(t, 'grp-p6', 'all');   // the line has no signal for the agent: only `all` wakes it
       const alice = t.user('u-alice', 'Alice');
       const message = alice.group("@Bob [P6] can you send me yesterday's notes?", { mentions: [{ id: 'u-bob', name: 'Bob' }] });
       const seq = await t.seq(message);

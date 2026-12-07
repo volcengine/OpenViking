@@ -14,7 +14,8 @@ import { CONTENT_PROPERTIES } from './content.mjs';
 // toolDefinition); `openviking` marks the
 // OpenViking memory tools, offered when the instance has an OpenViking
 // connection; `inbox` marks message_check, offered only with the inbox
-// scheduler (agents[].scheduler); `router` marks the task tools the main
+// scheduler (agents[].scheduler); `listen` marks listen_set, offered when
+// the daemon gives the service its listen.json; `router` marks the task tools the main
 // session gets with the workers scheduler, and `worker` the tools only a
 // worker's authority sees. `workerShared` explicitly allows the same tool
 // under task authority, subject to its connector and capability requirements.
@@ -618,6 +619,26 @@ export const TOOLS = [
       ...OWNER_FIELDS,
     }, ['uri', 'content', 'decision_id']),
     annotations: WRITE,
+  },
+  {
+    // The owner's listen.json, which decides which group lines wake the
+    // agent; the Core checks that the owner sent decision_id.
+    name: 'listen_set',
+    listen: true,
+    title: 'Set what wakes you in a group',
+    description: 'Change which group messages wake you, when the owner asks for it; only the owner may ask. Levels: mention wakes you when you are @mentioned, replied to, called by name, or a keyword, a follow-up or an @mention of the owner applies; smart also lets a judge wake you for messages that match the chat\'s focus (not available yet); all wakes you for every message once the chat is quiet. It changes only what wakes you: messages you are not woken for still reach you as context, and being woken never means you must reply. Takes effect from the next message.',
+    inputSchema: schema({
+      decision_id: { ...DECISION, description: 'The event= of the owner\'s message asking for the change, copied exactly from its line.' },
+      decision_instance: DECISION_INSTANCE,
+      chat_id: { type: 'string', pattern: `^(?:\\*|${ID.slice(1, -1)})$`, description: 'The group to change: a full chat id from metadata or list_chats. Defaults to the chat of decision_id. "*" changes the default for every group without its own level.' },
+      level: { type: 'string', enum: ['mention', 'all', 'default'], description: 'The level to set; "default" removes the chat\'s own level so it follows "*" again (not with chat_id "*").' },
+      keywords: { type: 'array', maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 100 },
+        description: 'Words that wake you in this chat (with chat_id "*": in every group), replacing the current list; [] removes them.' },
+      focus: { type: 'string', maxLength: 500, description: 'What this chat\'s judge should watch for, for the smart level; "" removes it. Not with chat_id "*".' },
+      names: { type: 'array', maxItems: 10, items: { type: 'string', minLength: 1, maxLength: 60 },
+        description: 'Only with chat_id "*": other names people call you by, replacing the current list; [] removes them. Your display name always counts.' },
+    }, ['decision_id']),
+    annotations: LOCAL_WRITE,
   },
 ];
 

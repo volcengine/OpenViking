@@ -24,6 +24,7 @@ import { formatInboundLine } from '../src/runtime-input.mjs';
 import { personDirectory, personId } from '../src/ov-person.mjs';
 import { localSocketPath, supportsFileModes } from '../src/platform/index.mjs';
 import { Store } from '../src/store.mjs';
+import { ListenFile } from '../src/listen-config.mjs';
 import { LarkClient } from '../src/lark.mjs';
 import { chatEvent, mailEvent, subjectEvent } from './event-fixture.mjs';
 import { fakeConnectors, larkConnectors } from './action-fixture.mjs';
@@ -37,13 +38,14 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   ovTools = null, openVikingConfigPath = undefined,
   owners = { lark: OWNER }, channel = 'lark', profile = undefined,
   larkMessageAccess = 'owner', onNoProgress = null, connectors: given = null, serverFence = false,
-  onStaleDecision = null, beforeFinalFreshnessCheck = null, scheduler = undefined, privacyConsent = undefined } = {}) {
+  onStaleDecision = null, beforeFinalFreshnessCheck = null, scheduler = undefined, privacyConsent = undefined, listen = false, onDelivered = null } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'actions-'));
   const workspace = path.join(directory, 'workspace');
   fs.mkdirSync(workspace);
   const store = new Store(path.join(directory, 'state.sqlite3'), logger);
   store.initializeCognition('codex', TOKEN);
   const connectors = given ?? fakeConnectors({ ids, run, owners });
+  const listenFile = listen ? new ListenFile({ file: path.join(directory, 'listen.json') }) : null;
   const logs = [];
   const record = (level) => (message, fields = {}) => logs.push({ level, message, ...fields });
   let currentInput;
@@ -53,7 +55,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
       larkMessageAccess, serverFence, ...(privacyConsent !== undefined ? { privacyConsent } : {}), ...(openVikingConfigPath !== undefined ? { openVikingConfigPath } : {}),
       ...(scheduler !== undefined ? { scheduler } : {}) },
     store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, onNoProgress, onStaleDecision,
-    beforeFinalFreshnessCheck,
+    beforeFinalFreshnessCheck, onDelivered, listen: listenFile,
     logger: { debug() {}, info: record('info'), warn: record('warn'), error: record('error'), child() { return this; } },
   });
   t.after(() => { store.close(); fs.rmSync(directory, { recursive: true, force: true }); });
@@ -63,7 +65,7 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
     currentInput = row.seq;
     return row;
   };
-  return { directory, workspace, store, connectors, service, call, inbound, logs };
+  return { directory, workspace, store, connectors, service, call, inbound, logs, listenFile };
 }
 
 describe('agent tools', () => {
@@ -2088,6 +2090,18 @@ describe('staged replies', () => {
     assert.equal(interimRows(store).length, 2, 'the final delivery is not interim');
   });
 
+  it('tells the listen gate only of a final send or reply by the agent', async (t) => {
+    const delivered = [];
+    const { call, inbound } = setup(t, { run: reactions(), onDelivered: ({ convKey }) => delivered.push(convKey) });
+    const row = inbound({ messageId: 'om_task123456789', chatId: 'oc_task123456789' });
+    const decision = { decision_id: 'message:om_task123456789' };
+    await call('react_to_message', { message_id: 'om_task123456789', emoji_type: 'OnIt', temporary: true, ...decision });
+    await call('send_message', { chat_id: 'oc_task123456789', markdown: 'interim', interim: true, ...decision });
+    assert.deepEqual(delivered, []);
+    await call('reply_message', { message_id: 'om_task123456789', markdown: 'done', ...decision });
+    assert.deepEqual(delivered, [row.conversationKey]);
+  });
+
   it('an interim message is text, lands where its decision is, inside its thread, and is never a mail draft', async (t) => {
     const { store, call, connectors, inbound, workspace } = setup(t, { ids: ['lark', 'email'] });
     inbound({ messageId: 'om_here123456789', chatId: 'oc_here123456789' });
@@ -2521,5 +2535,62 @@ describe('workers scheduler', () => {
     store.ingest(chatEvent({ messageId: 'om_durableTask123', chatType: 'group' }));
     await assert.rejects(call('task_create', { trigger_ids: ['message:om_durableTask123'], title: 'x' }),
       (error) => error.code === 'unsupported' && /Workers run on pi, codex, traex, claude or agy; this runtime is durable/.test(error.message));
+  });
+});
+
+describe('listen_set', () => {
+  it('lets only the owner change what wakes the agent in a group, through listen.json', async (t) => {
+    assert.ok(!setup(t).service.tools().some((tool) => tool.name === 'listen_set'), 'offered only with a listen.json');
+    const { call, inbound, store, service, directory, listenFile } = setup(t, { listen: true });
+    assert.ok(service.tools().some((tool) => tool.name === 'listen_set'));
+    const file = path.join(directory, 'listen.json');
+    const saved = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+    store.ingest(chatEvent({ messageId: 'om_other123456789', chatId: 'oc_other123456789', chatType: 'group' }));
+    store.ingest(chatEvent({ messageId: 'om_dm1234567890', chatId: 'oc_dm1234567890', senderId: OWNER.id }));
+    store.ingest(chatEvent({ messageId: 'om_lisi123456789', chatId: 'oc_team123456789', chatType: 'group', senderId: 'ou_lisi' }));
+    inbound({ messageId: 'om_owner123456789', chatId: 'oc_team123456789', senderId: OWNER.id });
+    const asOwner = { decision_id: 'message:om_owner123456789' };
+
+    // Someone else's line is not the owner asking, whatever the model says.
+    await assert.rejects(call('listen_set', { decision_id: 'message:om_lisi123456789', level: 'all' }), { code: 'not_owner' });
+    assert.equal(fs.existsSync(file), false);
+
+    // The chat of the decision by default; the result names the setting now in force.
+    const set = await call('listen_set', { ...asOwner, level: 'all' });
+    assert.equal(set.text, 'chat_id=oc_team123456789 now wakes you at: all. Keywords: none.');
+    assert.deepEqual(saved(), { chats: { oc_team123456789: 'all' } });
+    assert.equal(listenFile.level('oc_team123456789'), 'all', 'the gate reads it on its next line');
+    await call('listen_set', { ...asOwner, keywords: ['发版'], focus: ' 发版和回归 ' });
+    assert.deepEqual(saved(), { chats: { oc_team123456789: { level: 'all', keywords: ['发版'], focus: '发版和回归' } } });
+    await call('listen_set', { ...asOwner, keywords: [], focus: '' });
+    assert.deepEqual(saved(), { chats: { oc_team123456789: 'all' } }, 'emptied keys are removed');
+
+    // Another known group by id, and the default with the names.
+    const other = await call('listen_set', { ...asOwner, chat_id: 'oc_other123456789', keywords: ['OpenViking'] });
+    assert.equal(other.text, 'chat_id=oc_other123456789 now wakes you at: all (the default). Keywords: OpenViking.');
+    const all = await call('listen_set', { ...asOwner, chat_id: '*', level: 'mention', names: ['小维'] });
+    assert.equal(all.text, 'Groups without their own level now wake you at: mention. Names: 小维. Keywords: none.');
+    assert.deepEqual(saved(), { chats: { oc_team123456789: 'all', oc_other123456789: { keywords: ['OpenViking'] } }, '*': 'mention', names: ['小维'] });
+
+    // What does not fit is refused and changes nothing.
+    const before = fs.readFileSync(file, 'utf8');
+    await assert.rejects(call('listen_set', { ...asOwner, names: ['维'] }), { code: 'invalid_input', message: /chat_id "\*"/ });
+    await assert.rejects(call('listen_set', { ...asOwner, chat_id: '*', focus: 'x' }), { code: 'invalid_input' });
+    await assert.rejects(call('listen_set', asOwner), { code: 'invalid_input' });
+    await assert.rejects(call('listen_set', { ...asOwner, level: 'smart' }), { code: 'invalid_input', message: /level must be one of mention, all, default/ });
+    await assert.rejects(call('listen_set', { ...asOwner, chat_id: 'oc_nowhere12345678', level: 'all' }), { code: 'unknown_chat' });
+    await assert.rejects(call('listen_set', { ...asOwner, chat_id: 'oc_dm1234567890', level: 'all' }), { code: 'unknown_chat', message: /not a group chat/ });
+    await assert.rejects(call('listen_set', { ...asOwner, keywords: ['  '] }), { code: 'invalid_listen', message: /non-empty strings/ });
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    // A hand edit that broke the file is not overwritten; its error goes back.
+    // "default" puts a chat back on "*", keeping what else it has.
+    await call('listen_set', { ...asOwner, keywords: ['发版'] });
+    const back = await call('listen_set', { ...asOwner, level: 'default' });
+    assert.equal(back.text, 'chat_id=oc_team123456789 now wakes you at: mention (the default). Keywords: 发版.');
+    assert.deepEqual(saved().chats.oc_team123456789, { keywords: ['发版'] });
+    await assert.rejects(call('listen_set', { ...asOwner, chat_id: '*', level: 'default' }), { code: 'invalid_input', message: /pass its chat_id/ });
+    fs.writeFileSync(file, '{"chat": {}}');
+    await assert.rejects(call('listen_set', { ...asOwner, level: 'mention' }), { code: 'invalid_listen', message: /key "chat" is unknown/ });
+    assert.equal(fs.readFileSync(file, 'utf8'), '{"chat": {}}');
   });
 });

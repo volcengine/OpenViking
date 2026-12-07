@@ -14,6 +14,9 @@ import { docComment, startMockEnv, textMessage } from './mock-env.mjs';
 import { OVConnection, OVUnavailableError } from '../src/ov-connection.mjs';
 import { fakeOV } from './ov-server-fixture.mjs';
 
+// An @mention of the mock Lark bot (TestBot).
+const toBot = { key: '@_user_1', name: 'TestBot', id: { open_id: 'ou_mockSelf123456' } };
+
 describe('runtime control authorization', () => {
   it('rejects non-owner and bot control requests before any runtime call', async () => {
     let touched = 0;
@@ -238,19 +241,24 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     try {
       // The Lark bot is TestBot, which is not the agent's configured name.
       const mention = (openId) => ({ key: '@_user_1', name: 'TestBot', id: { open_id: openId } });
+      const receive = (messageId, mentions) => env.receive(textMessage({ messageId, chatId: 'oc-group', chatType: 'group', text: '@_user_1 帮看看', mentions }));
       const send = async (messageId, mentions) => {
-        env.receive(textMessage({ messageId, chatId: 'oc-group', chatType: 'group', text: '@_user_1 帮看看', mentions }));
+        if (mentions !== undefined) receive(messageId, mentions);
         await env.waitForCodexInput(new RegExp(messageId));
         await env.daemon.agentRuntime.whenIdle();
         // The line itself; the lines before it follow as [daemon context].
         return env.codexInput().find((entry) => entry.text.includes(messageId)).text.split('\n')
           .find((line) => line.startsWith('[chat=') && line.includes(`msg=${messageId} `));
       };
+      // Lines for no one wait for a quiet chat (listen.mjs) and go together,
+      // before a wake-now line opens the turn grace.
+      receive('om-to-twin', [mention('ou_twin1234567890')]);
+      receive('om-to-none', null);
+      assert.match(await send('om-to-twin'), / mention=other\] @TestBot 帮看看$/);
+      assert.doesNotMatch(await send('om-to-none'), /mention=/);
       assert.match(await send('om-to-me', [mention('ou_mockSelf123456')]), / mention=me\] @TestBot 帮看看$/);
-      assert.match(await send('om-to-twin', [mention('ou_twin1234567890')]), / mention=other\] @TestBot 帮看看$/);
       assert.match(await send('om-to-both', [mention('ou_mockSelf123456'), { key: '@_user_2', name: '韩梅梅', id: { open_id: 'ou_person12345678' } }]),
         / mention=mixed\] /);
-      assert.doesNotMatch(await send('om-to-none', null), /mention=/);
     } finally {
       await env.stop();
     }
@@ -467,7 +475,9 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       await env.waitFor(() => env.activities('agent.loop_stopped').length === 1, 6_000);
       await env.daemon.agentRuntime.whenIdle();
       const epoch = env.daemon.store.getCognitionState().epoch;
-      env.receive(textMessage({ messageId: 'om-loop-2', chatId: 'oc-group', chatType: 'group', text: 'LOOP 第二次' }));
+      // @TestBot: an unaddressed line would wait out the turn grace after the
+      // first release (listen.mjs), and this test is about the loop.
+      env.receive(textMessage({ messageId: 'om-loop-2', chatId: 'oc-group', chatType: 'group', text: '@_user_1 LOOP 第二次', mentions: [toBot] }));
       await env.waitFor(() => env.activities('agent.loop_stopped').length === 2, 6_000);
       await env.daemon.agentRuntime.whenIdle();
       env.receive(textMessage({ messageId: 'om-after', text: '还在吗' }));
@@ -515,7 +525,8 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       env.receive(textMessage({ messageId: 'om-loop-b', text: 'LOOP b' }));
       await env.waitFor(() => env.activities('agent.loop_stopped').length === 2, 10_000);
       await env.daemon.agentRuntime.whenIdle();
-      env.receive(textMessage({ messageId: 'om-loop-c', chatId: 'oc-group', chatType: 'group', text: 'LOOP c' }));
+      // @TestBot, so it does not wait out the turn grace (listen.mjs).
+      env.receive(textMessage({ messageId: 'om-loop-c', chatId: 'oc-group', chatType: 'group', text: '@_user_1 LOOP c', mentions: [toBot] }));
       await env.waitFor(() => env.activities('agent.loop_stopped').length === 3, 10_000);
       assert.deepEqual(env.activities('agent.loop_stopped').map((row) => row.metadata.action), ['cancel', 'new-session', 'cancel']);
     } finally {

@@ -539,11 +539,22 @@ export class ConnectorManager {
     return Boolean(owner && event.senderId && owner.id === event.senderId);
   }
 
+  // The bot identity a Connector reported at check; without it the Core
+  // cannot tell an @mention of the bot.
+  self(id) {
+    return this.connectors.get(id)?.self ?? null;
+  }
+
   // Whom an event's @mentions call, against the bot identity its Connector
   // reported at check (see mentionTarget).
   mentionTarget(event) {
-    const self = this.connectors.get(event?.connectorInstance ?? event?.source)?.self;
-    return mentionTarget(event?.mentions, self?.id);
+    return mentionTarget(event?.mentions, this.self(event?.connectorInstance ?? event?.source)?.id);
+  }
+
+  // Whether an event @mentions the owner its Connector reported at check.
+  mentionsOwner(event) {
+    const owner = this.owner(event?.connectorInstance ?? event?.source);
+    return Boolean(owner && event.mentions?.some((mention) => mention?.id === owner.id));
   }
 
   get subscriptionRunning() {

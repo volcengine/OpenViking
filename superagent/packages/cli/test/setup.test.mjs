@@ -205,8 +205,6 @@ test('a first setup: Feishu + Weixin, Codex, OpenViking; scans run only after ev
     workspace: path.join(h.home, 'superagent-workspace', 'primary'),
     ovConfig: path.join(h.home, '.ov-superagent', 'ov', 'primary.json'),
     soulUri: OV_SOUL_URI,
-    // New instances reply in groups only when addressed.
-    groupAddressedOnly: true,
     // The first AI colleague on Feishu stores the owner's meeting notes.
     meetingNotes: true,
     // A new instance on a runtime workers run on hands longer work to them.
@@ -225,6 +223,8 @@ test('a first setup: Feishu + Weixin, Codex, OpenViking; scans run only after ev
   assert.match(h.written(), /OpenViking 已就绪，接下来接入 IM（这个实例在 OpenViking 里是用户 amy）/);
   assert.ok(fs.statSync(manifest.agents[0].workspace).isDirectory());
   const dataDir = path.join(h.home, '.ov-superagent', 'data', 'primary');
+  // An AI colleague is woken in groups when addressed.
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dataDir, 'listen.json'), 'utf8')), { '*': 'mention' });
   assert.deepEqual(h.calls.map((call) => call.slice(0, 2)), [
     ['lark', 'primary'],
     ['weixin', dataDir],
@@ -575,7 +575,7 @@ test('adding OneBot to an existing instance connects only it, next to nothing el
   assert.match(h.written(), /接入QQ（OneBot）（需要 WebSocket 地址、access token 和私聊口令）/);
   assert.match(h.written(), /接下来接入：QQ（OneBot） WebSocket 地址 \+ access token \+ 私聊口令绑定/);
   assert.match(h.written(), /主渠道：飞书 → QQ（OneBot）/);
-  assert.match(h.written(), /它会跟进所在的每个群，在 ~[\\/]\.ov-superagent[\\/]data[\\/]asd[\\/]onebot[\\/]config\.json 里可以把群改成 "mention" 或 "off"/);
+  assert.match(h.written(), /它会跟进所在的每个群，在 ~[\\/]\.ov-superagent[\\/]data[\\/]asd[\\/]onebot[\\/]config\.json 里可以把群改成 "off"/);
 });
 
 test('adding DingTalk requires an owner-capable primary and connects only the new group bot', async (t) => {
@@ -675,7 +675,7 @@ function existing(h, agent) {
   fs.mkdirSync(path.join(h.home, '.ov-superagent'), { recursive: true });
   const full = { id: 'asd', displayName: 'ASD', channel: 'lark', connectors: ['lark'], profile: 'superagent-asd', port: 3738,
     dataDir: path.join(h.home, '.ov-superagent', 'data', 'asd'), workspace: path.join(h.home, 'ws'), ovConfig: path.join(h.home, '.ov-superagent', 'ov', 'asd.json'), ovAutoRecall: false,
-    soulUri: LEGACY_OV_SOUL_URI, groupAddressedOnly: false, meetingNotes: false,
+    soulUri: LEGACY_OV_SOUL_URI, meetingNotes: false,
     model: 'codex:', ...((agent?.connectors ?? ['lark']).includes('lark') ? { privacyConsent: CONSENT } : {}), ...agent };
   fs.writeFileSync(path.join(h.home, '.ov-superagent', 'config.json'),
     JSON.stringify({ version: 1, defaultInstance: full.id, env: {}, agents: [full] }));
@@ -746,7 +746,7 @@ test('changing an instance lists every setting; only the ones opened change', as
   const [after] = h.manifest().agents;
   assert.deepEqual(after, { ...before, connectors: ['lark', 'weixin'], channel: 'weixin' });
   // The list shows every value; what was changed is marked.
-  assert.match(h.written(), /1\) 机器人名字\s+ASD\n  2\) 角色\s+保持现在的 soul\n  3\) 工作目录\s+~[\\/]ws\n  4\) Agent 运行时\s+Codex\n  5\) 接入的 IM\s+飞书\n  6\) 飞书应用\s+现在的应用\n  7\) 主渠道\s+飞书\n  8\) 邮箱\s+没有接\n  9\) OpenViking\s+~[\\/]\.ov-superagent[\\/]ov[\\/]asd\.json\n  10\) 其他设置\s+都关着\n  11\) 保存\n  12\) 放弃修改/);
+  assert.match(h.written(), /1\) 机器人名字\s+ASD\n  2\) 角色\s+保持现在的 soul\n  3\) 工作目录\s+~[\\/]ws\n  4\) Agent 运行时\s+Codex\n  5\) 接入的 IM\s+飞书\n  6\) 飞书应用\s+现在的应用\n  7\) 主渠道\s+飞书\n  8\) 邮箱\s+没有接\n  9\) OpenViking\s+~[\\/]\.ov-superagent[\\/]ov[\\/]asd\.json\n  10\) 其他设置\s+群里叫醒它：每条消息 · 都关着\n  11\) 保存\n  12\) 放弃修改/);
   assert.match(h.written(), /5\) 接入的 IM\s+飞书、微信（已改）[\s\S]*7\) 主渠道\s+微信（已改）\n[\s\S]*11\) 保存（2 项改动）/);
   assert.match(h.written(), /将修改 ASD \(asd\)：\n  接入微信（需要扫码）\n  主渠道：飞书 → 微信\n/);
   assert.deepEqual(h.calls.map((call) => call.slice(0, 2)), [['weixin', before.dataDir], ['restart', 'asd']]);
@@ -801,17 +801,19 @@ test('changing an instance runtime saves the setup selector before restarting it
   assert.match(h.written(), /运行时：codex: → pi/);
 });
 
-test('其他设置 switches each setting where it is, says what changes, and saves it in the manifest', async (t) => {
-  //                    change  other  meeting  group  meeting  done  save
-  const h = harness(t, ['2',    '10',  '1',     '2',   '1',     '4',  '11']);
+test('其他设置 switches each setting where it is, says what changes, and saves it', async (t) => {
+  //                    change  other  meeting  listen  meeting  done  save
+  const h = harness(t, ['2',    '10',  '1',     '2',    '1',     '4',  '11']);
   const before = existing(h, {});
   assert.equal(await setupCommand(h.options), 0);
-  assert.deepEqual(h.manifest().agents, [{ ...before, groupAddressedOnly: true }]);
+  assert.deepEqual(h.manifest().agents, [before]);
+  const listenFile = path.join(before.dataDir, 'listen.json');
+  assert.deepEqual(JSON.parse(fs.readFileSync(listenFile, 'utf8')), { '*': 'mention' });
   const text = h.written();
-  assert.match(text, /1\) 会议纪要入库\s+关 · [^\n]+\n  2\) 群里被找才回\s+关 · 群聊里只在被 @、被引用回复或被叫到名字时回应；@所有人和一般讨论不接话，但照样读\n  3\) 隐私授权\s+以你的身份读文档、以你的身份看日历和通讯录\n  4\) 完成/);
+  assert.match(text, /1\) 会议纪要入库\s+关 · [^\n]+\n  2\) 群里叫醒它\s+每条消息 · 被找时：[^\n]+回不回由它决定\n  3\) 隐私授权\s+以你的身份读文档、以你的身份看日历和通讯录\n  4\) 完成/);
   assert.match(text, /1\) 会议纪要入库\s+开 · /, 'a switch shows its new value at once');
-  assert.match(text, /10\) 其他设置\s+开着：群里被找才回（已改）/);
-  assert.match(text, /将修改 ASD \(asd\)：\n  群里被找才回：关 → 开（模型会开一次新的会话）\n/);
+  assert.match(text, /10\) 其他设置\s+群里叫醒它：被找时 · 都关着（已改）/);
+  assert.match(text, /将修改 ASD \(asd\)：\n  群里叫醒它：每条消息 → 被找时\n/, 'only what wakes it changes, not the session');
   assert.doesNotMatch(text, /会议纪要入库：/, 'switched on and off again is no change');
   assert.doesNotMatch(text, /分段回复|自然写作|显式不回复/, 'always on, so no switch');
   assert.deepEqual(h.calls, [['restart', 'asd']]);
@@ -824,25 +826,60 @@ test('其他设置 switches each setting where it is, says what changes, and sav
     stagedReplies: false, naturalWriting: false, explicitSilence: false });
   assert.equal(await setupCommand(recall.options), 0);
   const { ovRemember: _remember, ovRecallScope: _scope, stagedReplies: _staged, naturalWriting: _natural, explicitSilence: _silence, ...kept } = old;
-  assert.deepEqual(recall.manifest().agents, [{ ...kept, groupAddressedOnly: true }]);
+  assert.deepEqual(recall.manifest().agents, [kept]);
   assert.doesNotMatch(recall.written(), /OpenViking 自动召回|OpenViking 主动记忆/);
 });
 
-test('an instance saved before 群里被找才回 keeps replying as its Role says until it is switched on', async (t) => {
-  //                    change  other  group  done  save
-  const h = harness(t, ['2',    '10',  '2',   '4',  '11']);
-  const before = existing(h, { groupAddressedOnly: undefined });
+test('saving an instance moves its legacy group switch into listen.json and keeps the rest of the file', async (t) => {
+  //                    change  name  save
+  const h = harness(t, ['2',    '1',  'New name', '11']);
+  const before = existing(h, { groupAddressedOnly: true });
+  const listenFile = path.join(before.dataDir, 'listen.json');
+  fs.mkdirSync(before.dataDir, { recursive: true });
+  fs.writeFileSync(listenFile, JSON.stringify({ keywords: ['发版'], chats: { oc_a: 'all' } }));
   assert.equal(await setupCommand(h.options), 0);
-  assert.match(h.written(), /2\) 群里被找才回\s+关 · /);
-  assert.match(h.written(), /群里被找才回：关 → 开（模型会开一次新的会话）\n/);
-  assert.deepEqual(h.manifest().agents, [{ ...before, groupAddressedOnly: true }]);
+  const { groupAddressedOnly: _legacy, ...rest } = before;
+  assert.deepEqual(h.manifest().agents, [{ ...rest, displayName: 'New name' }]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(listenFile, 'utf8')), { keywords: ['发版'], chats: { oc_a: 'all' }, '*': 'mention' });
+  assert.doesNotMatch(h.written(), /群里叫醒它：\S+ → /, 'what wakes it is unchanged');
 
-  //                       change  name  save
-  const kept = harness(t, ['2',    '1',  'New name', '11']);
-  const old = existing(kept, { groupAddressedOnly: undefined });
-  assert.equal(await setupCommand(kept.options), 0);
-  assert.deepEqual(kept.manifest().agents, [{ ...old, displayName: 'New name', groupAddressedOnly: false }]);
-  assert.doesNotMatch(kept.written(), /群里被找才回：/);
+  // listen.json's own "*" wins over the legacy switch, shown and kept.
+  const set = harness(t, ['2', '1', 'New name', '11']);
+  const other = existing(set, { groupAddressedOnly: true });
+  fs.mkdirSync(other.dataDir, { recursive: true });
+  fs.writeFileSync(path.join(other.dataDir, 'listen.json'), '{"*": "all"}');
+  assert.equal(await setupCommand(set.options), 0);
+  assert.match(set.written(), /10\) 其他设置\s+群里叫醒它：每条消息 · /);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(other.dataDir, 'listen.json'), 'utf8')), { '*': 'all' });
+
+  // Without either, groups wake it on every line, as before listen.json, and
+  // saving writes nothing there.
+  const plain = harness(t, ['2', '1', 'New name', '11']);
+  const bare = existing(plain, {});
+  assert.equal(await setupCommand(plain.options), 0);
+  assert.match(plain.written(), /10\) 其他设置\s+群里叫醒它：每条消息 · /);
+  assert.equal(fs.existsSync(path.join(bare.dataDir, 'listen.json')), false);
+});
+
+test('saving an OneBot instance moves an untouched old starter policy to the on/off shape', async (t) => {
+  //                    change  name  save
+  const h = harness(t, ['2',    '1',  'New name', '11']);
+  const before = existing(h, { connectors: ['onebot'], channel: 'onebot', profile: undefined });
+  const policy = path.join(before.dataDir, 'onebot', 'config.json');
+  fs.mkdirSync(path.dirname(policy), { recursive: true });
+  fs.writeFileSync(policy, '{\n  "groups": {\n    "*": "ambient"\n  }\n}\n');
+  assert.equal(await setupCommand(h.options), 0);
+  assert.equal(fs.readFileSync(policy, 'utf8'), '{\n  "groups": {\n    "*": "on"\n  }\n}\n');
+});
+
+test('an invalid listen.json is named and nothing is saved', async (t) => {
+  const h = harness(t, ['2', '1', 'New name', '11']);
+  const before = existing(h, {});
+  const listenFile = path.join(before.dataDir, 'listen.json');
+  fs.mkdirSync(before.dataDir, { recursive: true });
+  fs.writeFileSync(listenFile, '{"*": "loud"}');
+  await assert.rejects(setupCommand(h.options), (error) => error.message.includes('"*" must be one of') && error.message.includes(listenFile));
+  assert.deepEqual(h.manifest().agents, [before]);
 });
 
 test('a Feishu instance without consent to the current notice is asked first; 其他设置 can change it later', async (t) => {
@@ -880,7 +917,9 @@ test('a new instance takes a shipped role by what it is for', async (t) => {
   assert.match(h.written(), /1\) AI 同事  你的 AI 分身[^\n]*\n  2\) 答疑助手  [^\n]*\n  3\) 保持现在的  不写入预设/);
   assert.doesNotMatch(h.written(), /个人助理/);
   assert.match(h.written(), /角色\s+答疑助手\n/);
-  assert.match(h.written(), /其他设置\s+开着：群里被找才回（以后在修改实例里调）\n/);
+  // A Q&A assistant answers questions nobody @mentions it for.
+  assert.match(h.written(), /其他设置\s+群里叫醒它：每条消息 · 都关着（以后在修改实例里调）\n/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(h.manifest().agents[0].dataDir, 'listen.json'), 'utf8')), { '*': 'all' });
 });
 
 test('a soul with text is shown and kept unless the owner replaces it; keeping the role touches nothing', async (t) => {
@@ -1280,7 +1319,7 @@ test('← in 其他设置 leaves every switch as it was, even ones already flipp
   ]);
   await assert.rejects(setupCommand(h.options), { name: 'PromptAborted' });
   await driving;
-  assert.match(h.screen(), /其他设置\s+都关着\n/);
+  assert.match(h.screen(), /其他设置\s+群里叫醒它：每条消息 · 都关着\n/);
   assert.doesNotMatch(h.screen(), /（已改）/, 'nothing was changed');
 });
 
@@ -1906,7 +1945,7 @@ test('English setup offers OneBot as a QQ of its own, last in the list, and says
   assert.doesNotMatch(h.written(), /[一-鿿]|undefined/);
   assert.match(h.written(), /QQ \(OneBot\).*an ordinary QQ account logged in to NapCat, LLOneBot or Lagrange/);
   assert.match(h.written(), /Next, connecting: QQ \(OneBot\) WebSocket address \+ access token \+ a code in a private message/);
-  assert.match(h.written(), /QQ \(OneBot\): Message the account in a private QQ chat; it follows every group it is in, and \S+[\\/]onebot[\\/]config\.json can set a group to "mention" or "off"/);
+  assert.match(h.written(), /QQ \(OneBot\): Message the account in a private QQ chat; it follows every group it is in, and \S+[\\/]onebot[\\/]config\.json can set a group to "off"/);
 });
 
 test('setup says what an existing OneBot policy file decides instead of the default', async (t) => {
@@ -1977,7 +2016,7 @@ test('in English, changing an instance: the list, what a setting says, the chang
   assert.deepEqual(h.manifest().agents, [{ ...before, connectors: ['lark', 'weixin'], channel: 'weixin' }]);
   const text = h.written();
   assert.doesNotMatch(text, /[一-鿿]/);
-  assert.match(text, /1\) Bot name\s+ASD\n  2\) Role\s+Keep the current soul\n  3\) Workspace\s+~[\\/]ws\n[\s\S]*  6\) Feishu\/Lark app\s+the current app\n[\s\S]*  10\) Other settings\s+all off\n  11\) Save\n  12\) Discard changes/);
+  assert.match(text, /1\) Bot name\s+ASD\n  2\) Role\s+Keep the current soul\n  3\) Workspace\s+~[\\/]ws\n[\s\S]*  6\) Feishu\/Lark app\s+the current app\n[\s\S]*  10\) Other settings\s+Woken in groups by: every line · all off\n  11\) Save\n  12\) Discard changes/);
   // What a setting says shows above the list drawn after it.
   assert.doesNotMatch(text, /No OpenViking found|Stop using it/);
   assert.match(text, /11\) Save \(2 changes\)/);
@@ -1990,7 +2029,7 @@ test('meeting notes: on for the first colleague on Feishu, off for a Q&A bot and
   const h = harness(t, ['', '',  '',       '3',    '1', '',    '',          'y']);
   assert.equal(await setupCommand(h.options), 0);
   assert.equal(h.manifest().agents[0].meetingNotes, true);
-  assert.match(h.written(), /其他设置\s+开着：会议纪要入库、群里被找才回（以后在修改实例里调）/);
+  assert.match(h.written(), /其他设置\s+群里叫醒它：被找时 · 开着：会议纪要入库（以后在修改实例里调）/);
 
   const second = harness(t, ['1', '', 'Second', '', '', '3', '1', '', '', 'y']);
   fs.mkdirSync(path.join(second.home, '.ov-superagent'), { recursive: true });
