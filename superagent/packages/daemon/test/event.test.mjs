@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { normalizeLarkMessage as normalizeEvent } from '../src/connectors/lark-events.mjs';
 import { deterministicFilter as filterEvent } from '../src/event.mjs';
-import { chatEvent } from './event-fixture.mjs';
+import { chatEvent, mailEvent } from './event-fixture.mjs';
 const deterministicFilter = (event, config) => filterEvent(event.envelope ? event : chatEvent(event), config);
 
 function config(overrides = {}) {
@@ -226,6 +226,18 @@ describe('normalizeEvent', () => {
       timestamp: String(Date.now()),
     });
     assert.equal(audioEvent.content, '[audio file_key=file_v3_def456]');
+
+    const stickerEvent = normalizeEvent({
+      type: 'im.message.receive_v1',
+      message_id: 'om-sticker',
+      chat_id: 'oc-sticker',
+      chat_type: 'p2p',
+      message_type: 'sticker',
+      content: JSON.stringify({ file_key: 'v2_0e5a1b2c-3d4e-5f60-7a8b-9c0d1e2f3a4g' }),
+      sender_id: 'ou-sticker',
+      timestamp: String(Date.now()),
+    });
+    assert.equal(stickerEvent.content, '[sticker file_key=v2_0e5a1b2c-3d4e-5f60-7a8b-9c0d1e2f3a4g]');
   });
 
   it('turns a bodyless video-chat notice into an Agent-visible control signal', () => {
@@ -580,5 +592,22 @@ describe('a composite interactive content string', () => {
     const content = `请升级\n${JSON.stringify({ config: { streaming_mode: false }, schema: '2.0' })}`;
     const event = cardEvent(content, 'om-composite-notext');
     assert.equal(event.content, '[card]');
+  });
+});
+
+describe('late Lark delivery', () => {
+  const lag = { maxLarkDeliveryLagMs: 600_000 };
+  it('keeps a Lark message redelivered hours later out of the reply path', () => {
+    const now = Date.now();
+    const late = chatEvent({ createTimeMs: now - 7 * 3_600_000 });
+    assert.equal(filterEvent(late, config(lag), now), 'late_delivery');
+    assert.equal(filterEvent(chatEvent({ createTimeMs: now - 60_000 }), config(lag), now), null);
+  });
+  it('leaves other connectors, non-message events and the off switch alone', () => {
+    const now = Date.now();
+    const at = now - 7 * 3_600_000;
+    assert.equal(filterEvent(chatEvent({ source: 'slack', createTimeMs: at }), config(lag), now), null);
+    assert.equal(filterEvent(mailEvent({ createTimeMs: at }), config(lag), now), null);
+    assert.equal(filterEvent(chatEvent({ createTimeMs: at }), config({ maxLarkDeliveryLagMs: 0 }), now), null);
   });
 });

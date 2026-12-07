@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bundledDwsCli } from './dws-cli-bin.mjs';
 import { bundledLarkCli } from './lark-cli-bin.mjs';
 import { managedPiBin } from './pi-runtime.mjs';
 import { OV_SOUL_URI } from './conversation-policy.mjs';
@@ -322,6 +323,10 @@ export function getConfig() {
     actionSocketPath: localSocketPath(dataDir),
     actionMcpPath: path.join(sourceDir, 'actions', 'mcp.mjs'),
     larkCliBin: cliBin(process.env.LARK_CLI_BIN || bundledLarkCli()),
+    // Only advertise a bundled or explicitly configured DWS binary.
+    dwsCliBin: cliBin(process.env.DWS_CLI_BIN || bundledDwsCli()),
+    dwsConfigDir: path.join(dataDir, 'dws-cli'),
+    dwsAuthMode: enumEnv('OV_SUPERAGENT_DWS_AUTH_MODE', 'isolated', ['isolated', 'shared']),
     slackCliBin: cliBin(process.env.SLACK_CLI_BIN || undefined),
     ripgrepBin: cliBin(process.env.RIPGREP_BIN || undefined),
     emailAccounts,
@@ -420,6 +425,8 @@ export function getConfig() {
     maxReplyChars: intEnv('OV_SUPERAGENT_MAX_REPLY_CHARS', 30_000, { min: 100, max: 100_000 }),
     maxEventBytes: intEnv('OV_SUPERAGENT_MAX_EVENT_BYTES', 1_000_000, { min: 1_024, max: 10_000_000 }),
     maxEventAgeMs: intEnv('OV_SUPERAGENT_MAX_EVENT_AGE_MS', 86_400_000, { min: 60_000 }),
+    // 0 turns it off.
+    maxLarkDeliveryLagMs: intEnv('OV_SUPERAGENT_MAX_LARK_DELIVERY_LAG_MS', 600_000, { min: 0 }),
     idleReactionAfterMs: intEnv('OV_SUPERAGENT_IDLE_REACTION_AFTER_MS', 600_000, {
       min: 0,
       max: 604_800_000,
@@ -428,9 +435,14 @@ export function getConfig() {
       min: 1_000,
       max: 86_400_000,
     }),
-    // Number of times an undecided chat input is offered again. Its seq comes
-    // with each reminder so the next turn end can settle it, up to this limit.
-    decisionReminderLimit: intEnv('OV_SUPERAGENT_DECISION_REMINDER_LIMIT', 3, { min: 0, max: 100 }),
+    // Turn-end reminders an undecided chat input gets before it is recorded
+    // missing. Its seq comes with each reminder so the next turn end can
+    // settle it. One whose delivery the freshness fence held gets one more,
+    // first, from a timer.
+    decisionReminderLimit: intEnv('OV_SUPERAGENT_DECISION_REMINDER_LIMIT', 2, { min: 0, max: 100 }),
+    // How long after the fence held its delivery that timer reminds about a
+    // still undecided input (see DecisionPolicy).
+    decisionReminderDelayMs: intEnv('OV_SUPERAGENT_DECISION_REMINDER_DELAY_MS', 60_000, { min: 1_000, max: 3_600_000 }),
     ovCommitOnly: boolEnv('EXPERIMENTAL_OV_COMMIT_ONLY', false),
     // agents[].scheduler: legacy puts every input into the running turn at
     // once; inbox holds inputs while the model works, notifies it, and lets it

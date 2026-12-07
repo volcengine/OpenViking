@@ -26,10 +26,17 @@ describe('inbox scheduler end to end', () => {
       assert.match(input.find((entry) => entry.method === 'tool-result').text, /^Delivered 1 waiting input\(s\), oldest first\. They follow as your next input/);
       assert.match(steers[1].text, /msg=om-quick .*a quick question/);
       assert.equal(env.activities('inbox.notified').length, 1);
-      // The reply is sent before its turn ends. By the time it is seen here the
-      // turn may have ended and the reminder for the long task may be waiting in
-      // the inbox, or already delivered from it: only the two inputs are certain.
-      assert.deepEqual(env.activities('inbox.delivered').map((row) => row.metadata.reason).slice(0, 2), ['wake', 'check']);
+      const delivered = env.activities('inbox.delivered').map((row) => row.metadata);
+      assert.deepEqual(delivered.slice(0, 2).map((row) => row.reason), ['wake', 'check']);
+      // The deliberately unanswered LONG input can be nudged before a slow
+      // connector's reply reaches this assertion. That is allowed above; it
+      // must never deliver the quick input a second time.
+      const [longInput, quickInput] = delivered;
+      assert.equal(delivered.filter((row) => row.inboundSeqs.includes(quickInput.inboundSeqs[0])).length, 1);
+      for (const reminder of delivered.slice(2)) {
+        assert.equal(reminder.reason, 'wake');
+        assert.deepEqual(reminder.inboundSeqs, longInput.inboundSeqs);
+      }
       const waiting = env.daemon.store.db.prepare('SELECT item_json FROM inbox_pending').all();
       assert.deepEqual(waiting.filter((row) => !/undecided=1/.test(row.item_json)), []);
     } finally {

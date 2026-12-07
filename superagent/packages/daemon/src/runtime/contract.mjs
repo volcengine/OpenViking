@@ -90,6 +90,10 @@ export const RUNTIME_METHODS = Object.freeze([
   // ({model?, effort?}) -> void. Desired state: applied before the next turn starts, never to
   // the live one.
   'applySettings',
+  // (seq) -> boolean, synchronous. The live turn has this inbound seq: what opened it, or a steer
+  // the CLI was seen to take. False while the turn is being cancelled. The action service uses it
+  // to accept a decision only for input the model is answering now.
+  'hasTurnInput',
 ]);
 
 // The constructor callbacks. Every input a submit() accepted ends in exactly

@@ -20,6 +20,9 @@ export class LegacyRuntime {
       : { accepted: true, disposition: 'enqueued' };
   }
 
+  // A class that tracks its turn's inputs overrides this (dsh/turn.mjs).
+  hasTurnInput() { return false; }
+
   // The flag is set before activateSession(), which may drain into a prompt.
   activate({ catchUp }) {
     if (!catchUp) this.needsHistoryPrefix = false;

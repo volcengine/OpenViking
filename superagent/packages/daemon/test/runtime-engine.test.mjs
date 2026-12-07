@@ -147,7 +147,7 @@ describe('SessionRuntime: launch and start', () => {
     await start(env);
     const [{ dir, authorityToken, systemPrompt }] = (await env.script.next('launch')).args;
     assert.equal(authorityToken, 'token-1');
-    assert.match(systemPrompt, /Operating policy/);
+    assert.match(systemPrompt, /# Facts/);
     // Windows has no POSIX mode bits (privacy there is the directory's ACL).
     if (supportsFileModes) assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
     const [{ command, args, options }] = env.spawns;
