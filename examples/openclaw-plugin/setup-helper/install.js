@@ -104,6 +104,10 @@ let resolvedPluginKind = "";
 let resolvedPluginSlot = "";
 let resolvedFilesRequired = [];
 let resolvedFilesOptional = [];
+// Manifest entry -> repository path it is fetched from at the same ref. A
+// generated directory (shared/) is not in git, so the GitHub source reads its
+// source instead.
+let resolvedFileSources = {};
 let resolvedNpmOmitDev = true;
 let resolvedNpmBuild = false;
 let resolvedNpmBuildMinOpenclawVersion = DEFAULT_NPM_BUILD_MIN_OPENCLAW_VERSION;
@@ -1079,6 +1083,7 @@ function applyManifestConfig(manifestData) {
   resolvedNpmPruneAfterBuild = npmConfig.pruneAfterBuild !== false;
   resolvedFilesRequired = manifestData.files?.required || [];
   resolvedFilesOptional = manifestData.files?.optional || [];
+  resolvedFileSources = manifestData.files?.sources || {};
 }
 
 function hasPrebuiltRuntimeOutputs(packageDir) {
@@ -1209,27 +1214,7 @@ async function resolvePluginConfig() {
   resolvedPluginReleaseId = "";
 
   if (manifestData) {
-    resolvedPluginId = manifestData.plugin?.id || "";
-    resolvedPluginKind = manifestData.plugin?.kind || "";
-    resolvedPluginSlot = manifestData.plugin?.slot || "";
-    resolvedMinOpenclawVersion = manifestData.compatibility?.minOpenclawVersion || "";
-    resolvedMinOpenvikingVersion = manifestData.compatibility?.minOpenvikingVersion || "";
-    resolvedPluginReleaseId = manifestData.pluginVersion || manifestData.release?.id || "";
-    const npmConfig = manifestData.npm && typeof manifestData.npm === "object"
-      ? manifestData.npm
-      : {};
-    resolvedNpmOmitDev = npmConfig.omitDev !== false;
-    resolvedNpmBuild = npmConfig.build === true || npmConfig.buildFromSource === true;
-    resolvedNpmBuildMinOpenclawVersion =
-      typeof npmConfig.buildMinOpenclawVersion === "string" && npmConfig.buildMinOpenclawVersion.trim()
-        ? npmConfig.buildMinOpenclawVersion.trim()
-        : DEFAULT_NPM_BUILD_MIN_OPENCLAW_VERSION;
-    resolvedNpmBuildScript = typeof npmConfig.buildScript === "string" && npmConfig.buildScript.trim()
-      ? npmConfig.buildScript.trim()
-      : "build";
-    resolvedNpmPruneAfterBuild = npmConfig.pruneAfterBuild !== false;
-    resolvedFilesRequired = manifestData.files?.required || [];
-    resolvedFilesOptional = manifestData.files?.optional || [];
+    applyManifestConfig(manifestData);
   } else {
     // No manifest — determine plugin identity by package.json name
     let fallbackKey = pluginDir === "openclaw-memory-plugin" ? "legacy" : "current";
@@ -1262,6 +1247,7 @@ async function resolvePluginConfig() {
     resolvedPluginSlot = fallback.slot;
     resolvedFilesRequired = fallback.required;
     resolvedFilesOptional = fallback.optional;
+    resolvedFileSources = {};
     resolvedNpmOmitDev = true;
     resolvedNpmBuild = false;
     resolvedNpmBuildMinOpenclawVersion = DEFAULT_NPM_BUILD_MIN_OPENCLAW_VERSION;
@@ -1886,15 +1872,15 @@ async function downloadPluginFile(destDir, fileName, url, required, index, total
   process.exit(1);
 }
 
-function githubContentsUrl(pluginDir, fileName) {
-  const path = `examples/${pluginDir}/${fileName}`.replace(/\/+$/u, "");
+function githubContentsUrl(repoPath) {
+  const path = repoPath.replace(/\/+$/u, "");
   const encodedPath = path.split("/").map((part) => encodeURIComponent(part)).join("/");
   return `https://api.github.com/repos/${REPO}/contents/${encodedPath}?ref=${encodeURIComponent(PLUGIN_VERSION)}`;
 }
 
-async function fetchGitHubDirectoryEntries(pluginDir, dirName, required) {
+async function fetchGitHubDirectoryEntries(repoDir, required) {
   const maxRetries = 3;
-  const url = githubContentsUrl(pluginDir, dirName);
+  const url = githubContentsUrl(repoDir);
   let lastStatus = 0;
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -1932,35 +1918,27 @@ async function fetchGitHubDirectoryEntries(pluginDir, dirName, required) {
   process.exit(1);
 }
 
-async function collectGitHubDirectoryFiles(pluginDir, dirName, required) {
-  const entries = await fetchGitHubDirectoryEntries(pluginDir, dirName, required);
+// Lists `repoDir` (a repository path ending in "/") recursively and names each
+// file under `dirName`, the directory it is installed as.
+async function collectGitHubDirectoryFiles(repoDir, dirName, required) {
+  const entries = await fetchGitHubDirectoryEntries(repoDir, required);
   if (!entries) return [];
 
-  const prefix = `examples/${pluginDir}/`;
   const files = [];
   for (const entry of entries) {
     if (entry?.type === "file" && entry.download_url) {
-      const relativePath = String(entry.path || "").startsWith(prefix)
-        ? String(entry.path).slice(prefix.length)
-        : `${dirName}${entry.name}`;
-      files.push({ fileName: relativePath, url: entry.download_url });
-      continue;
-    }
-
-    if (entry?.type === "dir" && entry.path) {
-      const relativeDir = String(entry.path).startsWith(prefix)
-        ? String(entry.path).slice(prefix.length)
-        : `${dirName}${entry.name}/`;
-      files.push(...await collectGitHubDirectoryFiles(pluginDir, `${relativeDir}/`, required));
+      files.push({ fileName: `${dirName}${entry.name}`, url: entry.download_url });
+    } else if (entry?.type === "dir" && entry.name) {
+      files.push(...await collectGitHubDirectoryFiles(`${repoDir}${entry.name}/`, `${dirName}${entry.name}/`, required));
     }
   }
 
   return files;
 }
 
-async function downloadPluginDirectory(destDir, pluginDir, dirName, required, index, total) {
+async function downloadPluginDirectory(destDir, repoDir, dirName, required, index, total) {
   process.stdout.write(`  [${index}/${total}] ${dirName} `);
-  const files = await collectGitHubDirectoryFiles(pluginDir, dirName, required);
+  const files = await collectGitHubDirectoryFiles(repoDir, dirName, required);
   if (files.length === 0) {
     console.log(required ? " empty" : tr(" skip", " 跳过"));
     if (!required) return;
@@ -2104,6 +2082,7 @@ async function downloadPlugin(destDir) {
 
   const ghRaw = `https://raw.githubusercontent.com/${REPO}/${PLUGIN_VERSION}`;
   const pluginDir = resolvedPluginDir;
+  const repoPath = (name) => resolvedFileSources[name] || `examples/${pluginDir}/${name}`;
   const total = resolvedFilesRequired.length + resolvedFilesOptional.length;
 
   await mkdir(destDir, { recursive: true });
@@ -2116,10 +2095,10 @@ async function downloadPlugin(destDir) {
     if (!name) continue;
     i++;
     if (name.endsWith("/")) {
-      await downloadPluginDirectory(destDir, pluginDir, name, true, i, total);
+      await downloadPluginDirectory(destDir, repoPath(name), name, true, i, total);
       continue;
     }
-    const url = `${ghRaw}/examples/${pluginDir}/${name}`;
+    const url = `${ghRaw}/${repoPath(name)}`;
     await downloadPluginFile(destDir, name, url, true, i, total);
   }
 
@@ -2128,10 +2107,10 @@ async function downloadPlugin(destDir) {
     if (!name) continue;
     i++;
     if (name.endsWith("/")) {
-      await downloadPluginDirectory(destDir, pluginDir, name, false, i, total);
+      await downloadPluginDirectory(destDir, repoPath(name), name, false, i, total);
       continue;
     }
-    const url = `${ghRaw}/examples/${pluginDir}/${name}`;
+    const url = `${ghRaw}/${repoPath(name)}`;
     await downloadPluginFile(destDir, name, url, false, i, total);
   }
 

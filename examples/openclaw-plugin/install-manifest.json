@@ -38,7 +38,10 @@
       "skills/ov-experience-memory/SKILL.md",
       "skills/openviking-rule-search/SKILL.md",
       "INSTALL-AGENT.md"
-    ]
+    ],
+    "sources": {
+      "shared/": "examples/agent-hook-plugin/lib/"
+    }
   },
   "npm": {
     "install": true,

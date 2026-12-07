@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { SHARED_DIR } from "../../../memory-plugin-shared/sync.mjs";
 
 const rootDir = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const repoRoot = join(rootDir, "../..");
@@ -36,9 +37,19 @@ describe("OpenClaw plugin package and install contract", () => {
     for (const retired of ["client.ts", "auto-recall.ts", "recall-trace.ts", "query-config.ts", "adapters/", "registries/"]) {
       expect(installManifest.files.required).not.toContain(retired);
     }
+    // An entry with a declared source is fetched from that repository path,
+    // because the plugin's copy of it is generated and not in git.
+    const sources = installManifest.files.sources ?? {};
     for (const file of installManifest.files.required) {
-      expect(existsSync(join(rootDir, file)), `${file} should exist`).toBe(true);
+      const path = sources[file] ? join(repoRoot, sources[file]) : join(rootDir, file);
+      expect(existsSync(path), `${file} should exist at ${path}`).toBe(true);
     }
+  });
+
+  it("fetches the generated shared/ copy from the library the generator copies", () => {
+    const installManifest = readJson("install-manifest.json");
+
+    expect(join(repoRoot, installManifest.files.sources["shared/"])).toBe(`${SHARED_DIR}/`);
   });
 
   it("ships npm package files needed by source and compiled installs", () => {
