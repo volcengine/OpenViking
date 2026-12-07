@@ -14,7 +14,11 @@ Both platforms use the same [installation and setup guide](../install.md).
 
 ```bash
 curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/install.sh | sh
+# or, the same installer through openviking.ai:
+curl -fsSL https://openviking.ai/superagent/install | sh
 ```
+
+The `openviking.ai` commands serve a short bootstrap ([`scripts/bootstrap.sh`](../scripts/bootstrap.sh), [`scripts/windows/bootstrap.ps1`](../scripts/windows/bootstrap.ps1)) that downloads the installer above from the release bucket, checks that it is the SuperAgent installer, and runs it with your arguments; it honors `OV_SUPERAGENT_DOWNLOAD_BASE`.
 
 This installs the version in `superagent/latest` (currently `0.5.7-preview`; until a stable release ships, `latest` follows previews). To pin a version, use `curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/releases/<version>/install.sh | sh -s -- --version <version>`.
 
@@ -24,6 +28,8 @@ The installer detects Linux or macOS and x64 or arm64 (including WSL2), download
 
 ```powershell
 irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
+# or, the same installer through openviking.ai:
+irm https://openviking.ai/superagent/install.ps1 | iex
 ```
 
 The Windows installer downloads the latest Windows preview, verifies SHA-256, installs bundled Node, PM2 and chat/runtime dependencies, updates PATH, and opens the same `ovsa setup` on first interactive installation. No separate community wizard is needed. OpenViking SuperAgent uses `$env:HOME` when set, otherwise `$env:USERPROFILE`. Pi requires Git Bash; Durable uses native PowerShell. Slack requires a separately installed `SLACK_CLI_BIN`.

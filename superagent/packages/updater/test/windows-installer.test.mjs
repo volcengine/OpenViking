@@ -88,6 +88,7 @@ test('the updater hands the Windows publication to the shipped installer', async
     '-File', installerPath, '-NoSetup',
   ]);
   assert.equal(calls[0].options.windowsHide, true);
+  assert.equal(calls[0].options.env.DO_NOT_TRACK, '1', 'an upgrade sends no version query');
   assert.equal(publish.release, path.join(releasesRoot, VERSION_B));
   assert.equal(publish.version, VERSION_B);
   assert.equal(publish.commit, COMMIT_B);

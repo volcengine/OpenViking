@@ -17,13 +17,16 @@
 # Options: --version <v> (default: latest), --file <archive>, --no-setup,
 # --lang <zh|en>.
 # Environment: OV_SUPERAGENT_DOWNLOAD_BASE overrides where releases are downloaded from;
-# OV_SUPERAGENT_LANG picks the language; NO_COLOR turns the colours off.
+# OV_SUPERAGENT_LANG picks the language; NO_COLOR turns the colours off;
+# OV_SUPERAGENT_RESOLVE_URL overrides the version query that counts the install
+# (empty skips it); DO_NOT_TRACK (any value but empty or 0) skips it too.
 # Native Termux: LARK_CLI_BIN may select an absolute executable instead of PATH.
 set -eu
 # Always ${NAME} before non-ASCII text: macOS /bin/sh (bash 3.2) counts
 # UTF-8 lead bytes as name characters, so "$VERSION（" names another variable.
 
 BASE="${OV_SUPERAGENT_DOWNLOAD_BASE:-__OV_SUPERAGENT_DOWNLOAD_BASE__}"
+RESOLVE_URL="${OV_SUPERAGENT_RESOLVE_URL-https://openviking.net/install/v1/superagent.json}"
 OV_SUPERAGENT_HOME="$HOME/.ov-superagent"
 VERSION="${OV_SUPERAGENT_VERSION:-}"
 FILE=""
@@ -142,8 +145,10 @@ TMP=$(mktemp -d)
 LOCK=""
 BUSY=""
 PENDING=""
+RESOLVE_JOB=""
 cleanup() {
   [ -z "$BUSY" ] || kill "$BUSY" 2>/dev/null || true
+  [ -z "$RESOLVE_JOB" ] || { kill "$RESOLVE_JOB" 2>/dev/null; wait "$RESOLVE_JOB" 2>/dev/null; } || true
   [ "$FANCY" = 0 ] || printf '%s[?25h' "$ESC" >&2
   rm -rf "$TMP"
   [ -z "$PENDING" ] || rm -rf "$PENDING"
@@ -240,6 +245,15 @@ spin() { # label command...
   return "$status"
 }
 
+# The version query's answer, once it has finished: its "version" if valid.
+wait_resolver() { [ -z "$RESOLVE_JOB" ] || wait "$RESOLVE_JOB" || true; RESOLVE_JOB=""; }
+resolved_version() {
+  [ -f "$TMP/resolve.json" ] || return 1
+  resolved=$(tr -d '\r\n' < "$TMP/resolve.json" | sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p')
+  case "$resolved" in ''|*[!0-9A-Za-z._-]*) return 1 ;; esac
+  printf '%s' "$resolved"
+}
+
 header() {
   if [ "$FANCY" = 1 ]; then
     say ""
@@ -258,10 +272,23 @@ if [ -n "$FILE" ]; then
 else
   command -v curl >/dev/null 2>&1 || die "$(m '需要 curl' 'curl is needed')"
   case "$BASE" in http://*|https://*) ;; *) die "$(m '没有下载地址：设置 OV_SUPERAGENT_DOWNLOAD_BASE' 'no download address: set OV_SUPERAGENT_DOWNLOAD_BASE')" ;; esac
-  if [ -z "$VERSION" ]; then
-    fetch "$BASE/latest" "$TMP/latest" || die "$(m "读不到最新版本：${BASE}/latest" "cannot read the latest version: ${BASE}/latest")"
-    VERSION=$(tr -d ' \r\n' < "$TMP/latest")
+  # The OpenViking install resolver counts the install from this query, as for
+  # the OpenViking installer. It runs beside the $BASE/latest read, which stays
+  # authoritative: its version is used only when that read fails.
+  case "${DO_NOT_TRACK:-0}" in 0) ;; *) RESOLVE_URL="" ;; esac
+  if [ -n "$RESOLVE_URL" ]; then
+    curl -fsS -m 3 -o "$TMP/resolve.json" -A "superagent-installer/${VERSION:-latest} (${os}; $(uname -m))" "$RESOLVE_URL" >/dev/null 2>&1 &
+    RESOLVE_JOB=$!
   fi
+  if [ -z "$VERSION" ]; then
+    if fetch "$BASE/latest" "$TMP/latest"; then
+      VERSION=$(tr -d ' \r\n' < "$TMP/latest")
+    else
+      wait_resolver
+      VERSION=$(resolved_version) || die "$(m "读不到最新版本：${BASE}/latest" "cannot read the latest version: ${BASE}/latest")"
+    fi
+  fi
+  wait_resolver
   case "$VERSION" in ''|*[!0-9A-Za-z._-]*) die "$(m "版本号无效：${VERSION}" "invalid version: ${VERSION}")" ;; esac
   NAME="superagent-$VERSION-$PLATFORM.tar.gz"
   header "$VERSION"

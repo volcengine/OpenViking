@@ -65,6 +65,8 @@ You need a configured model runtime and **an OpenViking service (required; local
 
 ```bash
 curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/install.sh | sh
+# or, the same installer through openviking.ai:
+curl -fsSL https://openviking.ai/superagent/install | sh
 ```
 
 To pin a specific release:
@@ -77,6 +79,8 @@ curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/releases/<vers
 
 ```powershell
 irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
+# or, the same installer through openviking.ai:
+irm https://openviking.ai/superagent/install.ps1 | iex
 ```
 
 The package bundles Node, PM2, chat CLIs, Pi, and Durable. On first installation, `ovsa setup` connects OpenViking, selects a runtime and workspace, and authorizes your chat channels. You do not need to install `lark-cli` globally.

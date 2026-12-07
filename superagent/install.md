@@ -30,6 +30,8 @@ DeepSeek Harness has no separate sign-in. Its model routes and credentials belon
 
 ```bash
 curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/install.sh | sh
+# or, the same installer through openviking.ai:
+curl -fsSL https://openviking.ai/superagent/install | sh
 ```
 
 This installs the version in `superagent/latest`. To pin a version, use `curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/releases/<version>/install.sh | sh -s -- --version <version>`.
@@ -38,6 +40,8 @@ This installs the version in `superagent/latest`. To pin a version, use `curl -f
 
 ```powershell
 irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
+# or, the same installer through openviking.ai:
+irm https://openviking.ai/superagent/install.ps1 | iex
 ```
 
 This downloads the latest Windows x64 preview. No separate ZIP or setup wrapper is needed. See [installer options](docs/installation-reference.md#one-command-installation) to pin a Windows version.
