@@ -77,6 +77,10 @@ copy_optional_file() {
 info "Building OpenViking plugin package $VERSION"
 rm -rf dist "$OUTPUT_DIR"
 
+# shared/ is generated, not committed.
+info "Generating the shared runtime copies"
+node ../memory-plugin-shared/sync.mjs
+
 info "Installing dependencies"
 npm install
 
