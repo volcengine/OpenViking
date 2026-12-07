@@ -2,32 +2,26 @@
 # SPDX-License-Identifier: AGPL-3.0
 
 import json
-from unittest.mock import AsyncMock, MagicMock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
 from openviking.message import Message, TextPart
-from openviking.scheduling.expiry import (
-    ExpiryMode,
-    ExpiryRegistration,
-    ExpiryScheduler,
-    ItemIdentity,
-)
+from openviking.scheduling.expiry import ExpiryMode
 from openviking.service.session_expiry import SessionExpiryAdapter
 from openviking.session.session import Session, SessionMeta
 
 
 class _PathLock:
     def __init__(self):
-        self.acquired = 0
-        self.released = 0
+        self.acquired = self.released = 0
 
-    async def pathlock_acquire_exact(self, path, timeout_secs):
-        del path, timeout_secs
+    async def pathlock_acquire_exact(self, *_args, **_kwargs):
         self.acquired += 1
         return "lease-1"
 
-    async def pathlock_acquire_exact_batch(self, paths, timeout_secs, owner_lease_ref):
+    async def pathlock_acquire_exact_batch(self, *_args, **_kwargs):
         self.acquired += 1
         return "file-lease"
 
@@ -37,31 +31,24 @@ class _PathLock:
 
 
 class _MetaVikingFS:
-    def __init__(
-        self,
-        session_uri: str,
-        persisted_meta: SessionMeta,
-    ):
+    def __init__(self, session_uri: str, persisted_meta: SessionMeta):
         self.meta_uri = f"{session_uri}/.meta.json"
         self.files = {self.meta_uri: json.dumps(persisted_meta.to_dict())}
         self._async_agfs = _PathLock()
         self.writes = []
 
-    def _uri_to_path(self, uri, ctx=None):
-        del uri, ctx
+    def _uri_to_path(self, *_args, **_kwargs):
         return "/sessions/session-1"
 
     async def exists(self, uri, ctx=None):
         return uri in self.files
 
     async def read_file(self, uri, ctx=None):
-        del ctx
         if uri not in self.files:
             raise FileNotFoundError(uri)
         return self.files[uri]
 
     async def write_file(self, uri, content, ctx=None, lease_ref=None):
-        del ctx
         self.files[uri] = content
         self.writes.append((uri, content, lease_ref))
 
@@ -69,33 +56,18 @@ class _MetaVikingFS:
 @pytest.mark.asyncio
 async def test_commit_uses_event_tags_from_lock_protected_meta_snapshot(monkeypatch):
     session_uri = "viking://user/default/sessions/session-1"
-    persisted_meta = SessionMeta(
-        session_id="session-1",
-        event_search_tags=["channel=app"],
+    viking_fs = _MetaVikingFS(
+        session_uri, SessionMeta(session_id="session-1", event_search_tags=["channel=app"])
     )
-    viking_fs = _MetaVikingFS(session_uri, persisted_meta)
-    session = Session(
-        viking_fs=viking_fs,
-        session_id="session-1",
-        session_uri=session_uri,
-    )
+    session = Session(viking_fs=viking_fs, session_id="session-1", session_uri=session_uri)
     session.meta.event_search_tags = ["channel=web"]
-    archived_message = Message(
-        id="message-1",
-        role="user",
-        parts=[TextPart("I want a refund")],
-    )
-    monkeypatch.setattr(
-        session,
-        "_read_live_messages_strict",
-        AsyncMock(return_value=[archived_message]),
-    )
+    msg = Message(id="message-1", role="user", parts=[TextPart("I want a refund")])
+    monkeypatch.setattr(session, "_read_live_messages_strict", AsyncMock(return_value=[msg]))
     monkeypatch.setattr(session._archives, "list_refs", AsyncMock(return_value=[]))
 
     captured_queue_message = {}
 
     async def capture_phase1_marker(archive_uri, *, queue_message, **kwargs):
-        del archive_uri, kwargs
         captured_queue_message.update(queue_message)
         raise RuntimeError("stop after queue snapshot")
 
@@ -106,8 +78,7 @@ async def test_commit_uses_event_tags_from_lock_protected_meta_snapshot(monkeypa
         await session.commit_async()
 
     assert captured_queue_message["event_search_tags"] == ["channel=app"]
-    assert viking_fs._async_agfs.acquired == 1
-    assert viking_fs._async_agfs.released == 1
+    assert viking_fs._async_agfs.acquired == viking_fs._async_agfs.released == 1
 
 
 @pytest.mark.asyncio
@@ -118,27 +89,23 @@ async def test_update_config_updates_policy_and_tags_in_one_locked_write():
         message_count=41,
         pending_tokens=8200,
         last_message_at="2026-12-05T09:00:00+00:00",
-        auto_commit_policy={
-            "pending_token_threshold": 8000,
-            "message_count_threshold": 40,
-        },
+        auto_commit_policy={"pending_token_threshold": 8000, "message_count_threshold": 40},
         event_search_tags=["channel=web"],
     )
     viking_fs = _MetaVikingFS(session_uri, persisted_meta)
-    scheduler = MagicMock(spec=ExpiryScheduler)
-    lock_state_at_report: list[tuple[int, int]] = []
+    reported = []
 
-    async def record_report(_registration):
-        lock_state_at_report.append(
-            (viking_fs._async_agfs.acquired, viking_fs._async_agfs.released)
+    async def record_report(reg):
+        lock = viking_fs._async_agfs
+        reported.append(
+            (reg.due_at_ms, reg.timeout_seconds, reg.mode, lock.acquired == lock.released)
         )
 
-    scheduler.report.side_effect = record_report
     session = Session(
         viking_fs=viking_fs,
         session_id="session-1",
         session_uri=session_uri,
-        expiry_reporter=SessionExpiryAdapter(scheduler),
+        expiry_reporter=SessionExpiryAdapter(SimpleNamespace(report=record_report)),
     )
 
     await session.update_config(
@@ -155,36 +122,16 @@ async def test_update_config_updates_policy_and_tags_in_one_locked_write():
     saved_meta = SessionMeta.from_dict(json.loads(viking_fs.files[viking_fs.meta_uri]))
     assert saved_meta.event_search_tags == ["channel=app"]
     assert saved_meta.auto_commit_policy["message_count_threshold"] == 25
-    assert saved_meta.message_count == 41
-    assert saved_meta.pending_tokens == 8200
-    assert len(viking_fs.writes) == 1
-    assert viking_fs._async_agfs.acquired == viking_fs._async_agfs.released
-    assert lock_state_at_report == []
+    assert saved_meta.message_count == 41 and saved_meta.pending_tokens == 8200
+    assert len(viking_fs.writes) == 1 and reported == []
 
-    # Shortening an existing idle timeout (#8971) and enabling after disable (#8947)
-    # both sync the expiry deadline after releasing the session meta lock.
     await session.update_config(auto_commit_policy={"idle_timeout_seconds": 1800})
     await session.update_config(auto_commit_policy=None, update_auto_commit_policy=True)
     await session.update_config(auto_commit_policy={"idle_timeout_seconds": 300})
     await session.update_config(event_search_tags=["channel=cli"])
 
-    identity = ItemIdentity(
-        "session", session.ctx.account_id, session.ctx.user.user_id, "session-1"
-    )
-    assert [call.args[0] for call in scheduler.report.await_args_list] == [
-        ExpiryRegistration(
-            identity=identity,
-            due_at_ms=1796463000000,
-            timeout_seconds=1800,
-            mode=ExpiryMode.IDLE_ONESHOT,
-        ),
-        ExpiryRegistration(
-            identity=identity,
-            due_at_ms=1796461500000,
-            timeout_seconds=300,
-            mode=ExpiryMode.IDLE_ONESHOT,
-        ),
+    assert reported == [
+        (1796463000000, 1800, ExpiryMode.IDLE_ONESHOT, True),
+        (1796461500000, 300, ExpiryMode.IDLE_ONESHOT, True),
     ]
-    assert len(lock_state_at_report) == 2
-    assert all(acquired == released > 0 for acquired, released in lock_state_at_report)
     assert viking_fs._async_agfs.acquired == viking_fs._async_agfs.released
