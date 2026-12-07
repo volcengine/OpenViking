@@ -291,7 +291,7 @@ async def test_open_breaker_requeues_then_recovers(semantic_env, monkeypatch):
     monkeypatch.setattr("openviking.storage.queuefs.semantic_processor.asyncio.sleep", sleep)
     msg = env.message()
     breaker = env.processor._account_breaker(msg.account_id)
-    breaker.record_failure(RuntimeError("400 invalid model parameter"))
+    breaker.record_failure(ModelError(ModelErrorKind.QUOTA_EXHAUSTED, "quota exhausted"))
 
     result = await asyncio.wait_for(env.processor.on_dequeue(msg.to_dict()), timeout=1)
 

@@ -42,7 +42,7 @@ from openviking.privacy.sanitizer import PrivacySanitizer
 from openviking.privacy.service import UserPrivacyConfigService
 from openviking.privacy.session_extractor import extract_and_store_session_privacy
 from openviking.server.config import ToolOutputExternalizationConfig
-from openviking.server.error_mapping import map_exception
+from openviking.server.error_mapping import map_exception, mapped_error_result
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task_work_index import bind_task_context
 from openviking.session import working_memory as wm
@@ -3164,7 +3164,11 @@ class Session:
                 ),
             )
             await tracker.fail(
-                task_id, str(e), account_id=self.ctx.account_id, user_id=self.ctx.user.user_id
+                task_id,
+                str(e),
+                account_id=self.ctx.account_id,
+                user_id=self.ctx.user.user_id,
+                result=mapped_error_result(e),
             )
             logger.error(
                 "session memory extraction failed session_hash=%s error_type=%s",

@@ -10,6 +10,7 @@ from typing import Any, Dict, Optional
 
 from openviking.observability.log_safety import short_hash
 from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
+from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task_tracker import TaskStatus, get_task_tracker
 from openviking.service.task_work_index import bind_task_context_from_message, extract_task_metadata
@@ -25,7 +26,6 @@ from openviking.telemetry import (
     resolve_telemetry,
     unregister_telemetry,
 )
-from openviking_cli.exceptions import OpenVikingError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import get_logger
 
@@ -171,9 +171,7 @@ class ReindexProcessor(DequeueHandlerBase):
                 str(exc),
                 account_id=ctx.account_id,
                 user_id=ctx.user.user_id,
-                result={"code": exc.code, "details": exc.details}
-                if isinstance(exc, OpenVikingError)
-                else None,
+                result=mapped_error_result(exc),
             )
             return ProcessResult.failed(str(exc))
         finally:

@@ -14,6 +14,7 @@ from enum import Enum
 from typing import Any, Dict, Iterable, Optional
 
 from openviking.service.task_events import append_task_event
+from openviking_cli.exceptions import OpenVikingError, ProcessingError
 
 
 class TaskStatus(str, Enum):
@@ -169,6 +170,7 @@ def make_work_error(
     message: str,
     uri: Optional[str] = None,
     err_brief: Optional[str] = None,
+    code: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Build one per-resource work error dict (the persisted/public shape).
 
@@ -180,12 +182,14 @@ def make_work_error(
         entry["uri"] = uri
     if err_brief:
         entry["err_brief"] = err_brief
+    if code:
+        entry["code"] = code
     return entry
 
 
 def project_work_error(raw: Any) -> Dict[str, Any]:
     """Project one work error (legacy string or shaped dict) into
-    ``{message, uri?, err_brief?}``, keeping known fields only.
+    ``{message, uri?, err_brief?, code?}``, keeping known fields only.
 
     Unknown types yield an empty ``message`` so callers drop them instead of
     fabricating a fake error; historical records are never back-filled.
@@ -198,6 +202,8 @@ def project_work_error(raw: Any) -> Dict[str, Any]:
             entry["uri"] = raw["uri"]
         if isinstance(raw.get("err_brief"), str) and raw["err_brief"]:
             entry["err_brief"] = raw["err_brief"]
+        if isinstance(raw.get("code"), str) and raw["code"]:
+            entry["code"] = raw["code"]
         return entry
     return {"message": ""}
 
@@ -416,9 +422,7 @@ def queue_result(summary: Optional[QueueWorkSummary]) -> Dict[str, Any]:
         "processed": summary.processed,
         "requeue_count": summary.requeue_count,
         "error_count": summary.error_count,
-        "errors": [
-            project_work_error(error) for error in summary.errors[:MAX_QUEUE_ERROR_DETAILS]
-        ],
+        "errors": [project_work_error(error) for error in summary.errors[:MAX_QUEUE_ERROR_DETAILS]],
     }
 
 
@@ -440,6 +444,76 @@ def collect_queue_work_errors(result: Optional[Dict[str, Any]]) -> list[Dict[str
         if isinstance(stage, dict) and isinstance(stage.get("errors"), (list, tuple)):
             collected.extend(project_work_error(item) for item in stage["errors"])
     return collected[:MAX_QUEUE_ERROR_DETAILS]
+
+
+def resolve_work_errors_code(
+    errors: Optional[Iterable[Any]],
+    *,
+    default: str = "PROCESSING_ERROR",
+) -> str:
+    """Return the shared error code when all entries agree, else *default*."""
+    codes = {
+        item["code"]
+        if isinstance(item, dict) and isinstance(item.get("code"), str) and item["code"]
+        else default
+        for item in (errors or ())
+    }
+    return next(iter(codes)) if len(codes) == 1 else default
+
+
+def resolve_queue_status_error_code(
+    queue_status: Optional[Dict[str, Any]],
+    *,
+    default: str = "PROCESSING_ERROR",
+) -> str:
+    """Return the shared error code across failed stages in *queue_status*."""
+    if not isinstance(queue_status, dict):
+        return default
+    collected: list[Any] = []
+    for stage in queue_status.values():
+        if not isinstance(stage, dict):
+            continue
+        stage_errors = stage.get("errors")
+        if isinstance(stage_errors, (list, tuple)) and stage_errors:
+            collected.extend(stage_errors)
+        elif int(stage.get("error_count", 0) or 0) > 0:
+            return default
+    return resolve_work_errors_code(collected, default=default) if collected else default
+
+
+def task_failure_to_error(
+    task: TaskRecord,
+    *,
+    result: Optional[Dict[str, Any]] = None,
+    default_code: str = "PROCESSING_ERROR",
+    fallback_message: str = "Task processing failed",
+) -> OpenVikingError:
+    """Build the canonical public OpenVikingError for a failed Task."""
+    effective_result = (
+        result
+        if isinstance(result, dict)
+        else (task.result if isinstance(task.result, dict) else {})
+    )
+    raw_code = effective_result.get("code")
+    code = (
+        raw_code
+        if isinstance(raw_code, str) and raw_code
+        else resolve_queue_status_error_code(
+            effective_result.get("queue_status"), default=default_code
+        )
+    )
+    details: Dict[str, Any] = {"task_id": task.task_id}
+    if isinstance(effective_result.get("details"), dict):
+        details.update(effective_result["details"])
+    work_errors = collect_queue_work_errors(effective_result)
+    if work_errors:
+        details["errors"] = work_errors
+    message = task.error or fallback_message
+    if code == "PROCESSING_ERROR":
+        err = ProcessingError(message)
+        err.details = details
+        return err
+    return OpenVikingError(message, code=code, details=details)
 
 
 def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
@@ -483,6 +557,20 @@ def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
                 task.result[field_name] = (
                     "failed" if projected[queue_name]["error_count"] else "complete"
                 )
+        if task.status == TaskStatus.FAILED and not (
+            isinstance(task.result.get("code"), str) and task.result["code"]
+        ):
+            failed_entries = [
+                entry
+                for work in works
+                if work.state == WorkState.FAILED
+                for entry in (work.errors or ([work.error] if work.error else [""]))
+            ]
+            derived_code = (
+                resolve_work_errors_code(failed_entries, default="") if failed_entries else ""
+            )
+            if derived_code:
+                task.result["code"] = derived_code
     # Cancelled deliveries still need their execution stage and private context
     # for recovery and cleanup. Both expire with the Task record.
     if task.status != TaskStatus.CANCELLED:
