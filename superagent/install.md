@@ -76,7 +76,7 @@ ovsa logs primary
 ovsa restart primary
 ```
 
-Open `http://127.0.0.1:3737` to view activity. Send a specific task in a direct chat and verify both the reply and the workspace result. An online process alone does not prove that messaging works.
+Open `http://127.0.0.1:3737` for the console and its activity trace. Send a specific task in a direct chat and verify both the reply and the workspace result. An online process alone does not prove that messaging works.
 
 - Add or edit instances and channels, or remove an instance: `ovsa setup`.
 - Renew expired authentication: `ovsa login <channel> [instance]`.

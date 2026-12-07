@@ -11,8 +11,6 @@ import { createRequire } from 'node:module';
 // stop, status). Starting an app from the installed release never fetches or
 // publishes anything; that is the updater's job alone.
 
-import { SHARED_WEB } from './targets.mjs';
-
 const require = createRequire(import.meta.url);
 const {
   DAEMON_ENV_FIELDS,
@@ -20,12 +18,6 @@ const {
   DAEMON_SHELL_ENV_FIELDS,
 } = require('../../../deployment-config.cjs');
 const DAEMON_ENV_FIELD_SET = new Set(DAEMON_ENV_FIELDS);
-const WEB_FORBIDDEN_ENV_PREFIXES = Object.freeze([
-  'ARK_',
-  'VOLCENGINE_',
-  'OV_SUPERAGENT_VOLC_',
-  'SESSION_ID',
-]);
 const PM2_CONTROL_ENV_KEYS = Object.freeze([
   'HOME',
   'USER',
@@ -66,12 +58,6 @@ export function requestPm2Env(requestEnv = null, own = process.env) {
     else delete env[key];
   }
   return env;
-}
-
-export function cleanWebPm2ControlEnv(source = {}) {
-  return Object.fromEntries(Object.entries(source).filter(([key]) => (
-    !WEB_FORBIDDEN_ENV_PREFIXES.some((prefix) => key.startsWith(prefix))
-  )));
 }
 
 export async function waitUntilReady(url, fetchImpl, {
@@ -198,17 +184,10 @@ export async function pm2Processes({ pm2Bin, execFileImpl, pm2Env }) {
   return parseJlist(result?.stdout);
 }
 
-// The Web never sees Ark credentials, even when an older release's ecosystem
-// file would pass them through.
-export function appControlEnv(app, pm2Env) {
-  return app === SHARED_WEB.app ? cleanWebPm2ControlEnv(pm2Env) : pm2Env;
-}
-
 // Start one app from a release's ecosystem file, then wait for its /ready.
 export async function startApp(spec, { release, configPath, pm2Bin, execFileImpl, fetchImpl, readyOptions, pm2Env }) {
-  const env = appControlEnv(spec.app, pm2Env);
-  await execFileImpl(pm2Bin, ['start', configPath, '--only', spec.app, '--update-env'], { timeout: 60_000, env });
-  await waitUntilOnline({ app: spec.app, release, pm2Bin, execFileImpl, pm2Env: env }, readyOptions);
+  await execFileImpl(pm2Bin, ['start', configPath, '--only', spec.app, '--update-env'], { timeout: 60_000, env: pm2Env });
+  await waitUntilOnline({ app: spec.app, release, pm2Bin, execFileImpl, pm2Env }, readyOptions);
   await waitUntilReady(spec.readyUrl, fetchImpl, readyOptions);
 }
 

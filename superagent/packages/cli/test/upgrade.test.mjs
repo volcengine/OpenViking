@@ -9,7 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 process.env.OV_SUPERAGENT_UPDATER_TARGETS_JSON = JSON.stringify({
-  beta: { app: 'superagent-beta', readyUrl: 'http://127.0.0.1:3740/ready', upgradeSharedWeb: false },
+  beta: { app: 'superagent-beta', readyUrl: 'http://127.0.0.1:3740/ready' },
 });
 const { setLanguage } = await import('../src/i18n.mjs');
 setLanguage('en');

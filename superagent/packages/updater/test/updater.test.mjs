@@ -36,17 +36,14 @@ process.env.OV_SUPERAGENT_UPDATER_TARGETS_JSON = JSON.stringify({
   alpha: {
     app: 'superagent-alpha',
     readyUrl: 'http://127.0.0.1:3738/ready',
-    upgradeSharedWeb: false,
   },
   beta: {
     app: 'superagent-beta',
     readyUrl: 'http://127.0.0.1:3740/ready',
-    upgradeSharedWeb: false,
   },
 });
 const {
   cleanPm2ControlEnv,
-  cleanWebPm2ControlEnv,
   createUpdaterServer,
   installedPublication,
   publishLatest,
@@ -223,16 +220,14 @@ test('upgradeTarget cold-starts only the allowlisted Beta app from current relea
   ]);
 });
 
-test('upgrade all rolls both daemons and the shared web from one ecosystem config', async () => {
+test('upgrade all rolls both daemons from one ecosystem config', async () => {
   const fixture = await fixtureRelease();
   // The apps run the previous release; an app already on the published one is a
   // no-op and has its own case.
   const older = path.join(path.dirname(fixture.release), '0.3.0-test');
   const targetDaemon = path.join(fixture.release, 'packages', 'daemon', 'src', 'main.mjs');
-  const targetWeb = path.join(fixture.release, 'packages', 'web', 'src', 'main.mjs');
   const olderDaemon = path.join(older, 'packages', 'daemon', 'src', 'main.mjs');
-  const olderWeb = path.join(older, 'packages', 'web', 'src', 'main.mjs');
-  for (const entry of [targetDaemon, targetWeb, olderDaemon, olderWeb]) {
+  for (const entry of [targetDaemon, olderDaemon]) {
     await mkdir(path.dirname(entry), { recursive: true });
     await writeFile(entry, '');
   }
@@ -240,10 +235,8 @@ test('upgrade all rolls both daemons and the shared web from one ecosystem confi
   const calls = [];
   const fetches = [];
   const moved = new Set();
-  const entryFor = (app) => (moved.has(app)
-    ? (app === 'superagent-web' ? targetWeb : targetDaemon)
-    : (app === 'superagent-web' ? olderWeb : olderDaemon));
-  const processesFor = () => ['superagent-alpha', 'superagent-beta', 'superagent-web'].map((name) => ({
+  const entryFor = (app) => (moved.has(app) ? targetDaemon : olderDaemon);
+  const processesFor = () => ['superagent-alpha', 'superagent-beta'].map((name) => ({
     name, pm2_env: { status: 'online', pm_exec_path: entryFor(name) },
   }));
   const result = await upgradeTarget('all', {
@@ -259,23 +252,21 @@ test('upgrade all rolls both daemons and the shared web from one ecosystem confi
     readyOptions: { attempts: 1, intervalMs: 0 },
   });
 
-  assert.deepEqual(result.apps, ['superagent-alpha', 'superagent-beta', 'superagent-web']);
+  assert.deepEqual(result.apps, ['superagent-alpha', 'superagent-beta']);
   assert.deepEqual(
     calls.filter((args) => args[0] === 'start').map((args) => [args[1], args[3]]),
     [
       [path.join(fixture.release, 'ecosystem.config.cjs'), 'superagent-alpha'],
       [path.join(fixture.release, 'ecosystem.config.cjs'), 'superagent-beta'],
-      [path.join(fixture.release, 'ecosystem.config.cjs'), 'superagent-web'],
     ],
   );
   assert.ok(!calls.some((args) => args[0] === 'startOrReload'));
-  for (const app of ['superagent-alpha', 'superagent-beta', 'superagent-web']) {
+  for (const app of ['superagent-alpha', 'superagent-beta']) {
     assert.ok(calls.some((args) => args[0] === 'delete' && args[1] === app));
   }
   assert.deepEqual(fetches, [
     'http://127.0.0.1:3738/ready',
     'http://127.0.0.1:3740/ready',
-    'http://127.0.0.1:3737/ready',
   ]);
   assert.deepEqual(calls.at(-1), ['save']);
 });
@@ -317,7 +308,7 @@ test('upgrade all removes only stale daemon apps owned by the managed releases d
           name: app,
           pm2_env: {
             status: 'online',
-            pm_exec_path: app === 'superagent-web' ? webEntry : daemonEntry,
+            pm_exec_path: daemonEntry,
           },
         });
         return { stdout: '' };
@@ -329,7 +320,8 @@ test('upgrade all removes only stale daemon apps owned by the managed releases d
     readyOptions: { attempts: 1, intervalMs: 0 },
   });
 
-  assert.deepEqual(result.removedApps, ['superagent-retired']);
+  // superagent-web is what a release from before the console left running.
+  assert.deepEqual(result.removedApps, ['superagent-web', 'superagent-retired']);
   assert.ok(deleted.includes('superagent-retired'));
   assert.ok(!deleted.includes('superagent-foreign'));
   assert.ok(!deleted.includes('unrelated-service'));
@@ -443,86 +435,6 @@ test('failed replacement restores the app from the release that owned its old ex
     ['pm2', 'start', previous.config, '--only', 'superagent-beta', '--update-env'],
     ['ready', 'http://127.0.0.1:3740/ready', previous.entry],
   ]);
-});
-
-test('web upgrade and old-release rollback never inherit Ark credentials from PM2 control', async () => {
-  const fixture = await fixtureRelease();
-  const daemonEntry = path.join(fixture.release, 'packages', 'daemon', 'src', 'main.mjs');
-  const webEntry = path.join(fixture.release, 'packages', 'web', 'src', 'main.mjs');
-  const previous = await fixtureAppRelease(
-    fixture,
-    '0.4.0-previous-web',
-    path.join('packages', 'web', 'src', 'main.mjs'),
-  );
-  await mkdir(path.dirname(daemonEntry), { recursive: true });
-  await mkdir(path.dirname(webEntry), { recursive: true });
-  await writeFile(daemonEntry, '');
-  await writeFile(webEntry, '');
-
-  const active = new Map([['superagent-web', previous.entry]]);
-  const starts = [];
-  const pm2Env = {
-    HOME: '/safe-home',
-    PATH: '/safe-bin',
-    ARK_API_KEY: 'sentinel-key',
-    ARK_SESSION_ID: 'sentinel-ark-session',
-    VOLCENGINE_API_KEY: 'sentinel-volc-key',
-    OV_SUPERAGENT_VOLC_SESSION_ID: 'sentinel-seed',
-    SESSION_ID: 'sentinel-generic-session',
-  };
-  const execFileImpl = async (_command, args, options) => {
-    const [operation] = args;
-    if (operation === 'jlist') {
-      return {
-        stdout: JSON.stringify([...active].map(([name, entry]) => ({
-          name,
-          pm2_env: { status: 'online', pm_exec_path: entry },
-        }))),
-      };
-    }
-    if (operation === 'delete') {
-      active.delete(args[1]);
-      return { stdout: '' };
-    }
-    if (operation === 'start') {
-      const app = args[3];
-      const entry = app === 'superagent-web'
-        ? (args[1] === previous.config ? previous.entry : webEntry)
-        : daemonEntry;
-      active.set(app, entry);
-      starts.push({ app, config: args[1], env: options.env });
-      return { stdout: '' };
-    }
-    if (operation === 'save') return { stdout: '' };
-    throw new Error(`unexpected PM2 operation: ${operation}`);
-  };
-
-  await assert.rejects(upgradeTarget('all', {
-    releaseLink: fixture.releaseLink,
-    publishReleaseImpl: useFixtureRelease(fixture),
-    pm2Env,
-    execFileImpl,
-    fetchImpl: async (url) => ({
-      ok: !url.endsWith(':3737/ready') || active.get('superagent-web') === previous.entry,
-      status: 503,
-    }),
-    readyOptions: { attempts: 1, intervalMs: 0 },
-  }), /did not become ready/);
-
-  const webStarts = starts.filter(({ app }) => app === 'superagent-web');
-  assert.deepEqual(webStarts.map(({ config }) => config), [
-    path.join(fixture.release, 'ecosystem.config.cjs'),
-    previous.config,
-  ]);
-  for (const { env } of webStarts) {
-    assert.deepEqual(env, { HOME: '/safe-home', PATH: '/safe-bin' });
-  }
-  assert.ok(starts.some(({ app, env }) => app.startsWith('superagent-')
-    && env.ARK_API_KEY === 'sentinel-key'));
-  assert.deepEqual(cleanWebPm2ControlEnv(pm2Env), {
-    HOME: '/safe-home',
-    PATH: '/safe-bin',
-  });
 });
 
 test('upgradeTarget rejects arbitrary targets before running PM2', async () => {
@@ -898,7 +810,7 @@ test('one job at a time: a second job or a self-update meanwhile gets 409', { sk
     restartSelf: () => assert.fail('the updater must not restart under a running job'),
   });
   const first = await post(updater.socketPath, { action: 'upgrade', target: 'alpha' });
-  const second = await post(updater.socketPath, { action: 'restart', target: 'web' });
+  const second = await post(updater.socketPath, { action: 'restart', target: 'beta' });
   assert.equal(second.status, 409);
   assert.equal(second.body.jobId, first.body.jobId);
   const self = await post(updater.socketPath, { restart: true }, {}, '/v1/updater');
@@ -906,7 +818,7 @@ test('one job at a time: a second job or a self-update meanwhile gets 409', { sk
   assert.equal(selfUpdates, 0);
   finish();
   await updater.idle();
-  assert.equal((await post(updater.socketPath, { action: 'restart', target: 'web' })).status, 202);
+  assert.equal((await post(updater.socketPath, { action: 'restart', target: 'beta' })).status, 202);
 });
 
 test('a failed job is reported and the updater keeps serving; bad requests start nothing', { skip: process.platform === 'win32' }, async (t) => {
@@ -1050,7 +962,7 @@ test('a restart job replaces every app it names and reports each one that failed
   // owner hears about their own instance (owner-notices.mjs).
   await assert.rejects(restartApps('all', options), (error) => {
     assert.equal(String(error), 'Error: superagent-alpha: errored');
-    assert.deepEqual(error.restarted, ['superagent-beta', 'superagent-web']);
+    assert.deepEqual(error.restarted, ['superagent-beta']);
     assert.deepEqual(error.failed, { 'superagent-alpha': 'errored' });
     // No release.json in the fixture: the release directory names the version.
     assert.equal(error.version, '0.4.0-test');
@@ -1059,7 +971,6 @@ test('a restart job replaces every app it names and reports each one that failed
   assert.deepEqual(events.filter((event) => /^(delete|start|save)/.test(event)), [
     `start ${path.join(fixture.release, 'ecosystem.config.cjs')}`,
     'delete superagent-beta',
-    `start ${path.join(fixture.release, 'ecosystem.config.cjs')}`,
     `start ${path.join(fixture.release, 'ecosystem.config.cjs')}`,
     'save',
   ]);
@@ -1454,7 +1365,7 @@ test('an upgrade leaves each upgraded instance a notice its daemon sends the own
     ['beta', { dataDir: path.join(root, 'beta'), name: 'beta' }],
   ]);
   const result = {
-    upgraded: ['superagent-alpha', 'superagent-web'],
+    upgraded: ['superagent-alpha'],
     skipped: ['superagent-beta'],
     previousReleases: { 'superagent-alpha': '0.5.0', 'superagent-beta': '0.6.0' },
     release: '/r/releases/0.6.0-abc',
@@ -1495,7 +1406,7 @@ test('a restart leaves each restarted instance a notice that it is back', async 
     ['alpha', { dataDir: path.join(root, 'alpha'), name: 'Alpha' }],
     ['beta', { dataDir: path.join(root, 'beta'), name: 'beta' }],
   ]);
-  const result = { apps: ['superagent-alpha', 'superagent-web'], release: '/r/releases/0.6.0-abc', version: '0.6.0', status: 'ready' };
+  const result = { apps: ['superagent-alpha'], release: '/r/releases/0.6.0-abc', version: '0.6.0', status: 'ready' };
   const told = await notifyJobOwners({ action: 'restart', jobId: 'mxd8pmru-72faf19d', target: 'alpha', result, agents });
   assert.deepEqual(told, ['alpha']);
   const dir = path.join(root, 'alpha', 'owner-notices');
@@ -1507,12 +1418,11 @@ test('a restart leaves each restarted instance a notice that it is back', async 
   assert.equal(fs.existsSync(path.join(root, 'beta', 'owner-notices')), false);
 
   // `ovsa restart all`: every instance's owner, the Web has none.
-  const all = restartNotices({ jobId: 'j-00000000', target: 'all', result: { ...result, apps: ['superagent-alpha', 'superagent-beta', 'superagent-web'] }, agents });
+  const all = restartNotices({ jobId: 'j-00000000', target: 'all', result: { ...result, apps: ['superagent-alpha', 'superagent-beta'] }, agents });
   assert.deepEqual(all.map((each) => each.instanceId), ['alpha', 'beta']);
   // Without a version, the release directory names it.
   assert.equal(restartNotices({ jobId: 'j-00000000', target: 'beta', result: { apps: ['superagent-beta'], release: '/r/releases/0.6.0-abc' }, agents })[0].text,
     '✅ beta 已重启并就绪（OpenViking SuperAgent 0.6.0-abc）。');
-  assert.deepEqual(restartNotices({ jobId: 'j-00000000', target: 'web', result: { apps: ['superagent-web'], release: '/r' }, agents }), []);
   // Not an action anyone is told about.
   assert.deepEqual(await notifyJobOwners({ action: 'other', jobId: 'j-00000000', target: 'alpha', result, agents }), []);
 });
@@ -1520,7 +1430,7 @@ test('a restart leaves each restarted instance a notice that it is back', async 
 test('a failed restart tells each owner how their own instance came out, and how to retry', () => {
   const agents = new Map([['alpha', { dataDir: '/a', name: 'Alpha' }], ['beta', { dataDir: '/b', name: 'beta' }]]);
   const partly = Object.assign(new Error('superagent-beta: did not answer /ready'), {
-    restarted: ['superagent-alpha', 'superagent-web'],
+    restarted: ['superagent-alpha'],
     failed: { 'superagent-beta': 'did not answer /ready' },
     version: '0.6.0',
   });
@@ -1534,7 +1444,6 @@ test('a failed restart tells each owner how their own instance came out, and how
   assert.deepEqual(restartNotices({ jobId: 'j-00000000', target: 'all', error: early, agents }).map((notice) => notice.instanceId), ['alpha', 'beta']);
   assert.equal(restartNotices({ jobId: 'j-00000000', target: 'alpha', error: early, agents })[0].text,
     '⚠️ Alpha 重启没有完成：current does not resolve\n可以在这台机器上运行 ovsa status 查看，用 ovsa restart alpha 重试。');
-  assert.deepEqual(restartNotices({ jobId: 'j-00000000', target: 'web', error: early, agents }), []);
   assert.deepEqual(restartNotices({ jobId: 'j-00000000', target: 'gone', error: early, agents }), []);
   const long = restartNotices({ jobId: 'j-00000000', target: 'beta', error: new Error('x'.repeat(5000)), agents })[0];
   assert.ok(long.text.length < 800);

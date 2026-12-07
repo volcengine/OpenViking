@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { createConsoleServer } from '../src/console/server.mjs';
+import { DEFAULT_CONSOLE_PORT, createConsoleServer } from '../src/console/server.mjs';
 import { createLarkReader } from '../src/console/lark.mjs';
 
 const NOW = Date.now();
@@ -328,6 +328,9 @@ test('console refuses other hosts, other origins, writes and unknown instances',
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-security-policy'), /script-src 'self'/);
     assert.equal((await fetch(`${server.url}brand/lark.svg`)).status, 200);
+    // What `curl http://127.0.0.1:3737/ready` probes.
+    assert.equal(DEFAULT_CONSOLE_PORT, 3737);
+    assert.equal((await get('/ready')).status, 200);
     assert.equal((await fetch(`${server.url}brand/nope.svg`)).status, 404);
     assert.equal((await get('/api/instances/alpha/status/lark')).status, 404);
   });

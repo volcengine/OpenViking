@@ -32,7 +32,6 @@ process.env.OV_SUPERAGENT_CONFIG = manifestPath;
 const {
   assertUpgradeTarget,
   loadTargets,
-  shouldUpgradeSharedWeb,
   upgradeTargetNames,
 } = await import('../src/targets.mjs');
 after(() => fs.rmSync(directory, { recursive: true, force: true }));
@@ -43,11 +42,8 @@ test('updater derives every allowlisted target from the deployment manifest', ()
     app: 'superagent-beta',
     config: 'ecosystem.config.cjs',
     readyUrl: 'http://127.0.0.1:3739/ready',
-    upgradeSharedWeb: false,
   });
   assert.equal(assertUpgradeTarget('gamma'), 'gamma');
-  assert.equal(shouldUpgradeSharedWeb('alpha'), false);
-  assert.equal(shouldUpgradeSharedWeb('all'), true);
   assert.throws(() => assertUpgradeTarget('not-configured'), /alpha, beta, gamma, all/);
 });
 

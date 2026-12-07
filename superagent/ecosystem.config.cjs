@@ -10,17 +10,14 @@ const { ecosystemSearchPath, pm2Bin, pm2Options } = require('./packages/updater/
 const { defaultUpdaterEndpoint } = require('./packages/updater/src/targets.mjs');
 const path = require('node:path');
 const {
-  CONTROL_ENV_MAX_BYTES,
   deploymentDaemonEnvOverrides,
   loadDeploymentManifest,
   openVikingAgentEnv,
   resolvedDeploymentDaemonEnv,
-  webProcessEnv,
 } = require('./deployment-config.cjs');
 
 const releaseDir = __dirname;
 const daemonDir = path.join(releaseDir, 'packages', 'daemon');
-const webDir = path.join(releaseDir, 'packages', 'web');
 const updaterDir = path.join(releaseDir, 'packages', 'updater');
 // The caller's PATH first; the usual system directories only as a fallback.
 // Put first, they once handed the managed Pi a system Node v10.
@@ -54,7 +51,7 @@ function buildEcosystem(sourceEnv = process.env) {
   const baseDir = path.join(homeDir, '.ov-superagent');
   const deployment = loadDeploymentManifest(sourceEnv);
   if (deployment.agents.some((agent) => agent.port === 3737)) {
-    throw new Error('agent port 3737 conflicts with the shared Web port');
+    throw new Error('agent port 3737 conflicts with the console port');
   }
   const sharedDaemonEnv = resolvedDeploymentDaemonEnv(deployment, sourceEnv);
   const systemDaemonEnvOverrides = deploymentDaemonEnvOverrides(sourceEnv);
@@ -97,50 +94,9 @@ function buildEcosystem(sourceEnv = process.env) {
     }),
   }));
 
-  const webTargets = deployment.agents.map((agent) => ({
-    id: agent.id,
-    label: agent.displayName,
-    host: '127.0.0.1',
-    port: agent.port,
-  }));
-  const webTargetsJson = JSON.stringify(webTargets);
-  for (const [name, value] of [
-    ['OV_SUPERAGENT_WEB_INSTANCES', webTargetsJson],
-  ]) {
-    if (Buffer.byteLength(value) > CONTROL_ENV_MAX_BYTES) {
-      throw new Error(`${name} exceeds ${CONTROL_ENV_MAX_BYTES} bytes`);
-    }
-  }
-
   return {
     apps: [
       ...daemonApps,
-      {
-        ...common,
-        filter_env: [
-          ...common.filter_env,
-          'ARK_',
-          'VOLCENGINE_',
-          'OV_SUPERAGENT_VOLC_',
-          'SESSION_ID',
-        ],
-        name: 'superagent-web',
-        script: path.join(webDir, 'src', 'main.mjs'),
-        cwd: webDir,
-        restart_delay: 1000,
-        min_uptime: '10s',
-        max_restarts: 10,
-        kill_timeout: 5000,
-        listen_timeout: 10000,
-        env: {
-          NODE_ENV: 'production',
-          ...webProcessEnv(deployment, sourceEnv),
-          OV_SUPERAGENT_WEB_PORT: '3737',
-          OV_SUPERAGENT_WEB_DEFAULT_INSTANCE: deployment.defaultInstance,
-          OV_SUPERAGENT_WEB_INSTANCES: webTargetsJson,
-          PATH: ecosystemSearchPath(sourceEnv, fallbackPath),
-        },
-      },
       ...(capabilities.updater ? [{
         ...common,
         name: 'superagent-updater',

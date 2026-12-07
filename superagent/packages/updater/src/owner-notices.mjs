@@ -36,7 +36,7 @@ export function configuredAgents(env = process.env) {
 
 const instanceOf = (app) => (typeof app === 'string' && app.startsWith('superagent-') ? app.slice('superagent-'.length) : null);
 const reasonOf = (error) => String(error?.message ?? error).slice(0, MAX_ERROR_CHARS);
-// The instances a job for `target` was for: `all` is every one, `web` none.
+// The instances a job for `target` was for: `all` is every one.
 const instancesOf = (target, agents) => (target === 'all' ? [...agents.keys()] : [target]).filter((instanceId) => agents.has(instanceId));
 
 // The notices one upgrade job leaves. A success tells each instance that was

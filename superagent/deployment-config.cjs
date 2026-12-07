@@ -8,13 +8,12 @@ const { homeDir } = require('./packages/daemon/src/platform/index.mjs');
 const path = require('node:path');
 
 const INSTANCE_ID = /^[a-z][a-z0-9-]{0,31}$/;
-// `all` is the upgrade target for every instance; superagent-web and superagent-updater
+// `all` is the upgrade target for every instance; superagent-updater (and, before the console, superagent-web)
 // are the shared control-plane pm2 apps, so these ids cannot name an instance.
 const RESERVED_INSTANCE_IDS = Object.freeze(['all', 'web', 'updater']);
 const CONTROL_ENV_MAX_BYTES = 262_144;
 const DEPLOYMENT_MANIFEST_MAX_BYTES = 1_048_576;
-const TOP_LEVEL_FIELDS = Object.freeze(['version', 'defaultInstance', 'env', 'agents', 'web']);
-const WEB_FIELDS = Object.freeze(['host']);
+const TOP_LEVEL_FIELDS = Object.freeze(['version', 'defaultInstance', 'env', 'agents']);
 const DAEMON_ENV_FIELDS = Object.freeze([
   'LARK_CLI_BIN',
   'DWS_CLI_BIN',
@@ -605,30 +604,6 @@ function assertIsolatedAgentStorage(agents) {
   }
 }
 
-const WEB_HOSTS = new Set(['127.0.0.1', '0.0.0.0', '::']);
-
-function parseWebSettings(value, ignored) {
-  if (value === undefined || value === null) return Object.freeze({ host: '127.0.0.1' });
-  if (typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('deployment manifest web must be an object');
-  }
-  ignoreUnknownFields(value, WEB_FIELDS, 'web.', ignored);
-  const host = value.host === undefined ? '127.0.0.1' : manifestString(value.host, 'deployment manifest web.host', { maxLength: 253 });
-  // Each of these also answers on 127.0.0.1, where the CLI and updater probe /ready.
-  if (!WEB_HOSTS.has(host)) {
-    throw new Error('deployment manifest web.host must be 127.0.0.1, 0.0.0.0 or ::');
-  }
-  return Object.freeze({ host });
-}
-
-// The Web's API key lives in secrets.env; empty overrides any key in pm2's own environment.
-function webProcessEnv(deployment, sourceEnv = process.env) {
-  return {
-    OV_SUPERAGENT_WEB_HOST: deployment.web.host,
-    OV_SUPERAGENT_WEB_API_KEY: loadSecretsFile(sourceEnv, ['OV_SUPERAGENT_WEB_API_KEY']).OV_SUPERAGENT_WEB_API_KEY || '',
-  };
-}
-
 function loadDeploymentManifest(env) {
   env = env ?? process.env;
   const manifestPath = resolveDeploymentManifestPath(env);
@@ -658,7 +633,6 @@ function loadDeploymentManifest(env) {
   }
   const defaultInstance = manifestString(value.defaultInstance, 'deployment manifest defaultInstance');
   const daemonEnv = parseDaemonEnv(value.env, ignored);
-  const web = parseWebSettings(value.web, ignored);
   const agents = value.agents.map((agent, index) => parseAgent(agent, index, ignored));
   assertUniqueAgentFields(agents);
   assertIsolatedAgentStorage(agents);
@@ -667,7 +641,6 @@ function loadDeploymentManifest(env) {
     defaultInstance,
     env: daemonEnv,
     agents: Object.freeze(agents),
-    web,
     manifestPath,
     // Paths such as `env.OV_SUPERAGENT_OLD_SETTING` or `agents[0].oldField`, for a warning.
     ignoredFields: Object.freeze(ignored),
@@ -808,13 +781,11 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
 }
 
 function updaterTargetsFor(deployment) {
-  const upgradeSharedWeb = deployment.agents.length === 1;
   return Object.fromEntries(deployment.agents.map((agent) => [
     agent.id,
     {
       app: `superagent-${agent.id}`,
       readyUrl: `http://127.0.0.1:${agent.port}/ready`,
-      upgradeSharedWeb,
     },
   ]));
 }
@@ -832,8 +803,6 @@ module.exports = {
   DAEMON_SHELL_ENV_FIELDS,
   DEPLOYMENT_MANIFEST_MAX_BYTES,
   TOP_LEVEL_FIELDS,
-  parseWebSettings,
-  webProcessEnv,
   applyDeploymentAgentEnv,
   applyDeploymentDaemonEnv,
   deploymentDaemonEnvOverrides,

@@ -51,7 +51,7 @@ test('removing the default selects a remaining instance and preserves all files 
   assert.equal(next.defaultInstance, 'beta');
   assert.deepEqual(next.agents, [f.options.manifest.agents[1]]);
   assert.deepEqual(next.env, f.options.manifest.env);
-  assert.deepEqual(f.calls, [['remove', ['alpha']], ['restart', 'web']]);
+  assert.deepEqual(f.calls, [['remove', ['alpha']]]);
   assert.deepEqual(JSON.parse(fs.readFileSync(`${f.options.configPath}.bak`)), f.options.manifest);
   for (const file of f.keptFiles) assert.equal(fs.readFileSync(file, 'utf8'), 'keep');
   assert.equal(fs.existsSync(f.lock), false);
@@ -73,7 +73,7 @@ test('a default replacement can be chosen; removing another instance keeps the c
 test('last removal stops shared services, backs up the manifest and returns to first setup', async (t) => {
   const f = fixture(t, ['alpha']);
   assert.equal(await removeInstance(f.options), 0);
-  assert.deepEqual(f.calls, [['remove', ['updater', 'alpha', 'web']]]);
+  assert.deepEqual(f.calls, [['remove', ['updater', 'alpha']]]);
   assert.equal(readManifest(f.options.env).value, null);
   assert.deepEqual(JSON.parse(fs.readFileSync(`${f.options.configPath}.bak`)), f.options.manifest);
   for (const file of f.keptFiles) assert.equal(fs.readFileSync(file, 'utf8'), 'keep');
@@ -94,26 +94,20 @@ test('declining, a busy deploy and a concurrently edited manifest cause no proce
   }
 });
 
-test('process/save failures retain the manifest for retry; Web failure reports removal already saved', async (t) => {
+test('process/save failures retain the manifest for retry', async (t) => {
   const f = fixture(t);
   f.options.control.remove = async () => { throw new Error('pm2 save failed'); };
   assert.equal(await removeInstance(f.options), 1);
   assert.deepEqual(readManifest(f.options.env).value, f.options.manifest);
   assert.match(f.output.join('\n'), /删除未完成/);
   assert.equal(fs.existsSync(f.lock), false);
-  const g = fixture(t);
-  g.options.control.restart = async () => { throw new Error('web failed'); };
-  assert.equal(await removeInstance(g.options), 1);
-  assert.deepEqual(readManifest(g.options.env).value.agents.map(({ id }) => id), ['beta']);
-  assert.match(g.output.join('\n'), /实例已删除，但控制台更新失败[\s\S]*restart web/);
-  assert.equal(fs.existsSync(g.lock), false);
 });
 
 function managedFixture(t) {
   const f = fixture(t, ['alpha']);
   const releaseLink = path.join(f.home, '.ov-superagent', 'current');
   const release = path.join(f.home, '.ov-superagent', 'releases', 'older');
-  const processes = ['alpha', 'web', 'updater'].map((id, pm_id) => {
+  const processes = ['alpha', 'updater'].map((id, pm_id) => {
     const component = id === 'alpha' ? 'daemon' : id;
     const script = path.join(release, 'packages', component, 'src', 'main.mjs');
     fs.mkdirSync(path.dirname(script), { recursive: true });
@@ -135,8 +129,8 @@ function managedFixture(t) {
 
 test('managed removal accepts older releases and stopped apps, deletes exact ids and saves an empty list', async (t) => {
   const f = managedFixture(t);
-  await removeManagedApps(['updater', 'alpha', 'web'], f.controlOptions);
-  assert.deepEqual(f.commands, [['jlist'], ['delete', '2'], ['delete', '0'], ['delete', '1'], ['save', '--force']]);
+  await removeManagedApps(['updater', 'alpha'], f.controlOptions);
+  assert.deepEqual(f.commands, [['jlist'], ['delete', '1'], ['delete', '0'], ['save', '--force']]);
   f.processes.length = 0;
   f.commands.length = 0;
   await removeManagedApps(['alpha'], f.controlOptions);
@@ -167,19 +161,9 @@ test('all processes are checked before removal: duplicates, foreign scripts and 
         throw error;
       }
     }
-    await assert.rejects(removeManagedApps(['updater', 'alpha', 'web'], f.controlOptions));
+    await assert.rejects(removeManagedApps(['updater', 'alpha'], f.controlOptions));
     assert.deepEqual(f.commands, [['jlist']], invalid);
   }
-});
-
-test('a foreign Web is refused before deleting an instance; a managed Web is checked without removal', async (t) => {
-  const f = managedFixture(t);
-  f.processes[1].pm2_env.pm_exec_path = f.options.configPath;
-  await assert.rejects(removeManagedApps(['alpha'], { ...f.controlOptions, checkTargets: ['web'] }), /refusing to remove/);
-  assert.deepEqual(f.commands, [['jlist']]);
-  const g = managedFixture(t);
-  await removeManagedApps(['alpha'], { ...g.controlOptions, checkTargets: ['web'] });
-  assert.deepEqual(g.commands, [['jlist'], ['delete', '0'], ['save', '--force']]);
 });
 
 test('a PM2 save failure keeps the manifest and can be retried after the process is already gone', async (t) => {

@@ -14,13 +14,11 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import * as platform from '../../daemon/src/platform/index.mjs';
 import {
-  SHARED_WEB,
   assertUpgradeTarget,
   defaultReleaseLink,
   defaultUpdaterEndpoint,
   getUpgradeTargets,
   loadTargets,
-  shouldUpgradeSharedWeb,
   updaterTokenPath,
 } from './targets.mjs';
 import { currentRelease, publishLatestRelease, readReleaseMetadata } from './publisher.mjs';
@@ -30,7 +28,6 @@ import { updaterMode } from './artifacts.mjs';
 import { pm2Bin as releasePm2Bin } from './pm2-platform.mjs';
 import { publishWithInstaller, republishPrevious } from './windows-installer.mjs';
 import {
-  appControlEnv,
   cleanPm2ControlEnv,
   isInside,
   pm2Processes,
@@ -40,7 +37,7 @@ import {
   waitUntilReady,
 } from './pm2.mjs';
 
-export { cleanPm2ControlEnv, cleanWebPm2ControlEnv, requestPm2Env, resolveRelease, verifyPm2App } from './pm2.mjs';
+export { cleanPm2ControlEnv, requestPm2Env, resolveRelease, verifyPm2App } from './pm2.mjs';
 
 // pm2 is a shell shim on POSIX and a batch file on Windows; the platform adapter
 // runs the Node entrypoint behind either one.
@@ -48,8 +45,9 @@ const execFile = promisify(platform.execFile);
 // A request carries the caller's pm2 control environment (requestPm2Env), so it
 // is allowed the size of one.
 const MAX_BODY_BYTES = 262_144;
-// superagent-<instance>; superagent-web and superagent-updater share the prefix but are never pruned.
-const MANAGED_DAEMON_APP = /^superagent-(?!(?:web|updater)$)[a-z][a-z0-9-]{0,31}$/;
+// superagent-<instance>; superagent-updater shares the prefix but is never pruned.
+// The superagent-web of a release from before the console is pruned like a removed instance.
+const MANAGED_DAEMON_APP = /^superagent-(?!updater$)[a-z][a-z0-9-]{0,31}$/;
 
 function writeJson(response, statusCode, body) {
   const text = JSON.stringify(body);
@@ -141,8 +139,7 @@ async function upgradeApp(spec, {
   readyOptions,
   pm2Env,
 }) {
-  const appPm2Env = appControlEnv(spec.app, pm2Env);
-  const processes = await pm2Processes({ pm2Bin, execFileImpl, pm2Env: appPm2Env });
+  const processes = await pm2Processes({ pm2Bin, execFileImpl, pm2Env });
   const previous = processes.find((processInfo) => processInfo?.name === spec.app) || null;
   const previousWasOnline = previous?.pm2_env?.status === 'online';
   // Already on the release being published and answering: restarting it would
@@ -155,13 +152,13 @@ async function upgradeApp(spec, {
   }
   const previousConfig = previous ? await previousConfigForProcess(previous, release) : null;
   if (previous) {
-    await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: 30_000, env: appPm2Env });
+    await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: 30_000, env: pm2Env });
   }
 
   try {
     await startApp(spec, { release, configPath, pm2Bin, execFileImpl, fetchImpl, readyOptions, pm2Env });
   } catch (error) {
-    await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: 30_000, env: appPm2Env }).catch(() => {});
+    await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: 30_000, env: pm2Env }).catch(() => {});
     if (previousConfig) {
       await execFileImpl(pm2Bin, [
         'start',
@@ -169,11 +166,11 @@ async function upgradeApp(spec, {
         '--only',
         spec.app,
         '--update-env',
-      ], { timeout: 60_000, env: appPm2Env }).catch(() => {});
+      ], { timeout: 60_000, env: pm2Env }).catch(() => {});
       if (previousWasOnline) {
         await waitUntilReady(spec.readyUrl, fetchImpl, readyOptions).catch(() => {});
       } else {
-        await execFileImpl(pm2Bin, ['stop', spec.app], { timeout: 30_000, env: appPm2Env }).catch(() => {});
+        await execFileImpl(pm2Bin, ['stop', spec.app], { timeout: 30_000, env: pm2Env }).catch(() => {});
       }
     }
     throw error;
@@ -305,9 +302,6 @@ export async function upgradeTarget(target, {
     if (!isInside(release, configPath)) throw new Error('ecosystem config resolves outside the release');
 
     const specs = getUpgradeTargets(target, targets).map(([, spec]) => spec);
-    // Single-instance installations roll their shared Activity Web with their
-    // only daemon. Multi-instance installs keep the explicit `all` boundary.
-    if (shouldUpgradeSharedWeb(target, targets)) specs.push(SHARED_WEB);
 
     const startSpec = (appRelease, appConfig, spec) => upgradeApp(spec, {
       baseDir,
@@ -496,14 +490,13 @@ export async function upgradeInstalled(target, {
   }
 }
 
-// The apps a restart job replaces: one instance, `web`, or `all` (every
-// instance and the shared Web). The updater is never a job target: it is
+// The apps a restart job replaces: one instance, or `all` (every
+// instance). The updater is never a job target: it is
 // restarted by the blocking /v1/updater request instead.
 export function restartSpecs(target, targets = loadTargets()) {
-  if (target === 'all') return [...Object.values(targets), SHARED_WEB];
-  if (target === 'web') return [SHARED_WEB];
+  if (target === 'all') return Object.values(targets);
   if (typeof target === 'string' && Object.hasOwn(targets, target)) return [targets[target]];
-  throw new Error(`target must be one of: ${[...Object.keys(targets), 'web', 'all'].join(', ')}`);
+  throw new Error(`target must be one of: ${[...Object.keys(targets), 'all'].join(', ')}`);
 }
 
 // Restarts apps from the installed release: pm2 delete, start, wait for
@@ -526,13 +519,12 @@ export async function restartApps(target, {
   const restarted = [];
   const failed = {};
   for (const spec of specs) {
-    const appPm2Env = appControlEnv(spec.app, pm2Env);
     try {
-      const processes = await pm2Processes({ pm2Bin, execFileImpl, pm2Env: appPm2Env });
+      const processes = await pm2Processes({ pm2Bin, execFileImpl, pm2Env });
       const previous = processes.find((processInfo) => processInfo?.name === spec.app);
       // pm2 waits up to the app's kill_timeout for a graceful exit.
       const killTimeout = Number(previous?.pm2_env?.kill_timeout) || 30_000;
-      if (previous) await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: killTimeout + 30_000, env: appPm2Env });
+      if (previous) await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: killTimeout + 30_000, env: pm2Env });
       await startApp(spec, { release, configPath, pm2Bin, execFileImpl, fetchImpl, readyOptions, pm2Env });
       restarted.push(spec.app);
     } catch (error) {

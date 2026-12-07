@@ -12,8 +12,8 @@ import { capabilities } from '../../daemon/src/capabilities.mjs';
 
 const windows = process.platform === 'win32';
 const TARGETS = JSON.stringify({
-  alpha: { app: 'superagent-alpha', readyUrl: 'http://127.0.0.1:3738/ready', upgradeSharedWeb: false },
-  beta: { app: 'superagent-beta', readyUrl: 'http://127.0.0.1:3739/ready', upgradeSharedWeb: false },
+  alpha: { app: 'superagent-alpha', readyUrl: 'http://127.0.0.1:3738/ready' },
+  beta: { app: 'superagent-beta', readyUrl: 'http://127.0.0.1:3739/ready' },
 });
 
 // ~/.ov-superagent with one installed release and a fake pm2 that tracks app state.
@@ -55,11 +55,11 @@ function fixture(t, online = []) {
   return { options, commands, timeouts, ready, apps, output: () => output, stderr: () => errors };
 }
 
-test('a target names one instance, the Web, the updater, or everything', () => {
+test('a target names one instance, the updater, or everything', () => {
   const targets = JSON.parse(TARGETS);
   assert.deepEqual(appsFor('beta', targets).map(({ app }) => app), ['superagent-beta']);
-  assert.deepEqual(appsFor(undefined, targets).map(({ app }) => app), ['superagent-alpha', 'superagent-beta', 'superagent-web', ...(capabilities.updater ? ['superagent-updater'] : [])]);
-  assert.deepEqual(appsFor('web', targets).map(({ app }) => app), ['superagent-web']);
+  assert.deepEqual(appsFor(undefined, targets).map(({ app }) => app), ['superagent-alpha', 'superagent-beta', ...(capabilities.updater ? ['superagent-updater'] : [])]);
+  assert.throws(() => appsFor('web', targets), /unknown instance web/);
   assert.throws(() => appsFor('gamma', targets), /unknown instance gamma/);
 });
 
@@ -70,11 +70,10 @@ test('start registers every app, then reports readiness; online apps are left al
   assert.equal(result, capabilities.updater ? 1 : 0);
   assert.deepEqual(f.commands.filter((command) => command.startsWith('start')), [
     `start ${fs.realpathSync(path.join(path.dirname(f.options.releaseLink), 'releases', '0.4.0-test', 'ecosystem.config.cjs'))} --only superagent-beta --update-env`,
-    `start ${fs.realpathSync(path.join(path.dirname(f.options.releaseLink), 'releases', '0.4.0-test', 'ecosystem.config.cjs'))} --only superagent-web --update-env`,
     ...(capabilities.updater ? [`start ${fs.realpathSync(path.join(path.dirname(f.options.releaseLink), 'releases', '0.4.0-test', 'ecosystem.config.cjs'))} --only superagent-updater --update-env`] : []),
   ]);
   assert.match(f.output(), /superagent-alpha 已就绪/);
-  assert.deepEqual(f.ready, ['http://127.0.0.1:3738/ready', 'http://127.0.0.1:3739/ready', 'http://127.0.0.1:3737/ready']);
+  assert.deepEqual(f.ready, ['http://127.0.0.1:3738/ready', 'http://127.0.0.1:3739/ready']);
   if (!capabilities.updater) assert.equal(f.stderr(), '');
   else assert.match(f.stderr(), /superagent-updater: updater did not become ready/);
 });
@@ -207,7 +206,7 @@ test('restart gives each PM2 probe no more than the remaining online deadline', 
   assert.ok(timeouts.every((timeout) => timeout > 0 && timeout <= 5));
 });
 
-test('a failed instance does not keep the shared Web out of PM2 or out of the dump', async (t) => {
+test('a failed instance does not keep the others out of PM2 or out of the dump', async (t) => {
   const f = fixture(t);
   // The instance's daemon never answers /ready, like a DSH start that timed out.
   const fetchImpl = async (url) => (url.includes(':3738/') ? { ok: false, status: 503 } : { ok: true });
@@ -215,19 +214,18 @@ test('a failed instance does not keep the shared Web out of PM2 or out of the du
     ...f.options, fetchImpl, readyOptions: { attempts: 2, intervalMs: 1, onlineTimeoutMs: 100 },
   });
   assert.equal(code, 1);
-  // Both the failed instance and the Web are registered, and the Web runs.
+  // Both the failed instance and the other one are registered, and the other runs.
   assert.equal(f.apps.get('superagent-alpha'), 'online');
-  assert.equal(f.apps.get('superagent-web'), 'online');
-  // The dump is written after the Web start, so a resurrect brings it back.
-  const webStart = f.commands.findIndex((command) => command.includes('--only superagent-web'));
+  assert.equal(f.apps.get('superagent-beta'), 'online');
+  // The dump is written after the last start, so a resurrect brings it back.
+  const lastStart = f.commands.findIndex((command) => command.includes('--only superagent-beta'));
   const save = f.commands.indexOf('save');
-  assert.ok(webStart >= 0, 'the Web is started');
-  assert.ok(save > webStart, 'the Web start precedes the save');
-  // The failure is reported by name with its reason; the Web is not stopped or deleted.
+  assert.ok(lastStart >= 0, 'the other instance is started');
+  assert.ok(save > lastStart, 'its start precedes the save');
+  // The failure is reported by name with its reason; nothing is stopped or deleted.
   assert.match(f.stderr(), /superagent-alpha: daemon did not become ready.*503/);
   assert.ok(!f.commands.some((command) => command.startsWith('delete') || command.startsWith('stop')));
   assert.match(f.output(), /superagent-beta 已就绪/);
-  assert.match(f.output(), /superagent-web 已就绪/);
 });
 
 test('status lists every app with its pm2 state and readiness', async (t) => {

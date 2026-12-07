@@ -63,39 +63,6 @@
       "time": false,
       "merge_logs": true,
       "filter_env": [
-        "OPENVIKING_",
-        "ARK_",
-        "VOLCENGINE_",
-        "OV_SUPERAGENT_VOLC_",
-        "SESSION_ID"
-      ],
-      "name": "superagent-web",
-      "script": "<RELEASE>/packages/web/src/main.mjs",
-      "cwd": "<RELEASE>/packages/web",
-      "restart_delay": 1000,
-      "min_uptime": "10s",
-      "max_restarts": 10,
-      "kill_timeout": 5000,
-      "listen_timeout": 10000,
-      "env": {
-        "NODE_ENV": "production",
-        "OV_SUPERAGENT_WEB_API_KEY": "",
-        "OV_SUPERAGENT_WEB_HOST": "127.0.0.1",
-        "OV_SUPERAGENT_WEB_PORT": "3737",
-        "OV_SUPERAGENT_WEB_DEFAULT_INSTANCE": "primary",
-        "OV_SUPERAGENT_WEB_INSTANCES": "[{\"id\":\"primary\",\"label\":\"Primary\",\"host\":\"127.0.0.1\",\"port\":3738}]",
-        "PATH": "/fixture/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
-      }
-    },
-    {
-      "interpreter": "<NODE>",
-      "exec_mode": "fork",
-      "instances": 1,
-      "autorestart": true,
-      "wait_ready": true,
-      "time": false,
-      "merge_logs": true,
-      "filter_env": [
         "OPENVIKING_"
       ],
       "name": "superagent-updater",

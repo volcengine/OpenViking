@@ -39,10 +39,10 @@ replace an existing working installation's configuration while evaluating this p
 Launch from the same terminal after configuring the manifest:
 
 ```powershell
-pm2 start ecosystem.config.cjs --only superagent-primary,superagent-web
+pm2 start ecosystem.config.cjs --only superagent-primary,superagent-updater
 pm2 describe superagent-primary
 pm2 logs superagent-primary --lines 50 --nostream
-pm2 stop superagent-primary superagent-web
+pm2 stop superagent-primary superagent-updater
 ```
 
 PM2 is the user-installed, unmodified program. OpenViking SuperAgent does not patch its Windows

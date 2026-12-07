@@ -138,7 +138,7 @@ A first install is configured by `ovsa setup`, which the installer starts in the
 same terminal: it picks the runtime, records an existing OpenViking service and
 connects a channel. Afterwards start the release with `ovsa`, which runs that
 release and, through its own `bin\pm2.cmd`, that release's PM2 and Node; no global
-Node or PM2 is used. The shared Web port is 3737: stop any conflicting instance
+Node or PM2 is used. The console port is 3737: stop any conflicting instance
 first.
 
 ```powershell
@@ -163,7 +163,7 @@ $config = Join-Path $destination 'config.json'
 & "$destination\superagent-preview.ps1" -Action stop
 ```
 
-Both paths use the package's Node and PM2 and manage only `superagent-primary`/`superagent-web`. `-Action start` and `-Action restart` first remove those apps (and the pre-release `vika-primary`/`vika-web`, if present) and then start them, so an old copy never runs beside the new one.
+Both paths use the package's Node and PM2 and manage only `superagent-primary`/`superagent-updater` (which serves the console). `-Action start` and `-Action restart` first remove those apps (and an older `superagent-web`/`vika-primary`/`vika-web`, if present) and then start them, so an old copy never runs beside the new one.
 Windows PM2 is unmodified: a different `PM2_HOME` is **not** proof of process
 isolation. Do not run alongside an existing instance with those names, reuse a
 running PM2 daemon from another Node installation, or use `pm2 kill` on a shared
