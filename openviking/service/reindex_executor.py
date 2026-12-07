@@ -49,10 +49,9 @@ from openviking.storage.queuefs.semantic_processor import SemanticProcessor
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.telemetry import get_current_telemetry
 from openviking.utils.embedding_utils import (
-    _apply_ingest_options,
     _truncate_abstract_bytes,
-    resolve_memory_file_vector_fields,
     vectorize_directory_meta,
+    vectorize_file,
 )
 from openviking.utils.ingest_options import IngestOptions
 from openviking_cli.exceptions import (
@@ -1406,16 +1405,27 @@ class ReindexExecutor:
             if level == ContextLevel.OVERVIEW:
                 abstract = _truncate_abstract_bytes(vector_text)
 
-            await self._upsert_context(
+            owner_ctx = self._content_owner_ctx(dir_uri, ctx)
+            context = Context(
                 uri=dir_uri,
                 parent_uri=VikingURI(dir_uri).parent.uri,
-                abstract=abstract,
-                vector_text=vector_text,
                 is_leaf=False,
+                abstract=abstract or "",
                 context_type=context_type_for_uri(dir_uri),
                 level=level,
-                ctx=ctx,
+                user=owner_ctx.user,
+                account_id=owner_ctx.account_id,
+                owner_space=owner_space_for_uri(dir_uri),
             )
+            context.set_vectorize(Vectorize(text=vector_text))
+            msg = EmbeddingMsgConverter.from_context(context)
+            if msg is None:
+                raise OpenVikingError(
+                    f"No vector text generated for {dir_uri}",
+                    code="FAILED_PRECONDITION",
+                    details={"uri": dir_uri},
+                )
+            await self._enqueue_reindex_embedding(msg)
         finally:
             await viking_fs._async_agfs.pathlock_release(lease)
 
@@ -1773,21 +1783,23 @@ class ReindexExecutor:
                     file_counters.warnings.append(f"No memory source found for {file_uri}")
                     return file_counters
 
-                parent_uri = VikingURI(file_uri).parent.uri
-                detail_abstract, vector_text = resolve_memory_file_vector_fields(
-                    body, existing_abstract=abstract
-                )
-                await self._upsert_context(
-                    uri=file_uri,
-                    parent_uri=parent_uri,
-                    abstract=detail_abstract,
-                    vector_text=vector_text,
-                    is_leaf=True,
+                enqueued = await vectorize_file(
+                    file_path=file_uri,
+                    summary_dict={"name": file_uri.rsplit("/", 1)[-1], "summary": abstract},
+                    parent_uri=VikingURI(file_uri).parent.uri,
                     context_type=ContextType.MEMORY.value,
-                    level=ContextLevel.DETAIL,
-                    ctx=ctx,
+                    ctx=self._content_owner_ctx(file_uri, ctx),
                     ingest_options=ingest_options,
+                    file_content=body.encode("utf-8"),
+                    write_embedding=self._enqueue_reindex_embedding,
+                    viking_fs=viking_fs,
                 )
+                if not enqueued:
+                    raise OpenVikingError(
+                        f"No vector text generated for {file_uri}",
+                        code="FAILED_PRECONDITION",
+                        details={"uri": file_uri},
+                    )
                 file_counters.rebuilt_records += 1
                 if not body:
                     file_counters.warnings.append(
@@ -2016,50 +2028,27 @@ class ReindexExecutor:
             if not abstract and not overview:
                 continue
 
-            service = get_service()
-            assert service.vikingdb_manager is not None
-            vikingdb_manager = service.vikingdb_manager
-            viking_fs = get_viking_fs()
             owner_ctx = self._content_owner_ctx(directory_uri, ctx)
-
-            async def enqueue_memory_dir(
-                msg,
-                *,
-                _dir_uri: str = directory_uri,
-                _vikingdb=vikingdb_manager,
-            ) -> bool:
-                if not await _vikingdb.enqueue_embedding_msg(msg):
-                    raise OpenVikingError(
-                        f"Failed to enqueue reindex vector for {_dir_uri}",
-                        code="PROCESSING_ERROR",
-                        details={
-                            "uri": _dir_uri,
-                            "level": int(msg.context_data.get("level", 0)),
-                        },
-                    )
-                return True
-
-            for level, include_abstract, include_overview, text in (
-                (0, True, False, abstract),
-                (1, False, True, overview),
-            ):
+            viking_fs = get_viking_fs()
+            for level, text in ((0, abstract), (1, overview)):
                 if not text:
                     continue
                 try:
-                    enqueued_levels = await vectorize_directory_meta(
-                        directory_uri,
-                        text if include_abstract else "",
-                        text if include_overview else "",
-                        context_type=ContextType.MEMORY.value,
-                        ctx=owner_ctx,
-                        include_abstract=include_abstract,
-                        include_overview=include_overview,
-                        content_is_body=True,
-                        ingest_options=ingest_options,
-                        write_embedding=enqueue_memory_dir,
-                        viking_fs=viking_fs,
+                    counters.rebuilt_records += len(
+                        await vectorize_directory_meta(
+                            directory_uri,
+                            text if level == 0 else "",
+                            text if level == 1 else "",
+                            context_type=ContextType.MEMORY.value,
+                            ctx=owner_ctx,
+                            include_abstract=level == 0,
+                            include_overview=level == 1,
+                            content_is_body=True,
+                            ingest_options=ingest_options,
+                            write_embedding=self._enqueue_reindex_embedding,
+                            viking_fs=viking_fs,
+                        )
                     )
-                    counters.rebuilt_records += len(enqueued_levels)
                 except (asyncio.CancelledError, LockError):
                     raise
                 except Exception as exc:
@@ -2102,56 +2091,17 @@ class ReindexExecutor:
             return ""
         return "" if _is_not_ready_sentinel(value, _OVERVIEW_NOT_READY_SUFFIX) else value
 
-    async def _upsert_context(
-        self,
-        *,
-        uri: str,
-        parent_uri: str,
-        abstract: str,
-        vector_text: str,
-        is_leaf: bool,
-        context_type: str,
-        level: ContextLevel,
-        ctx: RequestContext,
-        meta: Optional[dict[str, Any]] = None,
-        ingest_options: IngestOptions | None = None,
-        md5: str | None = None,
-    ) -> None:
+    async def _enqueue_reindex_embedding(self, msg: Any) -> bool:
         service = get_service()
         assert service.vikingdb_manager is not None
-        merged_meta = dict(meta or {})
-        owner_ctx = self._content_owner_ctx(uri, ctx)
-
-        context = Context(
-            uri=uri,
-            parent_uri=parent_uri,
-            is_leaf=is_leaf,
-            abstract=abstract or "",
-            context_type=context_type,
-            level=level,
-            user=owner_ctx.user,
-            account_id=owner_ctx.account_id,
-            owner_space=owner_space_for_uri(uri),
-            meta=merged_meta,
-            md5=md5,
-        )
-        context.set_vectorize(Vectorize(text=vector_text))
-        msg = EmbeddingMsgConverter.from_context(context)
-        _apply_ingest_options(msg, ingest_options)
-        if msg is None:
+        if not await service.vikingdb_manager.enqueue_embedding_msg(msg):
+            uri = msg.context_data.get("uri")
             raise OpenVikingError(
-                f"No vector text generated for {uri}",
-                code="FAILED_PRECONDITION",
-                details={"uri": uri},
-            )
-        enqueue_error = f"Failed to enqueue reindex vector for {uri}"
-        enqueued = await service.vikingdb_manager.enqueue_embedding_msg(msg)
-        if not enqueued:
-            raise OpenVikingError(
-                enqueue_error,
+                f"Failed to enqueue reindex vector for {uri}",
                 code="PROCESSING_ERROR",
-                details={"uri": uri, "level": int(level)},
+                details={"uri": uri, "level": int(msg.context_data.get("level", 2))},
             )
+        return True
 
     def _record_abstract(self, record: Optional[dict[str, Any]]) -> str:
         if not record:

@@ -46,10 +46,7 @@ from openviking.storage.queuefs.embedding_msg import (
 )
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase
 from openviking.storage.queuefs.process_result import ProcessOutcome, ProcessResult
-from openviking.storage.vector_record import (
-    finalize_vector_record,
-    materialize_vector_record_content,
-)
+from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.viking_vector_index_backend import (
     UpsertOptions,
     VikingVectorIndexBackend,
@@ -618,49 +615,24 @@ class TextEmbeddingHandler(DequeueHandlerBase):
         return ProcessResult.failed(message, errors=(detail,))
 
     @staticmethod
-    def _fallback_content(embedding_msg: EmbeddingMsg, inserted_data: Dict[str, Any]) -> str:
-        return (
-            embedding_msg.message
-            if isinstance(embedding_msg.message, str)
-            else str(inserted_data.get("abstract") or "")
-        )
-
-    @staticmethod
-    def _make_file_content_loader(ctx: RequestContext):
-        async def _load(source_uri: str, source_name: str):
-            from openviking.storage.viking_fs import get_viking_fs
-            from openviking.utils.embedding_utils import (
-                _resolve_resource_content_type,
-                is_text_file_candidate,
-            )
-
-            viking_fs = get_viking_fs()
-            source_type = await _resolve_resource_content_type(
-                source_uri,
-                source_name,
-                viking_fs,
-                ctx,
-            )
-            if not is_text_file_candidate(source_name, source_type):
-                return None
-            return await viking_fs.read_file(source_uri, ctx=ctx)
-
-        return _load
-
-    @staticmethod
     async def _materialize_content(
         embedding_msg: EmbeddingMsg,
         ctx: RequestContext,
     ) -> str:
+        from openviking.utils.embedding_utils import materialize_record_content
+
         inserted_data = embedding_msg.context_data
-        materialized = inserted_data.pop("_materialized_content", None)
-        return await materialize_vector_record_content(
+        return await materialize_record_content(
             uri=inserted_data.get("uri"),
             context_type=inserted_data.get("context_type"),
             is_leaf=bool(inserted_data.get("is_leaf")),
-            fallback_text=TextEmbeddingHandler._fallback_content(embedding_msg, inserted_data),
-            preloaded_content=materialized if isinstance(materialized, str) else None,
-            load_file_content=TextEmbeddingHandler._make_file_content_loader(ctx),
+            fallback=(
+                embedding_msg.message
+                if isinstance(embedding_msg.message, str)
+                else inserted_data.get("abstract", "")
+            ),
+            preloaded=inserted_data.pop("_materialized_content", None),
+            ctx=ctx,
         )
 
     async def _apply_non_embedding_operation(
@@ -964,16 +936,19 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     # records derive an ID locally from (account, uri, level).
                     existing_record_id = inserted_data.pop("_upsert_record_id", None)
                     uri = inserted_data.get("uri")
-                    use_content_field = await self._vikingdb.account_uses_content_field(account_id)
-                    inserted_data = await finalize_vector_record(
-                        inserted_data,
-                        account_id=account_id,
-                        is_leaf=bool(inserted_data.get("is_leaf")),
-                        use_content_field=use_content_field,
-                        fallback_content=self._fallback_content(embedding_msg, inserted_data),
-                        record_id=existing_record_id,
-                        load_file_content=self._make_file_content_loader(ctx),
-                    )
+                    if existing_record_id:
+                        inserted_data["id"] = str(existing_record_id)
+                    elif uri:
+                        inserted_data["id"] = vector_record_id(
+                            account_id, uri, inserted_data.get("level", 2)
+                        )
+
+                    if await self._vikingdb.account_uses_content_field(account_id):
+                        inserted_data["content"] = await self._materialize_content(
+                            embedding_msg,
+                            ctx,
+                        )
+                    inserted_data.pop("_materialized_content", None)
                     if embedding_msg.action is IndexAction.MERGE:
                         field_patch = embedding_msg.field_patch
                         merge_fields = dict(field_patch.values) if field_patch is not None else {}

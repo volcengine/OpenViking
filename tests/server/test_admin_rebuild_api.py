@@ -459,7 +459,7 @@ async def test_reindex_memory_cancellation_waits_for_inflight_reads(monkeypatch)
             settled.add(uri)
 
     fs = SimpleNamespace()
-    db = SimpleNamespace(strict_delete=AsyncMock())
+    db = SimpleNamespace(strict_delete=AsyncMock(), enqueue_embedding_msg=AsyncMock())
     monkeypatch.setattr("openviking.service.reindex_executor.get_viking_fs", lambda: fs)
     monkeypatch.setattr(
         "openviking.service.reindex_executor.get_service",
@@ -468,7 +468,6 @@ async def test_reindex_memory_cancellation_waits_for_inflight_reads(monkeypatch)
     executor = ReindexExecutor()
     executor._read_memory_body = read
     executor._reindex_memory_directory_chain = AsyncMock(return_value={})
-    executor._upsert_context = AsyncMock()
     monkeypatch.setattr("openviking.service.reindex_executor.FILE_TASK_CONCURRENCY", 2)
     ctx = RequestContext(user=UserIdentifier("test", "bob"), role=Role.USER)
     operation = asyncio.create_task(
@@ -495,7 +494,7 @@ async def test_reindex_memory_cancellation_waits_for_inflight_reads(monkeypatch)
             await asyncio.wait_for(operation, 1)
         assert settled == set(files)
         db.strict_delete.assert_not_awaited()
-        executor._upsert_context.assert_not_awaited()
+        db.enqueue_embedding_msg.assert_not_awaited()
     finally:
         finish.set()
         if not operation.done():
@@ -527,12 +526,18 @@ async def test_reindex_memory_l2_strips_memory_fields_from_abstract(monkeypatch)
     async def fake_read_memory_body(self, uri, *, ctx):
         return _SourceRead(exists=True, text=raw_body)
 
-    async def fake_upsert_context(self, **kwargs):
-        seen[kwargs["uri"]] = kwargs
+    async def capture_msg(msg):
+        seen[msg.context_data["uri"]] = msg
+        return True
 
     monkeypatch.setattr("openviking.service.reindex_executor.get_viking_fs", lambda: FakeVikingFS())
+    monkeypatch.setattr(
+        "openviking.service.reindex_executor.get_service",
+        lambda: SimpleNamespace(
+            vikingdb_manager=SimpleNamespace(enqueue_embedding_msg=capture_msg)
+        ),
+    )
     monkeypatch.setattr(ReindexExecutor, "_read_memory_body", fake_read_memory_body)
-    monkeypatch.setattr(ReindexExecutor, "_upsert_context", fake_upsert_context)
 
     service = ReindexExecutor()
     counters = _ReindexCounters()
@@ -548,44 +553,12 @@ async def test_reindex_memory_l2_strips_memory_fields_from_abstract(monkeypatch)
         vector_inventory={},
     )
 
+    msg = seen["viking://user/default/memories/preferences/food_preference.md"]
     assert (
-        seen["viking://user/default/memories/preferences/food_preference.md"]["abstract"]
+        msg.context_data["abstract"]
         == "User has a preference for watermelon, as mentioned in the conversation: '我爱吃西瓜'."
     )
-    assert (
-        seen["viking://user/default/memories/preferences/food_preference.md"]["vector_text"]
-        == raw_body
-    )
-
-    from openviking.utils.embedding_utils import vectorize_file
-
-    enqueued = []
-
-    async def capture_msg(msg):
-        enqueued.append(msg)
-        return True
-
-    memory_fs = SimpleNamespace(
-        read_file=AsyncMock(return_value=raw_body),
-        stat=AsyncMock(return_value={"isDir": False}),
-    )
-    assert await vectorize_file(
-        file_path="viking://user/default/memories/preferences/food_preference.md",
-        summary_dict={"name": "food_preference.md", "summary": ""},
-        parent_uri="viking://user/default/memories/preferences",
-        context_type="memory",
-        ctx=ctx,
-        write_embedding=capture_msg,
-        viking_fs=memory_fs,
-    )
-    assert (
-        enqueued[0].context_data["abstract"]
-        == seen["viking://user/default/memories/preferences/food_preference.md"]["abstract"]
-    )
-    assert (
-        enqueued[0].message
-        == seen["viking://user/default/memories/preferences/food_preference.md"]["vector_text"]
-    )
+    assert msg.message == raw_body
 
 
 @pytest.mark.asyncio
