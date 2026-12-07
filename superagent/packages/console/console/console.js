@@ -1,6 +1,8 @@
 // SuperAgent console: read-only views over one instance at a time.
 // Everything is built with DOM calls; no server text is ever parsed as HTML.
 
+import { ConsoleError, createConsoleClient } from './client.js';
+
 const RUNTIME_BRAND = new Set(['codex', 'claude', 'opencode', 'traex', 'pi']);
 const RUNTIME_LABELS = { codex: 'Codex', claude: 'Claude Code', opencode: 'OpenCode', traex: 'TraeX', pi: 'Pi', durable: 'Durable', agy: 'Antigravity', dsh: 'DSH', volc: 'Ark' };
 const CHANNEL_LABELS = { lark: '飞书', weixin: '微信', telegram: 'Telegram', slack: 'Slack', qq: 'QQ', onebot: 'OneBot', dingtalk: '钉钉', email: '邮件' };
@@ -89,23 +91,9 @@ function channelLogo(id, size = 'sm') {
     : (CHANNEL_LABELS[id] ?? id).slice(0, 1));
 }
 
-class HttpError extends Error {
-  constructor(status, code) { super(code); this.status = status; this.code = code; }
-}
-
-async function api(path) {
-  let response;
-  try {
-    response = await fetch(path, { headers: { accept: 'application/json' } });
-  } catch {
-    throw new HttpError(0, 'network');
-  }
-  const body = await response.json().catch(() => null);
-  if (!response.ok) throw new HttpError(response.status, body?.error ?? 'error');
-  if (!body || typeof body !== 'object') throw new HttpError(response.status, 'malformed');
-  return body;
-}
-const instancePath = (view) => `/api/instances/${encodeURIComponent(state.instance)}/${view}`;
+const client = createConsoleClient();
+// The API of the instance the picker is on.
+const api = () => client.instance(state.instance);
 
 function errorText(error) {
   if (error?.code === 'network') return '无法连接管理台服务，请确认 superagent-console 正在运行。';
@@ -114,6 +102,7 @@ function errorText(error) {
   if (error?.code === 'database_unreadable') return '读取实例数据库失败。';
   if (error?.code === 'instance_not_found') return '实例不存在或已被移除。';
   if (error?.code === 'task_not_found') return '任务不存在，或不属于当前实例。';
+  if (error?.code === 'chat_not_found') return '这个实例没有这个会话的记录。';
   if (error?.code === 'malformed') return '响应缺少字段，无法展示。';
   return `读取失败（${error?.status || ''} ${error?.code || ''}）`;
 }
@@ -164,8 +153,8 @@ async function renderStatus(seq) {
   let data;
   let stale = null;
   try {
-    data = await api(instancePath('status'));
-    if (!validStatus(data)) throw new HttpError(200, 'malformed');
+    data = await api().status();
+    if (!validStatus(data)) throw new ConsoleError(200, 'malformed');
     lastStatus.set(instance, data);
   } catch (error) {
     if (seq !== state.seq) return;
@@ -250,7 +239,7 @@ function updateDot(tone) {
 // ---------------------------------------------------------------- Router conversation
 
 async function renderConversation(seq, before = null, previous = []) {
-  const data = await api(`${instancePath('conversation')}${before ? `?before=${before}` : ''}`);
+  const data = await api().conversation({ before });
   if (seq !== state.seq) return;
   const rounds = [...data.rounds, ...previous];
   const current = data.currentEpoch;
@@ -269,7 +258,7 @@ async function renderConversation(seq, before = null, previous = []) {
     lastEpoch = round.epoch;
     const group = `${round.chat}|${dayLabel(round.at)}`;
     if (group !== lastGroup) {
-      const [name, kind] = chatTitle(round.from);
+      const [name, kind] = chatTitle(round);
       table.append(h('div', { class: 'conv-group' }, round.chatId && round.source
         ? h('a', { class: 'conv-chat-link', href: `#/channels/${encodeURIComponent(round.source)}/${encodeURIComponent(round.chatId)}`, title: '查看这个会话的全部消息' }, h('b', {}, name), ' ›')
         : h('b', {}, name), h('span', { class: 'muted' }, [kind, dayLabel(round.at)].filter(Boolean).join(' · '))));
@@ -327,10 +316,14 @@ function sessionDivider(round, rounds, current) {
     h('span', { class: 'muted' }, [time(same[0].at, { date: true }), runtime ? runtimeLabel(runtime) : null].filter(Boolean).join(' · ')));
 }
 
-function chatTitle(from) {
-  const [kind, ...rest] = String(from || '').split(' · ');
-  if (rest.length) return [rest.join(' · '), `${kind}群聊`];
-  return [kind || '消息', ''];
+// A round's chat as [name, kind]: a group by its name, else what it is.
+function chatTitle(round) {
+  const channel = CHANNEL_LABELS[round.source] ?? round.source ?? '';
+  if (round.sourceType === 'p2p') return [`${channel}私聊`, ''];
+  if (round.sourceName) return [round.sourceName, `${channel}群聊`];
+  if (round.sourceType === 'group') return [`${channel}群聊`, ''];
+  if (round.sourceType === 'timer') return ['定时任务', ''];
+  return [channel || round.sourceType || '消息', ''];
 }
 
 const DECISION = {
@@ -440,7 +433,7 @@ const BOARD = [
 ];
 
 async function renderTasks(seq) {
-  const data = await api(instancePath('tasks'));
+  const data = await api().tasks();
   if (seq !== state.seq) return;
   if (!data.enabled && !data.tasks.length) {
     show(pageHead('后台任务', [instanceName()]), h('div', { class: 'note-box' }, '这个实例没有启用 Workers，Router 自己处理所有消息，没有后台任务。'));
@@ -510,7 +503,7 @@ async function openTask(taskId, card) {
   const instance = state.instance;
   let task;
   try {
-    task = await api(instancePath(`tasks/${taskId}`));
+    task = await api().task(taskId);
   } catch (error) {
     if (instance === state.instance && !drawer.hidden) body.replaceChildren(h('div', { class: 'section' }, h('div', { class: 'banner bad' }, errorText(error))));
     return;
@@ -564,6 +557,18 @@ function requestSection(task) {
       h('summary', {}, h('span', { class: 'muted' }, `全部请求（${asked.length} 条）`)), h('div', { style: 'padding:8px 0 0' }, asked.map(line))) : null);
 }
 
+const TIMELINE_TEXT = {
+  'task.created': '创建任务',
+  'task.turn_started': 'Worker 开始执行',
+  'task.turn_completed': 'Worker 完成一轮',
+  'task.reported': 'Worker 提交结果',
+  'task.reopened': '任务重新打开',
+  'task.ended': '任务结束',
+  'task.runtime_switched': '切换 Worker Runtime',
+  'task.delivered': '结果已送达',
+  'task.unrelayed': 'Router 未转发结果',
+};
+
 function taskOverview(task) {
   const result = task.finalReport?.draft || task.draft || task.summary;
   return h('div', {},
@@ -571,7 +576,7 @@ function taskOverview(task) {
     task.question && task.status === 'waiting' ? h('div', { class: 'section' }, h('h4', {}, '等待回复'), h('p', {}, task.question)) : null,
     h('div', { class: 'section' }, h('h4', {}, '执行时间线'),
       task.timeline.length ? h('ul', { class: 'timeline' }, task.timeline.map((step) => h('li', {},
-        h('span', {}, step.label, step.detail ? h('span', { class: 'muted' }, ` · ${step.detail}`) : null), h('span', { class: 'when num' }, time(step.at)))))
+        h('span', {}, TIMELINE_TEXT[step.kind] ?? step.kind, step.detail ? h('span', { class: 'muted' }, ` · ${step.detail}`) : null), h('span', { class: 'when num' }, time(step.at)))))
         : h('div', { class: 'muted' }, '暂无记录的事件')),
     result ? h('div', { class: 'section' }, h('h4', {}, task.status === 'running' ? '最新进展' : '结果'), h('p', {}, result)) : null,
     task.artifacts.length ? h('div', { class: 'section' }, h('h4', {}, '产物'),
@@ -584,7 +589,7 @@ async function loadSession(task, pane) {
   pane.replaceChildren(h('div', { class: 'section' }, h('div', { class: 'skeleton' })));
   let data;
   try {
-    data = await api(instancePath(`tasks/${task.id}/session`));
+    data = await api().taskSession(task.id);
   } catch (error) {
     pane.replaceChildren(h('div', { class: 'section' }, h('div', { class: 'banner bad' }, errorText(error))));
     return;
@@ -614,7 +619,7 @@ const OV_CONNECTION = {
 async function renderSettings(seq) {
   // The page reads three views; one failing leaves its card saying so.
   const [settings, status, ov] = await Promise.allSettled([
-    api(instancePath('runtime')), api(instancePath('status')), api(instancePath('openviking'))]);
+    api().runtime(), api().status(), api().openviking()]);
   if (seq !== state.seq) return;
   if (settings.status === 'rejected') throw settings.reason;
   const data = settings.value;
@@ -643,12 +648,12 @@ async function renderSettings(seq) {
         data.connectors.length > 1 ? kvRow('其他渠道', data.connectors.filter((id) => id !== data.channel).map((id) => CHANNEL_LABELS[id] ?? id).join('、')) : null),
       card('Runtime 与 Worker', null,
         kvRow('Router Runtime', runtimeLabel(data.router.runtime)),
-        kvRow('Worker 默认 Runtime', data.worker ? `${data.worker.label ?? '—'}${data.worker.followsRouter ? '（跟随 Router）' : ''}` : '未启用 Workers'),
+        kvRow('Worker 默认 Runtime', data.worker ? `${runtimeLabel(data.worker.runtime)}${data.worker.followsRouter ? '（跟随 Router）' : ''}` : '未启用 Workers'),
         kvRow('调度模式', h('span', { title: scheduler[1] }, scheduler[0])))),
     h('section', { class: 'panel' },
       h('div', { class: 'panel-head' }, h('h2', {}, '本机 Runtime 检测')),
       h('div', { class: 'runtime-check' }, others.map((runtime) => h('div', { class: 'item' },
-        logo(runtime.id, 'xs'), h('b', {}, runtime.label),
+        logo(runtime.id, 'xs'), h('b', {}, runtimeLabel(runtime.id)),
         runtime.current ? h('span', { class: 'chip ok' }, '当前 Router')
           : h('span', { class: `chip ${runtime.available ? 'info' : ''}` }, runtime.available ? '可启动' : '不可启动')))),
       h('div', { class: 'panel-foot' }, '“可启动”只说明本机找得到程序或配置，不代表已登录。')),
@@ -676,7 +681,7 @@ function chatsBySource(chats, source) {
 }
 
 async function renderChannelList(seq) {
-  const [channels, chats] = await Promise.allSettled([api(instancePath('channels')), api(instancePath('chats'))]);
+  const [channels, chats] = await Promise.allSettled([api().channels(), api().chats()]);
   if (seq !== state.seq) return;
   if (channels.status === 'rejected') throw channels.reason;
   const data = channels.value;
@@ -720,11 +725,11 @@ function chatName(chat) {
 function chatAvatar(chat, larkChat) {
   const letter = chat.type === 'doc_comment' ? '文' : chatName(chat).replace(/^与 /, '').slice(0, 1);
   return h('span', { class: `chat-avatar ${chat.type ?? ''}` }, larkChat?.avatar
-    ? avatarImg(`${instancePath('channels/avatar')}?chat=${encodeURIComponent(chat.id)}`, letter) : letter);
+    ? avatarImg(api().larkAvatarUrl(chat.id), letter) : letter);
 }
 
 async function renderChannel(seq, source) {
-  const [channels, chats] = await Promise.allSettled([api(instancePath('channels')), api(instancePath('chats'))]);
+  const [channels, chats] = await Promise.allSettled([api().channels(), api().chats()]);
   if (seq !== state.seq) return;
   if (channels.status === 'rejected') throw channels.reason;
   const connector = channels.value.connectors.find((item) => item.id === source);
@@ -788,7 +793,7 @@ async function renderChannel(seq, source) {
     const initial = (name || 'S').slice(0, 1);
     const larkProblem = lark && !lark.error && lark.chats?.state && lark.chats.state !== 'ok' ? LARK_READ[lark.chats.state] ?? LARK_READ.failed : lark?.error ? errorText(lark.error) : null;
     profile.replaceChildren(h('section', { class: 'panel profile-strip' },
-      h('div', { class: 'profile-avatar' }, source === 'lark' && bot?.avatar ? avatarImg(instancePath('channels/avatar'), initial) : channelLogo(source, 'md')),
+      h('div', { class: 'profile-avatar' }, source === 'lark' && bot?.avatar ? avatarImg(api().larkAvatarUrl(), initial) : channelLogo(source, 'md')),
       h('div', { class: 'grow' },
         h('div', { class: 'muted small-line' }, source === 'lark' ? '飞书机器人' : `${label} 账号`),
         h('div', { class: 'profile-name' }, source === 'lark' ? name : label),
@@ -809,7 +814,7 @@ async function renderChannel(seq, source) {
   drawProfile();
   draw();
   if (source !== 'lark') return;
-  try { lark = await api(instancePath('channels/lark')); } catch (error) { lark = { error }; }
+  try { lark = await api().lark(); } catch (error) { lark = { error }; }
   if (seq !== state.seq) return;
   drawProfile();
   draw();
@@ -828,7 +833,7 @@ function avatarImg(path, fallback) {
 }
 
 async function renderChat(seq, source, chatId, before = null, previous = []) {
-  const data = await api(`${instancePath('chats')}?chat=${encodeURIComponent(chatId)}${before ? `&before=${before}` : ''}`);
+  const data = await api().chat(chatId, { before });
   if (seq !== state.seq) return;
   const messages = [...data.messages, ...previous];
   const label = CHANNEL_LABELS[source] ?? source;
@@ -877,7 +882,7 @@ function messageView(message, botName, source) {
           message.recalled ? h('span', { class: 'chip' }, '已撤回') : null),
         h('div', { class: 'msg-bubble' }, longText(message.text || '—', 600, 10))),
       h('span', { class: 'chat-avatar bot' }, source === 'lark'
-        ? avatarImg(instancePath('channels/avatar'), (botName || 'S').slice(0, 1)) : (botName || 'S').slice(0, 1)));
+        ? avatarImg(api().larkAvatarUrl(), (botName || 'S').slice(0, 1)) : (botName || 'S').slice(0, 1)));
   }
   const sender = message.sender ?? (message.from === 'other-bot' ? '其他机器人' : `成员 ${message.senderId ?? ''}`.trim());
   return h('div', { class: 'bubble-row in' },
@@ -905,7 +910,7 @@ function openAddChannel(button) {
 // ---------------------------------------------------------------- OpenViking
 
 async function renderOpenViking(seq) {
-  const data = await api(instancePath('openviking'));
+  const data = await api().openviking();
   if (seq !== state.seq) return;
   const conn = {
     ok: ['已连接', 'ok', '服务可达，身份校验通过'], unauthorized: ['未授权', 'bad', '服务可达，但身份校验没有通过'],
@@ -921,7 +926,7 @@ async function renderOpenViking(seq) {
     const instance = state.instance;
     results.replaceChildren(h('div', { class: 'panel-body' }, h('div', { class: 'skeleton', style: 'height:60px' })));
     let found;
-    try { found = await api(`${instancePath('openviking')}?q=${encodeURIComponent(query)}`); } catch (error) {
+    try { found = await api().searchOpenViking(query); } catch (error) {
       if (instance === state.instance) results.replaceChildren(h('div', { class: 'panel-body' }, h('div', { class: 'banner bad' }, errorText(error))));
       return;
     }
@@ -963,7 +968,7 @@ function scheduleText(schedule) {
 }
 
 async function renderTimers(seq) {
-  const data = await api(instancePath('timers'));
+  const data = await api().timers();
   if (seq !== state.seq) return;
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const banner = data.state === 'error' ? h('div', { class: 'banner bad' }, '读取定时任务失败。')
@@ -1233,7 +1238,7 @@ function looseView(item) {
 
 async function renderActivity(seq) {
   const focusSeq = state.path[0] && /^\d+$/.test(state.path[0]) ? Number(state.path[0]) : null;
-  const first = await api(`${instancePath('activity')}${focusSeq ? `?seq=${focusSeq}` : ''}`);
+  const first = await api().activity({ seq: focusSeq });
   if (seq !== state.seq) return;
   const rows = new Map(first.activities.map((row) => [row.id, row]));
   const openKeys = new Set();
@@ -1279,7 +1284,7 @@ async function renderActivity(seq) {
     loadingOlder = true;
     draw();
     try {
-      const page = await api(`${instancePath('activity')}?before=${nextBefore}`);
+      const page = await api().activity({ before: nextBefore });
       if (seq !== state.seq) return;
       for (const row of page.activities) rows.set(row.id, row);
       nextBefore = page.nextBefore;
@@ -1303,7 +1308,7 @@ async function renderActivity(seq) {
     if (seq !== state.seq) { clearInterval(timer); return; }
     if (!live || document.hidden || !drawer.hidden) return;
     try {
-      const page = await api(`${instancePath('activity')}?after=${maxId()}`);
+      const page = await api().activity({ after: maxId() });
       if (seq !== state.seq || !page.activities.length) return;
       for (const row of page.activities) rows.set(row.id, row);
       // Keep memory bounded on a page left open for hours.
@@ -1376,7 +1381,7 @@ window.addEventListener('hashchange', route);
 
 (async () => {
   try {
-    state.instances = (await api('/api/instances')).instances;
+    state.instances = (await client.instances()).instances;
   } catch (error) {
     show(pageHead('SuperAgent 管理台'), h('div', { class: 'banner bad' }, errorText(error)));
     return;

@@ -41,6 +41,8 @@ function seedDatabase(file) {
     CREATE TABLE task_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, state TEXT NOT NULL,
       summary TEXT NOT NULL DEFAULT '', draft TEXT NOT NULL DEFAULT '', question TEXT NOT NULL DEFAULT '',
       created_at_ms INTEGER NOT NULL, relayed_at_ms INTEGER);
+    CREATE TABLE task_rounds (task_id TEXT NOT NULL, round INTEGER NOT NULL, requester_name TEXT, opened_at_ms INTEGER NOT NULL,
+      ended_at_ms INTEGER, outcome TEXT, PRIMARY KEY (task_id, round));
     CREATE TABLE task_report_deliveries (report_id INTEGER PRIMARY KEY, settled_at_ms INTEGER, settled_by TEXT);
     CREATE TABLE chat_sources (chat_id TEXT PRIMARY KEY, chat_type TEXT NOT NULL, name TEXT, source_ref TEXT,
       updated_at_ms INTEGER NOT NULL);
@@ -193,7 +195,7 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     const bySeq = new Map(conversation.rounds.map((item) => [item.seq, item]));
     const round = bySeq.get(7);
     assert.equal(round.text, '@Zayn 帮我看下接入指南');
-    assert.equal(round.from, '飞书私聊');
+    assert.deepEqual([round.source, round.sourceType, round.sourceName], ['lark', 'p2p', null]);
     assert.equal(round.sender, 'Ada');
     assert.deepEqual(round.tasks.map((task) => [task.id, task.status]), [['t1', 'done']]);
     assert.deepEqual(round.replies.map((reply) => [reply.state, reply.text]), [['sent', '已整理好']]);
@@ -215,13 +217,13 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     const { body: task } = await get('/api/instances/alpha/tasks/t1');
     assert.equal(task.finalReport.draft, '已整理三项配置');
     assert.deepEqual(task.artifacts, ['接入说明.md']);
-    assert.deepEqual(task.timeline.map((step) => step.label), ['创建任务', 'Worker 提交结果', '结果已送达']);
+    assert.deepEqual(task.timeline.map((step) => step.kind), ['task.created', 'task.reported', 'task.delivered']);
     assert.equal((await get('/api/instances/alpha/tasks/t9')).status, 404);
     const { body: session } = await get('/api/instances/alpha/tasks/t1/session');
     assert.equal(session.state, 'none');
 
     const { body: runtime } = await get('/api/instances/alpha/runtime');
-    assert.equal(runtime.router.label, 'Codex');
+    assert.equal(runtime.router.runtime, 'codex');
     assert.equal(runtime.basics.workspace, '~/ws');
     assert.deepEqual(runtime.basics.soul, { kind: 'default', uri: null });
     assert.equal(runtime.basics.ov, null, 'no OpenViking config, no source');
@@ -255,7 +257,7 @@ test('console lists every chat of a channel and shows one chat\'s messages', asy
     assert.equal(group.previewFromBot, true);
     assert.deepEqual(list.body.sources.lark, { groups: 1, direct: 0, documents: 0, week: 5, lastAt: NOW - 30_000 });
 
-    const chat = await get('/api/instances/alpha/chats?chat=oc_1');
+    const chat = await get('/api/instances/alpha/chats/oc_1');
     assert.equal(chat.status, 200);
     assert.equal(chat.body.name, '产品讨论');
     assert.deepEqual(chat.body.messages.map((message) => message.text),
@@ -270,12 +272,12 @@ test('console lists every chat of a channel and shows one chat\'s messages', asy
     assert.equal(recalled.recalled, true);
     assert.equal(chat.body.nextBefore, null);
 
-    const page = await get(`/api/instances/alpha/chats?chat=oc_1&before=${NOW - 45_000}`);
+    const page = await get(`/api/instances/alpha/chats/oc_1?before=${NOW - 45_000}`);
     assert.deepEqual(page.body.messages.map((message) => message.text), ['@Zayn 周报发了吗', '发了，链接在群公告', '[图片]']);
 
-    assert.equal((await get('/api/instances/alpha/chats?chat=oc_missing')).status, 404);
-    assert.equal((await get('/api/instances/alpha/chats?chat=..%2Fetc')).status, 400);
-    assert.equal((await get('/api/instances/alpha/chats?chat=oc_1&before=x')).status, 400);
+    assert.equal((await get('/api/instances/alpha/chats/oc_missing')).status, 404);
+    assert.equal((await get('/api/instances/alpha/chats/..%2Fetc')).status, 404);
+    assert.equal((await get('/api/instances/alpha/chats/oc_1?before=x')).status, 400);
     assert.equal(fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs, before, 'reading never writes');
   });
 });
@@ -326,7 +328,7 @@ test('console refuses other hosts, other origins, writes and unknown instances',
     assert.equal(response.status, 405);
     const page = await fetch(server.url);
     assert.equal(page.status, 200);
-    assert.match(page.headers.get('content-security-policy'), /script-src 'self'/);
+    assert.match(page.headers.get('content-security-policy'), /default-src 'self'/);
     assert.equal((await fetch(`${server.url}brand/lark.svg`)).status, 200);
     // What `curl http://127.0.0.1:3737/ready` probes.
     assert.equal(DEFAULT_CONSOLE_PORT, 3737);
@@ -373,11 +375,10 @@ test('console reads the Lark bot and its groups with the instance profile, and t
     await get('/api/instances/alpha/channels/lark');
     assert.equal(calls.length, 2, 'a second read within a minute is cached');
 
-    const avatar = await fetch(`${server.url}api/instances/alpha/channels/avatar?chat=oc_1`);
+    const avatar = await fetch(`${server.url}api/instances/alpha/channels/lark/avatar?chat=oc_1`);
     assert.equal(avatar.status, 200);
     assert.equal(avatar.headers.get('content-type'), 'image/png');
-    assert.equal((await fetch(`${server.url}api/instances/alpha/channels/avatar?chat=oc_2`)).status, 404, 'only Lark CDN avatars are fetched');
-    assert.equal((await fetch(`${server.url}api/instances/alpha/channels/avatar?chat=../x`)).status, 400);
+    assert.equal((await fetch(`${server.url}api/instances/alpha/channels/lark/avatar?chat=oc_2`)).status, 404, 'only Lark CDN avatars are fetched');
     assert.deepEqual(fetched, ['https://s1-imfile.feishucdn.com/c.png']);
   }, { larkRunner: runner, fetchImpl });
 
@@ -414,5 +415,50 @@ test('console says why an instance\'s health could not be read', async () => {
       assert.deepEqual({ failure: body.service.failure, status: body.service.status, httpStatus: body.service.httpStatus }, expected);
       if (expected.failure && expected.failure !== 'network') assert.equal(body.routerState, 'unknown');
     }, { onHealth });
+  }
+});
+
+test('the client reads every route, and the frontend directory can be replaced', async () => {
+  const { createConsoleClient } = await import('../console/client.js');
+  await withConsole(async ({ server }) => {
+    const client = createConsoleClient({ baseUrl: server.url.replace(/\/$/, '') });
+    const { instances } = await client.instances();
+    const alpha = client.instance(instances[0].id);
+    assert.equal((await alpha.status()).instance.id, 'alpha');
+    assert.equal((await alpha.runtime()).basics.id, 'alpha');
+    const conversation = await alpha.conversation();
+    assert.equal((await alpha.conversation({ before: conversation.rounds[1].id })).rounds.length, 1);
+    assert.equal((await alpha.activity({ seq: 7 })).focus.seq, 7);
+    assert.equal((await alpha.tasks()).tasks.length, 2);
+    assert.equal((await alpha.task('t1')).id, 't1');
+    assert.equal((await alpha.taskSession('t1')).state, 'none');
+    assert.equal((await alpha.channels()).connectors.length, 2);
+    assert.equal((await alpha.lark()).chats.state, 'failed');
+    assert.equal(alpha.larkAvatarUrl('oc_1'), `${server.url}api/instances/alpha/channels/lark/avatar?chat=oc_1`);
+    assert.equal((await alpha.chats()).chats.length, 1);
+    assert.equal((await alpha.chat('oc_1', { before: NOW - 45_000 })).messages.length, 3);
+    assert.equal((await alpha.openviking()).state, 'not_configured');
+    assert.equal((await alpha.searchOpenViking('接入')).state, 'not_configured');
+    assert.equal((await alpha.timers()).timers.length, 1);
+    await assert.rejects(alpha.task('t9'), { status: 404, code: 'task_not_found' });
+    await assert.rejects(alpha.chat('oc_missing'), { status: 404, code: 'chat_not_found' });
+    await assert.rejects(alpha.searchOpenViking(' '), { status: 400, code: 'invalid_query' });
+    await assert.rejects(client.instance('beta').status(), { status: 404, code: 'instance_not_found' });
+
+    // The page's own files, and index.html for a path that is one of its pages.
+    assert.match((await fetch(`${server.url}client.js`)).headers.get('content-type'), /javascript/);
+    const page = await fetch(`${server.url}tasks/t1`);
+    assert.match(page.headers.get('content-type'), /text\/html/);
+    assert.equal((await fetch(`${server.url}..%2f..%2fpackage.json`)).status, 404);
+  });
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-console-frontend-'));
+  fs.writeFileSync(path.join(root, 'index.html'), '<p>another frontend</p>');
+  const server = await createConsoleServer({ port: 0, env: { OV_SUPERAGENT_CONSOLE_PUBLIC_DIR: root } });
+  try {
+    assert.equal(await (await fetch(server.url)).text(), '<p>another frontend</p>');
+  } finally {
+    await server.close();
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });

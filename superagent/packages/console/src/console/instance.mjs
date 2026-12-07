@@ -1,0 +1,139 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0
+
+// An instance as the console reads it: its entry in the deployment manifest,
+// its SQLite file (opened read-only, every query a SELECT) and, for what only
+// the running daemon knows, its loopback /health. The daemon owns the
+// database; nothing here writes to it.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { DatabaseSync } from 'node:sqlite';
+
+const require = createRequire(import.meta.url);
+const { loadDeploymentManifest } = require('../../../../deployment-config.cjs');
+
+const HEALTH_TIMEOUT_MS = 2_000;
+
+export function clip(text, chars = 4_000) {
+  const value = String(text ?? '');
+  return value.length > chars ? `${value.slice(0, chars)}…` : value;
+}
+
+export function parseJson(text, fallback = null) {
+  try { return JSON.parse(text); } catch { return fallback; }
+}
+
+// `?, ?, ?` for an IN (...) list.
+export const marks = (values) => values.map(() => '?').join(',');
+
+// The instances in the deployment manifest, in its order. Read on every call:
+// setup can add or remove one while the console runs.
+export function listInstances(env = process.env) {
+  const deployment = loadDeploymentManifest(env);
+  return deployment.agents.map((agent) => ({
+    id: agent.id,
+    displayName: agent.displayName,
+    port: agent.port,
+    channel: agent.channel,
+    connectors: [...agent.connectors],
+    scheduler: agent.scheduler,
+    dataDir: agent.dataDir,
+    ovConfig: agent.ovConfig,
+    profile: agent.profile ?? null,
+    workspace: agent.workspace,
+    soulUri: agent.soulUri ?? null,
+    isDefault: agent.id === deployment.defaultInstance,
+    timerStorage: env.OV_SUPERAGENT_TIMER_STORAGE ?? deployment.env.OV_SUPERAGENT_TIMER_STORAGE ?? 'ov',
+    // Where the runtimes keep worker sessions, as the daemon sees it.
+    sessionEnv: Object.fromEntries(['HOME', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'TRAE_HOME']
+      .map((key) => [key, env[key] ?? deployment.env[key]]).filter(([, value]) => typeof value === 'string')),
+  }));
+}
+
+// What the API says about an instance: no paths, ports or profiles.
+export function publicInstance(agent) {
+  return {
+    id: agent.id,
+    displayName: agent.displayName,
+    channel: agent.channel,
+    connectors: agent.connectors,
+    scheduler: agent.scheduler,
+    isDefault: agent.isDefault,
+  };
+}
+
+// The API answers 503 with this code.
+export class InstanceUnavailable extends Error {
+  constructor(code) {
+    super(code);
+    this.code = code;
+  }
+}
+
+// One read-only connection for the length of one request. The daemon keeps the
+// file in WAL mode, so a reader sees the last committed state and never blocks
+// its writer.
+export function withDatabase(agent, read) {
+  const file = path.join(agent.dataDir, 'superagent.sqlite3');
+  if (!fs.existsSync(file)) throw new InstanceUnavailable('database_missing');
+  let db;
+  try {
+    db = new DatabaseSync(file, { readOnly: true });
+    db.exec('PRAGMA busy_timeout = 2000');
+  } catch {
+    throw new InstanceUnavailable('database_unreadable');
+  }
+  try {
+    return read(new Reader(db));
+  } finally {
+    db.close();
+  }
+}
+
+class Reader {
+  constructor(db) {
+    this.db = db;
+  }
+
+  // The daemon creates its core tables when it opens the database. Tasks,
+  // timers, the waiting inbox and the OpenViking sync state are created by the
+  // feature that first uses them: ask before reading those.
+  has(table) {
+    return this.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", table) !== null;
+  }
+
+  all(sql, ...params) {
+    return this.db.prepare(sql).all(...params);
+  }
+
+  get(sql, ...params) {
+    return this.db.prepare(sql).get(...params) ?? null;
+  }
+
+  meta(key) {
+    return this.get('SELECT value FROM meta WHERE key = ?', key)?.value ?? null;
+  }
+
+  setting(key) {
+    return this.meta(`setting:${key}`) || null;
+  }
+}
+
+// failure says why /health could not be read: the process did not answer
+// (network), refused the caller (unauthorized), or answered with something
+// that is not a health body (malformed). A 503 with a valid body is not a
+// failure: the body says what is wrong.
+export async function fetchHealth(agent, fetchImpl) {
+  try {
+    const response = await fetchImpl(`http://127.0.0.1:${agent.port}/health`, { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) });
+    const httpStatus = response.status;
+    if (httpStatus === 401 || httpStatus === 403) return { reachable: true, httpStatus, body: null, failure: 'unauthorized' };
+    const body = await response.json().catch(() => null);
+    if (typeof body?.status !== 'string') return { reachable: true, httpStatus, body: null, failure: 'malformed' };
+    return { reachable: true, httpStatus, body, failure: null };
+  } catch {
+    return { reachable: false, httpStatus: null, body: null, failure: 'network' };
+  }
+}
