@@ -77,6 +77,10 @@ describe('/tasks', () => {
     assert.match(text, /\n用法：\/tasks 查看任务/);
     assert.equal(taskStatusLine(tasks), '后台任务：运行中 1 · 等待回复 1（/tasks 查看）');
     assert.equal(taskStatusLine(null), '');
+    // What task_create asked a task's worker to run on shows on its line and in its detail.
+    tasks.create({ rows: [row()], title: '重构模块', requester: 'Dan', runtime: 'claude', model: 'opus', effort: 'xhigh' });
+    assert.match(run('').text, /\nt4 [^\n]*「重构模块」Dan · OpenViking 用户群 · 话题 · 模型 opus · 档位 xhigh\n/);
+    assert.match(run('t4').text, /\nRuntime：claude · 模型 opus · 档位 xhigh\n/);
   });
 
   it('shows how long each task ran and between which two moments, a reopened round on its own', async (t) => {

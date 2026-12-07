@@ -2526,6 +2526,30 @@ describe('workers scheduler', () => {
       (error) => error.code === 'invalid_input' && /A \[context\] line asks nothing of you/.test(error.message), 'context is ignored, not handed back');
   });
 
+  it('task_create takes a model and an effort for the task\'s worker, and refuses ones the runtime cannot take', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace, 'claude');
+    store.ingest(chatEvent({ messageId: 'om_modelOrigin123', chatType: 'group', content: '重构整个模块' }));
+    store.ingest(chatEvent({ messageId: 'om_modelPlain1234', chatType: 'group', content: '查个链接' }));
+    const refused = (input, pattern) => assert.rejects(call('task_create', { trigger_ids: ['message:om_modelOrigin123'], title: '重构', ...input }),
+      (error) => error.code === 'invalid_input' && pattern.test(error.message));
+    await refused({ effort: 'ultra' }, /workers run on claude, whose effort is one of low, medium, high, xhigh, max; got "ultra"/);
+    await refused({ model: '--dangerously-skip-permissions' }, /model must be a model id/);
+    await refused({ model: 'x'.repeat(101) }, /./);
+    assert.equal(tasks.get('t1'), null, 'a refused call creates nothing');
+
+    const created = await call('task_create', { trigger_ids: ['message:om_modelOrigin123'], title: '重构', model: ' opus ', effort: 'xhigh' });
+    assert.match(created.text, /^Created t1 \(model opus, effort xhigh\): a worker is on it\./);
+    assert.deepEqual(['model', 'effort', 'asked_model', 'asked_effort'].map((key) => turns[0].task[key]), ['opus', 'xhigh', 'opus', 'xhigh']);
+    assert.match((await call('task_list', {})).text, /^t1 \[running\] "重构" for [^\n]* \(model opus, effort xhigh\)/);
+    assert.match((await call('task_list', { task_id: 't1' })).text, /\nworker: claude, model opus, effort xhigh\n/);
+
+    // Without them a task is created as before.
+    assert.match((await call('task_create', { trigger_ids: ['message:om_modelPlain1234'], title: '查链接' })).text, /^Created t2: /);
+    assert.deepEqual(['model', 'effort', 'asked_model', 'asked_effort'].map((key) => tasks.get('t2')[key]), [null, null, null, null]);
+    assert.doesNotMatch((await call('task_list', { task_id: 't2' })).text, /worker:|model |effort /);
+  });
+
   it('refuses a task on a runtime workers do not run on', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     attachTasks(service, store, workspace, 'opencode');

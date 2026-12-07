@@ -27,6 +27,7 @@ import { TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from '
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
+import { getRuntimeDefinition } from '../runtime-catalog.mjs';
 
 const NO_ACTION = 'No action was taken.';
 // Replies to bot messages in one chat/thread with no person writing there,
@@ -83,6 +84,9 @@ const HANDLERS = {
 // What answers for a task's report (workers scheduler): a final delivery or a
 // silence that names the task (task_ids) or is made on its origin.
 const SETTLING = new Set(['send_message', 'notify_owner', 'reply_message', 'stay_silent']);
+
+// A model id a worker's CLI takes as an argument (task_create).
+const WORKER_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]{0,99}$/;
 
 // A refusal the model can act on; `code` is what logs and activities record.
 // `detail` (an input it quotes) goes to the model after the message, never
@@ -239,6 +243,17 @@ export class ActionService {
     if (!this.taskRuntimeSupported(runtime)) {
       throw blocked('unsupported', `Workers run on ${WORKER_RUNTIMES.join(', ')}; this runtime is ${runtime}. Handle the request yourself. ${NO_ACTION}`);
     }
+    // The model and effort asked for this task's worker, over the workers'
+    // settings: a model id as the worker's CLI takes it, an effort its runtime has.
+    const model = String(input.model ?? '').trim();
+    const effort = String(input.effort ?? '').trim();
+    if (model && !WORKER_MODEL.test(model)) {
+      throw blocked('invalid_input', `Not created: model must be a model id (letters, digits and ._:/@[]-, at most 100 characters). Pass one, or omit model for the workers' default. ${NO_ACTION}`);
+    }
+    const efforts = getRuntimeDefinition(runtime)?.efforts ?? [];
+    if (effort && !efforts.includes(effort)) {
+      throw blocked('invalid_input', `Not created: workers run on ${runtime}, ${efforts.length ? `whose effort is one of ${efforts.join(', ')}` : 'which takes no effort'}; got "${oneLine(effort)}". ${efforts.length ? 'Pass one of those, or omit' : 'Omit'} effort for the workers' default. ${NO_ACTION}`);
+    }
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
     // One request, one task: a line a live task already holds as its request
     // or a follow-up is not started a second time.
@@ -250,10 +265,12 @@ export class ActionService {
     }
     if (input.follows && !tasks.get(input.follows)) throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION}`);
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
-    const task = tasks.create({ rows, title: input.title, note: input.note ?? '', leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null });
+    const task = tasks.create({ rows, title: input.title, note: input.note ?? '', leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
+      model: model || null, effort: effort || null });
     this.routedDecisions(rows);
+    const asked = [model && `model ${model}`, effort && `effort ${effort}`].filter(Boolean);
     return {
-      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}. Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`,
+      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}${asked.length ? ` (${asked.join(', ')})` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}. Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`,
       data: { task_id: task.id, status: task.status },
     };
   }

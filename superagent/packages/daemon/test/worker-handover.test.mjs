@@ -156,6 +156,41 @@ describe('worker runtime handover', () => {
     assert.equal(tasks.handovers('t1').length, 0);
   });
 
+  it('keeps the model and effort task_create asked for through a task\'s rounds; a move drops the model', async (t) => {
+    const { tasks, executor, settings } = setup(t);
+    settings.setRuntime('claude');
+    settings.setModel('claude', 'sonnet');
+    settings.setEffort('claude', 'medium');
+    const picked = () => ['runtime', 'model', 'effort'].map((key) => tasks.get('t1')[key]);
+    tasks.create({ rows: [row({ content: '重构整个模块' })], title: '重构', requester: 'weihan', runtime: 'claude', model: 'opus', effort: 'xhigh' });
+    assert.deepEqual(picked(), ['claude', 'opus', 'xhigh']);
+    // Only the effort was asked: the model is the workers'.
+    tasks.create({ rows: [row({ content: '查个链接' })], title: '查链接', requester: 'weihan', runtime: 'claude', effort: 'low' });
+    assert.deepEqual(['model', 'effort'].map((key) => tasks.get('t2')[key]), ['sonnet', 'low']);
+    tasks.report('t1', { state: 'done', draft: 'done' });
+    executor.turns[0].finish({ text: '', nativeSession: 's-1' });
+    await settle();
+
+    // Round 2 goes on in its session, and round 3 starts a fresh one: both on what was asked.
+    tasks.route('t1', [row({ content: '再改一处' })], 'owner', { requester: 'weihan' });
+    assert.deepEqual(picked(), ['claude', 'opus', 'xhigh']);
+    tasks.report('t1', { state: 'done', draft: 'done' });
+    executor.turns.at(-1).finish({ text: '', nativeSession: 's-1' });
+    await settle();
+    executor.sessionState = () => 'large';
+    tasks.route('t1', [row({ content: '再加个测试' })], 'owner', { requester: 'weihan' });
+    assert.deepEqual([tasks.get('t1').native_session, ...picked()], [null, 'claude', 'opus', 'xhigh']);
+    tasks.report('t1', { state: 'done', draft: 'done' });
+    executor.turns.at(-1).finish({ text: '', nativeSession: 's-2' });
+    await settle();
+
+    // Workers moved to pi: a round that cannot go on moves there with the effort, on pi's own model.
+    settings.setRuntime('pi');
+    tasks.route('t1', [row({ content: '再改个名' })], 'owner', { requester: 'weihan' });
+    assert.deepEqual(picked(), ['pi', '', 'xhigh']);
+    assert.deepEqual([tasks.get('t1').asked_model, tasks.get('t1').asked_effort], [null, 'xhigh']);
+  });
+
   it('goes on in a reopened task\'s session where it is, and moves only a round whose session cannot go on', async (t) => {
     const router = { runtime: 'codex', model: 'gpt-5.6-sol', effort: 'medium' };
     const { tasks, executor, settings, sessions, workspace, create, activities } = setup(t, { router });

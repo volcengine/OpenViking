@@ -115,7 +115,13 @@ function state(task, now) {
 
 // What else marks a task in a list: more than one round, the task it follows.
 function extras(task) {
-  return [...(task.round > 1 ? [`${task.round} 次请求`] : []), ...(task.parent_id ? [`跟进 ${task.parent_id}`] : [])];
+  return [
+    ...(task.round > 1 ? [`${task.round} 次请求`] : []),
+    ...(task.parent_id ? [`跟进 ${task.parent_id}`] : []),
+    // What task_create asked its worker to run on.
+    ...(task.asked_model ? [`模型 ${task.asked_model}`] : []),
+    ...(task.asked_effort ? [`档位 ${task.asked_effort}`] : []),
+  ];
 }
 
 // What became of its latest result, for a task that has one to show.

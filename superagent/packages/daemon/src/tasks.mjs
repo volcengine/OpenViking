@@ -275,6 +275,12 @@ const COLUMNS = [
   ['tasks', 'model', 'TEXT'],
   ['tasks', 'effort', 'TEXT'],
   ['tasks', 'last_session', 'TEXT'],
+  // The model and effort task_create asked for this task, over the workers'
+  // settings. They stay with it through its rounds; a move to another runtime
+  // drops the model (it names one of the runtime it left) and keeps the effort
+  // when that runtime has it.
+  ['tasks', 'asked_model', 'TEXT'],
+  ['tasks', 'asked_effort', 'TEXT'],
 ];
 
 // Lookups on every input line, so that they cost the same with ten thousand
@@ -493,7 +499,9 @@ export class TaskManager {
     const where = task.origin_chat ? `chat=${chatTag(metadataTag(task.origin_chat), task.origin_thread)}` : `source=${task.origin_source}`;
     const delivery = this.delivery(task);
     const rounds = task.round > 1 ? ` (${task.round} rounds)` : '';
-    const head = `${task.id} [${task.status}] "${oneLine(task.title)}" for ${task.requester_name ?? 'unknown'} in ${where}${rounds}${task.parent_id ? ` (follows ${task.parent_id})` : ''}${this.progressNote(task, delivery)}`;
+    // What task_create asked its worker to run on.
+    const asked = [task.asked_model && `model ${task.asked_model}`, task.asked_effort && `effort ${task.asked_effort}`].filter(Boolean);
+    const head = `${task.id} [${task.status}] "${oneLine(task.title)}" for ${task.requester_name ?? 'unknown'} in ${where}${rounds}${asked.length ? ` (${asked.join(', ')})` : ''}${task.parent_id ? ` (follows ${task.parent_id})` : ''}${this.progressNote(task, delivery)}`;
     if (!detail) return head;
     const sent = delivery?.sent;
     return [head,
@@ -506,6 +514,7 @@ export class TaskManager {
       ...(sent ? [`sent ${new Date(sent.at).toISOString().slice(0, 16)}Z as msg=${metadataTag(sent.messageId ?? '')}: ${oneLine(clip(sent.text, SUMMARY_CHARS))}`] : []),
       ...(delivery && !sent && ['offered', 'pending', 'unrelayed'].includes(delivery.state) && task.draft
         ? [`draft never sent:\n${clip(task.draft, PARENT_DRAFT_CHARS).split('\n').map((line) => `| ${line}`).join('\n')}`] : []),
+      ...(task.model || task.effort ? [`worker: ${[task.runtime, task.model && `model ${task.model}`, task.effort && `effort ${task.effort}`].filter(Boolean).join(', ')}`] : []),
       `turns: ${task.turns}, updated ${new Date(task.updated_at_ms).toISOString().slice(0, 16)}Z`,
     ].join('\n');
   }
@@ -733,7 +742,7 @@ export class TaskManager {
 
   // rows: accepted connector_events rows (oldest first); the first one is the
   // origin the result answers.
-  create({ rows, title, note = '', leads = '', requester = null, runtime = null, parent = null }) {
+  create({ rows, title, note = '', leads = '', requester = null, runtime = null, parent = null, model = null, effort = null }) {
     if (!rows.length) throw new Error('a task needs at least one input');
     if (parent && !this.get(parent)) throw new Error(`no task ${parent} to follow`);
     const [origin] = rows;
@@ -741,15 +750,17 @@ export class TaskManager {
     const time = this.now();
     const workdir = path.join(this.config.workspace, 'tasks', id);
     fs.mkdirSync(workdir, { recursive: true });
-    const settings = this.settingsFor(runtime);
+    const asked = { model: model || null, effort: effort || null };
+    const settings = this.settingsFor(runtime, asked);
     this.transaction(() => {
       this.db.prepare(`INSERT INTO tasks(id, title, status, origin_seq, origin_event, origin_instance, origin_scope, origin_chat,
         origin_thread, origin_message, origin_chat_type, origin_source, requester_id, requester_name, note, leads, runtime, model, effort,
-        session_id, workdir, parent_id, created_at_ms, updated_at_ms)
-        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        asked_model, asked_effort, session_id, workdir, parent_id, created_at_ms, updated_at_ms)
+        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         id, clip(title, 120), origin.seq, origin.event_id, origin.connector_instance, origin.scope_key, origin.chat_id ?? null,
         origin.thread_id ?? null, origin.message_id ?? null, origin.chat_type ?? null, origin.source, origin.sender_id ?? null,
-        requester, clip(note, 400), clip(String(leads ?? '').trim(), 3000), runtime, settings.model, settings.effort, randomUUID(), workdir, parent, time, time,
+        requester, clip(note, 400), clip(String(leads ?? '').trim(), 3000), runtime, settings.model, settings.effort,
+        asked.model, asked.effort, randomUUID(), workdir, parent, time, time,
       );
       this.insertRound(id, 1, origin, requester, { firstTurn: 1 });
       for (const row of rows) this.addInput(id, row, 'owner', 1);
@@ -839,8 +850,9 @@ export class TaskManager {
       // The session it leaves is the one it ended with.
       this.handOver({ ...this.get(task.id), native_session: task.native_session }, target, { reason: 'round' });
     } else if (this.runtimes && session !== 'kept') {
-      // A fresh session on the same runtime: the model and effort set for it now.
-      const settings = this.settingsFor(task.runtime);
+      // A fresh session on the same runtime: the model and effort set for it
+      // now, under what task_create asked for this task.
+      const settings = this.settingsFor(task.runtime, { model: task.asked_model, effort: task.asked_effort });
       this.db.prepare('UPDATE tasks SET model = ?, effort = ? WHERE id = ?').run(settings.model, settings.effort, task.id);
     }
     return this.roundOf({ ...task, round: number });
@@ -848,11 +860,14 @@ export class TaskManager {
 
   // The model and effort a task starting on `runtime` takes: '' for the CLI's
   // own default, null (a task without settings follows the router's) when
-  // there are no worker settings.
-  settingsFor(runtime) {
-    if (!this.runtimes || !runtime) return { model: null, effort: null };
-    const { model, effort } = this.runtimes.modelFor(runtime);
-    return { model: model ?? '', effort: effort ?? '' };
+  // there are no worker settings. What task_create asked for the task
+  // (`asked`) goes before either.
+  settingsFor(runtime, asked = {}) {
+    const set = this.runtimes && runtime ? this.runtimes.modelFor(runtime) : null;
+    return {
+      model: asked.model || (set ? set.model ?? '' : null),
+      effort: asked.effort || (set ? set.effort ?? '' : null),
+    };
   }
 
   // Moves a task to another runtime. A task that has worked leaves a session
@@ -861,7 +876,9 @@ export class TaskManager {
   // task's directory stays where it is. Called inside a transaction.
   handOver(task, to, { reason, detail = '' }) {
     const from = task.runtime;
-    const settings = this.settingsFor(to);
+    // The effort task_create asked for goes along when the new runtime has it.
+    const effort = task.asked_effort && this.runtimes?.efforts?.(to)?.includes(task.asked_effort) ? task.asked_effort : null;
+    const settings = this.settingsFor(to, { effort });
     if (task.turns > 0) {
       const session = task.last_session ?? task.native_session ?? null;
       let transcript = null;
@@ -872,8 +889,8 @@ export class TaskManager {
         task.id, task.round ?? 1, task.turns, from, task.model ?? this.runtimes?.modelFor?.(from)?.model ?? null, session, transcript, to, settings.model, reason,
         clip(detail, 600), this.now());
     }
-    this.db.prepare('UPDATE tasks SET runtime = ?, model = ?, effort = ?, native_session = NULL, updated_at_ms = ? WHERE id = ?')
-      .run(to, settings.model, settings.effort, this.now(), task.id);
+    this.db.prepare(`UPDATE tasks SET runtime = ?, model = ?, effort = ?, asked_model = NULL, asked_effort = ?, native_session = NULL,
+      updated_at_ms = ? WHERE id = ?`).run(to, settings.model, settings.effort, effort, this.now(), task.id);
     this.recordActivity('task.runtime_switched', {
       summary: `${task.id} ${from} → ${to} (${reason})${detail ? `: ${clip(detail, 160)}` : ''}`,
       metadata: { task: task.id, round: task.round ?? 1, from, to, reason, handover: task.turns > 0 },

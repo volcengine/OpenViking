@@ -222,7 +222,7 @@ export const TOOLS = [
     name: 'task_create',
     router: true,
     title: 'Hand a request to a worker',
-    description: 'Start a task: a worker in its own session works on the request and reports back to you as a [task report] input; you relay the result. Use it for requests that need more than a few lookups, and for every new piece of work, also when it builds on a task: then pass follows. More work on what a task delivered (a change, fix or re-run of its pull request, branch or document) is not a new task: task_route it there. Pass the event= of the request line(s), the request itself first. The worker reads the original messages; do not restate the request.',
+    description: 'Start a task: a worker in its own session works on the request and reports back to you as a [task report] input; you relay the result. Use it for requests that need more than a few lookups, and for every new piece of work, also when it builds on a task: then pass follows. More work on what a task delivered (a change, fix or re-run of its pull request, branch or document) is not a new task: task_route it there. Pass the event= of the request line(s), the request itself first. The worker reads the original messages; do not restate the request. Pass model and effort only when the work calls for it: a stronger model or higher effort for heavy work, lighter ones for trivial work; omitted, the worker runs on the workers\' defaults.',
     inputSchema: schema({
       trigger_ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', pattern: REF },
         description: 'event= values of the input lines that make up the request, oldest first; the first is the one the result answers.' },
@@ -230,6 +230,8 @@ export const TOOLS = [
       note: { type: 'string', maxLength: 400, description: 'Optional, at most 30 words: routing facts only (who asked, constraints the person stated). Never a plan.' },
       leads: { type: 'string', maxLength: 3000, description: 'What your memory lookups for this request turned up, for the worker to start from: one line per useful hit (its viking:// URI and what it says), then the queries you ran. Omit it when they found nothing.' },
       follows: { ...TASK_ID, description: 'The task whose result this separate work builds on: the new worker starts from what that task produced. Not for changing that result itself: that is task_route to that task.' },
+      model: { type: 'string', minLength: 1, maxLength: 100, description: 'Optional: the model this task\'s worker runs on, as the workers\' runtime names it (claude: opus, sonnet, haiku or a full id). Kept through the task\'s rounds.' },
+      effort: { type: 'string', minLength: 1, maxLength: 16, description: 'Optional: the reasoning effort of this task\'s worker, one the workers\' runtime has (low, medium, high, xhigh, max on every one). Kept through the task\'s rounds.' },
       decision_instance: DECISION_INSTANCE,
     }, ['trigger_ids', 'title']),
     annotations: LOCAL_WRITE,
