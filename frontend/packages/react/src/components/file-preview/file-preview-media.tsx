@@ -1,9 +1,10 @@
 import { opaqueIdentity } from '../../shared/monitoring/clock.js';
+import { useMediaSource } from './use-media-source.js';
 import { useMediaMonitoring } from './use-media-monitoring.js';
 import { useRenderedMonitoring } from '../../shared/monitoring/context.js';
 import type { FileViewerState } from '@ark-design/ui/file-viewer/core';
 import { useExposure } from '../../shared/analytics/use-exposure.js';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   FilePreviewFileTab,
   FilePreviewFileTabSlots,
@@ -25,7 +26,10 @@ export { mediaKind } from './media-kind.js';
 export function FilePreviewMedia({
   source,
   kind,
+  imageKey,
   videoDetails,
+  loading = false,
+  loadImageGallery,
   text,
   slots,
   reports = true,
@@ -33,38 +37,25 @@ export function FilePreviewMedia({
 }: {
   reports?: boolean;
   onStateChange?: (
-    state: FileViewerState,
-    error?: unknown,
-    reason?: 'retry',
+    _state: FileViewerState,
+    _error?: unknown,
+    _reason?: 'retry',
   ) => void;
   source: FilePreviewSource;
   kind: 'image' | 'video';
+  imageKey: string;
   videoDetails?: FilePreviewFileTab['videoDetails'];
+  loading?: boolean;
+  loadImageGallery?: FilePreviewFileTab['loadImageGallery'];
   text: Required<FilePreviewLabels>;
   slots?: FilePreviewFileTabSlots;
 }) {
-  const blob = useMemo(
-    () =>
-      typeof source.content === 'string'
-        ? new Blob([source.content], {
-            type:
-              kind === 'image' &&
-              /svg/i.test(source.fileType || source.fileName)
-                ? 'image/svg+xml'
-                : source.file?.type,
-          })
-        : source.file,
-    [source.content, source.file, source.fileType, source.fileName, kind],
-  );
-  const owner = useMemo(() => ({ blob, url: source.url }), [blob, source.url]);
-  const [resolved, setResolved] = useState<{
-    owner: typeof owner;
-    url: string;
-  }>();
+  const { owner, url, blob } = useMediaSource(source, kind, loading);
   const [status, setStatus] = useState<{
     owner: typeof owner;
     failed?: boolean;
     loaded?: boolean;
+    metadataLoaded?: boolean;
     error?: unknown;
   }>();
   const [attempt, setAttempt] = useState(0);
@@ -74,26 +65,13 @@ export function FilePreviewMedia({
     ms: number;
   }>();
   const enabled = useRenderedMonitoring();
-  // Blob URLs belong to this committed source; release them on replacement/unmount.
-  // URL sources are used directly and never revoked by the component.
-  useEffect(() => {
-    if (!blob) return;
-    const url = URL.createObjectURL(blob);
-    setResolved({ owner, url });
-    return () => URL.revokeObjectURL(url);
-  }, [blob, owner]);
-  const url = blob
-    ? resolved?.owner === owner
-      ? resolved.url
-      : undefined
-    : source.url;
-  const failed = status?.owner === owner && status.failed;
+  const failed = !loading && status?.owner === owner && status.failed;
   const retry = () => {
     onStateChange?.('loading', undefined, 'retry');
     setStatus(undefined);
     setAttempt((value) => value + 1);
   };
-  const loaded = status?.owner === owner && status.loaded;
+  const loaded = !loading && status?.owner === owner && status.loaded;
   const exposure = useExposure(
     'file_preview_content_show',
     owner,
@@ -109,18 +87,20 @@ export function FilePreviewMedia({
     kind,
     identity,
     !!url && reports,
-    !!loaded,
+    Boolean(loaded || (status?.owner === owner && status.metadataLoaded)),
     status?.owner === owner ? status.error : undefined,
     { sourceIdentity, generation: attempt, bound: !!url },
   );
-  if (failed)
+  if (failed) {
     return typeof slots?.errorFallback === 'function'
       ? slots.errorFallback(retry)
       : (slots?.errorFallback ?? (
           <LoadFailedState text={text} onRetry={retry} />
         ));
-  if (!blob && !url)
+  }
+  if (!loading && !blob && !url) {
     return slots?.unsupportedFallback ?? <UnsupportedState text={text} />;
+  }
   const fail = (reportResource = true) => {
     const error =
       enabled && reportResource
@@ -144,10 +124,15 @@ export function FilePreviewMedia({
       }
       aria-busy={!loaded}
     >
-      {!loaded && (slots?.loadingFallback ?? <LoadingState text={text} />)}
+      {kind === 'image' &&
+        !loaded &&
+        (slots?.loadingFallback ?? <LoadingState text={text} />)}
       {url &&
         (kind === 'image' ? (
           <FilePreviewNativeImage
+            key={imageKey}
+            imageKey={imageKey}
+            loadImageGallery={loadImageGallery}
             attempt={attempt}
             identity={identity}
             reports={reports}
@@ -158,16 +143,20 @@ export function FilePreviewMedia({
             onFail={fail}
           />
         ) : (
-          // eslint-disable-next-line jsx-a11y/media-has-caption -- Caller-owned raw videos have no caption track in the source contract.
+          // Blob previews can wait for a decoded frame. URL sources keep metadata-only preloading.
+          // eslint-disable-next-line jsx-a11y/media-has-caption -- Uploaded files may have no caption track.
           <video
             ref={video}
             key={`${url}:${attempt}`}
             src={url}
             controls
             controlsList={details ? 'nodownload nofullscreen' : 'nodownload'}
-            preload="metadata"
+            preload={blob ? 'auto' : 'metadata'}
             aria-label={source.fileName}
-            onLoadedMetadata={ready}
+            onLoadedMetadata={
+              blob ? () => setStatus({ owner, metadataLoaded: true }) : ready
+            }
+            onLoadedData={blob ? ready : undefined}
             onTimeUpdate={
               details
                 ? (event) =>
@@ -185,21 +174,26 @@ export function FilePreviewMedia({
   );
   return (
     <FilePreviewImageFrame>
-      {kind === 'video' && url ? (
-        <FilePreviewVideoLayout
-          key={url}
-          details={details}
-          fileName={source.fileName}
-          text={text}
-          ready={Boolean(loaded)}
-          timeMs={playhead?.owner === owner ? playhead.ms : 0}
-          player={video}
-        >
-          {media}
-        </FilePreviewVideoLayout>
-      ) : (
-        media()
+      {kind === 'video' && !loaded && (
+        <div className="ov-file-preview__video-loading">
+          {slots?.loadingFallback ?? <LoadingState text={text} />}
+        </div>
       )}
+      {kind === 'image'
+        ? media()
+        : url && (
+            <FilePreviewVideoLayout
+              key={url}
+              details={details}
+              fileName={source.fileName}
+              text={text}
+              ready={Boolean(loaded)}
+              timeMs={playhead?.owner === owner ? playhead.ms : 0}
+              player={video}
+            >
+              {media}
+            </FilePreviewVideoLayout>
+          )}
     </FilePreviewImageFrame>
   );
 }

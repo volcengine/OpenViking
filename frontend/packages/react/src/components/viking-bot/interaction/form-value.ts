@@ -12,7 +12,13 @@ export type FormError = 'required' | 'timeInvalid' | 'weekdayRequired';
 export function initialAnswer(
   request: FormRequest,
 ): VikingBotInteractionAnswer | undefined {
-  if (request.kind === 'choice') return undefined;
+  if (request.kind === 'choice') {
+    const value = request.initialValue;
+    // A value outside the options is the custom entry's answer — a directory the
+    // user typed, restored by "previous". The caller drops a stale suggestion
+    // before this point, so keeping it here is safe.
+    return value !== undefined ? { kind: 'choice', value } : undefined;
+  }
   if (request.kind === 'text')
     return { kind: 'text', value: request.initialValue ?? '' };
   if (request.kind === 'repair')

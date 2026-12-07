@@ -1,39 +1,61 @@
 # 选择 Agent 接入方式
 
-OpenViking 可以作为多种 Agent 运行时的长期记忆与上下文后端。按你的运行时挑选合适的接入方式即可。
+OpenViking 可以作为多种 Agent 运行时的上下文后端（记忆、资源与技能）。接入有两条路：在 Agent 里装 OpenViking 插件，或者把客户端接到 [OpenViking 网关](../guides/15-gateway.md)，客户端里什么都不用装。按你的运行时挑选即可。
 
 ## 该用哪个集成？
 
+### 编程 Agent：共享流程的宿主
+
+这些宿主运行同一套 OpenViking 插件流程，装好后都会自动召回、捕获和提交，并提供 OpenViking 工具与 skill。
+
 | 你在用… | 选这个 |
 |---------|---------|
-| **Claude Code** | [Claude Code 记忆插件](./02-claude-code.md) — 通过 hooks 实现自动召回与自动捕获 |
-| **OpenClaw** | [OpenClaw 插件](./03-openclaw.md) — 全生命周期一体化集成 |
-| **Codex / TraeCode CLI 2.0** | [Codex 记忆插件](./04-codex.md) — 生命周期 hooks 自动召回与增量捕获 |
-| **Cursor** | [Cursor 记忆集成](./12-cursor.md) — 一条命令安装生命周期 Hook、MCP 工具、Rules 与 Skills |
-| **TRAE / TRAE CN** | [TRAE 记忆集成](./13-trae.md) — 一个安装器完成 prompt 召回、回合捕获与 OpenViking 工具接入 |
-| **CodeBuddy Code** | [CodeBuddy Code 记忆集成](./20-codebuddy.md) — 一个安装器以原生插件形式装好生命周期 Hook、MCP 工具与 Skills |
-| **Qoder CLI** | [Qoder CLI 记忆集成](./21-qoder.md) — 一个安装器以原生插件形式装好生命周期 Hook、MCP 工具与 Skills |
-| **DeepSeek Harness（`dsh`）/ DeepSeek Harness Desktop** | [DeepSeek Harness 记忆插件](./17-dsh.md) — 进程内 Cordis 插件，pre-step 召回、事件捕获与 OpenViking MCP 工具 |
-| **Hermes Agent** | [Hermes Agent](./05-hermes.md)。自动捕获和召回记忆，旧版本使用内置提供方。 |
-| **OpenCode** | [OpenCode 插件](./10-opencode.md) — MCP 工具 + 生命周期 hooks，覆盖仓库上下文、自动召回与捕获 |
-| **pi** | [pi Coding Agent 扩展](./11-pi.md) — 原生扩展，自动召回、逐轮捕获、阈值 commit，并把服务端的 MCP 工具注册为 pi 原生工具 |
-| **LangChain / LangGraph** | [LangChain 和 LangGraph](./07-langchain-langgraph.md) — retriever、tools、context backend、store 和 middleware |
-| **VikingBot** | [VikingBot 安装与配置](../guides/17-vikingbot.md) — 内置 Agent，提供 `openviking_rule_search` 规则搜索工具（Beta） |
-| **多个本地开发 Agent / 希望使用桌面界面** | [OpenViking Helper](./14-openviking-helper.md) — 可视化完成 Agent 接入、会话分析和记忆管理 |
-| **任意支持 Agent Plugins 1.0 的客户端** | [Agent Plugins 1.0 插件包](./15-agent-plugins.md) — 一个可移植的包：`openviking-memory` 技能 + OpenViking MCP 工具 |
-| **Manus / Claude Desktop / ChatGPT / 其他 MCP 客户端** | [MCP 客户端](./06-mcp-clients.md) — 任何兼容 MCP 的客户端直接对接内置 `/mcp` 端点 |
-| **聊天客户端 / SDK 与 API 应用 / 其他没有插件的客户端** | [OpenViking 网关](../guides/15-gateway.md) — 能填 Base URL 和 API Key 的客户端都能接入网关，由网关召回记忆、保存对话，客户端里不用装任何东西 |
-| **ZCode / Kimi Code / Antigravity / AstrBot / …** | [社区插件](./08-community-plugins.md) — 社区维护的各运行时集成 |
+| **Claude Code** | [Claude Code 插件](./02-claude-code.md) — 插件市场安装，外加状态栏和 `/openviking-memory:ov` 命令 |
+| **Codex / TraeCode CLI 2.0** | [Codex 插件](./04-codex.md) — Codex 插件市场安装，TraeCode CLI 共用同一个插件 |
+| **Cursor** | [Cursor 集成](./12-cursor.md) — 一条命令装好 Hook、MCP 工具、Rule 与 Skill |
+| **TRAE / TRAE CN** | [TRAE 集成](./13-trae.md) — 一个安装器同时支持国际版和国内版 |
+| **CodeBuddy Code** | [CodeBuddy Code 集成](./20-codebuddy.md) — 以原生插件形式安装 |
+| **Qoder CLI** | [Qoder CLI 集成](./21-qoder.md) — 以原生插件形式安装，支持国内版 `qoderclicn` |
+| **GitHub Copilot** | [GitHub Copilot 集成](./22-copilot.md) — 写好 Copilot 的用户 Hook、MCP 配置与 Skill |
+| **ZCode** | [ZCode 集成](./23-zcode.md) — 合并进 ZCode 的配置文件 |
+| **Kimi Code** | [Kimi Code 集成](./24-kimicode.md) — Kimi Code 原生托管插件 |
+| **Antigravity** | [Antigravity 集成](./25-antigravity.md) — 桌面应用和 `agy` CLI 共用一个插件 |
+| **OpenCode** | [OpenCode 插件](./10-opencode.md) — 在 OpenCode 进程内运行的 npm 插件 |
+| **DeepSeek Harness（`dsh`）/ DeepSeek Harness Desktop** | [DeepSeek Harness 插件](./17-dsh.md) — 进程内 Cordis 插件 |
+| **pi** | [pi Coding Agent 扩展](./11-pi.md) — 原生扩展，带 `/viking` 命令，可选 takeover |
 
-Claude Code、Codex、OpenCode、pi、DSH、OpenClaw、Hermes 等 Agent 既能用自己的插件，也能接入 OpenViking 网关。两者怎么选，见[网关还是插件](../guides/15-gateway.md#gateway-or-plugin)。
+### 其他 Agent 与框架
+
+| 你在用… | 选这个 |
+|---------|---------|
+| **OpenClaw** | [OpenClaw 插件](./03-openclaw.md) — 上下文引擎插件，接管压缩 |
+| **Hermes Agent** | [Hermes Agent](./05-hermes.md) — memory provider 插件，旧版本使用内置提供方 |
+| **LangChain / LangGraph** | [LangChain 和 LangGraph](./07-langchain-langgraph.md) — retriever、tools、context backend、store 和 middleware |
+| **VikingBot** | [VikingBot 安装与配置](../guides/17-vikingbot.md) — OpenViking 自带的 Agent，提供 `openviking_rule_search` 规则搜索工具（Beta） |
+| **AstrBot / Open WebUI / …** | [社区插件](./08-community-plugins.md) — 社区维护的集成和更多示例 |
+
+### 不装插件
+
+| 你在用… | 选这个 |
+|---------|---------|
+| **聊天客户端 / SDK 与 API 应用 / 任何能填 Base URL 的客户端** | [OpenViking 网关](../guides/15-gateway.md) — 客户端里不用装任何东西，由网关召回上下文、保存对话、压缩长对话 |
+| **Manus / Claude Desktop / ChatGPT / 其他 MCP 客户端** | [MCP 客户端](./06-mcp-clients.md) — 直接对接内置 `/mcp` 端点，由模型自己调用工具 |
+| **任意支持 Agent Plugins 1.0 的客户端** | [Agent Plugins 1.0 插件包](./15-agent-plugins.md) — 一个可移植的包：OpenViking MCP 工具与 skill |
+| **多个本地开发 Agent / 希望使用桌面界面** | [OpenViking Helper](./14-openviking-helper.md) — 可视化完成 Agent 接入、会话分析和记忆管理 |
+
+能装插件的 Agent 也可以接入网关。两者怎么选，见[网关还是插件](../guides/15-gateway.md#gateway-or-plugin)。
+
+## 集成是怎么工作的
+
+上面第一组宿主共用一套插件流程：召回、开场上下文、捕获、提交、离线重试和 `viking://` 防护都写在这套流程里，每个宿主只负责把自己的事件接上去。所以它们的行为基本一致，一个新宿主接入后也自动具备这些能力。只有宿主本身做不到的地方才会不同，例如有的宿主没有会话结束事件；这些差异集中列在[宿主差异](./16-capability-reference.md#host-differences)里。
 
 ## 横向对比各集成能力
 
-想知道各个集成在工具面、自动召回、会话与 commit、压缩接管、降级容错上的具体差异，见 [集成能力参考](./16-capability-reference.md)——一份覆盖全部集成的横向对照矩阵。
+共享流程的基线、各宿主的差异，以及其他集成在工具、召回、提交、压缩和降级上的区别，见[集成能力参考](./16-capability-reference.md)。
 
 ## 开发与维护插件
 
-新增或维护集成时，请遵循 [Hook + MCP Agent 插件开发与维护规范](./18-plugin-development.md)。使用 VibeCoding 时，务必让 coding agent 在修改前阅读并遵循该规范；实现可以参考 Claude Code、Codex 和其他现有插件。
+新增宿主或维护集成时，请遵循 [Hook + MCP Agent 插件开发与维护规范](./18-plugin-development.md)，其中说明了共享流程和宿主模块的分工。使用 VibeCoding 时，务必让 coding agent 在修改前阅读并遵循该规范；实现可以参考 Claude Code、Codex 和其他现有插件。
 
 ## 所有集成的共同前置
 

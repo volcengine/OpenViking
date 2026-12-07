@@ -767,7 +767,7 @@ impl PathLockProvider for PostgresPathLockProvider {
         now: u128,
         stale: u128,
         source: Option<&str>,
-    ) -> PathLockResult<Option<AtomicAcquisitionResult>> {
+    ) -> PathLockResult<AtomicAcquisitionResult> {
         let requests = requests.to_vec();
         let (owner, holder, source) = (
             owner.to_owned(),
@@ -797,7 +797,7 @@ impl PathLockProvider for PostgresPathLockProvider {
                 source.as_deref(),
             )?;
             result.stale_tokens_removed += cleaned as usize;
-            Ok(Some(result))
+            Ok(result)
         })
         .await
     }
@@ -1269,7 +1269,7 @@ mod connection_tests {
         provider: &PostgresPathLockProvider,
         requests: &[PathLockRequest],
         owner: &str,
-    ) -> PathLockResult<Option<AtomicAcquisitionResult>> {
+    ) -> PathLockResult<AtomicAcquisitionResult> {
         let now = now();
         provider
             .try_acquire_holders_atomic(

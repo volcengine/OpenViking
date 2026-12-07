@@ -1,4 +1,5 @@
 import { DocumentIcon } from '../../icons/index.js';
+import { ResourceLink } from '../../shared/resource-link/resource-link.js';
 import type { VikingBotLabels, VikingBotToolResultLink } from './model.js';
 
 export function ToolResultLinks({
@@ -8,18 +9,17 @@ export function ToolResultLinks({
 }: {
   results: readonly VikingBotToolResultLink[];
   labels: VikingBotLabels;
-  onOpenUri?: (uri: string) => void;
+  onOpenUri?: (_uri: string) => void;
 }) {
   return (
     <div className="ov-viking-bot__tool-results">
       {results.map((result, index) => (
-        <button
+        <ResourceLink
           key={`${result.uri}:${index}`}
-          type="button"
           className="ov-viking-bot__tool-result"
-          disabled={!onOpenUri}
           title={result.uri}
-          onClick={() => onOpenUri?.(result.uri)}
+          uri={result.uri}
+          onOpenUri={onOpenUri}
         >
           {result.score !== undefined && Number.isFinite(result.score) ? (
             <span className="ov-viking-bot__tool-result-score">
@@ -33,7 +33,7 @@ export function ToolResultLinks({
               result.uri}
           </span>
           <span className="ov-viking-bot__tool-result-uri">{result.uri}</span>
-        </button>
+        </ResourceLink>
       ))}
     </div>
   );

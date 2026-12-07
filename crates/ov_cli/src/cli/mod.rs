@@ -29,6 +29,71 @@ pub(crate) use upload::{UploadCliOptions, legacy_upload_option_error};
 use crate::output::OutputFormat;
 use clap::{ArgAction, Parser, Subcommand};
 
+#[derive(clap::Args, Debug, Default)]
+pub(crate) struct ItemSearchArgs {
+    /// Metadata filter as JSON; Item attributes use field=item_attrs
+    #[arg(
+        long,
+        value_name = "json",
+        value_parser = |s: &str| serde_json::from_str::<serde_json::Value>(s),
+        help_heading = "Advanced options"
+    )]
+    pub(crate) filter: Option<serde_json::Value>,
+    /// Group matching chunks by Item root (commercial VikingDB only)
+    #[arg(
+        long = "search-as-item",
+        conflicts_with_all = ["read_content", "events_time_decay_protection"],
+        help_heading = "Common options"
+    )]
+    pub(crate) search_as_item: bool,
+    /// Item score aggregation (default: max)
+    #[arg(
+        long,
+        value_parser = ["max", "sum"],
+        requires = "search_as_item",
+        value_name = "max|sum",
+        help_heading = "Common options"
+    )]
+    pub(crate) aggregation: Option<String>,
+}
+
+impl ItemSearchArgs {
+    pub(crate) fn accepts_empty_query(
+        &self,
+        context_types: Option<&[String]>,
+        tags: Option<&[String]>,
+    ) -> bool {
+        self.search_as_item
+            && (self.filter.is_some()
+                || context_types.is_some_and(|values| !values.is_empty())
+                || tags.is_some_and(|values| !values.is_empty()))
+    }
+
+    pub(crate) fn search_args(
+        &self,
+        mut args: Option<serde_json::Map<String, serde_json::Value>>,
+    ) -> Option<serde_json::Map<String, serde_json::Value>> {
+        if let Some(op) = &self.aggregation {
+            args.get_or_insert_with(serde_json::Map::new)
+                .insert("aggregation".into(), serde_json::json!(op));
+        }
+        args
+    }
+}
+
+fn parse_item_attrs(input: &str) -> Result<serde_json::Value, String> {
+    let attrs: std::collections::BTreeMap<String, String> =
+        serde_json::from_str(input).map_err(|err| err.to_string())?;
+    if attrs.iter().any(|(key, value)| {
+        key.is_empty() || key.contains('=') || key.contains('\0') || value.contains('\0')
+    }) {
+        return Err(
+            "Item attributes cannot have empty keys, '=' in keys, or NUL characters.".to_string(),
+        );
+    }
+    Ok(serde_json::json!(attrs))
+}
+
 const MAX_TIME_DECAY_DURATION_DAYS: u128 = 3000 * 365;
 
 /// Return the unchanged configuration name or a CLI usage error before contacting the server.
@@ -177,7 +242,7 @@ pub(crate) enum Commands {
                 "add_type", "to", "parent", "parent_auto_create",
                 "strict_mode", "ignore_dirs", "include", "exclude",
                 "no_directly_upload_media", "tags", "tag_mode", "acl",
-                "reason", "instruction"
+                "reason", "instruction", "as_item", "item_attrs"
             ]
         )]
         manifest: Option<String>,
@@ -283,6 +348,23 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         tag_mode: String,
+        /// Declare the imported resource root as an Item (commercial VikingDB only)
+        #[arg(
+            long = "as-item",
+            conflicts_with = "manifest",
+            help_heading = "Common options"
+        )]
+        as_item: bool,
+        /// Immutable Item attributes as a flat JSON string map
+        #[arg(
+            long = "item-attrs",
+            value_name = "json",
+            requires = "as_item",
+            conflicts_with = "manifest",
+            value_parser = parse_item_attrs,
+            help_heading = "Common options"
+        )]
+        item_attrs: Option<serde_json::Value>,
         #[command(flatten)]
         upload_options: UploadCliOptions,
         /// ACL JSON, for example {"acl_mode":"restricted","entries":[]}
@@ -322,7 +404,7 @@ pub(crate) enum Commands {
             help_heading = "Advanced options"
         )]
         abs_limit: i32,
-        /// Include directory L0 abstracts (defaults to the selected output mode)
+        /// Include directory L0 abstracts and file abstracts (defaults to the selected output mode)
         #[arg(
             long = "include-abstract",
             default_missing_value = "true",
@@ -427,7 +509,7 @@ pub(crate) enum Commands {
             help_heading = "Advanced options"
         )]
         abs_limit: i32,
-        /// Include directory L0 abstracts (defaults to the selected output mode)
+        /// Include directory L0 abstracts and file abstracts (defaults to the selected output mode)
         #[arg(
             long = "include-abstract",
             default_missing_value = "true",
@@ -529,6 +611,18 @@ pub(crate) enum Commands {
         /// Initial directory description
         #[arg(long, value_name = "text", help_heading = "Common options")]
         description: Option<String>,
+        /// Declare this directory as an Item (commercial VikingDB only)
+        #[arg(long = "as-item", help_heading = "Common options")]
+        as_item: bool,
+        /// Immutable Item attributes as a flat JSON string map
+        #[arg(
+            long = "item-attrs",
+            value_name = "json",
+            requires = "as_item",
+            value_parser = parse_item_attrs,
+            help_heading = "Common options"
+        )]
+        item_attrs: Option<serde_json::Value>,
         /// ACL JSON, for example {"acl_mode":"restricted","entries":[]}
         #[arg(long, value_parser = |s: &str| serde_json::from_str::<serde_json::Value>(s))]
         acl: Option<serde_json::Value>,
@@ -766,6 +860,11 @@ pub(crate) enum Commands {
             help_heading = "Advanced options"
         )]
         events_time_decay_protection: Option<String>,
+        #[command(flatten)]
+        item: ItemSearchArgs,
+        /// Advanced retrieval arguments such as {"aggregation":"sum"}
+        #[arg(long)]
+        args: Option<String>,
     },
     /// [Experimental][Data] Run context-aware retrieval
     Search {
@@ -866,10 +965,12 @@ pub(crate) enum Commands {
         /// JSON args for keyword search: {"bm25_k1":1.2,"bm25_b":0.75,"post_process_input_limit":1000}
         #[arg(long, value_name = "json", help_heading = "Advanced options")]
         args: Option<String>,
+        #[command(flatten)]
+        item: ItemSearchArgs,
     },
     /// [Data] Run content pattern search
     Grep {
-        /// Target URI
+        /// Search root URI (repeat to search multiple roots)
         #[arg(
             short,
             long,
@@ -877,7 +978,7 @@ pub(crate) enum Commands {
             value_name = "uri",
             help_heading = "Common options"
         )]
-        uri: String,
+        uri: Vec<String>,
         /// Excluded URI range. Any entry whose URI falls under this URI prefix is skipped
         #[arg(
             short = 'x',
@@ -955,7 +1056,7 @@ pub(crate) enum Commands {
         /// Glob pattern
         #[arg(value_name = "pattern")]
         pattern: String,
-        /// Search root URI
+        /// Search root URI (repeat to search multiple roots)
         #[arg(
             short,
             long,
@@ -963,7 +1064,7 @@ pub(crate) enum Commands {
             value_name = "uri",
             help_heading = "Common options"
         )]
-        uri: String,
+        uri: Vec<String>,
         /// Maximum number of results
         #[arg(
             short = 'n',
@@ -1014,31 +1115,69 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         action: Box<PrivacyCommands>,
     },
-    /// [Data] Export context as .ovpack
+    /// [Data] Export context as .ovpack (single file or multi-part bundle)
     Export {
         /// Source URI
         #[arg(value_name = "uri")]
         uri: String,
-        /// Output .ovpack file path
-        #[arg(value_name = "output.ovpack")]
-        to: String,
+        /// Output .ovpack file path (or bundle directory when --max-part-size is set)
+        #[arg(value_name = "output", required_if_eq("wait", "true"))]
+        to: Option<String>,
         /// Include dense vector snapshot when compatible metadata is available
         #[arg(long, default_value_t = false, help_heading = "Common options")]
         include_vectors: bool,
+        /// Maximum part size for multi-part OVPack export (e.g. 256MB; default 256MB when flag has no value)
+        #[arg(
+            long,
+            num_args = 0..=1,
+            default_missing_value = "256MB",
+            value_parser = parse_byte_size,
+            value_name = "size",
+            help_heading = "Common options"
+        )]
+        max_part_size: Option<u64>,
+        /// Wait for OVPack processing to complete
+        #[arg(
+            long,
+            default_value_t = true,
+            action = ArgAction::Set,
+            value_name = "bool",
+            help_heading = "Common options"
+        )]
+        wait: bool,
     },
     /// [Data] Back up public OpenViking scopes as a restore-only .ovpack
     Backup {
-        /// Output .ovpack file path
-        #[arg(value_name = "output.ovpack")]
-        to: String,
+        /// Output .ovpack file path (or bundle directory when --max-part-size is set)
+        #[arg(value_name = "output", required_if_eq("wait", "true"))]
+        to: Option<String>,
         /// Include dense vector snapshot when compatible metadata is available
         #[arg(long, default_value_t = false, help_heading = "Common options")]
         include_vectors: bool,
+        /// Maximum part size for multi-part OVPack backup (e.g. 256MB; default 256MB when flag has no value)
+        #[arg(
+            long,
+            num_args = 0..=1,
+            default_missing_value = "256MB",
+            value_parser = parse_byte_size,
+            value_name = "size",
+            help_heading = "Common options"
+        )]
+        max_part_size: Option<u64>,
+        /// Wait for OVPack processing to complete
+        #[arg(
+            long,
+            default_value_t = true,
+            action = ArgAction::Set,
+            value_name = "bool",
+            help_heading = "Common options"
+        )]
+        wait: bool,
     },
-    /// [Data] Import .ovpack into target URI
+    /// [Data] Import .ovpack file or multi-part bundle into target URI
     Import {
-        /// Input .ovpack file path
-        #[arg(value_name = "file.ovpack")]
+        /// Input .ovpack file, bundle directory, or manifest.json path
+        #[arg(value_name = "path")]
         file_path: String,
         /// Target parent URI
         #[arg(value_name = "target-uri")]
@@ -1059,11 +1198,20 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         vector_mode: Option<String>,
+        /// Wait for OVPack processing to complete
+        #[arg(
+            long,
+            default_value_t = true,
+            action = ArgAction::Set,
+            value_name = "bool",
+            help_heading = "Common options"
+        )]
+        wait: bool,
     },
-    /// [Data] Restore a backup .ovpack to original public scope roots
+    /// [Data] Restore a backup .ovpack file or multi-part bundle to original public scope roots
     Restore {
-        /// Input backup .ovpack file path
-        #[arg(value_name = "backup.ovpack")]
+        /// Input backup .ovpack file, bundle directory, or manifest.json path
+        #[arg(value_name = "path")]
         file_path: String,
         /// Conflict policy: fail, overwrite, or skip
         #[arg(
@@ -1081,6 +1229,15 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         vector_mode: Option<String>,
+        /// Wait for OVPack processing to complete
+        #[arg(
+            long,
+            default_value_t = true,
+            action = ArgAction::Set,
+            value_name = "bool",
+            help_heading = "Common options"
+        )]
+        wait: bool,
     },
     // --- Interactive Tools ---
     /// [Interactive] Interactive TUI file explorer
@@ -1141,7 +1298,7 @@ pub(crate) enum Commands {
         /// Additional instructions for this Compile task
         #[arg(long, value_name = "text")]
         instruction: Option<String>,
-        /// JSON args; named runs use only owner_user_id
+        /// Optional run arguments as a JSON object
         #[arg(long, value_name = "json")]
         args: Option<String>,
     },
@@ -1299,6 +1456,37 @@ impl Commands {
     pub(crate) fn allows_invalid_runtime_config(&self) -> bool {
         matches!(self, Commands::Config { .. })
     }
+}
+
+pub(crate) fn parse_byte_size(raw: &str) -> std::result::Result<u64, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Byte size must not be empty".to_string());
+    }
+    let split_idx = trimmed
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(trimmed.len());
+    let (num_part, suffix_part) = trimmed.split_at(split_idx);
+    if num_part.is_empty() {
+        return Err(format!("Invalid byte size '{raw}'"));
+    }
+    let value: u64 = num_part
+        .parse()
+        .map_err(|_| format!("Invalid byte size '{raw}'"))?;
+    let multiplier: u64 = match suffix_part.trim().to_ascii_lowercase().as_str() {
+        "" | "b" => 1,
+        "k" | "kb" | "kib" => 1024,
+        "m" | "mb" | "mib" => 1024 * 1024,
+        "g" | "gb" | "gib" => 1024 * 1024 * 1024,
+        _ => return Err(format!("Unsupported byte size unit in '{raw}'")),
+    };
+    let bytes = value
+        .checked_mul(multiplier)
+        .ok_or_else(|| format!("Byte size '{raw}' is too large"))?;
+    if bytes == 0 {
+        return Err("Byte size must be greater than zero".to_string());
+    }
+    Ok(bytes)
 }
 
 #[cfg(test)]

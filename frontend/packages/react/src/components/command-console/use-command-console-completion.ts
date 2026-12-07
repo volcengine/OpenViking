@@ -30,6 +30,7 @@ export function useCommandConsoleCompletion(
   const suggestions = groupCommandConsoleCommands(
     enabled ? query.matches : [],
     groups,
+    Boolean(query.keyword),
   );
   return {
     query,

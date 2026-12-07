@@ -31,7 +31,7 @@
 | 方法 | 路径 | 返回 |
 | --- | --- | --- |
 | GET | `/gateway/admin/access` | 调用方的权限：`managed`、`can_write_objects`、`can_import_vlm`、`can_issue_for_others`、`role`、`account_id`、`user_id`、`warnings` |
-| GET | `/gateway/admin/overview` | 调用方可见的最近 10,000 条日志汇总：用量、缓存命中、召回、保存异常、OpenViking 状态和日志保留期 |
+| GET | `/gateway/admin/overview` | 汇总可见日志，最多 `request_log_limit` 条（默认 10,000）：用量、缓存命中、召回、保存异常、OpenViking 状态、日志保留期和估算费用。可选 `today_start`：浏览者本地当天零点的 Unix 时间戳（秒），见[费用估算](#cost-estimates)。 |
 | GET | `/gateway/admin/logs` | 调用方可见的最新日志，以 JSON 数组返回，最新的在前；`limit` 默认 200，取值 1–1000。字段见[日志记录](#log-records)。 |
 | GET | `/gateway/admin/guides` | 客户端接入地址 `base_url`，以及 `public_url_configured`；`base_url` 是 `public_url` 加 `/gateway`，未设置 `public_url` 时取请求的来源地址加 `/gateway` |
 | GET | `/gateway/admin/tools` | 调用方能用的 OpenViking 工具：名称、描述和 annotations，用调用方自己的 OpenViking 密钥读取（OpenViking 拒绝 root 访问 `/mcp`，所以 root 改用本账号已签发网关密钥对应的 OpenViking 密钥，没有时返回上次读到的目录） |
@@ -76,6 +76,8 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 | `upstream_error_code` | 服务商错误响应体或其流中错误事件的 `code`（没有时取 `type`），仅当它是简短标识符时记录；从不记录错误信息 |
 | `stream_error`、`client_disconnected` | 已开始的响应体没有正常结束的原因（`upstream_timeout`、`upstream_disconnected`、服务商发送了错误事件时为 `upstream_event`、`client_disconnected`、某个 `tool_*` 原因或 `internal_error`）；客户端离开时后者为 `true` |
 | `upstream_id`、`credential_id`、`openviking_account` | 处理请求的上游、发出请求的网关密钥，以及密钥背后的 OpenViking 账户 |
+| `failover` | 仅在发生转移时存在：按顺序列出离开的上游，格式为 `{upstream_id, status, reason}` 数组。`status` 是失败时的 HTTP 状态码，未收到响应时为 `null`；`reason` 为 `upstream_error`、`upstream_unreachable` 或 `upstream_disconnected`。压缩摘要期间的转移还带有 `kind: "summary"`，主请求的转移省略 `kind`。顶层 `upstream_id` 为最终上游。 |
+| `upstream_calls` | 每次模型和压缩摘要调用分别保留计费依据，包括失败的尝试。失败的尝试记录状态码和错误，不含用量。 |
 | `session`、`protocol` | 对话及其协议，[重置保存](#gateway-keys)时要用 |
 | `peer` | 请求的 [Peer](../gateway/03-connect-clients.md#peer)，来自 `X-OpenViking-Actor-Peer` 或密钥的默认 Peer |
 | `degradation` | 异常代码，见[降级请求的异常](../gateway/12-troubleshooting.md#issues-on-degraded-requests) |
@@ -88,9 +90,11 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 | `capture_messages`、`openviking_session` | 这次请求保存了一轮时，写入 OpenViking 的消息数和 OpenViking 会话 ID |
 | `tool_skip_reason` | 请求没有拿到 OpenViking 工具的原因，见[什么时候不提供工具](../gateway/04-openviking-tools.md#when-tools-are-not-offered) |
 | `tool_stop_reason` | 工具 Token 预算用完、后续调用被拒绝时为 `token_budget`，见[上限](../gateway/04-openviking-tools.md#limits) |
-| `compaction_failed` | 压缩失败的原因（`still_over_threshold` 时摘要已保留），见[长对话超出上下文长度](../gateway/12-troubleshooting.md#long-conversations-hit-the-context-limit) |
+| `compaction_failed` | 压缩失败的原因（`still_over_threshold` 时摘要已保留；`backoff` 表示上次失败不到 60 秒，这次跳过了压缩），见[长对话超出上下文长度](../gateway/12-troubleshooting.md#long-conversations-hit-the-context-limit) |
 | `context_tokens`、`context_window` | 估算的上下文大小，以及用来比较的上下文窗口 |
 | `input_tokens`、`output_tokens`、`cached_tokens`、`cache_write_tokens` | 本次请求所有服务商调用（含 OpenViking 工具轮次）的 token 用量合计。`input_tokens` 已包含缓存命中和缓存写入的 token。 |
+| `upstream_calls` | 逐次调用元数据，包括 `kind`（`model`、`tool_continuation`、`summary`）、`upstream_id`、`model`、`auth_mode`、服务商原始 `usage`、状态及错误标识。用量保留服务商细分字段，包括缓存计数，不含消息文本或凭证。 |
+| `estimated_cost` | 有上游配置价格时，由 `/logs` 添加；对象含 `totals`、`partial`、`includes_summary`，本行无法估算时为 `null`。不写入原始日志，见[费用估算](#cost-estimates)。 |
 | `duration_ms` | 从把请求发给服务商到回复结束的耗时 |
 | `read_ms`、`auth_ms`、`route_ms`、`prepare_ms` | 读取请求体、检查密钥（含向 OpenViking 确认）、选择上游、准备记忆（含检索和压缩）的耗时 |
 | `added_ms`、`upstream_ttfb_ms`、`first_chunk_ms`、`total_ms` | 从收到请求到开始请求服务商、从开始请求到收到服务商响应头、从收到请求到第一段流式数据送达客户端、从收到请求到写入记录的耗时 |
@@ -100,6 +104,51 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 以 `first_upstream_` 和 `hidden_upstream_` 开头的字段把 token 用量拆成首次服务商调用和 OpenViking 工具轮次两部分，首次调用缓存命中率按前者计算。
 
 `/overview` 由这些记录汇总而来。除用量和缓存数据外，还返回 `degradations`（异常代码 → 次数）、`capture_issues`（`{"failed": n}`：最新一条记录显示这一轮没有保存成功的对话数）、`cache_alerts`、`openviking`（OpenViking 的 `status`，降级时另有 `reason`）和 `log_retention_days`。
+
+### 费用估算 {#cost-estimates}
+
+配置可选上游字段 [`prices`、`currency`](../gateway/13-configuration.md#upstream-prices)，即可按已记录的 token 用量估算费用。`/logs` 和 `/overview` 每次读取都使用当前价格，可见账号和用户范围与日志一致。不同币种标签分开统计，不做汇率换算。估算覆盖有可用证据的 API Key 调用，包括主调用、工具后续调用和摘要，见[计算与排除规则](../gateway/07-upstreams.md#cost-calculation)。
+
+没有任何上游配置价格时，`/logs` 省略 `estimated_cost`。配置价格后，无法估算的记录返回 `estimated_cost: null`。能够估算的记录形态如下；同一请求的调用使用不同币种时分别合计：
+
+```json
+{
+  "estimated_cost": {
+    "totals": [{"currency": "USD", "amount": 0.012}, {"currency": "CNY", "amount": 0.04}],
+    "partial": true,
+    "includes_summary": true
+  }
+}
+```
+
+`partial` 表示至少一次应计价调用缺少价格或用量。失败调用未上报用量时贡献为零，不导致部分估算；有用量则估算。`includes_summary` 表示金额计入了可计价的摘要调用，即使主请求随后失败也可以计入。调用缺少 `upstream_id` 时使用请求的上游 ID，两者都无法找到可用上游时，该调用不能计价。逐次调用用量证据出现之前写入的记录没有 `upstream_calls`，返回 `estimated_cost: null`。
+
+`/overview` 新增 `cost`。没有配置价格或没有已加载记录时为 `null`，否则形态如下：
+
+```json
+{
+  "cost": {
+    "scope": "recent",
+    "since": 1796000400,
+    "request_count": 12,
+    "totals": [{"currency": "USD", "amount": 0.24}],
+    "models": [{"model": "example-model", "currency": "USD", "amount": 0.24}],
+    "usage_reported": 8,
+    "usage_eligible": 10
+  }
+}
+```
+
+| 字段 | 含义 |
+| --- | --- |
+| `scope`、`since` | 提供有限数值的 `today_start` 查询参数后，只有已加载的最早记录不晚于该时间时才为 `today`，只计入该时间以来的记录，`since` 也为该时间。否则为 `recent`，`since` 是最早已加载记录的 Unix 时间戳（秒）。省略 `today_start` 时使用 `recent`。 |
+| `request_count` | 费用统计范围内的请求数，包括无法估算的请求。 |
+| `totals` | `{currency, amount}` 合计数组；范围内没有调用能计价时为空数组。 |
+| `models` | `{model, currency, amount}` 明细数组，`model` 为实际匹配到价格的模型名，可能来自别名回退。 |
+| `usage_eligible` | HTTP 成功（2xx）的 Messages、Chat Completions、Responses 请求数，且最终主调用记录为 API Key 鉴权。 |
+| `usage_reported` | 符合条件的请求中，主调用上报 token 计数的数量。只有摘要用量不计入；这个指标衡量用量可得性，不是价格覆盖率。 |
+
+服务端不推断浏览者时区，Studio 将本地零点作为 `today_start` 传入。费用范围不会改变其他概览汇总值。缺少 `endpoint` 的历史记录不进入用量覆盖率。Chat 流式用量缺失、模型未填价、日志保留期限和样本条数限制，都可能使金额低于实际账单。SQLite 在读取概览时应用 `request_log_limit`，Redis 还将其用于账号级保留上限。
 
 ### 状态行 {#status-line}
 
@@ -143,13 +192,16 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 | PUT | `/gateway/admin/upstreams/{identifier}` | 创建或替换上游 |
 | DELETE | `/gateway/admin/upstreams/{identifier}` | 删除没有密钥在用的上游 |
 | POST | `/gateway/admin/upstreams/{identifier}/test` | 测试上游连接或模型 |
+| POST | `/gateway/admin/upstreams/{identifier}/models` | 从已保存的上游拉取模型 ID |
 | POST | `/gateway/admin/upstreams/import-vlm` | 导入 OpenViking 的模型配置 |
 | GET | `/gateway/admin/policies` | 列出上下文配置 |
 | GET | `/gateway/admin/policies/{identifier}` | 读取单个上下文配置 |
 | PUT | `/gateway/admin/policies/{identifier}` | 创建或替换上下文配置 |
 | DELETE | `/gateway/admin/policies/{identifier}` | 删除没有密钥在用的上下文配置 |
 
-ID 由调用方指定。`PUT` 提交完整对象，未知字段会导致校验失败。各字段的含义、默认值和取值范围见[配置参考](../gateway/13-configuration.md#configuration-reference)。
+ID 由调用方指定。`PUT` 提交完整对象，未知字段会导致校验失败。上游 `PUT` 省略 `priority` 时沿用已存储的值，新建上游则使用 `0`；显式提交 `priority` 才会修改它，因此其他编辑操作会保留在 Studio 中设置的[路由顺序](../gateway/07-upstreams.md#routing)。各字段的含义、默认值和取值范围见[配置参考](../gateway/13-configuration.md#configuration-reference)。
+
+上游接受 `failover: true`，用于开启从这个上游离开的[故障转移](../gateway/07-upstreams.md#failover)，默认值为 `false`；`default_upstreams` 也支持这个字段。每次转移都检查被离开的上游的设置。所有网关实例升级完成后再发送这个字段（包括 `false`），因为旧实例会拒绝它。
 
 上游的 `api_key` 和 `headers` 只写不读：
 
@@ -181,8 +233,9 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 | 连接 | 上游是完整请求地址（`append_endpoint_path` 为 `false`），没有模型列表。网关不发请求，请改用模型测试。 | `exact_endpoint_untestable` | `false` |
 | 模型 | Coding Plan 上游尚未授权网关使用。网关不发请求。 | `coding_plan_blocked` | `false` |
 | 两者 | 没有可用的 API Key：没有保存，或者上游要求每个客户端自带。网关不发请求。 | `upstream_key_missing` | `false` |
-| 连接 | 2xx，响应是带 `data` 列表的 JSON 对象 | `passed` | `true` |
-| 连接 | 其他 2xx：不是合法 JSON、响应体超过 16 KiB、没有 `data` 列表，或带 `error` 字段 | `upstream_key_rejected` | `false` |
+| 连接 | 2xx，响应是带 `data` 列表的 JSON 对象；或 2xx 响应体超过 1 MiB，无法完整检查 | `passed` | `true` |
+| 连接 | 2xx，响应带 `error` 字段 | `upstream_key_rejected` | `false` |
+| 连接 | 其他 2xx：不是合法 JSON，或没有 `data` 列表 | `invalid_response` | `false` |
 | 连接 | 404 或 405：服务商不提供模型列表，API Key 未经验证 | `models_unavailable` | `true` |
 | 连接 | 429：地址有响应，但 API Key 未经验证 | `rate_limited` | `true` |
 | 模型 | 2xx，响应符合已配置的模型协议 | `passed` | `true` |
@@ -195,11 +248,32 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 
 连接测试返回 `passed`，说明地址可达，已存凭证也有效。`models_unavailable` 和 `rate_limited` 只能说明地址可达，Studio 显示为中性色的 **连接可用**；要验证 API Key，请再做一次模型测试。Coding Plan 授权只拦截模型测试，未授权的 Coding Plan 上游照样可以做连接测试。模型测试通过说明所选模型完成了本次请求，不代表其他模型也可用，也不会授权使用 Coding Plan。
 
+### 拉取上游模型 {#fetch-upstream-models}
+
+`POST /gateway/admin/upstreams/{identifier}/models` 需要写权限和已存在的上游，无需请求体。网关使用已保存的 URL、凭证和请求头发送一次 `GET /v1/models`，按[常规路径规则](../gateway/07-upstreams.md#base-url)拼接 Base URL：Chat Completions 和 Responses 上游追加 `/models`，Anthropic 上游追加 `/v1/models`。Anthropic 请求还会加 `limit=1000`；已存请求头未设置 `anthropic-version` 时，默认使用 `2023-06-01`。已存 Base URL 中的查询参数值优先。超时时间取已配置上游超时与 60 秒中的较小值，不继续请求后续分页。例如 `https://api.openai.com/v1` 拼为 `https://api.openai.com/v1/models`，Anthropic Base URL `https://api.anthropic.com` 拼为 `https://api.anthropic.com/v1/models?limit=1000`。
+
+返回 `{ok, reason, url, kind: "models", models, status?, truncated?}`。`models` 提取 `data[].id` 中的字符串，按响应顺序去重，忽略没有字符串 ID 的条目。`status` 是服务商的 HTTP 状态码，没有收到响应时省略；`url` 保留 `{api_key}` 占位符。拉取不会修改已存上游，需通过 `PUT` 保存选中的 ID 才会生效。Studio 会先把选中的名称并入表单已有模型，再由用户保存。
+
+| 服务商响应或限制 | `reason` | `ok` |
+| --- | --- | --- |
+| 2xx，响应为包含 `data` 列表的 JSON 对象，空列表也有效 | `passed` | `true` |
+| 完整接口地址（`append_endpoint_path: false`）；不发请求，`url` 返回配置的生成接口 URL | `exact_endpoint_untestable` | `false` |
+| 没有存储 API Key，或由客户端自带凭证；不发请求 | `upstream_key_missing` | `false` |
+| 404 或 405；请手动填写模型名 | `models_unavailable` | `false` |
+| 401 或 403 | `upstream_key_rejected` | `false` |
+| 429 | `rate_limited` | `false` |
+| 其他 2xx：不是合法 JSON、没有 `data` 列表，或响应体超过 1 MiB | `invalid_response` | `false` |
+| 网络错误、超时、重定向或其他 HTTP 状态码 | `upstream_unavailable` | `false` |
+
+失败时 `models` 为空列表。合法响应带 `has_more: true` 时，返回首页 ID，并标记 `ok: true`、`truncated: true`。2xx 响应体超过 1,048,576 字节时，返回 `ok: false`、`reason: "invalid_response"`、`models: []` 和 `truncated: true`，不会导入不完整的 JSON。上游不存在时返回 HTTP 404；只读调用方在发出任何服务商请求之前收到 HTTP 403。
+
+与连接测试一样，拉取模型 ID 不受 Coding Plan 授权开关限制，但不会授权套餐使用，也不验证列表中的模型能否生成回复。模型列表是否可用取决于服务商接口，方舟、BytePlus 方舟和 Coding Plan 上游也一样。这个路由无法取回模型列表时，`models_unavailable` 和 `rate_limited` 都返回 `ok: false`，与连接测试的判断不同。
+
 ### 导入 VLM 配置 {#import-vlm-settings}
 
 `POST /gateway/admin/upstreams/import-vlm` 把 OpenViking Server 的 VLM 凭证导入为所选账号的上游，只在嵌入部署中可用；独立网关返回 404 `vlm_import_unavailable`。
 
-每个导入的上游 ID 固定为 `vlm-<credential id>`，重复导入不会产生重复的上游。再次导入时，来自服务端的字段（`base_url`、`api_key`、`headers`、`protocol`、`vendor`、`coding_plan`、`append_endpoint_path`、`key_header`）按服务端配置刷新，其他字段保留在网关里改过的值，包括 `name`、`enabled`、`priority`、`models`、`aliases`、`context_windows` 和 `allow_coding_plan`。路径中含 `coding` 或 `plan` 段的上游会被标为 Coding Plan，在设置 `allow_coding_plan` 之前归入 `needs_confirmation`。
+每个导入的上游 ID 固定为 `vlm-<credential id>`，重复导入不会产生重复的上游。再次导入时，来自服务端的字段（`base_url`、`api_key`、`headers`、`protocol`、`vendor`、`coding_plan`、`append_endpoint_path`、`key_header`）按服务端配置刷新，其他字段保留在网关里改过的值，包括 `name`、`enabled`、`priority`、`models`、`aliases`、`context_windows`、`allow_coding_plan`、`failover`、`prices` 和 `currency`。路径中含 `coding` 或 `plan` 段的上游会被标为 Coding Plan，在设置 `allow_coding_plan` 之前归入 `needs_confirmation`。
 
 ```json
 {
@@ -349,6 +423,9 @@ OpenViking 返回的其他 HTTP 错误记为 `openviking_http_<status>`；网关
 | 502 | `tool_upstream_invalid`、`tool_upstream_incomplete`、`tool_upstream_stream_error`、`tool_call_invalid` | upstream | OpenViking 工具轮次中，服务商的回复无法使用、不完整或是错误，或者模型调用了不允许的工具。 |
 | 502 | `tool_loop_limit` | gateway | OpenViking 工具轮次达到上限。 |
 | 504 | `tool_loop_timeout` | gateway | OpenViking 工具轮次超时。 |
+| 503 | `secret_seal_failed` | openviking | 打开了**封存密钥**，而 OpenViking 没能封存这个请求，或者版本过低无法封存；见[无法封存时](../gateway/14-seal-secrets.md#when-sealing-cannot-be-done)。 |
+| 400 | `secret_seal_invalid_request` | gateway | 打开了**封存密钥**，而请求本身无法封存，detail 写明原因。见[无法封存时](../gateway/14-seal-secrets.md#when-sealing-cannot-be-done)。 |
+| 502 | `secret_unseal_failed` | openviking | 打开了**封存密钥**，而回复中的工具调用无法启封；已经开始流式输出的回复以它作为错误事件结束。见[无法封存时](../gateway/14-seal-secrets.md#when-sealing-cannot-be-done)。 |
 
 对 Responses 路由发起的 WebSocket 请求仍然收到空的 426，记录里写 `websocket_unsupported`。模型路由上出现 `gateway_http_<status>` 原因，表示网关还没有归类的错误。
 

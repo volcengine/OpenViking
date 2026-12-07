@@ -6,12 +6,19 @@ import base64
 import hashlib
 import hmac
 import secrets
-from typing import Optional, Tuple, TypeGuard
+from typing import TYPE_CHECKING, Optional, Tuple, TypeGuard
 
 from typing_extensions import deprecated
 
+from openviking.observability.reporting.facts import (
+    report_registry_change as _report_registry_change,
+)
 from openviking.server.account_stores.base import AccountStore
-from openviking.server.account_stores.models import DeletionRecord, UserSummary
+from openviking.server.account_stores.models import (
+    DeletionRecord,
+    TrustedAuthSnapshot,
+    UserSummary,
+)
 from openviking.server.identity import ResolvedIdentity, Role
 from openviking_cli.exceptions import (
     FailedPreconditionError,
@@ -20,6 +27,9 @@ from openviking_cli.exceptions import (
     PermissionDeniedError,
     UnauthenticatedError,
 )
+
+if TYPE_CHECKING:
+    from openviking.privacy.data_policy import UserDataPolicyService
 
 
 def _encode_segment(data: str) -> str:
@@ -85,6 +95,11 @@ class APIKeyManager:
         self._store = store
         self._root_api_key = root_key
         self._issue_user_keys = issue_user_keys
+        self._data_policies: UserDataPolicyService | None = None
+
+    def bind_data_policy_service(self, service: "UserDataPolicyService") -> None:
+        self._data_policies = service
+        service.bind_account_store(self._store)
 
     def require_writable(self) -> None:
         """Reject management writes before handlers acquire filesystem leases."""
@@ -118,6 +133,9 @@ class APIKeyManager:
         except (KeyError, ValueError):
             raise UnauthenticatedError("Registered account identity has an invalid role") from None
         return ResolvedIdentity(role=registered_role, account_id=account_id, user_id=user_id)
+
+    async def get_trusted_auth_snapshot(self, account_id: str, user_id: str) -> TrustedAuthSnapshot:
+        return await self._store.get_trusted_auth_snapshot(account_id, user_id)
 
     @staticmethod
     def _is_authenticatable_identity(
@@ -176,16 +194,32 @@ class APIKeyManager:
     ) -> str | None:
         if not self._issue_user_keys:
             await self._store.create_account(account_id, admin_user_id, lease_ref=lease_ref)
-            return None
-
-        key = generate_api_key(account_id, admin_user_id, seed)
-        await self._store.create_account_with_api_key(
-            account_id, admin_user_id, key, lease_ref=lease_ref
+            key = None
+        else:
+            key = generate_api_key(account_id, admin_user_id, seed)
+            await self._store.create_account_with_api_key(
+                account_id, admin_user_id, key, lease_ref=lease_ref
+            )
+        _report_registry_change(
+            "space_change", account_id, "", "created", registration_source="admin_api"
+        )
+        _report_registry_change(
+            "membership_change",
+            account_id,
+            admin_user_id,
+            "created",
+            role="admin",
+            registration_source="admin_api",
         )
         return key
 
     async def delete_account(self, account_id: str) -> None:
-        await self._store.delete_account(account_id)
+        try:
+            await self._store.delete_account(account_id)
+            _report_registry_change("space_change", account_id, "", "deleted")
+        finally:
+            if self._data_policies is not None:
+                self._data_policies.invalidate_account(account_id)
 
     async def register_user(
         self,
@@ -196,10 +230,18 @@ class APIKeyManager:
     ) -> str | None:
         if not self._issue_user_keys:
             await self._store.create_user(account_id, user_id, role)
-            return None
-
-        key = generate_api_key(account_id, user_id, seed)
-        await self._store.create_user_with_api_key(account_id, user_id, role, key)
+            key = None
+        else:
+            key = generate_api_key(account_id, user_id, seed)
+            await self._store.create_user_with_api_key(account_id, user_id, role, key)
+        _report_registry_change(
+            "membership_change",
+            account_id,
+            user_id,
+            "created",
+            role=str(role),
+            registration_source="admin_api",
+        )
         return key
 
     async def regenerate_key(self, account_id, user_id, seed=None, *, expected_api_key=None):
@@ -263,13 +305,26 @@ class APIKeyManager:
         return await self._store.ensure_trusted_identities(identities)
 
     async def begin_deletion(self, account_id, user_id, **owner):
-        return await self._store.begin_deletion(account_id, user_id, **owner)
+        deletion, created = await self._store.begin_deletion(account_id, user_id, **owner)
+        if created:
+            if user_id is None:
+                _report_registry_change("space_change", account_id, "", "deleted")
+            else:
+                _report_registry_change("membership_change", account_id, user_id, "deleted")
+        return deletion, created
 
     async def replace_deletion_task(self, account_id, user_id, **owner):
         return await self._store.replace_deletion_task(account_id, user_id, **owner)
 
     async def finish_deletion(self, account_id, user_id, task_id):
-        return await self._store.finish_deletion(account_id, user_id, task_id)
+        try:
+            return await self._store.finish_deletion(account_id, user_id, task_id)
+        finally:
+            if self._data_policies is not None:
+                if user_id is None:
+                    self._data_policies.invalidate_account(account_id)
+                else:
+                    self._data_policies.invalidate_user(account_id, user_id)
 
     async def get_deletion(self, account_id, user_id=None):
         return await self._store.get_deletion(account_id, user_id)
@@ -279,6 +334,28 @@ class APIKeyManager:
 
     async def get_account(self, account_id):
         return await self._store.get_account(account_id)
+
+    async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
+        return await self._store.get_frozen_files(account_id, user_id)
+
+    async def list_frozen_files(self, account_id: str) -> dict[str, tuple[str, ...]]:
+        return {
+            owner: paths
+            for owner, paths in (await self._store.list_frozen_files(account_id)).items()
+            if paths
+        }
+
+    async def set_frozen_file(
+        self, account_id: str, user_id: str, path: str, frozen: bool
+    ) -> tuple[str, ...]:
+        self.require_writable()
+        if self._data_policies is not None:
+            self._data_policies.invalidate_frozen(account_id, user_id)
+        try:
+            return await self._store.set_frozen_file(account_id, user_id, path, frozen)
+        finally:
+            if self._data_policies is not None:
+                self._data_policies.invalidate_frozen(account_id, user_id)
 
     async def get_user(self, account_id, user_id):
         return await self._store.get_user(account_id, user_id)
@@ -380,6 +457,7 @@ class APIKeyManager:
 
     async def set_role(self, account_id, user_id, role):
         await self._store.set_role(account_id, user_id, role)
+        _report_registry_change("membership_change", account_id, user_id, "updated", role=str(role))
 
     async def create_group(self, account_id, group_id):
         return await self._store.create_group(account_id, group_id)

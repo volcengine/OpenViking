@@ -335,3 +335,49 @@ def test_mysql_account_runtime_across_caller_event_loops(mysql_params):
                 cursor.execute(
                     "DELETE FROM ov_accounts WHERE service_name=%s", (store._service_name,)
                 )
+
+
+async def test_mysql_frozen_files_use_independent_user_rows(mysql_accounts, monkeypatch):
+    from openviking_cli.exceptions import InvalidArgumentError
+
+    manager = await mysql_accounts()
+    await manager.create_account("frozen-users", "admin")
+    for user_id in ("alice", "bob"):
+        await manager.register_user("frozen-users", user_id)
+        for i in range(10):
+            await manager.set_frozen_file("frozen-users", user_id, f"resources/{i}.md", True)
+        with pytest.raises(InvalidArgumentError):
+            await manager.set_frozen_file("frozen-users", user_id, "resources/overflow.md", True)
+        assert len(await manager.get_frozen_files("frozen-users", user_id)) == 10
+    assert set(await manager.list_frozen_files("frozen-users")) == {"alice", "bob"}
+
+    entered, release = threading.Event(), threading.Event()
+    store = manager._store
+    original_lock = store._lock_user
+
+    async def hold_alice(session, account, user_id):
+        user = await original_lock(session, account, user_id)
+        if user_id == "alice":
+            entered.set()
+            if not await asyncio.to_thread(release.wait, 10):
+                raise TimeoutError("Alice row lock was not released")
+        return user
+
+    monkeypatch.setattr(store, "_lock_user", hold_alice)
+    alice = asyncio.create_task(
+        manager.set_frozen_file("frozen-users", "alice", "resources/0.md", True)
+    )
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        assert (
+            len(
+                await asyncio.wait_for(
+                    manager.set_frozen_file("frozen-users", "bob", "resources/0.md", True), 5
+                )
+            )
+            == 10
+        )
+        assert not alice.done()
+    finally:
+        release.set()
+        await alice

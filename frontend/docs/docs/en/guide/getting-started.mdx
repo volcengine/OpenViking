@@ -7,7 +7,7 @@ Mount components in the browser. The package currently supports client-side rend
 ## Install
 
 ```bash
-npm install @openviking/react
+npm install @openviking/react @arco-design/web-react@2.66.15
 ```
 
 `react` and `react-dom` are peer dependencies, at `^18.2.0 || ^19.0.0`. The package ships ESM entries only.
@@ -16,7 +16,9 @@ FilePreview and VikingBot render with the optional peer dependency `@ark-design/
 
 ## Import styles
 
-JavaScript imports do not load CSS automatically, so import the stylesheet you need:
+Load one Arco stylesheet at the application entry. For AML, install `@ark-design/ui@0.0.0-beta.7` from npm and import `@ark-design/ui/styles/aml-theme.css`. The docs use this AML stylesheet. Hosts using the default Arco theme can import `@arco-design/web-react/dist/css/arco.css` instead.
+
+JavaScript imports do not load OpenViking CSS automatically, so import the stylesheet you need:
 
 ```ts
 // The whole library: all business components, blocks and the theme
@@ -154,7 +156,19 @@ Components read their colors from the `--ov-ui-color-*` variables. The library d
 
 Set them on `:root` to apply them to the whole app. Component pages that have a Theme variables section list the variables that component reads.
 
-Dark mode keys off the `.dark` class on `<html>` and never reads `prefers-color-scheme`, because the system preference can disagree with the theme your app actually renders. Once `.dark` is present, the components switch to their built-in dark defaults. The variables you set apply in both light and dark mode, so redeclare them under `.dark` when you need dark-specific values:
+Use one `OpenVikingThemeProvider` per document. Pass `light` or `dark` to set a fixed theme, or `system` to follow the operating system.
+
+```tsx
+import { OpenVikingThemeProvider } from '@openviking/react/theme';
+
+<OpenVikingThemeProvider theme="light">
+  <App />
+</OpenVikingThemeProvider>;
+```
+
+The provider sets `.dark` on `<html>` for OpenViking components and overlays. Hosts that manage this class themselves can omit the provider. Hosts that also theme Arco controls manage `arco-theme` on `<body>`.
+
+OpenViking theme variables declared outside `.dark` apply in both modes. Declare dark-specific values under `.dark`:
 
 ```css
 .dark .my-workbench {

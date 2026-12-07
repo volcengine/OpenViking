@@ -293,9 +293,7 @@ class RedisMySQLAccountStore(AccountStore):
         finally:
             await self._mysql.close()
 
-    async def _execute_script(
-        self, script_id: str, keys: list[str], args: list[bytes]
-    ) -> Any:
+    async def _execute_script(self, script_id: str, keys: list[str], args: list[bytes]) -> Any:
         async def invoke() -> Any:
             return await self._cache_runtime.execute_script(script_id, keys, args)
 
@@ -739,6 +737,21 @@ class RedisMySQLAccountStore(AccountStore):
 
     async def get_account(self, account_id: str) -> AccountSummary | None:
         return await self._read_mysql(lambda: self._mysql.get_account(account_id))
+
+    async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
+        return await self._read_mysql(lambda: self._mysql.get_frozen_files(account_id, user_id))
+
+    async def list_frozen_files(self, account_id: str) -> dict[str, tuple[str, ...]]:
+        return await self._read_mysql(lambda: self._mysql.list_frozen_files(account_id))
+
+    async def set_frozen_file(
+        self, account_id: str, user_id: str, path: str, frozen: bool
+    ) -> tuple[str, ...]:
+        return await self._mutate_account(
+            account_id,
+            lambda: self._mysql.set_frozen_file(account_id, user_id, path, frozen),
+            user_id=user_id,
+        )
 
     async def create_account(
         self,

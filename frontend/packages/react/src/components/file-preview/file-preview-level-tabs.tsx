@@ -1,5 +1,5 @@
+import { Tabs } from '@arco-design/web-react';
 import type { FilePreviewLevel } from './types.js';
-import { useTabIndicator } from '../../shared/primitives/tabs/use-tab-indicator.js';
 
 export function FilePreviewLevelTabs({
   levels,
@@ -12,38 +12,21 @@ export function FilePreviewLevelTabs({
   disabled: boolean;
   onSelect: (key: string) => void;
 }) {
-  const { ref, indicator } = useTabIndicator(
-    '[aria-pressed="true"]',
-    activeKey,
-    levels?.length ?? 0,
-  );
   if (!levels?.length) return null;
+  const prefix = 'level:';
   return (
-    <div
-      className="ov-tabs ov-file-preview__levels ov-file-preview__levels--file"
-      role="group"
-      ref={ref}
+    <Tabs
+      className="ov-file-preview__levels ov-file-preview__levels--file"
+      activeTab={activeKey === undefined ? '' : `${prefix}${activeKey}`}
+      onChange={(key) => onSelect(key.slice(prefix.length))}
     >
       {levels.map((level) => (
-        <button
-          key={level.key}
-          type="button"
-          className="ov-tabs__tab ov-file-preview__level"
-          aria-pressed={level.key === activeKey}
+        <Tabs.TabPane
+          key={`${prefix}${level.key}`}
+          title={level.label}
           disabled={disabled || level.disabled}
-          onClick={() => onSelect(level.key)}
-        >
-          {level.label}
-        </button>
+        />
       ))}
-      <span
-        aria-hidden="true"
-        className="ov-tabs__indicator ov-file-preview__level-indicator"
-        style={{
-          transform: `translateX(${indicator.left}px)`,
-          width: indicator.width,
-        }}
-      />
-    </div>
+    </Tabs>
   );
 }

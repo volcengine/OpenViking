@@ -42,7 +42,8 @@ def sanitize_relative_viking_path(rel_path: str) -> str:
     return rel_path.replace("\\", "/")
 
 
-def _normalize_storage_segments(path: str) -> str:
+def normalize_storage_path_segments(path: str) -> str:
+    """Apply storage naming to whitespace-bearing segments of a slash-separated path."""
     return "/".join(
         VikingURI.sanitize_segment(segment)
         if any(character.isspace() for character in segment)
@@ -70,7 +71,7 @@ def normalize_storage_target_uri(uri: str) -> str:
     normalized = validate_safe_viking_uri_path(uri)
     prefix = f"{VikingURI.SCHEME}://"
     path = normalized[len(prefix) :]
-    return f"{prefix}{_normalize_storage_segments(path)}"
+    return f"{prefix}{normalize_storage_path_segments(path)}"
 
 
 def safe_join_viking_uri(base_uri: str, rel_path: str) -> str:

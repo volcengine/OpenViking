@@ -9,7 +9,7 @@ import type { DirState } from '../../shared/directory-tree/types.js';
 import type { RequestScopeHandle } from '../../shared/request/use-request-scope.js';
 
 const childPrefix = (uri: string) => (uri.endsWith('/') ? uri : `${uri}/`);
-function isTimeoutReason(reason: unknown) {
+export function isTimeoutReason(reason: unknown) {
   return (
     typeof reason === 'object' &&
     reason !== null &&

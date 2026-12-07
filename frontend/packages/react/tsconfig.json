@@ -3,7 +3,17 @@
   "compilerOptions": {
     "rootDir": "./src",
     "noEmit": true,
-    "isolatedModules": true
+    "isolatedModules": true,
+    "paths": {
+      "react": [
+        "./node_modules/@types/react",
+        "../../node_modules/@types/react"
+      ],
+      "react/*": [
+        "./node_modules/@types/react/*",
+        "../../node_modules/@types/react/*"
+      ]
+    }
   },
   "include": ["src"]
 }

@@ -14,7 +14,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from openviking.concurrency import bounded_map
-from openviking.core.identifiers import validate_user_id
+from openviking.core.identifiers import MAX_IDENTIFIER_LENGTH, validate_user_id
 from openviking.core.namespace import classify_uri, uri_parts
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
@@ -55,6 +55,7 @@ from openviking_cli.exceptions import (
     UnauthenticatedError,
     UnavailableError,
 )
+from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.open_viking_config import CompileApiConfig
 from openviking_cli.utils.logger import get_logger
 
@@ -62,6 +63,7 @@ logger = get_logger(__name__)
 
 _ACTIVE_STATUSES = frozenset({"accepted", "pending", "running", "committing"})
 _TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
+_MAX_SOURCE_DIRECTORIES = 100
 
 # Sentinel --skill value that routes a Compile request to in-process memory
 # consolidation instead of the VikingBot agent path. It is not a real Skill URI.
@@ -100,7 +102,13 @@ class CompileInputs(BaseModel):
     to: str = Field(min_length=1)
     skill: str = Field(min_length=1)
     instruction: str | None = None
-    args: dict[str, Any] | None = None
+    args: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Runtime arguments. owner_user_id is accepted only for GLOBAL callers; "
+            "ordinary users must omit it."
+        ),
+    )
 
     @property
     def is_memory_mode(self) -> bool:
@@ -108,14 +116,13 @@ class CompileInputs(BaseModel):
 
     @model_validator(mode="after")
     def _normalize(self) -> "CompileInputs":
-        sources: list[str] = []
+        sources: dict[str, None] = {}
         for source in self.from_:
             normalized = source.strip().rstrip("/")
             if not normalized:
                 raise ValueError("from must not contain empty values")
-            if normalized not in sources:
-                sources.append(normalized)
-        self.from_ = sources
+            sources[normalized] = None
+        self.from_ = list(sources)
         if self.to is not None:
             self.to = self.to.strip().rstrip("/")
         self.skill = self.skill.strip().rstrip("/")
@@ -164,7 +171,10 @@ class CompileRequest(BaseModel):
     instruction: str | None = None
     args: dict[str, Any] | None = Field(
         default=None,
-        description="Named runs use only owner_user_id; other args are ignored.",
+        description=(
+            "Runtime arguments. session-id resumes a conversation and loop_turn caps rounds. "
+            "owner_user_id is accepted only for GLOBAL callers; ordinary users must omit it."
+        ),
     )
 
     @property
@@ -180,8 +190,8 @@ class CompileRequest(BaseModel):
         if "compile_name" in data:
             if set(data) - {"compile_name", "args"}:
                 raise ValueError(
-                    "To run a saved configuration, send compile_name and optional args.owner_user_id "
-                    "to POST /api/v1/compile. "
+                    "To run a saved configuration, send compile_name and optional "
+                    "args.owner_user_id or args.session-id to POST /api/v1/compile. "
                     "Save the execution inputs with compile_name using POST /api/v1/compile/create. "
                     "See https://docs.openviking.ai/en/api/23-agent-runtime"
                 )
@@ -191,41 +201,62 @@ class CompileRequest(BaseModel):
             if args is not None:
                 if not isinstance(args, Mapping):
                     raise ValueError("Named Compile args must be a JSON object")
-                if "owner_user_id" in args:
-                    error = validate_user_id(args["owner_user_id"])
-                    if error:
-                        raise ValueError(f"Invalid args.owner_user_id: {error}")
-                data = {**data, "args": {k: args[k] for k in ("owner_user_id",) if k in args}}
-            return data
-        inputs = CompileInputs.model_validate(data)
-        if "owner_user_id" in (inputs.args or {}):
-            raise ValueError("args.owner_user_id requires compile_name")
-        scheduling = {"auto_update", "update_schedule"}.intersection(inputs.args or {})
-        if scheduling:
-            raise ValueError(
-                f"ov compile (POST /api/v1/compile) does not accept scheduling options "
-                f"{', '.join(sorted(scheduling))}. Remove them from args for a one-off run. "
-                "To schedule a new configuration, use 'ov compile create --compile-name <name>' "
-                "or POST /api/v1/compile/create with these options in args. "
-                "For an existing configuration, send them as top-level fields "
-                "to POST /api/v1/compile/config/update. "
-                "See https://docs.openviking.ai/en/api/23-agent-runtime"
-            )
-        return inputs.model_dump(by_alias=True)
+                data = {
+                    **data,
+                    "args": {
+                        k: args[k]
+                        for k in ("owner_user_id", "session-id", "loop_turn")
+                        if k in args
+                    },
+                }
+                args = data["args"]
+        else:
+            inputs = CompileInputs.model_validate(data)
+            args = inputs.args
+            if inputs.is_memory_mode and "owner_user_id" in (args or {}):
+                raise ValueError("args.owner_user_id requires compile_name")
+            scheduling = {"auto_update", "update_schedule"}.intersection(args or {})
+            if scheduling:
+                raise ValueError(
+                    f"ov compile (POST /api/v1/compile) does not accept scheduling options "
+                    f"{', '.join(sorted(scheduling))}. Remove them from args for a one-off run. "
+                    "To schedule a new configuration, use 'ov compile create --compile-name <name>' "
+                    "or POST /api/v1/compile/create with these options in args. "
+                    "For an existing configuration, send them as top-level fields "
+                    "to POST /api/v1/compile/config/update. "
+                    "See https://docs.openviking.ai/en/api/23-agent-runtime"
+                )
+            data = inputs.model_dump(by_alias=True)
+            args = data.get("args")
+        if args is not None:
+            if "owner_user_id" in args:
+                error = validate_user_id(args["owner_user_id"])
+                if error:
+                    raise ValueError(f"Invalid args.owner_user_id: {error}")
+            if "session-id" in args and (
+                not isinstance(args["session-id"], str) or not args["session-id"].strip()
+            ):
+                raise ValueError("args.session-id must be a non-empty string")
+        return data
 
 
 class CompileConfigUpdate(CompileCreateRequest):
-    """Replace a named configuration while keeping its output directory and execution timestamps."""
+    """Replace a named configuration while keeping its execution timestamps."""
 
     to: str | None = Field(
         default=None,
         min_length=1,
-        description="Output directory; omission or null preserves the saved directory.",
+        description=(
+            "Output directory; omission or null preserves the saved directory. "
+            "A different directory switches the configuration and resets its incremental baseline."
+        ),
     )
     auto_update: bool
     update_schedule: UpdateSchedule | None = None
     updated_by: str | None = Field(
-        default=None, description="User credited with this update. Defaults to the requesting user."
+        default=None,
+        max_length=MAX_IDENTIFIER_LENGTH,
+        description="User credited with this update. Defaults to the requesting user.",
     )
 
 
@@ -440,6 +471,14 @@ class CompileAPIClient:
             ) from exc
 
 
+def _require_global_owner(args: Mapping[str, Any] | None, ctx: RequestContext) -> None:
+    """Only GLOBAL callers may set args.owner_user_id."""
+    if (args or {}).get("owner_user_id") is not None and ctx.role != Role.GLOBAL:
+        raise PermissionDeniedError(
+            "args.owner_user_id is only accepted when the user role is global"
+        )
+
+
 class CompileService:
     """Validate Compile requests and own their external task lifecycle."""
 
@@ -583,13 +622,41 @@ class CompileService:
         record["auto_update"] = auto_update
         record["update_schedule"] = schedule
 
+    @staticmethod
+    def _reject_nul(value: Any) -> None:
+        if isinstance(value, str):
+            if "\x00" in value:
+                raise InvalidArgumentError("PostgreSQL Compile settings cannot contain U+0000")
+        elif isinstance(value, Mapping):
+            for key, item in value.items():
+                CompileService._reject_nul(key)
+                CompileService._reject_nul(item)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                CompileService._reject_nul(item)
+
     async def _settings(
-        self, request: CompileInputs, ctx: RequestContext, owner_user_id: str, compile_name: str
+        self,
+        request: CompileInputs,
+        ctx: RequestContext,
+        owner_user_id: str,
+        compile_name: str,
+        updated_by: str | None = None,
+        *,
+        reuse_target: bool = False,
+        reuse_sources: frozenset[str] = frozenset(),
+        reuse_skill: bool = False,
     ) -> dict[str, Any]:
         """Save the caller's executor identity independently of scheduling."""
         if request.is_memory_mode:
             raise InvalidArgumentError("Persistent Compile does not support skill=memory")
-        normalized = await self._normalize_request(request, ctx)
+        normalized = await self._normalize_request(
+            request,
+            ctx,
+            reuse_target=reuse_target,
+            reuse_sources=reuse_sources,
+            reuse_skill=reuse_skill,
+        )
         CompileLifecycle.validate_layout(normalized.to, normalized.from_)
         public, private = self._split_payload(normalized)
         control, runtime_args = split_control_args(public.get("args"))
@@ -610,6 +677,8 @@ class CompileService:
                 }
             },
         )
+        if getattr(self._require_lifecycle().store, "dialect", None) == "postgresql":
+            self._reject_nul((record, updated_by))
         if private:
             record["execution_context"]["private_args"] = await self._encrypt_private_args(
                 ctx.account_id, private
@@ -620,9 +689,10 @@ class CompileService:
         return record
 
     async def create_compile_task(
-        self, request: CompileCreateRequest, *, ctx: RequestContext
+        self, request: CompileCreateRequest, ctx: RequestContext
     ) -> dict[str, str]:
         """Save configuration and enqueue target tagging without executing Compile or snapshots."""
+        _require_global_owner(request.args, ctx)
         lifecycle = self._require_lifecycle()
         compile_name = validate_compile_name(request.compile_name)
         owner_user_id = (request.args or {}).get("owner_user_id", ctx.user.user_id)
@@ -635,11 +705,11 @@ class CompileService:
                     ctx.account_id, owner_user_id, compile_name, record, raise_on_error=True
                 )
 
-        await lifecycle.store.create(
+        await lifecycle.create_config(
             ctx.account_id,
             owner_user_id,
+            compile_name,
             record,
-            compile_name=compile_name,
             before_publish=prepare_target_and_schedule,
         )
         return {"compile_name": compile_name}
@@ -647,7 +717,6 @@ class CompileService:
     async def create(
         self,
         request: CompileRequest,
-        *,
         connection: Mapping[str, Any],
         ctx: RequestContext,
         idempotency_key: str | None = None,
@@ -661,6 +730,7 @@ class CompileService:
         Submission retries recover the original task and do not refresh its invocation timestamps.
         New executions require a search-visible target tag before task creation and enqueueing.
         """
+        _require_global_owner(request.args, ctx)
         if trigger not in {"manual", "scheduled"}:
             raise InvalidArgumentError("Invalid Compile trigger")
         if request.is_memory_mode:
@@ -672,13 +742,22 @@ class CompileService:
                 target=request.to, instruction=request.instruction, ctx=ctx
             )
         compile_name = request.compile_name
-        owner_user_id = (request.args or {}).get("owner_user_id", ctx.user.user_id)
+        # A locked configuration owns its runs; the executor only supplies execution credentials.
+        owner_user_id = (
+            locked_record["execution_context"]["owner_user_id"]
+            if locked_record is not None
+            else (request.args or {}).get("owner_user_id", ctx.user.user_id)
+        )
         if compile_name and locked_record is None:
             lifecycle = self._require_lifecycle()
-            await lifecycle.store.require_config_exists(ctx.account_id, owner_user_id, compile_name)
+            if (
+                await lifecycle.get_config(ctx.account_id, owner_user_id, compile_name, fresh=True)
+                is None
+            ):
+                raise NotFoundError(compile_name, "compile name")
             task = None
             try:
-                async with lifecycle.store.edit(
+                async with lifecycle.edit_config(
                     ctx.account_id, owner_user_id, compile_name
                 ) as record:
                     await lifecycle._fs._ensure_access(record["to"], ctx, action=AclAction.WRITE)
@@ -711,18 +790,38 @@ class CompileService:
             # Omitted and explicit self owners share a retry identity.
             if owner_user_id != ctx.user.user_id:
                 submitted["args"] = {"owner_user_id": owner_user_id}
+            for key in (request.args or {}).keys() - {"owner_user_id"}:
+                inputs.args = {**(inputs.args or {}), key: request.args[key]}
+                submitted.setdefault("args", {})[key] = request.args[key]
         else:
             record = None
             inputs = self._normalize_request_uris(request, ctx)
+            if inputs.args and "owner_user_id" in inputs.args:
+                args = dict(inputs.args)
+                args.pop("owner_user_id")
+                inputs = inputs.model_copy(update={"args": args or None})
             submitted, submitted_private = self._split_payload(inputs)
+
+        # Task storage and retries are owner-scoped. Filesystem admission uses the caller below.
+        task_ctx = ctx
+        task_connection = {**connection, "role": str(ctx.role), "group_ids": list(ctx.group_ids)}
+        if owner_user_id != ctx.user.user_id:
+            task_ctx = RequestContext(
+                user=UserIdentifier(ctx.account_id, owner_user_id), role=Role.USER
+            )
+            task_connection.update(
+                executor_user_id=ctx.user.user_id, task_owner_user_id=owner_user_id
+            )
         if idempotency_key:
+            if task_ctx is not ctx:
+                submitted["executor_user_id"] = ctx.user.user_id
             existing = await self._tasks.recover_submission(
-                self.task_type, submitted, submitted_private, ctx, idempotency_key
+                self.task_type, submitted, submitted_private, task_ctx, idempotency_key
             )
             if existing is not None:
                 if compile_name:
                     await self._require_lifecycle().record_queued(
-                        existing, locked_record=locked_record
+                        existing, locked_record=locked_record, executor_user_id=ctx.user.user_id
                     )
                 return existing
         endpoint = self._endpoint()
@@ -748,7 +847,9 @@ class CompileService:
             )
 
         async def record_created(task: TaskRecord) -> None:
-            await self._require_lifecycle().record_queued(task, locked_record=locked_record)
+            await self._require_lifecycle().record_queued(
+                task, locked_record=locked_record, executor_user_id=ctx.user.user_id
+            )
 
         await self._fs.ensure_compile_target(normalized.to, ctx)
         # Private task state retains the authenticated executor for asynchronous filesystem access.
@@ -757,11 +858,13 @@ class CompileService:
             resource_id=", ".join(normalized.from_),
             payload=payload,
             private_payload=private_payload,
-            connection={**connection, "role": str(ctx.role), "group_ids": list(ctx.group_ids)},
-            ctx=ctx,
+            connection=task_connection,
+            ctx=task_ctx,
             idempotency_key=idempotency_key,
             submission_payload=submitted if idempotency_key else None,
-            submission_private_payload={} if compile_name else None,
+            submission_private_payload=submitted_private
+            if idempotency_key or compile_name
+            else None,
             on_task_created=record_created if compile_name else None,
             retry_enqueue=trigger == "scheduled",
         )
@@ -824,7 +927,9 @@ class CompileService:
                 payload,
                 str(connection.get("account_id") or ""),
                 ov_task_id,
-                user_id=str(connection.get("user_id") or ""),
+                user_id=str(
+                    connection.get("task_owner_user_id") or connection.get("user_id") or ""
+                ),
             )
             if changes is not None:
                 args = {**(args or {}), "changes": changes}
@@ -937,14 +1042,13 @@ class CompileService:
         self,
         compile_name: str,
         ctx: RequestContext,
-        *,
         action: AclAction | None = AclAction.READ,
         owner_user_id: str | None = None,
     ) -> dict[str, Any]:
         """Load the selected owner's config. An action of None checks ownership scope only."""
         validate_compile_name(compile_name)
         lifecycle = self._require_lifecycle()
-        record = await lifecycle.store.get(
+        record = await lifecycle.get_config(
             ctx.account_id,
             ctx.user.user_id if owner_user_id is None else owner_user_id,
             compile_name,
@@ -979,44 +1083,76 @@ class CompileService:
         )
 
     async def update_config(self, body: CompileConfigUpdate, ctx: RequestContext) -> dict[str, Any]:
-        """Replace mutable settings under the state lock; target changes raise InvalidArgumentError."""
+        """Replace mutable settings; only the owner or the saved executor may update it."""
         from copy import deepcopy
 
+        _require_global_owner(body.args, ctx)
+        owner_user_id = (body.args or {}).get("owner_user_id", ctx.user.user_id)
         configuration = await self._configuration(
             body.compile_name,
             ctx,
-            action=AclAction.WRITE,
-            owner_user_id=(body.args or {}).get("owner_user_id", ctx.user.user_id),
+            action=None,
+            owner_user_id=owner_user_id,
         )
-        if body.to is None:
-            body = body.model_copy(update={"to": configuration["to"]})
-        target = self._normalize_request_uris(body, ctx).to
-        if target != configuration["to"]:
-            raise InvalidArgumentError("to must match the saved compile configuration's directory")
         owner_user_id = configuration["execution_context"]["owner_user_id"]
-        args = dict(body.args or {})
-        if {"auto_update", "update_schedule"}.intersection(args):
-            raise InvalidArgumentError(
-                "Use top-level scheduling fields when updating a configuration"
-            )
-        args.update(
-            auto_update=body.auto_update,
-            update_schedule=body.update_schedule or configuration["update_schedule"],
-        )
-        inputs = CompileInputs.model_validate(
-            {
-                "from": body.from_,
-                "to": target,
-                "skill": body.skill,
-                "instruction": body.instruction,
-                "args": args,
-            }
-        )
-        replacement = await self._settings(inputs, ctx, owner_user_id, body.compile_name)
-        await self._fs.ensure_compile_target(replacement["to"], ctx)
+
         lifecycle = self._require_lifecycle()
-        async with lifecycle.store.edit(ctx.account_id, owner_user_id, body.compile_name) as record:
-            await lifecycle._fs._ensure_access(record["to"], ctx, action=AclAction.WRITE)
+        async with lifecycle.edit_config(
+            ctx.account_id, owner_user_id, body.compile_name
+        ) as record:
+            locked_executor = record["execution_context"].get("executor") or {}
+            if not (
+                record["execution_context"].get("owner_user_id") == ctx.user.user_id
+                or (
+                    locked_executor.get("account_id") == ctx.account_id
+                    and locked_executor.get("user_id") == ctx.user.user_id
+                )
+            ):
+                raise PermissionDeniedError(
+                    "Only the configuration owner or its saved executor can update it"
+                )
+
+            if body.to is None:
+                body = body.model_copy(update={"to": record["to"]})
+
+            normalized = self._normalize_request_uris(body, ctx)
+            target = normalized.to
+            target_unchanged = target == record["to"]
+            saved_sources = set(record["from"])
+            reuse_sources = frozenset(saved_sources.intersection(normalized.from_))
+            reuse_skill = normalized.skill == record["skill"]
+
+            args = dict(body.args or {})
+            if {"auto_update", "update_schedule"}.intersection(args):
+                raise InvalidArgumentError(
+                    "Use top-level scheduling fields when updating a configuration"
+                )
+            args.update(
+                auto_update=body.auto_update,
+                update_schedule=body.update_schedule or record["update_schedule"],
+            )
+            inputs = CompileInputs.model_validate(
+                {
+                    "from": body.from_,
+                    "to": target,
+                    "skill": body.skill,
+                    "instruction": body.instruction,
+                    "args": args,
+                }
+            )
+            replacement = await self._settings(
+                inputs,
+                ctx,
+                owner_user_id,
+                body.compile_name,
+                updated_by=body.updated_by,
+                reuse_target=target_unchanged,
+                reuse_sources=reuse_sources,
+                reuse_skill=reuse_skill,
+            )
+            if not target_unchanged:
+                await self._fs.ensure_compile_target(replacement["to"], ctx)
+
             replacement = deepcopy(replacement)
             replacement["updated_by"] = (
                 ctx.user.user_id if body.updated_by is None else body.updated_by
@@ -1058,7 +1194,8 @@ class CompileService:
             ):
                 for field in ("last_triggered_slot", "next_triggered_slot"):
                     replacement[field] = record[field]
-            replacement["progress"] = record["progress"]
+            # A new output directory invalidates the old target's incremental baseline.
+            replacement["progress"] = {} if target != record["to"] else record["progress"]
             if self._scheduler is not None:
                 await self._scheduler.reschedule(
                     ctx.account_id,
@@ -1074,7 +1211,6 @@ class CompileService:
     async def list_configs(
         self,
         ctx: RequestContext,
-        *,
         limit: int,
         cursor: str | None,
         scope: str = "user",
@@ -1094,11 +1230,12 @@ class CompileService:
                 raise InvalidArgumentError("Account Compile cursor must include an owner")
         lifecycle = self._require_lifecycle()
         items = []
-        async for name, record in lifecycle.store.iter_records(
+        async for _, name, record in lifecycle.store.list_configs(
             ctx.account_id,
             user_id=ctx.user.user_id if scope == "user" else None,
             cursor=cursor,
             compile_name=compile_name,
+            limit=limit + 1,
         ):
             context = record["execution_context"]
             items.append(
@@ -1128,7 +1265,7 @@ class CompileService:
         }
 
     async def list_runs(
-        self, compile_name: str, ctx: RequestContext, *, limit: int, cursor: str | None
+        self, compile_name: str, ctx: RequestContext, limit: int, cursor: str | None
     ) -> dict[str, Any]:
         """Page the caller's run history."""
         runs = await self._require_lifecycle().store.list_runs(
@@ -1139,7 +1276,7 @@ class CompileService:
 
     async def get_run(self, compile_name: str, task_id: str, ctx: RequestContext) -> dict[str, Any]:
         """Return the caller's frozen run, raising NotFoundError when the run is absent."""
-        run = await self._require_lifecycle().store.get_run(
+        run = await self._require_lifecycle().get_run(
             ctx.account_id, ctx.user.user_id, compile_name, task_id
         )
         if run is None:
@@ -1232,10 +1369,21 @@ class CompileService:
         return request.model_copy(update={"from_": sources, "to": target, "skill": skill})
 
     async def _normalize_request(
-        self, request: CompileInputs | CompileRequest, ctx: RequestContext
+        self,
+        request: CompileInputs | CompileRequest,
+        ctx: RequestContext,
+        *,
+        reuse_target: bool = False,
+        reuse_sources: frozenset[str] = frozenset(),
+        reuse_skill: bool = False,
     ) -> CompileInputs | CompileRequest:
-        """Validate inputs for new admissions without revalidating recovered submissions."""
+        """Validate inputs; reuse flags skip persisted from/to/skill probes."""
         request = self._normalize_request_uris(request, ctx)
+        if len(request.from_) > _MAX_SOURCE_DIRECTORIES:
+            raise InvalidArgumentError(
+                f"Compile --from supports at most {_MAX_SOURCE_DIRECTORIES} distinct source directories. "
+                "Move the source directories into the same folder and use that folder's URI for --from."
+            )
         assert request.to is not None
         parts = uri_parts(request.to)
         if parts[:1] == ["user"] and parts[2:4] == ["memories", "experiences"]:
@@ -1248,6 +1396,8 @@ class CompileService:
                 "subdirectory such as viking://resources/test or viking://user/default/resources."
             )
         for uri in request.from_:
+            if uri in reuse_sources:
+                continue
             try:
                 stat = await self._fs.stat(uri, ctx, skip_count=True)
             except NotFoundError as exc:
@@ -1261,20 +1411,22 @@ class CompileService:
                 ) from exc
             if not stat.get("isDir"):
                 raise InvalidArgumentError(f"Compile source must be a directory: {uri}")
-        skill_stat = await self._fs.stat(request.skill, ctx, skip_count=True)
-        if not skill_stat.get("isDir"):
-            raise InvalidArgumentError("skill must resolve to a Skill directory or SKILL.md")
-        skill_file = await self._fs.stat(f"{request.skill}/SKILL.md", ctx, skip_count=True)
-        if skill_file.get("isDir"):
-            raise InvalidArgumentError("Skill directory must contain a SKILL.md file")
-        await self._fs.ensure_write_access(request.to, ctx)
-        try:
-            target_stat = await self._fs.stat(request.to, ctx, skip_count=True)
-        except NotFoundError:
-            pass
-        else:
-            if not target_stat.get("isDir"):
-                raise InvalidArgumentError("Compile target must be a directory")
+        if not reuse_skill:
+            skill_stat = await self._fs.stat(request.skill, ctx, skip_count=True)
+            if not skill_stat.get("isDir"):
+                raise InvalidArgumentError("skill must resolve to a Skill directory or SKILL.md")
+            skill_file = await self._fs.stat(f"{request.skill}/SKILL.md", ctx, skip_count=True)
+            if skill_file.get("isDir"):
+                raise InvalidArgumentError("Skill directory must contain a SKILL.md file")
+        if not reuse_target:
+            await self._fs.ensure_write_access(request.to, ctx)
+            try:
+                target_stat = await self._fs.stat(request.to, ctx, skip_count=True)
+            except NotFoundError:
+                pass
+            else:
+                if not target_stat.get("isDir"):
+                    raise InvalidArgumentError("Compile target must be a directory")
         return request
 
     @staticmethod

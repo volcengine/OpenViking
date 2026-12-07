@@ -22,6 +22,8 @@ from .semantic_queue import SemanticQueue
 if TYPE_CHECKING:
     from openviking.config.vlm import VLMResolver
 
+    from .semantic_processor import SemanticProcessor
+
 logger = get_logger(__name__)
 
 DEFAULT_MAX_CONCURRENT_SESSION_COMMIT = 8
@@ -95,6 +97,7 @@ class QueueManager:
     EXTERNAL_PARSE = "ExternalParse"
     ADD_RESOURCE = "AddResource"
     REINDEX = "Reindex"
+    PACK = "Pack"
     CONTENT_WRITE = "ContentWrite"
     COMPILE_TARGET_TAG = "CompileTargetTag"
     SESSION_COMMIT = "SessionCommit"
@@ -137,6 +140,7 @@ class QueueManager:
         self._queue_stop_events: Dict[str, threading.Event] = {}
         self._embedding_worker_stopped = threading.Event()
         self._poll_interval = 0.2
+        self.semantic_processor: Optional[SemanticProcessor] = None
         self._vlm_resolver: Optional["VLMResolver"] = None
         self._runtime_config_manager: Any = None
         # Import at composition time to avoid a service <-> queue package cycle.
@@ -252,6 +256,7 @@ class QueueManager:
 
         # Semantic Queue
         semantic_processor = SemanticProcessor(
+            write_embedding=embedding_handler.write_embedding,
             max_concurrent_llm=self._max_concurrent_semantic,
             embedding_worker_stopped=self._embedding_worker_stopped.is_set,
             vlm_resolver=self._vlm_resolver,
@@ -264,6 +269,7 @@ class QueueManager:
         )
         logger.info("Semantic queue initialized with SemanticProcessor")
 
+        self.semantic_processor = semantic_processor
         if start:
             self.start()
 
@@ -275,21 +281,11 @@ class QueueManager:
 
     def set_vlm_resolver(self, resolver: "VLMResolver") -> None:
         """Bind the owning service's resolver before queue workers start."""
-        from openviking.storage.queuefs import SemanticProcessor
-
         if self._started:
             raise RuntimeError("Cannot replace the VLM resolver after queue workers start")
         self._vlm_resolver = resolver
-        queue = self._queues.get(self.SEMANTIC)
-        if queue is not None:
-            queue.set_dequeue_handler(
-                SemanticProcessor(
-                    max_concurrent_llm=self._max_concurrent_semantic,
-                    embedding_worker_stopped=self._embedding_worker_stopped.is_set,
-                    vlm_resolver=resolver,
-                    runtime_config_manager=self._runtime_config_manager,
-                )
-            )
+        if self.semantic_processor is not None:
+            self.semantic_processor.set_vlm_resolver(resolver)
 
     def _start_queue_worker(self, queue: NamedQueue) -> None:
         """Start a dedicated worker thread for a queue if not already running."""
@@ -313,7 +309,7 @@ class QueueManager:
 
     def _max_concurrent_for_queue(self, queue_name: str) -> int:
         """Return the worker concurrency limit for a named queue."""
-        if queue_name == self.DATA_CLEANUP:
+        if queue_name in {self.DATA_CLEANUP, self.PACK}:
             return 1
         if queue_name == self.COMPILE_TARGET_TAG:
             return 2

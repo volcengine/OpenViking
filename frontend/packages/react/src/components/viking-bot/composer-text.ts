@@ -1,3 +1,5 @@
+import { useImperativeHandle, type Ref } from 'react';
+import type { VikingBotComposerRef } from './types.js';
 import type { RichTextValue, SenderInstance } from '@ark-design/ui/sender';
 import { useEffect, type RefObject } from 'react';
 
@@ -62,4 +64,22 @@ export function composerCaret(
   if (!editor?.state.selection.empty) return undefined;
   const { doc, selection } = editor.state;
   return doc.textBetween(0, selection.from, '\n', '\n').length;
+}
+
+export function useComposerHandle(
+  ref: Ref<VikingBotComposerRef>,
+  senderRef: React.RefObject<SenderInstance | null>,
+  value: string,
+  setText: (text: string) => void,
+  reportFiles: (files: readonly File[]) => void,
+  remaining: number,
+) {
+  useImperativeHandle(ref, () => ({
+    setText,
+    appendText: (text: string) => setText(`${value}${text}`),
+    addFiles: (files: readonly File[]) => reportFiles(files),
+    isAttachmentLimitReached: () => remaining === 0,
+    clear: () => setText(''),
+    focus: () => senderRef.current?.getEditor()?.commands.focus('end'),
+  }));
 }

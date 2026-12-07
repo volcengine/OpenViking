@@ -211,17 +211,29 @@ it('keeps helper save failures visible to flush until each failed slot is saved'
   await expect(api.flushCredentialStorage()).resolves.toBeUndefined()
 })
 
-it('does not overwrite a record updated by another tab', async () => {
+it('keeps the newest plaintext switch across tabs while refusing to downgrade encrypted slots', async () => {
   vi.stubGlobal('crypto', {})
   localStorage.setItem('ov_console_connection', JSON.stringify(connection))
   const api = await start()
-  const newer = JSON.stringify({ ...connection, apiKey: 'newer-synthetic-key' })
-  localStorage.setItem('ov_console_connection', newer)
+  localStorage.setItem(
+    'ov_console_connection',
+    JSON.stringify({ ...connection, apiKey: 'other-synthetic-key' }),
+  )
+  api.writeCredentialStorage('ov_console_connection', 'this-window')
+  await api.flushCredentialStorage()
+  expect(localStorage.getItem('ov_console_connection')).toBe('this-window')
+
+  const encrypted =
+    '{"format":"ov-credentials-aes-gcm-v1","ciphertext":"other-window"}'
+  localStorage.setItem('ov_console_connection_profiles', encrypted)
+  const onError = vi.fn()
+  window.addEventListener('ov-credential-storage-error', onError)
   expect(() =>
-    api.writeCredentialStorage('ov_console_connection', 'stale'),
-  ).toThrow('another tab')
-  expect(localStorage.getItem('ov_console_connection')).toBe(newer)
-  await expect(api.flushCredentialStorage()).rejects.toThrow('another tab')
+    api.writeCredentialStorage('ov_console_connection_profiles', 'plain'),
+  ).toThrow('Encrypted credentials already stored')
+  window.removeEventListener('ov-credential-storage-error', onError)
+  expect(localStorage.getItem('ov_console_connection_profiles')).toBe(encrypted)
+  expect(onError).toHaveBeenCalledOnce()
 })
 
 it('restores readable legacy data without overwriting an encrypted slot', async () => {
