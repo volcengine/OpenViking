@@ -66,6 +66,12 @@ def _ensure_node() -> bool:
     return True
 
 
+def _prepare_flow_runtime() -> None:
+    """Automatic context needs Node; MCP tools do not, so setup goes on without it."""
+    if not _ensure_node():
+        _say("Continuing without automatic context; OpenViking MCP tools will still be configured.")
+
+
 def _confirm_replace_mcp(config: dict, select, cancelled) -> bool:
     servers = config.get("mcp_servers", {})
     if not isinstance(servers, dict):
@@ -674,8 +680,7 @@ def run_setup(hermes_home: str, config: dict) -> None:
     if not _confirm_replace_mcp(config, _curses_select, _CANCELLED):
         _print_cancelled_setup()
         return
-    if not _ensure_node():
-        return
+    _prepare_flow_runtime()
     if not isinstance(config.get("memory"), dict):
         config["memory"] = {}
     common = dict(select=_curses_select, cancelled=_CANCELLED, config=config, provider_config=provider_config, env_path=env_path)

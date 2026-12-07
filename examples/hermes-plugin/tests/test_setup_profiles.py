@@ -22,7 +22,8 @@ def setup_state(external_provider, monkeypatch, *, route="local", line_ending=b"
     import hermes_cli.memory_setup as setup
 
     home, provider, module, _ = external_provider("setup-profile")
-    monkeypatch.setattr(module._setup, "_ensure_node", lambda: True)
+    # Without Node, setup must still write the connection and the MCP tools.
+    monkeypatch.setattr(module._setup, "_ensure_node", lambda: False)
     config = {
         "group_sessions_per_user": True,
         "thread_sessions_per_user": False,

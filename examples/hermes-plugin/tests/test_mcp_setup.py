@@ -202,7 +202,7 @@ def test_declining_existing_mcp_cancels_without_writes(setup_context, monkeypatc
     file_before = (home / "config.yaml").read_bytes()
     monkeypatch.setattr(setup, "_select_usage_profile", lambda *_: "personal")
     monkeypatch.setattr(ui, "_curses_select", lambda *_, **__: 0)
-    monkeypatch.setattr(setup, "_ensure_node", lambda: pytest.fail("cancelled setup must not install"))
+    monkeypatch.setattr(setup, "_prepare_flow_runtime", lambda: pytest.fail("cancelled setup must not install"))
     provider.post_setup(str(home), config)
     assert config == before and (home / "config.yaml").read_bytes() == file_before
     assert not (home / ".env").exists()
