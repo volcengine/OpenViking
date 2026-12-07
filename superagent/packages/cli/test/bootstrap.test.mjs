@@ -21,6 +21,7 @@ const FAKE_INSTALLER = `#!/bin/sh
 
 # OpenViking SuperAgent installer.
 for arg in "$@"; do printf 'arg=[%s]\\n' "$arg"; done
+echo "source=\${OV_SUPERAGENT_SOURCE:-}"
 if [ -c /dev/stdin ]; then echo stdin=device; else echo stdin=other; fi
 exit "\${FAKE_EXIT:-0}"
 `;
@@ -83,6 +84,89 @@ test('refuses a file that is not the SuperAgent installer, and a failed download
   const missing = await run([], { ...server, base: `${server.base}missing/` });
   assert.equal(missing.status, 1);
   assert.match(missing.stderr, /could not download/);
+});
+
+// Two places at once, as published: /tos/install.sh (the TOS bucket) and
+// /gh/openviking-superagent-latest/install.sh (the GitHub rolling release).
+// Each answers `body` after `delay` ms, or 404 when body is null.
+async function withSources(t, { tos = null, github = null, tosDelay = 0, githubDelay = 0 } = {}) {
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    requests.push(req.url);
+    const [body, delay] = req.url === '/tos/install.sh' ? [tos, tosDelay]
+      : req.url === '/gh/openviking-superagent-latest/install.sh' ? [github, githubDelay] : [null, 0];
+    const timer = setTimeout(() => {
+      if (body === null) { res.statusCode = 404; return res.end(); }
+      res.end(body);
+    }, delay);
+    res.on('close', () => clearTimeout(timer));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-bootstrap-'));
+  const tmp = path.join(root, 'tmp');
+  fs.mkdirSync(tmp);
+  t.after(() => { server.closeAllConnections(); server.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  const url = `http://127.0.0.1:${server.address().port}`;
+  return { base: `${url}/tos`, tmp, requests, env: { OV_SUPERAGENT_GITHUB_BASE: `${url}/gh/` } };
+}
+const sourceOf = stdout => (stdout.match(/^source=(.*)$/m) || [])[1];
+const OTHER = FAKE_INSTALLER.replace('# OpenViking SuperAgent installer.', '# Something else.');
+
+test('fetches the installer from TOS and GitHub at once and names the first good copy\'s source', { skip: SKIP }, async (t) => {
+  const tosFirst = await withSources(t, { tos: FAKE_INSTALLER, github: FAKE_INSTALLER, githubDelay: 5000 });
+  const started = Date.now();
+  const tos = await run(['--lang', 'en'], tosFirst, tosFirst.env);
+  assert.equal(tos.status, 0, tos.stderr);
+  assert.ok(Date.now() - started < 4000, 'the slower download is stopped, not waited for');
+  assert.equal(sourceOf(tos.stdout), 'tos');
+  assert.deepEqual(argsOf(tos.stdout), ['--lang', 'en']);
+  assert.deepEqual(tosFirst.requests.sort(), ['/gh/openviking-superagent-latest/install.sh', '/tos/install.sh']);
+  assert.deepEqual(fs.readdirSync(tosFirst.tmp), []);
+
+  const githubFirst = await withSources(t, { tos: FAKE_INSTALLER, github: FAKE_INSTALLER, tosDelay: 5000 });
+  const github = await run([], githubFirst, githubFirst.env);
+  assert.equal(github.status, 0, github.stderr);
+  assert.equal(sourceOf(github.stdout), 'github');
+});
+
+test('a source that is down or serves something else falls back to the other', { skip: SKIP }, async (t) => {
+  for (const [options, expected] of [
+    [{ github: FAKE_INSTALLER }, 'github'],
+    [{ tos: FAKE_INSTALLER }, 'tos'],
+    [{ tos: OTHER, github: FAKE_INSTALLER, githubDelay: 300 }, 'github'],
+    [{ tos: FAKE_INSTALLER, github: '<!doctype html>\n', tosDelay: 300 }, 'tos'],
+  ]) {
+    const server = await withSources(t, options);
+    const result = await run([], server, server.env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(sourceOf(result.stdout), expected, JSON.stringify(options));
+    assert.doesNotMatch(result.stderr, /could not download|is not the|curl:/, 'a source that lost is not reported');
+  }
+});
+
+test('fails as before when neither source has the installer', { skip: SKIP }, async (t) => {
+  const down = await withSources(t);
+  const missing = await run([], down, down.env);
+  assert.equal(missing.status, 1);
+  assert.equal(missing.stdout, '');
+  assert.match(missing.stderr, /could not download .*\/tos\/install\.sh/);
+  assert.match(missing.stderr, /could not download .*\/gh\/openviking-superagent-latest\/install\.sh/);
+  const wrong = await withSources(t, { tos: OTHER, github: OTHER });
+  const refused = await run([], wrong, wrong.env);
+  assert.equal(refused.status, 1);
+  assert.equal(refused.stdout, '');
+  assert.match(refused.stderr, /install\.sh is not the OpenViking SuperAgent installer/);
+  assert.deepEqual(fs.readdirSync(wrong.tmp), []);
+});
+
+test('OV_SUPERAGENT_DOWNLOAD_BASE alone asks only that location, and an empty OV_SUPERAGENT_GITHUB_BASE skips GitHub', { skip: SKIP }, async (t) => {
+  const server = await withSources(t, { tos: FAKE_INSTALLER, github: FAKE_INSTALLER });
+  const alone = await run([], server);
+  assert.equal(alone.status, 0, alone.stderr);
+  assert.equal(sourceOf(alone.stdout), 'tos');
+  const skipped = await run([], server, { OV_SUPERAGENT_GITHUB_BASE: '' });
+  assert.equal(skipped.status, 0, skipped.stderr);
+  assert.deepEqual(server.requests, ['/tos/install.sh', '/tos/install.sh']);
 });
 
 test('the real installer carries the line the bootstrap checks for', () => {

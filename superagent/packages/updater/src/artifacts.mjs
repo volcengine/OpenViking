@@ -85,18 +85,69 @@ export function checksumFor(listing, name) {
   throw new Error(`no checksum listed for ${name}`);
 }
 
-// Where releases are published: OV_SUPERAGENT_DOWNLOAD_BASE, else the base the
-// installed release was built for (its release.json).
-export function downloadBase(env = process.env, releaseMetadata = null) {
-  const base = String(env.OV_SUPERAGENT_DOWNLOAD_BASE || releaseMetadata?.downloadBase || '').replace(/\/+$/, '');
-  if (!/^https?:\/\//.test(base)) throw new Error('no release download base: set OV_SUPERAGENT_DOWNLOAD_BASE');
-  return base;
+// Every release is published to two places with their own layouts:
+//   tos     <base>/latest, <base>/releases/<version>/<file>
+//   github  <base>/openviking-superagent-latest/latest,
+//           <base>/openviking-superagent@<version>/<file>
+export const GITHUB_DOWNLOAD_BASE = 'https://github.com/volcengine/OpenViking/releases/download';
+export const SOURCE_KINDS = Object.freeze(['tos', 'github']);
+
+function source(kind, base) {
+  const trimmed = String(base || '').replace(/\/+$/, '');
+  return SOURCE_KINDS.includes(kind) && /^https?:\/\//.test(trimmed) ? { kind, base: trimmed } : null;
 }
 
-export function releaseUrls(base, version, platformId) {
-  const directory = `${base}/releases/${encodeURIComponent(version)}`;
+// The sources a release build records in its release.json: `downloadBase`
+// (still read by updaters from before `sources`) first, then GitHub Releases.
+// An empty githubBase leaves GitHub out.
+export function releaseSources(downloadBase, githubBase = GITHUB_DOWNLOAD_BASE) {
+  return [source('tos', downloadBase), source('github', githubBase)].filter(Boolean);
+}
+
+// Where releases are downloaded from, in the order they are tried:
+// OV_SUPERAGENT_DOWNLOAD_BASE alone when it is set (as for the installers),
+// else the installed release's `sources`, else its `downloadBase` (a release
+// from before `sources`). OV_SUPERAGENT_GITHUB_BASE replaces the GitHub source,
+// or adds it next to OV_SUPERAGENT_DOWNLOAD_BASE; empty, it removes it.
+export function downloadSources(env = process.env, releaseMetadata = null) {
+  let sources;
+  if (env.OV_SUPERAGENT_DOWNLOAD_BASE) sources = [source('tos', env.OV_SUPERAGENT_DOWNLOAD_BASE)];
+  else if (Array.isArray(releaseMetadata?.sources)) sources = releaseMetadata.sources.map(entry => source(entry?.kind, entry?.base));
+  else sources = [];
+  sources = sources.filter(Boolean);
+  if (!sources.length && !env.OV_SUPERAGENT_DOWNLOAD_BASE) sources = [source('tos', releaseMetadata?.downloadBase)].filter(Boolean);
+  if (env.OV_SUPERAGENT_GITHUB_BASE !== undefined) {
+    sources = sources.filter(entry => entry.kind !== 'github');
+    const github = source('github', env.OV_SUPERAGENT_GITHUB_BASE);
+    if (github) sources.push(github);
+  }
+  sources = sources.filter((entry, index) => sources.findIndex(other => other.kind === entry.kind && other.base === entry.base) === index);
+  if (!sources.length) throw new Error('no release download base: set OV_SUPERAGENT_DOWNLOAD_BASE');
+  return sources;
+}
+
+// Where releases are published: OV_SUPERAGENT_DOWNLOAD_BASE, else the base the
+// installed release was built for (its release.json). The first source's base.
+export function downloadBase(env = process.env, releaseMetadata = null) {
+  return downloadSources(env, releaseMetadata)[0].base;
+}
+
+// URLs on one source: a source from downloadSources, or a bare base in the
+// TOS layout.
+const asSource = from => (typeof from === 'string' ? { kind: 'tos', base: from } : from);
+
+export function latestUrl(from) {
+  const { kind, base } = asSource(from);
+  return kind === 'github' ? `${base}/openviking-superagent-latest/latest` : `${base}/latest`;
+}
+
+export function releaseUrls(from, version, platformId) {
+  const { kind, base } = asSource(from);
+  const directory = kind === 'github'
+    ? `${base}/openviking-superagent@${encodeURIComponent(version)}`
+    : `${base}/releases/${encodeURIComponent(version)}`;
   return {
-    latest: `${base}/latest`,
+    latest: latestUrl(from),
     manifest: `${directory}/release.json`,
     artifact: `${directory}/${artifactName(version, platformId)}`,
   };

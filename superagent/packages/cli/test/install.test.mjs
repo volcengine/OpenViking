@@ -391,18 +391,27 @@ posixTest('an unavailable OV blocks even --no-setup and preserves the active ins
   assert.deepEqual(fs.readdirSync(path.join(m.superagent, 'releases')), ['0.5.0']);
 });
 
-// A curl fixture serving releases from releases.invalid. $BASE/latest answers
-// TEST_LATEST (missing when empty); the version query to resolve.invalid is
-// recorded without its output path and answers TEST_RESOLVE_BODY with exit
-// status TEST_RESOLVE_STATUS.
+// A curl fixture serving releases from releases.invalid (TOS) and
+// github.invalid/dl (GitHub Releases, only when OV_SUPERAGENT_GITHUB_BASE names
+// it). $BASE/latest answers TEST_LATEST and the GitHub rolling latest
+// TEST_GH_LATEST (missing when empty), each after TEST_TOS_DELAY or
+// TEST_GH_DELAY seconds; TEST_TOS_DOWN / TEST_GH_DOWN fail every request to that
+// host, TEST_TOS_BADSUM / TEST_GH_BADSUM serve a wrong checksum and
+// TEST_TOS_ONLY / TEST_GH_ONLY name the only version that host has. The version
+// query to resolve.invalid is recorded without its output path and answers
+// TEST_RESOLVE_BODY with exit status TEST_RESOLVE_STATUS.
 function onlineReleases(m, versions) {
   const archives = Object.fromEntries(versions.map(version => [version, m.archive(version)]));
   const resolves = path.join(m.root, 'resolves');
   const downloads = path.join(m.root, 'downloads');
   const served = versions.map(version => {
     const name = path.basename(archives[version]);
-    return `  https://releases.invalid/releases/${version}/${name}.sha256) cp '${archives[version]}.sha256' "$5" ;;
-  https://releases.invalid/releases/${version}/${name}) cp '${archives[version]}' "$5" ;;`;
+    return [['https://releases.invalid/releases', 'TOS'], ['https://github.invalid/dl/openviking-superagent@', 'GH']].map(([prefix, host]) => {
+      const directory = host === 'TOS' ? `${prefix}/${version}` : `${prefix}${version}`;
+      const has = `{ [ -z "\${TEST_${host}_ONLY:-}" ] || [ "$TEST_${host}_ONLY" = '${version}' ]; } || exit 22`;
+      return `  ${directory}/${name}.sha256) ${has}; if [ -n "\${TEST_${host}_BADSUM:-}" ]; then printf '%s  ${name}\\n' ${'0'.repeat(64)} > "$5"; else cp '${archives[version]}.sha256' "$5"; fi ;;
+  ${directory}/${name}) ${has}; cp '${archives[version]}' "$5" ;;`;
+    }).join('\n');
   }).join('\n');
   fs.writeFileSync(path.join(m.bin, 'curl'), `#!${SH}
 if [ "$1" = -fsS ]; then
@@ -413,7 +422,13 @@ fi
 [ "$1" = -fsSL ] && [ "$2" = --retry ] && [ "$3" = 3 ] && [ "$4" = -o ] || exit 91
 printf '%s\\n' "$6" >> '${downloads}'
 case "$6" in
-  https://releases.invalid/latest) [ -n "\${TEST_LATEST:-}" ] || exit 22; printf '%s\\n' "$TEST_LATEST" > "$5" ;;
+  https://releases.invalid/*) [ -z "\${TEST_TOS_DOWN:-}" ] || exit 7 ;;
+  https://github.invalid/*) [ -z "\${TEST_GH_DOWN:-}" ] || exit 7 ;;
+esac
+# The delay's sleep keeps no pipe of the caller open once this script is killed.
+case "$6" in
+  https://releases.invalid/latest) sleep "\${TEST_TOS_DELAY:-0}" </dev/null >/dev/null 2>&1; [ -n "\${TEST_LATEST:-}" ] || exit 22; printf '%s\\n' "$TEST_LATEST" > "$5" ;;
+  https://github.invalid/dl/openviking-superagent-latest/latest) sleep "\${TEST_GH_DELAY:-0}" </dev/null >/dev/null 2>&1; [ -n "\${TEST_GH_LATEST:-}" ] || exit 22; printf '%s\\n' "$TEST_GH_LATEST" > "$5" ;;
 ${served}
   *) exit 92 ;;
 esac
@@ -474,6 +489,159 @@ posixTest('DO_NOT_TRACK, an empty OV_SUPERAGENT_RESOLVE_URL or a local --file se
   assert.deepEqual(online.resolves(), []);
   assert.equal(m.install({ ...ONLINE, DO_NOT_TRACK: '0', TEST_LATEST: '0.7.0' }).status, 0);
   assert.deepEqual(online.resolves(), [resolveCall('latest')], 'DO_NOT_TRACK=0 does not opt out');
+});
+
+// Both download sources: TOS (releases.invalid) and GitHub Releases (github.invalid/dl).
+const DUAL = { ...ONLINE, OV_SUPERAGENT_RESOLVE_URL: '', OV_SUPERAGENT_GITHUB_BASE: 'https://github.invalid/dl/' };
+const TOS_LATEST = 'https://releases.invalid/latest';
+const GH_LATEST = 'https://github.invalid/dl/openviking-superagent-latest/latest';
+const archivesFrom = (online, host) => online.downloads().filter(url => url.startsWith(host) && !url.endsWith('/latest'));
+const fileName = version => `superagent-${version}-${PLATFORM}.tar.gz`;
+
+posixTest('both sources are asked for latest at once and the first to answer serves the whole download', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.7.0']);
+  // TOS answers first; the slow GitHub read is stopped, not waited for.
+  const started = Date.now();
+  const tos = m.install('--lang', 'en', { ...DUAL, TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0', TEST_GH_DELAY: '5' });
+  assert.equal(tos.status, 0, tos.stderr);
+  assert.ok(Date.now() - started < 4500, 'the losing latest read is not waited for');
+  assert.equal(installed(m), '0.7.0');
+  assert.deepEqual(online.downloads().filter(url => url.endsWith('/latest')).sort(), [GH_LATEST, TOS_LATEST]);
+  assert.deepEqual(archivesFrom(online, 'https://releases.invalid'), [
+    `https://releases.invalid/releases/0.7.0/${fileName('0.7.0')}.sha256`,
+    `https://releases.invalid/releases/0.7.0/${fileName('0.7.0')}`,
+  ]);
+  assert.deepEqual(archivesFrom(online, 'https://github.invalid'), []);
+  assert.match(tos.stderr, /Download .* releases\.invalid/);
+
+  // GitHub answers first: checksum and archive both come from GitHub Releases.
+  const second = machine(t);
+  const github = onlineReleases(second, ['0.7.0']);
+  const result = second.install({ ...DUAL, TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0', TEST_TOS_DELAY: '5' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(installed(second), '0.7.0');
+  assert.deepEqual(archivesFrom(github, 'https://github.invalid'), [
+    `https://github.invalid/dl/openviking-superagent@0.7.0/${fileName('0.7.0')}.sha256`,
+    `https://github.invalid/dl/openviking-superagent@0.7.0/${fileName('0.7.0')}`,
+  ]);
+  assert.deepEqual(archivesFrom(github, 'https://releases.invalid'), []);
+});
+
+posixTest('when one source is down, the other serves latest, checksum and archive', (t) => {
+  for (const [down, up] of [['TOS', 'https://github.invalid'], ['GH', 'https://releases.invalid']]) {
+    const m = machine(t);
+    const online = onlineReleases(m, ['0.7.0']);
+    const result = m.install({ ...DUAL, TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0', [`TEST_${down}_DOWN`]: '1' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(installed(m), '0.7.0');
+    assert.equal(archivesFrom(online, up).length, 2, down);
+  }
+});
+
+posixTest('a checksum mismatch or a missing version on one source retries the same version from the other', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.7.0']);
+  const result = m.install('--lang', 'en', { ...DUAL, TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0', TEST_GH_DELAY: '1', TEST_TOS_BADSUM: '1' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(installed(m), '0.7.0');
+  assert.match(result.stderr, /releases\.invalid: the package failed verification \(SHA-256 mismatch\); trying the other download source/);
+  assert.deepEqual(archivesFrom(online, 'https://github.invalid'), [
+    `https://github.invalid/dl/openviking-superagent@0.7.0/${fileName('0.7.0')}.sha256`,
+    `https://github.invalid/dl/openviking-superagent@0.7.0/${fileName('0.7.0')}`,
+  ]);
+
+  // GitHub's latest names a version only TOS has (a TOS-only preview): the same
+  // version comes from TOS, never an older one from GitHub.
+  const second = machine(t);
+  const other = onlineReleases(second, ['0.6.0', '0.7.0']);
+  const fallback = second.install({ ...DUAL, TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0', TEST_TOS_DELAY: '1', TEST_GH_ONLY: '0.6.0' });
+  assert.equal(fallback.status, 0, fallback.stderr);
+  assert.equal(installed(second), '0.7.0');
+  assert.deepEqual(archivesFrom(other, 'https://releases.invalid'), [
+    `https://releases.invalid/releases/0.7.0/${fileName('0.7.0')}.sha256`,
+    `https://releases.invalid/releases/0.7.0/${fileName('0.7.0')}`,
+  ]);
+});
+
+posixTest('with both sources failing the install fails as before', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.7.0']);
+  const down = m.install({ ...DUAL, TEST_TOS_DOWN: '1', TEST_GH_DOWN: '1' });
+  assert.notEqual(down.status, 0);
+  assert.match(down.stderr, new RegExp(`读不到最新版本：${TOS_LATEST.replaceAll('.', '\\.')}, ${GH_LATEST.replaceAll('.', '\\.')}`));
+  const corrupt = m.install('--lang', 'en', { ...DUAL, TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0', TEST_TOS_BADSUM: '1', TEST_GH_BADSUM: '1' });
+  assert.notEqual(corrupt.status, 0);
+  assert.match(corrupt.stderr, /install failed: the package failed verification \(SHA-256 mismatch\)/);
+  const missing = m.install('--version', '0.6.0', { ...DUAL });
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /这个版本没有 .* 的安装包/);
+  assert.ok(!fs.existsSync(path.join(m.superagent, 'current')), 'nothing is installed');
+  assert.ok(online.downloads().length > 0);
+});
+
+posixTest('the source the bootstrap names is asked first and alone, and the other still backs it up', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.7.0']);
+  const result = m.install({ ...DUAL, OV_SUPERAGENT_SOURCE: 'github', TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(online.downloads(), [
+    GH_LATEST,
+    `https://github.invalid/dl/openviking-superagent@0.7.0/${fileName('0.7.0')}.sha256`,
+    `https://github.invalid/dl/openviking-superagent@0.7.0/${fileName('0.7.0')}`,
+  ]);
+
+  const second = machine(t);
+  const backup = onlineReleases(second, ['0.7.0']);
+  const fallback = second.install({ ...DUAL, OV_SUPERAGENT_SOURCE: 'github', TEST_LATEST: '0.7.0', TEST_GH_DOWN: '1' });
+  assert.equal(fallback.status, 0, fallback.stderr);
+  assert.equal(archivesFrom(backup, 'https://releases.invalid').length, 2);
+
+  // A requested version is fetched from TOS first, then from GitHub.
+  const third = machine(t);
+  const pinned = onlineReleases(third, ['0.5.0']);
+  const asked = third.install('--version', '0.5.0', { ...DUAL, TEST_TOS_ONLY: '0.4.0' });
+  assert.equal(asked.status, 0, asked.stderr);
+  assert.deepEqual(pinned.downloads(), [
+    `https://releases.invalid/releases/0.5.0/${fileName('0.5.0')}.sha256`,
+    `https://github.invalid/dl/openviking-superagent@0.5.0/${fileName('0.5.0')}.sha256`,
+    `https://github.invalid/dl/openviking-superagent@0.5.0/${fileName('0.5.0')}`,
+  ]);
+});
+
+posixTest('any source\'s latest is authoritative; the resolver version is used only when both fail', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.5.0', '0.7.0']);
+  const env = { ...DUAL, OV_SUPERAGENT_RESOLVE_URL: 'https://resolve.invalid/superagent.json', TEST_RESOLVE_BODY: '{"version":"0.5.0"}' };
+  const github = m.install({ ...env, TEST_TOS_DOWN: '1', TEST_GH_LATEST: '0.7.0' });
+  assert.equal(github.status, 0, github.stderr);
+  assert.equal(installed(m), '0.7.0');
+  const resolved = m.install({ ...env, TEST_TOS_ONLY: '0.5.0', TEST_GH_ONLY: '0.5.0' });
+  assert.equal(resolved.status, 0, resolved.stderr);
+  assert.equal(installed(m), '0.5.0');
+  assert.deepEqual(online.resolves(), [resolveCall('latest'), resolveCall('latest')]);
+  // DO_NOT_TRACK still sends no query with two sources.
+  assert.equal(m.install({ ...env, DO_NOT_TRACK: '1', TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0' }).status, 0);
+  assert.equal(online.resolves().length, 2);
+});
+
+posixTest('a latest answer that is not a version loses the race, and is refused as before when nothing else answers', (t) => {
+  const m = machine(t);
+  onlineReleases(m, ['0.7.0']);
+  const github = m.install({ ...DUAL, TEST_LATEST: '../0.7.0', TEST_GH_LATEST: '0.7.0', TEST_GH_DELAY: '1' });
+  assert.equal(github.status, 0, github.stderr);
+  assert.equal(installed(m), '0.7.0');
+  const refused = m.install('--lang', 'en', { ...ONLINE, TEST_LATEST: '../0.7.0', TEST_RESOLVE_BODY: '{"version":"0.7.0"}' });
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /invalid version: \.\.\/0\.7\.0/);
+});
+
+posixTest('OV_SUPERAGENT_DOWNLOAD_BASE alone keeps the install on that location; an empty OV_SUPERAGENT_GITHUB_BASE skips GitHub', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.7.0']);
+  assert.equal(m.install({ ...ONLINE, OV_SUPERAGENT_RESOLVE_URL: '', TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0' }).status, 0);
+  assert.equal(m.install({ ...DUAL, OV_SUPERAGENT_GITHUB_BASE: '', TEST_TOS_DOWN: '1', TEST_GH_LATEST: '0.7.0' }).status, 1);
+  assert.ok(!online.downloads().some(url => url.startsWith('https://github.invalid')));
 });
 
 posixTest('no variable runs into non-ASCII text, which macOS /bin/sh would read as part of its name', () => {

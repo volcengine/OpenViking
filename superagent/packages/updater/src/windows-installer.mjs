@@ -11,11 +11,12 @@ import { hostPlatform } from './artifacts.mjs';
 import { activateRelease, currentRelease, readReleaseMetadata } from './publisher.mjs';
 
 // A Windows release is a ZIP preview with its own channel
-// (<base>/windows-preview/latest and <base>/windows-preview/<version>), so the
-// updater does not download or unpack it: the installer the release ships does,
-// and it already verifies the SHA-256, rejects unsafe archive entries, checks the
-// bundled runtime, keeps the previous directory, and moves `current`/`rollback`
-// with recovery. The updater hands it the publication and then reads back which
+// (<base>/windows-preview/latest and <base>/windows-preview/<version>, and the
+// same versions on GitHub Releases), so the updater does not download or unpack
+// it: the installer the release ships does. It picks between TOS and GitHub as
+// a manual install does, verifies the SHA-256, rejects unsafe archive entries,
+// checks the bundled runtime, keeps the previous directory, and moves
+// `current`/`rollback` with recovery. The updater hands it the publication and then reads back which
 // release `current` names.
 
 const execFile = promisify(execFileCallback);
