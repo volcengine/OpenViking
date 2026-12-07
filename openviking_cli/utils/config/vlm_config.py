@@ -195,6 +195,16 @@ class VLMConfig(BaseModel):
         default=None,
         description="Maximum tokens for VLM completion output (None = provider default)",
     )
+    context_window: int = Field(
+        default=8192,
+        gt=0,
+        description=(
+            "Model context window in tokens (input + output). Used to clamp extraction "
+            "batches so they never exceed what the model can accept. Defaults to 8192, "
+            "the common llama.cpp minimum. Set to the actual model context size (e.g. "
+            "16384 for qwen3-4b, 32768 for larger models)."
+        ),
+    )
 
     thinking: bool = Field(default=False, description="Enable thinking mode for VolcEngine models")
 
