@@ -70,6 +70,24 @@ async function runInstaller({
   }
 }
 
+// Put `current` back on the release that ran before a publication the caller
+// decided not to keep. The installer has just released its deploy lock, so a
+// brief retry is enough to take the lock and switch the links back safely.
+async function restoreLinks(baseDir, previousRelease, release) {
+  let unlock = null;
+  for (let attempt = 0; attempt < 20 && !unlock; attempt += 1) {
+    unlock = await acquireDeployLock(baseDir);
+    if (!unlock) await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  if (!unlock) throw new Error('another install or upgrade is running; the previous release was not restored');
+  try {
+    const current = await currentRelease(baseDir);
+    if (current === release) await activateRelease(baseDir, previousRelease, release);
+  } finally {
+    await unlock();
+  }
+}
+
 // Installs the newest Windows preview (or `version`, for a rollback) and reports
 // which release `current` names afterwards.
 export async function publishWithInstaller({
@@ -98,6 +116,33 @@ export async function publishWithInstaller({
   }
   if (version && metadata.version !== version) {
     throw new Error(`the Windows installer published ${metadata.version}, not the requested ${version}`);
+  }
+  // The Windows preview channel publishes only some builds, so its newest
+  // entry can still be older than the release this machine already runs.
+  // Installing it would downgrade - and an older release that predates the
+  // updater job API would leave the command unable to finish. Keep the newer
+  // release and report it, rather than move `current` backwards.
+  const builtAtMs = (value) => {
+    const parsed = Date.parse(String(value?.builtAt ?? ''));
+    return Number.isFinite(parsed) ? parsed : null;
+  };
+  const previousBuiltAt = builtAtMs(previousMetadata);
+  const builtAt = builtAtMs(metadata);
+  // An explicit `version` is a deliberate install (a rollback), so only the
+  // channel's own latest is checked against what is installed.
+  if (!version && previousRelease && metadata.version !== previousMetadata?.version
+    && builtAt !== null && previousBuiltAt !== null && builtAt < previousBuiltAt) {
+    await restoreLinks(baseDir, previousRelease, release);
+    return {
+      release: previousRelease,
+      version: previousMetadata.version,
+      commit: previousMetadata.commit,
+      published: false,
+      previousRelease,
+      previousVersion: previousMetadata.version,
+      staleVersion: metadata.version,
+      skippedOlder: true,
+    };
   }
   return {
     release,

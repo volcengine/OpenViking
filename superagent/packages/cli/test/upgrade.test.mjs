@@ -15,7 +15,7 @@ const { setLanguage } = await import('../src/i18n.mjs');
 setLanguage('en');
 const { capabilities } = await import('../../daemon/src/capabilities.mjs');
 const { createUpdaterServer } = await import('../../updater/src/server.mjs');
-const { upgradeCommand } = await import('../src/upgrade.mjs');
+const { upgradeAnnouncement, upgradeCommand } = await import('../src/upgrade.mjs');
 const { prepareUpdater } = await import('../src/updater-client.mjs');
 const { jobCommand, updaterRestartCommand } = await import('../src/control.mjs');
 
@@ -56,6 +56,14 @@ const run = (server, args, extraEnv = {}) => {
   return upgradeCommand(args, { stdout, stderr, env, restartDirect, pollIntervalMs: 5 })
     .then((code) => ({ code, stdout: stdout.text, stderr: stderr.text }));
 };
+
+test('the announcement names an older published preview instead of an upgrade', () => {
+  const stale = upgradeAnnouncement({ skippedOlder: true, staleVersion: '0.5.0', version: '0.6.0', release: '/r/0.6.0' });
+  assert.match(stale, /0\.5\.0/);
+  assert.match(stale, /older than the installed 0\.6\.0/);
+  assert.match(upgradeAnnouncement({ published: true, version: '0.6.0', release: '/r/0.6.0' }), /Published 0\.6\.0/);
+  assert.match(upgradeAnnouncement({ published: false, version: '0.6.0', release: '/r/0.6.0' }), /Already on the latest release/);
+});
 
 test('upgrade --wait updates the updater first, then follows the job to its end', { skip: !posix || !capabilities.updater }, async (t) => {
   const jobs = [];

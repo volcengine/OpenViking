@@ -102,7 +102,7 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.equal(config.channel, 'mattermost');
     assert.deepEqual(config.connectors, ['mattermost', 'lark']);
     assert.deepEqual(config.externalConnectors, [{
-      id: 'mattermost', command: '/usr/local/bin/ovsa-mattermost', args: ['--once'], prompt: null,
+      id: 'mattermost', command: path.normalize('/usr/local/bin/ovsa-mattermost'), args: ['--once'], prompt: null,
     }]);
     setEnv('OV_SUPERAGENT_CHANNEL', 'lark');
     setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["lark"]');

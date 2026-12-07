@@ -222,7 +222,7 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
 
     const { body: runtime } = await get('/api/instances/alpha/runtime');
     assert.equal(runtime.router.label, 'Codex');
-    assert.equal(runtime.basics.workspace, '~/ws');
+    assert.equal(runtime.basics.workspace, path.join('~', 'ws'));
     assert.deepEqual(runtime.basics.soul, { kind: 'default', uri: null });
     assert.equal(runtime.basics.ov, null, 'no OpenViking config, no source');
     assert.equal(runtime.scheduler, 'workers');
