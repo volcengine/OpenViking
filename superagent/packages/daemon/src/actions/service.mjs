@@ -308,7 +308,8 @@ export class ActionService {
     // A worker looks up what its requester asked for, where a progress
     // question from them would (tasks.requesterScope), and nothing else.
     if (caller.task) {
-      const lines = tasks.listForWorker(caller.task, { taskId: input.task_id ?? null, query: input.query ?? '' });
+      const lines = await tasks.listForWorker(caller.task, { taskId: input.task_id ?? null, query: input.query ?? '' });
+      if (input.query && !input.task_id) this.assertAuthority(caller.authority);
       return { text: lines.length ? lines.join('\n') : 'No such task asked for by your requester here.', data: { count: lines.length } };
     }
     let requester = null;
@@ -322,7 +323,8 @@ export class ActionService {
       // that group's to hear about.
       requester = { id: found[0].sender_id, chatId: found[0].chat_id, direct: found[0].chat_type === 'p2p' };
     }
-    const lines = tasks.list({ taskId: input.task_id ?? null, query: input.query ?? '', includeEnded: Boolean(input.include_ended), requester });
+    const lines = await tasks.list({ taskId: input.task_id ?? null, query: input.query ?? '', includeEnded: Boolean(input.include_ended), requester });
+    if (input.query && !input.task_id) this.assertAuthority(caller.authority);
     if (!lines.length && requester) {
       return { text: `No tasks asked for by that person${requester.direct ? '' : ' in this chat'}.`, data: { count: 0 } };
     }
