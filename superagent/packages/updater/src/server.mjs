@@ -25,7 +25,7 @@ import {
 } from './targets.mjs';
 import { currentRelease, publishLatestRelease, readReleaseMetadata } from './publisher.mjs';
 import { clearPublication, readPublication, recordPublication } from './publication-record.mjs';
-import { notifyUpgradeOwners } from './owner-notices.mjs';
+import { notifyJobOwners } from './owner-notices.mjs';
 import { updaterMode } from './artifacts.mjs';
 import { pm2Bin as releasePm2Bin } from './pm2-platform.mjs';
 import { publishWithInstaller, republishPrevious } from './windows-installer.mjs';
@@ -507,7 +507,9 @@ export function restartSpecs(target, targets = loadTargets()) {
 }
 
 // Restarts apps from the installed release: pm2 delete, start, wait for
-// /ready. Every app is tried; the error names each one that did not come back.
+// /ready. Every app is tried; the error names each one that did not come back,
+// and carries, app by app, which came back (`restarted`) and why the others
+// did not (`failed`), for each owner's notice.
 export async function restartApps(target, {
   releaseLink = process.env.OV_SUPERAGENT_UPDATER_RELEASE_LINK || defaultReleaseLink(),
   pm2Bin = process.env.PM2_BIN || 'pm2',
@@ -520,7 +522,9 @@ export async function restartApps(target, {
   const release = await resolveRelease(releaseLink);
   const configPath = await realpath(path.join(release, 'ecosystem.config.cjs'));
   if (!isInside(release, configPath)) throw new Error('ecosystem config resolves outside the release');
-  const failures = [];
+  const version = (await readReleaseMetadata(release).catch(() => null))?.version || path.basename(release);
+  const restarted = [];
+  const failed = {};
   for (const spec of specs) {
     const appPm2Env = appControlEnv(spec.app, pm2Env);
     try {
@@ -530,13 +534,21 @@ export async function restartApps(target, {
       const killTimeout = Number(previous?.pm2_env?.kill_timeout) || 30_000;
       if (previous) await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: killTimeout + 30_000, env: appPm2Env });
       await startApp(spec, { release, configPath, pm2Bin, execFileImpl, fetchImpl, readyOptions, pm2Env });
+      restarted.push(spec.app);
     } catch (error) {
-      failures.push(`${spec.app}: ${describeFailure(error)}`);
+      failed[spec.app] = describeFailure(error);
     }
   }
-  await execFileImpl(pm2Bin, ['save'], { timeout: 30_000, env: pm2Env });
-  if (failures.length > 0) throw new Error(failures.join('; '));
-  return { apps: specs.map((spec) => spec.app), release, status: 'ready' };
+  try {
+    await execFileImpl(pm2Bin, ['save'], { timeout: 30_000, env: pm2Env });
+  } catch (error) {
+    throw Object.assign(error, { restarted, failed, version });
+  }
+  if (Object.keys(failed).length > 0) {
+    const message = Object.entries(failed).map(([app, reason]) => `${app}: ${reason}`).join('; ');
+    throw Object.assign(new Error(message), { restarted, failed, version });
+  }
+  return { apps: specs.map((spec) => spec.app), release, version, status: 'ready' };
 }
 
 async function removeStaleSocket(socketPath) {
@@ -629,7 +641,7 @@ export async function createUpdaterServer({
   restart = (target, { pm2Env }) => restartApps(target, { pm2Env }),
   updateSelf = defaultUpdateSelf,
   restartSelf = ({ release, pm2Env }) => scheduleUpdaterRestart({ release, pm2Bin: process.env.PM2_BIN || 'pm2', pm2Env }),
-  notifyOwners = notifyUpgradeOwners,
+  notifyOwners = notifyJobOwners,
   selfRelease = SELF_RELEASE,
   restartGraceMs = RESTART_GRACE_MS,
   requestBodyTimeoutMs = 5000,
@@ -659,25 +671,25 @@ export async function createUpdaterServer({
     restartTimer.unref?.();
   }
 
-  // The owner of each instance an upgrade moved, or failed to move, hears how
-  // it ended (owner-notices.mjs). Telling them never fails the upgrade.
-  async function tellOwners(jobId, target, outcome) {
+  // The owner of each instance a job upgraded or restarted, or failed to,
+  // hears how it ended (owner-notices.mjs). Telling them never fails the job.
+  async function tellOwners(action, jobId, target, outcome) {
     try {
-      return await notifyOwners({ jobId, target, ...outcome }) ?? [];
+      return await notifyOwners({ action, jobId, target, ...outcome }) ?? [];
     } catch {
       return [];
     }
   }
 
-  async function runUpgrade(jobId, target, options) {
+  async function runJob(action, jobId, target, options) {
     let result;
     try {
-      result = await upgrade(target, options);
+      result = await (action === 'restart' ? restart : upgrade)(target, options);
     } catch (error) {
-      await tellOwners(jobId, target, { error });
+      await tellOwners(action, jobId, target, { error });
       throw error;
     }
-    const notified = await tellOwners(jobId, target, { result });
+    const notified = await tellOwners(action, jobId, target, { result });
     return notified.length > 0 ? { ...result, notified } : result;
   }
 
@@ -700,7 +712,7 @@ export async function createUpdaterServer({
     // Jobs live in memory only, so finishing one cannot fail: no write that
     // could throw and take the updater down with an unhandled rejection.
     const done = Promise.resolve()
-      .then(() => (action === 'restart' ? restart(target, options) : runUpgrade(job.id, target, options)))
+      .then(() => runJob(action, job.id, target, options))
       .then(
         (result) => Object.assign(job, { status: 'succeeded', result: result ?? null }),
         (error) => Object.assign(job, { status: 'failed', error: describeFailure(error) }),
@@ -790,7 +802,7 @@ export async function createUpdaterServer({
       let moveSelf = null;
       try {
         const state = await updateSelf({ upgrade: true });
-        const result = await runUpgrade(newJobId(), body.target, { pm2Env });
+        const result = await runJob('upgrade', newJobId(), body.target, { pm2Env });
         const realRelease = await realpath(state.release).catch(() => state.release);
         if (realRelease !== realSelfRelease) moveSelf = state.release;
         writeJson(response, 200, { ...result, published: state.published === true || result?.published === true });

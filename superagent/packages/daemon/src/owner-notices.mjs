@@ -5,8 +5,8 @@ import { readFile, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { safeError } from './logger.mjs';
 
-// Notices the updater leaves for this instance's owner when an upgrade ends
-// (packages/updater/src/owner-notices.mjs writes them into
+// Notices the updater leaves for this instance's owner when an upgrade or
+// restart job ends (packages/updater/src/owner-notices.mjs writes them into
 // <dataDir>/owner-notices). Each goes out once, through the route of the
 // daemon's own operational notices to the owner, and is removed when it has
 // gone. One that cannot go yet (the owner is learned from the connector, which

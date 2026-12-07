@@ -633,9 +633,9 @@ export class ActionService {
   }
 
   // A daemon-authored notice that answers no inbound event: one the updater
-  // left when an upgrade ended (owner-notices.mjs). `ref` stands in for the
-  // event in the idempotency key, so sending it again after a crash is a
-  // duplicate, not a second message.
+  // left when an upgrade or restart job ended (owner-notices.mjs). `ref`
+  // stands in for the event in the idempotency key, so sending it again after
+  // a crash is a duplicate, not a second message.
   async notifyOwnerOf(ref, text, purpose) {
     return this.notifyOwnerForEvent({ connectorInstance: 'owner-notice', eventId: String(ref) }, text, purpose);
   }

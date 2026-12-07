@@ -56,7 +56,7 @@ const {
   upgradeTarget,
 } = await import('../src/server.mjs');
 const { PUBLICATION_RECORD, readPublication, recordPublication } = await import('../src/publication-record.mjs');
-const { configuredAgents, notifyUpgradeOwners, upgradeNotices } = await import('../src/owner-notices.mjs');
+const { configuredAgents, notifyJobOwners, restartNotices, upgradeNotices } = await import('../src/owner-notices.mjs');
 
 async function fixtureTempRoot(prefix) {
   return realpath(await mkdtemp(path.join(os.tmpdir(), prefix)));
@@ -824,6 +824,7 @@ test('an upgrade job tells the owners how it ended, and a notice that fails does
   const done = (await get(updater.socketPath, `/v1/jobs/${ok}`)).body;
   assert.equal(done.status, 'succeeded');
   assert.deepEqual(done.result.notified, ['beta']);
+  assert.equal(told[0].action, 'upgrade');
   assert.equal(told[0].jobId, ok);
   assert.equal(told[0].target, 'beta');
   assert.deepEqual(told[0].result.upgraded, ['superagent-beta']);
@@ -840,10 +841,50 @@ test('an upgrade job tells the owners how it ended, and a notice that fails does
   const kept = (await get(updater.socketPath, `/v1/jobs/${broken}`)).body;
   assert.equal(kept.status, 'succeeded');
   assert.equal(kept.result.notified, undefined);
+});
 
-  // A restart is not news for the owner.
-  await post(updater.socketPath, { action: 'restart', target: 'beta' });
+test('a restart job tells the owners how it ended too, an instance that restarted itself included', { skip: process.platform === 'win32' }, async (t) => {
+  const told = [];
+  let outcome = 'ok';
+  const updater = await jobServer(t, {
+    restart: async () => {
+      if (outcome === 'fail') {
+        throw Object.assign(new Error('superagent-beta: did not answer /ready'), {
+          restarted: [], failed: { 'superagent-beta': 'did not answer /ready' }, version: '0.6.0',
+        });
+      }
+      return { apps: ['superagent-beta'], release: '/r/0.6.0', version: '0.6.0', status: 'ready' };
+    },
+    notifyOwners: async (notice) => {
+      told.push(notice);
+      if (outcome === 'broken') throw new Error('disk full');
+      return ['beta'];
+    },
+  });
+  const ok = (await post(updater.socketPath, { action: 'restart', target: 'beta' })).body.jobId;
   await updater.idle();
+  const done = (await get(updater.socketPath, `/v1/jobs/${ok}`)).body;
+  assert.equal(done.status, 'succeeded');
+  assert.deepEqual(done.result.notified, ['beta']);
+  assert.equal(done.result.release, '/r/0.6.0');
+  assert.deepEqual(told[0], {
+    action: 'restart', jobId: ok, target: 'beta',
+    result: { apps: ['superagent-beta'], release: '/r/0.6.0', version: '0.6.0', status: 'ready' },
+  });
+
+  outcome = 'fail';
+  const failed = (await post(updater.socketPath, { action: 'restart', target: 'beta' })).body.jobId;
+  await updater.idle();
+  assert.equal((await get(updater.socketPath, `/v1/jobs/${failed}`)).body.status, 'failed');
+  assert.equal(told[1].action, 'restart');
+  assert.deepEqual(told[1].error.failed, { 'superagent-beta': 'did not answer /ready' });
+
+  outcome = 'broken';
+  const broken = (await post(updater.socketPath, { action: 'restart', target: 'beta' })).body.jobId;
+  await updater.idle();
+  const kept = (await get(updater.socketPath, `/v1/jobs/${broken}`)).body;
+  assert.equal(kept.status, 'succeeded');
+  assert.equal(kept.result.notified, undefined);
   assert.equal(told.length, 3);
 });
 
@@ -990,7 +1031,7 @@ test('a restart job replaces every app it names and reports each one that failed
   await mkdir(path.dirname(entry), { recursive: true });
   await writeFile(entry, '');
   const running = new Map([['superagent-beta', { status: 'online', pm_exec_path: entry, kill_timeout: 5000 }]]);
-  await assert.rejects(restartApps('all', {
+  const options = {
     releaseLink: fixture.releaseLink,
     execFileImpl: async (_command, args) => {
       events.push(args.slice(0, 2).join(' '));
@@ -1004,7 +1045,17 @@ test('a restart job replaces every app it names and reports each one that failed
     },
     fetchImpl: async () => ({ ok: true }),
     readyOptions: { attempts: 1, intervalMs: 0 },
-  }), /^Error: superagent-alpha: errored$/);
+  };
+  // The error says, app by app, which came back and which did not: each
+  // owner hears about their own instance (owner-notices.mjs).
+  await assert.rejects(restartApps('all', options), (error) => {
+    assert.equal(String(error), 'Error: superagent-alpha: errored');
+    assert.deepEqual(error.restarted, ['superagent-beta', 'superagent-web']);
+    assert.deepEqual(error.failed, { 'superagent-alpha': 'errored' });
+    // No release.json in the fixture: the release directory names the version.
+    assert.equal(error.version, '0.4.0-test');
+    return true;
+  });
   assert.deepEqual(events.filter((event) => /^(delete|start|save)/.test(event)), [
     `start ${path.join(fixture.release, 'ecosystem.config.cjs')}`,
     'delete superagent-beta',
@@ -1012,6 +1063,11 @@ test('a restart job replaces every app it names and reports each one that failed
     `start ${path.join(fixture.release, 'ecosystem.config.cjs')}`,
     'save',
   ]);
+
+  await writeFile(path.join(fixture.release, 'release.json'), JSON.stringify({ version: '0.4.0' }));
+  assert.deepEqual(await restartApps('beta', options), {
+    apps: ['superagent-beta'], release: fixture.release, version: '0.4.0', status: 'ready',
+  });
 });
 
 test('a second updater cannot unlink the live updater socket', { skip: process.platform === 'win32' }, async (t) => {
@@ -1404,7 +1460,7 @@ test('an upgrade leaves each upgraded instance a notice its daemon sends the own
     release: '/r/releases/0.6.0-abc',
     version: '0.6.0',
   };
-  const told = await notifyUpgradeOwners({ jobId: 'mxd6vkhq-b7d1f293', target: 'all', result, agents });
+  const told = await notifyJobOwners({ action: 'upgrade', jobId: 'mxd6vkhq-b7d1f293', target: 'all', result, agents });
   // Beta already ran 0.6.0 and was not restarted: nothing new to tell.
   assert.deepEqual(told, ['alpha']);
   const dir = path.join(root, 'alpha', 'owner-notices');
@@ -1431,6 +1487,57 @@ test('a failed upgrade tells the owner of every instance it was for, and how to 
   const long = upgradeNotices({ jobId: 'j-00000000', target: 'beta', error: new Error('x'.repeat(5000)), agents })[0];
   assert.ok(long.text.length < 800);
   assert.doesNotMatch(long.text, /目标版本/);
+});
+
+test('a restart leaves each restarted instance a notice that it is back', async () => {
+  const root = await fixtureTempRoot('superagent-owner-notice-test-');
+  const agents = new Map([
+    ['alpha', { dataDir: path.join(root, 'alpha'), name: 'Alpha' }],
+    ['beta', { dataDir: path.join(root, 'beta'), name: 'beta' }],
+  ]);
+  const result = { apps: ['superagent-alpha', 'superagent-web'], release: '/r/releases/0.6.0-abc', version: '0.6.0', status: 'ready' };
+  const told = await notifyJobOwners({ action: 'restart', jobId: 'mxd8pmru-72faf19d', target: 'alpha', result, agents });
+  assert.deepEqual(told, ['alpha']);
+  const dir = path.join(root, 'alpha', 'owner-notices');
+  assert.deepEqual(fs.readdirSync(dir), ['restart-mxd8pmru-72faf19d.json']);
+  const notice = JSON.parse(await readFile(path.join(dir, 'restart-mxd8pmru-72faf19d.json'), 'utf8'));
+  assert.equal(notice.id, 'restart-mxd8pmru-72faf19d');
+  assert.equal(notice.kind, 'restart');
+  assert.equal(notice.text, '✅ Alpha 已重启并就绪（OpenViking SuperAgent 0.6.0）。');
+  assert.equal(fs.existsSync(path.join(root, 'beta', 'owner-notices')), false);
+
+  // `ovsa restart all`: every instance's owner, the Web has none.
+  const all = restartNotices({ jobId: 'j-00000000', target: 'all', result: { ...result, apps: ['superagent-alpha', 'superagent-beta', 'superagent-web'] }, agents });
+  assert.deepEqual(all.map((each) => each.instanceId), ['alpha', 'beta']);
+  // Without a version, the release directory names it.
+  assert.equal(restartNotices({ jobId: 'j-00000000', target: 'beta', result: { apps: ['superagent-beta'], release: '/r/releases/0.6.0-abc' }, agents })[0].text,
+    '✅ beta 已重启并就绪（OpenViking SuperAgent 0.6.0-abc）。');
+  assert.deepEqual(restartNotices({ jobId: 'j-00000000', target: 'web', result: { apps: ['superagent-web'], release: '/r' }, agents }), []);
+  // Not an action anyone is told about.
+  assert.deepEqual(await notifyJobOwners({ action: 'other', jobId: 'j-00000000', target: 'alpha', result, agents }), []);
+});
+
+test('a failed restart tells each owner how their own instance came out, and how to retry', () => {
+  const agents = new Map([['alpha', { dataDir: '/a', name: 'Alpha' }], ['beta', { dataDir: '/b', name: 'beta' }]]);
+  const partly = Object.assign(new Error('superagent-beta: did not answer /ready'), {
+    restarted: ['superagent-alpha', 'superagent-web'],
+    failed: { 'superagent-beta': 'did not answer /ready' },
+    version: '0.6.0',
+  });
+  assert.deepEqual(restartNotices({ jobId: 'j-00000000', target: 'all', error: partly, agents }).map(({ instanceId, kind, text }) => ({ instanceId, kind, text })), [
+    { instanceId: 'alpha', kind: 'restart', text: '✅ Alpha 已重启并就绪（OpenViking SuperAgent 0.6.0）。' },
+    { instanceId: 'beta', kind: 'restart', text: '⚠️ beta 重启没有完成：did not answer /ready\n可以在这台机器上运行 ovsa status 查看，用 ovsa restart beta 重试。' },
+  ]);
+  // A failure before any app was touched (the release did not resolve) is
+  // every targeted instance's news.
+  const early = new Error('current does not resolve');
+  assert.deepEqual(restartNotices({ jobId: 'j-00000000', target: 'all', error: early, agents }).map((notice) => notice.instanceId), ['alpha', 'beta']);
+  assert.equal(restartNotices({ jobId: 'j-00000000', target: 'alpha', error: early, agents })[0].text,
+    '⚠️ Alpha 重启没有完成：current does not resolve\n可以在这台机器上运行 ovsa status 查看，用 ovsa restart alpha 重试。');
+  assert.deepEqual(restartNotices({ jobId: 'j-00000000', target: 'web', error: early, agents }), []);
+  assert.deepEqual(restartNotices({ jobId: 'j-00000000', target: 'gone', error: early, agents }), []);
+  const long = restartNotices({ jobId: 'j-00000000', target: 'beta', error: new Error('x'.repeat(5000)), agents })[0];
+  assert.ok(long.text.length < 800);
 });
 
 test('owners are looked up in the manifest, never in a stand-in target list', () => {
