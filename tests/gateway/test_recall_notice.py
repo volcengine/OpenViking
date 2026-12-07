@@ -527,7 +527,8 @@ async def test_anthropic_suggestion_warms_the_conversation_cache(running_gateway
     assert "OpenViking recall:" not in orjson.dumps(suggestion["messages"]).decode()
     assert suggestion["system"] == followup["system"]
     assert suggestion["tool_choice"] == followup["tool_choice"]
-    assert suggestion["messages"][-2]["content"][-1].pop("cache_control") == marker
+    suggestion_cache_control = suggestion["messages"][-2]["content"][-1].pop("cache_control")
+    assert suggestion_cache_control == marker
     assert suggestion["messages"][:-1] == followup["messages"][:-2]
     assert suggestion["tools"] == followup["tools"], "suggestion writes a different cache prefix"
 
