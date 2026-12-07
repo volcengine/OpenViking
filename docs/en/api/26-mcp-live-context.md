@@ -501,6 +501,14 @@ Any tool can be mounted. Missing or empty annotations are treated as read-only f
 | `tags` | string[]/null | No | `null` | Retrieval tags; omission or `[]` preserves existing tags. Use `set_tags` with clear mode to remove tags |
 | `wait` | boolean | No | `false` | Wait for node processing; at the outer level for a batch |
 
+Single and batch mounts automatically add the retrieval tag `node_type=live_context`, overriding any supplied value for the same key. After indexing completes, search only live context files with:
+
+```bash
+ov search "Slow request distribution for an account" --tags node_type=live_context --level 2
+```
+
+Existing nodes must be remounted or tagged through `set_tags` in append mode; updating tags alone does not regenerate summaries or vectors. Manually replacing or clearing tags can remove this marker; the next mount restores it.
+
 **Python SDK**
 
 ```python

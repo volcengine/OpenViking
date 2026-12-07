@@ -500,6 +500,14 @@ ov mcps invoke viking://agent/tools/weather/current.json \
 | `tags` | string[]/null | 否 | `null` | 节点检索标签；省略或传 `[]` 均保留原标签，清空标签需调用 `set_tags` 的 clear 模式 |
 | `wait` | boolean | 否 | `false` | 是否等待节点处理完成；批量接口位于最外层 |
 
+单项和批量挂载会自动添加 `node_type=live_context` 检索标签，同名标签以自动值为准。索引完成后，可只检索实时上下文文件：
+
+```bash
+ov search "某账号慢请求分布" --tags node_type=live_context --level 2
+```
+
+已有节点需重新挂载，或通过 `set_tags` 的 append 模式补上该标签；仅更新标签无需重新生成摘要或向量。手动替换或清空标签可能移除该标记，下一次挂载时会自动补回。
+
 **Python SDK**
 
 ```python

@@ -38,6 +38,8 @@ from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
     LiveContextMountStore,
 )
+from openviking.utils.path_safety import normalize_storage_target_uri
+from openviking.utils.tags import normalize_search_tags
 from openviking_cli.exceptions import (
     AlreadyExistsError,
     ConflictError,
@@ -72,6 +74,7 @@ _REGISTRY_VERSION = 1
 _DEFAULT_TIMEOUT_SECONDS = 30.0
 _DEFAULT_TOOL_TIMEOUT_SECONDS = 60.0
 _MOUNT_STATUSES = ("VALID", "REVIEW", "INVALID", "REMOVED", "UNKNOWN")
+_LIVE_CONTEXT_TAG = "node_type=live_context"
 
 
 @dataclass(frozen=True, slots=True)
@@ -834,6 +837,10 @@ class MCPService:
             ctx,
             field_name="live context node URI",
         )
+        try:
+            normalized = normalize_storage_target_uri(normalized)
+        except ValueError as exc:
+            raise InvalidArgumentError(f"Invalid live context node URI {uri!r}: {exc}") from exc
         if not normalized.endswith(".md"):
             raise InvalidArgumentError("Live context node URI must end with .md")
         return normalized
@@ -1265,6 +1272,7 @@ class MCPService:
         tags: list[str] | None,
     ) -> None:
         """Save metadata first and restore it on file errors under the store lock."""
+        tags = normalize_search_tags(tags, discard_invalid=True)
         try:
             await self._mount_store.upsert(record, ctx)
         except OpenVikingError as exc:
@@ -1275,7 +1283,13 @@ class MCPService:
             ) from exc
         try:
             await self._service.fs.write(
-                record.node_uri, content, ctx=ctx, mode="replace", wait=wait, tags=tags
+                record.node_uri,
+                content,
+                ctx=ctx,
+                mode="replace",
+                wait=wait,
+                tags=[*tags, _LIVE_CONTEXT_TAG],
+                tag_mode="replace" if tags else "append",
             )
         except (Exception, asyncio.CancelledError):
             try:
@@ -1464,7 +1478,7 @@ class MCPService:
         seen = set()
         for raw_uri in node_uris:
             try:
-                uri = validate_request_viking_uri(raw_uri, ctx, field_name="live context node URI")
+                uri = self._validate_node_uri(raw_uri, ctx)
             except OpenVikingError:
                 uri = raw_uri
             if uri in seen:
