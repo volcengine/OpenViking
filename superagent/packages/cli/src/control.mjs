@@ -25,7 +25,7 @@ import {
   waitUntilReady,
 } from '../../updater/src/pm2.mjs';
 import { SHARED_WEB, defaultReleaseLink, defaultUpdaterEndpoint, loadTargets, readUpdaterToken } from '../../updater/src/targets.mjs';
-import { prepareUpdater, runUpdaterJob } from './updater-client.mjs';
+import { JOB_ID, followJob, prepareUpdater, runUpdaterJob } from './updater-client.mjs';
 import { ignoredFieldsNotice, imList, loadInstances } from './instances.mjs';
 import { manifestPath } from './manifest.mjs';
 import { t } from './i18n.mjs';
@@ -262,6 +262,8 @@ export async function updaterRestartCommand(target, { wait = false, ...options }
   const state = await prepareUpdater({
     socketPath: context.socketPath,
     token,
+    // The environment this command would restart with (updater-client.mjs).
+    env: context.pm2Env,
     restart: target === 'updater',
     restartDirect: () => restartCommand('updater', options),
     readyOptions: options.updaterReadyOptions,
@@ -273,7 +275,24 @@ export async function updaterRestartCommand(target, { wait = false, ...options }
   return runUpdaterJob({
     socketPath: context.socketPath,
     token,
+    env: context.pm2Env,
     body: { action: 'restart', target: target ?? 'all' },
+    wait,
+    stdout: context.stdout,
+    stderr: context.stderr,
+    ...(options.pollIntervalMs ? { intervalMs: options.pollIntervalMs } : {}),
+  });
+}
+
+// `ovsa job <id> [--wait]`: how a restart or upgrade job handed to the updater
+// went; with --wait, follows it to its end.
+export async function jobCommand(jobId, { wait = false, ...options } = {}) {
+  const context = defaults(options);
+  if (!JOB_ID.test(String(jobId))) throw new Error(t(`不是任务编号：${jobId}`, `not a job id: ${jobId}`));
+  return followJob({
+    socketPath: context.socketPath,
+    token: await readUpdaterToken(homeDir(context.env)).catch(() => ''),
+    jobId,
     wait,
     stdout: context.stdout,
     stderr: context.stderr,

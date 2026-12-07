@@ -4,13 +4,15 @@
 import { capabilities } from '../../daemon/src/capabilities.mjs';
 
 import { assertUpgradeTarget, defaultUpdaterEndpoint, readUpdaterToken, upgradeTargetNames } from '../../updater/src/targets.mjs';
-import { restartCommand } from './control.mjs';
+import { pm2Defaults, restartCommand } from './control.mjs';
 import { t } from './i18n.mjs';
 import { prepareUpdater, runUpdaterJob } from './updater-client.mjs';
 
 // `ovsa upgrade [target] [--wait]`. First a blocking request: the updater
 // publishes the latest release and moves itself onto it. Then the upgrade of
 // the instances is handed to it as a job; --wait follows the job to its end.
+// The updater remembers what it published, so the job needs no word of it
+// from here, and an interrupted command loses nothing by being run again.
 export async function upgradeCommand(args, {
   stdout = process.stdout,
   stderr = process.stderr,
@@ -32,7 +34,9 @@ export async function upgradeCommand(args, {
   assertUpgradeTarget(target);
   const socketPath = env.OV_SUPERAGENT_UPDATER_SOCKET || defaultUpdaterEndpoint();
   const token = await readUpdaterToken().catch(() => '');
-  const state = await prepareUpdater({ socketPath, token, upgrade: true, restartDirect, readyOptions: updaterReadyOptions });
+  // The environment this command would restart the apps with (updater-client.mjs).
+  const { pm2Env } = pm2Defaults(env);
+  const state = await prepareUpdater({ socketPath, token, env: pm2Env, upgrade: true, restartDirect, readyOptions: updaterReadyOptions });
   const version = state.version ? ` ${state.version}` : '';
   stdout.write(state.published
     ? t(`已发布${version}，升级服务已切换到该版本（${state.release}）\n`, `Published${version}; the updater now runs it (${state.release})\n`)
@@ -40,7 +44,8 @@ export async function upgradeCommand(args, {
   return runUpdaterJob({
     socketPath,
     token,
-    body: { action: 'upgrade', target, published: state.published === true },
+    env: pm2Env,
+    body: { action: 'upgrade', target },
     wait,
     stdout,
     stderr,

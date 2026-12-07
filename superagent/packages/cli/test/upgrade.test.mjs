@@ -17,7 +17,7 @@ const { capabilities } = await import('../../daemon/src/capabilities.mjs');
 const { createUpdaterServer } = await import('../../updater/src/server.mjs');
 const { upgradeCommand } = await import('../src/upgrade.mjs');
 const { prepareUpdater } = await import('../src/updater-client.mjs');
-const { updaterRestartCommand } = await import('../src/control.mjs');
+const { jobCommand, updaterRestartCommand } = await import('../src/control.mjs');
 
 const posix = process.platform !== 'win32';
 
@@ -41,16 +41,17 @@ async function updater(t, options) {
     // Already on the release: the blocking step publishes and returns.
     updateSelf: async () => ({ release: dir, version: '0.6.0', published: true }),
     restartSelf: () => assert.fail('the updater is already on the release'),
+    notifyOwners: async () => [],
     ...options,
   });
   t.after(() => server.close());
   return server;
 }
 
-const run = (server, args) => {
+const run = (server, args, extraEnv = {}) => {
   const stdout = sink();
   const stderr = sink();
-  const env = { ...process.env, OV_SUPERAGENT_UPDATER_SOCKET: server.socketPath };
+  const env = { ...process.env, OV_SUPERAGENT_UPDATER_SOCKET: server.socketPath, ...extraEnv };
   const restartDirect = () => assert.fail('a reachable updater is never restarted directly');
   return upgradeCommand(args, { stdout, stderr, env, restartDirect, pollIntervalMs: 5 })
     .then((code) => ({ code, stdout: stdout.text, stderr: stderr.text }));
@@ -58,18 +59,28 @@ const run = (server, args) => {
 
 test('upgrade --wait updates the updater first, then follows the job to its end', { skip: !posix || !capabilities.updater }, async (t) => {
   const jobs = [];
+  const selfUpdates = [];
   const server = await updater(t, {
+    updateSelf: async (options) => { selfUpdates.push(options); return { release: path.dirname(server.socketPath), version: '0.6.0', published: true }; },
     upgrade: async (target, options) => {
       jobs.push([target, options]);
       await new Promise((resolve) => setTimeout(resolve, 30));
-      return { apps: ['superagent-beta'], skipped: [], release: '/r/0.6.0' };
+      return { apps: ['superagent-beta'], skipped: [], upgraded: ['superagent-beta'], release: '/r/0.6.0' };
     },
+    notifyOwners: async () => ['beta'],
   });
-  const result = await run(server, ['beta', '--wait']);
+  // A key added to secrets.env, or exported here, since the updater started.
+  const result = await run(server, ['beta', '--wait'], { ARK_API_KEY: 'sk-exported-here' });
   assert.equal(result.code, 0, result.stderr);
-  assert.deepEqual(jobs, [['beta', { published: true }]]);
+  assert.deepEqual(selfUpdates, [{ upgrade: true }]);
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0][0], 'beta');
+  // The job restarts the apps in this command's environment, and no word of
+  // what was published is needed from here: the updater remembers it.
+  assert.equal(jobs[0][1].pm2Env.ARK_API_KEY, 'sk-exported-here');
+  assert.deepEqual(Object.keys(jobs[0][1]), ['pm2Env']);
   assert.match(result.stdout, /^Published 0\.6\.0; the updater now runs it/);
-  assert.match(result.stdout, /Job \S+ succeeded: superagent-beta ready \(\/r\/0\.6\.0\)\n$/);
+  assert.match(result.stdout, /Job \S+ succeeded: superagent-beta ready; told the owner of beta \(\/r\/0\.6\.0\)\n$/);
 });
 
 test('without --wait upgrade returns once the job is accepted; --wait exits 1 on a failed job', { skip: !posix || !capabilities.updater }, async (t) => {
@@ -84,7 +95,7 @@ test('without --wait upgrade returns once the job is accepted; --wait exits 1 on
   });
   const accepted = await run(server, []);
   assert.equal(accepted.code, 0);
-  assert.match(accepted.stdout, /Job \S+ accepted by the updater; add --wait to follow it\n$/);
+  assert.match(accepted.stdout, /Job (\S+) accepted by the updater; ovsa job \1 shows how it went, or add --wait to follow it\n$/);
   finish();
   await server.idle();
 
@@ -140,6 +151,122 @@ test('the blocking step waits for the restarted updater and starts one that does
   const missing = path.join(dir, 'none.sock');
   await assert.rejects(prepareUpdater({ socketPath: missing, restartDirect: async () => started.push('updater') }), /not reachable/);
   assert.deepEqual(started, ['updater']);
+});
+
+test('after starting the updater directly the command does not ask it to restart again', { skip: !posix }, async (t) => {
+  const dir = socketDir(t);
+  const socketPath = path.join(dir, 'u.sock');
+  const bodies = [];
+  const fake = http.createServer((request, response) => {
+    const chunks = [];
+    request.on('data', (chunk) => chunks.push(chunk));
+    request.on('end', () => {
+      bodies.push(JSON.parse(Buffer.concat(chunks).toString('utf8') || 'null'));
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ release: '/r/0.6.0', pid: 300, restarting: false, published: false }));
+    });
+  });
+  t.after(() => fake.close());
+  const started = [];
+  // `ovsa restart updater` with nothing listening: PM2 starts it from the
+  // installed release, which is the restart that was asked for.
+  const state = await prepareUpdater({
+    socketPath,
+    restart: true,
+    env: { PATH: '/bin' },
+    restartDirect: async () => { started.push('updater'); await new Promise((resolve) => fake.listen(socketPath, resolve)); },
+  });
+  assert.equal(state.release, '/r/0.6.0');
+  assert.deepEqual(started, ['updater']);
+  assert.deepEqual(bodies, [{ upgrade: false, restart: false, env: { PATH: '/bin' } }]);
+});
+
+test('a self-restart that does not take is started directly once, without publishing again', { skip: !posix }, async (t) => {
+  const dir = socketDir(t);
+  const socketPath = path.join(dir, 'u.sock');
+  const bodies = [];
+  let started = false;
+  const fake = http.createServer((request, response) => {
+    const send = (status, body) => { response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(body)); };
+    const chunks = [];
+    request.on('data', (chunk) => chunks.push(chunk));
+    request.on('end', () => {
+      // The old process keeps answering: its replacement never came.
+      if (request.url === '/ready') return send(200, { status: started ? 'ready' : 'restarting', pid: 100, release: '/r/0.5.0' });
+      bodies.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      if (!started) return send(200, { release: '/r/0.6.0', pid: 100, restarting: true, published: true, version: '0.6.0' });
+      return send(200, { release: '/r/0.6.0', pid: 200, restarting: false, published: false, version: '0.6.0' });
+    });
+  });
+  await new Promise((resolve) => fake.listen(socketPath, resolve));
+  t.after(() => fake.close());
+  let directs = 0;
+  const state = await prepareUpdater({
+    socketPath, upgrade: true, restartDirect: async () => { directs += 1; started = true; }, readyOptions: { attempts: 3, intervalMs: 1 },
+  });
+  assert.equal(directs, 1);
+  assert.deepEqual(bodies, [{ upgrade: true, restart: false }, { upgrade: false, restart: false }]);
+  // What the first answer published is what the command reports.
+  assert.equal(state.published, true);
+  assert.equal(state.version, '0.6.0');
+  assert.equal(state.pid, 200);
+});
+
+test('an updater stuck restarting is waited for, then started directly once', { skip: !posix }, async (t) => {
+  const dir = socketDir(t);
+  const socketPath = path.join(dir, 'u.sock');
+  let started = false;
+  const fake = http.createServer((request, response) => {
+    const send = (status, body) => { response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(body)); };
+    request.resume();
+    request.on('end', () => {
+      if (request.url === '/ready') return send(200, { status: 'restarting', pid: 100 });
+      if (!started) return send(503, { error: 'the updater is restarting; try again in a moment', pid: 100 });
+      return send(200, { release: '/r/0.6.0', pid: 200, restarting: false });
+    });
+  });
+  await new Promise((resolve) => fake.listen(socketPath, resolve));
+  t.after(() => fake.close());
+  let directs = 0;
+  const state = await prepareUpdater({
+    socketPath, restartDirect: async () => { directs += 1; started = true; }, readyOptions: { attempts: 3, intervalMs: 1 },
+  });
+  assert.equal(directs, 1);
+  assert.equal(state.pid, 200);
+
+  // One that never recovers fails with what happened, after one direct start.
+  started = false;
+  let again = 0;
+  await assert.rejects(prepareUpdater({
+    socketPath, restartDirect: async () => { again += 1; }, readyOptions: { attempts: 2, intervalMs: 1 },
+  }), /keeps restarting/);
+  assert.equal(again, 1);
+});
+
+test('ovsa job reports a job, follows it with --wait, and refuses what is not a job id', { skip: !posix || !capabilities.updater }, async (t) => {
+  let finish;
+  const server = await updater(t, {
+    upgrade: async () => {
+      await new Promise((resolve) => { finish = resolve; });
+      return { apps: ['superagent-beta'], skipped: [], upgraded: ['superagent-beta'], release: '/r/0.6.0' };
+    },
+  });
+  const accepted = await run(server, ['beta']);
+  const [, jobId] = /Job (\S+) accepted/.exec(accepted.stdout);
+  const options = () => ({ socketPath: server.socketPath, stdout: sink(), stderr: sink(), pollIntervalMs: 5 });
+
+  const running = options();
+  assert.equal(await jobCommand(jobId, running), 0);
+  assert.match(running.stdout.text, new RegExp(`^Job ${jobId} \\(upgrade beta\\) is still running, since \\S+; add --wait to follow it\\n$`));
+
+  const waiting = options();
+  const followed = jobCommand(jobId, { ...waiting, wait: true });
+  setTimeout(() => finish(), 20);
+  assert.equal(await followed, 0);
+  assert.match(waiting.stdout.text, new RegExp(`^Job ${jobId} succeeded: superagent-beta ready \\(/r/0\\.6\\.0\\)\\n$`));
+
+  await assert.rejects(jobCommand('zz-00000000', options()), /has no job zz-00000000/);
+  await assert.rejects(jobCommand('../v1/updater', options()), /not a job id/);
 });
 
 test('upgrade is refused where there is no updater', { skip: capabilities.updater }, async () => {

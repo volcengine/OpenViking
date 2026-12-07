@@ -24,6 +24,8 @@ import {
   updaterTokenPath,
 } from './targets.mjs';
 import { currentRelease, publishLatestRelease, readReleaseMetadata } from './publisher.mjs';
+import { clearPublication, readPublication, recordPublication } from './publication-record.mjs';
+import { notifyUpgradeOwners } from './owner-notices.mjs';
 import { updaterMode } from './artifacts.mjs';
 import { pm2Bin as releasePm2Bin } from './pm2-platform.mjs';
 import { publishWithInstaller, republishPrevious } from './windows-installer.mjs';
@@ -32,17 +34,20 @@ import {
   cleanPm2ControlEnv,
   isInside,
   pm2Processes,
+  requestPm2Env,
   resolveRelease,
   startApp,
   waitUntilReady,
 } from './pm2.mjs';
 
-export { cleanPm2ControlEnv, cleanWebPm2ControlEnv, resolveRelease, verifyPm2App } from './pm2.mjs';
+export { cleanPm2ControlEnv, cleanWebPm2ControlEnv, requestPm2Env, resolveRelease, verifyPm2App } from './pm2.mjs';
 
 // pm2 is a shell shim on POSIX and a batch file on Windows; the platform adapter
 // runs the Node entrypoint behind either one.
 const execFile = promisify(platform.execFile);
-const MAX_BODY_BYTES = 4096;
+// A request carries the caller's pm2 control environment (requestPm2Env), so it
+// is allowed the size of one.
+const MAX_BODY_BYTES = 262_144;
 // superagent-<instance>; superagent-web and superagent-updater share the prefix but are never pruned.
 const MANAGED_DAEMON_APP = /^superagent-(?!(?:web|updater)$)[a-z][a-z0-9-]{0,31}$/;
 
@@ -173,7 +178,9 @@ async function upgradeApp(spec, {
     }
     throw error;
   }
-  return { skipped: false };
+  // The release it ran before, for the owner's notice (null when pm2 knew it
+  // only through `current`).
+  return { skipped: false, from: previous ? releaseOfProcess(baseDir, previous) : null };
 }
 
 function describeFailure(error) {
@@ -315,11 +322,17 @@ export async function upgradeTarget(target, {
 
     const upgraded = [];
     const skipped = [];
+    const previousReleases = {};
     try {
       for (const spec of specs) {
         const outcome = await startSpec(release, configPath, spec);
         if (outcome?.skipped) skipped.push(spec.app);
         else upgraded.push(spec);
+        // The version the app ran before, as its release names it.
+        if (outcome?.from) {
+          previousReleases[spec.app] = (await readReleaseMetadata(path.join(baseDir, 'releases', outcome.from))
+            .catch(() => null))?.version || outcome.from;
+        }
       }
     } catch (error) {
       // A Windows publication has already moved `current` by the time the first
@@ -384,6 +397,7 @@ export async function upgradeTarget(target, {
       apps: readyApps,
       skipped,
       upgraded: upgradedApps,
+      previousReleases,
       removedApps,
       release,
       commit: publication.commit,
@@ -413,20 +427,30 @@ export async function publishLatest({
   publishReleaseImpl = null,
 } = {}) {
   const baseDir = path.dirname(path.resolve(releaseLink));
-  if (publishReleaseImpl) return publishReleaseImpl({ baseDir });
-  if (mode === 'installer') return publishWithInstaller({ baseDir, env: process.env, execFileImpl });
-  return publishLatestRelease({ baseDir, lock: acquireDeployLock });
+  const publication = publishReleaseImpl ? await publishReleaseImpl({ baseDir })
+    : mode === 'installer' ? await publishWithInstaller({ baseDir, env: process.env, execFileImpl })
+      : await publishLatestRelease({ baseDir, lock: acquireDeployLock });
+  if (publication?.published === true) {
+    await recordPublication(baseDir, {
+      ...publication,
+      previousVersion: publication.previousVersion ?? (await readReleaseMetadata(publication.previousRelease))?.version,
+    });
+  }
+  return publication;
 }
 
 // What an upgrade job rolls the apps onto: the release `current` already names
-// (the updater published it in the blocking step). Nothing is downloaded here.
-// `published` says whether that step moved `current`, which is what lets a
-// Windows job put `rollback` back when the new release cannot start.
-export function installedPublication(published) {
+// (the blocking step published it). Nothing is downloaded here. The record of
+// that publication, when it names this release, says that `current` moved
+// under the apps, which is what lets a Windows job put the publication back
+// when the new release cannot start.
+export function installedPublication(record) {
   return async ({ baseDir }) => {
     const release = await currentRelease(baseDir);
     if (!release) throw new Error('no release is installed');
-    const previousRelease = published ? await realpath(path.join(baseDir, 'rollback')).catch(() => null) : null;
+    const recorded = record && await realpath(record.release).catch(() => null) === release;
+    const previousRelease = recorded && record.previousRelease
+      ? await realpath(record.previousRelease).catch(() => null) : null;
     const metadata = await readReleaseMetadata(release);
     return {
       release,
@@ -434,9 +458,42 @@ export function installedPublication(published) {
       commit: metadata?.commit,
       published: Boolean(previousRelease && previousRelease !== release),
       previousRelease,
-      previousVersion: (await readReleaseMetadata(previousRelease))?.version,
+      previousVersion: recorded && record.previousVersion
+        ? record.previousVersion : (await readReleaseMetadata(previousRelease))?.version,
     };
   };
+}
+
+// An upgrade job. The publication record is consumed once the job has rolled
+// onto it, whatever came of that; a job that never got that far (another
+// deploy held the lock) leaves it for the retry.
+export async function upgradeInstalled(target, {
+  releaseLink = process.env.OV_SUPERAGENT_UPDATER_RELEASE_LINK || defaultReleaseLink(),
+  ...options
+} = {}) {
+  const baseDir = path.dirname(path.resolve(releaseLink));
+  const record = await readPublication(baseDir);
+  const current = await currentRelease(baseDir).catch(() => null);
+  const targetVersion = (await readReleaseMetadata(current).catch(() => null))?.version
+    ?? (current ? path.basename(current) : null);
+  const publish = installedPublication(record);
+  let used = false;
+  try {
+    return await upgradeTarget(target, {
+      releaseLink,
+      ...options,
+      publishReleaseImpl: (publishOptions) => {
+        used = true;
+        return publish(publishOptions);
+      },
+    });
+  } catch (error) {
+    // The release this job meant to reach, for the owner's notice.
+    if (error && typeof error === 'object') error.targetVersion ??= targetVersion;
+    throw error;
+  } finally {
+    if (used && record) await clearPublication(baseDir, record).catch(() => {});
+  }
 }
 
 // The apps a restart job replaces: one instance, `web`, or `all` (every
@@ -539,6 +596,23 @@ async function ensureUpdaterToken(file = updaterTokenPath()) {
 // when the updater is on the release it expects.
 const SELF_RELEASE = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 const KEPT_JOBS = 50;
+// How long a scheduled self-restart may take before this process, still
+// alive, takes work again: a restart that never took (its helper did not
+// start, pm2 failed) must not leave the updater refusing every request.
+const RESTART_GRACE_MS = 90_000;
+
+const newJobId = () => `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
+
+// The pm2 control environment a request carries (requestPm2Env keeps only the
+// keys pm2 control allows); null when it carries none.
+function requestEnvOf(body) {
+  if (body.env === undefined || body.env === null) return null;
+  if (typeof body.env !== 'object' || Array.isArray(body.env)
+    || !Object.values(body.env).every((value) => typeof value === 'string')) {
+    throw new Error('env must be an object of strings');
+  }
+  return body.env;
+}
 
 // The blocking half of restart / upgrade: optionally publish the latest
 // release, then say which release the updater should run from.
@@ -551,11 +625,13 @@ async function defaultUpdateSelf({ upgrade }) {
 
 export async function createUpdaterServer({
   socketPath = process.env.OV_SUPERAGENT_UPDATER_SOCKET || defaultUpdaterEndpoint(),
-  upgrade = (target, { published }) => upgradeTarget(target, { publishReleaseImpl: installedPublication(published) }),
-  restart = (target) => restartApps(target),
+  upgrade = (target, { pm2Env }) => upgradeInstalled(target, { pm2Env }),
+  restart = (target, { pm2Env }) => restartApps(target, { pm2Env }),
   updateSelf = defaultUpdateSelf,
-  restartSelf = ({ release }) => scheduleUpdaterRestart({ release, pm2Bin: process.env.PM2_BIN || 'pm2', pm2Env: cleanPm2ControlEnv() }),
+  restartSelf = ({ release, pm2Env }) => scheduleUpdaterRestart({ release, pm2Bin: process.env.PM2_BIN || 'pm2', pm2Env }),
+  notifyOwners = notifyUpgradeOwners,
   selfRelease = SELF_RELEASE,
+  restartGraceMs = RESTART_GRACE_MS,
   requestBodyTimeoutMs = 5000,
   tokenPath = updaterTokenPath(),
 } = {}) {
@@ -565,13 +641,49 @@ export async function createUpdaterServer({
   let active = null;
   // Set once a self-restart is scheduled: this process is about to go away.
   let restarting = false;
+  let restartTimer = null;
   const jobs = new Map();
   // Filled in below for a named pipe; the handler only runs after listen.
   let pipeToken = '';
 
+  function scheduleSelfRestart(release, pm2Env) {
+    restarting = true;
+    try {
+      restartSelf({ release, pm2Env });
+    } catch (error) {
+      restarting = false;
+      throw error;
+    }
+    clearTimeout(restartTimer);
+    restartTimer = setTimeout(() => { restarting = false; }, restartGraceMs);
+    restartTimer.unref?.();
+  }
+
+  // The owner of each instance an upgrade moved, or failed to move, hears how
+  // it ended (owner-notices.mjs). Telling them never fails the upgrade.
+  async function tellOwners(jobId, target, outcome) {
+    try {
+      return await notifyOwners({ jobId, target, ...outcome }) ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  async function runUpgrade(jobId, target, options) {
+    let result;
+    try {
+      result = await upgrade(target, options);
+    } catch (error) {
+      await tellOwners(jobId, target, { error });
+      throw error;
+    }
+    const notified = await tellOwners(jobId, target, { result });
+    return notified.length > 0 ? { ...result, notified } : result;
+  }
+
   function startJob(action, target, options) {
     const job = {
-      id: `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`,
+      id: newJobId(),
       action,
       target,
       status: 'running',
@@ -588,7 +700,7 @@ export async function createUpdaterServer({
     // Jobs live in memory only, so finishing one cannot fail: no write that
     // could throw and take the updater down with an unhandled rejection.
     const done = Promise.resolve()
-      .then(() => (action === 'restart' ? restart(target) : upgrade(target, options)))
+      .then(() => (action === 'restart' ? restart(target, options) : runUpgrade(job.id, target, options)))
       .then(
         (result) => Object.assign(job, { status: 'succeeded', result: result ?? null }),
         (error) => Object.assign(job, { status: 'failed', error: describeFailure(error) }),
@@ -614,7 +726,7 @@ export async function createUpdaterServer({
       return;
     }
     const jobId = request.method === 'GET' ? /^\/v1\/jobs\/([0-9a-z]+-[0-9a-f]{8})$/.exec(url)?.[1] : null;
-    const post = request.method === 'POST' && ['/v1/updater', '/v1/jobs'].includes(url) ? url : null;
+    const post = request.method === 'POST' && ['/v1/updater', '/v1/jobs', '/v1/upgrade'].includes(url) ? url : null;
     if (!jobId && !post) {
       writeJson(response, 404, { error: 'not found' });
       return;
@@ -629,12 +741,13 @@ export async function createUpdaterServer({
       return;
     }
     if (restarting) {
-      writeJson(response, 503, { error: 'the updater is restarting; try again in a moment' });
+      writeJson(response, 503, { error: 'the updater is restarting; try again in a moment', pid: process.pid });
       return;
     }
     if (active) {
       writeJson(response, 409, {
-        error: active.kind === 'job' ? `job ${active.id} is still running` : 'the updater is updating itself',
+        error: active.kind === 'job' ? `job ${active.id} is still running`
+          : active.kind === 'legacy' ? 'an upgrade is already running' : 'the updater is updating itself',
         ...(active.kind === 'job' ? { jobId: active.id } : {}),
       });
       return;
@@ -642,6 +755,7 @@ export async function createUpdaterServer({
     // Claimed before the body is read, so two requests cannot both start.
     active = { kind: 'pending' };
     let body;
+    let pm2Env;
     try {
       body = await readJsonBody(request);
       request.setTimeout(0);
@@ -651,6 +765,8 @@ export async function createUpdaterServer({
         else if (body.action === 'upgrade') assertUpgradeTarget(body.target);
         else throw new Error('action must be restart or upgrade');
       }
+      if (post === '/v1/upgrade') assertUpgradeTarget(body.target);
+      pm2Env = requestPm2Env(requestEnvOf(body));
     } catch (error) {
       active = null;
       writeJson(response, 400, { error: error.message });
@@ -658,8 +774,34 @@ export async function createUpdaterServer({
     }
 
     if (post === '/v1/jobs') {
-      const job = startJob(body.action, body.target, { published: body.published === true });
+      // The environment stays out of the job record: GET /v1/jobs/<id> shows
+      // the record, and the environment carries secrets.
+      const job = startJob(body.action, body.target, { pm2Env });
       writeJson(response, 202, { jobId: job.id, status: job.status });
+      return;
+    }
+
+    if (post === '/v1/upgrade') {
+      // An `ovsa` from before jobs (one running from an older `current`, as
+      // after a Windows rollback) asks for the whole upgrade in one request and
+      // waits for it, as that version's updater did it: publish, roll the
+      // apps, answer, then move the updater onto `current`.
+      active = { kind: 'legacy' };
+      let moveSelf = null;
+      try {
+        const state = await updateSelf({ upgrade: true });
+        const result = await runUpgrade(newJobId(), body.target, { pm2Env });
+        const realRelease = await realpath(state.release).catch(() => state.release);
+        if (realRelease !== realSelfRelease) moveSelf = state.release;
+        writeJson(response, 200, { ...result, published: state.published === true || result?.published === true });
+      } catch (error) {
+        writeJson(response, 502, { error: describeFailure(error) });
+      } finally {
+        active = null;
+      }
+      if (moveSelf) {
+        try { scheduleSelfRestart(moveSelf, pm2Env); } catch {}
+      }
       return;
     }
 
@@ -671,13 +813,9 @@ export async function createUpdaterServer({
       const state = await updateSelf({ upgrade: body.upgrade === true });
       const realRelease = await realpath(state.release).catch(() => state.release);
       const restart = body.restart === true || realRelease !== realSelfRelease;
-      if (restart) {
-        restarting = true;
-        restartSelf({ release: state.release });
-      }
+      if (restart) scheduleSelfRestart(state.release, pm2Env);
       writeJson(response, 200, { ...state, release: realRelease, pid: process.pid, restarting: restart });
     } catch (error) {
-      restarting = false;
       writeJson(response, 502, { error: describeFailure(error) });
     } finally {
       active = null;
@@ -711,6 +849,7 @@ export async function createUpdaterServer({
       await active?.done;
     },
     async close() {
+      clearTimeout(restartTimer);
       await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
       if (namedPipe) return;
       const current = await lstat(resolvedSocketPath).catch((error) => {

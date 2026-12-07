@@ -34,6 +34,7 @@ const commands = () => {
     ]],
     [t('维护', 'Maintain'), [
       ['upgrade', t('[实例|all] [--wait]', '[instance|all] [--wait]'), t('升级到最新版本；不写时升级全部；--wait 等待结果', 'Upgrade to the latest release; everything when no instance is named; --wait follows it to the end')],
+      ['job', t('<任务编号> [--wait]', '<job-id> [--wait]'), t('查看交给升级服务的重启或升级任务；--wait 等它结束', 'Show how a restart or upgrade handed to the updater went; --wait follows it to the end')],
       ['autostart', '<enable|disable>', t('开机自动启动（不需要 sudo）', 'Start at login (no sudo needed)')],
       ['pi', t('[参数...]', '[arguments...]'), t('打开内置的 Pi（例如用 /login 登录模型）', 'Open the built-in Pi (e.g. /login to a model)')],
     ]],
@@ -149,6 +150,13 @@ async function main([command, ...args], lang) {
     case 'upgrade': {
       const { upgradeCommand } = await import('../src/upgrade.mjs');
       return upgradeCommand(args);
+    }
+    case 'job': {
+      const wait = args.includes('--wait');
+      const rest = args.filter((arg) => arg !== '--wait');
+      if (rest.length !== 1 || rest[0].startsWith('-')) break;
+      const { jobCommand } = await import('../src/control.mjs');
+      return jobCommand(rest[0], { wait });
     }
     case 'autostart': {
       const { autostartCommand } = await import('../src/autostart.mjs');
