@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { tryDeployLock } from './deploy-lock.mjs';
 import { execFile as execFileCallback } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -121,17 +122,8 @@ export async function publishWithInstaller({
 // install-preview.ps1 for the whole run and by the POSIX publisher for its own
 // deployments. Holding it means no install can move `current` while the links are
 // switched back.
-const DEPLOY_LOCK = 'deploy.lock';
-
 async function acquireDeployLock(baseDir) {
-  const lock = path.join(baseDir, DEPLOY_LOCK);
-  try {
-    await fs.promises.mkdir(lock, { mode: 0o700 });
-  } catch (error) {
-    if (error?.code === 'EEXIST') return null;
-    throw error;
-  }
-  return async () => { await fs.promises.rmdir(lock).catch(() => {}); };
+  return tryDeployLock(baseDir);
 }
 
 export async function republishPrevious({
