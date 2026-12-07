@@ -155,7 +155,7 @@ function harness(t, answers, { ov = { configPath: null, url: 'http://127.0.0.1:1
         calls.push(['email']);
         return { address: 'alice.example@gmail.com', password: 'p', imap: { host: 'imap.gmail.com', port: 993 }, smtp: { host: 'smtp.gmail.com', port: 465 } };
       },
-      greet: async (message) => { calls.push(['greet', message.userId, message.text]); },
+      greet: async (message) => { calls.push(['greet', message.userId, message.text, message.image]); },
     },
     control: {
       start: async (target) => { calls.push(['start', target]); if (failStart) throw new Error('pm2 is not installed'); },
@@ -233,6 +233,9 @@ test('a first setup: Feishu + Weixin, Codex, OpenViking; scans run only after ev
     ['greet', 'ou_owner'],
   ]);
   assert.match(h.calls.find(([kind]) => kind === 'greet')[2], /\n\n使用 \/help 了解如何使用命令。$/);
+  // A new instance also says it can set up the web console, with a picture of it.
+  assert.match(h.calls.find(([kind]) => kind === 'greet')[2], /帮你设置网页端后台 superagent-console/);
+  assert.ok(fs.statSync(h.calls.find(([kind]) => kind === 'greet')[3]).size > 0);
   // Feishu gets a hello; Weixin delivers nothing until the owner writes, so the owner is told to.
   assert.match(h.written(), /已就绪。\n  飞书：私聊里它已经跟你打了招呼，直接回它\n  微信：先给它发一句「你好」，在那之前它没法主动找你\n  控制台：http:\/\/127\.0\.0\.1:3737/);
   assert.doesNotMatch(h.written(), /最后一步/, 'said once, in the list of what to do next');
@@ -1455,6 +1458,8 @@ test('an instance with Feishu can switch to another app; the bot takes the app\'
   assert.equal(await setupCommand(keeping.options), 0);
   assert.deepEqual(keeping.manifest().agents, [kept0]);
   assert.match(keeping.calls.find(([kind]) => kind === 'greet')[2], /我是 ASD/);
+  assert.doesNotMatch(keeping.calls.find(([kind]) => kind === 'greet')[2], /superagent-console/);
+  assert.equal(keeping.calls.find(([kind]) => kind === 'greet')[3], null);
   assert.match(keeping.calls.find(([kind]) => kind === 'greet')[2], /\n\n使用 \/help 了解如何使用命令。$/);
 
   // Keeping the app connects nothing.
