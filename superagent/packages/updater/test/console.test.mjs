@@ -30,7 +30,7 @@ function seedDatabase(file) {
       status TEXT, detail_json TEXT NOT NULL DEFAULT '{}', occurred_at_ms INTEGER NOT NULL);
     CREATE TABLE inbox_pending (id INTEGER PRIMARY KEY, scope_key TEXT NOT NULL, seq INTEGER);
     CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, status TEXT NOT NULL, requester_name TEXT,
-      note TEXT NOT NULL DEFAULT '', runtime TEXT, session_id TEXT NOT NULL, native_session TEXT, workdir TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '', runtime TEXT, model TEXT, effort TEXT, session_id TEXT NOT NULL, native_session TEXT, workdir TEXT NOT NULL,
       summary TEXT NOT NULL DEFAULT '', question TEXT NOT NULL DEFAULT '', draft TEXT NOT NULL DEFAULT '',
       artifacts_json TEXT NOT NULL DEFAULT '[]', turns INTEGER NOT NULL DEFAULT 0,
       created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL, ended_at_ms INTEGER);
@@ -97,6 +97,8 @@ function seedDatabase(file) {
     turns, created_at_ms, updated_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   task.run('t1', '整理接入说明', 'done', 'Ada', 'codex', 's1', '/tmp/t1', '已整理三项配置', '["接入说明.md"]', 1, NOW - 3800, NOW - 3000);
   task.run('t2', '检查测试结果', 'running', 'Ada', 'claude', 's2', '/tmp/t2', '', '[]', 1, NOW - 2000, NOW - 1000);
+  db.prepare('UPDATE tasks SET model = ?, effort = ? WHERE id = ?').run('opus', 'xhigh', 't2');
+  db.prepare('UPDATE tasks SET model = ?, effort = ? WHERE id = ?').run('', '', 't1');
   db.prepare('INSERT INTO task_inputs(task_id, role, text, created_at_ms) VALUES (?, ?, ?, ?)')
     .run('t1', 'owner', '[chat=oc_1 source=lark from=Ada] 整理首次接入步骤', NOW - 3800);
   db.prepare('INSERT INTO task_reports(task_id, state, draft, created_at_ms) VALUES (?, ?, ?, ?)').run('t1', 'done', '已整理三项配置', NOW - 3000);
@@ -192,6 +194,7 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
 
     const { body: tasks } = await get('/api/instances/alpha/tasks');
     assert.deepEqual(tasks.tasks.map((task) => [task.id, task.status]), [['t2', 'running'], ['t1', 'done']]);
+    assert.deepEqual(tasks.tasks.map((task) => [task.model, task.effort]), [['opus', 'xhigh'], [null, null]]);
     const { body: task } = await get('/api/instances/alpha/tasks/t1');
     assert.equal(task.finalReport.draft, '已整理三项配置');
     assert.deepEqual(task.artifacts, ['接入说明.md']);
