@@ -2,11 +2,18 @@
 # SPDX-License-Identifier: AGPL-3.0
 
 import json
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from openviking.message import Message, TextPart
+from openviking.scheduling.expiry import (
+    ExpiryMode,
+    ExpiryRegistration,
+    ExpiryScheduler,
+    ItemIdentity,
+)
+from openviking.service.session_expiry import SessionExpiryAdapter
 from openviking.session.session import Session, SessionMeta
 
 
@@ -110,6 +117,7 @@ async def test_update_config_updates_policy_and_tags_in_one_locked_write():
         session_id="session-1",
         message_count=41,
         pending_tokens=8200,
+        last_message_at="2026-12-05T09:00:00+00:00",
         auto_commit_policy={
             "pending_token_threshold": 8000,
             "message_count_threshold": 40,
@@ -117,10 +125,20 @@ async def test_update_config_updates_policy_and_tags_in_one_locked_write():
         event_search_tags=["channel=web"],
     )
     viking_fs = _MetaVikingFS(session_uri, persisted_meta)
+    scheduler = MagicMock(spec=ExpiryScheduler)
+    lock_state_at_report: list[tuple[int, int]] = []
+
+    async def record_report(_registration):
+        lock_state_at_report.append(
+            (viking_fs._async_agfs.acquired, viking_fs._async_agfs.released)
+        )
+
+    scheduler.report.side_effect = record_report
     session = Session(
         viking_fs=viking_fs,
         session_id="session-1",
         session_uri=session_uri,
+        expiry_reporter=SessionExpiryAdapter(scheduler),
     )
 
     await session.update_config(
@@ -140,4 +158,33 @@ async def test_update_config_updates_policy_and_tags_in_one_locked_write():
     assert saved_meta.message_count == 41
     assert saved_meta.pending_tokens == 8200
     assert len(viking_fs.writes) == 1
+    assert viking_fs._async_agfs.acquired == viking_fs._async_agfs.released
+    assert lock_state_at_report == []
+
+    # Shortening an existing idle timeout (#8971) and enabling after disable (#8947)
+    # both sync the expiry deadline after releasing the session meta lock.
+    await session.update_config(auto_commit_policy={"idle_timeout_seconds": 1800})
+    await session.update_config(auto_commit_policy=None, update_auto_commit_policy=True)
+    await session.update_config(auto_commit_policy={"idle_timeout_seconds": 300})
+    await session.update_config(event_search_tags=["channel=cli"])
+
+    identity = ItemIdentity(
+        "session", session.ctx.account_id, session.ctx.user.user_id, "session-1"
+    )
+    assert [call.args[0] for call in scheduler.report.await_args_list] == [
+        ExpiryRegistration(
+            identity=identity,
+            due_at_ms=1796463000000,
+            timeout_seconds=1800,
+            mode=ExpiryMode.IDLE_ONESHOT,
+        ),
+        ExpiryRegistration(
+            identity=identity,
+            due_at_ms=1796461500000,
+            timeout_seconds=300,
+            mode=ExpiryMode.IDLE_ONESHOT,
+        ),
+    ]
+    assert len(lock_state_at_report) == 2
+    assert all(acquired == released > 0 for acquired, released in lock_state_at_report)
     assert viking_fs._async_agfs.acquired == viking_fs._async_agfs.released

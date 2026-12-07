@@ -487,7 +487,7 @@ class SessionExpirySnapshot:
 
 
 class SessionExpiryReporter(Protocol):
-    async def report_after_append(self, snapshot: SessionExpirySnapshot) -> None: ...
+    async def report_idle_deadline(self, snapshot: SessionExpirySnapshot) -> None: ...
 
     def record_report_failure(self, reason: str, exc: Optional[Exception] = None) -> None: ...
 
@@ -864,6 +864,9 @@ class Session:
     ) -> None:
         """Update mutable session config without overwriting concurrent meta changes."""
         update_auto_commit_policy = update_auto_commit_policy or auto_commit_policy is not None
+        snapshot: Optional[SessionExpirySnapshot] = None
+        snapshot_error: Optional[Exception] = None
+        should_report_expiry = False
         async with self._state_lock(".meta.json") as lease:
             if not await self._load_meta():
                 # Legacy sessions have no persisted counters to preserve.
@@ -879,6 +882,11 @@ class Session:
                 return
             if event_search_tags is not None:
                 self._meta.event_search_tags = list(event_search_tags)
+            previous_timeout = (
+                AutoCommitPolicy.from_dict(self._meta.auto_commit_policy).idle_timeout_seconds
+                if self._meta.auto_commit_policy is not None
+                else 0
+            )
             if update_auto_commit_policy:
                 if auto_commit_policy is None:
                     self._meta.auto_commit_policy = None
@@ -887,6 +895,29 @@ class Session:
                     existing.update(auto_commit_policy)
                     self._meta.auto_commit_policy = AutoCommitPolicy.from_dict(existing).to_dict()
             await self._save_meta(lease_ref=lease)
+            new_timeout = (
+                AutoCommitPolicy.from_dict(self._meta.auto_commit_policy).idle_timeout_seconds
+                if self._meta.auto_commit_policy is not None
+                else 0
+            )
+            if (
+                self._expiry_reporter is not None
+                and update_auto_commit_policy
+                and new_timeout > 0
+                and new_timeout != previous_timeout
+                and self._meta.message_count > 0
+                and self._meta.last_message_at
+            ):
+                should_report_expiry = True
+                try:
+                    snapshot = self._build_expiry_snapshot_locked()
+                except Exception as exc:
+                    snapshot_error = exc
+        if should_report_expiry and self._expiry_reporter is not None:
+            if snapshot is not None:
+                await self._expiry_reporter.report_idle_deadline(snapshot)
+            else:
+                self._expiry_reporter.record_report_failure("snapshot_build_failed", snapshot_error)
 
     async def update_event_search_tags(self, event_search_tags: List[str]) -> None:
         """Update event-memory default tags."""
@@ -949,7 +980,7 @@ class Session:
                     snapshot_error = exc
         if self._expiry_reporter is not None:
             if snapshot is not None:
-                await self._expiry_reporter.report_after_append(snapshot)
+                await self._expiry_reporter.report_idle_deadline(snapshot)
             else:
                 self._expiry_reporter.record_report_failure("snapshot_build_failed", snapshot_error)
 
