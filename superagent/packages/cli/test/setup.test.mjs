@@ -220,7 +220,7 @@ test('a first setup: Feishu + Weixin, Codex, OpenViking; scans run only after ev
   const soul = { configPath: manifest.agents[0].ovConfig, uri: OV_SOUL_URI };
   assert.deepEqual(h.souls, [['read', soul], ['write', { ...soul, content: rolePresetText('colleague').replaceAll('{{AGENT_NAME}}', manifest.agents[0].displayName) }]]);
   assert.match(h.souls[1][1].content, /You are 小V, the owner's AI counterpart/);
-  assert.doesNotMatch(h.souls[1][1].content, /<!--|\{\{[^}]+\}\}/);
+  assert.doesNotMatch(h.souls[1][1].content, /<!--\s*\/?soul\b|\{\{[^}]+\}\}/);
   assert.match(h.written(), /角色已写入 viking:\/\/~\/SOUL\.md/);
   assert.match(h.written(), /OpenViking 已就绪，接下来接入 IM（这个实例在 OpenViking 里是用户 amy）/);
   assert.ok(fs.statSync(manifest.agents[0].workspace).isDirectory());

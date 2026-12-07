@@ -356,8 +356,7 @@ describe('the instance role', () => {
       assert.match(text, /Send 1–5 separate chat messages per reply/);
       assert.match(text, /Each message is a separate send/);
       assert.match(text, /Send the complete table in its own message/);
-      assert.match(text, /one to five sentences across the whole reply/);
-      assert.match(text, /within 300 characters in total/);
+      assert.match(text, /Keep casual chat short/);
     }
   });
 
@@ -1180,7 +1179,7 @@ describe('five-layer policy and one editable Soul', () => {
       const soul = role(preset);
       assert.deepEqual([...soul.matchAll(/^## (.+)$/gm)].map((match) => match[1]), ['Identity and purpose', 'Default behavior']);
       assert.match(soul, /### Presenting completed work/);
-      assert.doesNotMatch(soul, /owner=1|decision_id|task_report|notify_owner|stay_silent|openviking_|interim:|OnIt|<!--/);
+      assert.doesNotMatch(soul, /owner=1|decision_id|task_report|notify_owner|stay_silent|openviking_|interim:|OnIt|<!--\s*\/?soul\b/);
     }
     const mappings = read('concepts.md');
     for (const name of ['owner=1', 'chat_type=p2p', 'chat_type=group', 'chat_type=doc_comment', 'mention=me',
