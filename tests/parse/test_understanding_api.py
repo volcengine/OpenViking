@@ -77,7 +77,9 @@ async def test_parse_uses_downloaded_file_and_resolved_extension(
                 uploaded_content.append(part.get_payload(decode=True))
             return httpx.Response(200, json={"id": "file-1", "status": "active"})
         if request.method == "POST" and request.url.path.endswith("/responses"):
-            assert json.loads(request.content)["input"][0]["content"] == [
+            payload = json.loads(request.content)
+            assert payload["output_format"] == "zip"
+            assert payload["input"][0]["content"] == [
                 {"type": "file", "file": {"file_id": "file-1"}}
             ]
             return httpx.Response(200, json={"id": "response-1"})

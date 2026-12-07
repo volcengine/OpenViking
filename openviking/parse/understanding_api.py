@@ -559,6 +559,7 @@ class UnderstandingAPI(BaseParser):
         payload = {
             "input": [{"role": "user", "content": [content]}],
             "tools": [{"type": "understanding"}],
+            "output_format": "zip",
             "store": True,
         }
         return await self._submit_response(payload)
@@ -584,6 +585,7 @@ class UnderstandingAPI(BaseParser):
         payload: Dict[str, Any] = {
             "input": [{"role": "user", "content": [content]}],
             "tools": [{"type": "understanding"}],
+            "output_format": "zip",
             "store": True,
         }
         if lark_file and parse_options:
