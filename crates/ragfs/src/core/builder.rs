@@ -412,6 +412,7 @@ async fn register_builtin_plugins_with_runtimes(
     fs: &MountableFS,
     runtimes: HashMap<String, Arc<CacheRuntime>>,
 ) {
+    fs.register_plugin(crate::plugins::grep_snapshot::GrepSnapshotPlugin).await;
     fs.register_plugin(MemFSPlugin).await;
     fs.register_plugin(KVFSPlugin).await;
     fs.register_plugin(QueueFSPlugin::with_cache_runtimes(runtimes))
@@ -425,6 +426,7 @@ async fn register_builtin_plugins_with_runtimes(
 
 #[cfg(not(feature = "cache"))]
 async fn register_builtin_plugins_without_runtime(fs: &MountableFS) {
+    fs.register_plugin(crate::plugins::grep_snapshot::GrepSnapshotPlugin).await;
     fs.register_plugin(MemFSPlugin).await;
     fs.register_plugin(KVFSPlugin).await;
     fs.register_plugin(QueueFSPlugin::new()).await;

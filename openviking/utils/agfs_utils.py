@@ -578,6 +578,19 @@ def _generate_plugin_config(
         "config": mount_config,
     }
 
+    snapshot = getattr(agfs_config, "grep_snapshot", None)
+    if snapshot is not None:
+        if backend != "local" or backups_config is not None or server_encryption_enabled:
+            raise ValueError("grep_snapshot requires a plaintext local backend without backups")
+        config["grep_snapshot"] = {
+            "enabled": True,
+            "path": f"/local/{snapshot.account}/resources/{snapshot.resource}",
+            "config": {
+                "file": str(Path(snapshot.file).resolve(strict=True)),
+                "mode": snapshot.mode,
+            },
+        }
+
     return config
 
 
@@ -914,6 +927,15 @@ def mount_agfs_backend(agfs: Any, config: RagfsBindingConfig | Any) -> None:
 
     for plugin_name, plugin_config in config.items():
         mount_path = plugin_config["path"]
+        if plugin_name == "grep_snapshot":
+            # Parent listings are served by LocalFS. An empty mountpoint makes the
+            # snapshot discoverable without shadowing live files in that backend.
+            mountpoint = vikingfs_path / mount_path.removeprefix("/local/")
+            if mountpoint.resolve() != mountpoint:
+                raise ValueError("grep_snapshot requires a local resource path without symlinks")
+            mountpoint.mkdir(parents=True, exist_ok=True)
+            if any(mountpoint.iterdir()):
+                raise ValueError("grep_snapshot requires an empty local resource mountpoint")
         # Ensure localfs directory exists before mounting
         if plugin_name == "localfs" and "local_dir" in plugin_config.get("config", {}):
             local_dir = plugin_config["config"]["local_dir"]

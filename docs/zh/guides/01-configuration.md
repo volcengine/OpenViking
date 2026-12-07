@@ -1308,6 +1308,8 @@ Grep 引擎配置，用于内容模式搜索。这些设置为服务端配置，
 
 对于 VikingDB / Volcengine FullText grep，OpenViking 会写入 `content` text 字段用于 BM25 召回。源上下文中保留完整内容，仅在最终写入向量库 adapter payload 时将该字段截断到 **1 MB**，以满足后端 payload 限制。SQL 后端（`opengauss`、`pgvector`）也存储 `content`，其中 pgvector 的 grep 使用文件系统回退；`local`、`cuvs`、`http` 不写入该字段。
 
+对于固定的本地资源，可以通过 `storage.agfs.grep_snapshot` 挂载已导出的语料，使用有序扫描或 trigram 索引。将 `grep.engine` 设为 `"fs"` 可让每次查询都使用文件系统。参见[快照构建、挂载配置与回放说明](../../../benchmark/retrieval/grep/snapshot/README.md)。
+
 ### glob
 
 Glob 引擎配置，用于路径模式匹配。这些设置为服务端配置，不支持请求级别覆盖。

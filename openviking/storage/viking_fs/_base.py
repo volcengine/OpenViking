@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from openviking.storage.acl import AclManager
     from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
     from openviking_cli.utils.config import GlobConfig, GrepConfig, RerankConfig, RetrievalConfig
+    from openviking_cli.utils.config.agfs_config import GrepSnapshotConfig
 
 logger = get_logger(__name__)
 
@@ -180,6 +181,7 @@ def init_viking_fs(
     vlm_resolver: Optional["VLMResolver"] = None,
     embedding_provider: Optional[Any] = None,
     vector_config_resolver: Optional[Any] = None,
+    grep_snapshot: Optional["GrepSnapshotConfig"] = None,
 ):
     """Initialize VikingFS singleton.
 
@@ -206,6 +208,7 @@ def init_viking_fs(
         acl_manager=acl_manager,
         retrieval_config=retrieval_config,
         grep_config=grep_config,
+        grep_snapshot=grep_snapshot,
         glob_config=glob_config,
         encryptor=encryptor,
         vlm_resolver=vlm_resolver,

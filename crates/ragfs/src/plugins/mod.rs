@@ -2,6 +2,7 @@
 //!
 //! This module contains all built-in filesystem plugins.
 
+pub mod grep_snapshot;
 pub mod kvfs;
 pub mod localfs;
 pub mod memfs;

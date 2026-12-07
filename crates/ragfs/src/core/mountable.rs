@@ -377,6 +377,13 @@ impl MountableFS {
         #[cfg(feature = "cache")]
         let encryption_enabled = enc_root_key.is_some() && enc_provider_type.is_some();
 
+        let immutable_snapshot = config.name == "grep_snapshot";
+        if immutable_snapshot && (enc_root_key.is_some() || config.backups.is_some()) {
+            return Err(Error::config(
+                "grep snapshots require plaintext single-backend storage",
+            ));
+        }
+
         // Branch: multi-write vs single backend
         let (inner_fs, raw_fs): (Arc<dyn FileSystem>, Option<Arc<dyn FileSystem>>) = match &config
             .backups
@@ -389,7 +396,9 @@ impl MountableFS {
                 let raw = plugin.initialize(config.clone()).await?;
                 let raw_arc: Arc<dyn FileSystem> = Arc::from(raw);
                 let is_control_plugin = matches!(config.name.as_str(), "queuefs" | "serverinfofs");
-                if !is_control_plugin {
+                // Snapshots validate their generation on open. A writable shape marker
+                // and a cross-generation data cache are inappropriate for this mount.
+                if !is_control_plugin && !immutable_snapshot {
                     ensure_backend_shape(
                         &raw_arc,
                         &config.name,
@@ -400,7 +409,7 @@ impl MountableFS {
                     .await?;
                 }
                 #[cfg(feature = "cache")]
-                let storage_fs = if is_control_plugin {
+                let storage_fs = if is_control_plugin || immutable_snapshot {
                     raw_arc.clone()
                 } else {
                     self.maybe_wrap_cache(raw_arc.clone())

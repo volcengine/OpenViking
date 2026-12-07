@@ -369,6 +369,19 @@ class _GrepMixin:
             and allowed_uris is None
             and self._ctx_or_default(ctx).data_access is None
         )
+        snapshot = self.grep_snapshot
+        if (
+            native_safe
+            and snapshot is not None
+            and self._ctx_or_default(ctx).account_id == snapshot.account
+        ):
+            resource = f"viking://resources/{snapshot.resource}"
+            scopes = [uri] if isinstance(uri, str) else list(uri)
+            if exclude_uri:
+                scopes.append(exclude_uri)
+            # Native grep and exclusions only see their own mount.
+            if any(resource.startswith(scope.rstrip("/") + "/") for scope in scopes):
+                native_safe = False
         if native_safe:
             try:
                 # Session grep historically used the Python fallback, where

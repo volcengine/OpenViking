@@ -416,6 +416,15 @@ class AGFSCoordinationConfig(BaseModel):
         return self
 
 
+class GrepSnapshotConfig(BaseModel):
+    """Mount one frozen corpus inside an account's resources namespace."""
+
+    account: str = Field(pattern=r"^[A-Za-z0-9_-]+$", max_length=128)
+    resource: str = Field(pattern=r"^[A-Za-z0-9_-][A-Za-z0-9_.-]*$", max_length=128)
+    file: str = Field(min_length=1, description="Path to the exported SQLite snapshot")
+    mode: Literal["scan", "pace"] = "pace"
+
+
 class AGFSConfig(BaseModel):
     """Configuration for RAGFS (Rust-based AGFS)."""
 
@@ -471,6 +480,8 @@ class AGFSConfig(BaseModel):
         "Defaults to '{storage.workspace}/_system/queue/queue.db' when not set. "
         "Useful when the workspace volume does not support sqlite (e.g. some network filesystems).",
     )
+
+    grep_snapshot: Optional[GrepSnapshotConfig] = None
 
     queuefs: QueueFSConfig = Field(
         default_factory=QueueFSConfig,
