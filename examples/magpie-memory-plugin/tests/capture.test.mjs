@@ -295,6 +295,31 @@ async function queuedSnapshots(f) {
 }
 const finalChat = (text) => ({ choices: [{ finish_reason: "stop", message: { role: "assistant", content: text } }] });
 
+test("Codex runtime Responses items are excluded from capture", async (t) => {
+  const f = await fixture(t);
+  const runtime = { type: "message", role: "user", content: [
+    { type: "input_text", text: "# AGENTS.md instructions\n\n<INSTRUCTIONS>\nExample workspace guidance.\n</INSTRUCTIONS>" },
+    { type: "input_text", text: "<environment_context>\n<cwd>/example</cwd>\n</environment_context>" },
+  ] };
+  const prompt = { type: "message", role: "user", content: [
+    { type: "input_text", text: "Remember that the demo report is named sample-report.md." },
+  ] };
+  const configuration = { type: "configuration_update", configuration: { model: "test-model" } };
+  f.ctx.protocol = "responses";
+  const ctx = { ...f.ctx, state: {} };
+  await prepareCapture({ store: false, input: [runtime, prompt, configuration] }, ctx, f.cfg, {});
+  assert.ok(ctx.state.capture, "the first real prompt must be eligible for capture");
+  const reply = { status: "completed", output: [
+    { type: "message", role: "assistant", content: [{ type: "output_text", text: "Noted." }] },
+  ] };
+  await finishCapture(reply, { ...ctx, success: true }, f.cfg);
+  const snapshots = await queuedSnapshots(f);
+  assert.equal(snapshots.length, 1);
+  assert.equal(snapshots[0].messages.length, 2);
+  assert.match(JSON.stringify(snapshots[0]), /Remember that the demo report is named sample-report\.md/);
+  assert.doesNotMatch(JSON.stringify(snapshots[0]), /AGENTS\.md|environment_context|configuration_update/);
+});
+
 for (const protocol of ["chat", "anthropic", "responses", "gemini"]) {
   test(`${protocol} cannot bind across pre-existing assistant text`, async (t) => {
     const f = await fixture(t); f.ctx.protocol = protocol;

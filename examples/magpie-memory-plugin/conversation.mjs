@@ -2,8 +2,25 @@ import { recallAnchors } from "./recall-ledger.mjs";
 import { buildRecallCompressionPrompt } from "./shared/recall-compress-core.mjs";
 
 const object = (value) => value && typeof value === "object" && !Array.isArray(value);
+
+const CODEX_STARTUP_BLOCKS = [
+  /^<recommended_plugins>\r?\nHere is a list of plugins that are available but not installed\.[\s\S]*?\r?\n<\/recommended_plugins>$/,
+  /^# AGENTS\.md instructions(?: for [^\r\n]+)?\r?\n\r?\n<INSTRUCTIONS>\r?\n[\s\S]*?\r?\n<\/INSTRUCTIONS>$/,
+  /^<environment_context\b[^>]*>[\s\S]*?<\/environment_context>$/,
+];
+
+export function isCodexRuntimeItem(message, protocol) {
+  if (protocol !== "responses" || !object(message)) return false;
+  if (message.type === "configuration_update") return true;
+  if (message.role !== "user") return false;
+  const content = typeof message.content === "string" ? [{ text: message.content }] : message.content;
+  if (!Array.isArray(content)) return false;
+  const texts = content.flatMap((part) => typeof part?.text === "string" ? [part.text.trim()] : []).filter(Boolean);
+  return texts.length > 0 && texts.every((text) => CODEX_STARTUP_BLOCKS.some((block) => block.test(text)));
+}
+
 export const ordinaryUser = (message, protocol) => {
-  if (!object(message) || message.role !== "user") return false;
+  if (!object(message) || message.role !== "user" || isCodexRuntimeItem(message, protocol)) return false;
   const content = protocol === "gemini" ? message.parts : message.content;
   if (typeof content === "string") return Boolean(content.trim());
   if (!Array.isArray(content)) return false;
@@ -128,7 +145,7 @@ export function describeConversation(body, protocol, { allowNativeContext = fals
   const users = exchanges.filter((exchange) => !exchange.auxiliary).map((exchange) => exchange.start);
   if (!users.length) return null;
   const latest = users.at(-1);
-  const fresh = messages.slice(latest + 1).every((m) => ["system", "developer"].includes(m.role));
+  const fresh = messages.slice(latest + 1).every((m) => isCodexRuntimeItem(m, protocol) || ["system", "developer"].includes(m.role));
   const prefix = { system: body.system, instructions: body.instructions, systemInstruction: body.systemInstruction };
   return { field, messages, users, latest, fresh, anchors: conversationAnchors(messages, prefix, protocol, exchanges) };
 }

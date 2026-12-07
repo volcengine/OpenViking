@@ -675,6 +675,29 @@ test("unknown histories, explicit auxiliary requests and stored Responses skip r
   assert.equal(f.calls.length, 0);
 });
 
+test("Codex runtime Responses items are not user turns and stay in the model request", async (t) => {
+  const f = await fixture(t);
+  const runtime = { type: "message", role: "user", content: [
+    { type: "input_text", text: "# AGENTS.md instructions\n\n<INSTRUCTIONS>\nExample workspace guidance.\n</INSTRUCTIONS>" },
+    { type: "input_text", text: "<environment_context>\n<cwd>/example</cwd>\n</environment_context>" },
+  ] };
+  const prompt = { type: "message", role: "user", content: [
+    { type: "input_text", text: "Remember that the demo report is named sample-report.md." },
+  ] };
+  const configuration = { type: "configuration_update", configuration: { model: "test-model" } };
+  const wire = { model: "test-model", store: false, instructions: "stable instructions",
+    input: [runtime, prompt, configuration] };
+  const before = structuredClone(wire);
+  const out = await recallRequest(wire, context({ protocol: "responses", query: "Remember the demo report name" }), f.env);
+  assert.ok(out, "the first real prompt must be eligible for recall");
+  assert.deepEqual(out.input[0], runtime, "Codex runtime prelude stays in the model request");
+  assert.deepEqual(out.input[2], configuration, "Codex configuration update stays in the model request");
+  assert.deepEqual(out.input[1].content[0], prompt.content[0]);
+  assert.match(JSON.stringify(out.input[1].content), /Use TypeScript/);
+  assert.deepEqual(wire, before);
+  assert.equal(f.calls.length, 1);
+});
+
 test("connection rotation, agents and conversations isolate decisions; unrecognized cuts never match by text", async (t) => {
   let count = 0;
   const f = await fixture(t, () => ({ rendered: `isolated-${++count}` }));

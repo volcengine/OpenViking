@@ -1,5 +1,6 @@
 import { shapeCapturePayload } from "./shared/capture-utils.mjs";
 import { recallAnchors } from "./recall-ledger.mjs";
+import { isCodexRuntimeItem } from "./conversation.mjs";
 
 /** Adapt only host formats; shared shaping strips recall, reminders and filters. */
 export function captureMessages(messages, protocol, cfg) {
@@ -7,7 +8,7 @@ export function captureMessages(messages, protocol, cfg) {
   const geminiCalls = new Map();
   let ambiguous = false;
   for (const [index, raw] of messages.entries()) {
-    if (!raw || ["system", "developer"].includes(raw.role)) continue;
+    if (!raw || isCodexRuntimeItem(raw, protocol) || ["system", "developer"].includes(raw.role)) continue;
     let message = raw;
     if (protocol === "chat" && (raw.tool_calls || raw.function_call)) {
       if (raw.function_call) return null; // Legacy function calls have no stable call ID.
