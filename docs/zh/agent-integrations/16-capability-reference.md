@@ -81,7 +81,7 @@
 - **OpenClaw** 召回需要对话访问授权；工具需要发送者，且 CLI 后端不可用。
 - **Hermes** 自动行为需要 Node.js，HTTP MCP 工具无需 Node.js；服务端提交阈值默认 20,000 token。
 - **magpie** 没有会话结束和压缩事件；工具在插件加载时发现，发现失败后需重载插件。
-- **子代理** 因宿主而异，见[子代理](#subagents)。
+- **子代理** 因宿主而异，见[子代理](#子代理)。
 
 会话结束或压缩前不提交的宿主由服务端的空闲提交兜底，见[退出时会发生什么](#退出时会发生什么)。
 
@@ -112,7 +112,7 @@
 
 ### 服务端 MCP 工具
 
-所有 MCP 集成都使用服务端定义的工具，不再维护各自的工具列表。多数编码宿主通过本地代理读取 `~/.openviking/ovcli.conf`；OpenClaw 为每个请求者解析 HTTP 连接，Hermes 使用 profile 中的 HTTP MCP 配置，magpie 在加载时将服务端工具列表桥接为 Magpie 工具。服务端升级可增加工具，无需插件发版；重新连接或重载客户端即可发现。当前服务端有 28 个工具，参数见 [MCP 工具与协议](../guides/06-mcp-integration.md#available-mcp-tools)。
+所有 MCP 集成都使用服务端定义的工具，不再维护各自的工具列表。多数编码宿主通过本地代理读取 `~/.openviking/ovcli.conf`；OpenClaw 为每个请求者解析 HTTP 连接，Hermes 使用 profile 中的 HTTP MCP 配置，magpie 在加载时将服务端工具列表桥接为 Magpie 工具。服务端升级可增加工具，无需插件发版；重新连接或重载客户端即可发现。当前服务端有 28 个工具，参数见 [MCP 工具与协议](../guides/06-mcp-integration.md#可用的-mcp-工具)。
 
 | 分组 | 工具 |
 |---|---|
