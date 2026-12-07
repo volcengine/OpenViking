@@ -471,7 +471,8 @@ export async function replayPending(fetchJSON, log, options = {}) {
         });
       }
       failed++;
-      if (entry.type === "addMessage") {
+      // One session's rows are ordered, so its replay stops at any failure.
+      if (entry.type === "addMessage" || options.sessionId) {
         deferred += Math.max(0, pending.length - processed);
         break;
       }
