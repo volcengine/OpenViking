@@ -213,81 +213,118 @@ async function renderConversation(seq, before = null, previous = []) {
   const data = await api(`${instancePath('conversation')}${before ? `?before=${before}` : ''}`);
   if (seq !== state.seq) return;
   const rounds = [...data.rounds, ...previous];
-  const chat = h('div', { class: 'chat' });
+  const table = h('div', { class: 'conv' },
+    h('div', { class: 'conv-head' }, h('span', {}, '收到的消息'), h('span'), h('span', {}, 'Router 的决定')));
   if (data.nextBefore) {
-    chat.append(h('div', { class: 'more' }, h('button', { class: 'btn small', onclick: () => renderConversation(seq, data.nextBefore, rounds) }, '加载更早的消息')));
+    table.append(h('div', { class: 'more' }, h('button', { class: 'btn small', onclick: () => renderConversation(seq, data.nextBefore, rounds) }, '加载更早的消息')));
   }
-  let lastDay = '';
+  let lastGroup = '';
   for (const round of rounds) {
-    const day = dayLabel(round.at);
-    if (day !== lastDay) { chat.append(h('div', { class: 'day' }, day)); lastDay = day; }
-    chat.append(roundView(round));
+    const group = `${round.chat}|${dayLabel(round.at)}`;
+    if (group !== lastGroup) {
+      const [name, kind] = chatTitle(round.from);
+      table.append(h('div', { class: 'conv-group' }, h('b', {}, name), h('span', { class: 'muted' }, [kind, dayLabel(round.at)].filter(Boolean).join(' · '))));
+      lastGroup = group;
+    }
+    table.append(roundView(round));
   }
-  if (!rounds.length) chat.append(h('div', { class: 'empty' }, '还没有收到消息。'));
+  if (!rounds.length) table.append(h('div', { class: 'empty' }, '还没有收到消息。'));
 
   const ctx = data.context;
   const percent = ctx?.remaining != null ? Math.round((ctx.remaining / ctx.contextWindow) * 100) : null;
-  const gauge = h('section', { class: 'panel' },
-    h('div', { class: 'panel-head' }, h('h2', {}, '上下文余量'), h('span', { class: 'chip' }, '估算')),
-    percent != null ? h('div', { class: 'gauge' }, ring(percent)) : h('div', { class: 'panel-body muted' }, ctx ? `${runtimeLabel(ctx.runtime)} 没有上报上下文窗口，暂无余量数据。` : '暂无数据'),
-    ctx ? h('div', { class: 'split' },
-      h('div', {}, h('span', { class: 'stat-label' }, h('span', { class: 'dot' }), '上一轮输入'), h('b', { class: 'num' }, tokens(ctx.inputTokens))),
-      h('div', {}, h('span', { class: 'stat-label' }, h('span', { class: 'dot info' }), '预计剩余'), h('b', { class: 'num' }, tokens(ctx.remaining)))) : null,
-    ctx ? h('div', { class: 'panel-foot' }, `${ctx.contextWindow ? `窗口 ${tokens(ctx.contextWindow)} tokens · ` : ''}${time(ctx.at)} 更新`) : null);
   const instance = state.instances.find((item) => item.id === state.instance);
-  const run = h('section', { class: 'panel', style: 'margin-top:14px' },
-    h('div', { class: 'panel-head' }, h('h2', {}, '会话运行状态')),
-    kvRow('Router', runtimeLabel(data.router?.runtime)),
-    kvRow('调度模式', SCHEDULER_TEXT[instance?.scheduler]?.[0] ?? instance?.scheduler ?? '—'),
-    kvRow('会话 epoch', data.router?.epoch ?? '—'));
+  const fold = h('details', { class: 'panel fold' },
+    h('summary', {}, '会话状态与上下文余量',
+      h('span', { class: 'muted' }, [runtimeLabel(data.router?.runtime), percent != null ? `${percent}% 估算` : '暂无余量数据'].join(' · '))),
+    h('div', { class: 'conv-foot' },
+      h('div', {}, percent != null ? h('div', { class: 'gauge' }, ring(percent))
+        : h('div', { class: 'panel-body muted' }, ctx ? `${runtimeLabel(ctx.runtime)} 没有上报上下文窗口，暂无余量数据。` : '暂无数据'),
+      ctx ? h('div', { class: 'split' },
+        h('div', {}, h('span', { class: 'stat-label' }, h('span', { class: 'dot' }), '上一轮输入'), h('b', { class: 'num' }, tokens(ctx.inputTokens))),
+        h('div', {}, h('span', { class: 'stat-label' }, h('span', { class: 'dot info' }), '预计剩余'), h('b', { class: 'num' }, tokens(ctx.remaining)))) : null,
+      ctx ? h('div', { class: 'muted', style: 'padding:0 17px 14px;font-size:12.5px' }, `${ctx.contextWindow ? `窗口 ${tokens(ctx.contextWindow)} tokens · ` : ''}${time(ctx.at)} 采样`) : null),
+      h('div', {},
+        kvRow('Router', runtimeLabel(data.router?.runtime)),
+        kvRow('调度模式', SCHEDULER_TEXT[instance?.scheduler]?.[0] ?? instance?.scheduler ?? '—'),
+        kvRow('会话 epoch', data.router?.epoch ?? '—'))));
 
   show(
     pageHead('Router 会话', [instanceName(), runtimeLabel(data.router?.runtime), `${rounds.length} 条消息`],
       h('button', { class: 'btn', onclick: () => render() }, '↻ 刷新')),
-    h('div', { class: 'grid-side' },
-      h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, '对话记录'), h('span', { class: 'muted num' }, `${rounds.length} 轮`)), chat),
-      h('div', {}, gauge, run)));
-  const scroller = main.querySelector('.chat');
-  if (scroller && !before) scroller.scrollTop = scroller.scrollHeight;
+    h('section', { class: 'panel' }, table),
+    fold);
+  if (!before) window.scrollTo(0, document.body.scrollHeight);
 }
 
+function chatTitle(from) {
+  const [kind, ...rest] = String(from || '').split(' · ');
+  if (rest.length) return [rest.join(' · '), `${kind}群聊`];
+  return [kind || '消息', ''];
+}
+
+const DECISION = {
+  reply: ['✓', '直接回复', 'ok'],
+  task: ['↗', '创建后台任务', 'info'],
+  silent: ['○', '选择不回复', ''],
+  reaction: ['☺', '用表情回应', ''],
+  processing: ['◌', 'Router 正在处理', 'info'],
+  missing: ['!', '缺少处理记录', 'warn'],
+  none: ['–', '没有对外动作', ''],
+};
+
 function roundView(round) {
-  const nodes = [h('div', { class: 'bubble in' },
-    h('div', { class: 'bubble-head' }, h('span', {}, round.from || '消息'), h('span', { class: 'num' }, clock(round.at))),
-    longText(round.text || `[${round.messageType || '消息'}]`))];
+  const [icon, label, tone] = DECISION[round.decision] ?? DECISION.none;
+  const said = round.replies.filter((reply) => !reply.reaction && reply.state !== 'silent');
   const reactions = round.replies.filter((reply) => reply.reaction);
-  for (const reply of round.replies) {
-    if (reply.reaction) continue;
-    if (reply.state === 'silent') {
-      nodes.push(h('div', { class: 'state silent' }, `选择不回复${reply.reason ? `：${reply.reason}` : ''}`));
-      continue;
-    }
-    nodes.push(h('div', { class: 'bubble out' },
-      h('div', { class: 'bubble-head' }, h('b', {}, 'Router'), h('span', { class: 'num' }, clock(reply.at))),
-      longText(reply.text || '—'),
-      h('div', { class: `state ${reply.state}` }, DELIVERY_TEXT[reply.state] ?? reply.state)));
-  }
-  if (reactions.length) {
-    nodes.push(h('div', { class: 'reaction' }, reactions.map((reply) => h('span', { class: `chip ${reply.state === 'sent' ? '' : 'warn'}` }, `表情 ${reply.reaction}`))));
-  }
-  if (!round.replies.length) {
-    nodes.push(h('div', { class: 'state silent' }, round.missing ? '缺少处理记录' : '还没有处理结果'));
-  }
-  if (round.steps.length || round.durationMs) {
-    nodes.push(h('details', { class: 'exec' },
+  const silent = round.replies.find((reply) => reply.state === 'silent');
+  const stateChip = round.decision === 'task'
+    ? taskChip(round.tasks[0])
+    : said.length ? h('span', { class: `chip ${said.every((reply) => reply.state === 'sent') ? 'ok' : 'warn'}` }, deliverySummary(said)) : null;
+  const right = h('div', { class: 'decision' },
+    h('div', { class: 'decision-head' },
+      h('span', { class: `decision-icon ${tone}` }, icon), h('b', {}, label), stateChip,
+      h('span', { class: 'when num' }, round.decision === 'processing' ? '' : time(said[0]?.at ?? silent?.at ?? reactions[0]?.at ?? round.at))),
+    round.tasks.map((task) => h('button', { class: 'task-link', onclick: (event) => openTask(task.id, event.currentTarget) },
+      h('div', {}, h('b', {}, task.title), h('div', { class: 'muted num', style: 'font-size:12px' }, `${task.id} · Worker · ${runtimeLabel(task.runtime)}`)),
+      h('span', { class: 'muted' }, '›'))),
+    said.map((reply) => h('div', { class: 'reply-box' }, longText(reply.text || '—'),
+      said.length > 1 || reply.state !== 'sent' ? h('div', { class: `state ${reply.state}` }, DELIVERY_TEXT[reply.state] ?? reply.state) : null)),
+    silent && round.decision === 'silent' ? h('div', { class: 'muted reason' }, silent.reason || '') : null,
+    round.decision === 'processing' ? h('div', { class: 'muted reason' }, round.started ? '模型正在处理这一轮。' : '还没有处理结果。') : null,
+    reactions.length ? h('div', { class: 'reaction' }, reactions.map((reply) => h('span', { class: 'chip' }, `表情 ${reply.reaction}`))) : null,
+    round.steps.length || round.durationMs ? h('details', { class: 'exec' },
       h('summary', {}, h('span', { class: 'muted' }, [round.tools ? `${round.tools} 次工具调用` : '', duration(round.durationMs)].filter(Boolean).join(' · '))),
-      h('div', { class: 'steps' }, round.steps.map((step) => h('span', { class: 'chip' }, step.label)))));
-  }
-  return h('div', { class: 'round' }, nodes);
+      h('div', { class: 'steps' }, round.steps.map((step) => h('span', { class: 'chip' }, step.label)))) : null);
+  return h('div', { class: 'conv-row' },
+    h('div', { class: 'incoming' },
+      h('span', { class: 'when num' }, time(round.at)),
+      h('div', { style: 'min-width:0' }, h('b', {}, round.sender || '—'), longText(round.text || `[${round.messageType || '消息'}]`, 280, 5))),
+    h('span', { class: 'arrow', 'aria-hidden': 'true' }, '→'),
+    right);
+}
+
+function taskChip(task) {
+  if (!task) return null;
+  const map = { running: ['执行中', 'info'], waiting: ['等待回复', 'warn'], done: ['结果已送达', 'ok'], failed: ['失败', 'bad'], blocked: ['受阻', 'warn'], stopped: ['已停止', ''], dropped: ['无需处理', ''] };
+  const [text, tone] = map[task.status] ?? [task.status, ''];
+  return h('span', { class: `chip ${tone}` }, text);
+}
+
+function deliverySummary(replies) {
+  if (replies.every((reply) => reply.state === 'sent')) return '已送达';
+  const pending = replies.find((reply) => reply.state !== 'sent');
+  return DELIVERY_TEXT[pending.state] ?? pending.state;
 }
 
 // Long messages (cards, logs) fold to their first lines until asked.
-function longText(text, limit = 480) {
-  const body = h('div', { class: 'bubble-body' }, text.length > limit ? `${text.slice(0, limit)}…` : text);
-  if (text.length <= limit) return body;
+function longText(text, limit = 480, lines = 8) {
+  const head = text.split('\n').slice(0, lines).join('\n');
+  const short = head.length > limit ? head.slice(0, limit) : head;
+  const body = h('div', { class: 'bubble-body' }, short === text ? text : `${short}…`);
+  if (short === text) return body;
   const toggle = h('button', { class: 'link-btn', onclick: () => {
     const open = toggle.dataset.open !== '1';
-    body.textContent = open ? text : `${text.slice(0, limit)}…`;
+    body.textContent = open ? text : `${short}…`;
     toggle.dataset.open = open ? '1' : '';
     toggle.textContent = open ? '收起' : '展开全文';
   } }, '展开全文');

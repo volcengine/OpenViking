@@ -18,10 +18,10 @@ function seedDatabase(file) {
     PRAGMA journal_mode = WAL;
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE connector_events (seq INTEGER PRIMARY KEY, content TEXT NOT NULL, source TEXT NOT NULL,
-      message_type TEXT, sender_type TEXT);
+      message_type TEXT, sender_type TEXT, sender_id TEXT, message_id TEXT, mentions_json TEXT NOT NULL DEFAULT '[]');
     CREATE TABLE outbox (id INTEGER PRIMARY KEY, action TEXT NOT NULL, payload_json TEXT NOT NULL, status TEXT NOT NULL);
     CREATE TABLE activities (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL,
-      summary TEXT NOT NULL DEFAULT '', source_type TEXT, source_name TEXT, inbound_seq INTEGER, outbox_id INTEGER,
+      summary TEXT NOT NULL DEFAULT '', source_ref TEXT, source_type TEXT, source_name TEXT, inbound_seq INTEGER, outbox_id INTEGER,
       status TEXT, detail_json TEXT NOT NULL DEFAULT '{}', occurred_at_ms INTEGER NOT NULL);
     CREATE TABLE inbox_pending (id INTEGER PRIMARY KEY, scope_key TEXT NOT NULL);
     CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, status TEXT NOT NULL, requester_name TEXT,
@@ -47,13 +47,15 @@ function seedDatabase(file) {
   meta.run('setting:codex_effort', 'medium');
   meta.run('global_cognition_epoch', '3');
   db.prepare('INSERT INTO inbox_pending(scope_key) VALUES (?)').run('x');
-  db.prepare('INSERT INTO connector_events(seq, content, source, message_type) VALUES (?, ?, ?, ?)').run(7, '帮我看下接入指南', 'lark', 'text');
+  db.prepare('INSERT INTO connector_events(seq, content, source, message_type, message_id, mentions_json) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(7, '@_user_1 帮我看下接入指南', 'lark', 'text', 'om_7', JSON.stringify([{ key: '@_user_1', name: 'Zayn' }]));
   db.prepare('INSERT INTO outbox(id, action, payload_json, status) VALUES (?, ?, ?, ?)')
     .run(1, 'message.reply', JSON.stringify({ content: { type: 'markdown', text: '已整理好' } }), 'SENT');
   const activity = db.prepare(`INSERT INTO activities(kind, title, summary, source_type, inbound_seq, outbox_id, status, detail_json, occurred_at_ms)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   activity.run('message.received', '收到消息', '帮我看下接入指南', 'p2p', 7, null, 'DONE', '{}', NOW - 5000);
-  activity.run('agent.turn_started', '开始一轮', '', 'p2p', 7, null, null, '{"runtime":"codex"}', NOW - 4900);
+  activity.run('agent.turn_started', '开始一轮', '', 'p2p', 7, null, null,
+    JSON.stringify({ runtime: 'codex', input: '[chat=oc_1 source=lark msg=om_7 event=e7 from=Ada owner=1] @Zayn 帮我看下接入指南' }), NOW - 4900);
   activity.run('agent.tool_called', '调用工具', 'mcp__personal_agent__openviking_find', 'p2p', 7, null, 'RUNNING', '{"toolName":"mcp__personal_agent__openviking_find"}', NOW - 4800);
   activity.run('delivery.sent', '已回复', '已整理好', 'p2p', 7, 1, 'SENT', '{"action":"message.reply"}', NOW - 4000);
   activity.run('agent.turn_completed', '完成一轮', '', 'p2p', 7, null, 'completed',
@@ -131,8 +133,11 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     const { body: conversation } = await get('/api/instances/alpha/conversation');
     assert.equal(conversation.rounds.length, 1);
     const [round] = conversation.rounds;
-    assert.equal(round.text, '帮我看下接入指南');
+    assert.equal(round.text, '@Zayn 帮我看下接入指南');
     assert.equal(round.from, '飞书私聊');
+    assert.equal(round.sender, 'Ada');
+    assert.equal(round.decision, 'task', 'a round that handed work to a worker shows the task');
+    assert.deepEqual(round.tasks.map((task) => [task.id, task.status]), [['t1', 'done']]);
     assert.deepEqual(round.replies.map((reply) => [reply.state, reply.text]), [['sent', '已整理好']]);
     assert.equal(round.tools, 1);
     assert.equal(round.durationMs, 6200);
