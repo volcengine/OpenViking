@@ -9,7 +9,7 @@ hermes plugins install /path/to/OpenViking/examples/hermes-plugin
 hermes memory setup
 ```
 
-Select OpenViking. The wizard supports a managed service, your own server, an existing OpenViking CLI profile, or Quick Local. Automatic capture and recall run in a small Node bridge, the npm package `@openviking/hermes-plugin` at the exact version this plugin's `package.json` pins. Hermes offers to install it when you install the plugin; the wizard installs it too when it is missing or outdated, using Hermes's Node and npm. The wizard then adds `mcp_servers.openviking` to the active profile's `config.yaml`. An existing entry is replaced only after confirmation. Restart Hermes or use `/reload-mcp` after configuring tools.
+Select OpenViking. The wizard supports a managed service, your own server, an existing OpenViking CLI profile, or Quick Local. Automatic capture and recall run in a small Node bridge, the npm package `@openviking/hermes-plugin` at the exact version this plugin's `package.json` pins. Hermes offers to install it when you install the plugin; the wizard installs it too when it is missing or outdated, using Hermes's Node and npm. Hermes releases without plugin Node dependency support (0.21.x) cannot do either; there the wizard prints the `npm install` command to run in the plugin directory. The wizard then adds `mcp_servers.openviking` to the active profile's `config.yaml`. An existing entry is replaced only after confirmation. Restart Hermes or use `/reload-mcp` after configuring tools.
 
 ## Upgrading to 3.0.0
 

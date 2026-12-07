@@ -76,12 +76,12 @@ def _ensure_bridge() -> bool:
     try:
         from pm.workspace import install_node_sidecar
     except ImportError:
-        problem = "this Hermes cannot install plugin Node dependencies"
+        # Hermes releases without the Node sidecar (0.21.x) never install it; rerunning setup cannot help.
+        problem, retry = "this Hermes cannot install plugin Node dependencies", ""
     else:
-        problem = install_node_sidecar(PLUGIN_DIR, explicit=True) or bridge_problem()
+        problem, retry = install_node_sidecar(PLUGIN_DIR, explicit=True) or bridge_problem(), " or rerun setup"
     if problem:
-        _say(f"The Node bridge is not installed: {problem}. Run `npm install` in {PLUGIN_DIR} "
-             "or rerun setup.")
+        _say(f"The Node bridge is not installed: {problem}. Run `npm install` in {PLUGIN_DIR}{retry}.")
         return False
     return True
 
