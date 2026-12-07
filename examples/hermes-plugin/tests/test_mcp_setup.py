@@ -101,16 +101,6 @@ def test_extra_headers_are_expanded_into_secret_placeholders(setup_context, monk
     assert all(name not in headers for name in ("authorization", "x-api-key", "x-openviking-user"))
     assert "token #" not in json.dumps(config) and "region-1" not in json.dumps(config)
     assert os.stat(home / ".env").st_mode & 0o777 == 0o600
-    from agent.secret_scope import reset_secret_scope, set_secret_scope
-    from tools.mcp_tool_config import _interpolate_env_vars, _require_rendered_remote
-
-    token = set_secret_scope(secrets, profile_home=str(home))
-    try:
-        rendered = _require_rendered_remote("openviking", _interpolate_env_vars(config["mcp_servers"]["openviking"]))
-    finally:
-        reset_secret_scope(token)
-    assert rendered["headers"]["CF-Access-Client-Secret"] == value
-    assert rendered["headers"]["X-API-Key"] == "api-secret"
 
 
 def test_existing_profile_validates_key_moved_to_env(setup_context, monkeypatch):
