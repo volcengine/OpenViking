@@ -53,6 +53,12 @@ const COVERS = {
   type: 'array', maxItems: 50, items: { type: 'string', pattern: REF, maxLength: REF_MAX_LENGTH },
   description: 'The event= values of every input this action handles and settles. Each must be from the same chat/thread or subject as decision_id and no newer; any other, an unknown one, or an empty list refuses the whole call. An input not settled here still needs its own decision.',
 };
+// An owner-only operation carries out the owner's own request, so only a later
+// owner input there makes it stale.
+const OWNER_DECISION = {
+  ...DECISION,
+  description: 'event= (never msg=) of the owner request or approval in this turn that this operation carries out, or of a pending due reminder for its own work. Copy the value exactly. Freshness fence: blocked if the owner has written in that chat/thread since; lines from others there do not block it.',
+};
 const DECISION_INSTANCE = {
   type: 'string', pattern: '^[a-z][a-z0-9-]{0,63}$',
   description: 'Optional instance that received the decision input: its instance= value, or its source= value when it has none. Not the delivery target. Needed only when decision_id is reported ambiguous across instances.',
@@ -466,6 +472,7 @@ export const TOOLS = [
       max_runs: { type: 'integer', minimum: 1, maximum: 1_000_000 },
       delivery: { type: 'object' },
       ...DECISION_FIELDS,
+      decision_id: OWNER_DECISION,
     }, ['title', 'text', 'schedule', 'delivery', 'decision_id']),
     annotations: LOCAL_WRITE,
   },
@@ -474,7 +481,7 @@ export const TOOLS = [
     timer: true,
     title: 'List active timers',
     description: 'List active timers for this instance that can still fire. It does not show already fired once timers or cancelled timers. Use the undecided owner request in the current turn. A due reminder can access only its own timer.',
-    inputSchema: schema({ decision_id: DECISION, decision_instance: DECISION_INSTANCE }, ['decision_id']),
+    inputSchema: schema({ decision_id: OWNER_DECISION, decision_instance: DECISION_INSTANCE }, ['decision_id']),
     annotations: READ,
   },
   {
@@ -484,7 +491,7 @@ export const TOOLS = [
     description: 'Cancel a timer by timer_id. This deletes the active timer and all its completion checks, stopping future triggers and check reminders. It does not interrupt work already handed to the AI. Use the undecided owner request in the current turn. A due reminder can access only its own timer.',
     inputSchema: schema({
       timer_id: { type: 'string', pattern: '^tm_[A-Za-z0-9_-]{1,64}$' },
-      decision_id: DECISION,
+      decision_id: OWNER_DECISION,
       decision_instance: DECISION_INSTANCE,
     }, ['timer_id', 'decision_id']),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
@@ -608,7 +615,7 @@ export const TOOLS = [
       uri: { type: 'string', ...VIKING_URI, description: 'The file to write.' },
       content: { type: 'string', minLength: 1, maxLength: 100_000, description: 'The text to write.' },
       mode: { type: 'string', enum: ['replace', 'append'], default: 'replace', description: 'replace the whole file, or append to its end.' },
-      decision_id: DECISION,
+      decision_id: OWNER_DECISION,
       decision_instance: DECISION_INSTANCE,
     }, ['uri', 'content', 'decision_id']),
     annotations: WRITE,
