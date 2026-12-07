@@ -276,13 +276,22 @@ class LocalItemMove:
             source_only=True,
         )
         expected = receipt["source_entries"]
+        without_phase = "phase" not in receipt
 
         async def check(entry: _TransferEntry) -> None:
             relative = self._relative(entry)
+            original = expected.get(relative)
+            if without_phase and not entry.is_dir and isinstance(original, str) and ":" in original:
+                raise ConflictError(
+                    "This Item move committed using a preview receipt without source checksums. "
+                    "Verify the destination, then move the remaining source to a new path to keep "
+                    "it, or remove it if safe to discard and retry the original move.",
+                    resource=self.source,
+                )
             digest = (
                 None if entry.is_dir else sha256(await self._read(entry.source_path)).hexdigest()
             )
-            if relative not in expected or digest != expected[relative]:
+            if relative not in expected or digest != original:
                 raise ConflictError(
                     "Item move source changed before cleanup", resource=entry.source_uri
                 )
@@ -296,7 +305,7 @@ class LocalItemMove:
             try:
                 await self._check_original_source(receipt)
             except ConflictError:
-                pass  # A changed or reindexed source cannot belong to the old cleanup.
+                pass  # Keep the current source when cleanup cannot verify its identity.
             else:
                 raise ConflictError("Item move still needs source cleanup", resource=self.source)
         if "phase" in receipt:
