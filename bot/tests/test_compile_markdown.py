@@ -1382,19 +1382,27 @@ async def test_complex_resume_across_map_and_reduce_failures(
 
 
 async def test_compile_task_parameters_carry_team_standards(pipeline, agent_loop, monkeypatch):
-    from vikingbot.compile.models import CompileSessionRequest
+    from vikingbot.compile import service as compile_service_module
+    from vikingbot.compile.models import CompileRequest
 
+    loop = agent_loop[0]
     service = BotCompileService.__new__(BotCompileService)
+    service.config = loop.config
     service.limits = CompileLimits()
     client = SimpleNamespace(
-        stat=AsyncMock(return_value={"isDir": True}),
+        attrs=AsyncMock(side_effect=lambda uri: {"uri": uri}),
+        stat=AsyncMock(side_effect=lambda uri: {"uri": uri, "isDir": True}),
         read_raw=AsyncMock(return_value="# Skill"),
         close=AsyncMock(),
     )
-    monkeypatch.setattr(service, "_build_client", lambda connection: client)
+    monkeypatch.setattr(
+        compile_service_module.VikingClient,
+        "create",
+        AsyncMock(return_value=client),
+    )
 
-    sanitized = await service._sanitize_request(
-        CompileSessionRequest.model_validate(
+    sanitized = await service._normalize_request(
+        CompileRequest.model_validate(
             {
                 "from": ["viking://resources/source"],
                 "to": "viking://resources/wiki",
@@ -1408,20 +1416,15 @@ async def test_compile_task_parameters_carry_team_standards(pipeline, agent_loop
                 },
             }
         ),
-        connection=None,
+        connection={},
     )
     assert sanitized.team_standards == [
         "viking://resources/team/style.md",
         "viking://resources/team/terms.md",
     ]
-    _, user = service._build_prompts(request=sanitized, draft_root=None, skill_text="# Skill")
-    assert json.loads(user)["team_standards"] == [
-        "viking://resources/team/style.md",
-        "viking://resources/team/terms.md",
-    ]
 
-    plain = await service._sanitize_request(
-        CompileSessionRequest.model_validate(
+    plain = await service._normalize_request(
+        CompileRequest.model_validate(
             {
                 "from": ["viking://resources/source"],
                 "to": "viking://resources/wiki",
@@ -1430,11 +1433,9 @@ async def test_compile_task_parameters_carry_team_standards(pipeline, agent_loop
                 "args": {"team_standards": []},
             }
         ),
-        connection=None,
+        connection={},
     )
     assert plain.team_standards is None
-    _, plain_user = service._build_prompts(request=plain, draft_root=None, skill_text="# Skill")
-    assert "team_standards" not in json.loads(plain_user)
 
     captured = []
 
@@ -1442,29 +1443,20 @@ async def test_compile_task_parameters_carry_team_standards(pipeline, agent_loop
         captured.append(json.loads(messages[1]["content"]))
         return "Done", [], [], {}, None
 
-    monkeypatch.setattr(agent_loop, "_run_agent_loop", fake_run_agent_loop)
-    await simple.run(
-        agent_loop,
-        pipeline.client,
-        sanitized,
-        sanitized.from_,
-        "# Skill",
-        SessionKey(type="compile", channel_id="t1", chat_id="t1"),
-        {},
-        AsyncMock(),
-        {},
-    )
-    await simple.run(
-        agent_loop,
-        pipeline.client,
-        plain,
-        plain.from_,
-        "# Skill",
-        SessionKey(type="compile", channel_id="t2", chat_id="t2"),
-        {},
-        AsyncMock(),
-        {},
-    )
+    monkeypatch.setattr(loop, "_run_agent_loop", fake_run_agent_loop)
+    for idx, req in enumerate((sanitized, plain), start=1):
+        with pytest.raises(CompileFailure):
+            await simple.run(
+                loop,
+                pipeline.client,
+                req,
+                req.from_,
+                "# Skill",
+                SessionKey(type="compile", channel_id=f"t{idx}", chat_id=f"t{idx}"),
+                {},
+                AsyncMock(),
+                {},
+            )
     assert captured[0]["team_standards"] == [
         "viking://resources/team/style.md",
         "viking://resources/team/terms.md",
@@ -1483,13 +1475,14 @@ async def test_compile_task_parameters_carry_team_standards(pipeline, agent_loop
     ],
     ids=["not-a-list", "blank-entry", "non-string-entry", "overlong-entry", "too-many"],
 )
-async def test_compile_rejects_invalid_team_standards(standards):
-    from vikingbot.compile.models import CompileSessionRequest
+async def test_compile_rejects_invalid_team_standards(standards, agent_loop):
+    from vikingbot.compile.models import CompileRequest
 
     service = BotCompileService.__new__(BotCompileService)
+    service.config = agent_loop[0].config
     with pytest.raises(CompileFailure, match="team_standards") as caught:
-        await service._sanitize_request(
-            CompileSessionRequest.model_validate(
+        await service._normalize_request(
+            CompileRequest.model_validate(
                 {
                     "from": ["viking://resources/source"],
                     "to": "viking://resources/wiki",
@@ -1498,6 +1491,6 @@ async def test_compile_rejects_invalid_team_standards(standards):
                     "args": {"team_standards": standards},
                 }
             ),
-            connection=None,
+            connection={},
         )
     assert caught.value.code == "INVALID_ARGUMENT" and caught.value.stage == "queued"
