@@ -16,6 +16,8 @@ import {
   listInstances,
   publicInstance,
   readChannels,
+  readChat,
+  readChats,
   readConversation,
   readOpenViking,
   readRuntime,
@@ -25,6 +27,7 @@ import {
   readTasks,
   readTimers,
   searchOpenViking,
+  validChatId,
 } from './data.mjs';
 import { createLarkReader } from './lark.mjs';
 
@@ -115,6 +118,14 @@ async function handleApi(url, { env, fetchImpl, lark }) {
       if (chat !== null && !CHAT_ID.test(chat)) return [400, { error: 'invalid_query' }];
       const image = await lark.avatar(agent, chat, fetchImpl);
       return image ? [200, image] : [404, { error: 'not_found' }];
+    }
+    case 'chats': {
+      const chat = url.searchParams.get('chat');
+      if (chat === null) return [200, readChats(agent)];
+      const before = url.searchParams.get('before');
+      if (!validChatId(chat) || (before !== null && !/^[1-9]\d{0,15}$/.test(before))) return [400, { error: 'invalid_query' }];
+      const result = readChat(agent, chat, { before: before === null ? null : Number(before) });
+      return result ? [200, result] : [404, { error: 'chat_not_found' }];
     }
     case 'openviking': {
       const query = url.searchParams.get('q');

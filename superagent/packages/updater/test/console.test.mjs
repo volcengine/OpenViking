@@ -19,12 +19,14 @@ function seedDatabase(file) {
     PRAGMA journal_mode = WAL;
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE connector_events (seq INTEGER PRIMARY KEY, event_id TEXT, content TEXT NOT NULL, source TEXT NOT NULL,
-      message_type TEXT, sender_type TEXT, sender_id TEXT, message_id TEXT, mentions_json TEXT NOT NULL DEFAULT '[]');
+      message_type TEXT, sender_type TEXT, sender_id TEXT, message_id TEXT, mentions_json TEXT NOT NULL DEFAULT '[]',
+      kind TEXT, chat_id TEXT, chat_type TEXT, thread_id TEXT, create_time_ms INTEGER, received_at_ms INTEGER);
     CREATE TABLE decisions (connector_instance TEXT NOT NULL, event_id TEXT NOT NULL, seq INTEGER NOT NULL, scope_key TEXT NOT NULL,
       outcome TEXT NOT NULL, decided_at_ms INTEGER NOT NULL, covered_by TEXT, PRIMARY KEY (connector_instance, event_id));
     CREATE TABLE cognition_journal (seq INTEGER PRIMARY KEY AUTOINCREMENT, epoch INTEGER NOT NULL, kind TEXT NOT NULL,
       at_ms INTEGER NOT NULL, inbound_seq INTEGER, text TEXT NOT NULL DEFAULT '');
-    CREATE TABLE outbox (id INTEGER PRIMARY KEY, action TEXT NOT NULL, payload_json TEXT NOT NULL, status TEXT NOT NULL);
+    CREATE TABLE outbox (id INTEGER PRIMARY KEY, action TEXT NOT NULL, payload_json TEXT NOT NULL, status TEXT NOT NULL,
+      connector TEXT, chat_id TEXT, remote_message_id TEXT, created_at_ms INTEGER, sent_at_ms INTEGER);
     CREATE TABLE activities (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL,
       summary TEXT NOT NULL DEFAULT '', source_ref TEXT, source_type TEXT, source_name TEXT, inbound_seq INTEGER, outbox_id INTEGER,
       status TEXT, detail_json TEXT NOT NULL DEFAULT '{}', occurred_at_ms INTEGER NOT NULL);
@@ -105,6 +107,23 @@ function seedDatabase(file) {
   db.prepare('INSERT INTO task_report_deliveries(report_id, settled_at_ms, settled_by) VALUES (?, ?, ?)').run(1, NOW - 2900, 'reply_message');
   db.prepare('INSERT INTO chat_sources(chat_id, chat_type, name, source_ref, updated_at_ms) VALUES (?, ?, ?, ?, ?)')
     .run('oc_1', 'group', '产品讨论', 'r', NOW);
+  // A group chat: two people, the bot's reply, a reaction, a card, a recalled reply.
+  const said = db.prepare(`INSERT INTO connector_events(seq, event_id, content, source, message_type, sender_type, sender_id, message_id,
+    mentions_json, kind, chat_id, chat_type, create_time_ms) VALUES (?, ?, ?, 'lark', ?, 'user', ?, ?, ?, 'message.created', 'oc_1', 'group', ?)`);
+  said.run(20, 'e20', '@_user_1 周报发了吗', 'text', 'ou_ada', 'om_20', JSON.stringify([{ key: '@_user_1', name: 'Zayn' }]), NOW - 60_000);
+  said.run(21, 'e21', '[image image_key=img_1]', 'image', 'ou_bob', 'om_21', '[]', NOW - 50_000);
+  said.run(22, 'e22', '日报 {"body":{"elements":[{"tag":"markdown","content":"今天合了 3 个 PR"}]}}', 'interactive', 'ou_bob', 'om_22', '[]', NOW - 40_000);
+  db.prepare(`INSERT INTO connector_events(seq, event_id, content, source, kind, chat_id, chat_type, create_time_ms)
+    VALUES (23, 'e23', '[reaction OK]', 'lark', 'message.reaction.created', 'oc_1', 'group', ?)`).run(NOW - 39_000);
+  const sent = db.prepare(`INSERT INTO outbox(id, action, payload_json, status, connector, chat_id, remote_message_id, created_at_ms, sent_at_ms)
+    VALUES (?, ?, ?, ?, 'lark', 'oc_1', ?, ?, ?)`);
+  sent.run(10, 'message.reply', JSON.stringify({ message_id: 'om_20', content: { type: 'markdown', text: '发了，链接在群公告' } }), 'SENT', 'om_r10', NOW - 55_000, NOW - 55_000);
+  sent.run(11, 'message.react', JSON.stringify({ message_id: 'om_20', emoji_type: 'OK' }), 'SENT', null, NOW - 56_000, NOW - 56_000);
+  sent.run(12, 'message.send', JSON.stringify({ chat_id: 'oc_1', content: { type: 'markdown', text: '发错了' } }), 'SENT', 'om_r12', NOW - 30_000, NOW - 30_000);
+  sent.run(13, 'message.retract', JSON.stringify({ message_id: 'om_r12' }), 'SENT', null, NOW - 29_000, NOW - 29_000);
+  sent.run(14, 'message.send', JSON.stringify({ chat_id: 'oc_1', content: { type: 'markdown', text: '没发出去' } }), 'FAILED', null, NOW - 20_000, null);
+  activity.run('agent.turn_started', '开始一轮', '', 'group', 20, null, null,
+    JSON.stringify({ runtime: 'codex', input: '[chat=oc_1 source=lark msg=om_20 event=e20 from=Ada] @Zayn 周报发了吗\n[chat=oc_1 source=lark msg=om_21 event=e21 from=Bob] [图片]' }), NOW - 58_000);
   db.prepare(`INSERT INTO timers(timer_id, title, text, timezone, next_run_at_ms, schedule_json, delivery_json, created_at_ms)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run('tm_1', '汇总当天进展', '汇总', 'Asia/Shanghai', NOW + 3_600_000,
     '{"type":"daily","time":"18:00"}', '{"mode":"owner"}', NOW);
@@ -224,6 +243,44 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     assert.equal(ov.state, 'not_configured');
 
     assert.equal(fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs, before, 'the console never writes');
+  });
+});
+
+test('console lists every chat of a channel and shows one chat\'s messages', async () => {
+  await withConsole(async ({ get, dataDir, before }) => {
+    const list = await get('/api/instances/alpha/chats');
+    assert.equal(list.status, 200);
+    const group = list.body.chats.find((chat) => chat.id === 'oc_1');
+    assert.equal(group.name, '产品讨论');
+    assert.equal(group.type, 'group');
+    assert.equal(group.received, 3, 'reactions are not messages');
+    assert.equal(group.sent, 2, 'a failed send is not counted');
+    assert.equal(group.preview, '发错了');
+    assert.equal(group.previewFromBot, true);
+    assert.deepEqual(list.body.sources.lark, { groups: 1, direct: 0, documents: 0, week: 5, lastAt: NOW - 30_000 });
+
+    const chat = await get('/api/instances/alpha/chats?chat=oc_1');
+    assert.equal(chat.status, 200);
+    assert.equal(chat.body.name, '产品讨论');
+    assert.deepEqual(chat.body.messages.map((message) => message.text),
+      ['@Zayn 周报发了吗', '发了，链接在群公告', '[图片]', '[卡片] 日报\n今天合了 3 个 PR', '发错了']);
+    const [ask, reply, image, , recalled] = chat.body.messages;
+    assert.equal(ask.sender, 'Ada');
+    assert.deepEqual(ask.reactions, ['OK']);
+    assert.equal(reply.from, 'bot');
+    assert.equal(reply.reply, true);
+    assert.equal(image.sender, 'Bob');
+    assert.equal(chat.body.messages[3].sender, 'Bob', 'a sender named once is named on every message');
+    assert.equal(recalled.recalled, true);
+    assert.equal(chat.body.nextBefore, null);
+
+    const page = await get(`/api/instances/alpha/chats?chat=oc_1&before=${NOW - 45_000}`);
+    assert.deepEqual(page.body.messages.map((message) => message.text), ['@Zayn 周报发了吗', '发了，链接在群公告', '[图片]']);
+
+    assert.equal((await get('/api/instances/alpha/chats?chat=oc_missing')).status, 404);
+    assert.equal((await get('/api/instances/alpha/chats?chat=..%2Fetc')).status, 400);
+    assert.equal((await get('/api/instances/alpha/chats?chat=oc_1&before=x')).status, 400);
+    assert.equal(fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs, before, 'reading never writes');
   });
 });
 
