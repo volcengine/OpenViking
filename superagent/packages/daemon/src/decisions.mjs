@@ -8,6 +8,8 @@ import { formatCognitionJournalLine } from './cognition.mjs';
 // Reminder counts by seq in this process. A restart forgets them: the ledger
 // is durable, the reminders are best effort.
 const REMINDER_HISTORY_LIMIT = 10_000;
+// Bounded retries when reminder admission fails before reaching the inbox.
+const REMINDER_RETRY_LIMIT = 3;
 // The failure notice for an input a loop-stopped turn held twice.
 const LOOP_STOPPED_ERROR = '模型反复做没有效果的调用，这一轮被 daemon 中止了';
 // What a switch notice quotes of the stopped turn's own deliveries.
@@ -96,10 +98,11 @@ export class DecisionPolicy {
     store, harness, logger, recordActivity, decisionReminderLimit = DECISION_REMINDER_LIMIT,
     notifyFailure = null, isStopping = () => false,
     blockedDelayMs = DECISION_REMINDER_DELAY_MS, setTimer = setTimeout, clearTimer = clearTimeout,
+    admissionRetryLimit = REMINDER_RETRY_LIMIT,
   }) {
     Object.assign(this, {
       store, harness, logger, recordActivity, decisionReminderLimit, notifyFailure, isStopping,
-      blockedDelayMs, setTimer, clearTimer,
+      blockedDelayMs, setTimer, clearTimer, admissionRetryLimit,
     });
     // seq -> { reminded, limit, timer }: undecided inputs still being reminded.
     this.pending = new Map();
@@ -149,7 +152,8 @@ export class DecisionPolicy {
     entry.timer = null;
     try {
       const runtime = entry.recovery && !this.isStopping() ? this.store.getCognitionState().runtime : this.checking();
-      const row = runtime ? this.store.inboundBySeq(seq) : null;
+      if (!runtime) return;
+      const row = this.store.inboundBySeq(seq);
       if (!row || this.store.decisionOutcome(seq)) {
         this.pending.delete(seq);
         return;
@@ -163,7 +167,7 @@ export class DecisionPolicy {
   track(seq) {
     let entry = this.pending.get(seq);
     if (!entry) {
-      entry = { reminded: 0, limit: this.decisionReminderLimit, blocked: false, timer: null };
+      entry = { reminded: 0, limit: this.decisionReminderLimit, blocked: false, timer: null, admissionRetries: 0 };
       this.pending.set(seq, entry);
       if (this.pending.size > REMINDER_HISTORY_LIMIT) this.forget(this.pending.keys().next().value);
     }
@@ -176,12 +180,17 @@ export class DecisionPolicy {
     this.pending.delete(seq);
   }
 
-  remind(row, entry, runtime) {
-    if (entry.queueing || this.harness.inbox?.entries.some((waiting) => waiting.item.seq === row.seq)) return;
+  remind(row, entry, runtime, { recovery = false } = {}) {
+    if (entry.queueing || this.harness.inbox?.entries.some((waiting) => waiting.item.seq === row.seq)) return false;
     entry.queueing = true;
+    if (recovery) entry.recovery = true;
     entry.delivery = (async () => this.harness.redeliverUndecided(row, { seq: row.seq, undecided: coreTools(runtime) }))()
       .then((retained) => {
-        if (retained === false || this.pending.get(row.seq) !== entry) return;
+        if (retained === false || this.pending.get(row.seq) !== entry) {
+          if (this.pending.get(row.seq) === entry) entry.recovery = false;
+          return;
+        }
+        entry.admissionRetries = 0;
         if (entry.recovery) this.remember(row.seq, this.recovered);
         else entry.reminded += 1;
         this.missing(row, 'NUDGED', runtime, entry.recovery ? 'loop_stopped' : null);
@@ -191,10 +200,18 @@ export class DecisionPolicy {
       .catch((error) => {
         this.logger.warn('decision_reminder_failed', { error: safeError(error) });
         if (this.pending.get(row.seq) !== entry || this.isStopping() || (!entry.recovery && !this.checking()) || entry.timer) return;
-        entry.timer = this.setTimer(() => this.remindBlocked(row.seq), this.blockedDelayMs);
-        entry.timer?.unref?.();
+        if (entry.admissionRetries < this.admissionRetryLimit) {
+          entry.admissionRetries += 1;
+          entry.timer = this.setTimer(() => this.remindBlocked(row.seq), this.blockedDelayMs);
+          entry.timer?.unref?.();
+          return;
+        }
+        const isRecovery = Boolean(entry.recovery);
+        this.forget(row.seq);
+        this.missing(row, 'MISSING', runtime, isRecovery ? 'loop_stopped' : null);
       })
       .finally(() => { entry.queueing = false; });
+    return true;
   }
 
   // Every accepted input this turn consumed, each on its own.
@@ -272,9 +289,13 @@ export class DecisionPolicy {
         continue;
       }
       const entry = this.track(row.seq);
-      entry.recovery = true;
-      this.remind(row, entry, runtime);
-      counts.redelivered += 1;
+      if (entry.timer) {
+        this.clearTimer(entry.timer);
+        entry.timer = null;
+      }
+      if (this.remind(row, entry, runtime, { recovery: true })) {
+        counts.redelivered += 1;
+      }
     }
     if (checked > 0) this.logger.info('stopped_turn_settlement', counts);
     return counts;

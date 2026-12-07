@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import { DecisionPolicy } from '../src/decisions.mjs';
 import { Harness } from '../src/harness.mjs';
@@ -496,5 +499,59 @@ describe('inputs a /runtime switch cut off', () => {
     const failed = policy.resumeInterrupted({ inboundSeqs: [cut.seq], from: 'pi', to: 'codex', failed: true });
     assert.match(failed.notice, /switch to codex failed, so you stay on pi/);
     assert.doesNotMatch(failed.notice, /cloning/);
+  });
+});
+
+describe('reminder retry and recovery edge cases', () => {
+  it('caps failed reminder admission retries and records MISSING once exhausted', async (t) => {
+    const { store, policy, timers, activities, ingest, turn, fire } = setup(t);
+    policy.admissionRetryLimit = 2;
+    policy.harness.runtime.prepareInputContext = async () => { throw new Error('persistent failure'); };
+    const row = ingest({ messageId: 'om_retryCap12345' });
+
+    await turn([row.seq]);
+    assert.equal(timers.filter((timer) => !timer.fired && !timer.cleared).length, 1);
+    assert.equal(store.decisionOutcome(row.seq), null);
+
+    // Retry 1 fails -> schedules retry 2.
+    await fire();
+    assert.equal(timers.filter((timer) => !timer.fired && !timer.cleared).length, 1);
+    assert.equal(store.decisionOutcome(row.seq), null);
+
+    // Retry 2 fails -> retries exhausted -> no more timer, recorded MISSING.
+    await fire();
+    assert.equal(timers.filter((timer) => !timer.fired && !timer.cleared).length, 0);
+    assert.equal(store.decisionOutcome(row.seq), 'missing');
+    assert.equal(activities.at(-1).status, 'MISSING');
+  });
+
+  it('clears an armed stale timer on loop-stop recovery instead of firing a duplicate', async (t) => {
+    const { policy, submitted, timers, ingest, stopped, fire } = setup(t);
+    const row = ingest({ messageId: 'om_staleThenStop1' });
+    policy.onStaleDecision({ seq: row.seq });
+    const staleTimer = timers.at(-1);
+    assert.equal(staleTimer.cleared, false);
+
+    await stopped([row.seq]);
+    assert.equal(staleTimer.cleared, true);
+    assert.equal(submitted.length, 1);
+    assert.equal(await fire(), 0);
+    assert.equal(submitted.length, 1);
+  });
+
+  it('does not leak recovery flag when loop-stop recovery skips an already queued inbox reminder', async (t) => {
+    const { policy, ingest, turn, stopped } = setup(t);
+    const row = ingest({ messageId: 'om_queuedRecovery1' });
+    // Simulate row.seq already waiting in inbox.entries.
+    policy.harness.inbox = { entries: [{ item: { seq: row.seq } }] };
+    await stopped([row.seq]);
+    assert.equal(Boolean(policy.pending.get(row.seq)?.recovery), false);
+    assert.equal(policy.recovered.has(row.seq), false);
+
+    // Once inbox drains, a normal turn-end reminder must count as reminded, not loop_stopped recovery.
+    policy.harness.inbox = null;
+    await turn([row.seq]);
+    assert.equal(policy.pending.get(row.seq).reminded, 1);
+    assert.equal(policy.recovered.has(row.seq), false);
   });
 });
