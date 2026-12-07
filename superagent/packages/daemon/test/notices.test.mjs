@@ -187,7 +187,7 @@ describe('failure after a terminal decision', () => {
       store: {
         getCognitionState: () => ({ runtime: runtime.runtime }),
         inboundBySeq: (seq) => rows.get(seq) ?? null,
-        coveringDecision: (_scopeKey, seq) => outcomes.get(seq) ?? null,
+        decisionOutcome: (seq) => outcomes.get(seq) ?? null,
       },
       actions: {
         async replyToEvent() { return { ok: true }; },
