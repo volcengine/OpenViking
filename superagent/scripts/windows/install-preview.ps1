@@ -13,7 +13,11 @@
 # changes nothing else, which is what side-by-side testing and CI use.
 #
 # With no -File, download from the Windows preview channel (checksum required).
+#   irm https://openviking.ai/superagent/install.ps1 | iex
 #   irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
+# The channel is published to the TOS bucket and to GitHub Releases: both are
+# asked for the latest version at once, the first to answer serves the package,
+# and the other serves the same version when that download fails.
 # Options: -File <zip>, -Version <version>, -DownloadBase <url>,
 # -Destination <dir>, -Lang <zh|en>, -NoSetup.
 # OV_SUPERAGENT_VERSION and OV_SUPERAGENT_DOWNLOAD_BASE also work with irm | iex.
@@ -21,6 +25,8 @@
 # resolves it; bin\ov-superagent.cmd finds its .ov-superagent directory instead of guessing one.
 # Environment: OV_SUPERAGENT_LANG picks the language, NO_COLOR turns the colours off,
 # OV_SUPERAGENT_HOME overrides the installer destination for tests only,
+# OV_SUPERAGENT_GITHUB_BASE overrides the GitHub Releases location,
+# OV_SUPERAGENT_SOURCE (tos or github) names the source to try first,
 # OV_SUPERAGENT_RESOLVE_URL overrides the version query that counts the install
 # (empty skips it); DO_NOT_TRACK (any value but empty or 0) skips it too.
 [CmdletBinding()]
@@ -638,8 +644,8 @@ function Add-ToPath([string]$binDir) {
 }
 
 # The OpenViking install resolver counts the install from this query, as for
-# the OpenViking installer. It runs beside the latest/version read, which stays
-# authoritative: its windows_version is used only when that read fails.
+# the OpenViking installer. It runs beside the latest-version reads; any source's
+# answer is authoritative, and its windows_version is used only when they all fail.
 function Start-VersionQuery([string]$requested) {
     $url = if (Test-Path Env:OV_SUPERAGENT_RESOLVE_URL) { $env:OV_SUPERAGENT_RESOLVE_URL } else { 'https://openviking.net/install/v1/superagent.json' }
     if (-not $url -or ($env:DO_NOT_TRACK -and $env:DO_NOT_TRACK -ne '0')) { return $null }
@@ -664,39 +670,143 @@ function Complete-VersionQuery($query) {
     } catch { return '' } finally { $query.Client.Dispose() }
 }
 
+# Where packages are published: the TOS bucket (<base>/windows-preview/latest/version,
+# <base>/windows-preview/<version>/<file>) and GitHub Releases
+# (<github>/openviking-superagent-latest/windows-preview-version,
+# <github>/openviking-superagent-windows@<version>/<file>). -DownloadBase or
+# OV_SUPERAGENT_DOWNLOAD_BASE replaces the bucket and then is the only source,
+# unless OV_SUPERAGENT_GITHUB_BASE names GitHub as well. OV_SUPERAGENT_SOURCE
+# (tos or github, set by the bootstrap) names the source to try first.
+function Assert-DownloadBase([string]$value, [string]$what) {
+    $uri = [uri]$value
+    if (-not $uri.IsAbsoluteUri -or ($uri.Scheme -ne 'https' -and -not ($uri.Scheme -eq 'http' -and $uri.IsLoopback))) {
+        throw "$what must use HTTPS (HTTP is allowed only for loopback tests)"
+    }
+}
+function Get-DownloadSources {
+    $tos = $DownloadBase
+    $explicit = [bool]$tos
+    if (-not $tos) { $tos = '__OV_SUPERAGENT_DOWNLOAD_BASE__' }
+    if ($tos.StartsWith('__OV_SUPERAGENT_')) { $tos = 'https://ovrelease.tos-cn-beijing.volces.com/superagent' }
+    $tos = $tos.TrimEnd('/')
+    Assert-DownloadBase $tos 'DownloadBase'
+    $github = if (Test-Path Env:OV_SUPERAGENT_GITHUB_BASE) { $env:OV_SUPERAGENT_GITHUB_BASE } elseif ($explicit) { '' } else { 'https://github.com/volcengine/OpenViking/releases/download' }
+    $sources = @(@{ Name = 'tos'; Latest = "$tos/windows-preview/latest/version"; Prefix = "$tos/windows-preview/" })
+    if ($github) {
+        $github = $github.TrimEnd('/')
+        Assert-DownloadBase $github 'OV_SUPERAGENT_GITHUB_BASE'
+        $entry = @{ Name = 'github'; Latest = "$github/openviking-superagent-latest/windows-preview-version"; Prefix = "$github/openviking-superagent-windows@" }
+        $sources = if ($env:OV_SUPERAGENT_SOURCE -eq 'github') { @($entry) + $sources } else { $sources + @($entry) }
+    }
+    return ,$sources
+}
+# Asks the sources for the latest version at once. The first valid answer wins
+# and the others are cancelled; returns @{ Version; Source }, or the errors and
+# an invalid answer if one came.
+function Read-LatestVersion($sources) {
+    Add-Type -AssemblyName System.Net.Http
+    $client = New-Object System.Net.Http.HttpClient
+    $client.Timeout = [TimeSpan]::FromSeconds(60)
+    $tasks = New-Object System.Collections.Generic.List[System.Threading.Tasks.Task]
+    $owners = New-Object System.Collections.Generic.List[object]
+    $errors = @()
+    $invalid = $null
+    try {
+        foreach ($source in $sources) {
+            try { $tasks.Add($client.GetStringAsync($source.Latest)); $owners.Add($source) }
+            catch { $errors += "$($source.Latest): $($_.Exception.Message)" }
+        }
+        while ($tasks.Count -gt 0) {
+            # Short waits, so Ctrl+C is not held up behind a slow source.
+            $index = [System.Threading.Tasks.Task]::WaitAny($tasks.ToArray(), 250)
+            if ($index -lt 0) { continue }
+            $task = $tasks[$index]
+            $source = $owners[$index]
+            $tasks.RemoveAt($index)
+            $owners.RemoveAt($index)
+            try {
+                if ($task.Status -ne [System.Threading.Tasks.TaskStatus]::RanToCompletion) { throw $task.Exception.GetBaseException() }
+                $answer = ([string]$task.Result).Trim()
+            } catch { $errors += "$($source.Latest): $($_.Exception.Message)"; continue }
+            try { Assert-Version $answer } catch { $invalid = $answer; continue }
+            return @{ Version = $answer; Source = $source }
+        }
+    } finally { $client.Dispose() }
+    return @{ Errors = $errors; Invalid = $invalid }
+}
+# The package's checksum file is readable, names it, and matches it.
+function Test-Checksum([string]$archive) {
+    $line = (Get-Content -LiteralPath "$archive.sha256" -Raw).Trim()
+    if ($line -notmatch '^([a-fA-F0-9]{64})(\s+(\S+))?$') { return $false }
+    $expected = $Matches[1]
+    $named = $Matches[3]
+    if ($named -and ($named -cne [IO.Path]::GetFileName($archive))) { return $false }
+    return ((Get-Sha256 $archive) -ieq $expected)
+}
+
 # Resolve a version once, then use its versioned objects, never the mutable ZIP
 # alias. A missing checksum is fatal for downloads, optional only for local files.
+# The checksum and the package always come from one source; when either fails
+# (missing, network, mismatch) the same version is fetched from the next source.
 function Download-Package {
-    if (-not $DownloadBase) { $DownloadBase = '__OV_SUPERAGENT_DOWNLOAD_BASE__' }
-    if ($DownloadBase.StartsWith('__OV_SUPERAGENT_')) { $DownloadBase = 'https://ovrelease.tos-cn-beijing.volces.com/superagent' }
-    $DownloadBase = $DownloadBase.TrimEnd('/')
-    $uri = [uri]$DownloadBase
-    if (-not $uri.IsAbsoluteUri -or ($uri.Scheme -ne 'https' -and -not ($uri.Scheme -eq 'http' -and $uri.IsLoopback))) {
-        throw 'DownloadBase must use HTTPS (HTTP is allowed only for loopback tests)'
-    }
+    $sources = Get-DownloadSources
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $query = Start-VersionQuery $Version
     if (-not $Version) {
-        try { $Version = ([string](Invoke-RestMethod -Uri "$DownloadBase/windows-preview/latest/version")).Trim() }
-        catch {
-            $latestError = $_
+        # A source the bootstrap named is asked alone first; otherwise all race.
+        $failures = @()
+        $invalid = $null
+        if ($sources.Count -gt 1 -and $sources[0].Name -eq $env:OV_SUPERAGENT_SOURCE) {
+            $latest = Read-LatestVersion @($sources[0])
+            if (-not $latest.Version) {
+                $failures += $latest.Errors
+                $invalid = $latest.Invalid
+                $latest = Read-LatestVersion @($sources | Select-Object -Skip 1)
+            }
+        } else {
+            $latest = Read-LatestVersion $sources
+        }
+        if ($latest.Version) {
+            $Version = $latest.Version
+            # The source that answered first serves the download.
+            $sources = @($latest.Source) + @($sources | Where-Object { $_.Name -ne $latest.Source.Name })
+        } elseif ($latest.Invalid -or $invalid) {
+            # A source answered, but not with a version: refused, as before.
+            $Version = if ($latest.Invalid) { $latest.Invalid } else { $invalid }
+        } else {
+            # No source answered: the version query's answer, if it has one.
+            $failures += $latest.Errors
             $Version = Complete-VersionQuery $query
             $query = $null
-            if (-not $Version) { throw $latestError }
+            if (-not $Version) { throw ((M '读不到最新版本：' 'cannot read the latest version: ') + ($failures -join '; ')) }
         }
     }
     [void](Complete-VersionQuery $query)
     Assert-Version $Version
     $InstallerState.RequestedVersion = $Version
     $name = "superagent-$Version-win32-x64.zip"
-    $base = "$DownloadBase/windows-preview/$Version"
     $InstallerState.DownloadDir = Join-Path ([IO.Path]::GetTempPath()) ('superagent-download-' + [guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($InstallerState.DownloadDir)
     $target = Join-Path $InstallerState.DownloadDir $name
     Note (M "下载 OpenViking SuperAgent $Version" "Downloading OpenViking SuperAgent $Version")
-    Invoke-WebRequest -UseBasicParsing -Uri "$base/$name.sha256" -OutFile "$target.sha256"
-    Invoke-WebRequest -UseBasicParsing -Uri "$base/$name" -OutFile $target
-    return $target
+    for ($i = 0; $i -lt $sources.Count; $i++) {
+        $base = $sources[$i].Prefix + $Version
+        $last = $i -eq $sources.Count - 1
+        $sourceHost = ([uri]$base).Authority
+        foreach ($stale in @($target, "$target.sha256")) { if (Test-Path -LiteralPath $stale) { Remove-Item -LiteralPath $stale -Force } }
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri "$base/$name.sha256" -OutFile "$target.sha256"
+            Invoke-WebRequest -UseBasicParsing -Uri "$base/$name" -OutFile $target
+        } catch {
+            if ($last) { throw }
+            Note (M "${sourceHost}：$($_.Exception.Message)；改从另一个下载源获取" "${sourceHost}: $($_.Exception.Message); trying the other download source")
+            continue
+        }
+        # The last source's package goes on to the usual verification, which
+        # names the problem; an earlier one that fails it gives way to the next.
+        if ($last -or (Test-Checksum $target)) { return $target }
+        Note (M "${sourceHost}：安装包校验失败（SHA-256 不一致）；改从另一个下载源获取" "${sourceHost}: the package failed verification (SHA-256 mismatch); trying the other download source")
+    }
 }
 
 # ---- Main ----------------------------------------------------------------
