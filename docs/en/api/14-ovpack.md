@@ -154,12 +154,15 @@ fmt.Println(outPath)
 
 ```bash
 # Export resource
-ov export viking://resources/my-project/ ./exports/my-project.ovpack
+ov export viking://resources/my-project/ ./exports/my-project
 
 # Export with a dense vector snapshot
-ov export viking://resources/my-project/ ./exports/my-project.ovpack --include-vectors
+ov export viking://resources/my-project/ ./exports/my-project --include-vectors
 ```
 
+CLI export defaults to a bundle directory with 256MB parts. Use `--max-part-size`
+to change the threshold or `--single-file` for a single `.ovpack` file. HTTP API
+and SDK calls keep their single-file default when `max_part_size` is omitted.
 
 **Response Example**
 
@@ -302,13 +305,13 @@ fmt.Println(uri)
 
 ```bash
 # Import .ovpack file
-ov import ./exports/my-project.ovpack viking://resources/imported/
+ov import ./exports/my-project viking://resources/imported/
 
 # Explicit conflict policy
-ov import ./exports/my-project.ovpack viking://resources/imported/ --on-conflict overwrite
+ov import ./exports/my-project viking://resources/imported/ --on-conflict overwrite
 
 # Require restoring a compatible dense vector snapshot
-ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode require
+ov import ./exports/my-project viking://resources/imported/ --vector-mode require
 ```
 
 
@@ -390,8 +393,8 @@ fmt.Println(outPath)
 CLI:
 
 ```bash
-ov backup ./backups/openviking.ovpack
-ov backup ./backups/openviking.ovpack --include-vectors
+ov backup ./backups/openviking
+ov backup ./backups/openviking --include-vectors
 ```
 
 **Response**
@@ -475,8 +478,8 @@ fmt.Println(uri)
 CLI:
 
 ```bash
-ov restore ./backups/openviking.ovpack --on-conflict overwrite
-ov restore ./backups/openviking.ovpack --on-conflict overwrite --vector-mode require
+ov restore ./backups/openviking --on-conflict overwrite
+ov restore ./backups/openviking --on-conflict overwrite --vector-mode require
 ```
 
 **Response**

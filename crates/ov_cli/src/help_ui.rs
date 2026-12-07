@@ -867,25 +867,25 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["export"],
-        purpose: "Export context from a URI as an .ovpack file.",
+        purpose: "Export context from a URI as an OVPack bundle (256MB parts by default).",
         examples: &[HelpItem {
-            label: "ov export viking://projects/acme ./acme.ovpack",
+            label: "ov export viking://projects/acme ./acme",
             description: "Export a project subtree.",
         }],
         next_steps: &[HelpItem {
-            label: "ov import ./file.ovpack <target-uri>",
+            label: "ov import ./acme <target-uri>",
             description: "Import the exported pack elsewhere.",
         }],
     },
     CommandHelpSpec {
         path: &["backup"],
-        purpose: "Create a restore-only backup .ovpack for public OpenViking scopes.",
+        purpose: "Create a restore-only OVPack backup bundle (256MB parts by default).",
         examples: &[HelpItem {
-            label: "ov backup ./openviking-backup.ovpack --include-vectors",
+            label: "ov backup ./openviking-backup --include-vectors",
             description: "Create a backup with vectors when compatible.",
         }],
         next_steps: &[HelpItem {
-            label: "ov restore ./openviking-backup.ovpack",
+            label: "ov restore ./openviking-backup",
             description: "Restore this backup later.",
         }],
     },
@@ -893,7 +893,7 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
         path: &["import"],
         purpose: "Import an .ovpack into a target URI.",
         examples: &[HelpItem {
-            label: "ov import ./acme.ovpack viking://imports/acme --on-conflict skip",
+            label: "ov import ./acme viking://imports/acme --on-conflict skip",
             description: "Import while keeping existing resources.",
         }],
         next_steps: &[
@@ -911,7 +911,7 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
         path: &["restore"],
         purpose: "Restore a backup .ovpack to its original public scope roots.",
         examples: &[HelpItem {
-            label: "ov restore ./openviking-backup.ovpack --on-conflict fail",
+            label: "ov restore ./openviking-backup --on-conflict fail",
             description: "Restore only if there are no conflicts.",
         }],
         next_steps: &[
