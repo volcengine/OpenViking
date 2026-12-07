@@ -7,6 +7,7 @@ import { onShutdown } from '../../daemon/src/platform/index.mjs';
 import path from 'node:path';
 import { ensureShortLauncher } from './publisher.mjs';
 import { createUpdaterServer } from './server.mjs';
+import { createConsoleServer } from './console/server.mjs';
 import { defaultReleaseLink } from './targets.mjs';
 
 // The updater restarts on the new release after an upgrade, so the first one
@@ -14,9 +15,20 @@ import { defaultReleaseLink } from './targets.mjs';
 await ensureShortLauncher(path.dirname(path.resolve(process.env.OV_SUPERAGENT_UPDATER_RELEASE_LINK || defaultReleaseLink()))).catch(() => {});
 
 const updater = await createUpdaterServer();
+
+// The console is a read-only view next to the upgrade socket. It must never
+// keep upgrades from working: a port already in use only loses the console.
+let consoleServer = null;
+if (process.env.OV_SUPERAGENT_CONSOLE_PORT !== 'off') {
+  consoleServer = await createConsoleServer().catch((error) => {
+    process.stderr.write(`${JSON.stringify({ time: new Date().toISOString(), level: 'warn', message: 'console_unavailable', error: String(error?.message ?? error) })}\n`);
+    return null;
+  });
+}
 if (typeof process.send === 'function') process.send('ready');
 
 async function stop() {
+  await consoleServer?.close();
   await updater.close();
   process.exit(0);
 }

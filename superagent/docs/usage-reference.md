@@ -379,6 +379,8 @@ OV writes rely on successful write responses. Failed/timed-out writes retry the 
 
 `cancel_timer` removes the timer and all occurrence checks, stopping future triggers and heartbeat reminders. It can also clear checks for a naturally ended timer. One-shot or count-exhausted timers remove the schedule but retain the final occurrence check. Cancellation does not interrupt work already handed to the model.
 
+The console at [http://127.0.0.1:3736/](http://127.0.0.1:3736/) is served by `superagent-updater` and covers every instance in the manifest: Status (what `/status` shows, plus health and Connectors), the Router conversation, Tasks with each task's timeline, result and worker session, Runtime and settings, channels, OpenViking connection and search, and timers. It reads each instance's `superagent.sqlite3` read-only and asks the daemon's own `/health` for live state; it never writes and has no actions yet (switch runtimes with `/runtime`). It answers loopback requests only (`ssh -L 3736:127.0.0.1:3736 <server>` from elsewhere). `OV_SUPERAGENT_CONSOLE_PORT` in the updater's environment moves it, and `off` turns it off; a port already in use only costs the console, never upgrades.
+
 Open [http://127.0.0.1:3737/](http://127.0.0.1:3737/) for received messages, model turns (reasoning/tools), delivery decisions, and outcomes. For remote servers, use `ssh -L 3737:127.0.0.1:3737 <server>`.
 
 By default it has no login and listens on 127.0.0.1 only. To reach it remotely without a tunnel, give it an API key:
