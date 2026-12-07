@@ -102,6 +102,10 @@ test('the updater hands the Windows publication to the shipped installer', async
 test('keeps the installed release when the published preview is older', async (t) => {
   const { root, baseDir, releasesRoot, release, installerPath } = await fixture(VERSION_A, { builtAt: '2026-12-07T00:00:00.000Z' });
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  // The machine's own rollback target, from before this attempt.
+  const previousRollback = path.join(releasesRoot, '0.5.4-preview-windows-preview-cccccccccccc');
+  await mkdir(previousRollback, { recursive: true });
+  await linkDir(previousRollback, path.join(baseDir, 'rollback'));
   const calls = [];
   const publish = await publishWithInstaller({
     baseDir,
@@ -118,7 +122,7 @@ test('keeps the installed release when the published preview is older', async (t
   assert.equal(publish.staleVersion, VERSION_B);
   assert.equal(publish.release, release);
   assert.equal(await realpath(path.join(baseDir, 'current')), release);
-  assert.equal(await realpath(path.join(baseDir, 'rollback')), path.join(releasesRoot, VERSION_B));
+  assert.equal(await realpath(path.join(baseDir, 'rollback')), previousRollback);
 });
 
 test('a pinned publication asks the installer for that version', async (t) => {

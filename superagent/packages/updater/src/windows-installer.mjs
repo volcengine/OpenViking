@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { hostPlatform } from './artifacts.mjs';
-import { activateRelease, currentRelease, readReleaseMetadata } from './publisher.mjs';
+import { activateRelease, currentRelease, readReleaseMetadata, setReleaseLinks } from './publisher.mjs';
 
 // A Windows release is a ZIP preview with its own channel
 // (<base>/windows-preview/latest and <base>/windows-preview/<version>, and the
@@ -73,7 +73,7 @@ async function runInstaller({
 // Put `current` back on the release that ran before a publication the caller
 // decided not to keep. The installer has just released its deploy lock, so a
 // brief retry is enough to take the lock and switch the links back safely.
-async function restoreLinks(baseDir, previousRelease, release) {
+async function restoreLinks(baseDir, previousRelease, release, rollbackBefore) {
   let unlock = null;
   for (let attempt = 0; attempt < 20 && !unlock; attempt += 1) {
     unlock = await acquireDeployLock(baseDir);
@@ -82,7 +82,9 @@ async function restoreLinks(baseDir, previousRelease, release) {
   if (!unlock) throw new Error('another install or upgrade is running; the previous release was not restored');
   try {
     const current = await currentRelease(baseDir);
-    if (current === release) await activateRelease(baseDir, previousRelease, release);
+    // Keep the rollback target the machine had before this attempt: the
+    // rejected release must not become what a later rollback would install.
+    if (current === release) await setReleaseLinks(baseDir, previousRelease, rollbackBefore);
   } finally {
     await unlock();
   }
@@ -106,6 +108,7 @@ export async function publishWithInstaller({
   }
   const previousRelease = await currentRelease(baseDir);
   const previousMetadata = await readReleaseMetadata(previousRelease);
+  const rollbackBefore = await fs.promises.realpath(path.join(baseDir, 'rollback')).catch(() => null);
   await runInstaller({ installerPath, powershell, env, execFileImpl, timeoutMs, version });
   const release = await currentRelease(baseDir);
   if (!release) throw new Error('the Windows installer finished without publishing a release under current');
@@ -132,7 +135,7 @@ export async function publishWithInstaller({
   // channel's own latest is checked against what is installed.
   if (!version && previousRelease && metadata.version !== previousMetadata?.version
     && builtAt !== null && previousBuiltAt !== null && builtAt < previousBuiltAt) {
-    await restoreLinks(baseDir, previousRelease, release);
+    await restoreLinks(baseDir, previousRelease, release, rollbackBefore);
     return {
       release: previousRelease,
       version: previousMetadata.version,
