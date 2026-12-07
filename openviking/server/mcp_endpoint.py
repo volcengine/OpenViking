@@ -44,12 +44,6 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from openviking.core.binary_content import (
-    binary_file_read_error,
-    is_binary_read_error,
-    uri_filename,
-    uri_suffix,
-)
 from openviking.core.item_search import validate_item_search_request
 from openviking.core.namespace_policy import NamespaceProcessingMode, namespace_policy_for_uri
 from openviking.core.path_variables import resolve_path_variables
@@ -98,6 +92,7 @@ from openviking.server.routers.search import context_only_fields_error, resolve_
 from openviking.server.skill_ingest import install_skills
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.server.upload_token_store import download_token_store, upload_token_store
+from openviking.service.fs_service import binary_file_read_error, is_binary_read_error
 from openviking.service.rule_service import RuleSearchRequest
 from openviking.service.skill_sources import GIT_SKILL_SOURCE_PREFIXES
 from openviking.session import history as _history
@@ -1234,16 +1229,22 @@ _MCP_VIDEO_EXTENSIONS = {".avi", ".m4v", ".mkv", ".mov", ".mp4", ".webm"}
 _MCP_MEDIA_MAX_BYTES = MAX_INLINE_TOOL_RESULT_MEDIA_BYTES
 
 
+def _mcp_uri_suffix(uri: str) -> str:
+    """Lowercased file extension of a URI, ignoring any query or fragment."""
+    path = uri.split("#", 1)[0].split("?", 1)[0]
+    return PurePosixPath(path).suffix.lower()
+
+
 def _is_mcp_image_uri(uri: str) -> bool:
-    return uri_suffix(uri) in _MCP_IMAGE_EXTENSIONS
+    return _mcp_uri_suffix(uri) in _MCP_IMAGE_EXTENSIONS
 
 
 def _is_mcp_audio_uri(uri: str) -> bool:
-    return uri_suffix(uri) in _MCP_AUDIO_EXTENSIONS
+    return _mcp_uri_suffix(uri) in _MCP_AUDIO_EXTENSIONS
 
 
 def _is_mcp_video_uri(uri: str) -> bool:
-    return uri_suffix(uri) in _MCP_VIDEO_EXTENSIONS
+    return _mcp_uri_suffix(uri) in _MCP_VIDEO_EXTENSIONS
 
 
 def _sniff_mcp_image_mime_type(data: bytes) -> Optional[str]:
@@ -1266,7 +1267,7 @@ def _mcp_image_content(data: bytes, mime_type: str) -> ImageContent:
 
 def _sniff_mcp_audio_mime_type(data: bytes, uri: str) -> Optional[str]:
     """Recognize audio formats represented by MCP AudioContent."""
-    suffix = uri_suffix(uri)
+    suffix = _mcp_uri_suffix(uri)
     if data.startswith(b"RIFF") and len(data) >= 12 and data[8:12] == b"WAVE":
         return "audio/wav"
     if data.startswith(b"fLaC"):
@@ -1287,7 +1288,8 @@ def _mcp_audio_content(data: bytes, mime_type: str) -> AudioContent:
 
 def _mcp_download_hint(uri: str) -> str:
     """Return actionable fallbacks when a file cannot be returned inline."""
-    filename = uri_filename(uri)
+    path = uri.split("#", 1)[0].split("?", 1)[0]
+    filename = PurePosixPath(path).name or "download"
     return (
         f'Call the download tool with uri="{uri}" for a temporary curl-able URL, '
         f'or use `ov get "{uri}" "./{filename}"` to fetch the original file.'
