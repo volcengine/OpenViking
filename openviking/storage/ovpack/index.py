@@ -35,6 +35,7 @@ PORTABLE_VECTOR_SCALAR_FIELDS = [
     "name",
     "description",
     "tags",
+    "search_tags",
     "abstract",
     "md5",
 ]
@@ -126,10 +127,13 @@ async def index_records_for_uri(
     ctx: RequestContext,
     *,
     include_vectors: bool = False,
+    index_uri: str | None = None,
 ) -> list[dict[str, Any]]:
     if is_skill_history_uri(uri):
         return []
-    records = await call_vector_filter(vector_store, uri, ctx, include_vectors=include_vectors)
+    records = await call_vector_filter(
+        vector_store, index_uri or uri, ctx, include_vectors=include_vectors
+    )
     records_by_level = {record_level(record): record for record in records}
     texts = await directory_vector_texts(viking_fs, uri, ctx) if is_dir else {}
 

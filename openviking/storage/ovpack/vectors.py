@@ -249,6 +249,8 @@ async def restore_vector_snapshot_from_zip(
     manifest: dict[str, Any],
     manifest_entries: dict[str, dict[str, Any]],
     ctx: RequestContext,
+    *,
+    resolved_uris: dict[str, str] | None = None,
 ) -> None:
     """Stream dense vectors from an OVPack ZIP into the vector store one record at a time."""
     if manifest_dense_info(manifest) is None:
@@ -272,7 +274,9 @@ async def restore_vector_snapshot_from_zip(
                 manifest_entry = manifest_entries.get(rel_path)
                 if manifest_entry is None:
                     continue
-                target_uri = manifest_entry_target_uri(root_uri, rel_path, manifest_entry)
+                target_uri = manifest_entry_target_uri(
+                    root_uri, rel_path, manifest_entry, resolved_uris
+                )
                 if (
                     target_uri == "viking://user"
                     or is_session_uri(target_uri)

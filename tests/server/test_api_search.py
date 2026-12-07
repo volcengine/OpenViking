@@ -12,13 +12,21 @@ import pytest
 from openviking.models.embedder.base import EmbedResult
 from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
+from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb.collection.vikingdb_clients import VikingDBClient
+from openviking.storage.vectordb_adapters.local_adapter import LocalCollectionAdapter
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.viking_vector_index_backend import _SingleAccountBackend
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.retrieve import ContextType, FindResult, MatchedContext
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig, VikingDBConfig
+from tests.server.conftest import (
+    distinguish_write_versions,
+    listed_child_uri,
+    post_api_result,
+    write_searchable_file,
+)
 
 
 async def test_keyword_search_sends_args_to_vikingdb(
@@ -890,3 +898,249 @@ async def test_find_image_query_uses_account_embedder_capability(
         assert response.status_code == 400
         assert response.json()["error"]["code"] == "INVALID_ARGUMENT"
         assert not seen
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "payload"),
+    [
+        ("find", {"query": "test"}),
+        ("search", {"query": "test"}),
+        ("search", {"query": "test", "search_type": "keywords"}),
+        ("find", {"tags": ["kind=video"]}),
+        ("search", {"tags": ["kind=video"]}),
+    ],
+    ids=["find", "search", "keywords", "filter-only-find", "filter-only-search"],
+)
+async def test_unsupported_index_rejects_item_search_before_embedding(
+    client, monkeypatch, endpoint, payload
+):
+    monkeypatch.setattr(LocalCollectionAdapter, "supports_item_search", False)
+    embed = AsyncMock()
+    monkeypatch.setattr("openviking.models.embedder.base.embed_compat", embed)
+
+    response = await client.post(
+        f"/api/v1/search/{endpoint}", json={**payload, "search_as_item": True}
+    )
+
+    assert response.status_code == 501, response.text
+    assert response.json()["error"]["code"] == "UNIMPLEMENTED"
+    embed.assert_not_awaited()
+
+
+async def test_local_item_search_aggregates_members_and_returns_root_attrs(client, service):
+    root = "viking://resources/item"
+    child = f"{root}/child"
+    attrs = {"asset_id": "V1"}
+    receipt = await post_api_result(client, "fs/mkdir", uri=root, as_item=True, item_attrs=attrs)
+    await post_api_result(
+        client, "fs/mkdir", uri=child, as_item=True, item_attrs={"asset_id": "V2"}
+    )
+    replay = await post_api_result(client, "fs/mkdir", uri=root, as_item=True, item_attrs=attrs)
+    assert replay == receipt
+    paths = [f"{child}/a.md", f"{child}/clip;cut.md"]
+    for path in paths:
+        await post_api_result(
+            client,
+            "content/write",
+            uri=path,
+            content="a boy on the beach",
+            tags=["kind=video"],
+            wait=True,
+            processing_mode="vectors_only",
+        )
+    await service.resources.wait_processed()
+    query = {"query": "beach", "target_uri": root, "level": [2]}
+    ordinary = await post_api_result(client, "search/find", **query)
+    assert {hit["uri"] for hit in ordinary["resources"]} == set(paths)
+    scores = [hit["score"] for hit in ordinary["resources"]]
+    result = await post_api_result(
+        client,
+        "search/find",
+        **query,
+        search_as_item=True,
+        args={"aggregation": "sum"},
+        tags=["kind=video", "asset_id=V1"],
+    )
+    (hit,) = result["resources"]
+    assert (hit["uri"], hit["item_uuid"], hit["item_attrs"]) == (
+        root,
+        receipt["item_uuid"],
+        attrs,
+    )
+    assert hit["score"] == pytest.approx(sum(scores))
+    assert set(hit["item_extra_info"]["candidate_members_uri"]) == set(paths)
+
+    # Only the outer root matches the attribute branch. The child also matches
+    # the other branch, but only through one evidence member.
+    filters = {
+        "op": "or",
+        "conds": [
+            {"op": "must", "field": "item_attrs", "conds": ["asset_id=V1"]},
+            {"op": "must", "field": "uri", "conds": [paths[0]], "para": "-d=0"},
+        ],
+    }
+    filtered = await post_api_result(
+        client,
+        "search/find",
+        query="",
+        target_uri=root,
+        level=[2],
+        search_as_item=True,
+        filter=filters,
+    )
+    assert {
+        hit["uri"]: (hit["score"], hit["item_extra_info"]["candidate_members_count"])
+        for hit in filtered["resources"]
+    } == {root: (0.0, 2), child: (0.0, 1)}
+
+    # Both attributes have the same eligible files, but belong to different roots.
+    both_attrs = await post_api_result(
+        client,
+        "search/find",
+        query="",
+        target_uri=root,
+        level=[2],
+        search_as_item=True,
+        filter={
+            "op": "and",
+            "conds": [
+                {"op": "must", "field": "item_attrs", "conds": ["asset_id=V1"]},
+                {"op": "must", "field": "item_attrs", "conds": ["asset_id=V2"]},
+            ],
+        },
+    )
+    assert both_attrs["resources"] == []
+
+
+@pytest.mark.parametrize("initial_child", ["logical", "listed_parent", "ordinary_parent"])
+async def test_local_item_short_uri_reuses_uuid_and_vectors(
+    client, service, monkeypatch, initial_child
+):
+    parent = "viking://resources/item-alias"
+    outer = f"{parent}/" + "树" * 90
+    child_name = "竹" * 90
+    full = f"{outer}/{child_name}"
+    first, latest = "first alias evidence", "latest alias evidence"
+    distinguish_write_versions(service, monkeypatch, first, latest)
+
+    await post_api_result(client, "fs/mkdir", uri=parent)
+    await post_api_result(client, "fs/mkdir", uri=outer, as_item=initial_child != "ordinary_parent")
+    listed_outer = await listed_child_uri(client, parent)
+    initial = f"{listed_outer}/{child_name}" if initial_child == "listed_parent" else full
+    attrs = {"kind": "child"}
+    item = await post_api_result(client, "fs/mkdir", uri=initial, as_item=True, item_attrs=attrs)
+    assert item["uri"] == full
+    listed = await listed_child_uri(client, listed_outer)
+    assert listed != full
+
+    member = f"{full}/doc.md"
+    listed_member = f"{listed}/doc.md"
+    await write_searchable_file(client, member, first)
+    fs = service.viking_fs
+    store = fs._get_vector_store()
+    ctx = fs._ctx_or_default(None)
+    member_id = vector_record_id(ctx.account_id, member, level=2)
+    alias_id = vector_record_id(ctx.account_id, listed_member, level=2)
+    (original,) = await store.get_strict([member_id], ctx=ctx)
+    # Simulate an existing alias row written by a prior version.
+    await store.upsert({**original, "id": alias_id, "uri": listed_member}, ctx=ctx)
+    if initial_child == "ordinary_parent":
+        await post_api_result(
+            client,
+            "content/batch-write",
+            root_uri=listed,
+            operations=[{"uri": listed_member, "content": latest}],
+            wait=True,
+            processing_mode="vectors_only",
+        )
+    else:
+        await write_searchable_file(client, listed_member, latest)
+    other = f"{full}/other.md"
+    await write_searchable_file(client, f"{listed}/other.md")
+    await service.resources.wait_processed()
+
+    for _ in range(2):
+        replay = await post_api_result(
+            client, "fs/mkdir", uri=listed, as_item=True, item_attrs=attrs
+        )
+        assert replay == item
+        for endpoint, scope in (("find", full), ("search", listed), ("find", listed_outer)):
+            result = await post_api_result(
+                client,
+                f"search/{endpoint}",
+                query="evidence",
+                target_uri=scope,
+                level=[2],
+                filter={"op": "must", "field": "item_attrs", "conds": ["kind=child"]},
+                search_as_item=True,
+            )
+            (hit,) = result["resources"]
+            assert hit["item_uuid"] == item["item_uuid"]
+            assert hit["item_attrs"] == attrs
+            info = hit["item_extra_info"]
+            assert info["candidate_members_count"] == 2
+            assert set(info["candidate_members_uri"]) == {member, other}
+        (record,) = await store.get_strict([member_id, alias_id], ctx=ctx)
+        assert record["vector"][:2] == [0.0, 1.0]
+        assert await fs.read_file(listed_member, ctx=ctx) == latest
+        assert not await store.catalog_execute({"op": "declare_item", "uri": listed}, ctx=ctx)
+        store._shared_adapter.close()
+
+
+@pytest.mark.parametrize(
+    ("first_listed", "stored_split"),
+    [(False, False), (True, False), (False, True)],
+    ids=["long-first", "short-first", "split-existing"],
+)
+async def test_item_siblings_share_parent_across_uri_spellings(
+    client, service, monkeypatch, first_listed, stored_split
+):
+    base = "viking://resources/item-siblings"
+    parent = f"{base}/" + "树" * 90
+    fs = service.viking_fs
+    await fs.mkdir(base)
+    await fs.mkdir(parent)
+    listed = await listed_child_uri(client, base)
+    assert listed != parent
+    left_parent, right_parent = (listed, parent) if first_listed else (parent, listed)
+    items = []
+    indexed_uri_scope = fs._indexed_uri_scope
+
+    async def preserve_stored_spelling(uri, ctx=None, *, item_identity=False):
+        if item_identity:
+            return uri, ()
+        return await indexed_uri_scope(uri, ctx)
+
+    with monkeypatch.context() as patch:
+        if stored_split:
+            patch.setattr(fs, "_indexed_uri_scope", preserve_stored_spelling)
+        for subtree, name in ((left_parent, "left"), (right_parent, "right")):
+            root = f"{subtree}/{name}"
+            items.append(await post_api_result(client, "fs/mkdir", uri=root, as_item=True))
+            await write_searchable_file(client, f"{root}/doc.md")
+    await service.resources.wait_processed()
+    if not stored_split:
+        assert items[0]["uri"].rsplit("/", 1)[0] == items[1]["uri"].rsplit("/", 1)[0]
+    service.viking_fs._get_vector_store()._shared_adapter.close()
+
+    for scope in (base, parent, listed):
+        hits = (
+            await post_api_result(
+                client,
+                "search/find",
+                query="evidence",
+                target_uri=scope,
+                level=[2],
+                search_as_item=True,
+            )
+        )["resources"]
+        assert {hit["item_uuid"] for hit in hits} == {item["item_uuid"] for item in items}
+        assert all(hit["item_extra_info"]["candidate_members_count"] == 1 for hit in hits)
+
+
+async def test_local_item_keyword_search_still_requires_full_text_backend(client):
+    response = await client.post(
+        "/api/v1/search/search",
+        json={"query": "term", "search_as_item": True, "search_type": "keywords"},
+    )
+    assert response.status_code == 501, response.text

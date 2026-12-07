@@ -20,6 +20,7 @@ from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.utils.uri import VikingURI
 
 OVPACK_FORMAT_VERSION = 3
+OVPACK_ITEM_FORMAT_VERSION = 4
 OVPACK_KIND = "openviking.ovpack"
 OVPACK_BUNDLE_KIND = "openviking.ovpack.bundle"
 OVPACK_PART_KIND = "openviking.ovpack.part"

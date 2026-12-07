@@ -5,8 +5,10 @@
 
 import asyncio
 import io
+import json
 import threading
 import zipfile
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -16,10 +18,12 @@ import pytest
 from openviking.parse.accessors.http_accessor import URLTypeDetector
 from openviking.server.identity import RequestContext, Role
 from openviking.server.temp_upload_store import TempUploadStore
+from openviking.service.core import OpenVikingService
 from openviking.service.task_tracker import get_task_tracker
 from openviking.utils.network_guard import ensure_public_remote_target
-from openviking_cli.exceptions import PermissionDeniedError
+from openviking_cli.exceptions import ConflictError, PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
+from tests.server.conftest import listed_child_uri, post_api_result, write_searchable_file
 from tests.server.ovpack_test_helpers import build_ovpack_bytes
 
 
@@ -326,7 +330,9 @@ async def test_ovpack_http_round_trip(
     monkeypatch.setattr(service.pack, "max_single_file_bytes", 5)
     oversized_single = await client.post("/api/v1/pack/export", json={"uri": root})
     assert oversized_single.status_code == 400, oversized_single.text
-    assert oversized_single.json()["error"]["details"]["reason"] == "single_file_size_limit_exceeded"
+    assert (
+        oversized_single.json()["error"]["details"]["reason"] == "single_file_size_limit_exceeded"
+    )
     monkeypatch.setattr(service.pack, "max_single_file_bytes", 256 * 1024 * 1024)
 
     tracker = get_task_tracker()
@@ -506,3 +512,353 @@ async def test_url_detector_request_validator_blocks_loopback_head(loopback_http
             timeout=2.0,
             request_validator=ensure_public_remote_target,
         )
+
+
+@pytest.mark.parametrize("vector_mode", ["recompute", "require"])
+async def test_ovpack_refuses_overwrite_of_local_item_subtree(client, service, vector_mode):
+    _allow_admin_api_in_dev_mode(client)
+    source = "viking://resources/pack-source"
+    parent = "viking://resources/pack-target"
+    target = f"{parent}/pack-source"
+    item_uri = f"{target}/child"
+    await post_api_result(client, "fs/mkdir", uri=source)
+    await write_searchable_file(client, f"{source}/incoming.md")
+    await post_api_result(client, "fs/mkdir", uri=parent)
+    await post_api_result(client, "fs/mkdir", uri=target)
+    item = await post_api_result(
+        client, "fs/mkdir", uri=item_uri, as_item=True, item_attrs={"kind": "keep"}
+    )
+    await write_searchable_file(client, f"{item_uri}/original.md", "original content")
+    await service.resources.wait_processed()
+
+    exported = await client.post(
+        "/api/v1/pack/export", json={"uri": source, "include_vectors": vector_mode == "require"}
+    )
+    assert exported.status_code == 200, exported.text
+    uploaded = await client.post(
+        "/api/v1/resources/temp_upload",
+        files={"file": ("pack-source.ovpack", exported.content, "application/octet-stream")},
+        data={"upload_mode": "shared"},
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    imported = await client.post(
+        "/api/v1/pack/import",
+        json={
+            "temp_file_id": uploaded.json()["result"]["temp_file_id"],
+            "parent": parent,
+            "on_conflict": "overwrite",
+            "vector_mode": vector_mode,
+        },
+    )
+    assert imported.status_code == 409, imported.text
+    assert "subtree containing Item declarations" in imported.text
+    assert not await service.viking_fs.exists(f"{target}/incoming.md")
+    original = await client.get("/api/v1/content/read", params={"uri": f"{item_uri}/original.md"})
+    assert original.status_code == 200, original.text
+    assert original.json()["result"] == "original content"
+    (hit,) = (
+        await post_api_result(
+            client,
+            "search/find",
+            query="original",
+            target_uri=target,
+            level=[2],
+            search_as_item=True,
+        )
+    )["resources"]
+    assert hit["item_uuid"] == item["item_uuid"]
+    assert hit["item_attrs"] == {"kind": "keep"}
+
+
+@pytest.mark.parametrize(
+    ("backup", "bundle", "vector_mode"),
+    [
+        (False, False, "recompute"),
+        (False, True, "require"),
+        (True, False, "require"),
+        (True, True, "recompute"),
+    ],
+    ids=["single-resource", "bundle-resource", "single-backup", "bundle-backup"],
+)
+async def test_ovpack_restores_item_identity_into_empty_store(
+    client, service, tmp_path, vector_mode, bundle, backup
+):
+    root = "viking://resources/pack-items"
+    nested = "树" * 90
+    attrs = {"": {"asset_id": "parent"}, nested: {"asset_id": "nested"}, "empty": {}}
+    items = {}
+    for rel, fields in attrs.items():
+        uri = f"{root}/{rel}" if rel else root
+        item = await post_api_result(client, "fs/mkdir", uri=uri, as_item=True, item_attrs=fields)
+        items[rel] = item["item_uuid"]
+    listed = (await client.get("/api/v1/fs/ls", params={"uri": root})).json()["result"]
+    short = next(entry["uri"] for entry in listed if not entry["uri"].endswith("/empty"))
+    assert short != f"{root}/{nested}"
+    nested_entry = short.rsplit("/", 1)[1]
+    await post_api_result(
+        client,
+        "content/write",
+        uri=f"{short}/a.md",
+        content="tagged content",
+        tags=["kind=evidence"],
+        wait=True,
+        processing_mode="vectors_only",
+    )
+    await write_searchable_file(client, f"{root}/{nested}/b.md")
+    await service.resources.wait_processed()
+
+    ctx = replace(service.viking_fs._ctx_or_default(None), role=Role.ROOT)
+    include_vectors = vector_mode == "require"
+    if not include_vectors:
+        # The empty Item's declaration must survive without any index rows.
+        store = service.viking_fs._get_vector_store()
+        await store.delete_uris(ctx, [f"{root}/empty"], recursive=True)
+    if bundle:
+        package_path = str(tmp_path / "bundle")
+        options = {
+            "ctx": ctx,
+            "output_dir": package_path,
+            "max_part_size": 1,
+            "include_vectors": include_vectors,
+        }
+        manifest = (
+            await service.pack.backup_ovpack_bundle(**options)
+            if backup
+            else await service.pack.export_ovpack_bundle(root, **options)
+        )
+        assert manifest["format_version"] == 4
+        assert manifest["total_parts"] > 1
+        paths = [tmp_path / "bundle" / part["filename"] for part in manifest["parts"]]
+    else:
+        package_path = str(tmp_path / "item.ovpack")
+        if backup:
+            await service.pack.backup_ovpack(package_path, ctx=ctx, include_vectors=include_vectors)
+        else:
+            await service.pack.export_ovpack(
+                root, package_path, ctx=ctx, include_vectors=include_vectors
+            )
+        paths = [package_path]
+
+    packaged_items = {}
+    for path in paths:
+        with zipfile.ZipFile(path) as zf:
+            manifest_name = next(name for name in zf.namelist() if name.endswith("/manifest.json"))
+            manifest = json.loads(zf.read(manifest_name))
+        if not bundle:
+            assert manifest["format_version"] == 4
+        for entry in manifest["entries"]:
+            if "item_uuid" in entry:
+                assert entry["item_uuid"] not in packaged_items
+                packaged_items[entry["item_uuid"]] = entry["item_attrs"]
+    assert packaged_items == {items[rel]: fields for rel, fields in attrs.items()}
+
+    parent = "viking://resources/copied/" + "竹" * 90
+    parent_uuid = None
+    import_name = "import_ovpack_bundle" if bundle else "import_ovpack"
+    if not backup:
+        with pytest.raises(ConflictError, match="existing declaration"):
+            await getattr(service.pack, import_name)(
+                package_path, parent, ctx=ctx, vector_mode=vector_mode
+            )
+        assert not await service.viking_fs.exists(parent, ctx=ctx)
+
+    await service.close()
+    destination_path = str(tmp_path / "destination")
+    destination = OpenVikingService(path=destination_path, user=ctx.user)
+    try:
+        await destination.initialize()
+        await destination.recover()
+        await destination.start_background()
+        if backup:
+            restore_name = "restore_ovpack_bundle" if bundle else "restore_ovpack"
+            restore = getattr(destination.pack, restore_name)
+            await restore(package_path, ctx=ctx, on_conflict="overwrite", vector_mode=vector_mode)
+            target = root
+        else:
+            parent_uuid = (await destination.fs.mkdir(parent, ctx, as_item=True))["item_uuid"]
+            (parent_entry,) = await destination.viking_fs.ls("viking://resources/copied", ctx=ctx)
+            assert parent_entry["uri"] != parent
+            target = await getattr(destination.pack, import_name)(
+                package_path, parent_entry["uri"], ctx=ctx, vector_mode=vector_mode
+            )
+            assert target == f"{parent}/pack-items"
+        await destination.resources.wait_processed()
+    finally:
+        await destination.close()
+
+    reopened = OpenVikingService(path=destination_path, user=ctx.user)
+    try:
+        await reopened.initialize()
+        reopened.viking_fs.query_embedder = reopened._config.embedding.get_embedder()
+        catalog = await reopened.viking_fs._get_vector_store().catalog_execute(
+            {"op": "list_item_roots", "uri": target}, ctx=ctx
+        )
+        assert {item["item_uuid"] for item in catalog["items"]} == set(items.values())
+        result = await reopened.viking_fs.find(
+            "test", target_uri=target, level=[2], search_as_item=True, ctx=ctx
+        )
+        by_uuid = {hit.item_uuid: hit for hit in result.resources}
+        expected_groups = {items[""], items[nested]}
+        if parent_uuid:
+            expected_groups.add(parent_uuid)
+        assert set(by_uuid) == expected_groups
+        if parent_uuid:
+            assert by_uuid[parent_uuid].item_extra_info["candidate_members_count"] == 2
+        for rel in ("", nested):
+            hit = by_uuid[items[rel]]
+            assert hit.item_attrs == attrs[rel]
+            assert set(hit.item_extra_info["candidate_members_uri"]) == {
+                f"{target}/{nested_entry}/a.md",
+                f"{target}/{nested_entry}/b.md",
+            }
+        tagged = await reopened.viking_fs.find(
+            "",
+            target_uri=target,
+            level=[2],
+            search_as_item=True,
+            item_tags=["kind=evidence"],
+            ctx=ctx,
+        )
+        assert {hit.item_uuid for hit in tagged.resources} == set(by_uuid)
+        assert all(
+            hit.item_extra_info["candidate_members_uri"] == [f"{target}/{nested_entry}/a.md"]
+            for hit in tagged.resources
+        )
+    finally:
+        await reopened.close()
+
+
+@pytest.mark.parametrize("bundle", [False, True], ids=["single-recompute", "bundle-dense"])
+async def test_ovpack_short_path_preserves_single_item_identity(client, service, tmp_path, bundle):
+    parent = "viking://resources/pack-alias"
+    await post_api_result(client, "fs/mkdir", uri=parent)
+    logical_uri = f"{parent}/" + "树" * 90
+    original = await post_api_result(client, "fs/mkdir", uri=logical_uri, as_item=True)
+    short_uri = await listed_child_uri(client, parent)
+    assert short_uri != logical_uri
+    ctx = replace(service.viking_fs._ctx_or_default(None), role=Role.ROOT)
+    exported = await service.pack.export_ovpack(short_uri, str(tmp_path / "short.ovpack"), ctx=ctx)
+    with zipfile.ZipFile(exported) as zf:
+        manifest_name = next(name for name in zf.namelist() if name.endswith("/manifest.json"))
+        manifest = json.loads(zf.read(manifest_name))
+    root_entry = next(entry for entry in manifest["entries"] if entry["path"] == "")
+    assert root_entry["item_uuid"] == original["item_uuid"]
+
+    await post_api_result(
+        client,
+        "content/write",
+        uri=f"{short_uri}/tagged.md",
+        content="evidence",
+        tags=["kind=portable"],
+        wait=True,
+        processing_mode="vectors_only",
+    )
+    await service.resources.wait_processed()
+    if bundle:
+        backup = str(tmp_path / "bundle")
+        await service.pack.backup_ovpack_bundle(
+            output_dir=backup, ctx=ctx, max_part_size=1, include_vectors=True
+        )
+        restore = service.pack.restore_ovpack_bundle
+    else:
+        backup = await service.pack.backup_ovpack(str(tmp_path / "backup.ovpack"), ctx=ctx)
+        restore = service.pack.restore_ovpack
+    options = {
+        "ctx": ctx,
+        "on_conflict": "overwrite",
+        "vector_mode": "require" if bundle else "recompute",
+    }
+    await restore(backup, **options)
+    await service.resources.wait_processed()
+    (hit,) = (
+        await post_api_result(
+            client,
+            "search/find",
+            query="",
+            target_uri=short_uri,
+            search_as_item=True,
+            tags=["kind=portable"],
+            level=[2],
+        )
+    )["resources"]
+    assert hit["item_uuid"] == original["item_uuid"]
+    assert hit["item_extra_info"]["candidate_members_uri"] == [f"{logical_uri}/tagged.md"]
+    await service.viking_fs.rm(logical_uri, recursive=True, ctx=ctx)
+    latest = await post_api_result(client, "fs/mkdir", uri=logical_uri, as_item=True)
+    await write_searchable_file(client, f"{logical_uri}/latest.md")
+    with pytest.raises(ConflictError, match="existing declaration"):
+        await restore(backup, **options)
+    items = await service.viking_fs._get_vector_store().catalog_execute(
+        {"op": "list_item_roots", "uri": parent}, ctx=ctx
+    )
+    assert [item["item_uuid"] for item in items["items"]] == [latest["item_uuid"]]
+    assert await service.viking_fs.exists(f"{logical_uri}/latest.md", ctx=ctx)
+
+
+async def test_ovpack_rechecks_item_alias_when_publishing(client, service, tmp_path):
+    fs = service.viking_fs
+    ctx = replace(fs._ctx_or_default(None), role=Role.ROOT)
+    source = "viking://resources/source"
+    logical_name = "树" * 90
+    await post_api_result(client, "fs/mkdir", uri=source)
+    await post_api_result(client, "fs/mkdir", uri=f"{source}/{logical_name}", as_item=True)
+    listed_name = (await listed_child_uri(client, source)).rsplit("/", 1)[1]
+    assert logical_name != listed_name
+    archive = await service.pack.export_ovpack(source, str(tmp_path / "source.ovpack"), ctx)
+    await fs.rm(source, recursive=True, ctx=ctx)
+
+    winner = None
+
+    async def replace_directory(root, files_written):
+        nonlocal winner
+        if files_written:
+            await fs.rm(f"{root}/{listed_name}", recursive=True, ctx=ctx)
+            winner = await service.fs.mkdir(
+                f"{root}/{logical_name}", ctx, as_item=True, item_attrs={"owner": "new"}
+            )
+
+    parent = "viking://resources/imports"
+    with pytest.raises(ConflictError, match="already has a declaration"):
+        await service.pack.import_ovpack(archive, parent, ctx, on_write=replace_directory)
+    store = fs._get_vector_store()
+    store._shared_adapter.close()
+    (item,) = (await store.catalog_execute({"op": "list_item_roots", "uri": parent}, ctx=ctx))[
+        "items"
+    ]
+    assert item["item_uuid"] == winner["item_uuid"]
+    assert item["item_attrs"] == ["owner=new"]
+    for name in (logical_name, listed_name):
+        assert await service.fs.mkdir(f"{parent}/source/{name}", ctx, as_item=True) == winner
+
+
+@pytest.mark.parametrize("bundle", [False, True], ids=["single", "bundle"])
+async def test_ovpack_account_restore_checks_item_conflicts_before_writing(
+    client, service, tmp_path, bundle
+):
+    fs = service.viking_fs
+    ctx = replace(fs._ctx_or_default(None), role=Role.ROOT)
+    root = "viking://resources/restore-conflict"
+    marker, conflict = f"{root}/a.md", f"{root}/z.md"
+    new_directory = f"{root}/incoming"
+    await fs.mkdir(new_directory, ctx=ctx)
+    await fs.write_file_bytes(marker, b"old content", ctx=ctx)
+    await fs.write_file_bytes(conflict, b"backup file", ctx=ctx)
+    archive = str(tmp_path / ("bundle" if bundle else "backup.ovpack"))
+    if bundle:
+        await service.pack.backup_ovpack_bundle(ctx=ctx, output_dir=archive, max_part_size=1)
+        restore = service.pack.restore_ovpack_bundle
+    else:
+        await service.pack.backup_ovpack(archive, ctx=ctx)
+        restore = service.pack.restore_ovpack
+
+    await fs.rm(new_directory, recursive=True, ctx=ctx)
+    await fs.rm(conflict, ctx=ctx)
+    await fs.mkdir(conflict, ctx=ctx)
+    item_uri = f"{conflict}/item"
+    item = await post_api_result(client, "fs/mkdir", uri=item_uri, as_item=True)
+    await fs.write_file_bytes(marker, b"latest content", ctx=ctx)
+    with pytest.raises(ConflictError, match="subtree containing Item declarations"):
+        await restore(archive, ctx=ctx, on_conflict="overwrite")
+    assert await fs.read_file_bytes(marker, ctx=ctx) == b"latest content"
+    assert not await fs.exists(new_directory, ctx=ctx)
+    assert await post_api_result(client, "fs/mkdir", uri=item_uri, as_item=True) == item

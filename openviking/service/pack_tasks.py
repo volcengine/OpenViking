@@ -22,7 +22,6 @@ from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.service.task_work_index import bind_task_context, extract_task_metadata
 from openviking.storage.ovpack.format import (
     OVPACK_BUNDLE_KIND,
-    OVPACK_FORMAT_VERSION,
     OVPACK_MANIFEST_FILENAME,
     normalize_max_part_size,
     sha256_hex,
@@ -391,7 +390,7 @@ class PackTasks(DequeueHandlerBase):
         total_size = sum(part["size"] for part in bundle_manifest["parts"]) + len(manifest_bytes)
         return {
             "kind": OVPACK_BUNDLE_KIND,
-            "format_version": OVPACK_FORMAT_VERSION,
+            "format_version": bundle_manifest["format_version"],
             "bundle_id": bundle_manifest["bundle_id"],
             "root_name": bundle_manifest["root"]["name"],
             "max_part_size": bundle_manifest["max_part_size"],

@@ -282,6 +282,45 @@ std::string ItemCatalog::execute(const std::string& request_json,
       result.CopyFrom(declaration_json(own->second, alloc), alloc);
       result.AddMember("uri", text(uri, alloc), alloc);
     }
+  } else if (op == "list_item_roots") {
+    const auto uri = canonical_uri(required_string(request, "uri"));
+    JsonValue items(rapidjson::kArrayType);
+    visit_subtree(account.roots, uri, [&](const auto& entry) {
+      auto item = declaration_json(entry.second, alloc);
+      item.AddMember("uri", text(entry.first, alloc), alloc);
+      items.PushBack(std::move(item), alloc);
+    });
+    result.AddMember("items", std::move(items), alloc);
+  } else if (op == "restore_item_roots") {
+    if (!request.HasMember("items") || !request["items"].IsArray()) {
+      throw std::invalid_argument("Item restore requires an array of declarations");
+    }
+    Changes changes;
+    std::unordered_set<std::string> seen;
+    std::unordered_set<std::string> uuids;
+    for (const auto& value : request["items"].GetArray()) {
+      const auto uri = canonical_uri(required_string(value, "uri"));
+      if (uri == "/" || within(uri, "/system")) {
+        throw std::invalid_argument("Item restore requires an indexable directory");
+      }
+      auto item = read_declaration(value);
+      if (!seen.insert(uri).second || !uuids.insert(item.uuid).second) {
+        throw std::invalid_argument("Duplicate Item URI or UUID in restore");
+      }
+      const auto own = account.roots.find(uri);
+      const auto owner = account.uuids.find(item.uuid);
+      if ((own != account.roots.end() &&
+           (own->second.uuid != item.uuid || own->second.attrs != item.attrs)) ||
+          (owner != account.uuids.end() && owner->second != uri)) {
+        result.AddMember("conflict", text(uri, alloc), alloc);
+        return json_stringify(result);
+      }
+      if (own == account.roots.end()) changes.emplace(uri, std::move(item));
+    }
+    if (!request.HasMember("validate_only") || !request["validate_only"].IsTrue()) {
+      commit(scope, account, changes);
+    }
+    result.AddMember("valid", true, alloc);
   } else if (op == "list_uri_prefix") {
     const auto prefix = canonical_uri(required_string(request, "prefix"));
     JsonValue uris(rapidjson::kArrayType);

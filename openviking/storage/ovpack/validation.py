@@ -31,6 +31,7 @@ from openviking.storage.ovpack.manifest import (
     manifest_index_records_info,
 )
 from openviking.storage.ovpack.policy import validate_import_target_uri
+from openviking.utils.tags import normalize_search_tags
 from openviking_cli.exceptions import InvalidArgumentError
 
 
@@ -205,6 +206,14 @@ def _validate_index_record(
             "Invalid ovpack index record scalars",
             details={"index": index, "path": rel_path},
         )
+    if scalars is not None and "search_tags" in scalars:
+        tags = scalars["search_tags"]
+        if (
+            not isinstance(tags, list)
+            or any(not isinstance(tag, str) for tag in tags)
+            or tags != normalize_search_tags(tags)
+        ):
+            raise InvalidArgumentError("Invalid ovpack index record search_tags")
 
     expected_user_id = manifest_entries[rel_path].get("user_id")
     declared_user_id = record.get("user_id")

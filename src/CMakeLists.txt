@@ -109,7 +109,6 @@ set(OV_COMMON_SOURCES
 
 set(OV_INDEX_SOURCES
     index/detail/index_manager_impl.cpp
-    index/detail/item_group_search.cpp
     index/detail/meta/scalar_index_meta.cpp
     index/detail/meta/vector_index_meta.cpp
     index/detail/scalar/bitmap_holder/bitmap.cpp
