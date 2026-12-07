@@ -727,8 +727,19 @@ export class ActionService {
   // SOUL and recalled text are not authorization. Resolve the accepted event,
   // then use the connector's bound owner identity before reading private state
   // or issuing a write. Approval is a new owner input, not a model assertion.
+  // decision_id is the freshness fence, as on any action; the checks below are
+  // on the input the operation carries out, response_to_id (decision_id when
+  // left out), so an owner request someone else wrote after still works.
   ownerOrTimerDecision(input, caller) {
-    const row = this.fence(input, caller);
+    let fence;
+    try {
+      fence = this.fence(input, caller);
+    } catch (error) {
+      // The shared refusal speaks of covers, which these operations do not take.
+      if (error.code !== 'stale_decision') throw error;
+      throw blocked('stale_decision', `Blocked: newer input arrived in that chat/thread${error.detail ? ', quoted below' : ''}. Read it; if this operation still fits, pass the newest event= there as decision_id and the owner input it carries out as response_to_id. ${NO_ACTION}`, error.detail);
+    }
+    const row = this.attribution(caller, input.response_to_id, fence);
     this.assertAuthority(caller.authority);
     if (!this.hasTurnInput(row.seq) || this.store.decisionOutcome(row.seq)) {
       throw blocked('inactive_decision', `This operation requires an undecided input in the current turn. ${NO_ACTION}`);
@@ -753,7 +764,9 @@ export class ActionService {
     const event = normalizeEvent(JSON.parse(row.event_json));
     if (!event.chatId || event.senderType !== 'user'
       || ['reaction', 'recall'].includes(event.messageType) || !this.isOwnerEvent(event)) {
-      throw blocked('owner_required', `Ask the owner with notify_owner and tell the requester it is waiting for approval. Use the owner's actual request or approval in its own turn. ${NO_ACTION}`);
+      const earlier = input.response_to_id === undefined
+        ? 'If the owner asked for this earlier in that chat/thread, keep decision_id and pass the owner\'s event= as response_to_id. Otherwise ask' : 'Ask';
+      throw blocked('owner_required', `${earlier} the owner with notify_owner and tell the requester it is waiting for approval. Use the owner's actual request or approval in its own turn. ${NO_ACTION}`);
     }
     return { row };
   }
@@ -1852,9 +1865,9 @@ export class ActionService {
 
   async createTimer(input, caller) {
     if (!this.timers) throw blocked('unknown_tool', 'timer tools are not available');
-    const { row: fence, check } = this.ownerOrTimerDecision(input, caller);
+    const { row: request, check } = this.ownerOrTimerDecision(input, caller);
     const delivery = this.normalizeDelivery(input.delivery);
-    const decisionId = check?.eventId ?? fence.event_id;
+    const decisionId = check?.eventId ?? request.event_id;
     if (check) {
       const target = check.event.data.timer.delivery;
       if (input.schedule.type !== 'once' || (input.max_runs ?? 1) !== 1 || delivery.mode !== target.mode
@@ -1863,7 +1876,7 @@ export class ActionService {
       }
     }
     const existing = check?.event.data.timer.deferred_timer ?? (this.timers.needsRefresh ? null
-      : this.timers.findByDecision(fence.connector_instance, decisionId));
+      : this.timers.findByDecision(request.connector_instance, decisionId));
     if (existing) {
       this.onTimersChanged?.();
       return this.timerResult(existing, { duplicate: true });
@@ -1888,7 +1901,7 @@ export class ActionService {
       maxRuns,
       delivery,
       createdFromEventId: decisionId,
-      createdFromSource: fence.connector_instance,
+      createdFromSource: request.connector_instance,
       createdAtMs: nowMs,
     };
     try {

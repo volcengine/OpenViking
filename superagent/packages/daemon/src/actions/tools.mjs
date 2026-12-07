@@ -61,6 +61,13 @@ const RESPONSE_TO = {
   type: 'string', pattern: REF, maxLength: REF_MAX_LENGTH,
   description: 'Optional event= of the earlier input this delivery fulfills. Defaults to decision_id. Attribution only; it must be from the same chat/thread or subject and no newer than decision_id.',
 };
+// An owner-only operation is fenced like any action; the owner input it
+// carries out, which the owner check applies to, may be an earlier one.
+const OWNER_REQUEST = {
+  ...RESPONSE_TO,
+  description: 'Optional event= of the undecided owner request or approval in this turn that this operation carries out, or of a pending due reminder for its own work. Defaults to decision_id; pass it when someone wrote after the owner there. It must be from the same chat/thread or subject and no newer than decision_id.',
+};
+const OWNER_FIELDS = { decision_id: DECISION, decision_instance: DECISION_INSTANCE, response_to_id: OWNER_REQUEST };
 const DECISION_FIELDS = { decision_id: DECISION, decision_instance: DECISION_INSTANCE, response_to_id: RESPONSE_TO };
 const DELIVERY_FIELDS = { ...DECISION_FIELDS, decision_id: FENCE, covers: COVERS };
 const INTERIM = {
@@ -457,7 +464,7 @@ export const TOOLS = [
     name: 'create_timer',
     timer: true,
     title: 'Create a timer',
-    description: 'Create one reminder timer for this instance. Use schedule only for fixed wake times: type once, interval, daily, or weekly. Dynamic conditions such as workdays, holidays, or makeup workdays belong in text for the AI to judge after wakeup, not in schedule. The decision_id is the event= of the undecided owner request or approval in this turn, or a pending due reminder for a one-time deferral of its own work to its original target; repeating the same decision_id returns the existing timer.',
+    description: 'Create one reminder timer for this instance. Use schedule only for fixed wake times: type once, interval, daily, or weekly. Dynamic conditions such as workdays, holidays, or makeup workdays belong in text for the AI to judge after wakeup, not in schedule. It carries out the undecided owner request or approval in this turn (response_to_id, or decision_id when left out), or a pending due reminder deferring its own work once to its original target; repeating the same request returns the existing timer.',
     inputSchema: schema({
       title: { type: 'string', minLength: 1, maxLength: 200 },
       text: { type: 'string', minLength: 1, maxLength: 4000 },
@@ -465,7 +472,7 @@ export const TOOLS = [
       schedule: { type: 'object' },
       max_runs: { type: 'integer', minimum: 1, maximum: 1_000_000 },
       delivery: { type: 'object' },
-      ...DECISION_FIELDS,
+      ...OWNER_FIELDS,
     }, ['title', 'text', 'schedule', 'delivery', 'decision_id']),
     annotations: LOCAL_WRITE,
   },
@@ -473,19 +480,18 @@ export const TOOLS = [
     name: 'list_timers',
     timer: true,
     title: 'List active timers',
-    description: 'List active timers for this instance that can still fire. It does not show already fired once timers or cancelled timers. Use the undecided owner request in the current turn. A due reminder can access only its own timer.',
-    inputSchema: schema({ decision_id: DECISION, decision_instance: DECISION_INSTANCE }, ['decision_id']),
+    description: 'List active timers for this instance that can still fire. It does not show already fired once timers or cancelled timers. It carries out an undecided owner request in the current turn (see response_to_id). A due reminder can access only its own timer.',
+    inputSchema: schema({ ...OWNER_FIELDS }, ['decision_id']),
     annotations: READ,
   },
   {
     name: 'cancel_timer',
     timer: true,
     title: 'Cancel a timer',
-    description: 'Cancel a timer by timer_id. This deletes the active timer and all its completion checks, stopping future triggers and check reminders. It does not interrupt work already handed to the AI. Use the undecided owner request in the current turn. A due reminder can access only its own timer.',
+    description: 'Cancel a timer by timer_id. This deletes the active timer and all its completion checks, stopping future triggers and check reminders. It does not interrupt work already handed to the AI. It carries out an undecided owner request in the current turn (see response_to_id). A due reminder can access only its own timer.',
     inputSchema: schema({
       timer_id: { type: 'string', pattern: '^tm_[A-Za-z0-9_-]{1,64}$' },
-      decision_id: DECISION,
-      decision_instance: DECISION_INSTANCE,
+      ...OWNER_FIELDS,
     }, ['timer_id', 'decision_id']),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   },
@@ -603,13 +609,12 @@ export const TOOLS = [
     name: 'openviking_write',
     openviking: true,
     title: 'Write an OpenViking file',
-    description: 'Write one text file in OpenViking, such as your soul named in the Role section. replace writes the whole file; append adds to its end. Use the undecided owner request in the current turn. A due reminder can replace only its own occurrence record. A change to your soul applies after the next /new, restart or runtime switch.',
+    description: 'Write one text file in OpenViking, such as your soul named in the Role section. replace writes the whole file; append adds to its end. It carries out an undecided owner request in the current turn (see response_to_id). A due reminder can replace only its own occurrence record. A change to your soul applies after the next /new, restart or runtime switch.',
     inputSchema: schema({
       uri: { type: 'string', ...VIKING_URI, description: 'The file to write.' },
       content: { type: 'string', minLength: 1, maxLength: 100_000, description: 'The text to write.' },
       mode: { type: 'string', enum: ['replace', 'append'], default: 'replace', description: 'replace the whole file, or append to its end.' },
-      decision_id: DECISION,
-      decision_instance: DECISION_INSTANCE,
+      ...OWNER_FIELDS,
     }, ['uri', 'content', 'decision_id']),
     annotations: WRITE,
   },

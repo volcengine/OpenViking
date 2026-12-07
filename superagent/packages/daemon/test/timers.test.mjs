@@ -182,6 +182,59 @@ describe('owner authorization for timer tools', () => {
     await call('create_timer', { ...reminder, decision_id: 'shared-event', decision_instance: 'lark' });
     assert.equal(repository.listActive().length, 1);
   });
+
+  describe('in a group, decision_id is the newest line and response_to_id the owner request', () => {
+    function groupTurn(t) {
+      const context = setup(t);
+      const turn = new Set();
+      context.service.hasTurnInput = (seq) => turn.has(seq);
+      const say = (eventId, content, senderId = OWNER.id) => {
+        const row = context.acceptChat({
+          chatId: 'oc_group12345', chatType: 'group', eventId, messageId: `om_${eventId.replaceAll('-', '_')}`, senderId, content,
+        });
+        turn.add(row.seq);
+        return row;
+      };
+      say('evt-owner-ask', 'Remind me to stretch in ten minutes.');
+      say('evt-guest-line', 'Sounds good', 'ou_guest');
+      return { ...context, say };
+    }
+    const asked = { decision_id: 'evt-guest-line', response_to_id: 'evt-owner-ask' };
+
+    it('carries out the owner request after someone else wrote', async (t) => {
+      const { call, service, store } = groupTurn(t);
+      const writes = [];
+      service.ovTools = { write: async (input) => {
+        writes.push(input);
+        return { text: 'Stored.', data: { stored: true } };
+      } };
+      await assert.rejects(call('create_timer', { ...reminder, decision_id: 'evt-owner-ask' }), { code: 'stale_decision' });
+      await assert.rejects(call('create_timer', { ...reminder, decision_id: 'evt-guest-line' }),
+        (error) => error.code === 'owner_required' && /response_to_id/.test(error.message));
+      await assert.rejects(call('create_timer', { ...reminder, ...asked, response_to_id: 'evt-guest-line' }), { code: 'owner_required' });
+      await call('stay_silent', { decision_id: 'evt-guest-line' });
+      const created = await call('create_timer', { ...reminder, ...asked });
+      assert.equal(created.data.duplicate, false);
+      assert.equal((await call('create_timer', { ...reminder, ...asked })).data.duplicate, true, 'keyed on the owner request');
+      assert.deepEqual((await call('list_timers', asked)).data.timers.map((timer) => timer.timer_id), [created.data.timer_id]);
+      await call('openviking_write', { uri: 'viking://~/SOUL.md', content: 'Replace.', ...asked });
+      assert.equal(writes.length, 1);
+      assert.equal((await call('cancel_timer', { timer_id: created.data.timer_id, ...asked })).data.cancelled, true);
+      store.recordDecision({ row: store.acceptedEvents('evt-owner-ask', 'lark')[0], outcome: 'delivered' });
+      await assert.rejects(call('list_timers', asked), { code: 'inactive_decision' });
+    });
+
+    it('blocks on any newer line until it is read, then follows the owner change', async (t) => {
+      const { call, repository, say } = groupTurn(t);
+      say('evt-owner-change', 'Make it twenty minutes instead.');
+      await assert.rejects(call('create_timer', { ...reminder, ...asked }),
+        (error) => error.code === 'stale_decision' && /response_to_id/.test(error.message) && /twenty minutes/.test(error.detail));
+      const later = { ...reminder, schedule: { type: 'once', run_at_ms: 1_790_001_200_000 } };
+      const created = await call('create_timer', { ...later, decision_id: 'evt-owner-change' });
+      assert.equal(created.data.next_run_at_ms, 1_790_001_200_000);
+      assert.equal(repository.listActive().length, 1);
+    });
+  });
 });
 
 describe('timer MCP tools', () => {
