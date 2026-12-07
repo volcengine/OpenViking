@@ -449,9 +449,10 @@ async def update_session_config(
     request: UpdateSessionConfigRequest = Body(default_factory=UpdateSessionConfigRequest),
     _ctx: RequestContext = Depends(get_session_request_context),
 ):
-    """Update mutable session config (event-memory default tags).
+    """Update event-memory default tags or the session's auto-commit policy.
 
-    Takes effect on subsequent message writes, idle scans, and commits.
+    Takes effect on subsequent message writes, idle scans, and commits. Saving
+    a policy also checks the existing backlog against its thresholds.
     ``auto_commit_policy=null`` disables automatic commits.
     """
     from openviking_cli.exceptions import NotFoundError

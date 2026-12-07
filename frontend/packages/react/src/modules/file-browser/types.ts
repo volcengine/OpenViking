@@ -1,7 +1,10 @@
 import type { ExperienceDashboardProps } from '../../components/experience-dashboard/index.js';
 import type { DirectoryExpansionSnapshot } from '../../shared/directory-tree/types.js';
 import type { ErrorFallback } from '../../shared/error-boundary/types.js';
-import type { FileBrowserWorkflowLabels } from './preview-workflow-types.js';
+import type {
+  CanEditCompileSkill,
+  FileBrowserWorkflowLabels,
+} from './preview-workflow-types.js';
 export type {
   FileBrowserComponent,
   FileBrowserHandle,
@@ -26,6 +29,7 @@ import type { FilePreviewLabels } from '../../components/file-preview/index.js';
 import type {
   FileTreeEntryRow,
   FileTreeLabels,
+  FileTreeProps,
 } from '../../components/file-tree/index.js';
 import type { OvRequestOptions } from '../../client/index.js';
 import type {
@@ -245,7 +249,9 @@ export interface FileBrowserProps extends Omit<
   hideDeniedEntries?: boolean;
   /** 内置预览操作的显隐开关，默认按资源能力显示。Visibility flags for native preview operations. */
   previewActions?: FileBrowserPreviewActions;
-  /** 可选文案语言；继承上层，最终默认英文。Optional locale; inherits or defaults to en-US. */
+  /** 已加载配置的 Skill 编辑规则，仍需写权限。Optional Skill editing policy, subject to write access. */
+  canEditCompileSkill?: CanEditCompileSkill;
+  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
   /**
    * 受控的当前资源 URI。挂载后由宿主切换 URI 时，模块打开预览并定位目录树。
@@ -291,6 +297,8 @@ export interface FileBrowserProps extends Omit<
   defaultExpandedUris?: readonly string[];
   /** Initial snapshot for this mount. Takes precedence over defaultExpandedUris. */
   defaultExpansionSnapshot?: FileBrowserExpansionSnapshot;
+  /** Reveal the initial controlled URI even when its ancestors start collapsed. */
+  revealInitialUri?: boolean;
   /**
    * 内置接入抽屉的配置；传入后显示连接入口，省略时隐藏。
    * Configuration of the built-in connection drawer; enables its entry when provided.
@@ -303,12 +311,19 @@ export interface FileBrowserProps extends Omit<
   /** Overrides individual requests for the built-in experience dashboard. */
   experienceDataSource?: FileBrowserExperienceDataSource;
   experienceDashboardSlots?: ExperienceDashboardProps['slots'];
+  /** Supplies native tree row attributes and refs for host integrations. */
+  getTreeRowAttributes?: FileTreeProps['getRowAttributes'];
+  /** 目录树滚动区下方的内容。Content below the scrollable directory tree. */
+  treeFooter?: ReactNode;
   /**
    * 用户请求打开或关闭内置接入抽屉时触发；宿主改变属性时不触发。
    * Called when the user requests to open or close the built-in connection drawer.
    * Host-driven prop changes do not trigger it.
    */
   onAgentConnectOpenChange?: (open: boolean) => void;
+  /** Opens a host-managed connection flow from the built-in action bar. */
+  onConnectAgent?: () => void;
+  onConnectAgentIntent?: () => void;
   /**
    * 当前资源变化后触发，参数为新的 URI。
    *
@@ -323,6 +338,10 @@ export interface FileBrowserProps extends Omit<
    * pane.
    */
   onUriChange?: (uri: string | null) => void;
+  /** Check an embedded editor before changing resources or opening another dashboard. */
+  confirmResourceLeave?: () => boolean | Promise<boolean>;
+  /** Reports the active preview's editing state for host navigation guards. */
+  onEditingStateChange?: (editing: boolean, dirty: boolean) => void;
   /** 当前预览加载失败时触发。 Reports a failure loading the current preview. */
   onPreviewError?: (uri: string, error: Error) => void;
   /** 用户选中目录树条目时触发，包含重复选中。Reports a tree entry selection, including reselecting the same row. */
@@ -361,8 +380,12 @@ export interface FileBrowserProps extends Omit<
    * Custom actions render their own extras and editing controls.
    */
   previewSlots?: FileBrowserPreviewSlots;
-  /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
-  slots?: { errorFallback?: ErrorFallback };
+  slots?: {
+    /** 目录栏底部内容，不随目录树滚动。Tree-pane footer, outside the tree's scroll area. */
+    treeFooter?: ReactNode;
+    /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
+    errorFallback?: ErrorFallback;
+  };
   /**
    * 可替换文案，未提供的项使用当前 locale 的内置文案。
    * Replaceable copy; omitted fields follow locale.

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ok, recordingFetch } from './helpers/module-dom.mjs';
 import {
+  initHitlI18n,
   card,
   click,
   input,
@@ -62,6 +63,7 @@ test('an explicit host target serializer owns the wire value', async () => {
 });
 
 test('built-in targets reject Skill children and accept supported skills namespaces', async () => {
+  await initHitlI18n('en');
   for (const namespace of [
     'viking://agent/skills',
     'viking://user/alice/skills',
@@ -126,7 +128,7 @@ test('built-in targets reject a canonical Skill child returned for a selected al
     // A single destination card goes straight to confirmation, so a failed check
     // surfaces as a notification rather than an inline form error.
     assert.match(
-      document.querySelector('.ov-notification--error').textContent,
+      document.querySelector('.arco-notification-error').textContent,
       /Choose the skills namespace root/,
     );
     assert.equal(view.requests.length, 1);

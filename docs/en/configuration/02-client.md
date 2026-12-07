@@ -164,7 +164,7 @@ The memory plugins built on the shared loader commit before a host compaction an
 | `commitIdleSeconds` | `OPENVIKING_COMMIT_IDLE_SECONDS` | `1800` | The server commits a session idle this long; `0` for none, and values under `300` count as `300`. Needs `memory.session_auto_commit.enabled` on the server |
 | `autoCommitOnCompact` | `OPENVIKING_AUTO_COMMIT_ON_COMPACT` | `true` | Commit before a host compaction |
 
-Threshold and idle commits need OpenViking server 0.4.13 or later; on an older server the session is committed only at a compaction or a session end. `commitTurnThreshold` and `commitKeepRecentCount` are no longer read by these plugins (OpenClaw keeps its own `commitKeepRecentCount`). `recallCompress` defaults to `off` for every plugin, Claude Code and Codex included; set it to `auto` for a recall digest.
+Threshold and idle commits need OpenViking server 0.4.14 or later; on an older server the session is committed only at a compaction or a session end. `commitTurnThreshold` and `commitKeepRecentCount` are no longer read by these plugins (OpenClaw keeps its own `commitKeepRecentCount`). `recallCompress` defaults to `off` for every plugin, Claude Code and Codex included; set it to `auto` for a recall digest.
 
 ## Workspace Configuration
 
@@ -218,7 +218,7 @@ No command writes the registry file. Create it by hand at the path `ov-memory-do
 | `recall.enabled` | boolean | Whether the plugin recalls at all |
 | `recall.peer_scope` | `"all"` / `"actor"` | `all` also sweeps this user's other peers, demoted in ranking; `actor` reads only user-level memories and this workspace's peer |
 | `recall.dedup_turns` | integer, `0`–`20` | Recent turns a recalled item is deduplicated against |
-| `recall.max_items` | integer, `1`–`100` | Maximum recalled items |
+| `recall.max_items` | integer, `1`–`50` | Maximum recalled items |
 | `recall.score_threshold` | number, `0`–`1` | Minimum score for a recalled item |
 | `capture.enabled` | boolean | Whether the session is captured |
 | `capture.commit_token_threshold` | integer, `1000`–`1000000` | Pending tokens at which the server commits the session |

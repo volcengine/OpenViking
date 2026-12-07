@@ -22,6 +22,7 @@ export type {
   VikingBotConfirmationLabels,
 } from './confirmation/types.js';
 export { DEFAULT_LABELS } from './labels.js';
+export { getVikingBotMemoryCommitLabel } from './memory-commit-label.js';
 export type { VikingBotDebugContext } from './message-debug.js';
 export {
   groupByActivity,

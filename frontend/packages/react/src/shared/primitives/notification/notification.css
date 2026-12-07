@@ -32,7 +32,7 @@
   box-sizing: border-box;
   width: 100%;
   padding: 16px;
-  gap: 12px;
+  gap: 8px;
   border: 0.5px solid var(--ov-ui-color-border-3, var(--ov-ui-border-3-default));
   border-radius: 12px;
   background: var(
@@ -72,7 +72,10 @@
   color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
 }
 .ov-notification--success .ov-notification__icon {
-  color: var(--ov-ui-color-status-success, var(--ov-ui-status-success-default));
+  color: var(
+    --ov-ui-color-notification-success-icon,
+    var(--ov-ui-notification-success-icon-default)
+  );
 }
 .ov-notification--warning .ov-notification__icon {
   color: var(--ov-ui-color-warning-solid, var(--ov-ui-warning-solid-default));

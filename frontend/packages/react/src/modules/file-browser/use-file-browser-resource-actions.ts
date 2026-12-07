@@ -1,46 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import type { RefObject } from 'react';
-import type {
-  FileBrowserActions,
-  UseFileBrowserOptions,
-} from './file-browser-state-types.js';
-import type { useBrowserDashboards } from './use-browser-dashboards.js';
-import type { useFileBrowserTreeActions } from './use-file-browser-tree-actions.js';
-import type { useFsTree } from './use-fs-tree.js';
+import type { FileBrowserActions } from './file-browser-state-types.js';
 import { dashboardKey } from './dashboard-model.js';
 import { useStableCallback } from './use-stable-callback.js';
 import { checkNavigationRoot } from './use-file-browser-root-check.js';
-
-interface Options extends Pick<UseFileBrowserOptions, 'onSelect'> {
-  confirmLeave: NonNullable<UseFileBrowserOptions['confirmLeave']>;
-  activeUri: string | null;
-  boards: Pick<
-    ReturnType<typeof useBrowserDashboards>,
-    'open' | 'close' | 'isOpen' | 'dashboards' | 'current'
-  >;
-  tree: Pick<
-    ReturnType<typeof useFsTree>,
-    'rows' | 'open' | 'toggleExpand' | 'cancelReveal' | 'reveal'
-  >;
-  treeActions: ReturnType<typeof useFileBrowserTreeActions>['actions'];
-  requestUri: (resource: string) => string;
-  openResource: FileBrowserActions['openUri'];
-  /** 记录或清除某个目标资源的跨文档锚点。 Record or clear a target's fragment. */
-  onAnchorChange?: (uri: string, anchor?: string) => void;
-  /** 与宿主共用的导航序号，任何入口的导航都推进它。 */
-  navigationSequenceRef: RefObject<number>;
-  /** 目标是否落在目录树的根子树内；与目录树定位使用同一规则。 */
-  inRoot: (uri: string, signal: AbortSignal) => Promise<boolean>;
-  rootCheck: RefObject<AbortController | null>;
-  callerSignal?: AbortSignal;
-  selectUri: (uri: string) => void;
-  setActiveKey: (key: string) => void;
-}
+import { type Options } from './file-browser-resource-options.js';
 
 export function useFileBrowserResourceActions({
   activeUri,
   boards: {
     open: openDashboard,
+    selectDashboard,
     close: closeDashboard,
     isOpen,
     dashboards,
@@ -61,6 +30,7 @@ export function useFileBrowserResourceActions({
   onSelect,
 }: Options) {
   const chooseUri = useStableCallback(selectUri);
+  const isActiveUri = useStableCallback((uri: string) => uri === activeUri);
   const notifySelect = useStableCallback(
     (row: Parameters<FileBrowserActions['select']>[0]) => onSelect?.(row),
   );
@@ -68,7 +38,9 @@ export function useFileBrowserResourceActions({
     rows.find((row) => row.id === id),
   );
   const openConfirmedDashboard = useStableCallback((uri: string) => {
-    if (dashboards.has(uri) || current?.uri === uri) openDashboard(uri);
+    if (dashboards.has(uri) || current?.uri === uri) {
+      openDashboard(uri);
+    }
   });
   // Shared with the owner so every navigation entry point advances the same counter. The
   // root check may await a home lookup, and the user can pick another resource meanwhile —
@@ -85,16 +57,18 @@ export function useFileBrowserResourceActions({
   // 卸载同样要让在途导航失效：浏览器已消失后解析出来的查询仍会回调宿主、改写其路由。
   // Strict Mode 会先跑一次清理再重新挂载，因此挂载时要重新置位。
   const mounted = useRef(true);
+  const cancelRootCheck = useCallback(
+    () => rootCheck.current?.abort(),
+    [rootCheck],
+  );
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
       navigationSequence.current += 1;
-      const pending = rootCheck.current;
-      rootCheck.current = null;
-      pending?.abort();
+      cancelRootCheck();
     };
-  }, [navigationSequence, rootCheck]);
+  }, [navigationSequence, cancelRootCheck]);
   const navigateResource = useCallback<FileBrowserActions['openResource']>(
     async (resource, options) => {
       const uri = requestUri(resource);
@@ -117,8 +91,14 @@ export function useFileBrowserResourceActions({
       //
       // 锚点属于这个目标，因此在实际选择资源的分支记录；切换到别的目标时清除。
       onAnchorChange?.(uri, options?.anchor);
-      closeDashboard();
-      chooseUri(uri);
+      if (options?.view === 'dashboard') {
+        selectDashboard(uri);
+      } else {
+        closeDashboard();
+      }
+      if (options?.view !== 'dashboard' || !isActiveUri(uri)) {
+        chooseUri(uri);
+      }
       return options?.reveal === false ? true : reveal(uri);
     },
     [
@@ -127,35 +107,42 @@ export function useFileBrowserResourceActions({
       chooseUri,
       closeDashboard,
       inRoot,
+      isActiveUri,
       navigationSequence,
       onAnchorChange,
       requestUri,
       reveal,
       rootCheck,
+      selectDashboard,
     ],
   );
   return useMemo<FileBrowserActions>(
     () => ({
       select: async (row) => {
-        if (row.disabled || row.selectable === false) return;
+        if (row.disabled || row.selectable === false) {
+          return;
+        }
+        if (row.uri === activeUri && isOpen) {
+          notifySelect(row);
+          return;
+        }
+        const sequence = ++navigationSequence.current;
         const leave = row.uri === activeUri || confirmLeave();
         const target =
           leave === true ? row : (await leave) && findCurrentRow(row.id);
         if (
+          !mounted.current ||
+          sequence !== navigationSequence.current ||
           !target ||
           target.kind !== 'entry' ||
           target.uri !== row.uri ||
           target.disabled ||
           target.selectable === false
-        )
+        ) {
           return;
+        }
         cancelReveal();
         closeDashboard();
-        // A tree or breadcrumb selection supersedes any link navigation still waiting on
-        // its root check.
-        //
-        // 树或面包屑的选择会取代任何仍在等待根校验的链接导航。
-        navigationSequence.current += 1;
         // A tree or breadcrumb selection is a navigation of its own, so any fragment left
         // over from a previous link no longer applies. Clearing it here (after the leave
         // confirmation, before the URI moves) keeps a link's own fragment intact, because
@@ -168,7 +155,9 @@ export function useFileBrowserResourceActions({
         // Report the user's selection before an asynchronous tree expansion.
         chooseUri(target.uri);
         notifySelect(target);
-        if (target.type === 'directory') void openTree(target.uri);
+        if (target.type === 'directory') {
+          void openTree(target.uri);
+        }
       },
       toggleExpand,
       ...treeActions,
@@ -186,7 +175,7 @@ export function useFileBrowserResourceActions({
           cancelReveal();
           navigationSequence.current += 1;
           openDashboard(uri);
-        } else if (leave)
+        } else if (leave) {
           void leave.then((confirmed) => {
             if (confirmed) {
               cancelReveal();
@@ -194,11 +183,12 @@ export function useFileBrowserResourceActions({
               openConfirmedDashboard(uri);
             }
           });
+        }
       },
       setPreviewKey: (key) => {
-        if (activeUri && key === dashboardKey(activeUri))
+        if (activeUri && key === dashboardKey(activeUri)) {
           openDashboard(activeUri);
-        else {
+        } else {
           closeDashboard();
           setActiveKey(key);
         }

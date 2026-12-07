@@ -31,7 +31,9 @@ test('summary links navigate through FileBrowser and standalone directory operat
       [...evidence().standalone],
       ['viking://resources/guide.md'],
     );
-    document.querySelectorAll('#standalone .ov-file-preview__level')[1].click();
+    document
+      .querySelectorAll('#standalone .ov-file-preview__levels [role="tab"]')[1]
+      .click();
     await waitFor(() => link('standalone', 'Relative child'));
     link('standalone', 'Relative child').click();
     await waitFor(() => evidence().standalone.length === 2);
@@ -105,7 +107,7 @@ test('summary links navigate through FileBrowser and standalone directory operat
     await waitFor(
       () =>
         document.querySelector(
-          '#browser .ov-file-preview__level[aria-selected="true"]',
+          '#browser .ov-file-preview__levels [role="tab"][aria-selected="true"]',
         )?.textContent === 'L1 Overview',
     );
     assert.equal(

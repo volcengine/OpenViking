@@ -28,6 +28,7 @@ from openviking_cli.utils.config.vectordb_config import (
 from .catalog import (
     _try_make_metadata_table_distributed,
 )
+from .connection import read_operation
 from .fulltext import OpenGaussFulltextMixin
 from .metadata import BUILD_KEYS, SEARCH_KEYS, migrate_persisted_index_meta
 from .retrieval import (
@@ -1225,6 +1226,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         op = _DISTANCE_OP.get(distance, "<=>")
         return distance, op
 
+    @read_operation
     def search_by_vector(
         self,
         index_name: str,
@@ -1298,6 +1300,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             items.append(SearchItemResult(id=record_id, fields=record, score=similarity))
         return SearchResult(data=items)
 
+    @read_operation
     def search_by_scalar(
         self,
         index_name: str,
@@ -1360,6 +1363,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             items.append(SearchItemResult(id=record_id, fields=record, score=score_float))
         return SearchResult(data=items)
 
+    @read_operation
     def search_by_random(
         self,
         index_name: str,
@@ -1414,6 +1418,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             items.append(SearchItemResult(id=record_id, fields=record, score=0.0))
         return SearchResult(data=items)
 
+    @read_operation
     def search_by_keywords(
         self,
         index_name: str,
@@ -1447,6 +1452,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             engine=mode or "bm25",
         )
 
+    @read_operation
     def search_by_id(
         self,
         index_name: str,
@@ -1490,6 +1496,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         result.data = candidates[offset : offset + limit]
         return result
 
+    @read_operation
     def search_by_multimodal(
         self,
         index_name: str,
@@ -1776,6 +1783,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             finally:
                 cursor.close()
 
+    @read_operation
     def fetch_data(self, primary_keys: List[Any]) -> FetchDataInCollectionResult:
         if not primary_keys:
             return FetchDataInCollectionResult(items=[], ids_not_exist=[])
@@ -1844,6 +1852,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             finally:
                 cursor.close()
 
+    @read_operation
     def aggregate_data(
         self,
         index_name: str,

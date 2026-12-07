@@ -3,8 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 /**
  * Reports whether a single-line element clips its text. A hint about the full text
  * only helps once the text is actually cut off.
+ * Pass the text when it can change or be rendered conditionally.
  */
-export function useTruncated<T extends HTMLElement>() {
+export function useTruncated<T extends HTMLElement>(text?: string) {
   const [truncated, setTruncated] = useState(false);
   const node = useRef<T | null>(null);
   const measure = useCallback(() => {
@@ -22,12 +23,13 @@ export function useTruncated<T extends HTMLElement>() {
   // 面板变宽变窄都会改变是否截断，而 DOM 尺寸只能在提交后读取，渲染时算不出来。
   // 元素更换或卸载时 disconnect，避免旧订阅继续回调。
   useEffect(() => {
+    measure();
     const element = node.current;
     if (!element || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     for (const child of element.children) observer.observe(child);
     return () => observer.disconnect();
-  }, [measure]);
+  }, [measure, text]);
   return { ref, truncated };
 }

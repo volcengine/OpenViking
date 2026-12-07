@@ -21,12 +21,14 @@ from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
+
 @dataclass(frozen=True)
 class EmbeddingResourceStatus:
     """Read-only Account embedding state."""
 
     fingerprint: str
     dimension: int
+    models: tuple[tuple[str, str | None], ...]
     borrowers: int
     retired: bool
     closed: bool
@@ -84,10 +86,26 @@ class _EmbeddingResource:
             )
 
     def status(self) -> EmbeddingResourceStatus:
+        models = []
+        seen = set()
+        for mode in ("dense", "sparse", "hybrid"):
+            config = getattr(self.settings.embedding, mode, None)
+            if config is None:
+                continue
+            for credential in config.credentials or (None,):
+                model = getattr(credential, "model", None) or config.model
+                if not model:
+                    continue
+                provider = getattr(credential, "provider", None) or config.provider
+                identity = (model, provider)
+                if identity not in seen:
+                    models.append(identity)
+                    seen.add(identity)
         with self.lock:
             return EmbeddingResourceStatus(
                 fingerprint=self.fingerprint,
                 dimension=self.settings.vectordb.dimension,
+                models=tuple(models),
                 borrowers=self.borrowers,
                 retired=self.retired,
                 closed=self.closed,
@@ -163,9 +181,7 @@ class AccountEmbeddingProvider:
                     raise RuntimeError("Account embedding provider is closed")
 
             settings = await self._resolver.resolve(account_id)
-            fingerprint = hashlib.sha256(
-                settings.embedding.model_dump_json().encode()
-            ).hexdigest()
+            fingerprint = hashlib.sha256(settings.embedding.model_dump_json().encode()).hexdigest()
             with self._lock:
                 if self._closed:
                     raise RuntimeError("Account embedding provider is closed")

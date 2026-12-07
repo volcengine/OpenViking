@@ -164,6 +164,19 @@
   flex: none;
 }
 
+.ov-viking-bot__input-region,
+.ov-viking-bot__composer-slot {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.ov-viking-bot__composer-slot[hidden] {
+  display: none;
+}
+
 .ov-viking-bot__body {
   display: flex;
   flex-direction: column;

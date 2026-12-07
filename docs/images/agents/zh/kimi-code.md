@@ -45,5 +45,5 @@ Agent 会检查连接，并带你完成首次使用。
 
 ## 参考
 
-- 手动配置文档：[Kimi Code](https://docs.openviking.net/zh/agent-integrations/08-community-plugins)
+- 手动配置文档：[Kimi Code](https://docs.openviking.net/zh/agent-integrations/24-kimicode)
 - 源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)
