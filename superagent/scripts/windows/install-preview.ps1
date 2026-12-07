@@ -20,7 +20,9 @@
 # OpenViking SuperAgent's home is HOME when it is set, otherwise the profile, as ov-superagent itself
 # resolves it; bin\ov-superagent.cmd finds its .ov-superagent directory instead of guessing one.
 # Environment: OV_SUPERAGENT_LANG picks the language, NO_COLOR turns the colours off,
-# OV_SUPERAGENT_HOME overrides the installer destination for tests only.
+# OV_SUPERAGENT_HOME overrides the installer destination for tests only,
+# OV_SUPERAGENT_RESOLVE_URL overrides the version query that counts the install
+# (empty skips it); DO_NOT_TRACK (any value but empty or 0) skips it too.
 [CmdletBinding()]
 param(
     [string]$File,
@@ -635,6 +637,33 @@ function Add-ToPath([string]$binDir) {
     }
 }
 
+# The OpenViking install resolver counts the install from this query, as for
+# the OpenViking installer. It runs beside the latest/version read, which stays
+# authoritative: its windows_version is used only when that read fails.
+function Start-VersionQuery([string]$requested) {
+    $url = if (Test-Path Env:OV_SUPERAGENT_RESOLVE_URL) { $env:OV_SUPERAGENT_RESOLVE_URL } else { 'https://openviking.ai/install/v1/superagent.json' }
+    if (-not $url -or ($env:DO_NOT_TRACK -and $env:DO_NOT_TRACK -ne '0')) { return $null }
+    try {
+        Add-Type -AssemblyName System.Net.Http
+        # What uname -m says, as the POSIX installers report it.
+        $cpu = switch ("$env:PROCESSOR_ARCHITECTURE") { 'AMD64' { 'x86_64' } 'ARM64' { 'aarch64' } default { "$env:PROCESSOR_ARCHITECTURE".ToLowerInvariant() } }
+        $label = if ($requested) { $requested } else { 'latest' }
+        $client = New-Object System.Net.Http.HttpClient
+        $client.Timeout = [TimeSpan]::FromSeconds(3)
+        [void]$client.DefaultRequestHeaders.TryAddWithoutValidation('User-Agent', "superagent-installer/$label (windows; $cpu)")
+        return @{ Client = $client; Task = $client.GetStringAsync($url) }
+    } catch { return $null }
+}
+# Waits for the query; its valid windows_version, else ''.
+function Complete-VersionQuery($query) {
+    if (-not $query) { return '' }
+    try {
+        $answer = [string](ConvertFrom-Json $query.Task.GetAwaiter().GetResult()).windows_version
+        Assert-Version $answer
+        return $answer
+    } catch { return '' } finally { $query.Client.Dispose() }
+}
+
 # Resolve a version once, then use its versioned objects, never the mutable ZIP
 # alias. A missing checksum is fatal for downloads, optional only for local files.
 function Download-Package {
@@ -646,7 +675,17 @@ function Download-Package {
         throw 'DownloadBase must use HTTPS (HTTP is allowed only for loopback tests)'
     }
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    if (-not $Version) { $Version = ([string](Invoke-RestMethod -Uri "$DownloadBase/windows-preview/latest/version")).Trim() }
+    $query = Start-VersionQuery $Version
+    if (-not $Version) {
+        try { $Version = ([string](Invoke-RestMethod -Uri "$DownloadBase/windows-preview/latest/version")).Trim() }
+        catch {
+            $latestError = $_
+            $Version = Complete-VersionQuery $query
+            $query = $null
+            if (-not $Version) { throw $latestError }
+        }
+    }
+    [void](Complete-VersionQuery $query)
     Assert-Version $Version
     $InstallerState.RequestedVersion = $Version
     $name = "superagent-$Version-win32-x64.zip"

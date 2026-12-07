@@ -94,7 +94,8 @@ process.exit(Number(process.env.TEST_${kind.toUpperCase()}_STATUS || 0));
     const env = typeof args.at(-1) === 'object' ? args.pop() : {};
     return spawnSync('sh', [INSTALLER, '--no-setup', ...args], {
       encoding: 'utf8',
-      env: { HOME: home, SHELL: '/bin/bash', PATH: `${bin}:${process.env.PATH}`, TERMUX_VERSION: 'test', PREFIX: root, ...env },
+      // No test queries the real install resolver.
+      env: { HOME: home, SHELL: '/bin/bash', PATH: `${bin}:${process.env.PATH}`, TERMUX_VERSION: 'test', PREFIX: root, OV_SUPERAGENT_RESOLVE_URL: '', ...env },
     });
   };
   const superagent = path.join(home, '.ov-superagent');
@@ -388,6 +389,91 @@ posixTest('an unavailable OV blocks even --no-setup and preserves the active ins
   assert.notEqual(m.install('--file', m.archive('0.6.0', { ovWorks: false })).status, 0);
   assert.equal(fs.realpathSync(path.join(m.superagent, 'current')), active);
   assert.deepEqual(fs.readdirSync(path.join(m.superagent, 'releases')), ['0.5.0']);
+});
+
+// A curl fixture serving releases from releases.invalid. $BASE/latest answers
+// TEST_LATEST (missing when empty); the version query to resolve.invalid is
+// recorded without its output path and answers TEST_RESOLVE_BODY with exit
+// status TEST_RESOLVE_STATUS.
+function onlineReleases(m, versions) {
+  const archives = Object.fromEntries(versions.map(version => [version, m.archive(version)]));
+  const resolves = path.join(m.root, 'resolves');
+  const downloads = path.join(m.root, 'downloads');
+  const served = versions.map(version => {
+    const name = path.basename(archives[version]);
+    return `  https://releases.invalid/releases/${version}/${name}.sha256) cp '${archives[version]}.sha256' "$5" ;;
+  https://releases.invalid/releases/${version}/${name}) cp '${archives[version]}' "$5" ;;`;
+  }).join('\n');
+  fs.writeFileSync(path.join(m.bin, 'curl'), `#!${SH}
+if [ "$1" = -fsS ]; then
+  printf '[%s]' "$1" "$2" "$3" "$4" "$6" "$7" "$8" >> '${resolves}'; echo >> '${resolves}'
+  [ "\${TEST_RESOLVE_STATUS:-0}" = 0 ] || exit "$TEST_RESOLVE_STATUS"
+  printf '%s' "\${TEST_RESOLVE_BODY:-}" > "$5"; exit 0
+fi
+[ "$1" = -fsSL ] && [ "$2" = --retry ] && [ "$3" = 3 ] && [ "$4" = -o ] || exit 91
+printf '%s\\n' "$6" >> '${downloads}'
+case "$6" in
+  https://releases.invalid/latest) [ -n "\${TEST_LATEST:-}" ] || exit 22; printf '%s\\n' "$TEST_LATEST" > "$5" ;;
+${served}
+  *) exit 92 ;;
+esac
+`, { mode: 0o755 });
+  const lines = file => fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n') : [];
+  return { archives, resolves: () => lines(resolves), downloads: () => lines(downloads) };
+}
+const ONLINE = { OV_SUPERAGENT_DOWNLOAD_BASE: 'https://releases.invalid', OV_SUPERAGENT_RESOLVE_URL: 'https://resolve.invalid/superagent.json' };
+const SYSTEM = process.platform === 'darwin' ? 'darwin' : 'linux';
+const UNAME_M = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
+const resolveCall = requested => `[-fsS][-m][3][-o][-A][superagent-installer/${requested} (${SYSTEM}; ${UNAME_M})][https://resolve.invalid/superagent.json]`;
+const installed = m => path.basename(fs.realpathSync(path.join(m.superagent, 'current')));
+
+posixTest('the version query counts the install, but $BASE/latest stays authoritative', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.5.0', '0.7.0']);
+  const result = m.install({ ...ONLINE, TEST_LATEST: '0.7.0', TEST_RESOLVE_BODY: '{"harness":"superagent","schema":1,"version":"0.5.0"}' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(installed(m), '0.7.0');
+  assert.deepEqual(online.resolves(), [resolveCall('latest')]);
+  assert.match(online.downloads()[0], /\/latest$/);
+  assert.doesNotMatch(result.stderr, /resolve|openviking\.ai/);
+});
+
+posixTest('when $BASE/latest cannot be read, a valid resolver version is installed instead', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.5.0']);
+  const result = m.install({ ...ONLINE, TEST_RESOLVE_BODY: '{"harness":"superagent","schema":1,"version":"0.5.0","windows_version":"0.5.0-windows-preview-1"}\n' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(installed(m), '0.5.0');
+  assert.deepEqual(online.resolves(), [resolveCall('latest')]);
+  // Without a usable answer the install fails as before.
+  for (const env of [{ TEST_RESOLVE_STATUS: '22' }, { TEST_RESOLVE_STATUS: '28' }, { TEST_RESOLVE_BODY: 'not json' }, { TEST_RESOLVE_BODY: '{"version":"../0.5.0"}' }]) {
+    const failed = m.install({ ...ONLINE, ...env });
+    assert.notEqual(failed.status, 0, JSON.stringify(env));
+    assert.match(failed.stderr, /读不到最新版本：https:\/\/releases\.invalid\/latest/);
+  }
+});
+
+posixTest('a requested version is installed as asked, and the query still counts it', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.5.0', '0.7.0']);
+  const result = m.install('--version', '0.5.0', { ...ONLINE, TEST_LATEST: '0.7.0', TEST_RESOLVE_BODY: '{"version":"0.7.0"}' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(installed(m), '0.5.0');
+  assert.deepEqual(online.resolves(), [resolveCall('0.5.0')]);
+  assert.ok(!online.downloads().some(url => url.endsWith('/latest')));
+});
+
+posixTest('DO_NOT_TRACK, an empty OV_SUPERAGENT_RESOLVE_URL or a local --file sends no version query', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.7.0']);
+  for (const env of [{ ...ONLINE, DO_NOT_TRACK: '1' }, { ...ONLINE, DO_NOT_TRACK: 'true' }, { ...ONLINE, OV_SUPERAGENT_RESOLVE_URL: '' }]) {
+    const result = m.install({ ...env, TEST_LATEST: '0.7.0' });
+    assert.equal(result.status, 0, result.stderr);
+  }
+  assert.equal(m.install('--file', online.archives['0.7.0'], ONLINE).status, 0);
+  assert.deepEqual(online.resolves(), []);
+  assert.equal(m.install({ ...ONLINE, DO_NOT_TRACK: '0', TEST_LATEST: '0.7.0' }).status, 0);
+  assert.deepEqual(online.resolves(), [resolveCall('latest')], 'DO_NOT_TRACK=0 does not opt out');
 });
 
 posixTest('no variable runs into non-ASCII text, which macOS /bin/sh would read as part of its name', () => {

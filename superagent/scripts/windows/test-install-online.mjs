@@ -42,13 +42,25 @@ try {
   const hash = createHash('sha256').update(zip).digest('hex');
   let mode = 'ok';
   const requests = [];
+  const agents = [];
   server = http.createServer((req, res) => {
     requests.push(req.url);
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     if (req.url === '/install.ps1') return res.end(installer);
+    // The version query: an older answer while latest/version is readable,
+    // the real one when it is not, and nothing usable when both fail.
+    if (req.url === '/resolve') {
+      agents.push(req.headers['user-agent']);
+      if (mode === 'unresolved') { res.statusCode = 500; return res.end('down'); }
+      res.setHeader('Content-Type', 'application/json');
+      return res.end(JSON.stringify({ harness: 'superagent', schema: 1, version: '0.4.0', windows_version: mode === 'resolved' ? version : '0.3.0-windows-preview-older' }) + '\n');
+    }
     const servedVersion = mode === 'mismatch' ? '0.4.0-windows-preview-other' : version;
     const servedName = `superagent-${servedVersion}-win32-x64.zip`;
-    if (req.url === '/windows-preview/latest/version') return res.end(mode === 'unsafe' ? '../escape' : servedVersion);
+    if (req.url === '/windows-preview/latest/version') {
+      if (['resolved', 'unresolved'].includes(mode)) { res.statusCode = 404; return res.end('missing'); }
+      return res.end(mode === 'unsafe' ? '../escape' : servedVersion);
+    }
     if (req.url === `/windows-preview/${servedVersion}/${servedName}.sha256`) {
       if (mode === 'missing') { res.statusCode = 404; return res.end('missing'); }
       return res.end(`${mode === 'corrupt' ? '0'.repeat(64) : hash}  ${servedName}\n`);
@@ -58,9 +70,10 @@ try {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
-  for (const scenario of ['ok', 'pinned', 'missing', 'corrupt', 'unsafe', 'mismatch']) {
+  for (const scenario of ['ok', 'pinned', 'resolved', 'untracked', 'missing', 'corrupt', 'unsafe', 'mismatch', 'unresolved']) {
     mode = scenario;
     requests.length = 0;
+    agents.length = 0;
     const home = path.join(work, scenario);
     fs.mkdirSync(home);
     const command = scenario === 'pinned'
@@ -68,9 +81,11 @@ try {
       : `irm ${quote(`${base}/install.ps1`)} | iex`;
     const result = await run(`$ErrorActionPreference = 'Stop'; try { ${command}; 'INSTALL-RETURNED' } catch { Write-Output $_; exit 1 }`, {
       OV_SUPERAGENT_DOWNLOAD_BASE: base, OV_SUPERAGENT_HOME: home, TMPDIR: home, TMP: home, TEMP: home,
-      OV_SUPERAGENT_VERSION: '',
+      OV_SUPERAGENT_VERSION: '', OV_SUPERAGENT_RESOLVE_URL: `${base}/resolve`, DO_NOT_TRACK: scenario === 'untracked' ? '1' : '',
     });
-    if (['ok', 'pinned'].includes(scenario)) {
+    if (scenario === 'untracked') assert.deepEqual(agents, []);
+    else assert.match(agents.join('\n'), new RegExp(`^superagent-installer/${scenario === 'pinned' ? version : 'latest'} \\(windows; (x86_64|aarch64)\\)$`));
+    if (['ok', 'pinned', 'resolved', 'untracked'].includes(scenario)) {
       assert.equal(result.code, 0, result.output);
       assert.match(result.output, /INSTALL-RETURNED/);
       assert.ok(fs.existsSync(path.join(home, 'releases', version, 'windows-preview.json')));
