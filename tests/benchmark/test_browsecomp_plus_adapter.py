@@ -102,6 +102,8 @@ def test_run_generation_and_evaluation(dataset, monkeypatch):
     indexed = []
 
     def ingest(docs, **kwargs):
+        assert kwargs["ingest_mode"] == "batched_directory"
+        assert kwargs["batch_options"]["max_files"] == 128
         indexed.extend(doc.sample_id for doc in docs)
         return {"time": 0, "input_tokens": 0, "output_tokens": 0}
 
@@ -133,3 +135,84 @@ def test_run_generation_and_evaluation(dataset, monkeypatch):
     assert (
         result["sample_id"] == "7" and result["llm_evaluation"]["reasoning"] == "different answer"
     )
+
+
+def test_batched_ingestion_bounds_and_coverage(dataset, adapter_type):
+    import threading
+    import zipfile
+
+    from core.batch_ingest import ingest_batches
+
+    docs = adapter_type(str(dataset)).data_prepare(dataset / "out")
+    barrier = threading.Barrier(2, timeout=10)
+    uploads = {}
+
+    class Client:
+        def add_resource(self, path, to, wait, options):
+            assert not wait
+            with zipfile.ZipFile(path) as archive:
+                uploads[to] = {name: archive.read(name) for name in archive.namelist()}
+            if to.endswith(("00000", "00001")):
+                barrier.wait()
+            return {"task_id": to}
+
+        def get_task(self, task):
+            return {
+                "status": "completed",
+                "result": {"telemetry": {"summary": {"tokens": {"llm": {"input": 1}}}}},
+            }
+
+    # A byte limit admits one file per batch even though the file limit is two.
+    limit = max(Path(d.doc_path).stat().st_size for d in docs)
+    stats = ingest_batches(Client(), docs, 2, max_files=2, max_bytes=limit)
+    assert stats["input_tokens"] == len(uploads) == 3
+    assert {name: data for members in uploads.values() for name, data in members.items()} == {
+        Path(d.doc_path).name: Path(d.doc_path).read_bytes() for d in docs
+    }
+    with pytest.raises(ValueError, match="exceeds the batch byte limit"):
+        ingest_batches(Client(), docs, 1, max_bytes=1)
+
+
+@pytest.mark.parametrize(
+    "terminal", [{"status": "failed", "error": "parse failed"}, {"status": "cancelled"}]
+)
+def test_batch_task_failure_stops_admission(dataset, adapter_type, terminal):
+    from core.batch_ingest import ingest_batches
+
+    docs = adapter_type(str(dataset)).data_prepare(dataset / "out")
+    submitted = []
+
+    class Client:
+        def add_resource(self, path, to, **kwargs):
+            submitted.append(to)
+            return {"task_id": "failure-1"}
+
+        def get_task(self, task):
+            return terminal
+
+    with pytest.raises(RuntimeError, match="failure-1"):
+        ingest_batches(Client(), docs, 1, max_files=1)
+    assert len(submitted) == 1
+
+
+def test_batch_timeout_reports_task_id_without_resubmitting(dataset, adapter_type, monkeypatch):
+    from types import SimpleNamespace
+
+    from core import batch_ingest
+
+    docs = adapter_type(str(dataset)).data_prepare(dataset / "out")
+    submitted = []
+    clock = iter([0, 0, 2])
+    monkeypatch.setattr(batch_ingest, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+
+    class Client:
+        def add_resource(self, path, to, **kwargs):
+            submitted.append(to)
+            return {"task_id": "slow-task"}
+
+        def get_task(self, task):
+            return {"status": "running"}
+
+    with pytest.raises(TimeoutError, match="slow-task"):
+        batch_ingest.ingest_batches(Client(), docs, 1, max_files=1, task_timeout=1)
+    assert len(submitted) == 1

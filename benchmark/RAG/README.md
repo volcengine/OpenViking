@@ -694,3 +694,11 @@ documents and result files use separate directories per mode.
 `execution.max_queries` limits the number of questions while retaining the
 selected corpus. Evaluation uses this framework's answer F1, evidence-text
 recall and LLM judge. The official leaderboard uses its own evaluation protocol.
+
+BrowseComp-Plus uses `batched_directory` ingestion. The defaults group up to 128
+files and 32 MiB of uncompressed Markdown per ZIP. At most two tasks are in
+flight, controlled by `execution.ingest_workers`. The runner polls each task
+for up to `execution.ingest_batch.task_timeout` seconds before generation.
+A failed or timed-out task stops the run. Check any outstanding server tasks
+before retrying; the same inputs and batch settings reuse the same batch URIs.
+Use a fresh workspace when changing the corpus or batch boundaries.

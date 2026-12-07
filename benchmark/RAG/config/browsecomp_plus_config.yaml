@@ -9,11 +9,15 @@ adapter:
 
 execution:
   max_workers: 8
-  ingest_workers: 8
+  ingest_workers: 2
   retrieval_topk: 5
   max_queries: null
   skip_ingestion: false
-  ingest_mode: directory
+  ingest_mode: batched_directory
+  ingest_batch:
+    max_files: 128
+    max_bytes: 33554432
+    task_timeout: 3600
 
 paths:
   dataset_path: raw_data/BrowseCompPlus

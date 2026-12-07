@@ -689,3 +689,9 @@ python run.py --config config/browsecomp_plus_config.yaml --step eval
 检索覆盖工作区的资源，因此每种模式应使用独立工作区。
 `execution.max_queries` 控制题数；语料范围由 `corpus_mode` 控制。
 结果使用本框架的答案 F1、证据文本召回和 LLM 评分，官方排行榜另有评测协议。
+
+BrowseComp-Plus 默认采用 `batched_directory` 入库，每个 ZIP 最多包含 128 个文件，
+原文合计上限为 32 MiB。`execution.ingest_workers` 控制在途任务数，默认是 2。
+评测器轮询每个任务，等待上限由 `execution.ingest_batch.task_timeout`（秒）控制。
+任务失败或超时会终止本次运行。重试前先检查服务端在途任务；相同输入和分批设置
+会复用相同的批次 URI。更换语料或调整批次边界时请使用新的工作区。
