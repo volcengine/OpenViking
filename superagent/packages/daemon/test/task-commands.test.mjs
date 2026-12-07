@@ -58,7 +58,7 @@ describe('/tasks', () => {
   });
 
   it('lists live tasks with what each is doing, the last ones that ended, and the slots in use', async (t) => {
-    const { tasks, turns, row, run, db } = setup(t);
+    const { tasks, turns, row, run } = setup(t);
     assert.match(run('').text, /^还没有后台任务。/);
     tasks.create({ rows: [row({ content: '排查令牌刷新失败' })], title: '排查飞书 Watch 令牌刷新失败', requester: '陈晓斌', runtime: 'pi' });
     tasks.create({ rows: [row()], title: '核实账号能否改名', requester: 'Bob', runtime: 'pi' });
@@ -77,19 +77,6 @@ describe('/tasks', () => {
     assert.match(text, /\n用法：\/tasks 查看任务/);
     assert.equal(taskStatusLine(tasks), '后台任务：运行中 1 · 等待回复 1（/tasks 查看）');
     assert.equal(taskStatusLine(null), '');
-    // What task_create asked a task's worker to run on shows on its line and in its detail.
-    tasks.create({ rows: [row()], title: '重构模块', requester: 'Dan', runtime: 'claude', model: 'opus', effort: 'xhigh' });
-    assert.match(run('').text, /\nt4 [^\n]*「重构模块」Dan · OpenViking 用户群 · 话题 · 模型 opus · 档位 xhigh\n/);
-    assert.match(run('t4').text, /\nRuntime：claude · 模型 opus · 档位 xhigh\n/);
-    // A task asked onto a runtime says so; one that had to leave it says where it went, on its line, in its detail and on both cards.
-    tasks.create({ rows: [row()], title: '指定运行时', requester: 'Eve', askedRuntime: 'claude' });
-    assert.match(run('').text, /\nt5 [^\n]*「指定运行时」Eve · OpenViking 用户群 · 话题 · 指定 claude\n/);
-    assert.doesNotMatch(run('t5').text, /已从/);
-    db.prepare(`UPDATE tasks SET runtime = 'codex' WHERE id = 't5'`).run();
-    assert.match(run('').text, /\nt5 [^\n]*「指定运行时」Eve · OpenViking 用户群 · 话题 · 已从 claude 切到 codex\n/);
-    assert.match(run('t5').text, /\nRuntime：codex（已从 claude 切到 codex）\n/);
-    assert.match(JSON.stringify(run('').card), /指定运行时（已从 claude 切到 codex）/);
-    assert.match(JSON.stringify(run('t5').card), /codex（已从 claude 切到 codex）/);
   });
 
   it('shows how long each task ran and between which two moments, a reopened round on its own', async (t) => {

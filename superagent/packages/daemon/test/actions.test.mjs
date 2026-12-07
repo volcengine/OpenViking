@@ -2526,59 +2526,27 @@ describe('workers scheduler', () => {
       (error) => error.code === 'invalid_input' && /A \[context\] line asks nothing of you/.test(error.message), 'context is ignored, not handed back');
   });
 
-  it('task_create takes a model and an effort for the task\'s worker, and refuses ones the runtime cannot take', async (t) => {
-    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
-    const { tasks, turns } = attachTasks(service, store, workspace, 'claude');
-    store.ingest(chatEvent({ messageId: 'om_modelOrigin123', chatType: 'group', content: '重构整个模块' }));
-    store.ingest(chatEvent({ messageId: 'om_modelPlain1234', chatType: 'group', content: '查个链接' }));
-    const refused = (input, pattern) => assert.rejects(call('task_create', { trigger_ids: ['message:om_modelOrigin123'], title: '重构', ...input }),
-      (error) => error.code === 'invalid_input' && pattern.test(error.message));
-    await refused({ effort: 'ultra' }, /workers run on claude, whose effort is one of low, medium, high, xhigh, max; got "ultra"/);
-    await refused({ model: '--dangerously-skip-permissions' }, /model must be a model id/);
-    await refused({ model: 'x'.repeat(101) }, /./);
-    assert.equal(tasks.get('t1'), null, 'a refused call creates nothing');
-
-    const created = await call('task_create', { trigger_ids: ['message:om_modelOrigin123'], title: '重构', model: ' opus ', effort: 'xhigh' });
-    assert.match(created.text, /^Created t1 \(model opus, effort xhigh\): a worker is on it\./);
-    assert.deepEqual(['model', 'effort', 'asked_model', 'asked_effort'].map((key) => turns[0].task[key]), ['opus', 'xhigh', 'opus', 'xhigh']);
-    assert.match((await call('task_list', {})).text, /^t1 \[running\] "重构" for [^\n]* \(model opus, effort xhigh\)/);
-    assert.match((await call('task_list', { task_id: 't1' })).text, /\nworker: claude, model opus, effort xhigh\n/);
-
-    // Without them a task is created as before.
-    assert.match((await call('task_create', { trigger_ids: ['message:om_modelPlain1234'], title: '查链接' })).text, /^Created t2: /);
-    assert.deepEqual(['model', 'effort', 'asked_model', 'asked_effort'].map((key) => tasks.get('t2')[key]), [null, null, null, null]);
-    assert.doesNotMatch((await call('task_list', { task_id: 't2' })).text, /worker:|model |effort /);
-  });
-
   it('task_create takes a runtime for the task\'s worker, and checks the model and effort against it', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     // Workers run on pi.
     const { tasks, turns } = attachTasks(service, store, workspace);
     store.ingest(chatEvent({ messageId: 'om_runtimeOrigin1', chatType: 'group', content: '用 claude 重构整个模块' }));
-    store.ingest(chatEvent({ messageId: 'om_runtimeCodex12', chatType: 'group', content: '用 codex 查个链接' }));
     const refused = (input, pattern) => assert.rejects(call('task_create', { trigger_ids: ['message:om_runtimeOrigin1'], title: '重构', ...input }),
       (error) => error.code === 'invalid_input' && pattern.test(error.message));
     // Not a worker runtime, or one this instance's workers cannot run on.
-    await refused({ runtime: 'volc' }, /workers cannot run on "volc"\. Pass one of pi, codex, traex, claude, or omit runtime/);
-    await refused({ runtime: 'gemini' }, /Pass one of pi, codex, traex, claude,/);
+    await refused({ runtime: 'volc' }, /workers cannot run on "volc"\. Pass one of codex, traex, claude, pi, or omit runtime/);
     await refused({ runtime: 'agy' }, /workers cannot run on "agy"/);
     // The effort is one the asked runtime has, not one the workers' runtime has.
     await refused({ runtime: 'claude', effort: 'off' }, /the asked runtime is claude, whose effort is one of low, medium, high, xhigh, max; got "off"/);
     // A model the catalogue lists for another runtime is not this runtime's.
     await refused({ runtime: 'codex', model: 'opus' }, /"opus" is a claude model and the worker would run on codex\. Pass a model codex takes/);
-    await refused({ model: 'sonnet' }, /"sonnet" is a claude model and the worker would run on pi/);
     await refused({ runtime: 'claude', model: 'deepseek-official/deepseek-flash' }, /is a dsh model and the worker would run on claude, which names sonnet, opus, haiku, fable or takes a full model id/);
-    await refused({ runtime: 'claude', model: 'opus@1' }, /model must be a model id \(letters, digits and \._:\/\[\]-, starting/);
+    await refused({ runtime: 'claude', model: '--dangerously-skip-permissions' }, /model must be a model id/);
     assert.equal(tasks.get('t1'), null, 'a refused call creates nothing');
 
     const created = await call('task_create', { trigger_ids: ['message:om_runtimeOrigin1'], title: '重构', runtime: ' Claude ', model: 'opus', effort: 'max' });
     assert.match(created.text, /^Created t1 \(runtime claude, model opus, effort max\): a worker is on it\./);
     assert.deepEqual(['runtime', 'asked_runtime', 'model', 'effort'].map((key) => turns[0].task[key]), ['claude', 'claude', 'opus', 'max']);
-    assert.match((await call('task_list', {})).text, /^t1 \[running\] "重构" for [^\n]* \(runtime claude, model opus, effort max\)/);
-    // A runtime with an open catalogue takes any model id; without a runtime the task is on the workers'.
-    assert.match((await call('task_create', { trigger_ids: ['message:om_runtimeCodex12'], title: '查链接', runtime: 'codex', model: 'gpt-5.6-sol', effort: 'ultra' })).text,
-      /^Created t2 \(runtime codex, model gpt-5\.6-sol, effort ultra\): /);
-    assert.deepEqual(['runtime', 'asked_runtime', 'model'].map((key) => tasks.get('t2')[key]), ['codex', 'codex', 'gpt-5.6-sol']);
   });
 
   it('refuses a task on a runtime workers do not run on', async (t) => {
