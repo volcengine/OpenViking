@@ -607,7 +607,7 @@ class _SingleAccountBackend:
                 "Error creating collection %s: %s", short_hash(str(name)), type(e).__name__
             )
             _record_handled_vikingdb_error(e)
-            return False
+            raise
 
     @_backend_operation
     async def drop_collection(self) -> bool:

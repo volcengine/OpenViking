@@ -100,6 +100,10 @@ dependencies = [
 
 
 [project.optional-dependencies]
+matlab = [
+  "scipy>=1.10",
+  "h5py>=3.8",
+]
 # Keep the existing extra valid; the default TaskStore now requires SQLite.
 sqlite = []
 reporting = [
@@ -263,6 +267,7 @@ openviking_gateway = ["client-rules.json", "server-features.json", "lua/*.lua"]
 "openviking.scheduling.expiry" = ["lua/*.lua"]
 "vikingbot.studio.providers.feishu" = ["icon.png"]
 "openviking.parse.parsers.code.ast" = ["assets/parsers.ghproxy.json"]
+"openviking.parse.parsers.matlab" = ["slxkeydes/*/index.json", "slxkeydes/*/*/*.json"]
 openviking = [
     "prompts/templates/**/*.yaml",
     "system_assets/**/*",

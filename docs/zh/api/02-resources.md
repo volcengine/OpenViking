@@ -23,7 +23,7 @@ OpenViking 支持多种资源类型，按照功能分类如下：
 
 | 类型 | 扩展名 | 说明 |
 |------|--------|------|
-| Excel | `.xlsx`, `.xls`, `.xlsm`, `.xlsb`, `.ods`, `.csv` | 基于 anydoc 按工作表转换为 Markdown 表格 |
+| Excel | `.xlsx`, `.xls`, `.xlsm`, `.xlsb`, `.ods`, `.csv` | 基于 anydoc 按工作表转换为 Markdown 表格；MATLAB 工程里的 `.xlsx` 也走这条通用管线，不归工程解析器 |
 | PowerPoint | `.pptx`, `.ppt`, `.pptm`, `.pps`, `.ppsx`, `.ppsm`, `.pot`, `.odp` | 基于 anydoc 按幻灯片提取内容和嵌入图片并转换为 Markdown |
 
 **代码类**
@@ -34,6 +34,29 @@ OpenViking 支持多种资源类型，按照功能分类如下：
 | Git 协议代码仓库 | `git://...` | Git URL, 本地目录, `.zip` 包，遵循 `.gitignore` 并自动过滤 `.git`, `node_modules` 等目录 |
 | Git 代码托管平台 | `https://github.com/{org}/{repo}` | GitHub, GitLab, Bitbucket 等代码托管平台的 URL |
 | Git 代码托管平台上的 raw 文件 | `https://github.com/{org}/{repo}/raw/{branch}/{path}` | GitHub, GitLab, Bitbucket 等代码托管平台的 raw 文件下载 URL |
+
+**MATLAB / Simulink 联合工程**
+
+| 类型 | 扩展名 | 说明 |
+|------|--------|------|
+| Simulink 模型 | `.slx`, `.mdl` | SLX 直接读取 ZIP 内系统 XML，MDL 读取旧版文本结构。每个子系统生成一个 `index.md`，按实际 XML 标注普通、使能、触发、函数调用、可变、动作、迭代、复位、消息和事件函数类型；子系统按目录嵌套 |
+| Simulink 数据字典 | `.sldd` | 提取条目名称、对象类型、维度、数据类型、值/条件和字典引用 |
+| MATLAB 数据 | `.mat` | 通过 SciPy 读取 v5/v7 数组元数据和有界预览，v7.3 通过 HDF5/h5py 读取；不执行对象；读不了（没装 h5py、HDF5 损坏）时保留原件并给出警告，不再整份失败 |
+| Live Script / 代码 | `.mlx`, `.m` | MLX 提取正文、标题和代码，M 文件保留完整源码并识别函数声明 |
+| 物理建模 | Simscape `.ssc`, `.sscp` | SSC 保留组件、守恒节点、物理信号和方程原文；受保护的 SSCP 只保留原文件与边界说明。SLX 中 `ConnectionPort`、`PMIOPort` / `lconn` / `rconn` 作为无向守恒网络节点，不混入普通输入输出；有向物理信号由 SSC 的 `inputs` / `outputs` 表达 |
+| App、图形与部署包 | `.mlapp`, `.fig`, `.mlappinstall`, `.mltbx`, `.jar`, `.ctf` | MLAPP 拆成三个产物，都放在 `<名>.mlapp/` 下：`<名>.mlapp.m`（`matlab/document.xml` 里的 classdef 源码）、`<名>.mlapp.json`（`appdesigner/appModel.mat` 里的组件树、属性与分组，直接读 MCOS 工作区而不是走通用 MAT 导出，父子关系取自对象表里每个组件的 `SerializableChildren` 属性（不再按控件位置推断，菜单、Tab、按钮组这类嵌套与 App 里一致））、`<名>.mlapp.png`（保存时的 `metadata/appScreenshot.png`）；FIG 从 MAT v5、v7.3（HDF5）或 R2014b 之后的 MCOS 载荷读出图形类型、坐标轴、数据与标注，极坐标轴与地理轴另标 `axis_type`，图型按轴判成极坐标图、地理图，不混作线图，解析后只留 `<名>.fig.json`（序列数值直接内联在这一个 JSON 里）；已解包解析的 App、FIG 不再保留源文件，`.mlappinstall` 安装包只保留原件，不展开，用途由 L0/L1 判断；`.mltbx` 工具箱包的 `fsroot` 成员按语义展开（源码、界面、模型与 FMU 接口进 `members/`），二进制与嵌套包容器只在清单里记名；`.jar`、`.ctf` 里没有可读成员，原件直接作为资源保留，另附清单（成员名、类型、大小，JAR 另含 Manifest 与类清单）供 L0/L1 描述 |
+| 工程、需求与测试 | `.prj`, `.mlproj`, `.slreqx`, `.slmx`, `.mldatx`, `.sltx` | 提取容器清单与 XML 文本；`.mldatx` 按成员类型分支读：Simulink Test 容器出 `tests.json`（套件、用例、输入、判据与结果），Simulation Data Inspector 会话出 `session.json`（运行设置、模型、版本、求解器、时间跨度、检查过的信号与所在模块、子图范围，采样数据是 Parquet 分块，只计数不解码），两者都不是的只留成员清单，用途交给 L0/L1；需求集与测试文件只留解析出的需求、链接和结果；`.mlproj` 工程归档按清单里的相对路径与工程比对，工程里已有同名同内容的成员不再存一份，只有工程缺的成员才展开；`.sltx` 模板的 `fsroot` 成员逐个按自身格式解析到 `members/` 下（模型出系统 JSON、字典出条目、脚本存源码），成员全部展开后不再保存归档字节，有成员读不出时只把失败成员记进清单、不保留原件；不执行工程任务、需求链接或测试 |
+| 独立 Stateflow / FMU / TLC | `.sfx`, `.fmu`, `.tlc` | SFX 与 FMU 提取 XML/清单，FMU 的 `modelDescription.xml` 用于接口检索；TLC 保留文本源码，不运行测试、协同仿真或代码生成 |
+| 受保护模型、缓存与备份 | `.slxp`, `.mdlp`, `.slxc`, `.autosave` | 保存原文件、可验证元数据和明确的不可读边界；SLXP 另提取可见容器清单，不伪造模型结构 |
+| MEX 与编辑器备份 | `.mexa64`, `.mexw64`, `.mexmaci64`, `.mexmaca64`, `.asv` | MEX 按平台二进制保存为单个文件，不反汇编或执行；ASV 是编辑器自动备份，与工程内源码重复，直接排除不入库 |
+| MATLAB P-code | `.p` | 只保留原始文件，不另写说明；用途由 L0/L1 判断，可参与依赖编译，但不伪造内部逻辑 |
+| 工程内表格 | `.xlsx` | 不归工程解析器：Excel、Python 脚本、图片这类非 MATLAB 专有格式按 OpenViking 的默认管线处理（`.xlsx` 由 anydoc 转 Markdown），只有工程自己的格式才按本节规则解析 |
+
+MATLAB 本体的结构也不只按后缀处理：M 文件会区分脚本、函数和 `classdef`，识别 `+package` 命名空间、`@Class` 方法目录、继承声明和 `%%` 代码节；Live Script、App、FIG、MAT、P-code 与 MEX 分别走上述格式路径。Simulink 侧保留 Model Reference、库链接、Mask、Variant Subsystem 与 Variant Source/Sink 实例参数，Stateflow 单独生成状态/转移页，Simscape 使用守恒网络语义。
+
+MATLAB 支持是显式开关，装好 `openviking[matlab]` 后导入时加 `--args matlab:true`，例如 `ov add-resource ./tests/matlab_repos/matlab-ingest-fixture --args matlab:true --to viking://resources/matlab-ingest-fixture --wait`；不带这个参数时目录按普通目录导入，`.slx`、`.mlx`、`.mat`、`.m` 等后缀不会触发 MATLAB 解析器（单文件导入同样要带这个参数）。代码不会自行判断一个目录是不是 MATLAB 工程。只有内容不能完整解析的文件才按原始字节保存：纯文本源码与配置、加密或受保护容器、原生二进制、只生成清单的安装包，以及解码是尽力而为的测量数据文件。内容能被解析的容器（`.slx`、`.mdl`、`.sldd`、`.sfx`、`.mat`、`.mlx`、`.fig`、`.mlapp`、`.mldatx`、`.slreqx`、`.slmx`）只保留解析产物，源的字节数与 SHA-256 记在解析元数据里；解析时报告有内容展不开（MAT 里的 HDF5 引用数组、MAT v7.3 读不了、FIG 里被摘要的大数组、测试文件里的非 XML 成员、SDI 会话里的 Parquet 采样分块），原件会一并保留，`original_preserved` 标明属于哪种情况。生成的 Markdown 文件名包含源扩展名，避免同名 `.m`、`.mat` 等文件互相覆盖。带 `matlab:true` 的目录导入会像 `.gitignore` 一样跳过派生文件：`slprj/`、`sfprj/`、`<model>_*_rtw/`、`*.slxc`、`*.autosave` 不入库，`codegen/` 和 `*.asv` 同样跳过。默认缓存和代码生成目录跟着 MATLAB 当前工作文件夹（`pwd`）走，可能出现在工程任意层级，所以按目录名在整棵树里匹配，而不是只看模型所在目录；如果工程用 `Simulink.fileGenControl` 改了 `CacheFolder`/`CodeGenFolder`，解析器会静态读取工程 `.m` 脚本里的设置并按该目录名排除，不需要安装 MATLAB，无法求值的表达式（`getenv`、`tempdir`）仍按默认目录处理。加密格式 `.p`/`.slxp`/`.mdlp`/`.sscp` 不跳过，仍按边界页导入。API 也可通过 `args.language` 显式指定；模型中的信号名、变量名、参数标识符和枚举值保持原文。Stateflow 的每个 chart 生成在它所属块所在的目录里，文件名是 `<块名>.stateflow.<源后缀>.json`（独立 `.sfx` 则是 `stateflow.json`），子系统页的 `stateflow` 数组按自己的目录给出相对路径：先标注 chart 类型（状态图、状态转移表、真值表、MATLAB 函数）、动作语言（MATLAB 或 C，缺省记未声明）和并行、采样周期、Moore/Mealy、变体、应用等设置。状态按画布层级递归嵌套，子状态、孙状态在所属状态里逐层展开，同名状态用路径区分；有并行分解、分组框、历史结点、原子子图及其端口、绑定 Simulink 子系统或动作子系统的状态都带对应标记，entry/during/exit/on/bind 动作分开写。转移写在它所属的状态里，拆成注释、事件、条件、条件动作、转移动作和执行顺序，进入历史结点的转移写明恢复哪个状态的子状态，状态之间由 junction 分流的转移写成从源状态经由该 junction 的条件与动作到达目标的整条路径。状态之间的流程图（图形函数、chart 里的流程图、挂在状态上的流程）不逐段输出 junction，而是写成 `flow`：一段代码、一个 `cases` 分支列表（按尝试顺序，最后一个没有条件的即 else），分支里的后续步骤放在 `then` 里，跳回前面分支的标 `loop`，进入某个状态的写 `to`；流程图里没有状态变化的地方因此看不出 junction，只剩 if/elseif/else、switch/case 和循环这些真正要读的结构。函数区分 MATLAB（完整函数体）、Simulink（被调块路径与签名）、图形函数（内部流程图）和真值表（条件、判据、动作三张表，外加由表生成的 MATLAB 代码），并给出签名、输入输出和它 notify 的事件。事件、数据（作用域、类型、维度、初值、取值范围、记录标记）与消息（队列长度、溢出策略）以及注释框放在各自所在的容器里。Stateflow 把标签存成富文本时（一整段 HTML，带字体、字号、颜色），标签只取其中的文字，按段落折行，排版信息不进名字也不进正文。JSON 开头的 `summary` 给出状态、函数、注释、转移、事件、数据、消息的条数，其中转移只数状态到状态的转移：一条在 junction 上分流的转移按它最终到达的状态各计一次，流程图里的步骤不算转移，进出原子子图端口的也不算，所以各 chart 的转移数可以横向比。画布上本来没有名字的组件用英文序号兜底，例如 `unnamed state 1`、`truth table 1`、`Run port 1`，端口在所属组件内按顺序编号，junction 一律不编号。输出里不含 SSID、chart id 这类只供机器索引的标识。覆盖范围以官方示例语料 `tests/matlab_repos/matlab-ingest-fixture/model/StateflowExamples` 为准：211 个模型、276 个 chart 全部解析，语料里出现的每种组件都有对应字段。P-code 仍需专门解析器，当前不声称已理解
+
+添加 `matlab-simulink` 示例 Skill 后，可运行 `ov compile --from viking://resources/DRLHevIps5_4 --to viking://resources/DRLHevIps5_4-patterns --skill viking://agent/skills/matlab-simulink`，按滤波、故障编码、模式控制和能量管理等有证据的模式编译。动态仿真结果不在确定性解析的范围内。
 
 **媒体类**
 
