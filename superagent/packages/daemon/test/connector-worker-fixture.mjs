@@ -34,6 +34,10 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     }) }));
   } else if (request.operation === 'check' && mode() === 'fail-check') {
     write(resultMessage(request.id, null, 'login expired; scan the QR code again'));
+  } else if (request.operation === 'check') {
+    write(resultMessage(request.id, mode() === 'owner'
+      ? { owner: { id: 'ou_owner12345678', name: 'Alice', target: { user_id: 'ou_owner12345678' } } }
+      : {}));
   } else if (request.operation === 'start') {
     write(resultMessage(request.id, { started: true }));
     write(eventMessage(connector, {
