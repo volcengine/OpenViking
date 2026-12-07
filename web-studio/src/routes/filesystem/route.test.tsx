@@ -36,7 +36,7 @@ const mocks = vi.hoisted(() => ({
   provider: 'opensource',
   uploadProvider: vi.fn(),
   preview: vi.fn(),
-  editor: vi.fn(),
+  saveDocument: vi.fn(),
   agent: vi.fn(),
   console: vi.fn(),
   fetchFsStat: vi.fn(),
@@ -132,6 +132,8 @@ vi.mock(
           <div data-testid="preview">{props.uri}</div>
           <FilePreview
             locale="en-US"
+            labels={{ edit: 'Edit document', save: 'Save document' }}
+            onEditingStateChange={props.onEditingStateChange}
             tabs={[
               {
                 kind: 'file',
@@ -141,7 +143,9 @@ vi.mock(
                   fileName: 'preview.md',
                   content: '',
                 },
-                slots: { extraActions: props.previewSlots?.extraActions },
+                editing: props.readOnly
+                  ? undefined
+                  : { save: mocks.saveDocument },
                 actions: (context) => {
                   const actionItems = props.previewSlots?.actionItems
                   return typeof actionItems === 'function'
@@ -165,16 +169,6 @@ vi.mock(
           />
         </>
       )
-    },
-  }),
-)
-
-vi.mock(
-  '#/features/workbench/filesystem/components/shared-file-preview',
-  () => ({
-    SharedFilePreview: (props: { onDirtyChange: (dirty: boolean) => void }) => {
-      mocks.editor(props)
-      return null
     },
   }),
 )
@@ -268,6 +262,7 @@ describe('filesystem workbench', () => {
     mocks.provider = 'opensource'
     mocks.uploadProvider.mockClear()
     mocks.preview.mockClear()
+    mocks.saveDocument.mockReset().mockResolvedValue(undefined)
     mocks.agent.mockReset().mockReturnValue(null)
     mocks.console.mockReset().mockReturnValue(null)
     mocks.search = { file: firstFile, uri: parentDirectory }
@@ -319,33 +314,43 @@ describe('filesystem workbench', () => {
 
     const props: FileBrowserProps = mocks.preview.mock.lastCall![0]
     expect(props.uri).toBe(uri)
-    expect(
-      screen.queryByRole('button', { name: 'resources:filePreview.edit' }),
-    ).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Edit document' })).toBeNull()
     expect(screen.queryByText('ide.experienceDetails')).toBeNull()
   })
 
-  it('keeps the current resource when the user declines to discard an edit', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    try {
-      mocks.fetchFsStat.mockResolvedValue({ isDir: false, name: 'other.md' })
-      renderFilesystem()
-      await userEvent.click(
-        screen.getByRole('button', { name: 'resources:filePreview.edit' }),
-      )
+  it('edits and saves the current file in its own preview pane', async () => {
+    renderFilesystem()
+    const edit = screen.getByRole('button', { name: 'Edit document' })
+    const pane = edit.closest('[role="tabpanel"]')
+    await userEvent.click(edit)
 
-      await act(async () => {
-        const props: FileBrowserProps = mocks.preview.mock.lastCall![0]
-        mocks.editor.mock.lastCall![0].onDirtyChange(true)
-        props.onUriChange?.(secondFile)
-      })
+    const save = await screen.findByRole('button', { name: 'Save document' })
+    expect(save.closest('[role="tabpanel"]')).toBe(pane)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await userEvent.click(save)
 
-      expect(confirm).toHaveBeenCalledOnce()
-      expect(mocks.navigate).not.toHaveBeenCalled()
-      expect(screen.getByTestId('preview').textContent).toBe(firstFile)
-    } finally {
-      confirm.mockRestore()
-    }
+    expect(mocks.saveDocument).toHaveBeenCalledExactlyOnceWith('')
+    expect(
+      await screen.findByRole('button', { name: 'Edit document' }),
+    ).toBeTruthy()
+  })
+
+  it('keeps the current resource when FileBrowser blocks a navigation during editing', async () => {
+    mocks.agent.mockImplementation(({ children }) => children(undefined))
+    mocks.fetchFsStat.mockResolvedValue({ isDir: false, name: 'other.md' })
+    mocks.reveal.mockResolvedValue(false)
+    renderFilesystem()
+
+    const props: FileBrowserProps = mocks.preview.mock.lastCall![0]
+    const { onOpenResource } = mocks.console.mock.lastCall![0]
+    await act(async () => {
+      props.onEditingStateChange?.(true, true)
+      await onOpenResource(secondFile)
+    })
+
+    expect(mocks.reveal).toHaveBeenCalledExactlyOnceWith(secondFile)
+    expect(mocks.navigate).not.toHaveBeenCalled()
+    expect(screen.getByTestId('preview').textContent).toBe(firstFile)
   })
 
   it('offers file deletion and clears the deleted preview and URL', async () => {
@@ -546,7 +551,7 @@ describe('filesystem workbench', () => {
       screen.queryByRole('menuitem', { name: 'dataManagement:exportMenu' }),
     ).toBeNull()
     expect(screen.getByTestId('preview').textContent).toBe(firstFile)
-    expect(mocks.preview.mock.lastCall?.[0].readOnly).toBe(true)
+    expect(mocks.preview.mock.lastCall?.[0].previewActions.delete).toBe(false)
     expect(mocks.uploadProvider.mock.lastCall?.[0]).toBe(false)
     expect(mocks.agent).not.toHaveBeenCalled()
     expect(mocks.console.mock.lastCall?.[0]).toMatchObject({ mode: 'command' })

@@ -49,16 +49,22 @@ function renderHistory() {
   return onChanged
 }
 
-it('ends loading and reports incomplete history at the scan limit', async () => {
-  vi.mocked(listSnapshots).mockRejectedValueOnce(scanLimitError)
+it('shows an incomplete history warning and lets the user retry', async () => {
+  vi.mocked(listSnapshots)
+    .mockRejectedValueOnce(scanLimitError)
+    .mockResolvedValueOnce([{ oid: 'restored', message: 'Recovered snapshot' }])
   renderHistory()
 
   expect(screen.getByRole('status').textContent).toBe('loading')
-  expect((await screen.findByRole('alert')).textContent).toBe(
-    'historyScanLimit',
-  )
+  const alert = await screen.findByRole('alert')
+  expect(alert.classList.contains('arco-alert-warning')).toBe(true)
+  expect(alert.textContent).toContain('historyScanLimit')
   expect(screen.queryByText('loading')).toBeNull()
   expect(screen.queryByText('noSnapshots')).toBeNull()
+
+  await userEvent.click(screen.getByRole('button', { name: 'historyRetry' }))
+  expect(await screen.findByText('Recovered snapshot')).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
 })
 
 it('reports a successful save even when refreshing history reaches the scan limit', async () => {
@@ -79,7 +85,7 @@ it('reports a successful save even when refreshing history reaches the scan limi
   )
   await user.click(screen.getByRole('button', { name: 'saveSnapshot' }))
 
-  expect((await screen.findByRole('alert')).textContent).toBe(
+  expect((await screen.findByRole('alert')).textContent).toContain(
     'historyScanLimit',
   )
   expect(toast.success).toHaveBeenCalledWith('snapshotSaved')

@@ -766,6 +766,7 @@ const workspace = {
       savedUsersHint: 'Only User API Keys saved on this device are listed.',
       noSavedUsers: 'No saved User API Key for this Account.',
       addUserKey: 'Configure User API Key',
+      userKeyRejected: 'The saved User API Key for {{user}} is invalid.',
       userCredential: 'User API Key',
       createDescription:
         'Create an Account and its first administrator, then switch to that Account for management.',

@@ -732,6 +732,7 @@ const workspace = {
       savedUsersHint: '仅展示本机已配置过 User API Key 的身份。',
       noSavedUsers: '此 Account 下还没有保存的 User API Key。',
       addUserKey: '配置 User API Key',
+      userKeyRejected: '「{{user}}」已保存的 User API Key 无效，请重新配置。',
       userCredential: 'User API Key',
       createDescription:
         '创建 Account 及初始管理员，创建后切换到该 Account 进行管理。',

@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { StudioScopeSwitcher } from '#/features/connection/components/studio-scope-switcher'
+import { OvClientError } from '#/shared/api/ov-client/index'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   cleanup,
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react'
 import type { PropsWithChildren } from 'react'
@@ -18,6 +20,7 @@ const state = vi.hoisted(() => ({
   scope: 'first',
   apiKey: 'alice-key',
   hasHistory: true,
+  backupKey: '',
   profileApiKey: 'alice-key',
   activeProfileId: 'one',
   activateProfile: vi.fn(),
@@ -47,6 +50,16 @@ vi.mock('#/features/connection/hooks/use-app-connection', () => ({
                 userId: 'bob',
                 apiKey: 'bob-key',
               },
+              ...(state.backupKey
+                ? [
+                    {
+                      baseUrl: 'http://server.test',
+                      accountId: 'team-a',
+                      userId: 'bob',
+                      apiKey: state.backupKey,
+                    },
+                  ]
+                : []),
               {
                 baseUrl: 'http://server.test',
                 accountId: 'team-b',
@@ -133,6 +146,7 @@ beforeEach(() => {
     scope: 'first',
     apiKey: 'alice-key',
     hasHistory: true,
+    backupKey: '',
     profileApiKey: 'alice-key',
     activeProfileId: 'one',
   })
@@ -320,6 +334,53 @@ it.each(['root', 'user'])(
     expect(state.activateProfile).not.toHaveBeenCalled()
   },
 )
+it('tries another saved key for the same User when the first key returns 401', async () => {
+  state.backupKey = 'replacement-bob-key'
+  state.switchIdentity.mockRejectedValueOnce(
+    new OvClientError({
+      code: 'UNAUTHENTICATED',
+      statusCode: 401,
+      message: 'Invalid API key',
+    }),
+  )
+  mount()
+  fireEvent.click(screen.getByRole('button', { name: 'scope.switchUser' }))
+  fireEvent.click(screen.getByRole('option', { name: 'bob' }))
+
+  await waitFor(() => expect(state.switchIdentity).toHaveBeenCalledTimes(2))
+  expect(state.switchIdentity).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      accountId: 'team-a',
+      userId: 'bob',
+      apiKey: 'replacement-bob-key',
+    }),
+  )
+  expect(state.users).not.toHaveBeenCalled()
+})
+
+it('shows an Arco error with a User API Key configuration link when no saved key works', async () => {
+  state.switchIdentity.mockRejectedValueOnce(
+    new OvClientError({
+      code: 'UNAUTHENTICATED',
+      statusCode: 401,
+      message: 'Invalid API key',
+    }),
+  )
+  mount()
+  fireEvent.click(screen.getByRole('button', { name: 'scope.switchUser' }))
+  fireEvent.click(screen.getByRole('option', { name: 'bob' }))
+
+  const message = await screen.findByText('scope.userKeyRejected')
+  const notice = message.closest('.arco-message-error') as HTMLElement
+  expect(notice).toBeTruthy()
+  expect(
+    within(notice)
+      .getByRole('link', { name: 'scope.addUserKey' })
+      .getAttribute('href'),
+  ).toBe('/connections/user-key')
+  expect(state.switchIdentity).toHaveBeenCalledTimes(1)
+})
+
 it('keeps User selection out of management mode entirely', () => {
   mount('/admin/settings')
   expect(screen.queryByRole('button', { name: 'scope.switchUser' })).toBeNull()

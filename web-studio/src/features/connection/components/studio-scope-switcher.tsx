@@ -15,10 +15,13 @@ import {
 import { newConnectionPath } from '#/features/connection/lib/studio-mode'
 import { resolveStudioManagementCapabilities } from '#/features/connection/lib/studio-permissions'
 import { fetchAdminAccounts, fetchAdminUsers } from '#/shared/api/admin'
+import { normalizeOvClientError } from '#/shared/api/ov-client/index'
+import { getErrorMessage, getLocalizedErrorMessage } from '#/shared/lib/error'
 import { resolveConfiguredServiceProvider } from '#/shared/lib/studio-service'
 import { cn } from '#/shared/lib/utils'
 import { Button } from '#/shared/ui/button'
 import { Input } from '#/shared/ui/input'
+import { Message } from '@arco-design/web-react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
@@ -31,7 +34,6 @@ import {
 } from 'lucide-react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
 
 const ROW =
   'flex min-h-10 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50'
@@ -54,6 +56,7 @@ export function StudioScopeSwitcher({
   showAccountScope?: boolean
 }) {
   const { t } = useTranslation('accountSwitcher')
+  const [message, messageHolder] = Message.useMessage()
   const {
     connection,
     profiles,
@@ -176,8 +179,8 @@ export function StudioScopeSwitcher({
     setOpen(next ? scope : null)
     setSearch('')
   }
-  const errorMessage = (error: unknown) =>
-    error instanceof Error ? error.message : String(error)
+  const showSwitchError = (error: unknown) =>
+    message.error?.(getLocalizedErrorMessage(error, getErrorMessage(error)))
   async function chooseAccount(accountId: string) {
     if (pending || accountId === connection.accountId) {
       setOpen(null)
@@ -192,7 +195,7 @@ export function StudioScopeSwitcher({
       await switchManagementAccount(accountId, { preserveProfile: true })
       setOpen(null)
     } catch (error) {
-      toast.error(errorMessage(error))
+      showSwitchError(error)
     } finally {
       setPending(false)
     }
@@ -211,16 +214,50 @@ export function StudioScopeSwitcher({
     }
     setPending(true)
     try {
-      await switchIdentity({
-        accountId: identity.accountId,
-        userId: identity.userId,
-        apiKey: identity.apiKey,
-        allowLegacyIdentityFallback: true,
-        preserveProfile: true,
+      const candidates = trusted
+        ? [identity]
+        : identities.filter(
+            ({ accountId, userId }) =>
+              accountId === identity.accountId && userId === identity.userId,
+          )
+      for (const candidate of candidates) {
+        try {
+          await switchIdentity({
+            accountId: candidate.accountId,
+            userId: candidate.userId,
+            apiKey: candidate.apiKey,
+            allowLegacyIdentityFallback: true,
+            preserveProfile: true,
+          })
+          setOpen(null)
+          return
+        } catch (error) {
+          const { statusCode, code } = normalizeOvClientError(error)
+          if (trusted || (statusCode !== 401 && code !== 'UNAUTHENTICATED'))
+            throw error
+        }
+      }
+      message.error?.({
+        id: 'studio-user-key-rejected',
+        duration: 8000,
+        closable: true,
+        content: (
+          <>
+            {t('scope.userKeyRejected', { user: identity.userId })}
+            {identity.accountId === connection.accountId ? (
+              <Link
+                to="/connections/user-key"
+                search={{ returnTo: '/filesystem' }}
+                className="ml-2 text-primary underline"
+              >
+                {t('scope.addUserKey')}
+              </Link>
+            ) : null}
+          </>
+        ),
       })
-      setOpen(null)
     } catch (error) {
-      toast.error(errorMessage(error))
+      showSwitchError(error)
     } finally {
       setPending(false)
     }
@@ -284,6 +321,7 @@ export function StudioScopeSwitcher({
 
   return (
     <>
+      {messageHolder}
       <ScopeSwitcher
         locale={studioI18n.language.startsWith('zh') ? 'zh-CN' : 'en-US'}
         style={

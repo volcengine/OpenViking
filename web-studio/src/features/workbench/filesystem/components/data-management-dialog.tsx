@@ -1,3 +1,4 @@
+import { Alert } from '@arco-design/web-react'
 import { Loader2Icon, UploadIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -76,6 +77,9 @@ export function DataManagementDialog({
   const [historyError, setHistoryError] = useState<string | null>(null)
   const [commits, setCommits] = useState<SnapshotCommit[] | null>(null)
   const historyLoading = commits === null && historyError === null
+  const historyIncomplete = historyError?.includes(
+    'snapshot log scan limit exceeded:',
+  )
   const [message, setMessage] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [transferTab, setTransferTab] = useState(initialTransferTab)
@@ -198,11 +202,25 @@ export function DataManagementDialog({
               </ul>
             )}
             {historyError !== null && (
-              <p role="alert" className="break-words text-sm text-destructive">
-                {historyError.includes('snapshot log scan limit exceeded:')
-                  ? t('historyScanLimit')
-                  : historyError || t('historyLoadFailed')}
-              </p>
+              <Alert
+                type={historyIncomplete ? 'warning' : 'error'}
+                content={
+                  historyIncomplete
+                    ? t('historyScanLimit')
+                    : historyError || t('historyLoadFailed')
+                }
+                action={
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void loadHistory(controller.current.signal)}
+                  >
+                    {t('historyRetry')}
+                  </Button>
+                }
+              />
             )}
             {!isDirectory && commits && commits.length > 0 && (
               <div className="flex justify-end">

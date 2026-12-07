@@ -1,4 +1,7 @@
-import type { FilePreviewAction } from '@openviking/react/components/file-preview'
+import type {
+  FilePreviewAction,
+  FilePreviewActions,
+} from '@openviking/react/components/file-preview'
 import type { FileBrowserHandle } from '@openviking/react/modules/file-browser'
 import { StudioHeaderActions } from '#/app/layouts/studio-header-actions'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -134,6 +137,9 @@ function FilesystemWorkbench() {
   const selectedFileRef = useRef(selectedFile)
   selectedFileRef.current = selectedFile
   const browserRef = useRef<FileBrowserHandle>(null)
+  const previewActionsRef = useRef<FilePreviewActions>(null)
+  const refreshPending = useRef(false)
+  const [refreshKey, setRefreshKey] = useState(0)
   const [activePanel, setActivePanel] = useState<FilesystemPanel>(
     provider === 'volcengine' ? 'terminal' : (search.panel ?? 'agent'),
   )
@@ -153,6 +159,19 @@ function FilesystemWorkbench() {
     onDirtyChange: handleDirtyChange,
     confirmNavigation: confirmDocumentNavigation,
   } = useDocumentGuard(selectedFile?.uri, t('ide.discard'))
+  const handleEditingStateChange = useCallback(
+    (editing: boolean, dirty: boolean) => {
+      handleDirtyChange(dirty)
+      if (editing) return
+
+      previewActionsRef.current = null
+      if (refreshPending.current) {
+        refreshPending.current = false
+        setRefreshKey((key) => key + 1)
+      }
+    },
+    [handleDirtyChange],
+  )
   useBlocker({
     shouldBlockFn: ({ current, next }) => {
       const previousDocument = current.search as { file?: string; uri?: string }
@@ -163,7 +182,9 @@ function FilesystemWorkbench() {
         previousDocument.uri === nextDocument.uri
       )
         return false
-      return !confirmDocumentNavigation()
+      return (
+        Boolean(previewActionsRef.current?.busy) || !confirmDocumentNavigation()
+      )
     },
     enableBeforeUnload: () => dirtyRef.current,
   })
@@ -217,8 +238,13 @@ function FilesystemWorkbench() {
   const rightWidthRef = useRef(rightWidth)
   rightWidthRef.current = rightWidth
 
-  const [refreshKey, setRefreshKey] = useState(0)
-  const refreshBrowser = useCallback(() => setRefreshKey((key) => key + 1), [])
+  const refreshBrowser = useCallback(() => {
+    if (previewActionsRef.current?.editing) {
+      refreshPending.current = true
+      return
+    }
+    setRefreshKey((key) => key + 1)
+  }, [])
   const { activeTaskCount, hasActiveTasks, isRefreshingTasks } =
     useResourceUpload()
   const { invalidateAll, invalidateList } = useInvalidateVikingFs()
@@ -226,9 +252,8 @@ function FilesystemWorkbench() {
     void queryClient.invalidateQueries({
       queryKey: ['agent-experience-list', identityScopeKey],
     })
-    refreshBrowser()
     void invalidateAll()
-  }, [identityScopeKey, queryClient, invalidateAll, refreshBrowser])
+  }, [identityScopeKey, queryClient, invalidateAll])
 
   const syncSearch = useCallback(
     (next: {
@@ -334,8 +359,22 @@ function FilesystemWorkbench() {
         const current = selectedFileRef.current
         const isCurrent =
           current && normalizeFileUri(current.uri) === browserUri
+        const level = directoryLevelFromUri(cleaned)
+        if (expandPath || level) {
+          const resourceUri = level
+            ? `${normalizeDirUri(normalized)}${level === 'l0' ? '.abstract.md' : '.overview.md'}`
+            : browserUri
+          const opened = await browserRef.current?.openResource(resourceUri)
+          if (version !== navigationVersion.current) return
+          if (
+            opened !== true &&
+            (dirtyRef.current || previewActionsRef.current?.busy)
+          )
+            return
+        }
         if (!isCurrent) {
-          if (!confirmDocumentNavigation(normalized)) return
+          // FileBrowser confirms before reporting a selection or opening a resource.
+          handleDirtyChange(false)
           const entry = {
             ...stat,
             isDir,
@@ -356,19 +395,12 @@ function FilesystemWorkbench() {
             stat,
           )
         }
-        const level = directoryLevelFromUri(cleaned)
-        if (expandPath || level) {
-          const resourceUri = level
-            ? `${normalizeDirUri(normalized)}${level === 'l0' ? '.abstract.md' : '.overview.md'}`
-            : browserUri
-          await browserRef.current?.openResource(resourceUri)
-        }
       } catch (error) {
         if (version === navigationVersion.current)
           showErrorToast(error, t('readFailed', { uri: cleaned }))
       }
     },
-    [syncSearch, t, confirmDocumentNavigation, identityScopeKey, queryClient],
+    [syncSearch, t, dirtyRef, handleDirtyChange, identityScopeKey, queryClient],
   )
 
   const openExternalResource = useCallback(
@@ -729,33 +761,37 @@ function FilesystemWorkbench() {
         <WorkbenchFileBrowser
           key={`${identityScopeKey}:${refreshKey}`}
           ref={browserRef}
-          readOnly
+          readOnly={!canEditFile}
+          onEditingStateChange={handleEditingStateChange}
+          onDocumentSaved={handleDocumentSaved}
+          onKeyDownCapture={(event) => {
+            const actions = previewActionsRef.current
+            if (
+              !actions?.editing ||
+              !(event.metaKey || event.ctrlKey) ||
+              event.key.toLowerCase() !== 's'
+            )
+              return
+            event.preventDefault()
+            if (!actions.busy) void actions.saveEditing()
+          }}
           dashboardKinds={canUseLocalTools ? undefined : []}
           previewActions={{
+            delete: false,
             history: false,
             importPack: false,
             exportPack: false,
           }}
           previewSlots={{
-            extraActions: canEditFile ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className={styles.previewEditAction}
-                aria-label={t('resources:filePreview.edit')}
-                title={t('resources:filePreview.edit')}
-                onClick={() => setResourceDialogOpen(true)}
-              >
-                <PencilIcon className="size-3.5" />
-              </Button>
-            ) : undefined,
-            actionItems: ({ defaultActions }) => [
-              ...defaultActions,
-              ...(selectedFile ? [resourceActions, transferActions] : []),
-              sharedResourceActions,
-              deleteActions,
-            ],
+            actionItems: (actions) => {
+              previewActionsRef.current = actions
+              return [
+                ...actions.defaultActions,
+                ...(selectedFile ? [resourceActions, transferActions] : []),
+                sharedResourceActions,
+                deleteActions,
+              ]
+            },
           }}
           uri={normalizeFileUri(selectedUri)}
           defaultExpandedUri={normalizeFileUri(currentUri)}
@@ -924,7 +960,7 @@ function FilesystemWorkbench() {
               ) : (
                 <SharedFilePreview
                   file={selectedFile}
-                  readOnly={!canEditFile}
+                  readOnly
                   onNavigate={openExternalResource}
                   onDirtyChange={handleDirtyChange}
                   onSaved={handleDocumentSaved}

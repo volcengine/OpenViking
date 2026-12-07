@@ -39,23 +39,6 @@
   box-shadow: none;
 }
 .fileBrowser
-  :global(.ov-file-preview__toolbar):has(> .previewEditAction)
-  > :global(.ov-file-preview__switch) {
-  order: -2;
-}
-.fileBrowser .previewEditAction {
-  order: -1;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--ov-ui-color-border-1, var(--ov-ui-border-1-default));
-  border-radius: 6px;
-  background: var(--ov-ui-file-preview-row-hover);
-  color: var(--ov-ui-file-preview-text);
-}
-.fileBrowser .previewEditAction:hover {
-  border-color: var(--ov-ui-file-preview-text-muted);
-}
-.fileBrowser
   :global(
     .ark-agentic-file-viewer-markdown__content
       > .ark-agentic-markdown__heading:first-child
@@ -282,9 +265,19 @@
   }
 }
 
-.deleteAction {
+:global(.ov-file-preview__menu-surface)
+  :global(.ov-file-preview__menu-item:enabled)
+  :global(.ov-file-preview__action-icon) {
+  color: var(
+    --studio-preview-action-icon,
+    var(--ov-ui-color-text-2, var(--ov-ui-text-2-default))
+  );
+}
+
+.deleteAction:global(.ov-file-preview__menu-item):enabled {
+  --studio-preview-action-icon: currentColor;
   color: var(--destructive);
 }
-.deleteAction:hover {
+.deleteAction:global(.ov-file-preview__menu-item):enabled:hover {
   background: color-mix(in srgb, var(--destructive) 10%, transparent);
 }

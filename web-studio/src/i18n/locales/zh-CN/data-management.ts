@@ -25,6 +25,7 @@ const dataManagement = {
   loading: '正在加载历史版本…',
   historyScanLimit:
     '服务端已达到历史扫描上限，未能查完此路径的历史。可能还有更早的快照。',
+  historyRetry: '重新查询',
   historyLoadFailed: '历史版本加载失败。',
   noSnapshots: '当前路径还没有快照。',
   viewDiff: '查看差异',

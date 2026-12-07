@@ -27,6 +27,7 @@ const dataManagement = {
   loading: 'Loading history...',
   historyScanLimit:
     'The server reached its scan limit before it finished checking this path’s history. Older snapshots may exist.',
+  historyRetry: 'Retry',
   historyLoadFailed: 'Could not load version history.',
   noSnapshots: 'No snapshots for this path yet.',
   viewDiff: 'View diff',

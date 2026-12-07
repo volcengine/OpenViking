@@ -1,11 +1,11 @@
-import { OpenVikingProvider } from '@openviking/react/client'
+import { OpenVikingProvider, OV_PATHS } from '@openviking/react/client'
 import { FileBrowser } from '@openviking/react/modules/file-browser'
 import type {
   FileBrowserHandle,
   FileBrowserProps,
 } from '@openviking/react/modules/file-browser'
 import '@openviking/react/modules/file-browser/style.css'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -15,16 +15,37 @@ import styles from '../workbench.module.css'
 
 export function WorkbenchFileBrowser({
   ref,
+  onDocumentSaved,
   ...props
 }: FileBrowserProps & {
   ref?: RefObject<FileBrowserHandle | null>
+  onDocumentSaved: () => void
 }) {
   const { t } = useTranslation('filesystem')
   const { connection, serverMode } = useAppConnection()
   const [initialUri] = useState(props.defaultExpandedUri)
+  const request = useCallback<typeof fetch>(
+    async (input, init) => {
+      const response = await requestStudioModule(input, init)
+      if (
+        init?.method === 'POST' &&
+        response.ok &&
+        new URL(String(input), window.location.origin).pathname ===
+          OV_PATHS.contentWrite
+      ) {
+        const body = await response
+          .clone()
+          .json()
+          .catch(() => undefined)
+        if (body?.status === 'ok') onDocumentSaved()
+      }
+      return response
+    },
+    [onDocumentSaved],
+  )
 
   return (
-    <OpenVikingProvider baseURL="" fetch={requestStudioModule}>
+    <OpenVikingProvider baseURL="" fetch={request}>
       <div className="flex min-h-0 min-w-0 flex-1">
         <FileBrowser
           {...props}
