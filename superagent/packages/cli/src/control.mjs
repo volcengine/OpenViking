@@ -15,7 +15,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import {
-  appControlEnv,
   cleanPm2ControlEnv,
   isInside,
   pm2Processes,
@@ -24,7 +23,7 @@ import {
   verifyPm2App,
   waitUntilReady,
 } from '../../updater/src/pm2.mjs';
-import { SHARED_WEB, defaultReleaseLink, defaultUpdaterEndpoint, loadTargets, readUpdaterToken } from '../../updater/src/targets.mjs';
+import { defaultReleaseLink, defaultUpdaterEndpoint, loadTargets, readUpdaterToken } from '../../updater/src/targets.mjs';
 import { JOB_ID, followJob, prepareUpdater, runUpdaterJob } from './updater-client.mjs';
 import { ignoredFieldsNotice, imList, loadInstances } from './instances.mjs';
 import { manifestPath } from './manifest.mjs';
@@ -77,19 +76,17 @@ function defaults(options = {}) {
   };
 }
 
-// The apps a target names: one instance, `web`, `updater`, or (no target)
-// every instance plus the shared Web and the updater.
+// The apps a target names: one instance, `updater`, or (no target) every
+// instance plus the updater, which also serves the console.
 export function appsFor(target, targets = loadTargets()) {
   const instances = Object.entries(targets).map(([id, spec]) => ({ id, ...spec }));
-  const web = { id: 'web', ...SHARED_WEB };
   const updater = { id: 'updater', app: UPDATER_APP };
-  if (target === undefined) return [...instances, web, ...(capabilities.updater ? [updater] : [])];
+  if (target === undefined) return [...instances, ...(capabilities.updater ? [updater] : [])];
   if (target === 'updater' && !capabilities.updater) throw new Error('The release updater is not available on this platform.');
-  if (target === 'web') return [web];
   if (target === 'updater') return [updater];
   const instance = instances.find((spec) => spec.id === target);
   if (!instance) {
-    throw new Error(`unknown instance ${target}; configured: ${[...instances.map((spec) => spec.id), 'web', 'updater'].join(', ')}`);
+    throw new Error(`unknown instance ${target}; configured: ${[...instances.map((spec) => spec.id), 'updater'].join(', ')}`);
   }
   return [instance];
 }
@@ -148,11 +145,11 @@ async function step(context, label, done, run) {
 
 // Registers one app with PM2 and returns as soon as PM2 has the entry: `pm2
 // start` creates it before the command returns, and waiting for anything more
-// here would let a slow instance hold back the shared Web. Readiness is
+// here would let a slow instance hold back the others. Readiness is
 // reported after every app is registered; PM2 retries a failing one on its own.
 async function launchApp(spec, context) {
   await context.execFileImpl(context.pm2Bin, ['start', context.configPath, '--only', spec.app, '--update-env'], {
-    timeout: 60_000, env: appControlEnv(spec.app, context.pm2Env),
+    timeout: 60_000, env: context.pm2Env,
   });
 }
 
@@ -165,7 +162,7 @@ async function awaitAppReady(spec, context) {
 
 // Starts every app without waiting for readiness, snapshots the whole list, and
 // only then reports readiness. An instance that cannot come up must not keep the
-// shared Web out of PM2, and must not stop this command from saving the list.
+// others out of PM2, and must not stop this command from saving the list.
 // The Feishu/Lark instances among `apps` whose owner has not confirmed the
 // current privacy notice (agents[].privacyConsent): `setup` asks them.
 function consentLines(apps, env) {
@@ -188,7 +185,7 @@ export async function startCommand(target, options) {
   const record = (app, error) => failures.push({ app, reason: String(error?.message ?? error) });
 
   // 1. Register everything that is not online yet: every instance first, then
-  // the shared Web, without waiting for any of them to become ready.
+  // the updater, without waiting for any of them to become ready.
   for (const spec of apps) {
     const current = running.get(spec.app);
     if (current?.pm2_env?.status === 'online') {
@@ -202,7 +199,7 @@ export async function startCommand(target, options) {
     try {
       await step(context, t(`启动 ${spec.app}`, `Starting ${spec.app}`), t(`${spec.app} 已启动`, `${spec.app} started`), async () => {
         if (current) {
-          await context.execFileImpl(context.pm2Bin, ['delete', spec.app], { timeout: pm2StopTimeout(current), env: appControlEnv(spec.app, context.pm2Env) });
+          await context.execFileImpl(context.pm2Bin, ['delete', spec.app], { timeout: pm2StopTimeout(current), env: context.pm2Env });
         }
         await launchApp(spec, context);
       });
@@ -211,8 +208,8 @@ export async function startCommand(target, options) {
     }
   }
 
-  // 2. Snapshot before reporting: the dump has to contain the shared Web even
-  // when an instance failed, or a later resurrect cannot bring the Web back.
+  // 2. Snapshot before reporting: the dump has to contain the updater even
+  // when an instance failed, or a later resurrect cannot bring it back.
   await context.execFileImpl(context.pm2Bin, ['save'], { timeout: 30_000, env: context.pm2Env });
 
   // 3. Readiness is the report, not a gate. A failed app stays registered for
@@ -241,7 +238,7 @@ export async function restartCommand(target, options) {
   for (const spec of apps) {
     await step(context, t(`重启 ${spec.app}`, `Restarting ${spec.app}`), t(`${spec.app} 已就绪`, `${spec.app} is ready`), async () => {
       if (running.has(spec.app)) {
-        await context.execFileImpl(context.pm2Bin, ['delete', spec.app], { timeout: pm2StopTimeout(running.get(spec.app)), env: appControlEnv(spec.app, context.pm2Env) });
+        await context.execFileImpl(context.pm2Bin, ['delete', spec.app], { timeout: pm2StopTimeout(running.get(spec.app)), env: context.pm2Env });
       }
       await startOne(spec, context);
     });
@@ -252,7 +249,7 @@ export async function restartCommand(target, options) {
 
 // `ovsa restart [target] [--wait]`: first make sure the updater runs the
 // installed release (restarting it when asked to, or when it is behind), then
-// hand the restart to it as a job. Setup, login and web auth keep calling
+// hand the restart to it as a job. Setup and login keep calling
 // restartCommand, which restarts in-process.
 export async function updaterRestartCommand(target, { wait = false, ...options } = {}) {
   if (!capabilities.updater) return restartCommand(target, options);
@@ -318,8 +315,7 @@ export async function removeManagedApps(targets, options = {}) {
   const context = defaults(options);
   const processes = await pm2Processes(context);
   const selected = [];
-  // The shared Web is checked too before setup refreshes its routes.
-  for (const target of new Set([...targets, ...(options.checkTargets ?? [])])) {
+  for (const target of targets) {
     if (!/^[a-z][a-z0-9-]{0,31}$/.test(target) || target === 'all') throw new Error(`invalid removal target: ${target}`);
     const app = `superagent-${target}`;
     const matches = processes.filter((info) => info?.name === app);
@@ -328,23 +324,21 @@ export async function removeManagedApps(targets, options = {}) {
     const [info] = matches;
     const releasesRoot = await realpath(path.join(path.dirname(context.releaseLink), 'releases'));
     const execPath = await realpath(info.pm2_env?.pm_exec_path || '');
-    const component = ['web', 'updater'].includes(target) ? target : 'daemon';
+    const component = target === 'updater' ? target : 'daemon';
     const relative = path.relative(releasesRoot, execPath).split(path.sep);
     if (!isInside(releasesRoot, execPath) || relative.length !== 5
       || relative.slice(1).join('/') !== `packages/${component}/src/main.mjs`) {
       throw new Error(`${app} is outside the managed releases or has an unexpected executable; refusing to remove it`);
     }
-    if (component !== 'web') {
-      const configured = info.pm2_env?.OV_SUPERAGENT_CONFIG;
-      if (!configured || await realpath(configured) !== await realpath(manifestPath(context.env))) {
-        throw new Error(`${app} belongs to a different manifest; refusing to remove it`);
-      }
-      if (component === 'daemon' && info.pm2_env?.OV_SUPERAGENT_INSTANCE_ID !== target) {
-        throw new Error(`${app} belongs to a different instance; refusing to remove it`);
-      }
+    const configured = info.pm2_env?.OV_SUPERAGENT_CONFIG;
+    if (!configured || await realpath(configured) !== await realpath(manifestPath(context.env))) {
+      throw new Error(`${app} belongs to a different manifest; refusing to remove it`);
+    }
+    if (component === 'daemon' && info.pm2_env?.OV_SUPERAGENT_INSTANCE_ID !== target) {
+      throw new Error(`${app} belongs to a different instance; refusing to remove it`);
     }
     if (!Number.isSafeInteger(info.pm_id) || info.pm_id < 0) throw new Error(`${app} has no valid PM2 id`);
-    if (targets.includes(target)) selected.push(info);
+    selected.push(info);
   }
   for (const info of selected) {
     await context.execFileImpl(context.pm2Bin, ['delete', String(info.pm_id)], { timeout: 60_000, env: context.pm2Env });

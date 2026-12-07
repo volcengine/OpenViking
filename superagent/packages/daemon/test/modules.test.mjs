@@ -24,7 +24,7 @@ describe('module boundaries', () => {
     assert.equal(daemonProjectDir, root);
   });
 
-  it('builds every daemon plus shared web and updater from one manifest', () => {
+  it('builds every daemon plus the updater from one manifest', () => {
     const require = createRequire(import.meta.url);
     const ecosystemPath = path.join(root, 'ecosystem.config.cjs');
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-ecosystem-'));
@@ -93,11 +93,10 @@ describe('module boundaries', () => {
     }
     assert.deepEqual(
       ecosystem.apps.map((app) => app.name),
-      ['superagent-alpha', 'superagent-beta', 'superagent-web', ...(capabilities.updater ? ['superagent-updater'] : [])],
+      ['superagent-alpha', 'superagent-beta', ...(capabilities.updater ? ['superagent-updater'] : [])],
     );
-    const [alpha, beta, web, updater] = ecosystem.apps;
+    const [alpha, beta, updater] = ecosystem.apps;
     assert.match(alpha.script, /packages[\\/]daemon[\\/]src[\\/]main\.mjs$/);
-    assert.match(web.script, /packages[\\/]web[\\/]src[\\/]main\.mjs$/);
     assert.equal(alpha.env.OV_SUPERAGENT_PORT, '3738');
     assert.equal(alpha.env.OV_SUPERAGENT_TEMP_DIR, '/tmp/superagent-alpha');
     assert.equal(beta.env.OV_SUPERAGENT_TEMP_DIR, '/tmp/superagent-default');
@@ -123,24 +122,6 @@ describe('module boundaries', () => {
     assert.equal(beta.env.OV_SUPERAGENT_LARK_PROFILE, 'cli_beta');
     assert.equal(beta.env.OV_SUPERAGENT_MODEL, 'claude:sonnet');
     assert.equal(beta.env.OV_SUPERAGENT_CODEX_MODEL, undefined);
-    assert.equal(web.env.OV_SUPERAGENT_WEB_HOST, '127.0.0.1');
-    assert.equal(web.env.OV_SUPERAGENT_WEB_PORT, '3737');
-    assert.equal(web.env.OV_SUPERAGENT_WEB_API_KEY, '');
-    assert.equal(web.env.OV_SUPERAGENT_WEB_DEFAULT_INSTANCE, 'beta');
-    const effectiveWebEnv = Object.fromEntries(Object.entries({
-      ...env,
-      ...web.env,
-    }).filter(([key]) => !web.filter_env.some((prefix) => key.startsWith(prefix))));
-    assert.equal(effectiveWebEnv.ARK_API_KEY, undefined);
-    assert.equal(effectiveWebEnv.OV_SUPERAGENT_VOLC_SESSION_ID, undefined);
-    assert.equal(effectiveWebEnv.SESSION_ID, undefined);
-    assert.deepEqual(
-      JSON.parse(web.env.OV_SUPERAGENT_WEB_INSTANCES),
-      [
-        { id: 'alpha', label: 'Alpha', host: '127.0.0.1', port: 3738 },
-        { id: 'beta', label: 'Beta', host: '127.0.0.1', port: 3740 },
-      ],
-    );
     if (capabilities.updater) {
       assert.match(updater.script, /packages[\\/]updater[\\/]src[\\/]main\.mjs$/);
       // POSIX names a socket file; Windows has none, so the same install
@@ -155,8 +136,7 @@ describe('module boundaries', () => {
       assert.equal(updater.env.ARK_API_KEY, 'system-only-secret');
       assert.equal(updater.env.OV_SUPERAGENT_DRY_RUN, undefined);
     }
-    assert.equal(web.env.OV_SUPERAGENT_LOG_LEVEL, undefined);
-    const [manifestOnlyAlpha, , , manifestOnlyUpdater] = manifestOnlyEcosystem.apps;
+    const [manifestOnlyAlpha, , manifestOnlyUpdater] = manifestOnlyEcosystem.apps;
     assert.equal(manifestOnlyAlpha.env.OV_SUPERAGENT_LOG_LEVEL, 'info');
     assert.equal(manifestOnlyAlpha.env.OV_SUPERAGENT_DRY_RUN, 'false');
     if (capabilities.updater) {
@@ -172,20 +152,9 @@ describe('module boundaries', () => {
     }
     assert.equal(alpha.wait_ready, true);
     assert.equal(beta.wait_ready, true);
-    assert.equal(web.wait_ready, true);
   });
 
-  it('keeps the web module independent from SQLite and daemon source code', () => {
-    const webFiles = sourceFiles(path.join(root, 'packages', 'web', 'src'));
-    assert.ok(webFiles.length >= 3);
-    const webSource = webFiles.map((file) => fs.readFileSync(file, 'utf8')).join('\n');
-    assert.doesNotMatch(webSource, /node:sqlite|store\.mjs|packages\/daemon/);
-    assert.doesNotMatch(webSource, /loadProjectEnv|readFileSync\([^)]*\.env/);
-
-    const daemonSource = sourceFiles(path.join(root, 'packages', 'daemon', 'src'))
-      .map((file) => fs.readFileSync(file, 'utf8')).join('\n');
-    assert.doesNotMatch(daemonSource, /packages\/web|web\/public|activity\.(?:css|js)/);
-
+  it('keeps the updater independent from daemon source code', () => {
     const updaterSource = sourceFiles(path.join(root, 'packages', 'updater', 'src'))
       .map((file) => fs.readFileSync(file, 'utf8')).join('\n');
     assert.doesNotMatch(updaterSource, /packages\/daemon|store\.mjs|lark\.mjs/);
@@ -194,7 +163,6 @@ describe('module boundaries', () => {
   it('runs all package test suites from the root command', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
     assert.match(manifest.scripts.test, /packages\/daemon\/test\/\*\.test\.mjs/);
-    assert.match(manifest.scripts.test, /packages\/web\/test\/\*\.test\.mjs/);
     assert.match(manifest.scripts.test, /packages\/updater\/test\/\*\.test\.mjs/);
     assert.match(manifest.scripts.test, /packages\/cli\/test\/\*\.test\.mjs/);
   });

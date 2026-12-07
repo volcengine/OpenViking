@@ -35,14 +35,10 @@ function parseUpdaterTargets(raw) {
       || !/^http:\/\/127\.0\.0\.1:\d+\/ready$/.test(spec.readyUrl)) {
       throw new Error(`${id}.readyUrl must be a loopback ready endpoint`);
     }
-    if (typeof spec.upgradeSharedWeb !== 'boolean') {
-      throw new Error(`${id}.upgradeSharedWeb must be a boolean`);
-    }
     return [id, Object.freeze({
       app: expectedApp,
       config: 'ecosystem.config.cjs',
       readyUrl: spec.readyUrl,
-      upgradeSharedWeb: spec.upgradeSharedWeb,
     })];
   }));
 }
@@ -54,12 +50,6 @@ export function loadTargets(env = process.env) {
     || JSON.stringify(updaterTargetsFor(loadDeploymentManifest(env)));
   return Object.freeze(parseUpdaterTargets(raw));
 }
-
-export const SHARED_WEB = Object.freeze({
-  app: 'superagent-web',
-  config: 'ecosystem.config.cjs',
-  readyUrl: 'http://127.0.0.1:3737/ready',
-});
 
 export function upgradeTargetNames(targets = loadTargets()) {
   return [...Object.keys(targets), 'all'];
@@ -82,10 +72,6 @@ export function assertUpgradeTarget(target, targets = loadTargets()) {
     throw new Error(`target must be one of: ${upgradeTargetNames(targets).join(', ')}`);
   }
   return target;
-}
-
-export function shouldUpgradeSharedWeb(target, targets = loadTargets()) {
-  return target === 'all' || getTarget(target, targets).upgradeSharedWeb === true;
 }
 
 // Where the updater listens. A POSIX install uses a socket file; Windows has no

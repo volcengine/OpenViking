@@ -15,8 +15,8 @@ function Invoke-BundledNode {
 }
 # The preview's apps, plus the names a pre-release build used, so an old copy
 # never keeps running next to this one. A missing app is not an error.
-$apps = @('superagent-primary', 'superagent-web')
-$legacyApps = @('vika-primary', 'vika-web')
+$apps = @('superagent-primary', 'superagent-updater')
+$legacyApps = @('superagent-web', 'vika-primary', 'vika-web')
 function Stop-Apps([string]$verb) {
     foreach ($app in $apps + $legacyApps) {
         & $node $pm2 $verb $app 2>$null | Out-Null

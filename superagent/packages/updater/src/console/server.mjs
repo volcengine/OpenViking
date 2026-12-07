@@ -32,8 +32,8 @@ import {
 } from './data.mjs';
 import { createLarkReader } from './lark.mjs';
 
-// Below the shared web (3737) and the instances, which count up from 3738.
-export const DEFAULT_CONSOLE_PORT = 3736;
+// Just below the instances, which count up from 3738.
+export const DEFAULT_CONSOLE_PORT = 3737;
 const PUBLIC_DIR = fileURLToPath(new URL('../../console/', import.meta.url));
 const MAX_TARGET_BYTES = 2_048;
 
@@ -171,6 +171,7 @@ export async function createConsoleServer({
         return sendJson(response, 400, { error: 'invalid_request_target' });
       }
       const url = new URL(request.url, 'http://localhost');
+      if (url.pathname === '/ready') return sendJson(response, 200, { status: 'ready' });
       if (url.pathname.startsWith('/api/')) {
         try {
           const [status, body] = await handleApi(url, { env, fetchImpl, lark });

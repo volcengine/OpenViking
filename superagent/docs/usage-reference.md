@@ -320,7 +320,6 @@ cp config.example.json ~/.ov-superagent/config.json
 npm test
 npm run check
 npm run start:daemon   # 127.0.0.1:3738
-npm run start:web      # 127.0.0.1:3737
 ```
 
 Use a small, separate agent workspace so test coding agents cannot modify the daemon itself. Installed releases live under `~/.ov-superagent/releases/`, managed by OpenViking SuperAgent's PM2. Persistent manifests outside releases independently configure each workspace.
@@ -335,7 +334,7 @@ ovsa upgrade <instance-id>
 ovsa upgrade all
 ```
 
-`superagent-updater` listens on a local Unix socket with mode 0600 (a per-user named pipe on Windows), not TCP, and never reads the agent's source checkout. It accepts only manifest IDs or `all`, rereading the manifest each time; requests cannot specify versions, paths, download URLs, or shell commands. On macOS/Linux it installs only the published `latest`, verifies SHA-256 and bundled-Node smoke checks, atomically switches `current` and restarts itself onto it, then rolls target daemons from the same ecosystem configuration as a job (`all` also rolls shared Web) and tells each instance's owner how the upgrade ended; on Windows it publishes the newest Windows preview through the release's own `install-preview.ps1`, which verifies and unpacks the ZIP and switches `current`/`rollback`, and it moves everything back if an instance cannot start. Same-version requests reuse the release. The deployment lock is shared with the installer. A published release channel is required; see the pinned-install limitation in [install.md](../install.md).
+`superagent-updater` listens on a local Unix socket with mode 0600 (a per-user named pipe on Windows), not TCP, and never reads the agent's source checkout. It accepts only manifest IDs or `all`, rereading the manifest each time; requests cannot specify versions, paths, download URLs, or shell commands. On macOS/Linux it installs only the published `latest`, verifies SHA-256 and bundled-Node smoke checks, atomically switches `current` and restarts itself onto it, then rolls target daemons from the same ecosystem configuration as a job and tells each instance's owner how the upgrade ended; on Windows it publishes the newest Windows preview through the release's own `install-preview.ps1`, which verifies and unpacks the ZIP and switches `current`/`rollback`, and it moves everything back if an instance cannot start. Same-version requests reuse the release. The deployment lock is shared with the installer. A published release channel is required; see the pinned-install limitation in [install.md](../install.md).
 
 To see what an agent CLI actually sends, start the daemon with `OV_SUPERAGENT_RUNTIME_TRACE=<file>`: every JSON-RPC frame between the daemon and the OpenCode, Antigravity, Copilot or Droid process is appended to that file as one JSON line (`t`, `runtime`, `dir` `out`/`in`, `frame`). It is for debugging only: frames are written whole and unredacted, prompts and replies included, and the file is never rotated; the CLI itself never sees the variable.
 
@@ -363,7 +362,7 @@ Setup deletion defaults to cancellation. It removes the instance configuration a
 
 Maintainers must publish code before `ovsa upgrade <instance-id>`. The updater can finish a self-upgrade after its caller exits, but the current CLI/model connection may be lost. Verify through `/status` or local health afterward.
 
-## Activity page
+## Timers and console
 
 Timers complete through `finish_timer_occurrence` with `occurrence_id` and optional `delivery: { tool, input }`, reusing `send_message`, `reply_message`, or `notify_owner`. Core marks completion only after confirmed sending. If no message is needed, omit delivery and provide `reason`. Ordinary messages can ask the owner or report progress without completing the occurrence. Failed/uncertain/dry-run sends do not complete it. Completion ends this occurrence's checks, not future timer triggers, and the activity ledger retains results/reasons.
 
@@ -379,26 +378,9 @@ OV writes rely on successful write responses. Failed/timed-out writes retry the 
 
 `cancel_timer` removes the timer and all occurrence checks, stopping future triggers and heartbeat reminders. It can also clear checks for a naturally ended timer. One-shot or count-exhausted timers remove the schedule but retain the final occurrence check. Cancellation does not interrupt work already handed to the model.
 
-The console at [http://127.0.0.1:3736/](http://127.0.0.1:3736/) is served by `superagent-updater` and covers every instance in the manifest: Status (what `/status` shows, plus health and Connectors), the Router conversation, Tasks with each task's timeline, result and worker session, channels, OpenViking connection and search, timers, and instance settings. It reads each instance's `superagent.sqlite3` read-only and asks the daemon's own `/health` for live state; the Lark bot's name, avatar and joined groups are read with the instance's lark-cli profile as the bot (cached for a minute); it never writes and has no actions yet (switch runtimes with `/runtime`). It answers loopback requests only (`ssh -L 3736:127.0.0.1:3736 <server>` from elsewhere). `OV_SUPERAGENT_CONSOLE_PORT` in the updater's environment moves it, and `off` turns it off; a port already in use only costs the console, never upgrades.
+The console at [http://127.0.0.1:3737/](http://127.0.0.1:3737/) is served by `superagent-updater` and covers every instance in the manifest: Status (what `/status` shows, plus health and Connectors), the Router conversation, Tasks with each task's timeline, result and worker session, the Activity trace of every turn (received messages, reasoning and tools, delivery decisions and outcomes), channels, OpenViking connection and search, timers, and instance settings. It reads each instance's `superagent.sqlite3` read-only and asks the daemon's own `/health` for live state; the Lark bot's name, avatar and joined groups are read with the instance's lark-cli profile as the bot (cached for a minute); it never writes and has no actions yet (switch runtimes with `/runtime`). It has no login and answers loopback requests only (`ssh -L 3737:127.0.0.1:3737 <server>` from elsewhere); `/ready` answers once it is up. `OV_SUPERAGENT_CONSOLE_PORT` in the updater's environment moves it, and `off` turns it off; a port already in use never costs upgrades: the console retries every 30 seconds until it is free.
 
-Open [http://127.0.0.1:3737/](http://127.0.0.1:3737/) for received messages, model turns (reasoning/tools), delivery decisions, and outcomes. For remote servers, use `ssh -L 3737:127.0.0.1:3737 <server>`.
-
-By default it has no login and listens on 127.0.0.1 only. To reach it remotely without a tunnel, give it an API key:
-
-```bash
-ovsa web auth --host 0.0.0.0   # generates a key (or pass --key), prints it, restarts superagent-web
-ovsa web auth --show           # current host and key
-```
-
-The key is stored in `~/.ov-superagent/secrets.env` as `OV_SUPERAGENT_WEB_API_KEY`; the host is `web.host` in `config.json` (`127.0.0.1`, `0.0.0.0` or `::`, all of which still answer on 127.0.0.1 for the readiness probe). The page asks for the key once and keeps it in localStorage. Traffic is plain HTTP, so put a TLS reverse proxy in front before exposing it to the internet.
-
-- The current cognitive session opens by default. `/new` creates a new cognitive session; `/runtime` changes native session but preserves cognition. Same-runtime `/model` and `/effort` preserve both and apply next turn. The top bar selects history or the complete ledger.
-- A lower timeline separates turns, messages, assistant, delivery, commands, and system tracks; details and playhead synchronize.
-- Failures remain red at their original time; there is no separate action queue.
-- Historical views do not live-follow; return to the current session or latest position explicitly.
-- The local page refreshes every four seconds, using no external resources or cloud service.
-
-Activity events persist in the same SQLite ledger and are not deleted by ordinary state cleanup. Listener records close on process takeover or normal shutdown, retaining historical starts while only the current listener appears active. Web APIs return redacted source/session references, cognitive epochs, and clipped bodies, not Feishu chat/message IDs, native session IDs, idempotency keys, or raw events.
+Activity events persist in the same SQLite ledger and are not deleted by ordinary state cleanup. Listener records close on process takeover or normal shutdown, retaining historical starts while only the current listener appears active. Each daemon's `/api/activity` returns redacted source/session references, cognitive epochs, and clipped bodies, not Feishu chat/message IDs, native session IDs, idempotency keys, or raw events.
 
 ## Runtime boundaries
 
