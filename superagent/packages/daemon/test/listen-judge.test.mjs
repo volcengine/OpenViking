@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
-import { createJudge, judgeMaterial, sanitizeText, JUDGE_INSTRUCTIONS } from '../src/listen-judge.mjs';
+import { createJudge, judgeMaterial, sanitizeText, JUDGE_QUESTIONS } from '../src/listen-judge.mjs';
 import { rolePresetText, rolePrompt } from '../src/conversation-policy.mjs';
 import { startFakeProvider } from './fake-provider.mjs';
 
@@ -32,14 +32,40 @@ function recorder(reply) {
   return { calls, fetch };
 }
 
+// The five questions, in the order they are asked.
+const IDS = ['addressed', 'owner_signal', 'owned_domain', 'open_call', 'other_recipient'];
+const ZERO = Object.fromEntries(IDS.map((id) => [id, 0]));
+// Answer bodies from per-question probabilities; a question left out of
+// `probabilities` is left out of the answer.
+const noulAnswers = (probabilities) => ({
+  answers: Object.fromEntries(Object.entries(probabilities).map(([id, p]) => [id, { type: 'noul', noul: p }])),
+});
+const predicateAnswers = (probabilities) => ({
+  answers: IDS.filter((id) => id in probabilities).map((id) => ({ type: 'predicate', name: id, probability: probabilities[id] })),
+});
+
+// Each question's instructions are one shared context followed by that
+// question; returns the context.
+function sharedContext(instructionsById) {
+  const contexts = IDS.map((id) => {
+    const instructions = instructionsById[id];
+    assert.ok(instructions.endsWith(JUDGE_QUESTIONS[id]), `${id} ends with its question`);
+    return instructions.slice(0, instructions.length - JUDGE_QUESTIONS[id].length);
+  });
+  assert.equal(new Set(contexts).size, 1, 'one context for all five');
+  assert.match(contexts[0], /<profile>/);
+  assert.match(contexts[0], /SECURITY/);
+  return contexts[0];
+}
+
 const systemone = (extra = {}) => ({ api: 'systemone', model: 'doubao-seed-2-1-lite-260915', baseUrl: 'https://ark.cn-beijing.volces.com/api/v1', threshold: 0.5, apiKey: 'sk-secret', ...extra });
 const decisions = (extra = {}) => ({ api: 'decisions', model: 'gpt-6-luna', baseUrl: 'https://api.openai.com/v1', threshold: 0.5, apiKey: 'sk-secret', ...extra });
 
 describe('listen judge: systemone', () => {
-  it('posts one noul question with the material as state and reads answers.wake.noul', async () => {
-    const { calls, fetch } = recorder(() => json({ model: 'm', answers: { wake: { type: 'noul', noul: 0.73 } }, usage: { input_tokens: 10, output_tokens: 0 } }));
+  it('posts the five noul questions with the material as state and combines answers[id].noul', async () => {
+    const { calls, fetch } = recorder(() => json({ model: 'm', ...noulAnswers({ ...ZERO, owner_signal: 0.98, owned_domain: 0.02 }), usage: { input_tokens: 10, output_tokens: 0 } }));
     const result = await createJudge(systemone(), { fetch })({ profile: PROFILE, messages: MESSAGES });
-    assert.deepEqual(result, { p: 0.73, reason: null });
+    assert.deepEqual(result, { p: 0.98, reason: 'addressed=0.00 owner_signal=0.98 owned_domain=0.02 open_call=0.00 other_recipient=0.00' });
     assert.equal(calls.length, 1);
     const [call] = calls;
     assert.equal(call.url, 'https://ark.cn-beijing.volces.com/api/v1/systemone');
@@ -50,26 +76,41 @@ describe('listen judge: systemone', () => {
     assert.deepEqual(Object.keys(call.body).sort(), ['model', 'questions', 'state']);
     assert.equal(call.body.model, 'doubao-seed-2-1-lite-260915');
     assert.equal(call.body.state, judgeMaterial({ profile: PROFILE, messages: MESSAGES }));
-    assert.deepEqual(Object.keys(call.body.questions), ['wake']);
-    const question = call.body.questions.wake;
-    assert.equal(question.type, 'noul');
-    assert.equal(question.instructions, JUDGE_INSTRUCTIONS);
-    assert.match(question.instructions, /YES = wake/);
-    assert.match(question.instructions, /SECURITY/);
-    assert.deepEqual(Object.keys(question.criteria).sort(), ['false', 'true']);
-    // The rules are in the question, not in the material.
-    assert.doesNotMatch(call.body.state, /attention gate/);
+    assert.deepEqual(Object.keys(JUDGE_QUESTIONS), IDS);
+    assert.deepEqual(Object.keys(call.body.questions), IDS);
+    for (const id of IDS) assert.deepEqual(Object.keys(call.body.questions[id]).sort(), ['instructions', 'type'], id);
+    assert.ok(IDS.every((id) => call.body.questions[id].type === 'noul'));
+    sharedContext(Object.fromEntries(IDS.map((id) => [id, call.body.questions[id].instructions])));
+    // The questions are in the request, not in the material.
+    assert.doesNotMatch(call.body.state, /SECURITY|QUESTION/);
   });
 
   it('joins a baseUrl with a trailing slash (Bailian) without doubling it', async () => {
-    const { calls, fetch } = recorder(() => json({ answers: { wake: { type: 'noul', noul: 0.1 } } }));
+    const { calls, fetch } = recorder(() => json(noulAnswers(ZERO)));
     const baseUrl = 'https://ws1.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/';
     await createJudge(systemone({ baseUrl, model: 'decision-model' }), { fetch })({ profile: PROFILE, messages: MESSAGES });
     assert.equal(calls[0].url, 'https://ws1.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/systemone');
   });
 
-  it('throws on a missing, non-numeric or out-of-range probability', async () => {
-    for (const body of [{ answers: {} }, { answers: { wake: { type: 'noul', noul: '0.9' } } }, { answers: { wake: { type: 'noul', noul: 1.2 } } }, {}]) {
+  it('wakes when called by name, even if the batch is for someone else', async () => {
+    const answer = noulAnswers({ addressed: 0.75, owner_signal: 0.5, owned_domain: 0, open_call: 0, other_recipient: 1 });
+    const result = await createJudge(systemone(), { fetch: async () => json(answer) })({ profile: PROFILE, messages: MESSAGES });
+    assert.equal(result.p, 0.75);
+  });
+
+  it('lets a batch plainly for someone else cancel the strongest signal', async () => {
+    const answer = noulAnswers({ addressed: 0.125, owner_signal: 0.5, owned_domain: 1, open_call: 0.25, other_recipient: 0.75 });
+    const result = await createJudge(systemone(), { fetch: async () => json(answer) })({ profile: PROFILE, messages: MESSAGES });
+    assert.deepEqual(result, { p: 0.25, reason: 'addressed=0.13 owner_signal=0.50 owned_domain=1.00 open_call=0.25 other_recipient=0.75' });
+  });
+
+  it('throws on a missing, non-numeric or out-of-range probability for any one question', async () => {
+    const bodies = [{ answers: {} }, {}];
+    for (const id of IDS) {
+      const { [id]: _, ...rest } = ZERO;
+      bodies.push(noulAnswers(rest), noulAnswers({ ...ZERO, [id]: '0.9' }), noulAnswers({ ...ZERO, [id]: 1.2 }));
+    }
+    for (const body of bodies) {
       const judge = createJudge(systemone(), { fetch: async () => json(body) });
       await assert.rejects(judge({ profile: PROFILE, messages: MESSAGES }), /^Error: systemone judge: malformed answer$/);
     }
@@ -112,27 +153,47 @@ describe('listen judge: systemone', () => {
 });
 
 describe('listen judge: decisions', () => {
-  it('posts one predicate question with the material as input and reads answers[0].probability', async () => {
-    const { calls, fetch } = recorder(() => json({ model: 'gpt-6-luna', answers: [{ type: 'predicate', name: 'wake', probability: 0.42 }], usage: {} }));
+  it('posts the five predicate questions with the material as input and combines the answers by position', async () => {
+    const { calls, fetch } = recorder(() => json({ model: 'gpt-6-luna', ...predicateAnswers({ ...ZERO, open_call: 0.42, other_recipient: 0.5 }), usage: {} }));
     const result = await createJudge(decisions(), { fetch })({ profile: PROFILE, messages: MESSAGES });
-    assert.deepEqual(result, { p: 0.42, reason: null });
+    assert.deepEqual(result, { p: 0.21, reason: 'addressed=0.00 owner_signal=0.00 owned_domain=0.00 open_call=0.42 other_recipient=0.50' });
     const [call] = calls;
     assert.equal(call.url, 'https://api.openai.com/v1/decisions');
     assert.deepEqual(call.headers, { authorization: 'Bearer sk-secret', 'content-type': 'application/json' });
-    assert.deepEqual(call.body, {
-      model: 'gpt-6-luna',
-      input: judgeMaterial({ profile: PROFILE, messages: MESSAGES }),
-      questions: [{ type: 'predicate', name: 'wake', instructions: JUDGE_INSTRUCTIONS }],
-    });
+    assert.deepEqual(Object.keys(call.body).sort(), ['input', 'model', 'questions']);
+    assert.equal(call.body.model, 'gpt-6-luna');
+    assert.equal(call.body.input, judgeMaterial({ profile: PROFILE, messages: MESSAGES }));
+    assert.deepEqual(call.body.questions.map(({ type, name }) => ({ type, name })), IDS.map((name) => ({ type: 'predicate', name })));
+    for (const question of call.body.questions) assert.deepEqual(Object.keys(question).sort(), ['instructions', 'name', 'type']);
+    sharedContext(Object.fromEntries(call.body.questions.map((question) => [question.name, question.instructions])));
   });
 
-  it('treats a refusal as a failure', async () => {
-    const judge = createJudge(decisions(), { fetch: async () => json({ answers: [{ type: 'refusal', name: 'wake' }] }) });
-    await assert.rejects(judge({ profile: PROFILE, messages: MESSAGES }), { message: 'decisions judge: the model refused to answer' });
+  it('wakes when called by name and lets a batch for someone else cancel a signal', async () => {
+    const named = predicateAnswers({ addressed: 0.75, owner_signal: 0, owned_domain: 0.5, open_call: 0, other_recipient: 1 });
+    assert.equal((await createJudge(decisions(), { fetch: async () => json(named) })({ profile: PROFILE, messages: MESSAGES })).p, 0.75);
+    const theirs = predicateAnswers({ addressed: 0, owner_signal: 1, owned_domain: 0, open_call: 0, other_recipient: 0.75 });
+    assert.equal((await createJudge(decisions(), { fetch: async () => json(theirs) })({ profile: PROFILE, messages: MESSAGES })).p, 0.25);
   });
 
-  it('throws on a malformed answer', async () => {
-    for (const body of [{ answers: [] }, { answers: [{ type: 'predicate', name: 'wake' }] }, { answers: [{ type: 'choice', name: 'wake', choice: 'a' }] }, { answers: [{ type: 'predicate', probability: -0.1 }] }]) {
+  it('treats a refusal of any one question as a failure', async () => {
+    for (const [index, id] of IDS.entries()) {
+      const { answers } = predicateAnswers(ZERO);
+      answers[index] = { type: 'refusal', name: id };
+      const judge = createJudge(decisions(), { fetch: async () => json({ answers }) });
+      await assert.rejects(judge({ profile: PROFILE, messages: MESSAGES }), { message: 'decisions judge: the model refused to answer' });
+    }
+  });
+
+  it('throws on a malformed answer to any one question', async () => {
+    const bodies = [{}, { answers: [] }, predicateAnswers({ addressed: 0, owner_signal: 0, owned_domain: 0, open_call: 0 })];
+    for (const [index, id] of IDS.entries()) {
+      for (const bad of [{ type: 'predicate', name: id }, { type: 'choice', name: id, choice: 'a' }, { type: 'predicate', name: id, probability: -0.1 }]) {
+        const { answers } = predicateAnswers(ZERO);
+        answers[index] = bad;
+        bodies.push({ answers });
+      }
+    }
+    for (const body of bodies) {
       const judge = createJudge(decisions(), { fetch: async () => json(body) });
       await assert.rejects(judge({ profile: PROFILE, messages: MESSAGES }), { message: 'decisions judge: malformed answer' });
     }
