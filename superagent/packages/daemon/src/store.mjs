@@ -1650,16 +1650,6 @@ export class Store {
     return { total, rows: rows.reverse().map(rowToInbound) };
   }
 
-  // The newest of those inbounds from a person that `match` accepts, or null.
-  newestAcceptedFrom(scopeKey, seq, match) {
-    const rows = this.db.prepare(`
-      SELECT * FROM connector_events WHERE scope_key = ? AND status = 'DONE' AND seq > ? AND sender_type = 'user'
-        AND kind NOT LIKE 'message.reaction.%' AND kind != 'message.task_edited'
-      ORDER BY seq DESC
-    `).all(scopeKey, seq);
-    return rows.map(rowToInbound).find(match) ?? null;
-  }
-
   // What was said in one chat, or one thread of it, before the inbound
   // `inboundSeq` was journaled: its last `limit` journal lines (inbound and
   // the agent's own outbound), oldest first. A thread's messages carry its

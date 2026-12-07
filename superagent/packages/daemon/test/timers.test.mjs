@@ -172,61 +172,6 @@ describe('owner authorization for timer tools', () => {
     assert.deepEqual(repository.listActive(), []);
   });
 
-  describe('in a group, only a later owner line makes the owner request stale', () => {
-    function groupTurn(t) {
-      const context = setup(t);
-      const turn = new Set();
-      context.service.hasTurnInput = (seq) => turn.has(seq);
-      const say = (eventId, content, senderId = OWNER.id) => {
-        const row = context.acceptChat({
-          chatId: 'oc_group12345', chatType: 'group', eventId, messageId: `om_${eventId.replaceAll('-', '_')}`, senderId, content,
-        });
-        turn.add(row.seq);
-        return row;
-      };
-      say('evt-owner-ask', 'Remind me to stretch in ten minutes.');
-      say('evt-guest-line', 'Sounds good', 'ou_guest');
-      return { ...context, say };
-    }
-
-    it('carries out the owner request after others wrote, never a guest line', async (t) => {
-      const { call, service } = groupTurn(t);
-      const writes = [];
-      service.ovTools = { write: async (input) => {
-        writes.push(input);
-        return { text: 'Stored.', data: { stored: true } };
-      } };
-      for (const [tool, input] of [['create_timer', reminder], ['list_timers', {}], ['openviking_write', { uri: 'viking://~/SOUL.md', content: 'x' }]]) {
-        await assert.rejects(call(tool, { ...input, decision_id: 'evt-guest-line' }), { code: 'owner_required' });
-      }
-      const created = await call('create_timer', { ...reminder, decision_id: 'evt-owner-ask' });
-      assert.equal(created.data.duplicate, false);
-      assert.deepEqual((await call('list_timers', { decision_id: 'evt-owner-ask' })).data.timers.map((timer) => timer.timer_id), [created.data.timer_id]);
-      await call('openviking_write', { uri: 'viking://~/SOUL.md', content: 'Replace.', decision_id: 'evt-owner-ask' });
-      assert.equal(writes.length, 1);
-      assert.equal((await call('cancel_timer', { timer_id: created.data.timer_id, decision_id: 'evt-owner-ask' })).data.cancelled, true);
-    });
-
-    it('blocks the old request once the owner cancels it', async (t) => {
-      const { call, repository, say } = groupTurn(t);
-      say('evt-owner-cancel', 'Never mind, no reminder.');
-      say('evt-guest-after', 'ok', 'ou_guest');
-      await assert.rejects(call('create_timer', { ...reminder, decision_id: 'evt-owner-ask' }),
-        (error) => error.code === 'stale_decision' && /Never mind, no reminder\./.test(error.detail) && !/ok$/m.test(error.detail));
-      assert.deepEqual(repository.listActive(), []);
-    });
-
-    it('blocks the old request once the owner changes it, and takes the change', async (t) => {
-      const { call, repository, say } = groupTurn(t);
-      say('evt-owner-change', 'Make it twenty minutes instead.');
-      await assert.rejects(call('create_timer', { ...reminder, decision_id: 'evt-owner-ask' }), { code: 'stale_decision' });
-      const later = { ...reminder, schedule: { type: 'once', run_at_ms: 1_790_001_200_000 } };
-      const created = await call('create_timer', { ...later, decision_id: 'evt-owner-change' });
-      assert.equal(created.data.next_run_at_ms, 1_790_001_200_000);
-      assert.equal(repository.listActive().length, 1);
-    });
-  });
-
   it('resolves the owner on the event connector, not the primary connector', async (t) => {
     const { call, acceptChat, connectors, repository } = setup(t, { ids: ['lark', 'slack'] });
     connectors.owners.slack = { id: 'slack-owner', target: { user_id: 'slack-owner' } };

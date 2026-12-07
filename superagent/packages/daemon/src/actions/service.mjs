@@ -727,11 +727,8 @@ export class ActionService {
   // SOUL and recalled text are not authorization. Resolve the accepted event,
   // then use the connector's bound owner identity before reading private state
   // or issuing a write. Approval is a new owner input, not a model assertion.
-  // The decision is the owner's own request, so only a later owner input in
-  // its scope makes it stale (see assertOwnerFresh).
   ownerOrTimerDecision(input, caller) {
-    const row = this.resolveDecision(input, caller);
-    if (!this.isTimerReminder(row)) this.assertOwnerFresh(row, caller);
+    const row = this.fence(input, caller);
     this.assertAuthority(caller.authority);
     if (!this.hasTurnInput(row.seq) || this.store.decisionOutcome(row.seq)) {
       throw blocked('inactive_decision', `This operation requires an undecided input in the current turn. ${NO_ACTION}`);
@@ -759,18 +756,6 @@ export class ActionService {
       throw blocked('owner_required', `Ask the owner with notify_owner and tell the requester it is waiting for approval. Use the owner's actual request or approval in its own turn. ${NO_ACTION}`);
     }
     return { row };
-  }
-
-  // The freshness fence of an owner-only operation: a later owner input in the
-  // same chat/thread (a cancel, a change) blocks it; lines from others there
-  // do not, since they cannot change what the owner asked for.
-  assertOwnerFresh(decision, caller) {
-    const newer = this.store.newestAcceptedFrom(decision.scope_key, decision.seq, (event) => this.isOwnerEvent(event));
-    if (!newer) return;
-    caller.trace.newerSeq = newer.seq;
-    this.deliverWaiting(decision.scope_key);
-    this.staleDecision(decision);
-    throw blocked('stale_decision', `Blocked: the owner wrote again in the same chat/thread after this request, quoted below. If that still asks for this operation, use its event= as decision_id; if it cancels or changes the request, follow it instead. ${NO_ACTION}`, this.quoteInput(newer));
   }
 
   // The inputs an action settles (covers). decision_id is only the freshness
@@ -914,20 +899,18 @@ export class ActionService {
     }
     const { rows, total } = this.store.newerAccepted(scopeKey, seq, QUOTE_INPUTS);
     if (rows.length === 0) return { text: 'Decide on an input from there.' };
+    const quote = (event) => {
+      const chars = [...oneLine([event.title, event.content, ...(event.attachments ?? [])
+        .map((item) => `[${item.type || 'attachment'}]`)].filter(Boolean).join(' '))];
+      const text = chars.length > QUOTE_CHARS ? `${chars.slice(0, QUOTE_CHARS).join('')}…` : chars.join('');
+      const line = `event=${metadataTag(event.eventId)} time=${isoMinute(event.createTimeMs)} from=${senderLabel(event)}: ${text}`;
+      const edit = larkEditNotice(event);
+      return edit ? `${edit} ${line}` : line;
+    };
     return {
       text: `Reconsider with what was said there, quoted below oldest first${total > rows.length ? ` (the last ${rows.length} of ${total})` : ''}, then use the newest event= as decision_id if the action still fits.`,
-      quote: rows.map((event) => this.quoteInput(event)).join('\n'),
+      quote: rows.map(quote).join('\n'),
     };
-  }
-
-  // One accepted input as a refusal quotes it.
-  quoteInput(event) {
-    const chars = [...oneLine([event.title, event.content, ...(event.attachments ?? [])
-      .map((item) => `[${item.type || 'attachment'}]`)].filter(Boolean).join(' '))];
-    const text = chars.length > QUOTE_CHARS ? `${chars.slice(0, QUOTE_CHARS).join('')}…` : chars.join('');
-    const line = `event=${metadataTag(event.eventId)} time=${isoMinute(event.createTimeMs)} from=${senderLabel(event)}: ${text}`;
-    const edit = larkEditNotice(event);
-    return edit ? `${edit} ${line}` : line;
   }
 
   // A safety fuse, not a rule the agent works by: whether to answer a bot is
