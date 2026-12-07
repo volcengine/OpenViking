@@ -8,6 +8,24 @@ import { pm2Defaults, restartCommand } from './control.mjs';
 import { t } from './i18n.mjs';
 import { prepareConsole, runConsoleJob } from './console-client.mjs';
 
+// What the blocking step amounts to, for the terminal that ran it. A published
+// preview can be older than the installed release (the Windows channel only
+// publishes some builds); the console keeps the newer one, and saying
+// "published" there would describe a downgrade nobody wanted.
+export function upgradeAnnouncement(state) {
+  const version = state.version ? ` ${state.version}` : '';
+  if (state.skippedOlder) {
+    const stale = state.staleVersion ? ` ${state.staleVersion}` : '';
+    return t(
+      `发布通道的最新版本${stale} 比当前${version} 旧，已保持当前版本（${state.release}）\n`,
+      `The published preview${stale} is older than the installed${version}; kept it (${state.release})\n`,
+    );
+  }
+  return state.published
+    ? t(`已发布${version}，升级服务已切换到该版本（${state.release}）\n`, `Published${version}; the console now runs it (${state.release})\n`)
+    : t(`已是最新版本${version}（${state.release}）\n`, `Already on the latest release${version} (${state.release})\n`);
+}
+
 // `ovsa upgrade [target] [--wait]`. First a blocking request: the console
 // publishes the latest release and moves itself onto it. Then the upgrade of
 // the instances is handed to it as a job; --wait follows the job to its end.
@@ -37,10 +55,10 @@ export async function upgradeCommand(args, {
   // The environment this command would restart the apps with (console-client.mjs).
   const { pm2Env } = pm2Defaults(env);
   const state = await prepareConsole({ socketPath, token, env: pm2Env, upgrade: true, restartDirect, readyOptions: consoleReadyOptions });
-  const version = state.version ? ` ${state.version}` : '';
-  stdout.write(state.published
-    ? t(`已发布${version}，升级服务已切换到该版本（${state.release}）\n`, `Published${version}; the console now runs it (${state.release})\n`)
-    : t(`已是最新版本${version}（${state.release}）\n`, `Already on the latest release${version} (${state.release})\n`));
+  stdout.write(upgradeAnnouncement(state));
+  // Nothing moved: there is no release to roll the apps onto, so a job would
+  // only restart them on the release they already run.
+  if (state.skippedOlder) return 0;
   return runConsoleJob({
     socketPath,
     token,

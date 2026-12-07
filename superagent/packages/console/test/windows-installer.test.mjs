@@ -28,7 +28,7 @@ const linkDir = (target, at) => symlink(target, at, linkType);
 // The temporary root by its canonical name: on a Windows runner os.tmpdir()
 // is an 8.3 short path (C:\Users\RUNNER~1\...), while the console reports a
 // release by its realpath, which is the long one.
-async function fixture(version = VERSION_A) {
+async function fixture(version = VERSION_A, { builtAt = null } = {}) {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-windows-installer-')));
   const baseDir = path.join(root, '.ov-superagent');
   const releasesRoot = path.join(baseDir, 'releases');
@@ -36,6 +36,7 @@ async function fixture(version = VERSION_A) {
   await mkdir(release, { recursive: true });
   await writeFile(path.join(release, 'windows-preview.json'), `${JSON.stringify({
     name: 'superagent', version, commit: 'a'.repeat(40), platform: 'win32-x64', channel: 'windows-preview',
+    ...(builtAt ? { builtAt } : {}),
   })}\n`);
   await linkDir(release, path.join(baseDir, 'current'));
   const installerPath = path.join(root, 'release', 'scripts', 'windows', 'install-preview.ps1');
@@ -46,7 +47,7 @@ async function fixture(version = VERSION_A) {
 
 // Stands in for install-preview.ps1: writes the release it "downloaded" and
 // switches `current`, exactly as Switch-ReleaseLinks ends up doing.
-function installerStub({ baseDir, releasesRoot, calls, installVersion, fail = null, platform = 'win32-x64' }) {
+function installerStub({ baseDir, releasesRoot, calls, installVersion, fail = null, platform = 'win32-x64', builtAt = null }) {
   return async (command, args, options) => {
     calls.push({ command, args, options });
     if (fail) throw Object.assign(new Error('PowerShell exited with code 1'), { stderr: `${fail}\n` });
@@ -56,6 +57,7 @@ function installerStub({ baseDir, releasesRoot, calls, installVersion, fail = nu
       await mkdir(release, { recursive: true });
       await writeFile(path.join(release, 'windows-preview.json'), `${JSON.stringify({
         name: 'superagent', version: installVersion, commit: COMMIT_B, platform, channel: 'windows-preview',
+        ...(builtAt ? { builtAt } : {}),
       })}\n`);
     }
     if (previous && previous !== release) await linkDir(previous, path.join(baseDir, 'rollback.next'));
@@ -95,6 +97,32 @@ test('the console hands the Windows publication to the shipped installer', async
   assert.equal(publish.published, true);
   assert.equal(publish.previousRelease, path.join(releasesRoot, VERSION_A));
   assert.equal(publish.previousVersion, VERSION_A);
+});
+
+test('keeps the installed release when the published preview is older', async (t) => {
+  const { root, baseDir, releasesRoot, release, installerPath } = await fixture(VERSION_A, { builtAt: '2026-12-07T00:00:00.000Z' });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  // The machine's own rollback target, from before this attempt.
+  const previousRollback = path.join(releasesRoot, '0.5.4-preview-windows-preview-cccccccccccc');
+  await mkdir(previousRollback, { recursive: true });
+  await linkDir(previousRollback, path.join(baseDir, 'rollback'));
+  const calls = [];
+  const publish = await publishWithInstaller({
+    baseDir,
+    installerPath,
+    platformId: 'win32-x64',
+    powershell: 'powershell.exe',
+    execFileImpl: installerStub({
+      baseDir, releasesRoot, calls, installVersion: VERSION_B, builtAt: '2026-11-30T00:00:00.000Z',
+    }),
+  });
+  assert.equal(publish.skippedOlder, true);
+  assert.equal(publish.published, false);
+  assert.equal(publish.version, VERSION_A);
+  assert.equal(publish.staleVersion, VERSION_B);
+  assert.equal(publish.release, release);
+  assert.equal(await realpath(path.join(baseDir, 'current')), release);
+  assert.equal(await realpath(path.join(baseDir, 'rollback')), previousRollback);
 });
 
 test('a pinned publication asks the installer for that version', async (t) => {

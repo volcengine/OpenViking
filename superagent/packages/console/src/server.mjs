@@ -629,7 +629,13 @@ async function defaultUpdateSelf({ upgrade }) {
   const publication = upgrade ? await publishLatest() : null;
   const release = await resolveRelease(process.env.OV_SUPERAGENT_CONSOLE_RELEASE_LINK || defaultReleaseLink());
   const metadata = await readReleaseMetadata(release);
-  return { release, version: metadata?.version, commit: metadata?.commit, published: publication?.published === true };
+  return {
+    release,
+    version: metadata?.version,
+    commit: metadata?.commit,
+    published: publication?.published === true,
+    ...(publication?.skippedOlder ? { skippedOlder: true, staleVersion: publication.staleVersion } : {}),
+  };
 }
 
 export async function createUpgradeServer({

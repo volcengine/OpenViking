@@ -122,6 +122,16 @@ export async function activateRelease(baseDir, release, previousRelease) {
   await ensureShortLauncher(baseDir).catch(() => {});
 }
 
+// Set both links to the given pair, removing the rollback link when there is
+// none. Undoing a publication this way leaves neither link on the release that
+// was rejected.
+export async function setReleaseLinks(baseDir, release, rollback = null) {
+  if (rollback) await atomicSymlink(rollback, path.join(baseDir, 'rollback'));
+  else await rm(path.join(baseDir, 'rollback'), { force: true });
+  await atomicSymlink(release, path.join(baseDir, 'current'));
+  await ensureShortLauncher(baseDir).catch(() => {});
+}
+
 // `ovsa` is the short command. A home installed before it existed only has the
 // ov-superagent launcher, and an in-place upgrade does not rerun the installer,
 // so copy that launcher (bin/ov-superagent, or bin\ov-superagent.cmd) to the
