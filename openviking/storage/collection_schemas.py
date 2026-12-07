@@ -33,6 +33,7 @@ from openviking.storage.acl import (
     AclMode,
     is_acl_uri,
 )
+from openviking.storage.catalog import upsert_restored_item_member
 from openviking.storage.errors import (
     CollectionNotFoundError,
     EmbeddingConfigurationError,
@@ -957,6 +958,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     # Reuse the actual vector-store ID when a semantic plan
                     # rebuilds an existing same-level record. Only genuinely new
                     # records derive an ID locally from (account, uri, level).
+                    restored_item = inserted_data.pop("_ovpack_item", None)
                     existing_record_id = inserted_data.pop("_upsert_record_id", None)
                     uri = inserted_data.get("uri")
                     if existing_record_id:
@@ -1026,7 +1028,21 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     )
                     # Standalone directory refreshes have no caller-owned write lease.
                     task = get_task_context()
-                    if (
+                    if restored_item:
+                        from openviking.storage.viking_fs import get_viking_fs
+
+                        result = await upsert_restored_item_member(
+                            get_viking_fs(),
+                            self._vikingdb,
+                            ctx,
+                            inserted_data,
+                            restored_item,
+                            options=upsert_options,
+                        )
+                        if result is None:
+                            self._merge_request_stats(queue_stats_id, processed=1)
+                            return ProcessResult.success({"vector_written": False})
+                    elif (
                         delivery is not None
                         and task is not None
                         and task.task_type == "semantic_refresh"

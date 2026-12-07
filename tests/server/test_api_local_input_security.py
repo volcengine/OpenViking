@@ -795,16 +795,64 @@ async def test_ovpack_short_path_preserves_single_item_identity(client, service,
     assert await service.viking_fs.exists(f"{logical_uri}/latest.md", ctx=ctx)
 
 
-async def test_ovpack_rechecks_item_alias_when_publishing(client, service, tmp_path):
+@pytest.mark.parametrize(
+    ("bundle", "dense", "replacement"),
+    [
+        (False, False, "files"),
+        (False, True, "files"),
+        (True, False, "files"),
+        (True, True, "files"),
+        (False, True, "upsert"),
+        (False, True, "alias"),
+        (False, True, "removed"),
+    ],
+    ids=[
+        "single-recompute",
+        "single-dense",
+        "bundle-recompute",
+        "bundle-dense",
+        "during-dense-write",
+        "short-alias",
+        "removed",
+    ],
+)
+async def test_ovpack_rechecks_item_alias_when_publishing(
+    client, service, tmp_path, monkeypatch, bundle, dense, replacement
+):
     fs = service.viking_fs
     ctx = replace(fs._ctx_or_default(None), role=Role.ROOT)
     source = "viking://resources/source"
-    logical_name = "树" * 90
+    logical_name = "树" * 90 if replacement == "alias" else "asset"
     await post_api_result(client, "fs/mkdir", uri=source)
     await post_api_result(client, "fs/mkdir", uri=f"{source}/{logical_name}", as_item=True)
     listed_name = (await listed_child_uri(client, source)).rsplit("/", 1)[1]
-    assert logical_name != listed_name
-    archive = await service.pack.export_ovpack(source, str(tmp_path / "source.ovpack"), ctx)
+    if replacement == "alias":
+        assert logical_name != listed_name
+
+    async def write_tagged(uri, tag):
+        await post_api_result(
+            client,
+            "content/write",
+            uri=uri,
+            content=tag,
+            tags=[tag],
+            wait=True,
+            processing_mode="vectors_only",
+        )
+
+    await write_tagged(f"{source}/{logical_name}/incoming.md", "origin=package")
+    await service.resources.wait_processed()
+    if bundle:
+        archive = str(tmp_path / "bundle")
+        await service.pack.export_ovpack_bundle(
+            source, ctx=ctx, output_dir=archive, max_part_size=1, include_vectors=dense
+        )
+        restore = service.pack.import_ovpack_bundle
+    else:
+        archive = await service.pack.export_ovpack(
+            source, str(tmp_path / "source.ovpack"), ctx, include_vectors=dense
+        )
+        restore = service.pack.import_ovpack
     await fs.rm(source, recursive=True, ctx=ctx)
 
     winner = None
@@ -813,22 +861,160 @@ async def test_ovpack_rechecks_item_alias_when_publishing(client, service, tmp_p
         nonlocal winner
         if files_written:
             await fs.rm(f"{root}/{listed_name}", recursive=True, ctx=ctx)
+            if replacement == "removed":
+                return
             winner = await service.fs.mkdir(
                 f"{root}/{logical_name}", ctx, as_item=True, item_attrs={"owner": "new"}
             )
+            await write_tagged(f"{root}/{logical_name}/winner.md", "origin=winner")
 
     parent = "viking://resources/imports"
-    with pytest.raises(ConflictError, match="already has a declaration"):
-        await service.pack.import_ovpack(archive, parent, ctx, on_write=replace_directory)
+    if replacement == "upsert":
+        from openviking.storage.ovpack import vectors
+
+        upsert = vectors.upsert_restored_item_member
+
+        async def replace_before_upsert(*args, **kwargs):
+            if winner is None:
+                await replace_directory(f"{parent}/source", True)
+            return await upsert(*args, **kwargs)
+
+        monkeypatch.setattr(vectors, "upsert_restored_item_member", replace_before_upsert)
+    with pytest.raises(ConflictError):
+        await restore(
+            archive,
+            parent,
+            ctx,
+            on_write=None if replacement == "upsert" else replace_directory,
+            vector_mode="require" if dense else "recompute",
+        )
+    await service.resources.wait_processed()
     store = fs._get_vector_store()
     store._shared_adapter.close()
-    (item,) = (await store.catalog_execute({"op": "list_item_roots", "uri": parent}, ctx=ctx))[
+    items = (await store.catalog_execute({"op": "list_item_roots", "uri": parent}, ctx=ctx))[
         "items"
     ]
+    target = f"{parent}/source/{logical_name}"
+    if replacement == "removed":
+        assert items == []
+        assert not await fs.exists(target, ctx)
+        return
+    (item,) = items
     assert item["item_uuid"] == winner["item_uuid"]
     assert item["item_attrs"] == ["owner=new"]
+    from openviking.storage.expr import Eq
+
+    for name in {logical_name, listed_name}:
+        assert (
+            await store.filter(filter=Eq("uri", f"{parent}/source/{name}/incoming.md"), ctx=ctx)
+            == []
+        )
+    assert not await fs.exists(f"{target}/incoming.md", ctx)
+    assert await fs.exists(f"{target}/winner.md", ctx)
+    for tags in ([], ["origin=winner"], ["origin=package"]):
+        hits = (
+            await post_api_result(
+                client,
+                "search/find",
+                query="winner",
+                target_uri=parent,
+                level=[2],
+                search_as_item=True,
+                tags=tags,
+            )
+        )["resources"]
+        if tags == ["origin=package"]:
+            assert hits == []
+        else:
+            (hit,) = hits
+            assert hit["item_uuid"] == winner["item_uuid"]
+            assert hit["item_extra_info"]["candidate_members_count"] == 1
+            assert hit["item_extra_info"]["candidate_members_uri"] == [f"{target}/winner.md"]
     for name in (logical_name, listed_name):
         assert await service.fs.mkdir(f"{parent}/source/{name}", ctx, as_item=True) == winner
+
+
+async def test_replaced_item_discards_deferred_ovpack_embeddings(
+    client, service, tmp_path, monkeypatch
+):
+    from openviking.storage.queuefs.queue_manager import get_queue_manager
+
+    fs = service.viking_fs
+    ctx = replace(fs._ctx_or_default(None), role=Role.ROOT)
+    source = "viking://resources/source"
+    await post_api_result(client, "fs/mkdir", uri=source, as_item=True)
+    for name in ("shared.md", "incoming.md"):
+        await post_api_result(
+            client,
+            "content/write",
+            uri=f"{source}/{name}",
+            content="incoming",
+            tags=["origin=package"],
+            wait=True,
+            processing_mode="vectors_only",
+        )
+    await service.resources.wait_processed()
+    archive = await service.pack.export_ovpack(source, str(tmp_path / "source.ovpack"), ctx)
+    await fs.rm(source, recursive=True, ctx=ctx)
+    messages = []
+
+    async def defer(message):
+        messages.append(message.to_json())
+        return True
+
+    from openviking.storage.ovpack import operations
+
+    monkeypatch.setattr(operations, "queued_embedding_writer", lambda: defer)
+    target = await service.pack.import_ovpack(
+        archive, "viking://resources/imports", ctx, vector_mode="recompute"
+    )
+    assert len(messages) >= 2
+    manager = get_queue_manager()
+    queue = manager.get_queue(manager.EMBEDDING)
+
+    async def replay_stale(deliveries):
+        for message in deliveries:
+            result = await queue.process_dequeued({"data": message})
+            assert result.outcome == "success", result.error
+            assert result.value == {"vector_written": False}
+
+    await fs.rm(target, recursive=True, ctx=ctx)
+    await replay_stale(messages)
+    assert not await fs.exists(target, ctx)
+
+    winner = await service.fs.mkdir(target, ctx, as_item=True)
+    await post_api_result(
+        client,
+        "content/write",
+        uri=f"{target}/shared.md",
+        content="winner",
+        tags=["origin=winner"],
+        wait=True,
+        processing_mode="vectors_only",
+    )
+    await replay_stale(messages)
+    await service.resources.wait_processed()
+    fs._get_vector_store()._shared_adapter.close()
+    assert not await fs.exists(f"{target}/incoming.md", ctx)
+    for tag in (None, "origin=winner", "origin=package"):
+        hits = (
+            await post_api_result(
+                client,
+                "search/find",
+                query="winner",
+                target_uri=target,
+                level=[2],
+                search_as_item=True,
+                tags=[tag] if tag else [],
+            )
+        )["resources"]
+        if tag == "origin=package":
+            assert hits == []
+        else:
+            (hit,) = hits
+            assert hit["item_uuid"] == winner["item_uuid"]
+            assert hit["item_extra_info"]["candidate_members_count"] == 1
+            assert hit["item_extra_info"]["candidate_members_uri"] == [f"{target}/shared.md"]
 
 
 @pytest.mark.parametrize("bundle", [False, True], ids=["single", "bundle"])

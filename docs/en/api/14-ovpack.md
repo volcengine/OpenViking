@@ -7,7 +7,7 @@ with explicit Items use format v4 and include each Item's `item_uuid` and
 `item_attrs` on its directory entry. Both dense snapshot reuse and vector
 recomputation restore these fields, including for nested and empty Items.
 Member search tags travel with the portable index records. Packages without
-Items continue to use v3.
+Items continue to use v3. A scalar read error aborts export even when vector snapshots are disabled.
 
 An Item UUID already assigned to another directory in the destination account
 causes a conflict before import writes. Resource overwrite rejects subtrees
@@ -17,7 +17,7 @@ on the same physical directory and keeps other existing declarations. It checks 
 incoming files before writing and rejects any directory-to-file replacement
 that would remove an Item. If another request declares the same directory while
 files are being written, a conflicting identity at publication returns 409 and
-preserves that declaration. Package files may already have been written.
+preserves that declaration. Package files may already have been written. Index replay for an Item-bearing package starts after its declarations commit. If an Item is subsequently replaced or removed, a stale dense write returns 409 and a queued recomputation skips the stale member at write time. An indexing failure after publication leaves the files and declarations in place with potentially incomplete search results.
 
 ## Asynchronous operations
 

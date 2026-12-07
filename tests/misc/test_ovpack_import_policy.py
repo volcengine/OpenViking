@@ -917,6 +917,44 @@ async def test_restore_ovpack_applies_backup_manifest_scalar_metadata(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure", [OSError("scalar read failed"), TypeError("invalid scalar result"), None]
+)
+async def test_plain_export_distinguishes_failed_and_empty_scalar_reads(
+    tmp_path, request_ctx, failure
+):
+    store = FakeVectorStore()
+    original = store.filter
+    attempts = 0
+
+    async def read(**kwargs):
+        nonlocal attempts
+        if kwargs["filter"].value.endswith("/notes.txt"):
+            attempts += 1
+            if failure and attempts == 1:
+                raise failure
+            return []
+        return await original(**kwargs)
+
+    store.filter = read
+    path = tmp_path / "test.ovpack"
+    export = export_ovpack(
+        FakeExportVikingFS(), "viking://resources/demo", str(path), request_ctx, vector_store=store
+    )
+    if failure:
+        with pytest.raises(type(failure), match=str(failure)):
+            await export
+        assert not path.exists()
+    else:
+        await export
+        with zipfile.ZipFile(path) as zf:
+            assert "demo/files/notes.txt" in zf.namelist()
+            records = zf.read("demo/_ovpack/index_records.jsonl").splitlines()
+            assert all(json.loads(line)["path"] != "notes.txt" for line in records)
+    assert attempts == 1
+
+
+@pytest.mark.asyncio
 async def test_export_include_vectors_rejects_missing_index_records(
     temp_ovpack_path: Path, request_ctx: RequestContext
 ):

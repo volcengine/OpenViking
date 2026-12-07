@@ -26,7 +26,12 @@ from openviking.core.namespace import (
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.identity import RequestContext
-from openviking.storage.catalog import decode_item_attrs, maintain_local_items
+from openviking.storage.catalog import (
+    decode_item_attrs,
+    item_target_exists,
+    maintain_local_items,
+    restored_item_for_uri,
+)
 from openviking.storage.index_consistency import check_index_consistency, is_index_source_uri
 from openviking.storage.ovpack.format import (
     OVPACK_BACKUP_NAME,
@@ -103,7 +108,11 @@ from openviking.storage.ovpack.vectors import (
     restore_vector_snapshot_from_zip,
 )
 from openviking.storage.pathlock_transfer import PathLockGuard
-from openviking.utils.embedding_utils import vectorize_directory_meta, vectorize_file
+from openviking.utils.embedding_utils import (
+    queued_embedding_writer,
+    vectorize_directory_meta,
+    vectorize_file,
+)
 from openviking_cli.exceptions import ConflictError, InvalidArgumentError, NotFoundError
 from openviking_cli.utils.logger import get_logger
 from openviking_cli.utils.uri import VikingURI
@@ -650,6 +659,7 @@ async def _enqueue_direct_vectorization(
     *,
     entries: list[dict[str, Any]] | None = None,
     include_root: bool = True,
+    item_roots: dict[str, str] | None = None,
 ) -> None:
     if not is_index_source_uri(uri, is_directory=True):
         return
@@ -678,6 +688,15 @@ async def _enqueue_direct_vectorization(
 
     semaphore = asyncio.Semaphore(_VECTORIZE_CONCURRENCY)
 
+    async def enqueue_member(message):
+        item = restored_item_for_uri(message.context_data["uri"], item_roots)
+        if item:
+            message.context_data["_ovpack_item"] = item
+        return await enqueue(message)
+
+    enqueue = queued_embedding_writer() if item_roots else None
+    writer = enqueue_member if item_roots else None
+
     async def index_dir(dir_uri: str, rel_path: str) -> None:
         async with semaphore:
             records_by_level = _index_records_by_level(index_records, rel_path)
@@ -700,6 +719,7 @@ async def _enqueue_direct_vectorization(
                 ctx=ctx,
                 include_overview=bool(overview),
                 scalar_overrides=scalar_overrides,
+                write_embedding=writer,
             )
 
     async def index_file(file_uri: str, parent_uri: str, name: str, rel_path: str) -> None:
@@ -714,6 +734,7 @@ async def _enqueue_direct_vectorization(
                 context_type=context_type_for_uri(file_uri),
                 ctx=ctx,
                 scalar_override=scalar_override,
+                write_embedding=writer,
             )
 
     if dir_uris:
@@ -1303,6 +1324,7 @@ async def _apply_restore_recompute(
     restored_entries: list[dict[str, Any]],
     index_records_map: dict[str, dict[int, dict[str, Any]]],
     ctx: RequestContext,
+    item_roots: dict[str, str] | None = None,
 ) -> None:
     vectorization_groups: dict[str, list[dict[str, Any]]] = {}
     for entry in restored_entries:
@@ -1323,6 +1345,7 @@ async def _apply_restore_recompute(
             index_records=index_records_map,
             manifest_path_root_uri=root_uri,
             entries=entries,
+            item_roots=item_roots,
         )
         logger.debug("Enqueued direct vectorization for: %s", safe_uri_for_log(str(group_uri)))
 
@@ -1368,14 +1391,22 @@ async def _apply_item_roots(
     else:
         # Fence directory removal and moves only while publishing the Catalog batch.
         agfs = viking_fs._async_agfs
+        paths = sorted(target_uris)
+
+        async def require_directories():
+            for path in paths:
+                if not await item_target_exists(agfs, path, is_dir=True):
+                    raise ConflictError(
+                        "OVPack Item destination is no longer a directory",
+                        resource=target_uris[path],
+                    )
+
+        await require_directories()
         guard = PathLockGuard(agfs)
         try:
-            paths = sorted(target_uris)
             await guard.acquire(lambda: agfs.pathlock_acquire_exact_batch(paths))
-            for path in paths:
-                if not (await agfs.stat(path)).get("isDir"):
-                    raise ConflictError("OVPack Item destination is no longer a directory")
-            result = await apply()
+            await require_directories()
+            result = await guard.dispatch_and_close(apply)
         finally:
             await guard.close()
     if "conflict" in result:
@@ -1430,6 +1461,69 @@ async def _account_restore_entry_check(viking_fs, vector_store, ctx, resolved_ur
                     resolved_uris[rel_path] = stored + uri[len(ancestor) :]
 
     return check
+
+
+async def _restore_pack_index(
+    zf,
+    viking_fs,
+    vector_store,
+    root_uri,
+    manifest,
+    entries,
+    ctx,
+    *,
+    vector_action,
+    item_roots,
+    resolved_uris=None,
+    include_root=True,
+):
+    if is_session_uri(root_uri):
+        return
+    base_name = manifest["root"]["name"]
+    manifest_entries = manifest_entries_by_path(manifest)
+    if vector_action == "restore":
+        await restore_vector_snapshot_from_zip(
+            zf,
+            base_name,
+            vector_store,
+            root_uri,
+            manifest,
+            manifest_entries,
+            ctx,
+            resolved_uris=resolved_uris,
+            viking_fs=viking_fs,
+            item_roots=item_roots,
+        )
+        return
+    if entries is None and item_roots:
+        # A deferred bundle pass uses package paths so short names resolve exactly as during the copy.
+        entries = []
+        for rel, entry in manifest_entries.items():
+            if not rel:
+                continue
+            uri = manifest_entry_target_uri(root_uri, rel, entry, resolved_uris)
+            if uri != "viking://user":
+                entries.append(
+                    {
+                        "rel_path": rel,
+                        "uri": uri,
+                        "isDir": entry["kind"] == "directory",
+                        "name": leaf_name(rel),
+                    }
+                )
+    index_map = _index_records_map_from_zip(zf, base_name, manifest_entries)
+    if root_uri == "viking://":
+        await _apply_restore_recompute(viking_fs, root_uri, entries, index_map, ctx, item_roots)
+    else:
+        await _enqueue_direct_vectorization(
+            viking_fs,
+            root_uri,
+            ctx=ctx,
+            index_records=index_map,
+            entries=entries,
+            include_root=include_root,
+            item_roots=item_roots,
+        )
 
 
 async def import_ovpack(
@@ -1509,45 +1603,22 @@ async def import_ovpack(
 
         if on_write is not None:
             await on_write(root_uri, True)
-        logger.debug(
-            "Successfully imported %s to %s",
-            safe_path_for_log(str(file_path)),
-            safe_uri_for_log(str(root_uri)),
-        )
-
-        if not is_session_uri(root_uri):
-            if vector_action == "restore":
-                await restore_vector_snapshot_from_zip(
-                    zf,
-                    base_name,
-                    vector_store,
-                    root_uri,
-                    manifest,
-                    manifest_entries,
-                    import_ctx,
-                )
-                logger.debug("Restored vector snapshot for: %s", safe_uri_for_log(str(root_uri)))
-            else:
-                index_map = _index_records_map_from_zip(zf, base_name, manifest_entries)
-                # A second filesystem listing may shorten the logical target used for Item membership.
-                local_alias = getattr(vector_store, "iter_local_uri_prefix", None) and (
-                    viking_fs._shortened_uri_prefix(root_uri)
-                )
-                await _enqueue_direct_vectorization(
-                    viking_fs,
-                    root_uri,
-                    ctx=import_ctx,
-                    index_records=index_map,
-                    entries=written_entries if items or local_alias else None,
-                )
-                logger.debug(
-                    "Enqueued direct vectorization for: %s", safe_uri_for_log(str(root_uri))
-                )
-        else:
-            logger.debug(
-                "Skipped vectorization for session namespace: %s", safe_uri_for_log(str(root_uri))
-            )
         await _apply_item_roots(viking_fs, vector_store, items, ctx)
+        # A second listing may shorten the logical URI used for Item membership.
+        local_alias = getattr(
+            vector_store, "iter_local_uri_prefix", None
+        ) and viking_fs._shortened_uri_prefix(root_uri)
+        await _restore_pack_index(
+            zf,
+            viking_fs,
+            vector_store,
+            root_uri,
+            manifest,
+            written_entries if items or local_alias else None,
+            import_ctx,
+            vector_action=vector_action,
+            item_roots={item["uri"]: item["item_uuid"] for item in items},
+        )
 
     return root_uri
 
@@ -1631,24 +1702,19 @@ async def restore_ovpack(
 
         if on_write is not None:
             await on_write(root_uri, True)
-        logger.debug("Successfully restored backup %s", safe_path_for_log(str(file_path)))
-
-        if vector_action == "restore":
-            await restore_vector_snapshot_from_zip(
-                zf,
-                base_name,
-                vector_store,
-                root_uri,
-                manifest,
-                manifest_entries,
-                ctx,
-                resolved_uris=resolved_uris,
-            )
-            logger.debug("Restored vector snapshot for backup")
-        else:
-            index_map = _index_records_map_from_zip(zf, base_name, manifest_entries)
-            await _apply_restore_recompute(viking_fs, root_uri, restored_entries, index_map, ctx)
         await _apply_item_roots(viking_fs, vector_store, items, ctx)
+        await _restore_pack_index(
+            zf,
+            viking_fs,
+            vector_store,
+            root_uri,
+            manifest,
+            restored_entries,
+            ctx,
+            vector_action=vector_action,
+            resolved_uris=resolved_uris,
+            item_roots={item["uri"]: item["item_uuid"] for item in items},
+        )
 
     return root_uri
 
@@ -1745,6 +1811,71 @@ async def _validate_bundle_parts(
     return total_dense_count, items
 
 
+async def _restore_bundle_payload(
+    viking_fs,
+    vector_store,
+    root_uri,
+    bundle_manifest,
+    part_resolver,
+    ctx,
+    items,
+    vector_action,
+    on_write,
+    *,
+    resolved_uris=None,
+):
+    # V4 publishes the full set of declarations before any part can write a vector.
+    # Reopen one part at a time; payloads and prepared embeddings never accumulate in memory.
+    item_roots = {item["uri"]: item["item_uuid"] for item in items}
+
+    async def apply_parts(*, copy_files):
+        for part in bundle_manifest["parts"]:
+            index = part["part_index"]
+            async with part_resolver(index) as path:
+                with zipfile.ZipFile(path) as zf:
+                    base_name = bundle_manifest["root"]["name"]
+                    manifest = read_manifest(zf, base_name, expected_kinds=(OVPACK_PART_KIND,))
+                    entries = None
+                    if copy_files:
+                        members = validated_import_members(zf.infolist(), base_name, root_uri)
+                        if resolved_uris is not None:
+                            entries = await _write_restore_members(
+                                zf,
+                                viking_fs,
+                                root_uri,
+                                members,
+                                manifest_entries_by_path(manifest),
+                                ctx,
+                                resolved_uris,
+                            )
+                        else:
+                            entries = await _write_import_members(
+                                zf, viking_fs, root_uri, members, ctx
+                            )
+                        if items:
+                            continue
+                    await _restore_pack_index(
+                        zf,
+                        viking_fs,
+                        vector_store,
+                        root_uri,
+                        manifest,
+                        entries,
+                        ctx,
+                        vector_action=vector_action,
+                        item_roots=item_roots,
+                        resolved_uris=resolved_uris,
+                        include_root=index == 1,
+                    )
+
+    await apply_parts(copy_files=True)
+    if on_write is not None:
+        await on_write(root_uri, True)
+    if items:
+        await _apply_item_roots(viking_fs, vector_store, items, ctx)
+        await apply_parts(copy_files=False)
+
+
 async def import_ovpack_bundle(
     viking_fs,
     manifest_path: str,
@@ -1827,42 +1958,17 @@ async def import_ovpack_bundle(
     for existing_root in existing_roots:
         await _remove_existing_root(viking_fs, existing_root, import_ctx)
 
-    for part_info in bundle_manifest["parts"]:
-        part_index = part_info["part_index"]
-        async with part_resolver(part_index) as part_path:
-            with zipfile.ZipFile(part_path, "r") as zf:
-                infolist = zf.infolist()
-                part_manifest = read_manifest(zf, base_name, expected_kinds=(OVPACK_PART_KIND,))
-                manifest_entries = manifest_entries_by_path(part_manifest)
-                members = validated_import_members(infolist, base_name, root_uri)
-                written_entries = await _write_import_members(
-                    zf, viking_fs, root_uri, members, import_ctx
-                )
-                if not is_session_uri(root_uri):
-                    if vector_action == "restore":
-                        await restore_vector_snapshot_from_zip(
-                            zf,
-                            base_name,
-                            vector_store,
-                            root_uri,
-                            part_manifest,
-                            manifest_entries,
-                            import_ctx,
-                        )
-                    else:
-                        index_map = _index_records_map_from_zip(zf, base_name, manifest_entries)
-                        await _enqueue_direct_vectorization(
-                            viking_fs,
-                            root_uri,
-                            ctx=import_ctx,
-                            index_records=index_map,
-                            entries=written_entries,
-                            include_root=(part_index == 1),
-                        )
-
-    if on_write is not None:
-        await on_write(root_uri, True)
-    await _apply_item_roots(viking_fs, vector_store, items, ctx)
+    await _restore_bundle_payload(
+        viking_fs,
+        vector_store,
+        root_uri,
+        bundle_manifest,
+        part_resolver,
+        import_ctx,
+        items,
+        vector_action,
+        on_write,
+    )
     logger.debug("Successfully imported OVPack bundle to %s", safe_uri_for_log(str(root_uri)))
     return root_uri
 
@@ -1955,36 +2061,17 @@ async def restore_ovpack_bundle(
     if on_write is not None:
         await on_write(root_uri, False)
 
-    for part_info in bundle_manifest["parts"]:
-        part_index = part_info["part_index"]
-        async with part_resolver(part_index) as part_path:
-            with zipfile.ZipFile(part_path, "r") as zf:
-                infolist = zf.infolist()
-                part_manifest = read_manifest(zf, base_name, expected_kinds=(OVPACK_PART_KIND,))
-                manifest_entries = manifest_entries_by_path(part_manifest)
-                members = validated_import_members(infolist, base_name, root_uri)
-                restored_entries = await _write_restore_members(
-                    zf, viking_fs, root_uri, members, manifest_entries, ctx, resolved_uris
-                )
-                if vector_action == "restore":
-                    await restore_vector_snapshot_from_zip(
-                        zf,
-                        base_name,
-                        vector_store,
-                        root_uri,
-                        part_manifest,
-                        manifest_entries,
-                        ctx,
-                        resolved_uris=resolved_uris,
-                    )
-                else:
-                    index_map = _index_records_map_from_zip(zf, base_name, manifest_entries)
-                    await _apply_restore_recompute(
-                        viking_fs, root_uri, restored_entries, index_map, ctx
-                    )
-
-    if on_write is not None:
-        await on_write(root_uri, True)
-    await _apply_item_roots(viking_fs, vector_store, items, ctx)
+    await _restore_bundle_payload(
+        viking_fs,
+        vector_store,
+        root_uri,
+        bundle_manifest,
+        part_resolver,
+        ctx,
+        items,
+        vector_action,
+        on_write,
+        resolved_uris=resolved_uris,
+    )
     logger.debug("Successfully restored OVPack backup bundle")
     return root_uri

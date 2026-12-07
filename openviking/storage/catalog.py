@@ -7,6 +7,7 @@ from __future__ import annotations
 import uuid
 from typing import Any, Mapping
 
+from openviking.core.context import ContextLevel
 from openviking.core.namespace_policy import is_system_uri
 from openviking.storage.acl import AclAction
 from openviking_cli.exceptions import (
@@ -153,3 +154,57 @@ async def maintain_local_items(storage, request: dict[str, Any], ctx) -> dict[st
     """Maintain declarations for backends that store them separately from vectors."""
     maintain = getattr(storage, "maintain_item_catalog", None)
     return await maintain(request, ctx=ctx) if maintain else {}
+
+
+def restored_item_for_uri(uri: str, roots: dict[str, str]) -> tuple[str, str] | None:
+    """Return the nearest explicit root restored by this package."""
+    while roots and uri.startswith("viking://"):
+        if uri in roots:
+            return uri, roots[uri]
+        uri = uri.rpartition("/")[0]
+    return None
+
+
+async def item_target_exists(agfs, path: str, *, is_dir: bool) -> bool:
+    from openviking.server.error_mapping import is_not_found_error
+
+    try:
+        current = await agfs.stat(path, bypass_cache=True)
+    except Exception as exc:
+        if is_not_found_error(exc):
+            return False
+        raise
+    return bool(current.get("isDir")) == is_dir
+
+
+async def upsert_restored_item_member(
+    fs, storage, ctx, record, expected_item, **kwargs
+) -> str | None:
+    """Fence a replay against removal/move of the member or its declared ancestor."""
+    from openviking.service.task_tracker_concurrency import run_to_completion
+    from openviking.storage.pathlock_transfer import PathLockGuard
+
+    root, expected_uuid = expected_item
+    agfs = fs._async_agfs
+    path = fs._uri_to_path(record["uri"], ctx)
+
+    is_dir = record["level"] != ContextLevel.DETAIL
+    # Filesystem-backed lock metadata needs a parent. A late delivery for an
+    # already removed subtree must not recreate it just to take the lease.
+    if not await item_target_exists(agfs, path, is_dir=is_dir):
+        return None
+    guard = PathLockGuard(agfs)
+    try:
+        # L0 and L1 replay can update the same directory concurrently.
+        await guard.acquire(lambda: agfs.pathlock_acquire_exact(path, timeout_secs=10.0))
+        declaration = await maintain_local_items(storage, {"op": "declare_item", "uri": root}, ctx)
+        if declaration.get("item_uuid") != expected_uuid or not await item_target_exists(
+            agfs, path, is_dir=is_dir
+        ):
+            return None
+        record_id = await run_to_completion(lambda: storage.upsert(record, ctx=ctx, **kwargs))
+        if not record_id:
+            raise RuntimeError("Vector database upsert returned no record ID")
+        return record_id
+    finally:
+        await guard.close()

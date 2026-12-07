@@ -5,13 +5,13 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import struct
 from pathlib import Path
 from typing import Any
 
 from openviking.core.namespace import context_type_for_uri, owner_fields_for_uri
-from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.identity import RequestContext
 from openviking.server.skill_history import is_skill_history_uri
 from openviking.storage.expr import Eq
@@ -22,10 +22,7 @@ from openviking.storage.ovpack.format import (
     OVPACK_KIND,
 )
 from openviking_cli.exceptions import InvalidArgumentError
-from openviking_cli.utils.logger import get_logger
 from openviking_cli.utils.uri import VikingURI
-
-logger = get_logger(__name__)
 
 PORTABLE_VECTOR_SCALAR_FIELDS = [
     "uri",
@@ -75,7 +72,7 @@ async def call_vector_filter(
     *,
     include_vectors: bool = False,
 ) -> list[dict[str, Any]]:
-    if not vector_store or not hasattr(vector_store, "filter"):
+    if vector_store is None:
         return []
 
     kwargs = {
@@ -86,21 +83,12 @@ async def call_vector_filter(
     try:
         return await vector_store.filter(**kwargs, ctx=ctx)
     except TypeError:
+        # Some callers provide an account-bound store with no ctx parameter.
         try:
+            inspect.signature(vector_store.filter).bind(**kwargs, ctx=ctx)
+        except TypeError:
             return await vector_store.filter(**kwargs)
-        except Exception as exc:
-            logger.info(
-                "Failed to export vector scalars for %s: %s",
-                safe_uri_for_log(str(uri)),
-                type(exc).__name__,
-            )
-    except Exception as exc:
-        logger.info(
-            "Failed to export vector scalars for %s: %s",
-            safe_uri_for_log(str(uri)),
-            type(exc).__name__,
-        )
-    return []
+        raise
 
 
 async def read_text_if_exists(viking_fs, uri: str, ctx: RequestContext) -> str:

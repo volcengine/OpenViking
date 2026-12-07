@@ -20,6 +20,7 @@ from openviking.core.namespace import (
 )
 from openviking.server.identity import RequestContext
 from openviking.server.skill_history import is_skill_history_uri
+from openviking.storage.catalog import restored_item_for_uri, upsert_restored_item_member
 from openviking.storage.ovpack.format import (
     OVPACK_DENSE_PATH,
     OVPACK_IO_CHUNK_SIZE,
@@ -29,7 +30,7 @@ from openviking.storage.ovpack.manifest import manifest_dense_info, manifest_ent
 from openviking.storage.ovpack.validation import iter_index_records, record_dense_ref
 from openviking.storage.vector_ids import vector_record_id
 from openviking.utils.time_utils import get_current_timestamp
-from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.exceptions import ConflictError, InvalidArgumentError
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -212,6 +213,9 @@ async def _upsert_vector_snapshot_record(
     record: dict[str, Any],
     dense_vector: list[float],
     ctx: RequestContext,
+    *,
+    viking_fs=None,
+    expected_item=None,
 ) -> None:
     level = int(record.get("level", 2))
     scalars = dict(record.get("scalars") or {})
@@ -235,6 +239,15 @@ async def _upsert_vector_snapshot_record(
     if "content" not in payload:
         payload["content"] = str(record.get("text") or "")
 
+    if expected_item:
+        if (
+            await upsert_restored_item_member(viking_fs, vector_store, ctx, payload, expected_item)
+            is None
+        ):
+            raise ConflictError(
+                "OVPack Item or member was replaced during restore", resource=target_uri
+            )
+        return
     try:
         await vector_store.upsert(payload, ctx=ctx)
     except TypeError:
@@ -251,6 +264,8 @@ async def restore_vector_snapshot_from_zip(
     ctx: RequestContext,
     *,
     resolved_uris: dict[str, str] | None = None,
+    item_roots: dict[str, str] | None = None,
+    viking_fs=None,
 ) -> None:
     """Stream dense vectors from an OVPack ZIP into the vector store one record at a time."""
     if manifest_dense_info(manifest) is None:
@@ -288,12 +303,15 @@ async def restore_vector_snapshot_from_zip(
                 raw = dense_fp.read(dimensions * 4)
                 dense_vector = [float(value) for value in struct.unpack(f"<{dimensions}f", raw)]
                 owner_ctx = content_owner_context_for_uri(target_uri, ctx)
+                item = restored_item_for_uri(target_uri, item_roots) if item_roots else None
                 await _upsert_vector_snapshot_record(
                     vector_store,
                     target_uri,
                     record,
                     dense_vector,
                     owner_ctx,
+                    viking_fs=viking_fs,
+                    expected_item=item,
                 )
     finally:
         with suppress(FileNotFoundError):
