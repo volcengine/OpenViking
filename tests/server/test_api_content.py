@@ -137,6 +137,86 @@ async def test_read_content(client, service, monkeypatch, raw):
     assert resp.status_code == 404
     assert resp.json()["error"]["code"] == "NOT_FOUND"
 
+    # Binary files are rejected on both raw=False and raw=True with download hints,
+    # while missing/directory targets keep NOT_FOUND / directory errors and text stays readable.
+    pdf_uri = "viking://resources/binary-check/report.pdf"
+    png_uri = "viking://resources/binary-check/logo.png"
+    blob_uri = "viking://resources/binary-check/rawblob"
+    mpeg_ts_uri = "viking://resources/binary-check/stream.ts"
+    ts_code_uri = "viking://resources/binary-check/app.ts"
+    svg_uri = "viking://resources/binary-check/diagram.svg"
+    gbk_uri = "viking://resources/binary-check/legacy.txt"
+    pdf_dir_uri = "viking://resources/binary-check/folder.pdf"
+    await service.viking_fs.write_file_bytes(pdf_uri, b"%PDF-1.4\n%binary", ctx=ctx)
+    await service.viking_fs.write_file_bytes(png_uri, b"\x89PNG\r\n\x1a\nimg", ctx=ctx)
+    await service.viking_fs.write_file_bytes(blob_uri, b"\x80\x81\x82\x83\x84", ctx=ctx)
+    await service.viking_fs.write_file_bytes(mpeg_ts_uri, (b"\x47" + b"\x00" * 187) * 10, ctx=ctx)
+    await service.viking_fs.write_file(ts_code_uri, "export const answer = 42;\n", ctx=ctx)
+    await service.viking_fs.write_file(svg_uri, "<svg></svg>", ctx=ctx)
+    await service.viking_fs.write_file_bytes(gbk_uri, "中文内容".encode("gbk"), ctx=ctx)
+    await service.viking_fs.mkdir(pdf_dir_uri, ctx=ctx, exist_ok=True)
+
+    # Known binary extensions must be rejected via stat without reading file body bytes.
+    with monkeypatch.context() as mp:
+        body_reader = AsyncMock(side_effect=AssertionError("must not read body of known binary"))
+        mp.setattr(service.viking_fs, "read_file_bytes", body_reader)
+        for binary_uri, name in ((pdf_uri, "report.pdf"), (png_uri, "logo.png")):
+            binary_resp = await client.get(
+                "/api/v1/content/read", params={"uri": binary_uri, "raw": raw}
+            )
+            assert binary_resp.status_code == 400
+            err = binary_resp.json()["error"]
+            assert err["code"] == "INVALID_ARGUMENT"
+            assert err["details"] == {
+                "resource": binary_uri,
+                "expected": "text",
+                "actual": "binary",
+            }
+            assert "GET /api/v1/content/download" in err["message"]
+            assert f'ov get "{binary_uri}" "./{name}"' in err["message"]
+        body_reader.assert_not_awaited()
+
+    for binary_uri in (blob_uri, mpeg_ts_uri):
+        binary_resp = await client.get(
+            "/api/v1/content/read", params={"uri": binary_uri, "raw": raw}
+        )
+        assert binary_resp.status_code == 400
+        err = binary_resp.json()["error"]
+        assert err["code"] == "INVALID_ARGUMENT"
+        assert err["details"] == {
+            "resource": binary_uri,
+            "expected": "text",
+            "actual": "binary",
+        }
+
+    missing_pdf = await client.get(
+        "/api/v1/content/read",
+        params={"uri": "viking://resources/binary-check/missing.pdf", "raw": raw},
+    )
+    assert missing_pdf.status_code == 404
+    assert missing_pdf.json()["error"]["code"] == "NOT_FOUND"
+
+    dir_pdf = await client.get("/api/v1/content/read", params={"uri": pdf_dir_uri, "raw": raw})
+    assert dir_pdf.status_code == 400
+    assert dir_pdf.json()["error"]["details"] == {
+        "resource": pdf_dir_uri,
+        "expected": "file",
+        "actual": "directory",
+    }
+
+    for text_uri, expected_text in (
+        (ts_code_uri, "export const answer = 42;\n"),
+        (svg_uri, "<svg></svg>"),
+        (gbk_uri, "中文内容"),
+    ):
+        text_resp = await client.get("/api/v1/content/read", params={"uri": text_uri, "raw": raw})
+        assert text_resp.status_code == 200
+        assert text_resp.json()["result"] == expected_text
+
+    # Batch visible reads (used by search/find read_content=true) omit binary hits silently.
+    batch = await service.fs.read_visible_many([ts_code_uri, pdf_uri, blob_uri], ctx=ctx)
+    assert batch == {ts_code_uri: "export const answer = 42;\n"}
+
     reader = AsyncMock(side_effect=[PermissionDeniedError("denied"), b"legacy content"])
     # Deny both the text and bounded binary read paths without allowing a legacy fallback.
     monkeypatch.setattr(service.viking_fs, "read_file", reader)

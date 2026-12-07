@@ -9,6 +9,21 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Optional
 
+from openviking.core.binary_content import (
+    MPEG_TS_PACKET_SIZE as MPEG_TS_PACKET_SIZE,
+)
+from openviking.core.binary_content import (
+    MPEG_TS_PROBE_BYTES as MPEG_TS_PROBE_BYTES,
+)
+from openviking.core.binary_content import (
+    MPEG_TS_PROBE_PACKETS as MPEG_TS_PROBE_PACKETS,
+)
+from openviking.core.binary_content import (
+    MPEG_TS_SYNC_BYTE as MPEG_TS_SYNC_BYTE,
+)
+from openviking.core.binary_content import (
+    is_mpeg_ts as is_mpeg_ts,
+)
 from openviking.core.path_variables import CalendarVariableProvider
 from openviking.observability.log_safety import safe_log_fields, safe_path_for_log, safe_uri_for_log
 from openviking.parse.parsers.constants import TYPESCRIPT_MPEG_TS_EXTENSION
@@ -32,10 +47,6 @@ from .constants import (
 
 logger = get_logger(__name__)
 
-MPEG_TS_PACKET_SIZE = 188
-MPEG_TS_PROBE_PACKETS = 10
-MPEG_TS_PROBE_BYTES = MPEG_TS_PACKET_SIZE * MPEG_TS_PROBE_PACKETS
-MPEG_TS_SYNC_BYTE = 0x47
 _MEDIA_READ_CHUNK_BYTES = 4 * 1024 * 1024
 
 
@@ -178,16 +189,6 @@ def read_mpeg_ts_probe(path: Path) -> bytes:
     """Read only the bytes needed to detect MPEG-TS packet sync."""
     with path.open("rb") as file:
         return file.read(MPEG_TS_PROBE_BYTES)
-
-
-def is_mpeg_ts(content: bytes) -> bool:
-    """Detect MPEG-TS by checking sync bytes at packet boundaries."""
-    if len(content) < MPEG_TS_PROBE_BYTES:
-        return False
-    return all(
-        content[index * MPEG_TS_PACKET_SIZE] == MPEG_TS_SYNC_BYTE
-        for index in range(MPEG_TS_PROBE_PACKETS)
-    )
 
 
 def get_media_type(

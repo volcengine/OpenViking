@@ -517,13 +517,14 @@ def request_context():
 async def test_read_visible_strips_memory_metadata_before_slicing(request_context):
     raw = 'line one\nline two\n\n<!-- MEMORY_FIELDS\n{"secret":"hidden"}\n-->'
     viking_fs = SimpleNamespace(
-        read_file=AsyncMock(return_value=raw), authorize_read=lambda ctx, targets: ctx
+        read_file_bytes=AsyncMock(return_value=raw.encode()),
+        authorize_read=lambda ctx, targets: ctx,
     )
     service = FSService(viking_fs=viking_fs)
     uri = "viking://user/ryoma/memories/notes/private.md"
 
     assert await service.read_visible(uri, ctx=request_context, offset=3, limit=1) == ""
-    viking_fs.read_file.assert_awaited_once_with(uri, ctx=request_context)
+    viking_fs.read_file_bytes.assert_awaited_once_with(uri, ctx=request_context)
 
 
 @pytest.mark.parametrize(
@@ -542,7 +543,8 @@ async def test_read_visible_strips_supported_memory_metadata_trailers(
     uri = "viking://user/ryoma/memories/notes/private.md"
     service = FSService(
         viking_fs=SimpleNamespace(
-            read_file=AsyncMock(return_value=raw), authorize_read=lambda ctx, targets: ctx
+            read_file_bytes=AsyncMock(return_value=raw.encode()),
+            authorize_read=lambda ctx, targets: ctx,
         ),
     )
 

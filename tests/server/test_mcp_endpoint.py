@@ -1084,6 +1084,49 @@ async def test_read_batch(service):
         single = await mcp_endpoint.mcp.call_tool("read", {key: visible})
         assert single == [TextContent(type="text", text="Visible batch content")]
 
+    pdf_uri = "viking://resources/read-batch/report.pdf"
+    raw_bin_uri = "viking://resources/read-batch/opaque_blob"
+    pdf_dir_uri = "viking://resources/read-batch/folder.pdf"
+    await service.viking_fs.write_file_bytes(pdf_uri, b"%PDF-1.4\n%binary", ctx=DEFAULT_CTX)
+    await service.viking_fs.write_file_bytes(
+        raw_bin_uri, b"\x7fELF\x02\x01\x01\x00", ctx=DEFAULT_CTX
+    )
+    await service.viking_fs.mkdir(pdf_dir_uri, ctx=DEFAULT_CTX, exist_ok=True)
+
+    for raw_flag in (False, True):
+        for binary_uri, filename in ((pdf_uri, "report.pdf"), (raw_bin_uri, "opaque_blob")):
+            blocked = await mcp_endpoint.mcp.call_tool("read", {"uri": binary_uri, "raw": raw_flag})
+            assert isinstance(blocked, CallToolResult) and blocked.isError
+            msg = blocked.content[0].text
+            assert msg.startswith(
+                f"INVALID_ARGUMENT: Binary file is not readable as text: {binary_uri}."
+            )
+            assert f'Call the download tool with uri="{binary_uri}"' in msg
+            assert f'ov get "{binary_uri}" "./{filename}"' in msg
+
+    mixed_binary = await mcp_endpoint.mcp.call_tool("read", {"uris": [visible, pdf_uri]})
+    assert isinstance(mixed_binary, list) and len(mixed_binary) == 1
+    assert f"=== {visible} ===\nVisible batch content" in mixed_binary[0].text
+    assert (
+        f"=== {pdf_uri} ===\nINVALID_ARGUMENT: Binary file is not readable as text:"
+        in mixed_binary[0].text
+    )
+
+    all_binary = await mcp_endpoint.mcp.call_tool("read", {"uris": [pdf_uri, raw_bin_uri]})
+    assert isinstance(all_binary, CallToolResult) and all_binary.isError
+    assert f"=== {pdf_uri} ===\nINVALID_ARGUMENT:" in all_binary.content[0].text
+    assert f"=== {raw_bin_uri} ===\nINVALID_ARGUMENT:" in all_binary.content[0].text
+
+    missing_pdf = await mcp_endpoint.mcp.call_tool(
+        "read", {"uri": "viking://resources/read-batch/missing.pdf"}
+    )
+    assert isinstance(missing_pdf, CallToolResult) and missing_pdf.isError
+    assert missing_pdf.content[0].text.startswith("NOT_FOUND:")
+
+    dir_pdf = await mcp_endpoint.mcp.call_tool("read", {"uri": pdf_dir_uri})
+    assert isinstance(dir_pdf, CallToolResult) and dir_pdf.isError
+    assert "Directory URI is not readable as a file" in dir_pdf.content[0].text
+
 
 async def test_read_passes_offset_limit_to_visible_read(service):
     uri = "viking://user/test_user/memories/notes/private.md"
