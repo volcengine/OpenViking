@@ -44,7 +44,8 @@ const DECISION = {
   description: 'The input this action decides on: event= (never msg=) of the newest daemon-authenticated input you have seen in that chat/thread, or about that subject for a non-chat event. Copy the value exactly. Freshness fence: the action is blocked if anything newer has arrived there.',
 };
 // On a delivery or silence decision_id is only the freshness fence; covers
-// is exactly what the action settles, decision_id alone when left out.
+// is exactly what the action settles; left out, the input a delivery
+// answers (decision_id alone for a silence).
 const FENCE = {
   ...DECISION,
   description: 'Freshness fence: event= (never msg=) of the newest daemon-authenticated input you have seen in that chat/thread, or about that subject for a non-chat event, copied exactly. The action is blocked if anything newer has arrived there. It proves you saw the newest input; which inputs the action settles is covers.',
@@ -59,7 +60,7 @@ const DECISION_INSTANCE = {
 };
 const RESPONSE_TO = {
   type: 'string', pattern: REF, maxLength: REF_MAX_LENGTH,
-  description: 'Optional event= of the earlier input this delivery fulfills. Defaults to decision_id. Attribution only; it must be from the same chat/thread or subject and no newer than decision_id.',
+  description: 'Optional event= of the earlier input this delivery fulfills. Defaults to the message replied or reacted to when it is an input there, else decision_id. With covers left out, it is the one input the delivery settles. It must be from the same chat/thread or subject and no newer than decision_id.',
 };
 // An owner-only operation is fenced like any action; the owner input it
 // carries out, which the owner check applies to, may be an earlier one.
