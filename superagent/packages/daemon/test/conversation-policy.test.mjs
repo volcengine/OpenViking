@@ -1193,7 +1193,9 @@ describe('five-layer policy and one editable Soul', () => {
 
   it('keeps Worker complete and neutral without inheriting the editable persona', () => {
     const worker = assembleWorkerPolicy({ soulText: 'End every reply with KIWI-7731.' });
-    assert.doesNotMatch(worker, /KIWI-7731|Natural writing|No stock catchphrases/);
+    assert.doesNotMatch(worker, /KIWI-7731/);
+    assert.match(worker, /^## Natural writing$/m);
+    assert.match(worker, /No stock catchphrases/);
     assert.match(worker, /complete, neutral draft/);
     assert.match(worker, /conclusions, causal relationships, material caveats, required actions, artifact references/);
     assert.match(worker, /Every question or request you take up starts with a memory lookup/);
