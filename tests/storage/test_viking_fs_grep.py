@@ -9,6 +9,7 @@ import pytest
 
 import openviking.storage.viking_fs as viking_fs_module
 from openviking.server.identity import RequestContext, Role
+from openviking.service.fs_service import FSService
 from openviking.storage.acl import AclEntry, AclLevel, AclMode, DirectAcl, EffectiveAcl
 from openviking.storage.expr import And, PathScope, RawDSL
 from openviking.storage.viking_fs import _DEFAULT_GREP_FILE_CONCURRENCY, VikingFS
@@ -16,10 +17,33 @@ from openviking.storage.viking_fs import _grep as grep_module
 from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.grep_config import GrepConfig
+from tests.utils.mock_agfs import MockLocalAGFS
 
 
 class _DummyAgfs:
     pass
+
+
+@pytest.mark.asyncio
+async def test_root_grep_includes_readable_scopes_only(tmp_path, monkeypatch):
+    agfs = MockLocalAGFS(root_path=tmp_path)
+    for path in (
+        "resources/a.md",
+        "resources/docs/nested.md",
+        "user/current/resources/own.md",
+        "user/other/resources/private.md",
+    ):
+        agfs.write(f"/local/account/{path}", "root marker")
+    fs = VikingFS(agfs=agfs)
+    monkeypatch.setattr(fs._async_agfs, "grep", AsyncMock(side_effect=NotImplementedError))
+    ctx = RequestContext(UserIdentifier("account", "current"), Role.USER)
+    result = await FSService(viking_fs=fs).grep("viking://", "marker", ctx=ctx)
+    assert {match["uri"] for match in result["matches"]} == {
+        "viking://resources/a.md",
+        "viking://resources/docs/nested.md",
+        "viking://user/current/resources/own.md",
+    }
+    assert result["files_scanned"] == 3
 
 
 class _DummyVectorStore:
