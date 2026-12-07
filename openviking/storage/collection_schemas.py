@@ -17,7 +17,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-from openviking.core.context import ContextType, ResourceContentType
+from openviking.core.context import ContextType
 from openviking.models.embedder.base import embed_compat
 from openviking.models.model_error import UNKNOWN_BRIEF, ModelErrorKind, brief_for, model_error_kind
 from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log
@@ -628,11 +628,11 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             ContextType.RESOURCE.value,
             ContextType.SKILL.value,
         ):
-            from openviking.parse.parsers.upload_utils import is_text_file
             from openviking.storage.viking_fs import get_viking_fs
             from openviking.utils.embedding_utils import (
-                _coerce_text_file_content,
                 _resolve_resource_content_type,
+                is_text_file_candidate,
+                materialize_text_file_content,
             )
 
             viking_fs = get_viking_fs()
@@ -644,13 +644,14 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                 viking_fs,
                 ctx,
             )
-            if source_type == ResourceContentType.TEXT or (
-                source_type is None and is_text_file(source_name)
-            ):
-                source_content = _coerce_text_file_content(
-                    await viking_fs.read_file(source_uri, ctx=ctx)
+            if is_text_file_candidate(source_name, source_type):
+                materialized_source = materialize_text_file_content(
+                    source_name,
+                    await viking_fs.read_file(source_uri, ctx=ctx),
+                    content_type=source_type,
                 )
-                return source_content[:VIKINGDB_CONTENT_MAX_SIZE]
+                if materialized_source is not None:
+                    return materialized_source
 
         return (
             embedding_msg.message[:VIKINGDB_CONTENT_MAX_SIZE]

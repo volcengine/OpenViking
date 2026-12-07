@@ -357,6 +357,48 @@ def _coerce_text_file_content(raw: Any) -> str:
     return raw or ""
 
 
+_UNSET_CONTENT_TYPE = object()
+
+
+def is_text_file_candidate(
+    file_name: str,
+    content_type: Any = _UNSET_CONTENT_TYPE,
+) -> bool:
+    """Return True when file_name/content_type qualifies for full-text content indexing."""
+    resolved = (
+        get_resource_content_type(file_name)
+        if content_type is _UNSET_CONTENT_TYPE
+        else content_type
+    )
+    return resolved is ResourceContentType.TEXT or (resolved is None and is_text_file(file_name))
+
+
+def materialize_text_file_content(
+    file_name: str,
+    file_content: Any,
+    *,
+    content_type: Any = _UNSET_CONTENT_TYPE,
+) -> Optional[str]:
+    """Return bounded full text for a text resource/skill file, or None for non-text files."""
+    resolved = (
+        get_resource_content_type(file_name)
+        if content_type is _UNSET_CONTENT_TYPE
+        else content_type
+    )
+    if (
+        content_type is _UNSET_CONTENT_TYPE
+        and Path(file_name).suffix.lower() == ".ts"
+        and isinstance(file_content, bytes)
+        and is_mpeg_ts(file_content[:MPEG_TS_PROBE_BYTES])
+    ):
+        return None
+    if not is_text_file_candidate(file_name, resolved):
+        return None
+    from openviking.storage.viking_vector_index_backend import VIKINGDB_CONTENT_MAX_SIZE
+
+    return _coerce_text_file_content(file_content)[:VIKINGDB_CONTENT_MAX_SIZE]
+
+
 def _looks_like_binary_bytes(raw: bytes) -> bool:
     """Conservative binary check for unknown file bytes."""
     if not raw:
@@ -781,21 +823,14 @@ async def vectorize_file(
 
         _apply_ingest_options(embedding_msg, ingest_options)
         _apply_scalar_overrides(embedding_msg, scalar_override)
-        if (
-            materialize_content
-            and file_content is not None
-            and (
-                content_type is ResourceContentType.TEXT
-                or (content_type is None and is_text_file(file_name))
+        if materialize_content and file_content is not None:
+            materialized = materialize_text_file_content(
+                file_name,
+                file_content,
+                content_type=content_type,
             )
-        ):
-            from openviking.storage.viking_vector_index_backend import (
-                VIKINGDB_CONTENT_MAX_SIZE,
-            )
-
-            embedding_msg.context_data["_materialized_content"] = _coerce_text_file_content(
-                file_content
-            )[:VIKINGDB_CONTENT_MAX_SIZE]
+            if materialized is not None:
+                embedding_msg.context_data["_materialized_content"] = materialized
         _apply_planned_field_patch(embedding_msg, field_patch)
         enqueued = await submit(embedding_msg)
         if not enqueued:

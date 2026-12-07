@@ -339,8 +339,12 @@ class FakeRestoreVectorVikingFS(FakeVikingFS):
 
 
 class FakeVectorStore:
-    def __init__(self) -> None:
+    def __init__(self, *, use_content_field: bool = False) -> None:
         self.upserts: list[dict[str, object]] = []
+        self._use_content_field = use_content_field
+
+    async def account_uses_content_field(self, account_id: str) -> bool:
+        return self._use_content_field
 
     async def resolve(self, account_id):
         from openviking_cli.utils.config.embedding_config import EmbeddingConfig
@@ -1066,7 +1070,7 @@ async def test_import_ovpack_restores_required_dense_vector_snapshot(
         assert "demo/_ovpack/dense.f32" in set(zf.namelist())
 
     fake_fs = FakeVikingFS()
-    vector_store = FakeVectorStore()
+    vector_store = FakeVectorStore(use_content_field=True)
     root_uri = "viking://resources/imported/demo"
     fake_fs._ensure_destination_access.side_effect = PermissionDeniedError(
         "write permission required"
@@ -1099,9 +1103,96 @@ async def test_import_ovpack_restores_required_dense_vector_snapshot(
     )
     assert note_record["vector"] == pytest.approx([0.1, 0.2, 0.3])
     assert note_record["tags"] == ["snapshot"]
+    assert note_record["content"] == "hello"
     assert note_record["created_at"]
     assert note_record["updated_at"]
     assert note_record["active_count"] == 0
+    dir_records = {
+        record["level"]: record
+        for record in vector_store.upserts
+        if record["uri"] == "viking://resources/imported/demo"
+    }
+    assert dir_records[0]["content"] == "root abstract"
+    assert dir_records[1]["content"] == "root overview"
+
+    # Backends without a content field must skip materializing full text.
+    local_store = FakeVectorStore(use_content_field=False)
+    await import_ovpack(
+        FakeVikingFS(),
+        str(temp_ovpack_path),
+        "viking://resources/imported-local",
+        request_ctx,
+        vector_mode="require",
+        vector_store=local_store,
+        vector_config_resolver=local_store,
+    )
+    local_note = next(
+        record
+        for record in local_store.upserts
+        if record["uri"] == "viking://resources/imported-local/demo/notes.txt"
+    )
+    assert "content" not in local_note
+
+    # Non-text L2 files fall back to their abstract rather than raw binary bytes.
+    binary_fs = FakeExportVikingFS()
+    binary_fs.binary_files["viking://resources/demo/photo.png"] = b"\x89PNG\r\n\x1a\nraw"
+    orig_tree = binary_fs.tree
+
+    async def tree_with_binary(*args, **kwargs):
+        entries = await orig_tree(*args, **kwargs)
+        return [
+            *entries,
+            {
+                "rel_path": "photo.png",
+                "uri": "viking://resources/demo/photo.png",
+                "isDir": False,
+                "size": len(binary_fs.binary_files["viking://resources/demo/photo.png"]),
+            },
+        ]
+
+    binary_fs.tree = tree_with_binary
+
+    class BinaryFakeVectorStore(FakeVectorStore):
+        async def filter(self, **kwargs):
+            if kwargs["filter"].value == "viking://resources/demo/photo.png":
+                return [
+                    {
+                        "uri": "viking://resources/demo/photo.png",
+                        "context_type": "resource",
+                        "level": 2,
+                        "abstract": "photo summary",
+                        "vector": [0.2, 0.3, 0.4],
+                    }
+                ]
+            return await super().filter(**kwargs)
+
+    binary_pack = temp_ovpack_path.with_name("binary-snapshot.ovpack")
+    binary_store = BinaryFakeVectorStore(use_content_field=True)
+    await export_ovpack(
+        binary_fs,
+        "viking://resources/demo",
+        str(binary_pack),
+        ctx=request_ctx,
+        vector_store=binary_store,
+        vector_config_resolver=binary_store,
+        include_vectors=True,
+    )
+    binary_restore_store = BinaryFakeVectorStore(use_content_field=True)
+    await import_ovpack(
+        FakeVikingFS(),
+        str(binary_pack),
+        "viking://resources/imported-binary",
+        request_ctx,
+        vector_mode="require",
+        vector_store=binary_restore_store,
+        vector_config_resolver=binary_restore_store,
+    )
+    photo_record = next(
+        record
+        for record in binary_restore_store.upserts
+        if record["uri"] == "viking://resources/imported-binary/demo/photo.png"
+    )
+    assert photo_record["content"] == "photo summary"
 
 
 @pytest.mark.asyncio
