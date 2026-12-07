@@ -27,7 +27,7 @@ import { TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from '
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
-import { getRuntimeDefinition } from '../runtime-catalog.mjs';
+import { getRuntimeDefinition, modelIdProblem, modelIdSymbols, staticModelRuntime } from '../runtime-catalog.mjs';
 
 const NO_ACTION = 'No action was taken.';
 // Replies to bot messages in one chat/thread with no person writing there,
@@ -85,8 +85,26 @@ const HANDLERS = {
 // silence that names the task (task_ids) or is made on its origin.
 const SETTLING = new Set(['send_message', 'notify_owner', 'reply_message', 'stay_silent']);
 
-// A model id a worker's CLI takes as an argument (task_create).
-const WORKER_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]{0,99}$/;
+// A model id goes to a worker's CLI as an argument (task_create): never one
+// that reads as an option, and no longer than the tool's schema allows.
+const WORKER_MODEL = /^[A-Za-z0-9].{0,99}$/;
+
+// Why `runtime` cannot take `model` for a task's worker, or null: the id rule
+// /model applies to that runtime, then the runtime catalogue. A runtime with a
+// fixed catalogue takes its listed models only; the others take any id, except
+// a name the catalogue lists for another runtime.
+function workerModelProblem(model, runtime) {
+  if (!WORKER_MODEL.test(model) || modelIdProblem(model, runtime)) {
+    return `model must be a model id (letters, digits and ${modelIdSymbols(runtime).join('')}, starting with a letter or digit, at most 100 characters)`;
+  }
+  const definition = getRuntimeDefinition(runtime);
+  const owner = staticModelRuntime(model);
+  if (owner === runtime) return null;
+  const names = definition?.models ?? [];
+  if (definition?.capabilities.modelCatalog === 'static') return `${runtime} runs only ${names.join(', ')}; got "${model}"`;
+  if (owner) return `"${model}" is a ${owner} model and the worker would run on ${runtime}${names.length ? `, which names ${names.join(', ')} or takes a full model id` : ''}`;
+  return null;
+}
 
 // A refusal the model can act on; `code` is what logs and activities record.
 // `detail` (an input it quotes) goes to the model after the message, never
@@ -239,7 +257,13 @@ export class ActionService {
 
   async taskCreate(input) {
     const tasks = this.requireTasks();
-    const runtime = this.taskRuntime();
+    // The runtime asked for this task's worker, over the one workers run on.
+    const askedRuntime = String(input.runtime ?? '').trim().toLowerCase();
+    if (askedRuntime && !(WORKER_RUNTIMES.includes(askedRuntime) && this.taskRuntimeSupported(askedRuntime))) {
+      const allowed = WORKER_RUNTIMES.filter((id) => this.taskRuntimeSupported(id));
+      throw blocked('invalid_input', `Not created: workers cannot run on "${oneLine(askedRuntime)}". Pass one of ${allowed.join(', ')}, or omit runtime for the workers' default. ${NO_ACTION}`);
+    }
+    const runtime = askedRuntime || this.taskRuntime();
     if (!this.taskRuntimeSupported(runtime)) {
       throw blocked('unsupported', `Workers run on ${WORKER_RUNTIMES.join(', ')}; this runtime is ${runtime}. Handle the request yourself. ${NO_ACTION}`);
     }
@@ -247,12 +271,13 @@ export class ActionService {
     // settings: a model id as the worker's CLI takes it, an effort its runtime has.
     const model = String(input.model ?? '').trim();
     const effort = String(input.effort ?? '').trim();
-    if (model && !WORKER_MODEL.test(model)) {
-      throw blocked('invalid_input', `Not created: model must be a model id (letters, digits and ._:/@[]-, at most 100 characters). Pass one, or omit model for the workers' default. ${NO_ACTION}`);
+    const modelProblem = model ? workerModelProblem(model, runtime) : null;
+    if (modelProblem) {
+      throw blocked('invalid_input', `Not created: ${modelProblem}. Pass a model ${runtime} takes, or omit model for the workers' default. ${NO_ACTION}`);
     }
     const efforts = getRuntimeDefinition(runtime)?.efforts ?? [];
     if (effort && !efforts.includes(effort)) {
-      throw blocked('invalid_input', `Not created: workers run on ${runtime}, ${efforts.length ? `whose effort is one of ${efforts.join(', ')}` : 'which takes no effort'}; got "${oneLine(effort)}". ${efforts.length ? 'Pass one of those, or omit' : 'Omit'} effort for the workers' default. ${NO_ACTION}`);
+      throw blocked('invalid_input', `Not created: ${askedRuntime ? 'the asked runtime is' : 'workers run on'} ${runtime}, ${efforts.length ? `whose effort is one of ${efforts.join(', ')}` : 'which takes no effort'}; got "${oneLine(effort)}". ${efforts.length ? 'Pass one of those, or omit' : 'Omit'} effort for the workers' default. ${NO_ACTION}`);
     }
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
     // One request, one task: a line a live task already holds as its request
@@ -266,9 +291,13 @@ export class ActionService {
     if (input.follows && !tasks.get(input.follows)) throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION}`);
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
     const task = tasks.create({ rows, title: input.title, note: input.note ?? '', leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
-      model: model || null, effort: effort || null });
+      model: model || null, effort: effort || null, askedRuntime: askedRuntime || null });
     this.routedDecisions(rows);
-    const asked = [model && `model ${model}`, effort && `effort ${effort}`].filter(Boolean);
+    // What the task took of what was asked: off a runtime that cannot serve
+    // now, it runs where new work goes, without the model asked for that one.
+    const fellBack = askedRuntime && task.runtime !== askedRuntime;
+    const asked = [askedRuntime && (fellBack ? `runtime ${task.runtime}: ${askedRuntime} cannot serve now${model ? `, so not on model ${model}` : ''}` : `runtime ${askedRuntime}`),
+      task.asked_model && `model ${task.asked_model}`, task.asked_effort && `effort ${task.asked_effort}`].filter(Boolean);
     return {
       text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}${asked.length ? ` (${asked.join(', ')})` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}. Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`,
       data: { task_id: task.id, status: task.status },

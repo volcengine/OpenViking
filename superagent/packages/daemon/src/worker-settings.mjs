@@ -218,8 +218,10 @@ export class WorkerSettings {
 
   // The runtime a new task, or a round that cannot go on in its session, starts on:
   // the preferred one, unless it is out of quota and the fallback is not.
-  forNewWork() {
-    const preferred = this.preferred();
+  // `asked`: the runtime task_create asked for the task, which goes before
+  // the preferred one under the same rule.
+  forNewWork(asked = null) {
+    const preferred = isWorkerRuntime(asked) ? asked : this.preferred();
     if (!this.unavailable(preferred)) return preferred;
     const backup = this.fallback();
     return backup && backup !== preferred && !this.unavailable(backup) ? backup : preferred;

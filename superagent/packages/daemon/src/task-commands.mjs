@@ -113,12 +113,18 @@ function state(task, now) {
   return `${STATUS[task.status] ?? task.status} · ${elapsed(task, now)}`;
 }
 
+// A task that left the runtime it was asked onto, or one that could not serve.
+function moved(task) {
+  return `已从 ${task.movedFrom} 切到 ${task.runtime}`;
+}
+
 // What else marks a task in a list: more than one round, the task it follows.
 function extras(task) {
   return [
     ...(task.round > 1 ? [`${task.round} 次请求`] : []),
     ...(task.parent_id ? [`跟进 ${task.parent_id}`] : []),
-    // What task_create asked its worker to run on.
+    // What task_create asked its worker to run on, and a runtime it had to leave.
+    ...(task.movedFrom ? [moved(task)] : task.asked_runtime ? [`指定 ${task.asked_runtime}`] : []),
     ...(task.asked_model ? [`模型 ${task.asked_model}`] : []),
     ...(task.asked_effort ? [`档位 ${task.asked_effort}`] : []),
   ];
@@ -440,7 +446,7 @@ function detailParts(task, now) {
       reason: HANDOVER_REASON[handover.reason] ?? handover.reason, pending: !handover.taken_at_ms,
     })),
     children: task.children.map((child) => `${child.id}（${STATUS[child.status] ?? child.status}）`).join('、'),
-    runtime: task.runtime ? `${task.runtime}${task.model ? ` · 模型 ${task.model}` : ''}${task.effort ? ` · 档位 ${task.effort}` : ''}` : '',
+    runtime: task.runtime ? `${task.runtime}${task.model ? ` · 模型 ${task.model}` : ''}${task.effort ? ` · 档位 ${task.effort}` : ''}${task.movedFrom ? `（${moved(task)}）` : ''}` : '',
     artifacts: JSON.parse(task.artifacts_json || '[]').slice(0, 5),
     dir: `${task.workdir}${task.dir?.removed_at_ms ? '（已清理）' : task.dir?.pruned_at_ms ? '（依赖目录已清理）' : ''}`,
   };

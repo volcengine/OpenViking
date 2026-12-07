@@ -191,6 +191,75 @@ describe('worker runtime handover', () => {
     assert.deepEqual([tasks.get('t1').asked_model, tasks.get('t1').asked_effort], [null, 'xhigh']);
   });
 
+  it('keeps a task on the runtime task_create asked for: a fresh session goes back to it, and leaves it only while it cannot serve', async (t) => {
+    const { tasks, executor, settings, activities } = setup(t);
+    // Workers run on codex (the router's), with pi as their fallback.
+    const picked = () => ['runtime', 'model', 'effort', 'asked_runtime', 'asked_model'].map((key) => tasks.get('t1')[key]);
+    const finish = async (session) => {
+      tasks.report('t1', { state: 'done', draft: 'done' });
+      executor.turns.at(-1).finish({ text: '', nativeSession: session });
+      await settle();
+    };
+    tasks.create({ rows: [row({ content: '用 claude 重构' })], title: '重构', requester: 'weihan', askedRuntime: 'claude', model: 'opus', effort: 'max' });
+    assert.deepEqual(picked(), ['claude', 'opus', 'max', 'claude', 'opus']);
+    assert.equal(tasks.movedFrom(tasks.get('t1')), null);
+    await finish('s-1');
+
+    // A round that starts a fresh session stays on the asked runtime, not the workers' codex.
+    executor.sessionState = () => 'large';
+    tasks.route('t1', [row({ content: '再加个测试' })], 'owner', { requester: 'weihan' });
+    assert.deepEqual([tasks.get('t1').native_session, ...picked()], [null, 'claude', 'opus', 'max', 'claude', 'opus']);
+    assert.equal(tasks.handovers('t1').length, 0);
+    await finish('s-2');
+
+    // claude is out of quota: the next fresh session goes where new work goes
+    // then (the fallback), without the model, and the task says it moved.
+    settings.markUnavailable('claude', 'usage limit');
+    tasks.route('t1', [row({ content: '再改个名' })], 'owner', { requester: 'weihan' });
+    assert.deepEqual(picked(), ['pi', '', 'max', 'claude', null]);
+    assert.equal(tasks.movedFrom(tasks.get('t1')), 'claude');
+    assert.match(tasks.list({ taskId: 't1' })[0], /^t1 \[running\] [^\n]* \(runtime claude, effort max\) \(moved from claude to pi\)/);
+    await finish('s-3');
+
+    // claude serves again: the next fresh session is back on it.
+    settings.clearUnavailable('claude');
+    tasks.route('t1', [row({ content: '最后一处' })], 'owner', { requester: 'weihan' });
+    assert.deepEqual(picked(), ['claude', '', 'max', 'claude', null]);
+    assert.equal(tasks.movedFrom(tasks.get('t1')), null);
+    assert.doesNotMatch(tasks.list({ taskId: 't1' })[0], /moved from/);
+
+    // Asked onto a runtime that is out when the task is created: it starts on the fallback, recorded as a switch.
+    settings.markUnavailable('claude', 'usage limit');
+    const t2 = tasks.create({ rows: [row({ content: '用 claude 查一下' })], title: '查一下', requester: 'weihan', askedRuntime: 'claude', model: 'opus' });
+    assert.deepEqual(['runtime', 'model', 'asked_runtime', 'asked_model'].map((key) => t2[key]), ['pi', '', 'claude', null]);
+    assert.equal(tasks.movedFrom(t2), 'claude');
+    assert.ok(activities.some((activity) => activity.kind === 'task.runtime_switched' && /^t2 claude → pi \(exhausted\): usage limit/.test(activity.summary)));
+    // With the fallback out too, its first turn leaves the asked runtime for the workers' own.
+    settings.markUnavailable('pi', 'quota');
+    const t3 = tasks.create({ rows: [row({ content: '用 claude 再查' })], title: '再查', requester: 'weihan', askedRuntime: 'claude' });
+    assert.deepEqual([t3.runtime, t3.asked_runtime, tasks.movedFrom(t3)], ['codex', 'claude', 'claude']);
+  });
+
+  it('marks a task that left a runtime that could not serve, not one that followed the workers to another', async (t) => {
+    const { tasks, executor, settings, create } = setup(t);
+    create('实现 slugify');
+    assert.equal(tasks.movedFrom(tasks.get('t1')), null);
+    executor.turns[0].finish({ text: '', error: 'You have hit your usage limit' });
+    await settle();
+    assert.equal(tasks.get('t1').runtime, 'pi');
+    assert.equal(tasks.movedFrom(tasks.get('t1')), 'codex');
+    assert.match(tasks.list({ taskId: 't1' })[0], /\(moved from codex to pi\)/);
+    tasks.report('t1', { state: 'done', draft: 'done' });
+    executor.turns.at(-1).finish({ text: '', nativeSession: 's-1' });
+    await settle();
+    // The owner moves workers to claude: a fresh round there is no fallback.
+    settings.setRuntime('claude');
+    executor.sessionState = () => 'large';
+    tasks.route('t1', [row({ content: '再改一处' })], 'owner', { requester: 'weihan' });
+    assert.equal(tasks.get('t1').runtime, 'claude');
+    assert.equal(tasks.movedFrom(tasks.get('t1')), null);
+  });
+
   it('goes on in a reopened task\'s session where it is, and moves only a round whose session cannot go on', async (t) => {
     const router = { runtime: 'codex', model: 'gpt-5.6-sol', effort: 'medium' };
     const { tasks, executor, settings, sessions, workspace, create, activities } = setup(t, { router });

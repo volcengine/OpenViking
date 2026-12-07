@@ -281,6 +281,9 @@ const COLUMNS = [
   // when that runtime has it.
   ['tasks', 'asked_model', 'TEXT'],
   ['tasks', 'asked_effort', 'TEXT'],
+  // The runtime task_create asked for this task. It stays for good: a round
+  // that starts a fresh session goes back to it, unless it cannot serve then.
+  ['tasks', 'asked_runtime', 'TEXT'],
 ];
 
 // Lookups on every input line, so that they cost the same with ten thousand
@@ -500,8 +503,10 @@ export class TaskManager {
     const delivery = this.delivery(task);
     const rounds = task.round > 1 ? ` (${task.round} rounds)` : '';
     // What task_create asked its worker to run on.
-    const asked = [task.asked_model && `model ${task.asked_model}`, task.asked_effort && `effort ${task.asked_effort}`].filter(Boolean);
-    const head = `${task.id} [${task.status}] "${oneLine(task.title)}" for ${task.requester_name ?? 'unknown'} in ${where}${rounds}${asked.length ? ` (${asked.join(', ')})` : ''}${task.parent_id ? ` (follows ${task.parent_id})` : ''}${this.progressNote(task, delivery)}`;
+    const asked = [task.asked_runtime && `runtime ${task.asked_runtime}`, task.asked_model && `model ${task.asked_model}`,
+      task.asked_effort && `effort ${task.asked_effort}`].filter(Boolean);
+    const from = this.movedFrom(task);
+    const head = `${task.id} [${task.status}] "${oneLine(task.title)}" for ${task.requester_name ?? 'unknown'} in ${where}${rounds}${asked.length ? ` (${asked.join(', ')})` : ''}${from ? ` (moved from ${from} to ${task.runtime})` : ''}${task.parent_id ? ` (follows ${task.parent_id})` : ''}${this.progressNote(task, delivery)}`;
     if (!detail) return head;
     const sent = delivery?.sent;
     return [head,
@@ -742,7 +747,7 @@ export class TaskManager {
 
   // rows: accepted connector_events rows (oldest first); the first one is the
   // origin the result answers.
-  create({ rows, title, note = '', leads = '', requester = null, runtime = null, parent = null, model = null, effort = null }) {
+  create({ rows, title, note = '', leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null }) {
     if (!rows.length) throw new Error('a task needs at least one input');
     if (parent && !this.get(parent)) throw new Error(`no task ${parent} to follow`);
     const [origin] = rows;
@@ -750,20 +755,28 @@ export class TaskManager {
     const time = this.now();
     const workdir = path.join(this.config.workspace, 'tasks', id);
     fs.mkdirSync(workdir, { recursive: true });
+    // A task asked onto a runtime starts there, whatever workers run on now.
+    if (askedRuntime) runtime = askedRuntime;
     const asked = { model: model || null, effort: effort || null };
     const settings = this.settingsFor(runtime, asked);
     this.transaction(() => {
       this.db.prepare(`INSERT INTO tasks(id, title, status, origin_seq, origin_event, origin_instance, origin_scope, origin_chat,
         origin_thread, origin_message, origin_chat_type, origin_source, requester_id, requester_name, note, leads, runtime, model, effort,
-        asked_model, asked_effort, session_id, workdir, parent_id, created_at_ms, updated_at_ms)
-        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        asked_model, asked_effort, asked_runtime, session_id, workdir, parent_id, created_at_ms, updated_at_ms)
+        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         id, clip(title, 120), origin.seq, origin.event_id, origin.connector_instance, origin.scope_key, origin.chat_id ?? null,
         origin.thread_id ?? null, origin.message_id ?? null, origin.chat_type ?? null, origin.source, origin.sender_id ?? null,
         requester, clip(note, 400), clip(String(leads ?? '').trim(), 3000), runtime, settings.model, settings.effort,
-        asked.model, asked.effort, randomUUID(), workdir, parent, time, time,
+        asked.model, asked.effort, askedRuntime || null, randomUUID(), workdir, parent, time, time,
       );
       this.insertRound(id, 1, origin, requester, { firstTurn: 1 });
       for (const row of rows) this.addInput(id, row, 'owner', 1);
+      // The asked runtime is out of quota: the task starts where new work
+      // goes then, as a move off it (the asked model stays behind).
+      const start = askedRuntime ? this.startRuntime(askedRuntime) : null;
+      if (start && start !== askedRuntime) {
+        this.handOver(this.get(id), start, { reason: 'exhausted', detail: this.runtimes?.unavailable?.(askedRuntime)?.reason ?? '' });
+      }
     });
     this.recordActivity('task.created', { summary: `${id} ${title}`, inboundSeq: origin.seq, metadata: { task: id, ...(parent ? { parent } : {}) } });
     this.request(id);
@@ -831,7 +844,9 @@ export class TaskManager {
   // start (leaveUnavailable). A round that cannot (its session is gone, too
   // large, or was never checkpointed) starts a fresh session anyway: it is new
   // work, and takes the runtime, model and effort workers run on now, from a
-  // handover (handOver) when that is another runtime.
+  // handover (handOver) when that is another runtime. A task that was asked
+  // onto a runtime (asked_runtime) goes back to that one instead, unless it
+  // is out of quota.
   openRound(task, origin, requester) {
     const number = (task.round ?? 1) + 1;
     const dir = this.dirState(task.workdir);
@@ -840,7 +855,7 @@ export class TaskManager {
     this.db.prepare('DELETE FROM task_workdirs WHERE path = ?').run(task.workdir);
     const state = !task.native_session ? (workdir === 'removed' ? 'deleted' : 'none')
       : this.executor.sessionState?.(task, { maxBytes: ROUND_SESSION_MAX_BYTES }) ?? 'kept';
-    const target = state === 'kept' ? task.runtime : this.runtimes?.forNewWork?.() ?? task.runtime;
+    const target = state === 'kept' ? task.runtime : this.runtimes?.forNewWork?.(task.asked_runtime) ?? task.runtime;
     const moving = Boolean(target && task.runtime && target !== task.runtime && this.executor.supports?.(target) !== false);
     const session = moving ? 'switched' : state;
     this.insertRound(task.id, number, origin, requester, { firstTurn: task.turns + 1, reopenedFrom: task.status, workdir, session });
@@ -856,6 +871,23 @@ export class TaskManager {
       this.db.prepare('UPDATE tasks SET model = ?, effort = ? WHERE id = ?').run(settings.model, settings.effort, task.id);
     }
     return this.roundOf({ ...task, round: number });
+  }
+
+  // The runtime a task asked onto `asked` starts on: that one, or where new
+  // work goes while it is out of quota.
+  startRuntime(asked) {
+    const to = this.runtimes?.forNewWork?.(asked) ?? asked;
+    return to && this.executor.supports?.(to) !== false ? to : asked;
+  }
+
+  // The runtime a task has moved off and not gone back to, or null: the one
+  // it was asked onto, else the one its latest move left because it could
+  // not serve (not a round that followed the workers' runtime).
+  movedFrom(task) {
+    if (!task.runtime) return null;
+    if (task.asked_runtime && task.asked_runtime !== task.runtime) return task.asked_runtime;
+    const last = this.db.prepare('SELECT from_runtime, to_runtime, reason FROM task_handovers WHERE task_id = ? ORDER BY id DESC LIMIT 1').get(task.id);
+    return last && last.reason !== 'round' && last.to_runtime === task.runtime && last.from_runtime !== task.runtime ? last.from_runtime : null;
   }
 
   // The model and effort a task starting on `runtime` takes: '' for the CLI's
@@ -1882,6 +1914,7 @@ export class TaskManager {
       dormant: this.isDormant(task),
       turnStartedAt: this.running.get(task.id)?.startedAt ?? null,
       chatName: this.chatName(task.origin_chat),
+      movedFrom: this.movedFrom(task),
       report: delivery ? { id: delivery.reportId, state: delivery.reportState, createdAt: delivery.createdAt,
         delivery: delivery.state, sentAt: delivery.sent?.at ?? null } : null,
     };
