@@ -82,6 +82,17 @@ describe('WorkerSettings', () => {
     assert.deepEqual(settings.efforts('agy'), [], 'no effort apart from the model');
   });
 
+  it('follows a Qoder router and permits Qoder as a worker runtime and fallback', () => {
+    const { settings } = settingsWith({ router: { runtime: 'qoder', model: 'auto', effort: '' }, config: { fallbackRuntime: 'pi' } });
+    assert.equal(settings.forNewWork(), 'qoder');
+    assert.equal(settings.modelFor('qoder').model, 'auto');
+    assert.deepEqual(settings.efforts('qoder'), []);
+    settings.setRuntime('pi');
+    settings.setFallback('qoder');
+    assert.equal(settings.fallback(), 'qoder');
+    assert.equal(settings.switchTarget('pi'), 'qoder');
+  });
+
   it('sends new work and moving tasks past a runtime whose quota ran out, and back once the pause is over', () => {
     const { settings, clock } = settingsWith({ config: { fallbackRuntime: 'pi' } });
     assert.equal(settings.fallback(), 'pi');

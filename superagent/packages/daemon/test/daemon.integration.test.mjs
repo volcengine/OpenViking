@@ -559,9 +559,8 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     });
     try {
       assert.deepEqual(reads, [['viking://~/memories/alpha-soul.md', 0, -1]]);
-      const instructions = process.platform === 'win32' ? env.codexThreadParams()[0].developerInstructions
-        : env.codexSpawnArgs()[0].find((argument) => argument.startsWith('developer_instructions='));
-      assert.ok(instructions, 'codex receives developer instructions in the platform-selected transport');
+      const instructions = env.codexThreadParams()[0].developerInstructions;
+      assert.ok(instructions, 'codex receives developer instructions in thread/start');
       assert.match(instructions, /## Role/);
       assert.match(instructions, /kept in OpenViking at `viking:\/\/~\/memories\/alpha-soul\.md`/);
       assert.match(instructions, /You are Alpha\. Soul fixture marker: zircon-e2e-7742/);
@@ -570,14 +569,13 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
 
       const initial = env.daemon.store.getCognitionState();
       await env.daemon.agentRuntime.transition({ kind: 'new-session' });
-      assert.equal(env.codexSpawnArgs().length, 1, 'unchanged soul uses the current app-server');
+      assert.equal(env.codexSpawnArgs().length, 2, 'a new session is a new app-server, with the same soul');
 
       marker = 'peridot-e2e-5183';
       const result = await env.daemon.agentRuntime.transition({ kind: 'new-session' });
       assert.equal(result.runtime, 'codex');
-      assert.equal(env.codexSpawnArgs().length, 2);
-      const refreshed = process.platform === 'win32' ? env.codexThreadParams().at(-1).developerInstructions
-        : env.codexSpawnArgs().at(-1).find((argument) => argument.startsWith('developer_instructions='));
+      assert.equal(env.codexSpawnArgs().length, 3);
+      const refreshed = env.codexThreadParams().at(-1).developerInstructions;
       assert.match(refreshed, /You are Alpha\. Soul fixture marker: peridot-e2e-5183/);
       assert.doesNotMatch(refreshed, /zircon-e2e-7742/);
       assert.equal(env.daemon.store.getCognitionState().epoch, initial.epoch + 2);

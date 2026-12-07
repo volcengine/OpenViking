@@ -1,8 +1,7 @@
 # Conversation policy priority
 
 Router prompts have five layers, in order: facts, system boundaries, capability
-mechanisms, natural-concept mappings, and the instance SOUL. Ark uses the same
-layers with its own available adapters. Worker execution uses a fixed local
+mechanisms, natural-concept mappings, and the instance SOUL. Worker execution uses a fixed local
 policy and shared system boundaries; it never loads the instance SOUL.
 
 The Router owns conversation, routing and presentation; Workers own authorized
@@ -59,7 +58,7 @@ substitute for this metadata.
 explicit in `conversation-policy.mjs`. Connector files retain channel formats
 and procedures; they cannot enable tools or override shared boundaries.
 
-SOUL is ordinary Markdown. Router and Ark load its full text after their system
+SOUL is ordinary Markdown. Router loads its full text after its system
 protocols, without filtering sections by runtime, connector, or scheduler.
 System policy defines the applicable inputs and available capabilities for
 channel- and tool-specific preferences; these constraints are not editable
@@ -71,8 +70,7 @@ Existing comment wrappers are treated as ordinary comments: their enclosed
 text is retained, and they no longer select which runtime receives a section.
 This changes prompt assembly without rewriting an existing SOUL in OpenViking.
 
-Worker policy projects shared system lines marked `<!-- worker -->`. Ark reuses
-the shared authorization and factual-reporting lines too, without gaining Core tools.
+Worker policy projects shared system lines marked `<!-- worker -->`.
 Channel draft rules marked `<!-- draft -->` carry channel limits and
 rendering requirements into the task brief. They keep Lark text compatible
 with its renderer and email drafts editable during approval.

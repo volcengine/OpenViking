@@ -1,43 +1,47 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { CodexAgent } from './codex.mjs';
-import { TraexAgent } from './traex.mjs';
-import { ClaudeAgent } from './claude.mjs';
-import { VolcAgent } from './volc.mjs';
-import { PiAgent } from './pi.mjs';
-import { DurableAgent } from './durable.mjs';
-import { OpencodeAgent } from './opencode.mjs';
-import { AgyAgent } from './agy.mjs';
 import { DshAgent } from './dsh.mjs';
 import { RUNTIME_IDS, getRuntimeDefinition } from './runtime-catalog.mjs';
+import { SessionRuntime } from './runtime/engine.mjs';
+import { createAgyDriver } from './runtime/drivers/agy.mjs';
+import { createClaudeDriver } from './runtime/drivers/claude.mjs';
+import { createCodexDriver } from './runtime/drivers/codex.mjs';
+import { createCopilotDriver } from './runtime/drivers/copilot.mjs';
+import { createDroidDriver } from './runtime/drivers/droid.mjs';
+import { createOpencodeDriver } from './runtime/drivers/opencode.mjs';
+import { createPiDriver } from './runtime/drivers/pi.mjs';
+import { createQoderDriver } from './runtime/drivers/qoder.mjs';
+import { createTraexDriver } from './runtime/drivers/traex.mjs';
 
 // Composition root for transport implementations. The coordinator depends on
-// factories and the adapter contract, never on provider classes.
+// factories and the runtime contract (runtime/contract.mjs), never on provider classes.
 export function createRuntimeFactories(config, store, logger, overrides = {}) {
   const definitions = RUNTIME_IDS.map(getRuntimeDefinition);
   const constructors = {
-    codex: CodexAgent,
-    traex: TraexAgent,
-    claude: ClaudeAgent,
-    volc: VolcAgent,
-    pi: PiAgent,
-    durable: DurableAgent,
-    opencode: OpencodeAgent,
-    agy: AgyAgent,
     dsh: DshAgent,
+  };
+  // The runtimes on the shared engine (runtime/engine.mjs): one driver each.
+  const drivers = {
+    opencode: createOpencodeDriver,
+    agy: createAgyDriver,
+    claude: createClaudeDriver,
+    codex: createCodexDriver,
+    traex: createTraexDriver,
+    pi: createPiDriver,
+    copilot: createCopilotDriver,
+    droid: createDroidDriver,
+    qoder: createQoderDriver,
   };
   return Object.fromEntries(definitions.map((definition) => {
     const override = overrides[`${definition.id}Factory`];
     if (override) return [definition.id, override];
     return [definition.id, (backendOptions, runtimeConfig = config) => {
+      const runtimeLogger = logger.child({ component: definition.id });
+      const createDriver = drivers[definition.id];
+      if (createDriver) return new SessionRuntime(runtimeConfig, store, runtimeLogger, backendOptions, createDriver);
       const Agent = constructors[definition.id];
-      return new Agent(
-        runtimeConfig,
-        store,
-        logger.child({ component: definition.id }),
-        backendOptions,
-      );
+      return new Agent(runtimeConfig, store, runtimeLogger, backendOptions);
     }];
   }));
 }

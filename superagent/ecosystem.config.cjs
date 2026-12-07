@@ -92,10 +92,6 @@ function buildEcosystem(sourceEnv = process.env) {
       OV_SUPERAGENT_TEMP_DIR: agent.tempDir || sharedDaemonEnv.OV_SUPERAGENT_TEMP_DIR || '',
       OV_SUPERAGENT_WORKSPACE: agent.workspace,
       OV_SUPERAGENT_MODEL: agent.model,
-      // Empty values deliberately override any legacy global seed. Managed
-      // Agent identity must remain pinned to one daemon/profile instance.
-      OV_SUPERAGENT_VOLC_SESSION_ID: agent.volcSessionId || '',
-      OV_SUPERAGENT_VOLC_ENVIRONMENT_ID: agent.volcEnvironmentId || '',
       ...openVikingAgentEnv(agent),
       PATH: ecosystemSearchPath(sourceEnv, fallbackPath),
     }),

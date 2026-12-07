@@ -45,9 +45,7 @@ function fakeCodex(overrides = {}) {
           switching: false,
         },
         capabilities: {
-          effortControl: this.runtime === 'volc'
-            ? 'remote-managed'
-            : 'selectable',
+          effortControl: 'selectable',
         },
         models,
       };
@@ -415,7 +413,7 @@ describe('executeCommand', () => {
   it('rejects cross-runtime model selectors without switching', async () => {
     const agent = fakeCodex({ runtime: 'claude', model: 'sonnet',
       listModels: async () => [{ id: 'sonnet', efforts: ['medium'] }] });
-    for (const arg of ['gpt-5.6-sol', 'codex:gpt-5.6-sol', 'pi', 'ark', 'traex']) {
+    for (const arg of ['gpt-5.6-sol', 'codex:gpt-5.6-sol', 'pi', 'traex']) {
       const result = await executeCommand({ name: 'model', arg }, agent);
       assert.equal(result.ok, false);
       assert.match(result.text, /\/runtime/);
@@ -450,26 +448,25 @@ describe('executeCommand', () => {
     const result = await executeCommand({ name: 'runtime', arg: '' }, agent);
     assert.match(result.text, /当前 Runtime：codex/);
     assert.match(result.text, /claude/);
-    assert.match(result.text, /ark/);
     assert.deepEqual(agent.calls, []);
   });
 
   it('lists the runtimes this machine can start, not the whole catalogue', async () => {
     const agent = fakeCodex();
-    const availability = Object.fromEntries(RUNTIME_IDS.map((id) => [id, { available: ['pi', 'durable', 'dsh'].includes(id) }]));
+    const availability = Object.fromEntries(RUNTIME_IDS.map((id) => [id, { available: ['pi', 'dsh'].includes(id) }]));
     const result = await executeCommand({ name: 'runtime', arg: '' }, agent, { availability });
 
-    assert.match(result.text, /^当前 Runtime：codex\n可选：pi、durable、dsh\n/);
-    assert.doesNotMatch(result.text, /traex|claude|ark|opencode/);
+    assert.match(result.text, /^当前 Runtime：codex\n可选：pi、dsh\n/);
+    assert.doesNotMatch(result.text, /traex|claude|opencode/);
   });
 
   it('selects runtime aliases and treats the current runtime as a no-op', async () => {
     const agent = fakeCodex();
-    const switched = await executeCommand({ name: 'runtime', arg: 'ark' }, agent);
+    const switched = await executeCommand({ name: 'runtime', arg: 'trae' }, agent);
     assert.equal(switched.ok, true);
-    assert.deepEqual(agent.calls, [['runtime', 'volc']]);
-    const repeated = await executeCommand({ name: 'runtime', arg: 'volcengine' }, agent);
-    assert.match(repeated.text, /当前已是 Runtime：volc（会话保留）/);
+    assert.deepEqual(agent.calls, [['runtime', 'traex']]);
+    const repeated = await executeCommand({ name: 'runtime', arg: 'traex' }, agent);
+    assert.match(repeated.text, /当前已是 Runtime：traex（会话保留）/);
     assert.equal((await executeCommand({ name: 'runtime', arg: 'unknown' }, agent)).ok, false);
     assert.equal(agent.calls.length, 2);
   });
@@ -490,15 +487,6 @@ describe('executeCommand', () => {
       assert.match(result.text, /上下文保留/);
       assert.deepEqual(agent.calls.at(-1), ['setModel', 'openai/gpt-4o']);
     }
-  });
-
-  it('explains that Ark effort is managed remotely', async () => {
-    const agent = fakeCodex({ runtime: 'volc', model: 'ark', effort: 'managed' });
-    const { calls } = agent;
-    const result = await executeCommand({ name: 'effort', arg: 'high' }, agent);
-    assert.equal(result.ok, false);
-    assert.match(result.text, /远端 Agent/);
-    assert.equal(calls.some(([name]) => name === 'setEffort'), false);
   });
 
   it('switches TraeX effort while preserving the session', async () => {

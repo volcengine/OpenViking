@@ -10,8 +10,8 @@ import assert from 'node:assert/strict';
 import { after } from 'node:test';
 import { describe, it } from './dsh-node-gate.mjs';
 import { AgentRuntime } from '../src/agent-runtime.mjs';
-import { adaptRuntime } from '../src/runtime-adapter.mjs';
 import { DshAgent } from '../src/dsh.mjs';
+import { fakeRuntime as contractRuntime } from './helpers/fake-runtime.mjs';
 import {
   DEFAULT_MODELS, FakeChild, baseConfig, defaultModelInfo, flush, makeStore,
   newAgent, quietLogger, selectThroughSlashCommand, startAgent, tempDir, waitFor,
@@ -102,9 +102,9 @@ describe('dsh model selection state', () => {
     });
     assert.equal(agent.model, 'deepseek-official/deepseek-flash', 'the refusal rolls the desire back');
 
-    // This is the path /model takes: RuntimeAdapter.applySettings, not setModel.
+    // This is the path /model takes: the contract's applySettings, not setModel.
     child.selectError = null;
-    adaptRuntime('dsh', agent).applySettings({
+    agent.applySettings({
       model: 'deepseek-official/deepseek-v4-pro', effort: 'high',
     });
     assert.equal(agent.rejectedSelection, null, 'an explicit apply drops the refusal record');
@@ -243,16 +243,16 @@ describe('model matching', () => {
     const runtime = new AgentRuntime({ workspace: tempDir() }, store, quietLogger, {});
     runtime.runtime = 'dsh';
     const backend = {
+      ...contractRuntime('dsh'),
       model: 'deepseek-official/deepseek-flash',
       effort: 'high',
       threadId: 'session',
       state: { connected: true, activeTurn: 0, queued: 0 },
       async start() {},
-      async stop() { this.state.connected = false; },
       async listModels() { return entries; },
       sessionDescriptor: { sessionId: 'session', policyHash: 'policy', sessionReady: true },
     };
-    runtime.backend = adaptRuntime('dsh', backend);
+    runtime.backend = backend;
     return { runtime, backend };
   }
 
@@ -318,7 +318,7 @@ describe('model matching', () => {
       },
       applySettings({ model, effort = this.effort }) { this.model = model; this.effort = effort; },
     };
-    runtime.backend = adaptRuntime('claude', backend);
+    runtime.backend = backend;
 
     // Typing the concrete version must pin that version: applying the alias
     // `sonnet` follows whatever Anthropic later calls current, which is a
@@ -374,7 +374,7 @@ describe('a refused selection is versioned by the request it answers', () => {
     });
 
     // The newer intent arrives while that request is still unanswered.
-    adaptRuntime('dsh', agent).applySettings({
+    agent.applySettings({
       model: 'deepseek-official/deepseek-v4-pro', effort: 'low',
     });
     assert.equal(agent.effort, 'low', 'the newer intent is the desired pair');
@@ -462,31 +462,6 @@ describe('a refused selection is versioned by the request it answers', () => {
     assert.deepEqual(context.failures[0].inboundSeqs, [7]);
     assert.equal(child.requests('session/steer').length, 0);
   });
-
-  it('a rotation names the route again, so input runs after /new', async (t) => {
-    const context = newAgent();
-    t.after(async () => { await context.agent.stop(); });
-    const child = await startAgent(context);
-    const { agent } = context;
-    agent.selectionUnresolved = true;
-    // A new session inherits the initialize route: that pair is known without
-    // asking DSH, so the unknown state ends with the rotation instead of
-    // blocking every later input.
-    const previous = agent.threadId;
-    agent.commitSessionRotation(await agent.prepareSessionRotation());
-    const rotated = agent.threadId;
-    assert.notEqual(rotated, previous);
-    assert.equal(agent.selectionUnresolved, false);
-    agent.deliver('after the rotation', 7);
-    await waitFor(() => child.requests('session/steer').length === 1, 'the input to run');
-    // The input ran on the new session, and the selection it was waiting for
-    // was asserted on that same session first.
-    const selectedAt = child.writes.findIndex((frame) => frame.method === 'superagent/session/model/select');
-    const steeredAt = child.writes.findIndex((frame) => frame.method === 'session/steer');
-    assert.ok(selectedAt >= 0 && selectedAt < steeredAt, `${selectedAt} < ${steeredAt}`);
-    assert.equal(child.requests('superagent/session/model/select')[0].params.sessionId, rotated);
-    assert.equal(child.requests('session/steer')[0].params.sessionId, rotated);
-  });
 });
 
 describe('runtime switches that are allowed to downgrade', () => {
@@ -537,7 +512,7 @@ describe('runtime switches that are allowed to downgrade', () => {
       dshFactory,
     });
     runtime.runtime = 'codex';
-    runtime.backend = adaptRuntime('codex', previous);
+    runtime.backend = previous;
 
     const result = await runtime.transition({ kind: 'select-runtime', runtime: 'dsh' });
     // The previous turn was already interrupted, so the allowed downgrade has to

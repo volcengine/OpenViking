@@ -89,15 +89,15 @@ function withManifest(value, callback) {
 
 test('loads any number of agents from one absolute deployment manifest', () => {
   const value = validManifest();
-  value.agents[0].primaryRuntime = 'traex';
-  value.agents[0].fallbackRuntime = 'pi';
+  value.agents[0].primaryRuntime = 'copilot';
+  value.agents[0].fallbackRuntime = 'droid';
   value.agents[0].fallbackReturnAfterMs = 600_000;
   withManifest(value, (manifestPath) => {
     const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
     const env = { OV_SUPERAGENT_PRIMARY_RUNTIME: 'claude' };
     applyDeploymentAgentEnv(env, deployment, 'alpha');
-    assert.equal(env.OV_SUPERAGENT_PRIMARY_RUNTIME, 'traex');
-    assert.equal(env.OV_SUPERAGENT_FALLBACK_RUNTIME, 'pi');
+    assert.equal(env.OV_SUPERAGENT_PRIMARY_RUNTIME, 'copilot');
+    assert.equal(env.OV_SUPERAGENT_FALLBACK_RUNTIME, 'droid');
     assert.equal(env.OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS, '600000');
     applyDeploymentAgentEnv(env, deployment, 'beta');
     assert.equal(env.OV_SUPERAGENT_PRIMARY_RUNTIME, undefined);
@@ -122,6 +122,20 @@ test('loads any number of agents from one absolute deployment manifest', () => {
   });
 });
 
+test('accepts Qoder as primary and fallback runtime and forwards both to the daemon', () => {
+  const value = validManifest();
+  value.agents[0].model = 'qoder:auto';
+  value.agents[0].primaryRuntime = 'qoder';
+  value.agents[0].fallbackRuntime = 'qoder';
+  withManifest(value, manifestPath => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    const env = {};
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_PRIMARY_RUNTIME, 'qoder');
+    assert.equal(env.OV_SUPERAGENT_FALLBACK_RUNTIME, 'qoder');
+  });
+});
+
 test('passes timer storage selection from the manifest into the daemon environment', () => {
   const manifest = validManifest();
   manifest.env.OV_SUPERAGENT_TIMER_STORAGE = 'sqlite';
@@ -131,6 +145,49 @@ test('passes timer storage selection from the manifest into the daemon environme
     applyDeploymentDaemonEnv(env, deployment);
     assert.equal(env.OV_SUPERAGENT_TIMER_STORAGE, 'sqlite');
     assert.equal(resolvedDeploymentDaemonEnv(deployment, { OV_SUPERAGENT_TIMER_STORAGE: 'ov' }).OV_SUPERAGENT_TIMER_STORAGE, 'ov');
+  });
+});
+
+test('preserves Qoder site, CLI overrides and config homes across managed daemon restarts', () => {
+  const value = validManifest();
+  const settings = {
+    OV_SUPERAGENT_QODER_SITE: 'global', QODER_BIN: '/opt/qoder/bin/qodercli',
+    QODERCLI_PATH: '/opt/qoder/alternate', QODER_CONFIG_DIR: '/srv/qoder/global',
+    QODERCN_CONFIG_DIR: '/srv/qoder/cn', OV_SUPERAGENT_QODER_MODEL: 'auto',
+    OV_SUPERAGENT_QODER_MCP_CONFIG: '/srv/qoder/mcp.json',
+  };
+  Object.assign(value.env, settings);
+  withManifest(value, manifestPath => {
+    const source = { OV_SUPERAGENT_CONFIG: manifestPath };
+    const deployment = loadDeploymentManifest(source);
+    assert.deepEqual(deployment.ignoredFields, []);
+    const started = {};
+    applyDeploymentDaemonEnv(started, deployment, source);
+    for (const [key, expected] of Object.entries(settings)) assert.equal(started[key], expected, key);
+    const restarted = resolvedDeploymentDaemonEnv(deployment, started);
+    for (const [key, expected] of Object.entries(settings)) assert.equal(restarted[key], expected, key);
+    const overrides = { ...source, OV_SUPERAGENT_QODER_SITE: 'cn', QODER_BIN: '/custom/qoderclicn' };
+    assert.equal(resolvedDeploymentDaemonEnv(deployment, overrides).QODER_BIN, '/custom/qoderclicn');
+    assert.equal(deploymentDaemonEnvOverrides(overrides).OV_SUPERAGENT_QODER_SITE, 'cn');
+  });
+});
+
+test('loads Qoder tokens from secrets.env on restart and keeps them out of manifest env', () => {
+  const value = validManifest();
+  value.env.QODER_PERSONAL_ACCESS_TOKEN = 'manifest-token-is-ignored';
+  value.env.QODERCN_PERSONAL_ACCESS_TOKEN = 'manifest-token-is-ignored';
+  withManifest(value, manifestPath => {
+    const secretsPath = path.join(path.dirname(manifestPath), 'secrets.env');
+    fs.writeFileSync(secretsPath, 'QODER_PERSONAL_ACCESS_TOKEN=global-test-token\nQODERCN_PERSONAL_ACCESS_TOKEN=cn-test-token\n', { mode: 0o600 });
+    const source = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_SECRETS_FILE: secretsPath };
+    const deployment = loadDeploymentManifest(source);
+    assert.deepEqual([...deployment.ignoredFields].sort(), ['env.QODERCN_PERSONAL_ACCESS_TOKEN', 'env.QODER_PERSONAL_ACCESS_TOKEN'].sort());
+    assert.equal(deployment.env.QODER_PERSONAL_ACCESS_TOKEN, undefined);
+    const restored = resolvedDeploymentDaemonEnv(deployment, source);
+    assert.equal(restored.QODER_PERSONAL_ACCESS_TOKEN, 'global-test-token');
+    assert.equal(restored.QODERCN_PERSONAL_ACCESS_TOKEN, 'cn-test-token');
+    assert.equal(deploymentDaemonEnvOverrides(source).QODER_PERSONAL_ACCESS_TOKEN, 'global-test-token');
+    assert.equal(resolvedDeploymentDaemonEnv(deployment, { ...source, QODER_PERSONAL_ACCESS_TOKEN: 'shell-token' }).QODER_PERSONAL_ACCESS_TOKEN, 'shell-token');
   });
 });
 
@@ -253,7 +310,7 @@ test('falls back to a secrets file for daemon-wide secrets missing from the envi
   });
 });
 
-test('the secrets file can carry a durable runtime provider key', () => {
+test('the secrets file can carry a Pi provider key', () => {
   withManifest(validManifest(), (manifestPath) => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-secrets-'));
     const secretsPath = path.join(directory, 'secrets.env');
@@ -367,8 +424,6 @@ test('foreground selection defaults to defaultInstance and pins every identity b
   withManifest(validManifest(), (manifestPath) => {
     const env = {
       OV_SUPERAGENT_CONFIG: manifestPath,
-      OV_SUPERAGENT_VOLC_SESSION_ID: 'legacy-global-seed',
-      OV_SUPERAGENT_VOLC_ENVIRONMENT_ID: 'legacy-global-environment',
     };
     const deployment = loadDeploymentManifest(env);
     applyDeploymentAgentEnv(env, deployment);
@@ -397,8 +452,6 @@ test('foreground selection defaults to defaultInstance and pins every identity b
       model: 'gpt-5.6-sol',
     });
     assert.equal(env.OV_SUPERAGENT_CODEX_MODEL, undefined);
-    assert.equal(env.OV_SUPERAGENT_VOLC_SESSION_ID, undefined);
-    assert.equal(env.OV_SUPERAGENT_VOLC_ENVIRONMENT_ID, undefined);
   });
 });
 
@@ -413,48 +466,6 @@ test('DWS host login reuse is explicit and belongs to the selected instance', ()
     applyDeploymentAgentEnv(env, deployment, 'beta');
     assert.equal(env.OV_SUPERAGENT_DWS_AUTH_MODE, 'isolated');
   });
-});
-
-test('pins Ark as a generic initial model without misconfiguring Codex', () => {
-  const manifest = validManifest();
-  manifest.agents[1].model = 'ark';
-  manifest.agents[1].volcSessionId = 'sesn-beta-self-hosted';
-  manifest.agents[1].volcEnvironmentId = 'env-beta-self-hosted';
-  withManifest(manifest, (manifestPath) => {
-    const env = { OV_SUPERAGENT_CONFIG: manifestPath };
-    const deployment = loadDeploymentManifest(env);
-    applyDeploymentAgentEnv(env, deployment);
-    assert.equal(env.OV_SUPERAGENT_MODEL, 'ark');
-    assert.equal(env.OV_SUPERAGENT_CODEX_MODEL, undefined);
-    assert.equal(env.OV_SUPERAGENT_VOLC_SESSION_ID, 'sesn-beta-self-hosted');
-    assert.equal(env.OV_SUPERAGENT_VOLC_ENVIRONMENT_ID, 'env-beta-self-hosted');
-  });
-});
-
-test('requires a complete per-agent self-hosted binding for Ark', () => {
-  const cases = [
-    [
-      'missing binding',
-      (agent) => { agent.model = 'ark'; },
-      /using ark must configure volcSessionId and volcEnvironmentId/,
-    ],
-    [
-      'partial binding',
-      (agent) => { agent.volcSessionId = 'sesn-partial'; },
-      /volcSessionId and agents\[1\]\.volcEnvironmentId must be configured together/,
-    ],
-  ];
-  for (const [name, mutate, error] of cases) {
-    const manifest = validManifest();
-    mutate(manifest.agents[1]);
-    withManifest(manifest, (manifestPath) => {
-      assert.throws(
-        () => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }),
-        error,
-        name,
-      );
-    });
-  }
 });
 
 test('starts an external connector program and can make it the primary channel', () => {
@@ -495,15 +506,6 @@ test('starts an external connector program and can make it the primary channel',
     }, /does not exist/],
     ['relative command', (agent) => { agent.externalConnectors = [{ id: 'discord', command: 'ovsa-discord' }]; agent.connectors = ['lark', 'discord']; }, /absolute path/],
     ['unused program', (agent) => { agent.externalConnectors = [{ id: 'discord', command: '/usr/local/bin/ovsa-discord' }]; }, /not listed/],
-    ['ark runtime', (agent) => {
-      agent.model = 'ark';
-      agent.volcSessionId = 'sesn-1';
-      agent.volcEnvironmentId = 'env-1';
-      agent.connectors = ['mattermost'];
-      agent.channel = 'mattermost';
-      agent.externalConnectors = [external];
-      delete agent.profile;
-    }, /ark runtime/],
   ]) {
     const next = validManifest();
     mutate(next.agents[1]);
@@ -644,7 +646,7 @@ test('replying in groups only when addressed is off unless the instance turns it
   });
 });
 
-test('the scheduler is workers unless an instance picks legacy or the inbox, legacy on Ark, and is always pinned in the daemon env', () => {
+test('the scheduler is workers unless an instance picks legacy or the inbox, and is always pinned in the daemon env', () => {
   const manifest = validManifest();
   manifest.agents[1].scheduler = 'inbox';
   manifest.agents[2].scheduler = 'legacy';
@@ -658,16 +660,6 @@ test('the scheduler is workers unless an instance picks legacy or the inbox, leg
     assert.equal(env.OV_SUPERAGENT_SCHEDULER, 'inbox');
     applyDeploymentAgentEnv(env, deployment, 'gamma');
     assert.equal(env.OV_SUPERAGENT_SCHEDULER, 'legacy');
-  });
-  // Ark has no Core tools to read the inbox with: legacy unless set, and only legacy.
-  const ark = validManifest();
-  Object.assign(ark.agents[0], { model: 'ark', volcSessionId: 'sess', volcEnvironmentId: 'env' });
-  withManifest(ark, (manifestPath) => {
-    assert.equal(selectDeploymentAgent(loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), 'alpha').scheduler, 'legacy');
-  });
-  ark.agents[0].scheduler = 'workers';
-  withManifest(ark, (manifestPath) => {
-    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.scheduler workers needs a runtime with Core tools; ark has none/);
   });
   const broken = validManifest();
   broken.agents[0].scheduler = 'parallel';
@@ -1025,4 +1017,13 @@ test('web.host only takes addresses that also answer on 127.0.0.1', () => {
   for (const host of ['localhost', '::1', '10.0.0.5', 'box.example.com', ':', 'example..com']) {
     assert.throws(() => parseWebSettings({ host }), /web\.host must be/);
   }
+});
+
+test('a manifest can set every first model and effort the daemon reads', () => {
+  const { DAEMON_ENV_FIELDS } = require('../../../deployment-config.cjs');
+  // dsh takes its effort from the process environment only (config.mjs).
+  const processOnly = new Set(['OV_SUPERAGENT_DSH_EFFORT']);
+  const source = fs.readFileSync(new URL('../../daemon/src/config.mjs', import.meta.url), 'utf8');
+  const read = [...new Set(source.match(/OV_SUPERAGENT_[A-Z]+_(?:MODEL|EFFORT)\b/g))];
+  assert.deepEqual(read.filter((name) => !processOnly.has(name) && !DAEMON_ENV_FIELDS.includes(name)), []);
 });

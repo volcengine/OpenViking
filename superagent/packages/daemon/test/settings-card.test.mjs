@@ -53,18 +53,19 @@ const routerModelOptions = (card) => selects(card).find((select) => select.name 
 const workerModelOptions = (card) => selects(card).find((select) => select.name === 'worker_model');
 const runtimeOptions = (card, name = 'router_runtime') => selects(card).find((select) => select.name === name);
 
-// What runtime-availability.mjs reports for an install that has the two bundled
-// runtimes plus DSH, which is what a fresh install looks like.
+// What runtime-availability.mjs reports for an install that has the bundled
+// Pi plus DSH, which is what a fresh install looks like.
 const ONE_MACHINE = {
   pi: { available: true },
-  durable: { available: true },
   dsh: { available: true },
   codex: { available: false },
   traex: { available: false },
   claude: { available: false },
   opencode: { available: false },
+  qoder: { available: false },
   agy: { available: false },
-  volc: { available: false },
+  copilot: { available: false },
+  droid: { available: false },
 };
 
 describe('runtime settings card', () => {
@@ -281,9 +282,9 @@ describe('runtime settings card', () => {
     const card = settingsCard({ snapshot: snapshotFor(), settings: settingsOn({ runtime: 'pi', model: 'pi', effort: 'max' }),
       availability: ONE_MACHINE });
 
-    // The catalogue has nine runtimes; this machine runs three, and the dropdown
-    // says so instead of offering five that would fail to start.
-    assert.deepEqual(runtimeOptions(card).options.map((option) => option.value), ['pi', 'durable', 'dsh']);
+    // The catalogue has eleven runtimes; this machine runs three, and the dropdown
+    // says so instead of offering eight that would fail to start.
+    assert.deepEqual(runtimeOptions(card).options.map((option) => option.value), ['pi', 'dsh']);
     // The workers run on a subset of the same catalogue; Pi is the router's runtime
     // here, so the worker list offers following it.
     assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['router']);
@@ -293,7 +294,7 @@ describe('runtime settings card', () => {
     // Drawn without a probe (older callers), the card keeps the whole catalogue.
     const unprobed = settingsCard({ snapshot: snapshotFor() });
     assert.deepEqual(runtimeOptions(unprobed).options.map((option) => option.value),
-      ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'dsh', 'opencode', 'agy']);
+      ['codex', 'traex', 'claude', 'pi', 'dsh', 'opencode', 'qoder', 'agy', 'copilot', 'droid']);
   });
 
   it('keeps the runtimes in use listed even when the probe no longer finds them', () => {
@@ -307,9 +308,9 @@ describe('runtime settings card', () => {
       availability: ONE_MACHINE });
 
     // Catalogue order: the keep list is what the instance is set to, not where it is.
-    assert.deepEqual(runtimeOptions(card).options.map((option) => option.value), ['codex', 'claude', 'pi', 'durable', 'dsh']);
+    assert.deepEqual(runtimeOptions(card).options.map((option) => option.value), ['codex', 'claude', 'pi', 'dsh']);
     assert.equal(runtimeOptions(card).initial, 'claude');
-    assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['pi', 'codex', 'claude']);
+    assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['codex', 'claude', 'pi']);
     assert.equal(runtimeOptions(card, 'worker_runtime').initial, 'codex');
   });
 

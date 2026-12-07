@@ -1016,7 +1016,6 @@ export class Store {
       for (const [key, value] of Object.entries(settings)) {
         this.setMetaStatement.run(`setting:${key}`, String(value));
       }
-      this.clearManagedMeta(runtime);
       return { runtime, epoch, authorityToken: nextAuthorityToken };
     });
   }
@@ -1169,7 +1168,7 @@ export class Store {
     };
   }
 
-  // The runtime's own handle for the live session — pi-durable's conversation
+  // The runtime's own handle for the live session — a conversation
   // id, a provider-side session id — as opposed to the logical session id OpenViking SuperAgent
   // mints and every runtime is told. It is stored together with the session it
   // belongs to and read back only while that session is still the global one,
@@ -1304,176 +1303,6 @@ export class Store {
       }
       return true;
     });
-  }
-
-  getManagedTurn(runtime) {
-    const raw = this.getMetaStatement.get(`managed_turn:${runtime}`)?.value;
-    if (!raw) return null;
-    const turn = parseJsonObject(raw);
-    return turn.runtime === runtime && turn.sessionId ? turn : null;
-  }
-
-  beginManagedTurn({
-    runtime,
-    authorityToken,
-    sessionId,
-    epoch,
-    inboundSeqs,
-    conversationKey,
-    deliveredThroughSeq = 0,
-    atMs = Date.now(),
-  }) {
-    return this.transaction(() => {
-      const cognition = this.getCognitionState();
-      const session = this.getGlobalSession();
-      if (cognition.runtime !== runtime
-        || cognition.authorityToken !== authorityToken
-        || cognition.epoch !== epoch
-        || session.runtime !== runtime || session.epoch !== epoch
-        || session.sessionId !== sessionId) {
-        throw new Error('managed turn no longer owns the active session');
-      }
-      const turn = {
-        runtime,
-        authorityToken,
-        sessionId,
-        epoch,
-        status: 'POSTING',
-        inboundSeqs: [...new Set((inboundSeqs ?? []).filter(Number.isSafeInteger))],
-        conversationKey,
-        deliveredThroughSeq,
-        expectedUserEventId: null,
-        atMs,
-      };
-      this.setMetaStatement.run(`managed_turn:${runtime}`, JSON.stringify(turn));
-      return turn;
-    });
-  }
-
-  acceptManagedTurn(runtime, sessionId, expectedUserEventId) {
-    return this.transaction(() => {
-      const turn = this.getManagedTurn(runtime);
-      if (!turn || turn.sessionId !== sessionId || turn.status !== 'POSTING') {
-        throw new Error('managed turn acceptance does not match the pending POST');
-      }
-      const cognition = this.getCognitionState();
-      const session = this.getGlobalSession();
-      if (cognition.runtime !== runtime
-        || cognition.authorityToken !== turn.authorityToken
-        || cognition.epoch !== turn.epoch
-        || session.runtime !== runtime
-        || session.epoch !== turn.epoch
-        || session.sessionId !== sessionId) {
-        throw new Error('managed turn acceptance no longer owns the active session');
-      }
-      const accepted = { ...turn, status: 'ACCEPTED', expectedUserEventId };
-      this.setMetaStatement.run(`managed_turn:${runtime}`, JSON.stringify(accepted));
-      const acceptedThroughSeq = Number.isSafeInteger(turn.deliveredThroughSeq)
-        ? turn.deliveredThroughSeq
-        : 0;
-      if (acceptedThroughSeq > session.syncedThroughSeq) {
-        this.setMetaStatement.run(
-          'global_session_synced_through_seq',
-          String(acceptedThroughSeq),
-        );
-      }
-      return accepted;
-    });
-  }
-
-  clearManagedTurn(runtime, { sessionId = null, expectedUserEventId = null } = {}) {
-    return this.transaction(() => {
-      const turn = this.getManagedTurn(runtime);
-      if (!turn) return false;
-      if (sessionId && turn.sessionId !== sessionId) return false;
-      if (expectedUserEventId && turn.expectedUserEventId !== expectedUserEventId) return false;
-      this.db.prepare('DELETE FROM meta WHERE key = ?').run(`managed_turn:${runtime}`);
-      return true;
-    });
-  }
-
-  getManagedSessionPolicy(runtime, sessionId) {
-    const value = parseJsonObject(
-      this.getMetaStatement.get(`managed_session_policy:${runtime}`)?.value,
-    );
-    return value.sessionId === sessionId && typeof value.policyHash === 'string'
-      ? value.policyHash
-      : null;
-  }
-
-  setManagedSessionPolicy(runtime, sessionId, policyHash) {
-    this.setMetaStatement.run(
-      `managed_session_policy:${runtime}`,
-      JSON.stringify({ sessionId, policyHash }),
-    );
-  }
-
-  getManagedSessionPoison(runtime) {
-    const value = parseJsonObject(
-      this.getMetaStatement.get(`managed_session_poison:${runtime}`)?.value,
-    );
-    return value.runtime === runtime && value.sessionId ? value : null;
-  }
-
-  poisonManagedSession(runtime, sessionId, epoch, atMs = Date.now()) {
-    return this.transaction(() => {
-      const cognition = this.getCognitionState();
-      const session = this.getGlobalSession();
-      if (cognition.runtime !== runtime || cognition.epoch !== epoch
-        || session.runtime !== runtime || session.epoch !== epoch
-        || session.sessionId !== sessionId) return false;
-      const poison = { runtime, sessionId, epoch, atMs };
-      this.setMetaStatement.run(`managed_session_poison:${runtime}`, JSON.stringify(poison));
-      return true;
-    });
-  }
-
-  replacePoisonedManagedSession({
-    runtime,
-    authorityToken,
-    nextAuthorityToken,
-    expectedSessionId,
-    sessionId,
-    policyHash,
-    expectedEpoch,
-  }) {
-    return this.transaction(() => {
-      const cognition = this.getCognitionState();
-      const current = this.getGlobalSession();
-      const poison = this.getManagedSessionPoison(runtime);
-      if (cognition.runtime !== runtime
-        || cognition.authorityToken !== authorityToken
-        || cognition.epoch !== expectedEpoch
-        || current.runtime !== runtime
-        || current.epoch !== expectedEpoch
-        || current.sessionId !== expectedSessionId
-        || poison?.sessionId !== expectedSessionId
-        || poison?.epoch !== expectedEpoch) {
-        throw new Error('managed session quarantine no longer owns cognition authority');
-      }
-      const epoch = expectedEpoch + 1;
-      this.setMetaStatement.run('active_runtime_token', nextAuthorityToken);
-      this.setMetaStatement.run('global_cognition_epoch', String(epoch));
-      this.setMetaStatement.run('global_session_id', sessionId);
-      this.setMetaStatement.run('global_policy_hash', policyHash);
-      this.setMetaStatement.run('global_session_runtime', runtime);
-      this.setMetaStatement.run('global_session_epoch', String(epoch));
-      this.setMetaStatement.run('global_session_synced_through_seq', '0');
-      this.setMetaStatement.run('global_session_ready', '1');
-      // Managed runtimes are told their session id; they have no separate handle.
-      this.setNativeSessionId(sessionId, runtime, null);
-      this.clearManagedMeta(runtime);
-      return { runtime, epoch, authorityToken: nextAuthorityToken };
-    });
-  }
-
-  // A fresh session or authority hand-off invalidates the managed runtime's
-  // persisted turn fence and poison marker. Single owner of that key namespace.
-  clearManagedMeta(runtime) {
-    this.db.prepare('DELETE FROM meta WHERE key IN (?, ?)').run(
-      `managed_turn:${runtime}`,
-      `managed_session_poison:${runtime}`,
-    );
   }
 
   // Who authored a message id this daemon has seen: an inbound sender, or the

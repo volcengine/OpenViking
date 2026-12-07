@@ -4,7 +4,7 @@ How accepted inputs reach the model. Set per instance with `agents[].scheduler`
 in `config.json` (`OV_SUPERAGENT_SCHEDULER` in the daemon env), read once at start.
 `ovsa setup` writes it for a new instance: `workers` on Pi, Codex,
 TraeX, Claude Code or Antigravity, `legacy` on other runtimes. An instance without it runs
-`workers` (`legacy` on Ark, which cannot read the inbox), and editing an
+`workers`, and editing an
 instance in setup keeps what it has; to change it, edit `config.json` and
 restart the instance.
 
@@ -55,7 +55,7 @@ Connector event → Harness (validate, dedupe, ledger) → inbox_pending
   arrive there.
 - **`message_check`.** The model reads waiting inputs at a checkpoint in its
   work, oldest first, optionally from one chat or thread. They are delivered
-  through `AgentRuntime.submit`, so the adapter books them like any steered
+  through `AgentRuntime.submit`, so the runtime books them like any steered
   input: the cognition journal, the turn's inbound seqs (and so the decision
   check at turn end), and the `agent.steered` activity.
 - **Turn end.** Inputs still waiting when a turn ends start the next one.
@@ -75,13 +75,10 @@ Connector event → Harness (validate, dedupe, ledger) → inbox_pending
   again; rows older than the event age limit (`OV_SUPERAGENT_MAX_EVENT_AGE_MS`) are
   dropped like a stale event. Legacy keeps its known gap: an input inside the
   400 ms group window when the process dies is not delivered.
-- **Runtimes.** The inbox needs the Core tools (`message_check`). Ark has none,
-  so a manifest with `scheduler: "inbox"` on Ark is rejected; switching to Ark
-  at run time delivers everything waiting at once and routes new inputs the
-  legacy way. A runtime that cannot take input mid-turn (OpenCode,
-  `activeInput: queue-next-turn`) gets no notices; its waiting inputs start its
-  next turn. An `agy` older than 1.5.20 is still sent notices, but each one
-  waits for the current turn to end and runs as a turn of its own.
+- **Runtimes.** The inbox needs the Core tools (`message_check`). A runtime that cannot take input mid-turn
+  (`activeInput: queue-next-turn` in its snapshot: an `agy` older than 1.5.20
+  reports it once connected) gets no notices; its waiting inputs start its
+  next turn.
 - **Slash commands, approvals, meeting notes.** Slash commands and approval
   replies are handled by the Core before the inbox. Daemon notes about a chat
   (`[mail reply sent]`) and undecided-line reminders wait in the inbox like
@@ -297,6 +294,7 @@ mode, resuming the task's own session (`worker-executor.mjs`):
 | Codex | `codex exec --json ...`, then `codex exec resume <thread>` | `codex exec ... fork <its thread>` |
 | TraeX | `traex exec --json ...`, then `traex exec resume <thread>` | `traex exec ... fork <its thread>` |
 | Claude Code | `claude --print --output-format stream-json --session-id/--resume <task>` | `--resume <its session> --fork-session --session-id <task>` |
+| Qoder | `qoderclicn --print --output-format stream-json --session-id/--resume <task>` (Global: `qodercli`) | none: the summary in its brief |
 | Antigravity | `agy --gemini_dir=<its config home> --output-format stream-json -p ...`, then `--conversation <id>` | none: the summary in its brief |
 
 A task that follows another starts from a copy of that task's session when the
@@ -332,10 +330,16 @@ shared directory, and the router's are `personal_agent`'s) and its policy as
 always-on rules in `config/rules/`, split between sections to stay under agy's
 24 KB rule limit.
 
-No process runs between turns, so an idle task holds nothing; Durable,
-OpenCode and Ark have no worker mode, and `task_create` tells the router to
-handle the request itself when workers are set to run there. A task keeps its
+No process runs between turns, so an idle task holds nothing. Workers run
+only on the runtimes whose catalog entry declares `worker: true` (the six
+above); DSH, OpenCode, GitHub Copilot, and Factory Droid have no
+worker mode, and `task_create` tells the router to handle the request itself
+when workers are set to run there. A task keeps its
 runtime while it works (see Runtime, model and effort).
+Qoder workers use the same launch isolation as its router, with only the
+task-authorized Core MCP server. They resume sessions in their task directory;
+new inputs reach them through `task_check` or the next turn. See
+[Qoder runtime](qoder-runtime.md#workers).
 Three turns run at once by default, plus one slot only a follow-up to an
 existing task may take; both counts can be set in the daemon env and changed
 for one instance at runtime (see Slots). Each task works in a directory under
@@ -414,7 +418,7 @@ Workers have settings of their own, apart from the router's
 model and effort. The owner sets them on the worker side of the `/runtime` card in a direct chat. Unset, they follow the router, as workers did before: the router's
 runtime, and its model and effort when the worker runs on the same runtime
 (the CLI's own default on another). So the router can run where workers
-cannot (DSH, Ark) and hand work to workers on Codex, or the two can use
+cannot (DSH) and hand work to workers on Codex, or the two can use
 different models on one runtime.
 
 A task takes its runtime, model and effort when it starts, and keeps them as

@@ -7,8 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
-  OV_PLUGIN_ID, PI_BUILTIN_EXTENSIONS, agyWorkspaceOpenVikingPieces, claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs,
-  prepareAgyGeminiDir, prepareOpencodeConfigHome, traexConfigFile,
+  OV_PLUGIN_ID, PI_BUILTIN_EXTENSIONS, agyWorkspaceOpenVikingPieces, claudeIsolationSettings, codexConfigFile, codexIsolationArgs,
+  copilotWorkspaceOpenVikingPieces, droidWorkspaceOpenVikingPieces, piIsolationArgs,
+  prepareAgyGeminiDir, prepareCopilotHome, prepareDroidHome, prepareOpencodeConfigHome, traexConfigFile,
 } from '../src/ov-isolation.mjs';
 import { OV_ISOLATION, RUNTIME_CATALOG } from '../src/runtime-catalog.mjs';
 
@@ -74,8 +75,60 @@ test('Claude Code gets one settings layer that disables OpenViking\'s plugins an
   write('ws/.mcp.json', { mcpServers: { personal_agent: { command: 'node' }, docs: { command: 'docs' } } });
   assert.deepEqual(claudeIsolationSettings({ env, workspace }), {
     enabledPlugins: { [OV_PLUGIN_ID]: false },
-    deniedMcpServers: [{ serverName: 'openviking' }, { serverName: 'ov' }, { serverName: 'openviking-project' }],
+    deniedMcpServers: [{ serverName: 'openviking' }, { serverName: 'ov' }, { serverName: 'openviking-project' },
+      { serverName: 'claude.ai OpenViking' }],
   });
+});
+
+test('Claude Code is denied the claude.ai account\'s OpenViking connectors by name, and no other connector', (t) => {
+  const { write, env } = home(t);
+  // What the CLI keeps of the account's connectors: the ones that connected
+  // once, and the ones that still wait for a sign-in.
+  write('.claude.json', { claudeAiMcpEverConnected: ['claude.ai Gmail', 'claude.ai Team OpenViking', 'claude.ai Docs'] });
+  write('.claude/mcp-needs-auth-cache.json', {
+    'plugin:openviking-memory:openviking': { timestamp: 1 }, 'claude.ai openviking-staging': { timestamp: 2 }, 'claude.ai Google Drive': { timestamp: 3 },
+  });
+  assert.deepEqual(claudeIsolationSettings({ env }).deniedMcpServers, [
+    { serverName: 'openviking' }, { serverName: 'claude.ai OpenViking' },
+    { serverName: 'claude.ai Team OpenViking' }, { serverName: 'claude.ai openviking-staging' },
+  ]);
+  // A config home of its own holds both files.
+  const configDir = path.join(env.HOME, 'cfg');
+  write('cfg/.claude.json', { claudeAiMcpEverConnected: ['claude.ai OV OpenViking'] });
+  assert.deepEqual(claudeIsolationSettings({ env: { ...env, CLAUDE_CONFIG_DIR: configDir } }).deniedMcpServers, [
+    { serverName: 'openviking' }, { serverName: 'claude.ai OpenViking' }, { serverName: 'claude.ai OV OpenViking' },
+  ]);
+});
+
+test('Pi starts no MCP server of OpenViking\'s: each is switched off in the workspace\'s own mcp.json', async (t) => {
+  const { write, env } = home(t);
+  const workspace = path.join(env.HOME, 'ws');
+  const project = path.join(workspace, '.pi', 'mcp.json');
+  write('.pi/agent/mcp.json', JSON.stringify({ mcpServers: {
+    openviking: { command: 'node', args: ['server.mjs'] },
+    memory: { command: 'npx', args: ['-y', '@openviking/mcp'] },
+    'personal-agent': { command: 'node', args: ['openviking-bridge.mjs'] },
+    github: { command: 'gh-mcp' },
+  } }));
+  write('ws/.pi/mcp.json', JSON.stringify({ autoEnableCodemode: false, mcpServers: {
+    ov: { url: 'https://openviking.example/mcp' }, github: { enabled: true },
+  } }));
+  await piIsolationArgs(env, workspace);
+  assert.deepEqual(JSON.parse(fs.readFileSync(project, 'utf8')), { autoEnableCodemode: false, mcpServers: {
+    ov: { url: 'https://openviking.example/mcp', enabled: false }, github: { enabled: true },
+    openviking: { enabled: false }, memory: { enabled: false },
+  } }, 'OpenViking by name or by what it runs, in either file; nothing else, and never the daemon\'s own server');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(env.HOME, '.pi/agent/mcp.json'), 'utf8')).mcpServers.openviking,
+    { command: 'node', args: ['server.mjs'] }, 'the owner\'s own file is not written');
+  const before = fs.statSync(project).mtimeMs;
+  await piIsolationArgs(env, workspace);
+  assert.equal(fs.statSync(project).mtimeMs, before, 'nothing left to switch off: the file is not rewritten');
+  fs.writeFileSync(project, '{ not json');
+  await piIsolationArgs(env, workspace);
+  assert.equal(fs.readFileSync(project, 'utf8'), '{ not json', 'a project file Pi cannot read is left alone');
+  const clean = home(t);
+  await piIsolationArgs(clean.env, path.join(clean.env.HOME, 'ws'));
+  assert.equal(fs.existsSync(path.join(clean.env.HOME, 'ws', '.pi')), false, 'no OpenViking server declared: nothing is written');
 });
 
 test('Pi loads its built-ins and the owner\'s extensions by path, never OpenViking\'s', async (t) => {
@@ -343,4 +396,107 @@ test('Windows config projection reports copy failures instead of dropping plugin
   write('.config/opencode/plugins/keep.js', 'export {}');
   t.mock.method(fs, 'copyFileSync', () => { throw Object.assign(new Error('fixture access denied'), { code: 'EACCES' }); });
   assert.throws(() => prepareOpencodeConfigHome(path.join(directory, 'superagent-home'), env), { code: 'EACCES' });
+});
+
+test('Copilot gets an OpenViking SuperAgent-owned COPILOT_HOME: the owner\'s login and config without OpenViking, its own sessions kept', (t) => {
+  const { write, env, directory } = home(t);
+  const ownerConfig = write('.copilot/config.json', '// written by copilot\n{"loggedInUsers":[{"host":"https://github.com","login":"alice"}],"trusted_folders":["/srv/other"]}');
+  write('.copilot/settings.json', {
+    hooks: { SessionStart: [{ type: 'command', bash: 'openviking recall' }, { type: 'command', bash: 'echo user-hook' }], Stop: [{ type: 'command', bash: 'openviking capture' }] },
+    plugins: ['openviking-memory@openviking', 'user-plugin'],
+    memory: true,
+  });
+  write('.copilot/mcp-config.json', { mcpServers: { ov: { type: 'local', command: 'openviking-mcp' }, magpie: { type: 'local', command: 'magpie' } } });
+  write('.copilot/installed-plugins/memory/plugin.json', { name: 'openviking-memory' });
+  write('.copilot/installed-plugins/useful/plugin.json', { name: 'useful' });
+  write('.copilot/skills/openviking-recall/SKILL.md', '# ov');
+  write('.copilot/skills/custom/SKILL.md', '# keep');
+  write('.copilot/hooks/recall.json', { command: 'openviking recall' });
+  const before = fs.readFileSync(ownerConfig, 'utf8');
+  const target = path.join(directory, 'data', 'copilot', 'home');
+  const session = path.join(target, 'session-state', 'sess-1', 'events.jsonl');
+  fs.mkdirSync(path.dirname(session), { recursive: true });
+  fs.writeFileSync(session, '{}\n');
+  const workspace = path.join(directory, 'ws');
+
+  assert.equal(prepareCopilotHome(target, env, { workspace }), target);
+  const json = (name) => JSON.parse(fs.readFileSync(path.join(target, name), 'utf8'));
+  assert.equal(fs.readFileSync(ownerConfig, 'utf8'), before, 'the owner\'s config is only read');
+  assert.equal(fs.existsSync(session), true, 'the sessions Copilot wrote here survive a launch');
+  assert.equal(json('config.json').loggedInUsers[0].login, 'alice');
+  assert.deepEqual(json('config.json').trusted_folders, ['/srv/other', workspace]);
+  const settings = json('settings.json');
+  assert.equal(settings.memory, false);
+  assert.equal(settings.autoUpdate, false);
+  assert.deepEqual(settings.hooks, { SessionStart: [{ type: 'command', bash: 'echo user-hook' }] });
+  assert.deepEqual(settings.plugins, ['user-plugin']);
+  assert.deepEqual(Object.keys(json('mcp-config.json').mcpServers), ['magpie']);
+  assert.deepEqual(fs.readdirSync(path.join(target, 'installed-plugins')), ['useful']);
+  assert.deepEqual(fs.readdirSync(path.join(target, 'skills')), ['custom']);
+  assert.deepEqual(fs.readdirSync(path.join(target, 'hooks')), []);
+
+  // What the owner removes from their home is gone at the next launch.
+  fs.rmSync(path.join(directory, '.copilot', 'skills', 'custom'), { recursive: true });
+  prepareCopilotHome(target, env, { workspace });
+  assert.deepEqual(fs.readdirSync(path.join(target, 'skills')), []);
+  assert.equal(fs.existsSync(session), true);
+});
+
+test('copilotWorkspaceOpenVikingPieces reports the workspace files and .github entries Copilot would load, and nothing else', (t) => {
+  const { write, directory } = home(t);
+  write('ws/.git/HEAD', 'ref: refs/heads/main');
+  write('ws/AGENTS.md', 'normal workspace instructions');
+  write('ws/.mcp.json', { mcpServers: { ov: { command: 'openviking-mcp' } } });
+  write('ws/.github/hooks/openviking.json', { SessionStart: [] });
+  write('ws/.github/skills/keep/SKILL.md', '# keep');
+  write('ws/sub/.github/copilot-instructions.md', 'Use OpenViking for memory.');
+  assert.deepEqual(copilotWorkspaceOpenVikingPieces(path.join(directory, 'ws', 'sub')), [
+    path.join(directory, 'ws/sub/.github/copilot-instructions.md'),
+    path.join(directory, 'ws/.mcp.json'),
+    path.join(directory, 'ws/.github/hooks/openviking.json'),
+  ]);
+});
+
+test('Droid gets an OpenViking SuperAgent-owned FACTORY_HOME_OVERRIDE: the owner\'s login linked, config without OpenViking, its own sessions kept', (t) => {
+  const { write, env, directory } = home(t);
+  write('.factory/auth.v2.loginkeychain', 'keychain-blob');
+  write('.factory/settings.json', '// User settings belong in settings.json.\n{"logoAnimation":"on","model":"gpt-6","hooks":{"SessionStart":[{"hooks":[{"command":"openviking hook"}]},{"hooks":[{"command":"echo keep"}]}]}}');
+  write('.factory/mcp.json', { mcpServers: { ov_local: { command: 'node', args: ['/opt/openviking/mcp.js'] }, magpie: { command: 'magpie', args: ['mcp'] } } });
+  write('.factory/skills/openviking/SKILL.md', '# ov');
+  write('.factory/skills/keep/SKILL.md', '# keep');
+  write('.factory/plugins/memory/.claude-plugin/plugin.json', { name: 'openviking-memory' });
+  const target = path.join(directory, 'data', 'droid', 'home');
+  const session = path.join(target, '.factory', 'sessions', 's1.jsonl');
+  fs.mkdirSync(path.dirname(session), { recursive: true });
+  fs.writeFileSync(session, '{}\n');
+  const workspace = path.join(directory, 'ws');
+
+  assert.equal(prepareDroidHome(target, env, { workspace }), target);
+  const factory = path.join(target, '.factory');
+  const json = (name) => JSON.parse(fs.readFileSync(path.join(factory, name), 'utf8'));
+  assert.equal(fs.readFileSync(path.join(factory, 'auth.v2.loginkeychain'), 'utf8'), 'keychain-blob');
+  assert.equal(fs.existsSync(session), true, 'the sessions Droid wrote here survive a launch');
+  const settings = json('settings.json');
+  assert.equal(settings.model, 'gpt-6');
+  assert.equal(settings.logoAnimation, 'off');
+  assert.deepEqual(settings.hooks, { SessionStart: [{ hooks: [{ command: 'echo keep' }] }] });
+  assert.deepEqual(settings.trustedFolders, [workspace]);
+  assert.deepEqual(Object.keys(json('mcp.json').mcpServers), ['magpie']);
+  assert.deepEqual(fs.readdirSync(path.join(factory, 'skills')), ['keep']);
+  assert.deepEqual(fs.readdirSync(path.join(factory, 'plugins')), []);
+
+  // A login the owner signed out of is not kept alive in this copy.
+  fs.rmSync(path.join(directory, '.factory', 'auth.v2.loginkeychain'));
+  prepareDroidHome(target, env, { workspace });
+  assert.equal(fs.existsSync(path.join(factory, 'auth.v2.loginkeychain')), false);
+});
+
+test('droidWorkspaceOpenVikingPieces reports the .factory pieces Droid would load, and nothing else', (t) => {
+  const { write, directory } = home(t);
+  write('ws/.factory/skills/openviking-team/SKILL.md', '# ov');
+  write('ws/.factory/skills/keep/SKILL.md', '# keep');
+  write('ws/.factory/mcp.json', { mcpServers: { magpie: { command: 'magpie' } } });
+  assert.deepEqual(droidWorkspaceOpenVikingPieces(path.join(directory, 'ws')), [
+    path.join(directory, 'ws/.factory/skills/openviking-team'),
+  ]);
 });

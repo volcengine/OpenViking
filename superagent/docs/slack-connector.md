@@ -168,7 +168,7 @@ slack: connectorManifest({
 
 | # | 位置 | 改动 |
 | --- | --- | --- |
-| C1 | `config.mjs`、`deployment-config.cjs`、CLI manifest 校验 | `connectors`/`OV_SUPERAGENT_CHANNEL` 加 `slack`；`ark` runtime 拒绝 slack（同 Telegram：Volc Worker 访问不到 actions.sock） |
+| C1 | `config.mjs`、`deployment-config.cjs`、CLI manifest 校验 | `connectors`/`OV_SUPERAGENT_CHANNEL` 加 `slack` |
 | C2 | `runtime-input.mjs fromLabel` + 协议 | `fromLabel` 现在只有飞书走 roster，Slack 只会显示 `U0123ABCD`。建议在协议里给 `actor` 加可选的 `name`（不可信，复用 `sanitizeMemberName`），非飞书来源有名字就显示名字。Telegram、微信以后也能用 |
 | C3 | `actions/tools.mjs` | `mention_user_ids` 的 pattern 写死了 `^ou_`，`reply_in_thread`、`mention_*` 的描述写的是「Lark only」。改成按 manifest 声明的能力描述，id pattern 放宽到 `ou_…` 或 Slack 的 `[UW][A-Z0-9]{8,}`。实现时 `mention_names` 也支持了 Slack：Core 把名字原样交给 Connector，由它按自己在该频道给模型看过的人解析 |
 | C4 | `actions/tools.mjs get_message_media` | Slack 一条消息可以带多个文件：放宽 `key` 允许 `F[A-Z0-9]{8,}`，或者不传 key 时返回全部 |

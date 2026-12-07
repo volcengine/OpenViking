@@ -13,7 +13,6 @@ import { TaskManager } from './tasks.mjs';
 import { WorkerExecutor } from './worker-executor.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget } from './runtime-input.mjs';
-import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
 import { executeCommand, statusHeadline } from './commands.mjs';
 import { commandFeedback } from './command-cards.mjs';
@@ -337,7 +336,7 @@ export class PersonalAgentDaemon {
       this.inbox = ['inbox', 'workers'].includes(this.config.scheduler) ? new MessageInbox({
         db: this.store.db,
         runtime: this.agentRuntime,
-        capabilities: () => getRuntimeDefinition(this.agentRuntime.runtime)?.capabilities,
+        capabilities: () => this.agentRuntime.snapshot().capabilities,
         logger: this.logger.child({ component: 'inbox' }),
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         maxAgeMs: this.config.maxEventAgeMs,
@@ -552,7 +551,7 @@ export class PersonalAgentDaemon {
   // runtime's connection state, then reply on the event's own route.
   // Local commands are a priority control plane: read-only commands such as
   // /help and /status answer alongside an active turn; session-mutating
-  // commands interrupt that turn inside executeCommand before rotating.
+  // commands interrupt that turn inside executeCommand before replacing the session.
   async handleSlashCommand(command, event, inbound) {
     if (this.shuttingDown) return;
     const label = command.name ? `/${command.name}` : String(event.content).trim().split(/\s+/)[0];

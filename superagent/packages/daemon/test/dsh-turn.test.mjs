@@ -16,17 +16,17 @@ import {
 } from './dsh-agent-fixture.mjs';
 
 describe('DshAgent turn and wait state machine', () => {
-  it('keeps a synchronous steer acknowledgement, prepends history and notice, and starts wait', async () => {
+  it('keeps a synchronous steer acknowledgement, prepends history and its own notice, and starts wait', async () => {
     const context = newAgent({ childOptions: { synchronousAck: true } });
     const { agent, store } = context;
     const child = await startAgent(context);
-    agent.turnNotice = '[daemon notice] stopped';
+    agent.turnNotice = '[daemon notice] this process runs another model';
     assert.equal(agent.tryStartBatch([{ text: 'current request', seq: 7, receiptId: 'r7' }]), true);
     await flush();
     const steer = child.requests('session/steer')[0];
     assert.equal(steer.params.sessionId, agent.threadId);
     assert.match(steer.params.contentBlocks[0].text, /earlier question/);
-    assert.match(steer.params.contentBlocks[0].text, /\[daemon notice\] stopped\ncurrent request$/);
+    assert.match(steer.params.contentBlocks[0].text, /\[daemon notice\] this process runs another model\ncurrent request$/);
     assert.equal(agent.turn.submitSeq, 1);
     assert.deepEqual(agent.turn.items.map((item) => item.seq), [7]);
     assert.equal(agent.inflight.size, 0);
@@ -252,7 +252,10 @@ describe('DshAgent turn and wait state machine', () => {
     await agent.stop();
   });
 
-  it('cancels in place and interrupt abandons unacknowledged input without stale settlement', async () => {
+  // Reports the inputs an interrupt let go of, steered ones included, with their seq (contract.mjs:
+  // interruptTurn ends them in onTurnAbandoned, each once). No integration test covers it; keep it
+  // unless replaced by an equivalent.
+  it('[contract] cancels in place and interrupt abandons unacknowledged input without stale settlement', async () => {
     const context = newAgent();
     const { agent } = context;
     const child = await startAgent(context);
@@ -263,7 +266,6 @@ describe('DshAgent turn and wait state machine', () => {
     const cancel = child.requests('session/cancel')[0];
     assert.deepEqual(cancel.params, { sessionId: agent.threadId, keepInbox: false });
     assert.equal(agent.turnInProgress, false);
-    await agent.whenIdle();
     await settle(child, agent, { kind: 'aborted', reason: { kind: 'user' } });
     assert.equal(context.failures.length, 0);
     await agent.stop();

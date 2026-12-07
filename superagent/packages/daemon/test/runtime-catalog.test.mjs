@@ -20,7 +20,7 @@ import {
 describe('runtime catalog', () => {
   it('owns runtime ids, aliases, static models, efforts, and capabilities', () => {
     assert.equal(DEFAULT_RUNTIME_ID, 'codex');
-    assert.deepEqual(RUNTIME_IDS, ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'dsh', 'opencode', 'agy']);
+    assert.deepEqual(RUNTIME_IDS, ['codex', 'traex', 'claude', 'pi', 'dsh', 'opencode', 'qoder', 'agy', 'copilot', 'droid']);
     assert.deepEqual(RUNTIME_ALIASES, {
       codex: 'codex',
       traex: 'traex',
@@ -28,100 +28,70 @@ describe('runtime catalog', () => {
       traecli: 'traex',
       'trae-cli': 'traex',
       claude: 'claude',
-      volc: 'volc',
-      volcengine: 'volc',
-      ark: 'volc',
       pi: 'pi',
-      durable: 'durable',
-      'pi-durable': 'durable',
-      pidurable: 'durable',
       dsh: 'dsh',
       'deepseek-harness': 'dsh',
       opencode: 'opencode',
+      qoder: 'qoder',
+      qodercli: 'qoder',
+      qoderclicn: 'qoder',
+      qcn: 'qoder',
       agy: 'agy',
       antigravity: 'agy',
+      copilot: 'copilot',
+      'github-copilot': 'copilot',
+      droid: 'droid',
+      'factory-droid': 'droid',
     });
     assert.deepEqual(getRuntimeDefinition('claude').models, ['sonnet', 'opus', 'haiku', 'fable']);
     assert.deepEqual(getRuntimeDefinition('claude').efforts, ['low', 'medium', 'high', 'xhigh', 'max']);
     assert.deepEqual(getRuntimeDefinition('codex').efforts, [
       'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra',
     ]);
-    assert.equal(getRuntimeDefinition('codex').capabilities.sessionAuthority, 'preserve-process');
     assert.deepEqual(getRuntimeDefinition('traex').directAliases, ['traex', 'trae', 'traecli', 'trae-cli']);
     assert.deepEqual(getRuntimeDefinition('traex').efforts, [
       'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max',
     ]);
-    assert.deepEqual(getRuntimeDefinition('traex').capabilities, {
-      modelCatalog: 'dynamic',
-      effortControl: 'selectable',
-      activeInput: 'steer',
-      scopePolicy: 'any',
-      outputOwnership: 'runtime',
-      sessionAuthority: 'preserve-process',
-      agentTools: 'core',
-    });
-    assert.equal(getRuntimeDefinition('claude').capabilities.sessionAuthority, 'preserve-process');
-    assert.deepEqual(getRuntimeDefinition('ark').models, ['ark']);
-    assert.deepEqual(getRuntimeDefinition('volc').efforts, ['managed']);
-    assert.deepEqual(getRuntimeDefinition('volc').capabilities, {
-      modelCatalog: 'static',
-      effortControl: 'remote-managed',
-      activeInput: 'queue-next-turn',
-      scopePolicy: 'single-conversation',
-      outputOwnership: 'runtime',
-      sessionAuthority: 'rotate',
-      agentTools: 'lark-cli',
-    });
     assert.deepEqual(getRuntimeDefinition('pi').directAliases, ['pi']);
     assert.deepEqual(getRuntimeDefinition('pi').efforts, [
       'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max',
     ]);
-    assert.deepEqual(getRuntimeDefinition('pi').capabilities, {
-      modelCatalog: 'dynamic',
-      effortControl: 'selectable',
-      activeInput: 'steer',
-      scopePolicy: 'any',
-      outputOwnership: 'runtime',
-      sessionAuthority: 'preserve-process',
-      agentTools: 'core',
-    });
-    assert.deepEqual(getRuntimeDefinition('durable').directAliases, ['durable', 'pi-durable', 'pidurable']);
-    assert.deepEqual(getRuntimeDefinition('durable').efforts, [
-      'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max',
-    ]);
-    assert.deepEqual(getRuntimeDefinition('durable').capabilities, {
-      modelCatalog: 'dynamic',
-      effortControl: 'selectable',
-      activeInput: 'steer',
-      scopePolicy: 'any',
-      outputOwnership: 'runtime',
-      sessionAuthority: 'preserve-process',
-      agentTools: 'core',
-    });
     assert.deepEqual(getRuntimeDefinition('opencode').directAliases, ['opencode']);
     assert.deepEqual(getRuntimeDefinition('opencode').efforts, []);
-    assert.deepEqual(getRuntimeDefinition('opencode').capabilities, {
+    assert.deepEqual(getRuntimeDefinition('qoder').directAliases, ['qoder', 'qodercli', 'qoderclicn', 'qcn']);
+    assert.deepEqual(getRuntimeDefinition('qoder').models, []);
+    assert.deepEqual(getRuntimeDefinition('qoder').efforts, []);
+    assert.equal(getRuntimeDefinition('qoder').defaultModel, '');
+    assert.equal(getRuntimeDefinition('qoder').ovIsolation, 'launch-args');
+    assert.deepEqual(getRuntimeDefinition('qoder').capabilities, {
       modelCatalog: 'dynamic',
       effortControl: 'unsupported',
-      activeInput: 'queue-next-turn',
+      activeInput: 'steer',
       scopePolicy: 'any',
-      outputOwnership: 'runtime',
-      sessionAuthority: 'preserve-process',
+      turnCancel: 'in-place',
+      usage: 'reported',
+      worker: true,
       agentTools: 'core',
     });
     assert.deepEqual(getRuntimeDefinition('agy').directAliases, ['agy', 'antigravity']);
     assert.deepEqual(getRuntimeDefinition('agy').models, []);
     assert.equal(getRuntimeDefinition('agy').ovIsolation, 'config-home');
-    assert.deepEqual(getRuntimeDefinition('agy').capabilities, {
-      ...getRuntimeDefinition('opencode').capabilities,
-      activeInput: 'steer',
-    });
+    assert.deepEqual(getRuntimeDefinition('copilot').directAliases, ['copilot', 'github-copilot']);
+    assert.deepEqual(getRuntimeDefinition('copilot').efforts, ['low', 'medium', 'high', 'xhigh', 'max']);
+    assert.equal(getRuntimeDefinition('copilot').ovIsolation, 'config-home');
+    assert.deepEqual(getRuntimeDefinition('droid').directAliases, ['droid', 'factory-droid']);
+    assert.deepEqual(getRuntimeDefinition('droid').efforts, [
+      'off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max',
+    ]);
+    assert.equal(getRuntimeDefinition('droid').ovIsolation, 'config-home');
     assert.deepEqual(RUNTIME_IDS.map((id) => [id, getRuntimeDefinition(id).capabilities.agentTools]), [
-      ['codex', 'core'], ['traex', 'core'], ['claude', 'core'], ['volc', 'lark-cli'], ['pi', 'core'],
-      ['durable', 'core'],
+      ['codex', 'core'], ['traex', 'core'], ['claude', 'core'], ['pi', 'core'],
       ['dsh', 'core'],
       ['opencode', 'core'],
+      ['qoder', 'core'],
       ['agy', 'core'],
+      ['copilot', 'core'],
+      ['droid', 'core'],
     ]);
     assert.equal(Object.isFrozen(RUNTIME_CATALOG), true);
     assert.equal(Object.isFrozen(getRuntimeDefinition('codex').capabilities), true);
@@ -160,19 +130,10 @@ describe('runtime catalog', () => {
       ['traex', { runtime: 'traex', model: '', canonical: 'traex' }],
       ['traecli', { runtime: 'traex', model: '', canonical: 'traex' }],
       ['traex:gpt-5.6-sol', { runtime: 'traex', model: 'gpt-5.6-sol', canonical: 'gpt-5.6-sol' }],
-      ['ark', { runtime: 'volc', model: 'ark', canonical: 'ark' }],
-      ['volcengine', { runtime: 'volc', model: 'ark', canonical: 'ark' }],
-      ['volc:', { runtime: 'volc', model: 'ark', canonical: 'ark' }],
-      ['volcengine:custom', { runtime: 'volc', model: 'custom', canonical: 'custom' }],
-      ['ark:model:variant', { runtime: 'volc', model: 'model:variant', canonical: 'model:variant' }],
+      ['ark', { runtime: 'codex', model: 'ark', canonical: 'ark' }],
       ['pi', { runtime: 'pi', model: '', canonical: 'pi' }],
       ['pi:', { runtime: 'pi', model: '', canonical: 'pi' }],
       ['pi:openai/gpt-4o', { runtime: 'pi', model: 'openai/gpt-4o', canonical: 'openai/gpt-4o' }],
-      ['durable', { runtime: 'durable', model: '', canonical: 'durable' }],
-      ['pi-durable', { runtime: 'durable', model: '', canonical: 'durable' }],
-      ['pidurable', { runtime: 'durable', model: '', canonical: 'durable' }],
-      ['durable:', { runtime: 'durable', model: '', canonical: 'durable' }],
-      ['durable:openai/gpt-4o', { runtime: 'durable', model: 'openai/gpt-4o', canonical: 'openai/gpt-4o' }],
       ['opencode', { runtime: 'opencode', model: '', canonical: 'opencode' }],
       ['opencode:', { runtime: 'opencode', model: '', canonical: 'opencode' }],
       ['opencode:anthropic/claude-sonnet-5', {
@@ -197,12 +158,11 @@ describe('runtime catalog', () => {
   it('tells a canonical default that is only a selector from a model a runtime serves', () => {
     // The manifest names the runtime by its canonical default ("pi"), so an
     // unconfigured runtime reports it as its model; it is no id to show or
-    // offer. DSH and Volc serve their canonical default as a real model.
-    for (const id of ['traex', 'claude', 'pi', 'durable', 'opencode', 'agy']) {
+    // offer. DSH serves its canonical default as a real model.
+    for (const id of ['traex', 'claude', 'pi', 'opencode', 'agy']) {
       assert.equal(isRuntimeDefaultModel(id, getRuntimeDefinition(id).canonicalDefault), true, id);
     }
     assert.equal(isRuntimeDefaultModel('dsh', 'deepseek-official/deepseek-flash'), false);
-    assert.equal(isRuntimeDefaultModel('volc', 'ark'), false);
     assert.equal(isRuntimeDefaultModel('pi', 'ollama/deepseek-v4.1-flash:1017'), false);
     assert.equal(isRuntimeDefaultModel('pi', ''), false);
     assert.equal(isRuntimeDefaultModel('codex', 'codex'), false);
@@ -210,12 +170,12 @@ describe('runtime catalog', () => {
   });
 
   it('parses command selectors without treating bare runtime-looking names as qualifiers', () => {
-    assert.deepEqual(parseRuntimeModelSelector('volcengine'), {
-      raw: 'volcengine',
+    assert.deepEqual(parseRuntimeModelSelector('antigravity'), {
+      raw: 'antigravity',
       qualified: false,
       qualifier: null,
       runtime: null,
-      model: 'ark',
+      model: '',
     });
     assert.deepEqual(parseRuntimeModelSelector('claude:son'), {
       raw: 'claude:son',
@@ -263,7 +223,7 @@ describe('runtime catalog', () => {
 
   it('filters live model ids using the same ownership rules as target resolution', () => {
     assert.equal(modelMatchesRuntime('sonnet', 'claude'), true);
-    assert.equal(modelMatchesRuntime('ark', 'volcengine'), true);
+    assert.equal(modelMatchesRuntime('deepseek-official/deepseek-flash', 'dsh'), true);
     assert.equal(modelMatchesRuntime('gpt-5.6-sol', 'codex'), true);
     assert.equal(modelMatchesRuntime('openai/gpt-4o', 'pi'), true);
     assert.equal(modelMatchesRuntime('openai/gpt-4o', 'traex'), true);
@@ -293,7 +253,6 @@ describe('runtime catalog', () => {
       { id: 'opus', efforts: getRuntimeDefinition('claude').efforts },
       { id: 'haiku', efforts: getRuntimeDefinition('claude').efforts },
       { id: 'fable', efforts: getRuntimeDefinition('claude').efforts },
-      { id: 'ark', efforts: getRuntimeDefinition('volc').efforts },
       { id: 'deepseek-official/deepseek-flash', efforts: getRuntimeDefinition('dsh').efforts },
       { id: 'deepseek-official/deepseek-v4-pro', efforts: getRuntimeDefinition('dsh').efforts },
     ]);
@@ -308,15 +267,15 @@ describe('runtime catalog dependency direction', () => {
     const coordinator = source('agent-runtime.mjs');
     const compositionRoot = source('runtime-factory.mjs');
     assert.match(commands, /from ['"]\.\/runtime-catalog\.mjs['"]/);
-    assert.doesNotMatch(commands, /from ['"]\.\/(?:traex|claude|volc|pi|opencode|agy)\.mjs['"]/);
+    assert.doesNotMatch(commands, /from ['"]\.\/(?:traex|claude|pi|opencode|agy)\.mjs['"]/);
     assert.doesNotMatch(commands, /\.(?:setModel|setEffort|rotateSession|interruptTurn|deliverBatch)\s*\(/);
-    assert.doesNotMatch(coordinator, /\b(?:TRAE?X|CLAUDE|VOLC|PI|DURABLE|OPENCODE|AGY)_(?:MODELS|EFFORTS)\b/);
-    assert.doesNotMatch(coordinator, /from ['"]\.\/(?:codex|traex|claude|volc|pi|durable|opencode|agy)\.mjs['"]/);
-    for (const adapter of ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'opencode', 'agy']) {
+    assert.doesNotMatch(coordinator, /\b(?:TRAE?X|CLAUDE|PI|OPENCODE|AGY)_(?:MODELS|EFFORTS)\b/);
+    assert.doesNotMatch(coordinator, /from ['"]\.\/(?:codex|traex|claude|pi|opencode|agy)\.mjs['"]/);
+    for (const adapter of ['runtime/drivers/pi', 'runtime/drivers/codex', 'runtime/drivers/traex', 'runtime/drivers/claude', 'runtime/drivers/opencode', 'runtime/drivers/agy']) {
       assert.match(compositionRoot, new RegExp(`from ['"]\\./${adapter}\\.mjs['"]`));
     }
-    for (const adapter of ['codex.mjs', 'traex.mjs', 'claude.mjs', 'volc.mjs', 'pi.mjs', 'durable.mjs', 'opencode.mjs', 'agy.mjs']) {
-      assert.match(source(adapter), /from ['"]\.\/runtime-catalog\.mjs['"]/, adapter);
+    for (const adapter of ['runtime/drivers/pi.mjs', 'runtime/engine.mjs']) {
+      assert.match(source(adapter), /from ['"](?:\.\.?\/)+runtime-catalog\.mjs['"]/, adapter);
     }
   });
 });

@@ -20,6 +20,7 @@ import models from './dsh/models.mjs';
 import session from './dsh/session.mjs';
 import turn from './dsh/turn.mjs';
 import transport from './dsh/transport.mjs';
+import { LegacyRuntime } from './runtime/legacy-runtime.mjs';
 
 const START_TIMEOUT_MS = 30_000;
 const CONTROL_TIMEOUT_MS = 15_000;
@@ -56,8 +57,9 @@ function storedDshEffort(value, fallback = null) {
 // One persistent SDK stdio process owns one active root Session. Every input
 // uses session/steer; acknowledgement, not writing stdin, is the acceptance
 // boundary used for crash recovery and journal advancement.
-export class DshAgent {
+export class DshAgent extends LegacyRuntime {
   constructor(config, store, logger, options = {}) {
+    super();
     this.config = config;
     this.store = store;
     this.logger = logger;
@@ -99,6 +101,9 @@ export class DshAgent {
     this.sessionPersistence = options.sessionPersistence !== false;
     this.autoReconnect = this.sessionPersistence;
     this.allowResume = options.allowResume !== false;
+    // Whether a start that cannot serve its configured route may adopt another
+    // one from the live catalogue: the coordinator's decision.
+    this.allowModelFallback = options.allowModelFallback === true;
     this.syncedThroughSeq = options.syncedThroughSeq ?? 0;
     this.deliveredThroughSeq = this.syncedThroughSeq;
 
@@ -135,6 +140,7 @@ export class DshAgent {
     this.sessionId = null;
     this.sessionReady = false;
     this.needsHistoryPrefix = false;
+    this.turnNotice = null;
     this.turn = null;
     this.generation = 0;
     this.queue = [];
@@ -146,9 +152,6 @@ export class DshAgent {
     // The session the applied pair was confirmed on: a pair recorded for another
     // session is not evidence about this one (P1-4 ①).
     this.appliedSessionId = null;
-    // The pair `initialize` applied for this process, which is what a session
-    // created later in it inherits (and therefore that session's applied pair).
-    this.processSelection = null;
     // Monotonic version of the desired pair: a refused select may roll the
     // desire back only when no newer intent arrived (P1-4 ②).
     this.selectionVersion = 0;
@@ -162,8 +165,8 @@ export class DshAgent {
     this.modelCatalog = [];
     // Content hash of the profile patch this process was started from.
     this.profilePatchHash = null;
-    // The applied selection belongs to one session: a resumed or freshly rotated
-    // session may run another route until it is re-asserted.
+    // The applied selection belongs to one session: a resumed session may run
+    // another route until it is re-asserted.
     this.selectionStale = false;
     // The model/effort pair DSH last refused, so the same request is not
     // resubmitted on every availability callback; setModel/setEffort and a fresh
@@ -171,8 +174,6 @@ export class DshAgent {
     this.rejectedSelection = null;
     this.modelWorking = false;
     this.toolStarts = new Map();
-    this.idleWaiters = [];
-    this.sessionRotation = null;
     this.activitySeq = 0;
     // Process-run generation: activity keys must stay distinct when two daemon
     // generations resume the same DSH session, while repeats inside one run are

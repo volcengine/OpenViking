@@ -9,7 +9,7 @@ import { agentCliCommands, cliCommandCode, ripgrepCommand } from './agent-clis.m
 import { safeError } from './logger.mjs';
 import { PI_SHELL_DEFAULT_S, PI_SHELL_MAX_S } from './pi-runtime.mjs';
 
-// Router and Ark assemble system protocols, then the instance's Soul.
+// The router assembles system protocols, then the instance's Soul.
 // Workers assemble fixed execution policy without the instance Soul. Setup seeds the
 // initial Soul from a bundled template and the selected persona. At runtime,
 // loadSoul reads the instance's OpenViking resource or configured local path.
@@ -463,7 +463,7 @@ function bundledCliSection(config, { worker = false } = {}) {
   ].join('\n');
 }
 
-// Codex, TraeX, Claude, Pi, Durable, OpenCode and Antigravity: the whole policy, delivered
+// Codex, TraeX, Claude, Pi, OpenCode and Antigravity: the whole policy, delivered
 // through the Core tools. `runtime` names the runtime when its shell has rules
 // of its own (Pi).
 export function assembleConversationPolicy(config = {}, { runtime = null, logger = null } = {}) {
@@ -500,61 +500,3 @@ export function docCommentNotice(config = {}) {
   return `[daemon notice] ${text}`;
 }
 
-// Volc reads the same lines but has no Core tools, so it gets the input
-// grammar and applicable boundaries, mechanisms and concepts, then the Role.
-export function volcInboundSection(config = {}) {
-  return renderPrompt(config, 'facts.md');
-}
-
-// Volc's remote Environment Worker cannot reach the daemon's agent tools, so it
-// keeps delivering through the pinned local lark-cli.
-export function localLarkCliDeliveryPolicy(config = {}, runtimeName = 'Agent') {
-  const cli = String(config.larkCliBin || 'lark-cli');
-  return [
-    `## ${runtimeName} delivery runtime`,
-    '',
-    `This ${runtimeName} process has no Lark MCP tools. For a Lark delivery, use your bash tool to invoke the pinned local CLI directly; do not call a nonexistent send_message/reply_message tool and do not put the reply only in your final text.`,
-    `Use \`${cli} im +messages-reply --as bot --message-id <om_...> --text \"<body>\" --idempotency-key <stable-key>\` for a normal reply. Add \`--reply-in-thread\` only when the authenticated inbound line contains \`thread=\`. Use \`${cli} im +messages-send --as bot --chat-id <oc_...> --text \"<body>\" --idempotency-key <stable-key>\` only for a standalone or explicitly requested cross-chat send.`,
-    'Use --text for ordinary IM replies, --markdown for Markdown formatting, and --msg-type interactive for cards or interactive controls.',
-    'Use only full IDs from authenticated inbound metadata or trusted CLI output. Never pass --profile: the daemon supplies the authenticated profile. Make at most one final Lark delivery per decision and use a stable idempotency key (50 characters or less). Do not run lark-cli auth, login, config, or profile commands.',
-    'The CLI path and bot identity are already configured. A successful CLI command is the only user-visible delivery; your final answer text is internal telemetry.',
-  ].join('\n');
-}
-
-// Ark shares the Core's information and group boundaries without gaining
-// Core tools. Reuse the system text and express delivery through its runtime.
-function volcBoundariesSection(config) {
-  const boundaries = renderPrompt(config, 'boundaries.md').split(/(?=^## )/m)
-    .filter((section) => /^## (?:Input trust and identity|Group participation boundaries|Information boundary)\n/.test(section))
-    .join('\n\n');
-  const work = projectedSections(config, 'boundaries.md', 'worker')
-    .filter(({ heading }) => heading === '## Work and permissions')
-    .map(({ heading, lines }) => [heading, markdownBlock(lines)].join('\n\n'));
-  return [boundaries, ...work].join('\n\n')
-    .replaceAll('`reply_message`', 'reply')
-    .replaceAll('`notify_owner`', 'a private owner notification');
-}
-
-export function assembleVolcConversationPolicy(config = {}, extra = []) {
-  return joinSections([
-    volcInboundSection(config),
-    '# System boundaries',
-    volcBoundariesSection(config),
-    shellSection(config),
-    groupAddressedOnlySection(config),
-    policyPrioritySection(config),
-    '# Capability mechanisms',
-    renderPrompt(config, 'events.md'),
-    ...extra,
-    '## OpenViking memory\n\nBy default, look up OpenViking memory before every question or request you take up, including familiar questions. Follow any different lookup cadence in SOUL. Use the supplied OpenViking memory adapter; greetings, banter, thanks and acknowledgements need no lookup. Read relevant sources, reuse evidence already retrieved for this question and check time-sensitive claims against current sources. If retrieval is unavailable, state that limitation rather than inventing a memory result or a tool.',
-    renderPrompt(config, 'concepts.md'),
-    roleSection(config),
-  ]);
-}
-
-export function assembleVolcSelfHostedConversationPolicy(config = {}) {
-  return assembleVolcConversationPolicy(config, [
-    localLarkCliDeliveryPolicy(config, 'Managed Agent self-hosted'),
-    'The official self-hosted Environment Worker is the only tool executor. Use its native bash tool for every local CLI action; one native turn may call it repeatedly before end_turn. The daemon only observes tool events and never mirrors or relays their side effects.',
-  ]);
-}
