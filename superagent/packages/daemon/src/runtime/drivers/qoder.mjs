@@ -45,7 +45,9 @@ const SESSION_LOST = /找不到源会话 transcript|No conversation found|Invali
 // - A message written while a turn runs joins that turn: the worker reads it
 //   before its next model request and answers both with one `result`, and it
 //   says which message it took with a `command_lifecycle` frame (measured on
-//   1.1.104, so the runtime declares steer).
+//   1.1.104, so the runtime declares steer). A message that arrives after the
+//   run's last request is answered by a run of its own that follows; the turn
+//   is over once no run is going and nothing of it is still queued.
 // - `interrupt`, `set_model` and `cancel_async_message` are session control
 //   requests; `interrupt` names the messages it left unread, and the driver
 //   takes those back for the next turn. `daemon.get_models` answers the
@@ -205,43 +207,69 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
     }
   }
 
-  function settle(attached, turn, message) {
+  // Over when no run is going and the queue holds nothing of the turn: a
+  // message the worker still held when a run answered is answered by a run of
+  // its own that follows.
+  function settle(attached, turn) {
     if (attached.turn !== turn) return;
-    if (turn.cancelling && !turn.cancelClean) {
-      turn.pendingResult = message;
-      return;
-    }
+    if (turn.running || turn.queued.size > 0) return;
+    // A cancellation in flight keeps the process until the unread messages are
+    // confirmed withdrawn (cancel()).
+    if (turn.cancelling && !turn.cancelClean) return;
+    attached.turn = null;
+    for (const { resolve } of turn.cancels) resolve();
+    turn.handle.ended(turn.refused ? { error: turn.error, refused: true } : { error: turn.error });
+  }
+
+  // One run of the turn is over. A message written while a run was going is
+  // answered by it (a steer folded in) or by a run of its own that follows;
+  // the turn ends only once no run is going and nothing of it is still queued.
+  function runEnded(attached, turn, message) {
+    turn.running = false;
     turnFailure(turn, message);
     turnUsage(turn, message);
-    attached.turn = null;
-    if (!turn.error) {
-      // A run that answered has drained what it held: the worker reads a queued
-      // message before its next model request, so a steer with no lifecycle of
-      // its own went into this turn. A turn that ended on an error may not have:
-      // those stay unseen, and the engine queues them for the next turn.
-      for (const steer of turn.queued.values()) steer?.taken();
+    // The prompt is the message every first run reads: its entry is done with
+    // the result, whether or not the daemon reported a lifecycle for it.
+    for (const [uuid, steer] of turn.queued) {
+      if (!steer) turn.queued.delete(uuid);
     }
-    turn.queued.clear();
-    for (const { resolve } of turn.cancels) resolve();
-    turn.handle.ended({ error: turn.error });
+    if (!turn.lifecycle && !turn.cancelling) {
+      // The daemon does not say which messages a run read: by its result it is
+      // taken to have read them all. A failed turn claims nothing — the engine
+      // queues those again. An interrupt owns the queue itself (cancel()).
+      for (const steer of turn.queued.values()) {
+        if (steer && !turn.error) steer.taken();
+      }
+      turn.queued.clear();
+    }
+    settle(attached, turn);
   }
 
   // `msg_lifecycle_v1`: what the worker did with one message it was given.
-  // `queued` only says it holds it; `started` is that the run has read it, and
-  // `cancelled` that it was taken out again.
+  // `queued` only says it holds it; `started` is that a run has read it — the
+  // one going, or one the worker starts for it — and `cancelled` that it was
+  // taken out again.
   function messageLifecycle(attached, message) {
     const turn = attached.turn;
     const uuid = message.command_uuid;
     if (!turn || typeof uuid !== 'string' || !turn.queued.has(uuid)) return;
+    turn.lifecycle = true;
+    if (message.state !== 'started' && message.state !== 'cancelled') return;
     const steer = turn.queued.get(uuid);
-    if (!steer) return;
+    turn.queued.delete(uuid);
     if (message.state === 'started') {
-      turn.queued.delete(uuid);
-      steer.taken();
-    } else if (message.state === 'cancelled') {
-      turn.queued.delete(uuid);
-      steer.dropped(new Error('qoder took the steer out of its queue'));
+      turn.running = true;
+      steer?.taken();
+      return;
     }
+    if (steer) {
+      steer.dropped(new Error('qoder took the steer out of its queue'));
+    } else {
+      turn.error ??= new Error('qoder cancelled the prompt before it ran');
+      turn.refused = true;
+      turn.running = false;
+    }
+    settle(attached, turn);
   }
 
   // An interrupt reports the messages the worker still holds. They would run as
@@ -291,17 +319,19 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
       }
     } else if (type === 'error_notification' && attached.turn) {
       const detail = message.error_details;
+      // A later notice without a status or code must not erase what an earlier
+      // one named: the classification is decided when the turn ends.
       attached.turn.reportedFailure = runtimeFailure({
         status: message.status_code ?? detail?.status_code,
         code: String(message.error_code ?? detail?.code ?? ''),
-      });
+      }) ?? attached.turn.reportedFailure;
     } else if (type === 'assistant') {
       assistantFrame(attached, message);
     } else if (type === 'user') {
       toolResults(attached, message);
     } else if (type === 'result') {
       if (attached.turn) {
-        settle(attached, attached.turn, message);
+        runEnded(attached, attached.turn, message);
       } else if (!attached.ready) {
         // The worker ended before its session was initialized: the transcript
         // it was launched to resume is not there, or it refused to start.
@@ -532,7 +562,14 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
         handle,
         acknowledged: false,
         error: null,
+        refused: false,
         cancelling: false,
+        cancelClean: false,
+        // A run is going from the moment the prompt is written; each result
+        // ends one, and a message the worker still held gets a run of its own.
+        running: true,
+        // Whether the daemon has said what it did with any message of this turn.
+        lifecycle: false,
         usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 },
         cancels: [],
         queued: new Map(),
@@ -541,9 +578,8 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
       writeMessage(link, turn, body, null);
     },
 
-    // The worker takes a message into the run it is on: it reads it before its
-    // next model request, and says so in the message's lifecycle (or with the
-    // turn's result, whatever it had held).
+    // The worker takes a message into the run it is on (a steer folded in) or
+    // answers it in a run of its own; its lifecycle says which.
     canSteer: () => Boolean(link?.turn) && !link.turn.cancelling,
 
     steer(body, handle) {
@@ -569,7 +605,7 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
         .then((response) => releaseQueued(attached, turn, response?.still_queued))
         .then(() => {
           turn.cancelClean = true;
-          if (turn.pendingResult) settle(attached, turn, turn.pendingResult);
+          settle(attached, turn);
           return settled;
         }).catch(error => {
           for (const { reject } of turn.cancels) reject(error);

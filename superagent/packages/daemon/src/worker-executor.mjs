@@ -381,10 +381,12 @@ const RUNTIMES = {
         get incompleteError() { return completed ? null : 'qoder exited without a result'; },
         line(event) {
           if (event.type === 'system' && event.subtype === 'init' && event.session_id) state.nativeSession = String(event.session_id);
+          // A later notice without a status or code must not erase what an
+          // earlier one named: the classification is decided at the result.
           if (event.type === 'error_notification') failure = turnFailure({
             status: event.status_code ?? event.error_details?.status_code,
             code: event.error_code ?? event.error_details?.code,
-          });
+          }) ?? failure;
           if (event.type !== 'result') return;
           completed = true;
           if (typeof event.result === 'string') state.text = event.result.trim();

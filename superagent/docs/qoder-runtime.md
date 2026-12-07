@@ -58,13 +58,15 @@ daemon handshake decides compatibility.
   isolation regression.
 - The session's first `initialize` control request appends the assembled policy
   to Qoder's own preset (`appendSystemPrompt`) and asks for the model catalogue.
-- One user message is answered by one `result`, which settles the turn with its
-  usage. A message written while a turn runs joins it: the worker reads it before
-  its next model request and answers both with one result (`activeInput: steer`,
-  measured on 1.1.104). The daemon says which message it took with a
-  `command_lifecycle` frame — `queued`, then `started` when the run reads it, or
-  `cancelled` when it is taken back — and the driver marks the steer taken at the
-  first `started` for that message's uuid.
+- One user message is answered by one `result`: a run. A message written while
+  a run is going joins it — the worker reads it before its next model request
+  and answers both with one result (`activeInput: steer`, measured on 1.1.104)
+  — and the daemon says which message it took with a `command_lifecycle` frame
+  (`queued`, then `started` when a run reads it, or `cancelled` when it is taken
+  back). The driver marks the steer taken at the first `started` for its uuid.
+  A message that arrives after the run's last request is answered by a run of
+  its own that follows: the turn stays open, takes each run's usage, and ends
+  only when no run is going and nothing of it is still queued.
 - `stop` sends the session's `interrupt` control request and waits for both the
   turn's result and confirmation that unread messages were withdrawn. A result
   arriving before the interrupt response does not clear the queue. The process

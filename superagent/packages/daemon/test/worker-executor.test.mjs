@@ -527,6 +527,8 @@ describe('WorkerExecutor', () => {
     for (const [name, events, expected, transient] of [
       ['status', [{ type: 'result', is_error: true, result: 'upstream rejected the request', status_code: 429 }], 'upstream rejected the request', true],
       ['notice', [{ type: 'error_notification', error_details: { status_code: 503 } }, { type: 'result', is_error: true, result: 'request failed' }], 'request failed', true],
+      ['notice-kept', [{ type: 'error_notification', status_code: 429 }, { type: 'error_notification' },
+        { type: 'result', is_error: true, result: 'request failed' }], 'request failed', true],
       ['recovered', [{ type: 'error_notification', status_code: 429 }, { type: 'result', subtype: 'success', result: 'ok' }], null, false],
       ['subtype', [{ type: 'result', subtype: 'error_max_turns', is_error: false }], 'qoder turn ended: error_max_turns', false],
       ['incomplete', [{ type: 'system', subtype: 'init', session_id: 'abc' }], 'qoder exited without a result', false],

@@ -175,6 +175,18 @@ describe('qoder driver', () => {
     assert.equal(ended[0].error, null);
   });
 
+  it('keeps the reported status when a later error notification names none', async () => {
+    const context = await opened();
+    const ended = [];
+    context.driver.prompt('hello', { acknowledged() {}, ended: value => ended.push(value) });
+    await context.feed({ type: 'error_notification', session_id: 'sid-1', status_code: 429,
+      error_code: 'rate_limit_error', message: 'request rejected by the test gateway' });
+    await context.feed({ type: 'error_notification', session_id: 'sid-1', message: 'still failing' });
+    await context.feed({ type: 'result', session_id: 'sid-1', subtype: 'error_during_execution',
+      is_error: true, result: 'request rejected by the test gateway' });
+    assert.deepEqual(ended[0].error.failure, { status: 429, code: 'RATE_LIMIT_ERROR' });
+  });
+
   it('extracts the actual CLI proxy tunnel status without treating arbitrary numbers as status codes', async () => {
     for (const [detail, expected] of [
       ['Proxy refused to open a tunnel: 429 Rejected', { status: 429 }],
@@ -331,6 +343,31 @@ describe('qoder driver', () => {
 
     await context.feed({ type: 'result', subtype: 'success', is_error: false, session_id: 'sid-1' });
     assert.deepEqual(outcome, ['taken'], 'a steer is settled once');
+  });
+
+  it('keeps the turn open for a steer the worker held, and answers it in a run of its own', async () => {
+    const context = await opened();
+    const outcome = [];
+    let ended = 0;
+    context.driver.prompt('one', { acknowledged() {}, ended() { ended++; } });
+    context.driver.steer('late', { taken: () => outcome.push('taken'), dropped: () => outcome.push('dropped') });
+    const steer = context.written.filter((frame) => frame.type === 'user').at(-1);
+    await context.feed({ type: 'command_lifecycle', command_uuid: steer.uuid, state: 'queued', session_id: 'sid-1' });
+    await context.feed({ type: 'result', subtype: 'success', is_error: false, session_id: 'sid-1',
+      usage: { input_tokens: 1, output_tokens: 1 } });
+    assert.deepEqual(outcome, [], 'the answer of the first run does not claim the held steer');
+    assert.equal(ended, 0, 'the turn stays open while the worker still owes it a run');
+    assert.equal(context.driver.canSteer(), true, 'input still joins the open turn');
+    assert.equal(context.sessionFrames('cancel_async_message').length, 0, 'nothing is withdrawn');
+
+    await context.feed({ type: 'command_lifecycle', command_uuid: steer.uuid, state: 'started', session_id: 'sid-1' });
+    assert.deepEqual(outcome, ['taken']);
+    await context.feed({ type: 'result', subtype: 'success', is_error: false, session_id: 'sid-1',
+      usage: { input_tokens: 2, output_tokens: 3 } });
+    await settle();
+    assert.equal(ended, 1, 'the turn ends at the last run it owes');
+    assert.deepEqual(context.seen.filter(([name]) => name === 'usage').at(-1),
+      ['usage', { inputTokens: 3, cachedInputTokens: 0, outputTokens: 4 }]);
   });
 
   it('takes back what the interrupted turn left unread', async () => {
