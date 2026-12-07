@@ -1110,6 +1110,8 @@ def test_python_peer_only_scope_omits_self_singleton_rule_and_catches_implicit_d
     contract = protocol.render_contract(context)
     assert "Current self identity:" not in contract
     assert "Current identity peer_id='bob':" in contract
+    assert "Self memory is disabled for this type in this extraction;" in contract
+    assert "instead of the current user" not in contract
 
     operations, error = protocol.parse(
         """

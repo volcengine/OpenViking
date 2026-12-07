@@ -233,6 +233,24 @@ class SessionExtractContextProvider(ExtractContextProvider):
             if contains_resource_uri
             else ""
         )
+        role_scope = (
+            self._isolation_handler.get_read_scope()
+            if self._isolation_handler is not None
+            else None
+        )
+        allows_self = getattr(role_scope, "allow_self", True) if role_scope is not None else True
+        self_and_peer_rules = (
+            "When a memory item describes the current user, omit peer_id.\n"
+            "When a memory item describes a peer, set peer_id to one of the peer_id values allowed by\n"
+            "the output schema. Do not invent peer_id values."
+            if allows_self
+            else (
+                "Self memory is not a write target for peer-scoped memory types in this extraction.\n"
+                "For memory items whose schema includes peer_id, set peer_id to one of the peer_id values\n"
+                "allowed by the output schema; do not omit peer_id to target self, and do not emit separate\n"
+                "self and peer items. Do not invent peer_id values."
+            )
+        )
         goal = f"""You are a memory extraction and maintenance agent. Analyze the conversation together with the pre-fetched existing memories, then produce a single atomic plan to create, update, delete, or reorganize memories so that the final memory collection conforms to all enabled memory schemas.
 
 ## Workflow
@@ -253,9 +271,7 @@ The system automatically generates URIs based on memory_type and fields. Just pr
 {resource_uri_handling}
 
 ## Self and Peer Memory
-When a memory item describes the current user, omit peer_id.
-When a memory item describes a peer, set peer_id to one of the peer_id values allowed by
-the output schema. Do not invent peer_id values.
+{self_and_peer_rules}
 For memory items that carry a message-range field, the system derives self/peer targets from that range.
 Message role is authoritative for newly extracted facts: attribute each fact to the speaker whose
 message states it, and follow each enabled memory type's own schema rules for which role its content
