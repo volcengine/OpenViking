@@ -270,6 +270,15 @@ def test_item_search_keeps_semicolon_in_member_uri_after_update_and_rebuild(adap
     assert groups(adapter)[0]["candidate_members_uri"] == [updated_uri]
 
 
+def prepare_move_receipt(adapter, paths):
+    receipt = {**paths, "operation_id": "test-move"}
+    adapter.catalog_execute({**receipt, "op": "begin_move", "is_dir": True})
+    adapter.catalog_execute(
+        {**receipt, "op": "stage_move", "files": [], "directories": [], "source_entries": {}}
+    )
+    return receipt["operation_id"]
+
+
 @pytest.mark.parametrize("receipt", [False, True], ids=["index_only", "file_receipt"])
 @pytest.mark.parametrize("commit", [False, True], ids=["before_commit", "after_commit"])
 def test_item_move_handles_a_failed_store_acknowledgment(adapter, monkeypatch, receipt, commit):
@@ -296,7 +305,8 @@ def test_item_move_handles_a_failed_store_acknowledgment(adapter, monkeypatch, r
         "target_records": [record("target", target)],
     }
     if receipt:
-        request.update(operation_id="test-move", source_entries={})
+        paths = {key: request[key] for key in ("scope", "from_uri", "to_uri")}
+        request["operation_id"] = prepare_move_receipt(adapter, paths)
     with monkeypatch.context() as patch:
         patch.setattr(engine.ItemCatalog, "execute", interrupt)
         with pytest.raises(OSError, match="acknowledgment failed"):
@@ -341,6 +351,7 @@ def test_failed_live_rebuild_keeps_move_replayable(adapter, monkeypatch):
     adapter.close()  # Start from a complete pre-move snapshot.
     local = adapter.get_collection()._Collection__collection
     paths = {"scope": ACCOUNT, "from_uri": CHILD, "to_uri": target}
+    operation_id = prepare_move_receipt(adapter, paths)
 
     with monkeypatch.context() as patch:
         patch.setattr(engine.IndexEngine, "delete_data", lambda *args: -1)
@@ -352,8 +363,7 @@ def test_failed_live_rebuild_keeps_move_replayable(adapter, monkeypatch):
                     **paths,
                     "delete_ids": ["source", "obsolete"],
                     "target_records": [target_row],
-                    "operation_id": "test-move",
-                    "source_entries": {},
+                    "operation_id": operation_id,
                 }
             )
 
@@ -371,7 +381,7 @@ def test_failed_live_rebuild_keeps_move_replayable(adapter, monkeypatch):
         assert (hit["candidate_members_count"], hit["entity_score"]) == (1, 1.0)
     assert (
         adapter.catalog_execute({"op": "pending_move", **paths})["pending_cleanup"]["operation_id"]
-        == "test-move"
+        == operation_id
     )
 
 

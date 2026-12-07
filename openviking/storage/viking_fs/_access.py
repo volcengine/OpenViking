@@ -984,7 +984,7 @@ class _AccessMixin:
         spellings: dict[str, bool] = {}
         expanded_names: dict[int, str] = {}
         declared_prefix: list[str] = []
-        has_declared_descendant = False
+        item_parent: list[str] = []
         best_parent: list[str] = []
         best_parent_rank = (0, 0)
         async for candidate, kind in candidates(prefix, ctx=self._ctx_or_default(ctx)):
@@ -999,6 +999,10 @@ class _AccessMixin:
                     raise ConflictError("Shortened path has multiple logical URIs", resource=uri)
                 matched.append(part)
             if item_identity and kind == "item":
+                # Sibling Items must use the same stored spelling for their
+                # shared physical ancestors, even under an ordinary directory.
+                if len(matched) > len(item_parent):
+                    item_parent = matched
                 if len(matched) == len(candidate_parts):
                     if len(matched) == len(declared_prefix) and matched != declared_prefix:
                         raise ConflictError(
@@ -1006,8 +1010,6 @@ class _AccessMixin:
                         )
                     if len(matched) > len(declared_prefix):
                         declared_prefix = matched
-                elif len(matched) == len(parts):
-                    has_declared_descendant = True
             if len(matched) == len(parts):
                 spelling = "viking://" + "/".join(matched)
                 exact_receipt = kind == "move" and len(candidate_parts) == len(parts)
@@ -1018,15 +1020,16 @@ class _AccessMixin:
                     best_parent, best_parent_rank = matched, rank
         slash = "/" if uri.endswith("/") else ""
         if item_identity:
-            if not declared_prefix and not has_declared_descendant:
+            anchor = declared_prefix or item_parent
+            if not anchor:
                 return uri, ()
             # Keep an existing declaration's spelling, even when an older
             # vector row uses a longer alias for the same directory.
             logical = "viking://" + "/".join(
-                declared_prefix
+                anchor
                 + [
                     expanded_names.get(index, parts[index])
-                    for index in range(len(declared_prefix), len(parts))
+                    for index in range(len(anchor), len(parts))
                 ]
             )
             return logical + slash, tuple(sorted(spellings.keys() - {logical}))

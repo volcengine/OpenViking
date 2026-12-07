@@ -170,11 +170,12 @@ class _SemanticMixin:
         if not storage:
             raise RuntimeError("Vector store not initialized. Call OpenViking.initialize() first.")
         await storage.require_item_support(ctx)
-        target_directories = [
-            await self._resolve_item_uri(target_dir, ctx) for target_dir in target_directories
-        ]
+        item_scopes = []
         for target_dir in target_directories:
-            await self._ensure_retrieval_scope(target_dir, ctx)
+            logical, aliases = await self._indexed_uri_scope(target_dir, ctx, item_identity=True)
+            item_scopes.extend((logical, *aliases))
+        target_directories = list(dict.fromkeys(item_scopes))
+        await self._ensure_retrieval_scope(target_directories, ctx)
 
         query_vector = None
         sparse_query_vector = None

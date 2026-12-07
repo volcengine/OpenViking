@@ -51,6 +51,7 @@ from openviking.storage.viking_fs._base import (
 )
 from openviking.utils.time_utils import format_iso8601, parse_iso_datetime
 from openviking_cli.exceptions import (
+    ConflictError,
     InvalidArgumentError,
     NotFoundError,
     PermissionDeniedError,
@@ -260,6 +261,7 @@ class _OpsMixin:
         auto_pathlock: bool = True,
         *,
         no_vector: bool = False,
+        preserve_items: bool = False,
     ) -> Dict[str, Any]:
         """Delete file/directory + recursively update vector index.
 
@@ -274,6 +276,8 @@ class _OpsMixin:
         has no vector/context records. This skips vector cleanup. Descendant
         ACL checks use the context index, without listing filesystem entries.
         Namespace permission checks and path locking still apply.
+        OVPack sets ``preserve_items`` to reject replacement of a subtree with
+        explicit local Item roots.
 
         When ``auto_pathlock`` is False and no outer ``lease_ref`` is supplied,
         the VikingFS-level tree/exact lease is skipped and the underlying AGFS
@@ -311,8 +315,19 @@ class _OpsMixin:
             vector_store = self._get_vector_store()
             if no_vector or vector_store is None:
                 return 0
+            if recursive and preserve_items:
+                stored_uri, aliases = await self._indexed_uri_scope(uri, ctx)
+                for index_uri in dict.fromkeys((*index_uris, stored_uri, *aliases)):
+                    state = await maintain_local_items(
+                        vector_store, {"op": "has_item_subtree", "uri": index_uri}, ctx
+                    )
+                    if state.get("has_items"):
+                        raise ConflictError(
+                            "OVPack cannot replace a subtree containing Item declarations.",
+                            resource=uri,
+                        )
             estimated_count = await vector_store.delete_uris(ctx, index_uris, recursive=recursive)
-            if recursive:
+            if recursive and not preserve_items:
                 for index_uri in index_uris:
                     await maintain_local_items(
                         vector_store, {"op": "delete_subtree", "uri": index_uri}, ctx
@@ -862,9 +877,9 @@ class _OpsMixin:
                     raise mapped from exc
                 raise
             receipt = await self._pending_item_move(old_uri, new_uri, ctx)
-            if receipt is None or receipt.get("phase", "committed") != "committed":
+            if receipt is None or receipt["phase"] != "committed":
                 raise FileNotFoundError(f"mv source not found: {old_uri}") from exc
-            is_dir = receipt.get("is_dir", True)
+            is_dir = receipt["is_dir"]
 
         if is_dir:
             await self._ensure_access(old_uri, ctx, action=AclAction.MANAGE)
@@ -949,7 +964,7 @@ class _OpsMixin:
                     await interrupted.retire_replaced_source(
                         receipt, source_redeclared=validation["source_redeclared"]
                     )
-                elif receipt.get("phase", "committed") == "committed":
+                elif receipt["phase"] == "committed":
                     deleted = await interrupted.finish(receipt)
                     emit_file_change(
                         new_uri, ctx, "modified", old_uri=old_uri, is_dir=is_dir, operation="move"

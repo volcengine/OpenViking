@@ -5,7 +5,10 @@ The OVPack API imports, exports, backs up, and restores OpenViking data.
 OVPack restores files and optional vector snapshots. Explicit Item declarations,
 including root UUIDs and attributes, stay in the source collection. When an OVPack
 is imported or restored into an empty collection, these directories are restored
-as ordinary directories.
+as ordinary directories. Resource overwrite rejects a local subtree containing
+an explicit Item declaration. Account restore keeps declarations on directories
+that remain in place and rejects a directory-to-file replacement that would
+remove a declaration.
 
 ## Asynchronous operations
 

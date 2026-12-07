@@ -9,6 +9,7 @@ from openviking.models.embedder.base import EmbedResult
 from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb.index.local_index import PersistentIndex
 from openviking.storage.vectordb_adapters.local_adapter import LocalCollectionAdapter
+from tests.server.test_api_local_input_security import _allow_admin_api_in_dev_mode
 
 
 @pytest.mark.parametrize(
@@ -316,6 +317,111 @@ async def test_local_item_short_uri_reuses_uuid_and_vectors(
         assert await fs.read_file(listed_member, ctx=ctx) == latest
         assert not await store.catalog_execute({"op": "declare_item", "uri": listed}, ctx=ctx)
         store._shared_adapter.close()
+
+
+@pytest.mark.parametrize(
+    ("first_listed", "stored_split"),
+    [(False, False), (True, False), (False, True)],
+    ids=["long-first", "short-first", "split-existing"],
+)
+async def test_item_siblings_share_parent_across_uri_spellings(
+    client, service, monkeypatch, first_listed, stored_split
+):
+    base = "viking://resources/item-siblings"
+    parent = f"{base}/" + "树" * 90
+    fs = service.viking_fs
+    await fs.mkdir(base)
+    await fs.mkdir(parent)
+    listed = await _listed_child_uri(client, base)
+    assert listed != parent
+    left_parent, right_parent = (listed, parent) if first_listed else (parent, listed)
+    items = []
+    indexed_uri_scope = fs._indexed_uri_scope
+
+    async def preserve_stored_spelling(uri, ctx=None, *, item_identity=False):
+        if item_identity:
+            return uri, ()
+        return await indexed_uri_scope(uri, ctx)
+
+    with monkeypatch.context() as patch:
+        if stored_split:
+            patch.setattr(fs, "_indexed_uri_scope", preserve_stored_spelling)
+        for subtree, name in ((left_parent, "left"), (right_parent, "right")):
+            root = f"{subtree}/{name}"
+            items.append(await _post(client, "fs/mkdir", uri=root, as_item=True))
+            await _write_searchable_file(client, f"{root}/doc.md")
+    await service.resources.wait_processed()
+    if not stored_split:
+        assert items[0]["uri"].rsplit("/", 1)[0] == items[1]["uri"].rsplit("/", 1)[0]
+    service.viking_fs._get_vector_store()._shared_adapter.close()
+
+    for scope in (base, parent, listed):
+        hits = (
+            await _post(
+                client,
+                "search/find",
+                query="evidence",
+                target_uri=scope,
+                level=[2],
+                search_as_item=True,
+            )
+        )["resources"]
+        assert {hit["item_uuid"] for hit in hits} == {item["item_uuid"] for item in items}
+        assert all(hit["item_extra_info"]["candidate_members_count"] == 1 for hit in hits)
+
+
+@pytest.mark.parametrize("vector_mode", ["recompute", "require"])
+async def test_ovpack_refuses_overwrite_of_local_item_subtree(client, service, vector_mode):
+    _allow_admin_api_in_dev_mode(client)
+    source = "viking://resources/pack-source"
+    parent = "viking://resources/pack-target"
+    target = f"{parent}/pack-source"
+    item_uri = f"{target}/child"
+    await _post(client, "fs/mkdir", uri=source)
+    await _write_searchable_file(client, f"{source}/incoming.md")
+    await _post(client, "fs/mkdir", uri=parent)
+    await _post(client, "fs/mkdir", uri=target)
+    item = await _post(client, "fs/mkdir", uri=item_uri, as_item=True, item_attrs={"kind": "keep"})
+    await _write_searchable_file(client, f"{item_uri}/original.md", "original content")
+    await service.resources.wait_processed()
+
+    exported = await client.post(
+        "/api/v1/pack/export", json={"uri": source, "include_vectors": vector_mode == "require"}
+    )
+    assert exported.status_code == 200, exported.text
+    uploaded = await client.post(
+        "/api/v1/resources/temp_upload",
+        files={"file": ("pack-source.ovpack", exported.content, "application/octet-stream")},
+        data={"upload_mode": "shared"},
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    imported = await client.post(
+        "/api/v1/pack/import",
+        json={
+            "temp_file_id": uploaded.json()["result"]["temp_file_id"],
+            "parent": parent,
+            "on_conflict": "overwrite",
+            "vector_mode": vector_mode,
+        },
+    )
+    assert imported.status_code == 409, imported.text
+    assert "subtree containing Item declarations" in imported.text
+    assert not await service.viking_fs.exists(f"{target}/incoming.md")
+    original = await client.get("/api/v1/content/read", params={"uri": f"{item_uri}/original.md"})
+    assert original.status_code == 200, original.text
+    assert original.json()["result"] == "original content"
+    (hit,) = (
+        await _post(
+            client,
+            "search/find",
+            query="original",
+            target_uri=target,
+            level=[2],
+            search_as_item=True,
+        )
+    )["resources"]
+    assert hit["item_uuid"] == item["item_uuid"]
+    assert hit["item_attrs"] == {"kind": "keep"}
 
 
 @pytest.mark.parametrize("operation", ["rm", "mv"])

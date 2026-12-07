@@ -292,21 +292,19 @@ class LocalItemMove:
 
     async def retire_replaced_source(self, receipt: dict, *, source_redeclared: bool) -> None:
         """Leave both paths intact when a new move supersedes committed cleanup."""
-        if not source_redeclared and self.is_dir == receipt.get("is_dir", self.is_dir):
+        if not source_redeclared and self.is_dir == receipt["is_dir"]:
             try:
                 await self._check_original_source(receipt)
             except ConflictError:
                 pass  # A changed or reindexed source cannot belong to the old cleanup.
             else:
                 raise ConflictError("Item move still needs source cleanup", resource=self.source)
-        if "phase" in receipt:
-            await self._discard_staging()
+        await self._discard_staging()
         await self.catalog("finish_move")
 
     async def finish(self, receipt: dict | None = None) -> int:
         """Remove the old source under its lease. Retry only the original bytes."""
-        if receipt is None or "phase" in receipt:
-            await self._discard_staging()
+        await self._discard_staging()
         deleted = 0
         if await self.fs._agfs_path_exists(self.source_path):
             if receipt is not None:
@@ -322,9 +320,7 @@ async def recover_local_moves(fs: VikingFS) -> None:
     if store is None:
         return
     for receipt in await store.list_local_item_moves():
-        phase = receipt.get("phase")
-        if phase is None:
-            continue  # Preview receipts already committed and have no staged files.
+        phase = receipt["phase"]
         ctx = RequestContext(
             user=UserIdentifier(receipt["account_id"], "default"), role=Role(Role.ROOT)
         )

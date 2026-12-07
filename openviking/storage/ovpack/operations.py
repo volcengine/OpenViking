@@ -201,7 +201,7 @@ async def _remove_existing_root(viking_fs, root_uri: str, ctx: RequestContext) -
         )
         return
     try:
-        await viking_fs.rm(root_uri, recursive=True, ctx=ctx)
+        await viking_fs.rm(root_uri, recursive=True, ctx=ctx, preserve_items=True)
     except (NotFoundError, FileNotFoundError):
         return
 

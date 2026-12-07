@@ -87,19 +87,24 @@ void visit_subtree(const ItemRoots& roots, const std::string& uri, Visitor&& vis
   }
 }
 
-bool intersects_item(const ItemRoots& roots, const std::string& uri) {
-  // Check the URI's ancestors, then use the sorted roots for its descendants.
-  auto ancestor = uri;
-  for (;;) {
-    if (roots.count(ancestor)) return true;
-    const auto slash = ancestor.rfind('/');
-    if (slash == 0) break;
-    ancestor.resize(slash);
-  }
+bool has_item_subtree(const ItemRoots& roots, const std::string& uri) {
+  if (roots.count(uri)) return true;
   const auto prefix = uri == "/" ? uri : uri + '/';
   const auto descendant = roots.lower_bound(prefix);
   return descendant != roots.end() &&
          descendant->first.compare(0, prefix.size(), prefix) == 0;
+}
+
+bool intersects_item(const ItemRoots& roots, const std::string& uri) {
+  if (has_item_subtree(roots, uri)) return true;
+  auto ancestor = uri;
+  for (;;) {
+    const auto slash = ancestor.rfind('/');
+    if (slash == 0) break;
+    ancestor.resize(slash);
+    if (roots.count(ancestor)) return true;
+  }
+  return false;
 }
 
 std::string record_key(const std::string& account, const std::string& uri) {
@@ -324,6 +329,9 @@ std::string ItemCatalog::execute(const std::string& request_json,
       }
     }
     result.AddMember("valid", true, alloc);
+  } else if (op == "has_item_subtree") {
+    const auto uri = canonical_uri(required_string(request, "uri"));
+    result.AddMember("has_items", has_item_subtree(account.roots, uri), alloc);
   } else if (op == "delete_subtree") {
     const auto uri = canonical_uri(required_string(request, "uri"));
     Changes changes;
@@ -381,9 +389,7 @@ std::string ItemCatalog::execute(const std::string& request_json,
     const auto key = kMovePrefix + scope + '\0' + source;
     const auto saved = store_.seek_range_page(key, key + '\0', 1, 1, false);
     auto receipt = saved.empty() ? JsonDoc(rapidjson::kObjectType) : parse(saved.front().second);
-    // Receipts from before file staging were written only as part of the vector commit.
-    const auto phase = saved.empty() ? std::string() :
-        (receipt.HasMember("phase") ? required_string(receipt, "phase") : "committed");
+    const auto phase = saved.empty() ? std::string() : required_string(receipt, "phase");
     auto save = [&]() {
       commit(scope, account, {}, {{StorageOp::PUT_OP, key, json_stringify(receipt)}});
     };
@@ -442,7 +448,7 @@ std::string ItemCatalog::execute(const std::string& request_json,
       }
     } else if (op == "finish_move" || op == "pending_move" || op == "abort_move") {
       return json_stringify(result);
-    } else if (op == "stage_move") {
+    } else if (op == "stage_move" || (op == "move_subtree" && request.HasMember("operation_id"))) {
       throw std::invalid_argument("Item move is missing its preparation record");
     }
 
@@ -519,16 +525,6 @@ std::string ItemCatalog::execute(const std::string& request_json,
       receipt["phase"].SetString("committed", receipt.GetAllocator());
       receipt.RemoveMember("files");
       receipt.RemoveMember("directories");
-      vector_ops.push_back({StorageOp::PUT_OP, key, json_stringify(receipt)});
-    } else if (request.HasMember("operation_id")) {
-      // Low-level clients may move only vector rows and declarations.
-      auto& a = receipt.GetAllocator();
-      receipt.AddMember("operation_id", text(required_string(request, "operation_id"), a), a);
-      receipt.AddMember("to_uri", text(target, a), a);
-      if (!request.HasMember("source_entries") || !request["source_entries"].IsObject()) {
-        throw std::invalid_argument("Item move cleanup requires source entries");
-      }
-      receipt.AddMember("source_entries", JsonValue(request["source_entries"], a), a);
       vector_ops.push_back({StorageOp::PUT_OP, key, json_stringify(receipt)});
     }
     commit(scope, account, changes, std::move(vector_ops));

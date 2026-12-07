@@ -58,7 +58,7 @@ class FakeVikingFS:
             return []
         raise NotFoundError(uri, "file")
 
-    async def rm(self, uri: str, recursive: bool = False, ctx=None):
+    async def rm(self, uri: str, recursive: bool = False, ctx=None, *, preserve_items=False):
         assert recursive is True
         self.removed_roots.append(uri)
 

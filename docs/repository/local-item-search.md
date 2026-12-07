@@ -6,7 +6,7 @@ OpenViking can return one directory Item for evidence retrieved from its members
 
 The native Catalog stores an explicit declaration under a reserved versioned prefix in the collection's existing KV store. The key identifies the account and canonical root URI. The value holds its UUID and its own attributes. A repeated declaration returns the original UUID. Attributes belong to that root, and members may contribute to every declared ancestor according to union inheritance.
 
-The shortened URI returned by `fs/ls` can be used to repeat a declaration, write a member, or scope an Item query. Existing declarations keep their stored URI and UUID. A content rewrite retires older vector records for the same file under shortened aliases.
+The shortened URI returned by `fs/ls` can be used to repeat a declaration, write a member, or scope an Item query. Existing declarations keep their stored URI and UUID. New sibling declarations reuse the stored spelling of their shared physical ancestor. Item queries include the indexed spellings found during the same URI resolution. A content rewrite retires older vector records for the same file under shortened aliases.
 
 The existing vector store, field schema, and index snapshot format carry the same candidate data. The Item query builds a reverse projection from the current URI postings on first use. Native vector mutations update the projection together with the scalar index under its writer lock. Publishing a replacement index discards the old projection, and the next Item query derives the new one. Reopening a collection or replacing its index preserves the Catalog prefix. Dropping the collection removes the prefix together with its store. Keys from preview builds that used a separate Catalog database are outside this format.
 
@@ -14,7 +14,7 @@ Native snapshots written by preview builds that split path values at semicolons 
 
 OVPack restores files and, when present, portable vector records. Explicit Item declarations stay in the source collection's Catalog, including root UUIDs and attributes. Importing an OVPack into an empty collection starts with an empty Item Catalog, with or without a vector snapshot.
 
-OVPack follows the same destination lifecycle for Item declarations as for directly assigned ACLs. A resource import with `on_conflict="overwrite"` replaces the destination subtree and removes its existing declarations. Imported members can still contribute to declared ancestors above that subtree. Account restore merges into existing directories and preserves their declarations. If it replaces a directory with a file, it removes the replaced directory's declaration.
+OVPack resource import with `on_conflict="overwrite"` rejects replacement of a local subtree containing an explicit Item root. Imported members can contribute to declared ancestors above the imported subtree. Account restore merges into existing directories and preserves their declarations. A replacement that would remove a local Item through a directory-to-file change also returns a conflict.
 
 ## Retrieval
 
