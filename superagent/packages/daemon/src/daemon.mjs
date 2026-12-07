@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Store } from './store.mjs';
 import { ProcessRegistry } from './process-utils.mjs';
@@ -36,6 +37,7 @@ import { approvalNote } from './actions/approval.mjs';
 import { CARD_BUSY, CARD_TOO_OLD, editCard, resolveCardAction, settledChoiceCard } from './card-messages.mjs';
 import { LARK_MESSAGE_EVENT_KINDS, resolveLarkMessageEvent } from './lark-message-events.mjs';
 import { LarkMessageEdits } from './lark-message-edits.mjs';
+import { OWNER_NOTICE_DIR, OwnerNoticeInbox } from './owner-notices.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
 import { OVUnavailableError } from './ov-connection.mjs';
@@ -523,6 +525,19 @@ export class PersonalAgentDaemon {
         summary: '可以接收消息并按需回复',
         status: 'READY',
       }, 'ready');
+      // What the updater has to tell the owner (an upgrade that ended) goes
+      // out once the connectors are up.
+      this.ownerNotices = new OwnerNoticeInbox({
+        dir: path.join(this.config.dataDir, OWNER_NOTICE_DIR),
+        actions: this.actions,
+        logger: this.logger,
+        recordActivity: (notice) => this.recordSystemActivity('system.owner_notice', {
+          summary: notice.text.slice(0, 200),
+          status: 'SENT',
+          metadata: { notify: 'owner', id: notice.id, kind: notice.kind },
+        }, `owner-notice:${notice.id}`),
+      });
+      this.ownerNotices.start();
     } catch (error) {
       this.recordSystemActivity('system.startup_failed', {
         summary: safeError(error),
@@ -798,6 +813,8 @@ export class PersonalAgentDaemon {
         metadata: { reason: safeError(reason), exitCode },
       }, 'stopping');
       if (this.maintenanceTimer) clearInterval(this.maintenanceTimer);
+      // Before the actions close: a notice being sent finishes first.
+      try { await this.ownerNotices?.stop(); } catch {}
       this.failurePolicy?.stop();
       if (this.ovSyncTimer) clearInterval(this.ovSyncTimer);
       this.larkMessageEdits?.stop();
