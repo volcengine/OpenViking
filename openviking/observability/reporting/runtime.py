@@ -62,11 +62,12 @@ def make_subscriber(reporter, config):
             return
         source = event.payload
         tasks = None
+        http_status = None
         if name == "http_request":
             if source.get("method") in {"GET", "HEAD", "OPTIONS"}:
                 return
-            status = int(source.get("status", 0))
-            if not 200 <= status <= 399:
+            http_status = int(source.get("status", 0))
+            if not 200 <= http_status <= 399:
                 return
             request_tasks = source.get("metric_tasks")
             if request_tasks:
@@ -94,11 +95,11 @@ def make_subscriber(reporter, config):
             and collection_version
         ):
             payload["collection_version"] = collection_version
-        if name == "http_request":
+        if http_status is not None:
             payload.update(
                 http_method=source.get("method"),
                 http_route=source.get("route"),
-                http_status_code=status,
+                http_status_code=http_status,
                 duration_ms=float(source.get("duration_seconds", 0)) * 1000,
             )
         elif "duration_seconds" in source:

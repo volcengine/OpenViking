@@ -4,6 +4,9 @@ import asyncio
 import json
 import os
 import stat
+import subprocess
+import sys
+from textwrap import dedent
 from unittest.mock import Mock
 
 import pytest
@@ -151,6 +154,42 @@ def test_dashboard_http_reports_only_accepted_phase_one_tasks():
         event["request_id"] == "request" and event["http_status_code"] == 202 for event in reports
     )
     assert len({event["event_id"] for event in reports}) == len(task_types)
+
+
+def test_reporting_process_exits_when_file_writer_stalls(tmp_path):
+    script = dedent(
+        """
+        import sys
+        from threading import Event
+
+        from openviking.observability.reporting.file_reporter import FileEventReporter
+
+        reporter = FileEventReporter({"file_log": {"path": sys.argv[1]}})
+        started = Event()
+        stalled = Event()
+
+        def blocked_emit(record):
+            started.set()
+            stalled.wait()
+
+        reporter._handler.emit = blocked_emit
+        assert reporter.report({"event_name": "file_mutation"})
+        assert started.wait(5), "writer did not enter emit"
+        try:
+            reporter.close(timeout=0.05)
+        except TimeoutError:
+            pass
+        else:
+            raise AssertionError("reporter did not observe the blocked writer")
+        """
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(tmp_path / "dashboard.jsonl")],
+        capture_output=True,
+        text=True,
+        timeout=12,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_config_readers_preserve_literal_credentials(reporting_ov_conf, monkeypatch):
