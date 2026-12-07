@@ -66,9 +66,29 @@ def _ensure_node() -> bool:
     return True
 
 
+def _ensure_bridge() -> bool:
+    """Install the Node bridge the plugin's package.json pins, the way Hermes installs plugin Node deps."""
+    from ._flow import PLUGIN_DIR, bridge_problem
+
+    if bridge_problem() is None:
+        return True
+    _say("Installing the OpenViking Node bridge...")
+    try:
+        from pm.workspace import install_node_sidecar
+    except ImportError:
+        problem = "this Hermes cannot install plugin Node dependencies"
+    else:
+        problem = install_node_sidecar(PLUGIN_DIR, explicit=True) or bridge_problem()
+    if problem:
+        _say(f"The Node bridge is not installed: {problem}. Run `npm install` in {PLUGIN_DIR} "
+             "or rerun setup.")
+        return False
+    return True
+
+
 def _prepare_flow_runtime() -> None:
-    """Automatic context needs Node; MCP tools do not, so setup goes on without it."""
-    if not _ensure_node():
+    """Automatic context needs Node and the bridge; MCP tools do not, so setup goes on without them."""
+    if not (_ensure_node() and _ensure_bridge()):
         _say("Continuing without automatic context; OpenViking MCP tools will still be configured.")
 
 

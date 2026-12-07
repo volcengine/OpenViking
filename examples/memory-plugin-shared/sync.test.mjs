@@ -162,7 +162,7 @@ test("only subprocess hosts ship the process entrypoint", async () => {
       assert.ok(!imports.some((name) => /^(node:)?child_process$/.test(name)), `${plugin}: ${file} imports child_process`);
     }
   }
-  const hermes = targets.find((entry) => entry.root === join(ROOT, "examples", "hermes-plugin"));
+  const hermes = targets.find((entry) => entry.root === join(ROOT, "examples", "hermes-plugin", "node"));
   assert.ok(hermes.files.includes("flow/entry.mjs"), "Hermes installs the subprocess entrypoint");
 });
 

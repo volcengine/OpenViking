@@ -1,5 +1,5 @@
-import { extractTextFromContent } from "../shared/capture-utils.mjs";
-import { resumeTurns } from "../shared/flow/turns.mjs";
+import { extractTextFromContent } from "./shared/capture-utils.mjs";
+import { resumeTurns } from "./shared/flow/turns.mjs";
 
 /** Hermes supplies the completed turn in canonical OpenAI format. */
 export function decode({ payload = {}, cursor }) {

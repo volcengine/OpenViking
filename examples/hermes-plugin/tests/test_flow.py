@@ -1,6 +1,7 @@
 """The Python boundary: profile isolation, lifecycle translation and a killed child."""
 import json
 import os
+import shutil
 import sys
 import threading
 import time
@@ -18,7 +19,12 @@ def wired(external_provider):
     provider._agent = "assistant"
     provider._session_id = "native-session"
     provider._ensure_client = lambda: object()
-    return home, provider, sys.modules[type(provider._flow).__module__]
+    bridge = sys.modules[type(provider._flow).__module__]
+    # Mark the declared bridge installed; the tests stand in a fake node for running it.
+    shutil.rmtree(bridge.BRIDGE_DIR, ignore_errors=True)
+    bridge.BRIDGE_DIR.mkdir(parents=True)
+    (bridge.BRIDGE_DIR / "package.json").write_text(json.dumps({"version": bridge.bridge_version()}))
+    return home, provider, bridge
 
 
 def executable(home, body):
@@ -57,13 +63,19 @@ print(json.dumps({'event': sys.argv[2], 'payload': json.load(sys.stdin), 'cwd': 
     assert not Path(env["OPENVIKING_CLI_CONFIG_FILE"]).exists()
 
 
-def test_missing_node_warns_once_and_leaves_mcp_tools(external_provider, monkeypatch, caplog):
+@pytest.mark.parametrize("installed", ["no node", None, "2.9.0"])
+def test_missing_runtime_warns_once_and_leaves_mcp_tools(external_provider, monkeypatch, caplog, installed):
     home, provider, bridge = wired(external_provider)
     (home / "config.yaml").write_text("mcp_servers:\n  openviking:\n    url: http://server/mcp\n")
-    monkeypatch.setattr(bridge, "find_node", lambda: None)
+    monkeypatch.setattr(bridge, "find_node", lambda: None if installed == "no node" else sys.executable)
+    if installed is None:
+        shutil.rmtree(bridge.BRIDGE_DIR)
+    elif installed != "no node":
+        (bridge.BRIDGE_DIR / "package.json").write_text(json.dumps({"version": installed}))
+    monkeypatch.setattr(bridge.subprocess, "run", lambda *_, **__: pytest.fail("no bridge to spawn"))
     for event in ("start", "prompt", "turnEnd"):
         assert provider._flow.run(event, {}) == ""
-    assert sum("needs Node.js" in record.message for record in caplog.records) == 1
+    assert sum("hermes memory setup openviking" in record.message for record in caplog.records) == 1
     assert "mcp__openviking__search" in provider.system_prompt_block()
     assert "not connected" not in provider.system_prompt_block()
     assert provider.get_tool_schemas() == []

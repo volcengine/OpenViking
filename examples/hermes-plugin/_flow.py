@@ -13,7 +13,27 @@ import tomllib
 
 logger = logging.getLogger(__name__)
 DEADLINE_SECONDS = 7.0
-_VERSION = tomllib.loads((Path(__file__).parent / "pyproject.toml").read_text())["project"]["version"]
+PLUGIN_DIR = Path(__file__).parent
+_VERSION = tomllib.loads((PLUGIN_DIR / "pyproject.toml").read_text())["project"]["version"]
+# The bridge is an npm package that Hermes (or setup) installs from the plugin's package.json.
+BRIDGE_PACKAGE = "@openviking/hermes-plugin"
+BRIDGE_DIR = PLUGIN_DIR / "node_modules" / "@openviking" / "hermes-plugin"
+
+
+def bridge_version() -> str:
+    """The exact bridge version this plugin declares."""
+    return json.loads((PLUGIN_DIR / "package.json").read_text())["dependencies"][BRIDGE_PACKAGE]
+
+
+def bridge_problem():
+    """Why the installed bridge cannot serve this plugin, or None when it can."""
+    wanted = bridge_version()
+    try:
+        found = json.loads((BRIDGE_DIR / "package.json").read_text())["version"]
+    except (OSError, ValueError, KeyError):
+        return f"{BRIDGE_PACKAGE}@{wanted} is not installed"
+    # A plugin update without a bridge refresh would run another release's flow.
+    return None if found == wanted else f"{BRIDGE_PACKAGE} {found} is installed but the plugin needs {wanted}"
 
 
 def find_node():
@@ -65,9 +85,11 @@ class Flow:
         if not provider._endpoint or provider._shutting_down:
             return ""
         node = find_node()
-        if not node:
+        problem = bridge_problem() if node else "Node.js is not available"
+        if problem:
             if not self._warned:
-                logger.warning("OpenViking automatic context needs Node.js; run hermes memory setup. MCP tools remain available.")
+                logger.warning("OpenViking automatic context is off: %s. Run `hermes memory setup openviking`; "
+                               "MCP tools remain available.", problem)
                 self._warned = True
             return ""
         remaining = min(DEADLINE_SECONDS, deadline - time.monotonic()) if deadline is not None else DEADLINE_SECONDS
@@ -75,7 +97,7 @@ class Flow:
             return ""
         try:
             result = subprocess.run(
-                [node, str(Path(__file__).parent / "node" / "run.mjs"), event],
+                [node, str(BRIDGE_DIR / "run.mjs"), event],
                 input=json.dumps(payload), text=True, capture_output=True,
                 env=child_env(provider), cwd=provider._hermes_home,
                 timeout=remaining, check=False,

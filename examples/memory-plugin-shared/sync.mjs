@@ -56,11 +56,12 @@ export const TARGETS = [
     dir: join(ROOT, "examples", "openclaw-plugin", "shared"),
     committed: false,
   },
-  // Hermes installs the plugin directory directly, including its Node bridge.
+  // Hermes installs its plugin directory from git, but the Node bridge reaches
+  // it as the npm package @openviking/hermes-plugin, which this directory packs.
   {
-    root: join(ROOT, "examples", "hermes-plugin"),
-    dir: join(ROOT, "examples", "hermes-plugin", "shared"),
-    committed: true,
+    root: join(ROOT, "examples", "hermes-plugin", "node"),
+    dir: join(ROOT, "examples", "hermes-plugin", "node", "shared"),
+    committed: false,
   },
 ];
 

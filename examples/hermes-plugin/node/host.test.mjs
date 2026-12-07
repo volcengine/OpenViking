@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import host from "./host.mjs";
 import { decode } from "./decode.mjs";
-import { turnMessages } from "../shared/flow/capture.mjs";
+import { turnMessages } from "./shared/flow/capture.mjs";
 
 test("host preserves native session and scopes reads without directory inference", () => {
   assert.equal(host.sessionPrefix, "");

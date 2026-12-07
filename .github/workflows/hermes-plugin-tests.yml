@@ -66,6 +66,13 @@ jobs:
         run: |
           python -m pm.build_env --source . --out .venv --group dev --group test
 
+      # The plugin pins the published bridge; CI runs this checkout's bridge instead.
+      - name: Link the local Node bridge into the plugin
+        working-directory: examples/hermes-plugin
+        run: |
+          node ../memory-plugin-shared/sync.mjs
+          npm install --no-save ./node
+
       - name: Check the shared flow bridge
         run: node --test examples/hermes-plugin/node/*.test.mjs
 
@@ -151,6 +158,11 @@ jobs:
             PYTHON="$PWD/.venv/bin/python"
           fi
           echo "HERMES_PYTHON=$PYTHON" >> "$GITHUB_ENV"
+      - name: Link the local Node bridge into the plugin
+        working-directory: examples/hermes-plugin
+        run: |
+          node ../memory-plugin-shared/sync.mjs
+          npm install --no-save ./node
       - name: Check process ownership and installer failures
         env:
           HERMES_TEST_FILE_RETRIES: '0'

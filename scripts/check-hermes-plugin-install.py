@@ -110,11 +110,9 @@ def check(host, repository, root, timeout, *, install_only=False):
             if (installed / relative).read_text(encoding="utf-8") != expected:
                 raise RuntimeError("Installed plugin differs from the requested source ref: " + str(relative))
             checked_files.append(relative.as_posix())
-        for directory in ("node", "shared"):
-            if (plugin_source / directory).exists() and not any(
-                name.startswith(directory + "/") for name in checked_files
-            ):
-                raise RuntimeError("Plugin runtime directory is absent from the installed source ref: " + directory)
+        # The Node bridge arrives from npm through package.json, so the manifest must be installed.
+        if (plugin_source / "package.json").exists() and "package.json" not in checked_files:
+            raise RuntimeError("Plugin package.json is absent from the installed source ref")
         if install_only:
             evidence = {
                 "installed": True,

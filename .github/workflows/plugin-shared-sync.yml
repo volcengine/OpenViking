@@ -18,7 +18,6 @@ on:
       - "examples/memory-plugin-shared/sync.mjs"
       - "examples/skills/**"
       - "examples/openclaw-plugin/**"
-      - "examples/hermes-plugin/**"
       - "agent-plugins/**"
   workflow_dispatch:
 

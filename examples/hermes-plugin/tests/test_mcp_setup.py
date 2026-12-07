@@ -3,6 +3,7 @@
 import copy
 import json
 import os
+import shutil
 import sys
 from types import SimpleNamespace
 
@@ -246,3 +247,25 @@ def test_node_install_failure_gives_actionable_message(setup_context, monkeypatc
     monkeypatch.setitem(sys.modules, "pm", SimpleNamespace(ensure=fail, InstallError=RuntimeError))
     assert not setup._ensure_node()
     assert "hermes pm install node" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("installed", [None, "2.9.0"])
+def test_bridge_installs_through_hermes_when_missing_or_stale(setup_context, monkeypatch, installed):
+    _, _, module, setup, _ = setup_context
+    flow = sys.modules[module.__name__ + "._flow"]
+    package = flow.BRIDGE_DIR / "package.json"
+    shutil.rmtree(flow.BRIDGE_DIR, ignore_errors=True)  # a developer's linked bridge was copied in
+    if installed:
+        package.parent.mkdir(parents=True)
+        package.write_text(json.dumps({"version": installed}))
+    calls = []
+
+    def install(plugin_dir, *, explicit):
+        calls.append((plugin_dir, explicit))
+        package.parent.mkdir(parents=True, exist_ok=True)
+        package.write_text(json.dumps({"version": flow.bridge_version()}))
+
+    monkeypatch.setitem(sys.modules, "pm.workspace", SimpleNamespace(install_node_sidecar=install))
+    assert setup._ensure_bridge()
+    assert calls == [(flow.PLUGIN_DIR, True)]
+    assert setup._ensure_bridge() and len(calls) == 1
