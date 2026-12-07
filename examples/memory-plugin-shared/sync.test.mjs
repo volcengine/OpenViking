@@ -53,6 +53,30 @@ test("vendored shared modules are synchronized", async () => {
   }
 });
 
+// A seed that carries a platform separator never matches lib/ and never
+// resolves its own relative imports, because the closure joins names with
+// posix rules: on Windows a `flow\\index.mjs` seed dropped every module under
+// shared/flow/ plus the runtime they import, and the extension failed to load
+// with ERR_MODULE_NOT_FOUND on first use. The closure is a list of paths as
+// lib/ names them, so it is compared here against names built the same way.
+test("target closures name modules the way lib/ does, on any platform", async () => {
+  for (const target of await resolveTargets()) {
+    for (const file of target.files) {
+      assert.ok(
+        !file.includes("\\"),
+        `${relative(ROOT, target.dir)}: ${file} carries a platform separator instead of a posix path`,
+      );
+    }
+  }
+
+  // A module in a lib/ subdirectory imports its siblings and its parent
+  // directory; the closure has to walk both edges from a nested seed.
+  const closure = await sharedClosure(["flow/index.mjs"]);
+  assert.ok(closure.includes("flow/index.mjs"), "the seed resolves to itself");
+  assert.ok(closure.includes("flow/turns.mjs"), "a sibling of the seed is part of its closure");
+  assert.ok(closure.includes("agent-hook-runtime.mjs"), "a parent-directory import of the seed is part of its closure");
+});
+
 // The two directions the hand-kept lists used to get wrong: a module a plugin
 // imports but does not ship is ERR_MODULE_NOT_FOUND on the first hook of a
 // fresh install, and one it ships but never imports is dead weight that still
