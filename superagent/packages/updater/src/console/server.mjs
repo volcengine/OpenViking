@@ -26,6 +26,7 @@ import {
   readTimers,
   searchOpenViking,
 } from './data.mjs';
+import { createLarkReader } from './lark.mjs';
 
 // Below the shared web (3737) and the instances, which count up from 3738.
 export const DEFAULT_CONSOLE_PORT = 3736;
@@ -48,7 +49,8 @@ const STATIC = Object.freeze({
   '/console.js': ['console.js', 'text/javascript; charset=utf-8'],
 });
 const BRAND = /^\/brand\/([a-z0-9-]{1,32})\.svg$/;
-const ROUTE = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/([a-z]+)(?:\/(t\d{1,6}))?(?:\/(session))?$/;
+const ROUTE = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/([a-z]+)(?:\/(t\d{1,6}|lark|avatar))?(?:\/(session))?$/;
+const CHAT_ID = /^oc_[A-Za-z0-9_-]{1,64}$/;
 
 // A page elsewhere can point its own name at 127.0.0.1 (DNS rebinding) and
 // read this one as same-origin: only loopback names on our port pass.
@@ -79,16 +81,18 @@ function sendJson(response, status, body) {
   send(response, status, 'application/json; charset=utf-8', JSON.stringify(body));
 }
 
-async function handleApi(url, { env, fetchImpl }) {
+async function handleApi(url, { env, fetchImpl, lark }) {
   if (url.pathname === '/api/instances') {
     return [200, { instances: listInstances(env).map(publicInstance) }];
   }
   const match = ROUTE.exec(url.pathname);
   if (!match) return [404, { error: 'not_found' }];
-  const [, id, view, taskId, session] = match;
+  const [, id, view, sub, session] = match;
   const agent = findInstance(id, env);
   if (!agent) return [404, { error: 'instance_not_found' }];
-  if (taskId && view !== 'tasks') return [404, { error: 'not_found' }];
+  const taskId = view === 'tasks' ? sub : undefined;
+  if (sub && !taskId && !(view === 'channels' && !session)) return [404, { error: 'not_found' }];
+  if (session && !taskId) return [404, { error: 'not_found' }];
   switch (view) {
     case 'status':
       return [200, await readStatus(agent, { fetchImpl })];
@@ -104,8 +108,14 @@ async function handleApi(url, { env, fetchImpl }) {
     }
     case 'runtime':
       return [200, readRuntime(agent, { env })];
-    case 'channels':
-      return [200, await readChannels(agent, { fetchImpl })];
+    case 'channels': {
+      if (!sub) return [200, await readChannels(agent, { fetchImpl })];
+      if (sub === 'lark') return [200, await lark.read(agent)];
+      const chat = url.searchParams.get('chat');
+      if (chat !== null && !CHAT_ID.test(chat)) return [400, { error: 'invalid_query' }];
+      const image = await lark.avatar(agent, chat, fetchImpl);
+      return image ? [200, image] : [404, { error: 'not_found' }];
+    }
     case 'openviking': {
       const query = url.searchParams.get('q');
       if (query === null) return [200, await readOpenViking(agent, { fetchImpl })];
@@ -126,7 +136,9 @@ export async function createConsoleServer({
   fetchImpl = globalThis.fetch,
   publicDir = PUBLIC_DIR,
   logger = null,
+  larkReader = null,
 } = {}) {
+  const lark = larkReader ?? createLarkReader({ env });
   let boundPort = port;
   const server = http.createServer(async (request, response) => {
     try {
@@ -138,7 +150,8 @@ export async function createConsoleServer({
       const url = new URL(request.url, 'http://localhost');
       if (url.pathname.startsWith('/api/')) {
         try {
-          const [status, body] = await handleApi(url, { env, fetchImpl });
+          const [status, body] = await handleApi(url, { env, fetchImpl, lark });
+          if (Buffer.isBuffer(body?.body)) return send(response, status, body.type, body.body);
           return sendJson(response, status, body);
         } catch (error) {
           if (error instanceof InstanceUnavailable) return sendJson(response, 503, { error: error.code });

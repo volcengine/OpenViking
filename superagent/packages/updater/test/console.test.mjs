@@ -9,6 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { createConsoleServer } from '../src/console/server.mjs';
+import { createLarkReader } from '../src/console/lark.mjs';
 
 const NOW = Date.now();
 
@@ -17,13 +18,17 @@ function seedDatabase(file) {
   db.exec(`
     PRAGMA journal_mode = WAL;
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
-    CREATE TABLE connector_events (seq INTEGER PRIMARY KEY, content TEXT NOT NULL, source TEXT NOT NULL,
+    CREATE TABLE connector_events (seq INTEGER PRIMARY KEY, event_id TEXT, content TEXT NOT NULL, source TEXT NOT NULL,
       message_type TEXT, sender_type TEXT, sender_id TEXT, message_id TEXT, mentions_json TEXT NOT NULL DEFAULT '[]');
+    CREATE TABLE decisions (connector_instance TEXT NOT NULL, event_id TEXT NOT NULL, seq INTEGER NOT NULL, scope_key TEXT NOT NULL,
+      outcome TEXT NOT NULL, decided_at_ms INTEGER NOT NULL, covered_by TEXT, PRIMARY KEY (connector_instance, event_id));
+    CREATE TABLE cognition_journal (seq INTEGER PRIMARY KEY AUTOINCREMENT, epoch INTEGER NOT NULL, kind TEXT NOT NULL,
+      at_ms INTEGER NOT NULL, inbound_seq INTEGER, text TEXT NOT NULL DEFAULT '');
     CREATE TABLE outbox (id INTEGER PRIMARY KEY, action TEXT NOT NULL, payload_json TEXT NOT NULL, status TEXT NOT NULL);
     CREATE TABLE activities (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL,
       summary TEXT NOT NULL DEFAULT '', source_ref TEXT, source_type TEXT, source_name TEXT, inbound_seq INTEGER, outbox_id INTEGER,
       status TEXT, detail_json TEXT NOT NULL DEFAULT '{}', occurred_at_ms INTEGER NOT NULL);
-    CREATE TABLE inbox_pending (id INTEGER PRIMARY KEY, scope_key TEXT NOT NULL);
+    CREATE TABLE inbox_pending (id INTEGER PRIMARY KEY, scope_key TEXT NOT NULL, seq INTEGER);
     CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, status TEXT NOT NULL, requester_name TEXT,
       note TEXT NOT NULL DEFAULT '', runtime TEXT, session_id TEXT NOT NULL, native_session TEXT, workdir TEXT NOT NULL,
       summary TEXT NOT NULL DEFAULT '', question TEXT NOT NULL DEFAULT '', draft TEXT NOT NULL DEFAULT '',
@@ -46,22 +51,48 @@ function seedDatabase(file) {
   meta.run('setting:codex_model', 'gpt-5.6-sol');
   meta.run('setting:codex_effort', 'medium');
   meta.run('global_cognition_epoch', '3');
-  db.prepare('INSERT INTO inbox_pending(scope_key) VALUES (?)').run('x');
-  db.prepare('INSERT INTO connector_events(seq, content, source, message_type, message_id, mentions_json) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(7, '@_user_1 帮我看下接入指南', 'lark', 'text', 'om_7', JSON.stringify([{ key: '@_user_1', name: 'Zayn' }]));
+  db.prepare('INSERT INTO inbox_pending(scope_key, seq) VALUES (?, ?)').run('x', 10);
+  const event = db.prepare('INSERT INTO connector_events(seq, event_id, content, source, message_type, message_id, mentions_json) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  event.run(5, 'e5', '上个会话的消息', 'lark', 'text', 'om_5', '[]');
+  event.run(7, 'e7', '@_user_1 帮我看下接入指南', 'lark', 'text', 'om_7', JSON.stringify([{ key: '@_user_1', name: 'Zayn' }]));
+  event.run(8, 'e8', '第一句', 'lark', 'text', 'om_8', '[]');
+  event.run(9, 'e9', '第二句，一起回', 'lark', 'text', 'om_9', '[]');
+  event.run(10, 'e10', '排队的消息', 'lark', 'text', 'om_10', '[]');
+  event.run(11, 'e11', '没留下记录的消息', 'lark', 'text', 'om_11', '[]');
+  const decision = db.prepare('INSERT INTO decisions(connector_instance, event_id, seq, scope_key, outcome, decided_at_ms, covered_by) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  decision.run('lark', 'e5', 5, 's', 'silent', NOW - 9000, null);
+  decision.run('lark', 'e7', 7, 's', 'delivered', NOW - 4000, null);
+  decision.run('lark', 'e8', 8, 's', 'delivered', NOW - 2400, 'e9');
+  decision.run('lark', 'e9', 9, 's', 'delivered', NOW - 2400, null);
+  const journal = db.prepare("INSERT INTO cognition_journal(epoch, kind, at_ms, inbound_seq) VALUES (?, 'inbound', ?, ?)");
+  journal.run(2, NOW - 9500, 5);
+  for (const seq of [7, 8, 9, 10, 11]) journal.run(3, NOW - 5000, seq);
   db.prepare('INSERT INTO outbox(id, action, payload_json, status) VALUES (?, ?, ?, ?)')
     .run(1, 'message.reply', JSON.stringify({ content: { type: 'markdown', text: '已整理好' } }), 'SENT');
   const activity = db.prepare(`INSERT INTO activities(kind, title, summary, source_type, inbound_seq, outbox_id, status, detail_json, occurred_at_ms)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  activity.run('message.received', '收到消息', '上个会话的消息', 'p2p', 5, null, 'DONE', '{}', NOW - 9500);
   activity.run('message.received', '收到消息', '帮我看下接入指南', 'p2p', 7, null, 'DONE', '{}', NOW - 5000);
   activity.run('agent.turn_started', '开始一轮', '', 'p2p', 7, null, null,
     JSON.stringify({ runtime: 'codex', input: '[chat=oc_1 source=lark msg=om_7 event=e7 from=Ada owner=1] @Zayn 帮我看下接入指南' }), NOW - 4900);
   activity.run('agent.tool_called', '调用工具', 'mcp__personal_agent__openviking_find', 'p2p', 7, null, 'RUNNING', '{"toolName":"mcp__personal_agent__openviking_find"}', NOW - 4800);
   activity.run('delivery.sent', '已回复', '已整理好', 'p2p', 7, 1, 'SENT', '{"action":"message.reply"}', NOW - 4000);
   activity.run('agent.turn_completed', '完成一轮', '', 'p2p', 7, null, 'completed',
-    '{"runtime":"codex","durationMs":6200,"inputTokens":128000,"contextWindow":256000}', NOW - 3900);
+    '{"runtime":"codex","inboundSeqs":[7],"durationMs":6200}', NOW - 3900);
   activity.run('task.created', '交给 worker 的任务', 't1 整理接入说明', 'p2p', 7, null, null, '{"task":"t1"}', NOW - 3800);
   activity.run('task.reported', 'worker 汇报结果', 't1 done', 'p2p', 7, null, null, '{"task":"t1","state":"done"}', NOW - 3000);
+  // Two messages taken up by one turn: the turn is keyed by the last seq.
+  activity.run('message.received', '收到消息', '第一句', 'p2p', 8, null, 'DONE', '{}', NOW - 2600);
+  activity.run('message.received', '收到消息', '第二句，一起回', 'p2p', 9, null, 'DONE', '{}', NOW - 2550);
+  activity.run('agent.turn_started', '开始一轮', '', 'p2p', 9, null, null, '{"runtime":"codex","inboundSeqs":[8,9]}', NOW - 2500);
+  db.prepare('INSERT INTO outbox(id, action, payload_json, status) VALUES (?, ?, ?, ?)')
+    .run(2, 'message.reply', JSON.stringify({ content: { type: 'markdown', text: '两句一起回了' } }), 'SENT');
+  activity.run('delivery.sent', '已回复', '两句一起回了', 'p2p', 9, 2, 'SENT', '{"action":"message.reply"}', NOW - 2400);
+  activity.run('agent.turn_completed', '完成一轮', '', 'p2p', 9, null, 'completed',
+    '{"runtime":"codex","inboundSeqs":[8,9],"durationMs":3000}', NOW - 2390);
+  activity.run('message.received', '收到消息', '排队的消息', 'p2p', 10, null, 'PENDING', '{}', NOW - 2000);
+  activity.run('message.received', '收到消息', '没留下记录的消息', 'p2p', 11, null, 'DONE', '{}', NOW - 1900);
+  activity.run('agent.turn_completed', '完成一轮', '', 'p2p', 11, null, 'completed', '{"runtime":"codex","inboundSeqs":[11],"durationMs":900,"inputTokens":128000,"contextWindow":256000}', NOW - 1800);
   const task = db.prepare(`INSERT INTO tasks(id, title, status, requester_name, runtime, session_id, workdir, draft, artifacts_json,
     turns, created_at_ms, updated_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   task.run('t1', '整理接入说明', 'done', 'Ada', 'codex', 's1', '/tmp/t1', '已整理三项配置', '["接入说明.md"]', 1, NOW - 3800, NOW - 3000);
@@ -78,16 +109,18 @@ function seedDatabase(file) {
   db.close();
 }
 
-async function withConsole(callback) {
+const HEALTHY = (request, response) => {
+  response.writeHead(200, { 'content-type': 'application/json' });
+  response.end(JSON.stringify({ status: 'degraded', activeTurns: 1, uptimeSeconds: 90,
+    connectors: { lark: { state: 'running', running: true }, weixin: { state: 'reconnecting', running: false, retryAt: NOW + 5000 } } }));
+};
+
+async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fetchImpl = undefined } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-console-'));
   const dataDir = path.join(root, 'data');
   fs.mkdirSync(dataDir);
   seedDatabase(path.join(dataDir, 'superagent.sqlite3'));
-  const health = http.createServer((request, response) => {
-    response.writeHead(200, { 'content-type': 'application/json' });
-    response.end(JSON.stringify({ status: 'degraded', activeTurns: 1, uptimeSeconds: 90,
-      connectors: { lark: { state: 'running', running: true }, weixin: { state: 'reconnecting', running: false, retryAt: NOW + 5000 } } }));
-  });
+  const health = http.createServer((request, response) => onHealth(request, response));
   await new Promise((resolve) => health.listen(0, '127.0.0.1', resolve));
   const manifest = path.join(root, 'config.json');
   fs.writeFileSync(manifest, JSON.stringify({
@@ -101,7 +134,10 @@ async function withConsole(callback) {
     }],
   }));
   const before = fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs;
-  const server = await createConsoleServer({ port: 0, env: { OV_SUPERAGENT_CONFIG: manifest, HOME: root } });
+  const env = { OV_SUPERAGENT_CONFIG: manifest, HOME: root };
+  const server = await createConsoleServer({ port: 0, env,
+    ...(fetchImpl ? { fetchImpl } : {}),
+    larkReader: createLarkReader({ env, runner: larkRunner ?? (async () => ({ code: 1, stdout: '' })) }) });
   const get = async (route, headers = {}) => {
     const response = await fetch(`${server.url.replace(/\/$/, '')}${route}`, { headers });
     return { status: response.status, body: await response.json().catch(() => null), headers: response.headers };
@@ -131,8 +167,10 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
       [['lark', 'connected', true], ['weixin', 'reconnecting', false]]);
 
     const { body: conversation } = await get('/api/instances/alpha/conversation');
-    assert.equal(conversation.rounds.length, 1);
-    const [round] = conversation.rounds;
+    assert.deepEqual(conversation.rounds.map((item) => [item.seq, item.decision]),
+      [[5, 'silent'], [7, 'task'], [8, 'covered'], [9, 'reply'], [10, 'queued'], [11, 'unrecorded']]);
+    const bySeq = new Map(conversation.rounds.map((item) => [item.seq, item]));
+    const round = bySeq.get(7);
     assert.equal(round.text, '@Zayn 帮我看下接入指南');
     assert.equal(round.from, '飞书私聊');
     assert.equal(round.sender, 'Ada');
@@ -141,6 +179,15 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     assert.deepEqual(round.replies.map((reply) => [reply.state, reply.text]), [['sent', '已整理好']]);
     assert.equal(round.tools, 1);
     assert.equal(round.durationMs, 6200);
+    // A batch: both messages were taken up by one turn and one decision.
+    assert.equal(bySeq.get(8).group, 'seq:9');
+    assert.equal(bySeq.get(9).group, 'seq:9');
+    assert.equal(bySeq.get(8).runtime, 'codex', 'an earlier message of a batch is not left processing');
+    assert.equal(bySeq.get(7).group, null);
+    assert.deepEqual(bySeq.get(9).replies.map((reply) => reply.text), ['两句一起回了']);
+    // Sessions: the first message is from the previous epoch.
+    assert.equal(conversation.currentEpoch, 3);
+    assert.deepEqual(conversation.rounds.map((item) => item.epoch), [2, 3, 3, 3, 3, 3]);
     assert.equal(conversation.context.remaining, 128000);
 
     const { body: tasks } = await get('/api/instances/alpha/tasks');
@@ -155,11 +202,16 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
 
     const { body: runtime } = await get('/api/instances/alpha/runtime');
     assert.equal(runtime.router.label, 'Codex');
+    assert.equal(runtime.basics.workspace, '~/ws');
+    assert.equal(runtime.basics.defaultWorkspace, false);
+    assert.deepEqual(runtime.basics.soul, { kind: 'default', uri: null });
+    assert.equal(runtime.basics.ov, null, 'no OpenViking config, no source');
     assert.equal(runtime.scheduler, 'workers');
     assert.ok(runtime.runtimes.some((item) => item.id === 'claude' && !item.current));
 
     const { body: channels } = await get('/api/instances/alpha/channels');
-    assert.deepEqual(channels.chats.map((chat) => chat.name), ['产品讨论']);
+    assert.equal(channels.chats, undefined, 'groups come from Lark, not from the database');
+    assert.deepEqual(channels.connectors.map((item) => item.id), ['lark', 'weixin']);
 
     const { body: timers } = await get('/api/instances/alpha/timers');
     assert.equal(timers.storage, 'sqlite');
@@ -188,5 +240,96 @@ test('console refuses other hosts, other origins, writes and unknown instances',
     const page = await fetch(server.url);
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-security-policy'), /script-src 'self'/);
+    for (const brand of ['lark', 'weixin', 'codex']) assert.equal((await fetch(`${server.url}brand/${brand}.svg`)).status, 200);
+    assert.equal((await fetch(`${server.url}brand/nope.svg`)).status, 404);
+    assert.equal((await get('/api/instances/alpha/status/lark')).status, 404);
   });
+});
+
+function larkCli(responses) {
+  const calls = [];
+  const runner = async (args) => {
+    calls.push(args);
+    const key = args.includes('+chat-list') ? 'chats' : 'bot';
+    const answer = responses[key];
+    if (answer instanceof Error) return { code: 1, timedOut: answer.message === 'timeout', stdout: '' };
+    return { code: answer.ok === false ? 1 : 0, stdout: JSON.stringify(answer) };
+  };
+  return { runner, calls };
+}
+
+test('console reads the Lark bot and its groups with the instance profile, and tells no access from none', async () => {
+  const { runner, calls } = larkCli({
+    bot: { ok: true, data: { bot: { app_name: 'Alpha Bot', avatar_url: 'https://s1-imfile.feishucdn.com/a.png' } } },
+    chats: { ok: true, data: { chats: [{ chat_id: 'oc_1', name: '产品讨论', avatar: 'https://s1-imfile.feishucdn.com/c.png' },
+      { chat_id: 'oc_2', name: '发布通知', avatar: 'https://evil.example/x.png' }], has_more: false } },
+  });
+  const realFetch = globalThis.fetch;
+  const fetched = [];
+  const fetchImpl = async (url, options) => {
+    if (String(url).startsWith('https://')) {
+      fetched.push(String(url));
+      return new Response(Buffer.from('PNG'), { status: 200, headers: { 'content-type': 'image/png' } });
+    }
+    return realFetch(url, options);
+  };
+  await withConsole(async ({ get, server }) => {
+    const { body } = await get('/api/instances/alpha/channels/lark');
+    assert.equal(body.bot.name, 'Alpha Bot');
+    assert.equal(body.chats.state, 'ok');
+    assert.deepEqual(body.chats.items.map((chat) => [chat.name, chat.avatar]), [['产品讨论', true], ['发布通知', false]]);
+    assert.doesNotMatch(JSON.stringify(body), /https:|cli_alpha/, 'no avatar URL or profile reaches the page');
+    assert.ok(calls.every((args) => args[0] === '--profile' && args[1] === 'cli_alpha' && args.includes('bot')));
+    await get('/api/instances/alpha/channels/lark');
+    assert.equal(calls.length, 2, 'a second read within a minute is cached');
+
+    const avatar = await fetch(`${server.url}api/instances/alpha/channels/avatar?chat=oc_1`);
+    assert.equal(avatar.status, 200);
+    assert.equal(avatar.headers.get('content-type'), 'image/png');
+    assert.equal((await fetch(`${server.url}api/instances/alpha/channels/avatar?chat=oc_2`)).status, 404, 'only Lark CDN avatars are fetched');
+    assert.equal((await fetch(`${server.url}api/instances/alpha/channels/avatar?chat=../x`)).status, 400);
+    assert.deepEqual(fetched, ['https://s1-imfile.feishucdn.com/c.png']);
+  }, { larkRunner: runner, fetchImpl });
+
+  const forbidden = larkCli({
+    bot: { ok: true, data: { app_name: 'Alpha Bot' } },
+    chats: { ok: false, error: { type: 'authorization', subtype: 'permission_denied', message: 'secret detail' } },
+  });
+  await withConsole(async ({ get }) => {
+    const { body } = await get('/api/instances/alpha/channels/lark');
+    assert.equal(body.chats.state, 'forbidden');
+    assert.deepEqual(body.chats.items, []);
+    assert.doesNotMatch(JSON.stringify(body), /secret detail/);
+  }, { larkRunner: forbidden.runner });
+
+  const failing = larkCli({ bot: new Error('timeout'), chats: new Error('timeout') });
+  await withConsole(async ({ get }) => {
+    const { body } = await get('/api/instances/alpha/channels/lark');
+    assert.equal(body.chats.state, 'failed');
+    assert.equal(body.bot, null);
+  }, { larkRunner: failing.runner });
+
+  const empty = larkCli({ bot: { ok: true, data: {} }, chats: { ok: true, data: { chats: [], has_more: false } } });
+  await withConsole(async ({ get }) => {
+    const { body } = await get('/api/instances/alpha/channels/lark');
+    assert.equal(body.chats.state, 'ok');
+    assert.deepEqual(body.chats.items, []);
+  }, { larkRunner: empty.runner });
+});
+
+test('console says why an instance\'s health could not be read', async () => {
+  const cases = [
+    [(request, response) => { response.writeHead(503, { 'content-type': 'application/json' }); response.end('{"status":"unhealthy","connectors":{}}'); },
+      { failure: null, status: 'unhealthy', httpStatus: 503 }],
+    [(request, response) => { response.writeHead(401); response.end(); }, { failure: 'unauthorized', status: null, httpStatus: 401 }],
+    [(request, response) => { response.writeHead(200, { 'content-type': 'text/plain' }); response.end('ok'); }, { failure: 'malformed', status: null, httpStatus: 200 }],
+    [(request, response) => { request.socket.destroy(); }, { failure: 'network', status: null, httpStatus: null }],
+  ];
+  for (const [onHealth, expected] of cases) {
+    await withConsole(async ({ get }) => {
+      const { body } = await get('/api/instances/alpha/status');
+      assert.deepEqual({ failure: body.service.failure, status: body.service.status, httpStatus: body.service.httpStatus }, expected);
+      if (expected.failure && expected.failure !== 'network') assert.equal(body.routerState, 'unknown');
+    }, { onHealth });
+  }
 });

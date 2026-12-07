@@ -307,3 +307,29 @@ tr.clickable:hover .row-link { color: var(--text); }
   .decision { margin-top: 10px; padding-left: 50px; }
   .conv-foot { grid-template-columns: 1fr; }
 }
+
+/* Messages one decision settled: a rail on the left joins them. */
+.conv-row { position: relative; }
+.conv-row.grouped::before { content: ''; position: absolute; left: 7px; width: 2px; background: var(--blue); opacity: .55; top: 18px; bottom: 0; }
+.conv-row.join-prev::before { top: 0; }
+.conv-row.join-prev:not(.join-next)::before { bottom: calc(100% - 22px); }
+.conv-row.join-prev:not(.join-next)::after, .conv-row.join-next:not(.join-prev)::after { content: ''; position: absolute; left: 4px; top: 16px; width: 8px; height: 8px; border-radius: 50%; background: var(--blue); opacity: .8; }
+.conv-row.join-next { border-bottom-color: transparent; }
+.session-divider { display: flex; justify-content: space-between; gap: 12px; padding: 8px 17px; border-bottom: 1px solid var(--line); background: #18181b; color: var(--blue); font-size: 12.5px; }
+.history-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; padding: 9px 14px; border-radius: 9px; border: 1px solid #4b5068; background: #23252e; font-size: 13px; }
+.banner.warn { border-color: #4a3a26; background: var(--amber-bg); color: var(--amber); }
+
+/* Settings and channels */
+.logo.xs { width: 28px; height: 28px; border-radius: 7px; font-size: 12px; }
+.logo.xs img { width: 17px; height: 17px; }
+.logo.brand-tile.channel-tile { background: #2c2c31 !important; border-color: var(--line-2) !important; }
+.logo.sm.channel-tile img { width: 24px; height: 24px; }
+.settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+.settings-grid .list-row b { font-weight: 500; }
+.runtime-check { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 14px 17px; }
+.runtime-check .item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); }
+.runtime-check .item b { flex: 1; }
+.avatar img, .profile-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.steps-list { margin: 0; padding-left: 20px; line-height: 1.8; }
+.steps-list code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
+@media (max-width: 900px) { .settings-grid, .runtime-check { grid-template-columns: 1fr; } }
