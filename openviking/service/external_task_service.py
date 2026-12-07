@@ -157,7 +157,6 @@ class ExternalTaskService:
         connection: Mapping[str, Any],
         ctx: RequestContext,
         idempotency_key: str | None = None,
-        on_enqueue_failed: Callable[[], None] | None = None,
     ) -> TaskRecord:
         async def create_task():
             return await self._create(
@@ -168,7 +167,6 @@ class ExternalTaskService:
                 connection=connection,
                 ctx=ctx,
                 idempotency_key=idempotency_key,
-                on_enqueue_failed=on_enqueue_failed,
             )
 
         if not idempotency_key:
@@ -191,7 +189,6 @@ class ExternalTaskService:
         connection: Mapping[str, Any],
         ctx: RequestContext,
         idempotency_key: str | None = None,
-        on_enqueue_failed: Callable[[], None] | None = None,
     ) -> TaskRecord:
         provider = self._provider(task_type)
         tracker = get_task_tracker()
@@ -261,26 +258,6 @@ class ExternalTaskService:
                     account_id=ctx.account_id,
                     user_id=ctx.user.user_id,
                 )
-                # 仅在本次未入队且失败状态已落盘后通知准入层；原异常继续传播。
-                if on_enqueue_failed is not None:
-                    try:
-                        rejected = (
-                            await tracker.get_task_status(
-                                task.task_id,
-                                account_id=ctx.account_id,
-                                user_id=ctx.user.user_id,
-                                fresh=True,
-                            )
-                            == TaskStatus.FAILED
-                        )
-                    except Exception:
-                        # 保留目标保护与原入队异常，不以确认读取失败覆盖根因。
-                        logger.warning(
-                            "Could not confirm enqueue rejection for task %s", task.task_id
-                        )
-                    else:
-                        if rejected:
-                            on_enqueue_failed()
             raise
         return task
 
@@ -291,8 +268,6 @@ class ExternalTaskService:
         private_payload: Mapping[str, Any],
         ctx: RequestContext,
         key: str,
-        *,
-        resume: bool = True,
     ) -> TaskRecord | None:
         async def recover():
             provider = self._provider(task_type)
@@ -307,8 +282,7 @@ class ExternalTaskService:
                 payload, private_payload
             ):
                 raise ConflictError("Idempotency-Key was already used with different parameters")
-            if resume:
-                await self._resume_submission(task, ctx)
+            await self._resume_submission(task, ctx)
             return task
 
         async def serialized():

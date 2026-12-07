@@ -1308,8 +1308,7 @@ class ContentWriteCoordinator:
                 viking_fs=self._viking_fs,
                 dir_uri=root_uri,
                 changed_entries=changed_entries,
-                # 仅改变已提交内容的内部摘要维护身份。
-                ctx=replace(ctx, bypass_acl=True, api_key=None),
+                ctx=ctx,
                 overview_sample_limit=getattr(semantic_config, "overview_sample_limit", 32),
                 refresh_ratio=getattr(semantic_config, "freshness_refresh_ratio", 0.10),
                 force_refresh=force_refresh,
