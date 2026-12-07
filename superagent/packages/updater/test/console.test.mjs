@@ -284,6 +284,37 @@ test('console lists every chat of a channel and shows one chat\'s messages', asy
   });
 });
 
+test('console reads the activity trace, a page at a time, live after an id, and one message\'s turn', async () => {
+  await withConsole(async ({ get, dataDir, before }) => {
+    const all = await get('/api/instances/alpha/activity');
+    assert.equal(all.status, 200);
+    const kinds = all.body.activities.map((row) => row.kind);
+    assert.ok(kinds.includes('agent.tool_called'));
+    assert.deepEqual(all.body.activities.map((row) => row.id), [...all.body.activities.map((row) => row.id)].sort((a, b) => a - b), 'oldest first');
+    const tool = all.body.activities.find((row) => row.kind === 'agent.tool_called');
+    assert.equal(tool.detail.toolName, 'mcp__personal_agent__openviking_find');
+
+    const last = all.body.activities.at(-1).id;
+    assert.deepEqual((await get(`/api/instances/alpha/activity?after=${last}`)).body.activities, []);
+    const tail = await get(`/api/instances/alpha/activity?after=${last - 1}`);
+    assert.deepEqual(tail.body.activities.map((row) => row.id), [last]);
+
+    // The turn that took seq 7 up: its message through its turn_completed.
+    const turn = await get('/api/instances/alpha/activity?seq=7');
+    assert.deepEqual(turn.body.activities.map((row) => row.kind),
+      ['message.received', 'agent.turn_started', 'agent.tool_called', 'delivery.sent', 'agent.turn_completed']);
+    // A message answered in a batch: the window starts at the turn that took it up.
+    const batch = await get('/api/instances/alpha/activity?seq=8');
+    assert.equal(batch.body.activities.at(-1).kind, 'agent.turn_completed');
+    assert.ok(batch.body.activities.some((row) => row.kind === 'agent.turn_started'));
+    assert.equal((await get('/api/instances/alpha/activity?seq=999')).body.focus.missing, true);
+
+    assert.equal((await get('/api/instances/alpha/activity?before=x')).status, 400);
+    assert.equal((await get('/api/instances/alpha/activity?before=3&after=1')).status, 400);
+    assert.equal(fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs, before, 'reading never writes');
+  });
+});
+
 test('console refuses other hosts, other origins, writes and unknown instances', async () => {
   await withConsole(async ({ get, server }) => {
     // fetch cannot set Host: a DNS-rebinding page would carry its own name.
