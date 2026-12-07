@@ -20,6 +20,7 @@
     "predev": "npm run build:ui"
   },
   "dependencies": {
+    "@arco-design/web-react": "2.66.15",
     "@base-ui/react": "^1.3.0",
     "@codemirror/autocomplete": "^6.20.2",
     "@codemirror/commands": "^6.10.3",

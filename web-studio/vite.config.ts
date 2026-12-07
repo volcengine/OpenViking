@@ -13,9 +13,8 @@ import tailwindcss from '@tailwindcss/vite'
 
 const config = defineConfig({
   resolve: {
-    // Ark's file viewer is loaded from the sibling frontend workspace.
-    // Keep its optimized dependencies on the same React runtime as Studio.
-    dedupe: ['react', 'react-dom'],
+    // Shared UI lives in the sibling workspace and must use Studio's Arco and React instances.
+    dedupe: ['@arco-design/web-react', 'react', 'react-dom'],
     alias: {
       react: fileURLToPath(new URL('./node_modules/react', import.meta.url)),
       'react-dom': fileURLToPath(
@@ -63,7 +62,7 @@ const config = defineConfig({
       {
         find: /^@arco-design\/web-react$/,
         replacement: new URL(
-          '../frontend/node_modules/@arco-design/web-react/es/index.js',
+          './node_modules/@arco-design/web-react/es/index.js',
           import.meta.url,
         ).pathname,
       },
@@ -71,7 +70,7 @@ const config = defineConfig({
         // Load icons through Vite so they use Studio's React runtime in tests.
         find: /^@arco-design\/web-react\/icon(?:\/index\.js)?$/,
         replacement: new URL(
-          '../frontend/node_modules/@arco-design/web-react/icon/index.es.js',
+          './node_modules/@arco-design/web-react/icon/index.es.js',
           import.meta.url,
         ).pathname,
       },

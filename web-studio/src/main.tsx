@@ -1,3 +1,4 @@
+import '@arco-design/web-react/es/_util/react-19-adapter'
 import { registerCredentialStorageNotifications } from '#/features/connection/components/credential-storage-notice'
 import { registerServiceWorker } from '#/app/lib/service-worker'
 import { queryClient } from '#/app/providers/query-client'

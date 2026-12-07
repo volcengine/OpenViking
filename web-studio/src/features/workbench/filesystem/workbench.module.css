@@ -25,6 +25,20 @@
   border-radius: 16px;
 }
 .fileBrowser
+  :global(.ov-file-browser-action-bar)
+  :global(.ov-file-browser-action-bar__action.arco-btn-text:enabled):hover:not(
+    :active
+  ) {
+  background-color: transparent;
+}
+.fileBrowser
+  :global(.ov-file-browser-action-bar)
+  :global(.ov-file-browser-action-bar__action.arco-btn-text):focus-visible {
+  outline: 2px solid var(--ov-ui-color-focus, var(--ov-ui-focus-default));
+  outline-offset: -3px;
+  box-shadow: none;
+}
+.fileBrowser
   :global(.ov-file-preview__toolbar):has(> .previewEditAction)
   > :global(.ov-file-preview__switch) {
   order: -2;

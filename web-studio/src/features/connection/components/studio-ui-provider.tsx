@@ -1,3 +1,6 @@
+import { ConfigProvider } from '@arco-design/web-react'
+import enUS from '@arco-design/web-react/es/locale/en-US'
+import zhCN from '@arco-design/web-react/es/locale/zh-CN'
 import { OpenVikingProvider } from '@openviking/react/client'
 import { useTheme } from 'next-themes'
 import type { ReactNode } from 'react'
@@ -24,5 +27,9 @@ export function StudioUiProvider({ children }: { children: ReactNode }) {
     }
   }, [resolvedTheme])
 
-  return <OpenVikingProvider locale={locale}>{children}</OpenVikingProvider>
+  return (
+    <ConfigProvider locale={locale === 'zh-CN' ? zhCN : enUS}>
+      <OpenVikingProvider locale={locale}>{children}</OpenVikingProvider>
+    </ConfigProvider>
+  )
 }
