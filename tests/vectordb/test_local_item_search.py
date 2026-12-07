@@ -119,7 +119,10 @@ def test_ordinary_search_reads_a_complete_item_move(adapter, monkeypatch, declar
         assert reader.result(timeout=5) == {target, control}
 
 
-def test_item_move_refreshes_prepared_deltas_after_concurrent_write(adapter, monkeypatch):
+@pytest.mark.parametrize("changed_id", ["source", "target"])
+def test_item_move_refreshes_prepared_deltas_after_concurrent_write(
+    adapter, monkeypatch, changed_id
+):
     source = f"{CHILD}/one.md"
     target = f"{OTHER}/one.md"
     changed = f"{OTHER}/renamed-in-store.md"
@@ -132,8 +135,8 @@ def test_item_move_refreshes_prepared_deltas_after_concurrent_write(adapter, mon
 
     def prepare_while_writing(*args, **kwargs):
         result = prepare(*args, **kwargs)
-        ((_, _, upserts),) = result[0]
-        preparations.append(upserts.upserts[0])
+        ((_, deletes, upserts),) = result[0]
+        preparations.append((deletes.deletes[0], upserts.upserts[0]))
         if len(preparations) == 1:
             ready.set()
             assert proceed.wait(5)
@@ -154,12 +157,15 @@ def test_item_move_refreshes_prepared_deltas_after_concurrent_write(adapter, mon
         )
         try:
             assert ready.wait(5)
-            adapter.upsert([record("target", changed)])
+            adapter.upsert([record(changed_id, changed)])
         finally:
             proceed.set()
         move.result(timeout=5)
     assert len(preparations) == 2
-    assert preparations[0] is preparations[1]
+    first_delete, first_upsert = preparations[0]
+    final_delete, final_upsert = preparations[1]
+    assert (first_delete is final_delete) == (changed_id == "target")
+    assert first_upsert is final_upsert
     assert adapter.query(query_vector=VECTOR, filter=PathScope("uri", changed, depth=0)) == []
     assert groups(adapter)[0]["candidate_members_uri"] == [target]
 

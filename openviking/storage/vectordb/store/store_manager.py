@@ -76,50 +76,15 @@ class StoreManager:
         batch_op_list = []
 
         if need_delta:
-            bytes_list = self.storage.read(
-                [str(data.label) for data in cands_list],
-                StoreManager.CandsTable,
-            )
-            old_cands_fields_list = [
-                (
-                    CandidateData.bytes_row.deserialize_field(bytes_data, "fields")
-                    if bytes_data
-                    else ""
-                )
-                for bytes_data in bytes_list
-            ]
-            delta_list = [DeltaRecord(type=DeltaRecord.Type.UPSERT) for _ in range(len(cands_list))]
-            for i, old_fields in enumerate(old_cands_fields_list):
-                delta_list[i].label = cands_list[i].label
-                delta_list[i].vector = cands_list[i].vector
-                delta_list[i].sparse_raw_terms = cands_list[i].sparse_raw_terms
-                delta_list[i].sparse_values = cands_list[i].sparse_values
-                delta_list[i].fields = cands_list[i].fields
-                delta_list[i].old_fields = old_fields
-
-            base_ts = time.time_ns()
-            batch_op_list.append(
-                BatchOp(
-                    StoreManager.DeltaTable,
-                    [OpType.PUT] * len(delta_list),
-                    [str(base_ts + i) for i in range(len(delta_list))],
-                    DeltaRecord.serialize_list(delta_list),
-                )
-            )
+            delta_list, delta_op = self.prepare_upsert_deltas(cands_list)
+            batch_op_list.append(delta_op)
 
         if ttl > 0:
             expire_ns = time.time_ns() + ttl * 1_000_000_000
             for data in cands_list:
                 data.expire_ns_ts = expire_ns
 
-        batch_op_list.append(
-            BatchOp(
-                StoreManager.CandsTable,
-                [OpType.PUT] * len(cands_list),
-                [str(data.label) for data in cands_list],
-                CandidateData.serialize_list(cands_list),
-            )
-        )
+        batch_op_list.append(self.prepare_candidate_puts(cands_list))
 
         if ttl > 0:
             batch_op_list.append(
@@ -132,6 +97,39 @@ class StoreManager:
             )
 
         return delta_list, batch_op_list
+
+    @staticmethod
+    def prepare_candidate_puts(cands_list: List[CandidateData]) -> BatchOp:
+        return BatchOp(
+            StoreManager.CandsTable,
+            [OpType.PUT] * len(cands_list),
+            [str(data.label) for data in cands_list],
+            CandidateData.serialize_list(cands_list),
+        )
+
+    def prepare_upsert_deltas(
+        self, cands_list: List[CandidateData]
+    ) -> tuple[List[DeltaRecord], BatchOp]:
+        old_fields = self.fetch_cands_fields([data.label for data in cands_list])
+        deltas = [
+            DeltaRecord(
+                type=DeltaRecord.Type.UPSERT,
+                label=data.label,
+                vector=data.vector,
+                sparse_raw_terms=data.sparse_raw_terms,
+                sparse_values=data.sparse_values,
+                fields=data.fields,
+                old_fields=previous or "",
+            )
+            for data, previous in zip(cands_list, old_fields, strict=True)
+        ]
+        base_ts = time.time_ns()
+        return deltas, BatchOp(
+            StoreManager.DeltaTable,
+            [OpType.PUT] * len(deltas),
+            [str(base_ts + i) for i in range(len(deltas))],
+            DeltaRecord.serialize_list(deltas),
+        )
 
     def delete_data(
         self, label_list: List[int], need_record_delta: bool = True

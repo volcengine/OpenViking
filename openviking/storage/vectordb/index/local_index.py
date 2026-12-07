@@ -599,21 +599,25 @@ class LocalIndex(IIndex):
         records: List[DeltaRecord],
         *,
         delete: bool,
-        previous_upserts: Optional[List[DeltaRecord]] = None,
+        previous: Optional[List[DeltaRecord]] = None,
     ) -> List[DeltaRecord]:
         if not self.engine_proxy or not records:
             return records
-        if not delete and isinstance(previous_upserts, PreparedIndexDeltas):
+        if delete and isinstance(previous, PreparedIndexDeltas) and records == previous:
+            return previous
+        if not delete and isinstance(previous, PreparedIndexDeltas):
             # The targets stay in the same order when the move is revalidated.
             # Only their previous scalar fields can have changed in this index.
-            for request, record in zip(previous_upserts.upserts, records, strict=True):
+            for request, old, record in zip(previous.upserts, previous, records, strict=True):
                 fields = record.old_fields
+                if fields == old.old_fields:
+                    continue
                 request.old_fields_str = (
                     self.field_type_converter.convert_fields_for_index(fields)
                     if fields and self.field_type_converter
                     else fields
                 )
-            return PreparedIndexDeltas(records, upserts=previous_upserts.upserts)
+            return PreparedIndexDeltas(records, upserts=previous.upserts)
         converted = self._convert_delta_list_for_index(records)
         if delete:
             return PreparedIndexDeltas(

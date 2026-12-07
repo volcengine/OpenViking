@@ -332,26 +332,32 @@ class LocalCollection(ICollection):
         targets: List[CandidateData],
         indexes: Dict[str, IIndex],
         *,
+        candidate_puts: list[engine.StorageOp],
         previous_updates: Iterable[tuple[IIndex, List[DeltaRecord], List[DeltaRecord]]] = (),
     ):
         if self.store_mgr is None:
             raise RuntimeError("Store manager is not initialized")
         deletes, delete_ops = self.store_mgr.prepare_delete_data(labels, bool(indexes))
-        upserts, put_ops = self.store_mgr.prepare_add_cands_data(targets, 0, bool(indexes))
-        ops = StoreEngineProxy.encode_batch_ops(delete_ops + put_ops)
-        previous_upserts = {index: upserts for index, _, upserts in previous_updates}
-        updates = [
-            (
-                index,
-                index.prepare_move_deltas(deletes, delete=True),
-                index.prepare_move_deltas(
-                    upserts, delete=False, previous_upserts=previous_upserts.get(index)
-                ),
-            )
-            if isinstance(index, LocalIndex)
-            else (index, deletes, upserts)
-            for index in indexes.values()
-        ]
+        upserts = []
+        if indexes:
+            upserts, delta_op = self.store_mgr.prepare_upsert_deltas(targets)
+            delete_ops.append(delta_op)
+        ops = StoreEngineProxy.encode_batch_ops(delete_ops) + candidate_puts
+        previous_deltas = {
+            index: (deletes, upserts) for index, deletes, upserts in previous_updates
+        }
+        updates = []
+        for index in indexes.values():
+            index_deletes, index_upserts = deletes, upserts
+            if isinstance(index, LocalIndex):
+                previous_deletes, previous_upserts = previous_deltas.get(index, (None, None))
+                index_deletes = index.prepare_move_deltas(
+                    deletes, delete=True, previous=previous_deletes
+                )
+                index_upserts = index.prepare_move_deltas(
+                    upserts, delete=False, previous=previous_upserts
+                )
+            updates.append((index, index_deletes, index_upserts))
         return updates, ops
 
     def _item_move_was_committed(self, ops: list[engine.StorageOp]) -> bool:
@@ -376,17 +382,28 @@ class LocalCollection(ICollection):
             self._validate_raw_data_list(move.pop("target_records", []))
         )
         request = json.dumps(move)
+        # These puts depend only on the target payload, even if other writes
+        # require refreshing the old fields and replay deltas before commit.
+        candidate_puts = StoreEngineProxy.encode_batch_ops(
+            [StoreManager.prepare_candidate_puts(targets)]
+        )
         barrier = self._index_mutation_barrier
         generation = barrier.snapshot_generation()
-        # Bulk serialization and old-field reads can run alongside ordinary queries.
-        # Any intervening write invalidates both the prepared rows and their delta timestamps.
+        # Prepare replay deltas alongside ordinary queries. An intervening write
+        # requires fresh old fields and delta timestamps before the batch commits.
         with barrier.read():
-            updates, ops = self._prepare_item_move_batch(labels, targets, self.indexes.get_all())
+            updates, ops = self._prepare_item_move_batch(
+                labels, targets, self.indexes.get_all(), candidate_puts=candidate_puts
+            )
         with barrier.exclusive_mutation() as current:
             indexes = self.indexes.get_all()
             if current != generation:
                 updates, ops = self._prepare_item_move_batch(
-                    labels, targets, indexes, previous_updates=updates
+                    labels,
+                    targets,
+                    indexes,
+                    candidate_puts=candidate_puts,
+                    previous_updates=updates,
                 )
             committed = False
             try:
