@@ -3,6 +3,8 @@
 
 // A bounded Markdown subset, not an intent classifier or a renderer. Inspect
 // the original body before mention tags are injected; never rewrite the body.
+// V3: V2 plus letter-aware intraword '*' emphasis, so `a*b*c` renders as a
+// post while math like `2*3*4=24` and names like `snake_case_name` stay text.
 export function larkMessageFormat(text) {
   const syntax = text.replace(/\\[!"#$%&'()*+,\-./:;<=>?@[\]\\^_`{|}~]/g, '  ')
     .replace(/<\/?(?:at|b|i|u|s)\b[^>]*>/gi, '');
@@ -18,6 +20,7 @@ export function larkMessageFormat(text) {
     || /^ {0,3}\|?[ \t]*:?-{3,}:?[ \t]*\|[ \t]*:?-{3,}:?[^\n]*$/m.test(body)
     || /(?<!`)(`+)(?!`)([^\n]*?[^`])\1(?!`)/.test(body)
     || /(\*\*|__|~~)(?=\S)([^\n]*?\S)\1/.test(body)
-    || /(?<![\w*])([*_])(?=\S)([^\n]*?\S)\1(?![\w*])/.test(body)) return 'post';
+    || /(?<![\w*])([*_])(?=\S)([^\n]*?\S)\1(?![\w*])/.test(body)
+    || /(?<!\*)\*(?!\*)(?=\S)([^\n*]*?[\p{L}][^\n*]*?)(?<=\S)\*(?!\*)/u.test(body)) return 'post';
   return 'text';
 }
