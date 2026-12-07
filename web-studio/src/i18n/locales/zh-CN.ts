@@ -6,12 +6,14 @@ import memoryTemplates from './zh-CN/memory-templates'
 import onboarding from './zh-CN/onboarding'
 import resources from './zh-CN/resources'
 import studio from './zh-CN/studio'
+import superagent from './zh-CN/superagent'
 import memoryPolicy from './zh-CN/user-memory-policy'
 import vikingbot from './zh-CN/vikingbot'
 import workspace from './zh-CN/workspace'
 
 const zhCN = {
   studio,
+  superagent,
   onboarding,
   gateway,
   dataManagement,
