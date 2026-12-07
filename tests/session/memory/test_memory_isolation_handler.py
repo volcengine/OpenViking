@@ -223,7 +223,9 @@ class TestGetReadScope:
 
         assert dirs == ["viking://user/support_bot/memories/cases"]
 
-    def test_render_schema_directories_peer_only_messages_exclude_self_for_peer_schemas(self):
+    async def test_render_schema_directories_peer_only_messages_exclude_self_for_peer_schemas(
+        self,
+    ):
         from openviking.session.memory.dataclass import MemoryTypeSchema
 
         ctx = create_ctx(user_id="support_bot")
@@ -258,6 +260,57 @@ class TestGetReadScope:
             "viking://user/support_bot/memories/cases"
         ]
         assert handler.get_read_scope().allow_self is False
+
+        from openviking.session.memory.dataclass import MemoryFile
+        from openviking.session.memory.extract_loop import ExtractLoop
+        from openviking.session.memory.schema_model_generator import DeleteId, SchemaModelGenerator
+        from openviking.session.memory.session_extract_context_provider import (
+            SessionExtractContextProvider,
+        )
+
+        provider = SessionExtractContextProvider(
+            messages=messages,
+            isolation_handler=handler,
+            ctx=ctx,
+            viking_fs=MagicMock(),
+            vlm_config=MagicMock(),
+        )
+        instruction = provider.instruction()
+        assert "Self memory is not a write target for peer-scoped memory types" in instruction
+        assert "When a memory item describes the current user, omit peer_id." not in instruction
+
+        real_extract_ctx = provider.get_extract_context()
+        global_uri = "viking://user/support_bot/memories/entities/oss/global.md"
+        peer_uri = (
+            "viking://user/support_bot/peers/github.com-acme-repo/memories/entities/oss/peer.md"
+        )
+        global_pid = real_extract_ctx.page_id_map.get_page_id(global_uri)
+        peer_pid = real_extract_ctx.page_id_map.get_page_id(peer_uri)
+        provider.read_file_contents[global_uri] = MemoryFile(
+            uri=global_uri, memory_type="entities", content="global"
+        )
+        provider.read_file_contents[peer_uri] = MemoryFile(
+            uri=peer_uri, memory_type="entities", content="peer"
+        )
+        loop = ExtractLoop(
+            vlm=MagicMock(model="mock"),
+            viking_fs=MagicMock(),
+            ctx=ctx,
+            context_provider=provider,
+            isolation_handler=handler,
+        )
+        loop._extract_context = real_extract_ctx
+        ops_model = SchemaModelGenerator(
+            [peer_schema, self_only_schema]
+        ).create_structured_operations_model(handler.get_read_scope())
+        ops = ops_model(
+            delete_ids=[
+                DeleteId(delete_page_id=global_pid, replacement_page_id=None),
+                DeleteId(delete_page_id=peer_pid, replacement_page_id=None),
+            ]
+        )
+        resolved, _ = await loop.resolve_operations(ops)
+        assert [f.uri for f in resolved.delete_file_contents] == [peer_uri]
 
     def test_self_only_handler_keeps_self_target_when_peer_messages_present(self):
         from openviking.session.memory.dataclass import MemoryTypeSchema, ResolvedOperation

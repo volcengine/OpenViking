@@ -404,9 +404,10 @@ class MemoryIsolationHandler:
             # Historical self-profile facts must not inherit a date or peer from this window.
             operation.memory_fields["ranges"] = ""
             operation.memory_fields.pop("peer_id", None)
-            resolution = self._resolve_operation_target(_SELF_PEER_ID)
-            target_ids = resolution.target_ids
-            skip_code = resolution.skip_code
+            if self.allow_self:
+                target_ids = [_SELF_PEER_ID]
+            else:
+                skip_code = MemoryOperationSkipCode.SELF_MEMORY_DISABLED
         elif not getattr(memory_type_schema, "peer_enabled", True):
             operation.memory_fields.pop("peer_id", None)
             if self.allow_self:
