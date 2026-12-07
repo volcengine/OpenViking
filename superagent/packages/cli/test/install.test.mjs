@@ -377,6 +377,21 @@ posixTest('waits for a running upgrade instead of racing it', (t) => {
   assert.ok(fs.existsSync(path.join(m.superagent, 'deploy.lock')), 'someone else\'s lock is left alone');
 });
 
+posixTest('takes over a lock not renewed for 5 minutes, whether a directory or a stray file', (t) => {
+  const m = machine(t);
+  const lock = path.join(m.superagent, 'deploy.lock');
+  const longAgo = new Date(Date.now() - 10 * 60_000);
+  for (const make of [() => fs.mkdirSync(lock, { recursive: true }), () => fs.writeFileSync(lock, '')]) {
+    fs.mkdirSync(m.superagent, { recursive: true });
+    make();
+    fs.utimesSync(lock, longAgo, longAgo);
+    const result = m.install('--file', m.archive('0.5.0'));
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.existsSync(lock), false, 'the lock is released');
+    assert.deepEqual(fs.readdirSync(m.superagent).filter((name) => name.startsWith('deploy.lock')), [], 'nothing is left aside');
+  }
+});
+
 posixTest('an unavailable OV blocks even --no-setup and preserves the active installation', (t) => {
   const m = machine(t);
   const missing = m.install('--file', m.archive('0.5.0', { ovWorks: false }));

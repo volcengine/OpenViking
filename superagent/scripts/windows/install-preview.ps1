@@ -138,6 +138,7 @@ $InstallerState = @{}
 $InstallerState.DownloadDir = ''
 $InstallerState.Stage = ''
 $InstallerState.Lock = ''
+$InstallerState.Lease = $null
 $InstallerState.Finished = $false
 function Cleanup {
     if ($InstallerState.Finished) { return }
@@ -146,6 +147,7 @@ function Cleanup {
     if ($PreviousEncoding) { try { [Console]::OutputEncoding = $PreviousEncoding } catch { } }
     if ($InstallerState.DownloadDir -and (Test-Path -LiteralPath $InstallerState.DownloadDir)) { Remove-Item -LiteralPath $InstallerState.DownloadDir -Recurse -Force -ErrorAction SilentlyContinue }
     if ($InstallerState.Stage -and (Test-Path -LiteralPath $InstallerState.Stage)) { Remove-Item -LiteralPath $InstallerState.Stage -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($InstallerState.Lease) { try { Stop-Job -Job $InstallerState.Lease; Remove-Job -Job $InstallerState.Lease -Force } catch { } }
     if ($InstallerState.Lock -and [IO.Directory]::Exists($InstallerState.Lock)) { try { [IO.Directory]::Delete($InstallerState.Lock) } catch { } }
 }
 function Die([string]$message) {
@@ -876,9 +878,42 @@ if ($Isolated) {
     try {
         [void][IO.Directory]::CreateDirectory($SuperAgentHome)
         [void][IO.Directory]::CreateDirectory((Join-Path $SuperAgentHome 'releases'))
+        # A lock not renewed for 5 minutes was left by a deploy that died: take it over.
+        # It is moved aside and checked again before it goes, so a lock another
+        # deploy took in its place meanwhile is put back, never removed
+        # (deploy-lock.mjs and install.sh do the same).
+        $staleBefore = [DateTime]::UtcNow.AddMinutes(-5)
+        if ((Test-Path -LiteralPath $deadlock) -and ((Get-Item -LiteralPath $deadlock -Force).LastWriteTimeUtc -lt $staleBefore)) {
+            $aside = "$deadlock.stale-$PID"
+            try {
+                if (Test-Path -LiteralPath $aside) { Remove-Item -LiteralPath $aside -Recurse -Force }
+                [IO.Directory]::Move($deadlock, $aside)
+                if (((Get-Item -LiteralPath $aside -Force).LastWriteTimeUtc -lt $staleBefore) -or (Test-Path -LiteralPath $deadlock)) {
+                    Remove-Item -LiteralPath $aside -Recurse -Force
+                } else {
+                    [IO.Directory]::Move($aside, $deadlock)
+                }
+            } catch { }
+        }
         New-Item -ItemType Directory -Path $deadlock -ErrorAction Stop | Out-Null
         $InstallerState.Lock = $deadlock
     } catch { Die (M "另一个安装或升级正在进行（$(Short $deadlock)）" "another install or upgrade is running ($(Short $deadlock))") }
+    # Renew the 5 minute lease every minute while this installer holds the
+    # lock: unpacking a release (some 24k entries) can take longer than that.
+    # A job runs in its own process, so a long step here never holds it up; it
+    # stops when this installer exits, even one killed before Cleanup, and it
+    # never recreates a lock that is gone.
+    try {
+        $InstallerState.Lease = Start-Job -ArgumentList $deadlock, $PID -ScriptBlock {
+            param($lock, $owner)
+            while ($true) {
+                Start-Sleep -Seconds 60
+                if (-not (Get-Process -Id $owner -ErrorAction SilentlyContinue)) { break }
+                if (-not [IO.Directory]::Exists($lock)) { break }
+                try { [IO.Directory]::SetLastWriteTimeUtc($lock, [DateTime]::UtcNow) } catch { break }
+            }
+        }
+    } catch { $InstallerState.Lease = $null }
     try {
         $InstallerState.Stage = Join-Path (Join-Path $SuperAgentHome 'releases') ".pending-$PID"
         [void][IO.Directory]::CreateDirectory($InstallerState.Stage)

@@ -632,6 +632,14 @@ export class ActionService {
     }
   }
 
+  // A daemon-authored notice that answers no inbound event: one the updater
+  // left when an upgrade or restart job ended (owner-notices.mjs). `ref`
+  // stands in for the event in the idempotency key, so sending it again after
+  // a crash is a duplicate, not a second message.
+  async notifyOwnerOf(ref, text, purpose) {
+    return this.notifyOwnerForEvent({ connectorInstance: 'owner-notice', eventId: String(ref) }, text, purpose);
+  }
+
   // A removal a turn's end started is forgotten from temporaryReactions at once,
   // so it is waited for here: the Connectors stop right after.
   async close() {

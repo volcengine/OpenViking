@@ -17,6 +17,7 @@ const test = (name, ...rest) => {
   return nodeTest(name, { ...options, ...(skip ? { skip } : {}) }, fn);
 };
 import { activateRelease, ensureShortLauncher, publishLatestRelease } from '../src/publisher.mjs';
+import { tryDeployLock } from '../src/deploy-lock.mjs';
 
 const BASE = 'https://releases.example/superagent';
 const GITHUB = 'https://github.example/releases/download';
@@ -235,4 +236,29 @@ nodeTest('an in-place upgrade adds the ovsa launchers a home from before them la
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-empty-'));
   t.after(() => fs.rmSync(empty, { recursive: true, force: true }));
   assert.deepEqual(await ensureShortLauncher(empty), []);
+});
+
+test('takes deploy.lock only after the download, and releases it', async (t) => {
+  const b = bucket(t);
+  b.publish('0.5.0');
+  const events = [];
+  const lock = async (baseDir) => {
+    events.push(`lock after ${b.requests.filter(({ url }) => url.endsWith('.tar.gz')).length} download(s)`);
+    const unlock = tryDeployLock(baseDir);
+    return async () => { events.push('unlock'); await unlock(); };
+  };
+  const result = await publishLatestRelease({ ...b.options, lock });
+  assert.equal(result.published, true);
+  assert.deepEqual(events, ['lock after 1 download(s)', 'unlock']);
+  assert.equal(fs.existsSync(path.join(b.baseDir, 'deploy.lock')), false);
+
+  // A release that fails its smoke test under the lock releases it once, and
+  // is not retried from another host: the archive verified, the build is bad.
+  b.publish('0.6.0');
+  events.length = 0;
+  await assert.rejects(publishLatestRelease({
+    ...b.options, lock, smokeTestImpl: async () => { throw new Error('bundled node does not start'); },
+  }), /bundled node does not start/);
+  assert.deepEqual(events, ['lock after 2 download(s)', 'unlock']);
+  assert.equal(fs.existsSync(path.join(b.baseDir, 'deploy.lock')), false);
 });
