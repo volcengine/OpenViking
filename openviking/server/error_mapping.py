@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 
 import ast
+import re
 from typing import Any, Iterator
 
 import httpx
@@ -286,6 +287,19 @@ def _build_upstream_error(
 
 
 _TIMEOUT_ERROR_NAMES = frozenset({"APITimeoutError", "ArkAPITimeoutError", "Timeout"})
+_TEXT_STATUS_RE = re.compile(
+    r"\b(?:HTTP|status(?:\s+code)?|error(?:\s+code)?)\s*[:=]?\s*(\d{3})\b",
+    re.IGNORECASE,
+)
+_TEXT_MODEL_MARKERS = (*_API_KEY_CONFIG_MARKERS, "api error", "ark", "litellm", "vlm", "model")
+
+
+def _extract_text_http_status(exc: Exception) -> int | None:
+    text = _exception_chain_text(exc)
+    if not any(marker in text.lower() for marker in _TEXT_MODEL_MARKERS):
+        return None
+    match = _TEXT_STATUS_RE.search(text)
+    return _coerce_http_status(match.group(1)) if match else None
 
 
 def _map_upstream_api_error(exc: Exception) -> OpenVikingError | None:
@@ -331,6 +345,8 @@ def _map_upstream_api_error(exc: Exception) -> OpenVikingError | None:
             )
 
     status, source = _extract_structured_http_status(exc)
+    if status is None:
+        status = _extract_text_http_status(exc)
     if status is not None:
         code = error_code_from_http_status(status, default="UNKNOWN")
         if code != "UNKNOWN":

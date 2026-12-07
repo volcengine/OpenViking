@@ -41,6 +41,7 @@ from openviking.observability.log_safety import safe_uri_for_log, short_hash
 from openviking.privacy.sanitizer import PrivacySanitizer
 from openviking.privacy.service import UserPrivacyConfigService
 from openviking.privacy.session_extractor import extract_and_store_session_privacy
+from openviking.pyagfs.exceptions import AGFSConnectionError, AGFSNetworkError, AGFSTimeoutError
 from openviking.server.config import ToolOutputExternalizationConfig
 from openviking.server.error_mapping import map_exception, mapped_error_result
 from openviking.server.identity import RequestContext, Role
@@ -2823,7 +2824,13 @@ class Session:
                             max_delay=_MEMORY_EXTRACTION_RETRY_MAX_DELAY_SECONDS,
                             is_retryable=lambda error: (
                                 not isinstance(error, MemoryUpdateError)
-                                and is_retryable_api_error(error)
+                                and (
+                                    isinstance(
+                                        error,
+                                        (AGFSConnectionError, AGFSNetworkError, AGFSTimeoutError),
+                                    )
+                                    or is_retryable_api_error(error)
+                                )
                             ),
                             logger=logger,
                             operation_name=operation_name,

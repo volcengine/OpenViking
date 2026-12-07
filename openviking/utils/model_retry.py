@@ -153,7 +153,10 @@ def _retry_delay(
     jitter: bool,
 ) -> float:
     """Pick the backoff to wait before the next attempt."""
-    if model_error_kind(error) is ModelErrorKind.RATE_LIMIT_ERROR:
+    model_error = model_error_from_exception(error)
+    if model_error_kind(error) is ModelErrorKind.RATE_LIMIT_ERROR or (
+        model_error is not None and model_error.status_code == 429
+    ):
         return rate_limit_retry_delay(attempt + 1)
     return _compute_delay(
         attempt,

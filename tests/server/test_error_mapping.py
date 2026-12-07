@@ -183,11 +183,17 @@ def test_wrapped_upstream_401_maps_to_unauthenticated():
             "INVALID_ARGUMENT",
             400,
         ),
+        (
+            RuntimeError("Volcengine embedding failed: Error code: 429 - quota"),
+            "RESOURCE_EXHAUSTED",
+            429,
+        ),
     ):
         mapped_model = map_exception(model_err)
         assert mapped_model is not None
         assert mapped_model.code == expected_code
         assert ERROR_CODE_TO_HTTP_STATUS[mapped_model.code] == expected_status
+    assert map_exception(RuntimeError("Volcengine embedding failed: request req-401-abcd")) is None
 
 
 def test_upstream_provider_payload_message_is_not_duplicated():
