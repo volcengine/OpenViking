@@ -48,12 +48,13 @@ export const TARGETS = [
     dir: join(ROOT, "examples", "pi-coding-agent-extension", "shared"),
     committed: false,
   },
-  // Published as a package too, but ov-install's GitHub source downloads the
-  // plugin file by file at a git ref, and it has no way to run this generator.
+  // Published as a package. ov-install's GitHub source, which downloads the
+  // plugin file by file at a git ref, fills shared/ from lib/ at that same ref
+  // as install-manifest.json's files.sources says.
   {
     root: join(ROOT, "examples", "openclaw-plugin"),
     dir: join(ROOT, "examples", "openclaw-plugin", "shared"),
-    committed: true,
+    committed: false,
   },
   // Hermes installs the plugin directory directly, including its Node bridge.
   {

@@ -338,7 +338,7 @@ Useful backup/source flags:
 | Flag | Meaning |
 | --- | --- |
 | `--workdir PATH` | Target OpenClaw state directory |
-| `--plugin-version=REF` | Plugin version: npm version, npm dist-tag, or Git ref to install |
+| `--plugin-version=REF` | Plugin version: npm version, npm dist-tag, or Git ref to install (a Git ref at plugin version 2026.12.4 or later needs `openclaw-openviking-setup-helper` 2026.12.4 or later) |
 | `--current-version` | Print the version tracked by the helper |
 | `--base-url URL` | OpenViking server URL (enables non-interactive mode) |
 | `--api-key KEY` | OpenViking API key |

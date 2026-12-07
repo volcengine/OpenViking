@@ -50,13 +50,14 @@ openclaw logs --follow
 在插件目录运行：
 
 ```bash
+node ../memory-plugin-shared/sync.mjs
 npm ci
 npm run typecheck
 npm test
 npm run build
 ```
 
-共享 flow 由 `examples/memory-plugin-shared/sync.mjs` 生成并提交到 `shared/`。修改源库后重新同步，避免手改副本。发布包必须带 `dist/`、共享 `.mjs` 模块、清单和 skills；备份安装路径还需要完整源文件清单，见 [package contract](./openviking-install-package-contract.md)。
+共享 flow 由第一条命令生成到 `shared/`，该目录不提交（`npm run prepack` 和 `build.sh` 也会生成）。源码 ref 安装由 ov-install 按 `install-manifest.json` 的 `files.sources` 直接下载同一 ref 的 `examples/agent-hook-plugin/lib/`。发布包必须带 `dist/`、共享 `.mjs` 模块、清单和 skills；备份安装路径还需要完整源文件清单，见 [package contract](./openviking-install-package-contract.md)。
 
 升级插件与升级服务器是两次独立操作。回滚时安装经过验证的旧插件版本，恢复对应配置备份并重启；切换 peer 模式不会自动迁移已抽取记忆。
 

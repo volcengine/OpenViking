@@ -414,7 +414,7 @@ ov-install
 | 参数 | 含义 |
 | --- | --- |
 | `--workdir PATH` | 指定 OpenClaw state 目录 |
-| `--plugin-version=REF` | 指定插件版本：npm 版本、npm dist-tag 或 Git ref |
+| `--plugin-version=REF` | 指定插件版本：npm 版本、npm dist-tag 或 Git ref（插件版本 2026.12.4 及之后的 Git ref 需要 `openclaw-openviking-setup-helper` 2026.12.4 或更高版本） |
 | `--current-version` | 查看 helper 记录的当前版本 |
 | `--base-url URL` | OpenViking 服务器地址（启用非交互模式） |
 | `--api-key KEY` | OpenViking API key |
