@@ -74,6 +74,7 @@ export function useFsTree(options: UseDirectoryTreeOptions): FsTreeState {
     ...tree,
     ...useTreeMetadata(rootUri, dirs, identifyUri),
     ...navigation,
+    resolveHome: inputs.resolveHome,
     toggleExpand,
   };
 }

@@ -74,9 +74,10 @@ async def test_observer_vikingdb(client: httpx.AsyncClient, service):
 
 
 async def test_observer_models(client: httpx.AsyncClient):
-    resp = await client.get("/api/v1/observer/models", params={"format": "json"})
-    assert resp.status_code == 200
-    body = resp.json()
+    table = await client.get("/api/v1/observer/models")
+    structured = await client.get("/api/v1/observer/models", params={"format": "json"})
+    assert table.status_code == structured.status_code == 200
+    body = structured.json()
     assert body["status"] == "ok"
     result = body["result"]
     assert result["name"] == "models"
@@ -84,6 +85,9 @@ async def test_observer_models(client: httpx.AsyncClient):
     assert {"account_id", "embedding_dimension", "vlm", "embedding", "rerank"} <= result[
         "status"
     ].keys()
+    configured = result["status"]["embedding"]
+    assert configured and all(row["Status"] == "configured" for row in configured)
+    assert all(row["Model"] in table.json()["result"]["status"] for row in configured)
 
 
 async def test_observer_system(client: httpx.AsyncClient):

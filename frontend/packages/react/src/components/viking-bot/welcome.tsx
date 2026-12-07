@@ -1,5 +1,8 @@
 import { VikingBotIcon } from '../../icons/viking-bot-icons.js';
-import type { VikingBotQuickInput } from './capabilities.js';
+import type {
+  VikingBotInputFeatures,
+  VikingBotQuickInput,
+} from './capabilities.js';
 import type { VikingBotLabels } from './model.js';
 import { QuickInputs } from './quick-inputs.js';
 import type { ComponentProps, ReactNode } from 'react';
@@ -20,14 +23,14 @@ export function VikingBotEmptyState({
 export function VikingBotWelcome({
   labels,
   quickInputs,
+  renderQuickInputTooltip,
   onSelect,
   disabled,
 }: {
   labels: Required<VikingBotLabels>;
-  quickInputs?: readonly VikingBotQuickInput[];
   onSelect: (input: VikingBotQuickInput) => void;
   disabled?: boolean;
-}) {
+} & Pick<VikingBotInputFeatures, 'quickInputs' | 'renderQuickInputTooltip'>) {
   return (
     <div className="ov-viking-bot__home">
       <div className="ov-viking-bot__home-intro">
@@ -54,6 +57,7 @@ export function VikingBotWelcome({
       </div>
       <QuickInputs
         items={quickInputs}
+        renderQuickInputTooltip={renderQuickInputTooltip}
         onSelect={onSelect}
         disabled={disabled}
       />

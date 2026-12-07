@@ -44,7 +44,7 @@ export function WikiDashboardView({
 }: Omit<Props, 'requestOptions' | 'refreshGeneration'> & {
   query: DashboardQuery<WikiDashboardResult>;
 }) {
-  const editConflict = useContext(FilePreviewEditContext)?.editFile;
+  const { editFile: editConflict } = useContext(FilePreviewEditContext) ?? {};
   const common = {
     ...props,
     loading: query.loading,
@@ -60,7 +60,15 @@ export function WikiDashboardView({
         data={query.data?.kind === 'file' ? query.data.data : undefined}
         onOpenUri={onOpenUri && (() => onOpenUri(uri))}
         onEditConflict={
-          editConflict && (({ matchText }) => editConflict(matchText))
+          editConflict &&
+          ((record) =>
+            editConflict(
+              record.matchText,
+              record,
+              query.data?.kind === 'file'
+                ? query.data.snapshotContent
+                : undefined,
+            ))
         }
       />
     );

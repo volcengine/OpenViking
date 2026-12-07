@@ -1,18 +1,18 @@
-import { Button } from '../../../shared/primitives/button/button.js';
+import { Button } from '@arco-design/web-react';
+
 import type { InteractionLabels } from './labels.js';
 
+/** The card footer: an optional previous button and the equal-width next or submit button. */
 export function InteractionActions({
   labels,
   disabled,
   submitting,
-  onCancel,
   onPrevious,
   submitDisabled,
 }: {
   labels: InteractionLabels;
   disabled: boolean;
   submitting: boolean;
-  onCancel?: () => void;
   onPrevious?: () => void;
   submitDisabled?: boolean;
 }) {
@@ -23,20 +23,9 @@ export function InteractionActions({
           {labels.previous}
         </Button>
       ) : null}
-      {onCancel ? (
-        <Button
-          type="outline"
-          className="ov-viking-bot__interaction-action"
-          disabled={disabled}
-          onClick={onCancel}
-        >
-          {labels.cancel}
-        </Button>
-      ) : null}
       <Button
         type="primary"
         htmlType="submit"
-        className="ov-viking-bot__interaction-action"
         loading={submitting}
         disabled={disabled || submitDisabled}
       >

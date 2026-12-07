@@ -13,16 +13,17 @@ export function FileBrowserSearchModeMenu({
   text: ResolvedLabels;
   onSelect: (mode: SearchMode) => void;
 }) {
+  const label = `${text.searchSwitchMode} (${value})`;
   return (
     <Select<SearchMode>
       variant="simple"
       value={[value]}
-      aria-label={`${text.searchSwitchMode} (${value})`}
+      aria-label={label}
       onChange={([mode]) => {
         if (mode) onSelect(mode);
       }}
       popupClassName="ov-file-browser-search__menu"
-      renderValue={() => text.searchSwitchMode}
+      renderValue={() => label}
       renderTrigger={({ triggerRef, triggerProps, content }) => (
         <button
           {...triggerProps}

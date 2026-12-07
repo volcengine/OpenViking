@@ -1,11 +1,14 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: Apache-2.0
 
 import { OpenVikingError } from "./errors.js";
 import {
+  detectNodePackBundle,
   nodeImagePathToDataURI,
   nodePathToBlob,
+  packBundleOutputDir,
   packOutputPath,
+  resolveBundleChildPath,
   writeResponseToFile,
 } from "./node-files.js";
 import { OpenVikingTransport, type TransportOptions } from "./transport.js";
@@ -15,6 +18,7 @@ import type {
   BatchAddMessagesOptions,
   BatchWriteOperation,
   BatchWriteOptions,
+  ClientOptions,
   ClientConfig,
   CommitSessionOptions,
   CompileInput,
@@ -22,6 +26,7 @@ import type {
   CreateSessionOptions,
   ExperienceOutcomeOptions,
   ExperienceTrajectoryOptions,
+  ExportPackOptions,
   FindOptions,
   FindResult,
   GitBlob,
@@ -83,6 +88,11 @@ const pathPart = (value: string): string => encodeURIComponent(value);
 export const normalizeURI = (uri: string): string =>
   uri.startsWith("viking://") ? uri : `viking://${uri.replace(/^\/+/, "")}`;
 
+const normalizeSearchScope = (uri: string | readonly string[]) =>
+  typeof uri === "string"
+    ? normalizeURI(uri)
+    : uri.map((scope) => scope && normalizeURI(scope));
+
 /** HTTP client for an existing OpenViking server. */
 export class OpenVikingClient {
   readonly baseUrl: string;
@@ -92,6 +102,24 @@ export class OpenVikingClient {
   constructor(config: ClientConfig) {
     this.transport = new OpenVikingTransport(config);
     this.baseUrl = this.transport.baseUrl;
+  }
+
+  private static fromTransport(
+    transport: OpenVikingTransport,
+  ): OpenVikingClient {
+    const client = Object.create(
+      OpenVikingClient.prototype,
+    ) as OpenVikingClient;
+    Object.defineProperties(client, {
+      transport: { value: transport },
+      baseUrl: { value: transport.baseUrl, enumerable: true },
+    });
+    return client;
+  }
+
+  /** Return a request-scoped client view sharing the same HTTP transport. */
+  withOptions(options: ClientOptions): OpenVikingClient {
+    return OpenVikingClient.fromTransport(this.transport.withOptions(options));
   }
 
   private request<T>(
@@ -381,9 +409,14 @@ export class OpenVikingClient {
   invokeMCPTool(
     toolUri: string,
     toolArguments: JsonObject = {},
+    timeoutSeconds?: number,
   ): Promise<JsonObject> {
     return this.request("POST", "/api/v1/mcps/invoke", {
-      body: { uri: normalizeURI(toolUri), arguments: toolArguments },
+      body: compact({
+        uri: normalizeURI(toolUri),
+        arguments: toolArguments,
+        timeout_seconds: timeoutSeconds,
+      }),
     });
   }
   /** Create or replace a live context node backed by an MCP tool. */
@@ -452,9 +485,9 @@ export class OpenVikingClient {
       },
     });
   }
-  /** List live context mounts for one MCP server and optional tool. */
+  /** List live context mounts, optionally filtered by MCP server and tool. */
   listMCPMounts(
-    mcp: string,
+    mcp?: string,
     tool?: string,
     targetUri?: string,
   ): Promise<JsonObject> {
@@ -620,13 +653,13 @@ export class OpenVikingClient {
   }
   /** Search file contents by pattern. */
   grep(
-    uri: string,
+    uri: string | readonly string[],
     pattern: string,
     options: GrepOptions = {},
   ): Promise<JsonObject> {
     return this.request("POST", "/api/v1/search/grep", {
       body: compact({
-        uri: normalizeURI(uri),
+        uri: normalizeSearchScope(uri),
         pattern,
         case_insensitive: options.caseInsensitive ?? false,
         node_limit: options.nodeLimit ?? 256,
@@ -642,7 +675,7 @@ export class OpenVikingClient {
   /** Find files by glob pattern. */
   glob(
     pattern: string,
-    uri = "viking://",
+    uri: string | readonly string[] = "viking://",
     options: GlobOptions | number = {},
   ): Promise<JsonObject> {
     const resolvedOptions: GlobOptions =
@@ -650,7 +683,7 @@ export class OpenVikingClient {
     return this.request("POST", "/api/v1/search/glob", {
       body: compact({
         pattern,
-        uri: normalizeURI(uri),
+        uri: normalizeSearchScope(uri),
         node_limit: resolvedOptions.nodeLimit ?? 256,
         tags: resolvedOptions.tags,
         include_tags: resolvedOptions.includeTags || undefined,
@@ -1164,13 +1197,127 @@ export class OpenVikingClient {
       { body: mergeExtra(body, options.extra) },
     );
   }
-  /** Export a resource subtree to a local OVPack file. */
+  private async downloadGetToFile(
+    path: string,
+    output: string,
+    expectedSha256?: string,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await this.transport.consume(
+          "GET",
+          path,
+          signal ? { signal } : {},
+          async (response) => {
+            if (!response.ok)
+              return this.transport.parseResponse<never>(response);
+            return writeResponseToFile(response, output, expectedSha256);
+          },
+        );
+      } catch (error) {
+        if (error instanceof OpenVikingError && error.statusCode) throw error;
+        lastError = error;
+        if (attempt < 2)
+          await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+      }
+    }
+    throw lastError;
+  }
+
+  private async waitForPackTask(taskId: string): Promise<JsonObject> {
+    for (;;) {
+      const task = await this.getTask(taskId);
+      if (!task)
+        throw new OpenVikingError(`OVPack task not found: ${taskId}`, {
+          code: "NOT_FOUND",
+        });
+      const status = String(task.status ?? "");
+      if (status === "completed") return (task.result ?? {}) as JsonObject;
+      if (status === "failed" || status === "cancelled") {
+        const result = (task.result ?? {}) as JsonObject;
+        throw new OpenVikingError(
+          typeof task.error === "string" ? task.error : "OVPack task failed",
+          {
+            code: typeof result.code === "string" ? result.code : "INTERNAL",
+            ...(result.details && typeof result.details === "object" && !Array.isArray(result.details)
+              ? { details: result.details as JsonObject }
+              : {}),
+          },
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+
+  private async downloadPackBundle(
+    endpoint: string,
+    body: JsonObject,
+    to: string,
+    maxPartSize: number,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    if (!Number.isInteger(maxPartSize) || maxPartSize <= 0)
+      throw new TypeError("OpenViking: maxPartSize must be a positive integer");
+    const outputDir = await packBundleOutputDir(to);
+    const submission = await this.request<{ task_id: string }>(
+      "POST",
+      endpoint,
+      {
+        body: { ...body, max_part_size: maxPartSize, wait: false },
+        ...(signal ? { signal } : {}),
+      },
+    );
+    const result = await this.waitForPackTask(submission.task_id);
+    const parts = (result.parts ?? []) as Array<{
+      filename: string;
+      sha256?: string;
+      download_path: string;
+    }>;
+    for (const part of parts) {
+      const partPath = await resolveBundleChildPath(outputDir, part.filename);
+      await this.downloadGetToFile(
+        part.download_path,
+        partPath,
+        part.sha256,
+        signal,
+      );
+    }
+    const manifest = result.manifest as {
+      filename?: string;
+      sha256?: string;
+      download_path: string;
+    };
+    const manifestPath = await resolveBundleChildPath(
+      outputDir,
+      manifest.filename ?? "manifest.json",
+    );
+    await this.downloadGetToFile(
+      manifest.download_path,
+      manifestPath,
+      manifest.sha256,
+      signal,
+    );
+    return outputDir;
+  }
+
+  /** Export a resource subtree to a local OVPack file or multi-part bundle directory. */
   async exportOVPack(
     uri: string,
     to: string,
     includeVectors = false,
-    options: RequestOptions = {},
+    options: ExportPackOptions = {},
   ): Promise<string> {
+    if (options.maxPartSize !== undefined) {
+      return this.downloadPackBundle(
+        "/api/v1/pack/export",
+        { uri: normalizeURI(uri), include_vectors: includeVectors },
+        to,
+        options.maxPartSize,
+        options.signal,
+      );
+    }
     const output = await packOutputPath(to, uri, "export");
     return this.downloadToFile(
       "/api/v1/pack/export",
@@ -1179,12 +1326,21 @@ export class OpenVikingClient {
       options.signal,
     );
   }
-  /** Back up public scopes to a local restore-only OVPack file. */
+  /** Back up public scopes to a local restore-only OVPack file or multi-part bundle directory. */
   async backupOVPack(
     to: string,
     includeVectors = false,
-    options: RequestOptions = {},
+    options: ExportPackOptions = {},
   ): Promise<string> {
+    if (options.maxPartSize !== undefined) {
+      return this.downloadPackBundle(
+        "/api/v1/pack/backup",
+        { include_vectors: includeVectors },
+        to,
+        options.maxPartSize,
+        options.signal,
+      );
+    }
     const output = await packOutputPath(to, undefined, "openviking-backup");
     return this.downloadToFile(
       "/api/v1/pack/backup",
@@ -1193,24 +1349,43 @@ export class OpenVikingClient {
       options.signal,
     );
   }
-  /** Import a local OVPack file under a parent URI. */
+  /** Import a local OVPack file or multi-part bundle under a parent URI. */
   async importOVPack(
     source: string,
     parent: string,
     options: ImportPackOptions = {},
   ): Promise<string> {
-    const local = await nodePathToBlob(source, { allowDirectory: false });
-    if (!local)
-      throw new TypeError(
-        "OpenViking: importOVPack requires an existing Node.js local file",
+    const bundle = await detectNodePackBundle(source);
+    let uploadFields: JsonObject;
+    if (bundle) {
+      const manifestTempFileId = await this.upload(
+        bundle.manifest.blob,
+        bundle.manifest.filename,
       );
+      const partTempFileIds: string[] = [];
+      for (const part of bundle.parts)
+        partTempFileIds.push(await this.upload(part.blob, part.filename));
+      uploadFields = {
+        manifest_temp_file_id: manifestTempFileId,
+        part_temp_file_ids: partTempFileIds,
+      };
+    } else {
+      const local = await nodePathToBlob(source, { allowDirectory: false });
+      if (!local)
+        throw new TypeError(
+          "OpenViking: importOVPack requires an existing Node.js local file or bundle directory",
+        );
+      uploadFields = {
+        temp_file_id: await this.upload(local.blob, local.filename),
+      };
+    }
     const result = await this.request<{ uri: string }>(
       "POST",
       "/api/v1/pack/import",
       {
         body: compact({
           parent: normalizeURI(parent),
-          temp_file_id: await this.upload(local.blob, local.filename),
+          ...uploadFields,
           on_conflict: options.onConflict,
           vector_mode: options.vectorMode,
         }),
@@ -1218,22 +1393,41 @@ export class OpenVikingClient {
     );
     return result.uri;
   }
-  /** Restore a local OVPack backup file. */
+  /** Restore a local OVPack backup file or multi-part bundle. */
   async restoreOVPack(
     source: string,
     options: ImportPackOptions = {},
   ): Promise<string> {
-    const local = await nodePathToBlob(source, { allowDirectory: false });
-    if (!local)
-      throw new TypeError(
-        "OpenViking: restoreOVPack requires an existing Node.js local file",
+    const bundle = await detectNodePackBundle(source);
+    let uploadFields: JsonObject;
+    if (bundle) {
+      const manifestTempFileId = await this.upload(
+        bundle.manifest.blob,
+        bundle.manifest.filename,
       );
+      const partTempFileIds: string[] = [];
+      for (const part of bundle.parts)
+        partTempFileIds.push(await this.upload(part.blob, part.filename));
+      uploadFields = {
+        manifest_temp_file_id: manifestTempFileId,
+        part_temp_file_ids: partTempFileIds,
+      };
+    } else {
+      const local = await nodePathToBlob(source, { allowDirectory: false });
+      if (!local)
+        throw new TypeError(
+          "OpenViking: restoreOVPack requires an existing Node.js local file or bundle directory",
+        );
+      uploadFields = {
+        temp_file_id: await this.upload(local.blob, local.filename),
+      };
+    }
     const result = await this.request<{ uri: string }>(
       "POST",
       "/api/v1/pack/restore",
       {
         body: compact({
-          temp_file_id: await this.upload(local.blob, local.filename),
+          ...uploadFields,
           on_conflict: options.onConflict,
           vector_mode: options.vectorMode,
         }),
@@ -1393,7 +1587,12 @@ export class OpenVikingClient {
     );
   }
   /** Return up to limit commits for branch/paths, newest first, skipping offset matches. */
-  gitLog(branch = "main", limit = 20, paths?: string[], offset = 0): Promise<JsonObject[]> {
+  gitLog(
+    branch = "main",
+    limit = 20,
+    paths?: string[],
+    offset = 0,
+  ): Promise<JsonObject[]> {
     return this.request("GET", "/api/v1/snapshot/log", {
       query: { branch, limit, offset, paths },
     });

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import {
   useContext,
   useEffect,
@@ -8,8 +9,6 @@ import {
 import { createRequestErrors } from '../../client/error-events.js';
 import { LocaleProvider, useLocale } from '../locale-context.js';
 import type { Locale } from '../locale.js';
-import { useModalFocusShard } from '../primitives/modal/focus-shards.js';
-import { Notification } from '../primitives/notification/notification.js';
 
 import { NotificationScopeContext } from './notification-context.js';
 import { RequestErrorFeedback } from './request-error-feedback.js';
@@ -20,15 +19,18 @@ export function NotificationScope({
   locale: localeProp,
   isolateRequests = false,
   active = true,
+  modal,
 }: {
   children: ReactNode;
   locale?: Locale;
   isolateRequests?: boolean;
   active?: boolean;
+  modal?: string;
 }) {
   const locale = useLocale(localeProp);
   return (
     <ScopeOwner
+      modal={modal}
       locale={locale}
       isolateRequests={isolateRequests}
       active={active}
@@ -43,15 +45,17 @@ function ScopeOwner({
   locale,
   isolateRequests,
   active: activeProp,
+  modal: modalProp,
 }: {
   children: ReactNode;
   locale: Locale;
   isolateRequests: boolean;
   active: boolean;
+  modal?: string;
 }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
-  const modal = useModalFocusShard();
   const parent = useContext(NotificationScopeContext);
+  const modal = modalProp ?? parent?.modal;
   const active = activeProp && (parent?.active ?? true);
   const [errors] = useState(() =>
     createRequestErrors(isolateRequests ? undefined : parent?.errors.reported),
@@ -65,7 +69,9 @@ function ScopeOwner({
   // running inside a portaled Modal. Route feedback to the open Modal's stack so
   // its actions stay within FocusLock; unregister when that Modal unmounts.
   useEffect(() => {
-    if (!modal || modal === parentModal) return;
+    if (!modal || modal === parentModal) {
+      return;
+    }
     modals.set(modal, errors);
     return () => {
       modals.delete(modal);
@@ -82,7 +88,9 @@ function ScopeOwner({
   const dismiss = useMemo(
     () => (error: unknown) => {
       errors.dismissError(error);
-      for (const target of modals.values()) target.dismissError(error);
+      for (const target of modals.values()) {
+        target.dismissError(error);
+      }
     },
     [errors, modals],
   );
@@ -100,19 +108,16 @@ function ScopeOwner({
     }),
     [active, activeContainer, locale, modal, errors, modals, publish, dismiss],
   );
+  const surface = <div ref={setContainer} className="ov-request-notices" />;
   return (
     <LocaleProvider locale={locale}>
       <NotificationScopeContext.Provider value={value}>
         {children}
         <RequestErrorFeedback errors={errors} />
-        {inherit ? null : (
-          <Notification
-            notices={[]}
-            onRemove={() => {}}
-            locale={locale}
-            contentRef={setContainer}
-          />
-        )}
+        {!inherit &&
+          (modal || typeof document === 'undefined'
+            ? surface
+            : createPortal(surface, document.body))}
       </NotificationScopeContext.Provider>
     </LocaleProvider>
   );

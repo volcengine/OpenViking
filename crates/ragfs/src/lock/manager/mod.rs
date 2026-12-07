@@ -18,11 +18,8 @@ use crate::core::{FileSystem, FsContextView};
 
 use super::metrics::{LockMetrics, MAX_RECENT_CONFLICTS};
 use super::path::normalize_logical_path;
-use super::provider::{
-    validate_handoff_source, AcquisitionChange, AtomicAcquisition, PathLockHandleMode,
-    PathLockProvider,
-};
-use super::resolver::{LockPathResolver, ResolvedExactPaths};
+use super::provider::{AcquisitionChange, AtomicAcquisition, PathLockHandleMode, PathLockProvider};
+use super::resolver::LockPathResolver;
 use super::types::{
     BorrowedPathLockLease, HandoffRecoveryReason, LockToken, OwnedPathLockLease, PathLockConflict,
     PathLockError, PathLockHandoffRef, PathLockKind, PathLockLease, PathLockObserveSnapshot,

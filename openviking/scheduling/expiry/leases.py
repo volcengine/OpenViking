@@ -8,16 +8,16 @@ import asyncio
 import time
 import uuid
 
-from .cache_runtime_store import CacheRuntimeExpiryStore
 from .config import ExpiryConfig
 from .metrics import ExpiryMetrics
 from .models import OwnerRole, ShardLease, StoreOperationError, task_is_cancelling
+from .store import ExpiryStore
 
 
 class ShardLeaseCoordinator:
     def __init__(
         self,
-        store: CacheRuntimeExpiryStore,
+        store: ExpiryStore,
         config: ExpiryConfig,
         metrics: ExpiryMetrics,
     ) -> None:

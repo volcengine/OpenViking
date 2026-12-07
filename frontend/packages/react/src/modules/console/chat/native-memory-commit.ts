@@ -37,12 +37,16 @@ export async function readSessionCommitTask(
   ]);
   // Session message_count includes the retained live tail, even when its
   // pending_tokens are zero. A commit task cannot cover those live messages.
-  if (session?.message_count !== 0) return;
+  if (session?.message_count !== 0) {
+    return;
+  }
   const task = tasks?.[0];
   if (task?.task_id && !isTaskTerminal(task.status)) {
     return { id: task.task_id, kind: 'memory', status: task.status };
   }
-  if (!session.uri || !(session.commit_count > 0)) return;
+  if (!session.uri || !(session.commit_count > 0)) {
+    return;
+  }
   const archiveId = `archive_${String(session.commit_count).padStart(3, '0')}`;
   const latestArchive = `${session.uri.replace(/\/+$/, '')}/history/${archiveId}`;
   if (
@@ -61,6 +65,13 @@ export async function readSessionCommitTask(
   );
   if (archive?.status === 'completed') {
     return { id: latestArchive, kind: 'memory', status: 'completed' };
+  }
+  if (archive?.status === 'failed' || archive?.status === 'cancelled') {
+    return {
+      id: task?.task_id ?? latestArchive,
+      kind: 'memory',
+      status: archive.status,
+    };
   }
 }
 
@@ -85,12 +96,14 @@ export async function submitSessionCommit(
     result?.status === 'accepted' &&
     typeof result.task_id === 'string' &&
     result.task_id.trim()
-  )
+  ) {
     return { status: 'accepted', taskId: result.task_id };
-  if (result?.status === 'skipped')
+  }
+  if (result?.status === 'skipped') {
     return {
       status: 'skipped',
       reason: typeof result.reason === 'string' ? result.reason : undefined,
     };
+  }
   throw new Error('Invalid session commit response');
 }

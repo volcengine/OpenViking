@@ -1,7 +1,7 @@
 /** Preserve unmanaged skills and edits made after an installer-owned copy. */
 import fs from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 function stat(path) {
@@ -26,7 +26,7 @@ function fingerprint(root) {
   return hash.digest("hex");
 }
 
-export function manageSkill(action, source, destination, statePath) {
+export function manageSkill(action, source, destination, statePath, adoptUntracked = "0") {
   fs.mkdirSync(dirname(statePath), { recursive: true });
   const lock = `${statePath}.lock`;
   try { fs.mkdirSync(lock); } catch (error) {
@@ -37,14 +37,20 @@ export function manageSkill(action, source, destination, statePath) {
   try {
     const current = stat(destination);
     let ownership;
+    let recorded = true;
     try { ownership = JSON.parse(fs.readFileSync(statePath, "utf8")); } catch (error) {
-      if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+      if (error.code === "ENOENT") recorded = false;
+      else if (!(error instanceof SyntaxError)) throw error;
     }
     const owned = current?.isDirectory() && !current.isSymbolicLink()
       && ownership?.destination === destination
       && ownership?.dev === current.dev && ownership?.ino === current.ino
       && ownership?.digest === fingerprint(destination);
-    if (current && !owned) {
+    // A copy an installer made before ownership tracking has no record; when the
+    // caller knows the client predates tracking, it is replaced and kept beside the record.
+    const untracked = action === "install" && adoptUntracked === "1" && !recorded
+      && current?.isDirectory() && !current.isSymbolicLink();
+    if (current && !owned && !untracked) {
       console.warn(`Preserved unmanaged or modified skill: ${destination}`);
       return false;
     }
@@ -77,6 +83,11 @@ export function manageSkill(action, source, destination, statePath) {
     } finally {
       fs.rmSync(staging, { recursive: true, force: true });
       fs.rmSync(stateTmp, { force: true });
+    }
+    if (backedUp && untracked) {
+      const kept = join(dirname(statePath), "replaced", `${basename(destination)}-${Date.now()}`);
+      fs.cpSync(backup, kept, { recursive: true });
+      console.warn(`Replaced untracked skill ${destination}; previous copy: ${kept}`);
     }
     if (backedUp) fs.rmSync(backup, { recursive: true });
     return true;

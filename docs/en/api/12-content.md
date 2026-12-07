@@ -144,10 +144,11 @@ Read the complete text of an L0, L1, or L2 file.
 | uri | str | Yes | - | Viking URI (e.g. `viking://resources/docs/api.md`) or a 32-character hex vector record `id` (returned by `stat()`) |
 | offset | int | No | 0 | Starting line number (0-indexed) |
 | limit | int | No | -1 | Number of lines to read, `-1` means read to end |
-| raw | bool | No | false | Skip default sanitization and MEMORY_FIELDS cleanup, and restore Skill/Session placeholders according to Privacy settings. In Python, use `client.read_raw(uri)`. |
+| raw | bool | No | false | Skip default sanitization and MEMORY_FIELDS cleanup, and restore Skill/Session placeholders according to Privacy settings. Live Context nodes return only their stored definition without tool execution. In Python, use `client.read_raw(uri)`. |
 
 **Notes**
 
+- A complete Live Context read (`raw=false`, `offset=0`, `limit=-1`) returns the node definition and body guidance followed by the evaluated tool result under `## Live Result`. Paginated reads do not execute the tool.
 - `read()` accepts file URIs only. Passing an existing directory URI returns `INVALID_ARGUMENT` (`400`), not `NOT_FOUND`. This error carries a structured `details` payload — `details.expected` is `"file"`, `details.actual` is `"directory"`, and `details.resource` is the offending URI (present on the HTTP path) — so clients can detect a file-vs-directory mismatch programmatically (for example, fall back to `list`) instead of string-matching the message.
 - Instead of a Viking URI, you may pass the 32-character hex `id` returned by `stat()` for a file. The server looks up the URI via the vector index and applies the same permission checks. Because indexing is asynchronous, a newly returned ID might not be resolvable immediately; lookup also fails if the corresponding vector record has been deleted. In both cases, the server returns `NOT_FOUND` and indicates that the data may not have been indexed yet or may have been deleted.
 - Public URI parameters accept `resources`, `user`, and `agent` scopes. For session files, use `viking://user/{user_id}/sessions/{session_id}/messages.jsonl` or the current user's `viking://~/sessions/{session_id}/messages.jsonl` home alias. The old `viking://session/...` scope and internal scopes such as `temp` and `queue` return `INVALID_URI`.
@@ -227,15 +228,16 @@ Write a file and automatically refresh related semantics and vectors.
 
 **Notes**
 
+- Use the Skill API to edit an installed Skill, including files inside its `resources/` and `memories/` directories. This applies to every combination of `wait` and `defer_processing`.
 - `replace`, `append`, and the `create` compatibility alias create a missing target file. `append` uses the supplied content as the initial file content in that case; `create` otherwise behaves exactly like `replace`. Directories are always rejected.
 - Creating a missing file with any mode only accepts text-writable extensions: `.md`, `.txt`, `.json`, `.yaml`, `.yml`, `.toml`, `.py`, `.js`, `.ts`. Parent directories are created automatically for every write mode.
 - Existing `.abstract.md` and `.overview.md` bodies may be updated, but public APIs cannot create them. A body-only request preserves stored OKF metadata; a full-OKF request must match the stored metadata. Unknown metadata fields are silently dropped. A sidecar body write rebuilds only the directory's existing L0/L1 vectors and does not regenerate semantics.
-- File content is updated before the API returns. `wait` only controls whether the call waits for semantic/vector refresh to finish.
-- For indexed namespaces, `defer_processing=true` saves the content and, with `use_snapshot=true`, records a snapshot under the same write lock. It reports `semantic_status` and `vector_status` as `deferred`, and schedules no `ContentWrite`, `Semantic`, or `Embedding` QueueFS work. The persistent Task is completed directly: `wait=false` returns its already-terminal `task_id`, while `wait=true` reads the terminal result and omits `task_id`. Run `reindex()` for the URI before relying on search. Deferral cannot be combined with an effective tags/ACL update or `resolve_conflicts=true`.
-- FILE_ONLY namespaces such as `viking://system/` retain their existing processing behavior with either value of `defer_processing`: semantic/vector statuses are `skipped`, and a `ContentWrite` root message completes the Task without indexing. `wait=false` returns after enqueue; `wait=true` waits for that Task. FILE_ONLY namespaces do not support reindex. Existing namespace and parameter validation still applies.
-- Once file content is committed, a failure to enqueue the file's own semantic or vector work returns an error and preserves the saved content. Explicit writes always recommit their final bytes, so retries remain safe while the vector index lags the file.
-- The public API no longer accepts `regenerate_semantics` or `revectorize`; write automatically schedules related semantic and vector processing.
-- `wait=true` waits for the file's own semantic and vector work. Parent L0/L1 refreshes run in independent, best-effort background tasks. The write result reflects the file's own processing. First refreshes and small directories run immediately. Larger directories use the existing change threshold.
+- A single write creates a persistent content-write task only when both flags are false. In that case it returns a `task_id` after saving the file.
+- With `wait=true`, the request saves the file and completes its summaries and search index updates before returning. Directory summaries follow the existing change threshold. Eligible parents are submitted as independent semantic refresh tasks. The write waits for submission, and the worker updates the directory summaries in the background.
+- `defer_processing=true` takes precedence over `wait`. It saves the file and, if requested, its snapshot under the same lock. Indexed namespaces report `deferred` for the semantic and vector statuses. Run `reindex()` when the new content should be searchable. Deferral cannot be combined with an effective tags or ACL update or with `resolve_conflicts=true`.
+- Both direct modes omit `task_id`. File-only namespaces such as `viking://system/` report `skipped` for both indexing statuses and do not support reindexing.
+- Use `processing_mode` to select the indexing work. The public API rejects the removed `regenerate_semantics` and `revectorize` flags.
+- If indexing the file fails after the content is committed, the API returns an error and the saved content remains readable.
 - When non-empty `tags` are supplied, tags are included in the file's first vector upsert rather than updated after processing. Omitting `tags`, or using `tags: []` with `tag_mode: "replace"`, preserves existing tags. Use `tag_mode: "clear"` to remove all existing tags; `clear` ignores any supplied tag values.
 - `resolve_conflicts=true` indicates that the edit is intended to resolve conflicts.
 
@@ -323,18 +325,7 @@ ov write viking://resources/docs/api.md \
     "content_updated": true,
     "semantic_status": "complete",
     "vector_status": "complete",
-    "queue_status": {
-      "Semantic": {
-        "processed": 1,
-        "error_count": 0,
-        "errors": []
-      },
-      "Embedding": {
-        "processed": 2,
-        "error_count": 0,
-        "errors": []
-      }
-    }
+    "queue_status": null
   }
 }
 ```
@@ -798,7 +789,7 @@ For `resource` and `skill`, `semantic_and_vectors` refreshes directory/file sema
 
 Both resource/skill modes share one persisted-content scan and one lightweight vector-record read. Each source is read once and reused during later processing. `force=true` bypasses fingerprint equality but still performs completeness and scope checks.
 
-For a resource/skill directory, `recursive=false` limits both modes to the target directory's own L0/L1 records. Direct children are used only to aggregate the target directory; they are not scanned or rebuilt. Namespace containers have no index records of their own, so namespace targets reject `recursive=false` instead of silently becoming a no-op. Memory remains on the existing reindex path.
+For a resource/skill directory, `recursive=false` limits both modes to the target directory's own L0/L1 records. Direct children are used only to aggregate the target directory; they are not scanned or rebuilt. Namespace reindex requires `recursive=true` and uses stored descriptions to rebuild a namespace directory’s own L0/L1 records. Memory remains on the existing reindex path.
 
 When non-empty `tags` are provided, tags are saved in the same write as each vector record produced by reindex; reindex does not call `set_tags` afterwards. Directory and namespace reindex operations apply tags to successfully rebuilt directory L0/L1 and leaf L2 records. `replace` overwrites existing tags, while `append` merges by key. `replace` with an empty tag list is a no-op. `clear` removes existing tags and does not require `tags`; if values are supplied with `clear`, they are ignored.
 

@@ -18,17 +18,32 @@ from openviking.utils.agfs_utils import (
     create_agfs_client,
     mount_agfs_backend,
 )
-from openviking_cli.utils.config.agfs_config import AGFSConfig, S3Config
+from openviking_cli.utils.config.agfs_config import AGFSConfig, RedisCacheConfig, S3Config
 from openviking_cli.utils.config.cache_config import CacheConfig
 from openviking_cli.utils.config.consts import OPENVIKING_CONFIG_ENV
 from openviking_cli.utils.config.embedding_config import EmbeddingConfig, EmbeddingModelConfig
 from openviking_cli.utils.config.open_viking_config import (
     OpenVikingConfig,
+    initialize_openviking_config,
     is_valid_openviking_config,
 )
 from openviking_cli.utils.config.storage_config import StorageConfig
 from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig, VolcengineConfig
 from openviking_cli.utils.config.vlm_config import VLMConfig
+
+
+@pytest.mark.parametrize("timeout", [None, 1, 800, 5000, 0, -1])
+def test_redis_command_timeout_is_positive(timeout):
+    from pydantic import ValidationError
+
+    params = {} if timeout is None else {"command_timeout_ms": timeout}
+    if timeout is not None and timeout <= 0:
+        with pytest.raises(ValidationError, match="command_timeout_ms"):
+            RedisCacheConfig.model_validate(params)
+    else:
+        assert RedisCacheConfig.model_validate(params).command_timeout_ms == (
+            5000 if timeout is None else timeout
+        )
 
 
 def test_postgres_pathlock_binding_without_redis(tmp_path):
@@ -133,6 +148,31 @@ def test_agfs_s3_normalize_encoding_chars_is_forwarded_to_ragfs_plugin_config():
     plugins = _generate_plugin_config(config, Path("/tmp/ov-test"))
 
     assert plugins["s3fs"]["config"]["normalize_encoding_chars"] == "?#"
+
+
+@pytest.mark.parametrize("cache_enabled", [None, True, False])
+def test_s3_cache_setting_reaches_primary_and_backup_plugins(tmp_path, cache_enabled):
+    s3 = {
+        "bucket": "test-bucket",
+        "region": "cn-beijing",
+        "access_key": "test-access",
+        "secret_key": "test-secret",
+        "endpoint": "https://s3.example.com",
+    }
+    if cache_enabled is not None:
+        s3["cache_enabled"] = cache_enabled
+    config = AGFSConfig.model_validate(
+        {
+            "backend": "s3",
+            "s3": s3,
+            "backups": {"items": [{"name": "backup", "backend": "s3", "s3": s3}]},
+        }
+    )
+    plugins = _generate_plugin_config(config, tmp_path)
+    primary = plugins["s3fs"]["config"]
+    expected = True if cache_enabled is None else cache_enabled
+    assert primary["cache_enabled"] is expected
+    assert primary["backups"]["items"][0]["params"]["cache_enabled"] is expected
 
 
 def test_agfs_s3_auto_detect_content_type_defaults_to_false():
@@ -251,6 +291,17 @@ def test_agfs_queuefs_validation_accepts_supported_shapes(queuefs, expected):
 def test_agfs_queuefs_validation_rejects_invalid_shapes(queuefs, match):
     with pytest.raises(ValueError, match=match):
         AGFSConfig(path="/tmp/ov-test", backend="local", queuefs=queuefs)
+
+
+@pytest.mark.parametrize("length", [64, 65])
+def test_service_name_length_limit(length):
+    """Check a configured service name of length characters; return None."""
+    service_name = "s" * length
+    if length <= 64:
+        assert OpenVikingConfig.from_dict({"service_name": service_name}).service_name == service_name
+    else:
+        with pytest.raises(ValueError, match="service_name.*64"):
+            OpenVikingConfig.from_dict({"service_name": service_name})
 
 
 def test_cache_instances_build_redis_binding_config():
@@ -862,6 +913,7 @@ def test_generate_plugin_config_strips_legacy_multiwrite_fields(tmp_path):
         "disable_batch_delete": False,
         "normalize_encoding_chars": "#?",
         "auto_detect_content_type": False,
+        "cache_enabled": True,
     }
 
 
@@ -1903,3 +1955,198 @@ def test_expiry_rejects_legacy_redis_configuration():
 def test_expiry_cache_instance_name_matches_named_cache_contract():
     with pytest.raises(ValueError, match="cache.instance"):
         ExpiryConfig(cache={"instance": "invalid instance"})
+
+
+def test_expiry_sqlite_configuration_and_backend_selection(tmp_path):
+    config = OpenVikingConfig.from_dict(
+        {
+            "service_name": "test",
+            "storage": {"workspace": str(tmp_path)},
+            "memory": {
+                "session_auto_commit": {
+                    "enabled": True,
+                    "idle_backend": "sqlite",
+                }
+            },
+        }
+    )
+
+    assert config.expiry.storage_backend() == "sqlite"
+    assert config.expiry.service_name == "test"
+    assert config.expiry.sqlite.path == str(
+        tmp_path / "_system" / "expiry" / "expiry.db"
+    )
+    assert config.expiry.sqlite.busy_timeout_ms == 5000
+    assert config.uses_expiry()
+    assert not config.uses_redis_expiry()
+
+
+def test_compile_and_ttl_only_sqlite_expiry_defaults_are_resolved(tmp_path):
+    compile_config = OpenVikingConfig.from_dict(
+        {
+            "service_name": "compile",
+            "storage": {"workspace": str(tmp_path / "compile")},
+            "compile_api": {
+                "scheduler_enabled": True,
+                "scheduler_backend": "sqlite",
+            },
+        }
+    )
+    assert compile_config.expiry.service_name == "compile"
+    assert compile_config.expiry.sqlite.path == str(
+        tmp_path / "compile" / "_system" / "expiry" / "expiry.db"
+    )
+
+    ttl_config = OpenVikingConfig.from_dict(
+        {
+            "service_name": "ttl",
+            "storage": {"workspace": str(tmp_path / "ttl")},
+            "expiry": {"sqlite": {}},
+        }
+    )
+    assert ttl_config.expiry.service_name == "ttl"
+    assert ttl_config.expiry.sqlite.path == str(
+        tmp_path / "ttl" / "_system" / "expiry" / "expiry.db"
+    )
+
+
+def test_snapshot_gc_can_use_sqlite_expiry_defaults(tmp_path):
+    config = OpenVikingConfig.from_dict(
+        {
+            "service_name": "snapshot",
+            "storage": {"workspace": str(tmp_path)},
+            "git": {
+                "snapshot": {
+                    "gc": {
+                        "scheduler": "expiry",
+                    }
+                }
+            },
+            "expiry": {"sqlite": {}},
+        }
+    )
+
+    assert config.uses_snapshot_gc_expiry()
+    assert config.uses_expiry()
+    assert not config.uses_redis_expiry()
+    assert config.expiry.sqlite.path == str(
+        tmp_path / "_system" / "expiry" / "expiry.db"
+    )
+
+
+def test_snapshot_gc_expiry_requires_storage_backend(tmp_path):
+    with pytest.raises(
+        ValueError,
+        match="expiry.cache or expiry.sqlite is required when expiry scheduling is enabled",
+    ):
+        OpenVikingConfig.from_dict(
+            {
+                "storage": {"workspace": str(tmp_path)},
+                "git": {
+                    "snapshot": {
+                        "gc": {
+                            "scheduler": "expiry",
+                        }
+                    }
+                },
+                "expiry": {"service_name": "snapshot"},
+            }
+        )
+
+
+def test_expiry_sqlite_optional_overrides(tmp_path):
+    config = OpenVikingConfig.from_dict(
+        {
+            "storage": {"workspace": str(tmp_path)},
+            "memory": {
+                "session_auto_commit": {
+                    "enabled": True,
+                    "idle_backend": "sqlite",
+                }
+            },
+            "expiry": {
+                "sqlite": {
+                    "busy_timeout_ms": 10000,
+                }
+            },
+        }
+    )
+
+    assert config.expiry.sqlite.path == str(
+        tmp_path / "_system" / "expiry" / "expiry.db"
+    )
+    assert config.expiry.sqlite.busy_timeout_ms == 10000
+
+
+@pytest.mark.parametrize("explicit_path", [False, True])
+def test_workspace_override_updates_only_derived_expiry_sqlite_path(
+    tmp_path, monkeypatch, explicit_path
+):
+    initial = tmp_path / "initial"
+    final = tmp_path / "final"
+    configured = tmp_path / "configured" / "expiry.db"
+    sqlite = {"path": str(configured)} if explicit_path else {}
+    config = OpenVikingConfig.from_dict(
+        {
+            "storage": {"workspace": str(initial)},
+            "memory": {
+                "session_auto_commit": {
+                    "enabled": True,
+                    "idle_backend": "sqlite",
+                }
+            },
+            "expiry": {"sqlite": sqlite},
+        }
+    )
+    monkeypatch.setattr(
+        "openviking_cli.utils.config.open_viking_config.get_openviking_config",
+        lambda: config,
+    )
+
+    initialized = initialize_openviking_config(path=str(final))
+
+    expected = configured if explicit_path else final / "_system" / "expiry" / "expiry.db"
+    assert initialized.expiry.sqlite.path == str(expected)
+
+
+def test_expiry_rejects_mixed_or_mismatched_backends(tmp_path):
+    path = str((tmp_path / "expiry.db").resolve())
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        ExpiryConfig(
+            cache={"instance": "expiry"},
+            sqlite={"path": path},
+        )
+    with pytest.raises(ValueError, match="requires expiry.sqlite"):
+        OpenVikingConfig.model_validate(
+            {
+                "memory": {
+                    "session_auto_commit": {
+                        "enabled": True,
+                        "idle_backend": "sqlite",
+                    }
+                },
+                "expiry": {
+                    "service_name": "test",
+                    "cache": {"instance": "expiry"},
+                },
+            }
+        )
+    with pytest.raises(ValueError, match="same scheduler backend"):
+        OpenVikingConfig.model_validate(
+            {
+                "memory": {
+                    "session_auto_commit": {
+                        "enabled": True,
+                        "idle_backend": "sqlite",
+                    }
+                },
+                "compile_api": {
+                    "scheduler_enabled": True,
+                    "scheduler_backend": "redis",
+                },
+                "expiry": {
+                    "service_name": "test",
+                    "sqlite": {"path": path},
+                },
+            }
+        )

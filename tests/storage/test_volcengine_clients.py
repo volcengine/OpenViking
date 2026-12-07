@@ -6,6 +6,9 @@ from volcengine.base.Request import Request
 
 from openviking.storage.errors import ConnectionError
 from openviking.storage.vectordb.collection.collection import Collection
+from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
+    VolcengineApiKeyCollection,
+)
 from openviking.storage.vectordb.collection.volcengine_clients import (
     ClientForConsoleApi,
     ClientForDataApi,
@@ -40,6 +43,115 @@ def test_console_client_prepare_request_includes_session_token():
 
     assert request.headers["X-Security-Token"] == "test-session-token"
     assert "Authorization" in request.headers
+
+
+@pytest.mark.parametrize(
+    "custom_console,custom_data", [(False, False), (True, False), (False, True), (True, True)]
+)
+def test_adapter_routes_management_and_data_calls_to_separate_hosts(
+    monkeypatch, custom_console, custom_data
+):
+    captured = []
+
+    def console_request(client, method, req_params=None, req_body=None):
+        request = client.prepare_request(method, params=req_params, data=req_body)
+        captured.append(("console", request.host, request.headers["X-Security-Token"]))
+        return SimpleNamespace(
+            status_code=200, json=lambda: {"Result": {"CollectionName": "context"}}
+        )
+
+    def data_request(client, method, path, req_params=None, req_body=None):
+        request = client.prepare_request(method, path, params=req_params, data=req_body)
+        captured.append(("data", request.host, request.headers["X-Security-Token"]))
+        return SimpleNamespace(status_code=200, json=lambda: {"result": {}})
+
+    monkeypatch.setattr(ClientForConsoleApi, "do_req", console_request)
+    monkeypatch.setattr(ClientForDataApi, "do_req", data_request)
+    config = VectorDBBackendConfig.model_validate(
+        {
+            "backend": "volcengine",
+            "volcengine": {
+                "ak": "test-ak",
+                "sk": "test-sk",
+                "session_token": "test-token",
+                "region": "ap-southeast-1",
+                "console_host": " vikingdb.ap-southeast-1.byteplusapi.com/ "
+                if custom_console
+                else None,
+                "data_host": " api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com/ "
+                if custom_data
+                else None,
+            },
+        }
+    )
+    adapter = VolcengineCollectionAdapter.from_config(config)
+    assert adapter.collection_exists()
+    adapter.get_collection().fetch_data(["test-record"])
+    console = (
+        "vikingdb.ap-southeast-1.byteplusapi.com"
+        if custom_console
+        else "vikingdb.ap-southeast-1.volcengineapi.com"
+    )
+    data = (
+        "api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com"
+        if custom_data
+        else "api-vikingdb.vikingdb.ap-southeast-1.volces.com"
+    )
+    assert captured == [
+        ("console", console, "test-token"),
+        ("data", data, "test-token"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "custom_console,custom_data", [(False, False), (True, False), (False, True), (True, True)]
+)
+def test_collection_creation_keeps_both_custom_hosts(monkeypatch, custom_console, custom_data):
+    from openviking.storage.vectordb.collection.volcengine_collection import (
+        get_or_create_volcengine_collection,
+    )
+
+    hosts = []
+
+    def console_request(client, method, req_params=None, req_body=None):
+        hosts.append(("console", client.host))
+        return SimpleNamespace(status_code=200, json=lambda: {"Result": {}})
+
+    def data_request(client, method, path, req_params=None, req_body=None):
+        hosts.append(("data", client.host))
+        return SimpleNamespace(status_code=200, json=lambda: {"result": {}})
+
+    monkeypatch.setattr(ClientForConsoleApi, "do_req", console_request)
+    monkeypatch.setattr(ClientForDataApi, "do_req", data_request)
+    collection = get_or_create_volcengine_collection(
+        {
+            "AK": "test-ak",
+            "SK": "test-sk",
+            "Region": "ap-southeast-1",
+            "ConsoleHost": "vikingdb.ap-southeast-1.byteplusapi.com" if custom_console else None,
+            "DataHost": "api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com"
+            if custom_data
+            else None,
+        },
+        {"CollectionName": "new-test-collection"},
+    )
+    collection.get_meta_data()
+    collection.fetch_data(["test-record"])
+    console = (
+        "vikingdb.ap-southeast-1.byteplusapi.com"
+        if custom_console
+        else "vikingdb.ap-southeast-1.volcengineapi.com"
+    )
+    data = (
+        "api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com"
+        if custom_data
+        else "api-vikingdb.vikingdb.ap-southeast-1.volces.com"
+    )
+    assert hosts == [
+        ("console", console),
+        ("console", console),
+        ("data", data),
+    ]
 
 
 def test_console_client_do_req_uses_signed_query_params(monkeypatch):
@@ -981,3 +1093,28 @@ def test_http_collection_update_index_preserves_explicit_empty_scalar_index(monk
 
     assert captured["url"].endswith("UpdateVikingdbIndex")
     assert captured["json"]["ScalarIndex"] == "[]"
+
+
+def test_api_key_retries_ordinary_query_when_unsharded_index_rejects_inferred_partition():
+    collection = VolcengineApiKeyCollection(
+        "test-key", host="unused.invalid", meta_data={"CollectionName": "context"}
+    )
+    calls = []
+
+    def record(method, path, *, req_body):
+        calls.append(req_body)
+        if "partition" in req_body:
+            return SimpleNamespace(status_code=400, text="invalid request, partition_by not found")
+        return SimpleNamespace(
+            status_code=200,
+            json=lambda: {"result": {"data": [{"id": "existing", "score": 1}]}},
+        )
+
+    collection.data_client = SimpleNamespace(do_req=record)
+    account = {"op": "must", "field": "account_id", "conds": ["tenant-a"]}
+    result = collection.search_by_vector("index", dense_vector=[1.0], filters=account)
+
+    assert [item.id for item in result.data] == ["existing"]
+    assert len(calls) == 2
+    assert calls[0] == {**calls[1], "partition": "tenant-a"}
+    assert calls[1]["filter"] == account

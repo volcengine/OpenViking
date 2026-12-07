@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act } from './helpers/command-console-dom.mjs';
-import { mount } from './helpers/console-dom.mjs';
+import { mount } from './helpers/console-activation-dom.mjs';
 
 const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 10)));
 function deferred() {
@@ -12,7 +12,6 @@ function deferred() {
   return { promise, resolve };
 }
 const propsFor = (activation, signal, scopeKey = 'initial') => ({
-  locale: 'en-US',
   defaultMode: 'conversation',
   conversation: { messages: [], composer: false },
   chatOptions: { activation },
@@ -37,7 +36,10 @@ function assertCancelled(host) {
   const card = host.container.querySelector('.ov-console-activation');
   assert.ok(card);
   assert.match(card.textContent, /VikingBot status check cancelled/);
-  assert.equal(card.querySelector('.ov-loading-icon'), null);
+  assert.equal(
+    card.querySelector('.ov-console-activation__checking svg'),
+    null,
+  );
   assert.notEqual(card.getAttribute('aria-busy'), 'true');
   assert.equal(card.querySelector('[aria-busy="true"]'), null);
   assert.equal(card.querySelector('button'), null);
@@ -98,7 +100,7 @@ test('scope cancellation is settled, ignores late readiness, and resumes only wi
     assertBotActive(host);
     const card = host.container.querySelector('.ov-console-activation');
     assert.equal(card?.getAttribute('aria-busy'), 'true');
-    assert.ok(card.querySelector('.ov-loading-icon'));
+    assert.ok(card.querySelector('.ov-console-activation__checking svg'));
     assert.ok(queries.length > callsAfterAbort[1]);
     const resumed = queries.at(-1);
     assert.equal(resumed.signal.aborted, false);

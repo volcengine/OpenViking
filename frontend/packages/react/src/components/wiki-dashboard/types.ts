@@ -13,6 +13,8 @@ export interface WikiConflict {
   fixPlan: string;
   resolutionBasis: string;
   resolutionSource?: 'manual' | 'automatic';
+  conflictType?: 'fact' | 'opinion' | 'human_conclusion';
+  resolvedBy?: string;
   location:
     | { status: 'unique'; start: number; end: number; line: number }
     | { status: 'missing' | 'ambiguous' };
@@ -20,6 +22,8 @@ export interface WikiConflict {
 
 export interface WikiDirectoryData {
   files: readonly string[];
+  /** 文件 URI 对应的状态，未提供时显示有冲突。States keyed by file URI; omitted entries show a conflict. */
+  fileStates?: Readonly<Record<string, WikiConflict['state']>>;
   conflictFileCount?: number;
   limited?: boolean;
 }
@@ -37,18 +41,37 @@ export interface WikiDashboardAction {
   onClick?: () => void;
 }
 export interface WikiDashboardLabels {
+  /** 看板区域的无障碍名称，留空时使用默认名称。Accessible region name, with a localized fallback for blank values. */
   title: string;
   pendingLabel: string;
   conflicts: string;
+  allConflictFiles?: string;
+  hasConflict?: string;
   conflictFiles: string;
   pending: string;
   all: string;
+  conflictStatusFilter?: string;
   severity: string;
   high: string;
   medium: string;
   low: string;
   fixed: string;
+  fact?: string;
+  opinion?: string;
+  factDescription?: string;
+  opinionDescription?: string;
+  human_conclusion?: string;
+  resolvedBy?: string;
+  repairBy?: (
+    name: string,
+    source?: WikiConflict['resolutionSource'],
+  ) => string;
+  repairDetails?: string;
+  repairHistory?: string;
+  repairSummary?: string;
+  repairSummaryUnavailable?: string;
   reason: string;
+  repairedBy?: (name: string) => string;
   file: string;
   empty: string;
   loading: string;
@@ -71,7 +94,11 @@ interface WikiDashboardCommonProps extends Omit<
   locale?: 'en-US' | 'zh-CN';
   onRetry?: () => void;
   /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
-  slots?: { errorFallback?: ErrorFallback };
+  slots?: {
+    errorFallback?: ErrorFallback;
+    /** Expanded content for a pending conflict. */
+    conflictDetails?: (conflict: WikiConflict) => ReactNode;
+  };
   labels?: Partial<WikiDashboardLabels>;
 }
 

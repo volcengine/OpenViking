@@ -1,11 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Validation for the public ``args`` map on retrieval requests.
-
-``args`` is the OpenViking-facing advanced-option bag. Only keyword search
-exposes engine-level knobs today, so any other search type rejects the map
-instead of silently ignoring it.
-"""
+"""Validate Item aggregation and keyword search arguments."""
 
 from __future__ import annotations
 
@@ -30,6 +25,7 @@ def validate_search_args(
     *,
     search_type: str,
     limit: int,
+    search_as_item: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """Validate and normalize one request's ``args`` map.
 
@@ -42,15 +38,20 @@ def validate_search_args(
         return None
     if not isinstance(args, Mapping):
         raise ValueError("args must be an object")
+    if search_as_item:
+        if "aggregation" in args and args["aggregation"] not in ("max", "sum"):
+            raise ValueError("args.aggregation must be max or sum")
+        if search_type != "keywords" and not (args.keys() - {"aggregation"}):
+            return dict(args)
     if search_type != "keywords":
         raise ValueError("args are only supported when search_type='keywords'")
 
-    unknown = sorted(set(args) - set(KEYWORDS_SEARCH_ARG_KEYS))
+    allowed = (
+        (*KEYWORDS_SEARCH_ARG_KEYS, "aggregation") if search_as_item else KEYWORDS_SEARCH_ARG_KEYS
+    )
+    unknown = sorted(set(args) - set(allowed))
     if unknown:
-        raise ValueError(
-            f"unknown args keys: {', '.join(unknown)}; "
-            f"allowed: {', '.join(KEYWORDS_SEARCH_ARG_KEYS)}"
-        )
+        raise ValueError(f"unknown args keys: {', '.join(unknown)}; allowed: {', '.join(allowed)}")
 
     normalized = dict(args)
     if "bm25_k1" in normalized:

@@ -16,10 +16,15 @@
   padding: 0 16px 16px;
 }
 
-.ov-viking-bot__composer .ov-viking-bot__sender {
+.ov-viking-bot__composer > .ov-viking-bot__quick-inputs {
+  margin-block-end: 6px;
+}
+
+.ov-viking-bot__composer .ov-viking-bot__sender-shell {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
+  overflow: hidden;
   border: 0.5px solid var(--ov-viking-bot-border-strong);
   border-radius: 20px;
   background: var(--ov-viking-bot-bg);
@@ -29,7 +34,35 @@
       var(--ov-ui-color-shadow, var(--ov-ui-shadow-default)) 5%,
       transparent
     );
+  transition:
+    height 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+  will-change: height;
+}
+
+.ov-viking-bot__composer .ov-viking-bot__sender-shell:focus-within {
+  border-color: var(--ov-viking-bot-focus);
+  box-shadow:
+    0 4px 14px color-mix(in srgb, var(--ov-viking-bot-focus) 12%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--ov-viking-bot-focus) 10%, transparent);
+}
+
+.ov-viking-bot__composer .ov-viking-bot__sender {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   padding: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ov-viking-bot__composer .ov-viking-bot__sender-shell {
+    transition: none;
+  }
 }
 .ov-viking-bot__sender .ark-agentic-sender-richTextArea {
   margin: 0;
@@ -94,7 +127,26 @@
   font-size: 12px;
 }
 
-.ov-viking-bot__attachments button:not(.ov-button) {
+/* A failed attachment turns the whole tag into a warning: the name and the short status
+   word go red, the border and background stay light so a long list does not read as a
+   wall of red. The tint is mixed from the component's own danger colour, so it follows
+   the theme instead of depending on a token scoped to another component. */
+/* 失败的附件把整条标签变成警告态：文件名和短状态词转红，边框与底色保持浅色，
+   避免多条失败时整片发红。浅色由组件自己的 danger 色混合得出，跟随主题变化，
+   不依赖别的组件作用域里的变量。 */
+.ov-viking-bot__attachments > .ov-viking-bot__attachment-row--error {
+  border-color: var(--ov-viking-bot-danger);
+  background: color-mix(in srgb, var(--ov-viking-bot-danger) 8%, transparent);
+  color: var(--ov-viking-bot-danger);
+}
+
+.ov-viking-bot__attachments
+  > .ov-viking-bot__attachment-row--error
+  .ov-viking-bot__attachment-name {
+  color: var(--ov-viking-bot-danger);
+}
+
+.ov-viking-bot__attachments button:not(.arco-btn) {
   border: none;
   background: none;
   padding: 0 2px;
@@ -103,11 +155,11 @@
   cursor: pointer;
 }
 
-.ov-viking-bot__attachments button:not(.ov-button):hover {
+.ov-viking-bot__attachments button:not(.arco-btn):hover {
   color: var(--ov-viking-bot-text);
 }
 
-.ov-viking-bot__attachments button:not(.ov-button):focus-visible {
+.ov-viking-bot__attachments button:not(.arco-btn):focus-visible {
   outline: 2px solid var(--ov-viking-bot-focus);
   outline-offset: 1px;
 }
@@ -135,32 +187,51 @@
 .ov-viking-bot__submit {
   flex-shrink: 0;
 }
+/* Carries the tooltip for a disabled submit button, which dispatches no pointer events of
+   its own. The button keeps `pointer-events: none` so hover lands on this wrapper. */
+/* 为禁用的发送按钮承载提示：按钮自身不派发指针事件，悬停落在这层包装上。 */
+.ov-viking-bot__submit-wrap {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.ov-viking-bot__submit-wrap > .arco-btn:disabled {
+  pointer-events: none;
+}
 .ov-viking-bot__attach-trigger {
   display: inline-flex;
 }
-.ov-viking-bot__attach-trigger > .ov-button:disabled {
+.ov-viking-bot__attach-trigger > .arco-btn:disabled {
   pointer-events: none;
 }
-.ov-viking-bot__submit.ov-button {
+.ov-viking-bot__submit-wrap:has(> .arco-btn:disabled),
+.ov-viking-bot__attach-trigger:has(> .arco-btn:disabled) {
+  cursor: not-allowed;
+}
+.ov-viking-bot__submit.arco-btn-shape-square {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border-radius: 8px;
 }
-.ov-viking-bot__composer .ov-viking-bot__attach.ov-button {
+.ov-viking-bot__composer .ov-viking-bot__attach.arco-btn {
   --ov-ui-button-height: 32px;
   border-radius: 6px;
   /* 「@」是文字字形，16px 时与 14px 的「+」视觉等大。 */
   font-size: 16px;
   font-weight: 400;
 }
-.ov-viking-bot__composer .ov-viking-bot__attach.ov-button:not(:disabled),
-.ov-viking-bot__composer .ov-viking-bot__attach.ov-button:not(:disabled):hover,
-.ov-viking-bot__composer
-  .ov-viking-bot__attach.ov-button:not(:disabled):active {
+.ov-viking-bot__composer .ov-viking-bot__attach.arco-btn:not(:disabled),
+.ov-viking-bot__composer .ov-viking-bot__attach.arco-btn:not(:disabled):hover,
+.ov-viking-bot__composer .ov-viking-bot__attach.arco-btn:not(:disabled):active {
   color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
 }
-.ov-viking-bot__composer .ov-viking-bot__attach.ov-button:disabled {
+.ov-viking-bot__composer .ov-viking-bot__attach.arco-btn:disabled {
   color: var(--ov-ui-color-text-disabled, var(--ov-ui-text-disabled-default));
 }
-.ov-viking-bot__composer .ov-viking-bot__attach.ov-button:not(:disabled):hover {
+.ov-viking-bot__composer .ov-viking-bot__attach--reference.arco-btn:disabled {
+  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+}
+.ov-viking-bot__composer .ov-viking-bot__attach.arco-btn:not(:disabled):hover {
   background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
 }
 .ov-viking-bot__submit > svg {

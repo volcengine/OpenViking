@@ -18,7 +18,7 @@ user memory, events, preferences, session archives, resources, or Agent Skills.
 - If either capability is unavailable, continue without Experience. Do not
   invent a tool call, fabricate a ToolPart, or replace the Agent tool call with
   direct HTTP or CLI access.
-- Do not substitute broad memory `recall` for a search scoped to the Experience
+- Do not substitute a broad `recall` or general search for a search scoped to the Experience
   root. Continue using the runtime's normal recall and retrieval flows when the
   task also needs user facts, events, decisions, prior conversation, or domain
   resources.
@@ -82,7 +82,7 @@ request with `INVALID_URI` (HTTP 400) instead of searching. Retry once against
 the caller's explicit root, resolved from evidence rather than guessed:
 
 - If a canonical `viking://user/<user_id>/...` URI is already visible in this
-  session — injected memory context, or an earlier OpenViking tool result —
+  session — injected OpenViking context, or an earlier OpenViking tool result —
   reuse that `<user_id>` and search
   `viking://user/<user_id>/memories/experiences`.
 - Otherwise repeat the same query with no target scope, narrowed to memories

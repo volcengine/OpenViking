@@ -1,0 +1,7 @@
+id: agent_connect
+name: Agent 接入
+description: 共享组件展示 Agent 和开发工具的接入目录与指南。
+
+entities:
+  - id: agent_connect.catalog
+    description: 官方文档站按语言发布的配置，包含条目顺序、界面文案和指南正文。
