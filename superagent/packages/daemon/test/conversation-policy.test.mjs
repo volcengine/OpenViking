@@ -213,9 +213,14 @@ describe('conversation policy assemble', () => {
   });
 
   it('advertises every bundled CLI from the same catalog as the runtime PATH', () => {
-    const text = assembleConversationPolicy({ connectors: ['weixin'] });
-    assert.match(text, /## Bundled command-line tools/);
-    for (const { name, bin } of agentCliCommands()) assert.ok(text.includes(`- ${name}: ${cliCommandCode(bin)}`));
+    const config = { connectors: ['weixin'] };
+    const text = assembleConversationPolicy(config);
+    const worker = assembleWorkerPolicy(config);
+    for (const prompt of [text, worker]) {
+      assert.match(prompt, /## Bundled command-line tools/);
+      for (const { name, bin } of agentCliCommands(config)) assert.ok(prompt.includes(`- ${name}: ${cliCommandCode(bin)}`));
+    }
+    assert.match(worker, /never use a CLI to message people/);
     assert.ok(agentCliCommands().some(({ name }) => name === 'rg'));
     assert.match(text, /messages still go through the Core tools/);
   });

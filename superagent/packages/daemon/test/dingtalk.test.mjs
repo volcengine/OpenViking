@@ -299,6 +299,8 @@ test('the deployment manifest and connector worker recognize DingTalk as a secon
   assert.deepEqual(JSON.parse(env.OV_SUPERAGENT_CONNECTORS_JSON), ['dingtalk', 'lark']);
   await assert.rejects(connector.preflight(), /Configure DingTalk app credentials/);
   assert.equal(connector.manifest.name, 'dingtalk');
+  assert.deepEqual(connector.manifest.queries, []);
+  assert.ok(!connector.manifest.capabilities.includes('search'));
 });
 
 test('DingTalk event ids are stable across redeliveries and message ids carry their group', () => {
@@ -357,6 +359,25 @@ test('DingTalk routes each group through its chosen inbound channel while keepin
   assert.equal(parseChatId(events[2].conversation.id), groupId);
   await client.replyMessage({ message_id: events[2].message.id, content: { text: 'reply in original group' } });
   assert.deepEqual(sends, ['reply in original group']);
+});
+
+test('DingTalk expires old DWS downloads even after switching to Stream', async (t) => {
+  const { client, directory, beforeCleanup } = setupClient(t);
+  const tempDir = path.join(directory, 'temp');
+  const mediaDir = path.join(tempDir, 'dingtalk-media');
+  const expired = path.join(mediaDir, 'download-abc123');
+  fs.mkdirSync(tempDir, { mode: 0o700 });
+  fs.mkdirSync(mediaDir, { mode: 0o700 });
+  fs.mkdirSync(expired, { mode: 0o700 });
+  const old = new Date(Date.now() - 120_000);
+  fs.utimesSync(expired, old, old);
+  Object.assign(client.config, { tempDir, retentionMs: 60_000 });
+  t.mock.method(DWClient.prototype, 'connect', function () { this.connected = true; });
+  t.mock.method(DWClient.prototype, 'disconnect', function () { this.connected = false; });
+  await client.preflight();
+  beforeCleanup(() => void client.stop());
+  client.startSubscription(() => {}, () => assert.fail('unexpected exit'));
+  assert.equal(fs.existsSync(expired), false);
 });
 
 test('DingTalk keeps the other channel active through DWS restart and Stream reconnect', async (t) => {

@@ -2,19 +2,22 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { checkDws, DWS_ALL_GROUPS, DWS_EVENT, DwsSubscription, markdownForDws, sendDws } from '../src/dingtalk/dws.mjs';
-import { chatId, normalizeDwsMessage, normalizeMessage, parseMessageTarget } from '../src/dingtalk/events.mjs';
+import { chatId, messageId, normalizeDwsMessage, normalizeMessage, parseMessageTarget } from '../src/dingtalk/events.mjs';
 import { DingTalkGate } from '../src/dingtalk/gate.mjs';
-import { parsePolicy } from '../src/dingtalk/policy.mjs';
+import { loadPolicy, parsePolicy } from '../src/dingtalk/policy.mjs';
 import { DingTalkClient } from '../src/dingtalk/client.mjs';
 import { DingTalkState } from '../src/dingtalk/state.mjs';
+import { pruneDwsMedia } from '../src/dingtalk/media.mjs';
 import { ProcessRegistry } from '../src/process-utils.mjs';
 import { spawn } from '../src/platform/index.mjs';
+import { invokeOperation } from '../src/connectors/operations.mjs';
+import { getConnectorManifest } from '../src/connectors/catalog.mjs';
 
 const config = { cliBin: 'dws', profile: 'corp:user', tenantId: 'corp', robotOpenId: 'robot-open-id', selfOpenId: 'robot-open-id' };
 const group = 'cidFixture/+=';
@@ -23,6 +26,106 @@ const fixture = {
   sender_open_dingtalk_id: 'sender-open-id', sender: 'member', content: '@Robot hello',
   event_time: 1_795_593_200_000,
 };
+
+test('DWS file and its quoted request preserve the exact file message ID', () => {
+  const content = '[文件] paper.pdf fileId: paper-resource';
+  const file = normalizeDwsMessage({ ...fixture, content }, { group, tenantId: config.tenantId });
+  assert.equal(file.message.type, 'file');
+  assert.deepEqual(file.content.attachments, [{ id: 'paper-resource', type: 'file', name: 'paper.pdf' }]);
+  const followUp = normalizeDwsMessage({ ...fixture, message_id: 'request', content: 'Summarize',
+    quoted_message: { conversation_id: group, message_id: fixture.message_id, content },
+  }, { group, tenantId: config.tenantId });
+  assert.equal(followUp.message.parent_id, file.message.id);
+  assert.ok(followUp.content.text.includes(`Quoted [file name="paper.pdf" msg=${file.message.id}]`));
+});
+
+test('DWS downloads same-name attachments by message ID through the media operation', async t => {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dws-media-test-'));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  let downloaded = 0;
+  const client = new DingTalkClient({ tempDir }, { async run(bin, args, options) {
+    const id = args[args.indexOf('--msg-ids') + 1];
+    const messages = id === 'missing' ? [] : [{ messageId: id, conversationId: id === 'foreign' ? 'other' : group,
+      resourceRefs: [{ resourceIdType: 'fileId', resourceId: id, name: 'same.pdf' }] }];
+    if (!args.includes('--download-resources')) return { code: 0, stdout: JSON.stringify({ messages }) };
+    downloaded += 1;
+    if (id === 'failed') return { code: 0, stdout: JSON.stringify({ messages, resourceDownloads: { ok: false } }) };
+    const localPath = 'files/same.pdf';
+    await mkdir(path.join(options.cwd, 'files'));
+    await writeFile(path.join(options.cwd, localPath), id);
+    return { code: 0, stdout: JSON.stringify({ messages, resourceDownloads: { ok: true,
+      downloads: [{ localPath, resourceId: id, messageId: id === 'first' ? '' : id, sizeBytes: id.length }],
+    } }) };
+  } });
+  client.policy = parsePolicy({ dws: config, groups: { [group]: { channel: 'dws', strategy: 'ambient' } } });
+  const media = id => invokeOperation(client, 'message.media', { message_id: messageId(group, id) });
+  for (const [id, error] of [['missing', /not found/], ['foreign', /another group/]]) {
+    await assert.rejects(media(id), error);
+  }
+  assert.equal(downloaded, 0);
+  await assert.rejects(media('failed'), /download failed/);
+  const paths = [];
+  for (const id of ['first', 'second', 'first']) {
+    const { media: [file] } = await media(id);
+    assert.equal(file.name, 'same.pdf');
+    assert.equal(file.mime_type, 'application/pdf');
+    assert.equal(await readFile(file.path, 'utf8'), id);
+    paths.push(file.path);
+  }
+  assert.equal(new Set(paths).size, 3);
+  const expired = path.dirname(path.dirname(paths[0]));
+  const old = new Date(Date.now() - 2 * 86_400_000);
+  await utimes(expired, old, old);
+  assert.equal(pruneDwsMedia(tempDir, 86_400_000), 1);
+  await assert.rejects(readFile(paths[0]), { code: 'ENOENT' });
+  assert.equal(await readFile(paths[1], 'utf8'), 'second');
+});
+
+test('DingTalk read queries use the configured profile and DWS group policy', async () => {
+  const calls = [];
+  const row = { conversationId: group, messageId: fixture.message_id, senderId: fixture.sender_open_dingtalk_id,
+    sender: fixture.sender, createTime: '2026-11-25T12:00:00Z', text: 'Group history' };
+  const pages = {
+    '+my-groups': { groups: [{ conversationId: group, name: 'Team' }, { conversationId: 'disabled', name: 'Other' }] },
+    '+messages-list': { messages: [row], hasMore: true },
+    '+search-msg': { messages: [row] },
+    '+chat-members-list': { conversationId: group, users: [{ openDingtalkId: fixture.sender_open_dingtalk_id, name: 'Member' }], bots: [] },
+  };
+  const client = new DingTalkClient({}, { async run(bin, args) {
+    calls.push({ bin, args });
+    return { code: 0, stdout: JSON.stringify(pages[args[3]]) };
+  } });
+  client.policy = parsePolicy({ defaultChannel: 'off', dws: config,
+    groups: { [group]: { channel: 'dws', strategy: 'ambient' }, disabled: { channel: 'off' } } });
+  const invoke = (operation, input) => invokeOperation(client, operation, input);
+  const id = chatId(group);
+  assert.deepEqual((await invoke('chat.list', {})).chats.map(chat => chat.chat_id), [id]);
+  const history = await invoke('chat.messages', { chat_id: id, as: 'user' });
+  assert.equal(history.has_more, true);
+  assert.equal(history.messages[0].content, row.text);
+  assert.equal(parseMessageTarget(history.messages[0].message_id).message, row.messageId);
+  assert.equal((await invoke('message.search', { chat_id: id, query: 'history' })).messages.length, 1);
+  assert.equal((await invoke('chat.members.list', { chat_id: id })).members[0].user_id, row.senderId);
+  assert.ok(calls[3].args.includes('--single-page'));
+  assert.ok(!calls[0].args.includes('--page-all'));
+  assert.equal(calls.length, 4);
+  for (const call of calls) {
+    assert.equal(call.bin, config.cliBin);
+    assert.deepEqual(call.args.slice(0, 3), ['--profile', config.profile, 'chat']);
+  }
+  await assert.rejects(invoke('message.search', { query: 'private' }), /require chat_id/);
+  await assert.rejects(invoke('chat.messages', { chat_id: chatId('disabled') }), /group enabled for DWS/);
+  assert.deepEqual(await invoke('chat.messages', { chat_id: id, as: 'bot' }), history);
+  assert.equal(calls.length, 5);
+  assert.deepEqual(calls[4].args.slice(0, 3), ['--profile', config.profile, 'chat']);
+
+  pages['+search-msg'].messages = [{ ...row, conversationId: 'disabled' }];
+  await assert.rejects(invoke('message.search', { chat_id: id, query: 'history' }), /outside the requested group/);
+  pages['+search-msg'] = {};
+  await assert.rejects(invoke('message.search', { chat_id: id, query: 'history' }), /invalid messages array/);
+  pages['+chat-members-list'].conversationId = 'disabled';
+  await assert.rejects(invoke('chat.members.list', { chat_id: id }), /outside the requested group/);
+});
 
 test('DingTalk policy keeps default Stream and validates each explicit group route', () => {
   const policy = parsePolicy({ dws: config, groups: { [group]: { channel: 'dws', strategy: 'ambient' }, disabled: { channel: 'off' }, quoted: { channel: 'dws', strategy: 'reply-only' } } });
@@ -40,13 +143,41 @@ test('DingTalk policy keeps default Stream and validates each explicit group rou
   assert.throws(() => parsePolicy({ groups: { invalid: { channel: ['stream'], strategy: 'mention' } } }), /Invalid DingTalk group/);
 });
 
-test('DWS auth uses the selected profile and the CLI authenticated status', async () => {
-  const registry = { run: async (bin, args) => {
-    assert.equal(bin, config.cliBin);
+test('DingTalk spec and check retain one policy until the worker is replaced', async t => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-policy-'));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  const policyFile = path.join(dataDir, 'dingtalk-policy.json');
+  const dws = { ...config, allGroups: true, sendAs: 'user', userOpenId: 'personal-open-id' };
+  await writeFile(policyFile, JSON.stringify({ dws }));
+  const registry = { async run(_bin, args) {
     assert.deepEqual(args, ['--profile', config.profile, 'auth', 'status', '--format', 'json']);
     return { code: 0, stdout: '{"authenticated":true}' };
   } };
-  await checkDws(registry, config);
+  const client = new DingTalkClient({ dataDir }, registry);
+  const manifest = getConnectorManifest('dingtalk');
+  const spec = await client.describeManifest(manifest);
+  assert.ok(spec.queries.includes('message.media'));
+  assert.ok(spec.actions['message.send'].content.includes('file'));
+  await writeFile(policyFile, '{}');
+  assert.deepEqual(await client.preflight(), { self: { id: dws.userOpenId } });
+  assert.deepEqual(await client.describeManifest(manifest), spec);
+  const replacement = new DingTalkClient({ dataDir }, registry);
+  const stream = await replacement.describeManifest(manifest);
+  assert.deepEqual(stream.queries, []);
+  assert.deepEqual(stream.actions['message.send'].content, ['markdown']);
+});
+
+test('DWS auth uses the selected profile and the CLI authenticated status', async () => {
+  const configDir = path.resolve('instance-data', 'dws-cli');
+  const registry = { run: async (bin, args, options) => {
+    assert.equal(bin, config.cliBin);
+    assert.equal(options.env.DWS_CONFIG_DIR, configDir);
+    assert.equal(options.env.DWS_KEYCHAIN_DIR, path.join(configDir, 'keychain'));
+    assert.equal(options.env.DWS_AUDIT_DIR, path.join(configDir, 'audit'));
+    assert.deepEqual(args, ['--profile', config.profile, 'auth', 'status', '--format', 'json']);
+    return { code: 0, stdout: '{"authenticated":true}' };
+  } };
+  await checkDws(registry, { ...config, configDir });
   await assert.rejects(checkDws({ run: async () => ({ code: 0, stdout: '{"authenticated":false}' }) }, config), /unauthorized/);
 });
 
@@ -60,7 +191,7 @@ test('DWS transport accepts idle groups and reports a sustained source failure',
     assert.deepEqual(args, ['--profile', config.profile, 'event', 'status', '--event', DWS_EVENT, '--format', 'json']);
     return { code: 0, stdout: JSON.stringify({ bus: { live } }) };
   } };
-  const dws = new DwsSubscription(registry, config, { debug() {} }, () => {}, () => {});
+  const dws = new DwsSubscription(registry, config, { warn() {} }, () => {}, () => {});
   dws.children.set({ pid: 10 }, { subscription: { busPID: 42, id: 'expected' } });
   const failed = t.mock.method(dws, 'fail', () => {});
   await dws.checkTransport();
@@ -235,6 +366,36 @@ test('DWS reports an uncertain send without resubmitting it', async () => {
   assert.equal(calls, 1);
 });
 
+test('DWS file replies poll pending task without resending and deliver the same group snapshot', async () => {
+  const dws = { ...config, sendAs: 'user', userOpenId: 'test-user' };
+  const calls = [];
+  const client = new DingTalkClient({}, { async run(bin, args, options) {
+    calls.push({ bin, args, options });
+    const payload = args[3] === '+messages-send' ? { sendReceipt: { openTaskId: 'file-task' } }
+      : calls.length === 2 ? { result: { sendStatus: 'PENDING' }, readyForMessageActions: false }
+        : { readyForMessageActions: true, messageRef: { openMessageId: 'file-receipt', openConversationId: group } };
+    return { code: 0, stdout: JSON.stringify(payload) };
+  } });
+  client.policy = parsePolicy({ dws, groups: { [group]: { channel: 'dws', strategy: 'ambient' } } });
+  const file = path.join(os.tmpdir(), 'core-snapshot', 'report.html');
+  const original = normalizeDwsMessage(fixture, { group, tenantId: config.tenantId });
+  const content = { type: 'file', path: file, name: 'report.html' };
+  const result = await client.replyMessage({ message_id: original.message.id, content, idempotency_key: 'file-key' });
+  assert.equal(parseMessageTarget(result.message_id).message, 'file-receipt');
+  assert.deepEqual(calls[0].args.slice(2, 10),
+    ['chat', '+messages-send', '--as', 'user', '--group', group, '--file', 'report.html']);
+  assert.equal(calls[0].options.cwd, path.dirname(file));
+  assert.equal(calls[0].options.input, undefined);
+  assert.ok(!calls[0].args.includes('--message-id'));
+  assert.ok(!calls[0].args.includes('--wait-delivery'));
+  assert.deepEqual(calls[1].args.slice(3, 6), ['+messages-query-send-status', '--open-task-id', 'file-task']);
+  await assert.rejects(client.sendMessage({ chat_id: chatId('stream'), content, idempotency_key: 'file-key' }),
+    /requires a DWS group with sendAs=user/);
+  assert.deepEqual(calls[2].args.slice(3, 6), ['+messages-query-send-status', '--open-task-id', 'file-task']);
+  assert.equal(calls.length, 3);
+  assert.equal(calls.filter(call => call.args[3] === '+messages-send').length, 1);
+});
+
 test('DWS proactive Markdown drops local images while a quoted reply stays literal', async () => {
   const bodies = [];
   const registry = { run: async (_bin, args, options) => {
@@ -259,7 +420,7 @@ test('DWS proactive Markdown drops local images while a quoted reply stays liter
   assert.equal(bodies[1].body, '![x](./a.png)');
 });
 
-test('DWS reports the allGroups scope once and keeps its event name', async (t) => {
+test('DWS logs the allGroups scope and unsupported content once', async (t) => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-scope-'));
   const logged = [];
   const logger = {
@@ -282,25 +443,6 @@ test('DWS reports the allGroups scope once and keeps its event name', async (t) 
   assert.equal(notices.length, 1);
   assert.match(notices[0].fields.detail, /Unlisted visible groups/);
   assert.equal(Object.hasOwn(notices[0].fields, 'message'), false);
-});
-
-test('DWS notes unsupported content once per group and type', async (t) => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-content-'));
-  const logged = [];
-  const logger = {
-    warn: (message, fields) => logged.push({ message, fields }),
-    info: (message, fields) => logged.push({ message, fields }),
-    debug: () => {},
-  };
-  await writeFile(path.join(directory, 'dingtalk-policy.json'), JSON.stringify({
-    dws: { ...config, allGroups: true, sendAs: 'user', userOpenId: 'personal-open-id' },
-  }));
-  const registry = { run: async () => ({ code: 0, stdout: '{"authenticated":true}' }) };
-  t.mock.method(DwsSubscription.prototype, 'start', () => {});
-  const client = new DingTalkClient({ dataDir: directory }, registry, logger);
-  t.after(async () => { await client.stop(); await rm(directory, { recursive: true, force: true }); });
-  await client.preflight();
-  client.startSubscription(() => {}, () => {});
   const picture = { ...fixture, message_id: 'img-1', content: { media: 'picture' } };
   await client.receiveDws(picture, group);
   await client.receiveDws({ ...picture, message_id: 'img-2' }, group);
@@ -390,31 +532,118 @@ test('DWS reports a post-stage pruning failure and resumes the unchanged journal
   }
 });
 
-test('DWS pruning keeps the newest context lines of a group', async (t) => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-cap-'));
-  const state = new DingTalkState(directory, config.profile);
-  t.after(async () => { state.close(); await rm(directory, { recursive: true, force: true }); });
-  const ids = [];
-  for (let i = 0; i < 32; i++) {
-    ids.push('keep-' + i);
-    state.stage({ id: ids.at(-1) }, group, 'context');
-  }
-  state.pruneContext(group, Date.now() - 6 * 60 * 60 * 1000, 30);
-  assert.deepEqual(state.pendingGroup(group).map(({ envelope }) => JSON.parse(envelope).id), ids.slice(2));
+test('DWS pruning bounds context while preserving pending work', async t => {
+  const cases = [
+    {
+      name: 'keeps newest 30 lines',
+      stage(state) {
+        for (let i = 0; i < 32; i++) state.stage({ id: 'keep-' + i }, group, 'context');
+      },
+      cutoff: () => Date.now() - 6 * 60 * 60 * 1000,
+      target: group,
+      expected: Array.from({ length: 30 }, (_, i) => 'keep-' + (i + 2)),
+    },
+    {
+      name: 'expires inactive context but preserves pending work',
+      stage(state, t) {
+        t.mock.timers.enable({ apis: ['Date'], now: 10 });
+        state.stage({ id: 'expired-context' }, 'inactive-group', 'context');
+        state.stage({ id: 'pending-work' }, 'inactive-group', 'ambient');
+        t.mock.timers.tick(100);
+        state.stage({ id: 'recent-context' }, 'inactive-group', 'context');
+      },
+      cutoff: () => 50,
+      target: 'inactive-group',
+      expected: ['pending-work', 'recent-context'],
+    },
+  ];
+  for (const fixture of cases) await t.test(fixture.name, async t => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-prune-'));
+    const state = new DingTalkState(directory, config.profile);
+    t.after(async () => { state.close(); await rm(directory, { recursive: true, force: true }); });
+    fixture.stage(state, t);
+    state.pruneContext(fixture.target, fixture.cutoff(), 30);
+    assert.deepEqual(state.pendingGroup(fixture.target).map(({ envelope }) => JSON.parse(envelope).id), fixture.expected);
+  });
 });
 
-test('DWS pruning removes expired context from inactive groups and preserves pending work', async (t) => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-prune-'));
-  const state = new DingTalkState(directory, config.profile);
-  t.after(async () => { state.close(); await rm(directory, { recursive: true, force: true }); });
-  const inactive = 'inactive-group';
-  const now = t.mock.timers;
-  now.enable({ apis: ['Date'], now: 10 });
-  state.stage({ id: 'expired-context' }, inactive, 'context');
-  state.stage({ id: 'pending-work' }, inactive, 'ambient');
-  now.tick(100);
-  state.stage({ id: 'recent-context' }, inactive, 'context');
-  state.pruneContext(group, 50, 30);
-  assert.deepEqual(state.pendingGroup(inactive).map(({ envelope }) => JSON.parse(envelope).id),
-    ['pending-work', 'recent-context']);
+test('DWS mixed-mode failures log one degradation and recovery', () => {
+  const statuses = [];
+  const client = new DingTalkClient({}, {}, {
+    warn: (status, detail) => statuses.push({ status, ...detail }),
+    info: (status, detail) => statuses.push({ status, ...detail }),
+  });
+  client.noteDwsFailure();
+  client.noteDwsFailure();
+  assert.equal(statuses.length, 0);
+  client.noteDwsFailure();
+  client.noteDwsFailure();
+  assert.deepEqual(statuses, [{ status: 'dingtalk_dws_transport_degraded', failures: 3 }]);
+  client.noteDwsHealthy();
+  client.noteDwsHealthy();
+  assert.deepEqual(statuses[1], { status: 'dingtalk_dws_transport_recovered', failures: 4 });
+  assert.equal(statuses.length, 2);
+  client.noteDwsFailure();
+  assert.equal(statuses.length, 2);
+});
+
+test('DWS shutdown attempts targeted event stop before terminating a consumer', async (t) => {
+  const registry = new ProcessRegistry(undefined, { detached: false });
+  const calls = [];
+  t.mock.method(registry, 'run', async (bin, args) => {
+    calls.push({ bin, args });
+    return { code: 0, stdout: '{}' };
+  });
+  const dws = new DwsSubscription(registry, config, {}, () => {}, () => {});
+  const child = registry.register(spawn(process.execPath, ['-e',
+    'process.stdin.resume(); console.log("ready")',
+  ], { detached: registry.detached, stdio: ['pipe', 'pipe', 'pipe'] }));
+  t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill(); });
+  await once(child.stdout, 'data');
+  dws.children.set(child, { subscription: { id: 'known-subscription' } });
+  await dws.stop();
+  assert.deepEqual(calls, [{ bin: config.cliBin,
+    args: ['--profile', config.profile, 'event', 'stop', 'known-subscription', '--yes'] }]);
+});
+
+test('DingTalk policy rejects duplicate JSON keys and unknown route fields', async t => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dws-policy-'));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  await writeFile(path.join(dataDir, 'dingtalk-policy.json'), '{"groups":{"g":{"channel":"off","channel":"stream","strategy":"mention"}}}');
+  await assert.rejects(loadPolicy(dataDir), /duplicate JSON key: channel/);
+  assert.throws(() => parsePolicy({ groups: { g: { channel: 'off', typo: true } } }), /unknown route field/);
+});
+
+test('DWS group pagination applies policy and name filters before stopping at the limit', async () => {
+  const calls = [];
+  const client = new DingTalkClient({}, { async run(_bin, args) {
+    calls.push(args);
+    const groups = args.includes('--cursor') ? [{ conversationId: group, name: 'Team' }]
+      : [{ conversationId: 'disabled', name: 'Team' }, { conversationId: 'other', name: 'Unrelated' }];
+    return { code: 0, stdout: JSON.stringify({ groups, hasMore: true, nextCursor: args.includes('--cursor') ? '2' : '1' }) };
+  } });
+  client.policy = parsePolicy({ dws: { ...config, allGroups: true }, groups: { disabled: { channel: 'off' } } });
+  const result = await client.listChats({ query: 'Team', limit: 1 });
+  assert.deepEqual(result.chats.map(chat => chat.chat_id), [chatId(group)]);
+  assert.equal(result.has_more, true);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1][calls[1].indexOf('--cursor') + 1], '1');
+});
+
+test('DWS member pagination continues past one user page without fetching bots twice', async () => {
+  const calls = [];
+  const client = new DingTalkClient({}, { async run(_bin, args) {
+    calls.push(args);
+    const next = args.includes('--cursor');
+    const users = [{ openDingtalkId: next ? 'user-2' : 'user-1', name: next ? 'Second' : 'First' }];
+    return { code: 0, stdout: JSON.stringify({ conversationId: group, users,
+      ...(next ? {} : { bots: [{ openDingtalkId: 'bot-1', name: 'Bot' }] }),
+      hasMore: !next, complete: next, nextCursor: next ? undefined : '1' }) };
+  } });
+  client.policy = parsePolicy({ dws: config, groups: { [group]: { channel: 'dws', strategy: 'ambient' } } });
+  const result = await client.listChatMembers(chatId(group), { limit: 3 });
+  assert.deepEqual(result.members.map(member => member.user_id), ['user-1', 'user-2', 'bot-1']);
+  assert.equal(result.has_more, false);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1][calls[1].indexOf('--member-types') + 1], 'user');
 });

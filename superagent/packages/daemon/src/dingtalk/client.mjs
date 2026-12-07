@@ -5,13 +5,16 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DWClient, TOPIC_ROBOT } from 'dingtalk-stream';
 import { safeError, opaqueRef } from '../logger.mjs';
-import { CONTEXT_AGE_MS } from '../onebot/gate.mjs';
-import { chatId, isDwsGroupMessage, normalizeDwsMessage, messageId, normalizeMessage, parseChatId, parseMessageTarget } from './events.mjs';
+import { CONTEXT_AGE_MS } from '../release-gate.mjs';
+import { chatId, normalizeDwsMessage, messageId, normalizeMessage, parseChatId, parseMessageTarget } from './events.mjs';
 import { requestDingTalk, sendGroup } from './api.mjs';
-import { checkDws, DwsSubscription, sendDws } from './dws.mjs';
+import { checkDws, downloadDwsMedia, DwsSubscription, queryDws, sendDws } from './dws.mjs';
+import { DWS_MEDIA_TIMEOUT_MS } from './limits.mjs';
+import { pruneDwsMedia } from './media.mjs';
 import { DingTalkGate } from './gate.mjs';
-import { classifyDws, loadPolicy, parsePolicy } from './policy.mjs';
+import { classifyDws, loadPolicy } from './policy.mjs';
 import { DingTalkState } from './state.mjs';
+import { dwsChatPage, dwsHistoryPage, dwsMemberPage, dwsQueryGroup } from './queries.mjs';
 
 // The SDK reconnects a dropped Stream by itself, every second and silently.
 // One that stays down this long (a reset secret, a disabled app, no network)
@@ -19,6 +22,8 @@ import { DingTalkState } from './state.mjs';
 const DOWN_LIMIT_MS = 60_000;
 const WATCH_MS = 5_000;
 const DWS_RETRY_MS = 60_000;
+const DWS_NOTICE_AFTER_FAILURES = 3;
+const DWS_QUERY_PAGE_LIMIT = 50;
 
 // The SDK reports through console, and stdout carries the Connector protocol.
 function quietConsole(logger) {
@@ -43,7 +48,7 @@ export class DingTalkClient {
     this.config = config;
     this.logger = logger;
     this.registry = registry;
-    this.policy = parsePolicy({});
+    this.policy = null;
     this.timeoutMs = Math.min(config.sendTimeoutMs ?? 30_000, 12_000);
     this.stream = null;
     this.state = null;
@@ -52,10 +57,38 @@ export class DingTalkClient {
     this.dwsInbound = new Map();
     this.dwsContentSeen = new Set();
     this.allGroupsWarned = false;
+    this.dwsFailures = 0;
+    this.dwsDegraded = false;
+  }
+
+  // Spec, check and start use one policy snapshot for this worker's lifetime.
+  async #getPolicy() {
+    if (this.policy) return this.policy;
+    const policy = await loadPolicy(this.config.dataDir, this.config.dwsCliBin ?? undefined,
+      this.config.dwsAuthMode === 'shared' ? undefined : this.config.dwsConfigDir);
+    if (policy.dws && this.config.dwsConfigDir) {
+      policy.dws.auditDir = path.join(this.config.dwsConfigDir, 'audit');
+    }
+    return this.policy = policy;
+  }
+
+  async describeManifest(manifest) {
+    const policy = await this.#getPolicy();
+    if (!policy.dws) {
+      return { ...manifest, capabilities: manifest.capabilities.filter(capability => capability !== 'search'), queries: [] };
+    }
+    const dwsManifest = { ...manifest, version: 'stream-dws-v1',
+      operation_timeouts_ms: { 'message.media': DWS_MEDIA_TIMEOUT_MS } };
+    if (policy.dws.sendAs !== 'user') return dwsManifest;
+    return { ...dwsManifest, actions: {
+      ...manifest.actions,
+      'message.send': { ...manifest.actions['message.send'], content: ['markdown', 'file'] },
+      'message.reply': { ...manifest.actions['message.reply'], content: ['markdown', 'file'] },
+    } };
   }
 
   async preflight() {
-    this.policy = await loadPolicy(this.config.dataDir);
+    await this.#getPolicy();
     const mixed = this.policy.stream && this.policy.dws;
     if (this.policy.stream || this.policy.dws?.sendAs === 'robot') {
       let credentials;
@@ -91,14 +124,120 @@ export class DingTalkClient {
     return this.#tokenRequest;
   }
 
+  #queryDws(args, timeoutMs = this.timeoutMs) {
+    const config = this.policy.dws;
+    if (!config) throw new Error('DingTalk read queries require a configured DWS profile');
+    return queryDws(this.registry, config, args, timeoutMs);
+  }
+
+  // Read only enough pages to satisfy the filtered tool result, within one
+  // query budget. Missing/stalled cursors leave the last page partial.
+  async *#queryDwsPages(args, nextArgs = []) {
+    const deadline = Date.now() + this.timeoutMs;
+    const seen = new Set();
+    let cursor;
+    for (let n = 0; n < DWS_QUERY_PAGE_LIMIT; n++) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        if (n === 0) throw new Error('DingTalk DWS query timed out');
+        return;
+      }
+      const page = await this.#queryDws([...args, ...(cursor === undefined ? [] : [...nextArgs, '--cursor', cursor])], remaining);
+      yield page;
+      if (page.hasMore !== true) return;
+      const next = page.nextCursor;
+      if (!['number', 'string'].includes(typeof next) || !String(next).trim() || String(next) === '0' || seen.has(String(next))) return;
+      cursor = String(next);
+      seen.add(cursor);
+    }
+  }
+
+  async listChats({ query = '', limit = 100 }) {
+    const chats = new Map();
+    let hasMore = false;
+    let partial = false;
+    // The CLI's max-items cannot see our group policy or name filter.
+    for await (const page of this.#queryDwsPages(['+my-groups', '--limit', '200'])) {
+      const result = dwsChatPage(page, this.policy, query, Infinity);
+      for (const chat of result.chats) chats.set(chat.chat_id, chat);
+      partial ||= page.partial === true || (Array.isArray(page.failures) && page.failures.length > 0);
+      hasMore = result.has_more;
+      if (chats.size >= limit) break;
+    }
+    return { chats: [...chats.values()].slice(0, limit), has_more: chats.size > limit || hasMore || partial };
+  }
+
+  // The configured DWS user is the only history identity, regardless of as.
+  async listChatMessages({ chat_id: id, limit = 20 }) {
+    const group = dwsQueryGroup(this.policy, id);
+    const page = await this.#queryDws(['+messages-list', '--group', group,
+      '--time', new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      '--forward=false', '--limit', String(limit), '--no-reactions']);
+    return dwsHistoryPage(page, group, this.policy.dws.tenantId);
+  }
+
+  async searchMessages({ chat_id: id, query, limit = 20, start, end }) {
+    const group = dwsQueryGroup(this.policy, id);
+    const args = ['+search-msg', '--chat-id', group, '--query', query, '--limit', String(limit),
+      '--no-reactions', '--no-enrich'];
+    if (start) args.push('--start', start);
+    if (end) args.push('--end', end);
+    const page = await this.#queryDws(args);
+    return dwsHistoryPage(page, group, this.policy.dws.tenantId);
+  }
+
+  async listChatMembers(id, { limit = 100 } = {}) {
+    const group = dwsQueryGroup(this.policy, id);
+    const users = new Map();
+    const bots = new Map();
+    let hasMore = false;
+    let partial = false;
+    let first = true;
+    // Fetch the complete bot bucket once; continue the user cursor only
+    // until enough users are collected or the actual source is exhausted.
+    for await (const page of this.#queryDwsPages(
+      ['+chat-members-list', '--conversation-id', group, '--single-page'], ['--member-types', 'user'])) {
+      const result = dwsMemberPage(first ? page : { ...page, bots: [] }, group, this.policy.dws.userOpenId, Infinity);
+      for (const member of result.members) (member.is_bot ? bots : users).set(member.user_id, member);
+      first = false;
+      partial ||= page.partial === true || (Array.isArray(page.failures) && page.failures.length > 0);
+      hasMore = result.has_more;
+      if (users.size >= limit) break;
+    }
+    const members = [...users.values(), ...bots.values()];
+    return { members: members.slice(0, limit), has_more: members.length > limit || hasMore || partial };
+  }
+
+  async getMedia({ message_id: id }) {
+    const { group, message } = parseMessageTarget(id);
+    if (this.policy.route(group).channel !== 'dws') {
+      throw new Error('DingTalk attachment downloads require a group enabled for DWS');
+    }
+    this.pruneMedia();
+    return downloadDwsMedia(this.registry, this.policy.dws,
+      { group, message, tempDir: this.config.tempDir, timeoutMs: Math.max(DWS_MEDIA_TIMEOUT_MS, this.config.sendTimeoutMs ?? 30_000) });
+  }
+
+  pruneMedia() {
+    try {
+      pruneDwsMedia(this.config.tempDir, this.config.retentionMs);
+    } catch (error) {
+      this.logger.warn('dingtalk_media_prune_failed', { error: safeError(error) });
+    }
+  }
+
   startSubscription(onLine, onUnexpectedExit) {
     this.stopping = null;
     this.state = new DingTalkState(this.config.dataDir, this.policy.dws?.profile);
     this.onLine = onLine;
     this.onUnexpectedExit = onUnexpectedExit;
+    this.dwsFailures = 0;
+    this.dwsDegraded = false;
     this.streamDown = !this.policy.stream;
     const pendingGroups = new Set(this.state.pendingKinds().map(({ group_id: group }) => group));
     for (const group of pendingGroups) this.state.reconcileGroup(group, this.policy.route(group));
+    // Also expire downloads left by an earlier DWS configuration.
+    this.pruneMedia();
     if (this.policy.dws) {
       if (this.policy.dws.allGroups && !this.allGroupsWarned) {
         this.allGroupsWarned = true;
@@ -133,13 +272,32 @@ export class DingTalkClient {
         if (this.dws !== dws) return;
         this.dws = null;
         if (!teardownFailed && (this.stream?.connected || !this.streamDown)) {
+          this.noteDwsFailure();
           this.dwsRetry = setTimeout(() => this.startDws(), DWS_RETRY_MS);
+          this.dwsRetry.unref();
         } else {
           this.fail(exit);
         }
+      }, () => {
+        if (this.dws === dws) this.noteDwsHealthy();
       });
     this.dws = dws;
     dws.start(this.policy.dwsGroups);
+  }
+
+  noteDwsFailure() {
+    this.dwsFailures += 1;
+    if (this.dwsDegraded || this.dwsFailures < DWS_NOTICE_AFTER_FAILURES) return;
+    this.dwsDegraded = true;
+    this.logger.warn('dingtalk_dws_transport_degraded', { failures: this.dwsFailures });
+  }
+
+  noteDwsHealthy() {
+    const failures = this.dwsFailures;
+    this.dwsFailures = 0;
+    if (!this.dwsDegraded) return;
+    this.dwsDegraded = false;
+    this.logger.info('dingtalk_dws_transport_recovered', { failures });
   }
 
   startStream() {
@@ -165,7 +323,7 @@ export class DingTalkClient {
         this.fail({ code: 1, signal: null, stderr: reason });
       }
     }, WATCH_MS);
-    this.watch.unref?.();
+    this.watch.unref();
   }
 
   fail(exit) {
@@ -199,12 +357,16 @@ export class DingTalkClient {
 
   // Staged messages to the Core, in order, each removed once written.
   drain() {
-    for (let rows; (rows = this.state.pending()).length;) {
+    this.drainBatch(() => this.state.pending(), envelope =>
+      this.policy.route(parseChatId(JSON.parse(envelope).conversation.id)).channel === 'stream');
+  }
+
+  drainBatch(nextRows, accept) {
+    for (let rows; (rows = nextRows()).length;) {
       const done = [];
       try {
         for (const { seq, envelope } of rows) {
-          const group = parseChatId(JSON.parse(envelope).conversation.id);
-          if (this.policy.route(group).channel === 'stream') this.onLine(envelope);
+          if (accept(envelope)) this.onLine(envelope);
           done.push(seq);
         }
       } finally {
@@ -214,12 +376,12 @@ export class DingTalkClient {
   }
 
   sendMessage({ chat_id: chat, content, idempotency_key: key }) {
-    return this.#sendToGroup(chat, parseChatId(chat), content.text, key);
+    return this.#sendToGroup(chat, parseChatId(chat), content, key);
   }
 
   replyMessage({ message_id: id, content, idempotency_key: key }) {
     const { group, message } = parseMessageTarget(id);
-    return this.#sendToGroup(chatId(group), group, content.text, key, message);
+    return this.#sendToGroup(chatId(group), group, content, key, message);
   }
 
   receiveDws(raw, group) {
@@ -240,15 +402,9 @@ export class DingTalkClient {
 
   async stageDws(raw, group, route, state) {
     if (this.state !== state) return;
-    const event = normalizeDwsMessage(raw, { group, tenantId: this.policy.dws.tenantId });
-    if (!event) {
-      // Text is the only content this Connector reads; say so once per group
-      // and content type instead of dropping an image or a card without trace.
-      if (isDwsGroupMessage(raw, group) && typeof raw.content !== 'string') {
-        this.noteSkippedContent(group, contentKind(raw.content));
-      }
-      return;
-    }
+    const event = normalizeDwsMessage(raw, { group, tenantId: this.policy.dws.tenantId,
+      onSkippedContent: content => this.noteSkippedContent(group, contentKind(content)) });
+    if (!event) return;
     if (event.actor.id === this.policy.dws.selfOpenId) {
       if (this.policy.dws.sendAs === 'robot') return;
       // A personal send can echo before the CLI returns its message ID.
@@ -268,31 +424,26 @@ export class DingTalkClient {
   }
 
   drainDws(group) {
-    for (let rows; (rows = this.state.pendingGroup(group)).length;) {
-      const done = [];
-      try {
-        for (const { seq, envelope } of rows) {
-          if (this.policy.route(group).channel === 'dws') this.onLine(envelope);
-          done.push(seq);
-        }
-      } finally {
-        this.state.deliveredMany(done);
-      }
-    }
+    this.drainBatch(() => this.state.pendingGroup(group),
+      () => this.policy.route(group).channel === 'dws');
   }
 
-  async #sendToGroup(chat, group, text, key, message) {
+  async #sendToGroup(chat, group, content, key, message) {
     const route = this.policy.route(group);
     if (route.channel === 'off') throw new Error('DingTalk group is disabled');
+    const useDwsUser = route.channel === 'dws' && this.policy.dws.sendAs === 'user';
+    const file = content.type === 'file' ? content.path : null;
+    if (file && !useDwsUser) throw new Error('DingTalk file delivery requires a DWS group with sendAs=user');
     if (this.config.dryRun) return { dry_run: true, chat_id: chat };
     // The action's start identifies which release the reply answers.
     const startedAt = performance.now();
     const gate = this.gate;
     let result;
-    if (route.channel === 'dws' && this.policy.dws.sendAs === 'user') {
+    if (useDwsUser) {
       const state = this.state;
       const sending = sendDws(this.registry, this.policy.dws, {
-        group, message, text, key, cwd: this.config.projectDir, timeoutMs: this.config.sendTimeoutMs ?? 30_000,
+        group, message: file ? undefined : message, text: content.text, file, key,
+        cwd: this.config.projectDir, timeoutMs: this.config.sendTimeoutMs ?? 30_000,
       }).then((id) => {
         const encoded = messageId(group, id);
         if (state && this.state === state) {
@@ -312,7 +463,7 @@ export class DingTalkClient {
       }
     } else {
       const processQueryKey = await sendGroup({ group, robotCode: this.#credentials.robotCode,
-        text, timeoutMs: this.timeoutMs, token: await this.#accessToken() });
+        text: content.text, timeoutMs: this.timeoutMs, token: await this.#accessToken() });
       result = { chat_id: chat, process_query_key: processQueryKey };
     }
     if (route.channel === 'dws' && this.gate === gate) {

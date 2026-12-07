@@ -200,7 +200,87 @@ ovsa login onebot [instance]
 
 Use this to change the address or token, or to rebind the owner. A failed or cancelled login keeps the previous account.
 
+### DWS business operations from an Agent shell
+
+**Upgrade note:** Existing DingTalk instances that relied on the OS account's
+DWS login must set `dwsAuthMode: "shared"` or authorize their instance-local
+credential store before upgrading. With the default isolated mode, a missing
+login can prevent a DWS-only Connector from passing preflight; if it is the
+only Connector, the daemon cannot start. No credentials are migrated implicitly.
+
+Packaged SuperAgent releases bundle DWS 1.0.70 on Linux and macOS. Source
+checkouts do not install DWS via `npm run setup`; run
+`node scripts/install-dws-cli.mjs` explicitly (including on Windows preview). The installer
+verifies the official archive digest and installs the binary, license and
+notice. Bundling adds approximately 20 MB per platform (review estimate) and
+requires downloading the pinned upstream GitHub Release asset during builds.
+DWS is installed under `bin/dws-cli/`, separate from the shared `bin/` PATH;
+only instances configured with DingTalk advertise it in their CLI catalog.
+`DWS_CLI_BIN` overrides the Agent's binary. A Connector can use a
+separate binary through the existing `dws.cliBin` policy field. Its precedence
+is policy override, `DWS_CLI_BIN`, bundled DWS, then system PATH.
+
+To reuse a verified existing DWS login for the daemon's OS account, set
+`agents[].dwsAuthMode: "shared"` in the deployment manifest, or set
+`OV_SUPERAGENT_DWS_AUTH_MODE=shared` for a standalone daemon. The shell uses
+the account's default DWS profile and credential store. Check
+`dws auth status --format json` as that OS account before enabling shared mode.
+Agent audit goes to the instance's directory in both modes. The Connector
+uses its explicit policy profile in the selected credential store; an explicit
+`dws.configDir` overrides the instance's default.
+
+The default `isolated` mode gives each instance a separate login. To create
+one, sign in using the same DWS binary and these variables. Set the directory to that instance's configured
+`dataDir/dws-cli`, and append `keychain` for the credential store.
+
+```sh
+export DWS_CONFIG_DIR="/path/to/instance-data/dws-cli"
+export DWS_KEYCHAIN_DIR="$DWS_CONFIG_DIR/keychain"
+dws auth login --device
+dws profile list
+dws auth status --format json
+```
+
+On PowerShell set `$env:DWS_CONFIG_DIR` and `$env:DWS_KEYCHAIN_DIR` to the
+corresponding absolute paths. If several profiles are authorized in that
+directory, select the intended default with `dws profile use <corpId:userId>`
+as the administrator. In isolated mode a Connector without an explicit
+`dws.configDir` also uses that instance's `dataDir/dws-cli` and `keychain`
+subdirectory, but selects its explicit policy profile. To use a separate
+Connector authorization, set `dws.configDir` to its absolute directory and
+log in with `DWS_CONFIG_DIR` and `DWS_KEYCHAIN_DIR` (the `keychain` subdirectory)
+set accordingly. Existing deployments relying on the OS account's default
+store must explicitly select `shared` or authorize the instance-local store
+before restarting; no credentials are migrated automatically.
+
+The Agent shell uses the instance's config, credential and audit directories.
+On Windows the credential root also namespaces the user's registry-backed
+DPAPI storage. On Linux it selects a different encrypted file store. On macOS
+it selects a different ciphertext directory, with key material provided by
+the system keychain. These settings prevent accidental account mixing in
+normal launches. Shell access still has the authority of its operating
+system account. Limit deployment access and grant the DWS account the
+business scopes appropriate to the instance.
+
+Use `dws schema --compact` for discovery, then
+`dws schema --cli-path "<command>" --compact` for the command's actual
+parameters, expected output, effect, risk, confirmation and idempotency.
+The native CLI carries out authorized business reads and writes. Follow its
+confirmation flow and verify the result before reporting a write as complete.
+Use Core message tools for sending and replying to chat, and use DWS for
+authorized history queries and business operations. Directory separation
+and Agent instructions do not enforce command permissions against arbitrary
+shell commands.
+
 ### DingTalk group setup
+
+In mixed Stream/DWS mode, three consecutive DWS transport failures produce a
+single degradation warning in the Connector log; a subsequent
+healthy transport check logs recovery. Stream continues receiving while
+DWS retries. Shutdown first attempts a targeted `dws event stop` for the known
+subscription, then uses bounded local process cleanup if needed. DingTalk
+attachment lookups and downloads have a minimum two-minute Connector-side
+budget, with a separate response margin at the Core boundary.
 
 Enable a Stream-mode bot on an internal DingTalk app, grant it permission to send group messages, and publish it in the organization. Add it to a trusted internal group where members are allowed to send tasks to the agent.
 
@@ -208,9 +288,10 @@ Select **DingTalk (group bot)** and an owner-capable IM in `ovsa setup`. Keep th
 
 Setup prompts for the app's AppKey, AppSecret (hidden input) and optional RobotCode (defaults to AppKey). It validates the credentials and writes `<dataDir>/dingtalk.json` for the daemon's account. For manual provisioning, create that private file with `clientId`, `clientSecret` and an optional `robotCode`, then include `dingtalk` in `connectors`. To rotate credentials, run `ovsa login dingtalk [instance]` for the existing instance.
 
-For a DWS pilot, install DingTalk Workspace CLI 1.0.69 in the Connector's
-execution environment and authorize the dedicated user's profile with
-`dws auth login --device`. Put the group policy in
+For a DWS pilot, use the bundled DingTalk Workspace CLI or configure a
+verified CLI binary. Authorize the dedicated Connector profile with
+`dws auth login --device` using the instance's selected config and keychain
+directories described above. Put the group policy in
 `<dataDir>/dingtalk-policy.json`. This file contains routes and identity
 identifiers. DWS retains the user credential in its own profile store.
 
@@ -246,6 +327,10 @@ opens one targeted group subscription. Change that group's route to
 `{"channel":"stream","strategy":"mention"}` and restart the instance to roll
 it back. `{"channel":"off"}` blocks both inbound processing and robot sends for
 that group. The route is checked again before forwarding persisted messages.
+Before switching an existing group from Stream to DWS, let the Stream
+backlog drain under its old route. Legacy pending rows are classified as
+Stream; changing the route discards pending rows for that transport rather
+than replaying them under the new receiver.
 
 DWS `ambient` lets ordinary group text trigger model processing through
 ReleaseGate batches. DWS `reply-only` stages ordinary text as context and
@@ -253,7 +338,8 @@ triggers processing on a same-group quote of the configured sender identity
 (the robot by default, or the authorized user with `sendAs: "user"`). Stream
 `mention` continues to use actual robot mentions. DWS 1.0.69 exposes structured
 quote data and omits structured mentions from its flattened events. DWS
-currently processes text content only. There is no independent per-group
+handles text and file descriptors. Files download on request through
+`get_message_media`, using the configured DWS user. There is no independent per-group
 model-call limit or outbound rate limit in this Connector.
 
 For opt-in personal sending, add `"sendAs": "user"` and `"userOpenId"` to
@@ -285,6 +371,12 @@ with zero Stream routes uses the DWS profile and requires no robot credentials
 at runtime. The installation UI still provisions DingTalk as a secondary
 connector. The Core's reply, task and authorization policies continue to apply
 in both modes. DWS reconnect does not establish missed-event replay.
+
+Install DWS CLI 1.0.70 for DingTalk group discovery, recent text history,
+keyword search, and member lookup. These Core tools read with the configured
+DWS profile and follow the same group routes as the subscription. History always uses the configured DWS user; pass a group `chat_id` for history, search, and
+members. Search defaults to the CLI's seven-day look-back unless a time
+range is supplied. Use `has_more` to identify partial results.
 
 Mention the bot in a group text message to test delivery. Group replies are Markdown, and native timers can send Markdown to the original group. See [DingTalk](connector-protocol.md#dingtalk) for message ids and persistence.
 

@@ -3,7 +3,7 @@
 
 // The scheduler has no provider dependencies. DingTalk owns staging and
 // verifies admission again when handing a batch to the Core.
-import { CONTEXT_AGE_MS, CONTEXT_LINES, ReleaseGate } from '../onebot/gate.mjs';
+import { CONTEXT_AGE_MS, CONTEXT_LINES, ReleaseGate } from '../release-gate.mjs';
 
 export class DingTalkGate {
   constructor(state, deliver, onError) {

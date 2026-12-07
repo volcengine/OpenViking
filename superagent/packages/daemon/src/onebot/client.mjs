@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { OneBotError, OneBotSocket, ONEBOT_VERSION } from './api.mjs';
 import { OneBotState } from './state.mjs';
 import { PolicyFile, admitted, classify, groupMode } from './policy.mjs';
-import { CONTEXT_AGE_MS, CONTEXT_LINES, ReleaseGate } from './gate.mjs';
+import { CONTEXT_AGE_MS, CONTEXT_LINES, ReleaseGate } from '../release-gate.mjs';
 import {
   chatOf, cleanName, groupChat, historyMessage, messageId, namedUsers, normalizeMessage, parseChat, parseMessageId, privateChat,
 } from './events.mjs';
