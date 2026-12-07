@@ -150,7 +150,8 @@ export async function directSharedImports({ root, dir }) {
       if (!spec.startsWith(".") || spec.endsWith(".d.mts")) continue;
       const resolved = resolvePath(dirname(file), spec);
       if (!resolved.startsWith(dir + sep)) continue;
-      const name = resolved.slice(dir.length + 1);
+      // A lib/ path like the ones sharedClosure walks: `flow/turns.mjs` on every OS.
+      const name = resolved.slice(dir.length + 1).split(sep).join("/");
       seeds.add(name);
       // A module this sync has not generated yet is not missing — it is the
       // reason to run the sync. What is missing is a module that exists

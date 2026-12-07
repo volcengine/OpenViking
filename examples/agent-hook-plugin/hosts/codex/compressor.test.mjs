@@ -21,9 +21,13 @@ test("Windows Codex launch bypasses the npm POSIX shim", () => {
     pathExists: (candidate) => candidate === npmEntryPoint,
   });
 
+  // The whole launch, as the shared resolver (lib/cli-launch.mjs) describes it.
   assert.deepEqual(launch, {
+    kind: "node-entry",
     command: String.raw`C:\Program Files\nodejs\node.exe`,
     argsPrefix: [npmEntryPoint],
+    file: npmEntryPoint,
+    windowsVerbatimArguments: false,
   });
 });
 

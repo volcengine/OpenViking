@@ -40,7 +40,7 @@ test("a missing config file is created at the candidate path", async () => {
 
     assert.equal(result.written, true);
     assert.equal(result.path, target);
-    assert.match(io.transcript(), new RegExp(`Config file: ${target}`));
+    assert.ok(io.transcript().includes(`Config file: ${target}\n`), io.transcript());
     assert.deepEqual(JSON.parse(await readFile(target, "utf-8")), {
       url: "http://127.0.0.1:1933",
       api_key: "sk-test",

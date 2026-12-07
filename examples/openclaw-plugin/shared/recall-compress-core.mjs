@@ -1,7 +1,9 @@
 // GENERATED FROM examples/agent-hook-plugin/lib. DO NOT EDIT.
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
+
+import { writeFileAtomic } from "./atomic-write.mjs";
 
 export const NO_RELEVANT_MEMORY = "NO_RELEVANT_MEMORY";
 export const DIGEST_HEADER = "OpenViking memory digest:";
@@ -152,9 +154,7 @@ async function writeCache(path, value) {
   if (!path) return;
   try {
     await mkdir(dirname(path), { recursive: true });
-    const tmp = `${path}.tmp`;
-    await writeFile(tmp, JSON.stringify(value));
-    await rename(tmp, path);
+    await writeFileAtomic(path, JSON.stringify(value));
   } catch { /* best effort */ }
 }
 

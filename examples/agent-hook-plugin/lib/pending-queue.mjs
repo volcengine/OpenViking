@@ -23,14 +23,14 @@
 import { mkdir, readdir, readFile, rename, writeFile, unlink, stat, chmod, utimes } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { homedir } from "node:os";
+import { userOvDir } from "./home.mjs";
 import { isRetryableFailure, isRetryableWriteFailure } from "./retryable.mjs";
 
 const DEFAULT_MAX_RETRIES = 3;
 const DEFAULT_TTL_DAYS = 7;
 const DEFAULT_REPLAY_LIMIT = 50;
 const PROCESSING_STALE_MS = 10 * 60 * 1000;
-const DEFAULT_PENDING_DIR = () => join(homedir(), ".openviking", "pending");
+const DEFAULT_PENDING_DIR = () => join(userOvDir(), "pending");
 
 // Pending queue files may contain raw memory payload / transcript content.
 // Use restrictive permissions explicitly so we don't depend on umask.

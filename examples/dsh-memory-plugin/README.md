@@ -17,7 +17,14 @@ curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
-It installs into the npm `dsh`'s `web` profile; pass `--dsh-profile <name>` for another one. On macOS it also offers DeepSeek Harness Desktop as a separate harness, `dsh-desktop` (see [DeepSeek Harness Desktop](#deepseek-harness-desktop)).
+On Windows (Beta), in PowerShell:
+
+```powershell
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+It installs into the npm `dsh`'s `web` profile; pass `--dsh-profile <name>` for another one. On macOS and Windows it also offers DeepSeek Harness Desktop as a separate harness, `dsh-desktop` (see [DeepSeek Harness Desktop](#deepseek-harness-desktop)).
 
 Or add the package to a profile directly:
 
@@ -33,7 +40,7 @@ dsh --profile web --dump-config    # should list openviking-memory-runtime
 Desktop keeps its plugins in a reserved `desktop` profile under `${DSH_HOME:-$HOME/.dsh}/profiles/desktop`, separate from the CLI's profiles. The bundle runs there unchanged; only the way it gets installed differs.
 
 - **Plugins page** (macOS and Windows, manual): Plugins → Add plugin → enter `@openviking/dsh-memory-plugin` → Install, then turn it on if its switch is off. The page does not ask for OpenViking credentials, so write `~/.openviking/ovcli.conf` yourself first. Uninstall from the same page. The page shows [`docs/DETAIL.md`](docs/DETAIL.md) ([`DETAIL.zh.md`](docs/DETAIL.zh.md) in Chinese) as the plugin's detail document, through `meta.detail` in `locale/*.json`.
-- **Installer** (macOS, needs Node.js): with Desktop present the installer selects the `dsh-desktop` harness, and `--dsh-profile desktop` routes there too. It uses Desktop's own launcher at `OPENVIKING_DSH_DESKTOP_CLI` when set, otherwise the one in `/Applications` or `~/Applications`, otherwise a `dsh` on `PATH` that resolves into the app.
+- **Installer** (macOS and Windows, needs Node.js): with Desktop present the installer selects the `dsh-desktop` harness, and `--dsh-profile desktop` routes there too. It uses Desktop's own launcher at `OPENVIKING_DSH_DESKTOP_CLI` when set, otherwise the one in `/Applications` or `~/Applications` (on Windows, under `%LOCALAPPDATA%\Programs\DeepSeek Harness` or where Desktop's installer recorded it), otherwise a `dsh` on `PATH` that resolves into the app.
 - **Desktop's launcher** (macOS). Open Desktop once so the profile exists, quit it with ⌘Q (closing the window only hides it), run the command, then reopen Desktop:
 
   ```bash
@@ -43,7 +50,7 @@ Desktop keeps its plugins in a reserved `desktop` profile under `${DSH_HOME:-$HO
   "$DSH_DESKTOP" plugin --profile desktop rm @openviking/dsh-memory-plugin
   ```
 
-An npm-installed `dsh` refuses `--profile desktop`, and no `dsh` boots that profile or runs `--dump-config` on it, Desktop's own launcher included. To confirm an install, use `plugin --profile desktop ls` or check that `profiles/desktop/package.json` lists the package under `dsh.profile.bundles`. On Windows, install from the Plugins page and configure the connection in `~/.openviking/ovcli.conf`; the installer does not cover Windows. Desktop has no Linux release.
+An npm-installed `dsh` refuses `--profile desktop`, and no `dsh` boots that profile or runs `--dump-config` on it, Desktop's own launcher included. To confirm an install, use `plugin --profile desktop ls` or check that `profiles/desktop/package.json` lists the package under `dsh.profile.bundles`. Desktop has no Linux release.
 
 ## Requirements
 

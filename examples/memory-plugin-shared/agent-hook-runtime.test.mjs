@@ -18,6 +18,7 @@ import {
   runHookStage,
   withAgentHookLock,
 } from "../agent-hook-plugin/lib/agent-hook-runtime.mjs";
+import { homeEnv } from "./test-home.mjs";
 
 test("disabled Claude Code and Codex hooks make no requests or session writes", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "ov-disabled-hooks-"));
@@ -42,7 +43,7 @@ test("disabled Claude Code and Codex hooks make no requests or session writes", 
               input: { session_id: "disabled", agent_id: "child", source: "startup", cwd: home, prompt: "remember disabled hooks", transcript_path: transcript },
               env: {
                 ...Object.fromEntries(Object.keys(process.env).filter((key) => key.startsWith("OPENVIKING_")).map((key) => [key, undefined])),
-                HOME: home,
+                ...homeEnv(home),
                 TMPDIR: home,
                 OPENVIKING_HOME: join(home, ".openviking"),
                 OPENVIKING_CLI_CONFIG_FILE: cli,

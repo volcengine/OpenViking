@@ -8,6 +8,7 @@
 
 import { createAgentLogger, loadAgentHookConfig } from "../lib/agent-hook-runtime.mjs";
 import { maybeDetach, readHookStdin } from "../lib/async-writer.mjs";
+import { stringifyHookJson } from "../lib/hook-io.mjs";
 import { mayDetach, runStage } from "../lib/flow/index.mjs";
 import { loadHost } from "../hosts/index.mjs";
 
@@ -31,7 +32,8 @@ function answer(output = {}, payload = {}) {
   answered = true;
   const value = host.emit(event, output, payload);
   if (typeof value === "string") process.stdout.write(`${value}\n`);
-  else if (value) process.stdout.write(`${JSON.stringify(value)}\n`);
+  // Non-ASCII as \uXXXX: the same JSON, whatever code page the host decodes with.
+  else if (value) process.stdout.write(`${stringifyHookJson(value)}\n`);
 }
 
 async function main() {
