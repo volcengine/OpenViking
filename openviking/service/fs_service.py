@@ -36,8 +36,6 @@ from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.parse.parsers.constants import IGNORE_EXTENSIONS, TYPESCRIPT_MPEG_TS_EXTENSION
 from openviking.parse.parsers.media.constants import MEDIA_EXTENSIONS
-from openviking.parse.parsers.media.utils import is_mpeg_ts
-from openviking.parse.parsers.text_encoding import is_valid_text
 from openviking.privacy.restore import PrivacyRestorer
 from openviking.privacy.sanitizer import PrivacySanitizer
 from openviking.privacy.service import UserPrivacyConfigService
@@ -122,7 +120,6 @@ _DIRECTORY_INDEX_VISIBILITY_POLL_SECONDS = 3.0
 WATCH_BUSY_WAIT_SECONDS = 10.0
 WATCH_BUSY_POLL_SECONDS = 0.5
 
-_BINARY_PROBE_BYTES = 8192
 _KNOWN_BINARY_EXTENSIONS: frozenset[str] = frozenset(
     (IGNORE_EXTENSIONS | MEDIA_EXTENSIONS) - {".svg", TYPESCRIPT_MPEG_TS_EXTENSION}
 )
@@ -132,14 +129,10 @@ def _uri_suffix(uri: str) -> str:
     return PurePosixPath(uri.split("#", 1)[0].split("?", 1)[0]).suffix.lower()
 
 
-def _uri_filename(uri: str) -> str:
-    return PurePosixPath(uri.split("#", 1)[0].split("?", 1)[0]).name or "download"
-
-
 def binary_file_read_error(uri: str, *, hint: str | None = None) -> InvalidArgumentError:
     """Build the canonical ``INVALID_ARGUMENT`` error for binary text-read attempts."""
     if hint is None:
-        filename = _uri_filename(uri)
+        filename = PurePosixPath(uri.split("#", 1)[0].split("?", 1)[0]).name or "download"
         hint = (
             "Use GET /api/v1/content/download "
             f'(or `ov get "{uri}" "./{filename}"`) to download the original file.'
@@ -157,29 +150,6 @@ def is_binary_read_error(exc: OpenVikingError) -> bool:
         and exc.details.get("expected") == "text"
         and exc.details.get("actual") == "binary"
     )
-
-
-def _decode_text_bytes_or_raise(raw: bytes, uri: str) -> str:
-    """Decode text bytes for ``read`` or reject binary content with ``InvalidArgumentError``."""
-    if not raw:
-        return ""
-
-    sample = raw[:_BINARY_PROBE_BYTES]
-    if _uri_suffix(uri) == TYPESCRIPT_MPEG_TS_EXTENSION and is_mpeg_ts(sample):
-        raise binary_file_read_error(uri)
-    if b"\x00" in sample:
-        raise binary_file_read_error(uri)
-
-    for encoding in ("utf-8", "gbk"):
-        try:
-            decoded = raw.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-        if is_valid_text(decoded, sample_size=_BINARY_PROBE_BYTES, allow_replacement=True):
-            return decoded
-        raise binary_file_read_error(uri)
-
-    raise binary_file_read_error(uri)
 
 
 @dataclass
@@ -1570,25 +1540,6 @@ class FSService:
         )
         return {str(entry["uri"]): list(entry.get("tags") or []) for entry in tagged_entries}
 
-    async def _reject_known_binary_uri(
-        self,
-        viking_fs: Any,
-        resolved_uri: str,
-        ctx: RequestContext,
-        *,
-        authorized: bool = False,
-    ) -> None:
-        """Verify access/existence/non-directory for a known-binary URI, then reject."""
-        try:
-            await viking_fs.assert_readable_file(resolved_uri, ctx=ctx, authorized=authorized)
-        except NotFoundError:
-            if "%20" not in resolved_uri:
-                raise
-            legacy_uri = validate_safe_viking_uri_path(resolved_uri.replace("%20", " "))
-            await viking_fs.assert_readable_file(legacy_uri, ctx=ctx)
-            resolved_uri = legacy_uri
-        raise binary_file_read_error(resolved_uri)
-
     async def _read_content(
         self,
         uri: str,
@@ -1597,28 +1548,30 @@ class FSService:
         max_bytes: int | None = None,
         authorized: bool = False,
     ) -> tuple[str, str]:
-        """Resolve the URI and read stored text without Privacy restoration."""
+        """Resolve the URI and read stored content without Privacy restoration."""
         viking_fs = self._ensure_initialized()
         resolved_uri = uri if authorized else await self._resolve_uri(uri, ctx)
         if _uri_suffix(resolved_uri) in _KNOWN_BINARY_EXTENSIONS:
-            await self._reject_known_binary_uri(viking_fs, resolved_uri, ctx, authorized=authorized)
-
-        async def _read_raw(target_uri: str, *, target_authorized: bool) -> bytes:
-            if target_authorized:
-                return await viking_fs._read_bytes(target_uri, ctx, max_bytes=max_bytes)
-            if max_bytes is None:
-                return await viking_fs.read_file_bytes(target_uri, ctx=ctx)
-            return await viking_fs.read_file_bytes(target_uri, ctx=ctx, max_bytes=max_bytes)
-
+            raise binary_file_read_error(resolved_uri)
+        reader = (
+            viking_fs.read_file
+            if max_bytes is None
+            else partial(viking_fs.read_file_bytes, max_bytes=max_bytes)
+        )
         try:
-            raw = await _read_raw(resolved_uri, target_authorized=authorized)
+            if authorized:
+                raw = await viking_fs._read_bytes(resolved_uri, ctx, max_bytes=max_bytes)
+                return resolved_uri, viking_fs._decode_bytes(raw)
+            content = await reader(resolved_uri, ctx=ctx)
         except NotFoundError:
             if "%20" not in resolved_uri:
                 raise
             legacy_uri = validate_safe_viking_uri_path(resolved_uri.replace("%20", " "))
-            raw = await _read_raw(legacy_uri, target_authorized=False)
+            content = await reader(legacy_uri, ctx=ctx)
             resolved_uri = legacy_uri
-        return resolved_uri, _decode_text_bytes_or_raise(raw, resolved_uri)
+        if max_bytes is not None:
+            content = viking_fs._decode_bytes(content)
+        return resolved_uri, content
 
     async def read(self, uri: str, ctx: RequestContext, offset: int = 0, limit: int = -1) -> str:
         """Read file content, restoring the owner's Privacy references when enabled."""
@@ -1682,9 +1635,7 @@ class FSService:
         if acl_checked and not viking_fs._is_accessible(resolved_uri, ctx):
             raise PermissionDeniedError(f"Access denied for {resolved_uri}", resource=resolved_uri)
         if _uri_suffix(resolved_uri) in _KNOWN_BINARY_EXTENSIONS:
-            await self._reject_known_binary_uri(
-                viking_fs, resolved_uri, ctx, authorized=acl_checked
-            )
+            raise binary_file_read_error(resolved_uri)
         settings = await self._visible_read_settings(resolved_uri, ctx, user_settings=user_settings)
         max_bytes = (
             self._privacy_sanitizer.max_content_bytes

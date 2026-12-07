@@ -137,20 +137,19 @@ async def test_read_content(client, service, monkeypatch, raw):
     assert resp.status_code == 404
     assert resp.json()["error"]["code"] == "NOT_FOUND"
 
-    # Binary files are rejected (raw=False/True) with download hints while
-    # missing/directory targets keep NOT_FOUND / directory errors and text stays readable.
+    # Known binary extensions are rejected without storage I/O (raw=False/True);
+    # directory URIs keep directory errors and text (.ts) stays readable.
     pdf_uri = "viking://resources/binary-check/report.pdf"
-    blob_uri = "viking://resources/binary-check/rawblob"
     ts_uri = "viking://resources/binary-check/app.ts"
-    pdf_dir = "viking://resources/binary-check/folder.pdf"
-    await service.viking_fs.write_file_bytes(pdf_uri, b"%PDF-1.4\n%binary", ctx=ctx)
-    await service.viking_fs.write_file_bytes(blob_uri, b"\x80\x81\x82\x83\x84", ctx=ctx)
+    dir_uri = "viking://resources/binary-check/subdir"
     await service.viking_fs.write_file_bytes(ts_uri, "中文\n".encode("gbk"), ctx=ctx)
-    await service.viking_fs.mkdir(pdf_dir, ctx=ctx, exist_ok=True)
+    await service.viking_fs.mkdir(dir_uri, ctx=ctx, exist_ok=True)
 
     with monkeypatch.context() as mp:
-        body_reader = AsyncMock(side_effect=AssertionError("must not read body of known binary"))
-        mp.setattr(service.viking_fs, "read_file_bytes", body_reader)
+        agfs_stat = AsyncMock(side_effect=AssertionError("must not stat known binary"))
+        agfs_read = AsyncMock(side_effect=AssertionError("must not read known binary"))
+        mp.setattr(service.viking_fs._async_agfs, "stat", agfs_stat)
+        mp.setattr(service.viking_fs._async_agfs, "read", agfs_read)
         resp = await client.get("/api/v1/content/read", params={"uri": pdf_uri, "raw": raw})
         assert resp.status_code == 400
         err = resp.json()["error"]
@@ -158,34 +157,21 @@ async def test_read_content(client, service, monkeypatch, raw):
         assert err["details"] == {"resource": pdf_uri, "expected": "text", "actual": "binary"}
         assert "GET /api/v1/content/download" in err["message"]
         assert f'ov get "{pdf_uri}" "./report.pdf"' in err["message"]
-        body_reader.assert_not_awaited()
+        assert await service.fs.read_visible_many([pdf_uri], ctx=ctx) == {}
+        agfs_stat.assert_not_awaited()
+        agfs_read.assert_not_awaited()
 
-    blob_resp = await client.get("/api/v1/content/read", params={"uri": blob_uri, "raw": raw})
-    assert (
-        blob_resp.status_code == 400 and blob_resp.json()["error"]["details"]["actual"] == "binary"
-    )
-
-    missing_pdf = await client.get(
-        "/api/v1/content/read",
-        params={"uri": "viking://resources/binary-check/missing.pdf", "raw": raw},
-    )
-    assert missing_pdf.status_code == 404 and missing_pdf.json()["error"]["code"] == "NOT_FOUND"
-
-    dir_resp = await client.get("/api/v1/content/read", params={"uri": pdf_dir, "raw": raw})
+    dir_resp = await client.get("/api/v1/content/read", params={"uri": dir_uri, "raw": raw})
     assert dir_resp.status_code == 400
     dir_err = dir_resp.json()["error"]
     assert dir_err["code"] == "INVALID_ARGUMENT"
     assert "Directory URI is not readable as a file" in dir_err["message"]
     assert "List it first, then read a file URI." in dir_err["message"]
-    assert dir_err["details"] == {"resource": pdf_dir, "expected": "file", "actual": "directory"}
+    assert dir_err["details"] == {"resource": dir_uri, "expected": "file", "actual": "directory"}
 
     ts_resp = await client.get("/api/v1/content/read", params={"uri": ts_uri, "raw": raw})
     assert ts_resp.status_code == 200 and ts_resp.json()["result"] == "中文\n"
-    with monkeypatch.context() as mp:
-        mp.setattr(service.viking_fs, "assert_readable_file", AsyncMock(side_effect=AssertionError))
-        assert await service.fs.read_visible_many([ts_uri, pdf_uri, blob_uri], ctx=ctx) == {
-            ts_uri: "中文\n"
-        }
+    assert await service.fs.read_visible_many([ts_uri, pdf_uri], ctx=ctx) == {ts_uri: "中文\n"}
 
     reader = AsyncMock(side_effect=[PermissionDeniedError("denied"), b"legacy content"])
     # Deny both the text and bounded binary read paths without allowing a legacy fallback.

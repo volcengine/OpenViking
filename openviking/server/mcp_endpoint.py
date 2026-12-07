@@ -1311,7 +1311,7 @@ async def read(
     limit: int = -1,
     raw: bool = False,
 ) -> str | list[ContentBlock] | CallToolResult:
-    """Read viking:// files. Pass uri for one file, or uris with a list to read several files in one call. A complete read of an OpenViking Live Context node returns its definition and guidance followed by the evaluated text under Live Result. Set raw=true to return stored text without memory-field cleanup or live tool execution; paginated reads also skip live execution. Text reads accept line-based offset/limit. Raster images and supported audio return native MCP content blocks; other binary files (such as PDFs, Office documents, archives, videos, or arbitrary binary data) are rejected and should be fetched with the download tool. For directory listing, use the list tool instead."""
+    """Read viking:// files. Pass uri for one file, or uris with a list to read several files in one call. A complete read of an OpenViking Live Context node returns its definition and guidance followed by the evaluated text under Live Result. Set raw=true to return stored text without memory-field cleanup or live tool execution; paginated reads also skip live execution. Text reads accept line-based offset/limit. Raster images and supported audio return native MCP content blocks; other binary files (such as PDFs, Office documents, archives, or videos) are rejected and should be fetched with the download tool. For directory listing, use the list tool instead."""
     import asyncio
 
     # `uri` matches every other tool. Both names accept a string or a list, so a

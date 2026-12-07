@@ -1080,21 +1080,13 @@ async def test_read_batch(service):
         assert single == [TextContent(type="text", text="Visible batch content")]
 
     pdf_uri = "viking://resources/read-batch/report.pdf"
-    blob_uri = "viking://resources/read-batch/opaque_blob"
-    await service.viking_fs.write_file_bytes(pdf_uri, b"%PDF-1.4\n%binary", ctx=DEFAULT_CTX)
-    await service.viking_fs.write_file_bytes(blob_uri, b"\x7fELF\x02\x01\x01\x00", ctx=DEFAULT_CTX)
-    for binary_uri, name, raw_flag in (
-        (pdf_uri, "report.pdf", False),
-        (blob_uri, "opaque_blob", True),
-    ):
-        blocked = await mcp_endpoint.mcp.call_tool("read", {"uri": binary_uri, "raw": raw_flag})
+    for raw_flag in (False, True):
+        blocked = await mcp_endpoint.mcp.call_tool("read", {"uri": pdf_uri, "raw": raw_flag})
         assert isinstance(blocked, CallToolResult) and blocked.isError
         msg = blocked.content[0].text
-        assert msg.startswith(
-            f"INVALID_ARGUMENT: Binary file is not readable as text: {binary_uri}."
-        )
-        assert f'Call the download tool with uri="{binary_uri}"' in msg
-        assert f'ov get "{binary_uri}" "./{name}"' in msg
+        assert msg.startswith(f"INVALID_ARGUMENT: Binary file is not readable as text: {pdf_uri}.")
+        assert f'Call the download tool with uri="{pdf_uri}"' in msg
+        assert f'ov get "{pdf_uri}" "./report.pdf"' in msg
     mixed = await mcp_endpoint.mcp.call_tool("read", {"uris": [visible, pdf_uri]})
     assert isinstance(mixed, list) and f"=== {visible} ===\nVisible batch content" in mixed[0].text
     assert (

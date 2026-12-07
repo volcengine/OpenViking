@@ -166,7 +166,7 @@ def _decode_candidate(
     except (LookupError, UnicodeDecodeError):
         return None
 
-    if not is_valid_text(decoded):
+    if not _is_valid_text(decoded):
         return None
 
     return _EncodingCandidate(
@@ -177,18 +177,12 @@ def _decode_candidate(
     )
 
 
-def is_valid_text(
-    decoded: str,
-    *,
-    sample_size: int = 1000,
-    allow_replacement: bool = False,
-) -> bool:
-    """Return whether ``decoded`` looks like human-readable text rather than binary."""
-    sample = decoded[:sample_size]
+def _is_valid_text(decoded: str) -> bool:
+    sample = decoded[:1000]
     if not sample:
         return True
 
-    if not allow_replacement and "\ufffd" in sample:
+    if "\ufffd" in sample:
         return False
 
     disallowed_controls = sum(1 for char in sample if _is_disallowed_control(char))
@@ -197,7 +191,7 @@ def is_valid_text(
 
 def _is_disallowed_control(char: str) -> bool:
     codepoint = ord(char)
-    return (codepoint < 32 and char not in "\t\n\r\f") or 0x7F <= codepoint <= 0x9F
+    return (codepoint < 32 and char not in "\t\n\r") or 0x7F <= codepoint <= 0x9F
 
 
 def _choose_candidate(candidates: Iterable[_EncodingCandidate]) -> Optional[_EncodingCandidate]:

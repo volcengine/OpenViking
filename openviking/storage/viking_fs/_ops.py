@@ -2165,36 +2165,6 @@ class _OpsMixin:
         emit_file_change(uri, ctx, "modified" if existed else "added" if existed is False else None)
         await self._notify_post_write(uri, ctx)
 
-    @staticmethod
-    def _directory_not_readable_error(uri: str) -> InvalidArgumentError:
-        return InvalidArgumentError(
-            f"Directory URI is not readable as a file: {uri}. List it first, then read a file URI.",
-            details={"resource": uri, "expected": "file", "actual": "directory"},
-        )
-
-    async def assert_readable_file(
-        self,
-        uri: str,
-        ctx: Optional[RequestContext] = None,
-        *,
-        authorized: bool = False,
-    ) -> None:
-        """Verify ``uri`` is an accessible, existing, non-directory file without reading its body."""
-        real_ctx = self._ctx_or_default(ctx)
-        if not authorized:
-            uri = await self.resolve_uri(uri, real_ctx)
-            real_ctx = self.authorize_read(real_ctx, [uri])
-            await self._ensure_access(uri, real_ctx)
-        path = self._uri_to_path(uri, ctx=real_ctx)
-        try:
-            stat = await self._async_agfs.stat(path)
-        except Exception as exc:
-            if is_not_found_error(exc):
-                raise NotFoundError(uri, "file") from exc
-            raise
-        if isinstance(stat, dict) and stat.get("isDir", False):
-            raise self._directory_not_readable_error(uri)
-
     async def _read_bytes(
         self,
         uri: str,
@@ -2212,7 +2182,11 @@ class _OpsMixin:
                     raise NotFoundError(uri, "file") from exc
                 raise
             if isinstance(stat, dict) and stat.get("isDir", False):
-                raise self._directory_not_readable_error(uri)
+                raise InvalidArgumentError(
+                    f"Directory URI is not readable as a file: {uri}. "
+                    "List it first, then read a file URI.",
+                    details={"resource": uri, "expected": "file", "actual": "directory"},
+                )
             size = stat.get("size") if isinstance(stat, dict) else None
             if isinstance(size, int) and size > max_bytes:
                 raise ResourceExhaustedError(
@@ -2237,7 +2211,11 @@ class _OpsMixin:
             if isinstance(exc, (AGFSIsADirectoryError, IsADirectoryError)) or (
                 isinstance(exc, AGFSClientError) and "is a directory" in str(exc).lower()
             ):
-                raise self._directory_not_readable_error(uri) from exc
+                raise InvalidArgumentError(
+                    f"Directory URI is not readable as a file: {uri}. "
+                    "List it first, then read a file URI.",
+                    details={"resource": uri, "expected": "file", "actual": "directory"},
+                ) from exc
             raise
         if max_bytes is not None and len(raw) > max_bytes:
             raise ResourceExhaustedError(
