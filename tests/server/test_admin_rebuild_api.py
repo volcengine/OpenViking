@@ -557,6 +557,36 @@ async def test_reindex_memory_l2_strips_memory_fields_from_abstract(monkeypatch)
         == raw_body
     )
 
+    from openviking.utils.embedding_utils import vectorize_file
+
+    enqueued = []
+
+    async def capture_msg(msg):
+        enqueued.append(msg)
+        return True
+
+    memory_fs = SimpleNamespace(
+        read_file=AsyncMock(return_value=raw_body),
+        stat=AsyncMock(return_value={"isDir": False}),
+    )
+    assert await vectorize_file(
+        file_path="viking://user/default/memories/preferences/food_preference.md",
+        summary_dict={"name": "food_preference.md", "summary": ""},
+        parent_uri="viking://user/default/memories/preferences",
+        context_type="memory",
+        ctx=ctx,
+        write_embedding=capture_msg,
+        viking_fs=memory_fs,
+    )
+    assert (
+        enqueued[0].context_data["abstract"]
+        == seen["viking://user/default/memories/preferences/food_preference.md"]["abstract"]
+    )
+    assert (
+        enqueued[0].message
+        == seen["viking://user/default/memories/preferences/food_preference.md"]["vector_text"]
+    )
+
 
 @pytest.mark.asyncio
 async def test_reindex_memory_vectors_preserves_live_sources_and_cleans_orphans(monkeypatch):

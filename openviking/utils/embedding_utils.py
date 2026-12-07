@@ -15,7 +15,13 @@ from typing import Any, Dict, Optional
 
 from charset_normalizer import from_bytes
 
-from openviking.core.context import Context, ContextLevel, ResourceContentType, Vectorize
+from openviking.core.context import (
+    Context,
+    ContextLevel,
+    ContextType,
+    ResourceContentType,
+    Vectorize,
+)
 from openviking.core.namespace import (
     context_type_for_uri,
     is_session_uri,
@@ -186,15 +192,31 @@ async def _get_existing_created_at(
         return None
 
 
+def resolve_memory_file_vector_fields(
+    body: str,
+    *,
+    existing_abstract: str = "",
+) -> tuple[str, str]:
+    """Derive ``(abstract, vector_text)`` for a memory L2 file without leaking ``MEMORY_FIELDS``."""
+    from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+
+    memory_content = MemoryFileUtils.read(body).content if body else ""
+    abstract = _truncate_abstract_bytes(existing_abstract or memory_content or body)
+    vector_text = body or existing_abstract
+    return abstract, vector_text
+
+
 async def _resolve_context_timestamps(
     uri: str,
     ctx: Optional[RequestContext],
     *,
     preserve_existing_created_at: bool = False,
+    viking_fs: Any = None,
 ) -> tuple[datetime, datetime]:
     updated_at = datetime.now(timezone.utc)
     try:
-        stat_result = await get_viking_fs().stat(uri, ctx=ctx, skip_count=True)
+        fs = viking_fs if viking_fs is not None else get_viking_fs()
+        stat_result = await fs.stat(uri, ctx=ctx, skip_count=True)
         stat_mod_time = _coerce_datetime((stat_result or {}).get("modTime"))
         if stat_mod_time is not None:
             updated_at = stat_mod_time
@@ -454,6 +476,7 @@ async def vectorize_directory_meta(
     telemetry_id: str | None = None,
     md5s: Optional[Dict[int, str]] = None,
     write_embedding: EmbeddingWriter | None = None,
+    viking_fs: Any = None,
 ) -> set[int]:
     """
     Vectorize directory metadata (.abstract.md and .overview.md).
@@ -482,7 +505,7 @@ async def vectorize_directory_meta(
         parent_uri = VikingURI(uri).parent.uri
         owner_space = owner_space_for_uri(uri)
 
-        created_at, updated_at = await _resolve_context_timestamps(uri, ctx)
+        created_at, updated_at = await _resolve_context_timestamps(uri, ctx, viking_fs=viking_fs)
         # Cap the abstract scalar below the bytes_row 65535-byte limit. #2774
         # added this for the memory path; the resource indexing paths (here and
         # index_resource, which feeds this function) were missed, so an
@@ -649,6 +672,7 @@ async def vectorize_file(
     action: str = "merge",
     telemetry_id: str | None = None,
     write_embedding: EmbeddingWriter | None = None,
+    viking_fs: Any = None,
 ) -> bool:
     """
     Vectorize a single file.
@@ -666,7 +690,7 @@ async def vectorize_file(
             return False
 
         submit = write_embedding or queued_embedding_writer()
-        viking_fs = get_viking_fs()
+        resolved_fs = viking_fs if viking_fs is not None else get_viking_fs()
 
         file_name = summary_dict.get("name") or os.path.basename(file_path)
         summary = summary_dict.get("summary", "")
@@ -677,6 +701,7 @@ async def vectorize_file(
             file_path,
             ctx,
             preserve_existing_created_at=preserve_existing_created_at,
+            viking_fs=resolved_fs,
         )
         context = Context(
             uri=file_path,
@@ -691,116 +716,152 @@ async def vectorize_file(
             owner_space=owner_space_for_uri(file_path),
         )
 
-        content_type = await _resolve_resource_content_type(
-            file_path, file_name, viking_fs, ctx, file_content=file_content
-        )
-        resolver = getattr(viking_fs, "_vector_config_resolver", None)
-        if resolver is None:
-            raise RuntimeError("Vectorization requires a vector config resolver")
-        embedding_cfg = (await resolver.resolve(ctx.account_id)).embedding
-        configured_text_source = embedding_cfg.text_source
-        effective_text_source = TEXT_SOURCE_SUMMARY_FIRST if use_summary else configured_text_source
-        embed_summary = bool(summary and effective_text_source in SUMMARY_TEXT_SOURCES)
-
-        if content_type in (ResourceContentType.AUDIO, ResourceContentType.VIDEO):
-            effective_text = summary or file_name
-            context.abstract = effective_text
-            context.set_vectorize(Vectorize(text=effective_text))
-        elif content_type is None:
-            if summary:
-                logger.info(
-                    "unsupported file type; vectorizing summary uri=%s",
-                    safe_uri_for_log(file_path),
-                    extra={"degraded": True},
-                )
-                context.set_vectorize(Vectorize(text=summary))
-            elif is_text_file(file_name):
-                content = _coerce_text_file_content(
+        content_type: Optional[ResourceContentType] = None
+        if context_type == ContextType.MEMORY.value:
+            try:
+                body = _coerce_text_file_content(
                     file_content
                     if file_content is not None
-                    else await viking_fs.read_file(file_path, ctx=ctx)
+                    else await resolved_fs.read_file(file_path, ctx=ctx)
                 )
-                embedding_text = truncate_embedding_input(
-                    content,
-                    embedding_cfg.max_input_tokens,
+            except Exception as e:
+                logger.debug(
+                    "memory file content unavailable for vectorization uri=%s error_type=%s",
+                    safe_uri_for_log(file_path),
+                    type(e).__name__,
                 )
-                del content
-                context.set_vectorize(Vectorize(text=embedding_text))
-            else:
+                body = ""
+            detail_abstract, vector_text = resolve_memory_file_vector_fields(
+                body, existing_abstract=summary
+            )
+            if not vector_text:
                 logger.info(
-                    "unsupported file type without summary; skipping vectorization uri=%s",
+                    "memory file content and summary unavailable; skipping vectorization uri=%s",
                     safe_uri_for_log(file_path),
                     extra={"degraded": True, "skipped": 1},
                 )
                 return False
-        elif content_type == ResourceContentType.TEXT:
-            if embed_summary:
-                context.set_vectorize(Vectorize(text=summary))
-            else:
-                try:
+            context.abstract = detail_abstract
+            context.level = ContextLevel.DETAIL
+            context.set_vectorize(Vectorize(text=vector_text))
+        else:
+            content_type = await _resolve_resource_content_type(
+                file_path, file_name, resolved_fs, ctx, file_content=file_content
+            )
+            resolver = getattr(resolved_fs, "_vector_config_resolver", None)
+            if resolver is None:
+                raise RuntimeError("Vectorization requires a vector config resolver")
+            embedding_cfg = (await resolver.resolve(ctx.account_id)).embedding
+            configured_text_source = embedding_cfg.text_source
+            effective_text_source = (
+                TEXT_SOURCE_SUMMARY_FIRST if use_summary else configured_text_source
+            )
+            embed_summary = bool(summary and effective_text_source in SUMMARY_TEXT_SOURCES)
+
+            if content_type in (ResourceContentType.AUDIO, ResourceContentType.VIDEO):
+                effective_text = summary or file_name
+                context.abstract = effective_text
+                context.set_vectorize(Vectorize(text=effective_text))
+            elif content_type is None:
+                if summary:
+                    logger.info(
+                        "unsupported file type; vectorizing summary uri=%s",
+                        safe_uri_for_log(file_path),
+                        extra={"degraded": True},
+                    )
+                    context.set_vectorize(Vectorize(text=summary))
+                elif is_text_file(file_name):
                     content = _coerce_text_file_content(
                         file_content
                         if file_content is not None
-                        else await viking_fs.read_file(file_path, ctx=ctx)
+                        else await resolved_fs.read_file(file_path, ctx=ctx)
                     )
-                except Exception as e:
-                    logger.debug(
-                        "file content unavailable for vectorization uri=%s error_type=%s",
-                        safe_uri_for_log(file_path),
-                        type(e).__name__,
-                    )
-                    if summary:
-                        logger.info(
-                            "file content unavailable; vectorizing summary uri=%s error_type=%s",
-                            safe_uri_for_log(file_path),
-                            type(e).__name__,
-                            extra={"degraded": True, "error_type": type(e).__name__},
-                        )
-                        context.set_vectorize(Vectorize(text=summary))
-                    else:
-                        logger.info(
-                            "file content and summary unavailable; skipping vectorization uri=%s error_type=%s",
-                            safe_uri_for_log(file_path),
-                            type(e).__name__,
-                            extra={"degraded": True, "skipped": 1, "error_type": type(e).__name__},
-                        )
-                        return False
-                else:
                     embedding_text = truncate_embedding_input(
                         content,
                         embedding_cfg.max_input_tokens,
                     )
                     del content
                     context.set_vectorize(Vectorize(text=embedding_text))
-        elif content_type == ResourceContentType.IMAGE:
-            # Multimodal embedders consume both parts; text-only embedders fall back to summary.
-            image_uri = await _build_image_data_uri(
-                file_path, file_name, viking_fs, ctx, content=file_content
-            )
-            if image_uri:
-                context.set_vectorize(Vectorize(text=summary, images=[image_uri]))
-            elif summary:
-                logger.info(
-                    "image unavailable; vectorizing summary uri=%s",
-                    safe_uri_for_log(file_path),
-                    extra={"degraded": True},
+                else:
+                    logger.info(
+                        "unsupported file type without summary; skipping vectorization uri=%s",
+                        safe_uri_for_log(file_path),
+                        extra={"degraded": True, "skipped": 1},
+                    )
+                    return False
+            elif content_type == ResourceContentType.TEXT:
+                if embed_summary:
+                    context.set_vectorize(Vectorize(text=summary))
+                else:
+                    try:
+                        content = _coerce_text_file_content(
+                            file_content
+                            if file_content is not None
+                            else await resolved_fs.read_file(file_path, ctx=ctx)
+                        )
+                    except Exception as e:
+                        logger.debug(
+                            "file content unavailable for vectorization uri=%s error_type=%s",
+                            safe_uri_for_log(file_path),
+                            type(e).__name__,
+                        )
+                        if summary:
+                            logger.info(
+                                "file content unavailable; vectorizing summary uri=%s error_type=%s",
+                                safe_uri_for_log(file_path),
+                                type(e).__name__,
+                                extra={"degraded": True, "error_type": type(e).__name__},
+                            )
+                            context.set_vectorize(Vectorize(text=summary))
+                        else:
+                            logger.info(
+                                "file content and summary unavailable; skipping vectorization uri=%s error_type=%s",
+                                safe_uri_for_log(file_path),
+                                type(e).__name__,
+                                extra={
+                                    "degraded": True,
+                                    "skipped": 1,
+                                    "error_type": type(e).__name__,
+                                },
+                            )
+                            return False
+                    else:
+                        embedding_text = truncate_embedding_input(
+                            content,
+                            embedding_cfg.max_input_tokens,
+                        )
+                        del content
+                        context.set_vectorize(Vectorize(text=embedding_text))
+            elif content_type == ResourceContentType.IMAGE:
+                # Multimodal embedders consume both parts; text-only embedders fall back to summary.
+                image_uri = await _build_image_data_uri(
+                    file_path, file_name, resolved_fs, ctx, content=file_content
                 )
+                if image_uri:
+                    context.set_vectorize(Vectorize(text=summary, images=[image_uri]))
+                elif summary:
+                    logger.info(
+                        "image unavailable; vectorizing summary uri=%s",
+                        safe_uri_for_log(file_path),
+                        extra={"degraded": True},
+                    )
+                    context.set_vectorize(Vectorize(text=summary))
+                else:
+                    logger.info(
+                        "image and summary unavailable; skipping vectorization uri=%s",
+                        safe_uri_for_log(file_path),
+                        extra={"degraded": True, "skipped": 1},
+                    )
+                    return False
+            elif summary:
+                # For non-text files, use summary
                 context.set_vectorize(Vectorize(text=summary))
             else:
-                logger.info(
-                    "image and summary unavailable; skipping vectorization uri=%s",
+                logger.debug(
+                    "file vectorization skipped; no text or summary uri=%s",
                     safe_uri_for_log(file_path),
-                    extra={"degraded": True, "skipped": 1},
                 )
                 return False
-        elif summary:
-            # For non-text files, use summary
-            context.set_vectorize(Vectorize(text=summary))
-        else:
-            logger.debug(
-                "file vectorization skipped; no text or summary uri=%s", safe_uri_for_log(file_path)
-            )
-            return False
 
         # md5 fingerprints the final stored bytes so incremental diff can skip
         # unchanged files. It is supplied by the upload site that already holds
@@ -823,7 +884,11 @@ async def vectorize_file(
 
         _apply_ingest_options(embedding_msg, ingest_options)
         _apply_scalar_overrides(embedding_msg, scalar_override)
-        if materialize_content and file_content is not None:
+        if (
+            context_type != ContextType.MEMORY.value
+            and materialize_content
+            and file_content is not None
+        ):
             materialized = materialize_text_file_content(
                 file_name,
                 file_content,

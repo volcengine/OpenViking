@@ -12,13 +12,11 @@ import zipfile
 from contextlib import suppress
 from typing import Any
 
-from openviking.core.context import ContextType
 from openviking.core.namespace import (
     content_owner_context_for_uri,
     context_type_for_uri,
     is_session_uri,
     owner_fields_for_uri,
-    uri_leaf_name,
 )
 from openviking.server.identity import RequestContext
 from openviking.server.skill_history import is_skill_history_uri
@@ -30,19 +28,13 @@ from openviking.storage.ovpack.format import (
 )
 from openviking.storage.ovpack.manifest import manifest_dense_info, manifest_entry_target_uri
 from openviking.storage.ovpack.validation import iter_index_records, record_dense_ref
-from openviking.storage.vector_ids import vector_record_id
+from openviking.storage.vector_record import FileContentLoader, finalize_vector_record
 from openviking.storage.viking_vector_index_backend import VIKINGDB_CONTENT_MAX_SIZE
-from openviking.utils.embedding_utils import (
-    is_text_file_candidate,
-    materialize_text_file_content,
-)
 from openviking.utils.time_utils import get_current_timestamp
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
-
-_CONTENT_MATERIALIZED_TYPES = frozenset({ContextType.RESOURCE.value, ContextType.SKILL.value})
 
 
 def _index_meta_is_hybrid(index_meta: Any) -> bool:
@@ -212,10 +204,6 @@ async def choose_vector_restore_action(
     return "restore"
 
 
-def _vector_record_id(target_uri: str, level: int, ctx: RequestContext) -> str:
-    return vector_record_id(ctx.account_id, target_uri, level)
-
-
 def _trim_incomplete_utf8_tail(raw: bytes) -> bytes:
     """Drop up to 3 trailing bytes when a fixed-byte read splits a UTF-8 code point."""
     idx = len(raw) - 1
@@ -229,15 +217,11 @@ def _trim_incomplete_utf8_tail(raw: bytes) -> bytes:
     return raw
 
 
-def _read_snapshot_file_content(
+def _read_snapshot_file_bytes(
     zf: zipfile.ZipFile,
     base_name: str,
     rel_path: str,
-    target_uri: str,
-) -> str | None:
-    file_name = uri_leaf_name(target_uri)
-    if not is_text_file_candidate(file_name):
-        return None
+) -> bytes:
     zip_path = get_ovpack_zip_path(base_name, rel_path)
     info = zf.getinfo(zip_path)
     max_bytes = VIKINGDB_CONTENT_MAX_SIZE * 4
@@ -245,7 +229,7 @@ def _read_snapshot_file_content(
         raw = stream.read(max_bytes)
     if info.file_size > max_bytes and raw:
         raw = _trim_incomplete_utf8_tail(raw)
-    return materialize_text_file_content(file_name, raw)
+    return raw
 
 
 async def _upsert_vector_snapshot_record(
@@ -255,18 +239,19 @@ async def _upsert_vector_snapshot_record(
     dense_vector: list[float],
     ctx: RequestContext,
     *,
+    is_leaf: bool = False,
     use_content_field: bool = False,
-    materialized_content: str | None = None,
+    load_file_content: FileContentLoader | None = None,
 ) -> None:
     level = int(record.get("level", 2))
     scalars = dict(record.get("scalars") or {})
     owner_fields = owner_fields_for_uri(target_uri)
+    canonical_uri = owner_fields["uri"]
     timestamp = get_current_timestamp()
-    payload = {
+    base_payload = {
         **scalars,
-        "id": _vector_record_id(target_uri, level, ctx),
-        "uri": target_uri,
-        "context_type": context_type_for_uri(target_uri),
+        "uri": canonical_uri,
+        "context_type": context_type_for_uri(canonical_uri),
         "level": level,
         "created_at": timestamp,
         "updated_at": timestamp,
@@ -275,14 +260,17 @@ async def _upsert_vector_snapshot_record(
         "owner_user_id": owner_fields.get("owner_user_id"),
         "vector": dense_vector,
     }
-    if not payload.get("abstract"):
-        payload["abstract"] = str(record.get("text") or "")
-    if use_content_field and "content" not in payload:
-        if materialized_content is not None:
-            payload["content"] = materialized_content
-        else:
-            fallback = record.get("text") or payload.get("abstract") or ""
-            payload["content"] = str(fallback)[:VIKINGDB_CONTENT_MAX_SIZE]
+    if not base_payload.get("abstract"):
+        base_payload["abstract"] = str(record.get("text") or "")
+    fallback_content = str(record.get("text") or base_payload.get("abstract") or "")
+    payload = await finalize_vector_record(
+        base_payload,
+        account_id=ctx.account_id,
+        is_leaf=is_leaf,
+        use_content_field=use_content_field,
+        fallback_content=fallback_content,
+        load_file_content=load_file_content,
+    )
 
     try:
         await vector_store.upsert(payload, ctx=ctx)
@@ -339,28 +327,25 @@ async def restore_vector_snapshot_from_zip(
                 if use_content_field is None:
                     use_content_field = await vector_store.account_uses_content_field(account_id)
                     uses_content_by_account[account_id] = use_content_field
-                materialized_content: str | None = None
-                if (
-                    use_content_field
-                    and "content" not in (record.get("scalars") or {})
-                    and int(record.get("level", 2)) == 2
-                    and manifest_entry.get("kind") == "file"
-                    and context_type_for_uri(target_uri) in _CONTENT_MATERIALIZED_TYPES
-                ):
-                    materialized_content = _read_snapshot_file_content(
-                        zf,
-                        base_name,
-                        rel_path,
-                        target_uri,
-                    )
+                is_leaf = int(record.get("level", 2)) == 2 and manifest_entry.get("kind") == "file"
+
+                async def load_snapshot_file(
+                    _uri: str,
+                    _file_name: str,
+                    *,
+                    _rel_path: str = rel_path,
+                ) -> bytes:
+                    return _read_snapshot_file_bytes(zf, base_name, _rel_path)
+
                 await _upsert_vector_snapshot_record(
                     vector_store,
                     target_uri,
                     record,
                     dense_vector,
                     owner_ctx,
+                    is_leaf=is_leaf,
                     use_content_field=use_content_field,
-                    materialized_content=materialized_content,
+                    load_file_content=load_snapshot_file,
                 )
     finally:
         with suppress(FileNotFoundError):

@@ -36,11 +36,9 @@ from openviking.service.task_domain import TaskPatch, collect_queue_work_errors
 from openviking.service.task_tracker import TaskStatus, get_task_tracker
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.service.task_work_index import bind_task_context, get_task_context
-from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 from openviking.storage.abstract_overview import (
     ABSTRACT_OVERVIEW_FILENAMES,
     body_for_preview,
-    embedding_text_for_body,
 )
 from openviking.storage.errors import LockAcquisitionError, LockError
 from openviking.storage.internal_names import is_storage_internal_name
@@ -53,6 +51,8 @@ from openviking.telemetry import get_current_telemetry
 from openviking.utils.embedding_utils import (
     _apply_ingest_options,
     _truncate_abstract_bytes,
+    resolve_memory_file_vector_fields,
+    vectorize_directory_meta,
 )
 from openviking.utils.ingest_options import IngestOptions
 from openviking_cli.exceptions import (
@@ -1766,7 +1766,6 @@ class ReindexExecutor:
                     raise body_source.error
                 failure_message = f"Failed to reindex {file_uri} vector"
                 body = body_source.text if body_source.exists else ""
-                memory_content = MemoryFileUtils.read(body).content if body else ""
                 existing = existing_by_uri_level.get((file_uri, int(ContextLevel.DETAIL)))
                 abstract = self._record_abstract(existing)
                 if not body and existing is None:
@@ -1775,12 +1774,14 @@ class ReindexExecutor:
                     return file_counters
 
                 parent_uri = VikingURI(file_uri).parent.uri
-                detail_abstract = abstract or memory_content or body
+                detail_abstract, vector_text = resolve_memory_file_vector_fields(
+                    body, existing_abstract=abstract
+                )
                 await self._upsert_context(
                     uri=file_uri,
                     parent_uri=parent_uri,
                     abstract=detail_abstract,
-                    vector_text=body or abstract,
+                    vector_text=vector_text,
                     is_leaf=True,
                     context_type=ContextType.MEMORY.value,
                     level=ContextLevel.DETAIL,
@@ -2015,50 +2016,57 @@ class ReindexExecutor:
             if not abstract and not overview:
                 continue
 
-            parent_uri = VikingURI(directory_uri).parent.uri
-            if abstract:
-                try:
-                    await self._upsert_context(
-                        uri=directory_uri,
-                        parent_uri=parent_uri,
-                        abstract=abstract,
-                        vector_text=embedding_text_for_body(
-                            ContextLevel.ABSTRACT, directory_uri, abstract
-                        ),
-                        is_leaf=False,
-                        context_type=ContextType.MEMORY.value,
-                        level=ContextLevel.ABSTRACT,
-                        ctx=ctx,
-                        ingest_options=ingest_options,
+            service = get_service()
+            assert service.vikingdb_manager is not None
+            vikingdb_manager = service.vikingdb_manager
+            viking_fs = get_viking_fs()
+            owner_ctx = self._content_owner_ctx(directory_uri, ctx)
+
+            async def enqueue_memory_dir(
+                msg,
+                *,
+                _dir_uri: str = directory_uri,
+                _vikingdb=vikingdb_manager,
+            ) -> bool:
+                if not await _vikingdb.enqueue_embedding_msg(msg):
+                    raise OpenVikingError(
+                        f"Failed to enqueue reindex vector for {_dir_uri}",
+                        code="PROCESSING_ERROR",
+                        details={
+                            "uri": _dir_uri,
+                            "level": int(msg.context_data.get("level", 0)),
+                        },
                     )
-                    counters.rebuilt_records += 1
+                return True
+
+            for level, include_abstract, include_overview, text in (
+                (0, True, False, abstract),
+                (1, False, True, overview),
+            ):
+                if not text:
+                    continue
+                try:
+                    enqueued_levels = await vectorize_directory_meta(
+                        directory_uri,
+                        text if include_abstract else "",
+                        text if include_overview else "",
+                        context_type=ContextType.MEMORY.value,
+                        ctx=owner_ctx,
+                        include_abstract=include_abstract,
+                        include_overview=include_overview,
+                        content_is_body=True,
+                        ingest_options=ingest_options,
+                        write_embedding=enqueue_memory_dir,
+                        viking_fs=viking_fs,
+                    )
+                    counters.rebuilt_records += len(enqueued_levels)
                 except (asyncio.CancelledError, LockError):
                     raise
                 except Exception as exc:
                     counters.failed_records += 1
-                    counters.warnings.append(f"Failed to reindex {directory_uri} L0 vector: {exc}")
-            if overview:
-                try:
-                    await self._upsert_context(
-                        uri=directory_uri,
-                        parent_uri=parent_uri,
-                        # L1 abstract scalar carries the overview for Rerank.
-                        abstract=_truncate_abstract_bytes(overview),
-                        vector_text=embedding_text_for_body(
-                            ContextLevel.OVERVIEW, directory_uri, overview
-                        ),
-                        is_leaf=False,
-                        context_type=ContextType.MEMORY.value,
-                        level=ContextLevel.OVERVIEW,
-                        ctx=ctx,
-                        ingest_options=ingest_options,
+                    counters.warnings.append(
+                        f"Failed to reindex {directory_uri} L{level} vector: {exc}"
                     )
-                    counters.rebuilt_records += 1
-                except (asyncio.CancelledError, LockError):
-                    raise
-                except Exception as exc:
-                    counters.failed_records += 1
-                    counters.warnings.append(f"Failed to reindex {directory_uri} L1 vector: {exc}")
         return sources
 
     async def _read_memory_directory_source(self, uri: str, *, ctx: RequestContext) -> _SourceRead:
