@@ -96,6 +96,9 @@ describe('conversation policy assemble', () => {
     assert.match(text, /`covers` lists every input the reply or silence handles\./);
     assert.doesNotMatch(text, /leave it out when it handles `decision_id` alone/);
     assert.match(text, /Left out, a delivery settles only the input it answers \(`response_to_id`, else the message it replies or reacts to, else `decision_id`\) and `stay_silent` only `decision_id`/);
+    assert.match(text, /When several new inputs arrived together, decide on each of them, not only the newest, and answer each open question among them that the group rules and the Soul let you answer, with the newest as `decision_id`/);
+    assert.doesNotMatch(text, /answer every open question/);
+    assert.match(text, /Carry the operation out before your final reply there: the reply settles the owner input, and an operation on a settled input is refused\./);
     assert.match(text, /never through a CLI or any other path/);
     assert.match(text, /Your final answer text, your thinking, and anything outside tool calls are internal telemetry that nobody sees/);
     assert.match(text, /If nothing is needed, record a silent decision as Explicit silence says\./);
@@ -795,7 +798,7 @@ describe('explicit silence', () => {
       }
       const section = assembleConversationPolicy(config).split('\n## Explicit silence\n')[1];
       assert.match(section, /call(?:ing)? `stay_silent` once with that line's `event=` as `decision_id`/, label);
-      assert.match(section, /answer every open question among them: the newest `event=` is `decision_id` \(the freshness fence\), and `covers` lists the lines the reply or silence handles \(left out, a reply settles the line it answers and a silence `decision_id`\); a line not covered needs its own decision/, label);
+      assert.match(section, /decide on each of them, not only the newest, and answer each open question among them that the group rules and the Soul let you answer: the newest `event=` is `decision_id` \(the freshness fence\), and `covers` lists the lines the reply or silence handles \(left out, a reply settles the line it answers and a silence `decision_id`\); a line not covered needs its own decision/, label);
       assert.match(section, /`undecided=1` field means you ended your previous turn without deciding on that line\. Decide on it now, once: reply, or call `stay_silent`\. If newer input has arrived there, pass the newest as `decision_id` and this line's `event=` in `covers`\. It is not a request to reply\./, label);
       assert.match(section, /This protocol does not require speaking or change the Soul\'s acknowledgement or participation policy/, label);
       assert.match(section, /`decision_id` of `retract_message`/, label);
@@ -826,7 +829,7 @@ describe('delivering a decision', () => {
     assert.match(text, /Open with your view, finding or result/);
     assert.match(text.slice(0, text.indexOf("## Role\n")), /use `react_to_message` with `emoji_type: "OnIt"` and `temporary: true` where the connector supports it/);
     assert.match(text, /`interim: true` means you go on working after the message\. It is the only delivery that is not final/);
-    assert.match(text, /removes a temporary `OnIt` after your final delivery in that conversation, or when your turn ends/);
+    assert.match(text, /removes a temporary `OnIt` after a final delivery or `stay_silent` there that settles its newest input, or when your turn ends/);
     assert.match(text, /A question required to continue is a final delivery/);
     assert.match(text, /Silence is never consent, however long it lasts\./);
     const roleAt = text.indexOf('## Role\n');
