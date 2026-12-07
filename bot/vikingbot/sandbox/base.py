@@ -150,7 +150,9 @@ class SandboxBackend(ABC):
             raise ValueError(f"File exceeds the {max_bytes}-byte export limit: {original_path}")
         if os.path.realpath(local_source) == os.path.realpath(local_destination):
             return size
-        os.makedirs(os.path.dirname(local_destination), exist_ok=True)
+        parent = os.path.dirname(local_destination)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         total = 0
         try:
             with (
