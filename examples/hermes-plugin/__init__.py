@@ -2190,11 +2190,18 @@ class OpenVikingMemoryProvider(MemoryProvider):
 
     def sync_turn(self, user_content: str, assistant_content: str, *, session_id: str = "",
                   messages: Optional[List[Dict[str, Any]]] = None, turn_author: Optional[dict] = None) -> None:
+        # Hermes strips /skill scaffolding from user_content; a turn with no user words left is not captured.
+        if not user_content:
+            return
         self._ensure_client()  # preserve Quick Local start/restart; flow queues unavailable writes
         selected = self._extract_current_turn_messages(messages, user_content, assistant_content)
         start = next((i for i, message in enumerate(messages or []) if selected and message is selected[0]), None)
         if not selected:
             selected = [{"role": "user", "content": user_content}, {"role": "assistant", "content": assistant_content}]
+        selected = [dict(message) for message in selected]
+        first_user = next((message for message in selected if message.get("role") == "user"), None)
+        if first_user is not None:
+            first_user["content"] = user_content  # the transcript still holds the expanded skill body
         sender = self._sender_peer(turn_author.get("id")) if turn_author is not None else self._current_sender_peer()
         message_ids = self._message_ids(messages)[start:start + len(selected)] if start is not None else []
         payload = self._flow_payload(session_id=session_id, messages=selected, message_start=start,

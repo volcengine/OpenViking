@@ -116,6 +116,18 @@ def test_callbacks_preserve_turn_author_and_session_boundaries(external_provider
     assert calls[-1][0] == "end"
 
 
+def test_capture_takes_user_words_without_skill_body(external_provider, monkeypatch):
+    _, provider, _ = wired(external_provider)
+    calls = []
+    monkeypatch.setattr(provider._flow, "run", lambda event, payload, **_: calls.append(payload))
+    messages = [{"role": "user", "content": "[skill body]\n\nsummarize this"}, {"role": "assistant", "content": "done"}]
+    provider.sync_turn("summarize this", "done", messages=messages)
+    assert calls[-1]["messages"][0]["content"] == "summarize this"
+    assert messages[0]["content"].startswith("[skill body]")  # Hermes's transcript is not rewritten
+    provider.sync_turn("", "done", messages=messages)
+    assert len(calls) == 1
+
+
 def test_unavailable_local_server_still_queues_writes(external_provider, monkeypatch):
     _, provider, _ = wired(external_provider)
     calls = []
