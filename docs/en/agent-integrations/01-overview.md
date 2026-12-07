@@ -49,6 +49,24 @@ Agents that can install a plugin can also use the gateway. To decide between the
 
 The first group of hosts above shares one plugin flow: recall, session-start context, capture, commits, offline retries, and the `viking://` guard are all written once in that flow, and each host only connects its own events to it. That is why they behave almost the same, and why a new host gets all of this as soon as it is connected. They differ only where the host itself cannot do something, such as a host with no session-end event; those differences are listed in one place, [Host differences](./16-capability-reference.md#host-differences).
 
+## Install the plugins {#install-the-plugins}
+
+One installer sets up Claude Code, Codex, Cursor, TRAE, CodeBuddy Code, Qoder CLI, GitHub Copilot, DeepSeek Harness, OpenCode, pi, ZCode, Kimi Code and Antigravity. It finds the agents on your machine, asks for your OpenViking connection, and lists every change before it makes one:
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash
+```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+```
+
+:::
+
+On Windows it works in the PowerShell that ships with the system, without WSL or Git for Windows, and offers to install Node.js if it is missing. Options and details are in [Unified installer](./16-capability-reference.md#_3-1-2-unified-installer).
+
 ## Compare integrations side by side
 
 For the shared-flow baseline, how each host differs from it, and how the other integrations compare on tools, recall, commits, compaction, and outages, see the [Capability Reference](./16-capability-reference.md).

@@ -6,7 +6,7 @@ This integration is verified with Copilot CLI 1.0.119 on Linux. GitHub documents
 
 ## Install
 
-Prerequisites: macOS or Linux, Node.js 18+, and GitHub Copilot CLI. The installer guides you through the OpenViking connection settings; select **GitHub Copilot** when it asks which agents to set up. It is preselected when `~/.copilot` (or `$COPILOT_HOME`) exists.
+Prerequisites: Node.js 18+ (22+ on Windows), and GitHub Copilot CLI. The installer guides you through the OpenViking connection settings; select **GitHub Copilot** when it asks which agents to set up. It is preselected when `~/.copilot` (or `$COPILOT_HOME`) exists.
 
 For a managed connection, select **OpenViking Managed Service**, then:
 
@@ -17,10 +17,19 @@ Older installers use **Custom URL** for BytePlus.
 
 Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+:::
 
 Start a new Copilot session after installation.
 
@@ -65,9 +74,17 @@ The verified host contract and transcript format are recorded in [`hosts/copilot
 
 Re-run the install command to upgrade. To uninstall, run:
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness copilot
 ```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --uninstall --yes --harness copilot
+```
+
+:::
 
 Uninstall removes only the OpenViking hooks, the `openviking` MCP server, the skills it installed, and the runtime files. Other configuration is preserved.
 
@@ -82,8 +99,6 @@ Uninstall removes only the OpenViking hooks, the `openviking` MCP server, the sk
 | Skills are listed twice | Without `COPILOT_HOME`, Copilot also reads `~/.agents/skills`. Remove the duplicate copies there. |
 | MCP does not connect | Check the URL/API key in `~/.openviking/ovcli.conf`, then start a new session. |
 | Detailed diagnostics are needed | Start Copilot with `OPENVIKING_DEBUG=1` and inspect `~/.openviking/logs/copilot-hooks.log`. |
-
-Windows is not supported: the installer is a bash script, and Copilot runs hook commands under PowerShell there.
 
 ## See also
 

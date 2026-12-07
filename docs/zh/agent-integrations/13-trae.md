@@ -6,7 +6,7 @@
 
 ## 安装
 
-前置条件：macOS 或 Linux、Node.js 18+，以及支持 `SessionStart`、`UserPromptSubmit`、`PreToolUse`、`Stop`、`PostCompact` Hook 的 TRAE/TRAE CN 版本。
+前置条件：Node.js 18+（Windows 上为 22+），以及支持 `SessionStart`、`UserPromptSubmit`、`PreToolUse`、`Stop`、`PostCompact` Hook 的 TRAE/TRAE CN 版本。
 
 连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
 
@@ -17,10 +17,19 @@
 
 服务运行在本机时选择 **自建 / 本地**（`http://127.0.0.1:1933`）。远程自建服务选择**自定义 URL**并填写其地址；已有连接时，此选项显示为**自定义 URL / 保持当前**。
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+# AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
+```
+
+:::
 
 安装器询问要安装的 harness 时，勾选 **TRAE**、**TRAE CN** 或 **TraeCode CLI 2.0**，也可以多选。安装后完全退出并重启对应客户端。TRAE 和 TRAE CN 使用安装的 `hooks.json`，无需审批 hook。
 
@@ -53,9 +62,17 @@ curl -fsSL https://openviking.ai/install | bash
 
 重新运行安装命令即可升级。卸载 TRAE CN：
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness trae-cn
 ```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --uninstall --yes --harness trae-cn
+```
+
+:::
 
 卸载 TRAE 时把 `trae-cn` 换成 `trae`。卸载会移除 OpenViking 管理的 Hook、MCP 配置和 skill；你修改过的 skill 和同名的非托管目录会保留。TraeCode CLI 2.0 使用 `trae-cli plugin uninstall openviking-memory@openviking`；旧版 1.0 插件留下的副本用 `--harness trae-cli --uninstall` 删除。
 

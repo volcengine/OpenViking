@@ -537,7 +537,25 @@ Session prefixes: `cc-` Claude Code, `cx-` Codex and TraeCode CLI, `cu-` Cursor,
 
 ### Unified installer
 
-`examples/memory-plugin-shared/install.sh` installs every shared-flow host: Claude Code, Codex, TraeCode CLI 2.0, Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, Antigravity, OpenCode, pi, and DSH. It can also install the ov CLI. OpenClaw and Hermes have their own channels. Things worth knowing:
+The installer (`examples/memory-plugin-shared/install.sh` on macOS and Linux, `install.ps1` on Windows) installs every shared-flow host: Claude Code, Codex, TraeCode CLI 2.0, Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, Antigravity, OpenCode, pi, and DSH. It can also install the ov CLI. OpenClaw and Hermes have their own channels.
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash
+# With options:
+curl -fsSL https://openviking.ai/install | bash -s -- --yes --harness claude,codex --url <server-url> --api-key <api-key>
+```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+# With options:
+& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --yes --harness claude,codex --url <server-url> --api-key <api-key>
+```
+
+:::
+
+Things worth knowing:
 
 - Without `--harness`, it shows a multi-select menu. The setup helpers bundled with each plugin pass `--harness` for you. When piped from `curl`, it reads answers from `/dev/tty`.
 - It downloads from the documentation site, or uses the local checkout when run from one.
@@ -545,6 +563,15 @@ Session prefixes: `cc-` Claude Code, `cx-` Codex and TraeCode CLI, `cu-` Cursor,
 - The credential step writes `~/.openviking/ovcli.conf` for a local server, OpenViking Service, or a custom URL. Existing values are shown, with the API key masked, before you choose to keep or change them.
 - `--uninstall` covers Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, and Antigravity. Remove the others through the host's own plugin manager; the installer prints the command at the end.
 - Node.js 18 or later is required.
+
+On Windows (Beta) the installer takes the same options and sets up the same agents as on macOS and Linux. It works in the PowerShell that ships with Windows and needs no WSL, Git for Windows, or administrator rights. A few things differ:
+
+- `~` on these pages means `%USERPROFILE%`, so the connection is saved in `%USERPROFILE%\.openviking\ovcli.conf`. In a PowerShell command, type `$HOME` where a page writes `~`, for example `node $HOME/.config/opencode/plugins/openviking/scripts/ov-memory-doctor.mjs`.
+- Windows files have no `0600` mode: the files the installer writes keep your user profile's permissions, which shut out other users.
+- It needs Node.js 22 or later. When Node.js is missing or older, it offers to install the current LTS: for your user, under `%LOCALAPPDATA%\OpenViking\node`. With `--yes`, or without a terminal, it does so only when you add `--install-node`. After it installs Node.js, close and reopen your terminals and editors before you restart your agents, so they can find `node`.
+- The plain `irm ... | iex` form takes no options. Set them as environment variables first instead: `OPENVIKING_YES=1`, `OPENVIKING_HARNESS`, `OPENVIKING_URL`, `OPENVIKING_API_KEY`, `OPENVIKING_LANG`, `OPENVIKING_INSTALL_NODE=1`.
+- If an agent is open and holds its plugin files, the installer says so; quit that agent and run the installer again.
+- On Windows on Arm it skips the ov CLI, which has no build there yet. The agents work without it.
 
 <a id="_3-1-3-credential-systems"></a>
 
@@ -605,7 +632,7 @@ The `viking://` guard: a file tool whose path is a `viking://` URI is denied wit
 
 ## Notes by integration
 
-The shared-flow hosts all ship from `examples/agent-hook-plugin/` (plugin version 1.0.1 for all of them), with one hook entry, one MCP proxy, and one set of skills. How each differs from the baseline is in [Host differences](#host-differences); why it differs is on the host's own page.
+The shared-flow hosts all ship from `examples/agent-hook-plugin/` (plugin version 1.0.2 for all of them), with one hook entry, one MCP proxy, and one set of skills. How each differs from the baseline is in [Host differences](#host-differences); why it differs is on the host's own page.
 
 <a id="claude-code"></a><a id="codex"></a><a id="codex-and-traecode-cli-2-0"></a><a id="trae-cli-traecode-cli-2-0"></a><a id="cursor"></a><a id="trae-and-trae-cn"></a><a id="trae-trae-cn-ide-editions"></a><a id="zcode"></a><a id="kimi-code"></a><a id="kimicode"></a><a id="codebuddy-code"></a><a id="qoder-cli"></a><a id="github-copilot"></a><a id="antigravity"></a><a id="opencode"></a><a id="dsh"></a><a id="dsh-deepseek-harness"></a><a id="pi"></a><a id="pi-pi-coding-agent-extension"></a>
 

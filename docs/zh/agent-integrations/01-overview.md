@@ -49,6 +49,24 @@ OpenViking 可以作为多种 Agent 运行时的上下文后端（记忆、资�
 
 上面第一组宿主共用一套插件流程：召回、开场上下文、捕获、提交、离线重试和 `viking://` 防护都写在这套流程里，每个宿主只负责把自己的事件接上去。所以它们的行为基本一致，一个新宿主接入后也自动具备这些能力。只有宿主本身做不到的地方才会不同，例如有的宿主没有会话结束事件；这些差异集中列在[宿主差异](./16-capability-reference.md#host-differences)里。
 
+## 安装插件 {#install-the-plugins}
+
+一个安装器即可接入 Claude Code、Codex、Cursor、TRAE、CodeBuddy Code、Qoder CLI、GitHub Copilot、DeepSeek Harness、OpenCode、pi、ZCode、Kimi Code 和 Antigravity。它会找出本机已有的 Agent，询问 OpenViking 连接信息，并在动手前列出每一项改动：
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash
+```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+```
+
+:::
+
+Windows 上用系统自带的 PowerShell 即可运行，不需要 WSL 或 Git for Windows；没有 Node.js 时会提出帮你安装。选项和细节见[统一安装器](./16-capability-reference.md#_3-1-2-unified-installer)。
+
 ## 横向对比各集成能力
 
 共享流程的基线、各宿主的差异，以及其他集成在工具、召回、提交、压缩和降级上的区别，见[集成能力参考](./16-capability-reference.md)。

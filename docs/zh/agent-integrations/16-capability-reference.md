@@ -537,7 +537,25 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 ### 统一安装器
 
-`examples/memory-plugin-shared/install.sh` 安装全部共享流程的宿主：Claude Code、Codex、TraeCode CLI 2.0、Cursor、TRAE、TRAE CN、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、GitHub Copilot、Antigravity、OpenCode、pi 和 DSH，也可以安装 ov CLI。OpenClaw 和 Hermes 有各自的安装渠道。需要知道的几点：
+安装器（macOS 和 Linux 上是 `examples/memory-plugin-shared/install.sh`，Windows 上是 `install.ps1`）安装全部共享流程的宿主：Claude Code、Codex、TraeCode CLI 2.0、Cursor、TRAE、TRAE CN、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、GitHub Copilot、Antigravity、OpenCode、pi 和 DSH，也可以安装 ov CLI。OpenClaw 和 Hermes 有各自的安装渠道。
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash
+# 带选项：
+curl -fsSL https://openviking.ai/install | bash -s -- --yes --harness claude,codex --url <server-url> --api-key <api-key>
+```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+# 带选项：
+& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --yes --harness claude,codex --url <server-url> --api-key <api-key>
+```
+
+:::
+
+需要知道的几点：
 
 - 不带 `--harness` 时显示多选菜单。各插件自带的 setup 脚本会替你传入 `--harness`。通过 `curl` 管道执行时，从 `/dev/tty` 读取输入。
 - 从文档站下载；在仓库 checkout 中运行时，使用本地 checkout。
@@ -545,6 +563,15 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 - 凭据步骤为本地服务端、OpenViking Service 或自定义 URL 写入 `~/.openviking/ovcli.conf`。已有配置会先显示当前值（API key 打码），再让你选择保留或修改。
 - `--uninstall` 支持 Cursor、TRAE、TRAE CN、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、GitHub Copilot 和 Antigravity。其他集成通过宿主自己的插件管理卸载，安装结束时会打印对应命令。
 - 需要 Node.js 18 或更高版本。
+
+Windows 上（Beta）安装器接受同样的选项，支持的 Agent 也和 macOS、Linux 上一样。Windows 自带的 PowerShell 即可运行，不需要 WSL、Git for Windows 或管理员权限。有几处不同：
+
+- 本文档中的 `~` 指 `%USERPROFILE%`，连接信息保存在 `%USERPROFILE%\.openviking\ovcli.conf`。在 PowerShell 命令中，把页面上的 `~` 换成 `$HOME`，例如 `node $HOME/.config/opencode/plugins/openviking/scripts/ov-memory-doctor.mjs`。
+- Windows 文件没有 `0600` 权限位：安装器写入的文件沿用用户目录的权限，其他用户无法访问。
+- 需要 Node.js 22 或更高版本。没有 Node.js 或版本过低时，安装器会提出安装最新 LTS：为当前用户装到 `%LOCALAPPDATA%\OpenViking\node`。带 `--yes` 或没有终端时，只有加上 `--install-node` 才会安装。装好 Node.js 后，先关闭并重新打开终端和编辑器，再重启 Agent，它们才能找到 `node`。
+- 直接 `irm ... | iex` 无法带选项，可以先设置对应的环境变量：`OPENVIKING_YES=1`、`OPENVIKING_HARNESS`、`OPENVIKING_URL`、`OPENVIKING_API_KEY`、`OPENVIKING_LANG`、`OPENVIKING_INSTALL_NODE=1`。
+- 如果某个 Agent 正开着并占用插件文件，安装器会提示；退出该 Agent 后重新运行安装器即可。
+- 在 Windows on Arm 上会跳过 ov CLI，它暂无该平台的版本。各 Agent 不依赖它。
 
 <a id="_3-1-3-credential-systems"></a>
 
@@ -605,7 +632,7 @@ OpenClaw 的 context search 默认 15 秒（`autoRecallTimeoutMs`），之前有
 
 ## 各集成说明
 
-共享流程的宿主都从 `examples/agent-hook-plugin/` 发布（插件版本均为 1.0.1），共用一个 hook 入口、一个 MCP 代理和同一组 skill。它们与基线的差异见[宿主差异](#host-differences)，差异的原因写在各自的页面上。
+共享流程的宿主都从 `examples/agent-hook-plugin/` 发布（插件版本均为 1.0.2），共用一个 hook 入口、一个 MCP 代理和同一组 skill。它们与基线的差异见[宿主差异](#host-differences)，差异的原因写在各自的页面上。
 
 <a id="claude-code"></a><a id="codex"></a><a id="codex-与-traecode-cli-2-0"></a><a id="trae-cli-traecode-cli-2-0"></a><a id="cursor"></a><a id="trae-与-trae-cn"></a><a id="trae-trae-cn-ide-editions"></a><a id="zcode"></a><a id="kimi-code"></a><a id="kimicode"></a><a id="codebuddy-code"></a><a id="qoder-cli"></a><a id="github-copilot"></a><a id="antigravity"></a><a id="opencode"></a><a id="dsh-deepseek-harness"></a><a id="dsh"></a><a id="pi-pi-coding-agent-extension"></a><a id="pi"></a>
 

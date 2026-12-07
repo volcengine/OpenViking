@@ -4,7 +4,7 @@ Give ZCode OpenViking context across projects and sessions. After installation, 
 
 ## Install
 
-Prerequisites: macOS or Linux, Node.js 18+, and ZCode. The installer guides you through the OpenViking connection settings; select **ZCode** when it asks which agents to set up. It is preselected when `zcode` is on `PATH` or `~/.zcode` exists.
+Prerequisites: Node.js 18+ (22+ on Windows), and ZCode. The installer guides you through the OpenViking connection settings; select **ZCode** when it asks which agents to set up. It is preselected when `zcode` is on `PATH` or `~/.zcode` exists.
 
 For a managed connection, select **OpenViking Managed Service**, then:
 
@@ -15,10 +15,19 @@ Older installers use **Custom URL** for BytePlus.
 
 Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+:::
 
 Restart ZCode after installation.
 
@@ -56,9 +65,17 @@ ZCode registers `SessionStart`, `UserPromptSubmit`, `Stop`, and a `PreToolUse` U
 
 Re-run the install command to upgrade. To uninstall, run:
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness zcode
 ```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --uninstall --yes --harness zcode
+```
+
+:::
 
 Uninstall removes only the OpenViking hooks, the `openviking` MCP server, the skills it installed, and the runtime files. Other configuration is preserved.
 

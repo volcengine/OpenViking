@@ -6,7 +6,7 @@
 
 ## 安装
 
-前置条件：macOS 或 Linux、Node.js 18+，建议使用最新稳定版 Cursor。
+前置条件：Node.js 18+（Windows 上为 22+），建议使用最新稳定版 Cursor。
 
 连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
 
@@ -17,10 +17,19 @@
 
 服务运行在本机时选择 **自建 / 本地**（`http://127.0.0.1:1933`）。远程自建服务选择**自定义 URL**并填写其地址；已有连接时，此选项显示为**自定义 URL / 保持当前**。
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+# AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
+```
+
+:::
 
 安装后完全退出并重启 Cursor。安装脚本会添加 hooks、`openviking` MCP 服务器、一条常驻 Rule，以及 skill `openviking-memory`、`openviking-skills`、`ov-experience-memory`、`openviking-rule-search` 和 `ov-memory-doctor`。
 
@@ -47,9 +56,17 @@ curl -fsSL https://openviking.ai/install | bash
 
 重新运行安装命令即可升级。卸载命令：
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness cursor
 ```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --uninstall --yes --harness cursor
+```
+
+:::
 
 卸载只移除 OpenViking 管理的 Cursor hooks、MCP、Rule、skill 和运行时文件，其他配置保持不变。
 
@@ -61,6 +78,7 @@ curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harnes
 | hook 输出中有召回结果，但回答没有使用 | 升级到最新稳定版 Cursor；旧版本可能不支持 `beforeSubmitPrompt.additional_context`。 |
 | 同一个事件运行了多个 OpenViking hook | Cursor 可能导入了旧版 Claude Code 插件。移除安装脚本报告的旧 OpenViking 插件 id，然后重启 Cursor。 |
 | MCP 无法连接 | 检查 `~/.openviking/ovcli.conf` 中的 URL/API Key，然后重启 Cursor。 |
+| Windows 上所有 hook 都被拒绝 | Cursor 用 Git Bash 运行了 hook，在那里会失败。在编辑器里把默认终端配置改成 PowerShell；`cursor-agent` 请从 PowerShell 启动，不要从 Git Bash 启动。 |
 
 ## 参见
 

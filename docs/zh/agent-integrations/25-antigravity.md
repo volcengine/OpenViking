@@ -4,7 +4,7 @@
 
 ## 安装
 
-前置条件：macOS 或 Linux、Node.js 18+，以及 Antigravity 应用或 `agy`。安装过程中会引导配置 OpenViking 连接信息；询问要接入哪些 Agent 时选择 **Antigravity**。`agy` 在 `PATH` 中或 `~/.gemini/config` 存在时会默认选中它。
+前置条件：Node.js 18+（Windows 上为 22+），以及 Antigravity 应用或 `agy`。安装过程中会引导配置 OpenViking 连接信息；询问要接入哪些 Agent 时选择 **Antigravity**。`agy` 在 `PATH` 中或 `~/.gemini/config` 存在时会默认选中它。
 
 连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
 
@@ -15,16 +15,33 @@
 
 服务运行在本机时选择 **自建 / 本地**（`http://127.0.0.1:1933`）。远程自建服务选择**自定义 URL**并填写其地址；已有连接时，此选项显示为**自定义 URL / 保持当前**。
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
 
+```powershell [Windows PowerShell (Beta)]
+irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+# AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
+```
+
+:::
+
 已经用 `ov config` 保存过连接时，可以不经询问直接安装：
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --yes --harness antigravity
 ```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --yes --harness antigravity
+```
+
+:::
 
 安装后重启 Antigravity 应用，或开启新的 `agy` 会话生效。
 
@@ -62,9 +79,17 @@ Antigravity 注册 `SessionStart`、`PreInvocation`、`Stop`，外加作用于�
 
 重新运行安装命令即可升级。卸载：
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness antigravity
 ```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --uninstall --yes --harness antigravity
+```
+
+:::
 
 卸载移除插件目录和运行时文件。插件目录不是 OpenViking 写入的时，卸载会保留它。
 
@@ -74,6 +99,7 @@ curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harnes
 |------|------------|
 | 安装器在插件目录处停止 | `~/.gemini/config/plugins/openviking-memory` 已存在且不是 OpenViking 写入的。移走它后重新运行安装器。 |
 | 每个 OpenViking 工具出现两次 | 你自己的 `mcp_config.json` 和插件都定义了 OpenViking 服务。重新运行安装器，它会保留你的服务并去掉插件的那一份。 |
+| Windows 上安装器提示 hook 需要更新版本的 agy | Node.js 不在 `PATH` 中，hook 用完整路径启动 `node.exe`，这需要 agy 1.5.8 及以上或 Antigravity 应用 2.33.0 及以上。升级 agy，或把 Node.js 加入 `PATH`，然后重新运行安装器。 |
 | MCP 连不上 | 检查 `~/.openviking/ovcli.conf` 中的 URL/API Key，然后开启新会话。 |
 | 需要详细诊断 | 以 `OPENVIKING_DEBUG=1` 启动 `agy`，查看 `~/.openviking/logs/antigravity-hooks.log`。从程序坞打开的桌面应用读不到 shell 中设置的环境变量。 |
 
