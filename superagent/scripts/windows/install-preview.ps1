@@ -876,6 +876,10 @@ if ($Isolated) {
     try {
         [void][IO.Directory]::CreateDirectory($SuperAgentHome)
         [void][IO.Directory]::CreateDirectory((Join-Path $SuperAgentHome 'releases'))
+        # A lock not renewed for 5 minutes was left by a deploy that died: take it over.
+        if ((Test-Path -LiteralPath $deadlock) -and ((Get-Item -LiteralPath $deadlock).LastWriteTimeUtc -lt [DateTime]::UtcNow.AddMinutes(-5))) {
+            Remove-Item -LiteralPath $deadlock -Force -ErrorAction SilentlyContinue
+        }
         New-Item -ItemType Directory -Path $deadlock -ErrorAction Stop | Out-Null
         $InstallerState.Lock = $deadlock
     } catch { Die (M "另一个安装或升级正在进行（$(Short $deadlock)）" "another install or upgrade is running ($(Short $deadlock))") }

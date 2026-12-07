@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { tryDeployLock } from './deploy-lock.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -397,16 +398,9 @@ export async function upgradeTarget(target, {
 }
 
 async function acquireDeployLock(baseDir) {
-  const deployLock = path.join(baseDir, 'deploy.lock');
-  try {
-    await mkdir(deployLock, { mode: 0o700 });
-  } catch (error) {
-    if (error?.code === 'EEXIST') throw new Error('another ov-superagent deploy or upgrade is running');
-    throw error;
-  }
-  return () => rmdir(deployLock).catch((error) => {
-    if (error?.code !== 'ENOENT') throw error;
-  });
+  const unlock = tryDeployLock(baseDir);
+  if (!unlock) throw new Error('another ov-superagent deploy or upgrade is running');
+  return unlock;
 }
 
 // The first, blocking half of `ovsa upgrade`: publish the latest release
@@ -421,12 +415,7 @@ export async function publishLatest({
   const baseDir = path.dirname(path.resolve(releaseLink));
   if (publishReleaseImpl) return publishReleaseImpl({ baseDir });
   if (mode === 'installer') return publishWithInstaller({ baseDir, env: process.env, execFileImpl });
-  const unlock = await acquireDeployLock(baseDir);
-  try {
-    return await publishLatestRelease({ baseDir });
-  } finally {
-    await unlock();
-  }
+  return publishLatestRelease({ baseDir, lock: acquireDeployLock });
 }
 
 // What an upgrade job rolls the apps onto: the release `current` already names

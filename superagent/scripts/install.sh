@@ -159,6 +159,7 @@ size_of() {
 
 TMP=$(mktemp -d)
 LOCK=""
+LEASE=""
 BUSY=""
 PENDING=""
 RESOLVE_JOB=""
@@ -171,6 +172,7 @@ cleanup() {
   [ "$FANCY" = 0 ] || printf '%s[?25h' "$ESC" >&2
   rm -rf "$TMP"
   [ -z "$PENDING" ] || rm -rf "$PENDING"
+  [ -z "$LEASE" ] || kill "$LEASE" 2>/dev/null || true
   [ -z "$LOCK" ] || rmdir "$LOCK" 2>/dev/null || true
 }
 trap cleanup EXIT
@@ -477,8 +479,15 @@ stop_legacy_instances() {
 
 mkdir -p "$OV_SUPERAGENT_HOME/releases"
 # The updater takes the same lock while it upgrades.
+# A lock not renewed for 5 minutes was left by a deploy that died: take it over.
+if [ -n "$(find "$OV_SUPERAGENT_HOME/deploy.lock" -maxdepth 0 -mmin +5 2>/dev/null)" ]; then
+  rmdir "$OV_SUPERAGENT_HOME/deploy.lock" 2>/dev/null || true
+fi
 mkdir "$OV_SUPERAGENT_HOME/deploy.lock" 2>/dev/null || die "$(m "另一个安装或升级正在进行（${OV_SUPERAGENT_HOME}/deploy.lock）" "another install or upgrade is running (${OV_SUPERAGENT_HOME}/deploy.lock)")"
 LOCK="$OV_SUPERAGENT_HOME/deploy.lock"
+# Renew the 5 minute lease while we hold it.
+( while sleep 60; do touch "$LOCK" 2>/dev/null || exit 0; done ) </dev/null >/dev/null 2>&1 &
+LEASE=$!
 
 PENDING="$OV_SUPERAGENT_HOME/releases/.pending-$$"
 rm -rf "$PENDING"
@@ -602,6 +611,8 @@ case ":$PATH:" in
     ;;
 esac
 
+kill "$LEASE" 2>/dev/null || true
+LEASE=""
 rmdir "$LOCK" 2>/dev/null || true
 LOCK=""
 # Instances live in the config; without one this machine still needs setup,
