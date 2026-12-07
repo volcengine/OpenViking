@@ -131,7 +131,7 @@
 - **`find_mcp_tools` 与 `invoke_mcp_tool`** 检索并调用在 OpenViking 中注册的外部 MCP 工具。上游工具可能有外部副作用，调用不重试。
 - **`write` 与 `edit`** 只能写 `viking://resources`、`viking://user` 和 `viking://agent`。新文件的扩展名必须是 `.md`、`.txt`、`.json`、`.yaml`、`.yml`、`.toml`、`.py`、`.js` 或 `.ts`。用户的 `skills/`、`peers/`、`privacy/` 和 `sessions/` 目录只读。写入 `viking://agent/skills` 不会被拒绝，但会跳过 skill 安装流程，skill 请用 `add_skill`。
 - **`add_resource` 传本地路径**时返回一个签名上传 URL（默认 600 秒有效）。模型需要把文件上传到这个 URL，例如用一条 shell 命令；上传后自动开始入库。远程 URL 会直接入库。
-- **`forget`** 删除传入的任意 URI，默认不递归。它不检查 URI 是记忆、资源还是 skill，见[写入与删除限制](#写入与删除限制)。
+- **`forget`** 删除传入的任意 URI，默认不递归。Skill 包内的路径会被拒绝，避免删除绕过 Skill 历史记录；请改用 Skill API。见[写入与删除限制](#写入与删除限制)。
 - **Schema** 在服务端启动时被展平，只接受 OpenAPI 3.0 子集的客户端（如 Gemini）也能加载。校验仍按原始签名进行，例如 `read` 也接受单个字符串。所有客户端拿到的 schema 相同。
 - **身份**的解析方式与 REST 请求相同，见[认证](../guides/04-authentication.md)。
 
@@ -205,12 +205,12 @@ OpenClaw 注册自己的工具，不转发 MCP 工具。
 - `viking://` 和 `viking://user` 不能删除。删除 `viking://resources`、`viking://agent` 或整个用户根（如 `viking://user/<id>`）需要 ROOT 角色。非 root 调用方不能写 `viking://temp` 根。
 - 调用方的 actor-peer 视图中不可见的 URI 会被拒绝。
 
-这些检查保护的是命名空间，不区分内容类型。按类型的限制来自客户端：
+这些检查保护命名空间。各入口还有不同限制：
 
-| 入口 | 能删除 | 客户端限制 |
+| 入口 | 能删除 | 其他限制 |
 |---|---|---|
-| MCP `forget`（所有 MCP 集成，包括共享流程的宿主） | 传入的任意 URI | 除非 `recursive=true`，否则不递归；不检查类型或分数 |
-| `ov rm` | 任意 URI | 不确认；`-r` 递归删除 |
+| MCP `forget`（所有 MCP 集成，包括共享流程的宿主） | Skill 包以外的任意 URI | 除非 `recursive=true`，否则不递归；不检查分数 |
+| `ov rm` | Skill 包以外的任意 URI | 不确认；`-r` 递归删除 |
 | `ov tui` 的 `d` 键 | 根目录和 scope 目录以外的任意 URI | 需要确认 |
 | OpenClaw `memory_forget` | 只能删记忆文件 | 不递归；按搜索删除需唯一高分候选 |
 | Hermes `viking_forget` | 一个用户记忆 `.md` 文件 | 拒绝目录和自动生成的摘要文件 |
@@ -221,7 +221,7 @@ OpenClaw 注册自己的工具，不转发 MCP 工具。
 - **Hermes `viking_forget`**：拒绝目录、非 `.md` 文件、自动生成的 `.abstract.md` 和 `.overview.md`，以及带 query 或 fragment 的 URI。
 - **LangChain `viking_forget`**：只在 `profile="admin"` 或 `allow_forget=True` 时提供；`recursive` 由模型决定。
 
-skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` 工具、OpenClaw 的 `add_skill`、`ov add-skill` 或 `POST /api/v1/skills`；`add_resource` 拒绝 skill URI。删除 skill 用 `ov skills remove` 或 `DELETE /api/v1/skills/{name}`。MCP `forget` 和 `ov rm` 也能删掉 skill 目录，但会留下该 skill 的 privacy 配置。见[技能](../api/04-skills.md)。
+skill 走单独的路径。创建、安装或替换 skill 用 MCP `add_skill` 工具、OpenClaw 的 `add_skill`、`ov add-skill` 或 `POST /api/v1/skills`；`add_resource` 拒绝 skill URI。删除 skill 用 `ov skills remove` 或 `DELETE /api/v1/skills/{name}`。MCP `forget` 和 `ov rm` 会拒绝 Skill 包路径，避免绕过历史记录和 privacy 清理。见[技能](../api/04-skills.md)。
 
 <a id="_3-dimensions-in-detail"></a><a id="_3-2-automatic-recall-and-injection"></a>
 
