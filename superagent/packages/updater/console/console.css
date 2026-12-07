@@ -428,3 +428,55 @@ tr.clickable:hover .row-link { color: var(--text); }
 .exec.all-requests[open] summary::before { content: "▾"; }
 .exec.all-requests summary { justify-content: flex-start; }
 .exec.all-requests > div { padding: 0 12px 8px !important; }
+
+/* Activity trace */
+.head-actions { display: flex; gap: 8px; align-items: center; }
+.trace-panel { margin-top: 14px; }
+.trace-list { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+.trace-turn { border: 1px solid var(--line); border-radius: 10px; background: #1c1c1f; overflow: hidden; }
+.trace-turn.running { border-color: #4b5068; }
+.trace-turn.issue { border-color: rgba(217, 179, 111, 0.45); }
+.trace-turn-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--panel-2); font-size: 13px; }
+.trace-turn-head .grow { flex: 1; }
+.trace-chat { font-weight: 600; }
+a.trace-chat:hover { text-decoration: underline; }
+.trace-focus { color: var(--muted); padding: 0 4px; }
+.trace-focus:hover { color: var(--text); }
+.trace-partial { padding: 6px 14px 0; font-size: 12px; }
+.trace-msg { display: grid; grid-template-columns: 64px auto 1fr; gap: 10px; align-items: start; padding: 10px 14px 4px; }
+.trace-steps { padding: 6px 14px 12px; }
+.trace-step { display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: start; padding: 3px 0; font-size: 13px; }
+.trace-step .when, .trace-msg .when, .trace-loose .when { color: var(--faint); font-size: 12px; padding-top: 3px; }
+.trace-step-body { min-width: 0; }
+.trace-step-body > summary { cursor: pointer; list-style: none; }
+.trace-step-body > summary::-webkit-details-marker { display: none; }
+.trace-step-body > summary:hover .trace-name, .trace-step-body > summary:hover .trace-preview { color: var(--text); }
+.trace-step-body[open] > summary { margin-bottom: 6px; }
+.trace-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.trace-name { flex: none; font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+.trace-preview { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.trace-tag { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 5px; background: #2c2c31; color: #c9c9d0; font-size: 11.5px; }
+.trace-tag.tool { background: #2a2d38; color: var(--blue); }
+.trace-tag.think { background: #2c2a33; color: #b9a9d6; }
+.trace-tag.input, .trace-tag.in { background: var(--blue-bg); color: var(--blue); }
+.trace-tag.out, .trace-tag.ok { background: var(--green-bg); color: var(--green); }
+.trace-tag.warn { background: var(--amber-bg); color: var(--amber); }
+.trace-tag.note { background: #2c2c31; color: var(--text); }
+.trace-step.failed .trace-name { color: var(--red); }
+.trace-step pre, .trace-io pre { margin: 0; max-height: 360px; overflow: auto; padding: 9px 11px; border-radius: 7px; background: #141416; border: 1px solid var(--line); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-word; color: #d6d6dc; }
+.trace-io { margin-top: 6px; }
+.trace-io-label { display: block; margin-bottom: 3px; color: var(--faint); font-size: 11.5px; }
+.trace-io.bad pre { border-color: rgba(224, 143, 143, 0.35); color: var(--red); }
+.trace-text { min-width: 0; margin-top: 4px; }
+.trace-msg .trace-text { margin-top: 0; }
+.trace-loose { display: grid; grid-template-columns: 110px auto auto 1fr; gap: 10px; align-items: center; padding: 6px 4px; font-size: 13px; border-bottom: 1px dashed var(--line); }
+.trace-loose b { font-weight: 600; white-space: nowrap; }
+.trace-loose.issue b { color: var(--amber); }
+.trace-link { margin-left: auto; color: var(--muted); font-size: 12.5px; }
+.trace-link:hover { color: var(--text); }
+.spin { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid currentColor; border-right-color: transparent; animation: trace-spin 0.9s linear infinite; }
+@keyframes trace-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+.exec-meta { display: inline-flex; align-items: center; gap: 12px; }
+.exec-meta .trace-link { margin-left: 0; }
+.more:empty { display: none; }

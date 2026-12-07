@@ -419,7 +419,7 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
           else replies.push(entry);
         } else if (row.kind === 'agent.tool_called') {
           tools += 1;
-          steps.push({ kind: 'tool', label: String(detail.toolName || row.summary || '').replace(/^mcp__[^_]+__/, ''), at: row.occurred_at_ms });
+          steps.push({ kind: 'tool', label: String(detail.toolName || row.summary || '').replace(/^mcp__.+?__/, ''), at: row.occurred_at_ms });
         } else if (row.kind === 'agent.turn_completed') {
           durationMs += Number(detail.durationMs) || 0;
           runtime = detail.runtime ?? runtime;
@@ -1137,4 +1137,107 @@ async function readTimerList(agent, { fetchImpl = globalThis.fetch } = {}) {
     if (Number(error?.httpStatus) === 404) return { storage: 'ov', state: 'ok', timers: [] };
     return { storage: 'ov', state: 'error', timers: [] };
   }
+}
+
+// Activity trace: the daemon's activities journal, row by row, for the page
+// that shows what the router did in each turn (thinking, tool calls, notes,
+// deliveries). The page groups rows into turns; this only reads and trims.
+const ACTIVITY_PAGE = 200;
+const ACTIVITY_FOCUS_MAX = 800;
+const ACTIVITY_TEXT_CHARS = 6_000;
+const ACTIVITY_HIDDEN = ['message.duplicate', 'agent.tool_waiting', 'agent.ov_plugin_loaded'];
+
+function trimDetail(value, depth = 0) {
+  if (typeof value === 'string') return clip(value, ACTIVITY_TEXT_CHARS);
+  if (Array.isArray(value)) return depth > 3 ? [] : value.slice(0, 50).map((item) => trimDetail(item, depth + 1));
+  if (value && typeof value === 'object') {
+    if (depth > 3) return {};
+    return Object.fromEntries(Object.entries(value).slice(0, 40).map(([key, item]) => [key, trimDetail(item, depth + 1)]));
+  }
+  return value;
+}
+
+function chatOfConversation(convKey) {
+  const key = parseJson(convKey ?? '', null);
+  return Array.isArray(key) && typeof key[3] === 'string' ? { source: key[0], chatId: key[3] } : null;
+}
+
+function activityView(row, chats, names) {
+  const detail = parseJson(row.detail_json, {}) ?? {};
+  const chat = chatOfConversation(row.conv_key) ?? chats.get(row.inbound_seq) ?? null;
+  const known = chat ? names.get(chat.chatId) : null;
+  return {
+    id: row.id,
+    kind: row.kind,
+    category: row.category,
+    severity: row.severity,
+    title: row.title,
+    summary: clip(row.summary, ACTIVITY_TEXT_CHARS),
+    status: row.status,
+    inboundSeq: row.inbound_seq,
+    outboxId: row.outbox_id,
+    sourceType: row.source_type,
+    sourceName: known?.name ?? row.source_name ?? null,
+    chatId: chat?.chatId ?? null,
+    source: chat?.source ?? null,
+    at: row.occurred_at_ms,
+    detail: trimDetail(detail),
+  };
+}
+
+// The id window of the turn that took `seq` up: from its message to the turn
+// that finished with it in its batch (or the newest row while it still runs).
+function focusWindow(reader, seq) {
+  const first = reader.get(`SELECT MIN(id) AS id FROM activities WHERE inbound_seq = ?`, seq)?.id;
+  if (first == null) return null;
+  const ends = reader.all(`
+    SELECT id, inbound_seq, detail_json FROM activities
+    WHERE kind = 'agent.turn_completed' AND id > ? ORDER BY id LIMIT 40`, first);
+  const end = ends.find((row) => row.inbound_seq === seq
+    || (parseJson(row.detail_json, {})?.inboundSeqs ?? []).map(Number).includes(seq));
+  // The turn that ended it may have started on an earlier message (a steer):
+  // start from that turn.
+  const start = end ? reader.get(`
+    SELECT MAX(id) AS id FROM activities WHERE kind = 'agent.turn_started' AND id < ?`, end.id)?.id : null;
+  const from = Math.min(first, start ?? first);
+  return { from, to: end?.id ?? null };
+}
+
+export function readActivity(agent, { before = null, after = null, seq = null, limit = ACTIVITY_PAGE } = {}) {
+  return withDatabase(agent, (reader) => {
+    if (!reader.has('activities')) return { activities: [], nextBefore: null, focus: null };
+    const hidden = `kind NOT IN (${ACTIVITY_HIDDEN.map(() => '?').join(',')})`;
+    let rows;
+    let focus = null;
+    let nextBefore = null;
+    if (seq != null) {
+      focus = focusWindow(reader, seq);
+      if (!focus) return { activities: [], nextBefore: null, focus: { seq, missing: true } };
+      rows = reader.all(`
+        SELECT * FROM activities WHERE id >= ? AND (? IS NULL OR id <= ?) AND ${hidden}
+        ORDER BY id LIMIT ?`, focus.from, focus.to, focus.to, ...ACTIVITY_HIDDEN, ACTIVITY_FOCUS_MAX);
+      focus = { seq, ...focus, truncated: rows.length >= ACTIVITY_FOCUS_MAX };
+    } else if (after != null) {
+      rows = reader.all(`SELECT * FROM activities WHERE id > ? AND ${hidden} ORDER BY id LIMIT ?`,
+        after, ...ACTIVITY_HIDDEN, limit);
+    } else {
+      const page = reader.all(`
+        SELECT * FROM activities WHERE (? IS NULL OR id < ?) AND ${hidden}
+        ORDER BY id DESC LIMIT ?`, before, before, ...ACTIVITY_HIDDEN, limit + 1);
+      if (page.length > limit) nextBefore = page[limit - 1].id;
+      rows = page.slice(0, limit).reverse();
+    }
+    const seqs = [...new Set(rows.map((row) => row.inbound_seq).filter((value) => value != null))];
+    const eventColumns = columnSet(reader, 'connector_events');
+    const chats = new Map(seqs.length && eventColumns.has('chat_id') ? reader.all(`
+      SELECT seq, chat_id, source FROM connector_events WHERE seq IN (${seqs.map(() => '?').join(',')})`, ...seqs)
+      .filter((row) => row.chat_id).map((row) => [row.seq, { chatId: row.chat_id, source: row.source }]) : []);
+    const names = new Map(reader.has('chat_sources')
+      ? reader.all('SELECT chat_id, chat_type, name FROM chat_sources WHERE name IS NOT NULL').map((row) => [row.chat_id, row]) : []);
+    return {
+      activities: rows.map((row) => activityView(row, chats, names)),
+      nextBefore,
+      focus,
+    };
+  });
 }
