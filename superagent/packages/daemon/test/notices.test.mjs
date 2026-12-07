@@ -317,6 +317,15 @@ describe('configurable runtime fallback', () => {
     assert.equal(f.ownerNotices.length, 1);
   });
 
+  it('recognizes Trae code 3003 errors as recoverable without exposing them to the chat', async t => {
+    const f = fixture(t);
+    assert.equal(await f.policy.onTurnFailed({ inboundSeqs: [1],
+      error: 'Model Request failed. Please try again later. (3003)' }), true);
+    assert.equal(f.calls.length, 1);
+    assert.equal(f.replies.length, 0);
+    assert.equal(f.ownerNotices.length, 1);
+  });
+
   it('keeps admission held if the primary cannot restart', async t => {
     const f = fixture(t, { returnFails: true });
     await f.policy.onTurnFailed({ inboundSeqs: [1], error: 'timeout' });

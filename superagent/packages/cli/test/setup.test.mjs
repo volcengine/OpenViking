@@ -1713,7 +1713,7 @@ test('connecting a picked app: another instance on it is a warning, what it lack
   assert.match(output, /没有订阅接收消息事件（im\.message\.receive_v1）：机器人收不到消息/);
   assert.match(output, /没有订阅文档评论事件（drive\.notice\.comment_add_v1）：在飞书文档的评论里 @ 机器人，它收不到/);
   assert.match(output, /卡片回调（card\.action\.trigger）没有用长连接订阅/);
-  assert.match(output, /之后运行 ov-superagent setup 可以扫码补齐/);
+  assert.match(output, /之后运行 ovsa setup 可以扫码补齐/);
   assert.doesNotMatch(output, /事件走长连接还是 webhook 读不到/, 'a scanned app had its events set by the platform');
   assert.deepEqual(larkCli.calls, [['profile', 'superagent-new', 'cli_old'], ['login', scopes.user.slice(0, 2)]]);
 
@@ -1772,21 +1772,21 @@ test('connecting an app typed in: no scan for it, and how its events arrive is l
   assert.match(output, /用应用 cli_old/);
   assert.match(output, /权限核对通过/);
   assert.match(output, /事件走长连接还是 webhook 读不到/);
-  assert.match(output, /缺的在飞书开放平台给应用补上；你是应用的所有者或管理员的话，也可以之后运行 ov-superagent setup 扫码补齐/);
+  assert.match(output, /缺的在飞书开放平台给应用补上；你是应用的所有者或管理员的话，也可以之后运行 ovsa setup 扫码补齐/);
   assert.match(output, /扫码授权 OpenViking SuperAgent 使用你的完整用户权限/);
   assert.doesNotMatch(output, /第 1 次扫码|第 2 次扫码/);
 });
 
-test('the ov-superagent command prints usage, and upgrade lists the configured targets', (t) => {
+test('the ovsa command prints usage, and upgrade lists the configured targets', (t) => {
   const bin = fileURLToPath(new URL('../bin/ov-superagent.mjs', import.meta.url));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-help-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const env = { ...process.env, HOME: home, OV_SUPERAGENT_LANG: 'zh' };
   const help = spawnSync(process.execPath, [bin, 'help'], { encoding: 'utf8', env });
   assert.equal(help.status, 0);
-  assert.match(help.stdout, /ov-superagent <命令>[\s\S]*setup[\s\S]*upgrade/);
+  assert.match(help.stdout, /ovsa <命令>[\s\S]*setup[\s\S]*upgrade/);
   const english = spawnSync(process.execPath, [bin, '--lang', 'en', 'help'], { encoding: 'utf8', env });
-  assert.match(english.stdout, /ov-superagent <command>[\s\S]*setup[\s\S]*--lang <zh\|en>/);
+  assert.match(english.stdout, /ovsa <command>[\s\S]*setup[\s\S]*--lang <zh\|en>/);
   assert.doesNotMatch(english.stdout, /[一-龥]/);
   const wrong = spawnSync(process.execPath, [bin, '--lang', 'fr', 'help'], { encoding: 'utf8', env });
   assert.equal(wrong.status, 2);
@@ -1796,7 +1796,7 @@ test('the ov-superagent command prints usage, and upgrade lists the configured t
   const switched = spawnSync(process.execPath, [bin, '--lang', 'en'], { encoding: 'utf8', env: plain });
   assert.equal(switched.stdout, 'The interface language is now English\n');
   assert.equal(fs.readFileSync(path.join(home, '.ov-superagent', 'language'), 'utf8'), 'en\n');
-  assert.match(spawnSync(process.execPath, [bin, 'help'], { encoding: 'utf8', env: plain }).stdout, /ov-superagent <command>/);
+  assert.match(spawnSync(process.execPath, [bin, 'help'], { encoding: 'utf8', env: plain }).stdout, /ovsa <command>/);
   const unknown = spawnSync(process.execPath, [bin, 'nope'], { encoding: 'utf8', env });
   assert.equal(unknown.status, 2);
   const upgrade = spawnSync(process.execPath, [bin, 'upgrade', 'beta', 'extra'], {
@@ -1807,7 +1807,7 @@ test('the ov-superagent command prints usage, and upgrade lists the configured t
   });
   if (capabilities.updater) {
     assert.equal(upgrade.status, 2);
-    assert.equal(upgrade.stderr, 'usage: ov-superagent upgrade <beta|all>\n');
+    assert.equal(upgrade.stderr, 'usage: ovsa upgrade <beta|all>\n');
   } else {
     assert.equal(upgrade.status, 1);
     assert.equal(upgrade.stderr, 'Automatic release upgrades are not available on this platform. Stop OpenViking SuperAgent and update the installation manually.\n');

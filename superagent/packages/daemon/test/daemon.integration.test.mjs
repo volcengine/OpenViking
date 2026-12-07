@@ -302,12 +302,17 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     const env = await startMockEnv();
     try {
       env.receive(textMessage({ messageId: 'om-cmd', text: '/h' }));
-      await env.waitForReply(/可用命令/);
+      await env.waitForReply(/命令帮助/);
 
-      const reply = env.replies().at(-1).join(' ');
+      const args = env.replies().at(-1);
+      const reply = args.join(' ');
+      const card = JSON.parse(args[args.indexOf('--content') + 1]);
       assert.match(reply, /om-cmd/);          // quote-replies the command message
-      assert.match(reply, /可用命令/);         // help text body
-      assert.match(reply, /thread-mock/);      // reports the current session id
+      assert.equal(card.schema, '2.0');
+      assert.equal(card.header.title.content, '命令帮助');
+      const rows = card.body.elements.filter(({ tag }) => tag === 'table').flatMap((element) => element.rows);
+      assert.ok(rows.some(({ command }) => command === '/worker'));
+      assert.ok(rows.some(({ label, value }) => label === '当前会话' && value === 'thread-mock'));
       assert.equal(env.codexInput().length, 0); // codex never woke up
       assert.equal(env.daemon.store.stats().inbound.RULE_IGNORED, 1);
       // The daemon's own reply goes through the same outbox as agent deliveries.
@@ -498,14 +503,15 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     }
   });
 
-  it('gives codex the soul read from OpenViking after the Core', async () => {
+  it('gives codex the soul read from OpenViking after the Core and refreshes it on /new', async () => {
     const reads = [];
+    let marker = 'zircon-e2e-7742';
     const env = await startMockEnv({
       config: { agentName: 'Alpha', soulUri: 'viking://~/memories/alpha-soul.md' },
       ovClient: {
         async read(...args) {
           reads.push(args);
-          return '<!-- editor note -->\nYou are {{AGENT_NAME}}. Soul fixture marker: zircon-e2e-7742\n';
+          return `<!-- editor note -->\nYou are {{AGENT_NAME}}. Soul fixture marker: ${marker}\n`;
         },
       },
     });
@@ -519,6 +525,22 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       assert.match(instructions, /You are Alpha\. Soul fixture marker: zircon-e2e-7742/);
       assert.doesNotMatch(instructions, /editor note/);
       assert.ok(instructions.indexOf('## Role') > instructions.indexOf('# Operating policy'));
+
+      const initial = env.daemon.store.getCognitionState();
+      await env.daemon.agentRuntime.transition({ kind: 'new-session' });
+      assert.equal(env.codexSpawnArgs().length, 1, 'unchanged soul uses the current app-server');
+
+      marker = 'peridot-e2e-5183';
+      const result = await env.daemon.agentRuntime.transition({ kind: 'new-session' });
+      assert.equal(result.runtime, 'codex');
+      assert.equal(env.codexSpawnArgs().length, 2);
+      const refreshed = process.platform === 'win32' ? env.codexThreadParams().at(-1).developerInstructions
+        : env.codexSpawnArgs().at(-1).find((argument) => argument.startsWith('developer_instructions='));
+      assert.match(refreshed, /You are Alpha\. Soul fixture marker: peridot-e2e-5183/);
+      assert.doesNotMatch(refreshed, /zircon-e2e-7742/);
+      assert.equal(env.daemon.store.getCognitionState().epoch, initial.epoch + 2);
+      assert.equal(env.daemon.store.getGlobalSession().sessionId, result.threadId);
+      assert.equal(reads.length, 3);
     } finally {
       await env.stop();
     }

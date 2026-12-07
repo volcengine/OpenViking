@@ -266,7 +266,7 @@ test('a rejected token is fatal and never retried, in the NapCat and the LLOneBo
     const error = await running.catch((e) => e);
     assert.ok(error instanceof OneBotError, name);
     assert.equal(error.auth, true, name);
-    assert.match(error.message, /rejected the access token; run ov-superagent login onebot/);
+    assert.match(error.message, /rejected the access token; run ovsa login onebot/);
     assert.ok(!error.message.includes(TOKEN));
     await delay(10);
     assert.equal(ws.opened.length, 1, name);
@@ -1379,7 +1379,7 @@ test('client preflight reports the account, owner and self, and refuses a change
   state.close();
   const empty = new OneBotClient({ dataDir: dir, retentionMs: 1 }, null, quietLogger, { WebSocketImpl: sockets().Socket });
   t.after(() => empty.stop());
-  await assert.rejects(empty.preflight(), /OneBot is not connected; run ov-superagent login onebot <instance> first/);
+  await assert.rejects(empty.preflight(), /OneBot is not connected; run ovsa login onebot <instance> first/);
 
   // A rejected token while running fails the worker; before start it fails start.
   const rejected = await client(t);

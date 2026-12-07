@@ -608,6 +608,8 @@ function Write-Launcher([string]$nodeRelative, [string]$mjsRelative) {
     ) -join "`r`n"
     $text = $text.Replace('__NODE__', $nodeRelative).Replace('__MJS__', $mjsRelative)
     [IO.File]::WriteAllText((Join-Path $binDir 'ov-superagent.cmd'), $text + "`r`n")
+    # `ovsa` is the short name users type; `ov-superagent` stays as an alias.
+    [IO.File]::WriteAllText((Join-Path $binDir 'ovsa.cmd'), $text + "`r`n")
     return $binDir
 }
 
@@ -620,15 +622,16 @@ function Add-ToPath([string]$binDir) {
     $parts = @($env:PATH -split [regex]::Escape($separator) | Where-Object { $_ })
     if ($parts -notcontains $binDir) { $env:PATH = (@($binDir) + $parts) -join $separator }
     Set-Alias -Name 'ov-superagent' -Value (Join-Path $binDir 'ov-superagent.cmd') -Scope Global -Force -ErrorAction Stop
+    Set-Alias -Name 'ovsa' -Value (Join-Path $binDir 'ovsa.cmd') -Scope Global -Force -ErrorAction Stop
     if (-not $PersistPath) { return }
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
     $persistent = @($userPath -split [regex]::Escape($separator) | Where-Object { $_ })
     if ($persistent -contains $binDir) { return }
     try {
         [Environment]::SetEnvironmentVariable('Path', (@($binDir) + $persistent) -join $separator, 'User')
-        Ok ("$(M '命令' 'Command ')  ${GRAY}$(M "$(Short $binDir) 已写入用户 PATH：新开的终端可以直接用 ov-superagent；当前终端请用 $(Short (Join-Path $binDir 'ov-superagent.cmd'))" "$(Short $binDir) is saved in the user PATH: new terminals know ov-superagent; in this terminal use $(Short (Join-Path $binDir 'ov-superagent.cmd'))")${RESET}")
+        Ok ("$(M '命令' 'Command ')  ${GRAY}$(M "$(Short $binDir) 已写入用户 PATH：新开的终端可以直接用 ovsa；当前终端请用 $(Short (Join-Path $binDir 'ovsa.cmd'))" "$(Short $binDir) is saved in the user PATH: new terminals know ovsa; in this terminal use $(Short (Join-Path $binDir 'ovsa.cmd'))")${RESET}")
     } catch {
-        Warn (M "写不了用户 PATH；OpenViking SuperAgent 已安装完成，请直接用 $(Join-Path $binDir 'ov-superagent.cmd')" "Could not write the user PATH; OpenViking SuperAgent is installed: run $(Join-Path $binDir 'ov-superagent.cmd') directly")
+        Warn (M "写不了用户 PATH；OpenViking SuperAgent 已安装完成，请直接用 $(Join-Path $binDir 'ovsa.cmd')" "Could not write the user PATH; OpenViking SuperAgent is installed: run $(Join-Path $binDir 'ovsa.cmd') directly")
     }
 }
 
@@ -790,7 +793,7 @@ if ($Isolated) {
     catch { $detail = $_.Exception.Message; Die (M "装不到 $(Short $SuperAgentHome)：$detail" "cannot install to $(Short $SuperAgentHome)`: $detail") }
     $changed = $result.Changed
     $previous = $result.Previous
-    # -Lang is kept, as `ov-superagent --lang` keeps it.
+    # -Lang is kept, as `ovsa --lang` keeps it.
     if ($Lang) { Set-Content -LiteralPath (Join-Path $SuperAgentHome 'language') -Value $Lang -Encoding ascii }
     if ($nodeRelative) {
         $binDir = Write-Launcher $nodeRelative ([IO.Path]::Combine('packages', 'cli', 'bin', 'ov-superagent.mjs'))
@@ -809,19 +812,19 @@ if ($Isolated) {
     Note (M "下一步：按 docs\windows-preview.md 写好 manifest，然后运行 $isolatedStart -Action start" "next: write the manifest as docs\windows-preview.md describes, then run $isolatedStart -Action start")
 } elseif (Test-Path -LiteralPath $configFile) {
     if ($changed -and $previous) {
-        Note (M "运行中的实例还在旧版本上：执行 ov-superagent restart 换到 $version" "running instances are on the old release: ov-superagent restart moves them to $version")
+        Note (M "运行中的实例还在旧版本上：执行 ovsa restart 换到 $version" "running instances are on the old release: ovsa restart moves them to $version")
     }
 } elseif ($setupNext) {
     # As install.sh does: the first install goes straight into setup, in the
-    # terminal that ran the installer, which now knows ov-superagent.
+    # terminal that ran the installer, which now knows ovsa.
     & (Join-Path (Join-Path $SuperAgentHome 'bin') 'ov-superagent.cmd') setup
     # The release is installed by now. A setup the owner cancelled, or one that
     # did not get through, is not an install failure: name what is left to do
     # instead of throwing a stack trace over the advice.
     if ($LASTEXITCODE) {
-        Note (M "安装已完成，setup 没有跑完（退出码 $LASTEXITCODE）：之后运行 $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ov-superagent.cmd') setup 继续；新开的终端里可以直接用 ov-superagent setup" "Installed; setup did not finish (exit $LASTEXITCODE). Run $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ov-superagent.cmd') setup later to continue; a new terminal can use ov-superagent setup")
+        Note (M "安装已完成，setup 没有跑完（退出码 $LASTEXITCODE）：之后运行 $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ovsa.cmd') setup 继续；新开的终端里可以直接用 ovsa setup" "Installed; setup did not finish (exit $LASTEXITCODE). Run $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ovsa.cmd') setup later to continue; a new terminal can use ovsa setup")
     }
 } else {
-    Note (M "下一步：运行 $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ov-superagent.cmd') setup（新开的终端里可以简写为 ov-superagent setup）" "next: run $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ov-superagent.cmd') setup (a new terminal can use ov-superagent setup)")
+    Note (M "下一步：运行 $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ovsa.cmd') setup（新开的终端里可以简写为 ovsa setup）" "next: run $(Join-Path (Join-Path $SuperAgentHome 'bin') 'ovsa.cmd') setup (a new terminal can use ovsa setup)")
 }
 } finally { Cleanup }

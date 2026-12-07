@@ -208,6 +208,7 @@ describe('/tasks', () => {
     const stopped = run('stop t1 跑太久了');
     assert.equal(stopped.ok, true);
     assert.match(stopped.text, /^已停止 t1「长任务」。请求人不会自动收到通知/);
+    assert.equal(stopped.card.body.elements[0].rows[0].value, 't1');
     assert.equal(tasks.get('t1').status, 'stopped');
     assert.equal(turns[0].task.id, 't1');
     assert.match(tasks.inbox.entries.at(-1).item.text, /^\[task handback\] task=t1 [\s\S]*顺便看下 Y$/);

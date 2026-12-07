@@ -14,6 +14,8 @@
 // be refused, the text goes. Direct-chat cards can refresh in place.
 
 import { formatBytes } from './task-dirs.mjs';
+import { commandCard, commandSummary, factsTable, heading, note } from './command-cards.mjs';
+import { isWorkerRuntime } from './worker-settings.mjs';
 
 const TASK_ID = /^t[0-9]{1,6}$/;
 const USAGE = '用法：/tasks 查看任务；/tasks <编号> 查看详情；/tasks stop <编号> [原因] 停止任务';
@@ -355,13 +357,13 @@ function detailCard(task, parts, now, { live, publicView = false }) {
   ];
   const note = (text) => ({ tag: 'div', text: plain(text, { text_size: 'notation', text_color: 'grey' }) });
   if (parts.followUps.length) {
-    elements.push({ tag: 'markdown', content: `**${FOLLOW_UPS}（${parts.followUps.length}）**` }, note(FOLLOW_UPS_NOTE),
+    elements.push({ tag: 'markdown', content: `**追加与上下文（${parts.followUps.length}）**` },
       detailTable([['round', '轮次', '80px'], ['at', '时间', '110px'], ['tag', '类型', '100px', 'options'], ['text', '内容', '320px'], ['read', 'worker']],
         parts.followUps.slice(-10).map((input) => ({ round: `第 ${input.round} 轮`, at: clock(input.at),
           tag: [{ text: input.tag, color: INPUT_TAG[input.tag] ?? 'blue' }], text: cardText(oneLine(input.text, 600)), read: READ(input.read) }))));
   }
   if (parts.reports.length) {
-    elements.push({ tag: 'markdown', content: '**结果**' }, note(REPORTS_NOTE),
+    elements.push({ tag: 'markdown', content: '**结果**' },
       detailTable([['round', '轮次', '80px'], ['at', '时间', '110px'], ['state', '类型', '100px', 'options'], ['delivery', '投递'], ['text', '内容', '320px']],
         parts.reports.slice(-5).map((report) => {
           const [label, color] = REPORT_TAG[report.state] ?? [STATE[report.state] ?? report.state, 'blue'];
@@ -483,6 +485,49 @@ function detail(tasks, taskId, now, { chatId = null } = {}) {
   return { ok: true, text: detailText(task, parts), card: detailCard(task, parts, now, { live: tasks.isLive(task), publicView: chatId !== null }) };
 }
 
+export function executeWorkerCommand(command, { event, connectors, tasks, settings }) {
+  if (event?.chatType !== 'p2p' || event.senderType !== 'user' || !connectors.isOwner(event)) {
+    return { ok: false, text: '仅限已绑定的 owner 在私聊中使用 /worker。' };
+  }
+  if (command.arg) return { ok: false, text: '用 /worker 查看概览，或用 /runtime 修改设置。' };
+  if (!tasks || !settings) {
+    return { ok: true, text: '这个实例没有启用 workers 调度。',
+      card: commandSummary('Worker 概览', [['调度', '未启用 workers']]) };
+  }
+
+  const { live, slots } = tasks.overview({ recent: 0 });
+  const preferred = settings.preferred();
+  const effective = settings.forNewWork();
+  const fallback = settings.fallback();
+  const supported = isWorkerRuntime(effective);
+  const model = supported ? settings.modelFor(effective) : null;
+  const paused = settings.unavailable(preferred);
+  const preference = settings.configuredRuntime() ? preferred : `跟随 Router（${preferred ?? '—'}）`;
+  const routing = [
+    ['新任务 Runtime', effective === preferred ? preference : effective ?? '—'],
+    ...(effective !== preferred ? [['首选 Runtime', preference]] : []),
+    ['备选 Runtime', fallback ?? '未设置'],
+    ['模型', supported ? model.model ?? 'CLI 默认' : '—'],
+    ['推理档位', supported ? model.effort ?? 'CLI 默认' : '—'],
+  ];
+  const counts = [
+    ['常规槽位', `${slots.used} / ${slots.of}`],
+    ['跟进预留', `${slots.reserved} / ${slots.reservedOf}`],
+    ...liveCounts(live),
+  ];
+  const warning = !supported ? '请用 /runtime 为 Worker 选择可用的 Runtime。'
+    : paused ? (effective === preferred ? '首选 Runtime 暂停接单，目前没有可用备选。' : '首选 Runtime 暂停接单，新任务优先使用备选。') : '';
+  const footer = '/tasks 查看任务 · /runtime 修改配置';
+  return {
+    ok: true,
+    text: ['Worker 概览', ...[...routing, ...counts].map(([key, value]) => `${key}：${value}`), warning, footer].filter(Boolean).join('\n'),
+    card: commandCard({ title: 'Worker 概览', template: warning ? 'orange' : 'blue', elements: [
+      heading('槽位与任务'), factsTable(counts),
+      heading('新任务配置'), factsTable(routing), ...(warning ? [note(warning)] : []), note(footer),
+    ] }),
+  };
+}
+
 export function executeTasksCommand(command, { event, connectors, tasks, now = Date.now(), publicView = false }) {
   const arg = String(command.arg ?? '').trim();
   if (publicView) {
@@ -509,7 +554,10 @@ export function executeTasksCommand(command, { event, connectors, tasks, now = D
     }
     const reason = rest.slice(1).join(' ');
     tasks.stop(taskId, `owner /tasks stop${reason ? `: ${reason}` : ''}`);
-    return { ok: true, text: `已停止 ${taskId}「${oneLine(task.title, 40)}」。请求人不会自动收到通知；它的 worker 还没读到的追加已交回 router 处理。` };
+    return { ok: true, text: `已停止 ${taskId}「${oneLine(task.title, 40)}」。请求人不会自动收到通知；它的 worker 还没读到的追加已交回 router 处理。`,
+      card: commandSummary('已停止任务', [['编号', taskId], ['任务', cardText(oneLine(task.title, 40))]], {
+        template: 'green', footer: '请求人不会自动收到通知。未读的追加消息已交回 Router。',
+      }) };
   }
   return { ok: false, text: USAGE };
 }

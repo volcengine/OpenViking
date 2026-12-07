@@ -98,7 +98,7 @@ Slack 需要在 **Connector 层**处理的事情：
 2. 收到 `hello` 时校验 `connection_info.app_id` 和 bot token 属于同一个 App，并记下 `num_connections`。
 3. 收到 `events_api` 时**先 normalize 并写 stdout，再回 ack**。这和 Telegram「先 emit 再推进游标」同一语义；崩在两步之间，Slack 会重投，Core 再去重。
 4. 收到 `disconnect`（`warning`/`refresh_requested`）时**先建新连接，再关旧连接**。重叠期间两条连接都可能收到事件，由 id 去重兜底。
-5. 连接异常时按指数退避重连。如果 `apps.connections.open` 返回 `invalid_auth`、`not_allowed_token_type` 或 App 被卸载，就发 `STATUS failed` 并退出，交给 ConnectorManager，提示 `ov-superagent login slack`。
+5. 连接异常时按指数退避重连。如果 `apps.connections.open` 返回 `invalid_auth`、`not_allowed_token_type` 或 App 被卸载，就发 `STATUS failed` 并退出，交给 ConnectorManager，提示 `ovsa login slack`。
 
 ### 5.2 半开连接
 
@@ -215,7 +215,7 @@ slack: connectorManifest({
 4. **owner 绑定**：显示随机口令，并提供 `slack://app?team=<T>&id=<A>&tab=messages` 链接直达 bot 私聊。用户私聊发口令后，固定 owner 的 `user_id` 和 DM 的 `channel`（或 `conversations.open` 得到）。`check` 返回 `owner: { id: U…, target: { chat_id: D… } }`。和微信不同，Slack bot 随时可以主动私聊 owner，所以可以当主渠道（`OV_SUPERAGENT_CHANNEL=slack`）用于 `notify_owner` 和邮件审批。
 5. token、owner、route 表存在 `<dataDir>/slack/state.sqlite3`（文件 0600、目录 0700），不写进 manifest。日志只记 `opaqueRef`，token 字段一律 `[REDACTED]`（worker logger 已经对含 `token` 的键做了脱敏）。
 
-`ov-superagent login slack <实例>`：换 token，或重新绑定 owner（流程同 Telegram）。
+`ovsa login slack <实例>`：换 token，或重新绑定 owner（流程同 Telegram）。
 
 **斜杠命令**：在 Slack 里输入 `/new` 会被客户端当作 Slack 命令拦下，提示「not a valid command」，消息到不了 bot。
 

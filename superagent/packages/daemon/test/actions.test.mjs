@@ -374,6 +374,7 @@ describe('agent tools', () => {
     inbound({ source: 'weixin', messageId: 'wx_peer_1', chatId: 'peer@im.wechat', chatType: 'p2p' });
     const base = { message_id: 'wx_peer_1', decision_id: 'message:wx_peer_1' };
     await assert.rejects(() => call('reply_message', { ...base, card: { elements: [] } }), /weixin cannot send card messages/);
+    await assert.rejects(() => call('reply_message', { ...base, sticker: 'v2_sticker12345678' }), /weixin cannot send sticker messages/);
     await assert.rejects(() => call('reply_message', { ...base, markdown: 'x', mention_user_ids: ['ou_someone12345'] }),
       /mentions are not supported/);
     await assert.rejects(() => call('reply_message', { ...base, markdown: 'x', reply_in_thread: true }), /does not support thread replies/);
@@ -611,6 +612,26 @@ describe('agent tools', () => {
     assert.equal(connectors.calls[0].input.message_id, 'om_decision123456');
     assert.deepEqual(store.db.prepare('SELECT DISTINCT caller FROM outbox').all().map((row) => row.caller), ['daemon']);
     assert.deepEqual(await service.replyToEvent(chatEvent({ replyRoute: null }), 'x', 'p'), { ok: false, stage: 'no-target' });
+  });
+
+  it('keeps the command text if the connector refuses its card', async (t) => {
+    const { service, connectors, inbound } = setup(t, { run: (_connector, _action, input) => {
+      if (input.content.type === 'card') throw new Error('invalid card');
+      return { message_id: 'om_delivered123456' };
+    } });
+    const event = inbound({ messageId: 'om_cmdfallback123', chatId: 'oc_chat12345678' });
+    const card = { schema: '2.0', body: { elements: [] } };
+    assert.deepEqual(await service.replyToEvent(event, '模型列表暂不可用', 'command-reply', { card }), { ok: true });
+    assert.deepEqual(connectors.calls.map(({ input }) => input.content),
+      [{ type: 'card', card }, { type: 'markdown', text: '模型列表暂不可用' }]);
+  });
+
+  it('passes a command card header icon to the connector by name', async (t) => {
+    const { service, connectors, inbound } = setup(t);
+    const event = inbound({ messageId: 'om_cmdicon1234567', chatId: 'oc_chat12345678' });
+    const card = { schema: '2.0', header: { title: { tag: 'plain_text', content: '新会话' } }, body: { elements: [] } };
+    assert.deepEqual(await service.replyToEvent(event, '已开启新会话', 'command-reply', { card, headerIcon: 'ov-logo' }), { ok: true });
+    assert.deepEqual(connectors.calls.map(({ input }) => input.content), [{ type: 'card', card, header_icon: 'ov-logo' }]);
   });
 
   it('sends daemon runtime notices only to the owner without settling the input', async (t) => {
@@ -935,6 +956,12 @@ describe('agent tool front-ends', () => {
     const media = await handle({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_message_media',
       arguments: { message_id: 'om_decision123456', key: 'img_abcdefgh1234' } } });
     assert.deepEqual(media.result.content[1], { type: 'image', data: Buffer.from('png').toString('base64'), mimeType: 'image/png' });
+    const sticker = await handle({ jsonrpc: '2.0', id: 31, method: 'tools/call', params: { name: 'get_message_media',
+      arguments: { message_id: 'om_decision123456', key: 'v3_0013b_sticker12345678' } } });
+    assert.equal(sticker.result.isError, undefined, sticker.result.content[0].text);
+    const malformed = await handle({ jsonrpc: '2.0', id: 32, method: 'tools/call', params: { name: 'get_message_media',
+      arguments: { message_id: 'om_decision123456', key: 'v3 has space' } } });
+    assert.equal(malformed.result.isError, true);
 
     const stale = await handle({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'send_message',
       arguments: { chat_id: 'oc_chat12345678', markdown: 'hi', decision_id: 'message:om_unknown123456' } } });

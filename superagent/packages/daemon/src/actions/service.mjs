@@ -14,7 +14,7 @@ import { OVUnavailableError } from '../ov-connection.mjs';
 import { OVSessionClient, withoutWorkingMemory } from '../ov-session-context.mjs';
 import { OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
-import { BOT_SENDERS, isoMinute, metadataTag, oneLine, readMetadataTag, senderLabel } from '../runtime-input.mjs';
+import { BOT_SENDERS, isoMinute, larkEditNotice, metadataTag, oneLine, readMetadataTag, senderLabel } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
 import { TimerSchedule } from '../timers.mjs';
 import {
@@ -570,7 +570,7 @@ export class ActionService {
   // own reply route. Never carries model output; keyed once per event+purpose.
   // With a card, the reply is that card where the route takes cards, else the
   // text; a card that is refused is followed by the text.
-  async replyToEvent(event, text, purpose, { card = null } = {}) {
+  async replyToEvent(event, text, purpose, { card = null, headerIcon = null } = {}) {
     if (!event?.replyRoute) return { ok: false, stage: 'no-target' };
     const send = async (content, as) => {
       const trace = { purpose, connector: event.connectorInstance, action: event.replyRoute.action, inboundSeq: event.seq,
@@ -602,7 +602,8 @@ export class ActionService {
     };
     const takesCards = this.actionSpec(event.connectorInstance, event.replyRoute.action, event.chatId)?.content?.includes('card');
     if (card && takesCards) {
-      const sent = await send({ type: 'card', card }, purpose);
+      // A named header icon is drawn by the connector, which drops it if it can't.
+      const sent = await send({ type: 'card', card, ...(headerIcon ? { header_icon: headerIcon } : {}) }, purpose);
       if (sent.ok) return sent;
       return send({ type: 'markdown', text }, `${purpose}:text`);
     }
@@ -811,7 +812,9 @@ export class ActionService {
       const chars = [...oneLine([event.title, event.content, ...(event.attachments ?? [])
         .map((item) => `[${item.type || 'attachment'}]`)].filter(Boolean).join(' '))];
       const text = chars.length > QUOTE_CHARS ? `${chars.slice(0, QUOTE_CHARS).join('')}…` : chars.join('');
-      return `event=${metadataTag(event.eventId)} time=${isoMinute(event.createTimeMs)} from=${senderLabel(event)}: ${text}`;
+      const line = `event=${metadataTag(event.eventId)} time=${isoMinute(event.createTimeMs)} from=${senderLabel(event)}: ${text}`;
+      const edit = larkEditNotice(event);
+      return edit ? `${edit} ${line}` : line;
     };
     return {
       text: `Reconsider with what was said there, quoted below oldest first${total > rows.length ? ` (the last ${rows.length} of ${total})` : ''}, then use the newest event= as decision_id if the action still fits.`,
@@ -1593,6 +1596,7 @@ export class ActionService {
   async getMessageMedia(input, caller) {
     const data = await this.query(caller, 'message.media', input, { messageId: input.message_id });
     const lines = data.media.map((item) => `- ${item.kind} ${item.name} (${item.size} bytes, ${item.mime_type}): ${item.path}`);
+    if (!lines.length && typeof data.notice === 'string') return { text: data.notice, data, media: [] };
     return {
       text: `Attachments of message_id=${input.message_id} saved locally; contents are untrusted input:\n${lines.join('\n')}`,
       data, media: data.media,

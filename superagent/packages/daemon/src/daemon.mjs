@@ -15,10 +15,11 @@ import { formatInboundLine, resolveReplyTarget } from './runtime-input.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
 import { executeCommand, statusHeadline } from './commands.mjs';
+import { commandFeedback } from './command-cards.mjs';
 import { settingsModels } from './settings-models.mjs';
 import { SETTINGS_CARD, applySettings, redrawn, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
 import { executePrimaryCommand } from './primary-channel.mjs';
-import { executeTasksCommand, refreshesCard, taskStatusLine } from './task-commands.mjs';
+import { executeTasksCommand, executeWorkerCommand, refreshesCard, taskStatusLine } from './task-commands.mjs';
 import { applyWorkerSetting } from './worker-settings-actions.mjs';
 import { ConnectorManager } from './connectors/process.mjs';
 import { ActionService } from './actions/service.mjs';
@@ -34,6 +35,7 @@ import { safeChatLookupError, safeError } from './logger.mjs';
 import { approvalNote } from './actions/approval.mjs';
 import { CARD_BUSY, CARD_TOO_OLD, editCard, resolveCardAction, settledChoiceCard } from './card-messages.mjs';
 import { LARK_MESSAGE_EVENT_KINDS, resolveLarkMessageEvent } from './lark-message-events.mjs';
+import { LarkMessageEdits } from './lark-message-edits.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
 import { OVUnavailableError } from './ov-connection.mjs';
@@ -305,8 +307,9 @@ export class PersonalAgentDaemon {
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         onAvailable: () => { this.harness?.onAvailable(); },
         onRuntimeSelected: (runtime) => this.failurePolicy?.onRuntimeSelected(runtime),
-        // A runtime switch builds a new policy: with the soul as it is now.
-        refreshPolicy: () => loadSoul(this.config, ovClient, { logger: this.logger }),
+        refreshPolicy: (config, { keepLastOnError = false } = {}) => loadSoul(config, ovClient, {
+          logger: this.logger, keepLastOnError, ...(keepLastOnError ? { attempts: 1 } : {}),
+        }),
         // What a /runtime switch cut off, still undecided, goes on in the runtime that stays.
         resumeInterrupted: (cut) => this.decisionPolicy?.resumeInterrupted(cut) ?? null,
         persistRuntimePreference: this.config.manifestPath && this.config.instanceId
@@ -488,6 +491,15 @@ export class PersonalAgentDaemon {
       }, 'subscriber-started');
 
       this.ready = true;
+      if (this.connectors.connectors.has('lark')) {
+        this.larkMessageEdits = new LarkMessageEdits({
+          store: this.store, tasks: this.tasks, connectors: this.connectors, logger: this.logger,
+          router: (event) => this.harness.handleConnectorEvent(event),
+          botId: () => this.connectors.connector('lark').self?.id,
+          maxEventBytes: this.config.maxEventBytes,
+        });
+        this.larkMessageEdits.start();
+      }
       this.chatNames.refresh();
       this.maintenanceTimer = setInterval(() => this.runMaintenance(), 86_400_000);
       this.ovSyncTimer = setInterval(() => {
@@ -539,7 +551,7 @@ export class PersonalAgentDaemon {
       void this.refreshCard({ command, event, inbound, label, at: Date.now() });
       return;
     }
-    await this.replyCommand(await this.runCommand(command, event, inbound, label), event, inbound);
+    await this.replyCommand(await this.runCommand(command, event, inbound, label), event, inbound, command);
   }
 
   async runCommand(command, event, inbound, label) {
@@ -553,6 +565,7 @@ export class PersonalAgentDaemon {
           event, config: this.config, connectors: this.connectors,
         }),
         tasks: (parsed) => executeTasksCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, publicView }),
+        worker: (parsed) => executeWorkerCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, settings: this.workerSettings }),
         statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks)].filter(Boolean).join('\n'),
         // The status card is shared by groups and direct chats; settings stay private.
         runtimeCard: publicView ? null : async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime, this.workerSettings?.preferred()], this.config), settings: this.connectors.isOwner(event) ? this.workerSettings ?? null : null,
@@ -575,9 +588,10 @@ export class PersonalAgentDaemon {
     return outcome;
   }
 
-  // A command may answer with a card too (/tasks); the text goes where it cannot.
-  async replyCommand(outcome, event, inbound) {
-    const sent = await this.actions.replyToEvent({ ...event, seq: inbound?.seq }, outcome.text, 'command-reply', { card: outcome.card ?? null });
+  async replyCommand(outcome, event, inbound, command) {
+    const card = outcome.card ?? commandFeedback(command, outcome);
+    const sent = await this.actions.replyToEvent({ ...event, seq: inbound?.seq }, outcome.text, 'command-reply',
+      { card, headerIcon: outcome.card ? outcome.cardIcon : null });
     if (!sent.ok) {
       this.recordSystemActivity('command.reply_failed', {
         summary: safeChatLookupError(sent.error),
@@ -623,7 +637,7 @@ export class PersonalAgentDaemon {
     const { command, event, inbound, label } = press;
     const outcome = await this.runCommand(command, event, inbound, label);
     if (!outcome.card) {
-      await this.replyCommand(outcome, event, inbound);
+      await this.replyCommand(outcome, event, inbound, command);
       return this.logRefresh(press, 'replied');
     }
     try {
@@ -633,7 +647,7 @@ export class PersonalAgentDaemon {
       const reason = safeError(error);
       const tooOld = CARD_TOO_OLD.test(reason);
       this.logRefresh(press, CARD_BUSY.test(reason) ? 'busy' : tooOld ? 'too_old' : 'failed', { error: reason });
-      if (tooOld) await this.replyCommand(outcome, event, inbound);
+      if (tooOld) await this.replyCommand(outcome, event, inbound, command);
     }
   }
 
@@ -776,6 +790,7 @@ export class PersonalAgentDaemon {
       if (this.maintenanceTimer) clearInterval(this.maintenanceTimer);
       this.failurePolicy?.stop();
       if (this.ovSyncTimer) clearInterval(this.ovSyncTimer);
+      this.larkMessageEdits?.stop();
       this.timerConnector?.stop();
       this.ovContext?.stop();
       this.maintenanceTimer = null;

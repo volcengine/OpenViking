@@ -167,6 +167,11 @@ function renderInboundContent(message) {
   return oneLine(withMentionNames(eventContent(message), message.mentions));
 }
 
+export function larkEditNotice(message) {
+  return message.kind === 'message.edited' || message.kind === 'message.task_edited'
+    ? `[Lark edit of msg=${metadataTag(message.messageId)}. Use this full text in place of earlier versions.]` : '';
+}
+
 // What a quoted inbound message says, for quote=: @names as on its own line,
 // but an attachment as just its kind ([image]), since a cut-off attachment id
 // would only crowd out the words. quoteTag flattens newlines itself.
@@ -211,7 +216,8 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
     + (['recall', 'reaction'].includes(message.messageType) ? ` target=${metadataTag(message.parentId)}` : '')
     + ` time=${isoMinute(message.createTimeMs)} from=${fromLabel(message.chatId, message.senderId, resolveName, message.source, message.senderName)}${ownerTag}`
     + `${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${botsTag}${replyTag}${mentionTag}${idleTag}${undecidedTag}] ${renderInboundContent(message)}`;
-  return line;
+  const edit = larkEditNotice(message);
+  return edit ? `${edit} ${line}` : line;
 }
 
 // `[daemon context …]` after a group line: the last lines before it in its

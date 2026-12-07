@@ -12,9 +12,9 @@ import { promisify } from 'node:util';
 import { t } from './i18n.mjs';
 import { serviceDirectory, termuxAutostart } from './termux-autostart.mjs';
 
-// `ov-superagent autostart enable|disable`: start OpenViking SuperAgent at login/boot without sudo.
+// `ovsa autostart enable|disable`: start OpenViking SuperAgent at login/boot without sudo.
 // Linux uses systemd, macOS launchd, Windows the Startup folder, and native
-// Termux runit. The desktop mechanisms run `ov-superagent start`; runit supervises
+// Termux runit. The desktop mechanisms run `ovsa start`; runit supervises
 // foreground PM2 directly. The enabling shell PATH is preserved so agent CLIs
 // (codex, claude) remain available under a minimal service environment.
 
@@ -89,8 +89,8 @@ export function startupEntry(homeDir, pathValue = null) {
   const logs = path.join(homeDir, '.ov-superagent', 'logs');
   const log = path.join(logs, 'autostart.log');
   return [
-    "' OpenViking SuperAgent: start it when this user logs in. Written by `ov-superagent autostart enable`.",
-    "' Delete this file, or run `ov-superagent autostart disable`, to stop it.",
+    "' OpenViking SuperAgent: start it when this user logs in. Written by `ovsa autostart enable`.",
+    "' Delete this file, or run `ovsa autostart disable`, to stop it.",
     'Option Explicit',
     'Dim shell, q, command',
     'Set shell = CreateObject("WScript.Shell")',
@@ -144,7 +144,7 @@ export async function autostartCommand([action, ...extra], {
   uid = process.getuid?.(),
 } = {}) {
   if (!['enable', 'disable'].includes(action) || extra.length) {
-    output.write('usage: ov-superagent autostart <enable|disable>\n');
+    output.write('usage: ovsa autostart <enable|disable>\n');
     return 2;
   }
   if (!capabilitiesFor(platform).autostart) {

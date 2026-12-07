@@ -86,7 +86,7 @@ Capabilities are optional modules:
 
 `actions` declares the outbound operations the Core may route to this
 Connector. `content` lists the message bodies an action accepts (`markdown`,
-`file`, `file_key`, `card`); `mentions` and `thread` opt into those Lark
+`file`, `file_key`, `sticker`, `card`); `mentions` and `thread` opt into those Lark
 features; `idempotent: true` means the provider honours the idempotency key, so
 the Core may retry an `UNCERTAIN` attempt with the same key; `interim: false`
 means the target takes no interim message, only the result;
@@ -495,7 +495,7 @@ and numbered mail approval paths use the existing Core authorization rules.
 ## Slack provider contract
 
 Slack uses one workspace-internal app per instance, created from the manifest
-`ov-superagent setup` prefills (Socket Mode on, token rotation off, bot scopes
+`ovsa setup` prefills (Socket Mode on, token rotation off, bot scopes
 `chat:write reactions:write files:read files:write users:read
 channels:read groups:read im:read mpim:read
 channels:history groups:history im:history mpim:history`, bot events

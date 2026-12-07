@@ -307,7 +307,7 @@ test('runtimes: the durable probe sees provider keys from ~/.ov-superagent/secre
   assert.equal(probeEnv.OTHER, undefined);
 });
 
-test('runtimes: a Pi with no model points the user at ov-superagent pi', async () => {
+test('runtimes: a Pi with no model points the user at ovsa pi', async () => {
   const runtimes = await detectRuntimes({
     env: { PATH: '' }, piBin: '/managed/pi.js',
     execFileImpl: async () => ({ stdout: 'No models available.\n' }),
@@ -315,7 +315,7 @@ test('runtimes: a Pi with no model points the user at ov-superagent pi', async (
   assert.deepEqual(runtimes.map(({ id, available }) => [id, available]), [
     ['codex', false], ['claude', false], ['pi', false], ['durable', false], ['traex', false], ['opencode', false], ['agy', false], ['dsh', false],
   ]);
-  assert.match(runtimes[2].note, /ov-superagent pi/);
+  assert.match(runtimes[2].note, /ovsa pi/);
 });
 
 function traexFixture(t, names) {

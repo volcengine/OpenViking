@@ -16,7 +16,7 @@ const test = (name, ...rest) => {
   const skip = process.platform === 'win32' ? 'the Windows preview does not ship the updater' : false;
   return nodeTest(name, { ...options, ...(skip ? { skip } : {}) }, fn);
 };
-import { publishLatestRelease } from '../src/publisher.mjs';
+import { activateRelease, ensureShortLauncher, publishLatestRelease } from '../src/publisher.mjs';
 
 const BASE = 'https://releases.example/superagent';
 
@@ -120,4 +120,27 @@ test('a running release without metadata is never reinstalled over itself', asyn
   b.publish('0.5.0');
   await assert.rejects(publishLatestRelease(b.options), /cannot be reinstalled over itself/);
   assert.ok(fs.existsSync(running));
+});
+
+nodeTest('an in-place upgrade adds the ovsa launchers a home from before them lacks', async (t) => {
+  const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-launcher-'));
+  t.after(() => fs.rmSync(baseDir, { recursive: true, force: true }));
+  const bin = path.join(baseDir, 'bin');
+  const release = path.join(baseDir, 'releases', '1.0.0');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.mkdirSync(release, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'ov-superagent'), '#!/bin/sh\nexec node cli "$@"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'ov-superagent.cmd'), '@echo off\r\n');
+  await activateRelease(baseDir, release, null);
+  assert.equal(fs.readFileSync(path.join(bin, 'ovsa'), 'utf8'), '#!/bin/sh\nexec node cli "$@"\n');
+  if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(bin, 'ovsa')).mode & 0o111, 0o111);
+  assert.equal(fs.readFileSync(path.join(bin, 'ovsa.cmd'), 'utf8'), '@echo off\r\n');
+  // An existing ovsa launcher is kept, and a second run creates nothing.
+  fs.writeFileSync(path.join(bin, 'ovsa'), 'custom');
+  assert.deepEqual(await ensureShortLauncher(baseDir), []);
+  assert.equal(fs.readFileSync(path.join(bin, 'ovsa'), 'utf8'), 'custom');
+  // No launcher to copy from: nothing is written.
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-empty-'));
+  t.after(() => fs.rmSync(empty, { recursive: true, force: true }));
+  assert.deepEqual(await ensureShortLauncher(empty), []);
 });

@@ -13,7 +13,7 @@ ledger, outbox idempotency, decisions and the cognition journal stay in
 
 ## Choosing it
 
-- `ov-superagent setup` lists **Durable (built in)**; it can be chosen once at least one
+- `ovsa setup` lists **Durable (built in)**; it can be chosen once at least one
   model has credentials (see below). It ships with the release like Pi; there is
   no CLI to install or log in to.
 - `/runtime durable` (also `pi-durable`, `pidurable`) switches a running
@@ -32,8 +32,8 @@ offline at startup:
   endpoint), credentials saved by `/login` in `auth.json`, and the default model
   in `settings.json`.
 
-A model that works in `ov-superagent pi` therefore works in durable without a second
-configuration. Run `ov-superagent pi` and `/login`, or edit `~/.pi/agent/models.json`, to
+A model that works in `ovsa pi` therefore works in durable without a second
+configuration. Run `ovsa pi` and `/login`, or edit `~/.pi/agent/models.json`, to
 add one.
 
 Provider keys from the environment reach the host only through the daemon's
@@ -138,9 +138,18 @@ as a `fatal` event.
 - `@earendil-works/pi-durable` is pinned exactly in `packages/daemon/package.json`.
   The host reports the version it loaded in `ready`, and the daemon stops a host
   whose version differs.
+- `packages/daemon/scripts/check-pi.mjs` (`npm run check:pi`) runs the same two
+  probes the daemon's preflight runs, in the same order: `pi --version`, then
+  `pi -ne --help` with the nine core flags and `rpc` asserted. The second is the
+  one that loads every extension Pi discovers, OpenViking's own included, so a
+  broken extension fails at install time rather than on the first message. Both
+  probes share one deadline: 30 seconds by default, because a cold first start
+  can be far slower than a warm one; `OV_SUPERAGENT_PI_CHECK_MS` raises it.
 - `packages/daemon/scripts/check-durable.mjs` (`npm run check:durable`) starts
   the host the way the daemon does, with a fake provider and no network, and
-  waits for `ready`. The release build runs it.
+  waits for `ready`. The release build runs it. The wait is 60 seconds by
+  default, because a cold first start can be far slower than a warm one;
+  `OV_SUPERAGENT_DURABLE_CHECK_MS` raises it further.
 - `OV_SUPERAGENT_DURABLE_HOST` points the daemon at another host script, for development.
   `DURABLE_FAUX`, `DURABLE_FAUX_RESPONSES` and `DURABLE_FAUX_DELAY_MS` drive a
   scripted fake model in tests.

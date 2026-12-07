@@ -118,7 +118,7 @@ export class OneBotClient {
 
   async preflight() {
     this.account = this.state.account();
-    if (!this.account) throw new Error('OneBot is not connected; run ov-superagent login onebot <instance> first');
+    if (!this.account) throw new Error('OneBot is not connected; run ovsa login onebot <instance> first');
     // An invalid policy file is an error here, naming the file; later edits
     // that do not parse keep the last good policy.
     this.policy();

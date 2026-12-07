@@ -5,6 +5,7 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { PersonalAgentDaemon } from '../src/daemon.mjs';
 import { parseCommand } from '../src/commands.mjs';
+import { WorkerSettings } from '../src/worker-settings.mjs';
 
 const snapshot = { runtime: 'pi', model: 'model-a', effort: 'high', work: { working: false, connected: true, queued: 2 } };
 const daemon = {
@@ -32,4 +33,31 @@ it('removes /workers from both command menus', async () => {
     assert.equal((await run('/workers', chatType)).ok, false);
     assert.doesNotMatch((await run('/help', chatType)).text, /\/workers/);
   }
+});
+
+it('shows capacity and the effective worker fallback only to the direct-chat owner', async () => {
+  const values = new Map();
+  const settings = new WorkerSettings({
+    store: { getSetting: (key) => values.get(key), setSetting: (key, value) => values.set(key, value) },
+    router: () => ({ runtime: 'pi', model: 'model-a', effort: 'high' }),
+  });
+  settings.setFallback('traex');
+  settings.setModel('traex', '备用模型');
+  settings.markUnavailable('pi', 'quota exhausted');
+  const tasks = { overview: () => ({ live: [{ status: 'queued' }], slots: { used: 2, of: 3, reserved: 1, reservedOf: 1 } }) };
+  const query = (chatType, owner, arg = '') => PersonalAgentDaemon.prototype.runCommand.call({ ...daemon,
+    tasks, workerSettings: settings, connectors: { isOwner: () => owner } },
+  parseCommand(`/worker ${arg}`), { chatType, chatId: 'oc_worker', senderType: 'user' }, null, '/worker');
+  const result = await query('p2p', true);
+  assert.equal(result.card.header.template, 'orange');
+  const rows = result.card.body.elements.filter(({ tag }) => tag === 'table').flatMap(({ rows }) => rows);
+  assert.ok(rows.some(({ label, value }) => label === '新任务 Runtime' && value === 'traex'));
+  assert.ok(rows.some(({ label, value }) => label === '模型' && value === '备用模型'));
+  assert.ok(rows.some(({ label, value }) => label === '常规槽位' && value === '2 / 3'));
+  for (const refused of [await query('group', true), await query('p2p', false), await query('p2p', true, 'stop')]) {
+    assert.equal(refused.ok, false);
+    assert.doesNotMatch(refused.text, /备用模型|2 \/ 3/);
+  }
+  assert.equal((await run('/worker', 'p2p')).card.body.elements[0].rows[0].value, '未启用 workers');
+  assert.doesNotMatch(JSON.stringify((await run('/h', 'group')).card), /\/worker|\/primary|当前会话/);
 });

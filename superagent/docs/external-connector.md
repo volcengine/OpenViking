@@ -27,6 +27,6 @@ Setup does not ask for this. Add it to the instance in `config.json`, then resta
 
 The process receives `PERSONAL_AGENT_CONNECTOR_CONFIG` as one JSON object: `channel`, `instance`, `dataDir`, `tempDir`, `projectDir`, and the usual limits. It does not receive the Feishu profile, Lark owner, or CLI paths. A spec, check, or start failure restarts only this process. On `check`, report `owner` and, when the IM has a bot id, `self`, the same way a built-in connector does. Send chat as `message.created` events. Accept the actions you declared, usually `message.send` and `message.reply`.
 
-An external connector cannot be the runtime on Ark / Volc: that runtime has no path to Core's tools. `ov-superagent setup` keeps an external connector that is already in the instance when you change the built-in IMs. It does not add one.
+An external connector cannot be the runtime on Ark / Volc: that runtime has no path to Core's tools. `ovsa setup` keeps an external connector that is already in the instance when you change the built-in IMs. It does not add one.
 
 See [connector-protocol.md](connector-protocol.md) for the message shapes. A program that only needs to prove the pipe can answer `spec`, `check`, and `start` and then emit one `EVENT`.
