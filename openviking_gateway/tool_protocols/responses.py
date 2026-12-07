@@ -156,6 +156,9 @@ class ResponsesProtocol(ToolProtocol):
     @classmethod
     def summary_request(cls, body, messages, instruction, max_tokens, headroom=SUMMARY_HEADROOM):
         request = super().summary_request(body, messages, instruction, max_tokens)
+        # OpenAI's prompt cache does not depend on the tool choice.
+        if request.get("tools"):
+            cls.disable_tools(request)
         # Some models reason without a reasoning field, so the headroom does not depend on it.
         request["max_output_tokens"] = max_tokens + headroom
         return request
@@ -196,7 +199,7 @@ class ResponsesProtocol(ToolProtocol):
 
     def accumulate(self, value):
         kind = value.get("type")
-        if kind in {"response.completed", "response.incomplete"}:
+        if kind in {"response.completed", "response.incomplete", "response.failed"}:
             self.envelope = copy.deepcopy(value["response"])
             self.finish = self.envelope.get("status")
             self.usage = self.envelope.get("usage") or {}
@@ -282,11 +285,15 @@ class ResponsesProtocol(ToolProtocol):
                 if index in self.indices:
                     self.visible[self.indices[index]] = item
         self.calls = [
-            call(
-                item["call_id"],
-                (item.get("namespace", "") + "." if item.get("namespace") else "") + item["name"],
-                item.get("arguments", item.get("input", "")),
-            )
+            {
+                **call(
+                    item["call_id"],
+                    (item.get("namespace", "") + "." if item.get("namespace") else "")
+                    + item["name"],
+                    item.get("arguments", item.get("input", "")),
+                ),
+                **({"custom": True} if item["type"] == "custom_tool_call" else {}),
+            }
             for item in self.output
             if item["type"] in CLIENT_CALLS
         ]
@@ -358,8 +365,13 @@ class ResponsesProtocol(ToolProtocol):
         ]
 
     def results(self, results):
+        # Only a client call the gateway answers itself can be a custom one.
         return [
-            {"type": "function_call_output", "call_id": r["tool_call_id"], "output": r["content"]}
+            {
+                "type": ("custom_tool_call" if r.get("custom") else "function_call") + "_output",
+                "call_id": r["tool_call_id"],
+                "output": r["content"],
+            }
             for r in results
         ]
 

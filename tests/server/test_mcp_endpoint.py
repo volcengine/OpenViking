@@ -13,11 +13,12 @@ import re
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
 from fastapi import FastAPI
+from jsonschema import Draft202012Validator
 from mcp.types import AudioContent, CallToolResult, ImageContent, TextContent, Tool, ToolAnnotations
 from starlette.routing import Route
 
@@ -51,6 +52,7 @@ from openviking.server.mcp_endpoint import (
 )
 from openviking.server.mcp_endpoint import ls as list_tool
 from openviking.server.routers import content as content_router
+from openviking.service.fs_service import ListingPage
 from openviking_cli.exceptions import (
     InvalidArgumentError,
     InvalidURIError,
@@ -402,21 +404,16 @@ async def test_search_returns_scoped_hits_until_min_score_excludes_them(client_w
     assert filtered == "No matching context found."
 
 
-async def test_search_tools_expose_only_context_type_parameter():
-    tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
+@pytest.mark.parametrize("tool_name", ["find", "search"])
+async def test_local_index_rejects_item_retrieval_tools(service, tool_name):
+    result = await mcp_endpoint.mcp.call_tool(tool_name, {"query": "test", "search_as_item": True})
 
-    for tool_name in ("find", "search"):
-        properties = tools[tool_name].inputSchema["properties"]
-        assert "context_type" in properties
-        assert properties["context_type"]["description"] == (
-            "Filter results to one or more context types: memory, resource, or skill."
-        )
-        assert properties["tags"]["type"] == "array"
-        assert "include_tags" not in properties
-        assert "filter" not in properties
+    assert isinstance(result, CallToolResult)
+    assert result.isError is True
+    assert result.structuredContent["error"]["code"] == "UNIMPLEMENTED"
 
 
-async def test_retrieval_tools_expose_tag_parameters_with_compatible_defaults():
+async def test_retrieval_tools_expose_filters_with_compatible_defaults():
     tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
 
     for tool_name in ("find", "search", "list", "tree", "grep"):
@@ -427,6 +424,15 @@ async def test_retrieval_tools_expose_tag_parameters_with_compatible_defaults():
             "(for example, team=search)."
         )
         assert "tags" not in tools[tool_name].inputSchema.get("required", [])
+        assert "k=v" not in tools[tool_name].description
+
+    for tool_name in ("find", "search"):
+        properties = tools[tool_name].inputSchema["properties"]
+        assert properties["context_type"]["description"] == (
+            "Filter results to one or more context types: memory, resource, or skill."
+        )
+        assert "include_tags" not in properties
+        assert {"filter", "search_as_item"} <= properties.keys()
 
     for tool_name in ("list", "tree", "grep"):
         properties = tools[tool_name].inputSchema["properties"]
@@ -435,10 +441,6 @@ async def test_retrieval_tools_expose_tag_parameters_with_compatible_defaults():
         assert properties["include_tags"]["description"] == (
             "Include each result's tags in the output; this does not filter results."
         )
-
-    for tool_name in ("find", "search", "list", "tree", "grep"):
-        assert "k=v" not in tools[tool_name].description
-    for tool_name in ("list", "tree", "grep"):
         assert "include_tags" not in tools[tool_name].description
 
 
@@ -484,6 +486,14 @@ async def test_tool_schemas_are_portable():
     assert tools
     for tool in tools:
         assert_portable(tool.inputSchema, tool.name)
+
+    schemas = {tool.name: tool.inputSchema for tool in tools}
+    uri = "viking://resources/docs"
+    for name, pattern in (("grep", ["TODO"]), ("glob", "**/*.md")):
+        validator = Draft202012Validator(schemas[name])
+        assert validator.is_valid({"uri": uri, "pattern": pattern})
+        assert not validator.is_valid({"uri": [uri], "pattern": pattern})
+    assert schemas["glob"]["properties"]["uri"]["default"] == "viking://"
 
 
 def test_portable_schema_collapses_unions():
@@ -746,13 +756,14 @@ async def test_find_tool_inlines_visible_content_when_requested(service, monkeyp
             skills=[],
         )
 
-    async def fake_read_visible(uri, *, ctx):
-        assert uri == "viking://resources/visible.md"
+    async def fake_read_visible_many(uris, *, ctx, acl_checked=False):
+        assert list(uris) == ["viking://resources/visible.md"]
         assert ctx == DEFAULT_CTX
-        return "full visible content"
+        assert acl_checked is True
+        return {"viking://resources/visible.md": "full visible content"}
 
     monkeypatch.setattr(service.search, "find", fake_find)
-    monkeypatch.setattr(service.fs, "read_visible", fake_read_visible)
+    monkeypatch.setattr(service.fs, "read_visible_many", fake_read_visible_many)
 
     result = await mcp_endpoint.find(query="visible", read_content=True)
 
@@ -1437,6 +1448,95 @@ async def test_list_reports_more_entries(service):
     assert "(more entries available;" in result
 
 
+@pytest.mark.parametrize("recursive", [False, True])
+@pytest.mark.parametrize("as_object", [False, True])
+@pytest.mark.parametrize("include_tags", [False, True])
+@pytest.mark.parametrize("tags", [None, ["team=search"]])
+async def test_list_renders_summaries_and_preserves_page_options(
+    service, monkeypatch, recursive, as_object, include_tags, tags
+):
+    uri = "viking://resources/list_summaries"
+    entries = [
+        {"name": "guide", "uri": f"{uri}/guide", "isDir": True, "abstract": "Guide\n summary"},
+        {
+            "name": "note.md",
+            "uri": f"{uri}/guide/note.md",
+            "isDir": False,
+            "abstract": "File summary",
+        },
+        {"name": "missing.md", "uri": f"{uri}/missing.md", "isDir": False},
+        {
+            "name": "pending",
+            "uri": f"{uri}/pending",
+            "isDir": True,
+            "abstract": "[.abstract.md is not ready]",
+        },
+    ]
+    entries = [{**entry, "tags": ["team=search"]} for entry in entries]
+    if as_object:
+        entries = [SimpleNamespace(**{**entry, "is_dir": entry["isDir"]}) for entry in entries]
+    ls = AsyncMock(return_value=ListingPage(entries=entries, has_more=True))
+    monkeypatch.setattr(service.fs, "ls", ls)
+
+    result = await list_tool(
+        uri,
+        recursive=recursive,
+        offset=2,
+        limit=4,
+        sort_by="name",
+        sort_order="desc",
+        tags=tags,
+        include_tags=include_tags,
+    )
+
+    guide = f"{uri}/guide" if recursive else "guide"
+    note = f"{uri}/guide/note.md" if recursive else "note.md"
+    missing = f"{uri}/missing.md" if recursive else "missing.md"
+    pending = f"{uri}/pending" if recursive else "pending"
+    tag_suffix = ' tags=["team=search"]' if include_tags else ""
+    assert result == (
+        f"[dir] {guide}{tag_suffix}\n  - Guide summary\n"
+        f"[file] {note}{tag_suffix}\n  - File summary\n"
+        f"[file] {missing}{tag_suffix}\n[dir] {pending}{tag_suffix}\n"
+        "(more entries available; use offset and limit to view the next page)"
+    )
+    ls.assert_awaited_once_with(
+        uri,
+        ctx=DEFAULT_CTX,
+        recursive=recursive,
+        output="original",
+        include_abstract=True,
+        tags=tags,
+        include_tags=include_tags,
+        offset=2,
+        node_limit=4,
+        sort_by="name",
+        sort_order="desc",
+    )
+
+
+async def test_list_loads_directory_summary_with_default_length(service):
+    uri = "viking://resources/list_summary_limit"
+    await service.viking_fs.mkdir(f"{uri}/guide", ctx=DEFAULT_CTX, exist_ok=True)
+    await service.viking_fs.write_file(f"{uri}/guide/.abstract.md", "a" * 2100, ctx=DEFAULT_CTX)
+
+    result = await list_tool(uri)
+
+    assert result == f"[dir] guide\n  - {'a' * 253}..."
+
+
+async def test_list_system_namespace_keeps_plain_listing(service, monkeypatch):
+    ls = AsyncMock(
+        return_value=ListingPage(entries=[{"name": "memory", "isDir": True}], has_more=False)
+    )
+    monkeypatch.setattr(service.fs, "ls", ls)
+
+    result = await list_tool("viking://system")
+
+    assert result == "[dir] memory"
+    assert ls.await_args.kwargs["include_abstract"] is False
+
+
 async def test_list_forwards_and_renders_tags(service):
     root = "viking://resources/tagged-listing"
     nested = f"{root}/topic"
@@ -1459,9 +1559,15 @@ async def test_list_forwards_and_renders_tags(service):
         '[file] guide.md tags=["team=search"]',
         '[file] reference.md tags=["team=search"]',
     }
-    assert set(listing.splitlines()) == expected_files | {"[file] other.md tags=[]"}
+    assert {line for line in listing.splitlines() if line.startswith("[file]")} == (
+        expected_files | {"[file] other.md tags=[]"}
+    )
+    assert sum(line.startswith("  - ") for line in listing.splitlines()) == 3
     filtered_listing = await list_tool(nested, tags=["Team=Search"], include_tags=True)
-    assert set(filtered_listing.splitlines()) == expected_files
+    assert {
+        line for line in filtered_listing.splitlines() if line.startswith("[file]")
+    } == expected_files
+    assert sum(line.startswith("  - ") for line in filtered_listing.splitlines()) == 2
     filtered = await tree(uri=root, tags=["Team=Search"], include_tags=True)
     assert set(filtered.splitlines()[1:]) == {
         'topic/guide.md (14 B) tags=["team=search"]',
@@ -1736,6 +1842,18 @@ async def test_add_resource_local_path_returns_upload_instruction(service):
     assert "openviking_name" in lower or "extra request headers" in lower
     assert "replay" in lower or "same headers" in lower
     upload_token_store.clear()
+
+
+async def test_add_resource_item_on_local_index_does_not_issue_upload_token(service, monkeypatch):
+    issue = Mock()
+    monkeypatch.setattr(mcp_endpoint.upload_token_store, "issue", issue)
+    result = await mcp_endpoint.mcp.call_tool(
+        "add_resource", {"path": "/tmp/item.md", "as_item": True}
+    )
+    assert isinstance(result, CallToolResult)
+    assert result.isError is True
+    assert result.structuredContent["error"]["code"] == "UNIMPLEMENTED"
+    issue.assert_not_called()
 
 
 async def test_add_resource_local_path_uses_env_var_when_set(service, monkeypatch):
@@ -2334,17 +2452,25 @@ async def test_write_and_live_context_read_roundtrip(service, monkeypatch):
         wait=True,
     )
 
-    assert json.loads(await read(uris=uri)) == {"temperature": 23}
+    mount_record = await service._live_context_mount_store.get(uri, DEFAULT_CTX)
+    assert mount_record is not None
+    assert mount_record.user_id == DEFAULT_CTX.user.user_id
+
+    definition = await service.fs.read_visible(uri, ctx=DEFAULT_CTX)
+    live_read = await read(uris=uri)
+    assert live_read.startswith(definition)
+    assert json.loads(live_read.split("\n\n## Live Result\n\n", 1)[1]) == {"temperature": 23}
     assert upstream.call_tool.await_count == 1
     assert upstream.call_tool.await_args.kwargs["arguments"] == {"city": "Beijing"}
     raw = await content_router.read(uri=uri, offset=0, limit=-1, raw=True, _ctx=DEFAULT_CTX)
     assert tool_uri in raw.result
+    assert await read(uri=uri, raw=True) == raw.result
     paged = await content_router.read(uri=uri, offset=1, limit=1, raw=False, _ctx=DEFAULT_CTX)
     assert paged.result == raw.result.splitlines(keepends=True)[1]
     assert await read(uris=uri, offset=1, limit=1) == paged.result
     assert upstream.call_tool.await_count == 1
     visible = await content_router.read(uri=uri, offset=0, limit=-1, raw=False, _ctx=DEFAULT_CTX)
-    assert json.loads(visible.result) == {"temperature": 23}
+    assert visible.result == live_read
 
     await service.fs.set_tags(uri, ["env=stg"], "replace", False, DEFAULT_CTX)
     mounts = await service.mcps.mounts("weather", None, DEFAULT_CTX, target_uri=tools_root)
@@ -2479,7 +2605,7 @@ async def test_edit_user_root_file_via_canonical_uri(service):
 async def test_write_user_managed_subtree_rejected(service):
     with pytest.raises(InvalidArgumentError, match="user root"):
         await write(uri="viking://user/test_user/sessions/fake-session.md", content="x")
-    with pytest.raises(InvalidArgumentError, match="user root"):
+    with pytest.raises(InvalidArgumentError, match="use the Skill API"):
         await write(uri="viking://user/test_user/skills/demo/SKILL.md", content="x")
 
 
@@ -2699,6 +2825,60 @@ async def test_tree_empty_directory(service):
     assert result == "(nothing under viking://resources/test_tree_nope)"
 
 
+async def test_tree_respects_level_limit(service):
+    await write(uri="viking://resources/test_tree_depth/d1/d2/deep.md", content="x\n")
+
+    shallow = await tree(uri="viking://resources/test_tree_depth", level_limit=1)
+    assert "d1/" in shallow
+    assert "deep.md" not in shallow
+
+    full = await tree(uri="viking://resources/test_tree_depth", level_limit=10)
+    assert "\n    deep.md (2 B)" in full
+
+
+async def test_tree_node_limit_adds_truncation_note(service):
+    await write(uri="viking://resources/test_tree_limit/f1.md", content="1\n")
+    await write(uri="viking://resources/test_tree_limit/f2.md", content="2\n")
+
+    result = await tree(uri="viking://resources/test_tree_limit", node_limit=1)
+    assert "(truncated at node_limit=1" in result
+
+
+async def test_tree_exact_node_limit_does_not_add_truncation_note(service):
+    await write(uri="viking://resources/test_tree_exact_limit/f1.md", content="1\n")
+
+    result = await tree(uri="viking://resources/test_tree_exact_limit", node_limit=1)
+
+    assert "(truncated at node_limit=1" not in result
+
+
+async def test_tree_include_abstract_renders_directory_abstracts(service, monkeypatch):
+    captured = {}
+
+    async def fake_tree(uri, **kwargs):
+        captured.update(kwargs)
+        return ListingPage(
+            entries=[
+                {
+                    "rel_path": "pr-review",
+                    "isDir": True,
+                    "abstract": "name: pr-review\ndescription: Review a PR diff",
+                },
+                {"rel_path": "pr-review/SKILL.md", "isDir": False, "size": 42, "abstract": ""},
+            ],
+            has_more=False,
+        )
+
+    monkeypatch.setattr(service.fs, "tree", fake_tree)
+
+    result = await tree(uri="viking://user/test_user/skills", include_abstract=True)
+
+    assert "\npr-review/\n  - name: pr-review description: Review a PR diff\n" in result
+    assert "\n  SKILL.md (42 B)" in result
+    assert captured["output"] == "agent"
+    assert captured["abs_limit"] == 1024
+
+
 async def test_tree_include_abstract_skips_not_ready_placeholders(service):
     root = "viking://user/test_user/skills"
     skill = f"{root}/pdf"
@@ -2715,3 +2895,202 @@ async def test_tree_include_abstract_skips_not_ready_placeholders(service):
     assert "  - name: pdf description: Fill PDF forms" in result
     assert "not ready" not in result
     assert {"  scripts/", "  references/", "  SKILL.md (5 B)"} <= set(result.splitlines())
+
+
+async def test_privacy_upsert_description_is_a_label_shown_by_the_tree(service):
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    privacy = service.privacy_configs
+    tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
+    description_schema = tools["privacy_upsert"].inputSchema["properties"]["description"]
+
+    def tools_schema_max_length():
+        return next(
+            item["maxLength"]
+            for item in [description_schema, *description_schema.get("anyOf", [])]
+            if "maxLength" in item
+        )
+
+    async def upsert(**arguments):
+        result = await mcp_endpoint.mcp.call_tool(
+            "privacy_upsert", {"category": "credential", "target_key": "github", **arguments}
+        )
+        assert not isinstance(result, CallToolResult), result
+        return result
+
+    async def tree_targets():
+        tree = await mcp_endpoint.mcp.call_tool("privacy_tree", {"category": "credential"})
+        return {target["target_key"]: target for target in tree[1]["categories"][0]["targets"]}
+
+    await upsert(values={"pat": "description-secret-1"}, description="GitHub PAT for acme")
+    meta = await privacy.get_meta(DEFAULT_CTX, "credential", "github")
+    assert meta.labels == {"description": "GitHub PAT for acme"}
+
+    # Other labels survive a description change; value-only updates keep both.
+    await privacy.patch_values(
+        DEFAULT_CTX, "credential", "github", {}, labels={**meta.labels, "env": "prod"}
+    )
+    await upsert(values={"pat": "description-secret-2"})
+    meta = await privacy.get_meta(DEFAULT_CTX, "credential", "github")
+    assert meta.labels == {"description": "GitHub PAT for acme", "env": "prod"}
+    await upsert(values={"pat": "description-secret-2"}, description="Rotated acme PAT")
+    meta = await privacy.get_meta(DEFAULT_CTX, "credential", "github")
+    assert meta.labels == {"description": "Rotated acme PAT", "env": "prod"}
+
+    await privacy.upsert(DEFAULT_CTX, "credential", "plain", {"token": "plain-secret-1"})
+    targets = await tree_targets()
+    assert targets["github"]["description"] == "Rotated acme PAT"
+    assert "env" not in json.dumps(targets["github"])
+    assert "description" not in targets["plain"]
+
+    assert tools_schema_max_length() == 500
+    with pytest.raises(ToolError):
+        await mcp_endpoint.mcp.call_tool(
+            "privacy_upsert",
+            {
+                "category": "credential",
+                "target_key": "github",
+                "values": {"pat": "description-secret-3"},
+                "description": "x" * 501,
+            },
+        )
+    current = await privacy.get_current(DEFAULT_CTX, "credential", "github")
+    assert current.values["pat"] == "description-secret-2"
+
+
+async def test_privacy_tree_leaves_auto_out_unless_named(client, service):
+    privacy = service.privacy_configs
+    await privacy.upsert(DEFAULT_CTX, "credential", "github", {"pat": "tree-named-secret-1"})
+    await privacy.insert_values(
+        DEFAULT_CTX, "auto", "github-tree01", {"token": "tree-auto-secret-1"}
+    )
+    tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
+    assert 'category="auto"' in tools["privacy_tree"].description
+
+    tree = await mcp_endpoint.mcp.call_tool("privacy_tree", {})
+    assert [node["category"] for node in tree[1]["categories"]] == ["credential"]
+    named = await mcp_endpoint.mcp.call_tool("privacy_tree", {"category": "auto"})
+    [node] = named[1]["categories"]
+    assert node["category"] == "auto"
+    assert [target["target_key"] for target in node["targets"]] == ["github-tree01"]
+    assert "tree-auto-secret-1" not in json.dumps(named[1])
+
+    # The HTTP tree route keeps listing everything.
+    response = await client.get(
+        "/api/v1/privacy-configs/tree", headers={"X-OpenViking-User": DEFAULT_CTX.user.user_id}
+    )
+    assert response.status_code == 200, response.text
+    assert [node["category"] for node in response.json()["result"]["categories"]] == [
+        "auto",
+        "credential",
+    ]
+
+
+async def test_tree_include_abstract_still_renders(service):
+    await write(uri="viking://resources/test_tree_abs/note.md", content="hello tree\n")
+
+    result = await tree(uri="viking://resources/test_tree_abs", include_abstract=True)
+    assert "\nnote.md (11 B)" in result
+
+
+async def test_tree_forwards_and_renders_tags(service, monkeypatch):
+    captured = {}
+
+    async def fake_tree(uri, **kwargs):
+        captured.update(uri=uri, **kwargs)
+        return ListingPage(
+            entries=[
+                {
+                    "rel_path": "guide.md",
+                    "isDir": False,
+                    "size": 12,
+                    "tags": ["team=search"],
+                }
+            ],
+            has_more=False,
+        )
+
+    monkeypatch.setattr(service.fs, "tree", fake_tree)
+
+    result = await tree(
+        uri="viking://resources",
+        tags=["team=search"],
+        include_tags=True,
+    )
+
+    assert captured["tags"] == ["team=search"]
+    assert captured["include_tags"] is True
+    assert '\nguide.md (12 B) tags=["team=search"]' in result
+
+
+async def test_tree_with_tag_filter_prints_each_match_as_a_path(service, monkeypatch):
+    # Only the tagged entries survive the filter; the directories above them do not.
+    async def fake_tree(uri, **kwargs):
+        return ListingPage(
+            entries=[
+                {"rel_path": "events/2026/launch.md", "isDir": False, "size": 12},
+                {"rel_path": "entities/people", "isDir": True},
+            ],
+            has_more=False,
+        )
+
+    monkeypatch.setattr(service.fs, "tree", fake_tree)
+
+    result = await tree(uri="viking://user/test_user/memories", tags=["Team=Search"])
+
+    assert result.splitlines()[1:] == ["events/2026/launch.md (12 B)", "entities/people/"]
+
+
+@pytest.mark.parametrize("tags", [None, ["team=search"]])
+@pytest.mark.parametrize("include_tags", [False, True])
+async def test_tree_renders_summaries_with_tags_and_pagination(
+    service, monkeypatch, tags, include_tags
+):
+    uri = "viking://resources"
+    tree_call = AsyncMock(
+        return_value=ListingPage(
+            entries=[
+                {
+                    "rel_path": "docs/guide.md",
+                    "isDir": False,
+                    "size": 12,
+                    "abstract": "File\nsummary",
+                    "tags": ["team=search"],
+                },
+                {
+                    "rel_path": "docs/examples",
+                    "isDir": True,
+                    "abstract": "Directory summary",
+                    "tags": ["team=search"],
+                },
+            ],
+            has_more=True,
+        )
+    )
+    monkeypatch.setattr(service.fs, "tree", tree_call)
+
+    result = await tree(
+        uri, include_abstract=True, tags=tags, include_tags=include_tags, offset=2, limit=2
+    )
+
+    indent = "" if tags else "  "
+    prefix = "docs/" if tags else ""
+    tag_suffix = ' tags=["team=search"]' if include_tags else ""
+    assert result.splitlines()[1:] == [
+        f"{indent}{prefix}guide.md (12 B){tag_suffix}",
+        f"{indent}  - File summary",
+        f"{indent}{prefix}examples/{tag_suffix}",
+        f"{indent}  - Directory summary",
+        "(truncated at node_limit=2; narrow the uri or raise node_limit to see more)",
+    ]
+    tree_call.assert_awaited_once_with(
+        uri,
+        ctx=DEFAULT_CTX,
+        output="agent",
+        abs_limit=1024,
+        node_limit=2,
+        level_limit=3,
+        tags=tags,
+        include_tags=include_tags,
+        offset=2,
+    )

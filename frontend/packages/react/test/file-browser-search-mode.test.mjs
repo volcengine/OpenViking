@@ -11,12 +11,38 @@ const text = resolveLabels(undefined, 'en-US');
 const scope = 'viking://resources';
 const query = 'Shenzhen';
 
+test('vector summaries prefer explicit per-mode hints, including empty strings', () => {
+  const labels = resolveLabels(
+    {
+      searchVectorMode: 'Vector fallback',
+      searchModeHints: {
+        ...text.searchModeHints,
+        find: '',
+        search: 'Custom search',
+      },
+    },
+    'en-US',
+  );
+  assert.deepEqual(labels.vectorSummaryHints, {
+    find: '',
+    search: 'Custom search',
+  });
+  assert.deepEqual(
+    resolveLabels({ searchVectorMode: 'Vector fallback' }, 'en-US')
+      .vectorSummaryHints,
+    { find: 'Vector fallback', search: 'Vector fallback' },
+  );
+});
+
 function summary() {
   return document.querySelector('.ov-file-browser-search__summary');
 }
 
+const modeSwitch = () =>
+  document.querySelector('.ov-file-browser-search__switch');
+
 async function selectMode(mode) {
-  await act(() => summary().querySelector('button').click());
+  await act(() => modeSwitch().click());
   const option = [...document.querySelectorAll('[role="option"]')].find(
     (option) =>
       option.querySelector('.ov-file-browser-search__menu-name')
@@ -26,10 +52,9 @@ async function selectMode(mode) {
   assert.ok(option.textContent.includes(text.searchModeHints[mode]));
   await act(() => option.click());
   await settle();
-  assert.ok(summary().textContent.includes(text.searchModeHints[mode]));
   assert.equal(
-    summary().querySelector('.ov-file-browser-search__mode-chip').textContent,
-    mode,
+    modeSwitch().getAttribute('aria-label'),
+    `${text.searchSwitchMode} (${mode})`,
   );
 }
 
@@ -61,18 +86,21 @@ for (const from of ['glob', 'grep']) {
         ),
       );
       try {
-        assert.equal(
-          document.querySelector(
-            '.ov-file-browser-search__header button[role="combobox"]',
-          ),
-          null,
-        );
-        assert.equal(
-          summary().querySelector('button').textContent.trim(),
-          text.searchSwitchMode,
-        );
-        assert.ok(!summary().textContent.includes(text.searchResultCount(0)));
+        const switchButton = modeSwitch();
+        assert.equal(summary(), null);
         await selectMode(from);
+        assert.equal(summary(), null);
+        assert.ok(
+          !fetch.calls.some(({ path }) => path.startsWith('/api/v1/search/')),
+        );
+        const input = document.querySelector('input[role="combobox"]');
+        await act(() => {
+          Object.getOwnPropertyDescriptor(
+            window.HTMLInputElement.prototype,
+            'value',
+          ).set.call(input, query);
+          input.dispatchEvent(new window.Event('input', { bubbles: true }));
+        });
         const scopeInput = [...document.querySelectorAll('label')]
           .find((label) => label.textContent.trim() === scope)
           .querySelector('input');
@@ -83,14 +111,6 @@ for (const from of ['glob', 'grep']) {
             .querySelector('input');
           await act(() => ignoreCase.click());
         }
-        const input = document.querySelector('input[role="combobox"]');
-        await act(() => {
-          Object.getOwnPropertyDescriptor(
-            window.HTMLInputElement.prototype,
-            'value',
-          ).set.call(input, query);
-          input.dispatchEvent(new window.Event('input', { bubbles: true }));
-        });
         await act(
           async () => new Promise((resolve) => setTimeout(resolve, 450)),
         );
@@ -105,7 +125,13 @@ for (const from of ['glob', 'grep']) {
           summary().firstElementChild.textContent,
           text.searchResultCount(0),
         );
-        const switchButton = summary().querySelector('button');
+        assert.ok(summary().textContent.includes(text.searchModeHints[from]));
+        assert.deepEqual(
+          fetch.calls
+            .filter(({ path }) => path.startsWith('/api/v1/search/'))
+            .map(({ path }) => path),
+          [`/api/v1/search/${from}`],
+        );
         assert.equal(fetch.calls.at(-1).path, `/api/v1/search/${from}`);
         assert.equal(fetch.calls.at(-1).body.uri, scope);
         if (from === 'grep')
@@ -113,7 +139,8 @@ for (const from of ['glob', 'grep']) {
 
         await selectMode(to);
 
-        assert.equal(summary().querySelector('button'), switchButton);
+        assert.equal(modeSwitch(), switchButton);
+        assert.ok(summary().textContent.includes(text.vectorSummaryHints[to]));
         assert.equal(
           summary().firstElementChild.textContent,
           text.searchResultCount(1),

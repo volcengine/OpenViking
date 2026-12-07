@@ -104,9 +104,9 @@ test('closing a session dialog with the mouse restores history focus without sho
     const cancel = button('Cancel');
     cancel.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }));
     await click(cancel);
-    assert.equal(dialog(), null);
+    assert.equal(dialog() === null, true);
     await act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
-    assert.equal(document.activeElement, history);
+    assert.equal(document.activeElement === history, true);
     assert.equal(Boolean(document.querySelector('[role="tooltip"]')), false);
   } finally {
     await view.dispose();
@@ -147,15 +147,17 @@ test('session history can rename a session and delete the active session after c
     assert.equal(document.activeElement === row('First'), true);
     await key(document.activeElement, 'ArrowDown');
     const actions = row('Session actions · First');
-    assert.equal(document.activeElement, actions);
+    assert.equal(document.activeElement === actions, true);
     await click(actions);
     await key(actions, 'ArrowDown');
-    assert.equal(document.activeElement, row('Rename'));
+    assert.equal(document.activeElement === row('Copy session ID'), true);
     await key(document.activeElement, 'ArrowDown');
-    assert.equal(document.activeElement, row('Delete'));
+    assert.equal(document.activeElement === row('Rename'), true);
+    await key(document.activeElement, 'ArrowDown');
+    assert.equal(document.activeElement === row('Delete'), true);
     await key(document.activeElement, 'Escape');
     assert.equal(row('Delete'), undefined);
-    assert.equal(document.activeElement, actions);
+    assert.equal(document.activeElement === actions, true);
     await click(actions);
     await click(row('Rename'));
     const name = dialog().querySelector('input[name="session-name"]');
@@ -166,7 +168,7 @@ test('session history can rename a session and delete the active session after c
     assert.deepEqual(calls, []);
     await type(name, ' Updated ');
     await submit();
-    assert.equal(dialog(), null);
+    assert.equal(dialog() === null, true);
     await view.press('Session history');
     await click(row('Updated'));
     assert.deepEqual(historyLoads, ['first']);

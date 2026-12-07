@@ -7,8 +7,10 @@
 ## 安装
 
 ```bash
-npm install @openviking/react
+npm install @openviking/react @arco-design/web-react@2.66.15
 ```
+
+标准控件使用宿主提供的 Arco Design。在应用入口加载一份 Arco 样式。使用 AML 时，从 npm 安装 `@ark-design/ui@0.0.0-beta.7` 并引入 `@ark-design/ui/styles/aml-theme.css`。使用 Arco 默认主题时，引入 `@arco-design/web-react/dist/css/arco.css`。暗色模式下同时给 `<html>` 加 `.dark`、给 `<body>` 加 `arco-theme="dark"`。React 19 宿主还需要在入口引入 `@arco-design/web-react/es/_util/react-19-adapter`。
 
 `react` 与 `react-dom` 是 peer 依赖（`^18.2.0 || ^19.0.0`）。FileBrowser 通过 FilePreview 展示文件内容，FilePreview 还需要可选的 peer 依赖 `@ark-design/ui`，版本和需要配套安装的包见 [FilePreview 页面](../../docs/docs/zh/components/file-preview.mdx)。
 
@@ -107,4 +109,4 @@ export function Browser({ apiKey }: { apiKey: string }) {
 
 ## 许可证
 
-`@openviking/react` 使用 AGPL-3.0-only 许可证，与 OpenViking 仓库一致（[LICENSE](../../../LICENSE)）。内部的 Button、Input、Modal、Drawer、Notification 与 TimePicker 改编自 Arco Design（MIT），声明随包保留在 `LICENSE.arco-design`；Button 与 Input 的视觉规则改编自 `@arco-design/theme-ve-o-aml-design@0.0.36`（MIT）。图标的来源与授权（包括 Apache-2.0 的文件类型图标）记录在 [`packages/icons`](../icons/README.md)。
+`@openviking/react` 使用 AGPL-3.0-only 许可证，与 OpenViking 仓库一致（[LICENSE](../../../LICENSE)）。图标的来源与授权（包括 Apache-2.0 的文件类型图标）记录在 [`packages/icons`](../icons/README.md)。

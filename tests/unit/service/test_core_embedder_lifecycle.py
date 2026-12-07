@@ -16,6 +16,51 @@ from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig
 
 
 @pytest.mark.asyncio
+async def test_account_embedding_status_exposes_configured_models(monkeypatch) -> None:
+    class _Embedder:
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(EmbeddingConfig, "get_embedder", lambda _: _Embedder())
+    settings = VectorRuntimeSettings(
+        embedding=EmbeddingConfig(
+            dense={
+                "provider": "volcengine",
+                "model": "dense-default",
+                "dimension": 1024,
+                "credentials": [
+                    {"provider": "volcengine", "model": "dense-a", "api_key": "key-a"},
+                    {"provider": "volcengine", "model": "dense-b", "api_key": "key-b"},
+                    {"provider": "volcengine", "model": "dense-a", "api_key": "key-c"},
+                ],
+            },
+            sparse={
+                "provider": "volcengine",
+                "model": "sparse-model",
+                "api_key": "key",
+            },
+        ),
+        vectordb=VectorDBBackendConfig(dimension=1024),
+        embedding_profile="test",
+        dedicated_vectordb=False,
+    )
+    provider = AccountEmbeddingProvider(
+        SimpleNamespace(resolve=AsyncMock(return_value=settings)),
+        SimpleNamespace(add_update_consumer=lambda **_: None),
+    )
+
+    try:
+        status = await provider.get_status("account-a")
+        assert status.models == (
+            ("dense-a", "volcengine"),
+            ("dense-b", "volcengine"),
+            ("sparse-model", "volcengine"),
+        )
+    finally:
+        await provider.close()
+
+
+@pytest.mark.asyncio
 async def test_service_waits_for_account_embedder_before_closing_storage(monkeypatch) -> None:
     events = []
     started, storage_closing = asyncio.Event(), asyncio.Event()
@@ -25,8 +70,11 @@ async def test_service_waits_for_account_embedder_before_closing_storage(monkeyp
             events.append("background")
 
     class _QueueManager:
-        def stop(self) -> None:
+        def stop_workers(self) -> None:
             events.append("queue")
+
+        def stop(self) -> None:
+            pass
 
     class _VikingDBManager:
         def mark_closing(self) -> None:

@@ -57,7 +57,7 @@ Omit `conversation.messages`, `conversation.onSend`, and `conversation.composer`
 
 Console manages requests, sessions and streaming state internally. Adapt another backend with a stable `chatOptions.service` implementing both chat and session contracts. Changing panel mode preserves the conversation; selecting or starting a session cancels the old connection. Persistence errors appear separately and do not turn a successful answer into a failed send.
 
-Select **Wiki** or **Schedule daily report** to fill an empty draft or switch presets. When you send the prompt, the configured conversation service handles the request. Console shows any compilation questions the service returns through the same confirmation flow described below. Set `conversation.quickInputs` to supply your own list, or pass `[]` to hide the shortcuts.
+Select **Wiki** or **Daily / weekly report** to fill an empty draft or switch presets. When you send the prompt, the configured conversation service handles the request. The built-in shortcuts are hidden during generation and return afterward. Console shows any compilation questions the service returns through the same confirmation flow described below. Set `conversation.quickInputs` to supply your own list, or pass `[]` to hide the shortcuts.
 
 ```tsx file="../../_demos/console-chat.tsx" preview
 
@@ -91,23 +91,29 @@ Keep the adapter stable for the current library and identity. All three callback
 
 Use `labels.activationTitle` and `labels.activationDescription` to replace the default introduction text; an empty string hides that text. `slots.activationIntro` replaces the entire media, title and description area; `undefined` preserves the default introduction and `null` hides it. Enable, Retry and lifecycle status remain managed by Console. Changing these display options does not restart activation checks or clear the draft.
 
+Use `slots.activationActions` to add controls such as a billing agreement, and `chatOptions.isActivationStartDisabled` to gate the Enable button. `chatOptions.onSessionStateChange` reports the current session ID and whether the conversation is ready or busy.
+
 ### Human input
 
-Send a message to try the built-in Wiki questions, or send “daily report” to try scheduled updates. Enable host form customizations to try asynchronous name validation, a custom output directory picker, a replacement instruction card and a schedule limited to 09:00–18:00. Enable “Simulate answer send failure” to check retained input, error clearing and retry.
+The compile skill card shows inline choices when several Skills are recommended. A sole recommendation is selected automatically after checking that it is readable. Source selection starts empty unless the user provided directories that pass the readability check and match any suggestions from the tool. The selector shows a removable first URI tag and the remaining count; paths appear only while hovering and close when the pointer leaves. Click the dropdown arrow to change the selection. The Skill picker supports browsing and uploads.
+
+Send “complete configuration” to review a Wiki configuration or “daily report” to step through scheduled updates. Enable host form customizations to try asynchronous name validation, a custom output directory picker, a replacement instruction card and a schedule limited to 09:00–18:00. Enable “Simulate answer send failure” to check retained input, error clearing and retry.
 
 ```tsx file="../../_demos/console-hitl.tsx" preview
 
 ```
 
-Console shows questions after a successful `request_user_input` tool result and a normal end to the current turn. It asks for source directories and the configuration name before the output directory when those answers are needed. Interrupted or truncated streams, error results and unsupported schemas keep the ordinary tool presentation. Set `chatOptions.hitl={false}` to disable automatic interaction. An explicit `conversation.interaction` uses the host's question and callbacks.
+Console shows questions after a successful `request_user_input` tool result and a normal end to the current turn. It asks for source directories and the configuration name before the output directory when those answers are needed. When a group includes an output type, Console always asks for confirmation and preselects only a matching suggestion. Intermediate cards show **Next**. **Submit** sends the whole group in the tool’s original order. When the first group provides a complete Wiki configuration without unanswered questions, Console shows a review card. **Edit** opens the individual questions, and **Confirm and submit** validates the resources and sends the configuration. Interrupted or truncated streams, error results and unsupported schemas keep the ordinary tool presentation. Set `chatOptions.hitl={false}` to disable automatic interaction. An explicit `conversation.interaction` uses the host's question and callbacks.
 
-With a configured filesystem, Console opens a picker for source directories and Skills and checks the output directory before advancing. Custom chat services without a filesystem connection can enter URIs directly. An output directory cannot overlap a source directory. Console skips the Output type question only when it has an explicit answer or recognizes the Skill. Automatic updates stay off unless the tool supplies an enabled schedule or the user enables them.
+Console shows recommended save locations on the card. **Custom save location** opens the directory picker when a filesystem is connected and accepts a URI otherwise. If every recommendation overlaps a source directory, the card keeps one visible and explains why it cannot be selected. With a configured filesystem, Console checks that the save location is writable before advancing. Automatic updates stay off unless the tool supplies an enabled schedule or the user enables them.
+
+Source, Skill and save-location titles follow the confirmed daily-report or Wiki output. Multiple clarification replies for the same creation request retain the output type, name and sources. Additional instructions and scheduling come last, and going back preserves the user's selection.
 
 History does not establish whether a turn completed normally. Loading history restores messages and answer summaries without reopening question cards. A new live response can still activate HITL after normal completion.
 
 Submitting the last card sends a `request_user_input_response` JSON message to continue the conversation. It includes `schema_version: '1.0'`, `tool_call_id` and ordered `answers: { card_type, title, value }[]`. User bubbles, copy actions and history show readable label/value rows. Transport and persistence retain the original protocol text; option labels come from the corresponding question.
 
-Configure cards through `chatOptions.hitl.cards[card_type]`. Use `configureCard(card)` to distinguish repeated types by `card.id` or `card.payload`. See [VikingBotInteractionFields](../components/viking-bot#vikingbotinteractionfields) for field names and value types. Validation runs before advancing, and only the final card calls the chat service. Hosts can add validation and supply data and requests for custom pickers.
+Configure cards through `chatOptions.hitl.cards[card_type]`. Use `configureCard(card)` to distinguish repeated types by `card.id` or `card.payload`. See [VikingBotInteractionFields](../components/viking-bot#vikingbotinteractionfields) for field names and value types. Validation runs before advancing, and only the final card calls the chat service. Hosts can add validation and supply data and requests for custom pickers. Use `chatOptions.hitl.renderSourceTag` to display the selected source with the host's tag component. The callback receives the path control and an optional remove action with its accessible label.
 
 ### Commit a session
 
@@ -116,6 +122,8 @@ Use **Commit session** below the latest completed reply to request memory extrac
 Set `chatOptions.memoryCommit={false}` to hide the action. A custom chat service can implement `commitSession`. Otherwise, Console uses the native session endpoint when native chat or a configured provider supplies that endpoint.
 
 Console restores the current submission from the server when it opens conversation history. If a custom service owns submission, implement `getSessionCommitTask(id, signal)` to return its latest task when that task covers the loaded messages.
+
+Set `chatOptions.autoMemoryCommit` with a `recoveryKey` to submit automatically when starting or switching sessions, switching to Terminal, leaving the page, or after an hour of conversation inactivity. Use a credential-free recovery key unique to the environment and identity.
 
 ### Background tasks
 
@@ -162,24 +170,27 @@ When host content fails to render, the block shows the default fallback: an illu
 | onOpenUri         | Called when a resource link is clicked, with its URI; each mode prefers its own `conversation.onOpenUri` or `command.onOpenUri`                                                                                                                                       | `(uri: string) => void`                 | -                                                                   |
 | slots             | Inserts your own content into the panel, see `ConsoleSlots` below                                                                                                                                                                                                     | `ConsoleSlots`                          | -                                                                   |
 | labels            | Overrides interface text, see `ConsoleLabels` below                                                                                                                                                                                                                   | `ConsoleLabels`                         | -                                                                   |
-| locale            | Interface language, see [Internationalization](../guide/i18n)                                                                                                                                                                                                         | `'zh-CN' \| 'en-US'`                    | Inherited, otherwise `'en-US'`                                      |
+| locale            | Formatting and layout only; copy follows [i18next](../guide/i18n)                                                                                                                                                                                                     | `'zh-CN' \| 'en-US'`                    | Inherited, otherwise follows i18next                                |
 | requestOptions    | Overrides the request configuration, see the [blocks overview](./)                                                                                                                                                                                                    | `OvRequestOptions`                      | -                                                                   |
 | className, style  | Appearance and layout; other HTML attributes are passed to the root element                                                                                                                                                                                           | HTML attributes                         | -                                                                   |
 
 ### ConsoleChatOptions
 
-| Property           | Description                                                                                              | Type                                             | Default                |
-| ------------------ | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ---------------------- |
-| taskService        | Conversation task queries; inherits the Console adapter                                                  | `ConsoleTaskService`                             | Inherited from Console |
-| locale             | Conversation locale                                                                                      | `'zh-CN' \| 'en-US'`                             | Inherited from Console |
-| persist            | Save completed messages                                                                                  | `boolean`                                        | `true`                 |
-| scopeKey           | Isolation key for dynamic identities                                                                     | `string`                                         | Inherited from Console |
-| service            | Chat and session adapter; keep its reference stable                                                      | `VikingBotChatService & VikingBotSessionService` | Native service         |
-| activation         | Check library access and start the Bot from Console                                                      | `ConsoleBotActivation`                           | Optional               |
-| requestOptions     | Conversation request settings                                                                            | `OvRequestOptions`                               | Inherited from Console |
-| hitl               | Automatic questions, field validation and custom cards                                                   | `ConsoleHitlOptions \| false`                    | Built-in cards enabled |
-| referenceSelection | Controlled selection for the built-in `@` picker, with optional `replaceRef` for host actions while idle | `ConsoleChatOptions['referenceSelection']`       | Optional               |
-| memoryCommit       | Hide the session commit action                                                                           | `false`                                          | Enabled when supported |
+| Property                | Description                                                                                              | Type                                             | Default                |
+| ----------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ---------------------- |
+| taskService             | Conversation task queries; inherits the Console adapter                                                  | `ConsoleTaskService`                             | Inherited from Console |
+| locale                  | Conversation locale                                                                                      | `'zh-CN' \| 'en-US'`                             | Inherited from Console |
+| persist                 | Save completed messages                                                                                  | `boolean`                                        | `true`                 |
+| scopeKey                | Isolation key for dynamic identities                                                                     | `string`                                         | Inherited from Console |
+| service                 | Chat and session adapter; keep its reference stable                                                      | `VikingBotChatService & VikingBotSessionService` | Native service         |
+| activation              | Check library access and start the Bot from Console                                                      | `ConsoleBotActivation`                           | Optional               |
+| onBeforeActivationStart | Validate an Enable click; return `false` to keep the current view and stop activation                    | `() => boolean`                                  | Optional               |
+| onQuickInputSelect      | Shortcut click notification; preserves built-in draft filling                                            | `(input: VikingBotQuickInput) => void`           | Optional               |
+| requestOptions          | Conversation request settings                                                                            | `OvRequestOptions`                               | Inherited from Console |
+| hitl                    | Automatic questions, field validation and custom cards                                                   | `ConsoleHitlOptions \| false`                    | Built-in cards enabled |
+| referenceSelection      | Controlled selection for the built-in `@` picker, with optional `replaceRef` for host actions while idle | `ConsoleChatOptions['referenceSelection']`       | Optional               |
+| memoryCommit            | Hide the session commit action                                                                           | `false`                                          | Enabled when supported |
+| autoMemoryCommit        | Automatic commits and page-exit recovery scope                                                           | `{ recoveryKey: string }`                        | Off                    |
 
 Every adapter method receives an `AbortSignal`, must honor cancellation, and throws on failure. Omit `saveMessage` when the backend persists messages automatically. Set `interrupted: true` on known interrupted replies in `loadMessages` so they do not offer Commit session after reopening.
 
@@ -245,9 +256,11 @@ Return `kind: 'custom'` from `createRequest` to render a component that submits 
 
 ### VikingBotChatService
 
+An adapter with `watchMessages` can yield successive history snapshots for an existing session. Use `status: 'streaming'` while the server is still processing, and finish with an idle snapshot. The UI blocks submissions while the subscription is active. A send stream can emit `recovered-history` as its terminal event to replace the partial timeline with persisted messages and report whether the turn completed, failed, or was interrupted.
+
 | Property             | Description                                                                                             | Type                                                                                                                             | Default  |
 | -------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| stream               | Streaming request; must emit a complete or interrupted terminal event                                   | `(input: VikingBotChatInput, signal: AbortSignal) => AsyncIterable<VikingBotChatEvent>`                                          | Required |
+| stream               | Streaming request; must emit a terminal event                                                           | `(input: VikingBotChatInput, signal: AbortSignal) => AsyncIterable<VikingBotChatEvent>`                                          | Required |
 | createSession        | Create a session                                                                                        | `(signal: AbortSignal) => Promise<VikingBotSession>`                                                                             | Required |
 | loadMessages         | Read complete session history                                                                           | `(id: string, signal: AbortSignal) => Promise<readonly VikingBotMessage[]>`                                                      | Required |
 | attachmentUpload     | Enables the add-resource button; `upload` returns the ID provided as `attachment.uploadId` when sending | `VikingBotAttachmentUpload`                                                                                                      | Optional |
@@ -290,6 +303,19 @@ Declare tasks started by a tool in `tool-result.tasks`, with a required `id` and
 | -------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | -------- |
 | getTask  | Query a task, returning the same ID and an explicit task status; respect the abort signal | `(id: string, signal: AbortSignal) => Promise<ConsoleTaskSnapshot>` | Required |
 
+### TaskNoticeCenterProps
+
+| Property     | Description                                                                               | Type                                                                           | Default  |
+| ------------ | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | -------- |
+| locale       | Notification language                                                                     | `'zh-CN' \| 'en-US'`                                                           | Required |
+| service      | Task status lookup service                                                                | `ConsoleTaskService`                                                           | -        |
+| trackedTasks | Host-discovered tasks retained until a terminal status; removing a task stops tracking it | `readonly ConsoleTrackedTaskReference[]`                                       | -        |
+| notices      | Notification copy and action overrides                                                    | `ConsoleTaskNoticeOptions`                                                     | -        |
+| onOpenUri    | Open a task artifact                                                                      | `(uri: string) => void`                                                        | -        |
+| children     | Page content or a render function receiving the registration handle                       | `ReactNode \| ((handle: ConsoleTaskTrackingHandle \| undefined) => ReactNode)` | -        |
+
+Mount TaskNoticeCenter at page level and pass `trackedTasks` to keep polling through completion when child routes change or running hints are dismissed. Completed tasks stop polling, and their notifications remain until dismissed. Tasks and notifications are not persisted across page reloads.
+
 ### ConsoleTaskSnapshot
 
 | Property   | Description                                                   | Type                                                                               | Default  |
@@ -318,6 +344,8 @@ Adapt other backends through a stable `taskService`; `chatOptions.taskService` c
 | onOpenUri | Called when a resource link is clicked in command mode; falls back to `Console.onOpenUri` when omitted | `(uri: string) => void` | -       |
 
 ### ConsoleCommandOptions
+
+Use `hostCommands` for commands implemented by the host. Each entry is a command definition with an async `execute(argumentsText, signal)` handler that returns record content. Argument text preserves the original quoting. Use `hostCommandGroups` to label custom groups in the palette and help. `allowCommand` applies to host commands too, and built-in commands take precedence.
 
 | Property                    | Description                                                                                                                                                              | Type                                                                      | Default                                    |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- | ------------------------------------------ |
@@ -414,7 +442,7 @@ Failed questions and client-only errors stay in the message list. If no session 
 - The New session button in command mode aborts the in-flight request, ignores a late response, and clears the command records, error and input; operations the server already accepted are not undone, and no server data is deleted. The `clear` command only clears the local records.
 - The command history lists the records of this panel, newest first, with the local time of submission (`YYYY-MM-DD HH:mm`); clicking one fills the command back into the input without running it.
 - Command records and drafts live in memory only. When `scopeKey`, `requestOptions` or the Provider configuration changes, Console clears the records and drafts and aborts in-flight requests; unmounting aborts them too.
-- With `commandHistoryKey`, Console stores submitted command text and timestamps in browser local storage. The history menu and arrow keys recall the same entries after a reload. When browser storage reaches its quota, new entries replace the oldest entries in the current scope as needed. If the new entry still cannot fit, Console skips saving it and keeps the existing history. New session clears that scope’s history.
+- With `commandHistoryKey`, Console stores submitted command text and timestamps in browser local storage. The history menu and arrow keys recall the same entries after a reload. When browser storage reaches its quota, new entries replace the oldest entries in the current scope as needed. If the new entry still cannot fit, Console skips saving it and keeps the existing history. New session clears that scope’s history by default. Set `commandOptions.preserveHistoryOnNewSession` to keep the history.
 - When an identity field is a function, keep the function reference stable and update `scopeKey` when the identity changes, or key the component by identity.
 - Console fills the width and height of its parent, so give the parent an explicit height or a flex layout that can stretch it.
 - Changing `locale` updates the command help, argument errors and cancellation notices already in the records, and keeps the records and drafts; content returned by the server stays as is.

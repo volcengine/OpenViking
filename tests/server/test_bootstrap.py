@@ -14,7 +14,6 @@ import openviking.server.bootstrap as bootstrap
 from openviking.scheduling.expiry.config import ExpiryConfig
 from openviking.server.config import ServerConfig
 from openviking.utils.agfs_utils import resolve_queuefs_mount_point
-from openviking_cli.utils.config.memory_config import SessionAutoCommitConfig
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfigSingleton
 from openviking_cli.utils.config.storage_config import StorageConfig
 
@@ -149,6 +148,7 @@ def test_bot_alias_propagates_resolved_config_to_workers(monkeypatch):
         worker_env.delenv(app_module.WORKER_PORT_ENV, raising=False)
         worker_env.delenv(app_module.WORKER_WITH_BOT_ENV, raising=False)
         worker_env.delenv(app_module.WORKER_BOT_API_URL_ENV, raising=False)
+        worker_env.delenv(app_module.WORKER_ROLES_ENV, raising=False)
 
         bootstrap.main()
 
@@ -158,6 +158,7 @@ def test_bot_alias_propagates_resolved_config_to_workers(monkeypatch):
         assert os.environ[app_module.WORKER_PORT_ENV] == str(config.port)
         assert os.environ[app_module.WORKER_WITH_BOT_ENV] == "1"
         assert os.environ[app_module.WORKER_BOT_API_URL_ENV] == "http://127.0.0.1:19000"
+        assert os.environ[app_module.WORKER_ROLES_ENV] == "api,queue_worker,scheduler"
 
 
 def test_main_prints_safe_config_diagnostics_on_validation_error(monkeypatch, capsys):
@@ -210,6 +211,7 @@ def test_worker_factory_replays_bot_overrides(monkeypatch):
     monkeypatch.setenv(app_module.WORKER_PORT_ENV, "1999")
     monkeypatch.setenv(app_module.WORKER_WITH_BOT_ENV, "1")
     monkeypatch.setenv(app_module.WORKER_BOT_API_URL_ENV, "http://127.0.0.1:19000")
+    monkeypatch.setenv(app_module.WORKER_ROLES_ENV, "api,scheduler")
     monkeypatch.setattr(
         app_module,
         "resolve_config_path",
@@ -240,6 +242,7 @@ def test_worker_factory_replays_bot_overrides(monkeypatch):
     assert worker_config.port == 1999
     assert worker_config.with_bot is True
     assert worker_config.bot_api_url == "http://127.0.0.1:19000"
+    assert worker_config.roles == ["api", "scheduler"]
     assert captured == {
         "load_path": "/tmp/worker-ov.conf",
         "app_config": config,
@@ -339,9 +342,8 @@ def test_main_restart_cleans_up_managed_children_and_preserves_launch_command(
         "initialize",
         classmethod(
             lambda cls, **kw: SimpleNamespace(
-                memory=SimpleNamespace(
-                    session_auto_commit=SessionAutoCommitConfig(enabled=False, idle_backend="redis")
-                ),
+                uses_redis_expiry=lambda: False,
+                uses_expiry=lambda: False,
                 expiry=ExpiryConfig(),
             )
         ),

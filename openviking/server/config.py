@@ -3,6 +3,7 @@
 """Server configuration for OpenViking HTTP Server."""
 
 import json
+import re
 import sys
 from collections.abc import Mapping
 from typing import Annotated, Any, Dict, List, Literal, Optional
@@ -20,10 +21,9 @@ from pydantic import (
     model_validator,
 )
 
-# Import auth plugin registry for config validation
+from openviking.scheduling.expiry.config import ExpiryCacheConfig
 from openviking.server.auth.ldap_config import LDAPConfig
 from openviking.server.auth.oidc_config import OIDCConfig
-from openviking.server.auth.registry import get_registry
 from openviking.server.identity import AuthMode
 from openviking_cli.utils import get_logger
 from openviking_cli.utils.config.agent_evolution_config import AgentEvolutionConfig
@@ -175,6 +175,7 @@ class UserConfig(BaseModel):
     memory_policy: Optional[UserMemoryPolicy] = None
     ttl: Optional[TTLConfig] = None
     privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
+    team_compile_status: Literal["open", "closed", "suspend"] = "closed"
     agent_evolution: DeprecatedUserAgentEvolutionConfig = Field(
         default_factory=DeprecatedUserAgentEvolutionConfig,
         exclude=True,
@@ -204,6 +205,7 @@ class UserSettingsPatch(BaseModel):
     memory_policy: Optional[UserMemoryPolicy] = None
     ttl: Optional[TTLConfig] = None
     privacy: Optional[PrivacyConfig] = None
+    team_compile_status: Literal["open", "closed", "suspend"] = "closed"
 
 
 def validate_config_input(
@@ -372,15 +374,28 @@ class UsageReporterConfig(BaseModel):
 
 
 class TTLAdapterConfig(BaseModel):
-    """Opt-in Redis-backed directory TTL configuration.
+    """Opt-in CacheRuntime-backed directory TTL configuration.
 
-    Uses the built-in implementation, supplied with its ResourceID, Redis
-    connection and writer/reader role through ``config``. No external Python
-    package is required. Unset or disabled leaves all TTL hooks inactive.
+    Uses the built-in implementation, supplied with its ResourceID and
+    writer/reader role through ``config``. ``cache`` selects the RAGFS-owned
+    named Runtime. Unset or disabled leaves all TTL hooks inactive.
     """
 
     enabled: bool = False
+    cache: ExpiryCacheConfig = Field(
+        default_factory=lambda: ExpiryCacheConfig(instance="default")
+    )
     config: Dict[str, object] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def reject_legacy_redis_config(self) -> "TTLAdapterConfig":
+        """Require directory TTL Redis settings to live in the selected Runtime."""
+        if "redis" in self.config:
+            raise ValueError(
+                "ttl_adapter.config.redis is not supported; configure "
+                "cache.instances.<name>.params and ttl_adapter.cache.instance"
+            )
+        return self
 
     @property
     def writer_enabled(self) -> bool:
@@ -404,6 +419,7 @@ class EventReportingConfig(BaseModel):
 
     enabled: bool = False
     kafka: Dict[str, Any] = Field(default_factory=dict)
+    file_log: Dict[str, Any] = Field(default_factory=dict)
     telemetry: Dict[str, Any] = Field(default_factory=dict)
 
 
@@ -429,6 +445,13 @@ class TempUploadConfig(BaseModel):
     # default so a malformed entry never triggers an unexpected delete; enable
     # to reclaim junk directories that would otherwise be skipped forever.
     cleanup_invalid_dirs: bool = False
+
+
+class PackConfig(BaseModel):
+    """OVPack export/backup sizing configuration."""
+
+    max_single_file_bytes: int = Field(256 * 1024 * 1024, gt=0)
+    default_part_size_bytes: int = Field(256 * 1024 * 1024, gt=0)
 
 
 class ToolOutputExternalizationConfig(BaseModel):
@@ -465,7 +488,15 @@ class AccountStoreConfig(BaseModel):
 class ServerConfig(BaseModel):
     host: str = "127.0.0.1"
     port: int = 1933
-    workers: int = 1
+    workers: int = Field(default=1, ge=1)
+    gc_freeze_on_startup: StrictBool = True
+    roles: List[Literal["api", "queue_worker", "scheduler"]] = Field(
+        default_factory=lambda: ["api", "queue_worker", "scheduler"], min_length=1
+    )
+    enable_task_history_cleanup: bool = Field(
+        default=True,
+        description="Periodically delete expired Task and Compile history on this node.",
+    )
     executor_threads: int = Field(
         default=64,
         ge=0,
@@ -515,6 +546,7 @@ class ServerConfig(BaseModel):
     public_base_url: Optional[str] = None
     upload_signed_ttl_seconds: int = 600
     temp_upload: TempUploadConfig = Field(default_factory=TempUploadConfig)
+    pack: PackConfig = Field(default_factory=PackConfig)
     user_config_defaults: UserConfigDefaults = Field(default_factory=UserConfigDefaults)
     agent_evolution: AgentEvolutionConfig = Field(default_factory=AgentEvolutionConfig)
     tool_output_externalization: ToolOutputExternalizationConfig = Field(
@@ -525,6 +557,11 @@ class ServerConfig(BaseModel):
     @classmethod
     def normalize_user_config_defaults(cls, value: Any) -> Any:
         return value.model_dump() if isinstance(value, UserConfig) else value
+
+    @field_validator("roles")
+    @classmethod
+    def unique_roles(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(value))
 
     def get_effective_auth_mode(self) -> str:
         """Get effective auth mode, auto-detecting if not explicitly set.
@@ -744,12 +781,29 @@ def validate_server_config(config: ServerConfig) -> None:
         )
         sys.exit(1)
 
+    # Reject keys that look like unresolved environment references. expandvars leaves
+    # unset ${NAME} and $NAME as literal text; accepting them would make the placeholder
+    # the live ROOT key.
+    root_key = config.root_api_key
+    if isinstance(root_key, str) and (
+        "${" in root_key or re.fullmatch(r"\$[A-Za-z_][A-Za-z0-9_]*", root_key.strip())
+    ):
+        print(
+            "Invalid server.root_api_key: the value looks like an unresolved environment "
+            "reference (${NAME} or $NAME). Set the environment variable before starting, "
+            "or replace the reference with the real key.",
+            file=sys.stderr,
+            flush=True,
+        )
+        sys.exit(1)
+
     effective_auth_mode = config.get_effective_auth_mode()
 
     # Ensure built-in plugins are registered before validation.
     # If a non-built-in plugin has already claimed a built-in mode name,
     # log a security warning and forcefully override it.
     from openviking.server.auth.plugins import ApiKeyAuthPlugin, DevAuthPlugin, TrustedAuthPlugin
+    from openviking.server.auth.registry import get_registry
 
     registry = get_registry()
     _BUILTIN_PLUGINS = {

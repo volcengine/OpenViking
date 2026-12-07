@@ -1,3 +1,6 @@
+import { afterEach } from 'node:test';
+import { getI18n, initI18n } from '@openviking/react/i18n';
+import { mount } from './helpers/module-dom.mjs';
 import { notificationError } from './helpers/feedback-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -6,7 +9,6 @@ import { EditorView } from '@codemirror/view';
 import { undo } from '@codemirror/commands';
 import Prism from 'prismjs';
 import { FilePreview } from '@openviking/react/components/file-preview';
-import { mount } from './helpers/module-dom.mjs';
 import { waitForEditor } from './helpers/preview-editor-dom.mjs';
 
 const wait = (ms = 130) =>
@@ -75,6 +77,7 @@ test('Prism highlights edits without resetting history, locale, drafts or save s
       }),
     );
     const changed = editor.state.doc.toString();
+    await act(() => getI18n().changeLanguage('zh'));
     await view.render(render('zh-CN'));
     assert.equal(await waitForEditor(view.container), content);
     assert.equal(editor.state.doc.toString(), changed);
@@ -175,3 +178,5 @@ test('lazy grammars reuse Prism, honor format hints, and leave unknown files edi
   assert.ok(Prism.languages.yaml);
   assert.ok(Prism.languages.python);
 });
+
+afterEach(() => initI18n('en'));

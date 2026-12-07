@@ -10,10 +10,20 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { startTests } from './test-process.mjs';
-import { createRslib } from '@rslib/core';
-import { pluginReact } from '@rsbuild/plugin-react';
-import { pluginSvgr } from '@rsbuild/plugin-svgr';
+import { runFrontendTests } from './test-process.mjs';
+
+// The build toolchain is declared by packages/react. Resolve it from there so the
+// script also runs under pnpm's strict node_modules, where nothing is hoisted.
+const requireFromReact = createRequire(
+  fileURLToPath(new URL('../packages/react/package.json', import.meta.url)),
+);
+const { createRslib } = await import(requireFromReact.resolve('@rslib/core'));
+const { pluginReact } = await import(
+  requireFromReact.resolve('@rsbuild/plugin-react')
+);
+const { pluginSvgr } = await import(
+  requireFromReact.resolve('@rsbuild/plugin-svgr')
+);
 
 // Test private orchestration without adding exports to the published package.
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -52,19 +62,18 @@ try {
               'fs-search': './src/modules/file-browser/use-fs-search.ts',
               'browser-labels':
                 './src/modules/file-browser/file-browser-labels.ts',
-              button: './src/shared/primitives/button/button.tsx',
-              input: './src/shared/primitives/input/input.tsx',
-              'overlay-position':
-                './src/shared/primitives/overlay/use-overlay-position.ts',
-              modal: './src/shared/primitives/modal/modal.tsx',
-              'time-picker':
-                './src/shared/primitives/time-picker/time-picker.tsx',
-              notification: './src/shared/primitives/notification/index.ts',
-              toast: './src/shared/primitives/toast/index.ts',
-              select: './src/shared/primitives/select/index.ts',
-
-              dropdown: './src/shared/primitives/dropdown/index.ts',
-              tooltip: './src/shared/primitives/tooltip/index.ts',
+              'ui-i18n': './src/i18n/index.ts',
+              'agent-connect-instructions':
+                './src/components/agent-connect/agent-connect-instructions.ts',
+              'console-copy': './src/modules/console/labels.ts',
+              'console-record-time':
+                './src/components/command-console/command-console-record-time.tsx',
+              'console-record-labels':
+                './src/components/command-console/command-console-labels.ts',
+              'console-quick-inputs':
+                './src/modules/console/compile-quick-inputs.tsx',
+              'ui-locale-context': './src/shared/locale-context.tsx',
+              modal: './src/shared/feedback/scoped-modal.tsx',
               'breadcrumb-menu':
                 './src/components/file-preview/file-preview-breadcrumb-menu.tsx',
               'browser-entries':
@@ -78,6 +87,8 @@ try {
               'bot-chat-hook':
                 './src/modules/console/chat/use-viking-bot-chat.ts',
               'bot-chat': './src/modules/console/chat/chat-controller.ts',
+              'latest-memory-commit-turn':
+                './src/modules/console/chat/latest-memory-commit-turn.ts',
               'bot-sessions':
                 './src/modules/console/chat/sessions-controller.ts',
               'bot-aggregate': './src/modules/console/chat/aggregate.ts',
@@ -85,13 +96,25 @@ try {
               'bot-client': './src/client/client.ts',
               'bot-service': './src/modules/console/chat/native-service.ts',
               'bot-submit': './src/components/viking-bot/composer-controls.tsx',
+              'native-controls': './test/fixtures/native-controls.ts',
               'bot-composer-tools':
                 './test/fixtures/viking-bot-composer-tools.ts',
               'bot-composer-events':
                 './src/components/viking-bot/composer-events.ts',
               'bot-message-debug': './test/fixtures/viking-bot-debug.ts',
+              'bot-markdown-links':
+                './src/components/viking-bot/markdown-links.ts',
               'console-hitl-protocol': './src/modules/console/hitl/protocol.ts',
               'console-hitl-summary': './src/modules/console/hitl/summary.ts',
+              'console-hitl-fields': './src/modules/console/hitl/fields.tsx',
+              'viking-bot-interaction':
+                './src/components/viking-bot/interaction/index.ts',
+              'console-native-input':
+                './src/modules/console/chat/native-input.ts',
+              'console-draft-parts':
+                './src/modules/console/chat/draft-parts.ts',
+              'console-mention-search':
+                './src/modules/console/mention-search.ts',
               'console-conversation':
                 './src/modules/console/use-conversation.tsx',
               'console-bot-activation':
@@ -107,6 +130,7 @@ try {
                 './src/components/viking-bot/reference-picker.tsx',
               'reference-tags':
                 './src/components/viking-bot/composer-reference-tags.tsx',
+              'resource-link': './src/shared/resource-link/resource-link.tsx',
               'wiki-pane': './src/modules/file-browser/wiki-dashboard-pane.tsx',
               'wiki-conflicts': './src/modules/file-browser/wiki-conflicts.ts',
               'experience-pane':
@@ -138,18 +162,32 @@ try {
   const modules = join(output, 'node_modules');
   await mkdir(join(modules, '@tanstack'), { recursive: true });
   const linkType = process.platform === 'win32' ? 'junction' : 'dir';
-  for (const entry of await readdir(join(root, 'node_modules'), {
-    withFileTypes: true,
-  })) {
-    if (
-      entry.name !== '@tanstack' &&
-      (entry.isDirectory() || entry.isSymbolicLink())
-    )
-      await symlink(
-        join(root, 'node_modules', entry.name),
-        join(modules, entry.name),
-        linkType,
-      );
+  // The built output is packages/react's code, so its dependencies must resolve
+  // too. Link every package from both locations; under pnpm neither is hoisted
+  // into the other. packages/react wins a name clash, as it owns the runtime.
+  const linked = new Set();
+  for (const dir of ['packages/react/node_modules', 'node_modules']) {
+    for (const entry of await readdir(join(root, dir), {
+      withFileTypes: true,
+    })) {
+      if (entry.name === '@tanstack' || entry.name === '.bin') continue;
+      if (entry.name.startsWith('@')) {
+        for (const scoped of await readdir(join(root, dir, entry.name))) {
+          const name = `${entry.name}/${scoped}`;
+          if (linked.has(name)) continue;
+          linked.add(name);
+          await mkdir(dirname(join(modules, name)), { recursive: true });
+          await symlink(join(root, dir, name), join(modules, name), linkType);
+        }
+      } else if (!linked.has(entry.name)) {
+        linked.add(entry.name);
+        await symlink(
+          join(root, dir, entry.name),
+          join(modules, entry.name),
+          linkType,
+        );
+      }
+    }
   }
   const fromSDK = createRequire(join(root, 'packages/react/package.json'));
   await symlink(
@@ -162,26 +200,11 @@ try {
     join(modules, '@tanstack/react-query'),
     linkType,
   );
-  const { completed } = startTests(
-    [
-      '--import',
-      './packages/react/test/helpers/query-timers.mjs',
-      ...(process.argv.length > 2
-        ? process.argv.slice(2)
-        : [
-            'scripts/package.test.mjs',
-            'scripts/test-process.test.mjs',
-            'scripts/react-release*.test.mjs',
-            'scripts/release-notes*.test.mjs',
-            'packages/react/test/*.test.mjs',
-          ]),
-    ],
-    {
-      cwd: root,
-      env: { ...process.env, NODE_ENV: 'test', OV_UI_TEST_HOOKS: output },
-    },
+  process.exitCode = await runFrontendTests(
+    root,
+    output,
+    process.argv.slice(2),
   );
-  process.exitCode = await completed;
 } finally {
   await rm(output, { recursive: true, force: true });
 }

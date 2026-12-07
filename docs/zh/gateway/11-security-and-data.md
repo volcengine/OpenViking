@@ -36,13 +36,14 @@ SQLite 文件只有运行网关的系统用户能读取；Redis 由网络和 ACL
 | 请求类型、模型、状态、上游 | 消息文本 |
 | 对话 ID 的哈希 | 召回的记忆 |
 | token 数、记忆条数和耗时 | 工具参数和结果 |
+| 逐次上游调用元数据：上游 ID、模型、鉴权方式、token 用量和状态 | 这些调用使用的凭证 |
 | 保存状态和异常 | 任何密钥 |
 
 网关不写 HTTP 访问日志，错误信息也不回显提交的值。默认的 `store` sink 使请求日志可在 Studio 中查看，见[请求日志](10-overview-and-requests.md#requests)。`stdout` sink 将相同元数据连同账号和用户标识输出为明文 JSON；存储加密不作用于 stdout。日志采集和访问由部署环境管理，见[观测](../guides/22-gateway-operations.md#monitoring)。
 
 ## 服务商能看到什么 {#what-providers-see}
 
-每个[上游](../guides/15-gateway.md#key-terms)都收到完整的模型输入，包括网关补充的记忆和 OpenViking 工具的结果。只添加你放心交出这些数据的服务商。
+每个[上游](../guides/15-gateway.md#key-terms)都收到完整的模型输入，包括网关补充的记忆和 OpenViking 工具的结果。只添加你放心交出这些数据的服务商。要让用户已登记的密钥只以引用形式发出，在上下文配置中打开[封存密钥](14-seal-secrets.md)。打开后，无法封存的请求会被拒绝，不会未经封存发出。
 
 也有一些内容不会离开网关：`X-OpenViking-*` 请求头、客户端凭证和 Cookie 从不转发给上游，服务商响应中的 `X-OpenViking-*` 响应头也从不传给客户端。上游设为由每个客户端提供自己的服务商密钥时，这把密钥只作为该上游的凭证发给服务商。
 
@@ -84,7 +85,7 @@ SQLite 文件只有运行网关的系统用户能读取；Redis 由网络和 ACL
 
 OpenViking 密钥记录在密钥使用期间会自动续期：剩余时间不到 `session_ttl_seconds` 的一半时，请求会把记录按完整时长重新保存。记录仍然过期，或被使用 `volatile-lru` 的 Redis 后端驱逐后，用户的下一个请求会向 OpenViking 确认密钥，并在同一 scope 中重建记录。网关只在用户自己的请求里用这份记录写入对话。默认由网关提交时，空闲提交在执行时从保存进度中记下的那份密钥记录里取 OpenViking 密钥；记录到那时已被吊销或过期的，这次提交不再执行。这些状态属于缓存，允许丢失。与吊销一样，现有的短时进程内缓存可能延迟观察到过期。
 
-Redis 每个账号最多保留 10,000 条请求日志。读取时跳过早于 `log_retention_days` 的条目；这些条目仍留在存储中，直到被更新的条目挤出上限，或者该账号连续 `log_retention_days` 没有新日志。Redis 不需要每小时清理。Redis Responses 路由记录按 TTL 过期，删除用户时不扫描它们；被吊销的密钥无法访问这些记录。
+Redis 每个账号最多保留 `request_log_limit` 条请求日志，默认 10,000 条。读取时跳过早于 `log_retention_days` 的条目；这些条目仍留在存储中，直到被更新的条目挤出上限，或者该账号连续 `log_retention_days` 没有新日志。Redis 不需要每小时清理。SQLite 写入不按这个条数裁剪；该配置限制概览读取的记录数，过期清理仍按 `log_retention_days` 进行。费用根据可用记录和当前上游价格即时估算，不保存金额。Redis Responses 路由记录按 TTL 过期，删除用户时不扫描它们；被吊销的密钥无法访问这些记录。
 
 这些设置的最小值和配置位置见[网关字段](13-configuration.md#gateway-fields)。 stdout 日志的保留和删除由日志采集器控制，与网关清理独立。
 

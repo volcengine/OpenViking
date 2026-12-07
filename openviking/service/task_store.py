@@ -13,11 +13,12 @@ import time
 from collections import defaultdict
 from collections.abc import AsyncIterator, Callable, Collection
 from copy import deepcopy
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from enum import Enum
 from typing import Any, Dict, List, Optional, Protocol
 
 from openviking.pyagfs import AsyncAGFSClient
+from openviking.pyagfs.async_client import fs_ctx_from_agfs_path
 from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSNotFoundError
 from openviking.service.task_domain import (
     ACTIVE_TASK_STATUSES,
@@ -84,6 +85,8 @@ class StoreOperationResult:
     outcome: StoreOperationOutcome
     code: StoreOperationCode = StoreOperationCode.OK
     message: Optional[str] = None
+    # Set only when this mutation persisted a transition to Task terminal state.
+    task_terminal_status: Optional[TaskStatus] = None
 
     @property
     def accepted(self) -> bool:
@@ -94,8 +97,13 @@ class StoreOperationResult:
         return self.outcome is StoreOperationOutcome.APPLIED
 
     @classmethod
-    def applied(cls, code: StoreOperationCode = StoreOperationCode.OK) -> "StoreOperationResult":
-        return cls(StoreOperationOutcome.APPLIED, code)
+    def applied(
+        cls,
+        code: StoreOperationCode = StoreOperationCode.OK,
+        *,
+        task_terminal_status: Optional[TaskStatus] = None,
+    ) -> "StoreOperationResult":
+        return cls(StoreOperationOutcome.APPLIED, code, task_terminal_status=task_terminal_status)
 
     @classmethod
     def noop(
@@ -449,6 +457,36 @@ class PersistentTaskStore(TaskWorkStore):
     ROOT_PREFIX = "/local"
     SYSTEM_DIRNAME = "_system"
     TASKS_DIRNAME = "tasks"
+
+    @classmethod
+    def has_task_store(cls, agfs: Any) -> bool:
+        """Check legacy File task roots, including empty directories.
+
+        Probe task roots without listing users or task files. Only absent
+        paths mean no store; other storage failures must propagate.
+        """
+
+        def is_directory(path: str) -> bool:
+            try:
+                return bool(agfs.stat(path, ctx=fs_ctx_from_agfs_path(path)).get("isDir"))
+            except (AGFSNotFoundError, FileNotFoundError):
+                return False
+
+        if is_directory(cls._task_root_dir(SYSTEM_TASK_ACCOUNT_ID)):
+            return True
+        try:
+            accounts = agfs.ls(cls.ROOT_PREFIX, ctx=fs_ctx_from_agfs_path(cls.ROOT_PREFIX))
+        except (AGFSNotFoundError, FileNotFoundError):
+            return False
+        for account in accounts:
+            if not account.get("isDir") or not account.get("name"):
+                continue
+            account_id = str(account["name"])
+            if account_id == SYSTEM_TASK_ACCOUNT_ID:
+                continue
+            if is_directory(cls._task_root_dir(account_id)):
+                return True
+        return False
 
     def __init__(self, agfs: Any) -> None:
         self._agfs = agfs if isinstance(agfs, AsyncAGFSClient) else AsyncAGFSClient(agfs)
@@ -1437,7 +1475,7 @@ class PersistentTaskStore(TaskWorkStore):
                     except BaseException:
                         self._cleanup_scan = None
                         raise
-                    deleted.append(DeletedTask(task_id, account_id, user_id))
+                    deleted.append(DeletedTask(task_id, account_id, user_id, task.task_type))
         return DeleteExpiredResult(tuple(deleted), scanned, scan_complete)
 
     def snapshot_task_stats(self) -> TaskStatsSnapshot:
@@ -1497,6 +1535,11 @@ class PersistentTaskStore(TaskWorkStore):
                 append_task_events(candidate, previous)
                 snapshot = deepcopy(candidate)
             await self._write_task_and_publish(snapshot, owner, candidate, work_set)
+            if (
+                previous.status not in TERMINAL_TASK_STATUSES
+                and candidate.status in TERMINAL_TASK_STATUSES
+            ):
+                mutation = replace(mutation, task_terminal_status=candidate.status)
             return mutation
 
     async def _mutate_work(
@@ -1577,7 +1620,14 @@ class PersistentTaskStore(TaskWorkStore):
             assert candidate_task is not None
             assert candidate_work_set is not None
             await self._write_task_and_publish(snapshot, owner, candidate_task, candidate_work_set)
-            return StoreOperationResult.applied()
+            return StoreOperationResult.applied(
+                task_terminal_status=(
+                    candidate_task.status
+                    if previous.status not in TERMINAL_TASK_STATUSES
+                    and candidate_task.status in TERMINAL_TASK_STATUSES
+                    else None
+                )
+            )
 
     async def _write_task_and_publish(
         self,
@@ -1784,16 +1834,19 @@ class PersistentTaskStore(TaskWorkStore):
             self._task_dir(account_id, user_id),
         )
 
-    def _system_dir(self, account_id: str) -> str:
+    @classmethod
+    def _system_dir(cls, account_id: str) -> str:
         if account_id == SYSTEM_TASK_ACCOUNT_ID:
-            return f"{self.ROOT_PREFIX}/{account_id}"
-        return f"{self.ROOT_PREFIX}/{account_id}/{self.SYSTEM_DIRNAME}"
+            return f"{cls.ROOT_PREFIX}/{account_id}"
+        return f"{cls.ROOT_PREFIX}/{account_id}/{cls.SYSTEM_DIRNAME}"
 
-    def _task_root_dir(self, account_id: str) -> str:
-        return f"{self._system_dir(account_id)}/{self.TASKS_DIRNAME}"
+    @classmethod
+    def _task_root_dir(cls, account_id: str) -> str:
+        return f"{cls._system_dir(account_id)}/{cls.TASKS_DIRNAME}"
 
-    def _task_dir(self, account_id: str, user_id: str) -> str:
-        return f"{self._task_root_dir(account_id)}/{user_id}"
+    @classmethod
+    def _task_dir(cls, account_id: str, user_id: str) -> str:
+        return f"{cls._task_root_dir(account_id)}/{user_id}"
 
     def _task_path(self, account_id: str, user_id: str, task_id: str) -> str:
         return f"{self._task_dir(account_id, user_id)}/{task_id}.json"

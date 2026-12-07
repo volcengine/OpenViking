@@ -1,4 +1,2 @@
-import en from './locales/en-US.js';
-import zh from './locales/zh-CN.js';
-import type { Locale } from '../locale.js';
-export const taskLabels = (locale: Locale) => (locale === 'zh-CN' ? zh : en);
+import { getBuiltInLabels } from './built-in-labels.js';
+export const taskLabels = () => getBuiltInLabels();

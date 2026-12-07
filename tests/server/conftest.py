@@ -196,6 +196,8 @@ async def service(temp_dir: Path, monkeypatch):
         path=str(temp_dir / "data"), user=UserIdentifier.the_default_user("test_user")
     )
     await svc.initialize()
+    await svc.recover()
+    await svc.start_background()
     svc.viking_fs.query_embedder = svc._config.embedding.get_embedder()
     _install_session_commit_queue_fallback(svc, monkeypatch)
     yield svc
@@ -208,10 +210,12 @@ async def app(service: OpenVikingService):
     from openviking.server.auth.plugins import DevAuthPlugin
     from openviking.server.auth.registry import get_registry
     from openviking.server.dependencies import set_service
+    from openviking.server.temp_upload_store import TempUploadStore
 
     config = ServerConfig()
     fastapi_app = create_app(config=config, service=service)
     # ASGITransport doesn't trigger lifespan, so wire up the service manually
+    service.pack_tasks.upload_store = TempUploadStore.build(fastapi_app.state.config)
     set_service(service)
     # Manually initialize auth plugin (lifespan not triggered in ASGI tests)
     registry = get_registry()

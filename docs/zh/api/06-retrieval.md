@@ -19,7 +19,34 @@ OpenViking 提供多种检索方法，包括简单的向量相似度搜索、关
 - `search(mode="list")` 在配置了可用的 `rerank` 时对文本查询执行 Rerank。
 - `search(mode="context")` 仅在服务端设置 `retrieval.apply_rerank_to_context=true`（默认 `false`）且 `rerank` 配置可用时执行 Rerank：每次组装在配额和 token 预算之前对合并后的候选统一重排一次，仅限文本查询，Rerank 调用失败时回退到向量分数。
 
-分数阈值遵循同一规则：请求中的 `score_threshold` 优先，过滤该路径产出的任何分数；未指定时，`rerank.threshold`（默认 `0.1`）只过滤 Reranker 产出的分数，仅用向量分数的路径（包括 `find()` 和 Rerank 失败后的回退）默认阈值为 `0`。
+普通检索用 `score_threshold` 指定最低分数。省略时，Rerank 分数使用 `rerank.threshold`（默认 `0.1`），仅使用向量分数的路径默认阈值为 `0`，包括 `find()` 和 Rerank 失败后的回退。
+
+## Item Search（预览） {#item-search-preview}
+
+Item Search 仅商业版 VikingDB 支持，且需要配置 Item 字段。本地索引收到 Item 请求时返回 HTTP 501。
+
+Item Search 按声明的目录归并文件命中。字幕和镜头说明同时命中时，同一视频目录只出现一次。
+
+通过 [`mkdir`](03-filesystem.md#mkdir) 或 [`add_resource`](02-resources.md#add-resource) 的 `as_item=true` 声明目录。`item_attrs` 可附加根目录的字符串键值对。支持 Item 的后端会默认声明首次安装的 Skill。Item 重导或在可索引目录之间移动时保留 UUID，移入 `viking://system` 时清理源子树的声明。
+
+HTTP、SDK 和 MCP 的 `find` 或列表模式 `search` 传 `search_as_item=true`，CLI 用 `--search-as-item` 和 `--aggregation`。声明视频目录并索引字幕和镜头说明后，可向 `POST /api/v1/search/find` 发送以下请求体。
+
+```json
+{
+  "query": "港口日落",
+  "target_uri": "viking://resources/videos/harbor",
+  "level": [2],
+  "search_as_item": true
+}
+```
+
+`level: [2]` 匹配正文文件，结果返回 `level=0` 的 Item 根。`args.aggregation` 默认取最高成员分（`max`），也可以求和（`sum`）。文本和图片查询在聚合后应用 `score_threshold`，纯过滤结果为 0 分。Item 检索直接使用引擎分数，跳过会话上下文，`read_content`、`include_provenance` 和 `events_time_decay_protection` 使用默认值。
+
+Item 模式下，每个 tag 可以命中正文的检索标签或本组 Item 根上的属性，多个 tag 同时满足才返回该 Item。根属性用写入时的 `key=value` 原文匹配。VikingDB 的纯过滤已支持根属性，向量和 BM25 的根属性匹配依赖平台分组支持。
+
+VikingDB 集合需按 `account_id` 分片，`uri` 为 path 类型。两个 Item 字段均为 `list<string>`，`item_uuids` 按 `uri` 以 `union` 模式继承，`item_attrs` 仅存根。首次以 Item 导入需用 `semantic_and_vectors` 构建 L0。显式传 `filter` 的 `item_attrs` 条件时，值用 `key=value`。VikingDB 检查候选记录，按根属性筛选时可能漏掉命中的 L2 文件。
+
+VikingDB 纯过滤 Item 检索会分页扫描所有匹配成员，`limit` 只限制最终返回的 Item 数。即使 `limit=1`，匹配成员跨越更多页时，请求数也会增加。
 
 ## 检索流程
 
@@ -64,6 +91,8 @@ OpenViking 提供多种检索方法，包括简单的向量相似度搜索、关
 | query | str | 否 | "" | 查询文本；图片查询或仅按过滤条件查询时可省略 |
 | image_url | str 或 list[str] | 否 | None | 单个图片 URI 或有序图片 URI 数组，每项支持 `data:image/...;base64,...`、`http(s)://` 或 `viking://` URI；需要 multimodal embedding 模型 |
 | target_uri | str \| List[str] | 否 | "" | 限制搜索范围到指定的 URI 前缀 |
+| search_as_item | boolean | 否 | false | 传 `true` 开启 [Item Search](#item-search-preview) |
+| args | object | 否 | null | Item 聚合参数，例如 `{"aggregation":"sum"}`。省略时取 `max`。 |
 | events_time_decay_protection | str \| null | 否 | null | 不传或传 `null` 关闭衰减；传 `"0"` 立即衰减；传 `"7d"` 等时长则在保护期内保持原分，之后衰减。支持非负整数 `Xm`/`Xh`/`Xd` |
 | context_type | str \| List[str] | 否 | None | 限定一个或多个 `ContextType` 取值：`memory`、`resource` 或 `skill` |
 | tags | List[str] | 否 | None | 显式检索标签，必须是严格的 `k=v` 格式。多个 tags 之间是 AND 关系，结果必须同时包含所有请求的标签 |
@@ -115,6 +144,9 @@ class MatchedContext:
     category: str                    # 分类
     score: float                     # 相关性分数，尺度取决于检索流程
     match_reason: str                # 匹配原因
+    item_uuid: Optional[str]         # Item 命中才返回，普通命中省略
+    item_attrs: Optional[Dict[str, str]]  # Item 根属性
+    item_extra_info: Optional[Dict]  # 本次聚合的候选证据
 ```
 
 `score` 并非总在 `[0, 1]` 内，其尺度取决于后端、metric 和后处理。运行时 metric、纯 dense 尺度及其适用范围见 [observer.vikingdb](18-observer.md#observer-vikingdb)。
@@ -401,18 +433,19 @@ ov find "红色海报风格" --image ./poster.png --uri "viking://resources/imag
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
-| query | str | 否 | "" | 搜索查询字符串；未提供 `image_url` 时必填 |
+| query | str | 否 | "" | 搜索查询字符串；图片查询，或提供过滤条件的 list 查询（含 Item）可省略 |
 | image_url | str 或 list[str] | 否 | None | 单个图片 URI 或有序图片 URI 数组，每项支持 `data:image/...;base64,...`、`http(s)://` 或 `viking://` URI；需要 multimodal embedding 模型 |
 | search_type | `"semantic"` \| `"keywords"` | 否 | `"semantic"` | 检索类型。`semantic` 使用 Embedding 和向量召回；`keywords` 使用 BM25 关键词召回 |
 | mode | `"list"` \| `"context"` | 否 | `"list"` | 返回排序命中列表或组装好的上下文。CLI `--mode` 会映射到这个字段；context 专用参数见下文 |
 | target_uri | str \| List[str] | 否 | "" | 限制搜索范围到指定的 URI 前缀 |
 | session | Session | 否 | None | 用于上下文感知搜索的会话（SDK）|
-| session_id | str | 否 | None | 用于上下文感知搜索的会话 ID（HTTP）|
+| session_id | str | 否 | None | 用于上下文感知搜索的会话 ID（HTTP）；Item 模式忽略且不加载会话 |
+| search_as_item | boolean | 否 | false | 在 list 模式传 `true` 开启 [Item Search](#item-search-preview) |
 | events_time_decay_protection | str \| null | 否 | null | 不传或传 `null` 关闭衰减；传 `"0"` 立即衰减；传 `"7d"` 等时长则在保护期内保持原分，之后衰减。支持非负整数 `Xm`/`Xh`/`Xd` |
-| args | Dict | 否 | null | `search_type="keywords"` 且 `mode="list"` 时的高级引擎参数。支持 `bm25_k1`（float，> 0）、`bm25_b`（float，`[0, 1]`）、`post_process_input_limit`（int，有效 `limit`/`node_limit` 到 `2000000`）。未知 key 会被拒绝 |
+| args | Dict | 否 | null | `search_type="keywords"` 且 `mode="list"` 时的高级引擎参数，以及 Item 模式下的 `aggregation`。关键词支持 `bm25_k1`（float，> 0）、`bm25_b`（float，`[0, 1]`）、`post_process_input_limit`（int，有效 `limit`/`node_limit` 到 `2000000`）。未知 key 会被拒绝 |
 | context_type | str \| List[str] | 否 | None | 限定一个或多个 `ContextType` 取值：`memory`、`resource` 或 `skill` |
 | tags | List[str] | 否 | None | 显式检索标签，必须是严格的 `k=v` 格式。多个 tags 之间是 AND 关系，结果必须同时包含所有请求的标签 |
-| limit | int | 否 | 10 | 每条规划查询的结果上限；list 模式直接汇总各查询结果，总数可能超过此值 |
+| limit | int | 否 | 10 | 普通 list 检索为每条规划查询的结果上限，总数可能超过此值；Item 模式为分类前的总 Item 数上限 |
 | node_limit | int | 否 | None | 可选 HTTP 别名；如果提供，会覆盖 limit |
 | score_threshold | float | 否 | None | 最低相关性分数阈值 |
 | filter | Dict | 否 | None | 元数据过滤器 |
@@ -424,13 +457,15 @@ ov find "红色海报风格" --image ./poster.png --uri "viking://resources/imag
 | read_content | bool | 否 | False | 按可见内容 read 语义读取每个最终命中的 URI，并以内联 `content` 返回。单个读取失败时保留原命中，不附加内容；仅支持 `mode="list"`。 |
 | telemetry | bool \| object | 否 | False | 在响应中附带遥测数据 |
 
-`search()` 使用和 `find()` 相同的目标解析和显式标签过滤规则，包括由 `X-OpenViking-Actor-Peer` 或 SDK `actor_peer_id` 选择的 peer 集合过滤。提供 `image_url` 时，`search()` 会直接执行图片检索并跳过会话 query planning。`keywords` 要求非空文本 query，不支持图片，且需要远程 VikingDB 配置全文索引。`args` 仅在 `search_type="keywords"` 且 `mode="list"` 时接受，用同一个 map 承载引擎调参，避免为每个参数增加顶层字段。
+普通 `search()` 需要文本 query 或图片。纯过滤内容查询使用 `find()`。
+
+`search()` 使用和 `find()` 相同的目标解析和显式标签过滤规则，包括由 `X-OpenViking-Actor-Peer` 或 SDK `actor_peer_id` 选择的 peer 集合过滤。提供 `image_url` 时，`search()` 会直接执行图片检索并跳过会话 query planning。`keywords` 要求非空文本 query 和配置了全文索引的远程 VikingDB。`args` 在 `search_type="keywords"` 且 `mode="list"` 时接收引擎调参选项。关键词查询拒绝图片输入。
 
 事件时间衰减作用于语义 `find()`、`search(mode="list")` 和 `search(mode="context")` 中带 `memory_type=events` 标签的结果。记忆提取流程将该标签写入 user / peer 事件的 L2 记录；检索按标签判断，不从 URI 或层级推断事件类型。无事件标签的结果、无 query 的纯过滤 `find()`、`recall`、`grep` 和 `glob` 不受影响。事件召回阶段由向量引擎将原向量分乘以 `time_score`；响应中的 `score` 是最终检索分数，开启模型 rerank 时使用模型分。context 模式默认按向量分组装候选，开启 `retrieval.apply_rerank_to_context` 后按模型分组装。保护期内 `time_score` 为 1，原分不变；时间距离与 VikingDB 指数衰减算子一致，取时间戳与请求时间的绝对差。list 响应中的 event 结果额外返回 `origin_score` 和 `time_score`，CLI 分别展示为 semantic、time 和 final 分。时间取自已有索引的 `updated_at` 字段，无需重新索引或改写时间戳；本地计算遇到缺失或非法时间时保持原分；云端使用索引中的日期时间字段和后处理算子。衰减曲线由服务端内部维护，调用方只需按请求传入保护期，无需修改 `ov.conf` 或 `ovcli.conf`。
 
 由记忆提取流程新生成或更新的记忆会自动写入 `memory_type=<类型>` 检索标签。启用衰减时，本地和云端均将按是否带 `memory_type=events` 标签拆成互斥且完整覆盖原范围的两路，再合并排序；两路均保留原 scope 的权限、目录和 level 限制，无需指定 peer id。存量数据不补标签，无标签记忆保持原分。直接内容刷新和普通标签更新保留已有类型，不从 URI 推断或重设类型。
 
-本地向量引擎按所需 event 条数在内部最多放大 3 倍候选（上限 100,000），在 C++ 中计算衰减并排序，截取 top-k 后才读取摘要等字段。这是有界候选近似，不能保证将语义候选窗口以外的事件提升进结果。HTTP 向量服务透传同一规则；云端 Adapter 使用 VikingDB 分数融合，仅请求 limit + offset，不设置固定 100,000 条输入预算。cuVS 集合的衰减请求使用其原生标量/向量索引。openGauss 接收透传参数但不执行时间衰减，保留普通向量分数。
+本地向量引擎按所需 event 条数在内部最多放大 3 倍候选（上限 100,000），在 C++ 中计算衰减并排序，截取 top-k 后才读取摘要等字段。这是有界候选近似，不能保证将语义候选窗口以外的事件提升进结果。HTTP 向量服务透传同一规则；云端 Adapter 使用 VikingDB 分数融合，仅请求 limit + offset，不设置固定 100,000 条输入预算。cuVS 集合的衰减请求使用其原生标量/向量索引。分布式 openGauss 收到衰减请求时，仍按普通向量检索和排序返回结果。
 
 启用模型 rerank 时，两路各请求 `2 × limit` 条结果。事件分支在召回时已完成衰减：云端由 VikingDB 计算，开源本地由 C++ 引擎计算。两路按召回分合并，取前 `2 × limit` 条统一执行一次模型 rerank，再按模型分排序、过滤阈值并取最终结果，模型后不再衰减。模型失败时使用已经衰减过的召回分。`origin_score` 和 `time_score` 始终描述召回阶段的原向量分与时间因子，因此二者乘积不一定等于成功 rerank 后的模型分。最终分数不混入父目录分数或热度分。
 
@@ -870,7 +905,7 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
-| uri | str | 是 | - | 要搜索的 Viking URI |
+| uri | str \| list[str] | 是 | - | 一个 Viking URI，或包含 1 至 10 个 URI 的列表 |
 | pattern | str | 是 | - | 搜索模式，使用 Rust `regex` 语法逐行匹配 |
 | case_insensitive | bool | 否 | False | 忽略大小写 |
 | node_limit | int | 否 | 256 | 最大返回节点数。省略时默认使用 256；如需更多结果，请显式传入更大的整数 |
@@ -882,6 +917,8 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 | after_context | int | 否 | 0 | 每条匹配行之后返回的上下文行数；仅 HTTP API 和 CLI 支持 |
 
 环视、反向引用等超出支持范围的写法属于无效正则。
+
+传入多个 URI 时，按 URI 顺序合并结果，重叠范围内的同一文件同一行只返回一次。合并结果达到 `node_limit` 后，其余范围只检查存在性和访问权限。跳过后续匹配时，返回 `limit_reached: true`。
 
 `tags` 使用 AND 语义，并在内容匹配与 `node_limit` 截断之前过滤候选文件。例如 `["team=search", "env=prod"]` 只匹配同时具有两个标签的文件。
 
@@ -964,6 +1001,9 @@ fmt.Println(result["count"])
 # 基础搜索
 ov grep "authentication" --uri viking://resources
 
+# 在两个范围内搜索
+ov grep "authentication" --uri viking://resources/docs --uri viking://resources/sdk
+
 # 忽略大小写
 ov grep "authentication" --uri viking://resources --ignore-case
 
@@ -1044,11 +1084,13 @@ HTTP `POST /api/v1/search/grep` 在不做过滤时可传 `include_tags: true` �
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
 | pattern | str | 是 | - | Glob 模式（例如 `**/*.md`）|
-| uri | str | 否 | "viking://" | 起始 URI |
+| uri | str \| list[str] | 否 | "viking://" | 一个起始 URI，或包含 1 至 10 个 URI 的列表 |
 | node_limit | int | 否 | 256 | 最大返回匹配数。省略时默认使用 256；如需更多结果，请显式传入更大的整数 |
 | extra_fields | list[str] | 否 | None | 每条命中的额外字段。省略时返回 URI 字符串；提供后 `result.matches` 返回条目对象 |
 | tags | string[] | 否 | 未设置 | 仅保留同时匹配全部 `k=v` 检索标签的结果 |
 | include_tags | bool | 否 | `false` | 不过滤时也在每条命中中返回检索标签 |
+
+传入多个 URI 时，模式相对于每个起始 URI 匹配，结果按 URI 顺序合并和去重。合并结果达到 `node_limit` 后，其余范围只检查存在性和访问权限。
 
 `tags` 使用 AND 语义，并在 `node_limit` 截断前应用。传入 `tags` 或 `include_tags=true` 时，响应返回带 `tags` 数组的条目对象；普通 glob 继续返回 URI 字符串，且不会为了 tags 读取 VectorDB。
 
@@ -1121,6 +1163,9 @@ fmt.Println(result["count"])
 ```bash
 # 查找所有 markdown 文件
 ov glob "**/*.md" --uri viking://resources
+
+# 在两个范围内匹配
+ov glob "**/*.md" --uri viking://resources/docs --uri viking://resources/sdk
 
 # 查找所有 Python 文件
 ov glob "**/*.py"

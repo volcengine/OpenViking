@@ -22,9 +22,9 @@ from .models import (
     StoreOperationError,
     decode_claim_score,
 )
-from .redis_store import RedisExpiryStore
 from .registry import HandlerBinding
 from .shard_runner import ShardExecution, ShardRunner
+from .store import ExpiryStore
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +44,7 @@ class _BucketScan:
 class ExpiryConsumer:
     def __init__(
         self,
-        store: RedisExpiryStore,
+        store: ExpiryStore,
         runner: ShardRunner,
         item_type: str,
         binding: HandlerBinding,

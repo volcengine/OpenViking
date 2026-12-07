@@ -33,9 +33,9 @@ export interface FilePreviewBodyProps {
   locale?: Locale;
   viewMode: FilePreviewViewMode;
   editing: ReturnType<typeof useFilePreviewEditing>;
-  onViewModeChange: (mode: FilePreviewViewMode) => void;
-  onHandleChange: (handle: ViewerHandle | null) => void;
-  onViewModesChange: (modes: readonly ViewerViewModeOption[]) => void;
+  onViewModeChange: (_mode: FilePreviewViewMode) => void;
+  onHandleChange: (_handle: ViewerHandle | null) => void;
+  onViewModesChange: (_modes: readonly ViewerViewModeOption[]) => void;
   /** Markdown 正文里的链接被点击时调用。 */
   onLinkClick?: MarkdownAdapterOptions['onLinkClick'];
   directoryLinks?: DirectoryLinkMode;
@@ -44,9 +44,9 @@ export interface FilePreviewBodyProps {
   /** 底座加载状态变化时调用；过渡层用它判断新内容何时就绪。 */
   /** Called when the base's load state changes; the transition uses it as the ready signal. */
   onStateChange?: (
-    state: FileViewerState,
-    error?: unknown,
-    reason?: 'retry',
+    _state: FileViewerState,
+    _error?: unknown,
+    _reason?: 'retry',
   ) => void;
   /**
    * 是否向外上报句柄与视图模式。过渡期间后台那一层传 `false`，避免它覆盖屏幕上
@@ -57,7 +57,7 @@ export interface FilePreviewBodyProps {
    */
   reports?: boolean;
   /** 这一层自己的加载态开始与结束时调用。 Called when this layer's own loading starts and ends. */
-  onLoadingChange?: (loading: boolean) => void;
+  onLoadingChange?: (_loading: boolean) => void;
 }
 
 /**
@@ -92,13 +92,7 @@ function FilePreviewBodyContent({
     undefined,
     ready && reports,
   );
-  // `editFailed` 也要走编辑器分支：读取失败时 `editing` 与 `loadingEdit` 都是
-  // false，只检查这两项会直接落回普通预览，用户看不到读取失败的提示。
-  //
-  // `editFailed` belongs here too: on a failed load both `editing` and
-  // `loadingEdit` are false, so checking only those two falls back to the plain
-  // preview and the failure message never shows.
-  if (editing.editing || editing.loadingEdit || editing.editFailed) {
+  if (editing.showEditor) {
     return (
       <FilePreviewEditor
         draft={editing.draft}
@@ -120,25 +114,36 @@ function FilePreviewBodyContent({
 
   // 加载中优先于空文件：`source` 还没填上，不能当成「文件为空」。
   // Loading outranks empty: `source` is not filled in yet, which is not an empty file.
-  if (fileTab.loading)
-    return fileTab.slots?.loadingFallback ?? <LoadingState text={text} />;
-
-  if (isEmptyFile(fileTab.source))
-    return <EmptyFileState text={text} label={fileTab.emptyLabel} />;
-
+  // Keep the same video loader mounted through download and first-frame decoding.
   const media = mediaKind(fileTab.source);
-  if (media)
+  if (fileTab.loading && media !== 'video') {
+    return fileTab.slots?.loadingFallback ?? <LoadingState text={text} />;
+  }
+
+  if (!fileTab.loading && isEmptyFile(fileTab.source)) {
+    return (
+      fileTab.slots?.emptyFallback ?? (
+        <EmptyFileState text={text} label={fileTab.emptyLabel} />
+      )
+    );
+  }
+
+  if (media) {
     return (
       <FilePreviewMedia
         source={fileTab.source}
         kind={media}
+        imageKey={fileTab.key}
+        loadImageGallery={fileTab.loadImageGallery}
         videoDetails={fileTab.videoDetails}
+        loading={fileTab.loading}
         text={text}
         slots={fileTab.slots}
         reports={reports}
         onStateChange={onStateChange}
       />
     );
+  }
 
   return (
     <FilePreviewImageFrame
@@ -178,13 +183,7 @@ export function FilePreviewBody(props: FilePreviewBodyProps) {
       <ErrorBoundary
         monitoringRegion={props.viewMode === 'source' ? 'source' : 'content'}
         message={
-          useRenderErrors(props.locale)[
-            props.editing.editing ||
-            props.editing.loadingEdit ||
-            props.editing.editFailed
-              ? 'editor'
-              : 'preview'
-          ]
+          useRenderErrors()[props.editing.showEditor ? 'editor' : 'preview']
         }
         locale={props.locale}
         fallback={props.fileTab.slots?.errorFallback}

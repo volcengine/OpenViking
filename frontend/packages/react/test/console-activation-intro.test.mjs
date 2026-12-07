@@ -2,12 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement as h } from 'react';
 import { act } from './helpers/command-console-dom.mjs';
-import { mount } from './helpers/console-dom.mjs';
+import { mount } from './helpers/console-activation-dom.mjs';
 
 const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 10)));
 const noRequests = async () => assert.fail('Controlled chat must not fetch');
 const propsFor = (activation, extra = {}) => ({
-  locale: 'en-US',
   defaultMode: 'conversation',
   conversation: { messages: [], composer: false },
   chatOptions: { activation },

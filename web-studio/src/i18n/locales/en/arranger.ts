@@ -1,7 +1,7 @@
 const arranger = {
   title: 'Arrange',
   description:
-    'Organize business knowledge and live data into context that agents can read directly, with less tool and argument guesswork.',
+    'Organize business knowledge and live data into context that agents can read directly, with less tool and argument guesswork. Suitable for AI-assisted operations, investment research, and other scenarios.',
   shortDescription: 'Organize static knowledge and live data',
   pathLabel: 'Root Viking URI',
   loading: 'Loading context',
@@ -12,7 +12,9 @@ const arranger = {
       'Choose an MCP tool and preset known arguments so agents can fetch current data when reading the node.',
     liveTitle: 'Live context',
     pathHint:
-      'For example, viking://resources/arranger. The path is preserved in the URL.',
+      'Enter a directory URI. Paths are saved in this browser for selection next time.',
+    pathPlaceholder: 'Enter a Viking URI, e.g. viking://resources/arranger',
+    pathHistory: 'Choose a recent path',
     pathTitle: 'Choose a directory to arrange',
     staticDescription:
       'Organize directories, Markdown, and existing resources, then save changes to OpenViking manually.',
@@ -20,6 +22,7 @@ const arranger = {
   },
   actions: {
     cancel: 'Cancel',
+    collapseDirectory: 'Collapse “{{name}}”',
     confirm: 'Confirm',
     connectionSettings: 'Connection settings',
     addResource: 'Add resource',
@@ -27,23 +30,24 @@ const arranger = {
     createRoot: 'Create this directory',
     delete: 'Delete',
     editMount: 'Edit mount',
+    expandDirectory: 'Expand “{{name}}”',
     fullscreen: 'Toggle fullscreen',
     load: 'Load',
     loadMore: 'Load more',
     mount: 'Mount context',
+    move: 'Move',
+    rename: 'Rename',
     newDirectory: 'New directory',
     newFile: 'New document',
     refresh: 'Refresh',
     save: 'Save now',
   },
-  views: {
-    graph: 'Graph view',
-    list: 'List view',
-  },
   fields: {
     arguments: 'Preset arguments',
     description: 'Description',
-    mountNamePlaceholder: 'status.md',
+    descriptionPlaceholder: 'Add tool usage guidance, query instructions, or notes.',
+    fileName: 'File name',
+    mountNamePlaceholder: 'status',
     name: 'Name',
     optional: 'Optional',
     required: 'Required',
@@ -53,12 +57,33 @@ const arranger = {
     tagsHint: 'Separate multiple tags with commas.',
     tagsPlaceholder: 'production, observability',
     targetUri: 'Destination URI',
+    targetDirectory: 'Destination directory URI',
     timeout: 'Timeout (seconds)',
     title: 'Title',
     tool: 'Tool',
     toolUri: 'Tool URI',
   },
   live: {
+    directoryWarning:
+      'This directory contains live context nodes that need attention. Expand it to check their status.',
+    statusLabels: {
+      VALID: 'Valid',
+      REVIEW: 'Review',
+      INVALID: 'Invalid arguments',
+      REMOVED: 'Tool removed',
+      UNKNOWN: 'Unknown',
+    },
+    statusDescriptions: {
+      VALID: 'The tool input definition matches the mounted version.',
+      REVIEW:
+        'The input definition changed, but preset arguments remain valid. Review whether to remount.',
+      INVALID:
+        'Preset arguments no longer match the current input definition. Edit the mount arguments.',
+      REMOVED:
+        'The local tool definition no longer exists. Choose another tool or remove the mount.',
+      UNKNOWN:
+        'The mount status could not be determined. Check the tool definition and read permissions.',
+    },
     badge: 'Live',
     boundTool: 'Bound tool',
     destructiveHint: 'May modify data',
@@ -93,6 +118,11 @@ const arranger = {
     loadingTools: 'Loading servers',
     noArguments: 'This tool does not require preset arguments.',
     notSet: 'Not set',
+    preview: 'Run query',
+    previewDescription: 'Call the tool with the current arguments.',
+    previewResult: 'Query result',
+    previewRunning: 'Running query…',
+    previewStale: 'Arguments changed; run the query again',
     removeItem: 'Remove item',
     selectServer: 'Select an MCP server',
     selectTool: 'Select a tool',
@@ -142,7 +172,18 @@ const arranger = {
     },
     mount: {
       title: 'Mount live context',
-      description: 'Bind an MCP tool to a Markdown context node.',
+      description:
+        'Mount an MCP tool as a live context node for real-time queries and provide guidance for agents using MCP.',
+    },
+    move: {
+      title: 'Move resource',
+      description:
+        'Choose an existing directory inside the loaded root. The resource keeps its name; live context nodes are remounted.',
+    },
+    rename: {
+      title: 'Rename resource',
+      description:
+        'Enter a new name. Directory contents move with it; live context nodes are remounted.',
     },
   },
   apiResources: {
@@ -152,6 +193,25 @@ const arranger = {
     mcpToolCatalog: 'MCP tool catalog',
   },
   errors: {
+    resourceProcessing:
+      '{{uri}} is still processing. Wait for processing to finish before copying or moving it.',
+    processingCheckFailed:
+      'Could not confirm processing status. Copy or move was not started: {{detail}}',
+    invalidProcessingStatus:
+      'The processing status response is invalid or unsupported.',
+    copyFailed:
+      'Copy stopped at {{source}} → {{target}} after copying {{completed}} files: {{detail}}. Changes may have been applied. Refresh and inspect the destination before trying again.',
+    liveContextMoveRolledBack:
+      'Unmounting source node {{source}} failed: {{detail}}. Destination node {{target}} was unmounted to roll back this node move.',
+    liveContextRollbackFailed:
+      'Unmounting source node {{source}} failed: {{detail}}; rollback unmount of destination node {{target}} also failed: {{rollbackDetail}}. Check the mount state at both locations.',
+    directoryChanged:
+      'The source directory gained content during the move: {{uri}}. Cleanup stopped.',
+    destinationExists: 'The destination already exists: {{uri}}',
+    destinationParentNotDirectory:
+      'The destination parent must be an existing directory.',
+    relocationFailed:
+      'Move stopped at {{source}} → {{target}} after moving {{completed}} files: {{detail}}. Changes may have been applied. Refresh and inspect both locations before trying again.',
     destinationLiveContext: 'The destination is a live context node',
     directoryContainsLiveContext: 'This directory contains live context nodes',
     invalidApiResponse: 'Invalid {{resource}} response from OpenViking',
@@ -175,7 +235,7 @@ const arranger = {
   validation: {
     invalidArguments: 'Check required tool arguments and their data formats.',
     invalidTimeout: 'Timeout must be a number greater than 0.',
-    mountRequired: 'Name, tool, and title are required.',
+    mountRequired: 'File name, tool, and title are required.',
     destinationInsideSource:
       'The destination cannot be the source or a path inside it.',
     destinationOutsideRoot: 'The destination must stay inside the loaded root.',

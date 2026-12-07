@@ -1,8 +1,9 @@
-.ov-context-picker .ov-modal__panel {
+.ov-context-picker {
   --ov-ui-modal-width: 684px;
   border-radius: 16px;
 }
-.ov-context-picker .ov-modal__body {
+.ov-context-picker .arco-modal-content,
+.ov-context-picker .ov-dialog-content {
   display: flex;
   max-height: calc(100dvh - 48px);
   min-height: 0;
@@ -19,6 +20,7 @@
 }
 .ov-context-picker__content {
   display: flex;
+  flex: 1 1 auto;
   min-height: 0;
   padding: 0 24px;
   flex-direction: column;
@@ -27,6 +29,7 @@
 }
 .ov-context-picker__selection {
   display: flex;
+  box-sizing: border-box;
   min-height: 36px;
   padding: 6px 12px;
   flex-shrink: 0;
@@ -52,7 +55,7 @@
   flex-shrink: 0;
 }
 .ov-context-picker__selected-entry > span,
-.ov-context-picker__selected-entry > .ov-button {
+.ov-context-picker__selected-entry > .ov-resource-link {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -60,6 +63,7 @@
 }
 .ov-context-picker__tree-panel {
   display: flex;
+  box-sizing: border-box;
   height: var(
     --ov-ui-context-picker-tree-height,
     var(--ov-ui-context-picker-tree-height-default, 416px)
@@ -75,7 +79,7 @@
 .ov-context-picker--multiple {
   --ov-ui-context-picker-tree-height-default: 544px;
 }
-.ov-context-picker__tree-panel > .ov-input {
+.ov-context-picker__tree-panel > .arco-input-inner-wrapper {
   flex-shrink: 0;
 }
 .ov-context-picker .ov-file-tree {
@@ -85,6 +89,15 @@
 .ov-context-picker .ov-file-tree__body {
   overflow: auto;
 }
+.ov-context-picker__tree-footer {
+  flex-shrink: 0;
+  padding: 4px 0 0;
+  background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+  font-size: 12px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
 .ov-context-picker .ov-file-tree__row {
   min-height: 32px;
 }
@@ -92,12 +105,12 @@
   margin-right: 8px;
   flex-shrink: 0;
 }
-.ov-context-picker__check .ov-checkbox__mask {
+.ov-context-picker__check .arco-checkbox-mask {
   width: 14px;
   height: 14px;
   border-radius: 2px;
 }
-.ov-context-picker__check .ov-checkbox__text {
+.ov-context-picker__check .arco-checkbox-text {
   display: contents;
 }
 .ov-context-picker__sr {
@@ -113,6 +126,7 @@
 }
 .ov-context-picker__footer {
   display: flex;
+  box-sizing: border-box;
   min-height: 72px;
   padding: 20px 24px;
   flex-shrink: 0;
@@ -157,7 +171,7 @@
   input[type='search']::-webkit-search-cancel-button {
   appearance: none;
 }
-.ov-context-picker__clear.ov-button {
+.ov-context-picker__clear.arco-btn {
   width: 24px;
   min-width: 24px;
   height: 24px;
@@ -165,7 +179,7 @@
   padding: 0;
 }
 /* The input's focus-within ring also represents its clear action. */
-.ov-context-picker__clear.ov-button:focus-visible {
+.ov-context-picker__clear.arco-btn:focus-visible {
   outline: none;
   box-shadow: none;
 }

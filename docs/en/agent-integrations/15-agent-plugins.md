@@ -12,7 +12,7 @@ agent-plugins/
 ├── mcp.json                             # one stdio MCP server: "openviking"
 ├── servers/
 │   ├── mcp-proxy.mjs                    # stdio -> streamable-HTTP proxy to the server's /mcp
-│   └── shared/                          # generated from examples/memory-plugin-shared/lib
+│   └── shared/                          # generated from examples/agent-hook-plugin/lib
 ├── skills/openviking-memory/SKILL.md    # teaches the model the recall + persist loop
 ├── skills/ov-experience-memory/SKILL.md # retrieve and apply prior task Experience
 ├── skills/ov-memory-troubleshoot/SKILL.md # trace memory issues to session evidence
@@ -67,7 +67,7 @@ Debugging: set `OPENVIKING_DEBUG=1` to write JSON lines to `~/.openviking/logs/a
 
 Agent Plugins 1.0 covers skills and MCP servers only — hooks, commands, and agents are deliberately outside the version, because their semantics differ too much between clients. So this package is the **portable recall + write surface**, driven by the model rather than by lifecycle events: automatic conversation capture and automatic pre-prompt recall are out of scope here.
 
-The bundled `openviking-memory` skill compensates by teaching the model the full loop itself — recall at task start with `find` / `search` + `read` (using `search` with `mode="context"` when assembled context is useful), then persist durable facts with `remember` / `write` / `edit` (`write` / `edit` only for files the model authors, never to store a file, URL, or skill the user hands over), with priority and safety rules for using retrieved memory.
+The bundled `openviking-memory` skill compensates by teaching the model the full loop itself — recall before work with `search` in `mode="context"` on the user's message as written, plus `read` / `grep` for exact details, and save durable facts with `remember` before replying, or with `write` / `edit` (`write` / `edit` only for files the model authors, never to store a file, URL, or skill the user hands over), with priority and safety rules for using retrieved memory.
 
 The bundled `ov-experience-memory` skill has the model search `viking://~/memories/experiences` before executable work and read the Experience files that apply. Here it is retrieval-only: with no session capture, its reads are not linked back to the Experience they used and produce no new trajectories. The Experience it finds comes from harnesses that do capture sessions.
 
@@ -77,6 +77,13 @@ The bundled `openviking-skills` skill covers the skills stored in OpenViking its
 
 One installer covers Claude Code, Codex, Cursor, TRAE / TRAE CN, ZCode, OpenCode, and pi. It asks which harnesses to install and for your OpenViking credentials, and every step is idempotent:
 
+For a managed connection, select **OpenViking Managed Service**, then:
+
+- **Volcengine:** enter your service API key. The installer supplies the URL.
+- **BytePlus:** enter your API key. See [BytePlus setup](../guides/27-byteplus-setup.md).
+
+Older installers use **Custom URL** for BytePlus.
+
 ```bash
 curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
@@ -84,14 +91,14 @@ curl -fsSL https://openviking.ai/install | bash
 
 | Harness | Dedicated integration |
 |---------|-----------------------|
-| Claude Code | [Claude Code Memory Plugin](./02-claude-code.md) |
-| Codex | [Codex Memory Plugin](./04-codex.md) |
+| Claude Code | [Claude Code Plugin](./02-claude-code.md) |
+| Codex | [Codex Plugin](./04-codex.md) |
 | OpenCode | [OpenCode Plugin](./10-opencode.md) |
-| Cursor | [Cursor Memory Integration](./12-cursor.md) |
-| TRAE / TRAE CN | [TRAE Memory Integration](./13-trae.md) |
+| Cursor | [Cursor Integration](./12-cursor.md) |
+| TRAE / TRAE CN | [TRAE Integration](./13-trae.md) |
 | pi | [pi Coding Agent Extension](./11-pi.md) — uses the official MCP client and registers the server's tools natively |
 | OpenClaw | [OpenClaw Plugin](./03-openclaw.md) — separate install flow |
-| ZCode | [Community Integrations](./08-community-plugins.md) |
+| ZCode | [ZCode Integration](./23-zcode.md) |
 
 Per the spec, client-specific integrations can later be embedded in this same package under reverse-domain namespaced directories (e.g. `com.example.client/`) or the manifest's `extensions` field, without breaking other clients.
 
@@ -103,7 +110,7 @@ node --test agent-plugins/plugin.test.mjs
 
 `plugin.test.mjs` checks manifest schema URLs and matching spec versions, the plugin name rules, the closed manifest root, semver, that every `skills/*` child ships a `SKILL.md` with `name` + `description` frontmatter matching its directory, that `mcp.json` entries reference files that exist and stay inside the plugin root, and that `node --check` passes on every `.mjs` in the package.
 
-`servers/shared/*.mjs` are generated copies of `examples/memory-plugin-shared/lib` — edit the shared lib and re-run `node examples/memory-plugin-shared/sync.mjs`; `examples/memory-plugin-shared/sync.test.mjs` fails if they drift. Both test files run in CI.
+`servers/shared/*.mjs` are generated copies of `examples/agent-hook-plugin/lib` — edit the shared lib and re-run `node examples/memory-plugin-shared/sync.mjs`; `examples/memory-plugin-shared/sync.test.mjs` fails if they drift. Both test files run in CI.
 
 ## See also
 
