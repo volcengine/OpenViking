@@ -2178,12 +2178,18 @@ async def test_add_resource_temp_file_id_branch_resolves_and_ingests(
     result = await add_resource(
         temp_file_id=tfid,
         parent="viking://resources/imports",
+        include="docs/en/*.md",
+        exclude="docs/zh/**",
+        ignore_dirs="node_modules,dist",
     )
     assert "Resource added" in result
     assert captured["path"] == str(target.resolve())
     assert captured["allow_local_path_resolution"] is True
     assert captured["parent"] == "viking://resources/imports"
     assert captured["create_parent"] is True
+    assert captured["include"] == "docs/en/*.md"
+    assert captured["exclude"] == "docs/zh/**"
+    assert captured["ignore_dirs"] == "node_modules,dist"
     upload_token_store.clear()
 
 
@@ -2220,11 +2226,17 @@ async def test_add_resource_watch_without_to_is_forwarded(service, monkeypatch):
     result = await add_resource(
         path="https://example.com/foo",
         watch_interval=1440,
+        include="docs/en/*.md",
+        exclude="docs/zh/**",
+        ignore_dirs="node_modules,dist",
     )
     assert "Resource added" in result
     assert captured["path"] == "https://example.com/foo"
     assert captured["to"] is None
     assert captured["watch_interval"] == 1440
+    assert captured["include"] == "docs/en/*.md"
+    assert captured["exclude"] == "docs/zh/**"
+    assert captured["ignore_dirs"] == "node_modules,dist"
 
 
 async def test_add_resource_rejects_negative_watch_interval(service):

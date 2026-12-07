@@ -52,6 +52,9 @@ async def test_mcp_add_resource_schema_exposes_parse_mode_only_through_args(mcp_
     assert "parse_mode" not in schema["properties"]
     assert "args" in schema["properties"]
     assert "create_parent" not in schema["properties"]
+    assert "include" in schema["properties"]
+    assert "exclude" in schema["properties"]
+    assert "ignore_dirs" in schema["properties"]
 
 
 @pytest.mark.usefixtures("public_resource_dns")

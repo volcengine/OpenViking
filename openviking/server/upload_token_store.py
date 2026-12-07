@@ -72,6 +72,9 @@ class _TokenInfo:
     uri: str = ""
     as_item: bool = False
     item_attrs: Optional[dict[str, str]] = None
+    include: Optional[str] = None
+    exclude: Optional[str] = None
+    ignore_dirs: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -98,6 +101,9 @@ class ConsumedUploadToken:
     uri: str = ""
     as_item: bool = False
     item_attrs: Optional[dict[str, str]] = None
+    include: Optional[str] = None
+    exclude: Optional[str] = None
+    ignore_dirs: Optional[str] = None
 
 
 class UploadTokenStore:
@@ -128,6 +134,9 @@ class UploadTokenStore:
         uri: str = "",
         as_item: bool = False,
         item_attrs: Optional[dict[str, str]] = None,
+        include: Optional[str] = None,
+        exclude: Optional[str] = None,
+        ignore_dirs: Optional[str] = None,
     ) -> Tuple[str, float]:
         """Mint a fresh token bound to the caller identity and ingestion parameters.
 
@@ -160,6 +169,9 @@ class UploadTokenStore:
             uri,
             as_item,
             dict(item_attrs) if item_attrs is not None else None,
+            include,
+            exclude,
+            ignore_dirs,
         )
         for _ in range(8):
             token = "".join(secrets.choice(_TOKEN_ALPHABET) for _ in range(_TOKEN_LENGTH))
@@ -198,6 +210,9 @@ class UploadTokenStore:
             uri=info.uri,
             as_item=info.as_item,
             item_attrs=dict(info.item_attrs) if info.item_attrs is not None else None,
+            include=info.include,
+            exclude=info.exclude,
+            ignore_dirs=info.ignore_dirs,
         )
 
     def peek(self, token: str) -> Optional[_TokenInfo]:

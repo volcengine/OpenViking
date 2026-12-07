@@ -2081,6 +2081,9 @@ async def add_resource(
     processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE,
     to: str = "",
     parent: str = "",
+    include: Optional[str] = None,
+    exclude: Optional[str] = None,
+    ignore_dirs: Optional[str] = None,
     tags: Optional[list[str]] = None,
     tag_mode: str = "replace",
     args: Optional[dict[str, Any]] = None,
@@ -2150,6 +2153,12 @@ async def add_resource(
             returns a warning. Mutually exclusive with ``to``; not supported when
             ``add_type`` is set. Leaving both empty derives the directory and the name
             from the source and handles collisions like ``parent``.
+        include: Optional glob pattern(s) (comma-separated) restricting which files
+            or paths to ingest (e.g. "docs/en/*.md").
+        exclude: Optional glob pattern(s) (comma-separated) excluding matching files
+            or paths from ingestion.
+        ignore_dirs: Optional directory name(s) (comma-separated) to skip during
+            ingestion (e.g. "node_modules,dist").
         tags: Optional explicit k=v retrieval tags to apply after ingestion.
         tag_mode: Tag update mode: "replace", "append", or "clear". Clear removes
             existing tags without requiring ``tags``. Defaults to "replace".
@@ -2233,6 +2242,9 @@ async def add_resource(
                 to=to,
                 parent=parent,
                 reason=description,
+                include=include,
+                exclude=exclude,
+                ignore_dirs=ignore_dirs,
                 args=args,
                 processing_mode=processing_mode,
                 tags=tags,
@@ -2289,6 +2301,9 @@ async def add_resource(
                 watch_interval=watch_interval,
                 processing_mode=processing_mode,
                 enforce_public_remote_targets=True,
+                include=include,
+                exclude=exclude,
+                ignore_dirs=ignore_dirs,
                 args=args,
                 tags=tags,
                 tag_mode=tag_mode,
@@ -2355,6 +2370,9 @@ async def add_resource(
         reason=description,
         actor_peer_id=ctx.actor_peer_id or "",
         processing_mode=processing_mode,
+        include=include,
+        exclude=exclude,
+        ignore_dirs=ignore_dirs,
         tags=tags,
         tag_mode=tag_mode,
         parse_mode=mode.value,
