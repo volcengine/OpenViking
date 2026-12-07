@@ -173,7 +173,7 @@ function agyRuleParts(policy) {
 }
 
 // Where a runtime keeps one of a task's sessions, if it is still there.
-function sessionFile(config, env, runtime, taskId, sessionId) {
+export function sessionFile(config, env, runtime, taskId, sessionId) {
   if (runtime === 'claude') return claudeSessionFile(env, sessionId);
   if (runtime === 'qoder') return qoderSessionFile(config, env, sessionId);
   if (runtime === 'codex') return codexSessionFile(env, sessionId);
