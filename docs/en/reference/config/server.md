@@ -192,7 +192,7 @@ All four blocks validate independently; omitting `query_planner` falls back to `
       <td class="ov-group" rowspan="5"><code>rerank</code></td>
       <td class="ov-key"><code>provider</code></td>
       <td class="ov-def">Auto</td>
-      <td><code>vikingdb</code>, <code>openai</code>, <code>cohere</code>, <code>litellm</code>, <code>jev</code> (no <code>credentials</code> or <code>max_retries</code>)</td>
+      <td><code>vikingdb</code>, <code>openai</code>, <code>cohere</code>, <code>litellm</code>, <code>jev</code>, <code>gemini</code> (no <code>credentials</code> or <code>max_retries</code>)</td>
     </tr>
     <tr>
       <td class="ov-key"><code>ak</code> / <code>sk</code> / <code>region</code> / <code>host</code></td>
@@ -245,6 +245,7 @@ All four blocks validate independently; omitting `query_planner` falls back to `
 | VLM | `openai` / `openai-codex` | `https://api.openai.com/v1` or Codex OAuth | `gpt-5.4` / `gpt-5.6-terra` | `reasoning_effort`; omit `api_key` with OAuth |
 | VLM | `kimi` / `glm` / `litellm` (Ollama) | Plan endpoint or `http://127.0.0.1:11434` | `kimi-code` / `glm-5v-turbo` / `ollama/llama3.1` | Ollama: `extra_request_body: {"think": false}` |
 | Rerank | `openai` / `cohere` / `litellm` / `jev` | Provider `api_key` (`openai` also requires `api_base`) | Per provider | `jev` supports `api_url`, `mode: "noul"\|"choice"` |
+| Rerank | `gemini` | `api_key` (sent as `x-goog-api-key`); `https://generativelanguage.googleapis.com/v1beta` | `gemini-decision-1` | Gemini Decisions API, one calibrated yes/no question per candidate; auto-selected when `api_base` is on `generativelanguage.googleapis.com` |
 
 Other compatible providers (`dashscope`, `minimax`, `cohere`, `litellm`) take `provider`, `api_base`, and credentials. See [Cloud Providers](../../operate/deployment/cloud-providers.md) for BytePlus ModelArk and VikingDB endpoints.
 

@@ -8,11 +8,11 @@ from openviking_cli.utils.jev import validate_jev_api_url
 
 
 class RerankConfig(BaseModel):
-    """Configuration for rerank API. Supports VikingDB, Cohere, OpenAI-compatible, LiteLLM, and Jev (TypeSafe) providers."""
+    """Configuration for rerank API. Supports VikingDB, Cohere, OpenAI-compatible, LiteLLM, Jev (TypeSafe), and Gemini Decisions providers."""
 
     provider: Optional[str] = Field(
         default=None,
-        description="Rerank provider: 'vikingdb', 'cohere', 'openai', 'litellm', or 'jev'. Auto-detected from config if omitted.",
+        description="Rerank provider: 'vikingdb', 'cohere', 'openai', 'litellm', 'jev', or 'gemini'. Auto-detected from config if omitted.",
     )
 
     # VikingDB fields
@@ -31,7 +31,7 @@ class RerankConfig(BaseModel):
 
     # Shared provider fields
     api_key: Optional[str] = Field(
-        default=None, description="API key for Cohere, OpenAI-compatible, or Jev providers"
+        default=None, description="API key for Cohere, OpenAI-compatible, Jev, or Gemini providers"
     )
     api_base: Optional[str] = Field(default=None, description="Custom endpoint URL")
     api_url: Optional[str] = Field(
@@ -39,7 +39,8 @@ class RerankConfig(BaseModel):
         description="Jev only: complete request URL, used unchanged instead of api_base",
     )
     model: Optional[str] = Field(
-        default=None, description="Model name for OpenAI-compatible, LiteLLM, or Jev providers"
+        default=None,
+        description="Model name for OpenAI-compatible, LiteLLM, Jev, or Gemini providers",
     )
     mode: Optional[str] = Field(
         default="noul",
@@ -100,6 +101,8 @@ class RerankConfig(BaseModel):
             return self.provider.lower()
         if self.api_base and "typesafe" in self.api_base:
             return "jev"
+        if self.api_base and "generativelanguage.googleapis.com" in self.api_base:
+            return "gemini"
         if self.api_key and self.api_base:
             return "openai"
         if self.api_key:
@@ -127,10 +130,11 @@ class RerankConfig(BaseModel):
             "openai",
             "litellm",
             "jev",
+            "gemini",
         ]:
             raise ValueError(
                 "Rerank provider must be one of "
-                "['vikingdb', 'cohere', 'openai', 'litellm', 'jev'], got "
+                "['vikingdb', 'cohere', 'openai', 'litellm', 'jev', 'gemini'], got "
                 f"'{provider}'"
             )
         if provider == "openai":
@@ -141,9 +145,9 @@ class RerankConfig(BaseModel):
         if provider == "litellm":
             if not self.model:
                 raise ValueError("LiteLLM rerank provider requires 'model'")
-        if provider in ("cohere", "jev"):
+        if provider in ("cohere", "jev", "gemini"):
             if not self.api_key:
-                label = "Cohere" if provider == "cohere" else "Jev"
+                label = {"cohere": "Cohere", "jev": "Jev", "gemini": "Gemini"}[provider]
                 raise ValueError(f"{label} rerank provider requires 'api_key'")
         if provider == "vikingdb":
             if not self.ak or not self.sk:
@@ -153,7 +157,7 @@ class RerankConfig(BaseModel):
     def is_available(self) -> bool:
         """Check if rerank is configured."""
         p = self._effective_provider()
-        if p in ("cohere", "jev"):
+        if p in ("cohere", "jev", "gemini"):
             return self.api_key is not None
         if p == "openai":
             return self.api_key is not None and self.api_base is not None
