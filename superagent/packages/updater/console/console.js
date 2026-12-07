@@ -15,7 +15,7 @@ const TASK_STATUS = {
 };
 const DELIVERY_TEXT = { sent: '✓ 已送达', queued: '排队发送中', uncertain: '发送结果不确定', blocked: '已拦截', failed: '发送失败', silent: '选择不回复' };
 
-const state = { instances: [], instance: null, page: 'status', drawerReturn: null, timer: null, seq: 0 };
+const state = { instances: [], instance: null, page: 'status', path: [], drawerReturn: null, timer: null, seq: 0 };
 const main = document.getElementById('main');
 const picker = document.getElementById('instance');
 const drawer = document.getElementById('drawer');
@@ -215,14 +215,19 @@ async function renderStatus(seq) {
       h('div', {}, h('div', { class: 'hero-label' }, 'Router 状态'), h('div', { class: 'hero-title' }, title), h('div', { class: 'hero-text' }, heroText)),
       h('a', { class: 'btn', href: '#/conversation' }, '查看 Router 会话 ›')),
     h('div', { class: 'grid-2' }, taskPanel, runtimePanel),
-    h('details', { class: 'panel fold' },
-      h('summary', {}, '实例与渠道', h('span', { class: `chip ${service[1]}` }, service[0]),
-        h('span', { class: 'muted' }, `${connected} / ${data.connectors.length} 已连接`)),
-      kvRow('服务状态', data.service.failure ? HEALTH_FAILURE[data.service.failure] ?? '无法读取'
-        : `${service[0]}（HTTP ${data.service.httpStatus}）`),
-      kvRow('持续运行', uptime(data.service.uptimeSeconds)),
-      data.connectors.map((item) => kvRow(`${CHANNEL_LABELS[item.id] ?? item.id}${item.primary ? '（主渠道）' : ''}`,
-        connectorChip(item)))),
+    h('div', { class: 'grid-2', style: 'margin-top:14px' },
+      h('section', { class: 'panel' },
+        h('div', { class: 'panel-head' }, h('h2', {}, '实例'), h('span', { class: `chip ${service[1]}` }, service[0])),
+        kvRow('服务状态', data.service.failure ? HEALTH_FAILURE[data.service.failure] ?? '无法读取'
+          : `${service[0]}（HTTP ${data.service.httpStatus}）`),
+        kvRow('持续运行', uptime(data.service.uptimeSeconds))),
+      h('section', { class: 'panel' },
+        h('div', { class: 'panel-head' }, h('h2', {}, '消息渠道'),
+          h('a', { class: 'link', href: '#/channels' }, `${connected} / ${data.connectors.length} 已连接 ›`)),
+        data.connectors.map((item) => h('a', { class: 'list-row link-row', href: `#/channels/${encodeURIComponent(item.id)}` },
+          h('span', { style: 'display:inline-flex;gap:8px;align-items:center' }, channelLogo(item.id, 'xs'),
+            CHANNEL_LABELS[item.id] ?? item.id, item.primary ? h('span', { class: 'muted' }, '主渠道') : null),
+          connectorChip(item))))),
   );
 }
 
@@ -265,7 +270,9 @@ async function renderConversation(seq, before = null, previous = []) {
     const group = `${round.chat}|${dayLabel(round.at)}`;
     if (group !== lastGroup) {
       const [name, kind] = chatTitle(round.from);
-      table.append(h('div', { class: 'conv-group' }, h('b', {}, name), h('span', { class: 'muted' }, [kind, dayLabel(round.at)].filter(Boolean).join(' · '))));
+      table.append(h('div', { class: 'conv-group' }, round.chatId && round.source
+        ? h('a', { class: 'conv-chat-link', href: `#/channels/${encodeURIComponent(round.source)}/${encodeURIComponent(round.chatId)}`, title: '查看这个会话的全部消息' }, h('b', {}, name), ' ›')
+        : h('b', {}, name), h('span', { class: 'muted' }, [kind, dayLabel(round.at)].filter(Boolean).join(' · '))));
       lastGroup = group;
     }
     // Messages one decision settled are joined by a rail; the decision shows
@@ -472,8 +479,9 @@ function taskCard(task) {
       task.requester ? h('span', { class: 'chip' }, task.requester) : null));
 }
 
-function openDrawer(title, body, returnFocus) {
+function openDrawer(title, body, returnFocus, size = '') {
   state.drawerReturn = returnFocus ?? null;
+  drawer.className = `drawer ${size}`;
   for (const card of main.querySelectorAll('.card.selected')) card.classList.remove('selected');
   returnFocus?.classList?.add('selected');
   drawer.replaceChildren(
@@ -497,7 +505,7 @@ function closeDrawer() {
 
 async function openTask(taskId, card) {
   const body = h('div', {}, h('div', { class: 'section' }, h('div', { class: 'skeleton' })));
-  openDrawer('任务详情', body, card);
+  openDrawer('任务详情', body, card, 'wide');
   const instance = state.instance;
   let task;
   try {
@@ -539,11 +547,26 @@ function stripMeta(text) {
   return String(text ?? '').split('\n').map((line) => line.replace(/^\[[^\]]*\]\s*/, '')).join('\n').trim();
 }
 
+// A task reopened for a new round shows that round's request first; earlier
+// ones fold below it.
+function requestSection(task) {
+  const asked = (task.inputs ?? []).filter((input) => input.role !== 'context');
+  const last = task.rounds.at(-1);
+  const current = last && task.rounds.length > 1 ? asked.filter((input) => input.at >= last.openedAt - 5_000) : [];
+  const shown = current.length ? current : asked.slice(0, 1);
+  const label = task.rounds.length > 1 ? `第 ${task.rounds.length} 轮的请求` : '任务请求';
+  const line = (input) => h('div', { class: 'request-line' }, h('span', { class: 'when num' }, time(input.at)), h('p', {}, stripMeta(input.text)));
+  return h('div', { class: 'section' }, h('h4', {}, label),
+    shown.length ? shown.map(line) : h('p', {}, stripMeta(task.request) || task.title),
+    task.requester ? h('div', { class: 'muted', style: 'margin-top:6px;font-size:12.5px' }, `来自 ${last?.requester ?? task.requester}`) : null,
+    asked.length > shown.length ? h('details', { class: 'exec all-requests', style: 'margin-top:10px' },
+      h('summary', {}, h('span', { class: 'muted' }, `全部请求（${asked.length} 条）`)), h('div', { style: 'padding:8px 0 0' }, asked.map(line))) : null);
+}
+
 function taskOverview(task) {
   const result = task.finalReport?.draft || task.draft || task.summary;
   return h('div', {},
-    h('div', { class: 'section' }, h('h4', {}, '任务请求'), h('p', {}, stripMeta(task.request) || task.title),
-      task.requester ? h('div', { class: 'muted', style: 'margin-top:6px;font-size:12.5px' }, `来自 ${task.requester}${task.rounds.length > 1 ? ` · 第 ${task.rounds.length} 轮` : ''}`) : null),
+    requestSection(task),
     task.question && task.status === 'waiting' ? h('div', { class: 'section' }, h('h4', {}, '等待回复'), h('p', {}, task.question)) : null,
     h('div', { class: 'section' }, h('h4', {}, '执行时间线'),
       task.timeline.length ? h('ul', { class: 'timeline' }, task.timeline.map((step) => h('li', {},
@@ -632,31 +655,163 @@ async function renderSettings(seq) {
 }
 
 // ---------------------------------------------------------------- Channels
+// Three levels: every channel as a card, one channel's chats, one chat's messages.
 
 async function renderChannels(seq) {
-  const data = await api(instancePath('channels'));
+  const [source, chat] = state.path;
+  if (chat) return renderChat(seq, source, chat);
+  if (source) return renderChannel(seq, source);
+  return renderChannelList(seq);
+}
+
+const CONNECTOR_STATE = { connected: ['已连接', 'ok'], offline: ['实例未运行', 'bad'], unknown: ['未知', ''], stopped: ['未连接', 'warn'], reconnecting: ['重连中', 'warn'] };
+function stateChip(item) {
+  const [text, tone] = CONNECTOR_STATE[item?.state] ?? [`未连接（${item?.state ?? '未知'}）`, 'warn'];
+  return h('span', { class: `chip ${tone}` }, text);
+}
+
+function chatsBySource(chats, source) {
+  return chats.filter((chat) => (chat.source ?? 'lark') === source);
+}
+
+async function renderChannelList(seq) {
+  const [channels, chats] = await Promise.allSettled([api(instancePath('channels')), api(instancePath('chats'))]);
   if (seq !== state.seq) return;
+  if (channels.status === 'rejected') throw channels.reason;
+  const data = channels.value;
+  const sources = chats.status === 'fulfilled' ? chats.value.sources ?? {} : null;
   const connected = data.connectors.filter((item) => item.state === 'connected').length;
-  const hasLark = data.connectors.some((item) => item.id === 'lark');
-  const larkPane = h('div', {});
+  const stat = (label, value) => h('div', { class: 'ch-stat' }, h('span', { class: 'num' }, value ?? '—'), h('small', {}, label));
   show(
-    pageHead('消息渠道', [`${data.connectors.length} 个已配置渠道`, `${connected} 个已连接`],
-      h('button', { class: 'btn primary', onclick: (event) => openAddChannel(event.currentTarget) }, '＋ 添加渠道')),
+    pageHead('消息渠道', [instanceName(), `${data.connectors.length} 个渠道`, `${connected} 个已连接`],
+      h('button', { class: 'btn', onclick: (event) => openAddChannel(event.currentTarget) }, '＋ 添加渠道')),
     data.reachable && !data.failure ? null : h('div', { class: 'banner bad' }, '实例的 /health 读不到，下面的连接状态无法确认。'),
-    h('div', { class: 'conn-row' }, data.connectors.map((item) => h('div', { class: `conn ${item.primary ? 'primary-conn' : ''}` },
-      channelLogo(item.id),
-      h('div', { class: 'grow' }, h('b', {}, CHANNEL_LABELS[item.id] ?? item.id), h('span', { class: 'muted', style: 'font-size:12.5px' }, item.primary ? '主渠道' : '已配置'),
-        item.error ? h('div', { class: 'muted', style: 'font-size:12px' }, item.error) : null),
-      connectorChip(item)))),
-    hasLark ? larkPane : null);
-  if (!hasLark) return;
-  larkPane.replaceChildren(larkView(data, null));
-  let lark;
-  try { lark = await api(instancePath('channels/lark')); } catch (error) {
-    if (seq === state.seq) larkPane.replaceChildren(larkView(data, { error }));
+    chats.status === 'rejected' ? h('div', { class: 'banner warn' }, `会话统计读取失败：${errorText(chats.reason)}`) : null,
+    h('div', { class: 'channel-grid' }, data.connectors.map((item) => {
+      const stats = sources?.[item.id];
+      return h('a', { class: `channel-card ${item.primary ? 'primary' : ''}`, href: `#/channels/${encodeURIComponent(item.id)}` },
+        h('div', { class: 'channel-card-head' }, channelLogo(item.id, 'md'),
+          h('div', { class: 'grow' }, h('b', {}, CHANNEL_LABELS[item.id] ?? item.id),
+            h('div', { class: 'muted' }, item.primary ? '主渠道 · owner 私聊走这里' : '附加渠道')),
+          stateChip(item)),
+        item.retryAt ? h('div', { class: 'muted small-line' }, `下次重试 ${time(item.retryAt)}`) : null,
+        h('div', { class: 'ch-stats' },
+          stat('群聊', sources ? stats?.groups ?? 0 : null), stat('私聊', sources ? stats?.direct ?? 0 : null),
+          stats?.documents ? stat('文档评论', stats.documents) : null,
+          stat('近 7 天消息', sources ? stats?.week ?? 0 : null)),
+        h('div', { class: 'channel-card-foot' },
+          h('span', { class: 'muted' }, stats?.lastAt ? `最近活跃 ${time(stats.lastAt)}` : '还没有消息记录'),
+          h('span', { class: 'link' }, '查看会话 ›')));
+    })),
+    h('div', { class: 'muted foot-note' }, '会话和消息数来自实例本地记录，只含机器人收到和发出的消息。'));
+}
+
+const CHAT_TYPES = { group: '群聊', p2p: '私聊', doc_comment: '文档评论' };
+const CHAT_FILTERS = [['all', '全部'], ['group', '群聊'], ['p2p', '私聊'], ['doc_comment', '文档评论']];
+
+function chatName(chat) {
+  if (chat.name) return chat.name;
+  if (chat.type === 'p2p') return chat.peer ? `与 ${chat.peer} 的私聊` : '私聊';
+  if (chat.type === 'doc_comment') return `文档 ${String(chat.id).split(':').pop().slice(0, 10)}…`;
+  return '未命名群聊';
+}
+
+function chatAvatar(chat, larkChat) {
+  const letter = chat.type === 'doc_comment' ? '文' : chatName(chat).replace(/^与 /, '').slice(0, 1);
+  return h('span', { class: `chat-avatar ${chat.type ?? ''}` }, larkChat?.avatar
+    ? avatarImg(`${instancePath('channels/avatar')}?chat=${encodeURIComponent(chat.id)}`, letter) : letter);
+}
+
+async function renderChannel(seq, source) {
+  const [channels, chats] = await Promise.allSettled([api(instancePath('channels')), api(instancePath('chats'))]);
+  if (seq !== state.seq) return;
+  if (channels.status === 'rejected') throw channels.reason;
+  const connector = channels.value.connectors.find((item) => item.id === source);
+  const label = CHANNEL_LABELS[source] ?? source;
+  if (!connector) {
+    show(pageHead(label, [instanceName()], h('a', { class: 'btn', href: '#/channels' }, '‹ 全部渠道')),
+      h('div', { class: 'note-box' }, '这个实例没有配置这个渠道。'));
     return;
   }
-  if (seq === state.seq) larkPane.replaceChildren(larkView(data, lark));
+  const local = chats.status === 'fulfilled' ? chatsBySource(chats.value.chats, source) : [];
+  let lark = null;
+  let filter = 'all';
+  let query = '';
+  const profile = h('div', {});
+  const tabs = h('div', { class: 'tabs flush', role: 'tablist' });
+  const list = h('div', { class: 'chat-list' });
+  const foot = h('div', { class: 'panel-foot' });
+  const search = h('input', { type: 'search', placeholder: '搜索会话名称', 'aria-label': '搜索会话名称', oninput: () => { query = search.value.trim().toLowerCase(); draw(); } });
+
+  // Local chats first; groups the bot is in but never heard from come after.
+  const merged = () => {
+    const rows = local.map((chat) => ({ ...chat }));
+    const larkChats = new Map((lark?.chats?.state === 'ok' ? lark.chats.items : []).map((chat) => [chat.id, chat]));
+    for (const row of rows) {
+      const joined = larkChats.get(row.id);
+      if (joined) row.name = joined.name ?? row.name;
+    }
+    const seen = new Set(rows.map((row) => row.id));
+    for (const chat of larkChats.values()) {
+      if (!seen.has(chat.id)) rows.push({ id: chat.id, type: 'group', name: chat.name, received: 0, sent: 0, lastAt: null, preview: '', joinedOnly: true });
+    }
+    return { rows, larkChats };
+  };
+
+  function draw() {
+    const { rows, larkChats } = merged();
+    const count = (key) => (key === 'all' ? rows.length : rows.filter((row) => row.type === key).length);
+    tabs.replaceChildren(...CHAT_FILTERS.filter(([key]) => key === 'all' || count(key)).map(([key, text]) => h('button', {
+      class: `tab ${filter === key ? 'active' : ''}`, role: 'tab', 'aria-selected': String(filter === key),
+      onclick: () => { filter = key; draw(); } }, text, h('span', { class: 'tab-count num' }, count(key)))));
+    const shown = rows.filter((row) => (filter === 'all' || row.type === filter) && (!query || chatName(row).toLowerCase().includes(query)));
+    list.replaceChildren(...(shown.length ? shown.map((chat) => h('a', { class: 'chat-row', href: `#/channels/${encodeURIComponent(source)}/${encodeURIComponent(chat.id)}` },
+      chatAvatar(chat, larkChats.get(chat.id)),
+      h('div', { class: 'chat-main' },
+        h('div', { class: 'chat-line' }, h('b', {}, chatName(chat)), h('span', { class: 'chip' }, CHAT_TYPES[chat.type] ?? '会话'),
+          chat.joinedOnly ? null : larkChats.size && chat.type === 'group' && !larkChats.has(chat.id) && lark?.chats?.hasMore === false
+            ? h('span', { class: 'chip', title: '机器人当前的群列表里没有这个群' }, '已不在群') : null),
+        h('div', { class: 'chat-preview' }, chat.joinedOnly ? '已加入，还没有收到消息'
+          : [chat.previewFromBot ? `${lark?.bot?.name ?? channels.value.displayName}：` : '', chat.preview || '（无文本）'].join(''))),
+      h('div', { class: 'chat-meta' }, h('span', { class: 'num' }, chat.lastAt ? time(chat.lastAt) : ''),
+        h('span', { class: 'muted num' }, chat.joinedOnly ? '' : `${chat.received + chat.sent} 条`))))
+      : [h('div', { class: 'empty' }, query ? '没有匹配的会话。' : '这个渠道还没有会话记录。')]));
+    foot.textContent = source === 'lark'
+      ? (lark?.chats?.state === 'ok' ? `群名和“已加入”来自飞书（机器人身份，${clock(lark.checkedAt)} 查询）；消息数来自本地记录。` : '消息数来自本地记录，只含机器人收到和发出的消息。')
+      : '消息数来自本地记录，只含机器人收到和发出的消息。';
+  }
+
+  function drawProfile() {
+    const bot = lark?.bot;
+    const name = bot?.name ?? channels.value.displayName;
+    const initial = (name || 'S').slice(0, 1);
+    const larkProblem = lark && !lark.error && lark.chats?.state && lark.chats.state !== 'ok' ? LARK_READ[lark.chats.state] ?? LARK_READ.failed : lark?.error ? errorText(lark.error) : null;
+    profile.replaceChildren(h('section', { class: 'panel profile-strip' },
+      h('div', { class: 'profile-avatar' }, source === 'lark' && bot?.avatar ? avatarImg(instancePath('channels/avatar'), initial) : channelLogo(source, 'md')),
+      h('div', { class: 'grow' },
+        h('div', { class: 'muted small-line' }, source === 'lark' ? '飞书机器人' : `${label} 账号`),
+        h('div', { class: 'profile-name' }, source === 'lark' ? name : label),
+        h('div', { class: 'profile-tags' }, stateChip(connector), connector.primary ? h('span', { class: 'chip info' }, '主渠道') : null,
+          connector.retryAt ? h('span', { class: 'muted' }, `下次重试 ${time(connector.retryAt)}`) : null)),
+      source === 'lark' ? h('a', { class: 'btn small', href: 'https://open.feishu.cn/app', target: '_blank', rel: 'noreferrer noopener' }, '在飞书管理名称和图标 ↗') : null),
+    ...(larkProblem ? [h('div', { class: 'banner warn', style: 'margin-top:12px' }, `飞书群列表：${larkProblem}`)] : []));
+  }
+
+  show(
+    pageHead(label, [h('a', { class: 'crumb', href: '#/channels' }, '消息渠道'), label, instanceName()],
+      h('a', { class: 'btn', href: '#/channels' }, '‹ 全部渠道')),
+    chats.status === 'rejected' ? h('div', { class: 'banner bad' }, `会话读取失败：${errorText(chats.reason)}`) : null,
+    profile,
+    h('section', { class: 'panel', style: 'margin-top:14px' },
+      h('div', { class: 'panel-head' }, h('h2', {}, '会话'), h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, search)),
+      tabs, list, foot));
+  drawProfile();
+  draw();
+  if (source !== 'lark') return;
+  try { lark = await api(instancePath('channels/lark')); } catch (error) { lark = { error }; }
+  if (seq !== state.seq) return;
+  drawProfile();
+  draw();
 }
 
 const LARK_READ = {
@@ -671,41 +826,70 @@ function avatarImg(path, fallback) {
   return img;
 }
 
-function larkView(data, lark) {
-  const base = instancePath('channels/avatar');
-  const bot = lark?.bot;
-  const name = bot?.name ?? data.displayName;
-  const initial = (name || 'S').slice(0, 1);
-  const avatar = h('div', { class: 'profile-avatar', style: 'overflow:hidden' },
-    bot?.avatar ? avatarImg(base, initial) : initial);
-  const chats = lark?.chats;
-  let body;
-  if (!lark) body = h('div', { class: 'panel-body' }, h('div', { class: 'skeleton', style: 'height:80px' }));
-  else if (lark.error) body = h('div', { class: 'panel-body' }, h('div', { class: 'banner bad' }, errorText(lark.error)));
-  else if (chats.state !== 'ok') body = h('div', { class: 'panel-body' }, h('div', { class: `banner ${chats.state === 'forbidden' ? 'warn' : 'bad'}` }, LARK_READ[chats.state] ?? LARK_READ.failed));
-  else if (!chats.items.length) body = h('div', { class: 'empty' }, '机器人还没有加入任何群聊。');
-  else {
-    body = h('div', { class: 'chat-grid' }, chats.items.map((chat) => {
-      const letter = (chat.name || '群').slice(0, 1);
-      return h('div', { class: 'chat-tile' },
-        h('div', { class: 'avatar', style: 'overflow:hidden' }, chat.avatar ? avatarImg(`${base}?chat=${encodeURIComponent(chat.id)}`, letter) : letter),
-        h('b', {}, chat.name || '未命名群聊'));
-    }));
+async function renderChat(seq, source, chatId, before = null, previous = []) {
+  const data = await api(`${instancePath('chats')}?chat=${encodeURIComponent(chatId)}${before ? `&before=${before}` : ''}`);
+  if (seq !== state.seq) return;
+  const messages = [...data.messages, ...previous];
+  const label = CHANNEL_LABELS[source] ?? source;
+  const name = chatName(data);
+  const thread = h('div', { class: 'thread' });
+  if (data.nextBefore) {
+    thread.append(h('div', { class: 'more' }, h('button', { class: 'btn small', onclick: () => {
+      const keep = thread.scrollHeight - thread.scrollTop;
+      renderChat(seq, source, chatId, data.nextBefore, messages).then(() => {
+        const next = main.querySelector('.thread');
+        if (next) next.scrollTop = next.scrollHeight - keep;
+      });
+    } }, '加载更早的消息')));
   }
-  return h('div', { class: 'grid-2', style: 'grid-template-columns:minmax(0,0.75fr) minmax(0,1.25fr)' },
-    h('section', { class: 'panel' }, h('div', { class: 'profile-cover' }), avatar,
-      h('div', { class: 'panel-body' }, h('div', { class: 'muted', style: 'font-size:12.5px' }, '飞书机器人'),
-        h('div', { style: 'font-size:24px;font-weight:700;margin:2px 0 12px' }, name),
-        lark && !lark.error && lark.botState && lark.botState !== 'ok'
-          ? h('div', { class: 'muted', style: 'font-size:12.5px;margin-bottom:10px' }, lark.botState === 'forbidden' ? '没有权限读取机器人资料，显示的是实例名称。' : '机器人资料读取失败，显示的是实例名称。') : null,
-        h('a', { class: 'btn small', href: 'https://open.feishu.cn/app', target: '_blank', rel: 'noreferrer noopener' }, '在飞书管理名称和图标 ↗'))),
-    h('section', { class: 'panel' },
-      h('div', { class: 'panel-head' }, h('h2', {}, '已加入的群聊', chats?.state === 'ok' ? h('span', { class: 'chip', style: 'margin-left:8px' }, `${chats.items.length}${chats.hasMore ? '+' : ''}`) : null)),
-      body,
-      h('div', { class: 'panel-foot' }, lark?.checkedAt ? `按机器人身份可见范围展示 · ${clock(lark.checkedAt)} 查询` : '按机器人身份可见范围展示')));
+  let lastDay = '';
+  for (const message of messages) {
+    const day = dayLabel(message.at);
+    if (day !== lastDay) { thread.append(h('div', { class: 'day-sep' }, h('span', {}, day))); lastDay = day; }
+    thread.append(messageView(message, data.botName, source));
+  }
+  if (!messages.length) thread.append(h('div', { class: 'empty' }, '还没有消息记录。'));
+  show(
+    pageHead(name, [h('a', { class: 'crumb', href: '#/channels' }, '消息渠道'),
+      h('a', { class: 'crumb', href: `#/channels/${encodeURIComponent(source)}` }, label), CHAT_TYPES[data.type] ?? '会话'],
+    h('div', { style: 'display:flex;gap:8px' },
+      h('button', { class: 'btn', onclick: () => render() }, '↻ 刷新'),
+      h('a', { class: 'btn', href: `#/channels/${encodeURIComponent(source)}` }, `‹ 返回${label}`))),
+    h('div', { class: 'grid-side chat-layout' },
+      h('section', { class: 'panel' }, thread),
+      h('aside', {},
+        h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, '会话信息')),
+          kvRow('类型', CHAT_TYPES[data.type] ?? '—'),
+          data.type === 'p2p' && data.peer ? kvRow('对方', data.peer) : null,
+          kvRow('收到的消息', h('span', { class: 'num' }, `${data.received} 条`)),
+          kvRow('会话 ID', h('span', { class: 'mono small-id', title: data.id }, data.id)),
+          h('div', { class: 'panel-foot' }, '只含机器人收到和发出的消息，来自实例本地记录。机器人加入前或没收到的消息不在这里。')))));
+  if (!before) thread.scrollTop = thread.scrollHeight;
+}
+
+function messageView(message, botName, source) {
+  if (message.from === 'bot') {
+    return h('div', { class: `bubble-row out ${message.recalled ? 'recalled' : ''}` },
+      h('div', { class: 'bubble-wrap' },
+        h('div', { class: 'bubble-meta' }, h('b', {}, botName), h('span', { class: 'num' }, time(message.at)),
+          message.uncertain ? h('span', { class: 'chip warn' }, '发送结果不确定') : null,
+          message.recalled ? h('span', { class: 'chip' }, '已撤回') : null),
+        h('div', { class: 'msg-bubble' }, longText(message.text || '—', 600, 10))),
+      h('span', { class: 'chat-avatar bot' }, source === 'lark'
+        ? avatarImg(instancePath('channels/avatar'), (botName || 'S').slice(0, 1)) : (botName || 'S').slice(0, 1)));
+  }
+  const sender = message.sender ?? (message.from === 'other-bot' ? '其他机器人' : `成员 ${message.senderId ?? ''}`.trim());
+  return h('div', { class: 'bubble-row in' },
+    h('span', { class: `chat-avatar ${message.from === 'other-bot' ? 'other-bot' : ''}` }, sender.slice(0, 1)),
+    h('div', { class: 'bubble-wrap' },
+      h('div', { class: 'bubble-meta' }, h('b', {}, sender), message.from === 'other-bot' ? h('span', { class: 'chip' }, '机器人') : null,
+        h('span', { class: 'num' }, time(message.at)), message.thread ? h('span', { class: 'chip' }, '话题') : null),
+      h('div', { class: 'msg-bubble' }, longText(message.text || '—', 600, 10)),
+      message.reactions.length ? h('div', { class: 'bubble-reactions' }, message.reactions.map((emoji) => h('span', { class: 'chip' }, `${botName} 回应 ${emoji}`))) : null));
 }
 
 function openAddChannel(button) {
+
   openDrawer('添加渠道', h('div', {},
     h('div', { class: 'section' }, h('h4', {}, '在终端接入'),
       h('ol', { class: 'steps-list' },
@@ -714,7 +898,7 @@ function openAddChannel(button) {
         h('li', {}, '按提示完成授权：飞书扫码创建或绑定应用，微信扫码登录，其他渠道粘贴 token。'),
         h('li', {}, '保存后 setup 会重启实例，新渠道连上后会出现在这一页。'))),
     h('div', { class: 'section' }, h('h4', {}, '说明'),
-      h('p', { class: 'muted' }, '管理台目前只读。网页接入渠道要先确认各平台的授权方式、是否需要重新加载，之后再做。'))), button);
+      h('p', { class: 'muted' }, '管理台目前只读。网页接入渠道要先确认各平台的授权方式、是否需要重新加载，之后再做。'))), button, 'medium');
 }
 
 // ---------------------------------------------------------------- OpenViking
@@ -789,14 +973,21 @@ async function renderTimers(seq) {
     h('section', { class: 'panel' },
       h('div', { class: 'panel-head' }, h('h2', {}, '生效计划'), h('span', { class: 'muted num' }, `${data.timers.length} 项`)),
       data.timers.length ? h('table', {},
-        h('thead', {}, h('tr', {}, h('th', {}, '任务'), h('th', {}, '计划'), h('th', {}, '下次触发'), h('th', {}, '操作'))),
+        h('thead', {}, h('tr', {}, h('th', {}, '任务'), h('th', {}, '计划'), h('th', {}, '投递到'), h('th', {}, '下次触发'), h('th', {}, '操作'))),
         h('tbody', {}, data.timers.map((timer) => {
           const open = (event) => openTimer(timer, event.currentTarget.closest('tr'));
           return h('tr', { class: 'clickable', tabindex: '0', onclick: open, onkeydown: (event) => { if (event.key === 'Enter') open(event); } },
             h('td', { class: 'title' }, timer.title), h('td', {}, scheduleText(timer.schedule)),
+            h('td', { class: 'muted' }, deliveryText(timer.delivery)),
             h('td', { class: 'num' }, time(timer.nextRunAt, { date: true })), h('td', {}, h('span', { class: 'row-link' }, '查看详情 ›')));
         }))) : h('div', { class: 'empty' }, '没有生效中的计划。'),
       h('div', { class: 'panel-foot' }, '创建和取消计划可在助手私聊中操作。')));
+}
+
+function deliveryText(delivery) {
+  if (delivery.mode !== 'chat') return 'Owner 私聊';
+  const name = delivery.chatName ?? (delivery.chatType === 'p2p' ? '私聊' : '未命名会话');
+  return `${CHANNEL_LABELS[delivery.source] ?? delivery.source ?? ''} · ${name}`;
 }
 
 function openTimer(timer, row) {
@@ -808,8 +999,10 @@ function openTimer(timer, row) {
       kv('下次触发', time(timer.nextRunAt, { date: true })), kv('上次触发', time(timer.lastRunAt, { date: true })),
       kv('已触发', `${timer.runCount} 次${timer.maxRuns ? ` / 上限 ${timer.maxRuns}` : ''}`)),
     h('div', { class: 'section' }, h('h4', {}, '投递目标'),
-      h('p', {}, timer.delivery.mode === 'chat' ? `${CHANNEL_LABELS[timer.delivery.source] ?? timer.delivery.source ?? ''} 会话 ${timer.delivery.chatId ?? ''}` : 'Owner 私聊'),
-      h('div', { class: 'muted', style: 'font-size:12.5px;margin-top:6px' }, '触发后交给 SuperAgent 处理，是否发出消息以那一次的执行为准。'))), row);
+      h('p', {}, deliveryText(timer.delivery)),
+      timer.delivery.mode === 'chat' && timer.delivery.chatId ? h('a', { class: 'link', style: 'display:inline-block;margin-top:6px',
+        href: `#/channels/${encodeURIComponent(timer.delivery.source ?? 'lark')}/${encodeURIComponent(timer.delivery.chatId)}` }, '打开这个会话 ›') : null,
+      h('div', { class: 'muted', style: 'font-size:12.5px;margin-top:6px' }, '触发后交给 SuperAgent 处理，是否发出消息以那一次的执行为准。'))), row, 'medium');
 }
 
 // ---------------------------------------------------------------- Shell
@@ -833,8 +1026,9 @@ async function render() {
     show(pageHead(title), h('div', { class: 'note-box' }, '还没有配置任何实例。在终端运行 ovsa setup。'));
     return;
   }
-  if (!main.firstChild || main.dataset.page !== state.page) loading(title);
-  main.dataset.page = state.page;
+  const view = [state.page, ...state.path].join('/');
+  if (!main.firstChild || main.dataset.page !== view) loading(title);
+  main.dataset.page = view;
   try {
     await renderer(seq);
   } catch (error) {
@@ -843,9 +1037,10 @@ async function render() {
 }
 
 function route() {
-  const page = location.hash.replace(/^#\/?/, '').split('?')[0] || 'status';
+  const [page = 'status', ...rest] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
   if (page === 'runtime') { location.replace('#/settings'); return; }
   state.page = PAGES[page] ? page : 'status';
+  state.path = state.page === page ? rest.map((part) => { try { return decodeURIComponent(part); } catch { return ''; } }).filter(Boolean) : [];
   closeDrawer();
   main.dataset.page = '';
   window.scrollTo(0, 0);
