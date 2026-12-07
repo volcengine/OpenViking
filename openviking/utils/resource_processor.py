@@ -1189,6 +1189,10 @@ class ResourceProcessor:
                                     f"'{candidate_uri}' already exists. Creating '{root_uri}'. "
                                     f"Tip: Use --to <path> to specify exact target."
                                 )
+                    resolve_item_uri = getattr(viking_fs, "_resolve_item_uri", None)
+                    if resolve_item_uri is not None:
+                        root_uri = await resolve_item_uri(root_uri, ctx)
+                        result["root_uri"] = root_uri
                     dst_path = viking_fs._uri_to_path(root_uri, ctx=ctx)
                     if resource_lock is None:
                         resource_lock = await self.acquire_resource_lock(

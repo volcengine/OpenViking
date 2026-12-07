@@ -550,6 +550,9 @@ class ContentWriteCoordinator:
         normalized_uri = normalize_storage_target_uri(
             self._validate_uri_path(uri, field_name="uri")
         )
+        resolve_item_uri = getattr(self._viking_fs, "_resolve_item_uri", None)
+        if resolve_item_uri is not None:
+            normalized_uri = await resolve_item_uri(normalized_uri, ctx)
         self._ensure_content_write_policy(normalized_uri)
         await self._viking_fs._ensure_access(normalized_uri, ctx, action=AclAction.WRITE)
         namespace_policy = namespace_policy_for_uri(normalized_uri)
@@ -750,6 +753,9 @@ class ContentWriteCoordinator:
         and write failures remain errors.
         """
         normalized_root = self._validate_uri_path(root_uri, field_name="root_uri")
+        resolve_item_uri = getattr(self._viking_fs, "_resolve_item_uri", None)
+        if resolve_item_uri is not None:
+            normalized_root = await resolve_item_uri(normalized_root, ctx)
         processing_mode = normalize_processing_mode(processing_mode)
         await self._validate_batch_root(normalized_root, ctx=ctx)
         normalized_operations = await self._normalize_batch_operations(
@@ -1150,10 +1156,13 @@ class ContentWriteCoordinator:
         context_type = context_type_for_uri(root_uri)
         normalized: list[dict[str, Any]] = []
         seen: set[str] = set()
+        resolve_item_uri = getattr(self._viking_fs, "_resolve_item_uri", None)
         for raw in operations:
             if not isinstance(raw, dict):
                 raise InvalidArgumentError("batch-write operation must be an object")
             uri = self._validate_uri_path(raw.get("uri", ""), field_name="operation uri")
+            if resolve_item_uri is not None:
+                uri = await resolve_item_uri(uri, ctx)
             if uri in seen:
                 raise InvalidArgumentError(f"duplicate batch-write target: {uri}")
             seen.add(uri)
@@ -1671,6 +1680,27 @@ class ContentWriteCoordinator:
                 root_is_file=True,
             )
             plan = self._ensure_explicit_write_content_action(plan, md5=inventory.entries[""].md5)
+        indexed_uri_scope = getattr(self._viking_fs, "_indexed_uri_scope", None)
+        if request_intent.vectorize and indexed_uri_scope is not None:
+            logical_uri, aliases = await indexed_uri_scope(uri, ctx, item_identity=True)
+            if logical_uri == uri and aliases:
+                # A rewrite replaces the deterministic L2 rows left by
+                # older clients that indexed the same file under an alias.
+                plan = replace(
+                    plan,
+                    direct_index_actions=plan.direct_index_actions
+                    + tuple(
+                        DirectIndexAction(
+                            action=IndexAction.DELETE,
+                            uri=uri,
+                            level=ContextLevel.DETAIL.value,
+                            record_id=vector_record_id(
+                                ctx.account_id, alias, level=ContextLevel.DETAIL.value
+                            ),
+                        )
+                        for alias in aliases
+                    ),
+                )
         previous_abstract = (
             next(
                 (

@@ -943,6 +943,11 @@ class _AccessMixin:
         logical_uri, _ = await self._indexed_uri_scope(uri, ctx)
         return logical_uri
 
+    async def _resolve_item_uri(self, uri: str, ctx: RequestContext) -> str:
+        """Resolve a local Item root or member using its stored declaration."""
+        logical_uri, _ = await self._indexed_uri_scope(uri, ctx, item_identity=True)
+        return logical_uri
+
     def _shortened_uri_prefix(self, uri: str) -> str | None:
         """Return the shared index prefix of the first shortened path component."""
         limit = self._MAX_FILENAME_BYTES
@@ -957,7 +962,11 @@ class _AccessMixin:
         return None
 
     async def _indexed_uri_scope(
-        self, uri: str, ctx: Optional[RequestContext] = None
+        self,
+        uri: str,
+        ctx: Optional[RequestContext] = None,
+        *,
+        item_identity: bool = False,
     ) -> tuple[str, tuple[str, ...]]:
         """Return the preferred URI and other stored spellings of the same physical path."""
         prefix = self._shortened_uri_prefix(uri)
@@ -974,9 +983,13 @@ class _AccessMixin:
         start = prefix.removeprefix("viking://").count("/")
         spellings: dict[str, bool] = {}
         expanded_names: dict[int, str] = {}
+        declared_prefix: list[str] = []
+        has_declared_descendant = False
         best_parent: list[str] = []
         best_parent_rank = (0, 0)
-        async for candidate, is_move_source in candidates(prefix, ctx=self._ctx_or_default(ctx)):
+        async for candidate, kind in candidates(prefix, ctx=self._ctx_or_default(ctx)):
+            if item_identity and kind == "move":
+                continue
             matched: list[str] = []
             candidate_parts = self._safe_uri_parts(candidate.removeprefix("/"))
             for index, (part, actual) in enumerate(zip(candidate_parts, physical, strict=False)):
@@ -985,15 +998,38 @@ class _AccessMixin:
                 if part != actual and expanded_names.setdefault(index, part) != part:
                     raise ConflictError("Shortened path has multiple logical URIs", resource=uri)
                 matched.append(part)
+            if item_identity and kind == "item":
+                if len(matched) == len(candidate_parts):
+                    if len(matched) == len(declared_prefix) and matched != declared_prefix:
+                        raise ConflictError(
+                            "Shortened path has multiple Item declarations", resource=uri
+                        )
+                    if len(matched) > len(declared_prefix):
+                        declared_prefix = matched
+                elif len(matched) == len(parts):
+                    has_declared_descendant = True
             if len(matched) == len(parts):
                 spelling = "viking://" + "/".join(matched)
-                exact_receipt = is_move_source and len(candidate_parts) == len(parts)
+                exact_receipt = kind == "move" and len(candidate_parts) == len(parts)
                 spellings[spelling] = spellings.get(spelling, False) or exact_receipt
             elif len(matched) > start:
                 rank = (len(matched), len("/".join(matched).encode("utf-8")))
                 if rank > best_parent_rank:
                     best_parent, best_parent_rank = matched, rank
         slash = "/" if uri.endswith("/") else ""
+        if item_identity:
+            if not declared_prefix and not has_declared_descendant:
+                return uri, ()
+            # Keep an existing declaration's spelling, even when an older
+            # vector row uses a longer alias for the same directory.
+            logical = "viking://" + "/".join(
+                declared_prefix
+                + [
+                    expanded_names.get(index, parts[index])
+                    for index in range(len(declared_prefix), len(parts))
+                ]
+            )
+            return logical + slash, tuple(sorted(spellings.keys() - {logical}))
         if spellings:
             logical = max(
                 spellings, key=lambda value: (spellings[value], len(value.encode("utf-8")), value)

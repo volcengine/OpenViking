@@ -61,6 +61,20 @@ async def _write_searchable_file(client, uri, text="test content"):
     )
 
 
+@pytest.fixture
+def legacy_item_uri_spellings(service, monkeypatch):
+    """Seed mixed-spelling declarations and vectors as stored before URI normalization."""
+    fs = service.viking_fs
+    indexed_uri_scope = fs._indexed_uri_scope
+
+    async def preserve_stored_spelling(uri, ctx=None, *, item_identity=False):
+        if item_identity:
+            return uri, ()
+        return await indexed_uri_scope(uri, ctx)
+
+    monkeypatch.setattr(fs, "_indexed_uri_scope", preserve_stored_spelling)
+
+
 async def _listed_child_uri(client, parent):
     listing = await client.get("/api/v1/fs/ls", params={"uri": parent})
     assert listing.status_code == 200, listing.text
@@ -177,7 +191,9 @@ async def test_local_item_directory_move_and_delete_preserve_declaration_lifecyc
 
 
 @pytest.mark.parametrize("as_item", [False, True], ids=["ordinary", "item"])
-async def test_remove_long_logical_uri_cleans_local_index(client, service, as_item):
+async def test_remove_long_logical_uri_cleans_local_index(
+    client, service, as_item, legacy_item_uri_spellings
+):
     root = "viking://resources/" + "树" * 90
     path = f"{root}/doc.md"
     await _post(client, "fs/mkdir", uri=root, as_item=as_item)
@@ -229,12 +245,85 @@ async def test_local_item_move_preserves_long_member_uri(client):
     assert hit["item_extra_info"]["candidate_members_uri"] == [f"{target}/{name}"]
 
 
+@pytest.mark.parametrize("initial_child", ["logical", "listed_parent", "ordinary_parent"])
+async def test_local_item_short_uri_reuses_uuid_and_vectors(
+    client, service, monkeypatch, initial_child
+):
+    parent = "viking://resources/item-alias"
+    outer = f"{parent}/" + "树" * 90
+    child_name = "竹" * 90
+    full = f"{outer}/{child_name}"
+    first, latest = "first alias evidence", "latest alias evidence"
+    _distinguish_write_versions(service, monkeypatch, first, latest)
+
+    await _post(client, "fs/mkdir", uri=parent)
+    await _post(client, "fs/mkdir", uri=outer, as_item=initial_child != "ordinary_parent")
+    listed_outer = await _listed_child_uri(client, parent)
+    initial = f"{listed_outer}/{child_name}" if initial_child == "listed_parent" else full
+    attrs = {"kind": "child"}
+    item = await _post(client, "fs/mkdir", uri=initial, as_item=True, item_attrs=attrs)
+    assert item["uri"] == full
+    listed = await _listed_child_uri(client, listed_outer)
+    assert listed != full
+
+    member = f"{full}/doc.md"
+    listed_member = f"{listed}/doc.md"
+    await _write_searchable_file(client, member, first)
+    fs = service.viking_fs
+    store = fs._get_vector_store()
+    ctx = fs._ctx_or_default(None)
+    member_id = vector_record_id(ctx.account_id, member, level=2)
+    alias_id = vector_record_id(ctx.account_id, listed_member, level=2)
+    (original,) = await store.get_strict([member_id], ctx=ctx)
+    # Simulate an existing alias row written by a prior version.
+    await store.upsert({**original, "id": alias_id, "uri": listed_member}, ctx=ctx)
+    if initial_child == "ordinary_parent":
+        await _post(
+            client,
+            "content/batch-write",
+            root_uri=listed,
+            operations=[{"uri": listed_member, "content": latest}],
+            wait=True,
+            processing_mode="vectors_only",
+        )
+    else:
+        await _write_searchable_file(client, listed_member, latest)
+    other = f"{full}/other.md"
+    await _write_searchable_file(client, f"{listed}/other.md")
+    await service.resources.wait_processed()
+
+    for _ in range(2):
+        replay = await _post(client, "fs/mkdir", uri=listed, as_item=True, item_attrs=attrs)
+        assert replay == item
+        for endpoint, scope in (("find", full), ("search", listed), ("find", listed_outer)):
+            result = await _post(
+                client,
+                f"search/{endpoint}",
+                query="evidence",
+                target_uri=scope,
+                level=[2],
+                filter={"op": "must", "field": "item_attrs", "conds": ["kind=child"]},
+                search_as_item=True,
+            )
+            (hit,) = result["resources"]
+            assert hit["item_uuid"] == item["item_uuid"]
+            assert hit["item_attrs"] == attrs
+            info = hit["item_extra_info"]
+            assert info["candidate_members_count"] == 2
+            assert set(info["candidate_members_uri"]) == {member, other}
+        (record,) = await store.get_strict([member_id, alias_id], ctx=ctx)
+        assert record["vector"][:2] == [0.0, 1.0]
+        assert await fs.read_file(listed_member, ctx=ctx) == latest
+        assert not await store.catalog_execute({"op": "declare_item", "uri": listed}, ctx=ctx)
+        store._shared_adapter.close()
+
+
 @pytest.mark.parametrize("operation", ["rm", "mv"])
 @pytest.mark.parametrize(
     "indexed", ["vectors_only", "catalog_only", "item_with_members", "mixed_parent"]
 )
 async def test_listed_short_uri_resolves_before_removing_or_moving(
-    client, service, operation, indexed
+    client, service, operation, indexed, legacy_item_uri_spellings
 ):
     parent = "viking://resources/short-name"
     target = f"{parent}/moved"
@@ -345,7 +434,7 @@ def _distinguish_write_versions(service, monkeypatch, first, second):
 
 @pytest.mark.parametrize("latest_spelling", ["logical", "listed"])
 async def test_local_item_move_keeps_latest_vector_after_writing_aliases(
-    client, service, monkeypatch, latest_spelling
+    client, service, monkeypatch, latest_spelling, legacy_item_uri_spellings
 ):
     parent = "viking://resources/alias-writes"
     source = f"{parent}/" + "树" * 90
@@ -445,7 +534,7 @@ async def test_local_item_move_replaces_indexed_short_destination_entry(client, 
 
 
 async def test_moving_parent_keeps_nested_item_and_latest_vector_together(
-    client, service, monkeypatch
+    client, service, monkeypatch, legacy_item_uri_spellings
 ):
     source, target = "viking://resources/nested-from", "viking://resources/nested-to"
     outer, inner = "竹" * 90, "树" * 90

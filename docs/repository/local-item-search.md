@@ -6,6 +6,8 @@ OpenViking can return one directory Item for evidence retrieved from its members
 
 The native Catalog stores an explicit declaration under a reserved versioned prefix in the collection's existing KV store. The key identifies the account and canonical root URI. The value holds its UUID and its own attributes. A repeated declaration returns the original UUID. Attributes belong to that root, and members may contribute to every declared ancestor according to union inheritance.
 
+The shortened URI returned by `fs/ls` can be used to repeat a declaration, write a member, or scope an Item query. Existing declarations keep their stored URI and UUID. A content rewrite retires older vector records for the same file under shortened aliases.
+
 The existing vector store, field schema, and index snapshot format carry the same candidate data. The Item query builds a reverse projection from the current URI postings on first use. Native vector mutations update the projection together with the scalar index under its writer lock. Publishing a replacement index discards the old projection, and the next Item query derives the new one. Reopening a collection or replacing its index preserves the Catalog prefix. Dropping the collection removes the prefix together with its store. Keys from preview builds that used a separate Catalog database are outside this format.
 
 Native snapshots written by preview builds that split path values at semicolons can contain truncated URI postings. Opening one preserves the old postings. Updating an affected record or rebuilding the scalar index from the stored candidate rows restores the full URI. The repair survives the next snapshot.

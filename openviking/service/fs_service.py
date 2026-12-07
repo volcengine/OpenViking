@@ -609,6 +609,9 @@ class FSService:
         viking_fs = self._ensure_initialized()
         self._reject_storage_internal_target(uri)
         directory_uri, abstract_uri = self._resolve_directory_uris(uri)
+        if as_item:
+            directory_uri = await viking_fs._resolve_item_uri(directory_uri, ctx)
+            directory_uri, abstract_uri = self._resolve_directory_uris(directory_uri)
         namespace_policy = namespace_policy_for_uri(directory_uri)
         # Authorize both namespace modes before the occupied-target shortcut.
         # VikingFS.mkdir rechecks permission after the Tree lock is acquired.
@@ -725,6 +728,8 @@ class FSService:
         ) as lease:
             item_replay = False
             if as_item:
+                directory_uri = await viking_fs._resolve_item_uri(directory_uri, ctx)
+                directory_uri, abstract_uri = self._resolve_directory_uris(directory_uri)
                 try:
                     target = await viking_fs._async_agfs.stat(path, bypass_cache=True)
                 except AGFSNotFoundError:
@@ -747,7 +752,7 @@ class FSService:
             async def create_item():
                 try:
                     if not item_replay:
-                        await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
+                        await viking_fs.mkdir(directory_uri, ctx=ctx, lease_ref=lease)
                     declaration = await declare_item(
                         viking_fs,
                         directory_uri,

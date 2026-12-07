@@ -23,6 +23,7 @@ from typing import (
     Dict,
     Iterable,
     List,
+    Literal,
     Mapping,
     Optional,
     Protocol,
@@ -1438,17 +1439,17 @@ class VikingVectorIndexBackend:
 
     async def iter_local_uri_prefix(
         self, prefix: str, *, ctx: RequestContext
-    ) -> AsyncIterator[tuple[str, bool]]:
-        """Look up indexed URI spellings and identify existing move receipts."""
+    ) -> AsyncIterator[tuple[str, Literal["move", "item", "vector"]]]:
+        """Look up local URI spellings and distinguish declarations from vector rows."""
         if not await self.uses_local_index(ctx):
             return
         declarations = await self.maintain_item_catalog(
             {"op": "list_uri_prefix", "prefix": prefix}, ctx=ctx
         )
         for uri in declarations.get("move_uris", ()):
-            yield "viking:/" + uri, True
+            yield "viking:/" + uri, "move"
         for uri in declarations.get("uris", ()):
-            yield "viking:/" + uri, False
+            yield "viking:/" + uri, "item"
 
         scope = And(
             [
@@ -1464,7 +1465,7 @@ class VikingVectorIndexBackend:
         async for record in self._strict_scan(
             ctx, scope, output_fields=["uri"], batch_size=100, what="Logical URI lookup"
         ):
-            yield record["uri"], False
+            yield record["uri"], "vector"
 
     async def list_local_item_moves(self) -> list[dict[str, Any]]:
         """Read local move records for startup before accepting account requests."""
@@ -3727,9 +3728,9 @@ class VikingVectorIndexBackend:
                 prefix for path in overwritten if (prefix := shortened_uri_prefix(path)) is not None
             }
             for prefix in sorted(prefixes):
-                async for uri, is_move_source in self.iter_local_uri_prefix(prefix, ctx=ctx):
+                async for uri, kind in self.iter_local_uri_prefix(prefix, ctx=ctx):
                     path = physical_uri(uri)
-                    if not is_move_source and path in overwritten:
+                    if kind != "move" and path in overwritten:
                         indexed_spellings[path].add(uri)
 
         def target_spellings(uri: str) -> set[str]:
