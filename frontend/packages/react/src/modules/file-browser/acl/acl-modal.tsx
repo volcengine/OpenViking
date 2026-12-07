@@ -1,6 +1,14 @@
-import { Button } from '../../../shared/primitives/button/button.js';
+import { AclRestoreButton } from './acl-restore-button.js';
+import { Button } from '@arco-design/web-react';
+import { useExposure } from '../../../shared/analytics/use-exposure.js';
+import {
+  ErrorNotification,
+  errorMessage,
+} from '../../../shared/feedback/error-notification.js';
+
 import { useEffect, useId, useRef, type RefObject } from 'react';
-import { Modal } from '../../../shared/primitives/modal/modal.js';
+import { ScopedModal } from '../../../shared/feedback/scoped-modal.js';
+
 import type { Locale } from '../../../shared/locale.js';
 import type { OvIdentityValue } from '../../../client/types.js';
 import type {
@@ -10,8 +18,8 @@ import type {
 } from '../acl-types.js';
 import { AclAddPrincipal } from './acl-add-principal.js';
 import { AclConfirmation } from './acl-confirmation.js';
-import { AclEntry } from './acl-entry.js';
-import { levelLabel, type AclText } from './acl-labels.js';
+import { AclEntryList } from './acl-entry-list.js';
+import type { AclText } from './acl-labels.js';
 import { useAclReport } from './use-acl-report.js';
 
 export function AclModal({
@@ -22,9 +30,11 @@ export function AclModal({
   context,
   triggerRef,
   accountId,
+  userId,
   options,
   onClose,
   onUpdated,
+  onPermissionDenied,
 }: {
   uri: string;
   open: boolean;
@@ -33,10 +43,18 @@ export function AclModal({
   context: FileBrowserAclContext;
   triggerRef: RefObject<HTMLButtonElement | null>;
   accountId?: OvIdentityValue;
+  userId?: OvIdentityValue;
   options?: FileBrowserAclOptions;
   onClose: () => void;
-  onUpdated: (report: FileBrowserAclReport) => void;
+  onPermissionDenied: () => void;
+  onUpdated: (_report: FileBrowserAclReport) => void;
 }) {
+  const exposure = useExposure(
+    'file_browser_acl_dialog_show',
+    open,
+    undefined,
+    open,
+  );
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const model = useAclReport({
@@ -45,79 +63,116 @@ export function AclModal({
     open,
     readOnly: Boolean(options?.readOnly),
     onUpdated,
+    onPermissionDenied,
   });
+  const { confirmation } = model;
+  const confirmationTitle =
+    confirmation?.kind === 'restore' ? text.restoreTitle : text.stopTitle;
   const disabled = Boolean(options?.readOnly) || model.phase !== 'ready';
   const entries = model.report?.effective_entries ?? [];
-  const direct = new Map(
-    model.report?.direct_entries.map((entry) => [entry.principal, entry.level]),
-  );
+  const administratorId = options?.administratorUserId?.trim();
+  const administrator = administratorId ? `user:${administratorId}` : undefined;
+  const currentUserId = typeof userId === 'string' ? userId.trim() : undefined;
+  const currentUser = currentUserId ? `user:${currentUserId}` : undefined;
   const wasConfirming = useRef(false);
   // useEffect 必要性：确认区卸载后将浏览器焦点放回仍存在的标题，
   // DOM 节点需提交后才可聚焦；每次确认切换重新判断，无订阅需要清理。
   useEffect(() => {
-    if (wasConfirming.current && !model.confirmation) heading.current?.focus();
-    wasConfirming.current = Boolean(model.confirmation);
-  }, [model.confirmation]);
+    if (wasConfirming.current && !confirmation) heading.current?.focus();
+    wasConfirming.current = Boolean(confirmation);
+  }, [confirmation]);
   return (
-    <Modal
+    <ScopedModal
       id={id}
       open={open}
-      title={text.title}
+      title={confirmation ? confirmationTitle : text.title}
       closeLabel={text.close}
       triggerRef={triggerRef}
-      className="ov-file-browser-acl"
+      className={
+        confirmation ? 'ov-file-browser-acl-confirm' : 'ov-file-browser-acl'
+      }
       locale={locale}
+      maskClosable={false}
       onClose={() => {
         if (model.phase === 'saving') return;
         if (model.confirmation) model.cancel();
         else onClose();
       }}
     >
-      <h2 ref={heading} tabIndex={-1} className="ov-file-browser-acl__title">
-        {text.title}
-      </h2>
-      <p className="ov-file-browser-acl__uri">{uri}</p>
-      {model.error ? (
+      {!confirmation ? (
+        <h2
+          ref={(node) => {
+            heading.current = node;
+            exposure?.(node);
+          }}
+          tabIndex={-1}
+          className="ov-file-browser-acl__title"
+        >
+          {text.title}
+        </h2>
+      ) : null}
+      {model.error && model.report ? (
+        <ErrorNotification
+          title={text.saveFailed}
+          identity={model.error}
+          error={model.error}
+          locale={locale}
+        >
+          {errorMessage(model.error)}
+        </ErrorNotification>
+      ) : null}
+      {model.error && !model.report ? (
         <div className="ov-file-browser-acl__failure" role="alert">
-          <p>{model.report ? text.saveFailed : text.loadFailed}</p>
+          <p>{text.loadFailed}</p>
           <p>{model.error.message}</p>
-          {!model.report ? (
-            <Button
-              size="small"
-              type="default"
-              htmlType="button"
-              onClick={model.retry}
-            >
-              {text.retry}
-            </Button>
-          ) : null}
+          <Button
+            size="small"
+            type="default"
+            htmlType="button"
+            onClick={model.retry}
+          >
+            {text.retry}
+          </Button>
         </div>
       ) : null}
       <div role="status" className="ov-file-browser-acl__status">
-        {model.phase === 'saving'
-          ? text.saving
-          : model.phase === 'loading'
-            ? text.loading
-            : model.saved
-              ? text.saved
-              : ''}
+        {model.phase === 'saving' ? text.saving : ''}
       </div>
-      {model.confirmation ? (
-        <AclConfirmation model={model} text={text} />
+      {model.phase === 'loading' && !model.report ? (
+        <div
+          className="ov-file-browser-acl__loading"
+          role="status"
+          aria-busy="true"
+        >
+          <span className="ov-file-browser-acl__spinner" aria-hidden="true" />
+          <span>{text.loading}</span>
+        </div>
+      ) : null}
+      {confirmation ? (
+        <AclConfirmation
+          key={confirmation.kind}
+          model={model}
+          text={text}
+          title={confirmationTitle}
+        />
       ) : model.report ? (
         <>
           {model.report.acl_mode === 'restricted' ? (
             <div className="ov-file-browser-acl__restricted">
-              <p>{text.restricted}</p>
-              <Button
-                size="small"
-                type="default"
-                htmlType="button"
-                disabled={disabled}
-                onClick={model.restore}
+              <span
+                className="ov-file-browser-acl__info-icon"
+                aria-hidden="true"
               >
-                {text.restore}
-              </Button>
+                i
+              </span>
+              <p>
+                {text.restricted}{' '}
+                <AclRestoreButton
+                  disabled={disabled}
+                  restore={model.restore}
+                  label={text.restore}
+                />
+              </p>
             </div>
           ) : null}
           {options?.readOnly ? (
@@ -125,6 +180,7 @@ export function AclModal({
           ) : null}
           <AclAddPrincipal
             entries={entries}
+            administratorId={administratorId}
             text={text}
             disabled={disabled}
             context={context}
@@ -132,58 +188,17 @@ export function AclModal({
             options={options}
             onAdd={(added) => model.change([...entries, ...added])}
           />
-          <ul
-            className="ov-file-browser-acl__entries"
-            aria-busy={model.phase === 'saving'}
-          >
-            <li className="ov-file-browser-acl__entry">
-              <span className="ov-file-browser-acl__avatar" aria-hidden="true">
-                A
-              </span>
-              <div className="ov-file-browser-acl__identity">
-                <span className="ov-file-browser-acl__name">
-                  {text.administrator}
-                </span>
-                <span className="ov-file-browser-acl__source">
-                  {text.administratorDescription}
-                </span>
-              </div>
-              <span className="ov-file-browser-acl__fixed">
-                {levelLabel('manage', text)}
-              </span>
-            </li>
-            {entries.map((entry) => (
-              <AclEntry
-                key={entry.principal}
-                entry={entry}
-                text={text}
-                disabled={disabled}
-                source={
-                  direct.get(entry.principal) === entry.level
-                    ? text.direct
-                    : text.inherited
-                }
-                onChange={(level) =>
-                  model.change(
-                    entries.map((item) =>
-                      item.principal === entry.principal
-                        ? { ...item, level }
-                        : item,
-                    ),
-                  )
-                }
-                onRemove={() =>
-                  model.change(
-                    entries.filter(
-                      (item) => item.principal !== entry.principal,
-                    ),
-                  )
-                }
-              />
-            ))}
-          </ul>
+          <AclEntryList
+            report={model.report}
+            administrator={administrator}
+            currentUser={currentUser}
+            disabled={disabled}
+            saving={model.phase === 'saving'}
+            text={text}
+            onChange={model.change}
+          />
         </>
       ) : null}
-    </Modal>
+    </ScopedModal>
   );
 }

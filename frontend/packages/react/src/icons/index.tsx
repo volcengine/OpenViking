@@ -1,8 +1,5 @@
 import WikiDiscussSvg from '../../../icons/svg/dashboards/discuss.svg?react';
 import FileLinkSvg from '../../../icons/svg/dashboards/file-link.svg?react';
-import TabImpactSvg from '../../../icons/svg/dashboards/tab-impact.svg?react';
-import TabSourceSvg from '../../../icons/svg/dashboards/tab-source.svg?react';
-import TabTestSvg from '../../../icons/svg/dashboards/tab-test.svg?react';
 import WikiHistorySvg from '../../../icons/svg/dashboards/history.svg?react';
 import WikiSuccessSvg from '../../../icons/svg/dashboards/success.svg?react';
 import WikiEditSvg from '../../../icons/svg/dashboards/edit.svg?react';
@@ -21,7 +18,16 @@ import FolderSvg from '../../../icons/svg/folder.svg?react';
 import FolderOpenSvg from '../../../icons/svg/folder-open.svg?react';
 import PdfSvg from '../../../icons/svg/pdf.svg?react';
 import CheckSvg from '../../../icons/svg/scope-switcher/check.svg?react';
+import ConnectAgentSvg from '../../../icons/svg/file-browser/connect-agent.svg?react';
 import CopySvg from '../../../icons/svg/file-preview/copy.svg?react';
+import DeleteSvg from '../../../icons/svg/file-preview/delete.svg?react';
+import DownloadSvg from '../../../icons/svg/file-preview/download.svg?react';
+import EditSvg from '../../../icons/svg/file-preview/edit.svg?react';
+import ExportSvg from '../../../icons/svg/file-preview/export.svg?react';
+import HistorySvg from '../../../icons/svg/file-preview/history.svg?react';
+import ImportSvg from '../../../icons/svg/file-preview/import.svg?react';
+import LinkSvg from '../../../icons/svg/link.svg?react';
+import MousePointerSvg from '../../../icons/svg/mouse-pointer.svg?react';
 import SpaceSvg from '../../../icons/svg/scope-switcher/space.svg?react';
 import UserSvg from '../../../icons/svg/scope-switcher/user.svg?react';
 import { swatches } from '../../../icons/library-swatches.json';
@@ -108,7 +114,14 @@ export const WikiConflictBoardIcon = createIcon(
 export const SpaceIcon = createIcon(SpaceSvg, 'SpaceIcon');
 export const UserIcon = createIcon(UserSvg, 'UserIcon');
 export const CheckIcon = createIcon(CheckSvg, 'CheckIcon');
+export const ConnectAgentIcon = createIcon(ConnectAgentSvg, 'ConnectAgentIcon');
 export const CopyIcon = createIcon(CopySvg, 'CopyIcon');
+export const DeleteIcon = createIcon(DeleteSvg, 'DeleteIcon');
+export const DownloadIcon = createIcon(DownloadSvg, 'DownloadIcon');
+export const EditIcon = createIcon(EditSvg, 'EditIcon');
+export const ExportIcon = createIcon(ExportSvg, 'ExportIcon');
+export const HistoryIcon = createIcon(HistorySvg, 'HistoryIcon');
+export const ImportIcon = createIcon(ImportSvg, 'ImportIcon');
 
 /**
  * 库的默认图标。库没有固定字形，设计稿里是一个按名称取色的圆形渐变底，因此这里
@@ -210,9 +223,5 @@ export const WikiHistoryIcon = createIcon(WikiHistorySvg, 'WikiHistoryIcon');
 export const WikiDiscussIcon = createIcon(WikiDiscussSvg, 'WikiDiscussIcon');
 
 export const FileLinkIcon = createIcon(FileLinkSvg, 'FileLinkIcon');
-
-export const TabImpactIcon = createIcon(TabImpactSvg, 'TabImpactIcon');
-
-export const TabSourceIcon = createIcon(TabSourceSvg, 'TabSourceIcon');
-
-export const TabTestIcon = createIcon(TabTestSvg, 'TabTestIcon');
+export const LinkIcon = createIcon(LinkSvg, 'LinkIcon');
+export const MousePointerIcon = createIcon(MousePointerSvg, 'MousePointerIcon');

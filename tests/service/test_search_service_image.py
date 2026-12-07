@@ -1,4 +1,5 @@
 import asyncio
+import base64
 from unittest.mock import AsyncMock
 
 import pytest
@@ -14,14 +15,23 @@ class FakeVikingFS:
     def __init__(self):
         self.image_url = None
         self.retry_values = {}
+        self.access_batches = []
+        self.find_started = asyncio.Event()
+        self.release_find = asyncio.Event()
 
-    async def read_file_bytes(self, uri, ctx=None):
-        assert uri == "viking://resources/cat.png"
+    def authorize_read(self, ctx, _targets):
+        return ctx
+
+    async def _ensure_access_many(self, uris, _ctx, *, action):
+        self.access_batches.append((list(uris), action))
+
+    async def _read_bytes(self, _uri, _ctx):
         return b"\x89PNG\r\n\x1a\n"
 
     async def find(self, **kwargs):
         self.image_url = kwargs["image_url"]
-        await asyncio.sleep(0)  # Keep the search scope active during the concurrent call.
+        self.find_started.set()
+        await self.release_find.wait()
         self.retry_values["find"] = effective_max_retries(3)
         return {"ok": True}
 
@@ -36,19 +46,41 @@ async def test_image_search_resolves_uri_and_isolates_retry_scope():
     service = SearchService(fs)
     ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.USER)
 
-    result, _ = await asyncio.gather(
+    search = asyncio.create_task(
         service.find(query="", image_url="viking://resources/cat.png", ctx=ctx),
-        fs.search(query="concurrent background work"),
     )
-
+    try:
+        await asyncio.wait_for(fs.find_started.wait(), 1)
+        await fs.search(query="concurrent background work")
+        fs.release_find.set()
+        result = await asyncio.wait_for(search, 1)
+    finally:
+        search.cancel()
+        await asyncio.gather(search, return_exceptions=True)
     assert result == {"ok": True}
-    assert fs.image_url.startswith("data:image/png;base64,")
+    assert isinstance(fs.image_url, str)
+    prefix, data = fs.image_url.split(",", 1)
+    assert prefix == "data:image/png;base64"
+    assert base64.b64decode(data) == b"\x89PNG\r\n\x1a\n"
     assert fs.retry_values == {"find": 0, "search": 3}
 
     await service.search(query="search", ctx=ctx)
 
     assert fs.retry_values == {"find": 0, "search": 0}
     assert effective_max_retries(3) == 3
+
+    image_uris = [
+        "viking://resources/a.png",
+        "viking://resources/b.png",
+        "viking://resources/a.png",
+    ]
+    await service.find(query="arch", image_url=image_uris, ctx=ctx)
+    assert [batch[0] for batch in fs.access_batches] == [
+        ["viking://resources/cat.png"],
+        ["viking://resources/a.png", "viking://resources/b.png"],
+    ]
+    assert len(fs.image_url) == 3
+    assert all(url.startswith("data:image/png;base64,") for url in fs.image_url)
 
 
 @pytest.mark.asyncio

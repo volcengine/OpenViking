@@ -1,3 +1,7 @@
+import { afterEach } from 'node:test';
+import { getI18n, initI18n } from '@openviking/react/i18n';
+import { mount } from './helpers/module-dom.mjs';
+import { notificationError } from './helpers/feedback-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h, StrictMode } from 'react';
@@ -5,7 +9,6 @@ import { EditorView } from '@codemirror/view';
 import { undo } from '@codemirror/commands';
 import Prism from 'prismjs';
 import { FilePreview } from '@openviking/react/components/file-preview';
-import { mount } from './helpers/module-dom.mjs';
 import { waitForEditor } from './helpers/preview-editor-dom.mjs';
 
 const wait = (ms = 130) =>
@@ -74,6 +77,7 @@ test('Prism highlights edits without resetting history, locale, drafts or save s
       }),
     );
     const changed = editor.state.doc.toString();
+    await act(() => getI18n().changeLanguage('zh'));
     await view.render(render('zh-CN'));
     assert.equal(await waitForEditor(view.container), content);
     assert.equal(editor.state.doc.toString(), changed);
@@ -95,7 +99,8 @@ test('Prism highlights edits without resetting history, locale, drafts or save s
     });
     assert.equal(editor.state.doc.toString(), draft);
     assert.equal(content.getAttribute('contenteditable'), 'true');
-    assert.match(view.container.textContent, /保存失败/);
+    assert.match(notificationError().textContent, /保存失败/);
+    assert.doesNotMatch(view.container.textContent, /保存失败/);
     fail = false;
     await act(async () => {
       saving = actions.saveEditing();
@@ -105,7 +110,7 @@ test('Prism highlights edits without resetting history, locale, drafts or save s
       await saving;
     });
     assert.deepEqual(saved, [draft, draft]);
-    assert.equal(view.container.querySelector('.cm-content'), null);
+    assert.equal(Boolean(view.container.querySelector('.cm-content')), false);
   } finally {
     await view.unmount();
   }
@@ -161,7 +166,8 @@ test('lazy grammars reuse Prism, honor format hints, and leave unknown files edi
           editor.contentDOM.querySelector(`.ov-file-preview__token--${token}`),
           source.fileName,
         );
-      else assert.equal(editor.contentDOM.querySelector('script'), null);
+      else
+        assert.equal(Boolean(editor.contentDOM.querySelector('script')), false);
       assert.equal(editor.state.doc.toString(), source.content);
       assert.equal(editor.contentDOM.getAttribute('contenteditable'), 'true');
     } finally {
@@ -172,3 +178,5 @@ test('lazy grammars reuse Prism, honor format hints, and leave unknown files edi
   assert.ok(Prism.languages.yaml);
   assert.ok(Prism.languages.python);
 });
+
+afterEach(() => initI18n('en'));

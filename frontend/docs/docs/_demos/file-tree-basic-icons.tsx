@@ -1,3 +1,5 @@
+import { Button } from '@arco-design/web-react';
+
 import {
   ExperienceBoardIcon,
   WikiBoardIcon,
@@ -36,12 +38,17 @@ export function Indicator({
         ? text.conflict
         : text.wiki;
   return (
-    <button
-      type="button"
+    <Button
+      htmlType="button"
       title={label}
       aria-label={label}
       onClick={(event) => event.stopPropagation()}
-      style={{ ...INDICATOR, color: pending ? '#eb7d00' : '#0b9e6b' }}
+      style={{
+        ...INDICATOR,
+        color: pending
+          ? 'var(--ov-ui-color-warning, var(--ov-ui-warning-default))'
+          : 'var(--ov-ui-color-status-success, var(--ov-ui-status-success-default))',
+      }}
     >
       {indicator.kind === 'experience' ? (
         <ExperienceBoardIcon width={12} height={12} aria-hidden />
@@ -50,7 +57,7 @@ export function Indicator({
       ) : (
         <WikiBoardIcon width={12} height={12} aria-hidden />
       )}
-    </button>
+    </Button>
   );
 }
 

@@ -1,8 +1,10 @@
 """Standalone gateway tests intentionally need no vector engine or LLM SDK."""
 
+import asyncio
 import copy
 import json
 import os
+import re
 import uuid
 from contextlib import asynccontextmanager
 from urllib.parse import parse_qs, urlsplit
@@ -47,9 +49,21 @@ MCP_TOOLS = [
     mcp_tool("glob", {"pattern": TEXT}, ("pattern",)),
     mcp_tool("health", {}),
 ]
+# Newer servers add session_history; MCP_TOOLS stays the catalog of servers without it.
+HISTORY_TOOL = mcp_tool(
+    "session_history",
+    {
+        "action": {"type": "string", "enum": ["search", "read", "overview"]},
+        **dict.fromkeys(("session", "query", "role", "from_id", "to_id", "id"), TEXT),
+        **dict.fromkeys(("before", "after", "offset", "limit"), {"type": "integer"}),
+    },
+    ("action",),
+)
 
 
 class FakeViking:
+    base_url = "http://ov.test"
+
     def __init__(self):
         self.catalog = copy.deepcopy(MCP_TOOLS)
         self.tool_keys = []
@@ -58,9 +72,11 @@ class FakeViking:
         self.recall_peers = []
         self.writes = []
         self.write_sessions = []
-        self.archive_status = "pending"
+        # Session ID -> the profile it was created with, and whether OpenViking commits it.
+        self.sessions, self.auto_commit = {}, {}
+        # Set write_failure to fail writes.
+        self.write_failure = None
         self.live = {}
-        self.archived = {}
         self.commits = []
         self.entries = [
             {
@@ -72,9 +88,11 @@ class FakeViking:
         self.rendered = None
         self.profile_requests = []
         self.profile = ""
+        self.soul = ""
         self.preferences = []
         self.entities = []
         self.skills = []
+        self.unavailable_reason = ""
 
     async def tools(self, key):
         self.tool_keys.append(key)
@@ -102,7 +120,7 @@ class FakeViking:
         if parsed.path == "/api/v1/skills":
             return {"skills": self.skills}
         if parsed.path == "/api/v1/content/read":
-            return self.profile
+            return self.soul if uri.endswith("/soul.md") else self.profile
         if uri == "viking://user":
             return [{"name": "alice", "isDir": True}]
         return self.preferences if uri.endswith("/preferences") else self.entities
@@ -113,31 +131,152 @@ class FakeViking:
     async def health(self, key="", require_identity=True):
         return {"version": "0.4.16", "role": "user", "account_id": "tenant", "user_id": "alice"}
 
-    async def create_session(self, key, session, memory_types=None):
-        return {}
+    async def create_session(self, key, session, policy, auto_commit=False):
+        self.sessions[session], self.auto_commit[session] = policy, auto_commit
 
     async def write(self, key, session, messages):
+        if self.write_failure:
+            raise self.write_failure
         self.writes.append(copy.deepcopy(messages))
         self.write_sessions.append(session)
-        self.live.setdefault(session, []).extend(copy.deepcopy(messages))
+        live = self.live.setdefault(session, [])
+        live.extend(copy.deepcopy(messages))
         return {
-            "pending_tokens": sum(len(orjson.dumps(m["parts"])) // 3 for m in self.live[session])
+            "message_count": len(live),
+            "pending_tokens": sum(len(orjson.dumps(m["parts"])) // 3 for m in live),
         }
-
-    async def pending_tokens(self, key, session):
-        return sum(len(orjson.dumps(m["parts"])) // 3 for m in self.live.get(session, []))
 
     async def commit(self, key, session, keep=0):
         self.commits.append((session, keep))
-        index = sum(1 for a in self.archived if f"/{session}/" in a) + 1
-        uri = f"viking://user/alice/sessions/{session}/history/archive_{index:03d}"
-        messages = self.live.get(session, [])
-        self.archived[uri] = messages[:-keep] if keep else messages
-        self.live[session] = messages[-keep:] if keep else []
-        return {"archive_uri": uri}
+        self.live[session] = self.live.get(session, [])[-keep:] if keep else []
+        return {}
 
-    async def archive_state(self, key, uri=""):
-        return self.archive_status
+
+PRIVACY_REFERENCE = re.compile(r"\{\{[ \t]*ov_privacy:[^{}\r\n]+\}\}")
+# The fake server's whole detector: GitHub-style tokens.
+DETECTOR = re.compile(r"ghp_[A-Za-z0-9]{10,}")
+
+
+def privacy_reference(target, field="token", owner="alice", category="credential"):
+    return f"{{{{ov_privacy:{owner}:viking://~/privacy/{category}/{target}#/values/{field}}}}}"
+
+
+def is_temporary(reference):
+    """CONTRACT §9.1: a reference is temporary exactly when its category is ``auto``."""
+    return "/privacy/auto/" in reference
+
+
+class FakePrivacy:
+    """The seal and resolve endpoints of CONTRACT §1, §5, §8 and §9.1, for one user's vault."""
+
+    def __init__(self):
+        # Current credential values: value -> reference.
+        self.values = {}
+        self.revision = 1
+        self.calls, self.resolves = [], []
+        # Set to an HTTP status, "timeout" or "malformed".
+        self.failure = None
+        self.resolve_failure = None
+        self.enrolled = 0
+
+    def register(self, value, target, field="token", category="credential"):
+        reference = privacy_reference(target, field, category=category)
+        # Rotation: the field's old value is no longer current.
+        self.values = {v: r for v, r in self.values.items() if r != reference}
+        self.values[value] = reference
+        self.revision += 1
+        return reference
+
+    def rename(self, reference, target, field="token"):
+        """Save an ``auto`` entry under a name in ``credential``, as an upsert passing its
+        reference does: the ``auto`` source is deleted."""
+        value = next(v for v, r in self.values.items() if r == reference)
+        del self.values[value]
+        return self.register(value, target, field)
+
+    def enroll_from(self, text, created):
+        """Enroll detected tokens of ``text`` that are not registered yet."""
+        taken = [m.span() for m in PRIVACY_REFERENCE.finditer(text)]
+        for m in DETECTOR.finditer(text):
+            free = not any(s < m.end() and m.start() < e for s, e in taken)
+            if free and m[0] not in self.values:
+                self.enrolled += 1
+                target = f"github-{self.enrolled:04d}"
+                created.add(self.register(m[0], target, category="auto"))
+
+    def seal_one(self, text, created):
+        taken = [m.span() for m in PRIVACY_REFERENCE.finditer(text)]
+
+        def free(start, end):
+            return not any(s < end and start < e for s, e in taken)
+
+        spans = []
+        for value in sorted(self.values, key=len, reverse=True):
+            if len(value) < 6:
+                continue
+            start = text.find(value)
+            while start >= 0:
+                end = start + len(value)
+                if free(start, end):
+                    taken.append((start, end))
+                    spans.append((start, end, self.values[value]))
+                start = text.find(value, start + 1)
+        if not spans:
+            return None
+        spans.sort()
+        out, position = [], 0
+        for start, end, reference in spans:
+            out += [text[position:start], reference]
+            position = end
+        out.append(text[position:])
+        return {
+            "text": "".join(out),
+            "replaced": [
+                {
+                    "start": s,
+                    "end": e,
+                    "reference": r,
+                    "created": r in created,
+                    "temporary": is_temporary(r),
+                }
+                for s, e, r in spans
+            ],
+        }
+
+    def seal_texts(self, texts):
+        """``result.texts`` for request ``texts``: like the server, enroll from every text
+        of the call first, then replace in all of them."""
+        created = set()
+        for t in texts:
+            if t.get("enroll", False):
+                self.enroll_from(t["text"], created)
+        return [self.seal_one(t["text"], created) for t in texts]
+
+    async def handle(self, request):
+        body = await request.json()
+        if request.path.endswith("/resolve"):
+            self.resolves.append(body["selector"])
+            if self.resolve_failure:
+                return web.json_response({"status": "error"}, status=self.resolve_failure)
+            value = next((v for v, r in self.values.items() if r == body["selector"]), None)
+            if value is None:
+                return web.json_response({"status": "error"}, status=404)
+            return web.json_response(
+                {"status": "ok", "result": {"reference": body["selector"], "value": value}}
+            )
+        self.calls.append(body["texts"])
+        if self.failure == "timeout":
+            await asyncio.sleep(2)
+        if isinstance(self.failure, int):
+            return web.json_response({"status": "error"}, status=self.failure)
+        if self.failure == "malformed":
+            return web.json_response({"status": "ok", "result": {"texts": []}})
+        if not 1 <= len(body["texts"]) <= 1024:
+            return web.json_response({"status": "error"}, status=422)
+        texts = self.seal_texts(body["texts"])
+        return web.json_response(
+            {"status": "ok", "result": {"revision": f"r{self.revision}", "texts": texts}}
+        )
 
 
 @pytest.fixture
@@ -176,39 +315,22 @@ async def replay_records(store, request, kind):
 
 
 async def update_capture(store, request, **changes):
-    from openviking_gateway.capture import ready_at
-
     old = await store.capture.get(request.scope, request.session)
     value = {**old.value, **changes}
-    assert await store.capture.swap(request.scope, request.session, old, value, ready_at(value))
+    assert await store.capture.swap(request.scope, request.session, old, value)
     return value
-
-
-async def make_due(store):
-    from openviking_gateway.capture import ready_at
-
-    with store.connect() as c:
-        keys = list(c.execute("SELECT scope,session FROM capture"))
-    for scope, session in keys:
-        old = await store.capture.get(scope, session)
-        value = copy.deepcopy(old.value)
-        for turn in value.get("pending", []):
-            turn["ready"] = 0
-        if value.get("error"):
-            value["error"]["retry_at"] = 0
-        if value.get("archive"):
-            value["archive"]["next_check"] = 0
-        assert await store.capture.swap(scope, session, old, value, ready_at(value))
 
 
 @pytest_asyncio.fixture
 async def gateway_backend():
     captured = []
     writes = []
-    override = {}
+    override = {"privacy": FakePrivacy()}
     viking = FakeViking()
 
     async def backend(request):
+        if request.path in {"/api/v1/privacy-configs/seal", "/api/v1/privacy-configs/resolve"}:
+            return await override["privacy"].handle(request)
         if request.path == "/mcp" and (await request.json()).get("method") == "tools/list":
             key = request.headers.get("X-API-Key")
             override.setdefault("tools_calls", []).append(key)
@@ -232,10 +354,16 @@ async def gateway_backend():
             if status != 200:
                 return web.json_response({}, status=status)
             if override.get("auth_mode") in {"dev", "trusted"}:
-                return web.json_response({"version": "0.4.16", "auth_mode": override["auth_mode"]})
+                return web.json_response(
+                    {
+                        "version": override.get("version", "0.4.16"),
+                        "auth_mode": override["auth_mode"],
+                    }
+                )
             return web.json_response(
                 {
-                    "version": "0.4.16",
+                    # The version seal tests set to one with the seal endpoint.
+                    "version": override.get("version", "0.4.16"),
                     "status": "ok",
                     "auth_mode": "api_key",
                     "role": "root" if key == "root" else "admin" if key == "admin-key" else "user",
@@ -285,16 +413,19 @@ async def gateway_backend():
             result = await viking.request("GET", str(request.rel_url), "synthetic")
             return web.json_response({"status": "ok", "result": result})
         if request.path == "/api/v1/sessions":
+            # The bodies the gateway created its OpenViking sessions with.
+            override.setdefault("sessions", []).append(body)
             return web.json_response({"status": "ok", "result": {}})
         if request.path.startswith("/api/v1/sessions/"):
             session = request.path.split("/")[4]
+            result = {}
             if request.path.endswith("/messages/batch"):
                 writes.append(body)
                 result = await viking.write("synthetic", session, body["messages"])
             elif request.path.endswith("/commit"):
+                # The commits the gateway asked for, as (session, body).
+                override.setdefault("commits", []).append((session, body))
                 result = await viking.commit("synthetic", session, body["keep_recent_count"])
-            else:
-                result = {"pending_tokens": await viking.pending_tokens("synthetic", session)}
             return web.json_response({"status": "ok", "result": result})
         if request.path == "/api/v1/content/read":
             return web.json_response({"status": "error"}, status=404)
@@ -562,3 +693,19 @@ async def evict_state(store, scope, key):
         await store.run(remove, write=True)
     else:
         await store.client.execute_command("DEL", store.state_key(scope, key))
+
+
+@pytest.fixture
+async def resetting_server():
+    """A TCP server that reads a request and closes the connection without answering."""
+
+    async def accept(reader, writer):
+        await reader.readuntil(b"\r\n\r\n")
+        writer.close()
+
+    server = await asyncio.start_server(accept, "127.0.0.1", 0)
+    try:
+        yield f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/v1"
+    finally:
+        server.close()
+        await server.wait_closed()

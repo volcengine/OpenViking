@@ -5,6 +5,7 @@ import {
   DirectoryTour,
   DirectoryTourIntro,
 } from '@openviking/react/components/directory-tour';
+import { getI18n, initI18n } from '@openviking/react/i18n';
 import { mount, settle } from './helpers/module-dom.mjs';
 
 globalThis.MutationObserver = window.MutationObserver;
@@ -35,6 +36,7 @@ const step = {
 };
 
 test('custom single-step content highlights all rows, keeps selection and completes only on click', async () => {
+  await initI18n('en');
   const rows = anchors();
   rows[0].getBoundingClientRect = () => ({
     ...box(100, 32),
@@ -78,9 +80,7 @@ test('custom single-step content highlights all rows, keeps selection and comple
     assert.equal(dialog.querySelector('.ov-directory-tour__progress'), null);
     assert.equal(rows[1].getAttribute('aria-selected'), 'true');
     const count = located;
-    await view.render(
-      h(StrictMode, null, h(DirectoryTour, { ...props, locale: 'zh-CN' })),
-    );
+    await act(() => getI18n().changeLanguage('zh'));
     assert.equal(
       located,
       count,
@@ -131,6 +131,12 @@ test('custom single-step content highlights all rows, keeps selection and comple
     await view.render(h(DirectoryTour, props));
     await act(async () => rows[0].remove());
     await settle();
+    const fallback = document.querySelector('[role="dialog"]');
+    assert.ok(fallback.querySelector('[role="status"]'));
+    assert.equal(completions.length, 1);
+    await act(async () =>
+      fallback.querySelector('.ov-directory-tour__primary').click(),
+    );
     assert.equal(document.querySelector('[role="dialog"]'), null);
     assert.deepEqual(completions[1], { skippedStepIds: [step.id] });
   } finally {
@@ -140,7 +146,9 @@ test('custom single-step content highlights all rows, keeps selection and comple
 });
 
 test('custom content does not mount for timed-out anchors or late resolutions', async () => {
+  await initI18n('en');
   let resolve;
+  let signal;
   let rendered = 0;
   const completions = [];
   const rows = anchors();
@@ -150,10 +158,12 @@ test('custom content does not mount for timed-out anchors or late resolutions', 
       open: true,
       steps: [step],
       locateTimeout: 10,
-      locateTarget: () =>
-        new Promise((done) => {
+      locateTarget: (_, lookupSignal) => {
+        signal = lookupSignal;
+        return new Promise((done) => {
           resolve = done;
-        }),
+        });
+      },
       onComplete: (result) => completions.push(result),
       renderContent: () => {
         rendered++;
@@ -163,10 +173,23 @@ test('custom content does not mount for timed-out anchors or late resolutions', 
   );
   try {
     await act(async () => new Promise((done) => setTimeout(done, 20)));
-    assert.equal(document.querySelector('[role="dialog"]'), null);
-    assert.deepEqual(completions, [{ skippedStepIds: [step.id] }]);
+    assert.equal(signal.aborted, true);
+    const fallback = document.querySelector('[role="dialog"]');
+    assert.match(
+      fallback.querySelector('[role="status"]').textContent,
+      /could not be found/,
+    );
+    assert.deepEqual(completions, []);
     await act(async () => resolve(rows));
     assert.equal(rendered, 0);
+    assert.equal(
+      fallback.querySelector('.ov-directory-tour__primary').textContent,
+      'Got it',
+    );
+    await act(async () =>
+      fallback.querySelector('.ov-directory-tour__primary').click(),
+    );
+    assert.deepEqual(completions, [{ skippedStepIds: [step.id] }]);
   } finally {
     await view.unmount();
     rows.forEach((row) => row.remove());

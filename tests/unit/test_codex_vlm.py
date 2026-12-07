@@ -186,7 +186,9 @@ async def test_codex_async_client_defers_runtime_credential_resolution(
 @pytest.mark.asyncio
 @patch("openviking.models.vlm.backends.codex_vlm.openai.OpenAI")
 @patch("openviking.models.vlm.backends.codex_vlm.resolve_codex_runtime_credentials")
+@patch("openviking.metrics.datasources.VLMEventDataSource.record_call")
 async def test_codex_stream_requires_completion_and_accounts_failed_attempts(
+    mock_usage_metric,
     mock_resolve,
     mock_openai_class,
 ):
@@ -266,6 +268,13 @@ async def test_codex_stream_requires_completion_and_accounts_failed_attempts(
         await vlm.get_completion_async("summarize", tools=[])
     assert unterminated_stream.closed
     assert vlm.get_token_usage()["total_usage"]["total_tokens"] == 54
+    assert [record.kwargs["error_code"] for record in mock_usage_metric.call_args_list] == [
+        "server_error",
+        "OK",
+        "content_filter",
+        "unknown",
+    ]
+    assert mock_usage_metric.call_args.kwargs["prompt_tokens"] is None
 
 
 @patch("openviking.models.vlm.backends.codex_auth.has_codex_auth_available", return_value=True)

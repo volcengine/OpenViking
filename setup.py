@@ -591,7 +591,7 @@ setup(
     ),
     cmdclass=cmdclass,
     package_data={
-        "openviking_gateway": ["client-rules.json"],
+        "openviking_gateway": ["client-rules.json", "server-features.json"],
         "openviking.scheduling.expiry": ["lua/*.lua"],
         "openviking": [
             "lib/ragfs_python*.so",
@@ -600,6 +600,7 @@ setup(
             "bin/ov.exe",
             "server/account_stores/sql/*.sql",
             "server/account_stores/sql/changes/*.sql",
+            "server/account_stores/sql/postgres/*.sql",
             "service/sql/*.sql",
             "service/sql/changes/*.sql",
             "server/static/**/*",

@@ -50,7 +50,7 @@ async def test_token_upload_auto_ingests_and_returns_result(
 ):
     """An upload keeps the issuing authority, but cannot outlive a role downgrade."""
     from types import SimpleNamespace
-    from unittest.mock import AsyncMock
+    from unittest.mock import AsyncMock, Mock
     from urllib.parse import parse_qs, urlparse
 
     from fastapi import FastAPI
@@ -62,8 +62,9 @@ async def test_token_upload_auto_ingests_and_returns_result(
     from openviking.server.identity import RequestContext
     from openviking.server.models import ERROR_CODE_TO_HTTP_STATUS
     from openviking.server.routers.resources import router
-    from openviking.storage.acl import AclSpec
-    from openviking.storage.viking_fs._access import _AccessMixin
+    from openviking.storage.acl import AclManager, AclSpec
+    from openviking.storage.viking_fs import VikingFS
+    from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
     from openviking_cli.exceptions import OpenVikingError
     from openviking_cli.session.user_id import UserIdentifier
 
@@ -81,8 +82,13 @@ async def test_token_upload_auto_ingests_and_returns_result(
             status_code=ERROR_CODE_TO_HTTP_STATUS[exc.code], content={"error": exc.code}
         )
 
-    fs = _AccessMixin()
-    fs.acl_manager = SimpleNamespace(is_enabled=AsyncMock(return_value=False))
+    acl_manager = AclManager(
+        context_store=Mock(spec=VikingVectorIndexBackend),
+        runtime_config=Mock(get_account=AsyncMock(return_value=None)),
+    )
+    acl_manager.set_principal_directory(manager)
+    fs = VikingFS(agfs=Mock(), acl_manager=acl_manager)
+    await manager.register_user("acct", "bob", Role.USER)
     acl = AclSpec(acl_mode="restricted", entries=[{"principal": "user:bob", "level": "read"}])
     target = "viking://resources/hello.md"
     imported = []
@@ -91,11 +97,15 @@ async def test_token_upload_auto_ingests_and_returns_result(
         # Exercise the actual kernel authorization, without an embedding/native stack.
         assert ctx.user == UserIdentifier("acct", "user")
         assert ctx.actor_peer_id == "bot-a"
+        assert _kwargs["as_item"] is True
+        assert _kwargs["item_attrs"] == {"asset_id": "business-hello"}
         await fs.prepare_acl_update(to, acl, ctx)
         imported.append(Path(path).read_bytes())
         return {"root_uri": to}
 
-    service = SimpleNamespace(resources=SimpleNamespace(add_resource=ingest))
+    service = SimpleNamespace(
+        resources=SimpleNamespace(add_resource=ingest, require_item_support=AsyncMock())
+    )
     monkeypatch.setattr(mcp_endpoint, "get_service", lambda: service)
     monkeypatch.setattr(mcp_endpoint, "get_server_config", lambda: config)
     monkeypatch.setattr(resource_ingest, "get_service", lambda: service)
@@ -106,7 +116,13 @@ async def test_token_upload_auto_ingests_and_returns_result(
     async def issue():
         identity_token = mcp_endpoint._mcp_ctx.set(identity)
         try:
-            instruction = await mcp_endpoint.add_resource(path="/tmp/hello.md", to=target, acl=acl)
+            instruction = await mcp_endpoint.add_resource(
+                path="/tmp/hello.md",
+                to=target,
+                acl=acl,
+                as_item=True,
+                item_attrs={"asset_id": "business-hello"},
+            )
         finally:
             mcp_endpoint._mcp_ctx.reset(identity_token)
         upload_url = next(line.strip() for line in instruction.splitlines() if "?token=" in line)

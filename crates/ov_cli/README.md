@@ -174,6 +174,8 @@ ov cp -r viking://resources/docs viking://resources/docs-backup
 
 `search --mode list` (the default) returns ranked hits. `search --mode context` assembles context using server defaults and prints its text; use `-o json` to retain the complete `entries`, `rendered`, `digest`, and `stats` result. Context mode supports `--events-time-decay-protection`, but rejects `--uri` and `--read-content`; `--level` is ignored by the server. Context-specific options such as `max_tokens` and `detail` are not exposed as CLI flags yet.
 
+On commercial VikingDB, use `--search-as-item` with `find` or `search --mode list` to return [Item roots](../../docs/en/api/06-retrieval.md#item-search-preview).
+
 ### Sessions And Memory
 
 - `session new` - Create a session with optional event-memory tags and auto-commit policy.
@@ -300,6 +302,10 @@ ov write viking://resources/docs/api.md --content "# API" \
 ov ls viking://resources/docs --tags team=search,env=prod --fields tags
 ov grep "TODO" --uri viking://resources/docs --tags team=search,env=prod
 ov glob "**/*.md" --uri viking://resources/docs --tags team=search,env=prod
+
+# Save now without indexing, then explicitly process it later
+ov write viking://resources/docs/draft.md --content "# Draft" --defer-processing
+ov reindex viking://resources/docs/draft.md --wait
 
 # Temporarily override identity from CLI flags
 ov --account acme --user alice ls viking://

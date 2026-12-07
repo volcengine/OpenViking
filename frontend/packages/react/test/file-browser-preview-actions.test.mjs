@@ -1,3 +1,6 @@
+import { afterEach } from 'node:test';
+import { getI18n, initI18n } from '@openviking/react/i18n';
+import { notificationError } from './helpers/feedback-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -66,14 +69,12 @@ test('deletion failure retains the confirmation, supports retry and preserves it
   try {
     await openDelete();
     const reads = fetch.calls.length;
+    await act(() => getI18n().changeLanguage('zh'));
     await view.render(tree(fetch, { ...props, locale: 'zh-CN' }));
     assert.match(dialog().textContent, /删除文档？/);
     assert.equal(fetch.calls.length, reads);
     await click(button('删除', dialog()));
-    assert.match(
-      dialog().querySelector('[role="alert"]').textContent,
-      /Try again/,
-    );
+    assert.match(notificationError().textContent, /Try again/);
     assert.equal(button('删除', dialog()).disabled, false);
     assert.equal(
       view.container.querySelector('button[aria-label="编辑"]') !== null,
@@ -83,8 +84,8 @@ test('deletion failure retains the confirmation, supports retry and preserves it
     await click(button('删除', dialog()));
     await settle();
     assert.equal(
-      document.querySelector('.ov-file-browser-delete [role="alert"]'),
-      null,
+      Boolean(document.querySelector('.ov-file-browser-delete[role="alert"]')),
+      false,
     );
     assert.equal(
       fetch.calls.filter((call) => call.path === '/api/v1/fs').length,
@@ -112,7 +113,7 @@ test('visibility, readOnly and ACL manage permission gate native deletion and cu
     await view.render(tree(fetch, { readOnly: true, previewSlots: slots }));
     assert.equal(context.canDelete, false);
     await act(async () => context.deleteFile());
-    assert.ok(!dialog() || dialog().classList.contains('ov-modal--exit'));
+    assert.ok(!dialog() || dialog().classList.contains('zoomModal-exit'));
     await view.render(tree(fetch, { acl: true, previewSlots: slots }));
     assert.equal(context.canDelete, false);
     await view.render(
@@ -131,3 +132,5 @@ test('visibility, readOnly and ACL manage permission gate native deletion and cu
     await view.unmount();
   }
 });
+
+afterEach(() => initI18n('en'));

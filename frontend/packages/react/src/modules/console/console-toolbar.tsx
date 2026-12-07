@@ -1,20 +1,24 @@
-import { Button } from '../../shared/primitives/button/button.js';
+import { Button, Tooltip } from '@arco-design/web-react';
+
 import type { Locale } from '../../shared/locale.js';
 import { useState } from 'react';
-import type { ReactNode } from 'react';
-import type { CommandConsoleRecord } from '../../components/command-console/index.js';
+import type { ReactNode, RefObject } from 'react';
 import { ConsoleIcon } from '../../icons/console-icons.js';
-import { Tooltip } from '../../shared/primitives/tooltip/index.js';
+
 import { ConsoleHistory } from './console-history.js';
-import type { ConsoleMode } from './types.js';
+import type { ConsoleHistoryEntry, ConsoleMode } from './types.js';
 import type { consoleLabels } from './labels.js';
+import { useConsoleFocusRecovery } from './use-console-focus-recovery.js';
 
 export function ConsoleToolbar({
   mode,
+  modes,
   panelId,
+  commandPanelRef,
+  commandInputRef,
   locale,
   labels,
-  records,
+  history,
   isExecuting,
   onModeChange,
   onClear,
@@ -23,37 +27,56 @@ export function ConsoleToolbar({
   conversationActions,
 }: {
   mode: ConsoleMode;
+  modes: readonly ConsoleMode[];
   panelId: string;
+  commandPanelRef: RefObject<HTMLDivElement | null>;
+  commandInputRef: RefObject<HTMLTextAreaElement | null>;
   locale: Locale;
   labels: ReturnType<typeof consoleLabels>;
-  records: readonly CommandConsoleRecord[];
+  history: readonly ConsoleHistoryEntry[];
   isExecuting: boolean;
-  onModeChange: (mode: ConsoleMode) => void;
+  onModeChange: (_mode: ConsoleMode) => void;
   onClear: () => void;
-  onRecall: (command: string) => void;
+  onRecall: (_command: string) => void;
   children?: ReactNode;
   conversationActions?: ReactNode;
 }) {
   const [sessionVersion, setSessionVersion] = useState(0);
+  const modeControlsRef = useConsoleFocusRecovery(
+    commandPanelRef,
+    commandInputRef,
+  );
   return (
     <div className="ov-console__toolbar">
-      <div className="ov-console__modes" role="group" aria-label={labels.mode}>
-        {(['conversation', 'command'] as const).map((value) => (
-          <button
-            className="ov-console__mode"
-            type="button"
-            key={value}
-            aria-label={labels[value]}
-            title={labels[value]}
-            aria-pressed={mode === value}
-            aria-controls={`${panelId}-${value}`}
-            onClick={() => onModeChange(value)}
-          >
-            <ConsoleIcon name={value} />
-            {mode === value ? <span>{labels[value]}</span> : null}
-          </button>
-        ))}
-      </div>
+      {modes.length > 1 ? (
+        <div
+          ref={modeControlsRef}
+          className="ov-console__modes"
+          role="group"
+          aria-label={labels.mode}
+        >
+          {modes.map((value) => (
+            <button
+              className="ov-console__mode"
+              type="button"
+              key={value}
+              aria-label={labels[value]}
+              title={labels[value]}
+              aria-pressed={mode === value}
+              aria-controls={`${panelId}-${value}`}
+              onClick={() => onModeChange(value)}
+            >
+              <ConsoleIcon name={value} />
+              <span
+                className="ov-console__mode-label"
+                aria-hidden={mode !== value}
+              >
+                <span>{labels[value]}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
       {children ? (
         <div className="ov-console__toolbar-slot">{children}</div>
       ) : null}
@@ -61,15 +84,16 @@ export function ConsoleToolbar({
         <div className="ov-console__actions">
           <ConsoleHistory
             key={sessionVersion}
-            records={records}
+            history={history}
             isExecuting={isExecuting}
             locale={locale}
             labels={labels}
             onRecall={onRecall}
           />
           <Tooltip
+            trigger={['hover', 'focus']}
+            escToClose
             content={labels.clear}
-            className="ov-console__action-tooltip"
           >
             <Button
               size="small"

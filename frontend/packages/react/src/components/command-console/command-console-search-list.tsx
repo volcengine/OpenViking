@@ -13,6 +13,7 @@ export interface CommandConsoleSearchListProps {
   content: CommandConsoleSearchListContent;
   onOpenUri?: (uri: string) => void;
   noResultLabel: string;
+  compact?: boolean;
 }
 
 function ScoreDetails({ item }: { item: CommandConsoleSearchResultItem }) {
@@ -73,20 +74,39 @@ function ResourceUri({ text }: { text: string }) {
 function SearchRow({
   item,
   onOpenUri,
+  compact,
 }: {
   item: CommandConsoleSearchResultItem;
   onOpenUri?: (uri: string) => void;
+  compact: boolean;
 }) {
+  const hasContent = Boolean(item.content?.trim());
+  const preview = hasContent ? item.content : item.preview;
+  const metadata = item.metaLabel ? (
+    <span
+      className="ov-command-console__search-meta"
+      title={compact ? item.metaLabel : undefined}
+    >
+      <CommandConsoleUriText
+        text={item.metaLabel}
+        mode="prose"
+        wholeUri={item.metaLabel === item.uri}
+        onOpenUri={onOpenUri}
+      />
+    </span>
+  ) : null;
+  const type = item.typeLabel ? (
+    <span className="ov-command-console__search-type" title={item.typeLabel}>
+      {item.typeLabel}
+    </span>
+  ) : null;
+
   return (
     <>
-      {item.scoreLabel || item.typeLabel ? (
+      {!compact && (item.scoreLabel || type) ? (
         <span className="ov-command-console__search-metrics">
           {item.scoreLabel ? <ScoreDetails item={item} /> : null}
-          {item.typeLabel ? (
-            <span className="ov-command-console__search-type">
-              {item.typeLabel}
-            </span>
-          ) : null}
+          {type}
         </span>
       ) : null}
       <span className="ov-command-console__search-body">
@@ -116,25 +136,34 @@ function SearchRow({
               {item.levelLabel}
             </span>
           ) : null}
+          {compact ? type : null}
         </span>
-        {item.preview ? (
-          <span className="ov-command-console__search-preview">
-            <CommandConsoleUriText
-              text={item.preview}
-              mode="prose"
-              onOpenUri={onOpenUri}
-            />
+        {compact ? metadata : null}
+        {preview ? (
+          <span
+            className={
+              hasContent
+                ? 'ov-command-console__search-content'
+                : 'ov-command-console__search-preview'
+            }
+          >
+            {hasContent ? (
+              preview
+            ) : (
+              <CommandConsoleUriText
+                text={preview}
+                mode="prose"
+                onOpenUri={onOpenUri}
+              />
+            )}
           </span>
         ) : null}
-        {item.metaLabel ? (
-          <span className="ov-command-console__search-meta">
-            <CommandConsoleUriText
-              text={item.metaLabel}
-              mode="prose"
-              onOpenUri={onOpenUri}
-            />
+        {item.tags?.length ? (
+          <span className="ov-command-console__search-tags">
+            {item.tags.join(', ')}
           </span>
         ) : null}
+        {compact ? null : metadata}
       </span>
     </>
   );
@@ -145,6 +174,7 @@ export function CommandConsoleSearchList({
   content,
   onOpenUri,
   noResultLabel,
+  compact = false,
 }: CommandConsoleSearchListProps) {
   return (
     <div className="ov-command-console__search">
@@ -162,10 +192,13 @@ export function CommandConsoleSearchList({
         </div>
       ) : null}
       {content.items.length ? (
-        <div className="ov-command-console__search-items">
+        <div
+          className="ov-command-console__search-items"
+          data-compact={compact || undefined}
+        >
           {content.items.map((item) => (
             <article key={item.id} className="ov-command-console__search-item">
-              <SearchRow item={item} onOpenUri={onOpenUri} />
+              <SearchRow item={item} onOpenUri={onOpenUri} compact={compact} />
             </article>
           ))}
         </div>

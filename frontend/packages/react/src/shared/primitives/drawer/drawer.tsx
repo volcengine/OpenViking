@@ -59,13 +59,12 @@ export function Drawer({
     if (layer) return lockBodyScroll(layer.ownerDocument.body);
   }, [layer]);
 
-  if (typeof document === 'undefined' || (!open && !present)) return null;
+  if (!open && !present) return null;
   return createPortal(
     <div
       ref={setLayer}
       role="presentation"
       className={['ov-drawer', className].filter(Boolean).join(' ')}
-      lang={lang}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented) return;
         if (
@@ -111,6 +110,7 @@ export function Drawer({
         <div
           ref={panelRef}
           id={id}
+          lang={lang}
           role="dialog"
           aria-modal="true"
           aria-label={title}

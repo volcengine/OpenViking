@@ -32,6 +32,8 @@ class Policy(BaseModel):
     name: str = "Default"
     recall: bool = True
     profile: bool = True
+    # The user's soul.md, their standing instructions to the model, added whole.
+    soul: bool = True
     profile_max_tokens: int = Field(default=4000, ge=0, le=32000)
     capture: bool = True
     context_types: list[str] = Field(default_factory=lambda: ["memory", "resource", "skill"])
@@ -45,12 +47,12 @@ class Policy(BaseModel):
     recall_peer_scope: Literal["all", "actor"] = "all"
     # Start each turn's reply with a summary of what OpenViking injected; the model never sees it.
     show_recall: bool = False
-    commit_tokens: int = Field(default=20000, ge=1, le=JSON_INT_MAX)
+    commit_tokens: int = Field(default=100000, ge=1, le=JSON_INT_MAX)
     keep_recent_messages: int = Field(default=10, ge=0, le=1000)
     # Memory types OpenViking extracts from saved conversations: None means every enabled
     # type, an empty list none.
     capture_memory_types: list[str] | None = None
-    idle_seconds: float = Field(default=600, ge=1)
+    idle_seconds: float = Field(default=1800, ge=1)
     compaction: bool = True
     compaction_threshold: float = Field(default=0.9, ge=0.5, le=0.98)
     summary_max_tokens: int = Field(default=8000, ge=1000, le=32000)
@@ -70,6 +72,14 @@ class Policy(BaseModel):
     agent_windows: bool = False
     window_soft_ratio: float = Field(default=0.7, ge=0.3, le=0.95)
     window_hard_ratio: float = Field(default=0.85, ge=0.4, le=0.97)
+    # Registered secrets reach the model only as references, typed new tokens are enrolled,
+    # and references in client tool-call arguments are unsealed; a request or reply that
+    # cannot be sealed fails. The current profile's value applies, also to earlier sessions,
+    # and X-OpenViking-Context cannot set it.
+    seal_secrets: bool = False
+    # With seal_secrets: also enroll new tokens from tool results and blocks the client
+    # attached to user messages, in every turn. Read like seal_secrets; the header cannot set it.
+    enroll_tool_secrets: bool = False
     # Clients may override the other fields per conversation with X-OpenViking-Context.
     client_overrides: bool = True
 
@@ -92,6 +102,14 @@ class Policy(BaseModel):
         return self
 
 
+class ModelPrice(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    input: float = Field(ge=0)
+    output: float = Field(ge=0)
+    cache_read: float | None = Field(default=None, ge=0)
+    cache_write: float | None = Field(default=None, ge=0)
+
+
 class Upstream(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
@@ -106,6 +124,7 @@ class Upstream(BaseModel):
     aliases: dict[str, str] = Field(default_factory=dict)
     priority: int = 0
     enabled: bool = True
+    failover: bool = False
     vendor: Literal["generic", "anthropic", "openai", "deepseek", "ark", "byteplus"] = "generic"
     allow_gateway_tools: bool = True
     # Send back the reasoning a client dropped from replies the gateway relayed.
@@ -115,6 +134,15 @@ class Upstream(BaseModel):
     allow_coding_plan: bool = False
     cache_min_tokens: int = Field(default=1024, ge=0)
     context_windows: dict[str, int] = Field(default_factory=dict)
+    prices: dict[str, ModelPrice] = Field(default_factory=dict)
+    currency: str = Field(default="", max_length=16)
+
+    @field_validator("prices")
+    @classmethod
+    def validate_prices(cls, value: dict[str, ModelPrice]) -> dict[str, ModelPrice]:
+        if any(not name.strip() for name in value):
+            raise ValueError("price model names must not be empty")
+        return value
 
     @field_validator("context_windows")
     @classmethod

@@ -1,23 +1,27 @@
+import { getResourceLinkHref as getCommandConsoleSafeHref } from '../../shared/resource-uri.js';
+
+export { getCommandConsoleSafeHref };
+
 /** Literal/code tokens end at whitespace or quoting delimiters, not filename punctuation. */
 export const COMMAND_CONSOLE_URI_PATTERN = /(?:viking|https?):\/\/[^\s"'<>`]+/g;
 /** Prose retains sentence punctuation outside automatic links. */
 export const COMMAND_CONSOLE_PROSE_URI_PATTERN =
   /(?:viking|https?):\/\/[^\s,，。；;、"'<>()[\]]+/g;
 
-/** Resource targets permit only explicit resource or web navigation schemes. */
-export function getCommandConsoleSafeHref(
-  uri: string | undefined,
-): string | undefined {
-  const href = uri?.trim();
-  return href && /^(?:viking|https?):\/\/[^\s]+$/i.test(href)
-    ? href
-    : undefined;
+/** Keep sentence punctuation outside prose links. */
+export const trimCommandConsoleProseUri = (uri: string) =>
+  uri.replace(/[.!?；;:：！？]+$/u, '');
+
+/** Return exactly the safe URI targets rendered in prose result lines. */
+export function readCommandConsoleProseUris(text: string): string[] {
+  const pattern = new RegExp(COMMAND_CONSOLE_PROSE_URI_PATTERN.source, 'gim');
+  return [...text.matchAll(pattern)].flatMap(
+    ([uri]) => getCommandConsoleSafeHref(trimCommandConsoleProseUri(uri)) ?? [],
+  );
 }
 
 /** 复制文本到剪贴板；不可用时返回 `false`，不抛出。 */
 export async function copyCommandConsoleText(text: string): Promise<boolean> {
-  if (typeof navigator === 'undefined') return false;
-
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text);
@@ -33,7 +37,9 @@ export async function copyCommandConsoleText(text: string): Promise<boolean> {
 /** Validate JSON, then indent its original tokens without rewriting values. */
 export function formatCommandConsoleJson(text: string): string {
   const trimmed = text.trim();
-  if (!trimmed || !/^[[{]/.test(trimmed)) return text;
+  if (!trimmed || !/^[[{]/.test(trimmed)) {
+    return text;
+  }
 
   try {
     JSON.parse(trimmed);
@@ -48,16 +54,22 @@ export function formatCommandConsoleJson(text: string): string {
     if (token === '{' || token === '[') {
       output += token;
       depth++;
-      if (tokens[index + 1] !== '}' && tokens[index + 1] !== ']')
+      if (tokens[index + 1] !== '}' && tokens[index + 1] !== ']') {
         output += newline();
+      }
     } else if (token === '}' || token === ']') {
       depth--;
-      if (tokens[index - 1] !== '{' && tokens[index - 1] !== '[')
+      if (tokens[index - 1] !== '{' && tokens[index - 1] !== '[') {
         output += newline();
+      }
       output += token;
-    } else if (token === ',') output += `,${newline()}`;
-    else if (token === ':') output += ': ';
-    else output += token;
+    } else if (token === ',') {
+      output += `,${newline()}`;
+    } else if (token === ':') {
+      output += ': ';
+    } else {
+      output += token;
+    }
   }
   return output;
 }

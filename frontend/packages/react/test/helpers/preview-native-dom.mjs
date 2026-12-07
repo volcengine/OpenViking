@@ -1,5 +1,3 @@
-import { FileBrowser } from '@openviking/react/modules/file-browser';
-import { OpenVikingProvider } from '@openviking/react/client';
 import {
   h,
   mount,
@@ -10,6 +8,8 @@ import {
   settle,
   button,
 } from './acl-dom.mjs';
+import { FileBrowser } from '@openviking/react/modules/file-browser';
+import { OpenVikingProvider } from '@openviking/react/client';
 export { h, mount, recordingFetch, ok, click, act, settle, button };
 export const rootUri = 'viking://resources';
 export const target = `${rootUri}/wiki`;
@@ -22,7 +22,7 @@ export function fixture(uri, isDir, intercept, targets = []) {
     if (call.path.endsWith('/fs/stat'))
       return ok({
         isDir: call.uri === uri ? isDir : true,
-        permission: 'manage',
+        access: 'manage',
       });
     if (call.path.endsWith('/fs/ls'))
       return ok(
@@ -67,4 +67,4 @@ export async function openAction(label) {
   await click(node);
 }
 export const workflow = () =>
-  document.querySelector('.ov-file-browser-workflow [role="dialog"]');
+  document.querySelector('.ov-file-browser-workflow[role="dialog"]');

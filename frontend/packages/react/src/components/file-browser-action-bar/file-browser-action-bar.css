@@ -10,6 +10,10 @@
  */
 .ov-file-browser-action-bar {
   --ov-file-browser-action-bar-height: 32px;
+  --ov-ui-action-bar-accent: var(
+    --ov-ui-color-primary,
+    var(--ov-ui-primary-default)
+  );
 
   display: flex;
   box-sizing: border-box;
@@ -26,18 +30,47 @@
 }
 
 .ov-file-browser-action-bar .ov-file-browser-action-bar__action {
-  --ov-ui-button-fill: transparent;
-  --ov-ui-button-fill-hover: var(
-    --ov-ui-color-primary-light,
-    var(--ov-ui-primary-light-default)
-  );
-  --ov-ui-button-text: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+  --ov-ui-inline-button-gap: 6px;
+
   flex: 1 0 0;
-  min-width: 1px;
-  gap: 6px;
+  min-width: 0;
   padding: 0;
   overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
   white-space: nowrap;
+}
+
+.ov-file-browser-action-bar
+  .ov-file-browser-action-bar__action.arco-btn-text:enabled {
+  color: var(--ov-ui-action-bar-accent);
+}
+
+.ov-file-browser-action-bar
+  .ov-file-browser-action-bar__action.arco-btn-text:enabled:hover {
+  background-color: color-mix(
+    in srgb,
+    var(--ov-ui-action-bar-accent) 10%,
+    transparent
+  );
+}
+
+.ov-file-browser-action-bar
+  .ov-file-browser-action-bar__action.arco-btn-text:enabled:active {
+  background-color: color-mix(
+    in srgb,
+    var(--ov-ui-action-bar-accent) 16%,
+    transparent
+  );
+}
+
+.ov-file-browser-action-bar .ov-file-browser-action-bar__divider {
+  flex: none;
+  height: 12px;
+  margin: 0;
+  border: 0;
+  border-inline-start: 1px solid var(--ov-ui-action-bar-accent);
+  opacity: 0.5;
 }
 
 .ov-file-browser-action-bar__import-slot {
@@ -57,9 +90,13 @@
   display: inline-flex;
   flex: none;
   align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
 }
 
 .ov-file-browser-action-bar__label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -73,7 +110,6 @@
 
 .ov-file-browser-action-bar__drawer .ov-agent-connect__canvas {
   width: 100%;
-  min-width: 720px;
   min-height: 100%;
   box-shadow: none;
 }

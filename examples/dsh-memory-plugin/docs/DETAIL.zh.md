@@ -1,8 +1,8 @@
-# OpenViking 记忆
+# OpenViking 上下文
 
-基于 [OpenViking](https://github.com/volcengine/OpenViking) 服务端，为 DeepSeek Harness 提供长期记忆。DeepSeek Harness Desktop 和 `dsh web` 均可使用。
+基于 [OpenViking](https://github.com/volcengine/OpenViking) 服务端，为 DeepSeek Harness 提供持久上下文。DeepSeek Harness Desktop 和 `dsh web` 均可使用。
 
-- **召回**：每个带有你输入的步骤开始前，把相关记忆加入对话。
+- **召回**：每个带有你输入的步骤开始前，把相关的记忆和技能加入对话。
 - **捕获**：把你的消息和助手的回复发送到 OpenViking，并提交为记忆。
 - **工具与技能**：模型可以使用 OpenViking 工具（`mcp__openviking__search`、`read`、`remember`、`add_skill` 等），以及 `openviking-memory`、`openviking-skills`、`ov-experience-memory` 三个技能。
 - **URI 保护**：文件工具指向 `viking://` 路径时会被拦下，并提示改用对应的 OpenViking 工具；`bash` 或 `pwsh` 命令里带 `viking://` URI 时照常执行，只给模型附一条提示。
@@ -43,6 +43,8 @@ curl -fsSL https://openviking.ai/install | bash
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop ls
 ```
 
+如有异常，让 agent 运行 `ov-memory-doctor` 技能，或运行 `node ~/.dsh/profiles/desktop/node_modules/@openviking/dsh-memory-plugin/scripts/ov-memory-doctor.mjs`。它检查安装、配置和服务端连接，并为发现的每个问题给出修复方法。
+
 ## 注意事项
 
 - **没有设置页面。** 通过 `ovcli.conf` 或 `OPENVIKING_*` 环境变量配置插件。行为参数也可以写进 `~/.dsh/profiles/desktop/cordis.patch.yml` 的 `openviking-memory-runtime` 条目。恢复对话框里的“禁用第三方插件、备份 profile patch 并重启”会重置 profile 的插件，并把这个文件挪作备份，所以长期设置请放在 `ovcli.conf`，恢复后记得重新启用插件。
@@ -52,7 +54,7 @@ curl -fsSL https://openviking.ai/install | bash
 
 ## 卸载
 
-插件 → OpenViking 记忆 → 卸载。或者在退出 Desktop 后运行：
+插件 → OpenViking 上下文 → 卸载。或者在退出 Desktop 后运行：
 
 ```bash
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop rm @openviking/dsh-memory-plugin

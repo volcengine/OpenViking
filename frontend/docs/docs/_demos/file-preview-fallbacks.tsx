@@ -1,6 +1,7 @@
+import { Checkbox, Button, Select } from '@arco-design/web-react';
 import { useId, useMemo, useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
-import { Button } from '#demo-controls';
+
 import { FilePreview } from '@openviking/react/components/file-preview';
 import type { FilePreviewFileTabSlots } from '@openviking/react/components/file-preview';
 import '@openviking/react/components/file-preview/style.css';
@@ -87,37 +88,40 @@ export default function FilePreviewFallbacks() {
       <div className="ov-demo-preview-actions__controls">
         <label htmlFor={`${id}-format`}>
           {text.format}{' '}
-          <select
+          <Select
             id={`${id}-format`}
             value={format}
-            onChange={(event) => setFormat(event.target.value)}
+            onChange={(value) => {
+              if (typeof value === 'string') setFormat(value);
+            }}
           >
-            <option value="image">{text.image}</option>
-            <option value="video">{text.video}</option>
-            <option value="unsupported">{text.other}</option>
-          </select>
+            <Select.Option value="image">{text.image}</Select.Option>
+            <Select.Option value="video">{text.video}</Select.Option>
+            <Select.Option value="unsupported">{text.other}</Select.Option>
+          </Select>
         </label>{' '}
         <label htmlFor={`${id}-state`}>
           {text.state}{' '}
-          <select
+          <Select
             id={`${id}-state`}
             value={state}
-            onChange={(event) => setState(event.target.value)}
+            onChange={(value) => {
+              if (typeof value === 'string') setState(value);
+            }}
           >
-            <option value="ready">{text.ready}</option>
-            <option value="loading">{text.loading}</option>
-            <option value="missing">{text.missing}</option>
-          </select>
+            <Select.Option value="ready">{text.ready}</Select.Option>
+            <Select.Option value="loading">{text.loading}</Select.Option>
+            <Select.Option value="missing">{text.missing}</Select.Option>
+          </Select>
         </label>{' '}
-        <label htmlFor={`${id}-custom`}>
-          <input
-            id={`${id}-custom`}
-            type="checkbox"
-            checked={custom}
-            onChange={(event) => setCustom(event.target.checked)}
-          />{' '}
+        <Checkbox
+          id={`${id}-custom`}
+          checked={custom}
+          onChange={(next) => setCustom(next)}
+        >
+          {' '}
           {text.custom}
-        </label>
+        </Checkbox>
       </div>
       <div style={{ height: 320 }}>
         <FilePreview

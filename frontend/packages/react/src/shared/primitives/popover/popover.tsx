@@ -6,9 +6,12 @@ import {
   useRef,
   useState,
   version,
+  type MutableRefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useViewActive } from '../../view-activity.js';
+import { usePortalTheme } from '../tooltip/use-portal-theme.js';
 import { useOverlayPosition } from '../overlay/use-overlay-position.js';
 import type { PopoverProps } from './types.js';
 
@@ -31,7 +34,7 @@ export type {
  */
 function useMergedRef(
   ref: React.Ref<HTMLElement> | undefined,
-  target: React.RefObject<HTMLElement | null>,
+  target: MutableRefObject<HTMLElement | null>,
 ) {
   return useCallback(
     (node: HTMLElement | null) => {
@@ -46,8 +49,8 @@ function useMergedRef(
 /**
  * 弹出层：挂一段结构化信息或一小块可交互内容。
  *
- * 渲染到 `document.body`，因此不会被祖先的 `overflow: hidden` 裁掉——文件树的
- * 行就处在这样的容器里。定位用 fixed 视口坐标，空间不足时翻到对侧。
+ * 渲染到所属 Modal 的外层或 `document.body`，避免被祖先裁剪。
+ * 定位用 fixed 视口坐标，空间不足时翻到对侧。
  *
  * 与 `Tooltip` 分开，是因为两者视觉与语义都不同：提示是深色的一句话，弹出层是
  * 白底卡片。共用的部分（portal、定位、主题变量同步）留在 `overlay/`。
@@ -55,8 +58,8 @@ function useMergedRef(
  * A surface holding structured information or a small piece of interactive
  * content.
  *
- * It renders into `document.body`, so an ancestor's `overflow: hidden` cannot clip
- * it — the file tree's rows sit inside exactly such a container. Positioning uses
+ * It renders into its owning Modal layer or `document.body` to escape clipping
+ * ancestors. Positioning uses
  * fixed viewport coordinates and flips sides when space runs out.
  *
  * It is separate from `Tooltip` because the two differ in look and semantics: a
@@ -70,22 +73,27 @@ export function Popover({
   alignment = 'center',
   anchorRef,
   trigger = 'hover',
+  clickToClose = true,
   delay = 300,
   open: controlledOpen,
   role,
+  ariaHidden,
+  portalWithinModal = false,
   disabled = false,
   className,
   style,
   onOpenChange,
 }: PopoverProps) {
+  const active = useViewActive();
   const [localOpen, setOpen] = useState(false);
-  const open = !disabled && (controlledOpen ?? localOpen);
+  const open = active && !disabled && (controlledOpen ?? localOpen);
   const triggerRef = useRef<HTMLElement | null>(null);
   const timerRef = useRef<number | undefined>(undefined);
   // 用 state 而不是 ref 持有浮层节点：定位 effect 要在节点挂载后重跑，
   // ref 变化不会触发重渲染，effect 便看不到它。
   const [surfaceNode, setSurfaceNode] = useState<HTMLDivElement | null>(null);
   const id = useId();
+  usePortalTheme(open, anchorRef ?? triggerRef, surfaceNode);
   const position = useOverlayPosition(
     open,
     anchorRef ?? triggerRef,
@@ -113,13 +121,13 @@ export function Popover({
   useEffect(() => clearTimer, [clearTimer]);
 
   // `disabled` 变真时立即收起，避免浮层留在屏幕上。
-  // Collapse as soon as `disabled` turns true.
+  // Collapse and release browser timers when disabled or the owner view is hidden.
   useEffect(() => {
-    if (disabled) {
+    if (disabled || !active) {
       clearTimer();
       setOpen(false);
     }
-  }, [disabled, clearTimer]);
+  }, [active, disabled, clearTimer]);
 
   // useEffect 必要性：`click` 触发时要响应浮层外的按下与 Esc，这是文档级
   // 事件，只有挂到 document 才能捕获；浮层渲染在 portal 里，DOM 上不是触发
@@ -150,9 +158,9 @@ export function Popover({
   }, [change, open, surfaceNode, trigger]);
 
   const show = () => {
-    if (disabled) return;
+    if (disabled || !active) return;
     if (trigger === 'click') {
-      change(!open);
+      if (!open || clickToClose) change(!open);
       return;
     }
     clearTimer();
@@ -228,6 +236,7 @@ export function Popover({
         <div
           ref={setSurfaceNode}
           id={id}
+          aria-hidden={ariaHidden}
           role={role ?? (trigger === 'click' ? 'dialog' : 'note')}
           className={['ov-popover', className].filter(Boolean).join(' ')}
           data-placement={position.placement}
@@ -237,7 +246,12 @@ export function Popover({
         >
           {content}
         </div>,
-        document.body,
+        // Use the owning overlay layer, outside its scrollable or transformed panel.
+        (portalWithinModal &&
+          triggerRef.current?.closest(
+            '.arco-modal, .ov-drawer, [data-ov-popover-layer]',
+          )) ||
+          document.body,
       )
     : null;
 

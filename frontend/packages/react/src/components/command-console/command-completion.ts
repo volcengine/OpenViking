@@ -35,14 +35,21 @@ export function getCommandConsoleCommandQuery(
   value: string,
   commands: readonly CommandConsoleCommandDefinition[],
 ): CommandConsoleCommandQuery {
-  if (!commands.length || /[\r\n]/.test(value)) return EMPTY_QUERY;
+  if (!commands.length || /[\r\n]/.test(value)) {
+    return EMPTY_QUERY;
+  }
   const slash = parseCommandConsoleCommandInput(value);
   const content = normalize(value.trimStart().slice(slash ? 1 : 0));
-  if (!slash && !content) return EMPTY_QUERY;
+  if (!slash && !content) {
+    return EMPTY_QUERY;
+  }
   const boundary = content.lastIndexOf(' ') + 1;
   const head = content.slice(0, boundary);
   const keyword = content.slice(boundary);
-  const entries = commands.flatMap((command) =>
+  const suggested = commands.filter(
+    (command) => !command.hiddenFromSuggestions,
+  );
+  const entries = suggested.flatMap((command) =>
     (slash
       ? [command.name, ...(command.aliases ?? [])]
       : [getCommandConsoleCommandInputText(command)]
@@ -51,10 +58,18 @@ export function getCommandConsoleCommandQuery(
   const definitions = (items: typeof entries) => [
     ...new Set(items.map((entry) => entry.command)),
   ];
+  const matches = (items: typeof entries) =>
+    filterCommandConsoleCommands(keyword, definitions(items), (command) =>
+      items
+        .filter((entry) => entry.command === command)
+        .map((entry) => entry.text.slice(head.length)),
+    );
   const scoped = entries.filter((entry) =>
     entry.text.toLowerCase().startsWith(head.toLowerCase()),
   );
-  if (!scoped.length) return EMPTY_QUERY;
+  if (!scoped.length) {
+    return EMPTY_QUERY;
+  }
   const matching = scoped.filter((entry) =>
     entry.text.toLowerCase().startsWith(content.toLowerCase()),
   );
@@ -64,30 +79,33 @@ export function getCommandConsoleCommandQuery(
     input &&
     (!slash || input.rest) &&
     !matching.some((entry) => entry.text.length > content.trimEnd().length)
-  )
+  ) {
     return EMPTY_QUERY;
+  }
   const base = {
     ...EMPTY_QUERY,
     keyword,
     scope: slash ? '/' : head.trimEnd(),
     automatic: Boolean(slash),
   };
-  if (slash)
+  if (slash) {
     return {
       ...base,
       matches: !head
-        ? filterCommandConsoleCommands(keyword, commands)
+        ? filterCommandConsoleCommands(keyword, suggested)
         : matching.length
-          ? definitions(matching)
-          : filterCommandConsoleCommands(keyword, definitions(scoped)),
+          ? matches(matching)
+          : matches(scoped),
     };
-  if (!keyword)
+  }
+  if (!keyword) {
     return {
       ...base,
-      matches: matching.map((entry) => entry.command),
+      matches: matches(matching),
       canOpenPalette: matching.length > 0,
       colorInput: matching.length > 0,
     };
+  }
   const words = content.split(' ').length;
   if (
     matching.length &&
@@ -103,7 +121,7 @@ export function getCommandConsoleCommandQuery(
     const target = targets.length === 1 ? targets[0] : undefined;
     return {
       ...base,
-      matches: matching.map((entry) => entry.command),
+      matches: matches(matching),
       colorInput: true,
       prefixTarget: target,
       canOpenPalette: !target || target.toLowerCase() === content.toLowerCase(),
@@ -111,12 +129,7 @@ export function getCommandConsoleCommandQuery(
   }
   return {
     ...base,
-    matches: matching.length
-      ? matching.map((entry) => entry.command)
-      : filterCommandConsoleCommands(
-          keyword,
-          scoped.map((entry) => entry.command),
-        ),
+    matches: matching.length ? matches(matching) : matches(scoped),
     colorInput: matching.length > 0,
   };
 }
@@ -136,8 +149,9 @@ export function getCommandConsoleInlineCompletion(
       ? { kind: 'prefix', suffix, value: `${leading}${query.prefixTarget}` }
       : undefined;
   }
-  if (!selected || (!query.keyword && (!paletteOpen || query.scope === '/')))
+  if (!selected || (!query.keyword && (!paletteOpen || query.scope === '/'))) {
     return undefined;
+  }
   if (query.scope === '/') {
     const typed = content.slice(1);
     const name = [selected.name, ...(selected.aliases ?? [])]
@@ -154,8 +168,9 @@ export function getCommandConsoleInlineCompletion(
   }
   const text = getCommandConsoleCommandInputText(selected);
   const normalized = normalize(text);
-  if (!normalized.toLowerCase().startsWith(content.toLowerCase()))
+  if (!normalized.toLowerCase().startsWith(content.toLowerCase())) {
     return undefined;
+  }
   const suffix = normalized.slice(content.length);
   return suffix
     ? { kind: 'command', suffix, value: `${leading}${text} ` }

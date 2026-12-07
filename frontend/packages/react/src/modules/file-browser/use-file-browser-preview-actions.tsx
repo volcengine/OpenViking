@@ -12,10 +12,11 @@ import { previewPolicy } from './preview-policy.js';
 import { defaultPreviewActions } from './preview-default-actions.js';
 import { downloadPreview } from './preview-native.js';
 import { isBinaryFile } from './fs-file-kind.js';
-import { scopeKeyOf } from './fs-scope.js';
+import { scopeKeyOf } from '../../shared/request/fs-scope.js';
 import type { FileBrowserDashboard } from './dashboard-model.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
 import type { FileBrowserPreviewActions } from './preview-types.js';
+import type { CanEditCompileSkill } from './preview-workflow-types.js';
 
 export function useFileBrowserPreviewActions({
   uri,
@@ -24,6 +25,8 @@ export function useFileBrowserPreviewActions({
   enabled,
   dashboard,
   canWrite,
+  canEditCompileSkill,
+  allowSystemEdit,
   canManage,
   options,
   locale,
@@ -39,13 +42,15 @@ export function useFileBrowserPreviewActions({
   enabled: boolean;
   dashboard?: FileBrowserDashboard;
   canWrite: boolean;
+  canEditCompileSkill?: CanEditCompileSkill;
+  allowSystemEdit?: boolean;
   canManage: boolean;
   options?: FileBrowserPreviewActions;
   locale: Locale;
   text: ResolvedLabels;
   requestOptions?: OvRequestOptions;
   triggerRef: RefObject<HTMLElement | null>;
-  onDeleted: (uri: string) => void;
+  onDeleted: (_uri: string) => void;
   onUpdated: () => void;
 }) {
   const client = useOvClient();
@@ -55,6 +60,7 @@ export function useFileBrowserPreviewActions({
     rootUri,
     isFile,
     canWrite,
+    allowSystemEdit,
     canManage,
     dashboard,
   });
@@ -64,10 +70,15 @@ export function useFileBrowserPreviewActions({
     uri: string;
   }>();
   const deletion = usePreviewMutation(`${rootUri}:${uri}`, requestOptions);
+  const [transferAction, setTransferAction] = useState<
+    'download' | 'exportPack'
+  >('download');
   const transfer = usePreviewMutation(`${rootUri}:${uri}`, requestOptions);
   const canDelete = Boolean(client && enabled && policy.delete);
   const show = (kind: NonNullable<typeof opened>['kind']) => {
-    if (!uri) return;
+    if (!uri) {
+      return;
+    }
     setOpened({
       key,
       kind,
@@ -81,7 +92,9 @@ export function useFileBrowserPreviewActions({
     }
   };
   const confirm = () => {
-    if (!canDelete || !uri) return;
+    if (!canDelete || !uri) {
+      return;
+    }
     void deletion.run(
       (api, overrides) =>
         api.request({
@@ -94,6 +107,7 @@ export function useFileBrowserPreviewActions({
         setOpened(undefined);
         onDeleted(uri);
       },
+      'file_browser_resource_delete',
     );
   };
   const actionItems =
@@ -105,10 +119,16 @@ export function useFileBrowserPreviewActions({
           canDelete,
           show,
           deleteFile,
-          download: (pack) =>
-            transfer.run((api, overrides) =>
-              downloadPreview(api, uri, pack, overrides),
-            ),
+          download: (pack) => {
+            if (!transfer.pending) {
+              setTransferAction(pack ? 'exportPack' : 'download');
+            }
+            return transfer.run(
+              (api, overrides) => downloadPreview(api, uri, pack, overrides),
+              undefined,
+              pack ? 'file_browser_pack_export' : 'file_preview_download',
+            );
+          },
         })
       : [];
   const kind = opened?.key === key ? opened.kind : undefined;
@@ -118,7 +138,11 @@ export function useFileBrowserPreviewActions({
     context: { canDelete, deleteFile },
     dialog: (
       <>
-        <PreviewMutationError error={transfer.error} text={text.workflow} />
+        <PreviewMutationError
+          error={transfer.error}
+          title={text.workflow.failureTitle(text[transferAction])}
+          locale={locale}
+        />
         {uri && kind === 'delete' ? (
           <FileBrowserDeleteDialog
             key={key}
@@ -139,7 +163,11 @@ export function useFileBrowserPreviewActions({
             kind={kind}
             uri={opened?.uri ?? uri}
             canWrite={canWrite}
-            versioned={policy.versionedFile}
+            canEditCompileSkill={canEditCompileSkill}
+            versioned={
+              policy.versionedFile || (!isFile && dashboard?.kind === 'wiki')
+            }
+            directory={!isFile && dashboard?.kind === 'wiki'}
             showContent={isFile && !isBinaryFile(uri)}
             text={text}
             locale={locale}

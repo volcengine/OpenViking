@@ -1,108 +1,42 @@
-import { useId, useState } from 'react';
+import { Select } from '@arco-design/web-react';
+import { useId } from 'react';
 import { useLang } from '@rspress/core/runtime';
+import { getI18n } from '@openviking/react/i18n';
 import { OpenVikingProvider } from '@openviking/react/client';
-import type { OpenVikingProviderProps } from '@openviking/react/client';
 import { Console } from '@openviking/react/modules/console';
 import { FileTree } from '@openviking/react/components/file-tree';
 import '@openviking/react/modules/console/style.css';
 import '@openviking/react/components/file-tree/style.css';
 import { consoleTransport } from '#console-transport';
 
-type Locale = NonNullable<OpenVikingProviderProps['locale']>;
-type Override = Locale | 'inherit';
 const transport = consoleTransport();
-const fieldStyle = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '.25rem',
-} as const;
-const controlStyle = {
-  font: 'inherit',
-  fontSize: 'max(1rem, 1em)',
-  minHeight: '3rem',
-};
 
-export default function LocaleInheritance() {
+export default function SharedLanguage() {
   const zh = useLang() === 'zh';
   const id = useId();
-  const [global, setGlobal] = useState<Locale>(zh ? 'zh-CN' : 'en-US');
-  const [block, setBlock] = useState<Override>('inherit');
-  const [component, setComponent] = useState<Override>('inherit');
-  const options = (
-    <>
-      <option value="zh-CN">简体中文</option>
-      <option value="en-US">English</option>
-    </>
-  );
+
   return (
-    <div>
-      <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-        <legend>{zh ? '语言配置' : 'Language configuration'}</legend>
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: 12,
-            marginBottom: 16,
-          }}
-        >
-          <label htmlFor={`${id}-global`} style={fieldStyle}>
-            {zh ? '全局语言 ' : 'Global language '}
-            <select
-              id={`${id}-global`}
-              name="global-locale"
-              style={controlStyle}
-              value={global}
-              onChange={(e) => setGlobal(e.target.value as Locale)}
-            >
-              {options}
-            </select>
-          </label>
-          <label htmlFor={`${id}-block`} style={fieldStyle}>
-            {zh ? '区块语言 ' : 'Block language '}
-            <select
-              id={`${id}-block`}
-              name="block-locale"
-              style={controlStyle}
-              value={block}
-              onChange={(e) => setBlock(e.target.value as Override)}
-            >
-              <option value="inherit">{zh ? '继承上层' : 'Inherit'}</option>
-              {options}
-            </select>
-          </label>
-          <label htmlFor={`${id}-component`} style={fieldStyle}>
-            {zh ? '组件语言 ' : 'Component language '}
-            <select
-              id={`${id}-component`}
-              name="component-locale"
-              style={controlStyle}
-              value={component}
-              onChange={(e) => setComponent(e.target.value as Override)}
-            >
-              <option value="inherit">{zh ? '继承上层' : 'Inherit'}</option>
-              {options}
-            </select>
-          </label>
-        </div>
-      </fieldset>
-      <OpenVikingProvider locale={global} fetch={transport}>
-        <div style={{ height: 460 }}>
-          <Console
-            locale={block === 'inherit' ? undefined : block}
-            defaultMode="command"
-            slots={{
-              commandHelp: (
-                <FileTree
-                  rows={[]}
-                  locale={component === 'inherit' ? undefined : component}
-                  style={{ height: 72 }}
-                />
-              ),
-            }}
-          />
-        </div>
-      </OpenVikingProvider>
-    </div>
+    <OpenVikingProvider fetch={transport}>
+      <label htmlFor={id}>{zh ? '组件语言' : 'Component language'}</label>
+      <Select
+        id={id}
+        style={{ width: 150, margin: '0 0 16px 12px' }}
+        defaultValue={zh ? 'zh' : 'en'}
+        onChange={(value: unknown) => {
+          if (value === 'zh' || value === 'en') {
+            void getI18n().changeLanguage(value);
+          }
+        }}
+      >
+        <Select.Option value="zh">简体中文</Select.Option>
+        <Select.Option value="en">English</Select.Option>
+      </Select>
+      <div style={{ height: 460 }}>
+        <Console
+          defaultMode="command"
+          slots={{ commandHelp: <FileTree rows={[]} style={{ height: 72 }} /> }}
+        />
+      </div>
+    </OpenVikingProvider>
   );
 }

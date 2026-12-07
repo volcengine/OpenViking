@@ -67,7 +67,7 @@ function Regression() {
               root.render(
                 <FileBrowserActionBar
                   locale="en-US"
-                  agentConnect={{ apiKey: 'demo-key', locale: 'en-US' }}
+                  agentConnect={{ apiKey: 'demo-key' }}
                 />,
               ),
             );

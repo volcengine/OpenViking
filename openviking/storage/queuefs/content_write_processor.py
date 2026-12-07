@@ -9,8 +9,15 @@ import json
 from copy import deepcopy
 from typing import Any, Dict, Optional
 
+from openviking.observability.log_safety import short_hash
+from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_domain import TaskPatch, TaskStatus
+from openviking.service.task_domain import (
+    TaskPatch,
+    TaskStatus,
+    collect_queue_work_errors,
+    resolve_queue_status_error_code,
+)
 from openviking.service.task_tracker import get_task_tracker
 from openviking.service.task_work_index import (
     bind_task_context_from_message,
@@ -100,10 +107,10 @@ class ContentWriteProcessor(DequeueHandlerBase):
 
         queue_manager = get_queue_manager()
         await queue_manager.enqueue(queue_manager.CONTENT_WRITE, payload)
-        logger.warning(
-            "[ContentWrite] Requeued task %s after lock handoff failure: %s",
-            msg.task_id,
-            exc,
+        logger.info(
+            "Requeued task %s after lock handoff failure: %s",
+            short_hash(str(msg.task_id)),
+            type(exc).__name__,
         )
         return True
 
@@ -115,7 +122,7 @@ class ContentWriteProcessor(DequeueHandlerBase):
         try:
             await lock_guard.adopt(msg.lock_handoff)
         except Exception as exc:
-            logger.warning("[ContentWrite] Failed to release orphaned lock handoff: %s", exc)
+            logger.info("Failed to release orphaned lock handoff: %s", type(exc).__name__)
         finally:
             await lock_guard.close()
 
@@ -259,10 +266,10 @@ class ContentWriteProcessor(DequeueHandlerBase):
                         f"Content write dispatch checkpoint rejected: {checkpoint.message or checkpoint.code.value}"
                     )
             else:
-                logger.info(
-                    "[ContentWrite] Resuming after completed dispatch task_id=%s work_id=%s",
-                    msg.task_id,
-                    metadata.work_id if metadata is not None else "",
+                logger.debug(
+                    "Resuming after completed dispatch task_id=%s work_id=%s",
+                    short_hash(str(msg.task_id)),
+                    type(metadata.work_id if metadata is not None else "").__name__,
                 )
             await tracker.wait_for_task_work(
                 msg.task_id,
@@ -288,9 +295,11 @@ class ContentWriteProcessor(DequeueHandlerBase):
                     )
                 expected = set(msg.refresh["indexed_levels"])
                 if (queue_status.get("Embedding") or {}).get("error_count", 0):
+                    work_errors = collect_queue_work_errors({"queue_status": queue_status})
                     raise OpenVikingError(
                         f"Directory index processing failed: {msg.resource_id}",
-                        code="PROCESSING_ERROR",
+                        code=resolve_queue_status_error_code(queue_status),
+                        details={"errors": work_errors} if work_errors else None,
                     )
                 await get_service().fs._wait_for_directory_index(msg.resource_id, ctx, expected)
                 result["indexed_levels"] = sorted(expected)
@@ -306,12 +315,11 @@ class ContentWriteProcessor(DequeueHandlerBase):
                     user_id=ctx.user.user_id,
                     result=result,
                 )
-                logger.info(
-                    "[ContentWrite] Failed task after refresh task_id=%s operation=%s "
-                    "resource_id=%s",
-                    msg.task_id,
-                    msg.operation,
-                    msg.resource_id,
+                logger.error(
+                    "Failed task after refresh task_id=%s operation=%s resource_id=%s",
+                    short_hash(str(msg.task_id)),
+                    type(msg.operation).__name__,
+                    short_hash(str(msg.resource_id)),
                 )
                 return ProcessResult.success()
             await tracker.complete(
@@ -321,11 +329,11 @@ class ContentWriteProcessor(DequeueHandlerBase):
                 user_id=ctx.user.user_id,
                 resource_id=msg.resource_id,
             )
-            logger.info(
-                "[ContentWrite] Completed task result task_id=%s operation=%s resource_id=%s",
-                msg.task_id,
-                msg.operation,
-                msg.resource_id,
+            logger.debug(
+                "Completed task result task_id=%s operation=%s resource_id=%s",
+                short_hash(str(msg.task_id)),
+                type(msg.operation).__name__,
+                short_hash(str(msg.resource_id)),
             )
             return ProcessResult.success()
         except Exception as exc:
@@ -334,9 +342,7 @@ class ContentWriteProcessor(DequeueHandlerBase):
                 str(exc),
                 account_id=ctx.account_id,
                 user_id=ctx.user.user_id,
-                result={"code": exc.code, "details": exc.details}
-                if isinstance(exc, OpenVikingError)
-                else None,
+                result=mapped_error_result(exc),
             )
             if msg.lock_scope == "descendants" and lock_guard.lease is not None:
                 await tracker.wait_for_task_work(
@@ -373,7 +379,6 @@ class ContentWriteProcessor(DequeueHandlerBase):
                 semantic_lock_handoff=semantic_lock_handoff,
                 ingest_options=IngestOptions.from_value(refresh.get("ingest_options")),
                 file_created=bool(refresh.get("file_created", False)),
-                force_refresh=bool(refresh.get("force_refresh", False)),
                 generation_trigger="content_write",
             )
             semantic_status, vector_status = ContentWriteCoordinator._plan_statuses(
@@ -405,15 +410,16 @@ class ContentWriteProcessor(DequeueHandlerBase):
         if kind == "memory":
             root_uri = str(refresh["root_uri"])
             uri = str(refresh["uri"])
-            overview_refreshed, embedding_requested = await coordinator._refresh_memory_after_write(
+            overview_status, embedding_requested = await coordinator._refresh_memory_after_write(
                 root_uri=root_uri,
                 uri=uri,
                 ctx=ctx,
+                refresh_directory=refresh.get("refresh_directory", True),
                 ingest_options=IngestOptions.from_value(refresh.get("ingest_options")),
             )
             return (
                 {
-                    "overview_status": "complete" if overview_refreshed else "skipped",
+                    "overview_status": overview_status,
                     "vector_status": coordinator._queue_work_status(
                         requested=embedding_requested,
                         wait=False,
@@ -424,7 +430,5 @@ class ContentWriteProcessor(DequeueHandlerBase):
                 False,
             )
         if kind == "batch":
-            outcome = await coordinator._execute_batch_refresh_payload(refresh, ctx=ctx)
-            semantic_status, vector_status = outcome.statuses(wait=False)
-            return {"semantic_status": semantic_status, "vector_status": vector_status}, False
+            return await coordinator._execute_batch_refresh_payload(refresh, ctx=ctx), False
         raise ValueError(f"Unsupported content-write refresh kind: {kind}")

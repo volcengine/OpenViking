@@ -62,25 +62,25 @@ import '@openviking/react/components/scope-switcher/style.css';
 
 ### ScopeSwitcher
 
-| 参数             | 说明                                                                                        | 类型                 | 默认值                   |
-| ---------------- | ------------------------------------------------------------------------------------------- | -------------------- | ------------------------ |
-| children         | 各级的 `ScopeSelector`，从左到右排列，相邻两级之间自动绘制分隔符 `/`                        | `ReactNode`          | -                        |
-| locale           | 其中所有 `ScopeSelector` 的界面语言，规则见[国际化](../guide/i18n)；同时写入根节点的 `lang` | `'zh-CN' \| 'en-US'` | 继承上级，默认 `'en-US'` |
-| className、style | 外观与布局，其余 HTML 属性透传到根元素                                                      | HTML 属性            | -                        |
+| 参数             | 说明                                                                 | 类型                 | 默认值                     |
+| ---------------- | -------------------------------------------------------------------- | -------------------- | -------------------------- |
+| children         | 各级的 `ScopeSelector`，从左到右排列，相邻两级之间自动绘制分隔符 `/` | `ReactNode`          | -                          |
+| locale           | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)              | `'zh-CN' \| 'en-US'` | 继承上级，缺省跟随 i18next |
+| className、style | 外观与布局，其余 HTML 属性透传到根元素                               | HTML 属性            | -                          |
 
 ### ScopeSelector
 
-| 参数     | 说明                                                                                    | 类型                      | 默认值                   |
-| -------- | --------------------------------------------------------------------------------------- | ------------------------- | ------------------------ |
-| kind     | 层级形态：`'fixed'` 只显示当前值，不可点击；`'selectable'` 显示可展开的触发器和下拉面板 | `'fixed' \| 'selectable'` | 必填                     |
-| identity | 层级的标识、无障碍名称和末尾标记                                                        | `ScopeSwitcherIdentity`   | 必填                     |
-| trigger  | 触发器上显示的文本和图标；`fixed` 层级没有 `data`，需要在这里提供 `label`               | `ScopeSwitcherTrigger`    | -                        |
-| data     | 选项和当前选中项，`fixed` 层级不接收                                                    | `ScopeSwitcherData`       | `selectable` 时必填      |
-| state    | 加载、错误、禁用、展开和搜索词等交互状态，仅 `selectable` 接收                          | `ScopeSwitcherState`      | -                        |
-| actions  | 选择、展开、搜索和滚动的回调，仅 `selectable` 接收                                      | `ScopeSwitcherActions`    | -                        |
-| slots    | 替换面板、选项行、空态和错误态的内容，仅 `selectable` 接收                              | `ScopeSwitcherSlots`      | -                        |
-| labels   | 覆盖界面文案                                                                            | `ScopeSwitcherLabels`     | -                        |
-| locale   | 界面语言，规则见[国际化](../guide/i18n)                                                 | `'zh-CN' \| 'en-US'`      | 继承上级，默认 `'en-US'` |
+| 参数     | 说明                                                                                    | 类型                      | 默认值                     |
+| -------- | --------------------------------------------------------------------------------------- | ------------------------- | -------------------------- |
+| kind     | 层级形态：`'fixed'` 只显示当前值，不可点击；`'selectable'` 显示可展开的触发器和下拉面板 | `'fixed' \| 'selectable'` | 必填                       |
+| identity | 层级的标识、无障碍名称和末尾标记                                                        | `ScopeSwitcherIdentity`   | 必填                       |
+| trigger  | 触发器上显示的文本和图标；`fixed` 层级没有 `data`，需要在这里提供 `label`               | `ScopeSwitcherTrigger`    | -                          |
+| data     | 选项和当前选中项，`fixed` 层级不接收                                                    | `ScopeSwitcherData`       | `selectable` 时必填        |
+| state    | 加载、错误、禁用、展开和搜索词等交互状态，仅 `selectable` 接收                          | `ScopeSwitcherState`      | -                          |
+| actions  | 选择、展开、搜索和滚动的回调，仅 `selectable` 接收                                      | `ScopeSwitcherActions`    | -                          |
+| slots    | 替换面板、选项行、空态和错误态的内容，仅 `selectable` 接收                              | `ScopeSwitcherSlots`      | -                          |
+| labels   | 覆盖界面文案                                                                            | `ScopeSwitcherLabels`     | -                          |
+| locale   | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                                 | `'zh-CN' \| 'en-US'`      | 继承上级，缺省跟随 i18next |
 
 `ScopeSelectorProps` 是 `ScopeSelectorFixedProps` 与 `ScopeSelectorSelectableProps` 的联合类型，两者共有的属性定义在 `ScopeSelectorBaseProps` 中。
 
@@ -194,8 +194,8 @@ import '@openviking/react/components/scope-switcher/style.css';
 - 禁用选项，以及 `busy` 时的全部选项，不能选择，方向键也会跳过它们。`renderOption` 里内嵌的按钮、链接和输入框不会触发行选择。
 - 触发器带有 `aria-haspopup="dialog"` 和 `aria-expanded`，面板是 `dialog`，列表是 `listbox`，选项行是带 `aria-selected` 的 `option`。
 - 图标由宿主通过 `trigger.icon` 和 `option.icon` 传入，组件不内置层级图标。默认图标可以从 `@openviking/react/icons` 取 `LibraryIcon`、`SpaceIcon`、`UserIcon`；ScopeCascade 会给适配函数没有返回 `icon` 的选项自动补上这三个。
-- 整行固定 32px 高，不换行；空间不足时各层级收缩、文本省略，单级触发器最宽 260px。
-- 视口宽度不超过 600px 时，面板改为贴底的整宽面板；更宽时，最后一级的面板右对齐展开。
+- 每行至少 32px 高，空间不足时各层级换行；单级触发器最宽 260px，超出后文本省略。
+- 视口宽度不超过 600px 时，面板改为贴底的整宽面板；更宽时，最后一级的面板默认右对齐，越出视口时自动横向调整。
 - 包根入口导出 `ScopeSwitcher`、`ScopeSelector`、`ScopeSwitcherProps` 和 `ScopeSelectorProps`；其余类型和 `SCOPE_SWITCHER_SEARCH_THRESHOLD` 从 `@openviking/react/components/scope-switcher` 导入。
 
 ## 主题变量
@@ -216,3 +216,7 @@ import '@openviking/react/components/scope-switcher/style.css';
 | `--ov-ui-scope-switcher-option-gap`         | 相邻选项行的间距                                                   | `2px`                         |
 | `--ov-ui-scope-switcher-list-max-height`    | 选项列表的最大高度，超出后在列表内滚动                             | `288px`                       |
 | `--ov-ui-scope-switcher-panel-max-height`   | 面板的最大高度，另受视口高度限制；`renderPanel` 接管内容时同样适用 | 列表最大高度加 `54px`         |
+
+## 埋点
+
+通过 Provider 统一接入，支持的事件和触发条件见[埋点指南与事件目录](../guide/analytics)。

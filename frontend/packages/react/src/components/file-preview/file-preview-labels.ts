@@ -1,15 +1,26 @@
+import {
+  getRenderErrors,
+  getJsonPreviewLabels,
+  getBuiltInLabels,
+} from './built-in-labels.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
 import type { FilePreviewLabels } from './types.js';
-import { resolveLocale, type Locale } from '../../shared/locale.js';
-import enUS from './locales/en-US.js';
-import zhCN from './locales/zh-CN.js';
+import { mergeLabels } from '../../shared/locale.js';
 
-const LOCALES = { 'en-US': enUS, 'zh-CN': zhCN };
-
-export const DEFAULT_LABELS: Required<FilePreviewLabels> = enUS;
+export const DEFAULT_LABELS: Required<FilePreviewLabels> = getBuiltInLabels();
 
 export function resolveFilePreviewLabels(
-  locale: Locale,
   labels?: FilePreviewLabels,
 ): Required<FilePreviewLabels> {
-  return resolveLocale<Required<FilePreviewLabels>>(LOCALES, locale, labels);
+  return mergeLabels<Required<FilePreviewLabels>>(getBuiltInLabels(), labels);
+}
+
+/** Private render-failure copy; independent of request errors and public label overrides. */
+export function useRenderErrors() {
+  useI18nRevision();
+  return getRenderErrors();
+}
+
+export function resolveJsonPreviewLabels() {
+  return getJsonPreviewLabels();
 }

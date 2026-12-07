@@ -45,6 +45,18 @@ class ModelError(Exception):
         self.code = code
 
 
+def chat_finish_error(finish_reason: str | None, provider: str) -> ModelError | None:
+    """Classify explicit content filtering in a Chat Completions choice."""
+    if finish_reason in ("content_filter", "sensitive"):
+        return ModelError(
+            ModelErrorKind.CONTENT_SAFETY,
+            f"Model output was filtered (finish_reason={finish_reason}).",
+            provider=provider,
+            code=finish_reason,
+        )
+    return None
+
+
 _CODE_KINDS = {
     # Authentication and authorization.
     "APIKEYINVALID": ModelErrorKind.AUTHENTICATION_ERROR,
@@ -69,8 +81,6 @@ _CODE_KINDS = {
     "MODELACCOUNTRPMRATELIMITEXCEEDED": ModelErrorKind.RATE_LIMIT_ERROR,
     "MODELACCOUNTTPMRATELIMITEXCEEDED": ModelErrorKind.RATE_LIMIT_ERROR,
     "MODELACCOUNTTOTALTOKENRATELIMITEXCEEDED": ModelErrorKind.RATE_LIMIT_ERROR,
-    # Responses API failures carry provider codes in SSE events, without HTTP status.
-    "SERVERERROR": ModelErrorKind.TRANSIENT_SERVICE_ERROR,
     # Request shape and model capabilities.
     "CONTEXTLENGTHEXCEEDED": ModelErrorKind.INPUT_TOO_LARGE,
     "INPUTTEXTEXCEEDSLIMIT": ModelErrorKind.INPUT_TOO_LARGE,
@@ -223,9 +233,12 @@ def _sdk_kind(error: BaseException) -> tuple[ModelErrorKind, str] | None:
             "InternalServerError": ModelErrorKind.TRANSIENT_SERVICE_ERROR,
         }
         kind = _kind_from_code(error)
-        if kind in {None, ModelErrorKind.TRANSIENT_SERVICE_ERROR} and _status_code(error) == 500:
+        if kind is None and _status_code(error) == 400 and _body(error).get("code") == 20015:
+            # SiliconFlow reports oversized inputs as HTTP 400 with integer code 20015 (#4676).
+            kind = ModelErrorKind.INPUT_TOO_LARGE
+        if kind is None and _status_code(error) == 500:
             # llama.cpp reports inputs above its physical batch capacity as
-            # HTTP 500 with a generic server_error code. Retrying cannot help.
+            # HTTP 500 without a business code. Retrying the same input cannot help.
             message = _body(error).get("message")
             if isinstance(message, str) and re.fullmatch(
                 r"input \(\d+ tokens\) is too large to process\. "
@@ -269,7 +282,12 @@ def _sdk_kind(error: BaseException) -> tuple[ModelErrorKind, str] | None:
             "ServiceUnavailableError": ModelErrorKind.TRANSIENT_SERVICE_ERROR,
             "InternalServerError": ModelErrorKind.TRANSIENT_SERVICE_ERROR,
         }
-        return _kind_from_code(error) or class_kinds.get(name, ModelErrorKind.UNKNOWN), provider
+        kind = (
+            _kind_from_code(error)
+            or class_kinds.get(name)
+            or _kind_from_status(_status_code(error))
+        )
+        return kind or ModelErrorKind.UNKNOWN, provider
 
     if module.startswith("google.genai"):
         kind = _kind_from_code(error)
@@ -312,6 +330,9 @@ def model_error_from_status(
     """Build a model error from an HTTP status and/or structured provider code."""
     normalized = _normalized_code(code)
     kind = _CODE_KINDS.get(normalized) if normalized else None
+    # Responses API SSE failures use this code without an HTTP failure status.
+    if status_code is None and normalized == "SERVERERROR":
+        kind = ModelErrorKind.TRANSIENT_SERVICE_ERROR
     return ModelError(
         kind or _kind_from_status(status_code) or ModelErrorKind.UNKNOWN,
         message,
@@ -422,6 +443,20 @@ _TRANSIENT_KINDS: frozenset[str] = frozenset(
         ModelErrorKind.TRANSIENT_NETWORK_ERROR.value,
     ]
 )
+
+
+# Canonical API error code for non-transient ModelErrorKind values.
+MODEL_ERROR_KIND_TO_CODE: dict[ModelErrorKind, str] = {
+    ModelErrorKind.AUTHENTICATION_ERROR: "UNAUTHENTICATED",
+    ModelErrorKind.PERMISSION_DENIED: "PERMISSION_DENIED",
+    ModelErrorKind.QUOTA_EXHAUSTED: "RESOURCE_EXHAUSTED",
+    ModelErrorKind.RATE_LIMIT_ERROR: "RESOURCE_EXHAUSTED",
+    ModelErrorKind.MODEL_NOT_FOUND: "NOT_FOUND",
+    ModelErrorKind.UNSUPPORTED: "INVALID_ARGUMENT",
+    ModelErrorKind.INVALID_REQUEST: "INVALID_ARGUMENT",
+    ModelErrorKind.INPUT_TOO_LARGE: "INVALID_ARGUMENT",
+    ModelErrorKind.CONTENT_SAFETY: "INVALID_ARGUMENT",
+}
 
 
 def brief_for(error_type: str | None) -> str | None:

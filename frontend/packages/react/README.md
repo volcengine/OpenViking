@@ -3,13 +3,14 @@
 English / [中文](README_CN.md)
 
 React business components and blocks for building interfaces on OpenViking, the context database for AI agents.
-VikingBot is a headless module: import `useVikingBotChat`, `useVikingBotSessions` and their contracts from `@openviking/react/modules/viking-bot`. Console consumes it by default; standalone VikingBot hosts can use it directly. It has no composed view or CSS entry, and hooks are not re-exported by the package root or Console.
 
 ## Install
 
 ```bash
-npm install @openviking/react
+npm install @openviking/react @arco-design/web-react@2.66.15
 ```
+
+Standard controls use Arco Design from the host. Load one Arco stylesheet at the application entry. For AML, install `@ark-design/ui@0.0.0-beta.7` from npm and import `@ark-design/ui/styles/aml-theme.css`. For the default Arco theme, import `@arco-design/web-react/dist/css/arco.css`. Set `arco-theme="dark"` on `<body>` alongside `.dark` on `<html>` in dark mode. For React 19, import `@arco-design/web-react/es/_util/react-19-adapter` at the host entry.
 
 `react` and `react-dom` are peer dependencies (`^18.2.0 || ^19.0.0`). FilePreview, which FileBrowser uses to show file content, also needs the optional peer dependency `@ark-design/ui`. See the [FilePreview page](../../docs/docs/en/components/file-preview.mdx) for the versions and companion packages to install.
 
@@ -91,7 +92,7 @@ All JavaScript entries are ESM. There is no `@openviking/react/components` or `@
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `@openviking/react`                   | Business components and blocks with their main `<Name>Props` types, such as `FileTree` and `FileTreeProps`. `FilePreview` is the exception: import it from its subpath.                                                        |
 | `@openviking/react/components/<name>` | One component with its related types (rows, options, handles, labels), such as `components/file-tree`. Related components sit in a group, such as `components/auth/email-login-form`.                                          |
-| `@openviking/react/modules/<name>`    | A block (`file-browser`, `console` or `scope-cascade`) or the `viking-bot` headless module.                                                                                                                                    |
+| `@openviking/react/modules/<name>`    | A block (`file-browser`, `console` or `scope-cascade`) .                                                                                                                                                                       |
 | `@openviking/react/client`            | `OpenVikingProvider` and the request client (`createOvClient`, `OvClientError` and others).                                                                                                                                    |
 | `@openviking/react/icons`             | Icon components and the file-type icon helpers.                                                                                                                                                                                |
 | `…/style.css`                         | Stylesheets. JavaScript never imports CSS, so import what you use: `@openviking/react/style.css` for everything, `components/style.css` or `modules/style.css` for one category, or the `style.css` of one component or block. |
@@ -108,4 +109,4 @@ Every stylesheet entry works on its own and includes the styles of the component
 
 ## License
 
-`@openviking/react` is licensed under AGPL-3.0-only, the license of the OpenViking repository ([LICENSE](../../../LICENSE)). The internal Button, Input, Modal and Drawer adapt Arco Design (MIT), whose notice ships in `LICENSE.arco-design`; the visual rules of Button and Input adapt `@arco-design/theme-ve-o-aml-design@0.0.36` (MIT). Icon sources and their licenses, including the Apache-2.0 file-type icons, are recorded in [`packages/icons`](../icons/README.md).
+`@openviking/react` is licensed under AGPL-3.0-only, the license of the OpenViking repository ([LICENSE](../../../LICENSE)). The internal Button, Input, Modal, Drawer, Notification and TimePicker adapt Arco Design (MIT), whose notice ships in `LICENSE.arco-design`; the visual rules of Button and Input adapt `@arco-design/theme-ve-o-aml-design@0.0.36` (MIT). Icon sources and their licenses, including the Apache-2.0 file-type icons, are recorded in [`packages/icons`](../icons/README.md).

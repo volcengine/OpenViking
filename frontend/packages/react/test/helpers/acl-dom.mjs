@@ -1,7 +1,7 @@
 import { act, createElement as h } from 'react';
+import { mount, ok, recordingFetch, settle } from './module-dom.mjs';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import { OpenVikingProvider } from '@openviking/react/client';
-import { mount, ok, recordingFetch, settle } from './module-dom.mjs';
 export { act, h, mount, ok, recordingFetch, settle };
 export const URI = 'viking://resources/handbook';
 export const initial = () => ({
@@ -53,7 +53,7 @@ export function fixture(intercept) {
     }
     if (call.path.endsWith('/fs/ls')) return ok([{ uri: URI, isDir: true }]);
     if (call.path.endsWith('/fs/stat'))
-      return ok({ isDir: true, permission: 'manage' });
+      return ok({ isDir: true, access: 'manage' });
     if (
       call.path.endsWith('/content/abstract') ||
       call.path.endsWith('/content/overview')
@@ -96,14 +96,20 @@ export const button = (text, root = document) =>
 export async function open() {
   await click(document.querySelector('.ov-file-browser-acl__tag'));
   await click(document.querySelector('.ov-file-browser-acl__manage'));
-  return document.querySelector('.ov-file-browser-acl [role="dialog"]');
+  return document.querySelector('.ov-file-browser-acl[role="dialog"]');
 }
 export async function level(principal, text) {
   const entry = [
     ...document.querySelectorAll('.ov-file-browser-acl__entry'),
   ].find((node) => node.querySelector(`button[aria-label^="${principal}:"]`));
-  await click(entry?.querySelector('button'));
-  await click(button(text, entry));
+  const trigger = entry?.querySelector('button');
+  await click(trigger);
+  const options = document.querySelectorAll(
+    '.ov-file-browser-acl-menu [role="menuitemradio"]',
+  );
+  await click(
+    [...options].find((option) => option.textContent.trim() === text),
+  );
 }
 export const writes = (fetch) =>
   fetch.calls.filter(

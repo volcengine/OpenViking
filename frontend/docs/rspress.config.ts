@@ -7,6 +7,9 @@ import { createSidebar } from './sidebar';
 export default defineConfig({
   root: fileURLToPath(new URL('./docs', import.meta.url)),
   base: '/ui/',
+  // The SDK targets CSR; documentation previews run in the same browser runtime.
+  ssg: false,
+  llms: false,
   // 默认语言是中文：开发时看到的就是中文页面，地址不带语言前缀；英文移到
   // `/ui/en/` 下。
   //
@@ -20,6 +23,10 @@ export default defineConfig({
   logo: { light: '/logo.svg', dark: '/logo-dark.svg' },
   logoText: 'OpenViking UI',
   globalStyles: fileURLToPath(new URL('./styles.css', import.meta.url)),
+  globalUIComponents: [
+    fileURLToPath(new URL('./arco-theme.tsx', import.meta.url)),
+    fileURLToPath(new URL('./ui-i18n.tsx', import.meta.url)),
+  ],
   plugins: [pluginPreview()],
   builderConfig: {
     plugins: [pluginWorkspaceDev()],

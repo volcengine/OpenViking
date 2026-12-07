@@ -1,34 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { DirectoryTour as RootTour } from '@openviking/react';
+import { getI18n, initI18n } from '@openviking/react/i18n';
+import { renderMarkup } from './helpers/csr-render.mjs';
 import {
   DirectoryTour,
+  getOpenVikingDirectoryTourSteps,
   openVikingDirectoryTourSteps,
 } from '@openviking/react/components/directory-tour';
 
-test('root and subpath share one implementation and SSR never resolves browser anchors', () => {
-  assert.equal(RootTour, DirectoryTour);
-  const locateTarget = () => {
-    throw new Error('SSR must not access anchors');
-  };
-  for (const open of [true, false]) {
-    assert.equal(
-      renderToStaticMarkup(
-        createElement(DirectoryTour, {
-          locale: 'en-US',
-          open,
-          steps: openVikingDirectoryTourSteps,
-          locateTarget,
-        }),
-      ),
-      '',
-    );
-  }
-});
-
-test('preset preserves six semantic targets and separates private/shared resources', () => {
+test('preset preserves six semantic targets and follows the shared language', async () => {
+  await initI18n();
   assert.deepEqual(
     openVikingDirectoryTourSteps.map((step) => step.target),
     [
@@ -49,6 +31,15 @@ test('preset preserves six semantic targets and separates private/shared resourc
       (step) => step.title && step.description,
     ),
   );
+  const chinese = getOpenVikingDirectoryTourSteps();
+  assert.equal(chinese[1].title, '轨迹记录（sessions）');
+  await getI18n().changeLanguage('en');
+  const english = getOpenVikingDirectoryTourSteps();
+  assert.deepEqual(
+    english.map(({ id, target }) => ({ id, target })),
+    chinese.map(({ id, target }) => ({ id, target })),
+  );
+  assert.equal(english[1].title, 'Session records (sessions)');
 });
 
 test('empty and out-of-range controlled tours render no browser surface', () => {
@@ -57,7 +48,7 @@ test('empty and out-of-range controlled tours render no browser surface', () => 
     { steps: openVikingDirectoryTourSteps, currentStep: 99 },
   ]) {
     assert.equal(
-      renderToStaticMarkup(
+      renderMarkup(
         createElement(DirectoryTour, { locale: 'en-US', open: true, ...props }),
       ),
       '',

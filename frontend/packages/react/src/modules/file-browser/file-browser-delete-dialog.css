@@ -1,7 +1,7 @@
 .ov-file-browser-delete {
   --ov-ui-modal-width: 460px;
 }
-.ov-file-browser-delete .ov-modal__body {
+.ov-file-browser-delete .arco-modal-content {
   padding: 20px 24px;
 }
 .ov-file-browser-delete__title {
@@ -37,17 +37,13 @@
   line-height: 22px;
   overflow-wrap: anywhere;
 }
-.ov-file-browser-delete__error {
-  color: var(--ov-ui-color-danger, var(--ov-ui-danger-default));
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
+
 .ov-file-browser-delete__actions {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
 }
-.ov-file-browser-delete__confirm.ov-button--primary {
+.ov-file-browser-delete__confirm.arco-btn-primary {
   border-color: var(--ov-ui-color-danger, var(--ov-ui-danger-default));
   background: var(--ov-ui-color-danger, var(--ov-ui-danger-default));
   color: var(
@@ -55,6 +51,6 @@
     var(--ov-ui-text-on-primary-default)
   );
 }
-.ov-file-browser-delete__confirm.ov-button--primary:hover:not(:disabled) {
+.ov-file-browser-delete__confirm.arco-btn-primary:hover:not(:disabled) {
   filter: brightness(0.92);
 }

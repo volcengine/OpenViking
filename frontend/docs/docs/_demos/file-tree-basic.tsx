@@ -1,3 +1,5 @@
+import { Checkbox, Select } from '@arco-design/web-react';
+
 import { useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
 import { FileTree } from '@openviking/react/components/file-tree';
@@ -82,25 +84,23 @@ export default function FileTreeBasic() {
       >
         <label>
           {t.caseLabel}{' '}
-          <select
+          <Select
             value={failRefresh ? 'failure' : 'success'}
-            onChange={(event) =>
-              setFailRefresh(event.target.value === 'failure')
-            }
+            onChange={(value) => {
+              if (value !== undefined) setFailRefresh(value === 'failure');
+            }}
           >
-            <option value="success">{t.successCase}</option>
-            <option value="failure">{t.failureCase}</option>
-          </select>
+            <Select.Option value="success">{t.successCase}</Select.Option>
+            <Select.Option value="failure">{t.failureCase}</Select.Option>
+          </Select>
         </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={externalLoading}
-            onChange={(event) => setExternalLoading(event.target.checked)}
-            style={{ display: 'inline-block', appearance: 'auto' }}
-          />{' '}
+        <Checkbox
+          checked={externalLoading}
+          onChange={(next) => setExternalLoading(next)}
+        >
+          {' '}
           {t.externalLoading}
-        </label>
+        </Checkbox>
       </div>
       <div style={{ height: 420 }}>
         <FileTree

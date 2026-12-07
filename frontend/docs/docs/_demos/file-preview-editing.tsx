@@ -1,3 +1,5 @@
+import { Checkbox, Select } from '@arco-design/web-react';
+
 import { useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
 import { FilePreview } from '@openviking/react/components/file-preview';
@@ -35,28 +37,25 @@ export default function FilePreviewEditing() {
       <div className="ov-demo-preview-actions__controls">
         <label>
           {text.file}
-          <select
+          <Select
             value={fileName}
-            onChange={(event) => {
-              setFileName(event.target.value);
+            onChange={(value) => {
+              if (typeof value !== 'string') return;
+              setFileName(value);
               setSaved(false);
             }}
           >
             {codeFiles.map((item) => (
-              <option key={item.fileName} value={item.fileName}>
+              <Select.Option key={item.fileName} value={item.fileName}>
                 {item.fileName}
-              </option>
+              </Select.Option>
             ))}
-          </select>
+          </Select>
         </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={fail}
-            onChange={(event) => setFail(event.target.checked)}
-          />{' '}
+        <Checkbox checked={fail} onChange={(next) => setFail(next)}>
+          {' '}
           {text.fail}
-        </label>
+        </Checkbox>
       </div>
       <p>{text.hint}</p>
       <div style={{ height: 360 }}>

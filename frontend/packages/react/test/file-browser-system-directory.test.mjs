@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { initI18n } from '@openviking/react/i18n';
 import {
   mount,
   ok,
@@ -14,12 +15,17 @@ const REGULAR = 'viking://resources/example';
 const summaryPath = /^\/api\/v1\/content\/(abstract|overview)$/;
 
 test('system directories show no content without summary tabs or requests', async () => {
+  await initI18n('zh');
+  const children = new Map([
+    ['viking://', [SYSTEM, REGULAR]],
+    [SYSTEM, [COMPILE]],
+    [COMPILE, [EXAMPLES]],
+  ]);
   const fetch = recordingFetch((call) => {
     if (call.path.endsWith('/fs/ls'))
-      return ok([
-        { uri: SYSTEM, isDir: true },
-        { uri: REGULAR, isDir: true },
-      ]);
+      return ok(
+        (children.get(call.uri) ?? []).map((uri) => ({ uri, isDir: true })),
+      );
     if (call.path.endsWith('/fs/stat')) return ok({ isDir: true });
     return ok('');
   });
@@ -32,11 +38,11 @@ test('system directories show no content without summary tabs or requests', asyn
   const view = await mount(render(REGULAR));
   const levels = () =>
     Array.from(
-      view.container.querySelectorAll('.ov-file-preview__level'),
+      view.container.querySelectorAll('.ov-file-preview__levels [role="tab"]'),
       (item) => item.textContent.trim(),
     );
   try {
-    assert.deepEqual(levels(), ['L0 摘要', 'L1 总览']);
+    assert.deepEqual(levels(), ['L0 摘要', 'L1 概览']);
     for (const uri of [SYSTEM, COMPILE, EXAMPLES]) {
       await view.render(render(uri));
       assert.deepEqual(levels(), []);

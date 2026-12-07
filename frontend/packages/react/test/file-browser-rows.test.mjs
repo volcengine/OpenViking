@@ -1,15 +1,16 @@
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { flattenResult } from '../src/modules/file-browser/search-hit-order.ts';
 
 import { normalizeFindResult } from '../src/modules/file-browser/search-model.ts';
-import {
-  flattenTree,
-  nameFromUri,
-  toDirectoryTab,
-  toEntryRow,
-  toFileTab,
-} from '../src/modules/file-browser/fs-model.ts';
+const { flattenTree, nameFromUri, toEntryRow } = await import(
+  pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'directory-rows.js'))
+);
+const { toDirectoryTab, toFileTab } = await import(
+  pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'browser-preview-model.js'))
+);
 
 test('a name comes from the last URI segment', () => {
   assert.equal(
@@ -92,6 +93,7 @@ test('flattening keeps only expanded branches and appends paging rows', () => {
     collapsed.map((row) => row.kind),
     ['entry', 'entry', 'load-more'],
   );
+  assert.equal(collapsed[0].hasChildren, true);
 
   const opened = flattenTree(
     'viking://root',
@@ -184,6 +186,7 @@ test('an expanded directory still loading gets a loading row, not an empty one',
   );
   assert.equal(rows[1].parentId, 'viking://root/slow');
   assert.equal(rows[1].depth, 1);
+  assert.equal(rows[0].hasChildren, undefined);
 });
 
 test('an expanded directory with no children gets an empty row', () => {
@@ -196,6 +199,7 @@ test('an expanded directory with no children gets an empty row', () => {
     },
     'viking://root/empty-dir': {
       entries: [],
+      ready: true,
       hasMore: false,
       loading: false,
       error: null,
@@ -216,4 +220,5 @@ test('an expanded directory with no children gets an empty row', () => {
   // 空态行挂在被展开的那个目录下，缩进比它深一级。
   assert.equal(rows[1].parentId, 'viking://root/empty-dir');
   assert.equal(rows[1].depth, 1);
+  assert.equal(rows[0].hasChildren, false);
 });

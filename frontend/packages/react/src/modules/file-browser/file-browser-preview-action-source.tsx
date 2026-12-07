@@ -1,4 +1,5 @@
-import CopyIcon from '../../../../icons/svg/file-preview/copy.svg?react';
+import { markPreviewAction } from '../../shared/analytics/preview-actions.js';
+import { CopyIcon } from '../../icons/index.js';
 import type {
   FilePreviewAction,
   FilePreviewActions,
@@ -9,7 +10,6 @@ import type {
 } from './preview-types.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
 
-/** Content copying is a module command; the component only exposes the active source. */
 export function previewActionContext(
   context: FilePreviewActions,
   controls: Pick<FileBrowserPreviewActionContext, 'canDelete' | 'deleteFile'>,
@@ -17,19 +17,33 @@ export function previewActionContext(
   options: FileBrowserPreviewActions | undefined,
   text: ResolvedLabels,
 ): FileBrowserPreviewActionContext {
-  const content = context.source?.content;
+  const content = context.editing ? context.draft : context.source?.content;
   const commands: FilePreviewAction[] = [];
   if (
     typeof content === 'string' &&
-    content.length > 0 &&
+    (context.editing || content.length > 0) &&
     options?.copyContent !== false
   ) {
-    commands.push({
-      key: 'copyContent',
-      label: text.copyContent,
-      icon: <CopyIcon width={16} height={16} />,
-      onClick: () => navigator.clipboard.writeText(content),
-    });
+    commands.push(
+      markPreviewAction(
+        {
+          key: 'copyContent',
+          label: text.copyContent,
+          icon: <CopyIcon />,
+          copyFeedback: {
+            successLabel: text.copyContentCopied,
+            identity: JSON.stringify([
+              context.source?.path,
+              context.source?.fileName,
+              context.levelKey,
+            ]),
+          },
+          className: 'ov-file-browser__preview-action--copy-content',
+          onClick: () => navigator.clipboard.writeText(content),
+        },
+        'copyContent',
+      ),
+    );
   }
   return {
     ...context,

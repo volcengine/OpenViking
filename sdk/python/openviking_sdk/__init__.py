@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
+# SPDX-License-Identifier: Apache-2.0
 
 from .actor_peer import get_actor_peer_id, use_actor_peer
 from .arranger import AsyncContextArranger, ContextArranger
@@ -17,6 +17,7 @@ from .options import (
     AddResourceOptions,
     AddSkillOptions,
     BatchAddMessagesOptions,
+    BatchWriteOperation,
     BatchWriteOptions,
     CommitSessionOptions,
     CompileOptions,
@@ -51,6 +52,7 @@ __all__ = [
     "AsyncContextArranger",
     "AsyncHTTPClient",
     "BatchAddMessagesOptions",
+    "BatchWriteOperation",
     "BatchWriteOptions",
     "CommitSessionOptions",
     "CompileOptions",

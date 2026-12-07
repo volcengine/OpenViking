@@ -5,8 +5,9 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { filterCaptureTurns } from "./lib/capture-utils.mjs";
-import { expectExit, runHookScript, withMockOpenViking, writeJson } from "./testing/support.mjs";
+import { filterCaptureTurns } from "../agent-hook-plugin/lib/capture-utils.mjs";
+import { listPending } from "../agent-hook-plugin/lib/pending-queue.mjs";
+import { expectExit, runHookScript, withMockOpenViking, withPendingDir, writeJson } from "./testing/support.mjs";
 
 import {
   addAgentMessages,
@@ -15,7 +16,8 @@ import {
   makeAgentFetchJSON,
   resolveNativeSessionId,
   runHookStage,
-} from "./lib/agent-hook-runtime.mjs";
+  withAgentHookLock,
+} from "../agent-hook-plugin/lib/agent-hook-runtime.mjs";
 
 test("disabled Claude Code and Codex hooks make no requests or session writes", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "ov-disabled-hooks-"));
@@ -25,16 +27,17 @@ test("disabled Claude Code and Codex hooks make no requests or session writes", 
     const transcript = join(home, "transcript.jsonl");
     writeFileSync(transcript, JSON.stringify({ payload: { message: { role: "user", content: "remember disabled hooks" } } }));
     await withMockOpenViking((_req, res) => writeJson(res, { status: "ok", result: {} }), async (baseUrl, requests) => {
-      for (const plugin of ["claude-code-memory-plugin", "codex-memory-plugin"]) {
-        const root = new URL(`../${plugin}/`, import.meta.url);
-        const manifest = JSON.parse(readFileSync(new URL("hooks/hooks.json", root), "utf-8"));
+      const root = new URL("../agent-hook-plugin/", import.meta.url);
+      for (const [plugin, hooks] of [["claude-code", "hooks/hooks.json"], ["codex", "hosts/codex/hooks.json"]]) {
+        const manifest = JSON.parse(readFileSync(new URL(hooks, root), "utf-8"));
         for (const [event, entries] of Object.entries(manifest.hooks)) {
           if (event === "PreToolUse") continue; // URI guard has no memory I/O.
-          const script = entries[0].hooks[0].command.split("scripts/")[1].replaceAll('"', '');
+          const [script, ...argv] = entries[0].hooks[0].command.split("_ROOT}/")[1].replaceAll('"', '').split(" ");
           await t.test(`${plugin} ${event}`, async () => {
             requests.length = 0;
             const before = readdirSync(home, { recursive: true }).sort();
-            const result = expectExit(await runHookScript(fileURLToPath(new URL(`scripts/${script}`, root)), {
+            const result = expectExit(await runHookScript(fileURLToPath(new URL(script, root)), {
+              argv,
               cwd: home,
               input: { session_id: "disabled", agent_id: "child", source: "startup", cwd: home, prompt: "remember disabled hooks", transcript_path: transcript },
               env: {
@@ -361,6 +364,20 @@ async function stageRun({ raw = "{}", cfg = {}, input = {}, ...rest } = {}, run 
   return { seen, value };
 }
 
+test("an install with no config file and no server in the environment is not configured", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ov-unconfigured-"));
+  const env = { OPENVIKING_CLI_CONFIG_FILE: join(dir, "ovcli.conf"), OPENVIKING_CONFIG_FILE: join(dir, "ov.conf") };
+  try {
+    assert.equal(loadAgentHookConfig("cursor", dir, { env }).configured, false);
+    assert.equal(loadAgentHookConfig("cursor", dir, { env: { ...env, OPENVIKING_URL: "http://127.0.0.1:1" } }).configured, true);
+    assert.equal(loadAgentHookConfig("cursor", dir, { env: { ...env, OPENVIKING_MEMORY_ENABLED: "1" } }).configured, true);
+    writeFileSync(env.OPENVIKING_CLI_CONFIG_FILE, JSON.stringify({ url: "http://127.0.0.1:1" }));
+    assert.equal(loadAgentHookConfig("cursor", dir, { env }).configured, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the hook stage reloads the config for the payload's directory", async () => {
   const stages = [];
   const { seen, value } = await stageRun(
@@ -473,4 +490,59 @@ test("captured messages carry the effective peer in the body, and none when peer
     ],
     [{ role: "user", content: "c" }],
   ]);
+});
+
+test("the session lock waits as long as asked, takes over a stale one, and a heartbeat keeps it fresh", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ov-hook-lock-"));
+  const saved = process.env.OPENVIKING_HOOK_STATE_DIR;
+  process.env.OPENVIKING_HOOK_STATE_DIR = dir;
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  try {
+    let release;
+    const held = withAgentHookLock("test", "s", () => new Promise((resolve) => { release = resolve; }), {
+      staleMs: 300,
+      heartbeatMs: 50,
+    });
+    await sleep(20);
+    // Held past staleMs, but the heartbeat keeps it from looking stale.
+    assert.equal(await withAgentHookLock("test", "s", () => "second", { waitMs: 600, staleMs: 300 }), null);
+    // A waiter that outlasts the holder gets the lock.
+    setTimeout(() => release("first"), 200);
+    assert.equal(await withAgentHookLock("test", "s", () => "after", { waitMs: 2000 }), "after");
+    assert.equal(await held, "first");
+
+    // A holder that stopped touching its lock is taken over.
+    mkdirSync(join(dir, "test", "t.json.lock"), { recursive: true });
+    await sleep(150);
+    assert.equal(await withAgentHookLock("test", "t", () => "taken", { waitMs: 1000, staleMs: 100 }), "taken");
+  } finally {
+    if (saved === undefined) delete process.env.OPENVIKING_HOOK_STATE_DIR;
+    else process.env.OPENVIKING_HOOK_STATE_DIR = saved;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a commit after a send that got parked waits behind the parked messages", async () => {
+  await withPendingDir(async () => {
+    const posts = [];
+    const fetchJSON = async (path) => {
+      posts.push(path);
+      return { ok: false, status: 503, error: { code: "UNAVAILABLE" } };
+    };
+    const sent = await addAgentMessages(fetchJSON, "agent-parked", [
+      { role: "user", content: "question" },
+      { role: "assistant", content: "answer" },
+    ]);
+    assert.equal(sent.queued, 2);
+
+    const committed = await commitAgentSession(fetchJSON, "agent-parked");
+    assert.equal(committed.ok, false);
+    assert.equal(committed.pendingQueued, true);
+    assert.equal(posts.some((path) => path.endsWith("/commit")), false, "no commit overtakes the messages");
+    assert.deepEqual((await listPending()).map(({ entry }) => entry.type), [
+      "addMessage",
+      "addMessage",
+      "commitSession",
+    ]);
+  });
 });
