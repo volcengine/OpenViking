@@ -95,7 +95,6 @@ from openviking.service.skill_sources import GIT_SKILL_SOURCE_PREFIXES
 from openviking.session import history as _history
 from openviking.storage.acl import AclSpec
 from openviking.utils.media_limits import MAX_INLINE_TOOL_RESULT_MEDIA_BYTES
-from openviking.utils.path_safety import validate_safe_viking_uri_path
 from openviking.utils.search_filters import resolve_context_types
 from openviking.utils.skill_processor import SkillProcessor
 from openviking.utils.tags import normalize_search_tags
@@ -1789,7 +1788,6 @@ async def write(
     - mode="replace" (default): overwrite the file; creates it and any missing parent directories if needed.
     - mode="create": compatibility alias for replace; overwrite an existing file or create it if missing.
     - Any new file (whether created by "replace", "append", or "create") must end in one of: .md .txt .json .yaml .yml .toml .py .js .ts
-    - Existing parent directories whose names contain spaces are kept at their literal path; leaf filenames and newly created path segments normalize whitespace to ``_`` (automatically renaming an existing whitespace-bearing leaf file on write unless the ``_`` target already exists).
     - mode="append": append to the end of an existing file; use the supplied content as the initial body if it is missing.
     - resolve_conflicts: mark this edit as conflict resolution for an existing resource
       Markdown file in replace mode (including its create alias); defaults to false.
@@ -1818,9 +1816,9 @@ async def write(
         defer_processing=defer_processing,
     )
     written = result.get("written_bytes", 0)
-    stored_uri = result.get("uri")
-    message = f"Wrote {written} bytes to {stored_uri or uri} (mode={result.get('mode', mode)})."
-    message += _uri_normalization_note(uri, stored_uri)
+    message = (
+        f"Wrote {written} bytes to {result.get('uri', uri)} (mode={result.get('mode', mode)})."
+    )
     return message + _indexing_hint(result)
 
 
@@ -1841,7 +1839,7 @@ async def edit(
 ) -> str:
     """Replace an exact string with new text in an existing viking:// file. Use this for targeted changes instead of rewriting the whole file with the write tool. old_string must match the file's current content exactly, including indentation and newlines; use the read tool first to see it. The edit fails and the file is left unchanged if old_string is not found, or if it matches more than once and replace_all is false (pass more surrounding context to make it unique, or set replace_all=true to replace every occurrence). Pass new_string="" to delete old_string.
 
-    Editing a memory file preserves its metadata; editing a legacy file whose filename contains spaces automatically renames it to its ``_``-normalized URI and reports the new URI. After an edit, search indexes refresh in the background (pass wait=true to block until search reflects the change).
+    Editing a memory file preserves its metadata; after an edit, search indexes refresh in the background (pass wait=true to block until search reflects the change).
 
     Do not edit files inside a skill package (.../skills/<name>/): read the skill's SKILL.md, revise the whole text, and install it again with the add_skill tool."""
     service = get_service()
@@ -1881,19 +1879,8 @@ async def edit(
         wait=wait,
     )
     written = result.get("written_bytes", 0)
-    stored_uri = result.get("uri")
-    message = f"Edited {stored_uri or uri} ({written} bytes written)."
-    message += _uri_normalization_note(uri, stored_uri)
+    message = f"Edited {result.get('uri', uri)} ({written} bytes written)."
     return message + _indexing_hint(result)
-
-
-def _uri_normalization_note(requested_uri: str, stored_uri: Optional[str]) -> str:
-    if not stored_uri:
-        return ""
-    clean_requested = validate_safe_viking_uri_path(requested_uri)
-    if stored_uri != clean_requested:
-        return f" Requested URI whitespace was normalized from {clean_requested}."
-    return ""
 
 
 def _indexing_hint(result: Dict[str, Any]) -> str:

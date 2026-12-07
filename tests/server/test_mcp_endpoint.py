@@ -2281,19 +2281,6 @@ async def test_write_default_creates_and_replaces_file(service):
         assert f"mode={mode or 'replace'}" in result
         assert await service.fs.read(uri, ctx=DEFAULT_CTX) == expected
 
-    requested = "viking://resources/meeting notes/q4 summary.md"
-    canonical = "viking://resources/meeting_notes/q4_summary.md"
-    normalized = await write(uri=requested, content="# Q4\n", defer_processing=True)
-    assert canonical in normalized
-    assert f"Requested URI whitespace was normalized from {requested}." in normalized
-    assert await service.fs.read_visible(canonical, ctx=DEFAULT_CTX) == "# Q4\n"
-    slash_only = await write(
-        uri="viking://resources/meeting_notes//clean_summary.md",
-        content="# Clean\n",
-        defer_processing=True,
-    )
-    assert "Requested URI whitespace was normalized" not in slash_only
-
 
 async def test_write_create_rejects_disallowed_extension(service):
     with pytest.raises(InvalidArgumentError):
@@ -2443,36 +2430,18 @@ async def test_edit_noop_reports_no_changes(service):
 
 
 async def test_edit_memory_file_preserves_metadata(service):
-    from openviking.session.memory.dataclass import MemoryFile
-    from openviking.session.memory.utils import MemoryFileUtils
-
-    legacy_uri = "viking://user/test_user/memories/preferences/test edit memory.md"
     uri = "viking://user/test_user/memories/preferences/test_edit_memory.md"
-    await service.viking_fs.write_file(
-        legacy_uri,
-        MemoryFileUtils.write(
-            MemoryFile(
-                uri=legacy_uri,
-                memory_type="preferences",
-                content="likes: tea\n",
-                extra_fields={"topic": "test edit memory"},
-            )
-        ),
-        ctx=DEFAULT_CTX,
-    )
+    await write(uri=uri, content="likes: tea\n")
+    raw_before = await service.fs.read(uri, ctx=DEFAULT_CTX)
+    assert "MEMORY_FIELDS" in raw_before
 
-    first = await edit(uri=legacy_uri, old_string="tea", new_string="coffee")
-    assert f"Edited {uri}" in first
-    assert f"Requested URI whitespace was normalized from {legacy_uri}." in first
-    assert not await service.viking_fs.exists(legacy_uri, ctx=DEFAULT_CTX)
+    await edit(uri=uri, old_string="tea", new_string="coffee")
+
     raw_after = await service.fs.read(uri, ctx=DEFAULT_CTX)
     assert "MEMORY_FIELDS" in raw_after
-    assert (await service.fs.read_visible(uri, ctx=DEFAULT_CTX)).strip() == "likes: coffee"
-
-    second = await edit(uri=uri, old_string="coffee", new_string="matcha")
-    assert f"Edited {uri}" in second
-    assert "Requested URI whitespace was normalized" not in second
-    assert (await service.fs.read_visible(uri, ctx=DEFAULT_CTX)).strip() == "likes: matcha"
+    assert "coffee" in raw_after
+    visible = await service.fs.read_visible(uri, ctx=DEFAULT_CTX)
+    assert visible.strip() == "likes: coffee"
 
 
 @pytest.mark.parametrize("role", [Role.USER, Role.ADMIN, Role.ROOT])

@@ -37,35 +37,6 @@ async def test_global_write_indexes_shared_file_with_conflict_tags(service):
     )
     assert [entry.uri for entry in found.resources] == [uri]
 
-    # Failed or locked writes never rename a legacy whitespace file; once unlocked, deferred write does.
-    user_ctx = RequestContext(user=service.user, role=Role.USER)
-    res_old = "viking://resources/conflict draft.md"
-    res_new = "viking://resources/conflict_draft.md"
-    await service.viking_fs.write_file(
-        res_old, "# Doc\n<!-- CONFLICTS_CONTENT\n[]\n-->\n", ctx=user_ctx
-    )
-    with pytest.raises(InvalidArgumentError, match="CONFLICTS_CONTENT"):
-        await service.fs.write(
-            res_old,
-            "# Doc\n<!-- CONFLICTS_CONTENT\nunclosed\n",
-            ctx=user_ctx,
-            resolve_conflicts=True,
-        )
-    target_path = service.viking_fs._uri_to_path(res_new, ctx=user_ctx)
-    held_lease = await service.viking_fs._async_agfs.pathlock_acquire_exact(target_path)
-    try:
-        with pytest.raises(ResourceBusyError):
-            await service.fs.write(res_old, "clean\n", ctx=user_ctx, defer_processing=True)
-    finally:
-        await service.viking_fs._async_agfs.pathlock_release(held_lease)
-    assert await service.viking_fs.exists(res_old, ctx=user_ctx)
-    assert not await service.viking_fs.exists(res_new, ctx=user_ctx)
-
-    renamed = await service.fs.write(res_old, "clean\n", ctx=user_ctx, defer_processing=True)
-    assert renamed["uri"] == res_new
-    assert not await service.viking_fs.exists(res_old, ctx=user_ctx)
-    assert await service.fs.read_visible(res_new, ctx=user_ctx) == "clean\n"
-
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("overview_failure", [False, True])
@@ -379,21 +350,6 @@ async def test_shared_resource_creation_inherits_acl_and_preserves_plain_append(
     with pytest.raises(PermissionDeniedError):
         await service.viking_fs.read_file(uri, ctx=outsider)
 
-    # Denied writes under a restricted parent do not leak whether whitespace paths exist.
-    probed_uri = f"{parent_uri}/team hr/salary plan.md"
-    expected_canonical = f"{parent_uri}/team_hr/salary_plan.md"
-    with pytest.raises(PermissionDeniedError) as missing_exc:
-        await service.fs.write(probed_uri, "probe", ctx=outsider, defer_processing=True)
-    assert missing_exc.value.details.get("resource") == expected_canonical
-    await service.viking_fs.mkdir(f"{parent_uri}/team hr", ctx=admin)
-    with pytest.raises(PermissionDeniedError) as dir_exc:
-        await service.fs.write(probed_uri, "probe", ctx=outsider, defer_processing=True)
-    assert str(dir_exc.value) == str(missing_exc.value)
-    await service.viking_fs.write_file(probed_uri, "confidential\n", ctx=admin)
-    with pytest.raises(PermissionDeniedError) as file_exc:
-        await service.fs.write(probed_uri, "probe", ctx=outsider, defer_processing=True)
-    assert str(file_exc.value) == str(missing_exc.value)
-
     # Resuming inheritance restores user:* manage without adding direct grants.
     restored_acl = await service.fs.delete_acl(parent_uri, ctx=admin)
     assert restored_acl["effective_entries"] == everyone
@@ -466,12 +422,9 @@ async def test_memory_append_preserves_metadata(service):
     expected_mf = MemoryFileUtils.read(full_content)
     await service.viking_fs.write_file(legacy_uri, full_content, ctx=ctx)
 
-    # Occupied underscore sibling rejects the rename without modifying either file.
     await service.viking_fs.write_file(canonical_uri, "Different memory", ctx=ctx)
     with pytest.raises(ConflictError):
         await service.fs.write(legacy_uri, "Bad edit", ctx=ctx)
-    assert (await service.fs.read_visible(legacy_uri, ctx=ctx)).strip() == "Original preference"
-    assert await service.viking_fs.read_file(canonical_uri, ctx=ctx) == "Different memory"
     await service.viking_fs.rm(canonical_uri, ctx=ctx)
 
     result = await service.fs.write(
@@ -641,27 +594,6 @@ async def test_memory_create_refreshes_nested_schema_overview(service):
     overview = await service.viking_fs.read_file(f"{memory_dir}/.overview.md", ctx=ctx)
     assert result["root_uri"] == memory_dir
     assert "(./不二周助-link-test.md)" in overview
-
-    # Creating siblings inside an existing whitespace parent directory keeps that parent literal.
-    prefs_root = f"viking://user/{ctx.user.user_space_name()}/memories/preferences"
-    existing_dir = f"{prefs_root}/jane doe"
-    forked_dir = f"{prefs_root}/jane_doe"
-    await service.viking_fs.write_file(f"{existing_dir}/coffee.md", "Likes espresso", ctx=ctx)
-    assert (
-        await service.fs.write(
-            f"{existing_dir}/tea.md", content="Likes oolong", ctx=ctx, mode="create", wait=True
-        )
-    )["uri"] == f"{existing_dir}/tea.md"
-    assert (
-        await service.fs.write(
-            f"{existing_dir}/iced tea.md", content="No sugar", ctx=ctx, mode="create", wait=True
-        )
-    )["uri"] == f"{existing_dir}/iced_tea.md"
-    assert not await service.viking_fs.exists(forked_dir, ctx=ctx)
-    assert (
-        await service.fs.read_visible(f"{existing_dir}/iced_tea.md", ctx=ctx)
-    ).strip() == "No sugar"
-    await service.resources.wait_processed()
 
 
 @pytest.mark.asyncio

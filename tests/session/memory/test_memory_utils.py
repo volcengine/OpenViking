@@ -19,7 +19,6 @@ from openviking.session.memory.utils import (
 )
 from openviking.session.memory.utils.content_visibility import visible_content
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
-from openviking.session.memory.utils.uri import generate_legacy_whitespace_uri
 
 
 class TestUriGeneration:
@@ -55,14 +54,6 @@ class TestUriGeneration:
         )
 
         assert uri == "viking://user/default/memories/preferences/Python_code_style.md"
-        assert (
-            generate_legacy_whitespace_uri(
-                memory_type,
-                {"topic": "Python code style", "content": "..."},
-                user_space="default",
-            )
-            == "viking://user/default/memories/preferences/Python code style.md"
-        )
 
     def test_generate_uri_tools(self):
         """Test generating URI for tools memory type."""

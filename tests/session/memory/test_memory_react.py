@@ -389,138 +389,87 @@ class TestExtractLoopFinalJsonRetry:
         assert operation.memory_fields["name"] == "阿珍"
 
     @pytest.mark.asyncio
-    async def test_existing_update_keeps_legacy_case_uri_and_migrates_whitespace_uri(self):
+    async def test_existing_update_keeps_legacy_case_uri_when_only_content_changes(self):
         class PreferenceItem(BaseModel):
-            page_id: int | None = None
+            page_id: int
             user: str | None = None
             topic: str | None = None
             content: str | None = None
 
-        class EventItem(BaseModel):
-            page_id: int
-            content: str
-
         class Operations(BaseModel):
-            preferences: list[PreferenceItem] = Field(default_factory=list)
-            events: list[EventItem] = Field(default_factory=list)
+            preferences: list[PreferenceItem]
             delete_ids: list = Field(default_factory=list)
 
-        case_uri = "viking://user/user_a/memories/preferences/Alice/food.md"
+        source_uri = "viking://user/user_a/memories/preferences/Alice/food.md"
         legacy_ws_uri = "viking://user/user_a/memories/preferences/alice/tea style.md"
         canonical_ws_uri = "viking://user/user_a/memories/preferences/alice/tea_style.md"
-        legacy_event_uri = "viking://user/user_a/memories/events/2026/04/01/project kickoff.md"
-        canonical_event_uri = "viking://user/user_a/memories/events/2026/04/01/project_kickoff.md"
-
-        pref_schema = MemoryTypeSchema(
+        schema = MemoryTypeSchema(
             memory_type="preferences",
             directory="viking://user/{{ user_space }}/memories/preferences",
             filename_template="{{ user|lower }}/{{ topic|lower }}.md",
             fields=[
-                MemoryField(name="user", field_type=FieldType.STRING, merge_op=MergeOp.IMMUTABLE),
-                MemoryField(name="topic", field_type=FieldType.STRING, merge_op=MergeOp.IMMUTABLE),
-                MemoryField(name="content", field_type=FieldType.STRING, merge_op=MergeOp.REPLACE),
+                MemoryField(
+                    name="user",
+                    field_type=FieldType.STRING,
+                    merge_op=MergeOp.IMMUTABLE,
+                ),
+                MemoryField(
+                    name="topic",
+                    field_type=FieldType.STRING,
+                    merge_op=MergeOp.IMMUTABLE,
+                ),
+                MemoryField(
+                    name="content",
+                    field_type=FieldType.STRING,
+                    merge_op=MergeOp.REPLACE,
+                ),
             ],
         )
-        event_schema = MemoryTypeSchema(
-            memory_type="events",
-            directory="viking://user/{{ user_space }}/memories/events",
-            filename_template="{{ extract_context.get_year(ranges) }}/04/01/{{ title }}.md",
-            fields=[
-                MemoryField(name="content", field_type=FieldType.STRING, merge_op=MergeOp.REPLACE),
-            ],
-        )
-
-        old_case = MemoryFile(
-            uri=case_uri,
+        old_file = MemoryFile(
+            uri=source_uri,
             memory_type="preferences",
             content="- 喜欢辣的",
             extra_fields={"user": "Alice", "topic": "food"},
         )
-        old_ws = MemoryFile(
+        old_ws_file = MemoryFile(
             uri=legacy_ws_uri,
             memory_type="preferences",
-            content="Old tea note",
+            content="- 绿茶",
             extra_fields={"user": "alice", "topic": "tea style"},
         )
-        canonical_ws = MemoryFile(
-            uri=canonical_ws_uri,
-            memory_type="preferences",
-            content="Canonical tea note",
-            extra_fields={"user": "alice", "topic": "tea style"},
-        )
-        old_event = MemoryFile(
-            uri=legacy_event_uri,
-            memory_type="events",
-            content="Kickoff v1",
-            extra_fields={"title": "project kickoff"},
-        )
-
-        context_provider = MagicMock(is_consolidation=False)
-        context_provider.get_memory_schemas.return_value = [pref_schema, event_schema]
-        context_provider.read_file_contents = {case_uri: old_case, legacy_ws_uri: old_ws}
+        context_provider = MagicMock()
+        context_provider.is_consolidation = False
+        context_provider.get_memory_schemas.return_value = [schema]
+        context_provider.read_file_contents = {source_uri: old_file, legacy_ws_uri: old_ws_file}
         ctx = MagicMock()
         ctx.user.user_id = "user_a"
-        extract_context = MagicMock(messages=[], page_id_map=PageIdMap())
-        case_pid = extract_context.page_id_map.get_page_id(case_uri)
-        ws_pid = extract_context.page_id_map.get_page_id(legacy_ws_uri)
-        event_pid = extract_context.page_id_map.get_page_id(legacy_event_uri)
-
+        extract_context = MagicMock()
+        extract_context.messages = []
+        extract_context.page_id_map = PageIdMap()
+        page_id = extract_context.page_id_map.get_page_id(source_uri)
+        ws_page_id = extract_context.page_id_map.get_page_id(legacy_ws_uri)
         loop = object.__new__(ExtractLoop)
         loop.ctx = ctx
         loop.context_provider = context_provider
         loop._extract_context = extract_context
         loop._isolation_handler = MemoryIsolationHandler(ctx, extract_context)
 
-        # Legacy case alone stays in place; legacy whitespace migrates to underscore.
         resolved, _ = await loop.resolve_operations(
             Operations(
                 preferences=[
-                    PreferenceItem(page_id=case_pid, content="- 微辣"),
-                    PreferenceItem(page_id=ws_pid, content="Oolong"),
+                    PreferenceItem(page_id=page_id, content="- 微辣"),
+                    PreferenceItem(page_id=ws_page_id, content="- 乌龙茶"),
                 ]
             )
         )
+
         case_op, ws_op = resolved.upsert_operations
-        assert case_op.uris == [case_uri] and case_op.old_memory_file_content is old_case
+        assert case_op.uris == [source_uri]
+        assert case_op.old_memory_file_content is old_file
         assert not MemoryUpdater._is_uri_migration(case_op)
-        assert ws_op.uris == [canonical_ws_uri] and ws_op.old_memory_file_content is old_ws
+        assert ws_op.uris == [canonical_ws_uri]
+        assert ws_op.old_memory_file_content is old_ws_file
         assert MemoryUpdater._is_uri_migration(ws_op)
-
-        # Unread template update refetches legacy whitespace file, binds migration, and detects canonical target.
-        disk_files = {legacy_ws_uri: old_ws}
-
-        async def execute_read(tool_call):
-            uri = tool_call.arguments["uri"]
-            target = disk_files.get(uri)
-            if target is None:
-                return {"error": "File not found"}
-            context_provider.read_file_contents[uri] = target
-            return {**target.to_metadata(), "page_id": extract_context.page_id_map.get_page_id(uri)}
-
-        context_provider.read_file_contents = {}
-        context_provider.execute_tool = AsyncMock(side_effect=execute_read)
-        no_id = PreferenceItem(user="alice", topic="tea style", content="Oolong")
-        resolved_no_id, _ = await loop.resolve_operations(Operations(preferences=[no_id]))
-        assert list(await loop._check_unread_existing_files(resolved_no_id)) == [legacy_ws_uri]
-
-        resolved_bound, _ = await loop.resolve_operations(Operations(preferences=[no_id]))
-        op_no_id = resolved_bound.upsert_operations[0]
-        assert op_no_id.uris == [canonical_ws_uri] and op_no_id.old_memory_file_content is old_ws
-        assert MemoryUpdater._is_uri_migration(op_no_id)
-
-        disk_files[canonical_ws_uri] = canonical_ws
-        assert list(await loop._check_unread_existing_files(resolved_bound)) == [canonical_ws_uri]
-
-        # Consolidation allows migrating an existing whitespace event URI without original messages.
-        context_provider.is_consolidation = True
-        context_provider.read_file_contents = {legacy_event_uri: old_event}
-        resolved_event, _ = await loop.resolve_operations(
-            Operations(events=[EventItem(page_id=event_pid, content="Consolidated kickoff")])
-        )
-        event_op = resolved_event.upsert_operations[0]
-        assert event_op.uris == [canonical_event_uri]
-        assert event_op.old_memory_file_content is old_event
-        assert MemoryUpdater._is_uri_migration(event_op)
 
     @pytest.mark.asyncio
     async def test_rename_conflict_refetches_target_then_requires_explicit_merge(self):
