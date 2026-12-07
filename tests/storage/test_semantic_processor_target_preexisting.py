@@ -5,6 +5,7 @@ import pytest
 
 from openviking.storage.queuefs.semantic_msg import SemanticMsg
 from openviking.storage.queuefs.semantic_processor import SemanticProcessor
+from openviking.storage.read_result import ReadResult
 from openviking.storage.viking_fs import SyncDiff
 
 
@@ -56,7 +57,7 @@ class _SyncWrapperVikingFS:
         self.deleted_temp.append(uri)
 
     async def read_file(self, uri, ctx=None):
-        return "{}"
+        return ReadResult("{}")
 
     async def stat(self, uri, ctx=None):
         raise FileNotFoundError(uri)

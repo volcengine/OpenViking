@@ -256,6 +256,9 @@ pub struct FileInfo {
     #[serde(with = "systemtime_serde")]
     pub mod_time: SystemTime,
 
+    /// Backend modification time as epoch milliseconds.
+    pub timestamp_version: u64,
+
     /// Whether this is a directory
     pub is_dir: bool,
 }
@@ -263,36 +266,41 @@ pub struct FileInfo {
 impl FileInfo {
     /// Create a new FileInfo for a file
     pub fn new_file(name: String, size: u64, mode: u32) -> Self {
-        Self {
-            name,
-            size,
-            mode,
-            mod_time: SystemTime::now(),
-            is_dir: false,
-        }
+        let now = SystemTime::now();
+        Self::new(name, size, mode, now, system_time_millis(now), false)
     }
 
     /// Create a new FileInfo for a directory
     pub fn new_dir(name: String, mode: u32) -> Self {
-        Self {
-            name,
-            size: 0,
-            mode,
-            mod_time: SystemTime::now(),
-            is_dir: true,
-        }
+        let now = SystemTime::now();
+        Self::new(name, 0, mode, now, system_time_millis(now), true)
     }
 
     /// Create a new FileInfo with all parameters
-    pub fn new(name: String, size: u64, mode: u32, mod_time: SystemTime, is_dir: bool) -> Self {
+    pub fn new(
+        name: String,
+        size: u64,
+        mode: u32,
+        mod_time: SystemTime,
+        timestamp_version: u64,
+        is_dir: bool,
+    ) -> Self {
         Self {
             name,
             size,
             mode,
             mod_time,
+            timestamp_version,
             is_dir,
         }
     }
+}
+
+/// Convert a backend timestamp to Unix milliseconds.
+pub(crate) fn system_time_millis(time: SystemTime) -> u64 {
+    time.duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
 }
 
 /// Write operation flags
@@ -670,6 +678,32 @@ mod tests {
         let dir = FileInfo::new_dir("testdir".to_string(), 0o755);
         assert_eq!(dir.name, "testdir");
         assert!(dir.is_dir);
+    }
+
+    #[test]
+    fn test_file_info_timestamp_version_round_trip() {
+        let mod_time =
+            SystemTime::UNIX_EPOCH + std::time::Duration::from_micros(1_700_000_000_123_456);
+        let file = FileInfo::new(
+            "test.txt".to_string(),
+            1,
+            0o644,
+            mod_time,
+            1_700_000_000_130,
+            false,
+        );
+        // Both constructor inputs and serialized fields remain independent.
+        assert_eq!(file.mod_time, mod_time);
+        assert_eq!(file.timestamp_version, 1_700_000_000_130);
+        let json = serde_json::to_value(&file).unwrap();
+        assert_eq!(json["mod_time"], 1_700_000_000_u64);
+        assert_eq!(json["timestamp_version"], 1_700_000_000_130_u64);
+        let restored: FileInfo = serde_json::from_value(json).unwrap();
+        assert_eq!(restored.timestamp_version, file.timestamp_version);
+        assert_eq!(
+            restored.mod_time,
+            SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000)
+        );
     }
 
     #[test]

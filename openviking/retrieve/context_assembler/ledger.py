@@ -98,7 +98,8 @@ class RecallLedger:
             dedup_turns=dedup_turns,
         )
         try:
-            raw = await viking_fs.read_file(ledger._uri, ctx=ctx)
+            raw_result = await viking_fs.read_file(ledger._uri, ctx=ctx)
+            raw = raw_result.content
             parsed = json.loads(raw) if raw else {}
             if isinstance(parsed, dict):
                 ledger._data = parsed

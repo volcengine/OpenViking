@@ -448,15 +448,16 @@ impl FileSystem for SQLFileSystem {
         // Convert to FileInfo
         let mut files = Vec::new();
         for entry in entries {
-            files.push(FileInfo {
-                name: Self::file_name(&entry.path),
-                size: entry.size as u64,
-                mode: entry.mode,
-                mod_time: std::time::UNIX_EPOCH
+            files.push(FileInfo::new(
+                Self::file_name(&entry.path),
+                entry.size as u64,
+                entry.mode,
+                std::time::UNIX_EPOCH
                     .checked_add(std::time::Duration::from_secs(entry.mod_time as u64))
                     .unwrap_or(std::time::UNIX_EPOCH),
-                is_dir: entry.is_dir,
-            });
+                (entry.mod_time.max(0) as u64) * 1000,
+                entry.is_dir,
+            ));
         }
 
         // Cache the result
@@ -474,15 +475,16 @@ impl FileSystem for SQLFileSystem {
             .run_blocking_db(move |backend| backend.get_metadata(&normalized_for_db))
             .await?
         {
-            Some(meta) => Ok(FileInfo {
-                name: Self::file_name(&normalized),
-                size: meta.size as u64,
-                mode: meta.mode,
-                mod_time: std::time::UNIX_EPOCH
+            Some(meta) => Ok(FileInfo::new(
+                Self::file_name(&normalized),
+                meta.size as u64,
+                meta.mode,
+                std::time::UNIX_EPOCH
                     .checked_add(std::time::Duration::from_secs(meta.mod_time as u64))
                     .unwrap_or(std::time::UNIX_EPOCH),
-                is_dir: meta.is_dir,
-            }),
+                (meta.mod_time.max(0) as u64) * 1000,
+                meta.is_dir,
+            )),
             None => Err(Error::not_found(&normalized)),
         }
     }

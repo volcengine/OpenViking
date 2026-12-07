@@ -114,9 +114,12 @@ async def test_reset_empty_archive_survives_late_summary_and_next_commit(
     boundary = f"{session._session_uri}/history/archive_003"
     assert not await fs.exists(f"{boundary}/.overview.md", ctx=session.ctx)
     assert not await fs.exists(f"{boundary}/messages.jsonl", ctx=session.ctx)
-    assert json.loads(await fs.read_file(f"{boundary}/.done", ctx=session.ctx))["context_reset"]
-    assert "old task two" in await fs.read_file(
-        f"{jobs[1].archive_uri}/messages.jsonl", ctx=session.ctx
+    assert json.loads((await fs.read_file(f"{boundary}/.done", ctx=session.ctx)).content)[
+        "context_reset"
+    ]
+    assert (
+        "old task two"
+        in (await fs.read_file(f"{jobs[1].archive_uri}/messages.jsonl", ctx=session.ctx)).content
     )
 
     # Reset an already-empty session: confirmed, but no second boundary directory.

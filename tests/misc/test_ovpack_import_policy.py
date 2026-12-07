@@ -27,6 +27,7 @@ from openviking.storage.ovpack.operations import (
     import_ovpack_bundle,
     restore_ovpack,
 )
+from openviking.storage.read_result import ReadResult
 from openviking.system_assets import SYSTEM_ASSETS_DIR
 from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
@@ -120,7 +121,7 @@ class FakeExportVikingFS:
         return uri in self.text_files
 
     async def read_file(self, uri: str, ctx=None):
-        return self.text_files[uri]
+        return ReadResult(self.text_files[uri])
 
     async def read_file_bytes(self, uri: str, ctx=None):
         if uri in self.text_files:
@@ -344,10 +345,11 @@ class FakeVectorStore:
 
     async def resolve(self, account_id):
         from openviking_cli.utils.config.embedding_config import EmbeddingConfig
+
         return SimpleNamespace(
-            embedding=EmbeddingConfig(dense={
-                "provider": "openai", "model": "test", "dimension": 3, "api_key": "test"
-            }),
+            embedding=EmbeddingConfig(
+                dense={"provider": "openai", "model": "test", "dimension": 3, "api_key": "test"}
+            ),
             vectordb=SimpleNamespace(sparse_weight=0),
         )
 
@@ -972,7 +974,9 @@ async def test_ovpack_roundtrips_dot_and_escaped_looking_user_paths(
 ):
     vectorize_file = AsyncMock()
     monkeypatch.setattr("openviking.storage.ovpack.operations.vectorize_file", vectorize_file)
-    monkeypatch.setattr("openviking.storage.ovpack.operations.vectorize_directory_meta", AsyncMock())
+    monkeypatch.setattr(
+        "openviking.storage.ovpack.operations.vectorize_directory_meta", AsyncMock()
+    )
 
     await export_ovpack(
         ReservedPathExportVikingFS(),

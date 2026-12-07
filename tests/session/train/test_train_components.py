@@ -27,6 +27,7 @@ from openviking.session.train import (
     PolicyUpdatePlan,
 )
 from openviking.storage.errors import LockAcquisitionError
+from openviking.storage.read_result import ReadResult
 
 
 class FakePathlockClient:
@@ -92,7 +93,7 @@ class FakeVikingFS:
     async def read_file(self, uri: str, ctx=None):
         if uri not in self.files:
             raise FileNotFoundError(uri)
-        return self.files[uri]
+        return ReadResult(self.files[uri])
 
     async def write_file(self, uri: str, content: str, ctx=None, lease_ref=None):
         self.write_lock_handles.append((uri, lease_ref))
@@ -1113,7 +1114,9 @@ async def test_patch_merge_policy_optimizer_single_canonical_output_inherits_all
             content="old insight",
             status="production",
             links=[
-                StoredLink(from_uri=old_uri, to_uri=old_history, link_type="derived_from").model_dump()
+                StoredLink(
+                    from_uri=old_uri, to_uri=old_history, link_type="derived_from"
+                ).model_dump()
             ],
         )
     )
@@ -1290,7 +1293,7 @@ async def test_patch_merge_policy_optimizer_uses_session_skill_registry(monkeypa
         async def read_file(self, uri, ctx=None):
             if uri not in self.files:
                 raise FileNotFoundError(uri)
-            return self.files[uri]
+            return ReadResult(self.files[uri])
 
     fs = SkillFS({skill_uri: SkillLoader.to_skill_md(old_skill)} if existing else {})
 
@@ -1389,7 +1392,7 @@ async def test_patch_merge_policy_optimizer_uses_session_skill_registry(monkeypa
     )
     assert result.errors == []
     assert result.written_uris == [skill_uri]
-    saved = SkillLoader.parse(await fs.read_file(skill_uri))
+    saved = SkillLoader.parse((await fs.read_file(skill_uri)).content)
     assert saved["description"] == "Review code changes"
     assert saved["content"] == "Merged skill content."
     assert result.updated_policy_set.policies[0].metadata["description"] == saved["description"]
@@ -1443,9 +1446,12 @@ async def test_skill_policy_creation_preserves_lock_ownership(tmp_path, monkeypa
             result = await updater.apply(plan, policy_set, ctx, transaction_handle=lease)
             assert result.errors == []
             assert result.written_uris == [uri]
-            assert SkillLoader.parse(await fs.read_file(uri, ctx=ctx))["content"] == "Review steps."
+            assert (
+                SkillLoader.parse((await fs.read_file(uri, ctx=ctx)).content)["content"]
+                == "Review steps."
+            )
             for filename in (".abstract.md", ".overview.md"):
-                assert await fs.read_file(f"{root}/code-review/{filename}", ctx=ctx)
+                assert (await fs.read_file(f"{root}/code-review/{filename}", ctx=ctx)).content
             if locked:
                 # The callee must not release the caller's tree lock.
                 with pytest.raises(LockAcquisitionError):

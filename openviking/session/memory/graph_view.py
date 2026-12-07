@@ -115,7 +115,8 @@ class MemoryGraph:
 
             for uri in md_uris:
                 try:
-                    content = await viking_fs.read_file(uri, ctx=ctx)
+                    content_result = await viking_fs.read_file(uri, ctx=ctx)
+                    content = content_result.content
                     if not content:
                         continue
                     mf = MemoryFileUtils.read(content, uri=uri)

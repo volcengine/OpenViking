@@ -434,7 +434,7 @@ async def test_partial_import_only_commits_fresh_targets_and_preserves_acl(
         }
         if state in {"fresh", "reserved", "deleted"}:
             plan = await rp._commit_directory_artifact_with_plan(**kwargs)
-            assert await fs.read_file(root + "/A.md", ctx=ctx) == "new A body"
+            assert (await fs.read_file(root + "/A.md", ctx=ctx)).content == "new A body"
             assert (
                 any(action.operation.value == "upsert" for action in plan.content_tree_actions)
                 is False
@@ -443,15 +443,19 @@ async def test_partial_import_only_commits_fresh_targets_and_preserves_acl(
             with pytest.raises((FailedPreconditionError, RuntimeError)):
                 await rp._commit_directory_artifact_with_plan(**kwargs)
             if state in {"old", "collision"}:
-                assert await fs.read_file(root + "/A.md", ctx=ctx) == "old A body"
+                assert (await fs.read_file(root + "/A.md", ctx=ctx)).content == "old A body"
             elif state == "metadata":
-                assert await fs.read_file(root + "/.overview.md", ctx=ctx) == "old overview"
+                assert (
+                    await fs.read_file(root + "/.overview.md", ctx=ctx)
+                ).content == "old overview"
             else:
                 assert not await fs.exists(root + "/A.md", ctx=ctx)
     finally:
         await fs._async_agfs.pathlock_release(lease)
     assert backend.records == record_snapshot
-    assert await fs.read_file(parent + "/.abstract.md", ctx=ctx) == "private parent summary"
+    assert (
+        await fs.read_file(parent + "/.abstract.md", ctx=ctx)
+    ).content == "private parent summary"
     after_acl = await backend.acl_manager.resolve(root + "/A.md", reader)
     assert after_acl == before_acl
     assert not acl_allows(after_acl, reader, AclAction.READ)
@@ -485,9 +489,11 @@ async def test_update_source_permission_failure_leaves_private_data_untouched(
     )
     with pytest.raises(OpenVikingError, match="source denied"):
         await rp.process_resource(path="https://example.feishu.cn/wiki/source", to=root, ctx=ctx)
-    assert await fs.read_file(root + "/A.md", ctx=ctx) == "old body"
-    assert await fs.read_file(root + "/.overview.md", ctx=ctx) == "old summary"
-    assert await fs.read_file("viking://resources/team/.abstract.md", ctx=ctx) == "old ancestor"
+    assert (await fs.read_file(root + "/A.md", ctx=ctx)).content == "old body"
+    assert (await fs.read_file(root + "/.overview.md", ctx=ctx)).content == "old summary"
+    assert (
+        await fs.read_file("viking://resources/team/.abstract.md", ctx=ctx)
+    ).content == "old ancestor"
 
 
 @pytest.mark.asyncio
@@ -607,15 +613,15 @@ async def test_partial_pipeline_rejects_updates_before_writing_old_data(
     if existing and partial:
         with pytest.raises(FailedPreconditionError, match="only first imports"):
             await ingest()
-        assert await fs.read_file(root + "/A.md", ctx=ctx) == "old A"
-        assert await fs.read_file(root + "/.overview.md", ctx=ctx) == "private overview"
+        assert (await fs.read_file(root + "/A.md", ctx=ctx)).content == "old A"
+        assert (await fs.read_file(root + "/.overview.md", ctx=ctx)).content == "private overview"
         processor.finish_prepared_resource.assert_not_awaited()
     else:
         result = await ingest()
         assert result["status"] == ("partial" if partial else "success")
         if partial:
             assert result["failed_files"] == failures
-        assert await fs.read_file(root + "/A.md", ctx=ctx) == "new A"
+        assert (await fs.read_file(root + "/A.md", ctx=ctx)).content == "new A"
     assert backend.records == before
     assert not Path(artifact.root).exists()
     task_listing.assert_not_awaited()

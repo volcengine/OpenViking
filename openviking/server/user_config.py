@@ -132,7 +132,8 @@ async def read_user_config(
 ) -> UserConfig:
     uri = user_config_uri(ctx)
     try:
-        raw = await viking_fs.read_file(uri, ctx=ctx)
+        raw_result = await viking_fs.read_file(uri, ctx=ctx)
+        raw = raw_result.content
     except (NotFoundError, FileNotFoundError):
         return UserConfig()
     try:

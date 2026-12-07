@@ -1,6 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
-
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -14,6 +13,7 @@ from openviking.parse.parsers.constants import (
 )
 from openviking.parse.parsers.media.utils import get_media_type
 from openviking.storage.queuefs.semantic_processor import SemanticProcessor
+from openviking.storage.read_result import ReadResult
 
 
 def _config(vlm_available: bool = True):
@@ -38,7 +38,7 @@ class _TestVLMResolver:
 async def _generate(extraction=None, vlm_available=True):
     config = _config(vlm_available)
     fs = MagicMock()
-    fs.read_file = AsyncMock(return_value="def run():\n    return 1\n")
+    fs.read_file = AsyncMock(return_value=ReadResult("def run():\n    return 1\n"))
     patches = [
         patch(
             "openviking.storage.queuefs.semantic_processor.get_openviking_config",

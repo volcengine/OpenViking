@@ -1428,12 +1428,9 @@ async def read(
                         return _mcp_image_content(data, mime_type)
                     return _mcp_audio_content(data, mime_type)
                 read_text = service.fs.read if raw else service.fs.read_visible
-                content = await read_text(
-                    resolved_uri,
-                    ctx=ctx,
-                    offset=offset,
-                    limit=limit,
-                )
+                content = (
+                    await read_text(resolved_uri, ctx=ctx, offset=offset, limit=limit)
+                ).content
                 if not raw and offset == 0 and limit == -1:
                     result = await service.mcps.read_live_context(content, ctx)
                     if result is not None:
@@ -1914,7 +1911,7 @@ async def edit(
     if not old_string:
         raise InvalidArgumentError("old_string must not be empty")
     try:
-        current = await service.fs.read_visible(uri, ctx=ctx)
+        current = (await service.fs.read_visible(uri, ctx=ctx)).content
     except (InvalidArgumentError, PermissionDeniedError, UnauthenticatedError):
         raise
     except Exception as exc:

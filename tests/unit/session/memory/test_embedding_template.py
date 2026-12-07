@@ -1,6 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -13,6 +12,7 @@ from openviking.session.memory.memory_updater import MemoryUpdater, MemoryUpdate
 from openviking.session.memory.merge_op import MergeOp
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 from openviking.storage.queuefs.embedding_msg_converter import EmbeddingMsgConverter
+from openviking.storage.read_result import ReadResult
 from openviking.system_assets import builtin_memory_templates_dir
 from openviking.utils.ingest_options import IngestOptions
 
@@ -119,15 +119,17 @@ class TestEmbeddingTextConstruction:
         updater = MemoryUpdater(registry=registry, vikingdb=Mock())
         updater._viking_fs = Mock()
         updater._viking_fs.read_file = AsyncMock(
-            return_value=MemoryFileUtils.write(
-                MemoryFile(
-                    uri=uri,
-                    memory_type="trajectories",
-                    content="# exchange\nbody",
-                    extra_fields={
-                        "trajectory_name": "exchange",
-                        "retrieval_anchor": "Stage: final",
-                    },
+            return_value=ReadResult(
+                MemoryFileUtils.write(
+                    MemoryFile(
+                        uri=uri,
+                        memory_type="trajectories",
+                        content="# exchange\nbody",
+                        extra_fields={
+                            "trajectory_name": "exchange",
+                            "retrieval_anchor": "Stage: final",
+                        },
+                    )
                 )
             )
         )
@@ -163,15 +165,17 @@ class TestEmbeddingTextConstruction:
         updater = MemoryUpdater(registry=registry, vikingdb=Mock())
         updater._viking_fs = Mock()
         updater._viking_fs.read_file = AsyncMock(
-            return_value=MemoryFileUtils.write(
-                MemoryFile(
-                    uri=trajectory_uri,
-                    memory_type="trajectories",
-                    content="# exchange\nbody",
-                    extra_fields={
-                        "trajectory_name": "exchange",
-                        "retrieval_anchor": "Stage: final",
-                    },
+            return_value=ReadResult(
+                MemoryFileUtils.write(
+                    MemoryFile(
+                        uri=trajectory_uri,
+                        memory_type="trajectories",
+                        content="# exchange\nbody",
+                        extra_fields={
+                            "trajectory_name": "exchange",
+                            "retrieval_anchor": "Stage: final",
+                        },
+                    )
                 )
             )
         )
@@ -206,7 +210,7 @@ class TestEmbeddingTextConstruction:
     @pytest.mark.asyncio
     async def test_direct_refresh_does_not_infer_the_memory_type_from_a_peer_path(self):
         uri = "viking://user/alice/peers/memories/memories/events/event.md"
-        viking_fs = Mock(read_file=AsyncMock(return_value="# Event body"))
+        viking_fs = Mock(read_file=AsyncMock(return_value=ReadResult("# Event body")))
         vikingdb = Mock(has_queue_manager=True)
         vikingdb.enqueue_embedding_msg = AsyncMock(return_value=True)
         with patch(
@@ -245,12 +249,14 @@ class TestEmbeddingTextConstruction:
         updater = MemoryUpdater(registry=registry, vikingdb=Mock())
         updater._viking_fs = Mock()
         updater._viking_fs.read_file = AsyncMock(
-            return_value=MemoryFileUtils.write(
-                MemoryFile(
-                    uri="viking://user/alice/memories/entities/person/alice.md",
-                    memory_type="entities",
-                    content="Plain body",
-                    extra_fields={"category": "person", "name": "alice"},
+            return_value=ReadResult(
+                MemoryFileUtils.write(
+                    MemoryFile(
+                        uri="viking://user/alice/memories/entities/person/alice.md",
+                        memory_type="entities",
+                        content="Plain body",
+                        extra_fields={"category": "person", "name": "alice"},
+                    )
                 )
             )
         )
@@ -297,12 +303,14 @@ class TestEmbeddingTextConstruction:
         updater = MemoryUpdater(registry=registry, vikingdb=Mock())
         updater._viking_fs = Mock()
         updater._viking_fs.read_file = AsyncMock(
-            return_value=MemoryFileUtils.write(
-                MemoryFile(
-                    uri="viking://user/alice/memories/notes/example.md",
-                    memory_type="notes",
-                    content="Fallback plain body",
-                    extra_fields={"slug": "example"},
+            return_value=ReadResult(
+                MemoryFileUtils.write(
+                    MemoryFile(
+                        uri="viking://user/alice/memories/notes/example.md",
+                        memory_type="notes",
+                        content="Fallback plain body",
+                        extra_fields={"slug": "example"},
+                    )
                 )
             )
         )
@@ -349,12 +357,14 @@ class TestEmbeddingTextConstruction:
         updater = MemoryUpdater(registry=registry, vikingdb=Mock())
         updater._viking_fs = Mock()
         updater._viking_fs.read_file = AsyncMock(
-            return_value=MemoryFileUtils.write(
-                MemoryFile(
-                    uri="viking://user/alice/memories/events/trip.md",
-                    memory_type="events",
-                    content="Trip summary",
-                    extra_fields={"event_name": "trip", "ranges": "0-1"},
+            return_value=ReadResult(
+                MemoryFileUtils.write(
+                    MemoryFile(
+                        uri="viking://user/alice/memories/events/trip.md",
+                        memory_type="events",
+                        content="Trip summary",
+                        extra_fields={"event_name": "trip", "ranges": "0-1"},
+                    )
                 )
             )
         )
@@ -402,12 +412,14 @@ class TestEmbeddingTextConstruction:
         updater = MemoryUpdater(registry=registry, vikingdb=Mock())
         updater._viking_fs = Mock()
         updater._viking_fs.read_file = AsyncMock(
-            return_value=MemoryFileUtils.write(
-                MemoryFile(
-                    uri="viking://user/alice/memories/events/trip.md",
-                    memory_type="events",
-                    content="Trip summary",
-                    extra_fields={"event_name": "trip", "ranges": "0-1"},
+            return_value=ReadResult(
+                MemoryFileUtils.write(
+                    MemoryFile(
+                        uri="viking://user/alice/memories/events/trip.md",
+                        memory_type="events",
+                        content="Trip summary",
+                        extra_fields={"event_name": "trip", "ranges": "0-1"},
+                    )
                 )
             )
         )
@@ -453,12 +465,14 @@ class TestEmbeddingTextConstruction:
         updater = MemoryUpdater(registry=registry, vikingdb=Mock())
         updater._viking_fs = Mock()
         updater._viking_fs.read_file = AsyncMock(
-            return_value=MemoryFileUtils.write(
-                MemoryFile(
-                    uri="viking://user/alice/memories/events/trip.md",
-                    memory_type="events",
-                    content="Trip summary",
-                    extra_fields={"event_name": "trip"},
+            return_value=ReadResult(
+                MemoryFileUtils.write(
+                    MemoryFile(
+                        uri="viking://user/alice/memories/events/trip.md",
+                        memory_type="events",
+                        content="Trip summary",
+                        extra_fields={"event_name": "trip"},
+                    )
                 )
             )
         )
@@ -504,12 +518,14 @@ class TestEmbeddingTextConstruction:
         updater = MemoryUpdater(registry=registry, vikingdb=Mock())
         updater._viking_fs = Mock()
         updater._viking_fs.read_file = AsyncMock(
-            return_value=MemoryFileUtils.write(
-                MemoryFile(
-                    uri="viking://user/alice/memories/events/trip.md",
-                    memory_type="events",
-                    content=long_content,
-                    extra_fields={"event_name": "trip"},
+            return_value=ReadResult(
+                MemoryFileUtils.write(
+                    MemoryFile(
+                        uri="viking://user/alice/memories/events/trip.md",
+                        memory_type="events",
+                        content=long_content,
+                        extra_fields={"event_name": "trip"},
+                    )
                 )
             )
         )

@@ -1,6 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-
 import asyncio
 import json
 
@@ -12,6 +11,7 @@ from openviking.message import ToolPart
 from openviking.server.config import ToolOutputExternalizationConfig
 from openviking.session import Session
 from openviking.session.tool_result_store import ToolResultStore
+from openviking.storage.read_result import ReadResult
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import FailedPreconditionError
 from tests.utils.mock_agfs import MockLocalAGFS
@@ -118,8 +118,8 @@ async def test_tool_output_externalization_write_contract(
             if failure_mode is None:
                 assert part.tool_output_ref
                 assert (
-                    await session._viking_fs.read_file(f"{part.tool_output_ref}/output.txt") == raw
-                )
+                    await session._viking_fs.read_file(f"{part.tool_output_ref}/output.txt")
+                ).content == raw
                 assert calls == 1
             else:
                 assert not part.tool_output_ref
@@ -151,7 +151,7 @@ async def test_list_tool_results_filters_tool_name_before_limit():
 
         async def read_file(self, uri, *, ctx):  # noqa: ANN001
             tool_result_id = uri.rstrip("/").split("/")[-2]
-            return json.dumps(self.metadata[tool_result_id])
+            return ReadResult(json.dumps(self.metadata[tool_result_id]))
 
     store = ToolResultStore(
         FakeVikingFS(),

@@ -123,8 +123,10 @@ class _SyncMixin:
                     and current_size != target_size
                 ):
                     return True
-                current_content = await self.read_file(root_file, ctx=ctx)
-                target_content = await self.read_file(target_file, ctx=ctx)
+                current_content_result = await self.read_file(root_file, ctx=ctx)
+                current_content = current_content_result.content
+                target_content_result = await self.read_file(target_file, ctx=ctx)
+                target_content = target_content_result.content
                 return current_content != target_content
             except Exception:
                 return True

@@ -153,7 +153,8 @@ async def test_search_endpoints_inline_visible_content_when_requested(
         {**hit, "content": sample_markdown_file.read_text()}
     ]
     if endpoint == "find":
-        assert stat_spy.await_count == 0
+        # One fresh metadata read supplies the file version; ACL checks are still reused.
+        assert stat_spy.await_count == 1
         assert scroll_spy.await_count == 0
 
 

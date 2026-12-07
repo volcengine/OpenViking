@@ -144,6 +144,7 @@ Read the complete text of an L0, L1, or L2 file.
 | uri | str | Yes | - | Viking URI (e.g. `viking://resources/docs/api.md`) or a 32-character hex vector record `id` (returned by `stat()`) |
 | offset | int | No | 0 | Starting line number (0-indexed) |
 | limit | int | No | -1 | Number of lines to read, `-1` means read to end |
+| with_version | bool | No | false | HTTP only: fetch fresh stored modification-time metadata before reading content |
 | raw | bool | No | false | Skip default sanitization and MEMORY_FIELDS cleanup, and restore Skill/Session placeholders according to Privacy settings. Live Context nodes return only their stored definition without tool execution. In Python, use `client.read_raw(uri)`. |
 
 **Notes**
@@ -181,11 +182,11 @@ fmt.Println(content)
 **HTTP API**
 
 ```
-GET /api/v1/content/read?uri={uri}
+GET /api/v1/content/read?uri={uri}&with_version=true
 ```
 
 ```bash
-curl -X GET "http://localhost:1933/api/v1/content/read?uri=viking://resources/docs/api.md" \
+curl -X GET "http://localhost:1933/api/v1/content/read?uri=viking://resources/docs/api.md&with_version=true" \
   -H "X-API-Key: your-key"
 ```
 
@@ -201,9 +202,24 @@ ov read viking://resources/docs/api.md
 ```json
 {
   "status": "ok",
-  "result": "# API Documentation\n\nFull content of the file..."
+  "result": "# API Documentation\n\nFull content of the file...",
+  "timestamp_version": 1796601600123
 }
 ```
+
+`timestamp_version` is the stored file's modification time as an integer number
+of milliseconds since the Unix epoch. It is `null` by default. Setting
+`with_version=true` reads fresh metadata before the content, bypassing metadata caches.
+Ordinary reads add no stat for version metadata. Line slices, Privacy restoration and
+visible-content projections retain the stored file's version. When live MCP
+output replaces the content, the version is `null`.
+
+Existing SDK `read()` methods still return a string. File metadata also includes
+`timestamp_version`; the existing `modTime` representation is unchanged. Local
+files retain millisecond precision. S3 versions use the backend's existing
+whole-second modification time multiplied by 1000, so changes within the same
+second may share a version. This is not a unique revision identifier. The read
+does not lock writers, so metadata and body are not an atomic snapshot.
 
 ---
 

@@ -161,9 +161,10 @@ async def test_overview_and_item_ids_across_a_commit(stored, service):
 
 
 async def test_search_hydrates_externalized_output_and_read_pages_it(stored, service):
-    raw_archive = await service.viking_fs.read_file(
+    raw_archive_result = await service.viking_fs.read_file(
         f"viking://user/test_user/sessions/{SID}/history/archive_001/messages.jsonl", ctx=CTX
     )
+    raw_archive = raw_archive_result.content
     assert "[OpenViking tool result externalized]" in raw_archive
     assert BIG_OUTPUT[:20_000] not in raw_archive  # stored as a stub only
 
@@ -192,11 +193,13 @@ async def test_search_hydrates_externalized_output_and_read_pages_it(stored, ser
 
 
 async def test_duplicate_message_ids_are_counted_once(stored, service):
-    archived = await service.viking_fs.read_file(
+    archived_result = await service.viking_fs.read_file(
         f"viking://user/test_user/sessions/{SID}/history/archive_001/messages.jsonl", ctx=CTX
     )
+    archived = archived_result.content
     live_uri = f"viking://user/test_user/sessions/{SID}/messages.jsonl"
-    live = await service.viking_fs.read_file(live_uri, ctx=CTX)
+    live_result = await service.viking_fs.read_file(live_uri, ctx=CTX)
+    live = live_result.content
     overlap = archived.strip().split("\n")[-1]
     await service.viking_fs.write_file(live_uri, overlap + "\n" + live, ctx=CTX)
 
@@ -299,7 +302,7 @@ async def test_values_registered_later_are_hidden_like_an_ordinary_read(service)
 
     await service.privacy_configs.upsert(ctx, "credential", "svc", {"key": secret})
     ref = build_privacy_field_reference(ctx.user.user_id, "credential", "svc", "key")
-    live = await service.fs.read_visible(f"{session.uri}/messages.jsonl", ctx=ctx)
+    live = (await service.fs.read_visible(f"{session.uri}/messages.jsonl", ctx=ctx)).content
     assert secret not in live and ref in live  # the baseline: an ordinary read
 
     async def ask(**kwargs):
@@ -443,7 +446,8 @@ async def test_too_large_to_check_is_withheld_not_shown(stored, service, monkeyp
 
     monkeypatch.setattr(service.fs, "make_visible", limited)
     live_uri = f"viking://user/test_user/sessions/{SID}/messages.jsonl"
-    live = await service.viking_fs.read_file(live_uri, ctx=CTX)
+    live_result = await service.viking_fs.read_file(live_uri, ctx=CTX)
+    live = live_result.content
     await service.viking_fs.write_file_bytes(
         live_uri, (live + json.dumps(_record(99, "z" * 40_000)) + "\n").encode(), ctx=CTX
     )

@@ -262,7 +262,8 @@ async def _discover_mappings(
     found: Dict[str, Dict[str, Dict[str, str]]] = {}
     for d in candidates:
         try:
-            content = await viking_fs.read_file(f"{d}/{IMAGE_MAPPINGS_FILENAME}", ctx=ctx)
+            content_result = await viking_fs.read_file(f"{d}/{IMAGE_MAPPINGS_FILENAME}", ctx=ctx)
+            content = content_result.content
             found[d] = json.loads(content)
         except Exception:
             continue
@@ -341,7 +342,8 @@ async def rewrite_image_uris(
             logger.debug("Image directory listing failed path=%s", safe_uri_for_log(md_dir))
 
         try:
-            content = await viking_fs.read_file(md_uri, ctx=ctx)
+            content_result = await viking_fs.read_file(md_uri, ctx=ctx)
+            content = content_result.content
         except Exception:
             failed_files += 1
             logger.debug("Markdown read failed; skipping target=%s", safe_uri_for_log(md_uri))

@@ -119,8 +119,7 @@ async def test_create_session(client: httpx.AsyncClient, service):
         await service.viking_fs.read_file(
             f"viking://user/alice/sessions/{session_id}/messages.jsonl", ctx=ctx
         )
-        == ""
-    )
+    ).content == ""
     retrieved = await client.get(f"/api/v1/sessions/{session_id}", headers=headers)
     assert retrieved.status_code == 200
     assert retrieved.json()["result"]["session_id"] == session_id
@@ -170,13 +169,14 @@ async def test_add_message_repairs_session_directory_without_live_messages(
 
     assert resp.status_code == 200
     assert resp.json()["result"]["message_count"] == 1
-    messages = await service.viking_fs.read_file(
+    messages_result = await service.viking_fs.read_file(
         f"viking://user/default/sessions/{session_id}/messages.jsonl",
         ctx=ctx,
     )
+    messages = messages_result.content
     assert "first captured message" in messages
     assert await service.viking_fs.exists(ledger_uri, ctx=ctx) is (artifact == "recall_ledger")
-    persisted_meta = json.loads(await service.viking_fs.read_file(meta_uri, ctx=ctx))
+    persisted_meta = json.loads((await service.viking_fs.read_file(meta_uri, ctx=ctx)).content)
     if artifact == "meta":
         assert persisted_meta["last_commit_at"] == "preserve-existing-meta"
 
@@ -235,7 +235,8 @@ async def test_add_message_recovers_after_interrupted_session_initialization(
     )
     assert second.status_code == 200
     assert second.json()["result"]["message_count"] == 1
-    messages = await service.viking_fs.read_file(f"{session_uri}/messages.jsonl", ctx=ctx)
+    messages_result = await service.viking_fs.read_file(f"{session_uri}/messages.jsonl", ctx=ctx)
+    messages = messages_result.content
     assert "second attempt" in messages
 
 
@@ -560,8 +561,11 @@ async def test_session_initialization_preserves_concurrent_message(
         responses = await asyncio.wait_for(asyncio.gather(*tasks), timeout=5)
 
     assert all(response.status_code == 200 for response in responses)
-    meta = json.loads(await service.viking_fs.read_file(f"{session_uri}/.meta.json", ctx=ctx))
-    messages = await service.viking_fs.read_file(f"{session_uri}/messages.jsonl", ctx=ctx)
+    meta = json.loads(
+        (await service.viking_fs.read_file(f"{session_uri}/.meta.json", ctx=ctx)).content
+    )
+    messages_result = await service.viking_fs.read_file(f"{session_uri}/messages.jsonl", ctx=ctx)
+    messages = messages_result.content
     assert [json.loads(line)["parts"][0]["text"] for line in messages.splitlines()] == [
         "message during initialization"
     ]
@@ -868,7 +872,9 @@ async def test_write_responses_return_pending_tokens_for_commit_policy(
     assert reads.count("messages.jsonl") == reads.count(".meta.json") == 1
 
     ctx = RequestContext(user=DEFAULT_USER, role=Role.ROOT)
-    meta = json.loads(await service.viking_fs.read_file(f"{session_uri}/.meta.json", ctx=ctx))
+    meta = json.loads(
+        (await service.viking_fs.read_file(f"{session_uri}/.meta.json", ctx=ctx)).content
+    )
     meta["pending_tokens"] = 0
     await service.viking_fs.write_file(f"{session_uri}/.meta.json", json.dumps(meta), ctx=ctx)
     reads.clear()
@@ -1555,9 +1561,10 @@ async def test_retry_failed_archive_with_hash_from_archive_inspection(
     assert archive["status"] == "failed"
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
     session = service.sessions.session(ctx, session_id)
-    raw = await session._viking_fs.read_file(
+    raw_result = await session._viking_fs.read_file(
         f"{session.uri}/history/archive_001/messages.jsonl", ctx=ctx
     )
+    raw = raw_result.content
     assert archive["messages_sha256"] == hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     async def _no_memories(*args, **kwargs):

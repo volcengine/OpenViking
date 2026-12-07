@@ -716,13 +716,14 @@ impl FileSystem for S3FileSystem {
                 continue;
             }
 
-            files.push(FileInfo {
-                name: name.to_string(),
-                size: obj.size as u64,
-                mode: 0o644,
-                mod_time: obj.last_modified,
-                is_dir: false,
-            });
+            files.push(FileInfo::new(
+                name.to_string(),
+                obj.size as u64,
+                0o644,
+                obj.last_modified,
+                obj.timestamp_version,
+                false,
+            ));
         }
 
         // Add directories
@@ -734,13 +735,7 @@ impl FileSystem for S3FileSystem {
                 continue;
             }
 
-            files.push(FileInfo {
-                name: name.to_string(),
-                size: 0,
-                mode: 0o755,
-                mod_time: SystemTime::now(),
-                is_dir: true,
-            });
+            files.push(FileInfo::new_dir(name.to_string(), 0o755));
         }
 
         sort_directory_entries(&mut files);
@@ -758,13 +753,7 @@ impl FileSystem for S3FileSystem {
 
         // Root always exists
         if normalized == "/" {
-            return Ok(FileInfo {
-                name: "/".to_string(),
-                size: 0,
-                mode: 0o755,
-                mod_time: SystemTime::now(),
-                is_dir: true,
-            });
+            return Ok(FileInfo::new_dir("/".to_string(), 0o755));
         }
 
         // Bypass the stat cache when the caller demands fresh backend metadata
@@ -784,13 +773,14 @@ impl FileSystem for S3FileSystem {
         // Check if it's a file
         if let Some(meta) = self.client.head_object(&key).await? {
             if !meta.is_dir_marker {
-                let info = FileInfo {
-                    name: Self::file_name(&normalized),
-                    size: meta.size as u64,
-                    mode: 0o644,
-                    mod_time: meta.last_modified,
-                    is_dir: false,
-                };
+                let info = FileInfo::new(
+                    Self::file_name(&normalized),
+                    meta.size as u64,
+                    0o644,
+                    meta.last_modified,
+                    meta.timestamp_version,
+                    false,
+                );
                 self.stat_cache
                     .put(normalized.clone(), Some(info.clone()))
                     .await;
@@ -800,13 +790,7 @@ impl FileSystem for S3FileSystem {
 
         // Check if it's a directory
         if self.client.directory_exists(&normalized).await? {
-            let info = FileInfo {
-                name: Self::file_name(&normalized),
-                size: 0,
-                mode: 0o755,
-                mod_time: SystemTime::now(),
-                is_dir: true,
-            };
+            let info = FileInfo::new_dir(Self::file_name(&normalized), 0o755);
             self.stat_cache
                 .put(normalized.clone(), Some(info.clone()))
                 .await;
@@ -1794,13 +1778,7 @@ mod tests {
         let dir_cache = S3ListDirCache::new(10, 60, true);
         let stat_cache = S3StatCache::new(10, 60, true);
 
-        let info = FileInfo {
-            name: "file.txt".to_string(),
-            size: 1,
-            mode: 0o644,
-            mod_time: SystemTime::now(),
-            is_dir: false,
-        };
+        let info = FileInfo::new_file("file.txt".to_string(), 1, 0o644);
         dir_cache
             .put("/parent".to_string(), vec![info.clone()])
             .await;

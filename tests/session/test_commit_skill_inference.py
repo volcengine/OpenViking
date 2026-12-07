@@ -18,6 +18,7 @@ from openviking.session.skill.session_skill_context_provider import (
     resolve_skill_extract_templates_dir,
 )
 from openviking.session.skill.skill_operation_updater import SkillOperationUpdater
+from openviking.storage.read_result import ReadResult
 from openviking.utils.skill_processor import SkillProcessor
 from openviking_cli.session.user_id import UserIdentifier
 
@@ -149,7 +150,7 @@ async def test_agent_trajectory_context_provider_delegates_skill_prefetch_and_re
         ]
     )
     viking_fs.read_file = AsyncMock(
-        return_value="""---
+        return_value=ReadResult("""---
 name: code-review
 description: Review code carefully
 allowed-tools:
@@ -160,7 +161,7 @@ tags:
 
 ## 核心规范
 - 先读文件
-"""
+""")
     )
     provider = AgentTrajectoryContextProvider(
         messages=[
@@ -309,7 +310,7 @@ tags:
 - 先读文件
 """
     viking_fs = MagicMock()
-    viking_fs.read_file = AsyncMock(return_value=existing_skill_md)
+    viking_fs.read_file = AsyncMock(return_value=ReadResult(existing_skill_md))
 
     processor = MagicMock()
     processor.process_skill = AsyncMock(
@@ -433,7 +434,8 @@ tags:
     assert result.edited_uris == [uri]
     assert result.operation_results[0]["action"] == "update"
     assert not result.errors
-    written = await viking_fs.read_file(uri, ctx=ctx)
+    written_result = await viking_fs.read_file(uri, ctx=ctx)
+    written = written_result.content
     current = await privacy_config_service.get_current(ctx, "skill", "code-review")
     assert list(current.values.values()) == [secret]
     assert secret not in written

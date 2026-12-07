@@ -121,7 +121,9 @@ async def test_webdav_put_create_get_and_replace_text_file(
     async def check_persisted_before_refresh(summarizer, *, file_uri, ctx, **kwargs):
         nonlocal scheduled_refresh
         assert file_uri == "viking://resources/scratch/notes.md"
-        assert await service.viking_fs.read_file(file_uri, ctx=ctx) == "# Notes\n\nupdated"
+        assert (
+            await service.viking_fs.read_file(file_uri, ctx=ctx)
+        ).content == "# Notes\n\nupdated"
         scheduled_refresh = True
         return await refresh(summarizer, file_uri=file_uri, ctx=ctx, **kwargs)
 
@@ -140,7 +142,8 @@ async def test_webdav_put_create_get_and_replace_text_file(
     assert get_resp.text == "# Notes\n\nupdated"
     assert get_resp.headers["content-length"] == str(len(get_resp.content))
     await service.resources.wait_processed()
-    overview = await service.viking_fs.read_file("viking://resources/scratch/.overview.md")
+    overview_result = await service.viking_fs.read_file("viking://resources/scratch/.overview.md")
+    overview = overview_result.content
     assert "notes.md" in overview
 
 

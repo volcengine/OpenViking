@@ -185,7 +185,7 @@ async def test_single_write_bypasses_tasks_and_queues(
         == ("deferred" if defer_processing else "complete")
     )
     ctx = RequestContext(user=service.user, role=Role.ROOT)
-    assert await service.viking_fs.read_file(uri, ctx=ctx) == content
+    assert (await service.viking_fs.read_file(uri, ctx=ctx)).content == content
     record = await service.vikingdb_manager.fetch_by_uri(uri, ctx=ctx)
     if defer_processing:
         assert not record
@@ -244,7 +244,7 @@ async def test_inline_index_failure_preserves_content_and_allows_retry(
         response = await client.post("/api/v1/content/write", json=request)
     assert response.status_code >= 400
     ctx = RequestContext(user=service.user, role=Role.ROOT)
-    assert await service.viking_fs.read_file(uri, ctx=ctx) == request["content"]
+    assert (await service.viking_fs.read_file(uri, ctx=ctx)).content == request["content"]
     response = await client.post("/api/v1/content/write", json=request)
     assert response.status_code == 200, response.text
     record = await service.vikingdb_manager.fetch_by_uri(uri, ctx=ctx)
@@ -543,4 +543,4 @@ async def test_tag_updates_preserve_content_and_isolate_batch_failures(
     assert rejected.json()["error"]["code"] == "INVALID_ARGUMENT"
     assert await service.vikingdb_manager.get_strict(record_ids, ctx=root_ctx) == after
     for uri, owner in [(file_uri, ctx), (unindexed, ctx), (foreign, foreign_ctx)]:
-        assert await service.viking_fs.read_file(uri, ctx=owner) == "original content"
+        assert (await service.viking_fs.read_file(uri, ctx=owner)).content == "original content"

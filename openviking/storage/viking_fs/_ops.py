@@ -43,6 +43,7 @@ from openviking.storage.abstract_overview import (
 from openviking.storage.acl import AclAction, AclLevel, is_acl_uri
 from openviking.storage.expr import And, Eq, PathScope, RawDSL
 from openviking.storage.internal_names import is_storage_internal_name
+from openviking.storage.read_result import ReadResult
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
 from openviking.storage.viking_fs._base import (
     LS_ALL_NODES,
@@ -2171,12 +2172,13 @@ class _OpsMixin:
         ctx: RequestContext,
         *,
         max_bytes: Optional[int] = None,
+        file_stat: Dict[str, Any] | None = None,
     ) -> bytes:
         """Read bytes for a URI already resolved and authorized for ``ctx``."""
         path = self._uri_to_path(uri, ctx=ctx)
         if max_bytes is not None:
             try:
-                stat = await self._async_agfs.stat(path)
+                stat = file_stat if file_stat is not None else await self._async_agfs.stat(path)
             except Exception as exc:
                 if is_not_found_error(exc):
                     raise NotFoundError(uri, "file") from exc
@@ -2235,14 +2237,36 @@ class _OpsMixin:
         offset: int = 0,
         limit: int = -1,
         ctx: Optional[RequestContext] = None,
-    ) -> str:
-        """Read single file, optionally sliced by line range."""
+        *,
+        with_version: bool = False,
+    ) -> ReadResult:
+        """Read text, optionally sliced by lines, with opt-in fresh metadata.
+
+        Metadata is read before the body without locking writers. Its precision
+        follows the backend's modification time.
+        """
+        version = None
+        if with_version:
+            ctx = self._ctx_or_default(ctx)
+            uri = await self.resolve_uri(uri, ctx)
+            ctx = self.authorize_read(ctx, [uri])
+            await self._ensure_access(uri, ctx)
+            path = self._uri_to_path(uri, ctx=ctx)
+            try:
+                stat = await self._async_agfs.stat(
+                    path, fs_ctx={"account_id": ctx.account_id}, bypass_cache=True
+                )
+            except Exception as exc:
+                if is_not_found_error(exc):
+                    raise NotFoundError(uri, "file") from exc
+                raise
+            version = stat["timestamp_version"]
         text = self._decode_bytes(await self.read_file_bytes(uri, ctx=ctx))
         if offset == 0 and limit == -1:
-            return text
+            return ReadResult(text, version)
         lines = text.splitlines(keepends=True)
         sliced = lines[offset:] if limit == -1 else lines[offset : offset + limit]
-        return "".join(sliced)
+        return ReadResult("".join(sliced), version)
 
     async def read_file_bytes(
         self,

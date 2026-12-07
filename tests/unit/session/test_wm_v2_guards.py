@@ -17,6 +17,7 @@ from openviking.message.part import ContextPart, TextPart, ToolPart
 from openviking.session import working_memory as wm
 from openviking.session.session import Session, SessionMeta
 from openviking.session.working_memory import WM_SEVEN_SECTIONS
+from openviking.storage.read_result import ReadResult
 
 # -----------------------------------------------------------------------
 # Helpers
@@ -498,8 +499,8 @@ class TestRebuildPendingTokens:
         session._meta.pending_tokens = 9999
         storage = AsyncMock()
         storage.read_file.side_effect = [
-            "\n".join(message.to_jsonl() for message in session.messages),
-            json.dumps(session._meta.to_dict()),
+            ReadResult("\n".join(message.to_jsonl() for message in session.messages)),
+            ReadResult(json.dumps(session._meta.to_dict())),
         ]
         reloaded = Session(viking_fs=storage)
         await reloaded.load()

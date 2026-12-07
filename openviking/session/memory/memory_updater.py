@@ -149,7 +149,8 @@ async def write_stored_links(
             mf = (read_file_contents or {}).get(uri)
             if mf is None:
                 try:
-                    content = await viking_fs.read_file(uri, ctx=ctx)
+                    content_result = await viking_fs.read_file(uri, ctx=ctx)
+                    content = content_result.content
                 except (NotFoundError, FileNotFoundError) as exc:
                     logger.debug(
                         "memory links skipped; target missing uri=%s error_type=%s",
@@ -1107,7 +1108,8 @@ class MemoryUpdater:
             if context_type_for_uri(uri) != "memory":
                 continue
             try:
-                content = await viking_fs.read_file(uri, ctx=ctx)
+                content_result = await viking_fs.read_file(uri, ctx=ctx)
+                content = content_result.content
                 if content:
                     link_file_contents[uri] = MemoryFileUtils.read(content, uri=uri)
                     continue
@@ -1571,7 +1573,8 @@ class MemoryUpdater:
                 )
                 continue
             try:
-                content = await viking_fs.read_file(target_uri, ctx=ctx)
+                content_result = await viking_fs.read_file(target_uri, ctx=ctx)
+                content = content_result.content
             except (NotFoundError, FileNotFoundError):
                 continue
             except Exception as exc:
@@ -1608,7 +1611,8 @@ class MemoryUpdater:
             ):
                 continue
             try:
-                raw = await viking_fs.read_file(uri, ctx=ctx)
+                raw_result = await viking_fs.read_file(uri, ctx=ctx)
+                raw = raw_result.content
                 mf = MemoryFileUtils.read(raw, uri=uri)
                 changed = sync_memory_resource_refs(
                     mf,
@@ -1642,7 +1646,7 @@ class MemoryUpdater:
 
         async def read_fresh_memory(uri: str):
             try:
-                return await viking_fs.read_file(uri, ctx=ctx)
+                return (await viking_fs.read_file(uri, ctx=ctx)).content
             except (ConflictError, NotFoundError, FileNotFoundError):
                 raise
             except Exception as exc:
@@ -1684,7 +1688,8 @@ class MemoryUpdater:
                 pass
             if is_uri_migration:
                 try:
-                    source_raw = await viking_fs.read_file(source_content.uri, ctx=ctx)
+                    source_raw_result = await viking_fs.read_file(source_content.uri, ctx=ctx)
+                    source_raw = source_raw_result.content
                     old_content = MemoryFileUtils.read(source_raw, uri=source_content.uri)
                 except (NotFoundError, FileNotFoundError):
                     raise ConflictError(
@@ -1964,7 +1969,8 @@ class MemoryUpdater:
             if not deleted_uri:
                 continue
             try:
-                content = await viking_fs.read_file(deleted_uri, ctx=ctx)
+                content_result = await viking_fs.read_file(deleted_uri, ctx=ctx)
+                content = content_result.content
             except (NotFoundError, FileNotFoundError) as e:
                 # Benign: the source may already be gone in an idempotent replay.
                 logger.info(
@@ -2039,7 +2045,8 @@ class MemoryUpdater:
             if not filtered_links and not filtered_backlinks and uri not in unlink_neighbors:
                 continue
             try:
-                content = await viking_fs.read_file(uri, ctx=ctx)
+                content_result = await viking_fs.read_file(uri, ctx=ctx)
+                content = content_result.content
                 if not content:
                     continue
                 mf = MemoryFileUtils.read(content, uri=uri)
@@ -2162,7 +2169,7 @@ class MemoryUpdater:
         for uri in uris_to_vectorize:
             try:
                 # Read the memory file to get content
-                content = await viking_fs.read_file(uri, ctx=ctx) or ""
+                content = (await viking_fs.read_file(uri, ctx=ctx)).content or ""
 
                 mf = MemoryFileUtils.read(content, uri=uri)
                 from openviking.session.memory.utils.link_renderer import LinkRenderer

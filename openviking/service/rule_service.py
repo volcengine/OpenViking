@@ -1269,7 +1269,7 @@ class RuleService:
         stat = await fs.stat(uri, ctx, skip_count=True)
         if not stat.get("isDir"):
             try:
-                content = await fs.read_visible(uri, ctx)
+                content = (await fs.read_visible(uri, ctx)).content
             except UnicodeError:
                 return ""
             if not content.strip():
@@ -1294,7 +1294,7 @@ class RuleService:
                 child_stat = await fs.stat(child_uri, ctx, skip_count=True)
                 if child_stat.get("isDir"):
                     continue
-                content = await fs.read_visible(child_uri, ctx)
+                content = (await fs.read_visible(child_uri, ctx)).content
             except (NotFoundError, UnicodeError):
                 continue
             if not content.strip():
@@ -1520,7 +1520,7 @@ class RuleService:
 
     async def _load_scenario(self, uri: str, ctx: RequestContext) -> StoredScenario:
         fs, _, _ = self._dependencies()
-        content = await fs.read(uri, ctx)
+        content = (await fs.read(uri, ctx)).content
         metadata, _ = _parse_markdown(content)
         if metadata.get("schema") != SCENARIO_SCHEMA:
             raise ValueError(f"unsupported rule scenario schema at {uri}")
@@ -1531,7 +1531,7 @@ class RuleService:
 
     async def _load_rule(self, uri: str, ctx: RequestContext) -> StoredRule:
         fs, _, _ = self._dependencies()
-        content = await fs.read(uri, ctx)
+        content = (await fs.read(uri, ctx)).content
         metadata, body = _parse_markdown(content)
         if metadata.get("schema") != RULE_SCHEMA:
             raise ValueError(f"unsupported rule schema at {uri}")

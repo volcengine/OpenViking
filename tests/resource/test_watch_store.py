@@ -751,7 +751,7 @@ class TestFileRecovery:
     async def test_large_snapshot_is_unchanged_until_run_settles(self, watch_vfs, watch_store):
         payload = {"entries": {str(index): "x" * 1000 for index in range(2000)}}
         task = await create(watch_store, due=True, source_checkpoint=payload)
-        data = json.loads(await watch_vfs.read_file(FileWatchStore.STORAGE_URI))
+        data = json.loads((await watch_vfs.read_file(FileWatchStore.STORAGE_URI)).content)
         bulk = [
             WatchTask(
                 task_id=f"bulk-{index}",
@@ -768,13 +768,14 @@ class TestFileRecovery:
         await watch_vfs.write_file(FileWatchStore.STORAGE_URI, json.dumps(data))
         watch_store = FileWatchStore(watch_vfs)
         await watch_store.initialize()
-        snapshot = await watch_vfs.read_file(FileWatchStore.STORAGE_URI)
+        snapshot_result = await watch_vfs.read_file(FileWatchStore.STORAGE_URI)
+        snapshot = snapshot_result.content
         assert len(snapshot) > 2_000_000
         run = await watch_store.begin_run((await watch_store.due_candidates(1))[0])
         assert run
-        assert await watch_vfs.read_file(FileWatchStore.STORAGE_URI) == snapshot
+        assert (await watch_vfs.read_file(FileWatchStore.STORAGE_URI)).content == snapshot
         assert await watch_store.attach_task(task.task_id, "real-task", started_at=run.started_at)
-        assert await watch_vfs.read_file(FileWatchStore.STORAGE_URI) == snapshot
+        assert (await watch_vfs.read_file(FileWatchStore.STORAGE_URI)).content == snapshot
         assert await watch_store.has_running_overlap(ACCOUNT, [task.to_uri])
 
         reopened = FileWatchStore(watch_vfs)
@@ -784,14 +785,15 @@ class TestFileRecovery:
             task.task_id
         ]
         await watch_store.patch_task(task.task_id, WatchPatch({"reason": "updated"}), OWNER)
-        saved = await watch_vfs.read_file(FileWatchStore.STORAGE_URI)
+        saved_result = await watch_vfs.read_file(FileWatchStore.STORAGE_URI)
+        saved = saved_result.content
         fields = json.loads(saved)["tasks"][0]
         assert (
             not {"current_run_id", "run_started_at", "run_source_checkpoint_version"}
             & fields.keys()
         )
         await watch_store.patch_task(task.task_id, WatchPatch({"reason": "updated"}), OWNER)
-        assert await watch_vfs.read_file(FileWatchStore.STORAGE_URI) == saved
+        assert (await watch_vfs.read_file(FileWatchStore.STORAGE_URI)).content == saved
         reloaded = FileWatchStore(watch_vfs)
         await reloaded.initialize()
         state = await reloaded.get_state(task.task_id)
@@ -801,7 +803,7 @@ class TestFileRecovery:
             "real-task",
             WatchRunResult(status="completed", source_checkpoint={"cursor": "next"}),
         )
-        assert await watch_vfs.read_file(FileWatchStore.STORAGE_URI) != snapshot
+        assert (await watch_vfs.read_file(FileWatchStore.STORAGE_URI)).content != snapshot
         settled = FileWatchStore(watch_vfs)
         await settled.initialize()
         assert await settled.running() == []
@@ -863,7 +865,7 @@ class TestFileRecovery:
         assert paused is not None and paused.next_execution_time is None
         assert await store.running() == []
         assert await store.get_state("deleted") is None
-        saved = json.loads(await watch_vfs.read_file(FileWatchStore.STORAGE_URI))
+        saved = json.loads((await watch_vfs.read_file(FileWatchStore.STORAGE_URI)).content)
         assert {task["task_id"] for task in saved["tasks"]} == {"active", "paused"}
 
     @pytest.mark.asyncio
@@ -875,7 +877,7 @@ class TestFileRecovery:
         await reopened.initialize()
         loaded = await reopened.get_task(task.task_id)
         assert loaded is not None and loaded.to_uri == task.to_uri
-        saved = json.loads(await watch_vfs.read_file(FileWatchStore.STORAGE_URI))
+        saved = json.loads((await watch_vfs.read_file(FileWatchStore.STORAGE_URI)).content)
         assert [task["task_id"] for task in saved["tasks"]] == [task.task_id]
 
     @pytest.mark.asyncio
@@ -893,7 +895,8 @@ class TestFileRecovery:
         watch_vfs.set_privacy_sanitizer(sanitizer)
         await watch_store.delete_task(task.task_id, OWNER)
         assert await watch_store.has_running_overlap(ACCOUNT, [task.to_uri])
-        snapshot = await watch_vfs.read_file(FileWatchStore.STORAGE_URI)
+        snapshot_result = await watch_vfs.read_file(FileWatchStore.STORAGE_URI)
+        snapshot = snapshot_result.content
         reopened = FileWatchStore(watch_vfs)
         await reopened.initialize()
         loaded = await reopened.get_task(retained.task_id)
@@ -902,7 +905,7 @@ class TestFileRecovery:
         assert await reopened.get_state(task.task_id) is None
         assert not await reopened.has_running_overlap(ACCOUNT, [task.to_uri])
         await watch_store.finish_run(task.task_id, "run-1", WatchRunResult(status="cancelled"))
-        assert await watch_vfs.read_file(FileWatchStore.STORAGE_URI) == snapshot
+        assert (await watch_vfs.read_file(FileWatchStore.STORAGE_URI)).content == snapshot
         assert await watch_store.get_state(task.task_id) is None
 
     @pytest.mark.asyncio

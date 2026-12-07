@@ -124,7 +124,8 @@ class FileWatchStore(WatchStore):
 
     async def _read(self, uri: str) -> Optional[dict[str, Any]]:
         try:
-            content = await self._fs.read_file(uri, ctx=self._ctx())
+            content_result = await self._fs.read_file(uri, ctx=self._ctx())
+            content = content_result.content
         except NotFoundError:
             return None
         except Exception as exc:

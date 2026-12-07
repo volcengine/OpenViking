@@ -1,6 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-
 import json
 from unittest.mock import AsyncMock, patch
 
@@ -22,6 +21,7 @@ from openviking.session.memory.session_extract_context_provider import (
     SessionExtractContextProvider,
 )
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+from openviking.storage.read_result import ReadResult
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -164,7 +164,7 @@ def _history_provider(records, *, case_memory_type="cases", case_signature="retu
         assert ctx is provider._ctx
         if uri not in files:
             raise FileNotFoundError(uri)
-        return files[uri]
+        return ReadResult(files[uri])
 
     provider._viking_fs = AsyncMock()
     provider._viking_fs.read_file.side_effect = read_file

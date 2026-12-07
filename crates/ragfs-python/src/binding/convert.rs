@@ -64,7 +64,8 @@ fn to_py_err(e: ragfs::core::Error) -> PyErr {
 }
 
 /// Convert FileInfo to a Python dict matching the Go binding JSON format:
-/// {"name": str, "size": int, "mode": int, "modTime": str, "isDir": bool}
+/// {"name": str, "size": int, "mode": int, "modTime": str, "isDir": bool,
+///  "timestamp_version": int}
 fn file_info_to_py_dict(py: Python<'_>, info: &FileInfo) -> PyResult<Py<PyDict>> {
     let dict = PyDict::new(py);
     dict.set_item("name", &info.name)?;
@@ -81,6 +82,7 @@ fn file_info_to_py_dict(py: Python<'_>, info: &FileInfo) -> PyResult<Py<PyDict>>
     dict.set_item("modTime", mod_time)?;
 
     dict.set_item("isDir", info.is_dir)?;
+    dict.set_item("timestamp_version", info.timestamp_version)?;
     Ok(dict.into())
 }
 

@@ -512,7 +512,8 @@ class DeletionService:
                 continue
             meta_uri = f"{uri}/meta"
             try:
-                meta = json.loads(await viking_fs.read_file(meta_uri, ctx=ctx))
+                meta_result = await viking_fs.read_file(meta_uri, ctx=ctx)
+                meta = json.loads(meta_result.content)
             except Exception as exc:
                 skipped_uploads += 1
                 logger.debug(

@@ -4,6 +4,7 @@
 //! becomes a key, and the file content becomes the value. This is useful
 //! for simple key-value storage scenarios.
 
+use crate::core::types::system_time_millis;
 use async_trait::async_trait;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -21,18 +22,23 @@ struct KVEntry {
     value: Vec<u8>,
     /// Last modification time
     mod_time: SystemTime,
+    timestamp_version: u64,
 }
 
 impl KVEntry {
     fn new(value: Vec<u8>) -> Self {
+        let now = SystemTime::now();
         Self {
             value,
-            mod_time: SystemTime::now(),
+            mod_time: now,
+            timestamp_version: system_time_millis(now),
         }
     }
 
     fn touch(&mut self) {
-        self.mod_time = SystemTime::now();
+        let now = SystemTime::now();
+        self.mod_time = now;
+        self.timestamp_version = system_time_millis(now);
     }
 }
 
@@ -278,13 +284,14 @@ impl FileSystem for KVFileSystem {
         for k in keys {
             if let Some(entry) = store.get(&k) {
                 let name = k.split('/').last().unwrap_or(&k).to_string();
-                result.push(FileInfo {
+                result.push(FileInfo::new(
                     name,
-                    size: entry.value.len() as u64,
-                    mode: 0o644,
-                    mod_time: entry.mod_time,
-                    is_dir: false,
-                });
+                    entry.value.len() as u64,
+                    0o644,
+                    entry.mod_time,
+                    entry.timestamp_version,
+                    false,
+                ));
             }
         }
 
@@ -300,13 +307,14 @@ impl FileSystem for KVFileSystem {
         match store.get(&key) {
             Some(entry) => {
                 let name = key.split('/').last().unwrap_or(&key).to_string();
-                Ok(FileInfo {
+                Ok(FileInfo::new(
                     name,
-                    size: entry.value.len() as u64,
-                    mode: 0o644,
-                    mod_time: entry.mod_time,
-                    is_dir: false,
-                })
+                    entry.value.len() as u64,
+                    0o644,
+                    entry.mod_time,
+                    entry.timestamp_version,
+                    false,
+                ))
             }
             None => Err(Error::not_found(path)),
         }

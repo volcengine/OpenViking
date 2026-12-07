@@ -417,7 +417,7 @@ class TrajectoryRolloutAnalyzer:
         trajectories: list[Trajectory] = []
         for uri in dict.fromkeys(trajectory_uris):
             try:
-                raw = await viking_fs.read_file(uri, ctx=ctx) or ""
+                raw = (await viking_fs.read_file(uri, ctx=ctx)).content or ""
                 mf = MemoryFileUtils.read(raw, uri=uri)
             except Exception as exc:
                 logger.debug(

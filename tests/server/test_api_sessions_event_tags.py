@@ -93,7 +93,7 @@ async def test_commit_duplicate_event_tag_keys_keep_last_value(client: httpx.Asy
     archive_uri = response.json()["result"]["archive_uri"]
     ctx = RequestContext(user=service.user, role=Role.ROOT)
     archive_meta = json.loads(
-        await service.viking_fs.read_file(f"{archive_uri}/.meta.json", ctx=ctx)
+        (await service.viking_fs.read_file(f"{archive_uri}/.meta.json", ctx=ctx)).content
     )
     assert archive_meta["phase1"]["queue_message"]["event_search_tags"] == ["channel=app"]
     session = await client.get(f"/api/v1/sessions/{session_id}")

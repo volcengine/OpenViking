@@ -292,7 +292,8 @@ class TestVikingFSURITraversalGuard:
         fs.agfs.stat = AsyncMock(return_value=MagicMock())
         fs.agfs.read = AsyncMock(return_value=b"hello")
 
-        content = await fs.read_file("viking://resources/docs/guide.md")
+        content_result = await fs.read_file("viking://resources/docs/guide.md")
+        content = content_result.content
         assert content == "hello"
         fs.agfs.stat.assert_called_once_with("/local/default/resources/docs/guide.md")
         fs.agfs.read.assert_called_once_with("/local/default/resources/docs/guide.md")

@@ -144,6 +144,7 @@ ov overview viking://resources/docs/
 | uri | str | 是 | - | Viking URI（如 `viking://resources/docs/api.md`）或 32 字符十六进制向量记录 `id`（由 `stat()` 返回） |
 | offset | int | 否 | 0 | 起始行号（0 开始） |
 | limit | int | 否 | -1 | 读取的行数，`-1` 表示读到结尾 |
+| with_version | bool | 否 | false | 仅 HTTP：读取正文前获取新鲜的底层修改时间元数据 |
 | raw | bool | 否 | false | 跳过默认脱敏和 MEMORY_FIELDS 过滤，并按 Privacy 配置还原 Skill、Session 占位符；实时上下文节点只返回已存储的定义，不执行工具。Python 中使用 `client.read_raw(uri)`。 |
 
 **说明**
@@ -181,11 +182,11 @@ fmt.Println(content)
 **HTTP API**
 
 ```
-GET /api/v1/content/read?uri={uri}
+GET /api/v1/content/read?uri={uri}&with_version=true
 ```
 
 ```bash
-curl -X GET "http://localhost:1933/api/v1/content/read?uri=viking://resources/docs/api.md" \
+curl -X GET "http://localhost:1933/api/v1/content/read?uri=viking://resources/docs/api.md&with_version=true" \
   -H "X-API-Key: your-key"
 ```
 
@@ -201,9 +202,20 @@ ov read viking://resources/docs/api.md
 ```json
 {
   "status": "ok",
-  "result": "# API Documentation\n\nFull content of the file..."
+  "result": "# API Documentation\n\nFull content of the file...",
+  "timestamp_version": 1796601600123
 }
 ```
+
+`timestamp_version` 是底层文件修改时间对应的 Unix 毫秒时间戳整数。
+默认返回 `null`；设置 `with_version=true` 后，先绕过缓存读取新鲜元数据，再读取正文。
+普通读取不会为版本信息增加 stat。按行截取、Privacy
+还原和可见内容投影仍返回底层文件的版本；实时 MCP 输出替换内容时，版本为 `null`。
+
+现有 SDK 的 `read()` 方法仍返回字符串。文件元数据也包含
+`timestamp_version`，原有 `modTime` 格式保持不变。本地文件保留毫秒精度；
+S3 使用后端现有的秒级修改时间乘以 1000，同一秒内的多次修改可能得到相同版本。
+它不是唯一修订标识。读取不锁定写入，因此元数据和正文不保证来自同一个原子快照。
 
 ---
 

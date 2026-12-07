@@ -19,6 +19,7 @@ from openviking.server.identity import RequestContext, Role
 from openviking.server.routers import filesystem
 from openviking.service.fs_service import FSService, ListingPage
 from openviking.storage.queuefs.queue_manager import get_queue_manager
+from openviking.storage.read_result import ReadResult
 from openviking.storage.vector_ids import vector_record_id
 from openviking.system_assets import builtin_memory_templates_dir
 from openviking_cli.exceptions import InvalidURIError
@@ -78,8 +79,8 @@ async def test_cp_resolves_paths_and_preserves_service_result(client, service, m
     assert (result["from"], result["to"]) == (source, destination)
     assert result["recursive"] is False
     assert result["semantic_root_uri"] == archive
-    assert await service.viking_fs.read_file(source, ctx=ctx) == text
-    assert await service.viking_fs.read_file(destination, ctx=ctx) == text
+    assert (await service.viking_fs.read_file(source, ctx=ctx)).content == text
+    assert (await service.viking_fs.read_file(destination, ctx=ctx)).content == text
 
 
 @pytest.mark.asyncio
@@ -127,18 +128,19 @@ async def test_file_only_transfer_builds_searchable_target_index(
     ctx = RequestContext(user=service.user, role=Role.ROOT)
 
     input_file = f"{source}/SKILL.md" if recursive else source
-    input_text = await service.viking_fs.read_file(input_file, ctx=ctx)
+    input_text_result = await service.viking_fs.read_file(input_file, ctx=ctx)
+    input_text = input_text_result.content
     if operation == "cp":
         copied = await service.fs.cp(source, target, recursive=recursive, ctx=ctx)
         assert copied["semantic_status"] == "queued"
         assert copied["semantic_root_uri"] == (target if recursive else target.rsplit("/", 1)[0])
-        assert await service.viking_fs.read_file(input_file, ctx=ctx) == input_text
+        assert (await service.viking_fs.read_file(input_file, ctx=ctx)).content == input_text
     else:
         await service.fs.mv(source, target, ctx=ctx)
         assert not await service.viking_fs.exists(input_file, ctx=ctx)
     await asyncio.wait_for(get_queue_manager().wait_complete(), 30)
 
-    assert await service.viking_fs.read_file(indexed_file, ctx=ctx) == input_text
+    assert (await service.viking_fs.read_file(indexed_file, ctx=ctx)).content == input_text
     record = await service.viking_fs.vector_store.fetch_by_uri(indexed_file, ctx=ctx)
     assert record is not None
     assert record["level"] == 2
@@ -223,7 +225,7 @@ async def test_attrs_returns_memory_fields_and_tags(monkeypatch):
         return {"isDir": False}
 
     async def fake_read(uri, ctx=None):
-        return raw_memory
+        return ReadResult(raw_memory, 1700000000123)
 
     class FakeVectorManager:
         async def filter(self, **kwargs):

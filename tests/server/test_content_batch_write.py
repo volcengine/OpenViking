@@ -22,6 +22,7 @@ from openviking.storage.context_update_plan import (
     FileRefreshIntent,
 )
 from openviking.storage.queuefs.queue_middleware import EnqueueReceipt
+from openviking.storage.read_result import ReadResult
 from openviking.storage.viking_fs import VikingFS
 from openviking.telemetry.context import bind_telemetry
 from openviking.telemetry.operation import OperationTelemetry
@@ -105,10 +106,14 @@ class _VFS:
         del ctx
         if uri not in self.files:
             raise NotFoundError(uri, "file")
-        return self.files[uri]
+        value = self.files[uri]
+        return ReadResult(value.decode("utf-8") if isinstance(value, bytes) else value)
 
     async def read_file_bytes(self, uri, ctx=None):
-        value = await self.read_file(uri, ctx=ctx)
+        del ctx
+        if uri not in self.files:
+            raise NotFoundError(uri, "file")
+        value = self.files[uri]
         return value.encode() if isinstance(value, str) else value
 
     async def write_file(self, uri, content, ctx=None, lease_ref=None):
@@ -1382,8 +1387,8 @@ async def test_batch_refreshes_directory_after_editing_its_abstract(service, nam
     assert result["created"] == [added]
     assert result["updated"] == [abstract]
     await asyncio.wait_for(service.resources.wait_processed(), timeout=10)
-    assert "Directory purpose." in await service.viking_fs.read_file(abstract, ctx=ctx)
-    assert "theme.md" in await service.viking_fs.read_file(overview, ctx=ctx)
+    assert "Directory purpose." in (await service.viking_fs.read_file(abstract, ctx=ctx)).content
+    assert "theme.md" in (await service.viking_fs.read_file(overview, ctx=ctx)).content
 
 
 @pytest.mark.asyncio

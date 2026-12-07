@@ -14,6 +14,7 @@ import pytest
 from openviking.session.compressor_v3 import SessionCompressorV3
 from openviking.session.memory.dataclass import MemoryFile, ResolvedOperation, ResolvedOperations
 from openviking.session.memory.memory_updater import MemoryUpdateResult
+from openviking.storage.read_result import ReadResult
 from openviking.storage.viking_fs import VikingFS
 
 
@@ -64,7 +65,7 @@ class TestMemoryDiffArchive:
         )
 
         async def mock_read(uri, ctx=None):
-            return "# Identity\n\nTest identity content"
+            return ReadResult("# Identity\n\nTest identity content")
 
         mock_viking_fs.read_file.side_effect = mock_read
 
@@ -105,7 +106,9 @@ class TestMemoryDiffArchive:
             errors=[],
         )
 
-        mock_viking_fs.read_file = AsyncMock(return_value="# Identity\n\nNew identity content")
+        mock_viking_fs.read_file = AsyncMock(
+            return_value=ReadResult("# Identity\n\nNew identity content")
+        )
 
         diff = await compressor._build_memory_diff(
             result=result,
@@ -176,7 +179,7 @@ class TestMemoryDiffArchive:
 
         # For edited_uris, the code only reads content for "after" field
         # It doesn't check if file exists first (unlike written_uris)
-        mock_viking_fs.read_file = AsyncMock(return_value="# Identity\n\nNew content")
+        mock_viking_fs.read_file = AsyncMock(return_value=ReadResult("# Identity\n\nNew content"))
 
         diff = await compressor._build_memory_diff(
             result=result,
@@ -218,7 +221,9 @@ class TestMemoryDiffArchive:
             errors=[],
         )
 
-        mock_viking_fs.read_file = AsyncMock(return_value="# Identity\n\nSame identity content")
+        mock_viking_fs.read_file = AsyncMock(
+            return_value=ReadResult("# Identity\n\nSame identity content")
+        )
 
         diff = await compressor._build_memory_diff(
             result=result,
@@ -259,7 +264,9 @@ class TestMemoryDiffArchive:
 
         mock_viking_fs.read_file = AsyncMock(
             return_value=(
-                'Same identity content\n\n<!-- MEMORY_FIELDS\n{"memory_type":"identity","name":"same"}\n-->'
+                ReadResult(
+                    'Same identity content\n\n<!-- MEMORY_FIELDS\n{"memory_type":"identity","name":"same"}\n-->'
+                )
             )
         )
 
@@ -314,9 +321,9 @@ class TestMemoryDiffArchive:
 
         async def mock_read(uri, ctx=None):
             if uri == unchanged_uri:
-                return "Same identity content"
+                return ReadResult("Same identity content")
             if uri == changed_uri:
-                return "New preference content"
+                return ReadResult("New preference content")
             raise AssertionError(f"unexpected uri: {uri}")
 
         mock_viking_fs.read_file.side_effect = mock_read
@@ -362,7 +369,9 @@ class TestMemoryDiffArchive:
 
         mock_viking_fs.read_file = AsyncMock(
             return_value=(
-                'Same identity content\n\n<!-- MEMORY_FIELDS\n{"memory_type":"identity","name":"new"}\n-->'
+                ReadResult(
+                    'Same identity content\n\n<!-- MEMORY_FIELDS\n{"memory_type":"identity","name":"new"}\n-->'
+                )
             )
         )
 
@@ -386,9 +395,9 @@ class TestMemoryDiffArchive:
             nonlocal call_count
             call_count += 1
             if "existing" in uri:
-                return "# Existing\n\nOld content"
+                return ReadResult("# Existing\n\nOld content")
             elif "new" in uri:
-                return "# New\n\nNew content"
+                return ReadResult("# New\n\nNew content")
             raise Exception("File not found")
 
         mock_viking_fs.read_file.side_effect = mock_read

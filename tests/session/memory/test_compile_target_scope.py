@@ -23,6 +23,7 @@ from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
 from openviking.session.memory.memory_updater import MemoryUpdateResult
 from openviking.session.memory.merge_op import FieldType, MergeOp
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+from openviking.storage.read_result import ReadResult
 from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 from tests.session.memory.test_consolidation_compile import _ctx
 from tests.session.memory.test_consolidation_compile import language_config as _language_config
@@ -176,7 +177,7 @@ async def test_real_loop_can_read_other_month_but_cannot_delete_it(
     files = {uri: MemoryFileUtils.write(_file(uri, "events")) for uri in (inside, outside)}
     fs = SimpleNamespace(
         glob=AsyncMock(return_value={"matches": [{"uri": inside, "isDir": False}], "count": 1}),
-        read_file=AsyncMock(side_effect=lambda uri, **kwargs: files[uri]),
+        read_file=AsyncMock(side_effect=lambda uri, **kwargs: ReadResult(files[uri])),
     )
     original_prefetch = ConsolidationExtractContextProvider.prefetch
 
@@ -242,7 +243,7 @@ async def test_compile_real_updater_keeps_automatic_external_relations(
     async def read_file(uri, **kwargs):
         if uri not in files:
             raise NotFoundError(uri)
-        return files[uri]
+        return ReadResult(files[uri])
 
     async def write_file(uri, content, **kwargs):
         files[uri] = content

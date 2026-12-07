@@ -9,6 +9,49 @@ use std::time::Duration;
 
 const SERVICE_NAME: &str = "query-cache-test";
 
+#[tokio::test]
+async fn stat_bypass_observes_backend_updates_without_using_query_cache() {
+    use crate::core::context::{FsContextInner, FS_CTX};
+    use crate::plugins::localfs::LocalFileSystem;
+    use std::time::UNIX_EPOCH;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("file.txt");
+    std::fs::write(&path, b"old").unwrap();
+    let old_time = UNIX_EPOCH + Duration::from_millis(1_700_000_000_123);
+    std::fs::File::open(&path)
+        .unwrap()
+        .set_modified(old_time)
+        .unwrap();
+    let backend = LocalFileSystem::new(dir.path().to_str().unwrap()).unwrap();
+    let cached =
+        CachedFileSystem::with_runtime(Box::new(backend), CacheRuntime::memory(), SERVICE_NAME);
+    let old = cached.stat("/file.txt").await.unwrap();
+    assert_eq!(old.timestamp_version, 1_700_000_000_123);
+    // A cache round trip must not truncate the millisecond part.
+    assert_eq!(
+        cached.stat("/file.txt").await.unwrap().timestamp_version,
+        old.timestamp_version
+    );
+
+    std::fs::write(&path, b"new content").unwrap();
+    let new_time = old_time + Duration::from_millis(1);
+    std::fs::File::open(&path)
+        .unwrap()
+        .set_modified(new_time)
+        .unwrap();
+    assert_eq!(cached.stat("/file.txt").await.unwrap().size, 3);
+    let fresh = FS_CTX
+        .scope(
+            Arc::new(FsContextInner::new("account").with_bypass_cache(true)),
+            cached.stat("/file.txt"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(fresh.size, 11);
+    assert_eq!(fresh.timestamp_version, 1_700_000_000_124);
+}
+
 /// Return a sorted list of entry names for stable assertions.
 fn sorted_names(entries: Vec<FileInfo>) -> Vec<String> {
     let mut names = entries

@@ -57,6 +57,7 @@ from openviking.session.memory.memory_isolation_handler import MemoryIsolationHa
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry, get_default_registry
 from openviking.session.memory.patch_merge_context_provider import PatchMergeContextProvider
 from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
+from openviking.storage.read_result import ReadResult
 from openviking_cli.exceptions import OpenVikingError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config import get_openviking_config
@@ -131,7 +132,7 @@ class _FakeVikingFS:
     async def read_file(self, uri, **_kwargs):
         if uri not in self.files:
             raise FileNotFoundError(uri)
-        return self.files[uri]
+        return ReadResult(self.files[uri])
 
     async def _ensure_access(self, uri, ctx, *, action):
         return None
@@ -256,7 +257,7 @@ async def test_admin_frozen_files_reach_native_fs_and_background(
         patch.setattr(data_policy, "monotonic", lambda: float("inf"))
         with pytest.raises(OSError, match="account metadata unavailable"):
             await fs.write_file(uri, "replacement", ctx=RequestContext(user, Role.USER))
-        assert await fs.read_file(uri, ctx=RequestContext(user, Role.USER)) == "original"
+        assert (await fs.read_file(uri, ctx=RequestContext(user, Role.USER))).content == "original"
     url = f"/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file"
     result = await admin_client.put(
         url,
@@ -299,7 +300,7 @@ async def test_admin_frozen_files_reach_native_fs_and_background(
             f"viking://user/{user_id}/skills/moved",
             ctx=RequestContext(user, Role.USER),
         )
-    assert await fs.read_file(uri, ctx=RequestContext(user, Role.USER)) == "original"
+    assert (await fs.read_file(uri, ctx=RequestContext(user, Role.USER))).content == "original"
     with pytest.raises(PermissionDeniedError):
         await fs.read_file(uri, ctx=RequestContext(UserIdentifier(account_id, "admin"), Role.ADMIN))
     result = await admin_client.put(
@@ -309,7 +310,7 @@ async def test_admin_frozen_files_reach_native_fs_and_background(
     )
     assert result.status_code == 200, result.text
     await fs.write_file(uri, "updated", ctx=RequestContext(user, Role.USER))
-    assert await fs.read_file(uri, ctx=RequestContext(user, Role.USER)) == "updated"
+    assert (await fs.read_file(uri, ctx=RequestContext(user, Role.USER))).content == "updated"
 
 
 @pytest_asyncio.fixture(scope="function")
@@ -4007,8 +4008,7 @@ async def test_session_storage_uses_canonical_uri(
             "viking://user/admin_user/sessions/old-session/messages.jsonl",
             ctx=ctx,
         )
-        == '{"role":"user"}\n'
-    )
+    ).content == '{"role":"user"}\n'
 
 
 @pytest_asyncio.fixture(scope="function")

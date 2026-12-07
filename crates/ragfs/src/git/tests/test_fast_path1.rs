@@ -123,6 +123,7 @@
                     bytes.len() as u64,
                     0o644,
                     nanos_to_systemtime(*mtime_ns),
+                    (*mtime_ns / 1_000_000) as u64,
                     false,
                 ));
             }

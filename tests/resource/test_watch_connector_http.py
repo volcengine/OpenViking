@@ -199,7 +199,7 @@ async def test_first_import_and_trigger_allow_http_connector_data_callback(monke
         assert state.task.connector_states == {"cursor": 2}
         assert state.current_run_id is None and state.task.last_status == "completed"
         assert len(await tracker.list_tasks(**OWNER)) == 2
-        assert await watch_vfs.read_file(TARGET + "/downloaded.txt", ctx=ctx) == "round 2"
+        assert (await watch_vfs.read_file(TARGET + "/downloaded.txt", ctx=ctx)).content == "round 2"
     finally:
         server.close()
         await server.wait_closed()

@@ -10,6 +10,7 @@ import pytest
 
 from openviking.pyagfs.exceptions import AGFSNotFoundError, AGFSTimeoutError
 from openviking.session import Session
+from openviking.storage.read_result import ReadResult
 
 SESSION_URI = "viking://user/acc1/sessions/archive-probe-test"
 
@@ -18,7 +19,7 @@ def _session(*, listing=None, listing_error=None, marker_error=None):
     fs = SimpleNamespace(
         ls=AsyncMock(return_value=listing, side_effect=listing_error),
         exists=AsyncMock(return_value=False, side_effect=marker_error),
-        read_file=AsyncMock(return_value=""),
+        read_file=AsyncMock(return_value=ReadResult("")),
     )
     return Session(
         viking_fs=cast(Any, fs), session_uri=SESSION_URI, session_id="archive-probe-test"

@@ -24,6 +24,7 @@ mod cache_backend;
 mod cache_protocol;
 mod enqueue_protocol;
 
+use crate::core::types::system_time_millis;
 use crate::core::{
     errors::{Error, Result},
     filesystem::FileSystem,
@@ -351,12 +352,15 @@ impl QueueFileSystem {
     fn leaf_control_files(now: SystemTime) -> Vec<FileInfo> {
         CONTROL_FILES
             .iter()
-            .map(|spec| FileInfo {
-                name: spec.name.to_string(),
-                size: 0,
-                mode: spec.mode,
-                mod_time: now,
-                is_dir: false,
+            .map(|spec| {
+                FileInfo::new(
+                    spec.name.to_string(),
+                    0,
+                    spec.mode,
+                    now,
+                    system_time_millis(now),
+                    false,
+                )
             })
             .collect()
     }
@@ -584,13 +588,7 @@ impl FileSystem for QueueFileSystem {
 
             let entries = top_level
                 .into_iter()
-                .map(|name| FileInfo {
-                    name,
-                    size: 0,
-                    mode: 0o755,
-                    mod_time: now,
-                    is_dir: true,
-                })
+                .map(|name| FileInfo::new(name, 0, 0o755, now, system_time_millis(now), true))
                 .collect();
             return Ok(crate::core::filesystem::apply_read_dir_options(
                 entries, offset, limit, sort_by, sort_order,
@@ -620,13 +618,7 @@ impl FileSystem for QueueFileSystem {
 
             let entries = subdirs
                 .into_iter()
-                .map(|name| FileInfo {
-                    name,
-                    size: 0,
-                    mode: 0o755,
-                    mod_time: now,
-                    is_dir: true,
-                })
+                .map(|name| FileInfo::new(name, 0, 0o755, now, system_time_millis(now), true))
                 .collect();
             return Ok(crate::core::filesystem::apply_read_dir_options(
                 entries, offset, limit, sort_by, sort_order,
@@ -652,45 +644,34 @@ impl FileSystem for QueueFileSystem {
 
         // Root directory
         if parsed.queue_name.is_none() {
-            return Ok(FileInfo {
-                name: "/".to_string(),
-                size: 0,
-                mode: 0o755,
-                mod_time: SystemTime::now(),
-                is_dir: true,
-            });
+            return Ok(FileInfo::new_dir("/".to_string(), 0o755));
         }
 
         if parsed.is_dir {
             // Queue directory
             let queue_name = parsed.queue_name.unwrap();
             if self.storage.queue_exists(&queue_name).await? {
-                Ok(FileInfo {
-                    name: queue_name
+                Ok(FileInfo::new_dir(
+                    queue_name
                         .split('/')
                         .last()
                         .unwrap_or(&queue_name)
                         .to_string(),
-                    size: 0,
-                    mode: 0o755,
-                    mod_time: SystemTime::now(),
-                    is_dir: true,
-                })
+                    0o755,
+                ))
             } else {
                 Err(Error::NotFound(format!("queue not found: {}", queue_name)))
             }
         } else {
             // Control file
             let operation = parsed.operation.as_ref().unwrap();
-            Ok(FileInfo {
-                name: operation.clone(),
-                size: 0,
-                mode: Self::control_file_mode(operation).ok_or_else(|| {
+            Ok(FileInfo::new_file(
+                operation.clone(),
+                0,
+                Self::control_file_mode(operation).ok_or_else(|| {
                     Error::NotFound(format!("control file not found: {}", operation))
                 })?,
-                mod_time: SystemTime::now(),
-                is_dir: false,
-            })
+            ))
         }
     }
 

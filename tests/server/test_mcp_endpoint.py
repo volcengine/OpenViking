@@ -53,6 +53,7 @@ from openviking.server.mcp_endpoint import (
 from openviking.server.mcp_endpoint import ls as list_tool
 from openviking.server.routers import content as content_router
 from openviking.service.fs_service import ListingPage
+from openviking.storage.read_result import ReadResult
 from openviking_cli.exceptions import (
     InvalidArgumentError,
     InvalidURIError,
@@ -1176,7 +1177,7 @@ async def test_read_image_returns_native_mcp_content(monkeypatch, uri, image_byt
 
 async def test_read_mixed_batch_preserves_source_order(monkeypatch):
     image_bytes = b"\xff\xd8\xffimage"
-    read_visible = AsyncMock(return_value="notes")
+    read_visible = AsyncMock(return_value=ReadResult("notes", 1700000000123))
     read_file_bytes = AsyncMock(return_value=image_bytes)
     stat = AsyncMock(return_value={"size": len(image_bytes), "isDir": False})
     monkeypatch.setattr(
@@ -1391,7 +1392,7 @@ async def test_read_rejects_media_batch_over_aggregate_limit_before_read(monkeyp
 
 
 async def test_read_svg_remains_text(monkeypatch):
-    read_visible = AsyncMock(return_value="<svg></svg>")
+    read_visible = AsyncMock(return_value=ReadResult("<svg></svg>", 1700000000123))
     read_file_bytes = AsyncMock()
     monkeypatch.setattr(
         mcp_endpoint,
@@ -1659,9 +1660,10 @@ async def test_store_batch_messages(service, submitted, archived):
     assert task is not None
     assert (task["task_type"], task["resource_id"]) == ("session_commit", session_id)
     session = await service.sessions.open(session_id, ctx)
-    archive = await service.viking_fs.read_file(
+    archive_result = await service.viking_fs.read_file(
         f"{session.uri}/history/archive_001/messages.jsonl", ctx=ctx
     )
+    archive = archive_result.content
     messages = [json.loads(line) for line in archive.splitlines()]
     assert [(message["role"], message["parts"][0]["text"]) for message in messages] == archived
     assert all(message.get("peer_id") is None for message in messages)
@@ -1690,9 +1692,9 @@ async def test_add_skill_inline_data_installs_into_user_skills(service):
         _mcp_ctx.reset(token)
 
     assert "Skill added: viking://user/test_user/skills/mcp-inline-skill" in result
-    body = await service.fs.read(
-        "viking://user/test_user/skills/mcp-inline-skill/SKILL.md", ctx=ctx
-    )
+    body = (
+        await service.fs.read("viking://user/test_user/skills/mcp-inline-skill/SKILL.md", ctx=ctx)
+    ).content
     assert "# mcp-inline-skill" in body
 
 
@@ -2322,7 +2324,7 @@ async def test_forget_directory_requires_recursive(service):
 
     with pytest.raises(InvalidArgumentError, match="recursive"):
         await forget(uri=dir_uri)
-    assert await service.viking_fs.read_file(child_uri, ctx=ctx) == "child data"
+    assert (await service.viking_fs.read_file(child_uri, ctx=ctx)).content == "child data"
 
     result = await forget(uri=dir_uri, recursive=True)
     assert "deleted" in result.lower()
@@ -2388,7 +2390,7 @@ async def test_write_default_creates_and_replaces_file(service):
         result = await write(uri=uri, content=content, wait=True, **options)
         assert "Wrote" in result and uri in result
         assert f"mode={mode or 'replace'}" in result
-        assert await service.fs.read(uri, ctx=DEFAULT_CTX) == expected
+        assert (await service.fs.read(uri, ctx=DEFAULT_CTX)).content == expected
 
 
 async def test_write_create_rejects_disallowed_extension(service):
@@ -2456,7 +2458,7 @@ async def test_write_and_live_context_read_roundtrip(service, monkeypatch):
     assert mount_record is not None
     assert mount_record.user_id == DEFAULT_CTX.user.user_id
 
-    definition = await service.fs.read_visible(uri, ctx=DEFAULT_CTX)
+    definition = (await service.fs.read_visible(uri, ctx=DEFAULT_CTX)).content
     live_read = await read(uris=uri)
     assert live_read.startswith(definition)
     assert json.loads(live_read.split("\n\n## Live Result\n\n", 1)[1]) == {"temperature": 23}
@@ -2501,9 +2503,9 @@ async def test_edit_sequential_edits_compose(service):
     await write(uri=uri, content="foo bar baz\n", wait=True)
     changed = await edit(uri=uri, old_string="bar", new_string="qux", wait=True)
     assert "Edited" in changed
-    assert await service.fs.read(uri, ctx=DEFAULT_CTX) == "foo qux baz\n"
+    assert (await service.fs.read(uri, ctx=DEFAULT_CTX)).content == "foo qux baz\n"
     await edit(uri=uri, old_string="foo qux", new_string="hello", wait=True)
-    body = await service.fs.read(uri, ctx=DEFAULT_CTX)
+    body = (await service.fs.read(uri, ctx=DEFAULT_CTX)).content
     assert body == "hello baz\n"
 
 
@@ -2512,9 +2514,9 @@ async def test_edit_requires_unique_match_unless_replace_all(service):
     await write(uri=uri, content="dup\ndup\n", wait=True)
     with pytest.raises(InvalidArgumentError, match="matches 2 locations"):
         await edit(uri=uri, old_string="dup", new_string="x")
-    assert await service.fs.read(uri, ctx=DEFAULT_CTX) == "dup\ndup\n"
+    assert (await service.fs.read(uri, ctx=DEFAULT_CTX)).content == "dup\ndup\n"
     await edit(uri=uri, old_string="dup", new_string="x", replace_all=True, wait=True)
-    body = await service.fs.read(uri, ctx=DEFAULT_CTX)
+    body = (await service.fs.read(uri, ctx=DEFAULT_CTX)).content
     assert body == "x\nx\n"
 
 
@@ -2549,15 +2551,15 @@ async def test_edit_noop_reports_no_changes(service):
 async def test_edit_memory_file_preserves_metadata(service):
     uri = "viking://user/test_user/memories/preferences/test_edit_memory.md"
     await write(uri=uri, content="likes: tea\n")
-    raw_before = await service.fs.read(uri, ctx=DEFAULT_CTX)
+    raw_before = (await service.fs.read(uri, ctx=DEFAULT_CTX)).content
     assert "MEMORY_FIELDS" in raw_before
 
     await edit(uri=uri, old_string="tea", new_string="coffee")
 
-    raw_after = await service.fs.read(uri, ctx=DEFAULT_CTX)
+    raw_after = (await service.fs.read(uri, ctx=DEFAULT_CTX)).content
     assert "MEMORY_FIELDS" in raw_after
     assert "coffee" in raw_after
-    visible = await service.fs.read_visible(uri, ctx=DEFAULT_CTX)
+    visible = (await service.fs.read_visible(uri, ctx=DEFAULT_CTX)).content
     assert visible.strip() == "likes: coffee"
 
 
@@ -2579,7 +2581,7 @@ async def test_write_home_alias_uri(service, role):
     assert "home_alias.md" in listing
     assert "x" in read_back
     assert "viking://~" not in read_back
-    visible = await service.fs.read_visible(canonical, ctx=DEFAULT_CTX)
+    visible = (await service.fs.read_visible(canonical, ctx=DEFAULT_CTX)).content
     assert visible.strip() == "x"
 
 

@@ -31,6 +31,12 @@ class ListingResponse(Response):
     has_more: bool
 
 
+class ReadResponse(Response):
+    """File content with an optional stored modification time in epoch milliseconds."""
+
+    timestamp_version: int | None = None
+
+
 # Error code to HTTP status code mapping
 ERROR_CODE_TO_HTTP_STATUS = {
     "OK": 200,

@@ -684,7 +684,8 @@ class TempUploadStore:
         else:
             meta_uri = _legacy_shared_meta_uri(upload_id)
         try:
-            data = json.loads(await vfs.read_file(meta_uri, ctx=internal_ctx))
+            data_result = await vfs.read_file(meta_uri, ctx=internal_ctx)
+            data = json.loads(data_result.content)
         except Exception as exc:
             raise PermissionDeniedError("Temporary upload metadata is invalid or missing.") from exc
         if not isinstance(data, dict):

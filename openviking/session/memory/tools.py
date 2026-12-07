@@ -223,10 +223,11 @@ class MemoryReadTool(MemoryTool):
         limit = kwargs.get("limit", -1)
         try:
             uri = validate_request_viking_uri(uri, ctx.request_ctx)
-            content = await ctx.viking_fs.read_file(
+            content_result = await ctx.viking_fs.read_file(
                 uri,
                 ctx=ctx.request_ctx,
             )
+            content = content_result.content
             # Parse MEMORY_FIELDS from comment and return dict directly
             mf = MemoryFileUtils.read(content, uri=uri)
             ctx.read_file_contents[uri] = mf

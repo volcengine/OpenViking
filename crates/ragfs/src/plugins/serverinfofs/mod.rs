@@ -2,6 +2,7 @@
 //!
 //! This plugin provides runtime information about RAGFS server.
 
+use crate::core::types::system_time_millis;
 use async_trait::async_trait;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -233,23 +234,46 @@ impl FileSystem for ServerInfoFileSystem {
         let readme = self.get_readme();
 
         let entries = vec![
-            FileInfo::new("README".to_string(), readme.len() as u64, 0o444, now, false),
+            FileInfo::new(
+                "README".to_string(),
+                readme.len() as u64,
+                0o444,
+                now,
+                system_time_millis(now),
+                false,
+            ),
             FileInfo::new(
                 "server_info".to_string(),
                 server_info.len() as u64,
                 0o444,
                 now,
+                system_time_millis(now),
                 false,
             ),
-            FileInfo::new("uptime".to_string(), uptime.len() as u64, 0o444, now, false),
+            FileInfo::new(
+                "uptime".to_string(),
+                uptime.len() as u64,
+                0o444,
+                now,
+                system_time_millis(now),
+                false,
+            ),
             FileInfo::new(
                 "version".to_string(),
                 version.len() as u64,
                 0o444,
                 now,
+                system_time_millis(now),
                 false,
             ),
-            FileInfo::new("stats".to_string(), stats.len() as u64, 0o444, now, false),
+            FileInfo::new(
+                "stats".to_string(),
+                stats.len() as u64,
+                0o444,
+                now,
+                system_time_millis(now),
+                false,
+            ),
         ];
         Ok(crate::core::filesystem::apply_read_dir_options(
             entries, offset, limit, sort_by, sort_order,
@@ -264,7 +288,14 @@ impl FileSystem for ServerInfoFileSystem {
         let now = std::time::SystemTime::now();
 
         if path == "/" {
-            return Ok(FileInfo::new("/".to_string(), 0, 0o555, now, true));
+            return Ok(FileInfo::new(
+                "/".to_string(),
+                0,
+                0o555,
+                now,
+                system_time_millis(now),
+                true,
+            ));
         }
 
         // For files, read content to get size
@@ -283,6 +314,7 @@ impl FileSystem for ServerInfoFileSystem {
             data.len() as u64,
             0o444,
             now,
+            system_time_millis(now),
             false,
         ))
     }

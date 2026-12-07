@@ -648,7 +648,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                 source_type is None and is_text_file(source_name)
             ):
                 source_content = _coerce_text_file_content(
-                    await viking_fs.read_file(source_uri, ctx=ctx)
+                    (await viking_fs.read_file(source_uri, ctx=ctx)).content
                 )
                 return source_content[:VIKINGDB_CONTENT_MAX_SIZE]
 

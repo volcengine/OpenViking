@@ -1114,8 +1114,10 @@ class SemanticTreeExecutor:
             target_size = target_stat.get("size") if isinstance(target_stat, dict) else None
             if current_size is not None and target_size is not None and current_size != target_size:
                 return True
-            current_content = await self._viking_fs.read_file(file_path, ctx=self._ctx)
-            target_content = await self._viking_fs.read_file(target_path, ctx=self._ctx)
+            current_content_result = await self._viking_fs.read_file(file_path, ctx=self._ctx)
+            current_content = current_content_result.content
+            target_content_result = await self._viking_fs.read_file(target_path, ctx=self._ctx)
+            target_content = target_content_result.content
             return current_content != target_content
         except Exception:
             return True
@@ -1220,8 +1222,14 @@ class SemanticTreeExecutor:
         if not target_path:
             return None, None
         try:
-            overview = await self._viking_fs.read_file(f"{target_path}/.overview.md", ctx=self._ctx)
-            abstract = await self._viking_fs.read_file(f"{target_path}/.abstract.md", ctx=self._ctx)
+            overview_result = await self._viking_fs.read_file(
+                f"{target_path}/.overview.md", ctx=self._ctx
+            )
+            overview = overview_result.content
+            abstract_result = await self._viking_fs.read_file(
+                f"{target_path}/.abstract.md", ctx=self._ctx
+            )
+            abstract = abstract_result.content
             return body_for_preview(overview), body_for_preview(abstract)
         except Exception:
             return None, None

@@ -54,7 +54,7 @@ async def test_ls_permission_denied_returns_structured_error(client, app, servic
         response = await client.request(method, endpoint, **arguments)
         _assert_error(response, status_code=403, error_code="PERMISSION_DENIED")
     assert not await service.viking_fs.exists(f"{root}/new", ctx=owner)
-    assert await service.viking_fs.read_file(uri, ctx=owner) == "private contents"
+    assert (await service.viking_fs.read_file(uri, ctx=owner)).content == "private contents"
 
 
 async def test_tree_missing_uri_returns_not_found(client):
@@ -120,7 +120,7 @@ async def test_cp_missing_target_parent_reports_directory(client, service):
     )
     assert response.json()["error"]["details"] == {"resource": target_parent, "type": "directory"}
     assert not await service.viking_fs.exists(target_parent, ctx=ctx)
-    assert await service.viking_fs.read_file(source, ctx=ctx) == "source bytes"
+    assert (await service.viking_fs.read_file(source, ctx=ctx)).content == "source bytes"
 
 
 async def test_cp_internal_rollback_error_is_redacted(app, service, monkeypatch):

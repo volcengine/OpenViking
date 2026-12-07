@@ -929,7 +929,7 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     repeated_full = await execute({**INPUTS, "to": inputs["to"]}, "compile-full-execution")
     assert repeated_full.task_id == full.task_id and len(runtime.calls) == submissions
 
-    preserved = await service.fs.read(f"{TARGET}/page.md", ctx)
+    preserved = (await service.fs.read(f"{TARGET}/page.md", ctx)).content
     await service.viking_fs.write_file(f"{SOURCE}/source.md", "another update", ctx=ctx)
     runtime.status = "failed"
     failed = await execute({"compile_name": compile_name}, "compile-failed-execution")
@@ -937,7 +937,7 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
     after_failure = await store.get(ctx.account_id, ctx.user.user_id, compile_name)
     assert after_failure["progress"] == state_before_full["progress"]
     assert after_failure["last_run_time"] == failed.created_at
-    assert await service.fs.read(f"{TARGET}/page.md", ctx) == preserved
+    assert (await service.fs.read(f"{TARGET}/page.md", ctx)).content == preserved
     assert not await service.viking_fs.exists(f"{TARGET}/partial.md", ctx=ctx)
     failed_run = await store.get_run(ctx.account_id, ctx.user.user_id, compile_name, failed.task_id)
     assert failed_run["meta"]["finish_snapshot"] is not None
@@ -950,7 +950,7 @@ async def test_configuration_runs_full_isolation_and_failure_recovery(
         runtime.get.return_value = CompileSessionStatus(status="completed", stage="done")
         successor = await execute({"compile_name": compile_name}, "compile-after-runtime-failure")
         assert successor.status == "completed"
-        assert await service.fs.read(f"{TARGET}/page.md", ctx) != preserved
+        assert (await service.fs.read(f"{TARGET}/page.md", ctx)).content != preserved
 
     # Output history distinguishes the frozen run from later edits to this file and other files.
     uri = f"{TARGET}/page.md"

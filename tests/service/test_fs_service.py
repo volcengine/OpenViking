@@ -24,6 +24,7 @@ from openviking.storage.abstract_overview import body_for_preview
 from openviking.storage.acl import AclAction
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.queuefs.semantic_ops.freshness_policy import FreshnessAction
+from openviking.storage.read_result import ReadResult
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import (
     ConflictError,
@@ -514,16 +515,85 @@ def request_context():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("with_version", [False, True])
+@pytest.mark.parametrize("authorized", [False, True])
+@pytest.mark.parametrize("max_bytes", [None, 64])
+async def test_read_content_preserves_legacy_fallback(
+    request_context, with_version, authorized, max_bytes
+):
+    uri = "viking://resources/legacy%20file.md"
+    legacy_uri = uri.replace("%20", " ")
+    body = b"stored content"
+
+    async def stat(path, **kwargs):
+        if path != legacy_uri:
+            raise FileNotFoundError(path)
+        return {"isDir": False, "size": len(body), "timestamp_version": 1700000000123}
+
+    async def read(path, **kwargs):
+        if path != legacy_uri:
+            raise FileNotFoundError(path)
+        return body
+
+    viking_fs = VikingFS(agfs=SimpleNamespace())
+    viking_fs._ensure_access = AsyncMock()
+    viking_fs._uri_to_path = lambda target, **kwargs: target
+    viking_fs._async_agfs = SimpleNamespace(
+        stat=AsyncMock(side_effect=stat), read=AsyncMock(side_effect=read)
+    )
+    result = await FSService(viking_fs=viking_fs)._read_content(
+        uri, request_context, max_bytes=max_bytes, authorized=authorized, with_version=with_version
+    )
+    assert result == (legacy_uri, body.decode(), 1700000000123 if with_version else None)
+    legacy_stats = [
+        call for call in viking_fs._async_agfs.stat.await_args_list if call.args[0] == legacy_uri
+    ]
+    assert len(legacy_stats) == (1 if with_version or max_bytes is not None else 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["read", "read_visible"])
+@pytest.mark.parametrize("with_version", [False, True])
+async def test_read_stats_only_when_version_requested(request_context, method, with_version):
+    viking_fs = VikingFS(agfs=SimpleNamespace())
+    viking_fs._ensure_access = AsyncMock()
+    viking_fs._uri_to_path = lambda *args, **kwargs: "/local/default/user/ryoma/file.md"
+    viking_fs._async_agfs = SimpleNamespace(
+        read=AsyncMock(return_value=b"first\nsecond\n"),
+        stat=AsyncMock(return_value={"isDir": False, "timestamp_version": 1700000000123}),
+    )
+    service = FSService(viking_fs=viking_fs)
+    result = await getattr(service, method)(
+        "viking://user/ryoma/file.md",
+        ctx=request_context,
+        with_version=with_version,
+        offset=1,
+        limit=1,
+    )
+    assert result.content == "second\n"
+    assert result.timestamp_version == (1700000000123 if with_version else None)
+    if with_version:
+        viking_fs._async_agfs.stat.assert_awaited_once()
+    else:
+        viking_fs._async_agfs.stat.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_read_visible_strips_memory_metadata_before_slicing(request_context):
     raw = 'line one\nline two\n\n<!-- MEMORY_FIELDS\n{"secret":"hidden"}\n-->'
     viking_fs = SimpleNamespace(
-        read_file=AsyncMock(return_value=raw), authorize_read=lambda ctx, targets: ctx
+        read_file=AsyncMock(return_value=ReadResult(raw, 1700000000123)),
+        authorize_read=lambda ctx, targets: ctx,
     )
     service = FSService(viking_fs=viking_fs)
     uri = "viking://user/ryoma/memories/notes/private.md"
 
-    assert await service.read_visible(uri, ctx=request_context, offset=3, limit=1) == ""
-    viking_fs.read_file.assert_awaited_once_with(uri, ctx=request_context)
+    result = await service.read_visible(
+        uri, ctx=request_context, offset=3, limit=1, with_version=True
+    )
+    assert result.content == ""
+    assert result.timestamp_version == 1700000000123
+    viking_fs.read_file.assert_awaited_once_with(uri, ctx=request_context, with_version=True)
 
 
 @pytest.mark.parametrize(
@@ -542,19 +612,30 @@ async def test_read_visible_strips_supported_memory_metadata_trailers(
     uri = "viking://user/ryoma/memories/notes/private.md"
     service = FSService(
         viking_fs=SimpleNamespace(
-            read_file=AsyncMock(return_value=raw), authorize_read=lambda ctx, targets: ctx
+            read_file=AsyncMock(return_value=ReadResult(raw)),
+            authorize_read=lambda ctx, targets: ctx,
         ),
     )
 
-    assert await service.read_visible(uri, ctx=request_context) == "visible"
+    assert (await service.read_visible(uri, ctx=request_context)).content == "visible"
 
 
 @pytest.mark.asyncio
-async def test_read_visible_preserves_non_memory_content(request_context):
+@pytest.mark.parametrize("with_version", [False, True])
+@pytest.mark.parametrize("acl_checked", [False, True])
+async def test_read_visible_preserves_non_memory_content(
+    request_context, with_version, acl_checked
+):
     raw = 'visible\n<!-- MEMORY_FIELDS {"example":true} -->'
     viking_fs = VikingFS(agfs=SimpleNamespace())
     viking_fs._async_agfs = SimpleNamespace(
-        stat=AsyncMock(return_value={"isDir": False, "size": len(raw.encode())}),
+        stat=AsyncMock(
+            return_value={
+                "isDir": False,
+                "size": len(raw.encode()),
+                "timestamp_version": 1700000000123,
+            }
+        ),
         read=AsyncMock(return_value=raw.encode()),
     )
     service = FSService(
@@ -572,14 +653,21 @@ async def test_read_visible_preserves_non_memory_content(request_context):
             ctx=request_context,
             offset=1,
             limit=1,
+            with_version=with_version,
+            acl_checked=acl_checked,
         )
-        == '<!-- MEMORY_FIELDS {"example":true} -->'
-    )
+    ).content == '<!-- MEMORY_FIELDS {"example":true} -->'
+    viking_fs._async_agfs.stat.assert_awaited_once()
 
     # A file that grows after stat must still be rejected by the bounded read.
     viking_fs._async_agfs.read.return_value = raw.encode() + b"extra"
     with pytest.raises(ResourceExhaustedError) as exc:
-        await service.read_visible("viking://resources/example.md", ctx=request_context)
+        await service.read_visible(
+            "viking://resources/example.md",
+            ctx=request_context,
+            with_version=with_version,
+            acl_checked=acl_checked,
+        )
     assert exc.value.details["reason"] == "privacy_visible_read_limit_exceeded"
     service._privacy_sanitizer.sanitize.assert_awaited_once()
 
@@ -1268,7 +1356,9 @@ async def test_resource_mv_rolls_back_exact_watch_move_when_filesystem_fails(
 
     assert raised.value is file_error
     assert (await manager.store.get_task(watch.task_id)).to_uri == source
-    assert await viking_fs.read_file(source + "/doc.txt", ctx=request_context) == "original"
+    assert (
+        await viking_fs.read_file(source + "/doc.txt", ctx=request_context)
+    ).content == "original"
     assert not await viking_fs.exists(target, ctx=request_context)
 
 
@@ -1340,8 +1430,10 @@ async def test_resource_mv_checks_watch_created_while_waiting_for_lock(
             moving.cancel()
         await asyncio.gather(moving, return_exceptions=True)
 
-    assert await viking_fs.read_file(source + "/doc/new.txt", ctx=request_context) == "new"
-    assert await viking_fs.read_file(target + "/keep.txt", ctx=request_context) == "keep"
+    assert (
+        await viking_fs.read_file(source + "/doc/new.txt", ctx=request_context)
+    ).content == "new"
+    assert (await viking_fs.read_file(target + "/keep.txt", ctx=request_context)).content == "keep"
     assert not await viking_fs.exists(target + "/doc/new.txt", ctx=request_context)
     assert not await viking_fs.exists(source + "/keep.txt", ctx=request_context)
     assert (await manager.store.get_task(source_watch.task_id)).to_uri == source + "/doc"
@@ -1371,9 +1463,13 @@ async def test_resource_mv_watch_write_failure_preserves_existing_target_files(
     with pytest.raises(OSError) as raised:
         await service.mv(source, target, ctx=request_context)
     assert raised.value is failure
-    assert await viking_fs.read_file(source + "/doc/new.txt", ctx=request_context) == "new"
+    assert (
+        await viking_fs.read_file(source + "/doc/new.txt", ctx=request_context)
+    ).content == "new"
     if target_preexisting:
-        assert await viking_fs.read_file(target + "/keep.txt", ctx=request_context) == "keep"
+        assert (
+            await viking_fs.read_file(target + "/keep.txt", ctx=request_context)
+        ).content == "keep"
     else:
         assert not await viking_fs.exists(target, ctx=request_context)
     assert (await manager.store.get_task(watch.task_id)).to_uri == source + "/doc"
@@ -1485,7 +1581,9 @@ async def test_resource_transfer_moves_or_preserves_its_watch(
         **({"recursive": True} if operation == "cp" else {}),
     )
 
-    assert await viking_fs.read_file(target + "/doc.txt", ctx=request_context) == "content"
+    assert (
+        await viking_fs.read_file(target + "/doc.txt", ctx=request_context)
+    ).content == "content"
     assert await viking_fs.exists(source + "/doc.txt", ctx=request_context) is (operation == "cp")
     assert (await manager.store.get_task(watch.task_id)).to_uri == (
         target if operation == "mv" else source
@@ -1512,8 +1610,8 @@ async def test_resource_cp_refresh_failure_does_not_roll_back_copy(
 
     result = await service.cp(source, target, recursive=False, ctx=request_context)
 
-    assert await viking_fs.read_file(source, ctx=request_context) == "original content"
-    assert await viking_fs.read_file(target, ctx=request_context) == "original content"
+    assert (await viking_fs.read_file(source, ctx=request_context)).content == "original content"
+    assert (await viking_fs.read_file(target, ctx=request_context)).content == "original content"
     assert result["semantic_status"] == "failed"
     assert result["semantic_error"] == "queue unavailable"
 
@@ -1931,7 +2029,7 @@ async def test_move_target_refresh_failure_does_not_roll_back_physical_move(
     await service.mv(source, target, ctx=ctx)
 
     assert not await viking_fs.exists(source, ctx=ctx)
-    assert await viking_fs.read_file(target, ctx=ctx) == "template content"
+    assert (await viking_fs.read_file(target, ctx=ctx)).content == "template content"
     service._enqueue_transfer_rebuild.assert_awaited_once()
 
 
@@ -2063,7 +2161,8 @@ async def test_local_mkdir_existing_directory_preserves_initialization(
         b"# original description",
         auto_pathlock=False,
     )
-    original_abstract = await viking_fs.read_file(abstract_uri, ctx=request_context)
+    original_abstract_result = await viking_fs.read_file(abstract_uri, ctx=request_context)
+    original_abstract = original_abstract_result.content
     acquire = AsyncMock(wraps=viking_fs._async_agfs.pathlock_acquire_batch)
     monkeypatch.setattr(viking_fs._async_agfs, "pathlock_acquire_batch", acquire)
 
@@ -2071,7 +2170,9 @@ async def test_local_mkdir_existing_directory_preserves_initialization(
         await service.mkdir(uri, ctx=request_context, description="replacement description")
 
     acquire.assert_not_awaited()
-    assert await viking_fs.read_file(abstract_uri, ctx=request_context) == original_abstract
+    assert (
+        await viking_fs.read_file(abstract_uri, ctx=request_context)
+    ).content == original_abstract
     vectorize.assert_not_awaited()
 
 
@@ -2088,7 +2189,9 @@ async def test_transfer_into_missing_parent_fails_without_creating_it(
         )
 
     assert not await viking_fs.exists("viking://resources/missing", ctx=request_context)
-    assert await viking_fs.read_file("viking://resources/a.md", ctx=request_context) == "a"
+    assert (
+        await viking_fs.read_file("viking://resources/a.md", ctx=request_context)
+    ).content == "a"
 
 
 @pytest.mark.asyncio

@@ -14,6 +14,7 @@ from openviking.server.identity import RequestContext, Role
 from openviking.service.core import OpenVikingService
 from openviking.storage.abstract_overview import parse_abstract_overview
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
+from openviking.storage.read_result import ReadResult
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.vikingdb_manager import VikingDBManager
 from openviking.system_assets import SYSTEM_ASSETS_DIR
@@ -62,12 +63,12 @@ class _FakeVikingFS:
 
     async def read_file(self, uri, ctx):
         if uri in self.files:
-            return self.files[uri]
+            return ReadResult(self.files[uri])
         directory, filename = uri.rsplit("/", 1)
         name = filename.removeprefix(".").removesuffix(".md")
         if directory not in self.contexts or name not in self.contexts[directory]:
             raise FileNotFoundError(uri)
-        return self.contexts[directory][name]
+        return ReadResult(self.contexts[directory][name])
 
     async def write_file(self, uri, content, **kwargs):
         self.files[uri] = content

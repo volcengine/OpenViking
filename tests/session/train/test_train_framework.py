@@ -38,6 +38,7 @@ from openviking.session.train import (
     Trajectory,
 )
 from openviking.session.train.components.reporter import ConsolePipelineReporter
+from openviking.storage.read_result import ReadResult
 
 
 def _case() -> Case:
@@ -82,7 +83,7 @@ class DummyVikingFS:
     async def read_file(self, uri: str, ctx=None):
         del uri, ctx
         self.reloads += 1
-        return (
+        return ReadResult(
             "## Situation\n- Duplicate booking handling\n\n"
             "<!-- MEMORY_FIELDS\n"
             '{"memory_type":"experiences","experience_name":"booking_duplicate_handling",'

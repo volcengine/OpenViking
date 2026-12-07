@@ -389,6 +389,8 @@ pub struct ObjectMeta {
     pub size: i64,
     /// Last modified time
     pub last_modified: SystemTime,
+    /// Original S3 modification timestamp in Unix milliseconds.
+    pub timestamp_version: u64,
     /// Whether this is a directory marker
     pub is_dir_marker: bool,
 }
@@ -417,6 +419,10 @@ fn aws_datetime_to_systemtime(dt: &aws_sdk_s3::primitives::DateTime) -> SystemTi
     } else {
         UNIX_EPOCH
     }
+}
+
+fn aws_datetime_to_millis(dt: &aws_sdk_s3::primitives::DateTime) -> u64 {
+    dt.to_millis().unwrap_or_default().max(0) as u64
 }
 
 /// The Content-Type to be written to S3 is inferred from the filename suffix of the object key.
@@ -930,6 +936,10 @@ impl S3Client {
                     .last_modified()
                     .map(aws_datetime_to_systemtime)
                     .unwrap_or(UNIX_EPOCH);
+                let timestamp_version = resp
+                    .last_modified()
+                    .map(aws_datetime_to_millis)
+                    .unwrap_or_default();
 
                 let is_dir_marker = key.ends_with('/');
 
@@ -937,6 +947,7 @@ impl S3Client {
                     key: key.to_string(),
                     size,
                     last_modified,
+                    timestamp_version,
                     is_dir_marker,
                 }))
             }
@@ -1002,11 +1013,16 @@ impl S3Client {
                     .last_modified()
                     .map(aws_datetime_to_systemtime)
                     .unwrap_or(UNIX_EPOCH);
+                let timestamp_version = obj
+                    .last_modified()
+                    .map(aws_datetime_to_millis)
+                    .unwrap_or_default();
 
                 files.push(ObjectMeta {
                     key: key.to_string(),
                     size,
                     last_modified,
+                    timestamp_version,
                     is_dir_marker: false,
                 });
             }
@@ -1070,6 +1086,10 @@ impl S3Client {
                     .last_modified()
                     .map(aws_datetime_to_systemtime)
                     .unwrap_or(UNIX_EPOCH);
+                let timestamp_version = obj
+                    .last_modified()
+                    .map(aws_datetime_to_millis)
+                    .unwrap_or_default();
 
                 let is_dir_marker = key.ends_with('/');
 
@@ -1077,6 +1097,7 @@ impl S3Client {
                     key: key.to_string(),
                     size,
                     last_modified,
+                    timestamp_version,
                     is_dir_marker,
                 });
             }
@@ -1129,11 +1150,16 @@ impl S3Client {
                 .last_modified()
                 .map(aws_datetime_to_systemtime)
                 .unwrap_or(UNIX_EPOCH);
+            let timestamp_version = obj
+                .last_modified()
+                .map(aws_datetime_to_millis)
+                .unwrap_or_default();
 
             objects.push(ObjectMeta {
                 key: key.to_string(),
                 size,
                 last_modified,
+                timestamp_version,
                 is_dir_marker: key.ends_with('/'),
             });
         }
@@ -1285,6 +1311,20 @@ mod tests {
     use crate::core::Error;
     use aws_sdk_s3::error::{ErrorMetadata, ProvideErrorMetadata};
 
+    #[test]
+    fn timestamp_version_uses_original_aws_time_before_seconds_conversion() {
+        for nanos in [0, 123_456_789] {
+            let time = aws_sdk_s3::primitives::DateTime::from_secs_and_nanos(1_700_000_000, nanos);
+            assert_eq!(
+                aws_datetime_to_systemtime(&time),
+                UNIX_EPOCH + Duration::from_secs(1_700_000_000)
+            );
+            assert_eq!(
+                aws_datetime_to_millis(&time),
+                1_700_000_000_000 + u64::from(nanos / 1_000_000)
+            );
+        }
+    }
     #[derive(Debug)]
     struct FakeServiceError {
         raw: &'static str,

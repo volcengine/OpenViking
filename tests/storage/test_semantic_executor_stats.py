@@ -1,6 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-
 import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -29,6 +28,7 @@ from openviking.storage.queuefs.semantic_executor import (
     SemanticTreeWork,
 )
 from openviking.storage.queuefs.semantic_ops.directory_generation import DirectoryGeneration
+from openviking.storage.read_result import ReadResult
 from openviking.telemetry import (
     OperationTelemetry,
     bind_telemetry,
@@ -363,7 +363,7 @@ async def test_busy_parent_snapshot_preserves_changed_file_work(monkeypatch):
 
     async def read_file(uri, ctx=None):
         if uri == f"{root_uri}/.abstract.md":
-            return sidecar
+            return ReadResult(sidecar)
         raise FileNotFoundError(uri)
 
     monkeypatch.setattr(fake_fs, "read_file", read_file, raising=False)

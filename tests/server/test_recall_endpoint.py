@@ -9,6 +9,7 @@ from openviking.retrieve.context_assembler.recall_preset import (
     RECALL_SCORE_THRESHOLD,
     fold_recall_request,
 )
+from openviking.service.fs_service import ReadResult
 from openviking_cli.retrieve import ContextType, MatchedContext
 
 
@@ -118,8 +119,10 @@ async def test_recall_endpoint_assembles_context_and_signals_deprecation(
     async def fake_read(uri, **kwargs):
         del kwargs
         if uri.endswith("/launch.md"):
-            return "# Summary\nShip stdio MCP proxy.\n\n# ChatLog:\n" + "x" * 2000
-        return "OpenViking is the target project."
+            return ReadResult(
+                "# Summary\nShip stdio MCP proxy.\n\n# ChatLog:\n" + "x" * 2000, 1700000000123
+            )
+        return ReadResult("OpenViking is the target project.", 1700000000123)
 
     monkeypatch.setattr(service.search, "find", fake_find)
     monkeypatch.setattr(service.fs, "read_visible", fake_read)
@@ -160,7 +163,9 @@ async def test_recall_excludes_profile_and_duplicate_hits(
 
     async def fake_read(uri, **kwargs):
         del kwargs
-        return "profile" if uri.endswith("profile.md") else "duplicate content"
+        return ReadResult(
+            "profile" if uri.endswith("profile.md") else "duplicate content", 1700000000123
+        )
 
     monkeypatch.setattr(service.search, "find", fake_find)
     monkeypatch.setattr(service.fs, "read_visible", fake_read)

@@ -212,7 +212,7 @@ class ResourceNode:
             return ""
         file_uri = f"{temp_uri}/{self.detail_file}"
         try:
-            return await get_viking_fs().read_file(file_uri)
+            return (await get_viking_fs().read_file(file_uri)).content
         except Exception:
             return ""
 

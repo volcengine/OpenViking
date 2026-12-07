@@ -164,7 +164,7 @@ class TestVikingFSEncryptionWithAccounts:
         }
         for uri, content in files.items():
             await service.viking_fs.write_file(uri, content, ctx=ctx)
-            assert await service.viking_fs.read_file(uri, ctx=ctx) == content
+            assert (await service.viking_fs.read_file(uri, ctx=ctx)).content == content
             raw = _backend_file_bytes(service, ctx, data["test_data_dir"], uri)
             assert raw.startswith(header)
             assert raw != content.encode()
@@ -197,7 +197,10 @@ class TestVikingFSEncryptionWithAccounts:
         ).startswith(b"OVE1")
 
         for offset, limit, expected in ((0, -1, lines), (1, 3, lines[1:4]), (3, -1, lines[3:])):
-            text = await service.viking_fs.read_file(uri, offset=offset, limit=limit, ctx=ctx)
+            text_result = await service.viking_fs.read_file(
+                uri, offset=offset, limit=limit, ctx=ctx
+            )
+            text = text_result.content
             assert text.rstrip("\n") == "\n".join(expected)
 
         plaintext = content.encode()
@@ -241,7 +244,7 @@ class TestAddResourceWithSemanticProcessing:
 
         directory = f"{root}/topic"
         document = f"{directory}/guide.md"
-        assert await service.fs.read(document, ctx=ctx) == body
+        assert (await service.fs.read(document, ctx=ctx)).content == body
         entries = (await service.fs.ls(root, ctx=ctx, include_abstract=True)).entries
         [entry] = [item for item in entries if item["uri"] == directory]
         assert entry["isDir"]

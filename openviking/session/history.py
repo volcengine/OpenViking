@@ -625,7 +625,8 @@ async def _read_jsonl(
     """Visible lines of one JSONL file (None for a line too large to check), and whether
     the file lacks a final newline; ([], False) if absent."""
     try:
-        raw = await service.viking_fs.read_file(uri, ctx=ctx)
+        raw_result = await service.viking_fs.read_file(uri, ctx=ctx)
+        raw = raw_result.content
     except Exception as exc:
         if isinstance(exc, NotFoundError) or is_storage_not_found(exc):
             return [], False
@@ -644,7 +645,10 @@ async def _read_jsonl(
 
 async def _read_volatile(service: Any, ctx: Any, session_uri: str) -> bool:
     try:
-        meta = json.loads(await service.viking_fs.read_file(f"{session_uri}/.meta.json", ctx=ctx))
+        meta_result = await service.viking_fs.read_file(
+            f"{session_uri}/.meta.json", ctx=ctx
+        )
+        meta = json.loads(meta_result.content)
     except Exception:
         return False
     return isinstance(meta, dict) and meta.get("retention_mode") == RETENTION_MODE_TURN_BUDGET
@@ -758,7 +762,8 @@ async def _load_output(
         return None, T_OUTPUT_UNREADABLE
     uri = f"{scope.session_uri}/tool-results/{tool_result_id}/output.txt"
     try:
-        raw = await service.viking_fs.read_file(uri, ctx=scope.ctx)
+        raw_result = await service.viking_fs.read_file(uri, ctx=scope.ctx)
+        raw = raw_result.content
         return await service.fs.make_visible(uri, raw or "", scope.ctx), ""
     except ResourceExhaustedError:
         return None, T_OUTPUT_TOO_LARGE

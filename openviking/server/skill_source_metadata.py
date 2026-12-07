@@ -52,7 +52,7 @@ async def read_skill_source_metadata(
 ) -> Dict[str, Any]:
     uri = skill_source_metadata_uri(root_uri)
     try:
-        raw = await service.fs.read(uri, ctx=ctx)
+        raw = (await service.fs.read(uri, ctx=ctx)).content
     except Exception:
         return {
             "tracked": False,

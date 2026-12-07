@@ -676,7 +676,7 @@ async def vectorize_file(
                 content = _coerce_text_file_content(
                     file_content
                     if file_content is not None
-                    else await viking_fs.read_file(file_path, ctx=ctx)
+                    else (await viking_fs.read_file(file_path, ctx=ctx)).content
                 )
                 embedding_text = truncate_embedding_input(
                     content,
@@ -699,7 +699,7 @@ async def vectorize_file(
                     content = _coerce_text_file_content(
                         file_content
                         if file_content is not None
-                        else await viking_fs.read_file(file_path, ctx=ctx)
+                        else (await viking_fs.read_file(file_path, ctx=ctx)).content
                     )
                 except Exception as e:
                     logger.debug(
@@ -847,11 +847,13 @@ async def index_resource(
     overview = ""
 
     if await viking_fs.exists(abstract_uri, ctx=ctx):
-        content = await viking_fs.read_file(abstract_uri, ctx=ctx)
+        content_result = await viking_fs.read_file(abstract_uri, ctx=ctx)
+        content = content_result.content
         abstract = content.decode("utf-8") if isinstance(content, bytes) else content
 
     if await viking_fs.exists(overview_uri, ctx=ctx):
-        content = await viking_fs.read_file(overview_uri, ctx=ctx)
+        content_result = await viking_fs.read_file(overview_uri, ctx=ctx)
+        content = content_result.content
         overview = content.decode("utf-8") if isinstance(content, bytes) else content
 
     if abstract or overview:

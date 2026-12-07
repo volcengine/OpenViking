@@ -81,7 +81,8 @@ async def test_http_skips_discovery_but_protects_registered_values(
     assert response.status_code == 200, response.text
     insert.assert_not_awaited()
     assert await service.privacy_configs.get_current(ctx, "session", sid) is None
-    disk = await service.viking_fs.read_file(session.uri + "/messages.jsonl", ctx=ctx)
+    disk_result = await service.viking_fs.read_file(session.uri + "/messages.jsonl", ctx=ctx)
+    disk = disk_result.content
     assert "registered-secret" not in disk
     parts = json.loads(disk)["parts"]
     assert parts[0]["text"] == f"password={SECRET} {reference}"
@@ -90,9 +91,10 @@ async def test_http_skips_discovery_but_protects_registered_values(
         "credentials": {"api_key": reference, "token": 1234},
     }
     output_uri = parts[1]["tool_output_ref"] + "/output.txt"
-    stored_output = await service.viking_fs.read_file(output_uri, ctx=ctx)
+    stored_output_result = await service.viking_fs.read_file(output_uri, ctx=ctx)
+    stored_output = stored_output_result.content
     assert stored_output == output.replace("registered-secret", reference)
-    assert await service.fs.read(output_uri, ctx=ctx) == output
+    assert (await service.fs.read(output_uri, ctx=ctx)).content == output
 
 
 @pytest.mark.usefixtures("auto_privacy")
@@ -126,7 +128,8 @@ async def test_http_preserves_protected_content_and_restores_only_raw_reads(clie
         },
     )
     assert response.status_code == 200, response.text
-    disk = await service.viking_fs.read_file(uri, ctx=ctx)
+    disk_result = await service.viking_fs.read_file(uri, ctx=ctx)
+    disk = disk_result.content
     assert SECRET not in disk and "registered-secret" not in disk
     assert reference in disk
     for raw in [False, True]:
@@ -161,7 +164,8 @@ async def test_business_values_do_not_pollute_later_reads(client, service, ctx):
     session = await service.sessions.create(ctx, "protected-read")
     await session.add_message_async("assistant", [ToolPart(tool_input=original)])
     uri = session.uri + "/messages.jsonl"
-    disk = await service.viking_fs.read_file(uri, ctx=ctx)
+    disk_result = await service.viking_fs.read_file(uri, ctx=ctx)
+    disk = disk_result.content
     visible = await client.get("/api/v1/content/read", params={"uri": uri})
     assert visible.status_code == 200, visible.text
     assert visible.json()["result"] == disk
@@ -172,7 +176,8 @@ async def test_business_values_do_not_pollute_later_reads(client, service, ctx):
     await session.add_message_async(
         "assistant", [TextPart("sample: https://sample.example.test; token Optional[str]")]
     )
-    disk = await service.viking_fs.read_file(uri, ctx=ctx)
+    disk_result = await service.viking_fs.read_file(uri, ctx=ctx)
+    disk = disk_result.content
     assert (
         json.loads(disk.splitlines()[1])["parts"][0]["text"]
         == "sample: https://sample.example.test; token Optional[str]"
@@ -210,9 +215,10 @@ async def test_batch_repeated_text_values_allow_later_messages(service, ctx):
     current = await service.privacy_configs.get_current(ctx, "session", session.session_id)
     assert list(current.values.values()) == [value]
     assert await service.privacy_configs.list_versions(ctx, "session", session.session_id) == [1]
-    disk = await service.viking_fs.read_file(session.uri + "/messages.jsonl", ctx=ctx)
+    disk_result = await service.viking_fs.read_file(session.uri + "/messages.jsonl", ctx=ctx)
+    disk = disk_result.content
     assert value not in disk and SECOND_SECRET in disk
-    restored = await service.fs.read(session.uri + "/messages.jsonl", ctx=ctx)
+    restored = (await service.fs.read(session.uri + "/messages.jsonl", ctx=ctx)).content
     assert [json.loads(line)["parts"][0]["text"] for line in restored.splitlines()] == texts
 
 
@@ -243,14 +249,15 @@ async def test_markdown_restatement_reuses_references_without_new_versions(servi
     current = await service.privacy_configs.get_current(ctx, "session", target_key)
     assert current.values == initial.values
     assert await service.privacy_configs.list_versions(ctx, "session", target_key) == [1]
-    disk = await service.viking_fs.read_file(session.uri + "/messages.jsonl", ctx=ctx)
+    disk_result = await service.viking_fs.read_file(session.uri + "/messages.jsonl", ctx=ctx)
+    disk = disk_result.content
     assert all(value not in disk for value in initial.values.values())
     user, assistant = [json.loads(line)["parts"] for line in disk.splitlines()]
     assert assistant[0]["text"] == "\n".join(
         wrapper.format(line) for wrapper in wrappers for line in user[0]["text"].splitlines()
     )
     assert assistant[1]["tool_input"]["api_key"] == user[0]["text"].splitlines()[0].split("=", 1)[1]
-    restored = await service.fs.read(session.uri + "/messages.jsonl", ctx=ctx)
+    restored = (await service.fs.read(session.uri + "/messages.jsonl", ctx=ctx)).content
     assert [json.loads(line)["parts"][0]["text"] for line in restored.splitlines()] == [
         user_text,
         assistant_text,
@@ -284,7 +291,8 @@ async def test_session_and_skill_choose_canonical_reference_or_reject_strictly(
             return prepared["content"]
         session = await service.sessions.create(ctx, "ambiguous")
         await session.add_message_async("user", [TextPart("password=same-registered-value")])
-        stored = await service.viking_fs.read_file(session.uri + "/messages.jsonl", ctx=ctx)
+        stored_result = await service.viking_fs.read_file(session.uri + "/messages.jsonl", ctx=ctx)
+        stored = stored_result.content
         return json.loads(stored)["parts"][0]["text"]
 
     if strict:
@@ -370,7 +378,9 @@ async def test_batch_discovery_rejects_key_collision_before_message_write(
         await session.add_message_async("assistant", [part])
     externalize.assert_not_awaited()
     assert part == before
-    assert await service.viking_fs.read_file(session.uri + "/messages.jsonl", ctx=ctx) == ""
+    assert (
+        await service.viking_fs.read_file(session.uri + "/messages.jsonl", ctx=ctx)
+    ).content == ""
 
 
 @pytest.mark.usefixtures("auto_privacy")
@@ -384,13 +394,16 @@ async def test_externalized_output_restores_without_corrupting_metadata(service,
     part = session.messages[0].parts[0]
     ref = part.tool_output_ref
     assert ref
-    stored = await service.viking_fs.read_file(ref + "/output.txt", ctx=ctx)
+    stored_result = await service.viking_fs.read_file(ref + "/output.txt", ctx=ctx)
+    stored = stored_result.content
     assert SECRET not in stored
-    assert await service.fs.read(ref + "/output.txt", ctx=ctx) == output
-    visible = await service.fs.read_visible(ref + "/output.txt", ctx=ctx)
+    assert (await service.fs.read(ref + "/output.txt", ctx=ctx)).content == output
+    visible = (await service.fs.read_visible(ref + "/output.txt", ctx=ctx)).content
     assert SECRET not in visible
     assert "{{ov_privacy:" in visible
-    metadata = json.loads(await service.viking_fs.read_file(ref + "/metadata.json", ctx=ctx))
+    metadata = json.loads(
+        (await service.viking_fs.read_file(ref + "/metadata.json", ctx=ctx)).content
+    )
     assert metadata["session_id"] == session.session_id
     reloaded = await service.sessions.get(session.session_id, ctx)
     assert SECRET not in json.dumps([message.to_dict() for message in reloaded.messages])
@@ -401,11 +414,12 @@ async def test_auto_created_session_extracts_before_persistence(service, ctx):
     session = await service.sessions.get("auto-created", ctx, auto_create=True)
     await session.add_message_async("user", [TextPart(f"password={SECRET}")])
     uri = session.uri + "/messages.jsonl"
-    disk = await service.viking_fs.read_file(uri, ctx=ctx)
+    disk_result = await service.viking_fs.read_file(uri, ctx=ctx)
+    disk = disk_result.content
     assert SECRET not in disk
     current = await service.privacy_configs.get_current(ctx, "session", session.session_id)
     assert list(current.values.values()) == [SECRET]
-    assert SECRET in await service.fs.read(uri, ctx=ctx)
+    assert SECRET in (await service.fs.read(uri, ctx=ctx)).content
 
 
 @pytest.mark.parametrize(
@@ -422,10 +436,11 @@ async def test_custom_session_ids_keep_discoveries_in_their_own_session(service,
     meta = await service.privacy_configs.get_meta(ctx, "session", target_key)
     assert meta.labels == {"session_id": sid}
     uri = session.uri + "/messages.jsonl"
-    disk = await service.viking_fs.read_file(uri, ctx=ctx)
+    disk_result = await service.viking_fs.read_file(uri, ctx=ctx)
+    disk = disk_result.content
     assert SECRET not in disk
     assert build_session_placeholder(target_key, field) in disk
-    restored = await service.fs.read(uri, ctx=ctx)
+    restored = (await service.fs.read(uri, ctx=ctx)).content
     assert json.loads(restored)["parts"][0]["text"] == f"password={SECRET}"
 
 
@@ -468,7 +483,7 @@ async def test_concurrent_writers_preserve_messages_and_independent_fields(
         *(f"{SECRET}{i}" for i in range(8)),
     }
     assert current.version == 9
-    restored = await service.fs.read(loaded.uri + "/messages.jsonl", ctx=ctx)
+    restored = (await service.fs.read(loaded.uri + "/messages.jsonl", ctx=ctx)).content
     assert sorted(json.loads(line)["parts"][0]["text"] for line in restored.splitlines()) == [
         "old-secret",
         *(f"password={SECRET}{i} shared={SECOND_SECRET}" for i in range(8)),
@@ -500,7 +515,9 @@ async def test_privacy_write_failure_rejects_batch_before_externalization(
     with pytest.raises(error):
         await session.add_message_async("user", [TextPart(f"password={SECRET}")])
     externalize.assert_not_awaited()
-    assert await service.viking_fs.read_file(session.uri + "/messages.jsonl", ctx=ctx) == ""
+    assert (
+        await service.viking_fs.read_file(session.uri + "/messages.jsonl", ctx=ctx)
+    ).content == ""
     current = await service.privacy_configs.get_current(ctx, "session", session.session_id)
     assert current.values == {"taken001": "old-secret"}
     assert await service.privacy_configs.list_versions(ctx, "session", session.session_id) == [1]
@@ -517,15 +534,17 @@ async def test_values_equal_to_json_keys_do_not_change_message_identity(service,
     reloaded = await service.sessions.get(session.session_id, ctx)
     assert reloaded.messages[0].role == "assistant"
     assert isinstance(reloaded.messages[0].parts[0], ToolPart)
-    restored = json.loads(await service.fs.read(session.uri + "/messages.jsonl", ctx=ctx))
+    restored = json.loads((await service.fs.read(session.uri + "/messages.jsonl", ctx=ctx)).content)
     assert restored["role"] == "assistant"
     assert restored["parts"][0]["tool_input"] == original
     archive = session.uri + "/history/archive_001"
     await session._merge_archive_meta(archive, {"phase1": {"user": ctx.user.to_dict()}})
-    saved = json.loads(await service.viking_fs.read_file(archive + "/.meta.json", ctx=ctx))
+    saved = json.loads(
+        (await service.viking_fs.read_file(archive + "/.meta.json", ctx=ctx)).content
+    )
     assert saved["phase1"]["user"] == ctx.user.to_dict()
     await session._write_done_file(archive, "default", "default")
-    done = json.loads(await service.viking_fs.read_file(archive + "/.done", ctx=ctx))
+    done = json.loads((await service.viking_fs.read_file(archive + "/.done", ctx=ctx)).content)
     assert done["starting_message_id"] == "default"
 
 
@@ -548,7 +567,7 @@ async def test_repeated_explicit_references_restore_exact_types_without_new_fiel
     )
     current = await service.privacy_configs.get_current(ctx, "session", session.session_id)
     assert current.values == values
-    restored = json.loads(await service.fs.read(session.uri + "/messages.jsonl", ctx=ctx))
+    restored = json.loads((await service.fs.read(session.uri + "/messages.jsonl", ctx=ctx)).content)
     assert (
         restored["parts"][0]["tool_input"]["rows"]
         == [{"password": "a", "token": 1234, "secret": {"a": [False, None]}}] * 1300
@@ -577,7 +596,7 @@ async def test_restore_leaves_foreign_missing_and_nested_references_unchanged(
     await session.add_message_async("user", [TextPart(f"{own} {missing} {unconfigured} {foreign}")])
     read = AsyncMock(wraps=service.privacy_configs.get_current)
     monkeypatch.setattr(service.privacy_configs, "get_current", read)
-    restored = json.loads(await service.fs.read(session.uri + "/messages.jsonl", ctx=ctx))
+    restored = json.loads((await service.fs.read(session.uri + "/messages.jsonl", ctx=ctx)).content)
     assert restored["parts"][0]["text"] == f"{nested} {missing} {unconfigured} {foreign}"
     assert read.await_count == 2  # One read per target, not per occurrence.
     read.assert_any_await(ctx, "credential", "absent")
@@ -591,7 +610,8 @@ async def test_later_credential_registration_preserves_session_reference_identit
     first = await service.sessions.create(ctx, "first")
     await first.add_message_async("user", [TextPart(f"password={value}")])
     first_uri = first.uri + "/messages.jsonl"
-    stored = await service.viking_fs.read_file(first_uri, ctx=ctx)
+    stored_result = await service.viking_fs.read_file(first_uri, ctx=ctx)
+    stored = stored_result.content
     current = await service.privacy_configs.get_current(ctx, "session", "first")
     [field] = current.values
     assert json.loads(stored)["parts"][0]["text"] == (
@@ -618,7 +638,7 @@ async def test_later_credential_registration_preserves_session_reference_identit
         )
         assert read.status_code == 200, read.text
         assert json.loads(read.json()["result"])["parts"][0]["text"] == f"password={expected}"
-    assert await service.viking_fs.read_file(first_uri, ctx=ctx) == stored
+    assert (await service.viking_fs.read_file(first_uri, ctx=ctx)).content == stored
 
 
 @pytest.mark.usefixtures("auto_privacy")
@@ -638,7 +658,7 @@ async def test_cross_session_plaintext_creates_own_field_and_explicit_references
     [own_field] = own.values
     own_reference = build_session_placeholder("target", own_field)
     assert target.messages[0].parts[0].text == f"password={own_reference} {short} {full}"
-    raw = json.loads(await service.fs.read(target.uri + "/messages.jsonl", ctx=ctx))
+    raw = json.loads((await service.fs.read(target.uri + "/messages.jsonl", ctx=ctx)).content)
     assert raw["parts"][0]["text"] == f"{original} {short} {SECRET}"
 
 
@@ -651,10 +671,12 @@ async def test_short_reference_resolves_only_current_users_session_config(servic
         await service.privacy_configs.upsert(ctx, "session", "same-id", {field: f"{user}-private"})
         session = await service.sessions.create(ctx, "same-id")
         await session.add_message_async("user", [TextPart(short)])
-        restored = json.loads(await service.fs.read(session.uri + "/messages.jsonl", ctx=ctx))
+        restored = json.loads(
+            (await service.fs.read(session.uri + "/messages.jsonl", ctx=ctx)).content
+        )
         assert restored["parts"][0]["text"] == f"{user}-private"
     alice = RequestContext(user=UserIdentifier("default", "alice"), role=Role.USER)
-    restored = await service.fs.read(
-        "viking://user/alice/sessions/same-id/messages.jsonl", ctx=alice
-    )
+    restored = (
+        await service.fs.read("viking://user/alice/sessions/same-id/messages.jsonl", ctx=alice)
+    ).content
     assert json.loads(restored)["parts"][0]["text"] == "alice-private"

@@ -127,10 +127,12 @@ async def test_oversized_legacy_assistant_only_commit_completes_without_checkpoi
     assert context["latest_archive_overview"]
     assert context["messages"] == []
     archive_meta = json.loads(
-        await session._viking_fs.read_file(
-            f"{result['archive_uri']}/.meta.json",
-            ctx=session.ctx,
-        )
+        (
+            await session._viking_fs.read_file(
+                f"{result['archive_uri']}/.meta.json",
+                ctx=session.ctx,
+            )
+        ).content
     )
     assert archive_meta["retention_plan"]["partial_turn"] is False
     assert archive_meta["retention_plan"]["turn_anchor_message_id"] is None
@@ -170,10 +172,11 @@ class TestGetContextForSearch:
         session.add_message("user", [TextPart("Third message")])
         result2 = await session.commit_async()
         await _wait_for_task(result2["task_id"])
-        latest_overview = await session._viking_fs.read_file(
+        latest_overview_result = await session._viking_fs.read_file(
             f"{result2['archive_uri']}/.overview.md",
             ctx=session.ctx,
         )
+        latest_overview = latest_overview_result.content
 
         session.add_message("user", [TextPart("Current message")])
         context = await session.get_context_for_search(query="test")
@@ -192,10 +195,11 @@ class TestGetContextForSearch:
         result = await session.commit_async()
         await _wait_for_task(result["task_id"])
 
-        completed_overview = await session._viking_fs.read_file(
+        completed_overview_result = await session._viking_fs.read_file(
             f"{result['archive_uri']}/.overview.md",
             ctx=session.ctx,
         )
+        completed_overview = completed_overview_result.content
         await session._viking_fs.write_file(
             uri=f"{session.uri}/history/archive_999/.overview.md",
             content="INCOMPLETE OVERVIEW",
@@ -336,10 +340,11 @@ class TestGetContextForSearch:
         first_gate.set()
         await asyncio.wait_for(second_started.wait(), timeout=5.0)
 
-        first_overview = await session._viking_fs.read_file(
+        first_overview_result = await session._viking_fs.read_file(
             f"{result1['archive_uri']}/.overview.md",
             ctx=session.ctx,
         )
+        first_overview = first_overview_result.content
         context = await session.get_context_for_search(query="test")
         assert context["latest_archive_overview"] == body_for_preview(first_overview)
         assert [m.content for m in context["current_messages"]] == [
@@ -351,10 +356,11 @@ class TestGetContextForSearch:
         await _wait_for_task(result1["task_id"])
         await _wait_for_task(result2["task_id"])
 
-        second_overview = await session._viking_fs.read_file(
+        second_overview_result = await session._viking_fs.read_file(
             f"{result2['archive_uri']}/.overview.md",
             ctx=session.ctx,
         )
+        second_overview = second_overview_result.content
         context = await session.get_context_for_search(query="test")
         assert context["latest_archive_overview"] == body_for_preview(second_overview)
         assert context["current_messages"] == []

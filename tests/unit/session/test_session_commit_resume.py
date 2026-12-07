@@ -1,6 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-
 import asyncio
 import json
 from types import SimpleNamespace
@@ -16,6 +15,7 @@ from openviking.session.memory_policy import MemoryPolicy
 from openviking.session.session import Session, SessionMeta
 from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
 from openviking.storage.queuefs.session_commit_processor import SessionCommitProcessor
+from openviking.storage.read_result import ReadResult
 from tests.test_task_tracker import _FakeAgfs
 
 
@@ -68,7 +68,7 @@ class _MemoryVikingFS:
         if uri not in self.files:
             raise FileNotFoundError(uri)
         content = self.files[uri]
-        return content.decode("utf-8") if isinstance(content, bytes) else content
+        return ReadResult(content.decode("utf-8") if isinstance(content, bytes) else content)
 
     async def write_file(self, uri, content, ctx=None, lease_ref=None):
         self.files[uri] = content.decode("utf-8") if isinstance(content, bytes) else content

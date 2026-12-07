@@ -50,6 +50,7 @@ from openviking.storage.abstract_overview import (
     render_abstract_overview,
 )
 from openviking.storage.errors import LockAcquisitionError
+from openviking.storage.read_result import ReadResult
 from openviking_cli.exceptions import ConflictError, NotFoundError, PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config import OpenVikingConfig, OpenVikingConfigSingleton
@@ -102,7 +103,7 @@ class InMemoryVikingFS:
         uri = _canonical_user_uri(uri, ctx)
         if uri not in self.files:
             raise FileNotFoundError(uri)
-        return self.files[uri]
+        return ReadResult(self.files[uri])
 
     async def write_file(self, uri: str, content: str, ctx=None, lease_ref=None):
         del lease_ref
@@ -801,8 +802,8 @@ async def test_streaming_memory_updater_batches_non_append_only_submits(tmp_path
         assert second.apply_result.written_uris == _note_op("b").uris
         assert third.apply_result.written_uris == _note_op("c").uris
         assert all(not result.apply_result.errors for result in (second, third))
-        assert await fs.read_file(_note_op("b").uris[0], ctx=_ctx())
-        assert await fs.read_file(_note_op("c").uris[0], ctx=_ctx())
+        assert (await fs.read_file(_note_op("b").uris[0], ctx=_ctx())).content
+        assert (await fs.read_file(_note_op("c").uris[0], ctx=_ctx())).content
         calls = [e for e in events if e["event_name"] == "vlm_call"]
         assert len(calls) == 1
         assert calls[0]["task_id"] == ""
@@ -2306,7 +2307,7 @@ class TestFilterValidLinksTransientErrors:
     @pytest.mark.asyncio
     async def test_empty_endpoint_still_drops_link(self, monkeypatch):
         async def read_file(uri, ctx=None):
-            return ""
+            return ReadResult("")
 
         valid = await self._filter(monkeypatch, read_file)
         assert valid == []

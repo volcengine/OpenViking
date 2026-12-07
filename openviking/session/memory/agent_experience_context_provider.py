@@ -109,7 +109,8 @@ Do not call tools. Follow the output contract below.
 
     async def _read_history_memory(self, uri: str) -> MemoryFile | None:
         try:
-            raw = await self._viking_fs.read_file(uri, ctx=self._ctx)
+            raw_result = await self._viking_fs.read_file(uri, ctx=self._ctx)
+            raw = raw_result.content
             return MemoryFileUtils.read(raw, uri=uri)
         except (AGFSNotFoundError, FileNotFoundError):
             return None
