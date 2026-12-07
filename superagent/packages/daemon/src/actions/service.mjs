@@ -782,7 +782,7 @@ export class ActionService {
     if (input.covers === undefined) return decision ? [decision] : [];
     if (!decision) throw blocked('invalid_input', `${verb}: covers needs decision_id. ${NO_ACTION}`);
     if (input.covers.length === 0) {
-      throw blocked('covers_rejected', `${verb}: covers is empty, so this would settle no input. List the inputs it handles, or leave covers out when it handles decision_id alone. ${NO_ACTION}`);
+      throw blocked('covers_rejected', `${verb}: covers is empty, so this would settle no input. List the inputs it handles, or leave covers out when it handles only ${verb === 'Delivery blocked' ? 'the input it answers' : 'decision_id'}. ${NO_ACTION}`);
     }
     const rows = new Map();
     input.covers.forEach((ref, index) => {
