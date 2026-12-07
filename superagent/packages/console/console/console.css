@@ -376,6 +376,19 @@ tr.clickable:hover .row-link { color: var(--text); }
 .profile-tags { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12.5px; }
 .mini-search input { width: 220px; height: 32px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line-2); background: #18181b; color: var(--text); font: inherit; font-size: 13px; outline: none; }
 .mini-search input:focus { border-color: #5a5a63; }
+
+/* The API key form of a console opened to other machines. */
+.app.locked { grid-template-columns: 1fr; }
+.app.locked .sidebar { display: none; }
+.login { max-width: 440px; margin: 16vh auto 0; padding: 26px 26px 22px; }
+.login h1 { margin: 0 0 8px; font-size: 20px; }
+.login p { margin: 0 0 18px; font-size: 13.5px; }
+.login-row { display: flex; gap: 8px; }
+.login-row input { flex: 1; min-width: 0; height: 36px; padding: 0 11px; border-radius: 9px; border: 1px solid var(--line-2); background: #18181b; color: var(--text); font: inherit; outline: none; }
+.login-row input:focus { border-color: #7a7a85; }
+.login-note { min-height: 20px; margin-top: 10px; color: #e5988f; font-size: 13px; }
+.link-button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.link-button:hover { color: var(--text); text-decoration: underline; }
 .tabs.flush { padding: 10px 17px 0; }
 .tab-count { margin-left: 6px; color: var(--faint); font-size: 12px; }
 .tab.active .tab-count { color: var(--muted); }

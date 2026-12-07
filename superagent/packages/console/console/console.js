@@ -91,13 +91,16 @@ function channelLogo(id, size = 'sm') {
     : (CHANNEL_LABELS[id] ?? id).slice(0, 1));
 }
 
-const client = createConsoleClient();
+// A console opened to other machines asks for its API key once and keeps it here.
+const KEY_STORE = 'superagent-console-key';
+const client = createConsoleClient({ apiKey: () => localStorage.getItem(KEY_STORE) });
 // The API of the instance the picker is on.
 const api = () => client.instance(state.instance);
 
 function errorText(error) {
   if (error?.code === 'network') return '无法连接管理台服务，请确认 superagent-console 正在运行。';
-  if (error?.status === 401 || error?.status === 403) return '没有权限读取：管理台只接受本机访问。';
+  if (error?.status === 401) return 'API key 已失效，刷新页面重新输入。';
+  if (error?.status === 403) return '没有权限读取：这个管理台只接受本机访问。';
   if (error?.code === 'database_missing') return '这个实例还没有数据库，可能还没启动过。';
   if (error?.code === 'database_unreadable') return '读取实例数据库失败。';
   if (error?.code === 'instance_not_found') return '实例不存在或已被移除。';
@@ -725,7 +728,7 @@ function chatName(chat) {
 function chatAvatar(chat, larkChat) {
   const letter = chat.type === 'doc_comment' ? '文' : chatName(chat).replace(/^与 /, '').slice(0, 1);
   return h('span', { class: `chat-avatar ${chat.type ?? ''}` }, larkChat?.avatar
-    ? avatarImg(api().larkAvatarUrl(chat.id), letter) : letter);
+    ? avatarImg(chat.id, letter) : letter);
 }
 
 async function renderChannel(seq, source) {
@@ -793,7 +796,7 @@ async function renderChannel(seq, source) {
     const initial = (name || 'S').slice(0, 1);
     const larkProblem = lark && !lark.error && lark.chats?.state && lark.chats.state !== 'ok' ? LARK_READ[lark.chats.state] ?? LARK_READ.failed : lark?.error ? errorText(lark.error) : null;
     profile.replaceChildren(h('section', { class: 'panel profile-strip' },
-      h('div', { class: 'profile-avatar' }, source === 'lark' && bot?.avatar ? avatarImg(api().larkAvatarUrl(), initial) : channelLogo(source, 'md')),
+      h('div', { class: 'profile-avatar' }, source === 'lark' && bot?.avatar ? avatarImg(null, initial) : channelLogo(source, 'md')),
       h('div', { class: 'grow' },
         h('div', { class: 'muted small-line' }, source === 'lark' ? '飞书机器人' : `${label} 账号`),
         h('div', { class: 'profile-name' }, source === 'lark' ? name : label),
@@ -826,9 +829,13 @@ const LARK_READ = {
   unknown: '这个实例没有配置 lark-cli profile，读不到机器人资料。',
 };
 
-function avatarImg(path, fallback) {
-  const img = h('img', { src: path, alt: '', loading: 'lazy' });
-  img.addEventListener('error', () => img.replaceWith(fallback));
+// The Lark bot's avatar, or a group's. Each is fetched once per page load.
+const avatars = new Map();
+function avatarImg(chatId, fallback) {
+  const key = `${state.instance}/${chatId ?? ''}`;
+  if (!avatars.has(key)) avatars.set(key, api().larkAvatar(chatId).then((blob) => URL.createObjectURL(blob)));
+  const img = h('img', { alt: '' });
+  avatars.get(key).then((src) => { img.src = src; }, () => img.replaceWith(fallback));
   return img;
 }
 
@@ -882,7 +889,7 @@ function messageView(message, botName, source) {
           message.recalled ? h('span', { class: 'chip' }, '已撤回') : null),
         h('div', { class: 'msg-bubble' }, longText(message.text || '—', 600, 10))),
       h('span', { class: 'chat-avatar bot' }, source === 'lark'
-        ? avatarImg(api().larkAvatarUrl(), (botName || 'S').slice(0, 1)) : (botName || 'S').slice(0, 1)));
+        ? avatarImg(null, (botName || 'S').slice(0, 1)) : (botName || 'S').slice(0, 1)));
   }
   const sender = message.sender ?? (message.from === 'other-bot' ? '其他机器人' : `成员 ${message.senderId ?? ''}`.trim());
   return h('div', { class: 'bubble-row in' },
@@ -1351,7 +1358,9 @@ async function render() {
   try {
     await renderer(seq);
   } catch (error) {
-    if (seq === state.seq) failed(title, error);
+    if (seq !== state.seq) return;
+    if (error?.status === 401) showLogin();
+    else failed(title, error);
   }
 }
 
@@ -1379,12 +1388,43 @@ backdrop.addEventListener('click', closeDrawer);
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeDrawer(); });
 window.addEventListener('hashchange', route);
 
-(async () => {
+// The key form, in place of the page. A key that was saved and is refused has
+// been replaced on the server.
+function showLogin(refused = Boolean(localStorage.getItem(KEY_STORE))) {
+  state.seq += 1;
+  clearInterval(state.timer);
+  closeDrawer();
+  document.querySelector('.app').classList.add('locked');
+  main.dataset.page = '';
+  const input = h('input', { type: 'password', name: 'key', autocomplete: 'current-password', required: true, 'aria-label': 'API key', placeholder: 'API key' });
+  const button = h('button', { class: 'btn primary', type: 'submit' }, '进入');
+  const note = h('div', { class: 'login-note', role: 'alert' }, refused ? '这个 key 不对，或已经在服务器上换过。' : '');
+  show(h('form', { class: 'login panel', onsubmit: async (event) => {
+    event.preventDefault();
+    button.disabled = true;
+    localStorage.setItem(KEY_STORE, input.value.trim());
+    await start();
+  } },
+  h('h1', {}, 'SuperAgent 管理台'),
+  h('p', { class: 'muted' }, '这个管理台开启了远程访问，需要 API key。在运行 SuperAgent 的机器上执行 ', h('span', { class: 'mono' }, 'ovsa console auth --show'), ' 查看。'),
+  h('div', { class: 'login-row' }, input, button), note));
+  input.focus();
+}
+
+async function start() {
   try {
     state.instances = (await client.instances()).instances;
   } catch (error) {
-    show(pageHead('SuperAgent 管理台'), h('div', { class: 'banner bad' }, errorText(error)));
+    if (error?.status === 401) showLogin();
+    else show(pageHead('SuperAgent 管理台'), h('div', { class: 'banner bad' }, errorText(error)));
     return;
+  }
+  document.querySelector('.app').classList.remove('locked');
+  if (localStorage.getItem(KEY_STORE)) {
+    document.getElementById('access').replaceChildren(h('button', { class: 'link-button', onclick: () => {
+      localStorage.removeItem(KEY_STORE);
+      location.reload();
+    } }, '退出'));
   }
   const saved = localStorage.getItem('superagent-console-instance');
   state.instance = state.instances.find((item) => item.id === saved)?.id
@@ -1392,4 +1432,6 @@ window.addEventListener('hashchange', route);
   picker.replaceChildren(...state.instances.map((item) => h('option', { value: item.id }, `${item.displayName} · ${item.id}`)));
   if (state.instance) picker.value = state.instance;
   route();
-})();
+}
+
+start();
