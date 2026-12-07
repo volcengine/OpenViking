@@ -82,6 +82,13 @@ function logo(runtime, size = '') {
     : label.slice(0, 1));
 }
 
+const CHANNEL_BRAND = new Set(['lark', 'weixin']);
+function channelLogo(id, size = 'sm') {
+  return h('span', { class: `logo ${size} ${CHANNEL_BRAND.has(id) ? 'brand-tile channel-tile' : ''}` }, CHANNEL_BRAND.has(id)
+    ? h('img', { src: `/brand/${id}.svg`, alt: '' })
+    : (CHANNEL_LABELS[id] ?? id).slice(0, 1));
+}
+
 class HttpError extends Error {
   constructor(status, code) { super(code); this.status = status; this.code = code; }
 }
@@ -102,6 +109,7 @@ const instancePath = (view) => `/api/instances/${encodeURIComponent(state.instan
 
 function errorText(error) {
   if (error?.code === 'network') return '无法连接管理台服务，请确认 superagent-updater 正在运行。';
+  if (error?.status === 401 || error?.status === 403) return '没有权限读取：管理台只接受本机访问。';
   if (error?.code === 'database_missing') return '这个实例还没有数据库，可能还没启动过。';
   if (error?.code === 'database_unreadable') return '读取实例数据库失败。';
   if (error?.code === 'instance_not_found') return '实例不存在或已被移除。';
@@ -138,17 +146,41 @@ const ROUTER_STATE = {
   working: ['◔', '模型工作中', '正在处理消息', 'working'],
   starting: ['◔', '启动中', '实例正在启动', 'working'],
   offline: ['!', 'Runtime 未连接', '实例进程没有响应 /health', 'offline'],
+  unknown: ['?', '状态未知', '实例的 /health 没有给出可读的状态', 'offline'],
 };
+const HEALTH_FAILURE = { network: '无法连接实例的 /health', unauthorized: '实例的 /health 拒绝了读取', malformed: '实例的 /health 响应缺少字段' };
+// The last status each instance answered with, so a failed refresh keeps the
+// page and says since when it is stale.
+const lastStatus = new Map();
+
+function validStatus(data) {
+  return data && typeof data === 'object' && data.service && typeof data.service === 'object'
+    && Array.isArray(data.connectors) && typeof data.routerState === 'string' && data.router && typeof data.router === 'object';
+}
 const SERVICE_STATE = { ready: ['就绪', 'ok'], degraded: ['部分渠道异常', 'warn'], starting: ['启动中', 'info'], unhealthy: ['不可用', 'bad'] };
 
 async function renderStatus(seq) {
-  const data = await api(instancePath('status'));
+  const instance = state.instance;
+  let data;
+  let stale = null;
+  try {
+    data = await api(instancePath('status'));
+    if (!validStatus(data)) throw new HttpError(200, 'malformed');
+    lastStatus.set(instance, data);
+  } catch (error) {
+    if (seq !== state.seq) return;
+    if (!lastStatus.has(instance)) throw error;
+    data = lastStatus.get(instance);
+    stale = error;
+  }
   if (seq !== state.seq) return;
   const [icon, title, text, tone] = ROUTER_STATE[data.routerState] ?? ROUTER_STATE.idle;
   const heroText = data.queued > 0 ? `${text} · ${data.queued} 条消息排队` : text;
   const connected = data.connectors.filter((item) => item.state === 'connected').length;
-  const service = data.service.reachable ? (SERVICE_STATE[data.service.status] ?? [data.service.status ?? '未知', '']) : ['不可用', 'bad'];
-  updateDot(data.service.reachable ? service[1] : 'bad');
+  const service = data.service.failure === 'network' || !data.service.reachable ? ['不可用', 'bad']
+    : data.service.failure ? ['无法读取', 'warn']
+      : SERVICE_STATE[data.service.status] ?? [data.service.status ?? '未知', ''];
+  updateDot(stale ? 'warn' : service[1]);
 
   const tasks = data.tasks;
   const taskPanel = tasks ? h('section', { class: 'panel' },
@@ -165,7 +197,7 @@ async function renderStatus(seq) {
 
   const worker = data.worker;
   const runtimePanel = h('section', { class: 'panel' },
-    h('div', { class: 'panel-head' }, h('h2', {}, 'Runtime 与模型'), h('a', { class: 'link', href: '#/runtime' }, '查看设置 ›')),
+    h('div', { class: 'panel-head' }, h('h2', {}, 'Runtime 与模型'), h('a', { class: 'link', href: '#/settings' }, '查看设置 ›')),
     h('div', { class: 'kv-cols' },
       h('div', { class: 'kv-col' }, h('div', { class: 'kv-title' }, h('span', { class: 'ico' }, '⌘'), 'Router'),
         kv('Runtime', runtimeLabel(data.router.runtime)), kv('模型', data.router.model ?? '默认'), kv('推理档位', data.router.effort ?? '默认')),
@@ -175,7 +207,9 @@ async function renderStatus(seq) {
         worker.unavailable ? kv('状态', `暂不可用，${time(worker.unavailable.until, { date: true })} 恢复`) : null) : null));
 
   show(
-    pageHead('Status', [instanceName(), `${clock(data.generatedAt)} 更新`], h('button', { class: 'btn', onclick: () => render() }, '↻ 刷新')),
+    pageHead('Status', [instanceName(), stale ? `最近一次成功更新 ${clock(data.generatedAt)}` : `${clock(data.generatedAt)} 更新`],
+      h('button', { class: 'btn', onclick: () => render() }, '↻ 刷新')),
+    stale ? h('div', { class: 'banner warn' }, `刷新失败：${errorText(stale)} 下面是 ${clock(data.generatedAt)} 的数据。`) : null,
     h('section', { class: `hero ${tone}` },
       h('div', { class: 'hero-icon' }, icon),
       h('div', {}, h('div', { class: 'hero-label' }, 'Router 状态'), h('div', { class: 'hero-title' }, title), h('div', { class: 'hero-text' }, heroText)),
@@ -184,7 +218,8 @@ async function renderStatus(seq) {
     h('details', { class: 'panel fold' },
       h('summary', {}, '实例与渠道', h('span', { class: `chip ${service[1]}` }, service[0]),
         h('span', { class: 'muted' }, `${connected} / ${data.connectors.length} 已连接`)),
-      kvRow('服务状态', data.service.reachable ? `${service[0]}（HTTP ${data.service.httpStatus}）` : '无法连接实例的 /health'),
+      kvRow('服务状态', data.service.failure ? HEALTH_FAILURE[data.service.failure] ?? '无法读取'
+        : `${service[0]}（HTTP ${data.service.httpStatus}）`),
       kvRow('持续运行', uptime(data.service.uptimeSeconds)),
       data.connectors.map((item) => kvRow(`${CHANNEL_LABELS[item.id] ?? item.id}${item.primary ? '（主渠道）' : ''}`,
         connectorChip(item)))),
@@ -213,32 +248,51 @@ async function renderConversation(seq, before = null, previous = []) {
   const data = await api(`${instancePath('conversation')}${before ? `?before=${before}` : ''}`);
   if (seq !== state.seq) return;
   const rounds = [...data.rounds, ...previous];
+  const current = data.currentEpoch;
   const table = h('div', { class: 'conv' },
     h('div', { class: 'conv-head' }, h('span', {}, '收到的消息'), h('span'), h('span', {}, 'Router 的决定')));
   if (data.nextBefore) {
     table.append(h('div', { class: 'more' }, h('button', { class: 'btn small', onclick: () => renderConversation(seq, data.nextBefore, rounds) }, '加载更早的消息')));
   }
   let lastGroup = '';
-  for (const round of rounds) {
+  let lastEpoch;
+  rounds.forEach((round, index) => {
+    if (round.epoch != null && round.epoch !== lastEpoch && (lastEpoch !== undefined || round.epoch !== current)) {
+      table.append(sessionDivider(round, rounds, current));
+      lastGroup = '';
+    }
+    lastEpoch = round.epoch;
     const group = `${round.chat}|${dayLabel(round.at)}`;
     if (group !== lastGroup) {
       const [name, kind] = chatTitle(round.from);
       table.append(h('div', { class: 'conv-group' }, h('b', {}, name), h('span', { class: 'muted' }, [kind, dayLabel(round.at)].filter(Boolean).join(' · '))));
       lastGroup = group;
     }
-    table.append(roundView(round));
-  }
+    // Messages one decision settled are joined by a rail; the decision shows
+    // on the last of them.
+    const prev = rounds[index - 1];
+    const next = rounds[index + 1];
+    const joinsPrev = round.group && prev?.group === round.group && prev.chat === round.chat;
+    const joinsNext = round.group && next?.group === round.group && next.chat === round.chat;
+    table.append(roundView(round, { joinsPrev, joinsNext }));
+  });
   if (!rounds.length) table.append(h('div', { class: 'empty' }, '还没有收到消息。'));
+  const history = current != null && rounds.some((round) => round.epoch != null && round.epoch < current);
+  const oldest = rounds.find((round) => round.epoch != null);
+  const historyBar = history ? h('div', { class: 'history-bar' },
+    h('span', {}, h('b', {}, '正在浏览历史会话'), h('span', { class: 'muted' },
+      ` · 最早到 ${time(oldest.at, { date: true })} · ${runtimeLabel(oldest.runtime)}`)),
+    h('button', { class: 'btn small', onclick: () => { main.dataset.page = ''; render(); } }, '返回当前会话')) : null;
 
   const ctx = data.context;
   const percent = ctx?.remaining != null ? Math.round((ctx.remaining / ctx.contextWindow) * 100) : null;
   const instance = state.instances.find((item) => item.id === state.instance);
   const fold = h('details', { class: 'panel fold' },
-    h('summary', {}, '会话状态与上下文余量',
+    h('summary', {}, '当前会话状态与上下文余量',
       h('span', { class: 'muted' }, [runtimeLabel(data.router?.runtime), percent != null ? `${percent}% 估算` : '暂无余量数据'].join(' · '))),
     h('div', { class: 'conv-foot' },
       h('div', {}, percent != null ? h('div', { class: 'gauge' }, ring(percent))
-        : h('div', { class: 'panel-body muted' }, ctx ? `${runtimeLabel(ctx.runtime)} 没有上报上下文窗口，暂无余量数据。` : '暂无数据'),
+        : h('div', { class: 'panel-body muted' }, ctx ? `${runtimeLabel(ctx.runtime)} 没有上报上下文窗口，暂无余量数据。` : '当前会话还没有采样，暂无数据。'),
       ctx ? h('div', { class: 'split' },
         h('div', {}, h('span', { class: 'stat-label' }, h('span', { class: 'dot' }), '上一轮输入'), h('b', { class: 'num' }, tokens(ctx.inputTokens))),
         h('div', {}, h('span', { class: 'stat-label' }, h('span', { class: 'dot info' }), '预计剩余'), h('b', { class: 'num' }, tokens(ctx.remaining)))) : null,
@@ -246,14 +300,24 @@ async function renderConversation(seq, before = null, previous = []) {
       h('div', {},
         kvRow('Router', runtimeLabel(data.router?.runtime)),
         kvRow('调度模式', SCHEDULER_TEXT[instance?.scheduler]?.[0] ?? instance?.scheduler ?? '—'),
-        kvRow('会话 epoch', data.router?.epoch ?? '—'))));
+        kvRow('会话 epoch', current ?? '—'))));
 
   show(
     pageHead('Router 会话', [instanceName(), runtimeLabel(data.router?.runtime), `${rounds.length} 条消息`],
       h('button', { class: 'btn', onclick: () => render() }, '↻ 刷新')),
+    historyBar,
     h('section', { class: 'panel' }, table),
     fold);
   if (!before) window.scrollTo(0, document.body.scrollHeight);
+}
+
+function sessionDivider(round, rounds, current) {
+  const same = rounds.filter((item) => item.epoch === round.epoch);
+  const runtime = same.find((item) => item.runtime)?.runtime;
+  const label = round.epoch === current ? '当前会话' : '历史会话';
+  return h('div', { class: 'session-divider' },
+    h('span', {}, `${label} · epoch ${round.epoch}`),
+    h('span', { class: 'muted' }, [time(same[0].at, { date: true }), runtime ? runtimeLabel(runtime) : null].filter(Boolean).join(' · ')));
 }
 
 function chatTitle(from) {
@@ -268,12 +332,14 @@ const DECISION = {
   silent: ['○', '选择不回复', ''],
   reaction: ['☺', '用表情回应', ''],
   processing: ['◌', 'Router 正在处理', 'info'],
-  missing: ['!', '缺少处理记录', 'warn'],
-  none: ['–', '没有对外动作', ''],
+  queued: ['◌', '排队中', 'info'],
+  covered: ['↳', '与后面的消息一起处理', ''],
+  missing: ['!', '本轮未表态', 'warn'],
+  unrecorded: ['?', '缺少记录', 'warn'],
 };
 
-function roundView(round) {
-  const [icon, label, tone] = DECISION[round.decision] ?? DECISION.none;
+function roundView(round, { joinsPrev = false, joinsNext = false } = {}) {
+  const [icon, label, tone] = DECISION[round.decision] ?? DECISION.unrecorded;
   const said = round.replies.filter((reply) => !reply.reaction && reply.state !== 'silent');
   const reactions = round.replies.filter((reply) => reply.reaction);
   const silent = round.replies.find((reply) => reply.state === 'silent');
@@ -291,11 +357,15 @@ function roundView(round) {
       said.length > 1 || reply.state !== 'sent' ? h('div', { class: `state ${reply.state}` }, DELIVERY_TEXT[reply.state] ?? reply.state) : null)),
     silent && round.decision === 'silent' ? h('div', { class: 'muted reason' }, silent.reason || '') : null,
     round.decision === 'processing' ? h('div', { class: 'muted reason' }, round.started ? '模型正在处理这一轮。' : '还没有处理结果。') : null,
+    round.decision === 'queued' ? h('div', { class: 'muted reason' }, '模型正在处理上一轮，这条消息在等下一个检查点。') : null,
+    round.decision === 'unrecorded' ? h('div', { class: 'muted reason' }, '这一轮已结束，但没有找到投递或决定记录。') : null,
     reactions.length ? h('div', { class: 'reaction' }, reactions.map((reply) => h('span', { class: 'chip' }, `表情 ${reply.reaction}`))) : null,
-    round.steps.length || round.durationMs ? h('details', { class: 'exec' },
+    (round.steps.length || round.durationMs) && !(joinsNext && round.decision === 'covered') ? h('details', { class: 'exec' },
       h('summary', {}, h('span', { class: 'muted' }, [round.tools ? `${round.tools} 次工具调用` : '', duration(round.durationMs)].filter(Boolean).join(' · '))),
       h('div', { class: 'steps' }, round.steps.map((step) => h('span', { class: 'chip' }, step.label)))) : null);
-  return h('div', { class: 'conv-row' },
+  const grouped = joinsPrev || joinsNext;
+  return h('div', { class: `conv-row ${grouped ? 'grouped' : ''} ${joinsPrev ? 'join-prev' : ''} ${joinsNext ? 'join-next' : ''}`,
+    title: grouped ? '这几条消息由同一个决定处理' : null },
     h('div', { class: 'incoming' },
       h('span', { class: 'when num' }, time(round.at)),
       h('div', { style: 'min-width:0' }, h('b', {}, round.sender || '—'), longText(round.text || `[${round.messageType || '消息'}]`, 280, 5))),
@@ -505,43 +575,56 @@ async function loadSession(task, pane) {
       h('div', { class: 'msg-body' }, entry.role === 'input' ? stripMeta(entry.text) : entry.text)))));
 }
 
-// ---------------------------------------------------------------- Runtime
+// ---------------------------------------------------------------- Instance settings
 
-async function renderRuntime(seq) {
-  const data = await api(instancePath('runtime'));
+const OV_CONNECTION = {
+  ok: ['检查通过', 'ok', '服务可达，身份校验通过'], unauthorized: ['未授权', 'bad', '服务可达，但身份校验没有通过'],
+  unreachable: ['连接失败', 'bad', '无法连接 OpenViking 服务'], error: ['连接异常', 'warn', '服务可达，但状态检查失败'],
+  not_configured: ['未配置', '', '这个实例没有可用的 OpenViking 配置'],
+};
+
+async function renderSettings(seq) {
+  // The page reads three views; one failing leaves its card saying so.
+  const [settings, status, ov] = await Promise.allSettled([
+    api(instancePath('runtime')), api(instancePath('status')), api(instancePath('openviking'))]);
   if (seq !== state.seq) return;
-  const others = data.runtimes.filter((runtime) => !runtime.current);
+  if (settings.status === 'rejected') throw settings.reason;
+  const data = settings.value;
+  const basics = data.basics;
+  const unread = h('span', { class: 'muted' }, '暂无数据');
+  const primary = status.status === 'fulfilled' ? status.value.connectors.find((item) => item.primary) : null;
+  const conn = ov.status === 'fulfilled' ? OV_CONNECTION[ov.value.state] ?? ['未知', '', ''] : null;
   const scheduler = SCHEDULER_TEXT[data.scheduler] ?? [data.scheduler, ''];
+  const soul = { openviking: 'Soul 存于 OpenViking', file: 'Soul 存于本地文件', default: '默认 Soul' }[basics.soul.kind];
+  const card = (title, link, ...rows) => h('section', { class: 'panel' },
+    h('div', { class: 'panel-head' }, h('h2', {}, title), link), rows);
+  const others = data.runtimes;
   show(
-    pageHead('Runtime 与设置', ['本机 Runtime', `${data.runtimes.length} 项`]),
-    h('div', { class: 'grid-side', style: 'grid-template-columns:minmax(0,1fr) 262px' },
-      h('div', {},
-        h('section', { class: 'runtime-hero' }, logo(data.router.runtime),
-          h('div', {}, h('div', { class: 'muted' }, '当前 Router'), h('div', { class: 'runtime-name' }, data.router.label ?? '未知'),
-            h('div', { style: 'display:flex;gap:8px;margin-top:6px' }, h('span', { class: 'chip ok' }, h('span', { class: 'dot ok' }), '当前运行'),
-              data.router.model ? h('span', { class: 'chip' }, data.router.model) : null,
-              data.router.effort ? h('span', { class: 'chip' }, data.router.effort) : null))),
-        h('div', { class: 'h3' }, '其他 Runtime'),
-        h('div', { class: 'runtime-grid' }, others.map((runtime) => h('div', { class: 'runtime-card' },
-          logo(runtime.id, 'sm'), h('div', { class: 'name' }, runtime.label),
-          h('span', { class: `chip ${runtime.available ? 'ok' : ''}` }, runtime.available ? '可启动' : '不可启动'),
-          h('div', { class: 'hint' }, runtime.available
-            ? (runtime.model ? `上次使用模型 ${runtime.model}` : '程序已找到，登录状态需在切换时确认')
-            : '本机没有检测到可执行文件或配置')))),
-        h('div', { class: 'muted', style: 'margin-top:12px;font-size:12.5px' }, '“可启动”只说明本机找得到程序或配置，不代表已登录。切换 Router 请在私聊里发 /runtime。')),
-      h('section', { class: 'panel' },
-        h('div', { class: 'panel-head' }, h('h2', {}, '生效设置'), h('span', { class: 'chip' }, '只读')),
-        settingRow(h('span', { class: 'ico' }, '▥'), '调度模式', scheduler[0], scheduler[1]),
-        data.worker ? settingRow(h('span', { class: `ico ${RUNTIME_BRAND.has(data.worker.runtime) ? 'brand-tile' : ''}` }, RUNTIME_BRAND.has(data.worker.runtime) ? h('img', { src: `/brand/${data.worker.runtime}.svg`, alt: '' }) : '⌘'),
-          'Worker 默认 Runtime', data.worker.label ?? '—',
-          data.worker.followsRouter ? '跟随 Router，用于未指定 Runtime 的新任务' : '用于未指定 Runtime 的新任务') : null,
-        data.worker ? settingRow(h('span', { class: 'ico' }, '#'), 'Worker 槽位', `${data.worker.slots} 个`, `另有 ${data.worker.reservedSlots} 个跟进预留`) : null,
-        settingRow(h('span', { class: 'ico' }, '◇'), '主渠道', CHANNEL_LABELS[data.channel] ?? data.channel, ''))));
-}
-
-function settingRow(icon, label, value, hint) {
-  return h('div', { class: 'setting-row' }, icon,
-    h('div', {}, h('div', { class: 'muted', style: 'font-size:12.5px' }, label), h('b', {}, value), hint ? h('div', { class: 'muted', style: 'font-size:12.5px' }, hint) : null));
+    pageHead('实例设置', [basics.displayName, h('span', { class: 'num' }, basics.id)], h('span', { class: 'chip' }, '只读')),
+    h('div', { class: 'settings-grid' },
+      card('基本信息', null,
+        kvRow('显示名称', basics.displayName),
+        kvRow('角色', h('span', { title: basics.soul.uri ?? '' }, soul)),
+        kvRow('工作区', basics.defaultWorkspace ? '实例默认工作区' : h('span', { class: 'mono' }, basics.workspace ?? '—'))),
+      card('OpenViking', h('a', { class: 'link', href: '#/openviking' }, '查看连接 ›'),
+        kvRow('连接来源', basics.ov === 'local' ? '本机 OpenViking' : basics.ov === 'remote' ? '远程 OpenViking' : unread),
+        kvRow('连接状态', conn ? h('span', { class: `chip ${conn[1]}`, title: conn[2] }, conn[0]) : unread)),
+      card('消息渠道', h('a', { class: 'link', href: '#/channels' }, '查看渠道 ›'),
+        kvRow('主渠道', h('span', { style: 'display:inline-flex;gap:8px;align-items:center' }, channelLogo(data.channel, 'xs'), CHANNEL_LABELS[data.channel] ?? data.channel)),
+        kvRow('连接状态', primary ? connectorChip(primary) : unread),
+        data.connectors.length > 1 ? kvRow('其他渠道', data.connectors.filter((id) => id !== data.channel).map((id) => CHANNEL_LABELS[id] ?? id).join('、')) : null),
+      card('Runtime 与 Worker', null,
+        kvRow('Router Runtime', runtimeLabel(data.router.runtime)),
+        kvRow('Worker 默认 Runtime', data.worker ? `${data.worker.label ?? '—'}${data.worker.followsRouter ? '（跟随 Router）' : ''}` : '未启用 Workers'),
+        kvRow('调度模式', h('span', { title: scheduler[1] }, scheduler[0])))),
+    h('section', { class: 'panel' },
+      h('div', { class: 'panel-head' }, h('h2', {}, '本机 Runtime 检测')),
+      h('div', { class: 'runtime-check' }, others.map((runtime) => h('div', { class: 'item' },
+        logo(runtime.id, 'xs'), h('b', {}, runtime.label),
+        runtime.current ? h('span', { class: 'chip ok' }, '当前 Router')
+          : h('span', { class: `chip ${runtime.available ? 'info' : ''}` }, runtime.available ? '可启动' : '不可启动')))),
+      h('div', { class: 'panel-foot' }, '“可启动”只说明本机找得到程序或配置，不代表已登录。')),
+    h('div', { class: 'muted', style: 'margin-top:14px;font-size:13px' }, '在终端运行 ', h('span', { class: 'mono' }, 'ovsa setup'), ' 修改实例配置。'));
 }
 
 // ---------------------------------------------------------------- Channels
@@ -551,27 +634,83 @@ async function renderChannels(seq) {
   if (seq !== state.seq) return;
   const connected = data.connectors.filter((item) => item.state === 'connected').length;
   const hasLark = data.connectors.some((item) => item.id === 'lark');
+  const larkPane = h('div', {});
   show(
     pageHead('渠道', [`${data.connectors.length} 个已配置渠道`, `${connected} 个已连接`],
-      h('span', { class: 'muted', style: 'font-size:12.5px;align-self:center' }, '添加渠道：在终端运行 ovsa login')),
-    data.reachable ? null : h('div', { class: 'banner bad' }, '实例没有响应 /health，下面的连接状态无法确认。'),
+      h('button', { class: 'btn primary', onclick: (event) => openAddChannel(event.currentTarget) }, '＋ 添加渠道')),
+    data.reachable && !data.failure ? null : h('div', { class: 'banner bad' }, '实例的 /health 读不到，下面的连接状态无法确认。'),
     h('div', { class: 'conn-row' }, data.connectors.map((item) => h('div', { class: `conn ${item.primary ? 'primary-conn' : ''}` },
-      h('span', { class: 'logo sm' }, (CHANNEL_LABELS[item.id] ?? item.id).slice(0, 1)),
+      channelLogo(item.id),
       h('div', { class: 'grow' }, h('b', {}, CHANNEL_LABELS[item.id] ?? item.id), h('span', { class: 'muted', style: 'font-size:12.5px' }, item.primary ? '主渠道' : '已配置'),
         item.error ? h('div', { class: 'muted', style: 'font-size:12px' }, item.error) : null),
       connectorChip(item)))),
-    hasLark ? h('div', { class: 'grid-2', style: 'grid-template-columns:minmax(0,0.75fr) minmax(0,1.25fr)' },
-      h('section', { class: 'panel' }, h('div', { class: 'profile-cover' }), h('div', { class: 'profile-avatar' }, (data.displayName || 'S').slice(0, 1)),
-        h('div', { class: 'panel-body' }, h('div', { class: 'muted', style: 'font-size:12.5px' }, '飞书机器人'),
-          h('div', { style: 'font-size:24px;font-weight:700;margin:2px 0 12px' }, data.displayName),
-          h('a', { class: 'btn small', href: 'https://open.feishu.cn/app', target: '_blank', rel: 'noreferrer noopener' }, '在飞书开放平台管理 ↗'))),
-      h('section', { class: 'panel' },
-        h('div', { class: 'panel-head' }, h('h2', {}, '收到过消息的群聊', h('span', { class: 'chip', style: 'margin-left:8px' }, data.chats.length))),
-        data.chats.length ? h('div', { class: 'chat-grid' }, data.chats.map((chat) => h('div', { class: 'chat-tile' },
-          h('div', { class: 'avatar' }, (chat.name || '群').slice(0, 1)), h('b', {}, chat.name || '未命名群聊'),
-          h('div', { class: 'muted', style: 'font-size:12px' }, `最近 ${time(chat.updatedAt)}`))))
-          : h('div', { class: 'empty' }, '还没有在群里收到过消息。'),
-        h('div', { class: 'panel-foot' }, '按实例数据库里记录过的群聊展示，不含机器人已加入但从未收到消息的群。'))) : null);
+    hasLark ? larkPane : null);
+  if (!hasLark) return;
+  larkPane.replaceChildren(larkView(data, null));
+  let lark;
+  try { lark = await api(instancePath('channels/lark')); } catch (error) {
+    if (seq === state.seq) larkPane.replaceChildren(larkView(data, { error }));
+    return;
+  }
+  if (seq === state.seq) larkPane.replaceChildren(larkView(data, lark));
+}
+
+const LARK_READ = {
+  forbidden: '机器人没有读取群列表的权限，请在飞书开放平台给应用开通 im:chat:readonly 并发布。',
+  failed: '查询飞书失败，稍后刷新重试。',
+  unknown: '这个实例没有配置 lark-cli profile，读不到机器人资料。',
+};
+
+function avatarImg(path, fallback) {
+  const img = h('img', { src: path, alt: '', loading: 'lazy' });
+  img.addEventListener('error', () => img.replaceWith(fallback));
+  return img;
+}
+
+function larkView(data, lark) {
+  const base = instancePath('channels/avatar');
+  const bot = lark?.bot;
+  const name = bot?.name ?? data.displayName;
+  const initial = (name || 'S').slice(0, 1);
+  const avatar = h('div', { class: 'profile-avatar', style: 'overflow:hidden' },
+    bot?.avatar ? avatarImg(base, initial) : initial);
+  const chats = lark?.chats;
+  let body;
+  if (!lark) body = h('div', { class: 'panel-body' }, h('div', { class: 'skeleton', style: 'height:80px' }));
+  else if (lark.error) body = h('div', { class: 'panel-body' }, h('div', { class: 'banner bad' }, errorText(lark.error)));
+  else if (chats.state !== 'ok') body = h('div', { class: 'panel-body' }, h('div', { class: `banner ${chats.state === 'forbidden' ? 'warn' : 'bad'}` }, LARK_READ[chats.state] ?? LARK_READ.failed));
+  else if (!chats.items.length) body = h('div', { class: 'empty' }, '机器人还没有加入任何群聊。');
+  else {
+    body = h('div', { class: 'chat-grid' }, chats.items.map((chat) => {
+      const letter = (chat.name || '群').slice(0, 1);
+      return h('div', { class: 'chat-tile' },
+        h('div', { class: 'avatar', style: 'overflow:hidden' }, chat.avatar ? avatarImg(`${base}?chat=${encodeURIComponent(chat.id)}`, letter) : letter),
+        h('b', {}, chat.name || '未命名群聊'));
+    }));
+  }
+  return h('div', { class: 'grid-2', style: 'grid-template-columns:minmax(0,0.75fr) minmax(0,1.25fr)' },
+    h('section', { class: 'panel' }, h('div', { class: 'profile-cover' }), avatar,
+      h('div', { class: 'panel-body' }, h('div', { class: 'muted', style: 'font-size:12.5px' }, '飞书机器人'),
+        h('div', { style: 'font-size:24px;font-weight:700;margin:2px 0 12px' }, name),
+        lark && !lark.error && lark.botState && lark.botState !== 'ok'
+          ? h('div', { class: 'muted', style: 'font-size:12.5px;margin-bottom:10px' }, lark.botState === 'forbidden' ? '没有权限读取机器人资料，显示的是实例名称。' : '机器人资料读取失败，显示的是实例名称。') : null,
+        h('a', { class: 'btn small', href: 'https://open.feishu.cn/app', target: '_blank', rel: 'noreferrer noopener' }, '在飞书管理名称和图标 ↗'))),
+    h('section', { class: 'panel' },
+      h('div', { class: 'panel-head' }, h('h2', {}, '已加入的群聊', chats?.state === 'ok' ? h('span', { class: 'chip', style: 'margin-left:8px' }, `${chats.items.length}${chats.hasMore ? '+' : ''}`) : null)),
+      body,
+      h('div', { class: 'panel-foot' }, lark?.checkedAt ? `按机器人身份可见范围展示 · ${clock(lark.checkedAt)} 查询` : '按机器人身份可见范围展示')));
+}
+
+function openAddChannel(button) {
+  openDrawer('添加渠道', h('div', {},
+    h('div', { class: 'section' }, h('h4', {}, '在终端接入'),
+      h('ol', { class: 'steps-list' },
+        h('li', {}, '运行 ', h('code', {}, 'ovsa setup'), '，选择编辑这个实例。'),
+        h('li', {}, '在“消息渠道”里勾选要加的渠道（飞书、微信、Slack、钉钉等）。'),
+        h('li', {}, '按提示完成授权：飞书扫码创建或绑定应用，微信扫码登录，其他渠道粘贴 token。'),
+        h('li', {}, '保存后 setup 会重启实例，新渠道连上后会出现在这一页。'))),
+    h('div', { class: 'section' }, h('h4', {}, '说明'),
+      h('p', { class: 'muted' }, '管理台目前只读。网页接入渠道要先确认各平台的授权方式、是否需要重新加载，之后再做。'))), button);
 }
 
 // ---------------------------------------------------------------- OpenViking
@@ -675,10 +814,10 @@ const PAGES = {
   status: ['Status', renderStatus],
   conversation: ['Router 会话', renderConversation],
   tasks: ['Tasks', renderTasks],
-  runtime: ['Runtime 与设置', renderRuntime],
   channels: ['渠道', renderChannels],
   openviking: ['OpenViking', renderOpenViking],
   timers: ['定时任务', renderTimers],
+  settings: ['实例设置', renderSettings],
 };
 
 async function render() {
@@ -701,6 +840,7 @@ async function render() {
 
 function route() {
   const page = location.hash.replace(/^#\/?/, '').split('?')[0] || 'status';
+  if (page === 'runtime') { location.replace('#/settings'); return; }
   state.page = PAGES[page] ? page : 'status';
   closeDrawer();
   main.dataset.page = '';
