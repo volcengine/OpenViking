@@ -186,8 +186,8 @@ export class ActionService {
     this.loopBroken = false;
     this.routerToolBudget = new RouterToolBudget();
     this.routerBudgetAuthority = null;
-    // One temporary working reaction per conversation, removed by the next
-    // final delivery there.
+    // One temporary working reaction per conversation, removed by a final
+    // delivery that settles its current freshness fence.
     this.temporaryReactions = new Map();
     // Removals of them still under way, which close() waits for.
     this.reactionRemovals = new Set();
@@ -812,8 +812,11 @@ export class ActionService {
     if (recorded.length === 0) {
       return { text: `Already recorded: nothing is sent for ${single ? 'this input' : 'the inputs it covers'}. Do not call stay_silent again for ${single ? 'it' : 'them'}.`, data: { duplicate: true } };
     }
-    // A superseded input's OnIt may belong to work on the newer one.
-    if (!superseded && row.conv_key) await this.clearTemporaryReaction(row.conv_key, 'silent');
+    // An OnIt belongs to the conversation's current work. Settling only older
+    // covered inputs does not finish the newest fence that work is based on.
+    if (!superseded && row.conv_key && covers.some((other) => other.seq === row.seq)) {
+      await this.clearTemporaryReaction(row.conv_key, 'silent');
+    }
     const waiting = superseded ? this.deliverWaiting(row.scope_key) : 0;
     try {
       this.store.recordActivity({
@@ -1204,7 +1207,9 @@ export class ActionService {
         final: !interim,
       });
       const warning = this.rememberCard(content, result, { connector, chatId: input.chat_id, seen: [fence] });
-      if (!result.dry_run && !interim) await this.clearTemporaryReaction(fence.conv_key);
+      if (!result.dry_run && !interim && caller.covers.some((row) => row.seq === fence.seq)) {
+        await this.clearTemporaryReaction(fence.conv_key);
+      }
       return this.deliveryResult(result, `message to chat_id=${input.chat_id}`, warning);
     } finally {
       content.cleanup();
@@ -1277,7 +1282,9 @@ export class ActionService {
         connector, chatId, seen: [this.store.eventByMessageId(input.message_id, connector), fence],
         replyInThread: inThread, replyTarget: input.message_id,
       });
-      if (!result.dry_run && !interim) await this.clearTemporaryReaction(fence.conv_key);
+      if (!result.dry_run && !interim && caller.covers.some((row) => row.seq === fence.seq)) {
+        await this.clearTemporaryReaction(fence.conv_key);
+      }
       return this.deliveryResult(result, `reply to message_id=${input.message_id}`, warning);
     } finally {
       content.cleanup();
@@ -1495,7 +1502,7 @@ export class ActionService {
         await this.rememberTemporaryReaction(fence.conv_key, {
           connector, messageId: input.message_id, reactionId: result.reaction_id, outboxId: result.outbox_id,
         });
-      } else if (!temporary) {
+      } else if (!temporary && caller.covers.some((row) => row.seq === fence.seq)) {
         await this.clearTemporaryReaction(fence.conv_key);
       }
     }

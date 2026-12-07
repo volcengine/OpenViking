@@ -41,6 +41,7 @@ export function assessScenario(scenario, evidence) {
     || (evidence.staleDecisions ?? []).some(({ event_id: eventId }) => eventId === scenario.requireStaleDecision);
 
   const checks = [
+    ...(evidence.error ? [{ name: 'run-completed', passed: false }] : []),
     { name: 'tool-arguments', passed: Boolean(toolArguments) },
     { name: 'expected-decisions', passed: expectedDecisions.some((expected) => same(actualDecisions, expected)) },
     { name: 'undecided-inputs', passed: undecided },

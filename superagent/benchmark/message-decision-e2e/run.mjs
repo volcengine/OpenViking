@@ -103,9 +103,6 @@ async function runScenario(scenario) {
       error = failure.message;
     }
     const evidence = evidenceFrom(env);
-    if (scenario.observeStaleDecision && evidence.staleDecisions.length === 0) {
-      scenario = { ...scenario, requireStaleDecision: undefined };
-    }
     const result = {
       scenario: scenario.id,
       smoke,
@@ -113,7 +110,7 @@ async function runScenario(scenario) {
       error,
       turnInProgressAtCapture: env.daemon.agentRuntime.snapshot().work.turnInProgress,
       ...evidence,
-      assessment: assessScenario(scenario, evidence) };
+      assessment: assessScenario(scenario, { ...evidence, error }) };
     const resultPath = path.join(directory, 'result.json');
     fs.writeFileSync(resultPath, JSON.stringify(result, null, 2));
     return { scenario: scenario.id, passed: result.assessment.passed, error, resultPath };

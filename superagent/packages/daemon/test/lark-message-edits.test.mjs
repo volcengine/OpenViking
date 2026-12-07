@@ -73,7 +73,7 @@ it('routes Lark edits to the same worker and extends the watch after each new ve
   const [original] = store.acceptedMessageEvents(message.messageId, 'lark');
   assert.equal(original.content, message.content);
   assert.equal(store.newerAcceptedSeq(original.scope_key, original.seq), null);
-  assert.equal(store.coveringDecision(original.scope_key, original.seq), null);
+  assert.equal(store.decisionOutcome(original.seq), null);
 
   await edits.check();
   assert.deepEqual(tasks.check(task.id), []);

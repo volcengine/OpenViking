@@ -580,6 +580,36 @@ describe('agent tools', () => {
       decision_id: 'message:om_scopeA12345678' }), /must use the OnIt emoji/);
   });
 
+  it('keeps the newest input working when a final delivery covers only an older input', async (t) => {
+    let reactions = 0;
+    const run = (_connector, action) => {
+      if (action === 'message.react') return { reaction_id: `reaction_${reactions += 1}` };
+      if (action === 'message.reaction.delete') return { deleted: true };
+      return { message_id: 'om_delivered123456' };
+    };
+    const { store, service, call, connectors, inbound } = setup(t, { run });
+    const older = inbound({ messageId: 'om_workOlder1234', chatId: 'oc_workBurst1234' });
+    const newest = inbound({ messageId: 'om_workNewest123', chatId: 'oc_workBurst1234' });
+    await call('react_to_message', {
+      message_id: 'om_workNewest123',
+      emoji_type: 'OnIt',
+      temporary: true,
+      decision_id: 'message:om_workNewest123',
+    });
+
+    await call('reply_message', {
+      message_id: 'om_workOlder1234',
+      markdown: 'older answer',
+      decision_id: 'message:om_workNewest123',
+      covers: ['message:om_workOlder1234'],
+    });
+
+    assert.equal(store.decisionOutcome(older.seq), 'delivered');
+    assert.equal(store.decisionOutcome(newest.seq), null);
+    assert.equal(service.temporaryReactions.size, 1);
+    assert.equal(connectors.calls.some(({ action }) => action === 'message.reaction.delete'), false);
+  });
+
   it('never reports a final delivery as failed because working reaction cleanup failed', async (t) => {
     const run = (_connector, action) => {
       if (action === 'message.reaction.delete') throw new Error('cleanup failed');

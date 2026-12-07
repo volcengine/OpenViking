@@ -102,6 +102,31 @@ test('requires stale rejection evidence before accepting a corrected retry', () 
   }).passed, true);
 });
 
+test('rejects otherwise correct evidence when the benchmark run timed out', () => {
+  const result = assessScenario({
+    id: 'timed-out',
+    expectedTool: {
+      decision_id: events.newest,
+    },
+    expectedDecisions: [
+      { event_id: events.newest, outcome: 'delivered', covered_by: null },
+    ],
+    undecided: [],
+  }, {
+    error: 'Timed out waiting for pending outbox rows',
+    toolCalls: [{
+      tool: 'send_message',
+      input: { decision_id: events.newest },
+    }],
+    decisions: [
+      { event_id: events.newest, outcome: 'delivered', covered_by: null },
+    ],
+  });
+
+  assert.equal(result.passed, false);
+  assert.deepEqual(result.checks.filter(({ passed }) => !passed).map(({ name }) => name), ['run-completed']);
+});
+
 test('accepts protocol-equivalent tool and ledger alternatives', () => {
   const result = assessScenario({
     id: 'alternative',

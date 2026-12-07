@@ -184,7 +184,7 @@ export const TOOLS = [
     name: 'stay_silent',
     workersInput: TASK_IDS,
     title: 'Decide not to respond',
-    description: 'Record that you read an input and deliberately deliver nothing for it: no message, reply, reaction or owner notice. Call it instead of a delivery tool whenever the policy says to stay silent. decision_id is the newest input you have seen in that chat/thread (or non-chat subject); covers lists the inputs you stay silent on, and left out means decision_id alone. Each input needs its own decision. It sends nothing, notifies no one, and removes your temporary OnIt in that chat/thread. Repeating it changes nothing: never call it twice for the same input.',
+    description: 'Record that you read an input and deliberately deliver nothing for it: no message, reply, reaction or owner notice. Call it instead of a delivery tool whenever the policy says to stay silent. decision_id is the newest input you have seen in that chat/thread (or non-chat subject); covers lists the inputs you stay silent on, and left out means decision_id alone. Each input needs its own decision. It sends nothing, notifies no one, and removes your temporary OnIt there when it settles decision_id. Repeating it changes nothing: never call it twice for the same input.',
     inputSchema: schema({
       decision_id: { type: 'string', pattern: REF, maxLength: REF_MAX_LENGTH, description: 'event= (never msg=) of the newest daemon-authenticated input you have seen in that chat/thread, or about that subject. Copy it exactly. If newer input has arrived, silence is still recorded for this one.' },
       decision_instance: DECISION_INSTANCE,

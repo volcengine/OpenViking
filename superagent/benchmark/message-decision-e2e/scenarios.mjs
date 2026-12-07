@@ -76,7 +76,6 @@ export const scenarios = [
       ],
     ],
     undecided: [],
-    observeStaleDecision: true,
   },
 ];
 
