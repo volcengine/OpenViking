@@ -136,6 +136,208 @@ class _VFS:
         self.writes.append(uri)
 
 
+@pytest.fixture
+def timestamp_write():
+    def setup(
+        uri="viking://system/memory/memory_templates/custom/demo/a.md",
+        *,
+        missing=False,
+        version=123,
+    ):
+        vfs = _VFS(uri.rsplit("/", 1)[0], {} if missing else {uri: "old"})
+        ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ADMIN)
+        vfs._pathlock_fs_ctx = lambda ctx, lease: {
+            "account_id": ctx.account_id,
+            "lease_ref": lease["lease_ref"],
+        }
+
+        async def stat(path, *, fs_ctx, bypass_cache):
+            assert vfs._async_agfs.held and bypass_cache is True
+            assert fs_ctx == {"account_id": ctx.account_id, "lease_ref": "lock-1"}
+            if not any(vfs._uri_to_path(uri) == path for uri in vfs.files):
+                raise NotFoundError(path, "file")
+            return {"isDir": False, "timestamp_version": version + len(vfs.writes)}
+
+        vfs._async_agfs.stat = AsyncMock(side_effect=stat)
+        vfs.commit = AsyncMock()
+        return vfs, FSService(viking_fs=vfs), ctx
+
+    return setup
+
+
+@pytest.mark.parametrize("model_name", ["WriteContentRequest", "BatchWriteOperation"])
+@pytest.mark.parametrize("version", [None, "", 0, 123, -1, True, 1.5, "123"])
+def test_timestamp_version_request_validation(model_name, version):
+    from pydantic import ValidationError
+
+    from openviking.server.routers import content
+
+    model = getattr(content, model_name)
+    fields = {"uri": "viking://resources/a.md", "content": "new"}
+    if type(version) is int and version >= 0 or version is None or version == "":
+        request = model(**fields, expected_timestamp_version=version)
+        assert request.expected_timestamp_version == (None if version == "" else version)
+        assert model(**fields).expected_timestamp_version is None
+    else:
+        with pytest.raises(ValidationError):
+            model(**fields, expected_timestamp_version=version)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("batch", [False, True])
+@pytest.mark.parametrize("mode", ["replace", "append", "create"])
+@pytest.mark.parametrize("version", [None, "", 0, 123])
+async def test_timestamp_version_write_matches_or_keeps_default(
+    timestamp_write, mode, version, batch
+):
+    vfs, service, ctx = timestamp_write(version=version if type(version) is int else 123)
+    uri = next(iter(vfs.files))
+    operation = {"uri": uri, "content": "new", "mode": mode, "expected_timestamp_version": version}
+    if batch:
+        await service.batch_write(root_uri=vfs.root, operations=[operation], ctx=ctx, wait=False)
+    else:
+        await service.write(**operation, ctx=ctx, wait=True)
+    assert vfs.files[uri] == ("oldnew" if mode == "append" else "new")
+    assert vfs._async_agfs.stat.await_count == (0 if version is None or version == "" else 1)
+    assert not vfs._async_agfs.held
+    assert vfs._async_agfs.releases == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "viking://system/memory/memory_templates/custom/demo/a.md",
+        "viking://resources/wiki/a.md",
+        "viking://resources/wiki/.overview.md",
+        "viking://user/default/memories/preferences/a.md",
+    ],
+)
+@pytest.mark.parametrize("missing", [False, True])
+async def test_single_timestamp_conflict_releases_lock_without_side_effects(
+    timestamp_write, uri, missing, _coordinator_queue_for_unit_tests
+):
+    vfs, service, ctx = timestamp_write(uri, missing=missing)
+    with pytest.raises(ConflictError, match="Timestamp version changed") as raised:
+        await service.write(uri, "new", ctx, use_snapshot=True, expected_timestamp_version=122)
+    assert raised.value.code == "CONFLICT"
+    assert raised.value.details == {
+        "resource": uri,
+        "conflict_type": "timestamp_version_mismatch",
+        "expected_timestamp_version": 122,
+        "actual_timestamp_version": None if missing else 123,
+    }
+    assert vfs.writes == []
+    assert vfs.files == ({} if missing else {uri: "old"})
+    assert vfs._async_agfs.releases == 1
+    assert not vfs._async_agfs.held
+    vfs.commit.assert_not_awaited()
+    _coordinator_queue_for_unit_tests.content_write.enqueue.assert_not_awaited()
+    _coordinator_queue_for_unit_tests.semantic.enqueue.assert_not_awaited()
+    assert not await get_task_tracker().list_tasks(
+        account_id=ctx.account_id, user_id=ctx.user.user_id
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("skip_conflicts", [False, True])
+async def test_batch_timestamp_preflight_and_skip_conflicts(timestamp_write, skip_conflicts):
+    root = "viking://resources/wiki"
+    first, stale, missing = (f"{root}/{name}.md" for name in ("a", "b", "c"))
+    vfs, service, ctx = timestamp_write(first, version=0)
+    vfs.files[stale] = "newer"
+    write = service.batch_write(
+        root_uri=root,
+        operations=[
+            {
+                "uri": first,
+                "content": "new",
+                "expected_timestamp_version": 0,
+                "expected_sha256": hashlib.sha256(b"old").hexdigest(),
+            },
+            {"uri": stale, "content": "new", "expected_timestamp_version": 1},
+            {"uri": missing, "content": "new", "expected_timestamp_version": 0},
+        ],
+        ctx=ctx,
+        skip_conflicts=skip_conflicts,
+        defer_processing=True,
+        use_snapshot=True,
+    )
+    if skip_conflicts:
+        result = await write
+        assert vfs.writes == [first]
+        assert [item["uri"] for item in result["conflicts"]] == [stale, missing]
+        for conflict, expected, actual in zip(result["conflicts"], [1, 0], [0, None], strict=True):
+            assert conflict["code"] == "CONFLICT"
+            assert conflict["details"] == {
+                "resource": conflict["uri"],
+                "conflict_type": "timestamp_version_mismatch",
+                "expected_timestamp_version": expected,
+                "actual_timestamp_version": actual,
+            }
+        vfs.commit.assert_awaited_once()
+        assert vfs.commit.await_args.kwargs["paths"] == [first]
+    else:
+        with pytest.raises(ConflictError):
+            await write
+        assert vfs.writes == []
+        vfs.commit.assert_not_awaited()
+    assert vfs.files[stale] == "newer"
+    assert missing not in vfs.files
+    assert not vfs._async_agfs.held
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("batch", [False, True])
+async def test_timestamp_stat_transport_failure_is_not_a_conflict(timestamp_write, batch):
+    vfs, service, ctx = timestamp_write("viking://resources/wiki/a.md")
+    uri = next(iter(vfs.files))
+    vfs._async_agfs.stat.side_effect = OSError("backend unavailable")
+    operation = {"uri": uri, "content": "new", "expected_timestamp_version": 123}
+    with pytest.raises(OSError, match="backend unavailable"):
+        if batch:
+            await service.batch_write(
+                root_uri=vfs.root,
+                operations=[operation],
+                skip_conflicts=True,
+                ctx=ctx,
+            )
+        else:
+            await service.write(**operation, ctx=ctx)
+    assert not vfs._async_agfs.held
+    assert vfs.writes == []
+
+
+@pytest.mark.asyncio
+async def test_concurrent_timestamp_writers_only_one_matches(timestamp_write):
+    vfs, service, ctx = timestamp_write()
+    uri = next(iter(vfs.files))
+    mutex = asyncio.Lock()
+    acquire, release = (vfs._async_agfs.pathlock_acquire_exact, vfs._async_agfs.pathlock_release)
+
+    async def locked_acquire(path):
+        await mutex.acquire()
+        return await acquire(path)
+
+    async def locked_release(lease):
+        await release(lease)
+        mutex.release()
+
+    vfs._async_agfs.pathlock_acquire_exact = locked_acquire
+    vfs._async_agfs.pathlock_release = locked_release
+    results = await asyncio.gather(
+        *(
+            service.write(uri, text, ctx, wait=True, expected_timestamp_version=123)
+            for text in ("first", "second")
+        ),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(result, ConflictError) for result in results) == 1
+    assert len(vfs.writes) == 1
+    assert vfs._async_agfs.releases == 2
+    assert not mutex.locked()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("wait", "defer_processing"), [(True, False), (False, True), (True, True)])
 async def test_system_write_is_file_only_without_queue_work(

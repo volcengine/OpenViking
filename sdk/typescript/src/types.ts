@@ -182,6 +182,7 @@ export interface AddResourceOptions extends WaitOptions {
 }
 /** Content write options. */
 export interface WriteOptions extends WaitOptions {
+  expectedTimestampVersion?: number | null;
   useSnapshot?: boolean;
   acl?: AclSpec;
   mode?: string;
@@ -199,6 +200,7 @@ export interface BatchWriteOperation {
   contentBase64?: string;
   mode?: "replace" | "append" | "create" | "upsert";
   expectedSha256?: string;
+  expectedTimestampVersion?: number | null;
   ifAbsent?: boolean;
   resolveConflicts?: boolean;
   tags?: string[];

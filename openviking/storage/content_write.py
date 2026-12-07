@@ -311,6 +311,7 @@ class ContentWriteCoordinator:
         acl: AclSpec | Dict[str, Any] | None = None,
         resolve_conflicts: bool = False,
         defer_processing: bool = False,
+        expected_timestamp_version: int | None = None,
     ) -> Dict[str, Any]:
         write = partial(
             self._write,
@@ -325,6 +326,7 @@ class ContentWriteCoordinator:
             acl=acl,
             resolve_conflicts=resolve_conflicts,
             defer_processing=defer_processing,
+            expected_timestamp_version=expected_timestamp_version,
         )
         if wait or defer_processing:
             return await write()
@@ -542,10 +544,12 @@ class ContentWriteCoordinator:
         acl: AclSpec | Dict[str, Any] | None = None,
         resolve_conflicts: bool = False,
         defer_processing: bool = False,
+        expected_timestamp_version: int | None = None,
         root_operation: str = "content_write",
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
     ) -> Dict[str, Any]:
         self._validate_mode(mode)
+        expected_timestamp_version = self._normalize_timestamp_version(expected_timestamp_version)
         processing_mode = normalize_processing_mode(processing_mode)
         normalized_uri = normalize_storage_target_uri(
             self._validate_uri_path(uri, field_name="uri")
@@ -598,6 +602,7 @@ class ContentWriteCoordinator:
                 ctx=ctx,
                 root_operation=root_operation,
                 root_task_factory=root_task_factory,
+                expected_timestamp_version=expected_timestamp_version,
             )
 
         if context_type == "skill":
@@ -626,6 +631,7 @@ class ContentWriteCoordinator:
                 root_operation=root_operation,
                 root_task_factory=root_task_factory,
                 defer_processing=True,
+                expected_timestamp_version=expected_timestamp_version,
             )
 
         if context_type == "memory" and not is_abstract_overview_uri(normalized_uri):
@@ -641,6 +647,7 @@ class ContentWriteCoordinator:
                 ingest_options=ingest_options,
                 root_operation=root_operation,
                 root_task_factory=root_task_factory,
+                expected_timestamp_version=expected_timestamp_version,
             )
 
         return await self._write_direct_with_refresh(
@@ -658,6 +665,7 @@ class ContentWriteCoordinator:
             root_operation=root_operation,
             root_task_factory=root_task_factory,
             resolve_conflicts=resolve_conflicts,
+            expected_timestamp_version=expected_timestamp_version,
         )
 
     async def batch_write(
@@ -799,7 +807,7 @@ class ContentWriteCoordinator:
         file_abstracts: dict[str, str] = {}
         sidecar_directories: dict[str, IngestOptions] = {}
         pending: list[tuple[dict[str, Any], bool, str]] = []
-        conflicts: list[dict[str, str]] = []
+        conflicts: list[dict[str, Any]] = []
         prepared_resources: dict[str, _PreparedInlineResource] = {}
         committed_resource_plans: list[_PreparedInlineResource] = []
         write_error: Exception | None = None
@@ -807,7 +815,13 @@ class ContentWriteCoordinator:
         try:
             for operation in normalized_operations:
                 uri = operation["uri"]
-                stat = await self._safe_stat(uri, ctx=ctx, allow_not_found=True)
+                stat = await self._safe_stat(
+                    uri,
+                    ctx=ctx,
+                    allow_not_found=True,
+                    bypass_cache=operation["expected_timestamp_version"] is not None,
+                    lease_ref=lease,
+                )
                 exists = not stat.get("not_found")
                 if exists and stat.get("isDir") and not skip_conflicts:
                     raise InvalidArgumentError(f"batch-write target must be a file: {uri}")
@@ -819,12 +833,14 @@ class ContentWriteCoordinator:
                 # body when it already exists.
                 write_mode = "append" if requested_mode == "append" and exists else "replace"
 
-                if is_abstract_overview_uri(uri):
-                    if not exists:
+                try:
+                    self._check_timestamp_version(
+                        uri, operation["expected_timestamp_version"], stat
+                    )
+                    if is_abstract_overview_uri(uri) and not exists:
                         raise InvalidArgumentError(
                             f"cannot create generated abstract overview directly: {uri}"
                         )
-                try:
                     if exists and stat.get("isDir"):
                         raise ConflictError(f"Target is a directory: {uri}")
                     if operation["if_absent"] and exists:
@@ -851,7 +867,10 @@ class ContentWriteCoordinator:
                 except ConflictError as exc:
                     if not skip_conflicts:
                         raise
-                    conflicts.append({"uri": uri, "code": exc.code, "message": str(exc)})
+                    conflict: dict[str, Any] = {"uri": uri, "code": exc.code, "message": str(exc)}
+                    if exc.details:
+                        conflict["details"] = exc.details
+                    conflicts.append(conflict)
                     continue
                 pending.append((operation, exists, write_mode))
 
@@ -1206,6 +1225,9 @@ class ContentWriteCoordinator:
 
             mode = raw.get("mode", "replace")
             expected = raw.get("expected_sha256")
+            expected_timestamp_version = self._normalize_timestamp_version(
+                raw.get("expected_timestamp_version")
+            )
             if expected is not None and (
                 not isinstance(expected, str)
                 or len(expected) != 64
@@ -1219,6 +1241,10 @@ class ContentWriteCoordinator:
             if if_absent and expected is not None:
                 raise InvalidArgumentError(
                     f"batch-write if_absent cannot be combined with expected_sha256: {uri}"
+                )
+            if if_absent and expected_timestamp_version is not None:
+                raise InvalidArgumentError(
+                    f"batch-write if_absent cannot be combined with expected_timestamp_version: {uri}"
                 )
             if if_absent and mode == "append":
                 raise InvalidArgumentError(
@@ -1264,6 +1290,7 @@ class ContentWriteCoordinator:
                     "content": content,
                     "mode": mode,
                     "expected_sha256": raw.get("expected_sha256"),
+                    "expected_timestamp_version": expected_timestamp_version,
                     "if_absent": if_absent,
                     "resolve_conflicts": resolve_conflicts,
                     "ingest_options": ingest_options,
@@ -1856,6 +1883,7 @@ class ContentWriteCoordinator:
         root_operation: str = "content_write",
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
         resolve_conflicts: bool = False,
+        expected_timestamp_version: int | None = None,
     ) -> Dict[str, Any]:
         # ``.abstract.md`` / ``.overview.md`` are generated sidecars whose body is
         # re-embedded in place (no LLM regeneration and no RNFV plan). Keep that
@@ -1873,6 +1901,7 @@ class ContentWriteCoordinator:
                 ingest_options=ingest_options,
                 root_operation=root_operation,
                 root_task_factory=root_task_factory,
+                expected_timestamp_version=expected_timestamp_version,
             )
 
         lock_path = self._viking_fs._uri_to_path(uri, ctx=ctx)
@@ -1888,7 +1917,9 @@ class ContentWriteCoordinator:
         lock_settled = False
         lock_guard = PathLockGuard(self._viking_fs._async_agfs, lease)
         try:
-            target_state = await self._classify_locked_write_target(uri, ctx=ctx)
+            target_state = await self._classify_locked_write_target(
+                uri, ctx=ctx, expected_timestamp_version=expected_timestamp_version, lease_ref=lease
+            )
             target_preexisting = target_state.preexisting
             is_new_file = target_state.is_new_file
             previous_content = None
@@ -2114,6 +2145,7 @@ class ContentWriteCoordinator:
         ingest_options: IngestOptions | None = None,
         root_operation: str = "content_write",
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
+        expected_timestamp_version: int | None = None,
     ) -> Dict[str, Any]:
         """Re-embed a manually edited L0/L1 sidecar body without LLM regeneration."""
         lock_path = self._viking_fs._uri_to_path(uri, ctx=ctx)
@@ -2134,7 +2166,9 @@ class ContentWriteCoordinator:
         try:
             # Preserve the public invariant that generated sidecars cannot be
             # materialized, while keeping the state check inside the exact lock.
-            await self._classify_locked_write_target(uri, ctx=ctx)
+            await self._classify_locked_write_target(
+                uri, ctx=ctx, expected_timestamp_version=expected_timestamp_version, lease_ref=lease
+            )
             previous_content_result = await self._viking_fs.read_file(uri, ctx=ctx)
             previous_content = previous_content_result.content
             await self._commit_content(
@@ -2301,6 +2335,7 @@ class ContentWriteCoordinator:
         root_operation: str = "content_write",
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
         defer_processing: bool = False,
+        expected_timestamp_version: int | None = None,
     ) -> Dict[str, Any]:
         lock_path = self._viking_fs._uri_to_path(uri, ctx=ctx)
         lock_guard = PathLockGuard(self._viking_fs._async_agfs)
@@ -2318,7 +2353,9 @@ class ContentWriteCoordinator:
             raise
 
         try:
-            target_state = await self._classify_locked_write_target(uri, ctx=ctx)
+            target_state = await self._classify_locked_write_target(
+                uri, ctx=ctx, expected_timestamp_version=expected_timestamp_version, lease_ref=lease
+            )
             final_bytes = await self._commit_content(
                 [uri],
                 lease,
@@ -2375,9 +2412,21 @@ class ContentWriteCoordinator:
                 await lock_guard.close()
 
     async def _safe_stat(
-        self, uri: str, *, ctx: RequestContext, allow_not_found: bool = False
+        self,
+        uri: str,
+        *,
+        ctx: RequestContext,
+        allow_not_found: bool = False,
+        bypass_cache: bool = False,
+        lease_ref: Any = None,
     ) -> Dict[str, Any]:
         try:
+            if bypass_cache:
+                return await self._viking_fs._async_agfs.stat(
+                    self._viking_fs._uri_to_path(uri, ctx=ctx),
+                    fs_ctx=self._viking_fs._pathlock_fs_ctx(ctx, lease_ref),
+                    bypass_cache=True,
+                )
             return await self._viking_fs.stat(uri, ctx=ctx, skip_count=True)
         except Exception as exc:
             if self._is_not_found(exc):
@@ -2386,16 +2435,52 @@ class ContentWriteCoordinator:
                 if isinstance(exc, NotFoundError):
                     raise
                 raise NotFoundError(uri, "file") from exc
+            if bypass_cache:
+                raise
             raise NotFoundError(uri, "file") from exc
+
+    @staticmethod
+    def _normalize_timestamp_version(value: Any) -> int | None:
+        if value is None or value == "":
+            return None
+        if type(value) is not int or value < 0:
+            raise InvalidArgumentError("expected_timestamp_version must be a nonnegative integer")
+        return value
+
+    @staticmethod
+    def _check_timestamp_version(uri: str, expected: int | None, stat: Dict[str, Any]) -> None:
+        if expected is not None and (
+            stat.get("not_found") or stat.get("timestamp_version") != expected
+        ):
+            raise ConflictError(
+                f"Timestamp version changed: {uri}",
+                resource=uri,
+                details={
+                    "conflict_type": "timestamp_version_mismatch",
+                    "expected_timestamp_version": expected,
+                    "actual_timestamp_version": (
+                        None if stat.get("not_found") else stat.get("timestamp_version")
+                    ),
+                },
+            )
 
     async def _classify_locked_write_target(
         self,
         uri: str,
         *,
         ctx: RequestContext,
+        expected_timestamp_version: int | None = None,
+        lease_ref: Any = None,
     ) -> _LockedWriteTarget:
         """Classify a target under its write lease and reject directories or invalid new files."""
-        stat = await self._safe_stat(uri, ctx=ctx, allow_not_found=True)
+        stat = await self._safe_stat(
+            uri,
+            ctx=ctx,
+            allow_not_found=True,
+            bypass_cache=expected_timestamp_version is not None,
+            lease_ref=lease_ref,
+        )
+        self._check_timestamp_version(uri, expected_timestamp_version, stat)
         preexisting = not stat.get("not_found")
         if preexisting:
             if stat.get("isDir"):
@@ -2597,6 +2682,7 @@ class ContentWriteCoordinator:
         ingest_options: IngestOptions | None = None,
         root_operation: str = "content_write",
         root_task_factory: Callable[[], Awaitable[Any]] | None = None,
+        expected_timestamp_version: int | None = None,
     ) -> Dict[str, Any]:
         lock_path = self._viking_fs._uri_to_path(uri, ctx=ctx)
         lock_guard = PathLockGuard(self._viking_fs._async_agfs)
@@ -2614,7 +2700,9 @@ class ContentWriteCoordinator:
             raise
 
         try:
-            target_state = await self._classify_locked_write_target(uri, ctx=ctx)
+            target_state = await self._classify_locked_write_target(
+                uri, ctx=ctx, expected_timestamp_version=expected_timestamp_version, lease_ref=lease
+            )
             is_new_file = target_state.is_new_file
             write_kwargs = {
                 "mode": mode,

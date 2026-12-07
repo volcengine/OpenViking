@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import Response as FastAPIResponse
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
@@ -60,6 +60,12 @@ class WriteContentRequest(BaseModel):
     # Mark this edit as conflict resolution.
     resolve_conflicts: bool = False
     defer_processing: bool = False
+    expected_timestamp_version: int | None = Field(default=None, strict=True, ge=0)
+
+    @field_validator("expected_timestamp_version", mode="before")
+    @classmethod
+    def empty_timestamp_version(cls, value):
+        return None if value == "" else value
 
 
 class BatchWriteOperation(BaseModel):
@@ -71,6 +77,7 @@ class BatchWriteOperation(BaseModel):
     mode: Literal["replace", "append", "create", "upsert"] = "replace"
     # Optional byte revision, checked under the existing file locks before any writes.
     expected_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    expected_timestamp_version: int | None = Field(default=None, strict=True, ge=0)
     # Atomically create only when the target does not exist.
     if_absent: bool = False
     resolve_conflicts: bool = False
@@ -78,12 +85,19 @@ class BatchWriteOperation(BaseModel):
     tag_mode: Literal["replace", "append", "clear"] = "replace"
     acl: AclSpec | None = None
 
+    @field_validator("expected_timestamp_version", mode="before")
+    @classmethod
+    def empty_timestamp_version(cls, value):
+        return None if value == "" else value
+
     @model_validator(mode="after")
     def validate_content_shape(self) -> "BatchWriteOperation":
         if (self.content is None) == (self.content_base64 is None):
             raise ValueError("exactly one of content or content_base64 is required")
         if self.if_absent and self.expected_sha256 is not None:
             raise ValueError("if_absent cannot be combined with expected_sha256")
+        if self.if_absent and self.expected_timestamp_version is not None:
+            raise ValueError("if_absent cannot be combined with expected_timestamp_version")
         if self.if_absent and self.mode == "append":
             raise ValueError("if_absent cannot be combined with append mode")
         return self
@@ -336,6 +350,7 @@ async def write(
             resolve_conflicts=request.resolve_conflicts,
             use_snapshot=request.use_snapshot,
             defer_processing=request.defer_processing,
+            expected_timestamp_version=request.expected_timestamp_version,
         ),
     )
     return Response(

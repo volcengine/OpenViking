@@ -282,6 +282,9 @@ func (c *Client) Write(ctx context.Context, uri string, content string, opts *Wr
 	if opts.UseSnapshot {
 		payload["use_snapshot"] = true
 	}
+	if opts.ExpectedTimestampVersion != nil {
+		payload["expected_timestamp_version"] = *opts.ExpectedTimestampVersion
+	}
 	setAny(payload, "telemetry", opts.Telemetry)
 	setString(payload, "processing_mode", opts.ProcessingMode)
 	if opts.ResolveConflicts {

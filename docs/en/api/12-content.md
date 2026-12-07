@@ -241,9 +241,12 @@ Write a file and automatically refresh related semantics and vectors.
 | tags | string[] | No | Unset | Explicit retrieval tags for the written file, for example `["team=search", "env=prod"]` |
 | tag_mode | string | No | `replace` | Tag update mode: `replace` overwrites tags, `append` merges by key, and `clear` removes existing tags without requiring `tags` |
 | resolve_conflicts | bool | No | false | Resolve conflicts |
+| expected_timestamp_version | integer | No | None | Require the `timestamp_version` returned by `read(with_version=true)` to match before writing |
 
 **Notes**
 
+- `expected_timestamp_version` is checked with a fresh backend stat under the write lock. A changed version or missing target returns `CONFLICT` (HTTP 409) before content, snapshots, or indexing tasks are written. Omitted, `null`, or `""` preserves the existing behavior; `0` is a valid version.
+- Timestamp CAS errors include `details.conflict_type="timestamp_version_mismatch"`, `expected_timestamp_version`, and `actual_timestamp_version` (null when the target is missing or its version is unavailable). Batch `conflicts` preserves these details.
 - Use the Skill API to edit an installed Skill, including files inside its `resources/` and `memories/` directories. This applies to every combination of `wait` and `defer_processing`.
 - `replace`, `append`, and the `create` compatibility alias create a missing target file. `append` uses the supplied content as the initial file content in that case; `create` otherwise behaves exactly like `replace`. Directories are always rejected.
 - Creating a missing file with any mode only accepts text-writable extensions: `.md`, `.txt`, `.json`, `.yaml`, `.yml`, `.toml`, `.py`, `.js`, `.ts`. Parent directories are created automatically for every write mode.
@@ -375,7 +378,8 @@ Each operation contains:
 | `content_base64` | string | Conditional | Base64-encoded bytes; not supported for Memory targets |
 | `mode` | string | No | `replace` (default), `append`, `create`, or `upsert` |
 | `expected_sha256` | string | No | Require the existing bytes to match this lowercase SHA-256 digest |
-| `if_absent` | boolean | No | Create only when the target does not exist; incompatible with `expected_sha256` and `append` |
+| `expected_timestamp_version` | integer | No | Check the file timestamp version under the batch locks before any writes; omitted, `null`, or `""` disables the check |
+| `if_absent` | boolean | No | Create only when the target does not exist; incompatible with `expected_sha256`, `expected_timestamp_version`, and `append` |
 | `resolve_conflicts` | boolean | No | Treat this replacement as manual conflict resolution for an existing Resource Markdown file |
 | `tags` | string[] | No | - | Explicit retrieval tags for this file |
 | `tag_mode` | string | No | `replace` | Tag write mode for this file: `replace`, `append`, or `clear` |
@@ -390,6 +394,7 @@ Each operation contains:
 - `processing_mode` applies to the whole batch; operations cannot mix semantic modes. `vectors_only` maintains changed-file vectors without refreshing parent semantics.
 - `tags`, `tag_mode`, and `acl` apply per operation. Tags travel with the file's first vector upsert; `clear` does not require `tags` and ignores supplied tag values.
 - `expected_sha256` and `if_absent` are checked while all target locks are held. With `skip_conflicts=true`, failed guards are returned in `conflicts` without overwriting those targets; permission, transport, and write failures remain errors.
+- `expected_timestamp_version` follows the same conflict handling. Every operation is checked before any writes; it may be combined with `expected_sha256` to require both guards to pass.
 - `resolve_conflicts=true` compares the previous and edited Markdown, preserves conflict history, and updates `has_conflict` and `conflict_num` tags. It applies to `replace` and its `create` compatibility alias, requires text content, and cannot be combined with `defer_processing`; non-existing, non-Resource, non-Markdown, `append`, and `upsert` targets keep ordinary write behavior.
 - The batch acquires exact locks for all targets before validating and writing. Disjoint files can be written concurrently. Overlapping writes and parent-directory moves or deletions still conflict. File locks protect the batch and its associated work. Parent refresh runs independently.
 - Batch writes submit changes once per direct parent directory. Parent refreshes run independently under the same rules as `write()`.

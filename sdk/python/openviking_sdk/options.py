@@ -98,6 +98,7 @@ class UpdateSkillOptions(AddSkillOptions, total=False):
 
 
 class WriteOptions(_ExtraOptions, total=False):
+    expected_timestamp_version: int | None
     use_snapshot: bool
     acl: Dict[str, Any]
     telemetry: Any
@@ -113,6 +114,7 @@ class _BatchWriteOperationOptional(TypedDict, total=False):
     content_base64: str
     mode: Literal["replace", "append", "create", "upsert"]
     expected_sha256: str
+    expected_timestamp_version: int | None
     if_absent: bool
     resolve_conflicts: bool
     tags: List[str]

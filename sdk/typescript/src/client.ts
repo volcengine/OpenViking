@@ -887,6 +887,7 @@ export class OpenVikingClient {
       telemetry: options.telemetry,
       resolve_conflicts: options.resolveConflicts,
       defer_processing: options.deferProcessing,
+      expected_timestamp_version: options.expectedTimestampVersion,
     });
     return this.request("POST", "/api/v1/content/write", {
       body: mergeExtra(body, options.extra),
@@ -907,6 +908,7 @@ export class OpenVikingClient {
           content_base64: operation.contentBase64,
           mode: operation.mode,
           expected_sha256: operation.expectedSha256,
+          expected_timestamp_version: operation.expectedTimestampVersion,
           if_absent: operation.ifAbsent,
           resolve_conflicts: operation.resolveConflicts,
           tags: operation.tags,

@@ -8,6 +8,67 @@ import json
 import pytest
 
 
+async def test_write_timestamp_cas_from_read(client, service):
+    from openviking.server.identity import RequestContext, Role
+
+    uri = "viking://resources/timestamp-cas/a.md"
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    await service.viking_fs.write_file(uri, "old", ctx=ctx)
+    version = (
+        await client.get("/api/v1/content/read", params={"uri": uri, "with_version": True})
+    ).json()["timestamp_version"]
+    assert type(version) is int
+    operation = {"uri": uri, "content": "new", "expected_timestamp_version": version + 1}
+    stale = await client.post(
+        "/api/v1/content/write",
+        json={**operation, "defer_processing": True},
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "CONFLICT"
+    details = {
+        "resource": uri,
+        "conflict_type": "timestamp_version_mismatch",
+        "expected_timestamp_version": version + 1,
+        "actual_timestamp_version": version,
+    }
+    assert stale.json()["error"]["details"] == details
+    assert (await service.viking_fs.read_file(uri, ctx=ctx)).content == "old"
+
+    missing = "viking://resources/timestamp-cas/missing.md"
+    batch = await client.post(
+        "/api/v1/content/batch-write",
+        json={
+            "root_uri": "viking://resources/timestamp-cas",
+            "operations": [
+                operation,
+                {**operation, "uri": missing, "expected_timestamp_version": version},
+            ],
+            "skip_conflicts": True,
+            "defer_processing": True,
+        },
+    )
+    assert batch.status_code == 200
+    conflicts = batch.json()["result"]["conflicts"]
+    assert [item["details"] for item in conflicts] == [
+        details,
+        {
+            **details,
+            "resource": missing,
+            "expected_timestamp_version": version,
+            "actual_timestamp_version": None,
+        },
+    ]
+    assert (await service.viking_fs.read_file(uri, ctx=ctx)).content == "old"
+
+    operation["expected_timestamp_version"] = version
+    matched = await client.post(
+        "/api/v1/content/write",
+        json={**operation, "defer_processing": True},
+    )
+    assert matched.status_code == 200
+    assert (await service.viking_fs.read_file(uri, ctx=ctx)).content == "new"
+
+
 async def _first_file_uri(client, root_uri: str) -> str:
     resp = await client.get(
         "/api/v1/fs/ls",
@@ -39,9 +100,19 @@ async def test_write_allows_existing_semantic_sidecar_but_rejects_relations(
 
     client, uri = client_with_resource
 
+    version = (
+        await client.get(
+            "/api/v1/content/read", params={"uri": f"{uri}/.overview.md", "with_version": True}
+        )
+    ).json()["timestamp_version"]
     overview_resp = await client.post(
         "/api/v1/content/write",
-        json={"uri": f"{uri}/.overview.md", "content": "new content", "wait": True},
+        json={
+            "uri": f"{uri}/.overview.md",
+            "content": "new content",
+            "wait": True,
+            "expected_timestamp_version": version,
+        },
     )
     assert overview_resp.status_code == 200
     assert overview_resp.json()["result"]["vector_status"] == "complete"
