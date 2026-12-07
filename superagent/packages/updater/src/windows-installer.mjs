@@ -54,7 +54,8 @@ async function runInstaller({
   try {
     return await execFileImpl(powershell, args, {
       timeout: timeoutMs,
-      env: { ...env },
+      // An upgrade is not an install: no version query to the install resolver.
+      env: { ...env, DO_NOT_TRACK: '1' },
       windowsHide: true,
       maxBuffer: 8 * 1024 * 1024,
     });
