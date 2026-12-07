@@ -227,28 +227,30 @@ class _GrepMixin:
         if engine == "fs":
             return "fs"
 
-        # auto mode: check vikingdb availability
+        # Check backend availability before selecting full-text recall.
         vector_store = self._get_vector_store()
         if not vector_store:
             return "fs"
 
         account_id = getattr(ctx, "account_id", None) if ctx is not None else None
         if account_id and hasattr(vector_store, "get_account_backend"):
-            backend_type = (await vector_store.get_account_backend(account_id))._mode
+            backend = await vector_store.get_account_backend(account_id)
         else:
-            backend_type = getattr(vector_store, "_backend_type", "unknown")
-        # Keep this set consistent with ``CollectionAdapter.USE_CONTENT_FIELD``:
-        # only these backends store the ``content`` field required for full-text grep.
-        if backend_type not in ("volcengine", "vikingdb", "opengauss"):
-            return "fs"
-
+            backend = vector_store
+        backend_type = getattr(backend, "_mode", getattr(backend, "_backend_type", "unknown"))
         fallback_engine = "opengauss_fs" if backend_type == "opengauss" else "fs"
+        supported = getattr(backend, "supports_fulltext_grep", None)
+        if supported is None:
+            # Compatibility for older duck-typed stores without adapter capabilities.
+            supported = backend_type in ("volcengine", "vikingdb", "opengauss")
+        if not supported:
+            return fallback_engine
         # Check collection has content field and FullText config
         if not await self._collection_has_fulltext(vector_store, ctx):
             return fallback_engine
 
-        # switch_to_remote_threshold=0 means always use vikingdb
-        if switch_to_remote_threshold == 0:
+        # Explicit fulltext mode and auto with threshold=0 skip the count check.
+        if engine == "fulltext" or switch_to_remote_threshold == 0:
             return "opengauss_then_fs" if backend_type == "opengauss" else "vikingdb_then_fs"
 
         # Check data volume threshold
@@ -288,6 +290,18 @@ class _GrepMixin:
         )
         if supported_modes is not None and getattr(backend, "_mode", None) not in supported_modes:
             return False
+        probe_backend = backend if backend is not None else vector_store
+        probe = getattr(probe_backend, "fulltext_available", None)
+        if callable(probe):
+            # Readiness hooks own their serving probe/cache for any adapter.
+            try:
+                available = await probe()
+                if available is not None:
+                    return bool(available)
+            except Exception:
+                if raise_on_error:
+                    raise
+                return False
         cached = self._fulltext_available.get(cache_key)
         if cached is not None:
             supported, expires_at = cached
@@ -452,10 +466,18 @@ class _GrepMixin:
             tag_filter=tag_filter,
         )
 
-        # Auto-adapt bm25 recall limit: recall up to 5x requested matches
-        # while capping at VikingDB's max limit. If node_limit is unset,
-        # use the maximum limit to avoid truncation.
+        # Recall up to 5x requested matches, bounded by the account adapter's
+        # candidate limit. An unset node_limit uses the default maximum budget.
         remote_return_limit = min(node_limit * 5, 100000) if node_limit else 100000
+        account_id = getattr(ctx, "account_id", None)
+        backend = (
+            await vector_store.get_account_backend(account_id)
+            if account_id and hasattr(vector_store, "get_account_backend")
+            else vector_store
+        )
+        remote_return_limit = min(
+            remote_return_limit, getattr(backend, "fulltext_candidate_limit", 100000)
+        )
 
         # Step 1: vikingdb recall candidate files
         try:
