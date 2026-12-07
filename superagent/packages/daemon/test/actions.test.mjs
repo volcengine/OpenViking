@@ -4,9 +4,11 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import fsPromises from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { EDITABLE_CHARS, approvalCard, approvalNote, approvedText } from '../src/actions/approval.mjs';
 import { ActionService } from '../src/actions/service.mjs';
@@ -24,8 +26,10 @@ import { personDirectory, personId } from '../src/ov-person.mjs';
 import { localSocketPath, supportsFileModes } from '../src/platform/index.mjs';
 import { Store } from '../src/store.mjs';
 import { LarkClient } from '../src/lark.mjs';
+import { WorkerExecutor } from '../src/worker-executor.mjs';
 import { chatEvent, mailEvent, subjectEvent } from './event-fixture.mjs';
 import { fakeConnectors, larkConnectors } from './action-fixture.mjs';
+import { installNodeCommand } from './fake-executable.mjs';
 
 const TOKEN = 'runtime-token';
 const OWNER = { id: 'ou_owner12345678', target: { user_id: 'ou_owner12345678' } };
@@ -1993,19 +1997,25 @@ describe('inbox scheduler', () => {
 });
 
 describe('workers scheduler', () => {
-  function attachTasks(service, store, workspace, runtime = 'pi') {
+  function attachTasks(service, store, workspace, { runtime = 'pi', slots, finishOnStop = true } = {}) {
     const turns = [];
     const executor = {
       start({ task, prompt, authority }) {
         let finish;
-        const turn = { task, prompt, authority, done: new Promise((resolve) => { finish = resolve; }) };
+        const turn = { task, prompt, authority, stops: 0, done: new Promise((resolve) => { finish = resolve; }) };
         turn.finish = finish;
         turns.push(turn);
-        return { done: turn.done, stop: () => finish({ text: '', error: 'stopped' }) };
+        return {
+          done: turn.done,
+          stop: () => {
+            turn.stops += 1;
+            if (finishOnStop) finish({ text: '', error: 'stopped' });
+          },
+        };
       },
     };
     const inbox = new MessageInbox({ db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
-    const tasks = new TaskManager({ db: store.db, config: { workspace }, executor, inbox, lineFor: (row) => `line ${row.seq}` });
+    const tasks = new TaskManager({ db: store.db, config: { workspace }, executor, inbox, slots, lineFor: (row) => `line ${row.seq}` });
     service.attachTasks(tasks, { runtime: () => runtime, supports: (id) => ['pi', 'codex', 'traex', 'claude'].includes(id) });
     return { tasks, turns };
   }
@@ -2062,6 +2072,399 @@ describe('workers scheduler', () => {
     assert.match((await call('task_list', { task_id: 't2' }, token)).text, /^No such task asked for by your requester here\./);
     assert.match((await call('task_list', {})).text, /t2 /, 'the router still sees every task');
   });
+
+  it('revokes a stopped worker\'s tools immediately and holds the slot until its turn ends', async (t) => {
+    const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace, { slots: 1, finishOnStop: false });
+    for (const messageId of ['om_stopRunning1234', 'om_waitQueued12345', 'om_stopQueued12345']) {
+      inbound({ messageId });
+      await call('task_create', { trigger_ids: [`message:${messageId}`], title: messageId });
+    }
+    assert.equal(tasks.get('t2').status, 'queued');
+    assert.equal(tasks.get('t3').status, 'queued');
+    assert.equal((await call('task_stop', { task_id: 't3' })).data.status, 'stopped');
+    const [first] = turns;
+    await call('task_report', { state: 'progress', summary: 'before stop' }, first.authority);
+    const reports = tasks.detail('t1').reports;
+
+    const { data } = await call('task_stop', { task_id: 't1' });
+    assert.deepEqual(data, { task_id: 't1', status: 'stopped' });
+    const stopped = tasks.detail('t1');
+    assert.equal(stopped.status, 'stopped');
+    assert.ok(stopped.ended_at_ms);
+    assert.equal(stopped.rounds[0].outcome, 'stopped');
+    assert.ok(stopped.rounds[0].ended_at_ms);
+    await assert.rejects(call('task_report', { state: 'done', summary: 'after stop' }, first.authority),
+      { code: 'unknown_tool' });
+    assert.equal(tasks.get('t1').summary, 'before stop');
+    assert.deepEqual(tasks.detail('t1').reports, reports);
+    assert.equal(tasks.get('t2').status, 'queued');
+    assert.equal(turns.length, 1);
+
+    assert.deepEqual((await call('task_stop', { task_id: 't1' })).data, data);
+    assert.equal(first.stops, 1);
+    first.finish({ text: '', error: 'stopped' });
+    await first.done;
+    assert.equal(tasks.get('t2').status, 'running');
+    const [, second] = turns;
+    await call('task_report', { state: 'done', draft: 'finished' }, second.authority);
+    second.finish({ text: '' });
+    await second.done;
+    assert.deepEqual(turns.map((turn) => turn.task.id), ['t1', 't2']);
+  });
+
+  it('keeps a worker running and authorized if writing the stopped round fails', async (t) => {
+    const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace, { finishOnStop: false });
+    inbound({ messageId: 'om_failedStop12345' });
+    await call('task_create', { trigger_ids: ['message:om_failedStop12345'], title: 'keep working' });
+    const [turn] = turns;
+    const before = tasks.get('t1');
+    const roundsBefore = tasks.rounds('t1');
+    store.db.exec(`
+      CREATE TEMP TRIGGER reject_stopped_round BEFORE UPDATE OF outcome ON task_rounds
+      WHEN NEW.task_id = 't1' AND NEW.outcome = 'stopped'
+      BEGIN SELECT RAISE(ABORT, 'injected round stop failure'); END
+    `);
+    await assert.rejects(call('task_stop', { task_id: 't1' }), { message: /injected round stop failure/ });
+    assert.deepEqual(tasks.get('t1'), before);
+    assert.deepEqual(tasks.rounds('t1'), roundsBefore);
+    assert.equal(turn.stops, 0);
+    assert.match((await call('task_report', { state: 'progress', summary: 'still working' }, turn.authority)).text, /^Recorded\./);
+
+    store.db.exec('DROP TRIGGER reject_stopped_round');
+    assert.equal((await call('task_stop', { task_id: 't1' })).data.status, 'stopped');
+    assert.equal(tasks.rounds('t1')[0].outcome, 'stopped');
+    assert.equal(turn.stops, 1);
+    await assert.rejects(call('task_report', { state: 'done' }, turn.authority), { code: 'unknown_tool' });
+    turn.finish({ text: '', error: 'stopped' });
+    await turn.done;
+  });
+
+  function linuxProcessState(pid) {
+    try {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+      return stat[stat.lastIndexOf(')') + 2];
+    } catch (error) {
+      if (error.code === 'ENOENT' || error.code === 'ESRCH') return null;
+      throw error;
+    }
+  }
+
+  for (const { title, handoff, probeFailure, reusedGroup, supervisorLost } of [
+    { title: 'launches the next task only after the stopped worker group exits and its output drains' },
+    { title: 'keeps the slot through a TERM-triggered handoff after output drains', handoff: true },
+    { title: 'reclaims the slot with a cleanup error when /proc remains unreadable', probeFailure: 'proc' },
+    { title: 'reclaims the slot with a cleanup error when ps is unavailable', probeFailure: 'ps' },
+    { title: 'does not wait for an unrelated process with a reused PGID', reusedGroup: true },
+    { title: 'reports when the supervisor alone is killed during cancellation', supervisorLost: true },
+  ]) {
+    it(title, { skip: process.platform !== 'linux', timeout: 10_000 }, async (t) => {
+      const { directory, service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+      const ready = path.join(directory, 'ready');
+      const term = path.join(directory, 'term');
+      const transfer = path.join(directory, 'transfer');
+      const transferred = path.join(directory, 'transferred');
+      const releaseOutput = path.join(directory, 'release-output');
+      const stubborn = `
+const fs = require('node:fs');
+const closeOutput = () => { fs.closeSync(1); fs.closeSync(2); };
+process.on('SIGTERM', () => {
+  fs.writeFileSync(${JSON.stringify(term)}, '');
+  ${handoff ? `
+    const timer = setInterval(() => {
+      if (!fs.existsSync(${JSON.stringify(transfer)})) return;
+      clearInterval(timer);
+      const child = require('node:child_process').spawn(process.execPath,
+        ['-e', 'setTimeout(() => {}, 8_000)'], { stdio: 'ignore' });
+      child.once('spawn', () => {
+        fs.writeFileSync(${JSON.stringify(transferred)}, String(child.pid));
+        closeOutput();
+        process.exit(0);
+      });
+    }, 5);
+  ` : 'closeOutput();'}
+});
+process.send(process.pid);
+setTimeout(() => {}, 8_000);
+`;
+      const detached = `
+const fs = require('node:fs');
+process.send(process.pid);
+const timer = setInterval(() => {
+  if (!fs.existsSync(${JSON.stringify(releaseOutput)})) return;
+  clearInterval(timer);
+  process.stdout.write(JSON.stringify({ type: 'message_end', message: { role: 'assistant',
+    content: [{ type: 'text', text: 'final output' }], stopReason: 'stop' } }) + '\\n');
+  ${reusedGroup ? 'fs.closeSync(1); fs.closeSync(2); setTimeout(() => {}, 8_000);' : ''}
+}, 10);
+setTimeout(() => process.exit(1), 8_000).unref();
+`;
+      const piBin = installNodeCommand(directory, 'pi-cancel-test', { commonjs: true, body: `#!/usr/bin/env node
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const fs = require('node:fs');
+if (require('node:path').basename(process.cwd()) === 't2') process.exit(0);
+const run = (source, detached) => spawn(process.execPath, ['-e', source],
+  { detached, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+Promise.all([once(run(${JSON.stringify(stubborn)}, false), 'message'),
+  once(run(${JSON.stringify(detached)}, true), 'message')]).then(([[sameGroup], [outsideGroup]]) => {
+  fs.writeFileSync(${JSON.stringify(ready)}, JSON.stringify({ cli: process.pid, supervisor: process.ppid, sameGroup, outsideGroup }));
+  process.exit(0);
+});
+` });
+      const warn = t.mock.fn();
+      const worker = new WorkerExecutor({ logger: { warn }, config: { piBin, dataDir: directory, workspace, actionMcpPath: mcpPath,
+        actionSocketPath: localSocketPath(directory) } });
+      const turns = new Map();
+      const executor = {
+        start(args) {
+          const handle = worker.start(args);
+          turns.set(args.task.id, { ...handle, authority: args.authority });
+          return handle;
+        },
+      };
+      const inbox = new MessageInbox({ db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
+      const tasks = new TaskManager({ db: store.db, config: { workspace }, executor, inbox, slots: 1, reservedSlots: 0,
+        lineFor: (row) => `line ${row.seq}` });
+      service.attachTasks(tasks, { runtime: () => 'pi', supports: (runtime) => worker.supports(runtime) });
+      const until = async (check) => {
+        while (!check()) await delay(10, undefined, { signal: t.signal });
+      };
+      const isLive = (pid) => !/^[ZX]/.test(linuxProcessState(pid) ?? 'X');
+      let children;
+      let nextPid;
+      let allowTransfer;
+      let restorePlatform;
+      try {
+        for (const messageId of ['om_cancelGroup12345', 'om_afterCleanup12345']) {
+          inbound({ messageId });
+          await call('task_create', { trigger_ids: [`message:${messageId}`], title: messageId });
+        }
+        await until(() => fs.existsSync(ready) && fs.statSync(ready).size > 0);
+        children = JSON.parse(fs.readFileSync(ready, 'utf8'));
+        await until(() => !isLive(children.cli));
+
+        if (handoff) {
+          // Force the handoff between taking the PID snapshot and reading its
+          // entries if the executor probes during the TERM grace period.
+          const readdir = fsPromises.readdir;
+          t.mock.method(fsPromises, 'readdir', async (directory, ...args) => {
+            const entries = await readdir(directory, ...args);
+            if (directory === '/proc' && entries.includes(String(children.sameGroup))) {
+              fs.writeFileSync(transfer, '');
+              await until(() => !isLive(children.sameGroup));
+            }
+            return entries;
+          });
+          allowTransfer = setTimeout(() => fs.writeFileSync(transfer, ''), 300);
+        } else if (probeFailure === 'proc') {
+          const readdir = fsPromises.readdir;
+          t.mock.method(fsPromises, 'readdir', async (directory, ...args) => {
+            if (directory === '/proc') throw new Error('cannot read /proc');
+            return readdir(directory, ...args);
+          });
+        } else if (probeFailure === 'ps') {
+          // Use the non-Linux probe in the same Linux integration fixture.
+          const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+          const originalPath = process.env.PATH;
+          fs.symlinkSync(process.execPath, path.join(directory, 'node'));
+          restorePlatform = () => {
+            Object.defineProperty(process, 'platform', platform);
+            if (originalPath === undefined) delete process.env.PATH;
+            else process.env.PATH = originalPath;
+          };
+          Object.defineProperty(process, 'platform', { value: 'darwin' });
+          process.env.PATH = directory;
+        } else if (reusedGroup) {
+          const readFile = fsPromises.readFile;
+          t.mock.method(fsPromises, 'readFile', async (filename, ...args) => {
+            const stat = await readFile(filename, ...args);
+            if (filename !== `/proc/${children.outsideGroup}/stat`) return stat;
+            const leader = fs.readFileSync(`/proc/${children.supervisor}/stat`, 'utf8');
+            assert.match(leader.slice(leader.lastIndexOf(')') + 2), /^Z /, 'inspection pins the supervisor PID before reaping');
+            const split = stat.lastIndexOf(')') + 2;
+            const fields = stat.slice(split).split(' ');
+            fields[2] = String(children.supervisor);
+            return stat.slice(0, split) + fields.join(' ');
+          });
+        }
+        const first = turns.get('t1');
+        const stoppedAt = performance.now();
+        assert.deepEqual((await call('task_stop', { task_id: 't1' })).data, { task_id: 't1', status: 'stopped' });
+        assert.equal(tasks.detail('t1').rounds[0].outcome, 'stopped');
+        await assert.rejects(call('task_report', { state: 'progress', summary: 'late' }, first.authority),
+          { code: 'unknown_tool' });
+        await until(() => fs.existsSync(term));
+        assert.equal(tasks.get('t2').status, 'queued');
+
+        if (handoff) {
+          await until(() => !isLive(children.sameGroup));
+          nextPid = Number(fs.readFileSync(transferred, 'utf8'));
+          assert.equal(isLive(nextPid), true);
+        } else if (supervisorLost) {
+          process.kill(children.supervisor, 'SIGKILL');
+          await until(() => !isLive(children.supervisor));
+          assert.equal(isLive(children.sameGroup), true);
+        } else {
+          assert.equal(isLive(children.sameGroup), true);
+          await until(() => !isLive(children.sameGroup));
+        }
+        if (probeFailure) {
+          await until(() => warn.mock.calls.some(({ arguments: [event] }) => event === 'worker_group_cleanup_failed'));
+        }
+        assert.equal(isLive(children.outsideGroup), true);
+        assert.equal(tasks.get('t2').status, 'queued');
+        fs.writeFileSync(releaseOutput, '');
+        const result = probeFailure || reusedGroup || supervisorLost ? await Promise.race([
+          first.done,
+          delay(4_000, undefined, { ref: false }).then(() => assert.fail('the stopped worker kept its slot after cleanup')),
+        ]) : await first.done;
+        if (handoff) assert.equal(isLive(nextPid), false, 'the handoff child exited before the slot was released');
+        if (!supervisorLost) assert.ok(performance.now() - stoppedAt >= 1_950);
+        if (probeFailure) {
+          assert.match(result.error, /could not verify worker process group exit/i);
+          assert.match(result.error, probeFailure === 'proc' ? /cannot read \/proc/ : /spawn ps ENOENT/);
+        } else if (supervisorLost) {
+          assert.match(result.error, /could not verify worker process group exit.*supervisor/i);
+          assert.equal(warn.mock.calls[0]?.arguments[0], 'worker_group_cleanup_failed');
+        } else {
+          assert.equal(result.error, 'stopped');
+        }
+        assert.equal(result.text, 'final output');
+        assert.ok(turns.has('t2'));
+        if (reusedGroup) assert.equal(isLive(children.outsideGroup), true);
+        await turns.get('t2').done;
+      } finally {
+        restorePlatform?.();
+        clearTimeout(allowTransfer);
+        tasks.shutdown();
+        inbox.stop();
+        for (const pid of [children?.sameGroup, children?.outsideGroup, nextPid]) {
+          if (pid && isLive(pid)) {
+            try { process.kill(pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+          }
+        }
+      }
+    });
+  }
+
+  it('reaps stalled supervisors after consecutive control timeouts',
+    { skip: process.platform !== 'linux', timeout: 15_000 }, async (t) => {
+      const { directory, service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
+      const stdout = JSON.stringify({ type: 'message_end', message: { role: 'assistant',
+        content: [{ type: 'text', text: 'final output' }], stopReason: 'stop' } }) + '\n';
+      const outputHolder = `
+const fs = require('node:fs');
+setInterval(() => {
+  if (!fs.existsSync('release-output')) return;
+  fs.writeSync(1, ${JSON.stringify(stdout)});
+  process.exit(0);
+}, 10);
+setTimeout(() => process.exit(1), 10_000).unref();
+`;
+      const piBin = installNodeCommand(directory, 'pi-control-timeout', { commonjs: true, body: `#!/usr/bin/env node
+const fs = require('node:fs');
+const { spawn } = require('node:child_process');
+if (/t[24]$/.test(process.cwd())) process.exit(0);
+const holder = spawn(process.execPath, ['-e', ${JSON.stringify(outputHolder)}],
+  { detached: true, stdio: ['ignore', 'inherit', 'inherit'] });
+fs.writeFileSync('ready.tmp', JSON.stringify({ cli: process.pid, supervisor: process.ppid, holder: holder.pid }));
+fs.renameSync('ready.tmp', 'ready');
+setInterval(() => {
+  if (!fs.existsSync('exit-cli')) return;
+  fs.writeSync(2, 'complete stderr\\n');
+  process.exit(0);
+}, 10);
+setTimeout(() => process.exit(1), 10_000).unref();
+` });
+      const warn = t.mock.fn();
+      const launchers = new Map();
+      const turns = new Map();
+      const worker = new WorkerExecutor({
+        logger: { warn },
+        config: { piBin, dataDir: directory, workspace, actionMcpPath: mcpPath, actionSocketPath: localSocketPath(directory) },
+        spawn: (command, args, options) => {
+          const child = spawn(command, args, options);
+          const launch = { pid: child.pid, stderr: '' };
+          child.stderr.on('data', (chunk) => { launch.stderr += chunk; });
+          launch.drained = Promise.all([child.stdout, child.stderr].map((pipe) =>
+            new Promise((resolve) => pipe.once('close', resolve))));
+          launchers.set(options.cwd, launch);
+          return child;
+        },
+      });
+      const executor = {
+        start(args) {
+          const handle = worker.start(args);
+          turns.set(args.task.id, { ...handle, authority: args.authority });
+          return handle;
+        },
+      };
+      const inbox = new MessageInbox({ db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
+      const tasks = new TaskManager({ db: store.db, config: { workspace }, executor, inbox, slots: 1, reservedSlots: 0,
+        lineFor: (row) => `line ${row.seq}` });
+      service.attachTasks(tasks, { runtime: () => 'pi', supports: (runtime) => worker.supports(runtime) });
+      const until = async (check) => {
+        while (!check()) await delay(10, undefined, { signal: t.signal });
+      };
+      const stopped = [];
+      try {
+        for (const [first, next] of [['t1', 't2'], ['t3', 't4']]) {
+          for (const id of [first, next]) {
+            const messageId = `om_reapSupervisor${id}12345`;
+            inbound({ messageId });
+            await call('task_create', { trigger_ids: [`message:${messageId}`], title: messageId });
+          }
+          const workdir = tasks.get(first).workdir;
+          const ready = path.join(workdir, 'ready');
+          await until(() => fs.existsSync(ready));
+          const children = JSON.parse(fs.readFileSync(ready, 'utf8'));
+          const launch = launchers.get(workdir);
+          stopped.push({ ...children, launcher: launch.pid });
+          process.kill(children.supervisor, 'SIGSTOP');
+          await until(() => linuxProcessState(children.supervisor) === 'T');
+          fs.writeFileSync(path.join(workdir, 'exit-cli'), '');
+          await until(() => linuxProcessState(children.cli) === 'Z');
+
+          const failures = warn.mock.callCount();
+          assert.deepEqual((await call('task_stop', { task_id: first })).data, { task_id: first, status: 'stopped' });
+          assert.equal(tasks.detail(first).rounds[0].outcome, 'stopped');
+          const turn = turns.get(first);
+          await assert.rejects(call('task_report', { state: 'progress', summary: 'late' }, turn.authority),
+            { code: 'unknown_tool' });
+          await until(() => warn.mock.callCount() > failures);
+          assert.equal(warn.mock.calls[failures].arguments[0], 'worker_group_cleanup_failed');
+          assert.equal(tasks.get(next).status, 'queued');
+          fs.writeFileSync(path.join(workdir, 'release-output'), '');
+          await launch.drained;
+          const result = await Promise.race([
+            turn.done,
+            delay(4_000, undefined, { ref: false }).then(() => assert.fail('the stopped worker kept its slot after cleanup')),
+          ]);
+          assert.match(result.error, /could not verify worker process group exit.*acknowledging TERM/i);
+          assert.equal(result.text, 'final output');
+          assert.equal(launch.stderr, 'complete stderr\n');
+          assert.ok(turns.has(next));
+          await turns.get(next).done;
+        }
+        // Absence from /proc establishes that the launcher reaped its child,
+        // rather than leaving a stopped or zombie supervisor after each run.
+        const pids = stopped.flatMap(({ launcher, supervisor }) => [launcher, supervisor]);
+        const deadline = performance.now() + 2_000;
+        await until(() => pids.every((pid) => linuxProcessState(pid) === null) || performance.now() >= deadline);
+        assert.deepEqual(pids.map(linuxProcessState), pids.map(() => null));
+      } finally {
+        tasks.shutdown();
+        inbox.stop();
+        for (const { cli, holder, supervisor } of stopped) {
+          for (const pid of [cli, holder, supervisor]) {
+            if (!pid || /^[ZX]/.test(linuxProcessState(pid) ?? 'X')) continue;
+            try { process.kill(pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+          }
+        }
+      }
+    });
 
   it('task_create hands the named inputs to a worker and counts as the decision on them', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
@@ -2228,7 +2631,7 @@ describe('workers scheduler', () => {
 
   it('refuses a task on a runtime workers do not run on', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
-    attachTasks(service, store, workspace, 'durable');
+    attachTasks(service, store, workspace, { runtime: 'durable' });
     store.ingest(chatEvent({ messageId: 'om_durableTask123', chatType: 'group' }));
     await assert.rejects(call('task_create', { trigger_ids: ['message:om_durableTask123'], title: 'x' }),
       (error) => error.code === 'unsupported' && /Workers run on pi, codex, traex, claude or agy; this runtime is durable/.test(error.message));
