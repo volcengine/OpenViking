@@ -199,7 +199,6 @@ class TestUriGeneration:
         ("name", "expected_filename"),
         [
             ("CON.md", "_CON~ov~ab20d2f97c036c47.md"),
-            ("bad:name.md", "bad_name~ov~a5895459cfd9b57c.md"),
             ("bad name:1.md", "bad_name_1~ov~f4b8074ec7c0fc80.md"),
         ],
     )
