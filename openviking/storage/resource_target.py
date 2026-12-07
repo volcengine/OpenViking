@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Concrete AGFS write side for planned content-tree actions.
 
 This is the real AGFS implementation: it joins artifact-relative paths onto the

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Pure planning for turn-aware session retention.
 
 The planner deliberately has no filesystem or model dependencies.  It groups

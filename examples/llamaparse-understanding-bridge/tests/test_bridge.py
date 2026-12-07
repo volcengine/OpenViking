@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: Apache-2.0
 """Contract tests for the LlamaParse Understanding API bridge."""
 
 from __future__ import annotations

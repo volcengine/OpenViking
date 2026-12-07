@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Watch store kept in ``viking://resources/.watch_tasks.json``.
 
 The task snapshot is read once at startup and reads are answered from memory.

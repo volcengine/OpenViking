@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """The Watch store contract shared by file and relational implementations.
 
 ``run_started_at`` makes a submission visible to target transfers before the

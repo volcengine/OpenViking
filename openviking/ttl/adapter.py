@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Directory TTL contract shared by the runtime, hooks and internal transport."""
 
 from __future__ import annotations

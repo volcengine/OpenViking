@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Session skill extraction provider for ReAct-based skill asset updates."""
 
 from __future__ import annotations

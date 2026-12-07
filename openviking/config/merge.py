@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Three-state PATCH merge and copy-on-write helpers.
 
 The same three-state PATCH semantics apply to each independent config scope:

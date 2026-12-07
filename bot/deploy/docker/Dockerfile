@@ -38,7 +38,6 @@ RUN cd bridge && npm install
 # ============================================
 COPY vikingbot/ vikingbot/
 COPY README.md ./
-COPY license/LICENSE ./LICENSE
 COPY bridge/ bridge/
 
 # Install local vikingbot-ai package

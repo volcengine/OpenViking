@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Persistent ownership and append-only change history for installed Skills."""
 
 from __future__ import annotations

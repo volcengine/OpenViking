@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Score recalled documents with a rerank model, falling back to their vector scores."""
 
 import asyncio

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Session-start soul, profile and catalogs; the last two match the shared memory plugin."""
 
 import asyncio

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Owner-scoped GLOBAL and frozen data policies with shared TTL and FIFO caching."""
 
 from __future__ import annotations

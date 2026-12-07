@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Immutable records: decisions that change the upstream conversation, and reply owners."""
 
 from enum import Enum

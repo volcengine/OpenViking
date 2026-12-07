@@ -1,5 +1,3 @@
--- Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
--- SPDX-License-Identifier: AGPL-3.0
 -- PostgreSQL Account Store, provisioned by a migration/administrator role.
 -- Run once in the database used by account_store.params.database.
 -- No extension is required. Runtime startup never creates or migrates tables.

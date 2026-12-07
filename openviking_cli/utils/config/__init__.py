@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 from . import embedding_config
 from .agent_evolution_config import AgentEvolutionConfig
 from .agfs_config import AGFSConfig

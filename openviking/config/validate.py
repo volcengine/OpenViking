@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Model-agnostic PATCH request validation.
 
 The admin PATCH endpoints accept a nested dict and must reject anything the

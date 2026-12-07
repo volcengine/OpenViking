@@ -18,7 +18,6 @@
   <a href="https://github.com/volcengine/OpenViking"><img src="https://img.shields.io/github/stars/volcengine/OpenViking?labelColor&style=flat-square&color=ffcb47" alt="stars"></a>
   <a href="https://github.com/volcengine/OpenViking/issues"><img src="https://img.shields.io/github/issues/volcengine/OpenViking?labelColor=black&style=flat-square&color=ff80eb" alt="issues"></a>
   <a href="https://github.com/volcengine/OpenViking/graphs/contributors"><img src="https://img.shields.io/github/contributors/volcengine/OpenViking?color=c4f042&labelColor=black&style=flat-square" alt="contributors"></a>
-  <a href="https://github.com/volcengine/OpenViking/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-AGPLv3-white?labelColor=black&style=flat-square" alt="license"></a>
   <a href="https://github.com/volcengine/OpenViking/commits/main"><img src="https://img.shields.io/github/last-commit/volcengine/OpenViking?color=c4f042&labelColor=black&style=flat-square" alt="last commit"></a>
 </p>
 
@@ -341,7 +340,7 @@ ov chat   # 別のターミナルで実行
 
 ## 本番環境へのデプロイ
 
-オープンソースのサーバーは [AGPLv3](../../LICENSE) のもとで自分の環境にデプロイでき、アクティベーションキーは不要です。[サーバー設定](https://docs.openviking.ai/en/getting-started/03-quickstart-server) · [Docker とデプロイのガイド](https://docs.openviking.ai/en/guides/03-deployment)
+オープンソースのサーバーは自分の環境にデプロイでき、アクティベーションキーは不要です。[サーバー設定](https://docs.openviking.ai/en/getting-started/03-quickstart-server) · [Docker とデプロイのガイド](https://docs.openviking.ai/en/guides/03-deployment)
 
 サーバーは[アカウントとユーザーの分離](https://docs.openviking.ai/en/concepts/11-multi-tenant)に対応し、[リソース ACL](https://docs.openviking.ai/en/concepts/15-acl)を必要に応じて有効にできます。localhost 以外から接続する前に[認証](https://docs.openviking.ai/en/guides/04-authentication)を設定してください。
 
@@ -416,14 +415,3 @@ ov chat   # 別のターミナルで実行
 ## セキュリティとプライバシー
 
 脆弱性の報告方法とサポート対象バージョンについては、[SECURITY.md](../../SECURITY.md) を参照してください
-
-## ライセンス
-
-OpenViking プロジェクトは、コンポーネントごとに異なるライセンスを使用しています（ディレクトリごとの詳細は [LICENSING.md](../../LICENSING.md) を参照してください）:
-
-- **メインプロジェクト（サーバー、フロントエンド、VikingBot）**: AGPLv3 - 詳細は [LICENSE](../../LICENSE) を参照してください
-- **SDK（`sdk/python`、`sdk/typescript`、`sdk/go`）**: Apache 2.0 - 詳細は [sdk/python/LICENSE](../../sdk/python/LICENSE)、[sdk/typescript/LICENSE](../../sdk/typescript/LICENSE)、[sdk/go/LICENSE](../../sdk/go/LICENSE) を参照してください
-- **CLI（`crates/ov\_cli`、`npm/cli`）**: Apache 2.0 - 詳細は [crates/LICENSE](../../crates/LICENSE) および [npm/cli/LICENSE](../../npm/cli/LICENSE) を参照してください
-- **プラグインとサンプル（`agent-plugins`、`examples`）**: Apache 2.0 - 詳細は [agent-plugins/LICENSE](../../agent-plugins/LICENSE) および [examples/LICENSE](../../examples/LICENSE) を参照してください。`examples/hermes-plugin` の Hermes プラグインは元の [MIT ライセンス](../../examples/hermes-plugin/LICENSE) を保持します。
-- **フレームワーク連携（`integrations/frameworks`）**: LangChain/LangGraph アダプターは Apache 2.0、Microsoft Agent Framework アダプターは MIT を採用しています。各パッケージの `LICENSE` を参照してください。実行可能なサンプルは Apache 2.0 です。
-- **third\_party**: 各サードパーティプロジェクトの元のライセンス

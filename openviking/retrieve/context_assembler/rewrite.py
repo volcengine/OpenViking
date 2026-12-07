@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Optional LLM digest over assembled context.
 
 Opt-in and fail-closed: when the model is slow, absent, or off-contract the

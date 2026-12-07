@@ -5,7 +5,6 @@ edition = "2021"
 rust-version = "1.91.1"
 authors = ["OpenViking Contributors"]
 description = "Rust implementation of AGFS - Aggregated File System for AI Agents"
-license = "Apache-2.0"
 repository = "https://github.com/OpenViking/openviking"
 keywords = ["filesystem", "agents", "rest-api", "plugin-system"]
 categories = ["filesystem", "network-programming"]

@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 import openviking.storage.vectordb.utils.str_to_uint64 as subject
 from openviking.storage.vectordb.collection.local_collection import (
     get_or_create_local_collection,

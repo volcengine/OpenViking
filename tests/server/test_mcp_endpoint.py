@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """Tests for MCP endpoint tools (openviking/server/mcp_endpoint.py).
 
 Tests the tool functions directly by setting up the identity contextvar

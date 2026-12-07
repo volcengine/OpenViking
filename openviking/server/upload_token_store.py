@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """In-memory store for short-lived upload tokens used by the MCP progressive upload flow.
 
 Issued by the MCP ``add_resource`` tool when a caller passes a local-file path; consumed by

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Short-code and secret-hashing utilities for the OAuth 2.1 server.
 
 ``generate_otp`` mints the 6-character cross-device ``display_code`` shown on

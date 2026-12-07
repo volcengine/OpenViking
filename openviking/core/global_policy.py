@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Thin Python facade for the native Rust GLOBAL policy parser.
 
 The Rust module only interprets policy documents. It does not resolve identities,

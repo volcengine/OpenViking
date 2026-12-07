@@ -1,6 +1,3 @@
-// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: Apache-2.0
-
 import { OpenVikingClient } from "../../dist/index.js";
 
 export const client = new OpenVikingClient({

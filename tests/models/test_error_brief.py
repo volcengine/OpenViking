@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 import pytest
 
 from openviking.models.model_error import UNKNOWN_BRIEF, ModelErrorKind, brief_for

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Exercise the observer commands in the shipped CLI against an OpenViking server."""
 
 import pytest

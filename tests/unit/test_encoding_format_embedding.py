@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Tests for the configurable encoding_format option on OpenAI-compatible embedders.
 
 Covers:

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Management overview: request-log aggregates and prompt-cache alerts."""
 
 # A conversation this long (input tokens) that misses the cache this many calls in a row

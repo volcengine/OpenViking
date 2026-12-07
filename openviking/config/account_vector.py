@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Account-owned vector configuration exposed by the runtime configuration API."""
 
 from __future__ import annotations

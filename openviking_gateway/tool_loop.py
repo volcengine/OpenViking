@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """One hidden-tool lifecycle shared by native model protocol adapters."""
 
 import asyncio

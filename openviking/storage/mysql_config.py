@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """MySQL connection settings shared without importing relational stores."""
 
 import ssl as ssl_module

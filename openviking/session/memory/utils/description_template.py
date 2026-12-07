@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """One restricted Jinja contract for deployment and account descriptions."""
 
 from typing import Any, Mapping

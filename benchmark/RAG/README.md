@@ -664,10 +664,6 @@ A: Set `retrieval_instruction` in the configuration file. The recommended format
 **Q: Where can I find the evaluation results?**
 A: Results are saved in the directory specified by `output_dir` in the configuration file. By default, this is `Output/{dataset_name}/experiment_{experiment_name}/`.
 
-### License
-
-Same license as OpenViking.
-
 ### BrowseComp-Plus
 
 Use the dataset authors' decryption script to produce `data/browsecomp_plus_decrypted.jsonl`.

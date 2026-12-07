@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Tests for Gemini cache_control stripping workaround.
 
 LiteLLM has an open bug (BerriAI/litellm#17304, PR #25659) where the Gemini

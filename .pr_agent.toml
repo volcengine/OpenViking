@@ -2,7 +2,7 @@
 # Qodo PR-Agent Configuration for OpenViking
 # =============================================================================
 # OpenViking: polyglot (Python/TypeScript/Rust) context database for AI agents.
-# By ByteDance/Volcengine — AGPL-3.0 licensed.
+# By ByteDance/Volcengine.
 #
 # Rules derived from: real bug history (PRs #505, #728, #749, #740/#745),
 # codebase conventions, CI pipeline (ruff, mypy, pytest), and Qodo best
@@ -194,14 +194,6 @@ THEN check: no bare `type: ignore` (must have explanation comment), consistent
      TYPE_CHECKING imports for circular dependency avoidance.
 BECAUSE CI enforces ruff + mypy on changed files. Suppressions without
      rationale hide real type errors.
-
-R6. LICENSE HEADERS
-WHEN a new .py file is created in openviking/ or openviking_cli/
-THEN it MUST contain at the top:
-     # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-     # SPDX-License-Identifier: AGPL-3.0
-BECAUSE AGPL-3.0 compliance requires headers on all source files.
-     Every existing file in these directories follows this convention.
 
 R7. ERROR HANDLING
 WHEN code uses try/except

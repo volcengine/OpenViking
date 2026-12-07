@@ -7,7 +7,6 @@
     "url": "https://github.com/volcengine/OpenViking"
   },
   "repository": "https://github.com/volcengine/OpenViking",
-  "license": "Apache-2.0",
   "keywords": [
     "context",
     "memory",

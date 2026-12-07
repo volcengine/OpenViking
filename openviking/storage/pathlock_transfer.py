@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Cancellation-safe ownership transfer for pathlock leases."""
 
 from __future__ import annotations

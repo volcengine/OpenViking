@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Authentication health check module for OIDC and LDAP auth modes.
 
 This module provides startup self-check capabilities to validate authentication

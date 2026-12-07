@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Standalone host: startup checks, Studio, read-only OV administration and /health."""
 
 import asyncio

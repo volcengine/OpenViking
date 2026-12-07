@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """Stable correlation fields for logs emitted by durable queue work."""
 
 from openviking.service.task_work_index import get_task_context

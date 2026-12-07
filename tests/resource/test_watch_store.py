@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Watch store contracts on File, SQLite, MySQL and PostgreSQL.
 
 In file mode every simulated node shares the one process's store. Set

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Regression tests for serializing memory tool results that carry datetime metadata (#6975)."""
 
 import json

@@ -1,6 +1,6 @@
 /**
  * Adapted from Arco Design TimePicker/picker.tsx (MIT), commit
- * 4e087a0fe7d5ae2f222fbce4a9518ba047b01772. See LICENSE.arco-design.
+ * 4e087a0fe7d5ae2f222fbce4a9518ba047b01772.
  * Keeps editable HH:mm input, clickToClose=false and immediate panel selection.
  * Uses local Input/Popover primitives; no Arco runtime or ConfigProvider dependency.
  * https://github.com/arco-design/arco-design/blob/4e087a0fe7d5ae2f222fbce4a9518ba047b01772/components/TimePicker/picker.tsx

@@ -106,7 +106,3 @@ export function Browser({ apiKey }: { apiKey: string }) {
 - [业务组件](../../docs/docs/zh/components/index.mdx)：概览页链接到每个业务组件的页面
 - [区块](../../docs/docs/zh/modules/index.mdx)：概览页介绍 `OpenVikingProvider` 与 `requestOptions`，每个区块一个页面
 - [请求客户端](./src/client/README_CN.md)：`createOvClient`、事件流、错误与接口路径
-
-## 许可证
-
-`@openviking/react` 使用 AGPL-3.0-only 许可证，与 OpenViking 仓库一致（[LICENSE](../../../LICENSE)）。图标的来源与授权（包括 Apache-2.0 的文件类型图标）记录在 [`packages/icons`](../icons/README.md)。

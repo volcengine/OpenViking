@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Transfer regressions using real RAGFS locking and local filesystem I/O."""
 
 import asyncio

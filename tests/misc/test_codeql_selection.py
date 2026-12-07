@@ -21,7 +21,7 @@ class CodeQLSelectionTests(unittest.TestCase):
         for paths in (
             ["docs/example.py", "bot/docs/example.cpp"],
             ["README.md", "examples/README.md", "docs/design.rst", "logo.svg"],
-            ["LICENSE", ".gitignore", ".editorconfig"],
+            [".gitignore", ".editorconfig"],
             ["crates/ov_cli/src/main.rs", "web-studio/src/app.tsx"],
             [],
         ):

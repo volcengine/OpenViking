@@ -16,7 +16,6 @@ on:
     paths-ignore:
       - 'docs/**'
       - 'bot/docs/**'
-      - 'LICENSE'
       - 'CONTRIBUTING.md'
       - '**.png'
       - '**.jpg'

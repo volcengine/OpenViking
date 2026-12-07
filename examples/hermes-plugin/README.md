@@ -218,4 +218,3 @@ Tested with Hermes v2026.9.24 and the Hermes main commit used in
 The wizard saves the connection settings. For optional recall settings,
 model support, backups and memory recovery, see [Advanced configuration](CONFIGURATION.md).
 For development and migration notes, see [DEVELOPMENT.md](DEVELOPMENT.md).
-This directory uses the [MIT license](LICENSE).

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """External config source registry.
 
 Plugins register by name through the ``openviking.config_source`` entry-point

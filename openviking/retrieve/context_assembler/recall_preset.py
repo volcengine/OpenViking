@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """``/recall`` as a thin preset over context assembly.
 
 The endpoint keeps working for shipped plugins: it only overlays defaults and

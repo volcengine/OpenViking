@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 from .anydoc import AnyDocParser
 from .base_parser import BaseParser
 from .html import HTMLParser

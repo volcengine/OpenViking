@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Immutable prompt blocks selected by the extraction output protocols.
 
 Keep model-facing wording here and capability decisions in the renderers. Tuple

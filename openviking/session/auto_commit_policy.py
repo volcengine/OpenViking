@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Automatic session-commit policy.
 
 Sessions without a stored policy keep automatic commits disabled. When a policy

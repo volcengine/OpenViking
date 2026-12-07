@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 from openviking.storage.collection_schemas import CollectionSchemas
 from openviking.storage.vectordb_adapters.factory import create_collection_adapter
 from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig

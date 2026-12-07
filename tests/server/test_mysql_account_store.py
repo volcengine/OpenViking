@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Real MySQL regression contracts for both account-store implementations.
 
 Set OV_TEST_MYSQL to connection JSON for an isolated, pre-provisioned database.

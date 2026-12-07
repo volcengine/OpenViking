@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """``seal_secrets``: registered secrets leave for the model only as references.
 
 OpenViking's seal endpoint does the matching; the gateway decides which strings of a

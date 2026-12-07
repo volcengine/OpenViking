@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Shared private helpers for the Tau2 vikingbot and native rollout executors.
 
 These are intentionally underscore-prefixed: they remain an internal surface

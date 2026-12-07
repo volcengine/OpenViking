@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """SQLite Watch persistence for processes sharing a database on one host."""
 
 from pathlib import Path

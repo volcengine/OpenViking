@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """OIDC (OpenID Connect) authentication plugin.
 
 Supports validating JWT tokens from external OIDC providers (Okta, Auth0, Keycloak, etc.)

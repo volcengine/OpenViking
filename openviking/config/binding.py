@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Bind the generic runtime-config machinery to concrete OpenViking models.
 
 The manager receives hooks for cluster publication, model construction and

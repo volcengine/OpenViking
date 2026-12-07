@@ -251,7 +251,3 @@ memories = client.find(
 | 租户或认证报错 | 普通数据接口优先使用 `user_key`；`root_key` 仅在显式传入租户信息时使用。 |
 | 刚导入后检索慢或搜不到 | 查询本次导入的 `task_id`，确认任务状态为 `completed` 后再检索。 |
 | 多个客户端或会话争用本地存储 | 不要反复起独立本地进程，改用 HTTP 服务端模式。 |
-
-## 许可证
-
-Apache License 2.0

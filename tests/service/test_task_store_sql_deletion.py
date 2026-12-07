@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Scoped SQL deletion preserves isolation, blockers and transaction atomicity."""
 
 import sqlite3

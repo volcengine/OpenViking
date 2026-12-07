@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Registry of harness log-source adapters.
 
 Adding a harness = one ``@register_source("name")`` decorator on a ``LogSource``

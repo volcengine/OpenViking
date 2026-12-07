@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Watch management, resource submission and single-run settlement.
 
 Permission and runtime conditions are evaluated by the store. Target stability comes

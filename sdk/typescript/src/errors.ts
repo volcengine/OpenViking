@@ -1,6 +1,3 @@
-// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: Apache-2.0
-
 import type { JsonObject } from "./types.js";
 
 /** Typed HTTP, server-contract, timeout and network error from the SDK. */

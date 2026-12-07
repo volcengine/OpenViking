@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """OKF documents and atomic writeback for generated abstract overviews.
 
 Only .abstract.md and .overview.md use this module. Ordinary Markdown keeps

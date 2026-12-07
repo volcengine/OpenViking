@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """PostgreSQL contract tests; OV_TEST_USAGE_AUDIT_POSTGRES is a disposable DB DSN."""
 
 import asyncio

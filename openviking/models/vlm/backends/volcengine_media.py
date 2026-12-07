@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Ark Files/Responses helpers used by the VolcEngine VLM backend."""
 
 from __future__ import annotations

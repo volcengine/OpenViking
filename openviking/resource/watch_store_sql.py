@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Transactional Watch operations shared by relational store providers.
 
 Each occupancy transition is a single compare-and-set statement and every node

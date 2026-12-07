@@ -284,7 +284,3 @@ agent-hook-plugin/
     ├── setup.mjs                # interactive ovcli.conf wizard
     └── STATUSLINE.md            # statusline glossary
 ```
-
-## License
-
-Apache-2.0, same as [OpenViking](https://github.com/volcengine/OpenViking).

@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 from datetime import datetime, timezone
 
 from openviking.storage.vectordb_adapters.base import _normalize_result_score

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Single-request context assembly: retrieve, budget, render, optionally digest.
 
 One HTTP round trip replaces the per-type search-then-read loops each harness

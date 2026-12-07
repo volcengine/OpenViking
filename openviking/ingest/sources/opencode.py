@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """OpenCode (sst/opencode) adapter — SUPPORTED-EXPERIMENTAL.
 
 Logs: ``~/.local/share/opencode/opencode.db`` (SQLite, WAL). ``session(id, title,

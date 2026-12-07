@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: Apache-2.0
 """Shared helpers for LangChain/LangGraph integration adapters."""
 
 from __future__ import annotations

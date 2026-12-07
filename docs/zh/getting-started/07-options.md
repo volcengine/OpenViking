@@ -18,9 +18,9 @@
 
 ## 开源自建
 
-适合需要控制环境、自己调试或接入应用的用户。开源服务器采用 AGPLv3；本机体验不需要企业部署物料。按照[快速开始](02-quickstart.md)准备模型、启动服务和 VikingBot，再导入样例问答。
+适合需要控制环境、自己调试或接入应用的用户。本机体验不需要企业部署物料。按照[快速开始](02-quickstart.md)准备模型、启动服务和 VikingBot，再导入样例问答。
 
-团队共享前，需要完善身份认证、持久化、备份和运维。Docker、开源 Helm 等路径见[服务端部署](../guides/03-deployment.md)；许可文本见 [LICENSE](https://github.com/volcengine/OpenViking/blob/main/LICENSE)。
+团队共享前，需要完善身份认证、持久化、备份和运维。Docker、开源 Helm 等路径见[服务端部署](../guides/03-deployment.md)。
 
 ## 云服务
 

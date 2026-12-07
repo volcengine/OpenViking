@@ -89,7 +89,6 @@ test("plugin.json conforms to Agent Plugins 1.0", () => {
     for (const kw of manifest.keywords) assert.equal(typeof kw, "string");
   }
   assert.equal(typeof manifest.description, "string");
-  assert.equal(typeof manifest.license, "string");
 });
 
 test("mcp.json conforms and its spec version matches plugin.json", () => {

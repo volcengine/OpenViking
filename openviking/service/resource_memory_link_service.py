@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Link resource addition reasons to user memories.
 
 This module keeps resource files immutable: all traceability lives in memory

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Test isolation for the ingest suite.
 
 ``resolve_git_human_peer`` shells out to ``git config``, which otherwise reads the

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Low-level OVPack format helpers.
 
 This module contains only stateless helpers for names, ZIP paths, checksums,

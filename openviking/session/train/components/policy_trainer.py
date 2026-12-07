@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Batch and streaming trainers for session policy optimization.
 
 The trainers expose rollout-driven training primitives shared by offline and

@@ -7,7 +7,7 @@
 # In short:
 #   - Open source. This script, the installer and every OpenViking plugin file
 #     they install are built from https://github.com/volcengine/OpenViking
-#     (AGPL-3.0, 38,930 GitHub stars on 2026-09-29) by its GitHub Actions
+#     (38,930 GitHub stars on 2026-09-29) by its GitHub Actions
 #     workflows.
 #   - It downloads the installer from the project's documentation site and runs
 #     it. No sudo. Nothing is written outside $HOME except a temp directory.

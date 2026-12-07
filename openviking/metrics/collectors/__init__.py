@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """Collector entry points for event-driven, state, probe, and exporter-facing metrics writes."""
 
 from .async_system_probe import AsyncSystemProbeCollector

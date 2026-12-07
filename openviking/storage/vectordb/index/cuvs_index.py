@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """cuVS-backed dense vector search for the embedded VectorDB.
 
 cuVS is an index library rather than a complete vector database.  This module

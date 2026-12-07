@@ -1,7 +1,7 @@
 /**
  * Adapted from Arco Design Button (MIT), commit 4e087a0fe7d5ae2f222fbce4a9518ba047b01772.
  * https://github.com/arco-design/arco-design/tree/4e087a0fe7d5ae2f222fbce4a9518ba047b01772/components/Button
- * Copyright (c) 2021 Bytedance, Inc. and its affiliates. See LICENSE.arco-design.
+ * Copyright (c) 2021 Bytedance, Inc. and its affiliates.
  * Keeps native events/ref, variants, sizes, icons and loading; omits links,
  * groups, status palettes, Chinese-character spacing and ConfigProvider coupling.
  * Visual rules come from the console's theme-ve-o-aml-design@0.0.36 skin.

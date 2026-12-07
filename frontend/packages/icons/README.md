@@ -1,21 +1,20 @@
 # Icon sources
 
-React imports these SVG files directly during its build. This file records where each asset comes from and under which license it ships. `svg/agent-connect/`, `svg/dashboards/`, `svg/file-preview/` and `svg/file-type/` also have their own README.
+React imports these SVG files directly during its build. This file records where each asset comes from and which third-party license applies. `svg/agent-connect/`, `svg/dashboards/`, `svg/file-preview/` and `svg/file-type/` also have their own README.
 
 - `svg/notice/check-circle-fill.svg` — unchanged `IconCheckCircleFill` artwork
   from `@arco-design/web-react` 2.66.15, used by the AML notification.
-  It retains the 48 × 48 viewBox and path and follows the MIT license in
-  [LICENSE.arco-design](../react/LICENSE.arco-design).
+  It retains the 48 × 48 viewBox and path.
 
 - `svg/command-console/cli-title.svg` — the first-party OpenViking CLI title artwork.
   The 245 × 40 viewBox, paths and cursor are unchanged; fills use `currentColor`
   for the host theme. CommandConsole bundles it inline.
 
 - `svg/command-console/copy.svg` — an original 16 × 16 outlined copy glyph drawn for this
-  workspace. It inherits `currentColor`, follows the repository license and is
+  workspace. It inherits `currentColor` and is
   bundled inline by CommandConsole. The success state reuses `svg/scope-switcher/check.svg`.
 
-- `svg/` — icons drawn for this workspace, following the repository license. The
+- `svg/` — icons drawn for this workspace. The
   five full-colour file-type icons were supplied by the designer; see `svg/README.md`.
 - `svg/console/conversation.svg` and `terminal.svg` — the exact artwork of
   `IconTwoBubblesChat` and `IconTerminalCode`, extracted from
@@ -25,11 +24,11 @@ React imports these SVG files directly during its build. This file records where
   `IconPlus2` artwork, from the same 0.0.121 package (ISC metadata). They retain
   their original paths and viewBox.
 - `svg/console/history-empty.svg` is an original geometric tray illustration
-  based on a supplied screenshot of the console. It follows this repository's license;
-  its outline and background follow theme colors.
+  based on a supplied screenshot of the console. Its outline and
+  background follow theme colors.
 - `svg/empty/` — `folder.svg`, `chart.svg`, `people.svg`, `conversation.svg` and
   `crash.svg` use the 258 × 140 dashed grid of `svg/file-browser/search-empty.svg`.
-  They follow the repository license and are bundled inline by the internal
+  They are bundled inline by the internal
   `Empty` primitive.
 - `svg/arrow-right.svg` — the static artwork of `IconRightArrow`, which
   CommandConsole's quick commands render as `ArrowRightIcon`. Extracted from
@@ -50,7 +49,7 @@ React imports these SVG files directly during its build. This file records where
   `search.svg`, `space.svg` and `user.svg` are drawn for this workspace in the
   same 14/16 outline style. All of them render as inline `svg` through `?react`,
   so they inherit `currentColor` and never appear as a scalable image element.
-  They follow this repository's license and are bundled by ScopeSwitcher; no
+  They are bundled by ScopeSwitcher; no
   private IconBox dependency is used.
   `space.svg` and `user.svg` are the default level icons exported as `SpaceIcon`
   and `UserIcon`. The library level icon has no glyph — the design draws a round
@@ -67,7 +66,7 @@ React imports these SVG files directly during its build. This file records where
   from the OpenViking Console design (Figma node `10674:69790`). The module
   uses the original artwork and applies the active theme's stroke color.
 - `svg/file-type/` — the file-type icon set vendored from `@pierre/trees`
-  (Apache-2.0, see that directory's `LICENSE.md`). One SVG per icon.
+  (Apache-2.0). One SVG per icon.
 - `file-browser-empty-figma.png` — source artwork for the file browser's light empty state
 - `empty-state.png` — transparent illustration for the file browser's dark empty state
   (258 × 140 at 2×). Supplied by the designer; the module imports it and the build
@@ -87,13 +86,12 @@ React imports these SVG files directly during its build. This file records where
   are removed and paint follows the host theme. No IconBox runtime is required.
 - `svg/viking-bot/copy.svg` and `check.svg` — the reference OpenViking console's
   14px code and message action icons, from ConnectAgent's `connectAgentUi`.
-  They follow this repository's license.
 
-`svg/viking-bot/remove.svg` and `svg/viking-bot/session-commit.svg` are OpenViking-authored glyphs under the repository license.
+`svg/viking-bot/remove.svg` and `svg/viking-bot/session-commit.svg` are OpenViking-authored glyphs.
 
 - `svg/viking-bot/context-folder.svg` and `context-close.svg` — reference-tag
-  artwork supplied from the OpenViking console source (`vikingbot/assets/`). They
-  follow this repository's license. Paths, viewBox and stroke geometry are
+  artwork supplied from the OpenViking console source (`vikingbot/assets/`).
+  Paths, viewBox and stroke geometry are
   unchanged; fixed paint is replaced with `currentColor` to follow the host theme.
   File references reuse the file-type assets above.
 
@@ -102,20 +100,20 @@ React imports these SVG files directly during its build. This file records where
 - `svg/directory-tour/` — the folder and up-right arrow artwork supplied by the
   designer for the team experience introduction.
   The documentation demo uses `DirectoryTourFolderIcon` and `ArrowUpRightIcon`
-  from `@openviking/react/icons`; the design's paths and colors are unchanged. They follow this repository's license.
+  from `@openviking/react/icons`; the design's paths and colors are unchanged.
 
 - `svg/file-preview/` — toolbar, menu and warning artwork supplied by the designer
   (the menu and the deletion dialog designs). Paths and viewBoxes are
-  retained; paints use `currentColor` for host theming. They follow the repository
-  license and are bundled inline without a private icon runtime.
+  retained; paints use `currentColor` for host theming. They are bundled inline
+  without a private icon runtime.
 
 - `svg/viking-bot/interaction-edit.svg` and `interaction-clock.svg` — original
   16px artwork supplied in the OpenViking Console design (Figma component set
   `8632:463133`). SVG geometry and viewBoxes are unchanged; HITL styles map paint
-  to the active theme. They follow this repository's license.
+  to the active theme.
 
-`file-preview/history-info.svg` comes from Arco Design IconInfoCircleFill (MIT); see [Arco Design license](../react/LICENSE.arco-design).
+`file-preview/history-info.svg` comes from Arco Design IconInfoCircleFill (MIT).
 
 - `svg/empty/documents.svg` — transparent 68 × 73 artwork supplied by Wang Ladi
   on 2026-11-24 for the Wiki conflict empty state. It retains the original
-  geometry, follows host theme tokens and uses this repository's license.
+  geometry and follows host theme tokens.

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: Apache-2.0
 """Pluggable network clients for model providers.
 
 The public OpenViking package owns only this neutral extension point. Internal

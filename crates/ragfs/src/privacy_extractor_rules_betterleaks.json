@@ -1,5 +1,5 @@
 {
-  "source": {"repository": "https://github.com/betterleaks/betterleaks", "ref": "v2.0.0-rc.15", "sha256": "6addefe4fac421a0c87d1c5649f39e92be739ea3945f1029b6b9bd9fb098300b", "license": "MIT, see BETTERLEAKS_LICENSE.txt", "generator": "scripts/maintenance/privacy_rules/sync_betterleaks.py"},
+  "source": {"repository": "https://github.com/betterleaks/betterleaks", "ref": "v2.0.0-rc.15", "sha256": "6addefe4fac421a0c87d1c5649f39e92be739ea3945f1029b6b9bd9fb098300b", "generator": "scripts/maintenance/privacy_rules/sync_betterleaks.py"},
   "detectors": [
     {"id": "1password-secret-key", "pattern": "A3-[A-Z0-9]{6}-(?:(?:[A-Z0-9]{11})|(?:[A-Z0-9]{6}-[A-Z0-9]{5}))-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}", "reject_repeated": true},
     {"id": "1password-service-account-token", "pattern": "ops_eyJ[a-zA-Z0-9+/]{250,}={0,3}", "reject_repeated": true},

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Deterministic vector record ID generation.
 
 Every vector record in VikingDB has a stable primary key derived from

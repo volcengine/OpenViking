@@ -266,7 +266,3 @@ kubectl delete pvc openviking-data
 ## Contributing
 
 Contributions are welcome! Please see the [OpenViking repository](https://github.com/volcengine/OpenViking) for contribution guidelines.
-
-## License
-
-This Helm chart is licensed under the Apache License 2.0, matching the OpenViking project license.

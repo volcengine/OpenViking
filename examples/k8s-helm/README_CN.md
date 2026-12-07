@@ -266,7 +266,3 @@ kubectl delete pvc openviking-data
 ## 贡献
 
 欢迎贡献！请参见 [OpenViking 仓库](https://github.com/volcengine/OpenViking) 的贡献指南。
-
-## 许可证
-
-此 Helm Chart 采用 Apache License 2.0 许可证，与 OpenViking 项目许可证一致。

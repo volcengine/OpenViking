@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Streaming JSONL event recording for session train/eval pipelines."""
 
 from __future__ import annotations

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Runtime configuration system.
 
 Separates configuration *storage/awareness* (:mod:`openviking.config.source`)

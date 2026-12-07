@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Wire adapters preserve native history; only executable calls are normalized.
 
 Adapters hold everything the gateway knows about one wire protocol. They assemble

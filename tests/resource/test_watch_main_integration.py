@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Main's Git gate and credential lifecycle on both distributed Watch stores."""
 
 import asyncio

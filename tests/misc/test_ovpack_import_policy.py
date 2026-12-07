@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Security regression tests for ovpack import target-policy enforcement."""
 
 from __future__ import annotations

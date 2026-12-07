@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Regenerate the privacy detectors imported from Betterleaks.
 
 Run from the repository root with Python 3.11+:
@@ -260,7 +258,6 @@ def main() -> int:
         "repository": REPOSITORY,
         "ref": args.ref,
         "sha256": hashlib.sha256(source).hexdigest(),
-        "license": "MIT, see BETTERLEAKS_LICENSE.txt",
         "generator": "scripts/maintenance/privacy_rules/sync_betterleaks.py",
     }
     lines = ",\n".join(f"    {json.dumps(detector)}" for detector in detectors)

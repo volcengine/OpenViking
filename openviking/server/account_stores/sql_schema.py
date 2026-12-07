@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Shared SQLAlchemy schema for relational account-store providers.
 
 ``service_name`` is the tenant boundary. It is deliberately present in every

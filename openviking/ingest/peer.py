@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """peer_id resolution for replayed turns.
 
 - assistant turns -> ``{harness}__{model}`` (or ``{harness}__{provider}__{model}``)

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: Apache-2.0
 """Reusable OpenViking session recording for LangChain messages."""
 
 from __future__ import annotations

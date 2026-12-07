@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Connector source-type detection shared by routing and input guards.
 
 Detection mirrors the standard pipeline's own routing (accessor

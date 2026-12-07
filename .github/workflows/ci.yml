@@ -7,7 +7,6 @@ on:
     paths-ignore:
       - 'docs/**'
       - '**.md'
-      - 'LICENSE'
       - 'CONTRIBUTING.md'
       - '**.png'
       - '**.jpg'

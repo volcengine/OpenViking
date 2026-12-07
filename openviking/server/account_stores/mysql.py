@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """MySQL dialect and connection settings for the relational account store."""
 
 import ssl as ssl_module

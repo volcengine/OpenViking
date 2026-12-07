@@ -967,7 +967,3 @@ result = collection.search_by_vector(
 ## 贡献
 
 欢迎提交 Issue 和 Pull Request！
-
-## 许可证
-
-本项目遵循 OpenViking 项目的许可证协议。

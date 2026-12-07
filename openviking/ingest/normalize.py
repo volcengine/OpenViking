@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Convert ``NormalizedMessage`` -> OV ``AddMessageRequest`` payload dict.
 
 Mirrors vikingbot's ``_normalize_session_messages`` shape (text/tool parts, peer_id

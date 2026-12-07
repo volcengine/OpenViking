@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Durable per-(harness, session) read-cursor + commit/idempotency state.
 
 A single SQLite DB under ``~/.openviking/ingest/state.db`` records how far each

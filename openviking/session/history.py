@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Read-only, model-facing view over a session's saved conversation history.
 
 Items are the stored messages of a session in a stable order: every archive

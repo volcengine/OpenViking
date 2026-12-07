@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Token budgeting and breadth-first-then-depth tier filling.
 
 Scores cluster in a narrow band, so spending the whole budget on the top hit is

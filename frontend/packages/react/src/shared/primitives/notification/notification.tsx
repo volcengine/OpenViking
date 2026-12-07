@@ -1,5 +1,5 @@
 /** Adapted from Arco Design Notification (MIT), commit
- * 4e087a0fe7d5ae2f222fbce4a9518ba047b01772. See LICENSE.arco-design.
+ * 4e087a0fe7d5ae2f222fbce4a9518ba047b01772.
  */
 import { getBuiltInLabels } from './built-in-labels.js';
 import { useLocale } from '../../locale-context.js';

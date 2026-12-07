@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Compatibility exports for MySQL stores using the shared SQL runtime."""
 
 from openviking.storage.sql_runtime import (

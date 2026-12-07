@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: Apache-2.0
 """Reference adapter from OpenViking's Understanding API to LlamaParse v2.
 
 Files API -> LlamaParse upload; Responses API -> LlamaParse parse and status;

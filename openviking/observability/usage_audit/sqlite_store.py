@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """SQLite implementation of the product usage/audit store.
 
 All time-keyed columns are persisted in UTC. Read methods accept a

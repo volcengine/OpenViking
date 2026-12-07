@@ -59,7 +59,7 @@
 
 ## 说明
 
-- Button 与 Input 只复用 Arco 的交互逻辑。视觉规则改编自 `@arco-design/theme-ve-o-aml-design@0.0.36`（MIT），不使用 Arco 默认皮肤，颜色映射到 `src/theme.css` 的 `--ov-ui-color-*`，宿主可以覆盖。不引入全局 reset、私有图标或字体资源。Arco 的声明见 [`LICENSE.arco-design`](../../LICENSE.arco-design)。
+- Button 与 Input 只复用 Arco 的交互逻辑。视觉规则改编自 `@arco-design/theme-ve-o-aml-design@0.0.36`（MIT），不使用 Arco 默认皮肤，颜色映射到 `src/theme.css` 的 `--ov-ui-color-*`，宿主可以覆盖。不引入全局 reset、私有图标或字体资源。
 - 测试通过 `scripts/test.mjs` 里的私有构建访问内部基础件，不经过包导出。
 
 开发命令见[前端工作区 README](../../../../README.md)，组件约定见[组件指南](../components/AGENTS.md)。

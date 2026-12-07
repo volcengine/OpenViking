@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Helpers for transferring vector records when content is copied or moved."""
 
 from __future__ import annotations

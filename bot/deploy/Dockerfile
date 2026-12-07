@@ -46,7 +46,6 @@ COPY vikingbot/ vikingbot/
 
 # Copy remaining project files
 COPY README.md ./
-COPY license/LICENSE ./LICENSE
 COPY bridge/ bridge/
 
 # Reinstall project package with actual source code

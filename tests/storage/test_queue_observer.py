@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Tests for QueueObserver health semantics."""
 
 from openviking.storage.observers.queue_observer import QueueObserver

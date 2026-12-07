@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """JSON helpers that keep vectordb fields UTF-8 safe."""
 
 from __future__ import annotations

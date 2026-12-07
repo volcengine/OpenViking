@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Real-subprocess regression tests for git timeout cancellation.
 
 These tests deliberately do NOT mock the subprocess layer. They install a

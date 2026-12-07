@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Assembly and lifecycle ownership for one hosted OpenViking execution environment."""
 
 import asyncio

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Compile configurations, execution history, and snapshot-backed execution.
 
 Only registered configurations and their runs live in ``_system/compile/tasks``.

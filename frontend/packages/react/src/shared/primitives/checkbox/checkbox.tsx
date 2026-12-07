@@ -1,7 +1,7 @@
 /**
  * Adapted from Arco Design Checkbox (MIT), commit 4e087a0fe7d5ae2f222fbce4a9518ba047b01772.
  * https://github.com/arco-design/arco-design/tree/4e087a0fe7d5ae2f222fbce4a9518ba047b01772/components/Checkbox
- * Copyright (c) 2021 Bytedance, Inc. and its affiliates. See LICENSE.arco-design.
+ * Copyright (c) 2021 Bytedance, Inc. and its affiliates.
  * Keeps native input semantics, controlled/uncontrolled value, indeterminate and a
  * replaceable icon; omits groups, ConfigProvider, RTL, icon-hover ripples and the
  * function-as-children render prop. Visual rules come from the console's

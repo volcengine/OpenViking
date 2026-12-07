@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """MySQL connection and JSON projection for the shared Watch store."""
 
 from typing import Any, Sequence

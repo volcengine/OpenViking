@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Redis adapters: every write that must be atomic is one Lua script on one slot.
 
 Keys below follow ``<key_prefix>v1:``; ``h`` is a 32-hex digest, ``{...}`` a Cluster hash

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 import threading
 from typing import Any, Callable, Dict, Generic, List, Optional, TypeVar
 

@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """CLI content operation tests (read, abstract, overview, download, write, reindex)."""
 
 import os

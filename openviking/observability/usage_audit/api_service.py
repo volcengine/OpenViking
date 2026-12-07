@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Read service for product Usage/Audit APIs.
 
 The store always persists UTC. The viewer's timezone is resolved per request

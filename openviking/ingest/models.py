@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Core data structures shared across the ingest subsystem.
 
 Note on "cursor": throughout this package, ``Cursor`` / ``cursor_store`` / ``cursor_kind``

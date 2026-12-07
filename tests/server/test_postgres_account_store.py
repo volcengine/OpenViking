@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """PG integration: set OV_TEST_POSTGRES to administrator connection JSON.
 
 The configured role must be able to create a disposable schema and login role.

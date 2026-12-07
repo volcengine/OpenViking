@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Memory health statistics aggregator.
 
 Queries VikingDB indexes and the hotness_score function to produce

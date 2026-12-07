@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """End-to-end tests for the git_commit/git_restore/git_show PyO3 bindings on
 the **S3/TOS** backend (audit plan §A4).
 

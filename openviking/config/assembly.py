@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Startup assembly for the runtime config system.
 
 Service startup calls the binding layer, which constructs a source through this

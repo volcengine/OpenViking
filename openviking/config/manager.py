@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Runtime config manager: merge, publish, invalidation.
 
 The manager owns everything that is storage-independent: three-state PATCH

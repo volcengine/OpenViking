@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 import pytest
 
 from openviking.storage.vectordb.engine._python_api import build_abi3_exports

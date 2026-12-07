@@ -250,7 +250,3 @@ You can also use Volcengine or Azure OpenAI. For current provider-specific examp
 | Tenant/auth errors | Prefer `user_key` for normal data APIs; use `root_key` only with explicit tenant headers. |
 | Slow or empty search results right after ingestion | Query the import task by `task_id` and search after its status reaches `completed`. |
 | Multiple clients or sessions competing for local storage | Use HTTP server mode instead of spinning up separate local processes. |
-
-## License
-
-Apache License 2.0

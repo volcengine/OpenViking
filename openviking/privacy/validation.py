@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Validation and resource limits for Privacy identifiers and payloads."""
 
 from __future__ import annotations

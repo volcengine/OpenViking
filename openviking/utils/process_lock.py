@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """OS-backed file lock for exclusive access to a workspace.
 
 The file stays on disk; only the held OS lock indicates ownership. All instances

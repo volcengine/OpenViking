@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Tests for the WWW-Authenticate hint emitted by the MCP middleware on 401.
 
 Ensures Claude.ai / Claude Desktop can auto-discover the OAuth authorization

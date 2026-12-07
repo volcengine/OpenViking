@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Cursor (IDE) adapter — DEFERRED stub.
 
 NOTE: this is the Cursor *IDE harness*, distinct from the read-position ``Cursor``

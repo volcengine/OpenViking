@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Storage ports and the SQLite adapters, with optionally encrypted values."""
 
 import asyncio

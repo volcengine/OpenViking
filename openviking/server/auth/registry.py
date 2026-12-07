@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Auth plugin registry for OpenViking multi-tenant HTTP Server."""
 
 from __future__ import annotations

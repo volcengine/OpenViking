@@ -6,7 +6,6 @@
   },
   "description": "React UI modules for OpenViking applications.",
   "type": "module",
-  "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
     "url": "https://github.com/volcengine/OpenViking.git",
@@ -15,7 +14,6 @@
   "files": [
     "dist",
     "README.md",
-    "LICENSE.arco-design",
     "!dist/docs/**"
   ],
   "sideEffects": [

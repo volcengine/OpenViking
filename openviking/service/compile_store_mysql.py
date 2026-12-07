@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """MySQL 5.7 adapter for Compile persistence."""
 
 from sqlalchemy.exc import DBAPIError, IntegrityError

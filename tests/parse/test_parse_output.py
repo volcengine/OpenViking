@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Contract tests for the parse output store abstraction.
 
 The AGFS backend forwards 1:1 to the VikingFS singleton; the local backend

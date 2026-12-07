@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """``grep`` must not report a failure as "no matches".
 
 The tool fans out over its patterns and used to swallow every per-pattern exception into

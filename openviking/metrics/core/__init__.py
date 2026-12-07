@@ -1,6 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-
 """Core contracts and runtime primitives shared by the metrics subsystem."""
 
 from .base import MetricCollector, MetricDataSource, MetricExporter

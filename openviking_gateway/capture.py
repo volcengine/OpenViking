@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """One capture document per client session: its OpenViking session and how far it is saved.
 
 The request that ends a turn writes the turn to OpenViking. A gateway cut inside a turn

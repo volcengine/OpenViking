@@ -1,5 +1,3 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
 """Built-in file-backed config source.
 
 Paths are specific to this provider. Account settings retain the legacy
