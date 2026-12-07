@@ -73,38 +73,47 @@ test('a box lines up its borders whatever the text is', () => {
   assert.equal(new Set(lines.map(width)).size, 1, lines.join('\n'));
 });
 
-test('the halftone banner renders 88 columns wide by default and 78 columns in compact mode', () => {
-  const wide = bannerLines({ depth: 24, version: '0.4.0-cdb22789fc75' });
-  assert.equal(wide.length, BANNER_ROWS);
-  assert.ok(wide.every((line) => width(line) <= BANNER_WIDTH), wide.map(stripAnsi).join('\n'));
-  assert.match(stripAnsi(wide[0]), /^OPENVIKING ━+ DAEMON SETUP$/);
-  assert.ok(wide.some((line) => /[█▓▒░]/.test(stripAnsi(line))));
-  assert.match(stripAnsi(wide.at(-1)), /v0\.4\.0-cdb22789fc75$/);
-  assert.doesNotMatch(wide.join('\n'), /VIKA/);
-  // Warm halftone colours lean red, never indigo/violet/blue.
-  for (const line of wide) for (const cell of rgbCells(line)) for (const rgb of [cell.fg, cell.bg]) {
-    if (rgb && Math.max(...rgb) - Math.min(...rgb) > 40) assert.ok(rgb[0] > rgb[2], `${rgb}`);
+test('the banner is the 85-column shadow-font wordmark, and a 79-column cut of it on 80 columns', () => {
+  assert.equal(BANNER_WIDTH, 85);
+  assert.equal(COMPACT_BANNER_WIDTH, 79);
+  for (const [columns, span] of [[100, BANNER_WIDTH], [80, COMPACT_BANNER_WIDTH]]) {
+    const lines = bannerLines({ depth: 24, version: '0.4.0-cdb22789fc75', columns });
+    assert.equal(lines.length, BANNER_ROWS);
+    assert.ok(lines.every((line) => width(line) <= span), lines.map(stripAnsi).join('\n'));
+    assert.equal(width(lines[2]), span, 'SUPERAGENT spans the banner');
+    // The header is the name and a rule out to the wordmark's right edge, nothing after it.
+    assert.match(stripAnsi(lines[0]), /^OPENVIKING ━+$/);
+    assert.equal(width(stripAnsi(lines[0])), span);
+    assert.match(stripAnsi(lines.at(-1)), /v0\.4\.0-cdb22789fc75$/);
+    // Solid cells are coloured spaces, not █, so no font can leave gaps
+    // between them; the font's ╗║╝ strokes are the shadow.
+    assert.doesNotMatch(lines.join('\n'), /VIKA|[▓▒░▀▄█]/);
+    const word = lines.slice(2, 8).flatMap(rgbCells);
+    const solid = word.filter((cell) => cell.bg);
+    const strokes = word.filter((cell) => cell.ch !== ' ');
+    assert.ok(solid.every(({ ch, fg }) => ch === ' ' && !fg));
+    assert.deepEqual(solid[0].bg, [255, 106, 213], 'S starts pink');
+    assert.ok(solid.some(({ bg }) => bg[2] - bg[0] > 90), 'the sail reaches sky blue');
+    assert.ok(solid.every(({ bg }) => Math.max(...bg) > 200), 'letters are bright');
+    assert.ok(strokes.length > 0 && strokes.every(({ fg, bg }) => !bg && Math.max(...fg) < 160), 'the shadow is darker');
   }
-
-  const compact = bannerLines({ depth: 24, version: '1.0.0', columns: 80 });
-  assert.equal(compact.length, BANNER_ROWS);
-  assert.ok(compact.every((line) => width(line) <= Math.min(80, COMPACT_BANNER_WIDTH)), compact.map(stripAnsi).join('\n'));
-  assert.match(stripAnsi(compact[0]), /^OPENVIKING ━+ DAEMON SETUP$/);
-  assert.match(stripAnsi(compact.at(-1)), /v1\.0\.0$/);
+  // Without colour the letters are █.
+  assert.match(bannerLines({ depth: 1 })[2], /^███████╗██╗   ██╗/);
+  assert.match(bannerLines({ depth: 1, columns: 80 })[2], /^███████╗██╗  ██╗/);
 });
 
 test('openingBanner adapts cleanly across 80-col, 100-col, and 256-colour terminals', async () => {
   for (const [cols, depth, expectedMax, ansiPattern] of [
     [80, 24, 80, /\x1b\[38;2;/],
-    [100, 24, 88, /\x1b\[38;2;/],
-    [100, 8, 88, /\x1b\[38;5;/],
+    [100, 24, 85, /\x1b\[38;2;/],
+    [100, 8, 85, /\x1b\[38;5;/],
   ]) {
     const { output, written } = screen({ columns: cols, rows: 30, depth });
     const banner = await openingBanner({ output, input: new PassThrough(), env: {}, version: '1.0.0' });
     assert.equal(banner.top(), null);
     const plain = stripAnsi(written());
     assert.match(plain, /OPENVIKING/);
-    assert.match(plain, /DAEMON SETUP/);
+    assert.doesNotMatch(plain, /DAEMON|SETUP/);
     assert.ok(plain.split('\n').every((line) => width(line) <= expectedMax));
     assert.match(written(), ansiPattern);
     assert.doesNotMatch(plain, /aboard|带上船/);
@@ -119,6 +128,7 @@ test('narrow, colourless, CI and short terminals get one title line', async () =
     [{ columns: 40 }, {}, false],
     [{ columns: 64 }, {}, false],
     [{ columns: 74 }, {}, false],
+    [{ columns: 78 }, {}, false],
     [{ columns: 100 }, { NO_COLOR: '1' }, true],
     [{ columns: 100 }, { CI: '1' }, true],
     [{ columns: 100, rows: 6 }, {}, true],

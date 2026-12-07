@@ -155,6 +155,13 @@ export function styler(stream = process.stdout, env = process.env) {
     dim: wrap(`${ESC}2m`, `${ESC}22m`),
     italic: wrap(`${ESC}3m`, `${ESC}23m`),
     underline: wrap(`${ESC}4m`, `${ESC}24m`),
+    // Foreground and background swapped: a highlight that reads on dark and
+    // light terminals alike. Only bold/dim may sit inside it: paint() ends
+    // with a full reset, which would end the highlight with it.
+    inverse: wrap(`${ESC}7m`, `${ESC}27m`),
+    // A terminal hyperlink (OSC 8) on the text. Terminals without them show
+    // the text alone, so link an address with itself and it still works there.
+    link: (text, url) => (on ? `\x1b]8;;${url}\x07${text}\x1b]8;;\x07` : String(text)),
     // Each character its own colour along the stops; `phase` slides the
     // gradient, so redrawing with a growing phase makes it flow.
     gradient(text, stops = PALETTE.sunset, { phase = 0, cycle = false } = {}) {
@@ -179,8 +186,9 @@ export function styler(stream = process.stdout, env = process.env) {
 }
 
 export const SYMBOLS = Object.freeze({
-  active: '◆', done: '✔', fail: '✖', warn: '▲', info: '›', pointer: '❯',
-  radioOn: '●', radioOff: '○', boxOn: '◼', boxOff: '◻', bar: '│',
+  active: '◆', done: '✔', fail: '✖', warn: '▲', info: '›',
+  // A choice list marks every row with a square; the cursor is the highlighted row.
+  boxOn: '◼', boxOff: '◻', bar: '│',
 });
 
 // Ctrl-C while the terminal is in a state of ours (a hidden cursor, a scroll
@@ -236,7 +244,8 @@ export function spinner(output, text, { env = process.env, indent = '', commit =
     timer = null;
     unguard();
     if (live) output.write(`\r${ESC}2K${SHOW_CURSOR}`);
-    if (message !== null) commit(`${indent}${symbol} ${message ?? label}\n`);
+    // A message of several lines keeps its later lines under the first one's text.
+    if (message !== null) commit(`${indent}${symbol} ${String(message ?? label).replace(/\n/g, `\n${indent}  `)}\n`);
   };
   return {
     update(next) { label = next; if (live) draw(); },

@@ -4,7 +4,7 @@
 
 Set up your machine (local or a cloud VM) with the software, projects, and tools you need. OpenViking SuperAgent connects your coding agent to [OpenViking](../README.md) and instant messaging: send a task in chat, let your agent work on your machine, and receive the results in the same conversation. OpenViking provides long-term memory, knowledge, and session continuity across restarts and runtime switches.
 
-Supports runtimes including **Claude Code**, **Codex**, **DeepSeek Harness**, and **Pi / Durable**, and connects to **Feishu / Lark**, **WeChat**, **Telegram**, **Slack**, **QQ** (official bot or personal account via OneBot), **DingTalk groups**, and **email**. The CLI command is `ov-superagent`.
+Supports runtimes including **Claude Code**, **Codex**, **DeepSeek Harness**, and **Pi / Durable**, and connects to **Feishu / Lark**, **WeChat**, **Telegram**, **Slack**, **QQ** (official bot or personal account via OneBot), **DingTalk groups**, and **email**. The CLI command is `ovsa` (`ov-superagent` still works as an alias).
 
 [Architecture](#architecture) · [See It in Action](#see-it-in-action) · [Quick Start](#quick-start) · [Everyday Use](#everyday-use) · [Documentation](#documentation) · [Configuration Example](config.example.json) · [Contributing](../CONTRIBUTING.md)
 
@@ -53,11 +53,13 @@ Incoming emails and Feishu meeting notes are indexed in OpenViking. When somethi
 | **Persistent Context Across Sessions** | OpenViking archives session history for fresh sessions and runtime switches, and provides long-term memory and resource search. See [session context](docs/ov-session-context.md). |
 | **Multi-Channel & Multi-Instance** | One instance can serve multiple chat channels; separate instances keep isolated workspaces, data directories, and OpenViking configurations. See [multiple instances](docs/installation-reference.md#multiple-agents). |
 
+How OpenViking (the context store) and SuperAgent (the agent IM) split the work: [Storing Context and Talking Are Different Jobs](https://blog.openviking.ai/post/openviking-superagent-positioning/).
+
 ---
 
 ## Quick Start
 
-You need a configured model runtime and **an OpenViking service (required; local or remote)**. Choose the command for your system; both installers open the same interactive `ov-superagent setup` on first installation.
+You need a configured model runtime and **an OpenViking service (required; local or remote)**. Choose the command for your system; both installers open the same interactive `ovsa setup` on first installation.
 
 **macOS / Linux / WSL2 (x64 or arm64):**
 
@@ -77,10 +79,10 @@ curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/releases/<vers
 irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 ```
 
-The package bundles Node, PM2, chat CLIs, Pi, and Durable. On first installation, `ov-superagent setup` connects OpenViking, selects a runtime and workspace, and authorizes your chat channels. You do not need to install `lark-cli` globally.
+The package bundles Node, PM2, chat CLIs, Pi, and Durable. On first installation, `ovsa setup` connects OpenViking, selects a runtime and workspace, and authorizes your chat channels. You do not need to install `lark-cli` globally.
 
 - For **Codex** or **Claude Code**, install and sign in to that CLI first.
-- For **DeepSeek Harness**, install `dsh` **0.2.x** (`0.2.2-rc.1` or later) on Node 24.9+, then manage its model routes with `ov-superagent dsh model`.
+- For **DeepSeek Harness**, install `dsh` **0.2.x** (`0.2.2-rc.1` or later) on Node 24.9+, then manage its model routes with `ovsa dsh model`.
 
 Once configured, send the bot a task in a direct chat:
 
@@ -98,15 +100,18 @@ Send these slash commands in a direct chat with your agent:
 
 - `/help` — list available commands
 - `/status` — inspect runtime, model, and session status
+- `/worker` — see preferences for new worker tasks, fallback runtime, and slot usage in the owner's direct chat
 - `/model` and `/effort` — inspect or switch model settings
 - `/new` — start a new session
+
+Lark presents command replies as cards. Connectors without card support receive text.
 
 ### In Your Terminal
 
 ```bash
-ov-superagent setup           # Add or edit an instance
-ov-superagent status          # Check running instances
-ov-superagent logs primary    # Tail logs for the primary instance
+ovsa setup           # Add or edit an instance
+ovsa status          # Check running instances
+ovsa logs primary    # Tail logs for the primary instance
 ```
 
 For upgrades and rollbacks, see the [platform-specific instructions](docs/installation-reference.md#upgrade-and-rollback).
@@ -134,9 +139,10 @@ The release-process guide is currently in Chinese.
 | Permissions, sign-in, upgrades, rollback, and development | [Configuration and operations](docs/installation-reference.md) |
 | Context archival and recovery | [OV session context](docs/ov-session-context.md) |
 | Adding message sources | [Connector protocol](docs/connector-protocol.md) |
+| Accepting an agent runtime | [Runtime integration suite](tests/integration/README.md) |
 | Durable models and recovery | [Durable runtime](docs/pi-durable-runtime.md) |
 | DSH model routes, credentials, and limits | [DSH runtime](docs/dsh-runtime.md) |
-| Reliability and acceptance checks | [Reliability limits](docs/usage-reference.md#reliability-limits) · [Feishu acceptance](docs/usage-reference.md#feishu-acceptance-checks) |
+| Reliability and acceptance checks | [Reliability limits](docs/usage-reference.md#reliability-limits) · [Feishu acceptance](docs/usage-reference.md#feishu-acceptance-checks) · [A2A test](tests/a2a/README.md) |
 
 ---
 

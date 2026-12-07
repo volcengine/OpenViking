@@ -25,8 +25,11 @@ const COMMIT_B = 'b'.repeat(40);
 const linkType = process.platform === 'win32' ? 'junction' : 'dir';
 const linkDir = (target, at) => symlink(target, at, linkType);
 
+// The temporary root by its canonical name: on a Windows runner os.tmpdir()
+// is an 8.3 short path (C:\Users\RUNNER~1\...), while the updater reports a
+// release by its realpath, which is the long one.
 async function fixture(version = VERSION_A) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-windows-installer-'));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-windows-installer-')));
   const baseDir = path.join(root, '.ov-superagent');
   const releasesRoot = path.join(baseDir, 'releases');
   const release = path.join(releasesRoot, version);

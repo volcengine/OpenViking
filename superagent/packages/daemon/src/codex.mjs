@@ -494,6 +494,10 @@ export class CodexAgent {
       expectedTurnId,
       input: [{ type: 'text', text }],
     }).then(() => {
+      if (this.activeTurnId !== expectedTurnId || this.activeOwner !== owner) {
+        this._acceptJournal(owner, 0, seqs);
+        return;
+      }
       for (const seq of seqs) {
         if (!this.activeInboundSeqs.includes(seq)) this.activeInboundSeqs.push(seq);
       }
@@ -557,6 +561,8 @@ export class CodexAgent {
       index = end;
     }
   }
+
+  hasTurnInput(seq) { return Boolean(this.activeTurnId) && this.activeInboundSeqs.includes(seq); }
 
   _associatedInboundSeqs() {
     if (this.activeInboundSeqs.length > 0) return [...this.activeInboundSeqs];
@@ -993,8 +999,10 @@ export class CodexAgent {
   }
 
   _usesRpcInstructions() {
-    // TraeX has not established support for Codex's developerInstructions field.
-    return this.platform.maxCommandLineLength !== null && this.runtime === CODEX_RUNTIME.id;
+    // Windows caps a command line at 32767 characters, which the policy can
+    // exceed; there the instructions go in thread/start. Codex and TraeX both
+    // honor developerInstructions. POSIX keeps passing them with -c.
+    return this.platform.maxCommandLineLength !== null;
   }
 
   _threadParams() {

@@ -239,6 +239,30 @@ test('status lists every app with its pm2 state and readiness', async (t) => {
   else assert.match(f.output(), /superagent-updater\s+未启动/);
 });
 
+test('status shows what each Feishu/Lark owner allowed, and start says when consent is missing', async (t) => {
+  const f = fixture(t, ['superagent-alpha']);
+  const home = f.options.env.HOME;
+  const agent = (id, port, extra) => ({ id, displayName: id, channel: 'lark', connectors: ['lark'], profile: `superagent-${id}`, port, model: 'codex',
+    dataDir: path.join(home, 'data', id), workspace: path.join(home, 'workspace', id), ovConfig: path.join(home, `${id}.json`), ...extra });
+  fs.writeFileSync(path.join(home, '.ov-superagent', 'config.json'), JSON.stringify({
+    version: 1, defaultInstance: 'alpha', env: {},
+    agents: [
+      agent('alpha', 3738, { privacyConsent: { version: 1, acceptedAt: '2026-12-01T00:00:00.000Z', capabilities: ['ownerDocs', 'linkAutoGrant'] } }),
+      agent('beta', 3739),
+    ],
+  }));
+  await statusCommand(f.options);
+  assert.match(f.output(), /superagent-alpha[^\n]+\n\s+隐私授权：以你的身份读文档、发文档链接时给群开权限\n/);
+  assert.match(f.output(), /superagent-beta[^\n]+\n\s+隐私授权：未确认\n/);
+
+  const started = fixture(t, []);
+  fs.mkdirSync(path.join(started.options.env.HOME, '.ov-superagent'), { recursive: true });
+  fs.writeFileSync(path.join(started.options.env.HOME, '.ov-superagent', 'config.json'), fs.readFileSync(path.join(home, '.ov-superagent', 'config.json')));
+  await startCommand('beta', started.options);
+  assert.match(started.output(), /beta 的隐私授权还没确认：运行 setup，修改 beta 时会先确认/);
+  assert.doesNotMatch(started.output(), /alpha 的隐私授权/, 'only the instances being started');
+});
+
 test('status names the manifest settings this version ignores', async (t) => {
   const f = fixture(t);
   const home = f.options.env.HOME;

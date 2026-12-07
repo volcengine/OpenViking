@@ -42,7 +42,9 @@ function zipDirectory(source, target) {
 }
 
 test('a Windows install upgrades, rolls back and refuses a corrupt package', { skip: process.platform !== 'win32' }, async (t) => {
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-windows-upgrade-'));
+  // By its canonical name: os.tmpdir() on a Windows runner is an 8.3 short
+  // path (C:\Users\RUNNER~1\...), while links resolve to the long one.
+  const work = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-windows-upgrade-')));
   t.after(() => fs.rmSync(work, { recursive: true, force: true }));
   const packages = {};
   for (const version of [VERSION_A, VERSION_B, VERSION_C]) {
@@ -84,14 +86,14 @@ test('a Windows install upgrades, rolls back and refuses a corrupt package', { s
     OV_SUPERAGENT_LANG: 'en',
     NO_COLOR: '1',
   };
-  const current = () => fs.realpathSync(path.join(homeDir, 'current'));
+  const current = () => fs.realpathSync.native(path.join(homeDir, 'current'));
   const metadata = (version) => JSON.parse(fs.readFileSync(path.join(homeDir, 'releases', version, 'windows-preview.json'), 'utf8'));
 
   const first = await publishWithInstaller({ baseDir: homeDir, env, installerPath, platformId: 'win32-x64' });
   assert.equal(first.version, VERSION_A);
   assert.equal(first.published, true);
   assert.equal(first.previousRelease, null);
-  assert.equal(current(), fs.realpathSync(path.join(homeDir, 'releases', VERSION_A)));
+  assert.equal(current(), fs.realpathSync.native(path.join(homeDir, 'releases', VERSION_A)));
   assert.equal(metadata(VERSION_A).version, VERSION_A);
 
   latest = VERSION_B;
@@ -99,8 +101,8 @@ test('a Windows install upgrades, rolls back and refuses a corrupt package', { s
   assert.equal(second.version, VERSION_B);
   assert.equal(second.published, true);
   assert.equal(second.previousVersion, VERSION_A);
-  assert.equal(current(), fs.realpathSync(path.join(homeDir, 'releases', VERSION_B)));
-  assert.equal(fs.realpathSync(path.join(homeDir, 'rollback')), fs.realpathSync(path.join(homeDir, 'releases', VERSION_A)));
+  assert.equal(current(), fs.realpathSync.native(path.join(homeDir, 'releases', VERSION_B)));
+  assert.equal(fs.realpathSync.native(path.join(homeDir, 'rollback')), fs.realpathSync.native(path.join(homeDir, 'releases', VERSION_A)));
 
   // A package whose SHA-256 does not match must leave the install untouched.
   latest = VERSION_C;
@@ -109,7 +111,7 @@ test('a Windows install upgrades, rolls back and refuses a corrupt package', { s
     publishWithInstaller({ baseDir: homeDir, env, installerPath, platformId: 'win32-x64' }),
     /SHA-256/,
   );
-  assert.equal(current(), fs.realpathSync(path.join(homeDir, 'releases', VERSION_B)));
+  assert.equal(current(), fs.realpathSync.native(path.join(homeDir, 'releases', VERSION_B)));
 
   // The rollback the updater performs after a release that installed but could
   // not start: pin the previous version and read `current` back.
@@ -118,6 +120,6 @@ test('a Windows install upgrades, rolls back and refuses a corrupt package', { s
     baseDir: homeDir, env, installerPath, platformId: 'win32-x64', previousVersion: VERSION_A,
   });
   assert.equal(reverted.version, VERSION_A);
-  assert.equal(current(), fs.realpathSync(path.join(homeDir, 'releases', VERSION_A)));
+  assert.equal(current(), fs.realpathSync.native(path.join(homeDir, 'releases', VERSION_A)));
   assert.ok(requests.some((url) => url === `/windows-preview/${VERSION_B}/superagent-${VERSION_B}-win32-x64.zip`));
 });

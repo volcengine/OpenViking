@@ -6,6 +6,7 @@
 // reaches codex. Any unambiguous prefix of a command name works (/h → /help,
 // /m gpt-5.5 → /model gpt-5.5); effort levels match by prefix too.
 
+import { commandCard, commandSummary, factsTable, heading, note, table } from './command-cards.mjs';
 import { CARD_COMMAND } from './task-commands.mjs';
 import {
   DEFAULT_RUNTIME_ID,
@@ -17,6 +18,7 @@ import {
   RUNTIME_ALIASES,
   RUNTIME_IDS,
   currentModelEntry,
+  isRuntimeDefaultModel,
   supportedModelEfforts,
   parseRuntimeModelSelector,
 } from './runtime-catalog.mjs';
@@ -24,7 +26,12 @@ import {
 // Default vocabulary for callers; command validation uses current model metadata.
 export const EFFORT_LEVELS = getRuntimeDefinition(DEFAULT_RUNTIME_ID).efforts;
 
-const COMMANDS = ['new', 'help', 'status', 'runtime', 'model', 'effort', 'primary', 'tasks', 'workers'];
+const COMMANDS = ['new', 'help', 'status', 'runtime', 'model', 'effort', 'primary', 'tasks', 'task', 'worker'];
+
+// Group commands are queries; task-commands.mjs scopes their tasks to the chat.
+const PUBLIC_COMMANDS = new Set(['help', 'status', 'tasks', 'task']);
+
+const PUBLIC_ONLY_TEXT = '群里只能用 /help、/status、/tasks、/task <编号>；其他命令和设置请在私聊里用。';
 
 function settingsAdjustmentText(result) {
   const lines = [];
@@ -43,14 +50,21 @@ export function matchPrefix(token, candidates) {
   return candidates.filter((name) => name.startsWith(token));
 }
 
-// Where slash commands are accepted: a private chat takes bare /commands. Group
-// chats never do — any mention in a group used to be enough to trigger a
-// command meant for a completely different person. Group /command support could
-// come back on ConnectorManager.mentionTarget, which tells "@bot /cmd" from
-// "@someone-else /cmd" by the bot's own id. Returns the parse candidate text,
-// or null when the message is not eligible (it then flows to codex as a normal
-// message).
-export function commandCandidate(event) {
+// Where slash commands are accepted: a private chat takes bare /commands. In a
+// group, only a line that @mentions the bot itself and whose text is the
+// command counts — "@bot /tasks" — never a line that calls someone else, or
+// calls both. ConnectorManager.mentionTarget tells them apart by the bot's own
+// id. A group line that does not start with '/' stays a message (and can still
+// be an approval reply). Returns the parse candidate text, or null when the
+// message is not eligible (it then flows to codex as a normal message).
+//
+// Group commands are opened on Lark only for now: its inbound line carries a
+// mention as the placeholder withoutMentions takes out, while Slack and OneBot
+// keep the display name in the text ("@OpenViking /help"), so the command would
+// never be found there. Teaching those inbound paths their own mention form is
+// a separate change; until it lands, a group command on another Connector stays
+// ordinary input instead of half-working.
+export function commandCandidate(event, { mention = null } = {}) {
   // A choice on a card the Core answered a command with runs the command it
   // names, in the direct chat the card is in: the task picked in /tasks opens
   // as /tasks <id>, and a card's refresh button runs the /tasks it was drawn
@@ -67,7 +81,21 @@ export function commandCandidate(event) {
     || !event.replyRoute || !['text', 'post'].includes(event.messageType)) return null;
   const text = String(event.content ?? '').trim();
   if (event.chatType === 'p2p') return text;
-  return null;
+  if (event.chatType !== 'group' || mention !== 'me' || event.senderType !== 'user') return null;
+  if (event.source !== 'lark') return null;
+  const commandText = withoutMentions(text, event.mentions);
+  return commandText.startsWith('/') ? commandText : null;
+}
+
+// A group line carries its @mentions as placeholders ("@_user_1 /tasks"), often
+// with a zero-width space Lark put in front of them; take both out so the
+// command is found where the person put it.
+function withoutMentions(text, mentions) {
+  let value = String(text ?? '');
+  for (const mention of mentions ?? []) {
+    if (typeof mention?.key === 'string' && mention.key) value = value.split(mention.key).join(' ');
+  }
+  return value.replace(/[\u200b\u200c\u200d\ufeff]/g, '').trim();
 }
 
 // null → not a command (does not start with '/'). Otherwise { name, arg } for a
@@ -89,31 +117,81 @@ export function parseCommand(text) {
   return { name: null, arg, token, matches };
 }
 
-export function helpText(snapshot) {
-  const supportsEffort = snapshot.capabilities?.effortControl === 'selectable';
-  const lines = [
-    '可用命令（支持前缀匹配，如 /h、/m）：',
-    '/new — 开启新会话，丢弃当前上下文',
-    '/help — 显示帮助与当前状态',
-    '/status — 查看模型是否在工作以及持续时间',
-    '/primary — 将当前 IM 设为主 IM（仅限 owner 私聊，无需重启）',
-    '/primary status — 查看当前主 IM（仅限 owner 私聊）',
-    '/tasks [编号 | stop 编号] — 查看或停止后台任务（workers 调度，仅限 owner 私聊）',
-    '/workers [runtime | model | effort | fallback | slots …] — 查看或设置后台 worker 的 Runtime、模型、推理档位、备用 Runtime 和并发槽位，与 router 分开（workers 调度，仅限 owner 私聊）',
-    '/runtime [名称] — 查看或切换 Runtime（可简写 /run）',
-    '/model [名称] — 查看或切换当前 Runtime 的模型，保留会话',
-  ];
-  if (supportsEffort) lines.push('/effort [档位] — 查看或切换当前模型的推理档位，保留会话');
-  else lines.push('/effort [档位] — 当前 Runtime 不支持 daemon 侧推理档位配置');
-  lines.push(
-    'Slack 中请在命令前加一个空格，例如「 /primary」。',
-    '',
-    `当前会话：${snapshot.session?.id ?? snapshot.threadId ?? '（未连接）'}`,
-    `Runtime：${snapshot.runtime ?? 'codex'}`,
-    `模型：${snapshot.model || '（默认）'}`,
-  );
-  if (supportsEffort) lines.push(`推理档位：${snapshot.effort || '未设置'}`);
+const GROUP_HELP = [
+  ['/help', '显示群里可用的命令'],
+  ['/status', '查看我是否在工作'],
+  ['/tasks', '查看这个群里的后台任务'],
+  ['/task <编号>', '查看这个群里的任务详情'],
+];
+const GROUP_HELP_NOTE = '在群里 @ 我后发命令。停止任务或修改设置请用私聊。';
+
+function helpContent(snapshot, publicView) {
+  if (publicView) return {
+    intro: '群里可用的只读命令（支持前缀匹配，如 /h）：',
+    sections: [['本群查询', GROUP_HELP]],
+    footer: GROUP_HELP_NOTE,
+    facts: [],
+  };
+  const effort = snapshot.capabilities?.effortControl === 'selectable';
+  return {
+    intro: '可用命令（支持前缀匹配，如 /h、/m）：',
+    sections: [
+      ['会话', [
+        ['/help', '查看命令与当前配置'],
+        ['/status', '查看工作状态与耗时'],
+        ['/new', '清除上下文，开启新会话'],
+      ]],
+      ['后台任务 · 仅限 owner 私聊', [
+        ['/worker', '查看 Worker 配置、槽位和排队情况'],
+        ['/tasks [编号 | stop 编号]', '查看或停止后台任务'],
+        ['/task <编号>', '查看后台任务详情'],
+      ]],
+      ['配置', [
+        ['/runtime [名称]', '查看或切换 Runtime，可用 /run'],
+        ['/model [名称]', '查看或切换模型，保留会话'],
+        ['/effort [档位]', effort ? '查看或切换当前模型的推理档位' : '当前 Runtime 无本地档位配置'],
+        ['/primary', '将此 IM 设为主 IM（仅限 owner 私聊）'],
+        ['/primary status', '查看当前主 IM（仅限 owner 私聊）'],
+      ]],
+    ],
+    footer: 'Slack 中请在命令前加一个空格，例如「 /primary」。',
+    facts: [
+      ['当前会话', snapshot.session?.id ?? snapshot.threadId ?? '（未连接）'],
+      ['Runtime', snapshot.runtime ?? 'codex'],
+      ['模型', modelText(snapshot)],
+      ...(effort ? [['推理档位', snapshot.effort || '未设置']] : []),
+    ],
+  };
+}
+
+function helpLines({ intro, sections, footer, facts }) {
+  const commands = sections.flatMap(([, rows]) => rows.map(([name, description]) => `${name} — ${description}`));
+  const lines = [intro, ...commands, '', footer];
+  if (facts.length) lines.push('', ...facts.map(([label, value]) => `${label}：${value}`));
   return lines.join('\n');
+}
+
+export function helpText(snapshot, { publicView = false } = {}) {
+  return helpLines(helpContent(snapshot, publicView));
+}
+
+function commandHelp(snapshot, { publicView = false, error = null } = {}) {
+  const help = helpContent(snapshot, publicView);
+  const elements = [
+    ...(error ? [factsTable([['问题', error]])] : []),
+    ...help.sections.flatMap(([label, rows]) => [
+      ...(publicView ? [] : [heading(label)]),
+      table([['command', '命令', '38%'], ['description', '用途']],
+        rows.map(([command, description]) => ({ command, description })), { rowHeight: 'auto' }),
+    ]),
+    ...(help.facts.length ? [heading('当前配置'), factsTable(help.facts)] : []),
+    note(publicView ? help.footer : '支持前缀，例如 /h、/m。'),
+  ];
+  const text = publicView && error ? `${error}\n\n${PUBLIC_ONLY_TEXT}`
+    : (error ? `${error}\n\n` : '') + helpLines(help);
+  return { ok: !error, text,
+    card: commandCard({ title: '命令帮助', subtitle: publicView ? '群聊只读命令' : undefined,
+      template: error ? 'orange' : 'blue', elements }) };
 }
 
 function durationText(milliseconds) {
@@ -146,12 +224,37 @@ export function statusHeadline(snapshot, nowMs = Date.now()) {
   return { headline, queued: status.queued ?? 0 };
 }
 
+// The router's model as a reader needs it. A runtime with no model chosen
+// reports its canonical default (the manifest's runtime selector, e.g. "pi"),
+// which is not an id; what the session actually runs on is the fact worth
+// naming then (snapshot.resolvedModel, when the runtime reports one).
+function modelText(snapshot) {
+  if (!isRuntimeDefaultModel(snapshot.runtime, snapshot.model)) return snapshot.model || '（默认）';
+  return snapshot.resolvedModel ? `默认（${snapshot.resolvedModel}）` : '默认';
+}
+
+// The /new reply: where the fresh session runs, then its id in small grey text.
+// A model is named only when the snapshot knows one; the bare runtime default
+// selector (e.g. "pi") without a resolved version says nothing to a reader.
+function newSessionCard(snapshot, threadId) {
+  const known = snapshot.resolvedModel || (snapshot.model && !isRuntimeDefaultModel(snapshot.runtime, snapshot.model));
+  const fact = (label, value) => ({ tag: 'column', width: 'weighted', weight: 1, elements: [
+    { tag: 'markdown', content: `<font color='grey'>${label}</font>\n**${value}**` }] });
+  return commandCard({ title: '新会话', template: 'indigo', elements: [
+    { tag: 'column_set', flex_mode: 'none', background_style: 'grey', columns: [
+      fact('Runtime', snapshot.runtime ?? 'codex'),
+      ...(known ? [fact('Model', modelText(snapshot))] : []),
+    ] },
+    note(threadId ? `会话 ID：${threadId}` : '待 Runtime 重连'),
+  ] });
+}
+
 export function statusText(snapshot, nowMs = Date.now()) {
   const { headline, queued } = statusHeadline(snapshot, nowMs);
   const lines = [
     headline,
     `Runtime：${snapshot.runtime ?? 'codex'}`,
-    `模型：${snapshot.model || '（默认）'}`,
+    `模型：${modelText(snapshot)}`,
     ...(snapshot.effort ? [`推理档位：${snapshot.effort}`] : []),
   ];
   if (queued > 0) lines.push(`排队消息：${queued}`);
@@ -187,7 +290,7 @@ function modelIdRefusal(id, runtime) {
 // choice) and what the catalogue reports while the rule refuses it. A refused
 // id is neither a typo nor a choice, so it is named separately, with the
 // reason, and never offered under 可选.
-function modelMenuLines(models, runtime) {
+function modelMenu(models, runtime) {
   const pattern = modelIdPattern(runtime);
   const acceptable = models.filter((entry) => pattern.test(entry.id));
   const refused = models.filter((entry) => !pattern.test(entry.id));
@@ -199,36 +302,59 @@ function modelMenuLines(models, runtime) {
     lines.push('以下模型在目录里但 OpenViking SuperAgent 当前规则不接受（配置不会改动）：');
     for (const entry of refused) lines.push(`  ${entry.id}（${modelIdRefusal(entry.id, runtime)}）`);
   }
-  return lines;
+  const lists = [
+    ['可选模型', '名称或实际版本', acceptable.map((entry) => ({ model: entry.id,
+      details: [entry.displayName, entry.resolvedModel].filter((value) => value && value !== entry.id).join(' · ') || '—' }))],
+    ['目录中暂不可选', '原因', refused.map((entry) => ({ model: entry.id, details: modelIdRefusal(entry.id, runtime) }))],
+  ];
+  const elements = lists.flatMap(([title, detailLabel, rows]) => rows.length ? [heading(title),
+    table([['model', '模型 ID', '57%'], ['details', detailLabel]], rows,
+      { pageSize: 6, rowHeight: 'auto' })] : []);
+  return { lines, elements };
 }
 
-// Executes a runtime or Core command. Returns { ok, text }; the caller replies
+// Executes a runtime or Core command. Returns { ok, text, card? }; the caller replies
 // on the incoming route and records the outcome. Core controls receive their
 // own event/config context and do not wait for or change the model session.
 // `runtimeCard(snapshot)` and `statusCard(snapshot)` answer /runtime (with no
 // argument) and /status with a card too, where the caller can send one.
-export async function executeCommand(command, runtime, { primary, tasks, workers, statusExtra = () => '', runtimeCard = null, statusCard = null } = {}) {
+// `availability` is what runtime-availability.mjs reports for this machine: /runtime
+// lists the runtimes it can start, not every runtime the catalogue knows.
+export async function executeCommand(command, runtime, { primary, tasks, worker, statusExtra = () => '', runtimeCard = null, statusCard = null, publicView = false, availability = null } = {}) {
+  // A group line reached the command layer only because it @mentioned the bot;
+  // anything that is not one of the read-only views is answered here, before a
+  // runtime call or a handler could change anything.
+  if (publicView && !PUBLIC_COMMANDS.has(command.name)) {
+    if (!command.name) {
+      const head = command.matches.length > 1
+        ? `命令 /${command.token} 有歧义：${command.matches.map((name) => `/${name}`).join('、')}`
+        : `未知命令：/${command.token}`;
+      return commandHelp(null, { publicView, error: head });
+    }
+    return { ok: false, text: PUBLIC_ONLY_TEXT };
+  }
   if (command.name === 'primary') {
     return primary ? primary(command) : { ok: false, text: '当前环境不支持 /primary。' };
   }
-  if (command.name === 'tasks') {
-    return tasks ? tasks(command) : { ok: false, text: '当前环境不支持 /tasks。' };
+  if (command.name === 'tasks' || command.name === 'task') {
+    return tasks ? tasks(command) : { ok: false, text: `当前环境不支持 /${command.name}。` };
   }
-  if (command.name === 'workers') {
-    return workers ? workers(command) : { ok: false, text: '当前环境不支持 /workers。' };
+  if (command.name === 'worker') {
+    return worker ? worker(command) : { ok: false, text: '当前环境不支持 /worker。' };
   }
   const cached = await runtime.snapshot({ catalog: 'cached' });
   if (!command.name) {
     const head = command.matches.length > 1
       ? `命令 /${command.token} 有歧义：${command.matches.map((name) => `/${name}`).join('、')}`
       : `未知命令：/${command.token}`;
-    return { ok: false, text: `${head}\n\n${helpText(cached)}` };
+    return commandHelp(cached, { error: head });
   }
 
-  if (command.name === 'help') return { ok: true, text: helpText(cached) };
+  if (command.name === 'help') return commandHelp(cached, { publicView });
 
   if (command.name === 'status') {
-    return { ok: true, text: [statusText(cached), statusExtra()].filter(Boolean).join('\n'), ...(statusCard ? { card: statusCard(cached) } : {}) };
+    return { ok: true, text: [statusText(cached), statusExtra()].filter(Boolean).join('\n'),
+      ...(statusCard ? { card: statusCard(cached) } : {}) };
   }
 
   if (command.name === 'new') {
@@ -237,11 +363,15 @@ export async function executeCommand(command, runtime, { primary, tasks, workers
     return {
       ok: true,
       text: threadId ? `已开启新会话：${threadId}` : '已清除会话，重连后将开启新会话',
+      card: newSessionCard(cached, threadId),
+      cardIcon: 'ov-logo',
     };
   }
 
   if (command.name === 'runtime') {
-    const options = RUNTIME_IDS.map((id) => id === 'volc' ? 'volc（ark）' : id).join('、');
+    const startable = availability
+      ? RUNTIME_IDS.filter((id) => availability[id]?.available !== false) : RUNTIME_IDS;
+    const options = (startable.length ? startable : RUNTIME_IDS).map((id) => id === 'volc' ? 'volc（ark）' : id).join('、');
     if (!command.arg) {
       let card;
       if (runtimeCard) {
@@ -266,7 +396,11 @@ export async function executeCommand(command, runtime, { primary, tasks, workers
       : '';
     return { ok: true, text: (applied.unchanged
       ? `当前已是 Runtime：${applied.runtime}（会话保留）`
-      : `已切换 Runtime：${applied.runtime}。会尝试从 OV 接上历史对话；隐藏思考和未落盘的工具过程不会继承`) + resumed + adjustment };
+      : `已切换 Runtime：${applied.runtime}。会尝试从 OV 接上历史对话；隐藏思考和未落盘的工具过程不会继承`) + resumed + adjustment,
+    card: commandSummary('Runtime 切换', [['结果', applied.unchanged ? '已在使用' : '已切换'], ['Runtime', applied.runtime]], {
+      template: applied.unchanged ? 'blue' : 'green', detail: [resumed.trim(), adjustment.trim()].filter(Boolean).join('\n'),
+      footer: applied.unchanged ? '当前会话保留。' : '会尝试从 OpenViking 接上对话历史。',
+    }) };
   }
 
   let current = cached;
@@ -280,11 +414,18 @@ export async function executeCommand(command, runtime, { primary, tasks, workers
     if (!command.arg) {
       const selected = currentModelEntry(current);
       const resolved = selected?.resolvedModel || current.resolvedModel;
-      const lines = [`Runtime：${current.runtime}`, `当前模型：${current.model || '（默认）'}`];
-      if (resolved) lines.push(`实际模型：${resolved}`);
-      lines.push(...modelMenuLines(models, current.runtime));
-      lines.push('用法：/model <名称>（支持前缀匹配）；切换 Runtime 请用 /runtime');
-      return { ok: true, text: lines.join('\n') };
+      const lines = [`Runtime：${current.runtime}`, `当前模型：${modelText(current)}`];
+      const facts = [['Runtime', current.runtime], ['当前模型', modelText(current)]];
+      // The default already names the session's own model.
+      if (resolved && !isRuntimeDefaultModel(current.runtime, current.model)) {
+        lines.push(`实际模型：${resolved}`);
+        facts.push(['实际模型', resolved]);
+      }
+      const catalog = modelMenu(models, current.runtime);
+      const usage = '/model <名称>（支持前缀匹配）；切换 Runtime 请用 /runtime';
+      return { ok: true, text: [...lines, ...catalog.lines, `用法：${usage}`].join('\n'),
+        card: commandCard({ title: '模型', elements: [factsTable(facts), ...catalog.elements,
+          ...(!models.length ? [note('模型列表暂不可用')] : []), note(usage)] }) };
     }
     const selector = parseRuntimeModelSelector(command.arg);
     const lookupName = selector.qualified ? selector.model : selector.raw;
@@ -338,7 +479,11 @@ export async function executeCommand(command, runtime, { primary, tasks, workers
       : '模型设置已变更，请重试 /model' };
     return { ok: true, text: (applied.unchanged
       ? `当前已是模型：${applied.model || target}（上下文保留）`
-      : `已切到 ${applied.model || target}（下一轮生效，上下文保留）`) + settingsAdjustmentText(applied) };
+      : `已切到 ${applied.model || target}（下一轮生效，上下文保留）`) + settingsAdjustmentText(applied),
+    card: commandSummary('模型切换', [['结果', applied.unchanged ? '已在使用' : '下一轮生效'],
+      ['Runtime', current.runtime], ['模型', applied.model || target]], {
+      template: applied.unchanged ? 'blue' : 'green', detail: settingsAdjustmentText(applied).trim(), footer: '当前会话保留。',
+    }) };
   }
 
   const capabilities = current.capabilities ?? getRuntimeDefinition(current.runtime)?.capabilities;
@@ -365,7 +510,12 @@ export async function executeCommand(command, runtime, { primary, tasks, workers
       : `当前推理档位：${current.effort || '未设置'}\n当前模型没有可用的推理档位信息，请稍后重试 /effort` };
   }
   if (!command.arg) {
-    return { ok: true, text: `当前推理档位：${current.effort}\n可选：${supported.join('、')}` };
+    return { ok: true, text: `当前推理档位：${current.effort}\n可选：${supported.join('、')}`,
+      card: commandCard({ title: '推理档位', elements: [
+        factsTable([['模型', modelText(current)], ['当前档位', current.effort || '未设置']]),
+        table([['level', '可选档位'], ['status', '状态']], supported.map((level) => ({ level, status: level === current.effort ? '当前' : '可切换' }))),
+        note('/effort <档位> 切换，当前会话保留。'),
+      ] }) };
   }
   const levels = matchPrefix(command.arg.toLowerCase(), supported);
   if (levels.length !== 1) {
@@ -406,5 +556,7 @@ export async function executeCommand(command, runtime, { primary, tasks, workers
     text: applied.unchanged
       ? `当前已是推理档位：${levels[0]}（上下文保留）`
       : `已切换推理档位：${levels[0]}（下一轮生效，上下文保留）`,
+    card: commandSummary('推理档位切换', [['结果', applied.unchanged ? '已在使用' : '下一轮生效'],
+      ['模型', modelText(current)], ['档位', levels[0]]], { template: applied.unchanged ? 'blue' : 'green', footer: '当前会话保留。' }),
   };
 }

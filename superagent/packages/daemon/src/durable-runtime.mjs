@@ -32,6 +32,19 @@ export function assertDurableVersion(reported) {
   }
 }
 
+// How long the release check waits for the host's `ready` frame. A warm start
+// answers in a few seconds; a cold first start (fresh temp directory, spinning
+// disk, or a virus scanner reading every module) can take far longer, so the
+// bound is generous and an operator can raise it further.
+export const DURABLE_CHECK_DEADLINE_MS = 60_000;
+
+export function durableCheckDeadlineMs(env = process.env) {
+  const raw = String(env.OV_SUPERAGENT_DURABLE_CHECK_MS ?? '').trim();
+  if (!raw) return DURABLE_CHECK_DEADLINE_MS;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : DURABLE_CHECK_DEADLINE_MS;
+}
+
 export function sanitizeDurableEnv(environment, profile = '', actions = null, config = {}) {
   // Model providers (OpenAI, Anthropic, DeepSeek, …) read their key from this
   // child's environment, exactly as pi-ai documents, or from Pi's auth.json.

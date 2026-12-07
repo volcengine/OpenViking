@@ -23,7 +23,10 @@ describe('/runtime in the middle of a turn', { skip: process.platform === 'win32
       const codexPid = env.codexInput().find((entry) => entry.method === 'turn/start').pid;
 
       env.receive(textMessage({ messageId: 'om-switch', text: '/runtime traex' }));
-      await env.waitForReply(/已切换 Runtime：traex/);
+      await env.waitForReply(/Runtime 切换/);
+      const commandReply = env.replies().find((args) => args.includes('om-switch'));
+      const card = JSON.parse(commandReply[commandReply.indexOf('--content') + 1]);
+      assert.ok(card.body.elements[0].rows.some(({ label, value }) => label === 'Runtime' && value === 'traex'));
       await env.waitForReply(/mock reply/);
 
       const replies = env.replies().map((args) => args.join(' '));

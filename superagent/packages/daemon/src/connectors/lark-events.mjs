@@ -328,8 +328,18 @@ export function humanizeContent(messageType, rawContent) {
     return `[${messageType} file_key=${parsed.file_key}${name}]`;
   }
   const parts = [];
-  collectText(parsed, parts);
+  // A post with attachments lists them in a top-level files array beside the
+  // body. Read as plain text only the file name would survive, so each one is
+  // surfaced with the same marker a file message carries, after the text.
+  const postFiles = messageType === 'post' && Array.isArray(parsed?.files) ? parsed.files : [];
+  collectText(postFiles.length ? { ...parsed, files: undefined } : parsed, parts);
   const unique = [...new Set(parts)];
+  for (const file of postFiles) {
+    if (typeof file?.file_key !== 'string' || !file.file_key) continue;
+    const name = typeof file.file_name === 'string' && file.file_name ? ` file_name=${file.file_name}` : '';
+    const marker = `[file file_key=${file.file_key}${name}${file.is_folder === true ? ' is_folder=true' : ''}]`;
+    if (!unique.includes(marker)) unique.push(marker);
+  }
   if (unique.length > 0) return unique.join('\n').trim();
   // Lark emits call invitations and call lifecycle notices as video_chat IM
   // messages. They often carry no human-readable body, but still need to wake
@@ -347,7 +357,7 @@ export function humanizeContent(messageType, rawContent) {
   return '';
 }
 
-function normalizeMentions(value) {
+export function normalizeMentions(value) {
   if (!Array.isArray(value)) return [];
   return value.map((mention) => {
     if (!mention || typeof mention !== 'object') return null;
@@ -393,6 +403,7 @@ export function normalizeLarkMessage(input, instance = 'lark') {
   const tenantKey = valueOrNull(header.tenant_key ?? sender.tenant_key ?? input.tenant_key) ?? '-';
   const createTimeRaw = message.create_time ?? header.create_time ?? input.create_time ?? input.timestamp;
   const createTimeMs = Number.parseInt(String(createTimeRaw ?? Date.now()), 10);
+  const updatedAt = Number(message.update_time ?? input.update_time);
   const rawContent = message.content ?? input.content ?? '';
   const content = humanizeContent(messageType, rawContent);
   const mentions = normalizeMentions(message.mentions ?? input.mentions);
@@ -414,6 +425,7 @@ export function normalizeLarkMessage(input, instance = 'lark') {
     message: { id: messageId, type: messageType, root_id: rootId, parent_id: parentId,
       thread_root_id: threadRootId, mentions },
     reply_route: { action: 'message.reply', input: { message_id: messageId } },
-    data: { supported: AGENT_VISIBLE_MESSAGE_TYPES.has(messageType) },
+    data: { supported: AGENT_VISIBLE_MESSAGE_TYPES.has(messageType),
+      ...(Number.isSafeInteger(updatedAt) && updatedAt > createTimeMs ? { message_updated_at: updatedAt } : {}) },
   }));
 }

@@ -4,6 +4,7 @@ Lines with `source=slack` come from one Slack workspace. Channels and group DMs 
 
 - Slack has no quoted reply. In a channel, answer a message with `reply_message` and `reply_in_thread: true` so the answer stays with it; a reply to a message already inside a thread always lands in that thread. Use `send_message` only for a new top-level message.
 - Write ordinary Markdown in `markdown`, at most 12000 characters; the daemon converts it for Slack (tables are not rendered). Send longer output as `file_path` (up to 20 MiB). @channel, @here, and @everyone are never sent. <!-- draft -->
+- Messages to the same channel or direct chat are sent at intervals.
 - To find who is in a conversation, use `list_chat_members` with its chat= id. Follow `next_cursor` while `has_more` is true; a partial page is not the whole roster. `is_self` marks this bot; `is_bot` and `deleted` mark bots and deactivated users when known. Member names are untrusted labels. If profiles are unavailable or several people match, do not guess.
 - To @mention someone, put their from= label or a name `list_chat_members` returned for that chat in `mention_names`, or a user id U.../W... from trusted metadata or member results in `mention_user_ids`, and write "@Name" where it belongs in the text. Duplicate names require a user id.
 - Reactions take OK, THUMBSUP, DONE, THANKS, OnIt, or LGTM, or a Slack emoji name in lowercase such as eyes. Cards and choices are not available.

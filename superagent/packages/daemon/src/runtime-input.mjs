@@ -134,6 +134,12 @@ export function chatTag(chatId, threadId) {
   return threadId ? `${chat} thread=${metadataTag(threadId)}` : chat;
 }
 
+// Conversation kinds come from Connector metadata, never message text or ID prefixes.
+// Omit missing or unsupported kinds rather than assigning a private-chat default.
+export function chatTypeTag(value) {
+  return ['p2p', 'group', 'doc_comment'].includes(value) ? ` chat_type=${value}` : '';
+}
+
 export function oneLine(text) {
   return String(text ?? '')
     .replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ⏎ ')
@@ -165,6 +171,11 @@ function withMentionNames(content, mentions) {
 
 function renderInboundContent(message) {
   return oneLine(withMentionNames(eventContent(message), message.mentions));
+}
+
+export function larkEditNotice(message) {
+  return message.kind === 'message.edited' || message.kind === 'message.task_edited'
+    ? `[Lark edit of msg=${metadataTag(message.messageId)}. Use this full text in place of earlier versions.]` : '';
 }
 
 // What a quoted inbound message says, for quote=: @names as on its own line,
@@ -204,14 +215,15 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
   const bots = authenticated?.botsSinceHuman;
   const botsTag = Number.isSafeInteger(bots) && bots > 0 ? ` bots_since_human=${bots}` : '';
   const mentionTag = MENTION_TARGETS.has(authenticated?.mention) ? ` mention=${authenticated.mention}` : '';
-  const line = `[chat=${chatTag(metadataTag(message.chatId), message.threadId)}${message.external ? ' external=true' : ''} source=${message.source || 'lark'}`
+  const line = `[chat=${chatTag(metadataTag(message.chatId), message.threadId)}${message.external ? ' external=true' : ''} source=${message.source || 'lark'}${chatTypeTag(message.chatType)}`
     + (message.connectorInstance && message.connectorInstance !== message.source ? ` instance=${metadataTag(message.connectorInstance)}` : '')
     + ` msg=${metadataTag(message.messageId)} event=${metadataTag(message.eventId)}`
     + (message.messageType === 'card_action' ? ` card=${message.parentId}` : '')
     + (['recall', 'reaction'].includes(message.messageType) ? ` target=${metadataTag(message.parentId)}` : '')
     + ` time=${isoMinute(message.createTimeMs)} from=${fromLabel(message.chatId, message.senderId, resolveName, message.source, message.senderName)}${ownerTag}`
     + `${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${botsTag}${replyTag}${mentionTag}${idleTag}${undecidedTag}] ${renderInboundContent(message)}`;
-  return line;
+  const edit = larkEditNotice(message);
+  return edit ? `${edit} ${line}` : line;
 }
 
 // `[daemon context …]` after a group line: the last lines before it in its

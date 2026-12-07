@@ -80,6 +80,9 @@ export function childConfig(config, instance) {
     profile: config.profile,
     larkCliBin: config.larkCliBin,
     slackCliBin: config.slackCliBin,
+    ...(instance.type === 'dingtalk' ? {
+      dwsCliBin: config.dwsCliBin, dwsConfigDir: config.dwsConfigDir, dwsAuthMode: config.dwsAuthMode,
+    } : {}),
     weixinLongPollTimeoutMs: config.weixinLongPollTimeoutMs,
     // Slack shows a mention of the bot as this name, the one the prompt knows.
     agentName: instance.type === 'slack' ? config.agentName ?? null : null,
@@ -321,11 +324,20 @@ export class ConnectorProcess {
 
   invoke(name, input, timeoutMs = this.config.sendTimeoutMs ?? 30_000) {
     if (!this.available) return Promise.reject(unavailable(this.id));
+    const budget = this.manifest?.operation_timeouts_ms?.[name];
+    if (Number.isInteger(budget)) {
+      // The provider declares its minimum work budget. Leave time for its
+      // subprocess cleanup and the response to cross the worker boundary.
+      timeoutMs = Math.max(timeoutMs, this.config.sendTimeoutMs ?? 30_000, budget) + 2_000;
+    }
     if (this.type === 'lark' && input.content?.card_images?.length) {
       // One CLI timeout per unique image, plus the send and optional thread
       // lookup. Core must not remove snapshots while this worker uses them.
       const count = new Set(input.content.card_images.map((image) => image.digest)).size;
       timeoutMs = (Math.min(count, 32) + 2) * timeoutMs + 1000;
+    } else if (this.type === 'lark' && input.content?.header_icon) {
+      // A first header icon upload runs before the send.
+      timeoutMs = 2 * timeoutMs + 1000;
     } else if (this.type === 'lark' && input.content?.type === 'file' && isLarkVideo(input.content.path)) {
       // Cover extraction runs before the CLI send.
       timeoutMs += LARK_VIDEO_PREP_MS + 1000;

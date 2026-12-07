@@ -6,7 +6,7 @@ import { capabilities } from '../../daemon/src/capabilities.mjs';
 import http from 'node:http';
 import { assertUpgradeTarget, defaultUpdaterEndpoint, readUpdaterToken, upgradeTargetNames } from '../../updater/src/targets.mjs';
 
-// `ov-superagent upgrade` only asks the updater process; the updater fetches, publishes
+// `ovsa upgrade` only asks the updater process; the updater fetches, publishes
 // and rolls the apps, so the upgrade survives the caller disconnecting.
 
 function requestUpgrade(socketPath, target, token = '') {
@@ -56,7 +56,7 @@ export async function upgradeCommand(args, { stdout = process.stdout, stderr = p
   }
   const [target, ...extra] = args;
   if (!target || extra.length > 0) {
-    stderr.write(`usage: ov-superagent upgrade <${upgradeTargetNames().join('|')}>\n`);
+    stderr.write(`usage: ovsa upgrade <${upgradeTargetNames().join('|')}>\n`);
     return 2;
   }
   assertUpgradeTarget(target);

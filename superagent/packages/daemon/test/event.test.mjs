@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { normalizeLarkMessage as normalizeEvent } from '../src/connectors/lark-events.mjs';
 import { deterministicFilter as filterEvent } from '../src/event.mjs';
-import { chatEvent } from './event-fixture.mjs';
+import { chatEvent, mailEvent } from './event-fixture.mjs';
 const deterministicFilter = (event, config) => filterEvent(event.envelope ? event : chatEvent(event), config);
 
 function config(overrides = {}) {
@@ -120,6 +120,35 @@ describe('normalizeEvent', () => {
     assert.equal(event.content, '结论\n已经完成');
   });
 
+  it('surfaces files attached to a post with the file marker', () => {
+    const event = normalizeEvent({
+      type: 'im.message.receive_v1',
+      message_id: 'om-post-files',
+      chat_id: 'oc-post-files',
+      chat_type: 'group',
+      message_type: 'post',
+      content: JSON.stringify({
+        title: '',
+        content: [[{ tag: 'text', text: '你比较懂我，你有什么建议？' }],
+          [{ tag: 'text', text: '“”' }, { tag: 'at', user_id: '@_user_1', user_name: '刘智恒' },
+            { tag: 'text', text: ' 怎么感觉像一个功能介绍”' }]],
+        files: [
+          { file_key: 'file_v3_00181_5414fdfa', file_name: 'OpenViking_AICon北京2026_v6.pptx', is_folder: false },
+          { file_key: 'file_v3_00181_folder01', file_name: 'slides', is_folder: true },
+        ],
+      }),
+      sender_id: 'ou-post',
+      timestamp: String(Date.now()),
+    });
+    const lines = event.content.split('\n');
+    assert.deepEqual(lines.slice(-2), [
+      '[file file_key=file_v3_00181_5414fdfa file_name=OpenViking_AICon北京2026_v6.pptx]',
+      '[file file_key=file_v3_00181_folder01 file_name=slides is_folder=true]',
+    ]);
+    assert.ok(lines.includes('你比较懂我，你有什么建议？'));
+    assert.equal(lines.filter((line) => line.includes('OpenViking_AICon')).length, 1);
+  });
+
   it('surfaces the image_key so view_lark_image can fetch the picture', () => {
     const event = normalizeEvent({
       type: 'im.message.receive_v1',
@@ -197,6 +226,18 @@ describe('normalizeEvent', () => {
       timestamp: String(Date.now()),
     });
     assert.equal(audioEvent.content, '[audio file_key=file_v3_def456]');
+
+    const stickerEvent = normalizeEvent({
+      type: 'im.message.receive_v1',
+      message_id: 'om-sticker',
+      chat_id: 'oc-sticker',
+      chat_type: 'p2p',
+      message_type: 'sticker',
+      content: JSON.stringify({ file_key: 'v2_0e5a1b2c-3d4e-5f60-7a8b-9c0d1e2f3a4g' }),
+      sender_id: 'ou-sticker',
+      timestamp: String(Date.now()),
+    });
+    assert.equal(stickerEvent.content, '[sticker file_key=v2_0e5a1b2c-3d4e-5f60-7a8b-9c0d1e2f3a4g]');
   });
 
   it('turns a bodyless video-chat notice into an Agent-visible control signal', () => {
@@ -551,5 +592,22 @@ describe('a composite interactive content string', () => {
     const content = `请升级\n${JSON.stringify({ config: { streaming_mode: false }, schema: '2.0' })}`;
     const event = cardEvent(content, 'om-composite-notext');
     assert.equal(event.content, '[card]');
+  });
+});
+
+describe('late Lark delivery', () => {
+  const lag = { maxLarkDeliveryLagMs: 600_000 };
+  it('keeps a Lark message redelivered hours later out of the reply path', () => {
+    const now = Date.now();
+    const late = chatEvent({ createTimeMs: now - 7 * 3_600_000 });
+    assert.equal(filterEvent(late, config(lag), now), 'late_delivery');
+    assert.equal(filterEvent(chatEvent({ createTimeMs: now - 60_000 }), config(lag), now), null);
+  });
+  it('leaves other connectors, non-message events and the off switch alone', () => {
+    const now = Date.now();
+    const at = now - 7 * 3_600_000;
+    assert.equal(filterEvent(chatEvent({ source: 'slack', createTimeMs: at }), config(lag), now), null);
+    assert.equal(filterEvent(mailEvent({ createTimeMs: at }), config(lag), now), null);
+    assert.equal(filterEvent(chatEvent({ createTimeMs: at }), config({ maxLarkDeliveryLagMs: 0 }), now), null);
   });
 });

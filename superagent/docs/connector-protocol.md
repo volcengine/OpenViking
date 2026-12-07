@@ -20,7 +20,10 @@ contains:
 
 The Core starts a Connector and calls these operations in order:
 
-1. `spec`: return the versioned manifest.
+1. `spec`: return the versioned manifest. A built-in Connector may implement
+   `describeManifest(manifest)` to narrow capabilities to its configured policy;
+   `check` validates the same policy snapshot. DingTalk retains that snapshot
+   for the worker lifetime; policy changes take effect on a worker restart.
 2. `check`: validate credentials, configuration, and provider availability. The
    result may name the owner, the person this agent works for, as seen on this
    Connector: `owner: { id, target }`, where `id` is how the owner appears as an
@@ -37,7 +40,9 @@ The Core starts a Connector and calls these operations in order:
    (Lark: the app's bot `open_id` from `/open-apis/bot/v3/info`; OneBot: the
    account's QQ number). The Core then marks each chat input whose
    mentions include anyone with `mention=me|other|mixed` by id, never by display
-   name; without `self` the field is left out. A failed lookup reports no
+   name. `self.id` identifies the inbound mention target. Connectors choose the
+   outbound sender independently. Without `self` the mention field is left out.
+   A failed lookup reports no
    `self` rather than failing `check`.
 3. `start`: begin receiving events.
 4. `action`: execute a typed external action.
@@ -81,10 +86,10 @@ Capabilities are optional modules:
 
 `actions` declares the outbound operations the Core may route to this
 Connector. `content` lists the message bodies an action accepts (`markdown`,
-`file`, `file_key`, `card`); `mentions` and `thread` opt into those Lark
+`file`, `file_key`, `sticker`, `card`); `mentions` and `thread` opt into those Lark
 features; `idempotent: true` means the provider honours the idempotency key, so
 the Core may retry an `UNCERTAIN` attempt with the same key; `interim: false`
-means the target takes no interim message (staged replies), only the result;
+means the target takes no interim message, only the result;
 `approval: true`
 means the action speaks for the owner (an email reply), so the Core never runs it
 for the agent: it shows the draft to the owner on the primary IM and runs it
@@ -97,9 +102,22 @@ read-only operations. The Core offers an agent tool only when some configured
 Connector declares the operation behind it, and checks every call against the
 target Connector's declaration.
 
+An optional `operation_timeouts_ms` manifest object maps a declared action or
+query name to its minimum processing budget in milliseconds (integer 1–600000).
+The Core uses the larger of the configured/requested timeout and that minimum,
+plus a 2-second response margin. The worker must bound the complete operation
+(including any child requests) to its own advertised/configured budget. Omission
+keeps the existing timeout behavior; existing Lark payload-dependent budgets
+remain unchanged.
+
 Version 0.2 implements `events`, `actions` and `queries`. Future `search` results should
 reuse the team's normalized Document shape. Future `sync` implementations
 should reuse `spec/check/discover/read` and `RECORD/SCHEMA/STATE` semantics.
+
+The shared `markdown` body is rendered according to the Connector. Lark IM sends
+it as native `msg_type=text` unless common Markdown syntax calls for a post;
+document-comment replies retain conversion to plain text through the document API. The body
+type, capability manifest and idempotency key remain unchanged.
 
 ## Event envelope
 
@@ -482,7 +500,7 @@ and numbered mail approval paths use the existing Core authorization rules.
 ## Slack provider contract
 
 Slack uses one workspace-internal app per instance, created from the manifest
-`ov-superagent setup` prefills (Socket Mode on, token rotation off, bot scopes
+`ovsa setup` prefills (Socket Mode on, token rotation off, bot scopes
 `chat:write reactions:write files:read files:write users:read
 channels:read groups:read im:read mpim:read
 channels:history groups:history im:history mpim:history`, bot events
@@ -659,12 +677,35 @@ a stranger's `/`). There is no catch-up read after downtime.
 
 ### DingTalk
 
-DingTalk Stream receives internal group text that mentions the bot.
-`message.send` and `message.reply` take Markdown; a reply is a new message in
-the group, since `msg=dtm_<group>.<message>` carries the group (base64url
-DingTalk ids). Owner notices and email approvals go to the primary IM.
+DingTalk Stream receives internal group text that mentions the bot. The group
+policy can select DWS for ordinary group text and structured quotes, or turn a
+group off. DWS `ambient` releases ordinary messages in batches. DWS
+`reply-only` keeps ordinary text as context and releases replies quoting the
+configured sender in that group. The current DWS event format omits structured
+mentions. The [installation reference](installation-reference.md#dingtalk-group-setup)
+describes the scope of opt-in `allGroups`.
 
-A message is committed to `<dataDir>/dingtalk/state.sqlite3` before the Stream
-callback is acknowledged and removed once written to the Core, as Slack does.
-The SDK reconnects a dropped Stream; one down for 60 seconds is reported as a
-failed Connector and restarted by the Core.
+`message.send` and `message.reply` accept Markdown from Core. Robot sends and
+replies create new group messages. Opt-in DWS user delivery sends Markdown on
+`message.send` and uses a plain-text quoted reply on `message.reply`.
+With DWS CLI 1.0.70, DWS groups with `sendAs: "user"` also accept Core
+file attachments. Both actions deliver a separate file message to the
+target group and require a confirmed DWS delivery receipt.
+`msg=dtm_<group>.<message>` carries both base64url DingTalk IDs. Owner notices and
+email approvals go to the primary IM.
+
+Stream commits each event to `<dataDir>/dingtalk/state.sqlite3` before
+acknowledging its callback and removes it after writing it to Core's pipe.
+DWS stages pending messages by configured profile and discards them when the
+profile changes. Transport recovery follows the existing Connector lifecycle.
+DWS reconnection provides no missed-event replay guarantee.
+
+With DWS CLI 1.0.70, the Connector also exposes `chat.list`,
+`chat.messages`, `message.search`, `chat.members.list`, and `message.media`. Reads use the
+configured DWS user and the DWS group policy, including its `allGroups`
+fallback and explicit group overrides. Message and member reads require a
+specific group ID. History always uses the configured DWS user, independent of `as`. History and search show file
+descriptors alongside text and report partial pages without a Core cursor.
+For `message.media`, pass the full message ID. The configured DWS user
+downloads files on demand after the Connector confirms the message's group.
+Historical reads leave the ingest log and memory unchanged.

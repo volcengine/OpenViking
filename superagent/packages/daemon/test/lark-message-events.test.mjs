@@ -59,7 +59,7 @@ for (const [senderType, senderId] of actors) it(`places reactions from ${senderT
   assert.equal(event.senderType, senderType);
   assert.deepEqual(event.replyRoute, { action: 'message.reply', input: { message_id: mine } });
   const line = formatInboundLine(event);
-  assert.match(line, /^\[chat=oc_reacttest123456 thread=omt_thread1234567 source=lark msg=re_\w+ event=evt-reaction target=om_mine1234567890 /);
+  assert.match(line, /^\[chat=oc_reacttest123456 thread=omt_thread1234567 source=lark chat_type=group msg=re_\w+ event=evt-reaction target=om_mine1234567890 /);
   assert.match(line, /\] \[reaction THUMBSUP\]$/);
 });
 

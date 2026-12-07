@@ -12,3 +12,15 @@ export function agyHandshakeProblem(result) {
   }
   return '';
 }
+
+// Whether an agy of this version (the initialize answer's agentInfo.version)
+// hands a live turn over to a newer session/prompt, so mid-turn input can go
+// straight in (measured on 1.5.21). Older or unreadable versions get it as the
+// next turn instead.
+export function agyCanSteer(version) {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(typeof version === 'string' ? version.trim() : '');
+  if (!match) return false;
+  const [major, minor, patch] = match.slice(1).map(Number);
+  if (major !== 1) return major > 1;
+  return minor !== 5 ? minor > 5 : patch >= 20;
+}
