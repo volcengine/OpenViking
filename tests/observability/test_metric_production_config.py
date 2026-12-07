@@ -9,7 +9,7 @@ from unittest.mock import Mock
 import pytest
 
 from openviking.config.config_file import preview_config_file
-from openviking.observability.events import try_publish_event
+from openviking.observability.events import ObservabilityEvent, try_publish_event
 from openviking.observability.reporting import runtime
 from openviking.server.config import load_server_config
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfigSingleton
@@ -64,7 +64,7 @@ def reporting_ov_conf(tmp_path, monkeypatch):
 async def test_reporting_routes_events_to_jsonl_from_ov_conf(reporting_ov_conf, tmp_path):
     path, _ = reporting_ov_conf
     log_path = tmp_path / "private" / "logs" / "metric.log"
-    request = {"method": "GET", "route": "/health", "status": 200}
+    request = {"method": "POST", "status": "202"}
     config = load_server_config(str(path))
     assert config.port == 1944
     try:
@@ -72,10 +72,32 @@ async def test_reporting_routes_events_to_jsonl_from_ov_conf(reporting_ov_conf, 
         assert reporter is not None
         assert reporter.queue.maxsize == 32
         assert reporter._handler.interval == 7200
-        try_publish_event("http.request", request)
+        try_publish_event("http.request", {"method": "GET", "route": "/health", "status": 200})
+        try_publish_event(
+            "http.request",
+            {
+                **request,
+                "route": "/api/v1/resources",
+                "task_type": "add_resource",
+                "task_id": "add",
+            },
+        )
         await asyncio.to_thread(reporter.flush)
         reporter._handler.rolloverAt = 0
-        try_publish_event("http.request", {**request, "route": "/ready"})
+        try_publish_event(
+            "http.request", {"method": "POST", "route": "/api/v1/search/find", "status": 200}
+        )
+        try_publish_event(
+            "http.request",
+            {
+                **request,
+                "route": "/api/v1/content/write",
+                "request_id": "write-request",
+                "metric_tasks": [
+                    {"task_type": "content_write", "task_id": "write", "mode": "create"}
+                ],
+            },
+        )
         try_publish_event("file_mutation", {"uri": "viking://resources/file.md"})
     finally:
         await runtime.stop_reporting()
@@ -85,7 +107,9 @@ async def test_reporting_routes_events_to_jsonl_from_ov_conf(reporting_ov_conf, 
     after, file_event = [
         json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()
     ]
-    assert [event["http_route"] for event in (before, after)] == ["/health", "/ready"]
+    assert (before["http_route"], before["task_id"]) == ("/api/v1/resources", "add")
+    assert (after["http_route"], after["task_id"]) == ("/api/v1/content/write", "write")
+    assert (after["request_id"], after["mode"]) == ("write-request", "create")
     for event in (before, after):
         assert (event["event_name"], event["account_id"], event["resource_id"]) == (
             "http_request",
@@ -100,6 +124,33 @@ async def test_reporting_routes_events_to_jsonl_from_ov_conf(reporting_ov_conf, 
         assert stat.S_IMODE(log_path.parent.stat().st_mode) == 0o700
         assert stat.S_IMODE(log_path.stat().st_mode) == 0o600
         assert stat.S_IMODE(rotated_log.stat().st_mode) == 0o600
+
+
+def test_dashboard_http_reports_only_accepted_phase_one_tasks():
+    reporter = Mock()
+    subscriber = runtime.make_subscriber(reporter, {})
+    task_types = ("add_resource", "content_write", "add_skill", "session_commit", "compile")
+    tasks = [{"task_type": name, "task_id": f"task-{name}"} for name in task_types]
+    tasks.extend(
+        [{"task_type": "backup", "task_id": "backup"}, {"task_type": "compile", "task_id": ""}]
+    )
+    request = {"method": "POST", "metric_tasks": tasks, "event_id": "batch"}
+
+    subscriber(ObservabilityEvent("http.request", {**request, "status": 400}))
+    subscriber(ObservabilityEvent("http.request", {**tasks[0], "method": "GET", "status": 200}))
+    subscriber(
+        ObservabilityEvent("http.request", {**request, "status": 202, "metric_tasks": tasks[-2:]})
+    )
+    reporter.report.assert_not_called()
+
+    subscriber(ObservabilityEvent("http.request", {**request, "status": 202}, request_id="request"))
+    reports = [call.args[0] for call in reporter.report.call_args_list]
+    assert [event["task_type"] for event in reports] == list(task_types)
+    assert [event["task_id"] for event in reports] == [f"task-{name}" for name in task_types]
+    assert all(
+        event["request_id"] == "request" and event["http_status_code"] == 202 for event in reports
+    )
+    assert len({event["event_id"] for event in reports}) == len(task_types)
 
 
 def test_config_readers_preserve_literal_credentials(reporting_ov_conf, monkeypatch):

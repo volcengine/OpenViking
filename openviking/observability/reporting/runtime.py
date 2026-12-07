@@ -28,10 +28,18 @@ _FIELDS = frozenset(
 )
 
 _REGISTRY_EVENTS = {"space_change", "membership_change"}
+_HTTP_TASK_TYPES = {"add_resource", "content_write", "add_skill", "session_commit", "compile"}
 
 
 def is_reporting_enabled():
     return _reporter is not None
+
+
+def _is_dashboard_http_task(fields):
+    task_id = fields.get("task_id")
+    return (
+        isinstance(task_id, str) and bool(task_id) and fields.get("task_type") in _HTTP_TASK_TYPES
+    )
 
 
 def make_subscriber(reporter, config):
@@ -53,6 +61,20 @@ def make_subscriber(reporter, config):
         }:
             return
         source = event.payload
+        tasks = None
+        if name == "http_request":
+            if source.get("method") in {"GET", "HEAD", "OPTIONS"}:
+                return
+            status = int(source.get("status", 0))
+            if not 200 <= status <= 399:
+                return
+            request_tasks = source.get("metric_tasks")
+            if request_tasks:
+                tasks = [task for task in request_tasks if _is_dashboard_http_task(task)]
+                if not tasks:
+                    return
+            elif not _is_dashboard_http_task(source):
+                return
         payload = {key: source[key] for key in _FIELDS if key in source}
         payload.update(
             schema_version="1.0",
@@ -76,7 +98,7 @@ def make_subscriber(reporter, config):
             payload.update(
                 http_method=source.get("method"),
                 http_route=source.get("route"),
-                http_status_code=int(source.get("status", 0)),
+                http_status_code=status,
                 duration_ms=float(source.get("duration_seconds", 0)) * 1000,
             )
         elif "duration_seconds" in source:
@@ -146,7 +168,6 @@ def make_subscriber(reporter, config):
                 )
             elif payload["cost_bearer"] not in {"ov", "customer", "unknown"}:
                 payload["cost_bearer"] = "unknown"
-        tasks = source.get("metric_tasks") if name == "http_request" else None
         if tasks:
             for task in tasks:
                 task_event_id = (
