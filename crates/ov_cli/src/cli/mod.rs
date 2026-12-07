@@ -1115,27 +1115,35 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         action: Box<PrivacyCommands>,
     },
-    /// [Data] Export context as .ovpack (single file or multi-part bundle)
+    /// [Data] Export context as a multi-part OVPack bundle
     Export {
         /// Source URI
         #[arg(value_name = "uri")]
         uri: String,
-        /// Output .ovpack file path (or bundle directory when --max-part-size is set)
+        /// Output bundle directory (or .ovpack file path with --single-file)
         #[arg(value_name = "output", required_if_eq("wait", "true"))]
         to: Option<String>,
         /// Include dense vector snapshot when compatible metadata is available
         #[arg(long, default_value_t = false, help_heading = "Common options")]
         include_vectors: bool,
-        /// Maximum part size for multi-part OVPack export (e.g. 256MB; default 256MB when flag has no value)
+        /// Maximum part size for multi-part OVPack export (e.g. 128MB)
         #[arg(
             long,
             num_args = 0..=1,
+            default_value = "256MB",
             default_missing_value = "256MB",
             value_parser = parse_byte_size,
             value_name = "size",
             help_heading = "Common options"
         )]
         max_part_size: Option<u64>,
+        /// Export a single .ovpack file instead of a multi-part bundle
+        #[arg(
+            long,
+            conflicts_with = "max_part_size",
+            help_heading = "Common options"
+        )]
+        single_file: bool,
         /// Wait for OVPack processing to complete
         #[arg(
             long,
@@ -1146,24 +1154,32 @@ pub(crate) enum Commands {
         )]
         wait: bool,
     },
-    /// [Data] Back up public OpenViking scopes as a restore-only .ovpack
+    /// [Data] Back up public OpenViking scopes as a restore-only OVPack bundle
     Backup {
-        /// Output .ovpack file path (or bundle directory when --max-part-size is set)
+        /// Output bundle directory (or .ovpack file path with --single-file)
         #[arg(value_name = "output", required_if_eq("wait", "true"))]
         to: Option<String>,
         /// Include dense vector snapshot when compatible metadata is available
         #[arg(long, default_value_t = false, help_heading = "Common options")]
         include_vectors: bool,
-        /// Maximum part size for multi-part OVPack backup (e.g. 256MB; default 256MB when flag has no value)
+        /// Maximum part size for multi-part OVPack backup (e.g. 128MB)
         #[arg(
             long,
             num_args = 0..=1,
+            default_value = "256MB",
             default_missing_value = "256MB",
             value_parser = parse_byte_size,
             value_name = "size",
             help_heading = "Common options"
         )]
         max_part_size: Option<u64>,
+        /// Back up to a single .ovpack file instead of a multi-part bundle
+        #[arg(
+            long,
+            conflicts_with = "max_part_size",
+            help_heading = "Common options"
+        )]
+        single_file: bool,
         /// Wait for OVPack processing to complete
         #[arg(
             long,

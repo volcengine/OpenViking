@@ -49,8 +49,8 @@ V2 启动会把当前 V1 primary 文件导入分区 metadata，并删除 V1 side
 ### 导出和导入资源目录
 
 ```bash
-ov export viking://resources/my-project ./exports/my-project.ovpack
-ov import ./exports/my-project.ovpack viking://resources/imported/
+ov export viking://resources/my-project ./exports/my-project
+ov import ./exports/my-project viking://resources/imported/
 ```
 
 导入参数是目标父目录，不是最终 root。假设包根名是 `my-project`，上面的导入结果是：
@@ -62,7 +62,7 @@ viking://resources/imported/my-project
 需要替换已有 root 时，先备份目标，并确认允许删除其整个子树：
 
 ```bash
-ov import ./exports/my-project.ovpack viking://resources/imported/ --on-conflict overwrite
+ov import ./exports/my-project viking://resources/imported/ --on-conflict overwrite
 ```
 
 ### 导出向量快照
@@ -70,15 +70,15 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --on-conflict
 默认导出不保存 dense 向量，导入后由目标环境重新向量化：
 
 ```bash
-ov export viking://resources/my-project ./exports/my-project.ovpack
-ov import ./exports/my-project.ovpack viking://resources/imported/
+ov export viking://resources/my-project ./exports/my-project
+ov import ./exports/my-project viking://resources/imported/
 ```
 
 如果确认导出环境和导入环境使用同一 embedding 配置，可以显式导出 dense 向量快照：
 
 ```bash
-ov export viking://resources/my-project ./exports/my-project.ovpack --include-vectors
-ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode auto
+ov export viking://resources/my-project ./exports/my-project --include-vectors
+ov import ./exports/my-project viking://resources/imported/ --vector-mode auto
 ```
 
 `--vector-mode` 控制导入时如何处理包内向量：
@@ -136,15 +136,21 @@ curl -X POST http://localhost:1933/api/v1/system/consistency \
 全量迁移不要用 `export viking://`；使用专门的备份包：
 
 ```bash
-ov backup ./backups/openviking.ovpack
+ov backup ./backups/openviking
 ```
 
-当导出或备份数据超过单文件上限（默认 `256MB`，可通过服务端 `pack.max_single_file_bytes` 配置）时，服务端会拒绝单文件打包并提示使用多文件分片模式。`export` 和 `backup` 均支持传入 `--max-part-size` 输出 OVPack v3 多文件分片目录（`manifest.json` + `part-0001.ovpack`…），单个大于阈值的业务文件会独占一个分片：
+CLI `export` 和 `backup` 默认使用 `--max-part-size 256MB`（268,435,456 字节），输出 OVPack v3 分片目录（`manifest.json` + `part-0001.ovpack`…）。小规模导出也使用目录，只包含一个分片。可以通过 `--max-part-size` 调整阈值，或显式使用 `--single-file` 输出单个 `.ovpack` 文件，两者互斥。单个大于阈值的业务文件会独占一个分片，因此该阈值不是归档文件字节数的严格上限。
+
+HTTP API 和 SDK 未传 `max_part_size` 时仍默认单文件，以保持协议兼容。超过 `pack.max_single_file_bytes`（默认 `256MB`）时，服务端会拒绝单文件导出并提示分片；CLI `--single-file` 也受此限制。
 
 ```bash
-# 多文件分片导出与备份（默认每片 256MB，也可指定如 128MB）
-ov export viking://resources/my-project ./exports/my-project --max-part-size 256MB
-ov backup ./backups/openviking --max-part-size 256MB
+# 默认分片导出与备份（每片 256MB）
+ov export viking://resources/my-project ./exports/my-project
+ov backup ./backups/openviking
+
+# 自定义阈值或显式单文件模式
+ov export viking://resources/my-project ./exports/my-project-128 --max-part-size 128MB
+ov export viking://resources/my-project ./exports/my-project.ovpack --single-file
 
 # 导入与恢复自动识别单个 .ovpack 文件或多文件目录 / manifest.json
 ov import ./exports/my-project viking://resources/imported/
@@ -178,7 +184,7 @@ curl -f -X POST http://localhost:1933/api/v1/admin/accounts \
 
 ```bash
 OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
-  ov restore ./backups/openviking.ovpack --on-conflict overwrite
+  ov restore ./backups/openviking --on-conflict overwrite
 ```
 
 如果目标 account 已存在，使用它的 admin key，不要重复创建。如果其中已有业务数据，不要直接照抄这条恢复命令：先暂停写入、备份目标，并比对包内路径和目标内容，明确允许覆盖的内容，或使用独立的干净目标。`overwrite` 会替换同路径内容；文件与目录的类型冲突可能删除已有子树。`fail` 检查 scope 根是否存在，不是逐文件冲突预检；`skip` 在 scope 已存在时跳过整次恢复。每次备份/恢复均以 account 为边界；其他 account 需要使用对应身份分别处理。
@@ -488,8 +494,8 @@ INVALID_ARGUMENT: ovpack package does not contain a dense vector snapshot
 普通子树包导入到同 scope 的父目录，并保留包根：
 
 ```bash
-ov export viking://resources/a ./exports/a.ovpack
-ov import ./exports/a.ovpack viking://resources/imported/
+ov export viking://resources/a ./exports/a
+ov import ./exports/a viking://resources/imported/
 ```
 
 结果：
@@ -501,8 +507,8 @@ viking://resources/imported/a
 顶级目录包只能导入到 `viking://`。覆盖已存在的 `resources` 或 `agent` 根需要 ROOT 权限。
 
 ```bash
-ov export viking://resources ./exports/resources.ovpack
-ov import ./exports/resources.ovpack viking:// --on-conflict overwrite
+ov export viking://resources ./exports/resources
+ov import ./exports/resources viking:// --on-conflict overwrite
 ```
 
 以下导入会被拒绝：
@@ -525,15 +531,15 @@ ov import ./exports/sess_123.ovpack viking://user/alice/sessions/sess_123/
 用户记忆：
 
 ```bash
-ov export viking://user/default/memories ./exports/user-memories.ovpack
-ov import ./exports/user-memories.ovpack viking://user/default/ --on-conflict overwrite
+ov export viking://user/default/memories ./exports/user-memories
+ov import ./exports/user-memories viking://user/default/ --on-conflict overwrite
 ```
 
 Session 数据：
 
 ```bash
-ov export viking://user/alice/sessions/sess_123 ./exports/sess_123.ovpack
-ov import ./exports/sess_123.ovpack viking://user/alice/sessions/ --on-conflict overwrite
+ov export viking://user/alice/sessions/sess_123 ./exports/sess_123
+ov import ./exports/sess_123 viking://user/alice/sessions/ --on-conflict overwrite
 ```
 
 Session 只恢复文件状态，不触发向量化。
