@@ -169,7 +169,7 @@ async function fixture(t, { conflict = false, dialogs = false, openviking = fals
     onTurnFailed: (error) => failures.push(error),
     spawn: (bin, args, opts) => spawn(bin, args, { ...opts, env: {
       PATH: `${staleNodeDir}${path.delimiter}${process.env.PATH}`, HOME: root, ...Object.fromEntries(Object.entries(opts.env).filter(([key]) => key.startsWith('PERSONAL_AGENT_'))),
-      PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: '1', PI_TELEMETRY: '0',
+      PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: '1',
     } }),
   };
   // The daemon and its Pi share PI_CODING_AGENT_DIR, as in production: the

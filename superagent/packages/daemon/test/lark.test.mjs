@@ -14,6 +14,25 @@ import { ConnectorProcess } from '../src/connectors/process.mjs';
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {} };
 
+it('looks up changed Lark text with the unformatted millisecond timestamp', async () => {
+  const body = { content: JSON.stringify({ text: 'Updated line\nSecond line' }) };
+  const item = { message_id: 'om_edited', chat_id: 'oc_1', updated: true, update_time: '1796201234567',
+    msg_type: 'text', body, mentions: [{ key: '@_user_1', id: { open_id: 'ou_123' }, name: 'Alice' }] };
+  const client = new LarkClient({ profile: 'test', larkCliBin: '/fake/lark-cli', projectDir: '/tmp' }, {
+    async run(_command, args) {
+      assert.deepEqual(args, ['--profile', 'test', 'api', 'GET', '/open-apis/im/v1/messages/mget', '--as', 'bot',
+        '--params', '{"message_ids":["om_edited","om_deleted"]}', '--format', 'json']);
+      return { code: 0, stdout: JSON.stringify({ ok: true, data: { items: [
+        item, { ...item, message_id: 'om_deleted', deleted: true },
+      ] } }), stderr: '' };
+    },
+  }, quietLogger);
+  assert.deepEqual(await client.getMessageVersions({ message_ids: ['om_edited', 'om_deleted'] }), [{
+    id: 'om_edited', chatId: 'oc_1', updatedAt: 1796201234567, text: 'Updated line\nSecond line',
+    mentions: [{ key: '@_user_1', id: 'ou_123', name: 'Alice' }],
+  }]);
+});
+
 // A minimal Ogg Opus file: the Opus identification header alone on the first
 // page (RFC 7845) and a granule position on the last one, which is where Lark
 // reads a voice message's length.
@@ -142,16 +161,48 @@ describe('Lark IM operations', () => {
     return { lark, calls, tempDir };
   }
 
+  it('sends shared text bodies natively with mentions, threads and the existing whitespace trimming', async () => {
+    const { lark, calls } = client(() => ({ message_id: 'om_sent123456789' }));
+    await lark.replyMessage({ message_id: 'om_target1234567', reply_in_thread: true, idempotency_key: 'native-mention',
+      content: { type: 'markdown', text: '\n  @Alice 收到。[思考]\n下一行  \n',
+        mentions: [{ id: 'ou_alice12345678', name: 'Alice' }, { id: 'ou_bob1234567890' }] } });
+    const { args } = calls[0];
+    assert.equal(args[args.indexOf('--text') + 1], '<at user_id="ou_bob1234567890"></at> <at user_id="ou_alice12345678"></at> 收到。[思考]\n下一行');
+    assert.ok(args.includes('--reply-in-thread'));
+    assert.ok(!args.includes('--markdown'));
+  });
+
   it('sends and replies with the fixed bot profile and the Core idempotency key', async () => {
     const { lark, calls } = client(() => ({ message_id: 'om_sent123456789' }));
     const sent = await lark.sendMessage({ chat_id: 'oc_chat12345678', content: { type: 'markdown', text: 'hi' }, idempotency_key: 'ld_key' });
     assert.deepEqual(sent, { message_id: 'om_sent123456789' });
     assert.deepEqual(calls[0].args, ['--profile', 'bot-profile', 'im', '+messages-send', '--as', 'bot',
-      '--chat-id', 'oc_chat12345678', '--markdown', 'hi', '--idempotency-key', 'ld_key', '--format', 'json']);
+      '--chat-id', 'oc_chat12345678', '--text', 'hi', '--idempotency-key', 'ld_key', '--format', 'json']);
     await lark.replyMessage({ message_id: 'om_target1234567', reply_in_thread: true,
       content: { type: 'file_key', key: 'file_existing123' }, idempotency_key: 'ld_key2' });
     assert.deepEqual(calls[1].args.slice(3), ['+messages-reply', '--as', 'bot', '--message-id', 'om_target1234567',
       '--reply-in-thread', '--file', 'file_existing123', '--idempotency-key', 'ld_key2', '--format', 'json']);
+  });
+
+  it('sends a sticker through the message API with the idempotency key as uuid', async () => {
+    const { lark, calls } = client(() => ({ message_id: 'om_sent123456789' }));
+    const sticker = { type: 'sticker', key: 'v2_sticker12345678' };
+    assert.deepEqual(await lark.sendMessage({ chat_id: 'oc_chat12345678', content: sticker, idempotency_key: 'k1' }),
+      { message_id: 'om_sent123456789' });
+    await lark.sendMessage({ user_id: 'ou_owner12345678', content: sticker, idempotency_key: 'k2' });
+    await lark.replyMessage({ message_id: 'om_target1234567', content: sticker, idempotency_key: 'k3' });
+    await lark.replyMessage({ message_id: 'om_target1234567', content: sticker, idempotency_key: 'k4', reply_in_thread: true });
+    const content = JSON.stringify({ file_key: 'v2_sticker12345678' });
+    assert.deepEqual(calls.map(({ args }) => args.slice(2)), [
+      ['api', 'POST', '/open-apis/im/v1/messages', '--as', 'bot', '--params', JSON.stringify({ receive_id_type: 'chat_id' }),
+        '--data', JSON.stringify({ receive_id: 'oc_chat12345678', msg_type: 'sticker', content, uuid: 'k1' }), '--format', 'json'],
+      ['api', 'POST', '/open-apis/im/v1/messages', '--as', 'bot', '--params', JSON.stringify({ receive_id_type: 'open_id' }),
+        '--data', JSON.stringify({ receive_id: 'ou_owner12345678', msg_type: 'sticker', content, uuid: 'k2' }), '--format', 'json'],
+      ['api', 'POST', '/open-apis/im/v1/messages/om_target1234567/reply', '--as', 'bot',
+        '--data', JSON.stringify({ msg_type: 'sticker', content, uuid: 'k3', reply_in_thread: false }), '--format', 'json'],
+      ['api', 'POST', '/open-apis/im/v1/messages/om_target1234567/reply', '--as', 'bot',
+        '--data', JSON.stringify({ msg_type: 'sticker', content, uuid: 'k4', reply_in_thread: true }), '--format', 'json'],
+    ]);
   });
 
   it('uploads a frozen file from its own directory and sends images as images', async () => {
@@ -500,6 +551,49 @@ describe('Lark IM operations', () => {
     assert.deepEqual([item.kind, item.mime_type, item.size], ['image', 'image/png', 3]);
     assert.deepEqual(calls[0].args.slice(3, 13), ['+messages-resources-download', '--as', 'bot',
       '--message-id', 'om_image12345678', '--file-key', 'img_abcdefgh1234', '--type', 'image', '--output']);
+  });
+
+  for (const key of ['v2_sticker12345678', 'v3_0013b_sticker12345678']) {
+    it(`downloads a sticker (${key.slice(0, 3)}) as type=file and returns it as an image by its bytes`, async () => {
+      const gif = Buffer.from('GIF89a\x01\x00\x01\x00', 'latin1');
+      const { lark, calls } = client((args, options) => {
+        if (args.includes('GET')) return { items: [{ message_id: 'om_sticker1234567', msg_type: 'sticker' }] };
+        const output = args[args.indexOf('--output') + 1];
+        fs.writeFileSync(path.join(options.cwd, output), gif);
+        return { saved_path: output };
+      });
+      const { media: [item] } = await lark.getMedia({ message_id: 'om_sticker1234567', key });
+      assert.deepEqual([item.kind, item.mime_type, item.size], ['image', 'image/gif', gif.length]);
+      assert.ok(calls[0].args.includes('/open-apis/im/v1/messages/om_sticker1234567'));
+      assert.deepEqual(calls[1].args.slice(3, 13), ['+messages-resources-download', '--as', 'bot',
+        '--message-id', 'om_sticker1234567', '--file-key', key, '--type', 'file', '--output']);
+    });
+  }
+
+  it('treats a non-img_/file_ key as a plain file when the message is not a sticker', async () => {
+    const { lark } = client((args, options) => {
+      if (args.includes('GET')) return { items: [{ msg_type: 'file' }] };
+      const output = args[args.indexOf('--output') + 1];
+      fs.writeFileSync(path.join(options.cwd, output), 'GIF89a');
+      return { saved_path: output };
+    });
+    const { media: [item] } = await lark.getMedia({ message_id: 'om_file123456789', key: 'v3_0013b_notsticker1' });
+    assert.deepEqual([item.kind, item.mime_type], ['file', 'application/octet-stream']);
+  });
+
+  it('reports an unreadable sticker instead of failing, but still fails other resources', async () => {
+    const calls = [];
+    const lark = new LarkClient({ profile: 'bot-profile', larkCliBin: '/fake/lark-cli', projectDir: '/project',
+      tempDir: fs.mkdtempSync(path.join(os.tmpdir(), 'lark-im-')), sendTimeoutMs: 5000 }, {
+      async run(command, args) {
+        calls.push(args);
+        return { code: 1, timedOut: false, stdout: JSON.stringify({ ok: false, error: { message: 'code 234001 unsupported' } }), stderr: '' };
+      },
+    }, quietLogger);
+    const result = await lark.getMedia({ message_id: 'om_sticker1234567', key: 'v3_0013b_sticker12345678' });
+    assert.deepEqual(result.media, []);
+    assert.match(result.notice, /sticker file_key=v3_0013b_sticker12345678 could not be read/);
+    await assert.rejects(lark.getMedia({ message_id: 'om_image12345678', key: 'img_abcdefgh1234' }), /234001/);
   });
 });
 

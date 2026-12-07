@@ -24,6 +24,8 @@ export class RuntimeAdapter {
     this.#implementation = implementation;
   }
 
+  hasTurnInput(seq) { return this.#implementation.hasTurnInput?.(seq) === true; }
+
   get threadId() { return this.#implementation.threadId ?? null; }
   // `null` is a real value now: it means the model has no effort override, and
   // only an absent field falls back to the transport default.

@@ -9,7 +9,7 @@ import { isLocalSoul } from '../../daemon/src/conversation-policy.mjs';
 import { OVConnection, readOVConfig } from '../../daemon/src/ov-connection.mjs';
 import { availableInstanceOvConfig } from './manifest.mjs';
 import {
-  HOSTED_OV_URL, LOCAL_OV_URL, PEER_FIELDS, detectOpenViking, instanceOvConfig, instanceUserName, requestNamesUser,
+  HOSTED_OV_CONSOLE_URL, HOSTED_OV_URL, LOCAL_OV_URL, PEER_FIELDS, detectOpenViking, instanceOvConfig, instanceUserName, requestNamesUser,
   savedOVConfigPath, writeInstanceOvConfig,
 } from './ov.mjs';
 import { GoBack, PromptAborted } from './prompt.mjs';
@@ -262,19 +262,30 @@ export async function configureOpenViking({
         || candidates.find((entry) => entry.usable) || candidates[0]);
   } catch { draft = {}; }
   for (;;) {
-    const before = { hosted: candidates.length, manual: candidates.length + 1, file: candidates.length + 2 }[previous?.via]
-      ?? candidates.findIndex(({ label }) => label === previous?.via);
+    // The rows after the detected connections, in the order the menu shows them.
+    const rows = { manual: candidates.length, hosted: candidates.length + 1, file: candidates.length + 2 };
+    const before = rows[previous?.via] ?? candidates.findIndex(({ label }) => label === previous?.via);
     const ready = candidates.findIndex(({ usable }) => usable);
+    // Where to get the hosted service, unless this machine is on it already.
+    const onHosted = [draft?.url, ...candidates.map(({ url }) => url)].includes(HOSTED_OV_URL);
     const choice = await prompter.select(t('选择 OpenViking 连接', 'Choose an OpenViking connection'), [
       ...candidates.map((candidate) => ({ label: candidate.label,
         hint: describe(candidate, { preferredConfigPath, instanceId, taken }), value: candidate })),
+      // An open-source OpenViking on its default address is detected above;
+      // this is the one elsewhere (another port or machine).
+      { label: t('手动填写／修改地址和凭据', 'Enter or edit the address and credentials'),
+        hint: t('装过开源版 OpenViking：填它的地址和端口', 'Installed the open-source OpenViking? Enter its address and port'), value: 'manual' },
       { label: t('火山引擎 OpenViking 托管服务', 'OpenViking Service on Volcengine'),
-        hint: t('只需填写 API Key', 'API key only'), value: 'hosted' },
-      { label: t('手动填写／修改地址和凭据', 'Enter or edit the address and credentials'), value: 'manual' },
+        hint: t('推荐 · 接入简单 · 低至 0.01 元/小时', 'Recommended · easy setup · from ¥0.01/hour'), value: 'hosted' },
       { label: t('指定 OV 配置文件', 'Choose an OV configuration file'), value: 'file' },
       { label: t('重新检测', 'Detect again'), value: 'retry' },
       { label: leaveTo ?? t('退出', 'Exit'), value: 'exit' },
-    ], { back: canGoBack, initial: [before, ready].find((index) => index >= 0) ?? candidates.length });
+    ], {
+      back: canGoBack,
+      // Nothing usable found: the recommended hosted service is where the cursor starts.
+      initial: [before, ready].find((index) => index >= 0) ?? rows.hosted,
+      footer: onHosted ? '' : t(`开通 OpenViking 火山版：${HOSTED_OV_CONSOLE_URL}`, `Get OpenViking on Volcengine: ${HOSTED_OV_CONSOLE_URL}`),
+    });
     if (choice === 'exit') throw leaveTo ? new GoBack() : new PromptAborted();
     if (choice === 'retry') { candidates = await discoverOpenViking(options); continue; }
     try {

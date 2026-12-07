@@ -402,6 +402,19 @@ test('foreground selection defaults to defaultInstance and pins every identity b
   });
 });
 
+test('DWS host login reuse is explicit and belongs to the selected instance', () => {
+  const manifest = validManifest();
+  manifest.agents[0].dwsAuthMode = 'shared';
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath };
+    const deployment = loadDeploymentManifest(env);
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_DWS_AUTH_MODE, 'shared');
+    applyDeploymentAgentEnv(env, deployment, 'beta');
+    assert.equal(env.OV_SUPERAGENT_DWS_AUTH_MODE, 'isolated');
+  });
+});
+
 test('pins Ark as a generic initial model without misconfiguring Codex', () => {
   const manifest = validManifest();
   manifest.agents[1].model = 'ark';

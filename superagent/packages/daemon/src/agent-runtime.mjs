@@ -110,6 +110,10 @@ export class AgentRuntime {
     this.cachedModels = [];
   }
 
+  hasTurnInput(seq) {
+    return !this.stopping && !this.switching && !this.transitioning && this.backend?.hasTurnInput(seq) === true;
+  }
+
   get threadId() { return this.backend?.threadId ?? null; }
   // `null` is a real value now: it means the model has no effort override. Only
   // an absent one falls back to the transport default.
@@ -462,7 +466,7 @@ export class AgentRuntime {
     let decided = false;
     try {
       row = stop.decisionSeq == null ? null : this.store.inboundBySeq?.(stop.decisionSeq);
-      decided = Boolean(row?.scopeKey && this.store.coveringDecision?.(row.scopeKey, row.seq));
+      decided = Boolean(row && this.store.decisionOutcome?.(row.seq));
     } catch {}
     const target = row?.eventId ? ` for event=${metadataTag(row.eventId)}` : '';
     return `[daemon notice] The daemon stopped your previous turn: it called ${stop.tool}${target} ${stop.count} times`

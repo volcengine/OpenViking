@@ -33,7 +33,7 @@ function run(homeDir, platform, action, exec = async () => ({ stdout: '' })) {
   }).then((code) => ({ code, calls, output }));
 }
 
-test('Linux: a systemd user unit that runs ov-superagent start with the enabling shell PATH', async (t) => {
+test('Linux: a systemd user unit that runs ovsa start with the enabling shell PATH', async (t) => {
   const directory = home(t);
   let lingers = false;
   const enabled = await run(directory, { ...posix, loginService: 'systemd' }, 'enable', async (command, args) => {

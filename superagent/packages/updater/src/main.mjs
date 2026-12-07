@@ -4,7 +4,14 @@
 
 
 import { onShutdown } from '../../daemon/src/platform/index.mjs';
+import path from 'node:path';
+import { ensureShortLauncher } from './publisher.mjs';
 import { createUpdaterServer } from './server.mjs';
+import { defaultReleaseLink } from './targets.mjs';
+
+// The updater restarts on the new release after an upgrade, so the first one
+// that knows `ovsa` adds its launcher to a home that predates it.
+await ensureShortLauncher(path.dirname(path.resolve(process.env.OV_SUPERAGENT_UPDATER_RELEASE_LINK || defaultReleaseLink()))).catch(() => {});
 
 const updater = await createUpdaterServer();
 if (typeof process.send === 'function') process.send('ready');

@@ -35,6 +35,7 @@ import { safeChatLookupError, safeError } from './logger.mjs';
 import { approvalNote } from './actions/approval.mjs';
 import { CARD_BUSY, CARD_TOO_OLD, editCard, resolveCardAction, settledChoiceCard } from './card-messages.mjs';
 import { LARK_MESSAGE_EVENT_KINDS, resolveLarkMessageEvent } from './lark-message-events.mjs';
+import { LarkMessageEdits } from './lark-message-edits.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
 import { OVUnavailableError } from './ov-connection.mjs';
@@ -257,12 +258,15 @@ export class PersonalAgentDaemon {
         meetingEnabled: this.connectorIds.includes('lark'),
         ovClient,
         timers: this.timers,
+        hasTurnInput: (seq) => this.agentRuntime?.hasTurnInput(seq) === true,
         onTimersChanged: () => this.timerConnector?.wake(),
         // A stored or removed preference shows from the person's next line.
         onPreferencesChanged: () => this.harness?.recall?.forgetPreferences(),
         // A model that keeps redoing a settled decision: end its turn so the
         // inputs it holds go on (AgentRuntime.breakLoop).
         onNoProgress: (info) => this.agentRuntime?.breakLoop(info),
+        onStaleDecision: (info) => this.decisionPolicy?.onStaleDecision(info),
+        beforeFinalFreshnessCheck: this.config.beforeFinalFreshnessCheck,
         logger: this.logger.child({ component: 'actions' }),
       });
       this.actionApi = await startActionApi({
@@ -430,8 +434,8 @@ export class PersonalAgentDaemon {
         isStopping: () => this.shuttingDown,
       });
       // Checks at each successful turn's end that every input it consumed got a
-      // decision (a delivery or stay_silent), with up to three reminders by
-      // default if not, on a runtime with the Core tools. Recovers what a
+      // decision of its own (a delivery or stay_silent, or covers of one), with
+      // reminders if not, on a runtime with the Core tools. Recovers what a
       // loop-stopped turn left undecided on every runtime.
       this.decisionPolicy = new DecisionPolicy({
         store: this.store,
@@ -441,6 +445,7 @@ export class PersonalAgentDaemon {
         decisionReminderLimit: this.config.decisionReminderLimit,
         notifyFailure: (info) => this.failurePolicy.notifyTurnFailure(info),
         isStopping: () => this.shuttingDown,
+        blockedDelayMs: this.config.decisionReminderDelayMs,
       });
       this.meeting.attachHarness({ runtime: this.agentRuntime });
       await this.agentRuntime.start();
@@ -490,6 +495,15 @@ export class PersonalAgentDaemon {
       }, 'subscriber-started');
 
       this.ready = true;
+      if (this.connectors.connectors.has('lark')) {
+        this.larkMessageEdits = new LarkMessageEdits({
+          store: this.store, tasks: this.tasks, connectors: this.connectors, logger: this.logger,
+          router: (event) => this.harness.handleConnectorEvent(event),
+          botId: () => this.connectors.connector('lark').self?.id,
+          maxEventBytes: this.config.maxEventBytes,
+        });
+        this.larkMessageEdits.start();
+      }
       this.chatNames.refresh();
       this.maintenanceTimer = setInterval(() => this.runMaintenance(), 86_400_000);
       this.ovSyncTimer = setInterval(() => {
@@ -549,7 +563,12 @@ export class PersonalAgentDaemon {
     // Group task cards are scoped to this chat and have no callback controls.
     const publicView = event.chatType === 'group';
     try {
-      outcome = await executeCommand(command, this.agentRuntime, {
+      const changesRuntime = command.name === 'new'
+        || (['runtime', 'model', 'effort'].includes(command.name) && Boolean(command.arg));
+      const owner = event.senderType === 'user' && this.connectors.isOwner(event);
+      outcome = changesRuntime && !owner
+        ? { ok: false, text: '只有已认证的 owner 可以重置会话或修改 Runtime、模型和推理档位。' }
+        : await executeCommand(command, this.agentRuntime, {
         publicView,
         primary: (parsed) => executePrimaryCommand(parsed, {
           event, config: this.config, connectors: this.connectors,
@@ -580,7 +599,8 @@ export class PersonalAgentDaemon {
 
   async replyCommand(outcome, event, inbound, command) {
     const card = outcome.card ?? commandFeedback(command, outcome);
-    const sent = await this.actions.replyToEvent({ ...event, seq: inbound?.seq }, outcome.text, 'command-reply', { card });
+    const sent = await this.actions.replyToEvent({ ...event, seq: inbound?.seq }, outcome.text, 'command-reply',
+      { card, headerIcon: outcome.card ? outcome.cardIcon : null });
     if (!sent.ok) {
       this.recordSystemActivity('command.reply_failed', {
         summary: safeChatLookupError(sent.error),
@@ -769,6 +789,7 @@ export class PersonalAgentDaemon {
     if (this.shutdownPromise) return this.shutdownPromise;
     this.shuttingDown = true;
     this.ready = false;
+    this.decisionPolicy?.stop();
     this.shutdownPromise = (async () => {
       this.logger.info('daemon_stopping', { reason });
       this.recordSystemActivity('system.stopping', {
@@ -779,6 +800,7 @@ export class PersonalAgentDaemon {
       if (this.maintenanceTimer) clearInterval(this.maintenanceTimer);
       this.failurePolicy?.stop();
       if (this.ovSyncTimer) clearInterval(this.ovSyncTimer);
+      this.larkMessageEdits?.stop();
       this.timerConnector?.stop();
       this.ovContext?.stop();
       this.maintenanceTimer = null;

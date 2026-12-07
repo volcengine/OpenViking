@@ -17,6 +17,7 @@ const TOP_LEVEL_FIELDS = Object.freeze(['version', 'defaultInstance', 'env', 'ag
 const WEB_FIELDS = Object.freeze(['host']);
 const DAEMON_ENV_FIELDS = Object.freeze([
   'LARK_CLI_BIN',
+  'DWS_CLI_BIN',
   'CODEX_BIN',
   'TRAEX_BIN',
   'TRAECLI_BIN',
@@ -69,7 +70,7 @@ const DAEMON_ENV_FIELDS = Object.freeze([
 ]);
 // Read from the operator environment only: forwarded to the daemon and updater
 // processes, but never accepted from the deployment manifest. DSH owns its model
-// configuration (`ov-superagent dsh model`, the instance's DSH settings document), so a
+// configuration (`ovsa dsh model`, the instance's DSH settings document), so a
 // manifest copy would be a second source that only some callers ever read.
 // The binary path is *not* here: `DSH_BIN` is a deployment fact like every other
 // runtime's `*_BIN`, so it stays in DAEMON_ENV_FIELDS.
@@ -128,6 +129,7 @@ const AGENT_FIELDS = Object.freeze([
   'fallbackReturnAfterMs',
   'dshHomeMode',
   'dshSkillRoots',
+  'dwsAuthMode',
   'volcSessionId',
   'volcEnvironmentId',
   'meetingNotes',
@@ -195,7 +197,7 @@ function resolveDeploymentManifestPath(env = process.env) {
 
 // Secrets (DAEMON_SECRET_ENV_FIELDS) are deliberately kept out of config.json
 // so they never land in a file meant to be inspected/versioned. This sibling file
-// is the deterministic fallback: whoever runs `pm2 restart`/`ov-superagent upgrade`
+// is the deterministic fallback: whoever runs `pm2 restart`/`ovsa upgrade`
 // no longer needs the secret exported in their own shell for it to take effect.
 function resolveSecretsFilePath(env = process.env) {
   env = env ?? process.env;
@@ -495,6 +497,10 @@ function parseAgent(value, index, ignored) {
     throw new Error(`${label}.meetingNotes needs the owner's user access, which larkMessageAccess bot does not have`);
   }
   const privacyConsent = manifestPrivacyConsent(value.privacyConsent, `${label}.privacyConsent`, ignored);
+  const dwsAuthMode = value.dwsAuthMode ?? 'isolated';
+  if (!['isolated', 'shared'].includes(dwsAuthMode)) {
+    throw new Error(`${label}.dwsAuthMode must be isolated or shared`);
+  }
   const dshHomeMode = value.dshHomeMode ?? 'isolated';
   if (!['isolated', 'shared'].includes(dshHomeMode)) {
     throw new Error(`${label}.dshHomeMode must be isolated or shared`);
@@ -538,6 +544,7 @@ function parseAgent(value, index, ignored) {
     fallbackReturnAfterMs: value.fallbackReturnAfterMs ?? null,
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
+    dwsAuthMode,
     volcSessionId,
     volcEnvironmentId,
     meetingNotes: value.meetingNotes ?? false,
@@ -822,6 +829,7 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   if (agent.privacyConsent) env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON = JSON.stringify(agent.privacyConsent.capabilities);
   else delete env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON;
   env.OV_SUPERAGENT_DSH_HOME_MODE = agent.dshHomeMode;
+  env.OV_SUPERAGENT_DWS_AUTH_MODE = agent.dwsAuthMode;
   env.OV_SUPERAGENT_DSH_SKILL_ROOTS = JSON.stringify(agent.dshSkillRoots);
   if (agent.soulUri) env.OV_SUPERAGENT_SOUL_URI = agent.soulUri;
   else delete env.OV_SUPERAGENT_SOUL_URI;
