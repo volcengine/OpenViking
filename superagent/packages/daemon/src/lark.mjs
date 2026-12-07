@@ -18,6 +18,7 @@ import { readWorkspaceFile } from './workspace-file.mjs';
 import { isLarkVideo, videoCover } from './lark-video.mjs';
 import { convertHint, isLarkAudio, needsVoiceConversion, probeVoiceDurationMs, toOpus } from './lark-audio.mjs';
 import { LarkImageCache } from './lark-image-cache.mjs';
+import { larkMessageFormat } from './lark-message-format.mjs';
 import {
   DOC_COMMENT_EVENT, WHOLE_COMMENT_TYPES, commentContent, commentMessageId, commentPeople, docChatId, isDocChatId,
   normalizeDocComment, parseCommentMessageId, parseCommentNotice,
@@ -342,7 +343,8 @@ export class LarkClient {
     const suffix = ['--idempotency-key', idempotencyKey, '--format', 'json'];
     let data;
     if (content.type === 'markdown') {
-      data = await this.im([...target, '--markdown', renderMentions(content.text, content.mentions), ...suffix], 'send message');
+      const flag = larkMessageFormat(content.text) === 'post' ? '--markdown' : '--text';
+      data = await this.im([...target, flag, renderMentions(content.text, content.mentions), ...suffix], 'send message');
     } else if (content.type === 'file') {
       if (isLarkVideo(content.path)) return deliveredMessage(await this.deliverVideo(target, content, suffix));
       if (isLarkAudio(content.path)) return deliveredMessage(await this.deliverVoice(target, content, suffix));

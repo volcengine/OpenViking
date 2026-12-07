@@ -99,6 +99,8 @@ describe('conversation policy assemble', () => {
     assert.match(text, /When several new inputs arrived together, decide on each of them, not only the newest, and answer each open question among them that the group rules and the Soul let you answer, with the newest as `decision_id`/);
     assert.doesNotMatch(text, /answer every open question/);
     assert.match(text, /Carry the operation out before your final reply there: the reply settles the owner input, and an operation on a settled input is refused\./);
+    assert.match(text, /Use the shared `markdown` field for IM replies/);
+    assert.match(text, /plain text in the `markdown` field of `reply_message`/);
     assert.match(text, /never through a CLI or any other path/);
     assert.match(text, /Your final answer text, your thinking, and anything outside tool calls are internal telemetry that nobody sees/);
     assert.match(text, /If nothing is needed, record a silent decision as Explicit silence says\./);
@@ -696,7 +698,8 @@ describe('the shipped Soul and policy priority', () => {
 
   it('keeps channel capability limits and formatting requirements in task briefs', () => {
     const rules = draftRules(base, 'lark');
-    assert.match(rules[0], /plain text: no markdown, card, file, choices, or mentions/);
+    assert.match(rules[0], /Default drafts to plain text; use Markdown when formatting is needed/);
+    assert.match(rules[0], /Do not add Lark styling tags or delivery-tool fields/);
     assert.match(rules[1], /quote with.*full-width ＠/);
     assert.match(draftRules(base, 'email')[0], /under 1000 characters/);
     assert.match(draftRules(base, 'telegram')[0], /at most 4096 characters/);
@@ -1052,11 +1055,10 @@ describe('what a worker shares with the router', () => {
   });
 
   it('says how a reply reads on each connector that has rules for it', () => {
-    assert.deepEqual(draftRules({}, 'lark'), [
-      '- An answer to a document comment is plain text: no markdown, card, file, choices, or mentions.',
-      marked(path.join('connectors', 'lark.md'), 'draft')[1],
-    ]);
-    assert.match(draftRules({}, 'lark')[1], /full-width ＠/);
+    const lark = draftRules({}, 'lark').join('\n');
+    assert.match(lark, /Default drafts to plain text; use Markdown when formatting is needed/);
+    assert.doesNotMatch(lark, /<b>|`text`|`markdown`|msg_type/);
+    assert.match(lark, /full-width ＠/);
     assert.match(draftRules({}, 'weixin').join('\n'), /plain text, at most 4000 characters/);
     assert.match(draftRules({}, 'qq').join('\n'), /plain text up to 4000 characters/);
     assert.match(draftRules({}, 'telegram').join('\n'), /plain text, at most 4096 characters/);

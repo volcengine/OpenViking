@@ -114,6 +114,11 @@ Version 0.2 implements `events`, `actions` and `queries`. Future `search` result
 reuse the team's normalized Document shape. Future `sync` implementations
 should reuse `spec/check/discover/read` and `RECORD/SCHEMA/STATE` semantics.
 
+The shared `markdown` body is rendered according to the Connector. Lark IM sends
+it as native `msg_type=text` unless common Markdown syntax calls for a post;
+document-comment replies retain conversion to plain text through the document API. The body
+type, capability manifest and idempotency key remain unchanged.
+
 ## Event envelope
 
 ```json

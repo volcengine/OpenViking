@@ -982,6 +982,45 @@ describe('agent tool front-ends', () => {
     return { ...state, socketPath };
   }
 
+  for (const name of ['send_message', 'reply_message', 'notify_owner']) for (const format of ['text', 'post']) {
+    it(`delivers the shared body as ${format} from MCP ${name} through the real Lark client`, async (t) => {
+      const lark = larkConnectors({ tempDir: os.tmpdir(), run: async () => ({
+        code: 0, stdout: JSON.stringify({ ok: true, data: { message_id: 'om_textDelivered1' } }), stderr: '',
+      }) });
+      lark.owner = () => OWNER;
+      const { socketPath, inbound, store } = await serve(t, { connectors: lark });
+      const threaded = name === 'reply_message';
+      inbound({ messageId: 'om_text123456789', chatId: 'oc_text123456789',
+        ...(threaded ? { threadId: 'omt_text12345678' } : {}) });
+      const handle = createMcpHandler({ socketPath, authority: TOKEN, client: 'mcp' });
+      const listed = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+      const definition = listed.result.tools.find((tool) => tool.name === name);
+      assert.equal(definition.inputSchema.properties.markdown.type, 'string');
+      assert.equal(definition.inputSchema.properties.text, undefined);
+      const text = (format === 'post' ? '**加粗**\n' : '') + '  literal "引号" \'single\'\ncode \\n user@example.com\t  ';
+      const target = name === 'send_message' ? { chat_id: 'oc_text123456789' }
+        : threaded ? { message_id: 'om_text123456789', reply_in_thread: true } : {};
+      const request = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name,
+        arguments: { ...target, markdown: text, decision_id: 'message:om_text123456789' } } };
+      const result = await handle(request);
+      assert.equal(result.result.isError, undefined, result.result.content[0].text);
+      assert.equal(result.result.structuredContent.message_id, 'om_textDelivered1');
+      const args = lark.calls[0].args;
+      assert.deepEqual(args.slice(0, 6), ['--profile', 'test-profile', 'im', threaded ? '+messages-reply' : '+messages-send', '--as', 'bot']);
+      const flag = name === 'notify_owner' ? '--user-id' : threaded ? '--message-id' : '--chat-id';
+      assert.equal(args[args.indexOf(flag) + 1], name === 'notify_owner' ? OWNER.id : threaded ? 'om_text123456789' : 'oc_text123456789');
+      assert.equal(args.includes('--reply-in-thread'), threaded);
+      const bodyFlag = format === 'post' ? '--markdown' : '--text';
+      assert.equal(args[args.indexOf(bodyFlag) + 1], text.trim());
+      assert.equal(args.includes(format === 'post' ? '--text' : '--markdown'), false);
+      assert.ok(args.includes('--idempotency-key'));
+      assert.equal(store.decisionFor('lark', 'message:om_text123456789').outcome, 'delivered');
+      const repeated = await handle({ ...request, id: 3 });
+      assert.equal(repeated.result.structuredContent.duplicate, true);
+      assert.equal(lark.calls.length, 1, 'the repeated MCP call sends nothing twice');
+    });
+  }
+
   it('shows the model the input a stale refusal quotes, and keeps it out of the log', async (t) => {
     const { socketPath, inbound, logs } = await serve(t);
     inbound({ messageId: 'om_quoteAsked1234', chatId: 'oc_quote12345678' });

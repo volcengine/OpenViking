@@ -514,7 +514,8 @@ export function localLarkCliDeliveryPolicy(config = {}, runtimeName = 'Agent') {
     `## ${runtimeName} delivery runtime`,
     '',
     `This ${runtimeName} process has no Lark MCP tools. For a Lark delivery, use your bash tool to invoke the pinned local CLI directly; do not call a nonexistent send_message/reply_message tool and do not put the reply only in your final text.`,
-    `Use \`${cli} im +messages-reply --as bot --message-id <om_...> --markdown \"<body>\" --idempotency-key <stable-key>\` for a normal reply. Add \`--reply-in-thread\` only when the authenticated inbound line contains \`thread=\`. Use \`${cli} im +messages-send --as bot --chat-id <oc_...> --markdown \"<body>\" --idempotency-key <stable-key>\` only for a standalone or explicitly requested cross-chat send.`,
+    `Use \`${cli} im +messages-reply --as bot --message-id <om_...> --text \"<body>\" --idempotency-key <stable-key>\` for a normal reply. Add \`--reply-in-thread\` only when the authenticated inbound line contains \`thread=\`. Use \`${cli} im +messages-send --as bot --chat-id <oc_...> --text \"<body>\" --idempotency-key <stable-key>\` only for a standalone or explicitly requested cross-chat send.`,
+    'Use --text for ordinary IM replies, --markdown for Markdown formatting, and --msg-type interactive for cards or interactive controls.',
     'Use only full IDs from authenticated inbound metadata or trusted CLI output. Never pass --profile: the daemon supplies the authenticated profile. Make at most one final Lark delivery per decision and use a stable idempotency key (50 characters or less). Do not run lark-cli auth, login, config, or profile commands.',
     'The CLI path and bot identity are already configured. A successful CLI command is the only user-visible delivery; your final answer text is internal telemetry.',
   ].join('\n');

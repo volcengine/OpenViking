@@ -1,10 +1,12 @@
 # Lark 消息格式
 
-`send_message` / `reply_message` 在飞书上支持 Markdown、图片/文件附件、语音条、视频、表情包、原始卡片与标准单选卡片（微信只支持 Markdown 文本和 `file_path`）。每次调用只能提供一种正文；daemon 统一做 decision_id 新鲜度、runtime authority、幂等和 outbox 投递账本检查。
+`send_message` / `reply_message` / `notify_owner` 在飞书上支持文字、图片/文件附件、语音条、视频、表情包、原始卡片与标准单选卡片（微信只支持 Markdown 文本和 `file_path`）。每次调用只能提供一种正文；daemon 统一做 decision_id 新鲜度、runtime authority、幂等和 outbox 投递账本检查。
 
-## 发送 Markdown、图片与文件
+## 发送文字、图片与文件
 
-- 普通文字使用 `markdown`，底层 `--markdown` 转成 post。
+- 文字沿用跨渠道统一的 `markdown` 字段；飞书 IM 内部检测正文，普通文字用 `--text` 发送为原生 text，识别到 Markdown 格式时用 `--markdown` 转成 post。模型不选择投递类型。支持现有 mentions 和线程；首尾空白沿用原有 trim 行为。不要传 `text` 或 `msg_type` 工具参数。
+- 检测覆盖标题、引用、列表、代码块、行内代码、成对强调、Markdown 链接和表格分隔行；裸 URL、普通换行、`[思考]`、@提及及原生 `<b>` 样式本身不触发 post。检测为常见语法的启发式规则，不是完整 Markdown 解析器，不改写正文或自动上传附件。复杂布局仍使用 `card`，交互使用 `choices`。
+- 文档评论继续用 `reply_message` 的 `markdown` 字段，沿用原有转纯文本与 Drive API 路径。Worker 默认写普通文字草稿，不添加飞书样式标签或投递字段；需要排版时可写 Markdown，由飞书 IM 适配层选择 text/post。其他 Connector 的行为不变。
 - 本地附件使用 `file_path`，例如 `reports/result.pdf`；相对于 Agent workspace，非空且最多 20 MiB。jpg/png/gif/webp/bmp 作为图片发送，音频作为语音条发送（见下），`.mp4`/`.mov` 作为视频发送，其他（PDF、Word、Excel 等）作为文件发送。不允许 URL、绝对路径、`..` 或逃出 workspace 的符号链接。上传使用经过校验的文件快照。
 - 已上传的 IM 文件可以使用可信工具返回的 `file_key`。它不是云文档 token。
 - 表情包使用 `sticker`，值是已有表情包的 file_key（`v2_`/`v3_...`，即收到的 `[sticker file_key=...]` 占位里的那个），以 `msg_type=sticker` 发出。只能发已有的表情包，不能上传；表情包消息不带文字。
