@@ -19,6 +19,73 @@ from openviking_cli.session.user_id import UserIdentifier
 from tests.test_task_tracker import _FakeAgfs
 
 
+@pytest.mark.parametrize("wiki_links", [False, True])
+@pytest.mark.asyncio
+async def test_compile_counts_acknowledged_outputs_without_conflicts(monkeypatch, wiki_links):
+    from vikingbot.compile import service as bot_service
+
+    root = "viking://resources/wiki"
+    created, unchanged, conflict = root + "/a.md", root + "/b.md", root + "/conflict.md"
+    request = SimpleNamespace(
+        from_=["viking://resources/source"], to=root, skill="viking://agent/skills/wiki"
+    )
+    rendered = SimpleNamespace(
+        operations=[{"uri": created, "content": "marker"}],
+        created=[created],
+        updated=[],
+        unchanged=[unchanged],
+        wiki_uris=[created, unchanged] if wiki_links else [],
+        link_count=0,
+        link_report={},
+    )
+    pipeline = SimpleNamespace(
+        model=SimpleNamespace(),
+        failures=[],
+        warnings=[],
+        files=SimpleNamespace(get=AsyncMock(return_value={}), put=AsyncMock()),
+        run=AsyncMock(return_value=rendered),
+        write_coverage=AsyncMock(),
+    )
+    monkeypatch.setattr(bot_service, "Pipeline", lambda **kwargs: pipeline)
+    monkeypatch.setattr(bot_service, "_CompileProvider", lambda *args: None)
+    task = SimpleNamespace(status="running", stage="running", meta={}, result=None, error=None)
+
+    async def update(_task_id, mutate):
+        mutate(task)
+
+    service = SimpleNamespace(
+        agent_loop=SimpleNamespace(provider=None, model="synthetic", temperature=0),
+        _model_slots=None,
+        limits=None,
+        store=SimpleNamespace(get=AsyncMock(return_value=task), update=update),
+        _set_state=AsyncMock(),
+    )
+    client = SimpleNamespace(
+        batch_write=AsyncMock(
+            return_value={
+                "created": [created],
+                "updated": [],
+                "unchanged": [],
+                "conflicts": [{"uri": conflict, "code": "CONFLICT", "message": "changed"}],
+            }
+        )
+    )
+    await bot_service.BotCompileService._run_pipeline(
+        service,
+        task_id="synthetic",
+        request=request,
+        client=client,
+        sandbox=None,
+        skill_text="",
+        source_files=[],
+        usage={},
+    )
+    assert task.status == "completed" and task.error is None
+    assert task.result.created == [created] and task.result.unchanged == [unchanged]
+    assert task.result.page_count == 2
+    assert conflict not in pipeline.write_coverage.await_args.args[0]
+
+
 @pytest.mark.parametrize(
     "skill,valid",
     [
