@@ -3,7 +3,7 @@ import { mkdtemp, access, mkdir, readdir, writeFile, rm } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { hasNativeContext } from "../conversation.mjs";
+import { hasNativeContext, memoryBlock } from "../conversation.mjs";
 import { nativeOwner, captureDirectory } from "../capture.mjs";
 import { connectionScope, flowConfig } from "../scope.mjs";
 
@@ -59,8 +59,13 @@ test("a user's marker question does not persist native ownership for later turns
 
 
 test("own context blocks and bare MCP tool names never claim native ownership", () => {
+  // The flow's output carries its own envelopes; the injected block must not.
+  const own = memoryBlock(`${envelope}\n\n<openviking-context>\nRecalled item\n</openviking-context>`);
+  assert.equal(own.match(/<\/?openviking-context\b/g).length, 2);
+  assert.doesNotMatch(own, /openviking context marker/);
   for (const protocol of ["chat", "anthropic", "responses", "gemini"]) {
     assert.equal(hasNativeContext(wire(protocol, '<openviking-context source="magpie-recall">local memory</openviking-context>'), protocol), false);
+    assert.equal(hasNativeContext(wire(protocol, `Question\n\n${own}`), protocol), false);
     const request = { ...wire(protocol, "Normal question"), tools: [
       { type: "function", function: { name: "mcp__openviking__find" } },
       { name: "openviking_remember" },

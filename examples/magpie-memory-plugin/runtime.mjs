@@ -57,7 +57,7 @@ async function recall(body, ctx, cfg, payload, conversation, startedAt) {
     if (required.some((index) => !Object.hasOwn(decisions, anchors[index]))) return { outcome: "unbound" };
     const anchor = anchors[latest];
     if (fresh && !Object.hasOwn(decisions, anchor)) {
-      const block = result.context ? memoryBlock(result.context, cfg.recallMaxTokens) : "";
+      const block = result.context ? memoryBlock(result.context) : "";
       decisions[anchor] = { block, outcome: block ? "ready" : budget < 100 ? "unavailable" : "empty" };
     }
     const output = replayContext(body, ctx.protocol, conversation, decisions);

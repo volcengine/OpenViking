@@ -92,8 +92,8 @@ Later requests replay those blocks in their original positions. Repeated text,
 branches and replaced histories have distinct anchors; unknown history or a
 missing/corrupt ledger skips injection. Tool continuations only replay context.
 Disabling `autoRecall` stops new searches while preserving existing replay.
-Profile and recall share the final `recallMaxTokens` injection cap, with the
-shared CJK-aware estimator and complete wrappers.
+The profile follows `profileTokenBudget` and recall follows `recallMaxTokens`,
+the same budgets the shared flow applies for every other host.
 
 Chat Completions, Anthropic Messages and Gemini retain their original system,
 image/tool, model and streaming fields. Responses requires `store: false` and

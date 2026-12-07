@@ -76,8 +76,8 @@ Options 可覆盖 `autoRecall`、`autoCapture`、`mcpEnabled`、
 `<openviking-context source="magpie-recall">` 块。返回请求前，私有账本持久化消息
 历史前缀的哈希和完整注入块。后续请求按原位置重放，相同文字在不同历史中有不同
 锚点。历史未知、账本缺失或损坏时跳过注入。工具续轮只重放；`autoRecall: false`
-停止新搜索并保留已记录的重放。最终 profile 与召回合并后受 `recallMaxTokens`
-限制，使用共享的 CJK token 估算并保留完整标签。
+停止新搜索并保留已记录的重放。profile 受 `profileTokenBudget` 限制，召回受
+`recallMaxTokens` 限制，与共享 flow 对其他宿主使用的预算相同。
 
 支持 Chat Completions、Anthropic Messages、Gemini，保留 system、图片/工具、
 模型与流式字段。Responses 要求 `store: false` 和完整 input，不支持
