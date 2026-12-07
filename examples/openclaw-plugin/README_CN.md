@@ -24,7 +24,7 @@ setup 会选择 `openviking` context-engine 槽位，并为自动召回授予对
 
 服务端按会话策略触发抽取。空闲提交需要服务端开启 `memory.session_auto_commit.enabled`。`openviking__remember` 成功表示已提交后台抽取，不代表新记忆已经生成。
 
-采集在服务端接收或消息进入本地持久队列后确认；两者都未成功时，`commitTurn` 抛错让宿主重试。投递保证为至少一次：确认丢失时可能重复消息，稳定的 turn ID 不代表服务端已经支持去重。
+`commitTurn` 只在服务端接收该轮后确认；否则抛错，由 OpenClaw 把该轮留在 outbox 里重新投递。投递保证为至少一次：确认丢失时可能重复消息，稳定的 turn ID 不代表服务端已经支持去重。
 
 ## 工具
 

@@ -87,9 +87,9 @@ In `sender` mode, the owner's messages use the owner's sender ID, just like any 
 OpenClaw uses the shared OpenViking flow for recall, profiles, capture, commits, and the offline queue. OpenClaw continues to manage its conversation history and compaction.
 
 - **Before a prompt:** `before_prompt_build` adds `<openviking-context>` through `prependContext`. The first prompt includes the user profile and catalog; a peer's first appearance adds its profile. The plugin reuses the same block when OpenClaw rebuilds that prompt for a retry. After compaction, profile context can be injected again.
-- **After a turn:** new messages are sent to the OpenViking session. Supported OpenClaw hosts deliver admitted turns through `commitTurn`; standalone runners can still use `afterTurn`. A turn is acknowledged only after it is sent or durably queued; otherwise OpenClaw can retry it. Delivery is at least once: a lost acknowledgement can cause duplicate messages, even with stable turn IDs.
+- **After a turn:** new messages are sent to the OpenViking session. Supported OpenClaw hosts deliver admitted turns through `commitTurn`; standalone runners can still use `afterTurn`. A `commitTurn` turn is acknowledged only after the server takes it; otherwise OpenClaw keeps it in its outbox and delivers it again. Delivery is at least once: a lost acknowledgement can cause duplicate messages, even with stable turn IDs.
 - **During a session:** the server applies the session's token and idle commit policy. The plugin also commits before compaction, on reset, and at session end. Idle commits require the server's `memory.session_auto_commit.enabled` setting; see [Capture and commits](./16-capability-reference.md#capture-and-commits).
-- **When the server is unavailable:** recall contributes no context, while retryable writes go to the plugin's own offline queue and are replayed at session start.
+- **When the server is unavailable:** recall contributes no context, and a `commitTurn` turn stays in OpenClaw's outbox until the server takes it. `afterTurn` writes from standalone runners go to the plugin's own offline queue and are replayed at session start.
 
 Automatic recall requires `plugins.entries.openviking.hooks.allowConversationAccess`, which setup grants. If a manually configured installation lacks it, rerun setup. There is no recall fallback through `assemble()`.
 

@@ -26,7 +26,7 @@ The server must already be running. See [INSTALL.md](./INSTALL.md), [中文安�
 
 The server handles extraction according to its session policy. Idle commits require `memory.session_auto_commit.enabled` on the server. A successful `openviking__remember` call submits information for background extraction; it does not confirm that a new memory has already been created.
 
-Capture acknowledges a durable local queue or a successful server write. If neither succeeds, `commitTurn` throws so OpenClaw can retry. Delivery is at least once: a lost acknowledgement can cause duplicate messages. Stable turn identifiers do not establish server-side deduplication.
+`commitTurn` is acknowledged only after the server takes the turn. Otherwise it throws, and OpenClaw keeps the turn in its outbox and delivers it again. Delivery is at least once: a lost acknowledgement can cause duplicate messages. Stable turn identifiers do not establish server-side deduplication.
 
 ## Tools
 

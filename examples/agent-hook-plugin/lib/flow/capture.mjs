@@ -113,7 +113,10 @@ async function captureTurns(ctx, state, stateFile) {
   let captured = 0;
   let settled = messages.length;
   if (sends.length > 0) {
-    const result = await addAgentMessages(ctx.fetchJSON, ctx.sessionId, sends, ctx.peerId, cfg);
+    // A host that calls the event again until it succeeds keeps the turns itself;
+    // the offline queue is for events nobody would repeat.
+    const queue = !host.redeliverEvents?.includes(ctx.event);
+    const result = await addAgentMessages(ctx.fetchJSON, ctx.sessionId, sends, ctx.peerId, { ...cfg, queue });
     sent = result.sent;
     captured = result.sent + result.queued;
     // Content the server refused will never land, so the request it refused

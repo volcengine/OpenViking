@@ -182,6 +182,11 @@ export interface Host {
   canDetach?: boolean;
   /** Write events that must finish inside the hook all the same. */
   syncEvents?: string[];
+  /**
+   * Write events the host keeps and calls again until one succeeds: their
+   * unsent turns are held (the event fails) instead of queued offline.
+   */
+  redeliverEvents?: string[];
   /** Write events the host gives too little time: detached whatever `writePathAsync` says. */
   detachEvents?: string[];
   facts?: HostFacts;

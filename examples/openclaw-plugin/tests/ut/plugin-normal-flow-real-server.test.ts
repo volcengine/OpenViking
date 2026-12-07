@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -84,23 +84,18 @@ it("runs registered hooks and durable capture with per-message peers, then commi
   expect((await commands[0].handler()).text).toContain("connected");
 });
 
-it("acknowledges a durable offline queue, but retains an authentication failure for host retry", async () => {
+it.each([503, 401])("leaves a turn the server did not take (%i) in the host outbox, without an offline queue", async (status) => {
   const s = await server();
   const cfg = toFlowConfig(memoryOpenVikingConfigSchema.parse({ baseUrl: s.url, peer_role: "sender" }), s.root);
   const logger = { warn: vi.fn(), debug: vi.fn() };
-  const flow = createFlowRuntime(cfg, logger);
-  const engine = createMemoryOpenVikingContextEngine({ flow, logger });
-  s.mode.captureStatus = 503;
-  await expect(engine.commitTurn({ sessionId: "queued", advancementKey: "q", messages })).resolves.toEqual({ status: "committed" });
-  const queue = await readdir(cfg.pendingDir as string);
-  expect(queue.length).toBeGreaterThan(0);
-  expect((await Promise.all(queue.filter((name) => name.endsWith(".json")).map((name) => readFile(join(cfg.pendingDir as string, name), "utf8")))).join("")).toContain("jasmine tea");
-  s.mode.captureStatus = 401;
-  await expect(engine.commitTurn({ sessionId: "auth", advancementKey: "a", messages })).rejects.toThrow("not accepted");
+  const engine = createMemoryOpenVikingContextEngine({ flow: createFlowRuntime(cfg, logger), logger });
+  s.mode.captureStatus = status;
+  await expect(engine.commitTurn({ sessionId: "held", advancementKey: "h", messages })).rejects.toThrow("not accepted");
+  expect(await readdir(cfg.pendingDir as string).catch(() => [])).toEqual([]);
   s.mode.captureStatus = 200;
-  await expect(engine.commitTurn({ sessionId: "auth", advancementKey: "a", messages })).resolves.toEqual({ status: "committed" });
-  await flow.run("session_start", { sessionId: "replay" });
-  expect(s.requests.filter((request) => request.path.endsWith("/messages/batch")).some((request) => request.path.includes("queued"))).toBe(true);
+  await expect(engine.commitTurn({ sessionId: "held", advancementKey: "h", messages })).resolves.toEqual({ status: "committed" });
+  const uploads = s.requests.filter((request) => request.path.endsWith("/messages/batch") && request.path.includes("held"));
+  expect(uploads.at(-1)!.body.messages).toHaveLength(messages.length);
 });
 
 it("does not expose an ungranted recall hook, and warns while preserving capture and setup", async () => {
