@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-// SPDX-License-Identifier: AGPL-3.0
+// SPDX-License-Identifier: Apache-2.0
 
 package openviking
 
@@ -60,6 +60,9 @@ func (c *Client) newRequest(ctx context.Context, method, path string, query url.
 	}
 	for k, v := range c.extraHeaders {
 		req.Header.Set(k, v)
+	}
+	if c.requestID != "" {
+		req.Header.Set("X-Request-ID", c.requestID)
 	}
 	return req, nil
 }

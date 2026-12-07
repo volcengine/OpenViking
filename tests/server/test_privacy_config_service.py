@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.core.namespace import canonical_user_root
+from openviking.privacy.helpers import version_filename
 from openviking.privacy.reference import build_privacy_field_reference
 from openviking.privacy.service import UserPrivacyConfigService
 from openviking.privacy.session_extractor import build_session_placeholder
@@ -20,7 +21,7 @@ from openviking.privacy.skill_placeholder import placeholderize_skill_content_wi
 from openviking.privacy.validation import PRIVACY_MAX_FIELDS, SESSION_PRIVACY_MAX_FIELDS
 from openviking.server.config import UserSettingsPatch
 from openviking.server.identity import RequestContext, Role
-from openviking.storage.viking_fs import VikingFS
+from openviking.storage.viking_fs import LS_ALL_NODES, VikingFS
 from openviking_cli.exceptions import AlreadyExistsError, InvalidArgumentError, NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
 
@@ -75,14 +76,38 @@ class _MemoryPrivacyStorage:
         await asyncio.sleep(0)
         self.files[uri] = content
 
-    async def ls(self, uri, **_kwargs):
+    async def ls(self, uri, node_limit=1000, **_kwargs):
         await asyncio.sleep(0)
         prefix = f"{uri}/"
-        return [
+        entries = [
             {"name": path.removeprefix(prefix)}
             for path in self.files
             if path.startswith(prefix) and "/" not in path.removeprefix(prefix)
         ]
+        return entries if node_limit == LS_ALL_NODES else entries[:node_limit]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [0, 999, 1000, 1001, 2000, 2604])
+async def test_privacy_versions_returns_complete_inventory(count):
+    storage = _MemoryPrivacyStorage()
+    privacy = UserPrivacyConfigService(storage)
+    ctx = RequestContext(user=UserIdentifier.the_default_user("privacy_inventory"), role=Role.ROOT)
+    history = f"{privacy.get_config_root(ctx, 'skill', 'inventory')}/history"
+    storage.files = {
+        f"{history}/{version_filename(version)}": "{}" for version in range(count, 0, -1)
+    }
+    assert await privacy.list_versions(ctx, "skill", "inventory") == list(range(1, count + 1))
+
+
+@pytest.mark.asyncio
+async def test_privacy_version_inventory_preserves_storage_errors():
+    storage = _MemoryPrivacyStorage()
+    storage.ls = AsyncMock(side_effect=OSError("storage unavailable"))
+    privacy = UserPrivacyConfigService(storage)
+    ctx = RequestContext(user=UserIdentifier.the_default_user("privacy_inventory"), role=Role.ROOT)
+    with pytest.raises(OSError, match="storage unavailable"):
+        await privacy.list_versions(ctx, "skill", "inventory")
 
 
 @pytest.mark.asyncio

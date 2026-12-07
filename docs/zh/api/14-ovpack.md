@@ -57,6 +57,8 @@ CLI 的 `export`、`backup`、`import`、`restore` 默认等待。
 |------|------|------|--------|------|
 | uri | string | 是 | - | 要导出的 Viking URI |
 | include_vectors | boolean | 否 | false | 导出纯 dense 向量快照；底层 index type 为 hybrid 时会拒绝 |
+| max_part_size | integer | 否 | - | 启用多文件分片模式时的单片最大字节数（例如 `268435456`）；未传时按单文件导出，超 `pack.max_single_file_bytes`（默认 256MB）会报错提示分片 |
+| wait | boolean | 否 | true | 是否等待处理完成；传 `false` 立即返回 `task_id` |
 
 **权限要求**：ROOT、ADMIN 或 USER
 
@@ -169,10 +171,13 @@ ov export viking://resources/my-project/ ./exports/my-project.ovpack --include-v
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
-| temp_file_id | string | 是 | - | 临时上传文件 ID（通过 [temp_upload](02-resources.md#temp-upload) 获取） |
+| temp_file_id | string | 否 | - | 单文件 `.ovpack` 临时上传文件 ID（与多文件参数互斥） |
+| manifest_temp_file_id | string | 否 | - | 多文件分片 `manifest.json` 的临时上传文件 ID（需与 `part_temp_file_ids` 同时传入） |
+| part_temp_file_ids | string[] | 否 | - | 按 `part_index` 顺序排列的各分片 `.ovpack` 临时上传文件 ID 列表 |
 | parent | string | 是 | - | 目标父级 URI（导入到此处） |
 | on_conflict | string | 否 | fail | 冲突策略：`fail`、`overwrite` 或 `skip` |
 | vector_mode | string | 否 | auto | 向量处理方式：`auto`、`recompute` 或 `require` |
+| wait | boolean | 否 | true | 是否等待处理完成；传 `false` 时需使用 `upload_mode=shared` 上传 |
 
 **权限要求**：ROOT、ADMIN 或 USER；开启 ACL 时，新路径导入要求目标父目录 `write`，覆盖已有目录要求该目录 `manage`；授权后不逐个检查子节点。
 
@@ -396,9 +401,12 @@ OVPack 不创建用户账号或恢复 API Key。新环境恢复后，需要使�
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
-| temp_file_id | string | 是 | - | 临时上传文件 ID |
+| temp_file_id | string | 否 | - | 单文件备份 `.ovpack` 临时上传文件 ID（与多文件参数互斥） |
+| manifest_temp_file_id | string | 否 | - | 多文件备份 `manifest.json` 的临时上传文件 ID（需与 `part_temp_file_ids` 同时传入） |
+| part_temp_file_ids | string[] | 否 | - | 按 `part_index` 顺序排列的各分片 `.ovpack` 临时上传文件 ID 列表 |
 | on_conflict | string | 否 | fail | 冲突策略：`fail`、`overwrite` 或 `skip` |
 | vector_mode | string | 否 | auto | 向量处理方式：`auto`、`recompute` 或 `require` |
+| wait | boolean | 否 | true | 是否等待处理完成；传 `false` 时需使用 `upload_mode=shared` 上传 |
 
 ```
 POST /api/v1/pack/restore
@@ -464,6 +472,8 @@ ov restore ./backups/openviking.ovpack --on-conflict overwrite --vector-mode req
 
 ```http
 GET /api/v1/pack/download/{task_id}
+GET /api/v1/pack/download/{task_id}/manifest
+GET /api/v1/pack/download/{task_id}/parts/{part_index}
 ```
 
 ```bash
@@ -472,7 +482,7 @@ curl -f http://localhost:1933/api/v1/pack/download/ceee086a-542a-4e03-90d7-3381d
   --output backup.ovpack
 ```
 
-成功时返回 HTTP `200` 和 `application/zip` 字节流。`Content-Disposition` 提供文件名，`Content-Length` 提供文件大小。任务尚未完成时返回 `412`。任务不存在、属于其他身份或产物已过期时返回 `404`。
+单文件任务使用 `GET /api/v1/pack/download/{task_id}` 流式下载 `application/zip`。多文件分片任务（传了 `max_part_size`）在结果中返回 `manifest.download_path`（`/manifest`）和 `parts[].download_path`（`/parts/{part_index}`）及各自的 `sha256`，供客户端逐片流式下载并校验。任务尚未完成时返回 `412`。任务不存在、属于其他身份或产物已过期时返回 `404`。
 
 ---
 

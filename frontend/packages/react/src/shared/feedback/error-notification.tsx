@@ -1,20 +1,18 @@
+import { getBuiltInLabels } from './built-in-labels.js';
+import { FloatingNotification } from './floating-notification.js';
+import { createPortal } from 'react-dom';
 import { CopyError } from './copy-error.js';
-import { useModalFocusShard } from '../primitives/modal/focus-shards.js';
+
 import { NotificationScopeContext } from './notification-context.js';
 import {
   useContext,
   useCallback,
-  useId,
   useMemo,
   useState,
   type ReactNode,
 } from 'react';
 import { useLocale } from '../locale-context.js';
 import type { Locale } from '../locale.js';
-import { Notification } from '../primitives/notification/notification.js';
-import type { NotificationItem } from '../primitives/notification/types.js';
-import enUS from './locales/en-US.js';
-import zhCN from './locales/zh-CN.js';
 
 /** Present an existing failure without adding a row to the owning view. */
 export function ErrorNotification({
@@ -37,8 +35,7 @@ export function ErrorNotification({
   locale?: Locale;
 }) {
   const locale = useLocale(localeProp);
-  const text = { 'en-US': enUS, 'zh-CN': zhCN }[locale];
-  const id = useId();
+  const text = getBuiltInLabels();
   const [dismissed, setDismissed] = useState<{ identity: unknown }>();
   const owner = useContext(NotificationScopeContext);
   const hidden =
@@ -51,37 +48,33 @@ export function ErrorNotification({
   const buttons = useMemo(
     () => (
       <>
-        <CopyError error={error} locale={locale} />
+        <CopyError error={error} identity={identity} locale={locale} />
         {actions}
       </>
     ),
-    [error, locale, actions],
+    [error, identity, locale, actions],
   );
-  const notices: NotificationItem[] = hidden
-    ? []
-    : [
-        {
-          id,
-          type: 'error',
-          title,
-          content: children ?? text.unavailable,
-          btn: buttons,
-        },
-      ];
-  const modal = useModalFocusShard();
-  if (owner?.active === false) return null;
-  const container =
-    owner?.locale === locale && owner.modal === modal
-      ? owner.container
-      : undefined;
-  return (
-    <Notification
-      notices={notices}
-      locale={locale}
-      onRemove={dismiss}
-      container={container}
+  if (hidden || owner?.active === false) {
+    return null;
+  }
+  const notification = (
+    <FloatingNotification
+      title={title}
+      content={children ?? text.unavailable}
+      btn={buttons}
+      type="error"
+      duration={3000}
+      dismiss={dismiss}
+      closeLabel={text.closeNotification}
     />
   );
+  const container = owner?.locale === locale ? owner.container : undefined;
+  return container
+    ? createPortal(notification, container)
+    : createPortal(
+        <div className="ov-request-notices">{notification}</div>,
+        document.body,
+      );
 }
 
 /** The Client already parses transport errors; UI keeps only their readable reason. */

@@ -67,6 +67,14 @@ const config = defineConfig({
           import.meta.url,
         ).pathname,
       },
+      {
+        // Load icons through Vite so they use Studio's React runtime in tests.
+        find: /^@arco-design\/web-react\/icon(?:\/index\.js)?$/,
+        replacement: new URL(
+          '../frontend/node_modules/@arco-design/web-react/icon/index.es.js',
+          import.meta.url,
+        ).pathname,
+      },
     ],
   },
 })

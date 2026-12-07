@@ -154,6 +154,18 @@ Do not use `export viking://` for full migration. Use a backup package:
 ov backup ./backups/openviking.ovpack
 ```
 
+When exported or backed-up content exceeds the single-file threshold (default `256MB`, configurable via `pack.max_single_file_bytes`), the server rejects single-file mode and instructs callers to use multi-part sharding. Both `export` and `backup` accept `--max-part-size` to produce an OVPack v3 multi-part directory (`manifest.json` + `part-0001.ovpack`...); a single file larger than the part threshold occupies its own part:
+
+```bash
+# Multi-part export and backup (defaults to 256MB when no size value is given)
+ov export viking://resources/my-project ./exports/my-project --max-part-size 256MB
+ov backup ./backups/openviking --max-part-size 256MB
+
+# Import and restore auto-detect a single .ovpack file or a multi-part directory / manifest.json
+ov import ./exports/my-project viking://resources/imported/
+ov restore ./backups/openviking --on-conflict overwrite
+```
+
 Backup packages can only be restored with `restore`; regular `import` rejects
 them.
 

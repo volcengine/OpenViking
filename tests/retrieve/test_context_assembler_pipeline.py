@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking.privacy.reference import build_privacy_field_reference
 from openviking.retrieve.context_assembler import pipeline as pipeline_module
 from openviking.retrieve.context_assembler import rewrite as rewrite_module
 from openviking.retrieve.context_assembler.budget import (
@@ -30,7 +31,9 @@ from openviking.retrieve.context_assembler.pipeline import assemble_context
 from openviking.retrieve.context_assembler.render import render_context, render_entry
 from openviking.retrieve.context_assembler.tiers import tier_window
 from openviking.retrieve.rerank_scoring import Reranker
+from openviking.server.config import UserSettingsPatch
 from openviking.server.identity import RequestContext, Role
+from openviking.server.user_config import patch_user_config
 from openviking.utils.token_estimation import estimate_text_tokens
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
@@ -101,7 +104,7 @@ def _service(
 
     return SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=fake_read, abstract=fake_abstract),
+        fs=SimpleNamespace(read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(get=fake_get),
         viking_fs=None,
         vlm_resolver=vlm_resolver,
@@ -185,7 +188,7 @@ async def test_disabled_intent_does_not_load_session_or_expand_query():
     get_planner = AsyncMock()
     service = SimpleNamespace(
         search=SimpleNamespace(find=find, is_intent_enabled=lambda: False),
-        fs=SimpleNamespace(read=None),
+        fs=SimpleNamespace(read_visible=None),
         sessions=SimpleNamespace(get=get_session),
         vlm_resolver=SimpleNamespace(get_query_planner=get_planner),
     )
@@ -227,7 +230,7 @@ async def test_resource_bucket_uses_actor_scope_without_other_peer_scan():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=None),
+        fs=SimpleNamespace(read_visible=None),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -314,7 +317,7 @@ async def test_purpose_quotas_are_not_truncated_by_global_limit():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find, find_skills=fake_find_skills),
-        fs=SimpleNamespace(read=fake_read, abstract=fake_abstract),
+        fs=SimpleNamespace(read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -456,6 +459,39 @@ async def test_rewrite_receives_only_served_uris(monkeypatch):
     assert result.stats["rewrite"] == "ok"
 
 
+async def test_recall_keeps_skill_placeholders_and_masks_stored_memories(service, monkeypatch):
+    ctx = _ctx()
+    skill_uri = f"{DEPLOY}/SKILL.md"
+    event_uri = f"{USER_ROOT}/memories/events/garden.md"
+    skill_ref = "{{ov_privacy:skill:deploy:label}}"
+    event_ref = build_privacy_field_reference(ctx.user.user_id, "credential", "garden", "label")
+    # Store both bodies before enabling read-time masking.
+    await service.viking_fs.write_file(skill_uri, skill_ref, ctx=ctx)
+    await service.viking_fs.write_file(
+        event_uri, "iris-yellow\n\n<!-- MEMORY_FIELDS\n{}\n-->", ctx=ctx
+    )
+    await service.privacy_configs.upsert(ctx, "skill", "deploy", {"label": "orchid-blue"})
+    await service.privacy_configs.upsert(ctx, "credential", "garden", {"label": "iris-yellow"})
+    await patch_user_config(
+        service.viking_fs,
+        ctx,
+        UserSettingsPatch.model_validate({"privacy": {"mode": "auto_strict", "restore": True}}),
+    )
+    assert "orchid-blue" in await service.fs.read(skill_uri, ctx=ctx)
+
+    hits = _FakeFindResult(memories=[_hit(event_uri, 0.8)], skills=[_skill_hit(skill_uri, 0.9)])
+    monkeypatch.setattr(service.search, "find", AsyncMock(return_value=hits))
+    result = await _assemble_flat(service, detail={"skills": "full"})
+
+    assert {(entry.uri, entry.detail): entry.text for entry in result.entries} == {
+        (skill_uri, "full"): skill_ref,
+        (event_uri, "full"): event_ref,
+    }
+    assert skill_ref in result.rendered and event_ref in result.rendered
+    assert "orchid-blue" not in result.rendered and "iris-yellow" not in result.rendered
+    assert "MEMORY_FIELDS" not in result.rendered
+
+
 async def test_only_candidates_that_can_deepen_are_read():
     reads = []
 
@@ -480,7 +516,7 @@ async def test_only_candidates_that_can_deepen_are_read():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=fake_read),
+        fs=SimpleNamespace(read_visible=fake_read),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -703,7 +739,7 @@ def _skill_service(hits, abstracts=None, *, finds=None, reads=None, bodies=None)
 
     return SimpleNamespace(
         search=SimpleNamespace(find_skills=fake_find_skills),
-        fs=SimpleNamespace(read=fake_read, abstract=fake_abstract),
+        fs=SimpleNamespace(read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -909,7 +945,7 @@ async def test_a_filter_only_query_stays_on_the_generic_path():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find, find_skills=fake_find_skills),
-        fs=SimpleNamespace(read=None, abstract=fake_abstract),
+        fs=SimpleNamespace(read_visible=None, abstract=fake_abstract),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -932,7 +968,7 @@ async def test_a_failed_skills_search_leaves_the_request_standing():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find_skills=fake_find_skills),
-        fs=SimpleNamespace(read=None, abstract=None),
+        fs=SimpleNamespace(read_visible=None, abstract=None),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -1013,7 +1049,7 @@ async def test_flat_retrieval_collapses_skills_and_leaves_other_hits_alone():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=fake_read, abstract=fake_abstract),
+        fs=SimpleNamespace(read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -1053,7 +1089,7 @@ def _bucket_service(hits_by_target, finds=None):
 
     return SimpleNamespace(
         search=SimpleNamespace(find=fake_find, find_skills=fake_find_skills),
-        fs=SimpleNamespace(read=fake_read),
+        fs=SimpleNamespace(read_visible=fake_read),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -1081,7 +1117,7 @@ async def test_preset_scope_directories_are_not_served():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=fake_read),
+        fs=SimpleNamespace(read_visible=fake_read),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -1219,7 +1255,7 @@ def _flat_service(hits, finds=None):
 
     return SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=None),
+        fs=SimpleNamespace(read_visible=None),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -1303,7 +1339,7 @@ async def test_context_rerank_scores_against_the_expanded_queries_once(monkeypat
     get_session = AsyncMock(return_value=session)
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=None),
+        fs=SimpleNamespace(read_visible=None),
         sessions=SimpleNamespace(get=get_session),
         viking_fs=None,
         vlm_resolver=SimpleNamespace(get_query_planner=AsyncMock(return_value=planner)),
@@ -1527,7 +1563,7 @@ async def test_context_rerank_keeps_the_other_peer_penalty():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=None),
+        fs=SimpleNamespace(read_visible=None),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )

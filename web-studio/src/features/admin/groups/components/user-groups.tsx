@@ -180,25 +180,14 @@ export function UserGroups({
                         >
                           {t('groups.manage')}
                         </Button>
-                        <span
-                          className="inline-flex shrink-0"
-                          title={
-                            group.member_count
-                              ? t('groups.deleteHint')
-                              : undefined
-                          }
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={remove.isPending}
+                          onClick={() => setDeleting(group.group_id)}
                         >
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={
-                              group.member_count > 0 || remove.isPending
-                            }
-                            onClick={() => setDeleting(group.group_id)}
-                          >
-                            {t('groups.delete')}
-                          </Button>
-                        </span>
+                          {t('groups.delete')}
+                        </Button>
                       </div>
                     </TableCell>
                   </TableRow>

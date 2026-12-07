@@ -18,7 +18,7 @@ const FilePreviewView: FilePreviewComponent = forwardRef<
   return (
     <ErrorBoundary
       fallback={slots?.errorFallback}
-      message={useRenderErrors(props.locale).preview}
+      message={useRenderErrors().preview}
       locale={props.locale}
       resetKeys={[props.activeKey, ...props.tabs.map((tab) => tab.key)]}
     >

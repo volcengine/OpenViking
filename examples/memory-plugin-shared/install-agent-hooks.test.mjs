@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +21,9 @@ cpSync(resolve(dirname(fileURLToPath(import.meta.url)), ".."), join(checkout, "e
 writeFileSync(join(checkout, ".git"), "gitdir: .\n");
 
 const installer = join(checkout, "examples", "memory-plugin-shared", "install.sh");
+// Copilot's home follows COPILOT_HOME, not HOME, so a value from the machine
+// running the suite would send these installs into the real one.
+delete process.env.COPILOT_HOME;
 const installedNode = spawnSync("bash", ["-c", "command -v node"], { encoding: "utf8" }).stdout.trim();
 
 /** Every `command` string a hooks configuration holds, at any depth. */
@@ -123,6 +126,23 @@ test("Cursor preserves unmanaged and user-modified skills on install and uninsta
   }
 });
 
+test("Cursor replaces skills an installer copied before ownership tracking", () => {
+  const home = mkdtempSync(join(tmpdir(), "openviking-cursor-legacy-skill-"));
+  const skill = join(home, ".cursor", "skills", "openviking-memory");
+  try {
+    mkdirSync(join(home, ".openviking", "agent-integrations", "cursor"), { recursive: true });
+    mkdirSync(skill, { recursive: true });
+    writeFileSync(join(skill, "SKILL.md"), "Old installer copy.\n");
+    runInstall(home, "cursor");
+    assert.notEqual(readFileSync(join(skill, "SKILL.md"), "utf8"), "Old installer copy.\n");
+    const replaced = join(home, ".openviking", "cursor-skill-ownership", "replaced");
+    const [kept] = readdirSync(replaced).filter((name) => name.startsWith("openviking-memory-"));
+    assert.equal(readFileSync(join(replaced, kept, "SKILL.md"), "utf8"), "Old installer copy.\n");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("Cursor preserves a same-named symlink and its target", () => {
   const home = mkdtempSync(join(tmpdir(), "openviking-cursor-link-"));
   try {
@@ -167,11 +187,9 @@ test("Kimi installs a self-contained native bundle without legacy config edits",
     assert.equal(manifest.skills, "./skills/");
     for (const skill of HOST_SKILLS) assert.ok(existsSync(join(root, "skills", skill, "SKILL.md")), skill);
     assert.ok(existsSync(join(root, "agent-integrations", "kimicode", "scripts", "hook.mjs")));
-    assert.ok(existsSync(join(root, "agent-integrations", "memory-plugin-shared", "lib", "agent-hook-runtime.mjs")));
-    assert.equal(existsSync(join(root, "agent-integrations", "memory-plugin-shared", "lib", "install")), false);
-    assert.equal(existsSync(join(root, "agent-integrations", "kimicode", "tests")), false);
-    assert.equal(existsSync(join(root, "agent-integrations", "kimicode", "hosts", "cursor.mjs")), false);
-    assert.equal(existsSync(join(root, "agent-integrations", "kimicode", "hosts", "zcode.mjs")), false);
+    assert.ok(existsSync(join(root, "agent-integrations", "kimicode", "lib", "agent-hook-runtime.mjs")));
+    assert.equal(existsSync(join(root, "agent-integrations", "memory-plugin-shared")), false);
+    assert.deepEqual(readdirSync(join(root, "agent-integrations", "kimicode", "hosts")).sort(), ["index.mjs", "kimicode"]);
     assert.equal(existsSync(join(home, ".kimi-code", "config.toml")), false);
     assert.equal(existsSync(join(home, ".kimi-code", "mcp.json")), false);
 
@@ -256,14 +274,10 @@ exit 0
     const mcp = JSON.parse(readFileSync(join(root, ".mcp.json"), "utf8"));
     assert.equal(mcp.mcpServers.openviking.env.OPENVIKING_HOOK_SOURCE, "qoder");
     assert.ok(existsSync(join(root, "skills", "openviking-memory", "SKILL.md")));
-    assert.ok(existsSync(join(root, "agent-integrations", "memory-plugin-shared", "lib", "agent-hook-runtime.mjs")));
+    assert.ok(existsSync(join(root, "agent-integrations", "qoder", "lib", "agent-hook-runtime.mjs")));
     const hostsDir = join(root, "agent-integrations", "qoder", "hosts");
-    assert.ok(existsSync(join(hostsDir, "qoder.mjs")));
-    assert.ok(existsSync(join(hostsDir, "qoder-turns.mjs")));
-    for (const other of ["cursor.mjs", "codebuddy.mjs", "kimicode.mjs", "trae.mjs", "zcode.mjs", "qoder"]) {
-      assert.equal(existsSync(join(hostsDir, other)), false, other);
-    }
-    assert.equal(existsSync(join(root, "agent-integrations", "qoder", "tests")), false);
+    assert.deepEqual(readdirSync(hostsDir).sort(), ["index.mjs", "qoder"]);
+    assert.deepEqual(readdirSync(join(hostsDir, "qoder")).sort(), ["decode.mjs", "host.mjs"]);
     assert.equal(existsSync(staleCache), false, "a re-install drops the cached copy");
     assert.equal(existsSync(join(qoderHome, "settings.json")), false, "the installer never writes Qoder's settings");
 
@@ -628,10 +642,10 @@ test("combined hook-host install preserves unrelated hooks and is idempotent", (
     assert.ok(cursorServers["ov-mcp-server"], "unknown legacy aliases must be preserved");
     assert.ok(cursorServers["third-party"]);
     assert.match(readFileSync(join(home, ".cursor", "rules", "openviking-memory.mdc"), "utf8"), /OpenViking/);
-    assert.match(readFileSync(join(home, ".cursor", "skills", "openviking-memory", "SKILL.md"), "utf8"), /OpenViking Memory/);
+    assert.match(readFileSync(join(home, ".cursor", "skills", "openviking-memory", "SKILL.md"), "utf8"), /OpenViking Context/);
     assert.match(readFileSync(join(home, ".cursor", "skills", "ov-experience-memory", "SKILL.md"), "utf8"), /OpenViking Experience Memory/);
     assert.match(readFileSync(join(home, ".cursor", "skills", "openviking-rule-search", "SKILL.md"), "utf8"), /OpenViking Rule Search/);
-    const shared = join(home, ".openviking", "agent-integrations", "memory-plugin-shared", "lib");
+    const shared = join(home, ".openviking", "agent-integrations", "cursor", "lib");
     assert.ok(existsSync(join(shared, "agent-hook-runtime.mjs")));
     assert.ok(existsSync(join(shared, "batch-send.mjs")));
     assert.ok(existsSync(join(shared, "mcp-proxy-core.mjs")));
@@ -752,7 +766,7 @@ test("combined hook-host install preserves unrelated hooks and is idempotent", (
 // Installing the thin harnesses together lets one client's verification pass
 // against a directory another client happened to create, so each is installed
 // into a HOME of its own.
-for (const client of ["cursor", "trae", "trae-cn", "zcode"]) {
+for (const client of ["cursor", "trae", "trae-cn", "zcode", "copilot"]) {
   test(`${client} installs and verifies on its own`, () => {
     const home = mkdtempSync(join(tmpdir(), `openviking-solo-${client}-`));
     try {
@@ -784,10 +798,53 @@ for (const client of ["cursor", "trae", "trae-cn", "zcode"]) {
   });
 }
 
+test("copilot honours COPILOT_HOME, keeps foreign entries, warns about another OpenViking hook file, uninstalls only its own", () => {
+  const home = mkdtempSync(join(tmpdir(), "openviking-copilot-"));
+  const copilotHome = join(home, "copilot-home");
+  const hooksPath = join(copilotHome, "hooks", "openviking-copilot.json");
+  const mcpPath = join(copilotHome, "mcp-config.json");
+  const otherHooks = join(copilotHome, "hooks", "other.json");
+  const foreignServer = { type: "stdio", command: "foreign-mcp", args: [], tools: ["*"] };
+  const otherHookFile = { version: 1, hooks: { sessionStart: [{ type: "command", command: "node ~/openviking/old-hook.mjs" }] } };
+  try {
+    writeJson(mcpPath, { mcpServers: { foreign: foreignServer } });
+    writeJson(otherHooks, otherHookFile);
+    const args = ["--harness", "copilot", "--source", "dev", "--lang", "en", "--url", "http://127.0.0.1:9", "--api-key", "", "--yes"];
+    const installed = runInstaller(home, args, { COPILOT_HOME: copilotHome });
+    assert.equal(installed.status, 0, `${installed.stdout}\n${installed.stderr}`);
+    assert.match(installed.stdout, /Another OpenViking hook file is loaded by Copilot: .*other\.json\. Remove it, or both run\./u);
+
+    const { hooks } = JSON.parse(readFileSync(hooksPath, "utf8"));
+    assert.deepEqual(Object.keys(hooks), ["sessionStart", "userPromptSubmitted", "preToolUse", "agentStop", "preCompact", "sessionEnd"]);
+    for (const [event, [entry]] of Object.entries(hooks)) {
+      assert.equal(entry.timeoutSec, event === "preToolUse" ? 5 : 30, event);
+      assert.match(entry.command, /OPENVIKING_HOOK_SOURCE='copilot'/u, event);
+      assert.ok(entry.command.includes(`'${installedNode}'`), event);
+    }
+    assert.equal(hooks.preToolUse[0].matcher, "view|create|edit|grep|glob|bash|powershell");
+    const servers = JSON.parse(readFileSync(mcpPath, "utf8")).mcpServers;
+    assert.deepEqual(servers.foreign, foreignServer);
+    assert.equal(servers.openviking.type, "stdio");
+    assert.deepEqual(servers.openviking.tools, ["*"]);
+    for (const skill of HOST_SKILLS) assert.ok(existsSync(join(copilotHome, "skills", skill, "SKILL.md")), skill);
+    assert.equal(existsSync(join(home, ".copilot")), false);
+
+    const removed = runInstaller(home, ["--harness", "copilot", "--uninstall", "--yes"], { COPILOT_HOME: copilotHome });
+    assert.equal(removed.status, 0, `${removed.stdout}\n${removed.stderr}`);
+    assert.equal(existsSync(hooksPath), false);
+    assert.deepEqual(JSON.parse(readFileSync(mcpPath, "utf8")).mcpServers, { foreign: foreignServer });
+    assert.deepEqual(JSON.parse(readFileSync(otherHooks, "utf8")), otherHookFile);
+    assert.equal(existsSync(join(copilotHome, "skills", "openviking-memory")), false);
+    assert.equal(existsSync(join(home, ".openviking", "agent-integrations", "copilot")), false);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("validation fails a hook host whose files are missing or whose hook does not run", () => {
   const home = mkdtempSync(join(tmpdir(), "openviking-validate-hooks-"));
   try {
-    runInstall(home);
+    runInstall(home, "cursor,trae,trae-cn,zcode,copilot");
     const source = readFileSync(installer, "utf8");
     const prelude = source.slice(0, source.indexOf("# ---------------------------------------------------------------------------\n# Main\n"));
     const validate = (client) => spawnSync("bash", [], {
@@ -796,7 +853,7 @@ test("validation fails a hook host whose files are missing or whose hook does no
       encoding: "utf8",
     });
 
-    for (const client of ["cursor", "trae", "trae-cn", "zcode"]) {
+    for (const client of ["cursor", "trae", "trae-cn", "zcode", "copilot"]) {
       const result = validate(client);
       assert.equal(result.status, 0, `${client}: ${result.stdout}\n${result.stderr}`);
       assert.match(result.stdout, new RegExp(`${client}: hooks, MCP and skills are configured`));
@@ -966,9 +1023,9 @@ test("Antigravity installs its plugin directory, replaces a hand-made copy and u
     // One host's installation carries no other host's configuration.
     assert.equal(existsSync(join(runtime, "hosts", "cursor")), false);
 
-    // Antigravity still runs from the shared runtime after Cursor is removed.
+    // Antigravity still runs from its own runtime after Cursor is removed.
     runUninstall(home, "cursor");
-    assert.ok(existsSync(join(home, ".openviking", "agent-integrations", "memory-plugin-shared", "lib", "agent-hook-runtime.mjs")));
+    assert.ok(existsSync(join(runtime, "lib", "agent-hook-runtime.mjs")));
 
     runUninstall(home, "antigravity");
     assert.equal(existsSync(pluginDir), false);

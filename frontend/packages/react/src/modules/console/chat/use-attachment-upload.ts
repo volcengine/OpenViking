@@ -4,6 +4,18 @@ import type { VikingBotAttachmentUpload } from './types.js';
 
 const NO_ATTACHMENTS: readonly VikingBotAttachment[] = [];
 
+/**
+ * Drop the request identifier the server appends to its message. It is a support handle,
+ * not something the person uploading a file can act on, and it is already carried on the
+ * error itself for logging.
+ *
+ * 去掉服务端拼在消息末尾的请求标识。那是排查用的句柄，上传文件的人用不到，而且错误对象
+ * 本身已经带着它，日志需要时仍可取到。
+ */
+function withoutRequestId(message: string): string {
+  return message.replace(/\s*Request ID:\s*[0-9a-zA-Z-]+\.?/gi, '').trim();
+}
+
 function createUploadOwner(
   config?: VikingBotAttachmentUpload,
   parentSignal?: AbortSignal,
@@ -73,13 +85,15 @@ function createUploadOwner(
             if (!uploadId) throw new Error();
             finish({ status: 'ready', uploadId });
           })
-          .catch((error: unknown) =>
+          .catch((error: unknown) => {
+            const raw =
+              error instanceof Error ? error.message || undefined : undefined;
+            const message = raw ? withoutRequestId(raw) : undefined;
             finish({
               status: 'error',
-              errorMessage:
-                error instanceof Error ? error.message || undefined : undefined,
-            }),
-          );
+              errorMessage: message || undefined,
+            });
+          });
       }
     },
   };

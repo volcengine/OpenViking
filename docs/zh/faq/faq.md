@@ -385,7 +385,7 @@ overview = client.overview(uri="viking://resources")
 
 ### OpenViking 是开源的吗？
 
-OpenViking 主体采用 AGPLv3，CLI 和大部分示例采用 Apache 2.0。各组件及例外见仓库的[许可证说明](https://github.com/volcengine/OpenViking#license)。
+OpenViking 主体（服务端、前端、VikingBot）采用 AGPLv3，SDK、CLI、插件和大部分示例采用 Apache 2.0。各组件及例外见仓库的[许可证说明](https://github.com/volcengine/OpenViking/blob/main/LICENSING.md)。
 
 ## 相关文档
 

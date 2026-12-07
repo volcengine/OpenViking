@@ -8,7 +8,6 @@ import {
   render,
   screen,
   waitFor,
-  within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { configure } from '@testing-library/dom'
@@ -1265,10 +1264,7 @@ describe('FilePreview complete-content editing', () => {
     })
     vi.mocked(saveFileContent).mockRejectedValue(new Error('Forbidden'))
     fireEvent.click(screen.getByRole('button', { name: 'filePreview.save' }))
-    const notification = await screen.findByRole('region', {
-      name: 'Notifications',
-    })
-    expect(await within(notification).findByText('Forbidden')).toBeTruthy()
+    expect(await screen.findByText('Forbidden')).toBeTruthy()
     expect(
       screen.getByLabelText('filePreview.edit', { selector: '.cm-content' })
         .textContent,

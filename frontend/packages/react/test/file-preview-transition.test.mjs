@@ -79,6 +79,18 @@ test('a pending probe never swaps; a failed one swaps at once', () => {
   });
 });
 
+test('a large-file confirmation swaps in immediately and needs user input', () => {
+  const status = probeStatusOf('confirm');
+  assert.equal(status, 'confirm');
+  assert.deepEqual(
+    shouldCommitProbe('loading', status, 150, 160, undefined, true),
+    {
+      commit: true,
+      waitMs: 0,
+    },
+  );
+});
+
 test('empty files and media need no async load; everything else does', () => {
   assert.equal(needsAsyncLoad({ content: '', fileName: 'a.md' }), false);
   assert.equal(

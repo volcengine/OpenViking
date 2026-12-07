@@ -1,8 +1,8 @@
-# OpenViking 记忆
+# OpenViking 上下文
 
-基于 [OpenViking](https://github.com/volcengine/OpenViking) 服务端，为 DeepSeek Harness 提供长期记忆。DeepSeek Harness Desktop 和 `dsh web` 均可使用。
+基于 [OpenViking](https://github.com/volcengine/OpenViking) 服务端，为 DeepSeek Harness 提供持久上下文。DeepSeek Harness Desktop 和 `dsh web` 均可使用。
 
-- **召回**：每个带有你输入的步骤开始前，把相关记忆加入对话。
+- **召回**：每个带有你输入的步骤开始前，把相关的记忆和技能加入对话。
 - **捕获**：把你的消息和助手的回复发送到 OpenViking，并提交为记忆。
 - **工具与技能**：模型可以使用 OpenViking 工具（`mcp__openviking__search`、`read`、`remember`、`add_skill` 等），以及 `openviking-memory`、`openviking-skills`、`ov-experience-memory` 三个技能。
 - **URI 保护**：文件工具指向 `viking://` 路径时会被拦下，并提示改用对应的 OpenViking 工具；`bash` 或 `pwsh` 命令里带 `viking://` URI 时照常执行，只给模型附一条提示。
@@ -54,7 +54,7 @@ curl -fsSL https://openviking.ai/install | bash
 
 ## 卸载
 
-插件 → OpenViking 记忆 → 卸载。或者在退出 Desktop 后运行：
+插件 → OpenViking 上下文 → 卸载。或者在退出 Desktop 后运行：
 
 ```bash
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop rm @openviking/dsh-memory-plugin

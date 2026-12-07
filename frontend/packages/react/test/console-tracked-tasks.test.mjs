@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createElement as h } from 'react';
+import { Console, TaskNoticeCenter } from '@openviking/react/modules/console';
+import { OpenVikingProvider } from '@openviking/react/client';
+import { mount, ok, settle } from './helpers/module-dom.mjs';
+
+const fetch = async () => ok([]);
+const task = (id) => ({ id, kind: 'command', status: 'running' });
+
+function taskService(polls) {
+  return {
+    getTask(id, signal) {
+      polls.push({ id, signal });
+      return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), {
+          once: true,
+        });
+      });
+    },
+  };
+}
+
+function terminal(tasks, service, key) {
+  return h(Console, {
+    key,
+    mode: 'command',
+    trackedTasks: tasks,
+    taskService: service,
+    conversation: { messages: [], composer: false },
+  });
+}
+
+test('clearing the host task list cancels its outstanding poll', async () => {
+  const polls = [];
+  const service = taskService(polls);
+  const frame = (tasks) =>
+    h(OpenVikingProvider, { fetch }, terminal(tasks, service));
+  const view = await mount(frame([task('removed')]));
+  try {
+    const [poll] = polls;
+    assert.equal(poll?.id, 'removed');
+    await view.render(frame([]));
+    assert.equal(poll.signal.aborted, true);
+    await view.render(frame([task('removed')]));
+    assert.equal(polls.filter(({ id }) => id === 'removed').length, 2);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('consoles sharing a task keep its poll until the last owner leaves', async () => {
+  const polls = [];
+  const service = taskService(polls);
+  const frame = (left, right) =>
+    h(
+      OpenVikingProvider,
+      { fetch },
+      h(
+        TaskNoticeCenter,
+        { service },
+        terminal(left, service, 'left'),
+        terminal(right, service, 'right'),
+      ),
+    );
+  const view = await mount(frame([task('shared')], [task('shared')]));
+  try {
+    const [poll] = polls;
+    assert.equal(poll?.id, 'shared');
+    assert.equal(polls.length, 1);
+    await view.render(frame([task('replacement')], [task('shared')]));
+    assert.equal(poll.signal.aborted, false);
+    assert.equal(polls.filter(({ id }) => id === 'shared').length, 1);
+    await view.render(frame([task('replacement')], []));
+    await settle();
+    assert.equal(poll.signal.aborted, true);
+  } finally {
+    await view.unmount();
+  }
+});

@@ -384,7 +384,7 @@ it('loads a registered target and disables its schedule without requiring an exe
   page.submit()
   await waitFor(() =>
     expect(api.updateCompileConfig).toHaveBeenCalledWith({
-      to: savedDraft.to,
+      to: configuredTarget.to,
       from: configuredTarget.from,
       skill: savedDraft.skill,
       instruction: savedDraft.instruction,
@@ -459,7 +459,7 @@ it('loads fresh configuration after a failed read instead of submitting cached s
   page.submit()
   await waitFor(() =>
     expect(api.updateCompileConfig).toHaveBeenCalledWith({
-      to: savedDraft.to,
+      to: freshConfig.to,
       from: freshConfig.from,
       skill: freshConfig.skill,
       instruction: freshConfig.instruction,

@@ -117,23 +117,76 @@ async def test_key_store_error_and_unknown_identity_fail_closed():
         await request.app.state.auth_plugin.resolve_identity(request, api_key=key)
 
 
-async def test_trusted_explicit_user_role_with_root_key(runtime):
-    request = await make_request(runtime, "trusted", "root")
+async def test_trusted_explicit_user_role_with_root_key(runtime, monkeypatch):
+    await runtime.create_group("acme", "local-team")
+    await runtime.add_group_members("acme", "local-team", ["alice"])
+    request = await make_request(runtime, "trusted", "root", trusted_flush_interval=300)
     plugin = request.app.state.auth_plugin
-    identity = await plugin.resolve_identity(
-        request, api_key="root", x_openviking_account="acme", x_openviking_user="alice"
-    )
-    assert identity.role == Role.ADMIN
+    with monkeypatch.context() as mp:
+        snapshot = AsyncMock(wraps=runtime.get_trusted_auth_snapshot)
+        mp.setattr(runtime, "get_trusted_auth_snapshot", snapshot)
+        identity = await plugin.resolve_identity(
+            request, api_key="root", x_openviking_account="acme", x_openviking_user="alice"
+        )
+        assert identity.role == Role.ADMIN
+
+        async def redundant_read(*args):
+            pytest.fail("this request already has current local authorization")
+
+        mp.setattr(runtime, "get_user", redundant_read)
+        mp.setattr(runtime, "get_user_group_ids", redundant_read)
+        mp.setattr(runtime, "get_deletion", redundant_read)
+        ctx = await get_request_context(request, identity, None, "root", None)
+        assert (ctx.role, ctx.group_ids) == (Role.ADMIN, ("local-team",))
+        snapshot.assert_awaited_once_with("acme", "alice")
+        assert plugin._pending == {}
+
     asserted = await make_request(
         runtime, "trusted", "root", headers=[(b"x-openviking-role", b"user")]
     )
-    identity = await plugin.resolve_identity(
+    identity = await asserted.app.state.auth_plugin.resolve_identity(
         asserted,
         api_key="root",
         x_openviking_account="acme",
         x_openviking_user="alice",
     )
     assert identity.role == Role.USER
+
+    await runtime.register_user("acme", "bob")
+    await runtime.create_group("acme", "team")
+    bob_req = await make_request(runtime, "trusted")
+    bob_plugin = bob_req.app.state.auth_plugin
+    bob_id = await bob_plugin.resolve_identity(
+        bob_req, api_key="root", x_openviking_account="acme", x_openviking_user="bob"
+    )
+    assert (await get_request_context(bob_req, bob_id, None, "root", None)).role == Role.USER
+    await runtime.set_role("acme", "bob", "admin")
+    await runtime.add_group_members("acme", "team", ["bob"])
+    bob_id = await bob_plugin.resolve_identity(
+        bob_req, api_key="root", x_openviking_account="acme", x_openviking_user="bob"
+    )
+    current = await get_request_context(bob_req, bob_id, None, "root", None)
+    assert (current.role, current.group_ids) == (Role.ADMIN, ("team",))
+    await runtime.begin_deletion(
+        "acme", "bob", task_id="delete-bob", owner_account_id="acme", owner_user_id="alice"
+    )
+    del_req = await make_request(runtime, "trusted", trusted_flush_interval=300)
+    del_id = await del_req.app.state.auth_plugin.resolve_identity(
+        del_req, api_key="root", x_openviking_account="acme", x_openviking_user="bob"
+    )
+    with pytest.raises(FailedPreconditionError, match="deletion"):
+        await get_request_context(del_req, del_id, None, "root", None)
+    assert del_req.app.state.auth_plugin._pending == {}
+
+    async def unavailable(*args):
+        raise OSError("database offline")
+
+    monkeypatch.setattr(runtime, "get_trusted_auth_snapshot", unavailable)
+    failed = await make_request(runtime, "trusted")
+    with pytest.raises(OSError, match="offline"):
+        await failed.app.state.auth_plugin.resolve_identity(
+            failed, api_key="root", x_openviking_account="acme", x_openviking_user="alice"
+        )
 
 
 async def test_trusted_group_header_overrides_internal_group_lookup(runtime):
@@ -155,10 +208,76 @@ async def test_trusted_group_header_overrides_internal_group_lookup(runtime):
     assert identity.group_ids == ("gateway-team", "finance")
     assert ctx.group_ids == ("gateway-team", "finance")
 
+    # Fully asserted trusted headers with auto-register disabled skip the
+    # snapshot read and only check deletion fencing when building the context.
+    for builder in (get_request_context, get_session_request_context):
+        store = AsyncMock(spec=AccountStore)
+        store.get_trusted_auth_snapshot.side_effect = AssertionError("unnecessary snapshot read")
+        store.get_user.side_effect = AssertionError("unnecessary user read")
+        store.get_user_group_ids.side_effect = AssertionError("unnecessary group read")
+        store.get_deletion.return_value = None
+        fast_req = await make_request(
+            APIKeyManager("root", store),
+            "trusted",
+            headers=[
+                (b"x-openviking-role", b"user"),
+                (b"x-openviking-groups", b"team, finance, team"),
+            ],
+        )
+        fast_plugin = fast_req.app.state.auth_plugin
+        fast_id = await fast_plugin.resolve_identity(
+            fast_req, api_key="root", x_openviking_account="acme", x_openviking_user="alice"
+        )
+        store.get_deletion.assert_not_awaited()
+        fast_ctx = await builder(fast_req, fast_id, x_api_key_ctx="root", authorization_ctx=None)
+        assert (fast_ctx.role, fast_ctx.group_ids) == (Role.USER, ("team", "finance"))
+        store.get_deletion.assert_awaited_once_with("acme", "alice")
+        store.get_trusted_auth_snapshot.assert_not_awaited()
+        assert fast_plugin._pending == {}
+        assert not hasattr(fast_req.state, "trusted_auth_snapshot")
 
-async def test_trusted_empty_group_header_falls_back_to_internal_group_lookup(runtime):
+    store = AsyncMock(spec=AccountStore)
+    store.get_deletion.side_effect = OSError("database offline")
+    err_req = await make_request(
+        APIKeyManager("root", store),
+        "trusted",
+        headers=[(b"x-openviking-role", b"user"), (b"x-openviking-groups", b"team")],
+    )
+    err_id = await err_req.app.state.auth_plugin.resolve_identity(
+        err_req, api_key="root", x_openviking_account="acme", x_openviking_user="alice"
+    )
+    with pytest.raises(OSError, match="offline"):
+        await get_request_context(err_req, err_id, None, "root", None)
+    store.get_trusted_auth_snapshot.assert_not_awaited()
+
+    await runtime.register_user("acme", "bob")
+    for deleted_user, task_id in (("bob", "delete-user"), (None, "delete-account")):
+        await runtime.begin_deletion(
+            "acme",
+            deleted_user,
+            task_id=task_id,
+            owner_account_id="acme",
+            owner_user_id="alice",
+        )
+        fenced = await make_request(
+            runtime,
+            "trusted",
+            headers=[(b"x-openviking-role", b"user"), (b"x-openviking-groups", b"team")],
+        )
+        fenced_id = await fenced.app.state.auth_plugin.resolve_identity(
+            fenced, api_key="root", x_openviking_account="acme", x_openviking_user="bob"
+        )
+        with pytest.raises(FailedPreconditionError, match="deletion"):
+            await get_request_context(fenced, fenced_id, None, "root", None)
+
+
+async def test_trusted_empty_group_header_falls_back_to_internal_group_lookup(
+    runtime, monkeypatch
+):
     await runtime.create_group("acme", "local-team")
     await runtime.add_group_members("acme", "local-team", ["alice"])
+    snapshot = AsyncMock(wraps=runtime.get_trusted_auth_snapshot)
+    monkeypatch.setattr(runtime, "get_trusted_auth_snapshot", snapshot)
     request = await make_request(
         runtime,
         "trusted",
@@ -174,6 +293,22 @@ async def test_trusted_empty_group_header_falls_back_to_internal_group_lookup(ru
 
     assert identity.group_ids == ()
     assert ctx.group_ids == ("local-team",)
+    snapshot.assert_awaited_once_with("acme", "alice")
+
+    # Auto-register still requires the snapshot even with explicit role and groups.
+    snapshot.reset_mock()
+    auto_req = await make_request(
+        runtime,
+        "trusted",
+        headers=[(b"x-openviking-role", b"user"), (b"x-openviking-groups", b"team")],
+        trusted_flush_interval=300,
+    )
+    auto_id = await auto_req.app.state.auth_plugin.resolve_identity(
+        auto_req, api_key="root", x_openviking_account="acme", x_openviking_user="alice"
+    )
+    auto_ctx = await get_request_context(auto_req, auto_id, None, "root", None)
+    assert (auto_ctx.role, auto_ctx.group_ids) == (Role.USER, ("team",))
+    snapshot.assert_awaited_once_with("acme", "alice")
 
 
 async def test_trusted_group_header_rejects_invalid_group_id(runtime):
@@ -194,31 +329,38 @@ async def test_trusted_group_header_rejects_invalid_group_id(runtime):
 async def test_oversized_trusted_identity_does_not_block_valid_registration(runtime):
     request = await make_request(runtime, "trusted", trusted_flush_interval=300)
     plugin = request.app.state.auth_plugin
-    account_id = "a" * 255
+    account_id = "a" * 64
     await plugin.resolve_identity(
         request, api_key="root", x_openviking_account=account_id, x_openviking_user="alice"
     )
 
-    with pytest.raises(InvalidArgumentError, match="account_id.*255.*UTF-8 bytes"):
+    with pytest.raises(InvalidArgumentError, match="account_id.*64.*UTF-8 bytes"):
         await plugin.resolve_identity(
             request,
             api_key="root",
-            x_openviking_account="a" * 256,
+            x_openviking_account="a" * 65,
             x_openviking_user="bob",
         )
 
-    long_user_id = "u" * 256
-    with pytest.raises(InvalidArgumentError, match="user_id.*255"):
+    long_user_id = "u" * 65
+    with pytest.raises(InvalidArgumentError, match="user_id.*64"):
         await plugin.resolve_identity(
             request, api_key="root", x_openviking_account="acme", x_openviking_user=long_user_id
         )
+    valid_user_id = "u" * 64
+    await plugin.resolve_identity(
+        request, api_key="root", x_openviking_account="acme", x_openviking_user=valid_user_id
+    )
     await plugin.flush_trusted_identities()
 
     assert await runtime.get_registered_user_role(account_id, "alice") == Role.USER
+    assert await runtime.get_registered_user_role("acme", valid_user_id) == Role.USER
     assert await runtime.get_registered_user_role("acme", long_user_id) is None
 
 
-async def test_trusted_registration_preserves_existing_oversized_account():
+@pytest.mark.parametrize("user_id", ["alice", "u" * 1024], ids=["normal-user", "long-user"])
+async def test_trusted_registration_preserves_existing_oversized_account(user_id):
+    """Keep existing user_id usable and register a new short user; return None."""
     account_id = "a" * 1024
     agfs = InMemoryAGFS()
     agfs.write(
@@ -227,7 +369,7 @@ async def test_trusted_registration_preserves_existing_oversized_account():
     )
     agfs.write(
         f"/local/{account_id}/_system/users.json",
-        json.dumps({"users": {"alice": {"role": "admin"}}}).encode(),
+        json.dumps({"users": {user_id: {"role": "admin"}}}).encode(),
     )
     manager = build_api_key_manager("root", SimpleNamespace(agfs=agfs), issue_user_keys=False)
     await manager.load()
@@ -235,7 +377,7 @@ async def test_trusted_registration_preserves_existing_oversized_account():
         request = await make_request(manager, "trusted", trusted_flush_interval=300)
         plugin = request.app.state.auth_plugin
         identity = await plugin.resolve_identity(
-            request, api_key="root", x_openviking_account=account_id, x_openviking_user="alice"
+            request, api_key="root", x_openviking_account=account_id, x_openviking_user=user_id
         )
         assert identity.role == Role.ADMIN
 

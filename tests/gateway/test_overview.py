@@ -7,6 +7,11 @@ from openviking_gateway.overview import overview_summary
 NOW = 1_000_000.0
 
 
+def test_overview_sample_limit_follows_configuration():
+    assert overview_summary([], NOW)["sample_limit"] == 10000
+    assert overview_summary([], NOW, sample_limit=25)["sample_limit"] == 25
+
+
 def call(minutes_ago, **fields):
     """A long, missed first call that finished `minutes_ago` before NOW."""
     return {
@@ -81,6 +86,11 @@ def test_cache_alert_suggests_cache_control_only_without_any_write():
         {"compaction_tokens": 9000},
         {"degradation": "upstream_changed"},
         {"degradation": "ark_cache_parameters_changed"},
+        # Another degradation can hold the primary slot; the list still names the reset.
+        {
+            "degradation": "compaction_failed",
+            "degradations": ["compaction_failed", "hidden_tool_history_unavailable"],
+        },
         {"model": "other"},
         {"upstream_id": "other"},
         {"tools_tokens": 500},

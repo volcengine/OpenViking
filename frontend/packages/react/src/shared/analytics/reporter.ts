@@ -1,4 +1,5 @@
-import type { RefObject } from 'react';
+/* eslint-disable @typescript-eslint/consistent-type-assertions, @typescript-eslint/naming-convention, @typescript-eslint/no-empty-function, curly */
+import type { MutableRefObject } from 'react';
 import type {
   OpenVikingAnalyticsEvent,
   OpenVikingAnalyticsEventMap,
@@ -15,7 +16,7 @@ export type ShowKey =
 
 export function createReporter(
   options: OpenVikingAnalyticsOptions,
-  instance: RefObject<string | undefined>,
+  instance: MutableRefObject<string | undefined>,
 ) {
   const names = options.events && new Set(options.events);
   const enabled = (key: EventKey) => !names || names.has(`openviking_${key}`);

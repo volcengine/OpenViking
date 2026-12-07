@@ -65,6 +65,35 @@ Skill 决定输出内容和结构。仓库提供以下示例，其中 LLM Wiki �
 - 示例中的 `examples/...` 是仓库相对路径。先下载 [OpenViking 仓库](https://github.com/volcengine/OpenViking)，在仓库根目录运行命令。
 - 可视化脚本需要 Python 3。[LLM Wiki 脚本](https://github.com/volcengine/OpenViking/blob/main/examples/compile/graph-show/llm-wiki/wiki_graph.py)还需要 `openviking` Python 包。
 
+## 使用 VikingBot 编译的 Skill 里带有脚本时的特殊说明
+
+如果 Skill 要在编译过程中运行脚本，按脚本的运行位置选择以下一种配置，合并到现有 `ov.conf` 后重启 VikingBot。
+
+**在宿主机运行（Direct）**。Direct 是默认后端，脚本以 VikingBot 进程的权限运行。对可信的 Skill，开启 `allow_compile_exec` 即可。如果显式关闭过同一节点下的 `allow_exec`，也需要将它设为 `true`（默认值）。
+
+```json
+{
+  "bot": {
+    "sandbox": {
+      "backends": {
+        "direct": { "allow_compile_exec": true }
+      }
+    }
+  }
+}
+```
+
+**在容器中运行（OpenSandbox）**。使用本机托管的 OpenSandbox 时，先启动 Docker，再选择 `opensandbox` 后端。确保脚本所需的解释器和命令在容器内可用。
+
+```json
+{
+  "bot": {
+    "sandbox": { "backend": "opensandbox" }
+  }
+}
+```
+
+
 ## 相关文档
 
 - [VikingBot 概念](../concepts/15-vikingbot.md) — 内置 Compile 执行端

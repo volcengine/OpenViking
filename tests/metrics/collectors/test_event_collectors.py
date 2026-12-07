@@ -172,9 +172,15 @@ def test_model_calls_report_metrics_and_tokens(
     call_labels = {**model_labels, "error_code": "OK"} if failure else model_labels
     extra = {"source_type": ingestion} if failure else {}
     input_tokens, output_tokens = tokens
+    expected_calls = 1
+    if failure:
+        source.record_call(**call, **extra, prompt_tokens=None, completion_tokens=None)
+        assert samples(f"{model_type}_tokens_total", **model_labels) is None
+        expected_calls += 1
+
     source.record_call(**call, **extra, prompt_tokens=input_tokens, completion_tokens=output_tokens)
-    assert samples(f"{model_type}_calls_total", **call_labels) == 1
-    assert samples(f"{model_type}_call_duration_seconds_count", **call_labels) == 1
+    assert samples(f"{model_type}_calls_total", **call_labels) == expected_calls
+    assert samples(f"{model_type}_call_duration_seconds_count", **call_labels) == expected_calls
     assert samples(f"{model_type}_tokens_input_total", **model_labels) == input_tokens
     if output_tokens:
         assert samples(f"{model_type}_tokens_output_total", **model_labels) == output_tokens

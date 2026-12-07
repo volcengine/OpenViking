@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { FilePreview } from '@openviking/react/components/file-preview'
+import { getI18n as getSharedUiI18n } from '@openviking/react/i18n'
 import type {
   FileBrowserHandle,
   FileBrowserProps,
@@ -28,6 +29,7 @@ import {
   vi,
 } from 'vitest'
 
+import type * as WorkbenchConsoleModule from '#/features/workbench/filesystem/components/workbench-console'
 import { Route } from '#/routes/filesystem/route'
 
 const mocks = vi.hoisted(() => ({
@@ -248,6 +250,7 @@ async function openPreviewActions() {
 
 describe('filesystem workbench', () => {
   beforeAll(async () => {
+    await getSharedUiI18n().changeLanguage('en')
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -490,7 +493,7 @@ describe('filesystem workbench', () => {
 
   it('opens the existing local upload form from a terminal command', async () => {
     const { WorkbenchConsole } = await vi.importActual<
-      typeof import('#/features/workbench/filesystem/components/workbench-console')
+      typeof WorkbenchConsoleModule
     >('#/features/workbench/filesystem/components/workbench-console')
     mocks.search = { panel: 'terminal', uri: parentDirectory }
     mocks.agent.mockImplementation(({ children }) => children({}))

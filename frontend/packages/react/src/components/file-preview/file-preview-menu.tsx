@@ -1,6 +1,8 @@
 import { usePreviewActionExposure } from '../../shared/analytics/preview-actions.js';
-import { Button } from '../../shared/primitives/button/button.js';
-import { Fragment } from 'react';
+import { Button } from '@arco-design/web-react';
+import { Fragment, useState } from 'react';
+import { CheckIcon } from '../../icons/index.js';
+import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';
 import {
   Dropdown,
   DropdownItem,
@@ -9,6 +11,7 @@ import {
 import MoreIcon from '../../../../icons/svg/file-preview/more.svg?react';
 import type { FilePreviewAction } from './action-types.js';
 import type { FilePreviewLabels } from './types.js';
+import { useFilePreviewCommands } from './file-preview-command-state.js';
 
 /** The preview owns commands and pending state; Dropdown owns menu interaction. */
 export function FilePreviewMenu({
@@ -22,9 +25,30 @@ export function FilePreviewMenu({
   disabled: boolean;
   pending: boolean;
   text: Required<FilePreviewLabels>;
-  onSelect: (action: FilePreviewAction) => void;
+  onSelect: (action: FilePreviewAction) => Promise<boolean>;
 }) {
   const visibleGroups = groups.filter((group) => group.length > 0);
+  const { scope } = useFilePreviewCommands();
+  const [feedbackAction, setFeedbackAction] = useState<{
+    group: number;
+    key: string;
+  }>();
+  // The menu surface unmounts when closed. Keep feedback with its trigger and
+  // key it by scope alone: adding, removing or reordering another copy item
+  // must not discard a pending write. The clicked group and key decide which
+  // item shows the result.
+  const { copy, status } = useCopyFeedback(scope);
+  const select = (action: FilePreviewAction, group: number) => {
+    if (pending) return;
+    if (!action.copyFeedback) {
+      void onSelect(action);
+      return;
+    }
+    void copy(() => {
+      setFeedbackAction({ group, key: action.key });
+      return onSelect(action);
+    });
+  };
   if (visibleGroups.length === 0) return null;
   return (
     <Dropdown
@@ -57,14 +81,19 @@ export function FilePreviewMenu({
                 .filter(Boolean)
                 .join(' ')}
               action={action}
-              disabled={disabled || pending || action.disabled}
-              onClick={() => onSelect(action)}
-            >
-              <span className="ov-file-preview__action-icon" aria-hidden="true">
-                {action.icon}
-              </span>
-              {action.label}
-            </PreviewMenuItem>
+              disabled={
+                disabled || action.disabled || (!action.copyFeedback && pending)
+              }
+              busy={pending}
+              status={
+                feedbackAction?.group === index &&
+                feedbackAction.key === action.key
+                  ? status
+                  : 'idle'
+              }
+              failureLabel={text.copyFailed}
+              execute={() => select(action, index)}
+            />
           ))}
         </Fragment>
       ))}
@@ -74,20 +103,48 @@ export function FilePreviewMenu({
 
 function PreviewMenuItem({
   action,
-  children,
+  failureLabel,
+  status,
+  busy,
+  execute,
   ...props
 }: {
   action: FilePreviewAction;
-  children: import('react').ReactNode;
-  key?: string;
+  failureLabel: string;
+  status: 'idle' | 'copied' | 'failed';
+  busy: boolean;
   className?: string;
   disabled?: boolean;
-  onClick: () => void;
+  execute: () => void;
 }) {
   const ref = usePreviewActionExposure([action]);
+  const copied = status === 'copied';
+  const feedback = copied
+    ? action.copyFeedback?.successLabel
+    : status === 'failed'
+      ? failureLabel
+      : undefined;
   return (
-    <DropdownItem {...props} ref={ref}>
-      {children}
+    <DropdownItem
+      {...props}
+      ref={ref}
+      closeOnClick={!action.copyFeedback}
+      // Native disabling blurs a focused copy item and closes its menu.
+      aria-disabled={action.copyFeedback && busy ? true : undefined}
+      aria-busy={action.copyFeedback && busy ? true : undefined}
+      onClick={execute}
+    >
+      <span className="ov-file-preview__action-icon" aria-hidden="true">
+        {copied ? <CheckIcon /> : action.icon}
+      </span>
+      <span className="ov-file-preview__menu-label">
+        {feedback ?? action.label}
+      </span>
+      {action.copyFeedback ? (
+        <span className="ov-path-copy-status" role="status">
+          {feedback}
+        </span>
+      ) : null}
     </DropdownItem>
   );
 }

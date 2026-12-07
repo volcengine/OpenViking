@@ -28,7 +28,7 @@ export function useLocalDraftValidation(enabled: boolean, locale: Locale) {
     },
     feedback: failure ? (
       <ConversationFeedback
-        error={localizeBotError(failure, locale)!}
+        error={localizeBotError(failure)!}
         title=""
         locale={locale}
       />

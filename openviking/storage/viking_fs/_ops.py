@@ -9,7 +9,7 @@ import time
 import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Sequence, Union
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.core.context import ContextLevel
@@ -19,11 +19,19 @@ from openviking.core.namespace import (
     uri_parts,
 )
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log, short_hash
-from openviking.observability.reporting.facts import emit_file_change, file_exists_before
+from openviking.observability.reporting.facts import (
+    emit_file_change,
+    file_exists_before,
+    observe_copy_targets,
+    record_existing_copy_target,
+    report_copied_files,
+    report_indexed_descendant_moves,
+)
 from openviking.pyagfs.exceptions import (
     AGFSClientError,
     AGFSDirectoryNotEmptyError,
     AGFSHTTPError,
+    AGFSIsADirectoryError,
 )
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error, map_exception
@@ -32,7 +40,7 @@ from openviking.storage.abstract_overview import (
     ABSTRACT_OVERVIEW_FILENAMES,
     rewrite_abstract_overview_for_transfer,
 )
-from openviking.storage.acl import AclAction, is_acl_uri
+from openviking.storage.acl import AclAction, AclLevel, is_acl_uri
 from openviking.storage.expr import And, Eq, PathScope, RawDSL
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
@@ -50,6 +58,8 @@ from openviking_cli.exceptions import (
     ResourceExhaustedError,
 )
 from openviking_cli.utils.uri import VikingURI
+
+_UNSET: Any = object()
 
 
 def _glob_match_uri(entry_uri: str, is_dir: Optional[bool]) -> str:
@@ -290,7 +300,6 @@ class _OpsMixin:
         ctx = self._ctx_or_default(ctx)
         guard_ctx = replace(ctx, bypass_acl=True)
         await self._ensure_access(uri, guard_ctx, action=AclAction.MANAGE)
-        ctx.frozen_files = guard_ctx.frozen_files
         await self._ensure_access(uri, ctx, action=AclAction.WRITE)
         path = self._uri_to_path(uri, ctx=ctx)
         target_uri = self._path_to_uri(path, ctx=ctx)
@@ -491,9 +500,10 @@ class _OpsMixin:
         try:
             if is_dir:
                 await self._ensure_descendant_access(old_uri, ctx, action=AclAction.READ)
-            manifest = await self._prepare_transfer_entries(
-                old_uri, new_uri, is_dir=is_dir, move=False, ctx=ctx
-            )
+            with observe_copy_targets() as observed_targets:
+                manifest = await self._prepare_transfer_entries(
+                    old_uri, new_uri, is_dir=is_dir, move=False, ctx=ctx
+                )
             prepared_vectors = None
             if maintain_vectors:
                 prepared_vectors = await self._prepare_vector_store_uris(
@@ -560,6 +570,9 @@ class _OpsMixin:
                     "restored": vector_result.restored,
                     "batches": vector_result.batches,
                 }
+            report_copied_files(
+                manifest, observed_targets, ctx, copy_semantic_sidecars=copy_semantic_sidecars
+            )
             logger.debug(
                 "Filesystem transfer completed: operation_id=%s operation=copy object_type=%s recursive=%s result=success",
                 short_hash(str(operation_id)),
@@ -583,6 +596,7 @@ class _OpsMixin:
             raise
         if bool(stat.get("isDir", False)) != is_dir:
             raise InvalidArgumentError(f"transfer source and target types differ: {uri}")
+        record_existing_copy_target(uri)
 
     async def _prepare_transfer_entries(
         self,
@@ -781,7 +795,6 @@ class _OpsMixin:
         ctx = self._ctx_or_default(ctx)
         guard_ctx = replace(ctx, bypass_acl=True)
         await self._ensure_access(old_uri, guard_ctx, action=AclAction.MANAGE)
-        ctx.frozen_files = guard_ctx.frozen_files
         await self._ensure_access(old_uri, ctx, action=AclAction.WRITE)
         await self._ensure_access(new_uri, ctx, action=AclAction.WRITE)
         old_scope = old_uri.rstrip("/")
@@ -969,6 +982,8 @@ class _OpsMixin:
             emit_file_change(
                 new_uri, ctx, "modified", old_uri=old_uri, is_dir=is_dir, operation="move"
             )
+            if is_dir and vector_result is not None:
+                report_indexed_descendant_moves(manifest, old_uri, ctx)
             return result
         finally:
             await self._async_agfs.pathlock_release(lease)
@@ -1171,6 +1186,8 @@ class _OpsMixin:
         skip_count: bool = False,
         include_lock_status: bool = False,
         include_vector_fields: bool = True,
+        *,
+        permission: Any = _UNSET,
     ) -> Dict[str, Any]:
         """
         File/directory information.
@@ -1209,7 +1226,8 @@ class _OpsMixin:
         uri = await self.resolve_uri(uri, real_ctx)
         ctx = self.authorize_read(real_ctx, [uri])
         real_ctx = ctx
-        permission = await self._ensure_traversable(uri, ctx)
+        if permission is _UNSET:
+            permission = await self._ensure_traversable(uri, ctx)
         path = self._uri_to_path(uri, ctx=ctx)
         try:
             result = await self._async_agfs.stat(path)
@@ -1274,14 +1292,18 @@ class _OpsMixin:
         return await self._agfs_path_exists(self._uri_to_path(uri, ctx=ctx))
 
     async def _validate_glob_scope(
-        self, uri: str, ctx: Optional[RequestContext]
-    ) -> tuple[RequestContext, str]:
-        ctx = self.authorize_read(self._ctx_or_default(ctx), [uri])
-        await self._ensure_traversable(uri, ctx)
-        path = self._uri_to_path(uri, ctx=ctx)
-        if not await self._agfs_path_exists(path):
-            raise NotFoundError(uri, "directory")
-        return ctx, path
+        self, target: str | Sequence[str], ctx: Optional[RequestContext]
+    ) -> tuple[RequestContext, Any]:
+        single = isinstance(target, str)
+        uris = [target] if single else list(dict.fromkeys(target))
+        ctx = self.authorize_read(self._ctx_or_default(ctx), uris)
+        await self._ensure_traversable(uris, ctx)
+        paths = [self._uri_to_path(u, ctx=ctx) for u in uris]
+        exists_list = await asyncio.gather(*(self._agfs_path_exists(p) for p in paths))
+        for u, exists in zip(uris, exists_list, strict=True):
+            if not exists:
+                raise NotFoundError(u, "directory")
+        return (ctx, paths[0]) if single else (ctx, dict(zip(uris, paths, strict=True)))
 
     async def glob(
         self,
@@ -1292,6 +1314,8 @@ class _OpsMixin:
         extra_fields: Optional[List[str]] = None,
         tag_filter: Optional[Dict[str, Any]] = None,
         force_fs: bool = False,
+        *,
+        validated_path: Optional[str] = None,
     ) -> Dict:
         """File pattern matching, supports **/*.md recursive.
 
@@ -1301,7 +1325,11 @@ class _OpsMixin:
         (with name/uri/size/mode/mtime/isDir populated from stat) for CLI table rendering.
         """
         _ensure_non_empty_search_query(pattern)
-        ctx, path = await self._validate_glob_scope(uri, ctx)
+        if validated_path is not None:
+            ctx = self._ctx_or_default(ctx)
+            path = validated_path
+        else:
+            ctx, path = await self._validate_glob_scope(uri, ctx)
         return_entries = extra_fields is not None
         aug_fields = list(extra_fields) if extra_fields else []
 
@@ -1357,15 +1385,25 @@ class _OpsMixin:
                 match_uri = _glob_match_uri(entry_uri, entry.get("is_dir"))
                 page_matches.append((entry_uri, match_uri, entry))
 
-            access = await self._can_access_many(
+            permissions = await self._permissions_many(
                 [entry_uri for entry_uri, _, _ in page_matches], ctx
             )
-            for entry_uri, match_uri, entry in page_matches:
-                if not access.get(entry_uri, False):
-                    continue
-                if return_entries:
+            allowed_page = [
+                (entry_uri, match_uri, entry, permissions[entry_uri])
+                for entry_uri, match_uri, entry in page_matches
+                if permissions.get(entry_uri) is not None
+            ]
+            if fs_node_limit is not None and fs_node_limit > 0:
+                allowed_page = allowed_page[: max(0, fs_node_limit - len(matches))]
+            if return_entries and allowed_page:
+
+                async def _stat_entry(
+                    entry_uri: str, entry: Dict[str, Any], permission: AclLevel
+                ) -> Dict[str, Any]:
                     try:
-                        entry_stat = await self.stat(entry_uri, ctx=ctx, skip_count=True)
+                        entry_stat = await self.stat(
+                            entry_uri, ctx=ctx, skip_count=True, permission=permission
+                        )
                     except NotFoundError:
                         name = entry.get("name") or entry["path"].rsplit("/", 1)[-1]
                         entry_stat = {
@@ -1374,18 +1412,18 @@ class _OpsMixin:
                             "isDir": bool(entry.get("is_dir", False)),
                         }
                     entry_stat.setdefault("uri", entry_uri)
-                    matches.append(entry_stat)
-                else:
-                    matches.append(match_uri)
-                if (
-                    fs_node_limit is not None
-                    and fs_node_limit > 0
-                    and len(matches) >= fs_node_limit
-                ):
-                    if return_entries:
-                        await self._augment_entries_extra_fields(matches, aug_fields, ctx=ctx)
-                    return {"matches": matches, "count": len(matches)}
+                    return entry_stat
 
+                matches.extend(
+                    await asyncio.gather(
+                        *(
+                            _stat_entry(entry_uri, entry, permission)
+                            for entry_uri, _, entry, permission in allowed_page
+                        )
+                    )
+                )
+            else:
+                matches.extend(match_uri for _, match_uri, _, _ in allowed_page)
             if fs_node_limit is not None and fs_node_limit > 0 and len(matches) >= fs_node_limit:
                 if return_entries:
                     await self._augment_entries_extra_fields(matches, aug_fields, ctx=ctx)
@@ -1461,11 +1499,14 @@ class _OpsMixin:
             ctx=ctx,
         )
         entries.sort(key=lambda entry: _rel_path_sort_key(str(entry.get("uri", "")), uri))
-        access = await self._can_access_many(
-            [entry["uri"] for entry in entries],
-            ctx,
-        )
-        entries = [entry for entry in entries if access.get(entry["uri"], False)]
+        # search_by_random already enforced _tenant_filter (including acl_filter);
+        # only delegated data_access requires exact in-memory policy filtering.
+        if ctx.data_access is not None:
+            entries = [
+                entry
+                for entry in entries
+                if entry["uri"].startswith("viking://") and self._is_accessible(entry["uri"], ctx)
+            ]
         if node_limit is not None and node_limit > 0:
             entries = entries[:node_limit]
 
@@ -1659,21 +1700,31 @@ class _OpsMixin:
         for entry in entries:
             entry.pop("level", None)
             entry.pop("_score", None)
+        missing = [
+            entry
+            for entry in entries
+            if not all(field in entry for field in required_fields) and entry.get("uri")
+        ]
+        if missing:
+            permissions = await self._permissions_many([entry["uri"] for entry in missing], ctx)
+
+            async def _stat_missing(entry: Dict[str, Any]) -> None:
+                entry_uri = entry["uri"]
+                try:
+                    stat = await self.stat(
+                        entry_uri,
+                        ctx=ctx,
+                        skip_count=True,
+                        permission=permissions.get(entry_uri, _UNSET),
+                    )
+                except Exception:
+                    return
+                stat.update({k: v for k, v in entry.items() if v is not None})
+                entry.clear()
+                entry.update(stat)
+
+            await asyncio.gather(*(_stat_missing(entry) for entry in missing))
         for entry in entries:
-            if all(field in entry for field in required_fields):
-                if entry.get("isDir"):
-                    entry.pop("id", None)
-                continue
-            entry_uri = entry.get("uri")
-            if not entry_uri:
-                continue
-            try:
-                stat = await self.stat(entry_uri, ctx=ctx, skip_count=True)
-            except Exception:
-                continue
-            stat.update({k: v for k, v in entry.items() if v is not None})
-            entry.clear()
-            entry.update(stat)
             if entry.get("isDir"):
                 entry.pop("id", None)
         if extra_fields:
@@ -1685,7 +1736,7 @@ class _OpsMixin:
         abs_limit: int,
         ctx: Optional[RequestContext] = None,
     ) -> None:
-        """Batch fetch abstracts for directory entries."""
+        """Load directory summaries and indexed L2 abstracts for visible files."""
         await self._batch_fetch_directory_summaries(
             entries,
             field="abstract",
@@ -1693,6 +1744,32 @@ class _OpsMixin:
             fallback="[.abstract.md is not ready]",
             ctx=ctx,
         )
+        real_ctx = self._ctx_or_default(ctx)
+        file_entries = [
+            entry
+            for entry in entries
+            if not entry.get("isDir", False)
+            and entry.get("access") not in {"denied", "container"}
+            and (real_ctx.data_access is None or self._is_accessible(entry["uri"], real_ctx))
+        ]
+        if not file_entries:
+            return
+        vector_store = self._get_vector_store()
+        if vector_store is None:
+            return
+        try:
+            abstracts = await vector_store.get_l2_abstracts_by_uris(
+                list(dict.fromkeys(entry["uri"] for entry in file_entries)),
+                ctx=real_ctx,
+            )
+        except Exception as exc:
+            logger.warning("Failed to load listing file abstracts: %s", exc)
+            return
+        for entry in file_entries:
+            abstract = abstracts.get(entry["uri"], "")
+            if len(abstract) > abs_limit:
+                abstract = "." * abs_limit if abs_limit <= 3 else abstract[: abs_limit - 3] + "..."
+            entry["abstract"] = abstract
 
     async def _batch_fetch_overviews(
         self,
@@ -2088,6 +2165,70 @@ class _OpsMixin:
         emit_file_change(uri, ctx, "modified" if existed else "added" if existed is False else None)
         await self._notify_post_write(uri, ctx)
 
+    async def _read_bytes(
+        self,
+        uri: str,
+        ctx: RequestContext,
+        *,
+        max_bytes: Optional[int] = None,
+    ) -> bytes:
+        """Read bytes for a URI already resolved and authorized for ``ctx``."""
+        path = self._uri_to_path(uri, ctx=ctx)
+        if max_bytes is not None:
+            try:
+                stat = await self._async_agfs.stat(path)
+            except Exception as exc:
+                if is_not_found_error(exc):
+                    raise NotFoundError(uri, "file") from exc
+                raise
+            if isinstance(stat, dict) and stat.get("isDir", False):
+                raise InvalidArgumentError(
+                    f"Directory URI is not readable as a file: {uri}. "
+                    "List it first, then read a file URI.",
+                    details={"resource": uri, "expected": "file", "actual": "directory"},
+                )
+            size = stat.get("size") if isinstance(stat, dict) else None
+            if isinstance(size, int) and size > max_bytes:
+                raise ResourceExhaustedError(
+                    "File exceeds the configured read size limit",
+                    details={
+                        "uri": uri,
+                        "reason": "read_limit_exceeded",
+                        "size_bytes": size,
+                        "max_bytes": max_bytes,
+                    },
+                )
+        try:
+            content = (
+                await self._async_agfs.read(path)
+                if max_bytes is None
+                else await self._async_agfs.read(path, size=max_bytes + 1)
+            )
+            raw = self._handle_agfs_read(content)
+        except Exception as exc:
+            if is_not_found_error(exc):
+                raise NotFoundError(uri, "file") from exc
+            if isinstance(exc, (AGFSIsADirectoryError, IsADirectoryError)) or (
+                isinstance(exc, AGFSClientError) and "is a directory" in str(exc).lower()
+            ):
+                raise InvalidArgumentError(
+                    f"Directory URI is not readable as a file: {uri}. "
+                    "List it first, then read a file URI.",
+                    details={"resource": uri, "expected": "file", "actual": "directory"},
+                ) from exc
+            raise
+        if max_bytes is not None and len(raw) > max_bytes:
+            raise ResourceExhaustedError(
+                "File exceeds the configured read size limit",
+                details={
+                    "uri": uri,
+                    "reason": "read_limit_exceeded",
+                    "size_bytes": len(raw),
+                    "max_bytes": max_bytes,
+                },
+            )
+        return raw
+
     async def read_file(
         self,
         uri: str,
@@ -2095,49 +2236,8 @@ class _OpsMixin:
         limit: int = -1,
         ctx: Optional[RequestContext] = None,
     ) -> str:
-        """Read single file, optionally sliced by line range.
-
-        Args:
-            uri: Viking URI, or a 32-char hex vector record id (resolves to URI via vector store)
-            offset: Starting line number (0-indexed). Default 0.
-            limit: Number of lines to read. -1 means read to end. Default -1.
-
-        Raises:
-            FileNotFoundError: If the file does not exist.
-        """
-        real_ctx = self._ctx_or_default(ctx)
-        uri = await self.resolve_uri(uri, real_ctx)
-        ctx = self.authorize_read(real_ctx, [uri])
-        await self._ensure_access(uri, ctx)
-        path = self._uri_to_path(uri, ctx=ctx)
-        # Verify that the path exists and is not a directory before reading.
-        try:
-            stat = await self._async_agfs.stat(path)
-        except Exception as exc:
-            if is_not_found_error(exc):
-                raise NotFoundError(uri, "file") from exc
-            raise
-        if isinstance(stat, dict) and stat.get("isDir", False):
-            raise InvalidArgumentError(
-                f"Directory URI is not readable as a file: {uri}. "
-                "List it first, then read a file URI.",
-                details={"resource": uri, "expected": "file", "actual": "directory"},
-            )
-        try:
-            content = await self._async_agfs.read(path)
-            if isinstance(content, bytes):
-                raw = content
-            elif content is not None and hasattr(content, "content"):
-                raw = content.content
-            else:
-                raw = b""
-
-            text = self._decode_bytes(raw)
-        except Exception as exc:
-            if is_not_found_error(exc):
-                raise NotFoundError(uri, "file") from exc
-            raise
-
+        """Read single file, optionally sliced by line range."""
+        text = self._decode_bytes(await self.read_file_bytes(uri, ctx=ctx))
         if offset == 0 and limit == -1:
             return text
         lines = text.splitlines(keepends=True)
@@ -2157,49 +2257,7 @@ class _OpsMixin:
         uri = await self.resolve_uri(uri, real_ctx)
         ctx = self.authorize_read(real_ctx, [uri])
         await self._ensure_access(uri, ctx)
-        path = self._uri_to_path(uri, ctx=ctx)
-        try:
-            stat = await self._async_agfs.stat(path)
-        except Exception as exc:
-            if is_not_found_error(exc):
-                raise NotFoundError(uri, "file") from exc
-            raise
-        if isinstance(stat, dict) and stat.get("isDir", False):
-            raise InvalidArgumentError(
-                f"Directory URI is not readable as a file: {uri}. "
-                "List it first, then read a file URI.",
-                details={"resource": uri, "expected": "file", "actual": "directory"},
-            )
-        if max_bytes is not None:
-            size = stat.get("size") if isinstance(stat, dict) else None
-            if isinstance(size, int) and size > max_bytes:
-                raise ResourceExhaustedError(
-                    "File exceeds the configured read size limit",
-                    details={
-                        "uri": uri,
-                        "reason": "read_limit_exceeded",
-                        "size_bytes": size,
-                        "max_bytes": max_bytes,
-                    },
-                )
-        try:
-            read_size = -1 if max_bytes is None else max_bytes + 1
-            raw = self._handle_agfs_read(await self._async_agfs.read(path, size=read_size))
-            if max_bytes is not None and len(raw) > max_bytes:
-                raise ResourceExhaustedError(
-                    "File exceeds the configured read size limit",
-                    details={
-                        "uri": uri,
-                        "reason": "read_limit_exceeded",
-                        "size_bytes": len(raw),
-                        "max_bytes": max_bytes,
-                    },
-                )
-            return raw
-        except Exception as exc:
-            if is_not_found_error(exc):
-                raise NotFoundError(uri, "file") from exc
-            raise
+        return await self._read_bytes(uri, ctx, max_bytes=max_bytes)
 
     async def write_file_bytes(
         self,
@@ -2319,7 +2377,7 @@ class _OpsMixin:
             uri: Viking URI
             output: str = "original"
             abs_limit: Maximum returned abstract length
-            include_abstract: Include directory L0 abstracts; defaults to the output format
+            include_abstract: Include directory L0 abstracts and file abstracts; defaults to the output format
             include_overview: Include directory L1 overviews
             overview_limit: Maximum returned overview length
             show_all_hidden: bool = False (list all hidden files, like -a)

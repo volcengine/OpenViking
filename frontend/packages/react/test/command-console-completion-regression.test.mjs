@@ -69,6 +69,26 @@ test('parent commands do not hide longer matching prefixes or their inline compl
   );
 });
 
+test('custom input text stays discoverable when it differs from the command name', () => {
+  const catalogue = [
+    {
+      name: 'read',
+      inputText: 'host show',
+      description: 'Read a resource',
+      usage: 'host show',
+    },
+  ];
+  const query = getCommandConsoleCommandQuery('host sh', catalogue);
+  assert.deepEqual(
+    query.matches.map((command) => command.name),
+    ['read'],
+  );
+  assert.deepEqual(
+    getCommandConsoleInlineCompletion('host sh', query, query.matches[0]),
+    { kind: 'command', suffix: 'ow', value: 'host show ' },
+  );
+});
+
 test('matching accepts repeated whitespace while preserving exact source slices and arguments', () => {
   const value = '  OV\t session  get\t"a b"';
   const match = matchCommandConsoleCommandInput(value, commands);

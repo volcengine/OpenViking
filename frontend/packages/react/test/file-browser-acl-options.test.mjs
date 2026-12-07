@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { initI18n } from '@openviking/react/i18n';
 import {
   act,
   failure,
@@ -14,8 +15,10 @@ import {
   writes,
 } from './helpers/acl-dom.mjs';
 import { deferred } from './helpers/module-dom.mjs';
+import { toastContent } from './helpers/feedback-dom.mjs';
 
-test('equivalent request options preserve confirmation and requests during locale changes', async () => {
+test('equivalent request options preserve confirmation and requests during locale changes', async (t) => {
+  t.after(() => initI18n('en'));
   const fetch = fixture();
   const render = (locale) =>
     tree(fetch, { locale, requestOptions: { resourceId: 'shared' } });
@@ -25,6 +28,7 @@ test('equivalent request options preserve confirmation and requests during local
     await level('user:alice', 'Can read');
     const gets = fetch.countOf('/api/v1/acl');
     assert.ok(document.querySelector('.ov-file-browser-acl__confirmation'));
+    await act(() => initI18n('zh'));
     await view.render(render('zh-CN'));
     assert.equal(fetch.countOf('/api/v1/acl'), gets);
     assert.match(
@@ -36,7 +40,8 @@ test('equivalent request options preserve confirmation and requests during local
   }
 });
 
-test('equivalent request options do not cancel a pending save or lose its success notification', async () => {
+test('equivalent request options do not cancel a pending save or lose its success notification', async (t) => {
+  t.after(() => initI18n('en'));
   const pending = deferred();
   let notifications = 0;
   const notify = () => notifications++;
@@ -56,6 +61,7 @@ test('equivalent request options do not cancel a pending save or lose its succes
     const write = writes(fetch)[0];
     assert.ok(write);
     const gets = fetch.countOf('/api/v1/acl');
+    await act(() => initI18n('zh'));
     await view.render(render('zh-CN'));
     assert.equal(write.init.signal.aborted, false);
     assert.equal(fetch.countOf('/api/v1/acl'), gets);
@@ -79,10 +85,7 @@ test('equivalent request options do not cancel a pending save or lose its succes
     );
     await settle();
     assert.equal(notifications, 1);
-    assert.equal(
-      document.querySelector('.ov-toast--success .ov-toast__body')?.textContent,
-      '权限已保存',
-    );
+    assert.equal(toastContent()?.textContent, '权限已保存');
     assert.doesNotMatch(
       document.querySelector('.ov-file-browser-acl [role="status"]')
         .textContent,
@@ -92,16 +95,15 @@ test('equivalent request options do not cancel a pending save or lose its succes
       document.querySelector('[aria-label="关闭权限管理"]').click(),
     );
     await settle();
-    assert.match(
-      document.querySelector('.ov-toast--success').textContent,
-      /权限已保存/,
-    );
+    assert.match(toastContent()?.textContent, /权限已保存/);
   } finally {
     await view.unmount();
   }
 });
 
-test('a host-known administrator appears once as a fixed named member', async () => {
+test('a host-known administrator appears once as a fixed named member', async (t) => {
+  t.after(() => initI18n('en'));
+  await initI18n('zh');
   const report = initial();
   report.effective_entries.push({ principal: 'user:default', level: 'manage' });
   const fetch = fixture((call) =>
@@ -147,7 +149,7 @@ test('a failed ACL save does not announce success', async () => {
     await open();
     await level('group:research', 'Can edit');
     assert.equal(writes(fetch).length, 1);
-    assert.equal(document.querySelector('.ov-toast--success'), null);
+    assert.equal(document.querySelector('.arco-message-success'), null);
     assert.doesNotMatch(
       document.querySelector('.ov-file-browser-acl').textContent,
       /Permissions saved/,
@@ -166,10 +168,7 @@ test('the ACL success toast respects host-provided copy', async () => {
   try {
     await open();
     await level('group:research', 'Can edit');
-    assert.equal(
-      document.querySelector('.ov-toast--success .ov-toast__body')?.textContent,
-      'Custom permissions saved',
-    );
+    assert.equal(toastContent()?.textContent, 'Custom permissions saved');
   } finally {
     await view.unmount();
   }

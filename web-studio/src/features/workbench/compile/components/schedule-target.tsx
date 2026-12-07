@@ -64,7 +64,7 @@ export function CompileScheduleTarget({
         ...(config.compile_name
           ? { compile_name: config.compile_name, args: config.args }
           : {}),
-        to: target.to,
+        to: config.compile_name ? config.to : target.to,
         from: config.from,
         skill: config.skill,
         instruction: config.instruction,

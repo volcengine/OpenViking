@@ -29,7 +29,7 @@ export function useReferenceNavigation({
   const entries = useMemo(
     () =>
       rows.filter((row) => {
-        if (row.kind === 'entry')
+        if (row.kind === 'entry') {
           return (
             !row.disabled &&
             (row.selectable !== false ||
@@ -37,8 +37,10 @@ export function useReferenceNavigation({
                 row.type === 'directory' &&
                 row.hasChildren !== false))
           );
-        if (row.kind === 'load-more')
+        }
+        if (row.kind === 'load-more') {
           return Boolean(onLoadMore && !row.loading);
+        }
         return row.kind === 'error' && Boolean(onRetry);
       }),
     [rows, onExpand, onLoadMore, onRetry],
@@ -46,33 +48,49 @@ export function useReferenceNavigation({
   const activeEntry =
     entries.find((row) => active?.query === query && row.id === active.id) ??
     (query.trim()
-      ? entries.find((row) => row.kind === 'entry' && row.selectable !== false)
+      ? (entries.find(
+          (row) =>
+            row.kind === 'entry' &&
+            row.matched === true &&
+            row.selectable !== false,
+        ) ??
+        entries.find((row) => row.kind === 'entry' && row.selectable !== false))
       : undefined) ??
     entries[0];
   const activeId = activeEntry?.id;
 
   useEffect(() => {
-    if (active?.query === query && activeId)
+    if (active?.query === query && activeId) {
       tree.current?.scrollToRow(activeId);
+    }
   }, [active, activeId, query, tree]);
 
   useEffect(() => {
     const target = editor?.view.dom ?? input.current;
-    if (!target) return;
+    if (!target) {
+      return;
+    }
     const keydown = (event: KeyboardEvent) => {
-      if (event.isComposing || event.keyCode === 229) return;
+      if (event.isComposing || event.keyCode === 229) {
+        return;
+      }
       if (event.key === 'Enter') {
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (isLoading) return;
+        if (isLoading) {
+          return;
+        }
         if (error) {
           onRetry?.();
           return;
         }
         switch (activeEntry?.kind) {
           case 'entry':
-            if (activeEntry.selectable !== false) onSelect(activeEntry);
-            else if (!activeEntry.expanded) onExpand?.(activeEntry.uri);
+            if (activeEntry.selectable !== false) {
+              onSelect(activeEntry);
+            } else if (!activeEntry.expanded) {
+              onExpand?.(activeEntry.uri);
+            }
             break;
           case 'load-more':
             onLoadMore?.(activeEntry.parentId);
@@ -80,17 +98,23 @@ export function useReferenceNavigation({
           case 'error':
             onRetry?.(activeEntry.parentId);
             break;
+          default:
+            break;
         }
         return;
       }
-      if (!activeEntry || isLoading || error) return;
+      if (!activeEntry || isLoading || error) {
+        return;
+      }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
         event.stopImmediatePropagation();
         const index = entries.indexOf(activeEntry);
         const step = event.key === 'ArrowDown' ? 1 : -1;
         const next = entries[(index + step + entries.length) % entries.length];
-        if (next) setActive({ query, id: next.id });
+        if (next) {
+          setActive({ query, id: next.id });
+        }
       } else if (
         editor &&
         onExpand &&

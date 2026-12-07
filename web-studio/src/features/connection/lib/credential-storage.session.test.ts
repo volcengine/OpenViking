@@ -92,7 +92,7 @@ it('does not fall back when an existing encrypted record has lost its key', asyn
   expect(localStorage.getItem('ov_console_connection_profiles')).toBe(previous)
 })
 
-it('accepts identical cross-tab plaintext saves and reports a real conflict until it is resolved', async () => {
+it('reports an encrypted-slot conflict until plaintext storage can save again', async () => {
   vi.stubGlobal('crypto', {
     getRandomValues: crypto.getRandomValues.bind(crypto),
   })
@@ -117,18 +117,21 @@ it('accepts identical cross-tab plaintext saves and reports a real conflict unti
     )
     await second.flushCredentialStorage()
     expect(failed).not.toHaveBeenCalled()
-    localStorage.setItem('ov_console_connection_profiles', 'new-credentials')
+    const encrypted =
+      '{"format":"ov-credentials-aes-gcm-v1","ciphertext":"other-tab"}'
+    localStorage.setItem('ov_console_connection_profiles', encrypted)
     expect(() =>
       second.writeCredentialStorage(
         'ov_console_connection_profiles',
         'stale-credentials',
       ),
-    ).toThrow('another tab')
+    ).toThrow('Encrypted credentials already stored')
     expect((failed.mock.calls[0][0] as CustomEvent).detail).toBe('conflict')
     expect(recovered).not.toHaveBeenCalled()
     expect(localStorage.getItem('ov_console_connection_profiles')).toBe(
-      'new-credentials',
+      encrypted,
     )
+    localStorage.removeItem('ov_console_connection_profiles')
     second.writeCredentialStorage(
       'ov_console_connection_profiles',
       'new-credentials',
