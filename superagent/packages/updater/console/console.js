@@ -368,7 +368,8 @@ function roundView(round, { joinsPrev = false, joinsNext = false } = {}) {
     round.decision === 'unrecorded' ? h('div', { class: 'muted reason' }, '这一轮已结束，但没有找到投递或决定记录。') : null,
     reactions.length ? h('div', { class: 'reaction' }, reactions.map((reply) => h('span', { class: 'chip' }, `表情 ${reply.reaction}`))) : null,
     (round.steps.length || round.durationMs) && !(joinsNext && round.decision === 'covered') ? h('details', { class: 'exec' },
-      h('summary', {}, h('span', { class: 'muted' }, [round.tools ? `${round.tools} 次工具调用` : '', duration(round.durationMs)].filter(Boolean).join(' · '))),
+      h('summary', {}, h('span', { class: 'exec-meta' }, h('span', { class: 'muted' }, [round.tools ? `${round.tools} 次工具调用` : '', duration(round.durationMs)].filter(Boolean).join(' · ')),
+        round.seq != null ? h('a', { class: 'trace-link', href: `#/activity/${round.seq}`, title: '看这一轮的思考、工具输入输出和投递' }, '完整轨迹 ›') : null)),
       h('div', { class: 'steps' }, round.steps.map((step) => h('span', { class: 'chip' }, step.label)))) : null);
   const grouped = joinsPrev || joinsNext;
   return h('div', { class: `conv-row ${grouped ? 'grouped' : ''} ${joinsPrev ? 'join-prev' : ''} ${joinsNext ? 'join-next' : ''}`,
@@ -1005,11 +1006,324 @@ function openTimer(timer, row) {
       h('div', { class: 'muted', style: 'font-size:12.5px;margin-top:6px' }, '触发后交给 SuperAgent 处理，是否发出消息以那一次的执行为准。'))), row, 'medium');
 }
 
+// ---------------------------------------------------------------- Activity trace
+
+// What the router did, turn by turn: the messages it took up, its thinking,
+// every tool call with input and output, and what it delivered. Rows come
+// from the daemon's activities journal; a turn is the rows between
+// agent.turn_started and agent.turn_completed.
+const ACTIVITY_POLL_MS = 2_000;
+const ACTIVITY_MAX_ROWS = 4_000;
+const ACTIVITY_FILTERS = [['all', '全部'], ['turns', '只看回合'], ['issues', '只看异常']];
+const DELIVERY_MODE = { 'message.send': '发送', 'message.reply': '回复', 'message.react': '表情', 'message.retract': '撤回', 'message.reaction.delete': '移除表情' };
+const EVENT_TITLE = { 'task.created': '创建后台任务', 'task.reopened': '任务进入新一轮', 'task.handed_back': '任务交回 Router', 'task.ended': '任务结束', 'task.runtime_switched': '任务切换 runtime' };
+const LOOSE_TAG = { message: ['收到', 'info'], task: ['任务', ''], timer: ['定时', ''], system: ['系统', ''], delivery: ['投递', ''], inbox: ['收件', ''], command: ['命令', ''], connector: ['渠道', ''] };
+
+const shortTool = (name) => String(name || '工具').replace(/^mcp__.+?__/, '');
+function oneLine(text, limit = 140) {
+  const flat = String(text ?? '').replace(/\s+/g, ' ').trim();
+  return flat.length > limit ? `${flat.slice(0, limit)}…` : flat;
+}
+function pretty(text) {
+  if (typeof text !== 'string') return text == null ? '' : JSON.stringify(text, null, 2);
+  if (!/^[[{]/.test(text.trim())) return text;
+  try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; }
+}
+function toolPreview(input) {
+  let parsed = null;
+  try { parsed = typeof input === 'string' && input.startsWith('{') ? JSON.parse(input) : null; } catch {}
+  if (!parsed) return oneLine(input);
+  const primary = parsed.command ?? parsed.cmd ?? parsed.query ?? parsed.uri ?? parsed.text ?? parsed.markdown ?? parsed.file_path ?? parsed.prompt ?? parsed.description;
+  if (primary !== undefined) return oneLine(Array.isArray(primary) ? primary.join(' ') : primary);
+  return oneLine(Object.entries(parsed).filter(([, value]) => typeof value !== 'object').map(([key, value]) => `${key}=${value}`).join(' '));
+}
+
+function buildTrace(rows) {
+  const items = [];
+  let open = null;
+  let tools = new Map();
+  const startTurn = (row, implicit) => {
+    open = { type: 'turn', key: `t${row.id}`, start: implicit ? null : row, end: null, firstId: row.id, lastId: row.id,
+      at: row.at, endAt: null, messages: [], steps: [], meta: { ...(implicit ? {} : row.detail) }, chat: null };
+    tools = new Map();
+    items.push(open);
+  };
+  const noteChat = (turn, row) => {
+    if (!turn.chat && (row.chatId || row.sourceName)) turn.chat = { id: row.chatId, source: row.source, name: row.sourceName, type: row.sourceType };
+  };
+  const pendingMessages = new Map();
+  for (const row of rows) {
+    const { kind } = row;
+    if (kind === 'message.received') {
+      const item = { type: 'loose', key: `r${row.id}`, row, firstId: row.id, lastId: row.id };
+      pendingMessages.set(row.inboundSeq, item);
+      items.push(item);
+      continue;
+    }
+    if (kind === 'agent.turn_started') {
+      startTurn(row, false);
+      for (const seq of row.detail.inboundSeqs ?? [row.inboundSeq]) {
+        const message = pendingMessages.get(seq);
+        if (message && !message.claimed) { message.claimed = true; open.messages.push(message.row); noteChat(open, message.row); }
+      }
+      noteChat(open, row);
+      if (row.detail.input) open.steps.push({ type: 'input', key: `in${row.id}`, row, text: row.detail.input });
+      continue;
+    }
+    const turnRow = kind.startsWith('agent.') || (open && (kind.startsWith('delivery.') || kind === 'inbox.delivered'
+      || (kind.startsWith('task.') && row.inboundSeq != null)));
+    if (!turnRow || kind === 'agent.decision_missing' && !open) {
+      items.push({ type: 'loose', key: `r${row.id}`, row, firstId: row.id, lastId: row.id });
+      continue;
+    }
+    if (!open) startTurn(row, true);
+    open.lastId = row.id;
+    noteChat(open, row);
+    if (kind === 'agent.turn_completed') {
+      for (const step of open.steps) if (step.type === 'tool' && step.running) Object.assign(step, { running: false, failed: true, error: row.summary || '回合结束时没有收到工具结果' });
+      open.end = row;
+      open.endAt = row.at;
+      Object.assign(open.meta, row.detail);
+      open = null;
+      continue;
+    }
+    if (kind === 'agent.steered') {
+      for (const seq of row.detail.inboundSeqs ?? [row.inboundSeq]) {
+        const message = pendingMessages.get(seq);
+        if (message && !message.claimed) { message.claimed = true; open.messages.push(message.row); }
+      }
+      open.steps.push({ type: 'input', key: `in${row.id}`, row, text: row.detail.input || row.summary, steered: true });
+      continue;
+    }
+    if (kind === 'agent.tool_called' || kind === 'agent.tool_completed' || kind === 'agent.tool') {
+      const id = row.detail.toolId;
+      let tool = id != null ? tools.get(id) : null;
+      if (!tool || kind === 'agent.tool_called') {
+        tool = { type: 'tool', key: `tool${id ?? row.id}`, row, at: row.at, name: row.detail.toolName || row.summary, input: row.detail.input, running: kind === 'agent.tool_called' };
+        if (id != null) tools.set(id, tool);
+        open.steps.push(tool);
+      }
+      if (kind !== 'agent.tool_called') {
+        Object.assign(tool, { running: false, failed: row.status === 'FAILED', output: row.detail.output ?? tool.output,
+          error: row.detail.error ?? tool.error, input: tool.input ?? row.detail.input,
+          durationMs: row.detail.durationMs ?? row.at - tool.at, exitCode: row.detail.exitCode });
+      }
+      continue;
+    }
+    if (kind === 'agent.thinking') {
+      if (row.detail.thinking || row.summary) open.steps.push({ type: 'think', key: `th${row.id}`, row, text: row.detail.thinking || row.summary });
+      continue;
+    }
+    if (kind === 'agent.note') {
+      if (!/^(DELIVERED|NO_DELIVERY)$/.test(String(row.summary).trim())) open.steps.push({ type: 'note', key: `n${row.id}`, row, text: row.summary });
+      continue;
+    }
+    if (kind === 'delivery.queued' || kind === 'inbox.delivered') continue;
+    if (kind.startsWith('delivery.')) {
+      open.steps.push({ type: 'delivery', key: `d${row.id}`, row, mode: kind === 'delivery.silent' ? '不回复' : DELIVERY_MODE[row.detail.action] ?? '投递',
+        text: row.summary, state: kind.slice('delivery.'.length) });
+      continue;
+    }
+    open.steps.push({ type: 'event', key: `e${row.id}`, row });
+  }
+  // Messages a turn took up show inside it, not again on their own.
+  return items.filter((item) => !(item.type === 'loose' && item.claimed));
+}
+
+function turnIssue(turn) {
+  return turn.end?.status === 'failed' || turn.steps.some((step) => step.failed
+    || (step.type === 'delivery' && ['uncertain', 'blocked', 'failed'].includes(step.state))
+    || (step.type === 'event' && /warn|error/.test(step.row.severity)));
+}
+function looseIssue(item) {
+  return /warn|error/.test(item.row.severity) || /fail|uncertain|blocked|missing/.test(item.row.kind);
+}
+
+function traceDetails(key, openKeys, summary, ...body) {
+  const el = h('details', { class: 'trace-step-body' }, h('summary', {}, summary), ...body);
+  el.open = openKeys.has(key);
+  el.addEventListener('toggle', () => { if (el.open) openKeys.add(key); else openKeys.delete(key); });
+  return el;
+}
+
+function stepView(step, openKeys) {
+  const at = h('span', { class: 'when num' }, clock(step.row?.at ?? step.at));
+  if (step.type === 'tool') {
+    const name = shortTool(step.name);
+    const status = step.running ? h('span', { class: 'chip info' }, '运行中')
+      : step.failed ? h('span', { class: 'chip bad' }, step.exitCode != null ? `exit ${step.exitCode}` : '失败')
+        : h('span', { class: 'muted num' }, duration(step.durationMs));
+    const body = [
+      step.input ? h('div', { class: 'trace-io' }, h('span', { class: 'trace-io-label' }, '输入'), h('pre', {}, pretty(step.input))) : null,
+      step.output ? h('div', { class: 'trace-io' }, h('span', { class: 'trace-io-label' }, '输出'), h('pre', {}, pretty(step.output))) : null,
+      step.error ? h('div', { class: 'trace-io bad' }, h('span', { class: 'trace-io-label' }, '错误'), h('pre', {}, String(step.error))) : null,
+    ].filter(Boolean);
+    const head = h('span', { class: 'trace-head' }, h('span', { class: 'trace-tag tool' }, '工具'), h('b', { class: 'trace-name' }, name),
+      h('span', { class: 'trace-preview' }, toolPreview(step.input)), status);
+    return h('div', { class: `trace-step ${step.failed ? 'failed' : ''}` }, at,
+      body.length ? traceDetails(step.key, openKeys, head, ...body) : h('div', { class: 'trace-step-body flat' }, head));
+  }
+  if (step.type === 'delivery') {
+    const tone = step.state === 'sent' ? 'ok' : step.state === 'silent' ? '' : 'warn';
+    return h('div', { class: 'trace-step delivery' }, at, h('div', { class: 'trace-step-body flat' },
+      h('span', { class: 'trace-head' }, h('span', { class: `trace-tag out ${tone}` }, step.mode),
+        step.state !== 'sent' && step.state !== 'silent' ? h('span', { class: 'chip warn' }, DELIVERY_TEXT[step.state] ?? step.state) : null),
+      step.text ? h('div', { class: 'trace-text' }, longText(step.text, 600, 10)) : null));
+  }
+  if (step.type === 'think' || step.type === 'input' || step.type === 'note') {
+    const [label, cls] = step.type === 'think' ? ['思考', 'think'] : step.type === 'note' ? ['输出', 'note'] : [step.steered ? '追加输入' : '模型输入', 'input'];
+    return h('div', { class: `trace-step ${cls}` }, at, traceDetails(step.key, openKeys,
+      h('span', { class: 'trace-head' }, h('span', { class: `trace-tag ${cls}` }, label), h('span', { class: 'trace-preview' }, oneLine(step.text, 160))),
+      h('pre', {}, step.text)));
+  }
+  const row = step.row;
+  return h('div', { class: 'trace-step event' }, at, h('div', { class: 'trace-step-body flat' },
+    h('span', { class: 'trace-head' }, h('span', { class: `trace-tag ${/warn|error/.test(row.severity) ? 'warn' : ''}` }, EVENT_TITLE[row.kind] ?? row.title ?? row.kind),
+      h('span', { class: 'trace-preview' }, oneLine(row.summary, 200)))));
+}
+
+function chatLabel(chat) {
+  if (!chat) return 'Router';
+  if (chat.name) return chat.name;
+  return { p2p: '私聊', group: '群聊', timer: '定时任务' }[chat.type] ?? '会话';
+}
+
+function turnView(turn, openKeys, { focus = false } = {}) {
+  const meta = turn.meta;
+  const tools = turn.steps.filter((step) => step.type === 'tool').length;
+  const running = !turn.end;
+  const failed = turn.end?.status === 'failed';
+  const issue = turnIssue(turn);
+  const usage = [meta.inputTokens != null ? `输入 ${tokens(meta.inputTokens)}` : null,
+    meta.cachedInputTokens ? `缓存 ${tokens(meta.cachedInputTokens)}` : null,
+    meta.outputTokens != null ? `输出 ${tokens(meta.outputTokens)}` : null].filter(Boolean).join(' · ');
+  const chat = turn.chat;
+  const seq = turn.messages.at(-1)?.inboundSeq ?? turn.start?.inboundSeq ?? null;
+  const head = h('div', { class: 'trace-turn-head' },
+    h('span', { class: 'when num' }, time(turn.at)),
+    chat?.id && chat.source ? h('a', { class: 'trace-chat', href: `#/channels/${encodeURIComponent(chat.source)}/${encodeURIComponent(chat.id)}`, title: '查看这个会话的消息' }, chatLabel(chat))
+      : h('b', { class: 'trace-chat' }, chatLabel(chat)),
+    h('span', { class: 'muted' }, [runtimeLabel(meta.runtime), meta.model, meta.effort].filter(Boolean).join(' · ')),
+    h('span', { class: 'grow' }),
+    tools ? h('span', { class: 'muted num' }, `${tools} 次工具`) : null,
+    usage ? h('span', { class: 'muted num' }, usage) : null,
+    running ? h('span', { class: 'chip info' }, h('span', { class: 'spin' }), '进行中')
+      : h('span', { class: `chip ${failed ? 'bad' : issue ? 'warn' : 'ok'}` }, failed ? '失败' : `${issue ? '有异常 · ' : ''}${duration(meta.durationMs ?? (turn.endAt - turn.at))}`),
+    !focus && seq != null ? h('a', { class: 'trace-focus', href: `#/activity/${seq}`, title: '单独查看这一轮' }, '↗') : null);
+  const messages = turn.messages.map((row) => h('div', { class: 'trace-msg' },
+    h('span', { class: 'when num' }, clock(row.at)), h('span', { class: 'trace-tag in' }, '收到'), h('div', { class: 'trace-text' }, longText(row.summary || '', 400, 6))));
+  return h('section', { class: `trace-turn ${running ? 'running' : ''} ${issue ? 'issue' : ''}`, 'data-key': turn.key },
+    head,
+    turn.implicit || !turn.start ? h('div', { class: 'muted trace-partial' }, '这一轮的开头不在已加载的范围里。') : null,
+    messages,
+    h('div', { class: 'trace-steps' }, turn.steps.map((step) => stepView(step, openKeys))));
+}
+
+function looseView(item) {
+  const row = item.row;
+  const [label, tone] = row.kind === 'message.received' ? LOOSE_TAG.message
+    : row.kind.startsWith('message.') ? ['忽略', ''] : LOOSE_TAG[row.category] ?? LOOSE_TAG[row.kind.split('.')[0]] ?? [row.category || '事件', ''];
+  const warn = looseIssue(item);
+  return h('div', { class: `trace-loose ${warn ? 'issue' : ''}` },
+    h('span', { class: 'when num' }, time(row.at)),
+    h('span', { class: `trace-tag ${warn ? 'warn' : tone}` }, label),
+    h('b', {}, row.kind === 'message.received' ? chatLabel({ name: row.sourceName, type: row.sourceType }) : EVENT_TITLE[row.kind] ?? row.title),
+    h('span', { class: 'trace-preview' }, oneLine(row.summary, 220)));
+}
+
+async function renderActivity(seq) {
+  const focusSeq = state.path[0] && /^\d+$/.test(state.path[0]) ? Number(state.path[0]) : null;
+  const first = await api(`${instancePath('activity')}${focusSeq ? `?seq=${focusSeq}` : ''}`);
+  if (seq !== state.seq) return;
+  const rows = new Map(first.activities.map((row) => [row.id, row]));
+  const openKeys = new Set();
+  let nextBefore = first.nextBefore;
+  let filter = 'all';
+  let live = !focusSeq;
+  let loadingOlder = false;
+  const maxId = () => Math.max(0, ...rows.keys());
+
+  const list = h('div', { class: 'trace-list' });
+  const tabs = h('div', { class: 'tabs flush', role: 'tablist' });
+  const sub = h('span', {});
+  const foot = h('div', { class: 'more' });
+  const liveButton = h('button', { class: 'btn small', onclick: () => { live = !live; draw(); } });
+
+  function draw() {
+    const items = buildTrace([...rows.values()].sort((a, b) => a.id - b.id));
+    const visible = items.filter((item) => filter === 'all' ? true
+      : filter === 'turns' ? item.type === 'turn'
+        : item.type === 'turn' ? turnIssue(item) : looseIssue(item));
+    if (focusSeq) {
+      // The focused turn is the one whose messages include the seq.
+      const turn = items.find((item) => item.type === 'turn' && item.messages.some((row) => row.inboundSeq === focusSeq));
+      list.replaceChildren(turn ? turnView(turn, openKeys, { focus: true })
+        : h('div', { class: 'empty' }, first.focus?.missing ? '没有找到这条消息的处理记录。' : '这条消息还没有进入 Router 的回合。'),
+        ...items.filter((item) => item !== turn && item.type === 'turn').map((item) => turnView(item, openKeys)));
+    } else {
+      const ordered = [...visible].reverse();
+      list.replaceChildren(...(ordered.length ? ordered.map((item) => item.type === 'turn' ? turnView(item, openKeys) : looseView(item))
+        : [h('div', { class: 'empty' }, filter === 'issues' ? '已加载的范围里没有异常。' : '还没有活动记录。')]));
+    }
+    const turns = items.filter((item) => item.type === 'turn');
+    tabs.replaceChildren(...ACTIVITY_FILTERS.map(([id, label]) => h('button', { class: `tab ${filter === id ? 'active' : ''}`, role: 'tab', 'aria-selected': String(filter === id),
+      onclick: () => { filter = id; draw(); } }, label,
+      h('span', { class: 'tab-count num' }, id === 'all' ? items.length : id === 'turns' ? turns.length
+        : items.filter((item) => item.type === 'turn' ? turnIssue(item) : looseIssue(item)).length))));
+    sub.textContent = `${instanceName()} · ${turns.length} 轮 · ${rows.size} 条记录${rows.size ? ` · 最早 ${time(Math.min(...[...rows.values()].map((row) => row.at)), { date: true })}` : ''}`;
+    liveButton.replaceChildren(live ? h('span', { class: 'dot ok' }) : h('span', { class: 'dot' }), live ? ' 实时更新中' : ' 已暂停');
+    foot.replaceChildren(...(nextBefore && !focusSeq ? [h('button', { class: 'btn small', disabled: loadingOlder, onclick: loadOlder }, loadingOlder ? '加载中…' : '加载更早的记录')] : []));
+  }
+
+  async function loadOlder() {
+    loadingOlder = true;
+    draw();
+    try {
+      const page = await api(`${instancePath('activity')}?before=${nextBefore}`);
+      if (seq !== state.seq) return;
+      for (const row of page.activities) rows.set(row.id, row);
+      nextBefore = page.nextBefore;
+    } finally {
+      loadingOlder = false;
+      if (seq === state.seq) draw();
+    }
+  }
+
+  draw();
+  show(
+    pageHead(focusSeq ? '单轮轨迹' : '活动轨迹', [sub], h('div', { class: 'head-actions' },
+      focusSeq ? h('a', { class: 'btn', href: '#/activity' }, '‹ 全部轨迹') : liveButton,
+      focusSeq ? null : h('button', { class: 'btn', onclick: () => render() }, '↻ 刷新'))),
+    focusSeq ? null : h('div', { class: 'note-box' }, 'Router 每一轮做了什么：收到的消息、思考、工具调用的输入输出、最后发出去的内容。后台任务 worker 的执行过程在任务详情的“Session 对话”里。'),
+    h('section', { class: 'panel trace-panel' }, focusSeq ? null : tabs, list, foot));
+
+  if (focusSeq) return;
+  clearInterval(state.timer);
+  const timer = setInterval(async () => {
+    if (seq !== state.seq) { clearInterval(timer); return; }
+    if (!live || document.hidden || !drawer.hidden) return;
+    try {
+      const page = await api(`${instancePath('activity')}?after=${maxId()}`);
+      if (seq !== state.seq || !page.activities.length) return;
+      for (const row of page.activities) rows.set(row.id, row);
+      // Keep memory bounded on a page left open for hours.
+      if (rows.size > ACTIVITY_MAX_ROWS) {
+        const drop = [...rows.keys()].sort((a, b) => a - b).slice(0, rows.size - ACTIVITY_MAX_ROWS);
+        for (const id of drop) rows.delete(id);
+        nextBefore = Math.min(...rows.keys());
+      }
+      draw();
+    } catch {}
+  }, ACTIVITY_POLL_MS);
+  state.timer = timer;
+}
+
 // ---------------------------------------------------------------- Shell
 
 const PAGES = {
   status: ['概览', renderStatus],
   conversation: ['Router 会话', renderConversation],
+  activity: ['活动轨迹', renderActivity],
   tasks: ['后台任务', renderTasks],
   channels: ['消息渠道', renderChannels],
   timers: ['定时任务', renderTimers],

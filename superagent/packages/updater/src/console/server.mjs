@@ -14,6 +14,7 @@ import {
   InstanceUnavailable,
   findInstance,
   listInstances,
+  readActivity,
   publicInstance,
   readChannels,
   readChat,
@@ -135,6 +136,17 @@ async function handleApi(url, { env, fetchImpl, lark }) {
     }
     case 'timers':
       return [200, await readTimers(agent, { fetchImpl })];
+    case 'activity': {
+      const params = {};
+      for (const key of ['before', 'after', 'seq']) {
+        const value = url.searchParams.get(key);
+        if (value === null) continue;
+        if (!/^[1-9]\d{0,15}$/.test(value)) return [400, { error: 'invalid_query' }];
+        params[key] = Number(value);
+      }
+      if (Object.keys(params).length > 1) return [400, { error: 'invalid_query' }];
+      return [200, readActivity(agent, params)];
+    }
     default:
       return [404, { error: 'not_found' }];
   }

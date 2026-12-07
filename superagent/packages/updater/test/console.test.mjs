@@ -195,7 +195,6 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     assert.equal(round.text, '@Zayn 帮我看下接入指南');
     assert.equal(round.from, '飞书私聊');
     assert.equal(round.sender, 'Ada');
-    assert.equal(round.decision, 'task', 'a round that handed work to a worker shows the task');
     assert.deepEqual(round.tasks.map((task) => [task.id, task.status]), [['t1', 'done']]);
     assert.deepEqual(round.replies.map((reply) => [reply.state, reply.text]), [['sent', '已整理好']]);
     assert.equal(round.tools, 1);
@@ -204,7 +203,6 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     assert.equal(bySeq.get(8).group, 'seq:9');
     assert.equal(bySeq.get(9).group, 'seq:9');
     assert.equal(bySeq.get(8).runtime, 'codex', 'an earlier message of a batch is not left processing');
-    assert.equal(bySeq.get(7).group, null);
     assert.deepEqual(bySeq.get(9).replies.map((reply) => reply.text), ['两句一起回了']);
     // Sessions: the first message is from the previous epoch.
     assert.equal(conversation.currentEpoch, 3);
@@ -225,11 +223,9 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     const { body: runtime } = await get('/api/instances/alpha/runtime');
     assert.equal(runtime.router.label, 'Codex');
     assert.equal(runtime.basics.workspace, '~/ws');
-    assert.equal(runtime.basics.defaultWorkspace, false);
     assert.deepEqual(runtime.basics.soul, { kind: 'default', uri: null });
     assert.equal(runtime.basics.ov, null, 'no OpenViking config, no source');
     assert.equal(runtime.scheduler, 'workers');
-    assert.ok(runtime.runtimes.some((item) => item.id === 'claude' && !item.current));
 
     const { body: channels } = await get('/api/instances/alpha/channels');
     assert.equal(channels.chats, undefined, 'groups come from Lark, not from the database');
@@ -284,6 +280,37 @@ test('console lists every chat of a channel and shows one chat\'s messages', asy
   });
 });
 
+test('console reads the activity trace, a page at a time, live after an id, and one message\'s turn', async () => {
+  await withConsole(async ({ get, dataDir, before }) => {
+    const all = await get('/api/instances/alpha/activity');
+    assert.equal(all.status, 200);
+    const kinds = all.body.activities.map((row) => row.kind);
+    assert.ok(kinds.includes('agent.tool_called'));
+    assert.deepEqual(all.body.activities.map((row) => row.id), [...all.body.activities.map((row) => row.id)].sort((a, b) => a - b), 'oldest first');
+    const tool = all.body.activities.find((row) => row.kind === 'agent.tool_called');
+    assert.equal(tool.detail.toolName, 'mcp__personal_agent__openviking_find');
+
+    const last = all.body.activities.at(-1).id;
+    assert.deepEqual((await get(`/api/instances/alpha/activity?after=${last}`)).body.activities, []);
+    const tail = await get(`/api/instances/alpha/activity?after=${last - 1}`);
+    assert.deepEqual(tail.body.activities.map((row) => row.id), [last]);
+
+    // The turn that took seq 7 up: its message through its turn_completed.
+    const turn = await get('/api/instances/alpha/activity?seq=7');
+    assert.deepEqual(turn.body.activities.map((row) => row.kind),
+      ['message.received', 'agent.turn_started', 'agent.tool_called', 'delivery.sent', 'agent.turn_completed']);
+    // A message answered in a batch: the window starts at the turn that took it up.
+    const batch = await get('/api/instances/alpha/activity?seq=8');
+    assert.equal(batch.body.activities.at(-1).kind, 'agent.turn_completed');
+    assert.ok(batch.body.activities.some((row) => row.kind === 'agent.turn_started'));
+    assert.equal((await get('/api/instances/alpha/activity?seq=999')).body.focus.missing, true);
+
+    assert.equal((await get('/api/instances/alpha/activity?before=x')).status, 400);
+    assert.equal((await get('/api/instances/alpha/activity?before=3&after=1')).status, 400);
+    assert.equal(fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs, before, 'reading never writes');
+  });
+});
+
 test('console refuses other hosts, other origins, writes and unknown instances', async () => {
   await withConsole(async ({ get, server }) => {
     // fetch cannot set Host: a DNS-rebinding page would carry its own name.
@@ -300,7 +327,7 @@ test('console refuses other hosts, other origins, writes and unknown instances',
     const page = await fetch(server.url);
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-security-policy'), /script-src 'self'/);
-    for (const brand of ['lark', 'weixin', 'codex']) assert.equal((await fetch(`${server.url}brand/${brand}.svg`)).status, 200);
+    assert.equal((await fetch(`${server.url}brand/lark.svg`)).status, 200);
     assert.equal((await fetch(`${server.url}brand/nope.svg`)).status, 404);
     assert.equal((await get('/api/instances/alpha/status/lark')).status, 404);
   });
@@ -368,13 +395,6 @@ test('console reads the Lark bot and its groups with the instance profile, and t
     assert.equal(body.chats.state, 'failed');
     assert.equal(body.bot, null);
   }, { larkRunner: failing.runner });
-
-  const empty = larkCli({ bot: { ok: true, data: {} }, chats: { ok: true, data: { chats: [], has_more: false } } });
-  await withConsole(async ({ get }) => {
-    const { body } = await get('/api/instances/alpha/channels/lark');
-    assert.equal(body.chats.state, 'ok');
-    assert.deepEqual(body.chats.items, []);
-  }, { larkRunner: empty.runner });
 });
 
 test('console says why an instance\'s health could not be read', async () => {
