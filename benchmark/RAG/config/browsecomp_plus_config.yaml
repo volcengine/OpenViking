@@ -1,0 +1,28 @@
+project_name: RAG_Benchmark
+dataset_name: BrowseCompPlus
+
+adapter:
+  module: src.adapters.browsecomp_plus_adapter
+  class_name: BrowseCompPlusAdapter
+  options:
+    corpus_mode: full
+
+execution:
+  max_workers: 8
+  ingest_workers: 8
+  retrieval_topk: 5
+  max_queries: null
+  skip_ingestion: false
+  ingest_mode: directory
+
+paths:
+  dataset_path: raw_data/BrowseCompPlus
+  doc_output_dir: ov_storage/{dataset_name}/documents
+  output_dir: Output/{dataset_name}/{corpus_mode}_top_{retrieval_topk}
+  log_file: Output/{dataset_name}/{corpus_mode}_top_{retrieval_topk}/benchmark.log
+
+llm:
+  model: doubao-seed-2-0-pro-260215
+  temperature: 0
+  base_url: https://ark.cn-beijing.volces.com/api/v3
+  api_key_env_var: ARK_API_KEY
