@@ -872,6 +872,8 @@ test('setup opens an instance whose data directory it cannot read', { skip: proc
     assert.equal(await setupCommand(h.options), 0);
   } finally { fs.chmodSync(locked, 0o700); }
   assert.equal(h.manifest().agents[0].displayName, 'New name');
+});
+
 test('其他设置 sets up a judge backend, saves its key to secrets.env, and only then offers the smart level', async (t) => {
   //                    change  other  judge  systemone  model  url  key var  key           listen×2   done  save
   const h = harness(t, ['2',    '10',  '3',   '2',       '',    '',  '',      'ark-secret', '2', '2',  '5',  '11']);
