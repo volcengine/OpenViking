@@ -15,6 +15,7 @@
 | 复现官网公布的各种 Agent 框架的 LoCoMo 结果 | [2. Agent 接入评测](#2-复现官网-hermesopenclaw-等框架的-locomo-结果) |
 | 基于 mem0 问答与 LLM-judge prompt 的单轮记忆问答（非 Agentic） | [3. mem0 单轮问答对照](#3-mem0-单轮问答对照实验) |
 | 评测知识库检索与回答 | [4. RAG 评测](#4-rag-相关评测) |
+| 在 OmniDocBench / PureDocBench 上评测文档转 Markdown 能力 | [5. 文档理解评测](#5-文档理解评测) |
 
 ## 开始前
 
@@ -115,3 +116,19 @@ python run.py --config "$RUN/rag.yaml" --step eval
 - **不要用 `RAG/config/locomo_config.yaml` 的成绩代表记忆效果**：它把对话当资源，没有经过 session 记忆提取。
 
 无论哪条路径，报告都应附数据/代码/prompt 版本、模型与预算、实际评分题数、逐题结果和成本口径。小样本通过只证明链路可用，不等于复现官网成绩。
+
+## 5. 文档理解评测
+
+使用 [document_understanding/README_zh.md](document_understanding/README_zh.md)，在 OmniDocBench 和 PureDocBench 两个公开评测集上评测**文档转 Markdown**能力（版面、表格、公式、阅读顺序）。流程是：将文档图片/PDF 提交到 Understanding API，下载 Markdown，在 Docker 内运行固定版本的官方评测器。
+
+```bash
+cd "$ROOT/benchmark/document_understanding"
+python run.py parse examples/pages.jsonl predictions/smoke    # 单页冒烟
+python run.py parse examples/omnidocbench.jsonl predictions/omni --concurrency 10
+python run.py score omni predictions/omni
+```
+
+- 在[火山引擎控制台](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing/content-understanding/preview?screen=console&tab=activation&projectName=default)申请 Understanding API Key，非交互运行可设置 `UNDERSTANDING_API_KEY`。
+- 服务地址可通过 `UNDERSTANDING_BASE` 覆盖（默认为火山引擎公网端点）。
+- 评分依赖 Docker，首次运行会从 `ghcr.io` 拉取固定摘要的镜像。
+- OmniDocBench 报告文本/表格/公式/阅读顺序；PureDocBench 报告 Clean/Digital/Real 三组及三组均分 Avg₃。固定评测器提交、数据集 SHA 与复现注意事项见子目录 README。
