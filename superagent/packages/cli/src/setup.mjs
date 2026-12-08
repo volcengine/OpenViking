@@ -447,6 +447,7 @@ async function seedSoul({ prompter, soul }, { role, configPath, uri, agentName }
 
 async function askRuntime(ctx, state) {
   const { prompter, runtimes, kept } = ctx;
+  const previousRuntime = state.runtime;
   const choices = [...(kept ? [kept] : []), ...runtimes];
   state.runtime = await prompter.select(t('Agent 运行时', 'Agent runtime'), choices.map((runtime) => ({
     label: runtime.label, value: runtime,
@@ -458,7 +459,7 @@ async function askRuntime(ctx, state) {
       `${state.runtime.label} cannot run now: ${state.runtime.note || 'not installed, not logged in, or no model is available'}. Nothing was saved; fix this and run setup again.`,
     ));
   }
-  await askDshConfig(ctx, state);
+  if (await askDshConfig(ctx, state) === false) { state.runtime = previousRuntime; return; }
   // DSH cannot serve a turn without a route: guide the operator into adding one
   // instead of saving an instance whose runtime has nothing to run.
   await ensureDshModel(ctx, state);
@@ -470,6 +471,9 @@ async function askDshConfig({ prompter, homeDir }, state) {
   // New setup always owns an independent SDK profile. Existing shared
   // manifests remain readable until the operator edits this setting.
   const mode = 'isolated';
+  if (before === DSH_HOME_SHARED && !await prompter.confirm(t(
+    '迁移到实例独立 DSH 配置？不会复制共享凭据，需要验证独立目录的模型。取消则保持现有配置。',
+    'Migrate to independent DSH configuration? Shared credentials are not copied; the independent model must be validated. Cancel keeps current settings.'), false)) return false;
   if (mode !== before) {
     state.dshHomeMode = mode;
     state.dshSkillRoots = defaultDshSkillRoots(mode);
@@ -808,7 +812,7 @@ const SETTINGS = [
   { key: 'runtime', label: () => t('Agent 运行时', 'Agent runtime'), ask: askRuntime,
     shown: (state) => `${state.runtime.kept ? state.runtime.model : state.runtime.label}${state.dshModel ? t('（保存时加 model route）', ' (adds a model route on save)') : ''}` },
   { key: 'dshConfig', label: () => t('DSH 配置与技能', 'DSH configuration & skills'),
-    ask: async (ctx, state) => { await askDshConfig(ctx, state); await ensureDshModel(ctx, state); },
+    ask: async (ctx, state) => { if (await askDshConfig(ctx, state) !== false) await ensureDshModel(ctx, state); },
     shown: (state) => state.runtime?.id === 'dsh'
       ? `${state.dshHomeMode === DSH_HOME_SHARED ? t('共享', 'shared') : t('独立', 'isolated')} · ${state.dshSkillRoots.length}/${dshSkillRootChoices(state.dshHomeMode).length}`
       : t('仅使用 DSH 时可改', 'available when DSH is selected') },

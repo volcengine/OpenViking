@@ -159,11 +159,17 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       // A lost select reply leaves the native route unknown. Never run input
       // under the old bookkeeping; reconnect must confirm it first.
       if (!Number.isSafeInteger(error.code) && live(link, attached)) host.fatal(error);
-      throw error;
+      throw modelSetupError(error);
     }
     attached.model = result?.provider && result?.model ? `${result.provider}/${result.model}` : model || attached.model;
     attached.effort = effort || '';
     return { model: attached.model, effort: attached.effort };
+  }
+
+  function modelSetupError(error) {
+    const instance = config.instanceId ? ` --instance ${JSON.stringify(config.instanceId)}` : '';
+    error.message += `; check the instance DSH route and credentials with ovsa dsh model list${instance} or ovsa dsh model${instance}. No alternate provider was selected.`;
+    return error;
   }
 
   const dirty = () => Boolean(link && link.profileHash !== dshProfilePatchHash(home));
@@ -212,7 +218,9 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       } catch (error) {
         logger.warn('dsh_initial_model_info_failed', { model, error: error.message });
       }
-      await attached.peer.request('initialize', { cwd: config.workspace, ...selection(model, effort), approvalRequests: true }, timeouts.startTimeoutMs);
+      try {
+        await attached.peer.request('initialize', { cwd: config.workspace, ...selection(model, effort), approvalRequests: true }, timeouts.startTimeoutMs);
+      } catch (error) { throw modelSetupError(error); }
       attached.model = model;
       attached.effort = effort || '';
       // On a fresh home the launcher creates its profile before initialize.

@@ -166,7 +166,7 @@ ovsa dsh model --instance <实例>    # 菜单里选「添加 model」
 
 `/model` 的菜单来自 DSH 自己的模型目录（bridge `superagent/llm/models`），只列**能真正运行**的模型：没有凭据的路由、未登录的 `deepseek-account`、目录查询失败的路由都不会出现（它们通常一个模型也返回不了）。`ovsa dsh model list` 会把这些路由和原因显式列出来。
 
-模型与 effort 在共享 Engine 的空闲边界应用，通过 bridge `superagent/session/model/select` 更新当前会话，不重启进程。清除 effort 覆盖也会提交；恢复 native session 后重新选择，避免继续使用历史设置。模型能力来自 `superagent/llm/model/info`，启动时按实际支持档位匹配 effort。显式选择不可用的模型会失败，不会偷偷改用另一家 provider。选择请求超时、无法确认是否生效时关闭连接，重新确认后才继续处理输入。
+模型与 effort 在共享 Engine 的空闲边界应用，通过 bridge `superagent/session/model/select` 更新当前会话，不重启进程。清除 effort 覆盖也会提交；恢复 native session 后重新选择，避免继续使用历史设置。模型能力来自 `superagent/llm/model/info`，启动时按实际支持档位匹配 effort。显式选择不可用的模型会失败，不会偷偷改用另一家 provider。升级前依赖旧版自动回退的实例需要修正其路由或凭据；初始化和模型选择错误会附上当前实例的 `ovsa dsh model list` 与 `ovsa dsh model` 修复入口。选择请求超时、无法确认是否生效时关闭连接，重新确认后才继续处理输入。
 
 配置文档按内容 hash 检测变化，在下一轮或空闲时刷新模型菜单前由 Engine 重启进程并恢复会话。已有文档在启动前采样，因此启动期间的修改也会被发现；首次由 DSH 自动生成的空模板在初始化后建立基线，避免无意义的第二次启动。凭据由 DSH 自己热加载。
 
@@ -193,7 +193,7 @@ patch 的分层顺序是 bundle → profile（`<DSH_HOME>/profiles/sdk/cordis.pa
 - home patch 也能把某一行整行 `disabled: true`；`disabled` 与 `config` 是不同键，两个都会留下。把 `llm-pi-ai` 整行禁用后模型插件不激活，需要删掉这一行才能继续用 `ovsa dsh model`。
 - 引用不存在的 id 会在 stderr 报 `patch: entry "…" not found`，其余层照常应用。
 
-SDK 的 flat profile 没有 Desktop 的 `agentPreset` 选择接口，因此通过按角色生成的 overlay 复用 [dsh-superagent-prototype 的 router/worker preset 设计](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/cordis.patch.yml)。两者关闭原生提问、定时、插件管理、交付卡片、plan、goal、workflow 和 fork 子 agent，交由 OVSA 的任务流程处理。shell 前台及 job 等待均上限 5 秒，长命令转后台；工具结果保留头尾并压缩过长内容。Router 仅保留文件读取、shell、job、skill 与 Core MCP，Worker 保留文件编辑、搜索、Web、todo 和 spawn 子 agent。这些是工具配置，不是操作系统隔离。
+SDK 的 flat profile 没有 Desktop 的 `agentPreset` 选择接口，因此通过按角色生成的 overlay 复用 [dsh-superagent-prototype 的 router/worker preset 设计](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/cordis.patch.yml)。两者关闭原生提问、定时、插件管理、交付卡片、plan、goal、workflow 和 fork 子 agent，交由 OVSA 的任务流程处理。shell 前台及 job 等待均上限 5 秒。官方 tool-bash 在后台功能和 jobs 可用时会将未完成命令转为后台 job，返回 job ID，进程继续执行；job_output 可等待或读取输出，并有完成通知，不要求每 5 秒轮询。jobs 不可用、转后台关闭或注册 job 失败时可能退回超时终止路径。worker 沿用 prototype 的短前台等待，并非已证明 5 秒为最佳值；工具结果保留头尾并压缩过长内容。Router 仅保留文件读取、shell、job、skill 与 Core MCP，Worker 保留文件编辑、搜索、Web、todo 和 spawn 子 agent。这些是工具配置，不是操作系统隔离。
 
 权限模式仍为 `danger-full-access`；SDK 审批请求拒绝，遥测关闭。工作区 AGENTS.md 保留，技能根由 setup 的勾选决定。
 
@@ -215,7 +215,7 @@ setup 选择 DSH 后直接勾选 6 个技能根，不再提供将 SDK profile �
 |---|---|
 | `<dataDir>/dsh/home`、`<dataDir>/dsh/agents` | `<workspace>/.dsh/skills`、`<projectRoot>/.agents/skills`、`~/.agents/skills`、`~/.dsh/skills`、`<dataDir>/dsh/home/skills`、`<dataDir>/dsh/agents/skills` |
 
-旧 `shared` manifest 仍能运行，不自动搬动或复制凭据。已有实例进入“DSH 配置与技能”或重新选择 DSH 时转为独立配置，并检查独立目录的 model route；只改其他设置不会迁移旧配置。
+旧 `shared` manifest 仍能运行，不自动搬动或复制凭据。已有实例进入“DSH 配置与技能”或重新选择 DSH 时，会先询问是否迁移（默认取消）；取消保持原 model、技能根和目录不变。确认后才转为独立配置，并在保存前检查独立目录的 model route；只升级或改其他设置不会迁移。
 
 `projectRoot` 是最近的 `.git` 祖先，没有就用工作区；Windows 的 `~` 是当前运行账号的 home。manifest 保存 `dshHomeMode` 和逻辑根 ID 数组 `dshSkillRoots`，不写死工作区路径，所以之后修改 workspace 时根会跟着移动。缺省配置按独立模式启用 workspace、projectRoot 和实例数据目录下的 4 个根，不启用两个宿主根；`dshSkillRoots: []` 表示全部不启用。
 
@@ -281,3 +281,9 @@ DSH_BIN=/path/to/dsh npm run check:dsh
 - 子 agent 只能用 `subagent`（spawn）；`subagent_fork` 在 patch 里被禁用。
 - `ovsa dsh model list` 的凭据状态依赖 DSH 的 credentials 服务：服务晚就绪时那一行显示 `credential 状态未知`，`--json` 里对应 `credential.known: false`，重跑一次即可。模型行后面的 `（目录未返回）` 同理，是模型目录暂时没给出该模型，不是设置文档里没有。
 - 明文 HTTP 网关（如内网 `http://`）的链路安全由部署方自己负责；daemon 不做 TLS 强制。
+
+## 会话存储边界
+
+并发任务使用不同 session ID 和 patch，官方 JSONL persistence 用每会话跨进程写锁避免两个进程同时写同一会话。凭据服务使用文件锁、持锁重读和原子替换，watcher 让其他进程重载；这不是同一系统账号内的权限隔离。现有回归验证并发任务续接及凭据读取，未覆盖同时运行 router 和多 worker 的持续压力。
+
+DSH worker 目前仍以 native resume 检查会话存在，`sessionState()` 返回 `kept`，没有其他 runtime 的 4 MiB 续接限制，也没有自动归档、总磁盘配额或清理策略。工具输出裁剪和模型上下文 compaction 不保证追加日志的磁盘大小有界。需要长期运行的部署应先确定非活跃会话的保留/归档策略并监测磁盘；本 PR 不应以“已有锁/压缩”宣称容量问题解决。未实现的生命周期策略保留为评审事项，不在运行中删除活跃 session。

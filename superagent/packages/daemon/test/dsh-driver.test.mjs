@@ -179,7 +179,13 @@ test('explicit unavailable model fails rather than silently selecting another pr
     if (frame.method !== 'initialize') return false;
     failure(frame, 'unknown provider route'); return true;
   } });
-  await assert.rejects(f.connected, /unknown provider/);
+  await assert.rejects(f.connected, error => {
+    assert.match(error.message, /unknown provider/);
+    assert.match(error.message, /ovsa dsh model list/);
+    assert.match(error.message, /No alternate provider/);
+    assert.equal(error.code, -32603);
+    return true;
+  });
   assert.equal(f.writes.filter(frame => frame.method === 'initialize').length, 1);
 });
 
