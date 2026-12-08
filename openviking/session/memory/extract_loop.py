@@ -1010,6 +1010,13 @@ class ExtractLoop:
                     safe_uri_for_log(delete_uri),
                 )
                 continue
+            belongs_checks = [self._uri_belongs_to_schema(delete_uri, schema) for schema in schemas]
+            if any(check is not None for check in belongs_checks) and True not in belongs_checks:
+                logger.info(
+                    "memory delete outside writable scope skipped uri=%s",
+                    safe_uri_for_log(delete_uri),
+                )
+                continue
             old_content = self.context_provider.read_file_contents.get(delete_uri)
             if not old_content:
                 continue
