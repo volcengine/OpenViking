@@ -113,6 +113,10 @@ from openviking_cli.exceptions import (
 from openviking_cli.utils import VikingURI, get_logger
 
 logger = get_logger(__name__)
+INDEXED_GREP_NOTICE = (
+    "This search used index-based candidate retrieval, so results may be incomplete. "
+    "For strict search, call grep again with the same parameters and set strict=true."
+)
 _COMPILE_TARGET_LOCK_OWNER_PREFIX = "compile-target-"
 
 _DIRECTORY_INDEX_VISIBILITY_TIMEOUT_SECONDS = 60.0
@@ -1819,8 +1823,9 @@ class FSService:
         include_tags: bool = False,
         before_context: int = 0,
         after_context: int = 0,
+        strict: bool = False,
     ) -> Dict:
-        """Content search."""
+        """Content search; strict bypasses full-text candidate retrieval."""
         viking_fs = self._ensure_initialized()
         normalized_tags = normalize_search_tags(tags, discard_invalid=True)
         tag_filter = None
@@ -1843,7 +1848,7 @@ class FSService:
             memory_flags = {_may_include_memory_content(s) for s in scopes}
             if len(memory_flags) != 1:
                 return None
-            batch_kwargs = dict(kwargs, ctx=scope_ctx, force_fs=False)
+            batch_kwargs = dict(kwargs, ctx=scope_ctx, force_fs=strict)
             if next(iter(memory_flags)):
                 batch_kwargs["content_transform"] = _visible_grep_content
             return dict(await viking_fs.grep(scopes, pattern, **batch_kwargs))
@@ -1851,7 +1856,7 @@ class FSService:
         async def grep_scope(
             scope: str, scope_ctx: RequestContext, file_only: bool, _validated: Any = None
         ) -> Dict:
-            scope_kwargs = dict(kwargs, ctx=scope_ctx, force_fs=file_only)
+            scope_kwargs = dict(kwargs, ctx=scope_ctx, force_fs=strict or file_only)
             if _may_include_memory_content(scope):
                 scope_kwargs["content_transform"] = _visible_grep_content
             return dict(await viking_fs.grep(scope, pattern, **scope_kwargs))
@@ -1870,21 +1875,27 @@ class FSService:
         )
         if include_tags and not normalized_tags and any("tags" not in m for m in matches):
             matches = await self._attach_and_filter_tags(matches, ctx, None, include_tags=True)
+        modes = {scope.pop("search_mode", None) for scope in results}
         if len(results) == 1 and not truncated:
-            return {**results[0], "matches": matches, "count": len(matches)}
+            result = {**results[0], "matches": matches, "count": len(matches)}
+        else:
+            result = {
+                "matches": matches,
+                "count": len(matches),
+                "match_count": len(matches),
+                "files_scanned": sum(scope["files_scanned"] for scope in results),
+            }
+            if truncated or any("limit_reached" in scope for scope in results):
+                result["limit_reached"] = truncated or any(
+                    scope.get("limit_reached") for scope in results
+                )
+            if any(scope.get("candidate_limit_reached") for scope in results):
+                result["candidate_limit_reached"] = True
 
-        result = {
-            "matches": matches,
-            "count": len(matches),
-            "match_count": len(matches),
-            "files_scanned": sum(scope["files_scanned"] for scope in results),
-        }
-        if truncated or any("limit_reached" in scope for scope in results):
-            result["limit_reached"] = truncated or any(
-                scope.get("limit_reached") for scope in results
-            )
-        if any(scope.get("candidate_limit_reached") for scope in results):
-            result["candidate_limit_reached"] = True
+        if "indexed" in modes:
+            result["notice"] = INDEXED_GREP_NOTICE
+        if node_limit is not None and node_limit > 0 and len(matches) >= node_limit:
+            result["limit_reached"] = True
         return result
 
     async def glob(

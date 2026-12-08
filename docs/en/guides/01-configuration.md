@@ -1299,8 +1299,18 @@ Grep engine configuration for content pattern search. These settings are server-
 
 | Parameter | Type | Description | Default |
 |-----------|------|-------------|---------|
-| `engine` | str | Search engine mode: `"auto"` uses VikingDB BM25 recall when available and falls back to local filesystem search; `"fs"` forces local filesystem search only. | `"auto"` |
-| `switch_to_remote_threshold` | int | L2 record count threshold to switch to VikingDB BM25 recall. When the number of L2 files under the search scope reaches this threshold, VikingDB BM25 is used for phase-1 recall; otherwise local filesystem search is used. Set to `0` to always use VikingDB BM25. Must be ≥ 0. | `10000` |
+| `engine` | str | `"fs"` uses filesystem search. `"auto"` uses available full-text recall when the scoped record count reaches the threshold. `"fulltext"` tries available full-text recall without checking the record count. Both `"auto"` and `"fulltext"` fall back to filesystem search when full-text capability is unavailable or recall fails. | `"auto"` |
+| `switch_to_remote_threshold` | int | Record-count threshold for `"auto"`, scoped to the current account and search URI subtree, without restricting records to L2. A count at or above the threshold selects available full-text recall. Set to `0` to skip counting. Must be ≥ 0; ignored in `"fs"` and `"fulltext"`. | `10000` |
+
+To try full-text recall even for small search scopes, configure:
+
+```json
+{"grep": {"engine": "fulltext"}}
+```
+
+Session searches, projected content, and delegated data-access scopes still use filesystem search. Full-text recall only selects candidate files; grep matches the original file content with the regex.
+
+Custom `CollectionAdapter` implementations can enable this route with `supports_fulltext_grep = True`. Set `USE_CONTENT_FIELD = True` when the adapter should store `content` on writes; content storage and full-text read capability are independent. The optional `fulltext_available()` hook returns `True` or `False` for serving readiness; its default `None` uses the existing collection metadata checks and cache. `fulltext_candidate_limit` bounds candidate recall for the account-bound adapter (default `100000`), and reaching the effective budget sets `candidate_limit_reached` in the grep result. The existing `prepare_content_for_write()` hook prepares content at the vector-store write boundary while grep continues to match the original file.
 
 For VikingDB / Volcengine FullText grep, OpenViking writes a `content` text field for BM25 recall. The source context keeps the full content, while the vector-store write payload truncates this field to **1 MB** at the final adapter boundary to stay within backend payload limits. The SQL backends (`opengauss`, `pgvector`) also store `content`; pgvector grep uses the filesystem fallback. The field is not written on `local`, `cuvs` or `http`.
 
