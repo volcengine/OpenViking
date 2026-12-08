@@ -149,6 +149,13 @@ export function textWidth(text) {
   return width;
 }
 
+/** The fewest columns `text` takes: ambiguous characters as one, as a Western console draws them. */
+function minTextWidth(text) {
+  let width = 0;
+  for (const char of text.replace(new RegExp(SGR.source, "gu"), "")) width += isWide(char) ? 2 : 1;
+  return width;
+}
+
 /** Cut to `max` columns with "..." (ASCII: a CJK console font draws "…" two columns wide), colours kept. */
 function truncate(text, max) {
   if (textWidth(text) <= max) return text;
@@ -222,17 +229,18 @@ export function createUi({ input = null, output, interactive = false, raw = fals
    */
   function redraw(block, lines, { resized = false } = {}) {
     const cols = output.columns > 0 ? output.columns : 0;
-    // A narrower window reflows each old line onto ceil(width / cols) rows.
+    // A narrower window reflows each old line onto ceil(width / cols) rows. The minimum width: an ambiguous
+    // character counted two columns must not add a row the console did not wrap, or the cursor lands above the
+    // block and the clear erases the title (a stale line is the lesser harm).
     const up = resized && cols
-      ? block.widths.reduce((sum, w) => sum + Math.max(1, Math.ceil(w / cols)), 0)
+      ? (block.minWidths || block.widths).reduce((sum, w) => sum + Math.max(1, Math.ceil(w / cols)), 0)
       : block.widths.length;
     if (up) write(`\u001b[${up}A`);
     if (resized || lines.length < block.widths.length) write("\u001b[J");
-    block.widths = lines.map((line) => {
-      const fitted = cols ? fitLine(line, cols - 1) : line;
-      write(`${CLEAR_LINE}${fitted}\n`);
-      return textWidth(fitted);
-    });
+    const fitted = lines.map((line) => (cols ? fitLine(line, cols - 1) : line));
+    for (const line of fitted) write(`${CLEAR_LINE}${line}\n`);
+    block.widths = fitted.map(textWidth);
+    block.minWidths = fitted.map(minTextWidth);
   }
 
   /** `count` rows of `total` from `top`, through `row(i)`, with markers when `view.marked`. */
@@ -384,6 +392,7 @@ export function createUi({ input = null, output, interactive = false, raw = fals
       adding = false;
       if (next !== null && next !== undefined) cursor = next;
       block.widths = [];
+      block.minWidths = [];
       drawTitle();
       hideCursor();
     };

@@ -135,6 +135,23 @@ test("with room, or without a known size, menus and checklists draw as before", 
   assert.ok(plain.output.text.endsWith("\u001b[2A\r\u001b[K   ( ) English\n\r\u001b[K > (\u2022) \u4e2d\u6587\n\u001b[?25h"));
 });
 
+// The reflow estimate counted · — • … and the arrows two columns, so in an English console a line that did not wrap
+// counted two rows, the cursor went one line above the block and the clear erased the title.
+test("a resize moves up no further than the block, whatever ambiguous-width characters its lines hold", async () => {
+  const { ui, output, press } = sizedUi({ rows: 40, columns: 30 });
+  // The cursor line " > (•) •••• a — b … c" is 21 columns in a Western console, 28 when the bullets, dash and
+  // ellipsis count two: it fits 30 columns, and after the resize to 26 it still takes one row there, not two.
+  const options = ["•••• a — b … c", "two"];
+  const choice = ui.menu("Pick", 0, options);
+  await press();
+  output.columns = 26;
+  output.emit("resize");
+  const tail = output.text.slice(output.text.lastIndexOf("\u001b[J") - 8);
+  assert.match(tail, /\u001b\[2A\u001b\[J/u, JSON.stringify(tail));
+  await press("\r");
+  assert.equal(await choice, 0);
+});
+
 test("a resize redraws an open menu to the new size and the listener goes away afterwards", async () => {
   const { ui, output, press } = sizedUi({ rows: 40, columns: 120 });
   const options = Array.from({ length: 20 }, (_, i) => `Option ${i + 1}`);
