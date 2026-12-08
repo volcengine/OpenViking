@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 
+import { BusyDirectoryError, createContext } from "../context.mjs";
+import { createPlatform } from "../platform.mjs";
 import qoder, { qoderClis } from "./qoder.mjs";
-import { linuxCtx, readCliLog, selection, win32Ctx } from "./support.test.mjs";
+import { EXAMPLES, linuxCtx, readCliLog, selection, win32Ctx } from "./support.test.mjs";
 
 const JANE = "C:\\Users\\Jane Doe";
 const NATIVE = `${JANE}\\.qoder\\bin\\qodercli\\qodercli.exe`;
@@ -38,4 +43,29 @@ test("win32 reads each build's version once before the plan (POSIX never asks); 
     assert.equal(ctx.state.qoderExecHooks, exec, JSON.stringify(answers));
     assert.equal(calls.length, names.length);
   }
+});
+
+// The marketplace step swapped the integration in without catching BusyDirectoryError, and a staged copy it could
+// not remove would have replaced that error too: either stopped the whole run.
+test("a held Qoder integration directory is Not done, even when the staged copy cannot be removed", async (t) => {
+  const home = fs.mkdtempSync(path.join(tmpdir(), "ov-qoder-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const os = process.platform === "win32" ? "win32" : "linux";
+  const platform = createPlatform({ os, env: { ...process.env, HOME: home, USERPROFILE: home, OPENVIKING_HOME: "", PATH: "" } });
+  const bundle = { mode: "dev", root: EXAMPLES, plannedRoot: EXAMPLES, ensure: async () => EXAMPLES, dir: (s) => path.join(EXAMPLES, s) };
+  const ctx = createContext({ platform, io: { stdout: { write() {} }, stderr: { write() {} } }, bundle, state: { sourceMode: "dev" } });
+  ctx.confirm();
+  const dir = ctx.paths.integration("qoder");
+  const { swapDir, remove } = ctx;
+  ctx.swapDir = (staged, dest, opts) => {
+    if (dest === dir) throw new BusyDirectoryError(dest, Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" }));
+    return swapDir(staged, dest, opts);
+  };
+  ctx.remove = (target) => {
+    if (target === `${dir}.tmp`) throw Object.assign(new Error(`EPERM: operation not permitted, rmdir '${target}'`), { code: "EPERM" });
+    return remove(target);
+  };
+  assert.deepEqual(await qoder.install(ctx, selection(platform, "qoder")), { status: "failed" });
+  assert.equal(ctx.records.notDone.length, 1);
+  assert.match(ctx.records.notDone[0], /^Qoder CLI is using \S*agent-integrations[\\/]qoder\. Quit Qoder CLI and run the installer again\.$/u);
 });
