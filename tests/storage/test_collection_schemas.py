@@ -1618,12 +1618,16 @@ def test_private_vikingdb_collection_marks_server_error_retryable(monkeypatch):
 
 
 def test_private_vikingdb_client_wraps_connection_error(monkeypatch):
-    def _raise_connection_error(**kwargs):
+    from openviking.pysvr.volcengine import TransportError
+
+    def _raise_transport_error(**kwargs):
         del kwargs
-        raise requests.ConnectionError("connection refused")
+        raise TransportError(
+            "Request to /api/vikingdb/data/upsert failed: connection refused"
+        )
 
     client = VikingDBClient("https://vikingdb.example.com")
-    monkeypatch.setattr(client._session, "request", _raise_connection_error)
+    monkeypatch.setattr(client._client, "request", _raise_transport_error)
 
     with pytest.raises(ConnectionError, match="connection refused") as exc_info:
         client.do_req(
