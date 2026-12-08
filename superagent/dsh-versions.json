@@ -1,4 +1,10 @@
 [
-  { "version": "0.2.2-rc.1", "package": "@deepseek-ai/dsh" },
-  { "version": "0.2.2-rc.5", "package": "@deepseek-ai/dsh" }
+  {
+    "version": "0.2.2-rc.5",
+    "package": "@deepseek-ai/dsh"
+  },
+  {
+    "version": "0.2.3-alpha.4",
+    "package": "@deepseek-ai/dsh"
+  }
 ]

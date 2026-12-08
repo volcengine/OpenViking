@@ -18,7 +18,7 @@ function fixture(t) {
   })) };
   fs.writeFileSync(file, JSON.stringify(value));
   const env = { HOME: root, USERPROFILE: root, OV_SUPERAGENT_CONFIG: file };
-  const body = { ...readDshSettings('one', env), version: '0.2.2-rc.1', model: 'fixture', api: 'openai-completions',
+  const body = { ...readDshSettings('one', env), version: '0.2.2-rc.5', model: 'fixture', api: 'openai-completions',
     baseURL: 'https://example.com/v1', apiKey: 'test-only-secret' };
   return { file, value, env, body };
 }
@@ -75,7 +75,7 @@ test('console client submits credentials in JSON body with authentication, never
     calls.push({ url, options });
     return { ok: true, json: async () => ({ saved: true }) };
   } });
-  await client.instance('one').saveDsh({ apiKey: 'test-secret', version: '0.2.2-rc.1' });
+  await client.instance('one').saveDsh({ apiKey: 'test-secret', version: '0.2.2-rc.5' });
   assert.equal(calls[0].url, '/api/instances/one/dsh');
   assert.equal(calls[0].options.method, 'POST');
   assert.equal(calls[0].options.headers.authorization, 'Bearer token');

@@ -28,7 +28,7 @@ function dshRuntime(overrides = {}) {
     id: 'dsh', label: 'DeepSeek Harness', model: 'dsh',
     bin: '/opt/dsh/bin/dsh', binEnv: 'DSH_BIN', installed: true, available: true,
     route: '', fallbackRoute: 'deepseek-official/deepseek-flash',
-    note: 'SDK bridge compatible (0.2.2-rc.1); the built-in route deepseek-official/deepseek-flash needs DEEPSEEK_API_KEY',
+    note: 'SDK bridge compatible (0.2.2-rc.5); the built-in route deepseek-official/deepseek-flash needs DEEPSEEK_API_KEY',
     ...overrides,
   };
 }
@@ -593,13 +593,13 @@ test('managed DSH setup downloads a tested version before URL/key and six skill 
   });
   h.options.env.DSH_BIN = '/unrelated/desktop/dsh';
   h.options.dshInstall = async ({ version, env }) => {
-    assert.equal(version, '0.2.2-rc.1');
+    assert.equal(version, '0.2.2-rc.5');
     assert.equal(env.HOME, h.home);
     return '/managed/dsh/lib/bin.js';
   };
   assert.equal(await setupCommand(h.options), 0);
   const manifest = h.manifest();
-  assert.equal(manifest.agents[0].dshVersion, '0.2.2-rc.1');
+  assert.equal(manifest.agents[0].dshVersion, '0.2.2-rc.5');
   assert.equal(manifest.env?.DSH_BIN, undefined, 'does not repin the shared executable for other instances');
   assert.equal(manifest.agents[0].dshHomeMode, 'isolated');
   assert.equal(manifest.agents[0].dshSkillRoots.length, 6);
@@ -616,10 +616,10 @@ test('managed DSH setup downloads a tested version before URL/key and six skill 
 test('managed setup can select the second tested version and aborts before saving when download fails', async t => {
   const h = harness(t, {
     runtimes: [dshRuntime({ managed: true })], detectDsh: () => null,
-    script: [{ match: /DSH version/, answer: choices => choices.find(row => row.value === '0.2.2-rc.5').value }, ...dshAnswers()],
+    script: [{ match: /DSH version/, answer: choices => choices.find(row => row.value === '0.2.3-alpha.4').value }, ...dshAnswers()],
   });
   h.options.dshInstall = async ({ version }) => {
-    assert.equal(version, '0.2.2-rc.5');
+    assert.equal(version, '0.2.3-alpha.4');
     throw Error('fixture download failure');
   };
   await assert.rejects(setupCommand(h.options), /fixture download failure/);

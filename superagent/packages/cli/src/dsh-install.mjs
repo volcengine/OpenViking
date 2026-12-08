@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
-import { dshInstallRoot, installedDshBin, testedDshVersion } from '../../../managed-dsh.cjs';
+import { assertManagedDshNode, dshInstallRoot, installedDshBin, testedDshVersion } from '../../../managed-dsh.cjs';
 import { probeDsh } from './runtime-probe.mjs';
 
 const require = createRequire(import.meta.url);
@@ -16,6 +16,7 @@ const exec = promisify(execFile);
 // directory so publication is atomic; failed downloads cannot become runnable.
 export async function installManagedDsh({ version, env = process.env, run = exec, probe = probeDsh } = {}) {
   testedDshVersion(version);
+  assertManagedDshNode(version);
   const target = dshInstallRoot(version, env);
   const parent = path.dirname(target);
   fs.mkdirSync(parent, { recursive: true, mode: 0o700 });

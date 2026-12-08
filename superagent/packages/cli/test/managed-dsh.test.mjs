@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { versions, managedDshBin, dshInvocation, dshInstallRoot } from '../../../managed-dsh.cjs';
+import { assertManagedDshNode, versions, managedDshBin, dshInvocation, dshInstallRoot } from '../../../managed-dsh.cjs';
 import { dshBin } from '../src/dsh-model-store.mjs';
 import { installManagedDsh } from '../src/dsh-install.mjs';
 import { applyDeploymentAgentEnv, loadDeploymentManifest } from '../../../deployment-config.cjs';
@@ -96,4 +96,26 @@ test('instance version overrides shared DSH_BIN without changing the other insta
   manifest.agents[0].dshVersion = 'latest';
   fs.writeFileSync(file, JSON.stringify(manifest));
   assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: file }), /tested DSH version/);
+});
+
+
+test('alpha follows its declared Node engine range before any download', () => {
+  for (const node of ['24.21.0', '24.22.2', '25.0.0', '26.13.0']) {
+    assert.throws(() => assertManagedDshNode('0.2.3-alpha.4', node), /requires Node/);
+  }
+  for (const node of ['24.22.3', '24.23.0', '26.13.1', '27.0.0']) {
+    assert.doesNotThrow(() => assertManagedDshNode('0.2.3-alpha.4', node));
+  }
+  assert.doesNotThrow(() => assertManagedDshNode('0.2.2-rc.5', '24.21.0'));
+});
+
+
+test('version menu pins one current RC and one current alpha with matching dependency locks', () => {
+  assert.deepEqual(versions.map(row => row.version), ['0.2.2-rc.5', '0.2.3-alpha.4']);
+  for (const { version } of versions) {
+    const lock = JSON.parse(fs.readFileSync(new URL(`../../../dsh-locks/${version}/package-lock.json`, import.meta.url)));
+    assert.equal(lock.packages['node_modules/@deepseek-ai/dsh'].version, version);
+    assert.equal(lock.packages[''].dependencies['@deepseek-ai/dsh'], version);
+    assert.ok(lock.packages['node_modules/@deepseek-ai/dsh'].integrity);
+  }
 });

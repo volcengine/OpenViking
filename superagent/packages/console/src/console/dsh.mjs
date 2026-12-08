@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 import fs from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { versions, managedDshBin, testedDshVersion } from '../../../../managed-dsh.cjs';
+import { assertManagedDshNode, versions, managedDshBin, testedDshVersion } from '../../../../managed-dsh.cjs';
 import { resolveDeploymentManifestPath } from '../../../../deployment-config.cjs';
 import { writeManifest } from '../../../daemon/src/deployment-manifest.mjs';
 import { dshSkillRootChoices, defaultDshSkillRoots } from '../../../daemon/src/dsh-config.mjs';
@@ -37,6 +37,7 @@ export async function saveDshSettings(id, body, { env = process.env, install = i
   validate = validateDshModelDraft, write = writeDshModelDraft, probe = probeDsh } = {}) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw error(400, 'invalid_dsh_settings');
   try { testedDshVersion(body.version); } catch { throw error(400, 'invalid_dsh_version'); }
+  try { assertManagedDshNode(body.version); } catch { throw error(400, 'dsh_node_upgrade_required'); }
   const allowed = dshSkillRootChoices('isolated');
   if (!Array.isArray(body.skillRoots) || body.skillRoots.length !== new Set(body.skillRoots).size
     || body.skillRoots.some(root => !allowed.includes(root))) throw error(400, 'invalid_skill_roots');

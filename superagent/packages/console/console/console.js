@@ -640,7 +640,7 @@ function dshSettingsCard(data, client, id) {
       key.value = '';
       message.textContent = `已保存。运行 ovsa restart ${id} 后生效；更改前请先刷新此页。`;
     } catch (error) {
-      const messages = { manifest_conflict: '配置已在别处更改，请刷新后重试。', dsh_install_failed: '下载或验证失败，请检查网络和磁盘后重试。', dsh_model_required: '请填写 URL、模型 ID 和 API Key，配置独立模型。', invalid_dsh_model: '请补全模型 ID 和 API Key。', invalid_gateway_url: '网关 URL 无效。', dsh_model_validation_failed: '模型配置验证未通过，请检查输入。', dsh_setup_busy: '这个实例正在配置，请稍后重试。' };
+      const messages = { dsh_node_upgrade_required: '该版本需要 Node 24.22.3 或兼容的新版本，请先升级 OVSA。', manifest_conflict: '配置已在别处更改，请刷新后重试。', dsh_install_failed: '下载或验证失败，请检查网络和磁盘后重试。', dsh_model_required: '请填写 URL、模型 ID 和 API Key，配置独立模型。', invalid_dsh_model: '请补全模型 ID 和 API Key。', invalid_gateway_url: '网关 URL 无效。', dsh_model_validation_failed: '模型配置验证未通过，请检查输入。', dsh_setup_busy: '这个实例正在配置，请稍后重试。' };
       message.textContent = messages[error.code] || '保存失败，请检查配置后重试。';
       button.disabled = false;
     }
