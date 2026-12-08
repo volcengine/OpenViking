@@ -186,6 +186,20 @@ Run history is scoped to the current account and user and is queried by `compile
 
 List endpoints accept `limit` (1–100, default 20) and an optional `cursor`. Pass `next_cursor` unchanged; null ends pagination. Output items contain `uri`, `snapshot_id`, `latest_snapshot_id` and `change_type`. `snapshot_id` is the run's output snapshot; `latest_snapshot_id` is the file's latest change version at query time (null if no history). It may identify a later deletion, in which case reading that version returns `404`.
 
+#### Run and snapshot retention
+
+Compile runs and their snapshots are reclaimed by a background job. Retention is calculated per `account + user + compile_name`:
+
+- **Run records** are kept when either condition holds (union):
+  - `finished_at` is within the last 30 days;
+  - the run is among the latest 50 full-success runs for the configuration (`completed`, not partial).
+- **Always kept**: the incremental baseline of the latest successful run (`progress.source_commit` and its Skill snapshot), plus runs that have not reached a terminal state.
+- **Failed or cancelled runs** are kept only by the 30-day window and do not consume one of the 50 success slots.
+- **Snapshots**: `start_snapshot` and `finish_snapshot` of expired runs are reclaimed together with the run record. This version does not automatically clean Skill snapshots, and configurations whose `to` or `from` is in the skills namespace are excluded from automatic cleanup.
+- **Cadence**: cleanup runs at most once per hour in the background. Physical object reclamation also depends on the snapshot GC grace period.
+
+Run records removed after the retention window return `404` from the detail and output endpoints. When a user is deleted, Compile first records the snapshots to reclaim, then removes configurations and run records; the background job reclaims those snapshots afterwards.
+
 Configuration updates require `compile_name`, `from`, `skill`, and top-level `auto_update`. Optional `instruction` and `args` replace their saved values. Omit `to` or pass null to keep the saved output directory; providing a different directory switches the configuration to it. The old directory keeps its generated outputs and `compile_target=true` tag, and the new directory must not be an ancestor or descendant of the old one.
 
 Only the configuration owner or the executor saved on the configuration can update it. When `from`, `to`, and `skill` match their saved values, directory permissions are not revalidated, so a revoked target permission does not prevent disabling a scheduled task; changed values are still validated.

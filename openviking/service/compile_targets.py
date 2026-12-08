@@ -14,7 +14,6 @@ import base64
 import hashlib
 import heapq
 import json
-import math
 import random
 import re
 import time
@@ -53,6 +52,10 @@ from openviking.pyagfs.exceptions import (
     GitRestoreWritebackPartialError,
 )
 from openviking.server.identity import RequestContext, Role
+from openviking.service.compile_snapshot_cleanup import (
+    KEEP_SUCCESS_RUNS,
+    CompileSnapshotCleanup,
+)
 from openviking.service.external_task_service import SUBMIT_EXHAUSTED, ExternalTaskSnapshot
 from openviking.service.task_domain import TaskPatch, TaskRecord, TaskStatus, sanitize_error
 from openviking.service.task_tracker_concurrency import run_to_completion
@@ -115,7 +118,8 @@ CompileName = Annotated[
     ),
 ]
 _COMPILE_NAME = TypeAdapter(CompileName)
-HISTORY_RETENTION_SECONDS = 7 * 24 * 3600
+HISTORY_RETENTION_SECONDS = 30 * 24 * 3600
+COMPILE_CLEANUP_INTERVAL_SECONDS = 3600
 GIT_RETRIES = 3
 SNAPSHOT_BUSY_SECONDS = 30.0
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
@@ -829,8 +833,19 @@ class CompileLifecycle:
         self._fs = viking_fs
         self.resolve_groups = None
         self.creation_guard: Callable[[str, str], Awaitable[bool]] | None = None
+        self._snapshot_cleanup = CompileSnapshotCleanup(store, viking_fs)
+        self.keep_success_runs = KEEP_SUCCESS_RUNS
         self._cleanup_scan: Optional[AsyncIterator[tuple[str, str, str, str]]] = None
         self._cleanup_lock = asyncio.Lock()
+        self._last_cleanup_at = 0.0
+
+    @property
+    def keep_success_runs(self) -> int:
+        return self._snapshot_cleanup.keep_success_runs
+
+    @keep_success_runs.setter
+    def keep_success_runs(self, value: int) -> None:
+        self._snapshot_cleanup.keep_success_runs = value
 
     @asynccontextmanager
     async def _lock_operation(self, path: str) -> AsyncIterator[None]:
@@ -983,8 +998,22 @@ class CompileLifecycle:
             last = rows[-1]
             after_key = (last["finished_at"], last["config_id"], last["task_id"])
 
+    async def record_user_snapshot_gc(self, account_id: str, user_id: str) -> None:
+        await self._snapshot_cleanup.record_user_snapshot_gc(account_id, user_id)
+
+    async def delete_expired_if_due(self, now: float, limit: int) -> int:
+        """Run Compile cleanup at most once per interval."""
+        if limit <= 0:
+            return 0
+        elapsed = now - self._last_cleanup_at
+        if self._last_cleanup_at and 0 <= elapsed < COMPILE_CLEANUP_INTERVAL_SECONDS:
+            return 0
+        removed = await self.delete_expired(now, limit)
+        self._last_cleanup_at = now
+        return removed
+
     async def delete_expired(self, now: float, limit: int) -> int:
-        """Check at most limit runs and retain those still needed by a durable Task."""
+        """Delete expired runs and their snapshots, retaining recent successful baselines."""
         from openviking.service.task_tracker import get_task_tracker
 
         if limit <= 0:
@@ -992,6 +1021,8 @@ class CompileLifecycle:
         removed = 0
         cutoff = now - HISTORY_RETENTION_SECONDS
         async with self._cleanup_lock:
+            self._snapshot_cleanup.reset_caches()
+            await self._snapshot_cleanup.cleanup_tombstones(limit=min(limit, 10))
             if self._cleanup_scan is None:
                 self._cleanup_scan = self._history_candidates(cutoff=cutoff, page_size=limit)
             for _ in range(limit):
@@ -1000,6 +1031,7 @@ class CompileLifecycle:
                 except StopAsyncIteration:
                     self._cleanup_scan = None
                     break
+                account_id, owner_user_id, compile_name, task_id = scope
                 async with self._lock_run(*scope):
                     run = await self.get_run(*scope)
                     if run is None:
@@ -1007,22 +1039,33 @@ class CompileLifecycle:
                     finished = run.get("finished_at")
                     if (
                         run["status"] not in TERMINAL
-                        or isinstance(finished, bool)
-                        or not isinstance(finished, (int, float))
-                        or not math.isfinite(finished)
-                        or finished < 0
+                        or not self._snapshot_cleanup.valid_finished_at(finished)
                         or finished >= cutoff
                     ):
                         continue
+                    keep_ids, _ = await self._snapshot_cleanup.config_keep_for(
+                        account_id, owner_user_id, compile_name, cutoff
+                    )
+                    if task_id in keep_ids:
+                        continue
+                    if self._snapshot_cleanup.touches_skill(run.get("params") or {}):
+                        continue
                     tracker = get_task_tracker()
                     task = await tracker.get_durable_task(
-                        scope[3], account_id=scope[0], user_id=scope[1]
+                        task_id, account_id=account_id, user_id=owner_user_id
                     )
-                    if task is None and run["actor"] != scope[1]:
+                    if task is None and run["actor"] != owner_user_id:
                         task = await tracker.get_durable_task(
-                            scope[3], account_id=scope[0], user_id=run["actor"]
+                            task_id, account_id=account_id, user_id=run["actor"]
                         )
                     if task is not None and task.task_type == "compile" and not task.is_terminal():
+                        continue
+                    account_keep = await self._snapshot_cleanup.account_keep(
+                        account_id, cutoff
+                    )
+                    if not await self._snapshot_cleanup.delete_run_snapshots(
+                        account_id, owner_user_id, run, account_keep.oids
+                    ):
                         continue
                     if await self._store.delete_run(
                         *scope,
