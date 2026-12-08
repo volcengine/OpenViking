@@ -113,7 +113,11 @@ const SETUP_SESSION = /^\/api\/setup\/sessions\/([0-9a-f]{16})(\/answer|\/cancel
 async function setupRoute(url, { method, body, setup, writable }) {
   if (url.pathname === '/api/setup' && method === 'GET') return { writable, session: writable ? setup.latest() : null };
   if (!writable) throw new ApiError(403, 'api_key_required');
-  if (url.pathname === '/api/setup/sessions' && method === 'POST') return setup.start();
+  if (url.pathname === '/api/setup/sessions' && method === 'POST') {
+    const language = body?.language;
+    if (language !== undefined && language !== 'en' && language !== 'zh') throw new ApiError(400, 'invalid_language');
+    return setup.start(language);
+  }
   const [, id, action] = SETUP_SESSION.exec(url.pathname) ?? [];
   if (!id || (method === 'POST') !== Boolean(action)) throw new ApiError(404, 'not_found');
   if (!action) return found(setup.read(id, int(url.searchParams, 'version')), 'setup_not_found');

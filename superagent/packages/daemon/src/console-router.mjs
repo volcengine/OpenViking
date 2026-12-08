@@ -85,6 +85,6 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
     }
     record(body.command, outcome.ok);
     const latest = await runtime.snapshot({ catalog: 'cached' });
-    return { status: 200, body: { ok: outcome.ok, message: redactSensitive(outcome.text), settings: settings(latest) } };
+    return { status: 200, body: { ok: outcome.ok, code: outcome.code ?? 'apply_failed', details: outcome.details, message: redactSensitive(outcome.text), settings: settings(latest) } };
   };
 }
