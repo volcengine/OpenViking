@@ -6,6 +6,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { OV_SOUL_URI, isLocalSoul, readOpenVikingSoul, resolveLocalSoulPath } from '../../../daemon/src/conversation-policy.mjs';
+import { mailArchiveRoot, readTarget } from '../../../daemon/src/email/archive.mjs';
+import { meetingNotesRoot, meetingReadTarget } from '../../../daemon/src/meeting/note-archive.mjs';
 import { OVConnection, readOVConfig } from '../../../daemon/src/ov-connection.mjs';
 import { parseJson, withDatabase } from './instance.mjs';
 
@@ -23,7 +26,13 @@ export function ovConnection(agent, fetchImpl) {
 // memory the daemon attached to each of the latest lines before the model saw
 // them (the daemon records it as memory.attached activities).
 const ATTACHED_ROWS = 50;
-const ARCHIVES = { mail: 'viking://~/resources/emails', meetings: 'viking://~/resources/meetings' };
+const ARCHIVES = {
+  mail: { root: mailArchiveRoot(), target: readTarget, file: 'body.md' },
+  meetings: { root: meetingNotesRoot(), target: meetingReadTarget, file: 'note.md' },
+};
+const RECENT_ARCHIVES = 10;
+const PREVIEW_LINES = 120;
+const PREVIEW_LENGTH = 12000;
 
 function readSync(reader) {
   if (!reader.has('ov_session_sync')) return null;
@@ -88,8 +97,12 @@ async function readSoul(agent, client, env) {
   const uri = agent.soulUri;
   if (!uri) return { kind: 'default', uri: null, readable: true };
   if (!uri.startsWith('viking://')) {
+    let file = uri;
+    if (isLocalSoul(uri)) {
+      try { file = resolveLocalSoulPath(uri); } catch { /* Keep reporting the configured path. */ }
+    }
     const home = env.HOME || os.homedir();
-    return { kind: 'file', uri: home && uri.startsWith(`${home}${path.sep}`) ? `~${uri.slice(home.length)}` : uri, readable: fs.existsSync(uri) };
+    return { kind: 'file', uri: home && file.startsWith(`${home}${path.sep}`) ? `~${file.slice(home.length)}` : file, readable: isLocalSoul(file) && fs.existsSync(file) };
   }
   if (!client) return { kind: 'openviking', uri, readable: null };
   try {
@@ -119,6 +132,92 @@ export async function readOpenViking(agent, { fetchImpl = globalThis.fetch, env 
   const client = ovConnection(agent, fetchImpl);
   if (!client) return { state: 'not_configured', ...local, stored: null, soul: await readSoul(agent, null, env) };
   const [state, mail, meetings, soul] = await Promise.all([
-    connectionState(client), readArchive(client, ARCHIVES.mail), readArchive(client, ARCHIVES.meetings), readSoul(agent, client, env)]);
+    connectionState(client), readArchive(client, ARCHIVES.mail.root), readArchive(client, ARCHIVES.meetings.root), readSoul(agent, client, env)]);
   return { state, ...local, stored: { mail, meetings }, soul };
+}
+
+function archiveTarget(archive, id) {
+  if (!/^[a-f0-9-]{1,80}$/.test(id ?? '')) return null;
+  const folder = `${archive.root}/${id}`;
+  const target = archive.target(archive.root, folder)?.target;
+  return target === `${folder}/${archive.file}` ? target : null;
+}
+
+async function readOVText(client, uri, lines) {
+  const { result } = await client.json(`/api/v1/content/read?${new URLSearchParams({ uri, limit: String(lines), raw: 'true' })}`);
+  if (typeof result !== 'string') throw new Error('invalid OpenViking text response');
+  return result;
+}
+
+export async function listMemoryArchive(agent, kind, fetchImpl) {
+  const client = ovConnection(agent, fetchImpl);
+  if (!client) return { state: 'not_configured', entries: [] };
+  const archive = ARCHIVES[kind];
+  const query = new URLSearchParams({
+    uri: archive.root, limit: String(RECENT_ARCHIVES), sort_by: 'mtime', sort_order: 'desc', include_abstract: 'false',
+  });
+  let entries;
+  try {
+    const { result } = await client.json(`/api/v1/fs/ls?${query}`);
+    if (!Array.isArray(result)) throw new Error('invalid OpenViking listing');
+    entries = result.filter((entry) => entry?.isDir).map((entry) => {
+      const id = entry.name ?? String(entry.uri ?? '').replace(/\/$/, '').split('/').at(-1);
+      return { id, at: Date.parse(entry.modTime) || null, uri: archiveTarget(archive, id) };
+    }).filter(({ uri }) => uri).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, RECENT_ARCHIVES);
+  } catch (error) {
+    return { state: error?.httpStatus === 404 ? 'ok' : 'unavailable', entries: [] };
+  }
+  return { state: 'ok', entries: await Promise.all(entries.map(async ({ uri, ...entry }) => {
+    const text = await readOVText(client, uri, 1).catch(() => '');
+    const title = text.split('\n', 1)[0].replace(/^#+\s+/, '').trim().slice(0, 200);
+    return { ...entry, title: title || entry.id };
+  })) };
+}
+
+function preview(uri, text, clipped = false) {
+  const lines = text.split('\n');
+  const shown = lines.slice(0, PREVIEW_LINES).join('\n');
+  return {
+    state: 'ok', uri, text: shown.slice(0, PREVIEW_LENGTH),
+    truncated: clipped || lines.length > PREVIEW_LINES || shown.length > PREVIEW_LENGTH,
+  };
+}
+
+export async function readMemoryArchive(agent, kind, id, fetchImpl) {
+  const uri = archiveTarget(ARCHIVES[kind], id);
+  if (!uri) return null;
+  const client = ovConnection(agent, fetchImpl);
+  if (!client) return { state: 'not_configured' };
+  try {
+    return preview(uri, await readOVText(client, uri, PREVIEW_LINES + 1));
+  } catch (error) {
+    return { state: error?.httpStatus === 404 ? 'missing' : 'unavailable' };
+  }
+}
+
+export async function readMemorySoul(agent, fetchImpl) {
+  if (agent.soulUri && !agent.soulUri.startsWith('viking://')) {
+    if (!isLocalSoul(agent.soulUri)) return { state: 'unavailable' };
+    try {
+      const source = resolveLocalSoulPath(agent.soulUri);
+      const file = await fs.promises.open(source, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+      try {
+        const stat = await file.stat();
+        if (!stat.isFile()) return { state: 'unavailable' };
+        const buffer = Buffer.alloc(PREVIEW_LENGTH * 4 + 1);
+        const { bytesRead } = await file.read(buffer);
+        return preview(null, buffer.subarray(0, bytesRead).toString('utf8'), bytesRead < stat.size);
+      } finally { await file.close(); }
+    } catch (error) {
+      return { state: error?.code === 'ENOENT' ? 'missing' : 'unavailable' };
+    }
+  }
+  const client = ovConnection(agent, fetchImpl);
+  if (!client) return { state: 'not_configured' };
+  const uri = agent.soulUri || OV_SOUL_URI;
+  // Determine which file is in use before clipping the response. A long
+  // whitespace prefix may be followed by content outside the preview.
+  const result = await readOpenVikingSoul(uri, (candidate) => readOVText(client, candidate, -1));
+  if (result.unavailable) return { state: 'unavailable' };
+  return result.uri ? preview(result.uri, result.text) : { state: 'missing' };
 }
