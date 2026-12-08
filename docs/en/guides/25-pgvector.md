@@ -70,10 +70,36 @@ accept only `http`, `volcengine` and `vikingdb`.
 | `index_type` | `flat` | Exact dense search or native `hnsw` ANN |
 | `connection_pool_min_size` | `1` | Minimum connections per adapter |
 | `connection_pool_max_size` | `10` | Maximum connections per adapter; must be at least the minimum |
+| `connection_pool_write_size` | `0` | Write connections reserved from the total maximum; `0` keeps a shared pool |
 | `m` | `16` | HNSW connections per layer, from 2 to 100 |
 | `ef_construction` | `64` | HNSW build candidate list, from 4 to 1000, at least twice `m` |
 | `ef_search` | `100` | HNSW search candidate list, from 1 to 1000 |
 | `candidate_limit` | `1000` | Candidate budget per modality for sparse/hybrid or time-decay ranking, from 1 to 10000 |
+
+To reserve write capacity when concurrent searches exhaust the pool, set:
+
+```json
+{
+  "connection_pool_min_size": 2,
+  "connection_pool_max_size": 10,
+  "connection_pool_write_size": 2
+}
+```
+
+This creates an eight-connection read pool and a two-connection write pool per
+adapter, using the same DSN. Search, fetch and aggregation use the read pool;
+CRUD writes, schema and catalog initialization use the write pool. Nested calls
+keep the current transaction's connection, including commit and rollback.
+Both pools retain the existing ten-second capacity wait timeout.
+
+The write reservation must be smaller than the total maximum. The minimum is
+an aggregate budget, divided proportionally with at least one connection in each
+pool; a configured minimum of one therefore becomes two when splitting. Idle
+capacity cannot be borrowed across pools. Multiple adapters/processes each have
+their own budget. Splitting isolates connection waits; PostgreSQL CPU, I/O, locks
+and collection locks remain shared, so it does not eliminate all read/write
+contention or directly accelerate filter SQL. Existing configurations keep one
+shared pool without migration. Restart adapters to apply pool settings.
 
 Dense values use full-precision `vector`, with 1–16000 dimensions. Native
 HNSW supports at most **2000 dimensions** for this type. For a 4096-dimensional

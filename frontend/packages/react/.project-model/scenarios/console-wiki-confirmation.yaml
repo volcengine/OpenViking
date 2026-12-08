@@ -1,0 +1,31 @@
+id: console.confirm_wiki
+name: 确认 Wiki 编译配置
+domain: console
+
+trigger: 用户确认助手建议的 Wiki 编译配置。
+business_rules:
+  - id: console.rule.wiki_confirm_scope
+    description: 用当前用户 ID 比对个人目录别名。若接口返回的实际输出目录与任一源目录相同或互为父子，阻止提交。
+  - id: console.rule.wiki_confirm_locale
+    description: 配置标题、字段名和校验提示使用组件库 i18n 当前语言。切换语言保留建议配置，用户 ID 只用于路径校验。
+
+api:
+  operation: console.stat_compile_location
+  method: GET
+  endpoint: /api/v1/fs/stat
+
+acceptance:
+  - id: console.confirm_wiki.success
+    description: 在确认界面切换语言后保留配置，不触发查询；点击确认后校验目录并按工具顺序提交一次。
+  - id: console.confirm_wiki.invalid_paths
+    description: 服务端返回系统路径或与源目录重叠的个人目录时，展示当前语言的校验提示并阻止提交。
+
+implementation:
+  entry: src/modules/console/hitl/use-hitl.ts
+  interaction: src/modules/console/hitl/use-hitl-actions.ts
+  model: src/modules/console/hitl/confirmation.ts
+  api: src/modules/console/hitl/directory-validation.ts
+  tests:
+    - test/console-hitl-confirmation.test.mjs
+    - test/console-hitl-confirmation-scope.test.mjs
+    - test/console-hitl-system-policy.test.mjs

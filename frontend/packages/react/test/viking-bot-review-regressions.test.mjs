@@ -1,9 +1,11 @@
+import { afterEach } from 'node:test';
+import { getI18n, initI18n } from '@openviking/react/i18n';
+import { mount, setTextarea } from './helpers/module-dom.mjs';
 import { notificationContent } from './helpers/feedback-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
-import { mount, setTextarea } from './helpers/module-dom.mjs';
 
 const submit = (form) =>
   act(async () =>
@@ -55,6 +57,7 @@ test('legacy text requests keep multiline display and submission; single-line in
 
 test('reasonless form rejections use current locale labels without losing the draft', async () => {
   for (const reason of reasons) {
+    await initI18n('en');
     const render = (locale) =>
       h(VikingBotInteraction, {
         locale,
@@ -68,6 +71,7 @@ test('reasonless form rejections use current locale labels without losing the dr
         notificationContent().textContent,
         'Submission failed. Please try again.',
       );
+      await act(() => getI18n().changeLanguage('zh'));
       await view.render(render('zh-CN'));
       assert.equal(notificationContent().textContent, '提交失败，请重试');
       assert.equal(view.container.querySelector('textarea').value, 'draft');
@@ -92,6 +96,7 @@ test('host error content remains unchanged when locale changes', async () => {
     const view = await mount(render('en-US'));
     try {
       await submit(view.container.querySelector('form'));
+      await act(() => getI18n().changeLanguage('zh'));
       await view.render(render('zh-CN'));
       assert.equal(notificationContent().textContent, 'host failure');
     } finally {
@@ -99,3 +104,5 @@ test('host error content remains unchanged when locale changes', async () => {
     }
   }
 });
+
+afterEach(() => initI18n('en'));

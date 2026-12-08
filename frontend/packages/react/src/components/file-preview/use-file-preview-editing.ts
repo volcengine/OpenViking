@@ -1,6 +1,8 @@
 import { useAnalyticsRef } from '../../shared/analytics/context.js';
 import { startOperation, errorKind } from '../../shared/analytics/reporter.js';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useFilePreviewEditSession } from './use-file-preview-edit-session.js';
+import { useFilePreviewVersionNote } from './use-file-preview-version-note.js';
 
 import type {
   FilePreviewEditorDocument,
@@ -35,11 +37,8 @@ export function useFilePreviewEditing(activeTabKey: string) {
   const [saving, setSaving] = useState(false);
   const [saveFailure, setSaveFailure] = useState<{ reason: unknown }>();
   const [versionNotCreated, setVersionNotCreated] = useState(false);
-  const [versionNoteKey, setVersionNoteKey] = useState<string>();
-  const noteRequest = useRef<{
-    key: string;
-    resolve: (note: string | undefined) => void;
-  }>(undefined);
+  const { versionNoteKey, setVersionNoteKey, noteRequest, finishVersionNote } =
+    useFilePreviewVersionNote(activeTabKey);
   const [draft, setDraft] = useState('');
   const original = useRef('');
   const [editorDetails, setEditorDetails] = useState<
@@ -50,6 +49,7 @@ export function useFilePreviewEditing(activeTabKey: string) {
   const requestId = useRef(0);
   const loading = useRef(false);
   const pendingSave = useRef(false);
+  const session = useFilePreviewEditSession(activeTabKey);
   // 上一次渲染时的页签 key。变化说明换了文件，草稿必须作废——在渲染期间直接
   // 处理，不放进 Effect，避免先渲染一帧旧草稿。
   const lastKey = useRef(activeTabKey);
@@ -67,28 +67,12 @@ export function useFilePreviewEditing(activeTabKey: string) {
     if (editorDetails) setEditorDetails(undefined);
   }
 
-  // Resolve a pending save confirmation when its tab goes away or unmounts.
-  useEffect(
-    () => () => {
-      if (noteRequest.current?.key !== activeTabKey) return;
-      noteRequest.current.resolve(undefined);
-      noteRequest.current = undefined;
-    },
-    [activeTabKey],
-  );
-
-  function finishVersionNote(note?: string) {
-    noteRequest.current?.resolve(note);
-    noteRequest.current = undefined;
-    setVersionNoteKey(undefined);
-  }
-
-  function discard(tab: FilePreviewTab) {
+  function discard(_tab: FilePreviewTab) {
     finishVersionNote();
     requestId.current += 1;
     loading.current = false;
     const wasEditing = editing;
-    const discarded = draft;
+    session.cancel();
     setEditing(false);
     setLoadingEdit(false);
     setEditFailed(false);
@@ -98,12 +82,12 @@ export function useFilePreviewEditing(activeTabKey: string) {
     setEditorDetails(undefined);
     if (wasEditing)
       analytics.current?.emit('file_preview_edit_cancel', () => ({}));
-    if (wasEditing && tab.kind === 'file') tab.editing?.onCancel?.(discarded);
   }
 
   async function start(tab: FilePreviewFileTab, initialAnnotation?: string) {
     if (loading.current || pendingSave.current) return;
     const id = ++requestId.current;
+    session.start(tab.editing);
     loading.current = true;
     setLoadingEdit(true);
     setEditFailed(false);
@@ -120,12 +104,16 @@ export function useFilePreviewEditing(activeTabKey: string) {
         if (content !== undefined) document = { content };
       }
     } catch {
-      if (id === requestId.current) setEditFailed(true);
+      if (id === requestId.current) {
+        session.cancel();
+        setEditFailed(true);
+      }
     }
     if (id !== requestId.current) return;
     loading.current = false;
     setLoadingEdit(false);
     if (document) {
+      session.updateDraft(document.content);
       original.current = document.content.replace(/\r\n?/g, '\n');
       setDraft(document.content);
       setEditorDetails({
@@ -135,6 +123,8 @@ export function useFilePreviewEditing(activeTabKey: string) {
       });
       setEditing(true);
       analytics.current?.emit('file_preview_edit_start', () => ({}));
+    } else {
+      session.cancel();
     }
   }
 
@@ -142,7 +132,7 @@ export function useFilePreviewEditing(activeTabKey: string) {
   async function save(tab: FilePreviewFileTab): Promise<boolean> {
     if (!editing || !tab.editing || pendingSave.current || noteRequest.current)
       return false;
-    const capability = tab.editing;
+    const capability = session.capability ?? tab.editing;
     const promptForVersionNote = capability.promptForVersionNote;
     const id = requestId.current;
     const note = promptForVersionNote
@@ -195,12 +185,13 @@ export function useFilePreviewEditing(activeTabKey: string) {
           result?.warning === 'version-not-created' ? 'not-created' : 'unknown',
       }));
     if (current) {
+      session.finish();
       setEditing(false);
       setDraft('');
       setEditorDetails(undefined);
       setVersionNotCreated(result?.warning === 'version-not-created');
     }
-    capability.onSave?.(value);
+    if (current) capability.onSave?.(value);
     return current;
   }
 
@@ -225,6 +216,7 @@ export function useFilePreviewEditing(activeTabKey: string) {
     start,
     save,
     updateDraft: (value: string) => {
+      session.updateDraft(value);
       setDraft(value);
       setSaveFailure(undefined);
     },

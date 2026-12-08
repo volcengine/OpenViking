@@ -43,7 +43,7 @@ export interface FileBrowserActionBarProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
   'children'
 > {
-  /** 可选文案语言；继承上层，最终默认英文。Optional locale; inherits or defaults to en-US. */
+  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
   /**
    * 内置 AgentConnect 右侧抽屉的参数；传入后显示连接入口。
@@ -63,6 +63,8 @@ export interface FileBrowserActionBarProps extends Omit<
    * Click notification; the host owns connection when agentConnect is omitted.
    */
   onConnectAgent?: () => void;
+  /** Called when the connect button receives pointer hover or keyboard focus. */
+  onConnectAgentIntent?: () => void;
   /**
    * 默认导入按钮被点击时触发；未提供导入回调和渲染插槽时隐藏入口。
    * Called when the default import button is clicked; omit both import props to hide it.

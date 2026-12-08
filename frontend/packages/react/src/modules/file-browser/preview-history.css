@@ -1,5 +1,5 @@
 .ov-file-history {
-  .ov-modal__panel {
+  & {
     max-width: calc(100vw - 48px);
     padding: 0;
     overflow: hidden;
@@ -25,7 +25,7 @@
     letter-spacing: 0.048px;
   }
 
-  .ov-modal__close {
+  .arco-modal-close-icon {
     top: 12px;
     right: 24px;
     display: inline-flex;
@@ -36,7 +36,7 @@
     border-radius: 20px;
   }
 
-  .ov-modal__body {
+  .arco-modal-content {
     padding: 0;
   }
 }
@@ -183,8 +183,8 @@
   letter-spacing: 0.03px;
 }
 
-.ov-select__option-content .ov-file-history__version-badge,
-.ov-select__value .ov-file-history__version-badge {
+.arco-select-option-content .ov-file-history__version-badge,
+.arco-select-view-value .ov-file-history__version-badge {
   margin-inline-start: 6px;
 }
 
@@ -246,7 +246,7 @@
   font-size: 12px;
   white-space: nowrap;
 
-  .ov-select {
+  .arco-select {
     width: 200px;
   }
 }
@@ -280,7 +280,7 @@
   max-width: 100%;
   flex-wrap: wrap;
 
-  .ov-button {
+  .arco-btn {
     display: inline-flex;
     flex: none;
     align-items: center;
@@ -288,7 +288,7 @@
     white-space: nowrap;
   }
 
-  .ov-button__icon {
+  .arco-btn-icon {
     display: inline-flex;
     flex: none;
     align-items: center;
@@ -467,11 +467,11 @@
   inline-size: min(280px, 100%);
   flex: 0 1 280px;
 
-  .ov-select__value {
+  .arco-select-view-value {
     min-inline-size: 0;
   }
 
-  .ov-select__value > span {
+  .arco-select-view-value > span {
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -503,15 +503,13 @@
   outline: 2px solid var(--ov-ui-color-primary, var(--ov-ui-primary-default));
   outline-offset: -2px;
 }
-.ov-file-history__state {
+.ov-file-history__directory-state {
+  box-sizing: border-box;
   display: flex;
-  min-height: 180px;
-  height: 100%;
-  padding: 24px;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  padding: 24px;
   color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
   text-align: center;
 }
@@ -540,48 +538,6 @@
 }
 .ov-file-history__copy-icon path {
   stroke: currentcolor;
-}
-.ov-file-history__rollback-icon path {
-  stroke: currentcolor;
-}
-.ov-file-history__rollback-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  text-align: left;
-}
-.ov-file-history__rollback-title svg {
-  flex: none;
-  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
-  font-size: 24px;
-}
-.ov-file-history__rollback-description {
-  color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
-  font-size: 13px;
-  line-height: 22px;
-  overflow-wrap: anywhere;
-}
-.ov-file-history__rollback-error {
-  margin-top: 12px;
-}
-.ov-file-history__rollback-modal {
-  max-width: calc(100vw - 32px);
-  .ov-file-history__heading {
-    height: auto;
-    padding: 20px 24px;
-    border-bottom: 0;
-  }
-  .ov-modal__panel {
-    padding: 0 24px;
-  }
-  .arco-modal-footer {
-    height: auto;
-    padding: 20px 24px;
-    border-top: 0;
-  }
-  .ov-file-history__heading {
-    padding-right: 16px;
-  }
 }
 @media (max-width: 760px) {
   .ov-file-history__body,
@@ -614,10 +570,11 @@
   gap: 8px;
 }
 
-.ov-file-history {
+.arco-modal.ov-file-history {
   --ov-ui-modal-width: 1174px;
+  width: var(--ov-ui-modal-width);
 }
-.ov-file-browser-workflow.ov-file-history .ov-modal__body {
+.ov-file-browser-workflow.ov-file-history .arco-modal-content {
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -650,10 +607,10 @@
   min-width: 0;
   flex: 1 1 200px;
 }
-.ov-file-history__file-navigation .ov-select {
+.ov-file-history__file-navigation .arco-select {
   width: 100%;
 }
-.ov-file-history__directory-version-controls .ov-select {
+.ov-file-history__directory-version-controls .arco-select {
   width: 200px;
 }
 .ov-file-history__toolbar .ov-file-history__segmented {
@@ -733,17 +690,6 @@
     flex-wrap: wrap;
   }
 }
-.ov-file-history-restore {
-  --ov-ui-modal-width: 360px;
-}
-.ov-file-history-restore h2 {
-  font-size: 16px;
-  line-height: 24px;
-}
-.ov-file-history-restore p {
-  font-size: 13px;
-  line-height: 22px;
-}
 .ov-file-history__corner-marks {
   position: absolute;
   z-index: 1;
@@ -804,16 +750,6 @@
   box-sizing: border-box;
   block-size: min(744px, calc(100dvh - 112px));
 }
-.ov-file-history-restore h2 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-inline-end: 16px;
-}
-.ov-file-history-restore h2 > svg {
-  flex: none;
-  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
-}
 .ov-file-history__file-path {
   display: flex;
   align-items: center;
@@ -833,7 +769,7 @@
   align-items: stretch;
 }
 
-.ov-file-history__file-navigation .ov-select {
+.ov-file-history__file-navigation .arco-select {
   inline-size: 100%;
   min-inline-size: 0;
 }

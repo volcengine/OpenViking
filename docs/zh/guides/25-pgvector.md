@@ -65,10 +65,33 @@ export OV_POSTGRES_DSN='host=127.0.0.1 port=5432 dbname=openviking user=ov passw
 | `index_type` | `flat` | 精确 dense 检索，或原生 `hnsw` ANN |
 | `connection_pool_min_size` | `1` | 每个 adapter 的最小连接数 |
 | `connection_pool_max_size` | `10` | 每个 adapter 的最大连接数，不能小于最小值 |
+| `connection_pool_write_size` | `0` | 从最大总连接数中预留给写池的连接数；`0` 保持共享池 |
 | `m` | `16` | HNSW 每层连接数，范围 2–100 |
 | `ef_construction` | `64` | HNSW 构建候选列表，范围 4–1000，至少是 `m` 的两倍 |
 | `ef_search` | `100` | HNSW 检索候选列表，范围 1–1000 |
 | `candidate_limit` | `1000` | sparse/hybrid 或时间衰减排序中每路候选预算，范围 1–10000 |
+
+并发检索耗尽连接池时，可通过以下配置预留写入容量：
+
+```json
+{
+  "connection_pool_min_size": 2,
+  "connection_pool_max_size": 10,
+  "connection_pool_write_size": 2
+}
+```
+
+每个 adapter 使用相同 DSN 创建最多 8 个连接的读池和最多 2 个连接的写池。
+检索、fetch 和聚合走读池；数据写入、建表和元数据初始化走写池。嵌套调用
+继续使用当前事务的连接，commit 和 rollback 也保持在同一连接上。两个池
+都保留现有的 10 秒连接容量等待超时。
+
+写池预留数必须小于最大总连接数。最小连接数是合计预算，按比例分配且
+每池至少一个，因此分池时配置的最小值为 1 会实际变为 2。两个池不能
+相互借用空闲容量，多 adapter、多进程的连接预算分别计算。分池隔离的是
+连接等待；PostgreSQL CPU、I/O、数据库锁和 collection 锁仍然共享，因此
+不能消除所有读写竞争，也不会直接加速过滤 SQL。已有配置默认继续使用
+共享池，无需迁移；修改连接池配置后需重建 adapter，通常通过重启服务生效。
 
 Dense 使用全精度 `vector` 类型，支持 1–16000 维；该类型的原生 HNSW
 最多支持 **2000 维**。4096 维模型需使用 `index_type="flat"`，不会自动截断

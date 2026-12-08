@@ -1,5 +1,6 @@
+import { Button } from '@arco-design/web-react';
 import { useMemo } from 'react';
-import { Button } from '#demo-controls';
+
 import { useLang } from '@rspress/core/runtime';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { Console } from '@openviking/react/modules/console';

@@ -47,6 +47,10 @@ from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error, map_exception
 from openviking.server.identity import RequestContext, Role
 from openviking.server.user_config import ResolvedPrivacyConfig
+from openviking.service.task_domain import (
+    collect_queue_work_errors,
+    resolve_queue_status_error_code,
+)
 from openviking.service.task_tracker import (
     get_task_tracker,
     run_tracked_operation,
@@ -272,13 +276,22 @@ class FSService:
                 )
             )
             if uris:
-                records = await VikingDBManagerProxy(self._vikingdb, ctx).filter(
-                    filter=And(
-                        [Or([Eq("uri", item_uri) for item_uri in uris]), In("level", [0, 1, 2])]
-                    ),
-                    limit=max(len(uris) * 3, 1),
-                    output_fields=["uri", "level", "search_tags"],
-                )
+                proxy = VikingDBManagerProxy(self._vikingdb, ctx)
+                records: List[Dict[str, Any]] = []
+                for offset in range(0, len(uris), 100):
+                    chunk = uris[offset : offset + 100]
+                    records.extend(
+                        await proxy.filter(
+                            filter=And(
+                                [
+                                    Or([Eq("uri", item_uri) for item_uri in chunk]),
+                                    In("level", [0, 1, 2]),
+                                ]
+                            ),
+                            limit=max(len(chunk) * 3, 1),
+                            output_fields=["uri", "level", "search_tags"],
+                        )
+                    )
                 records_by_uri: Dict[str, List[Dict[str, Any]]] = {}
                 for record in records:
                     records_by_uri.setdefault(str(record.get("uri") or ""), []).append(record)
@@ -1498,17 +1511,25 @@ class FSService:
         return {str(entry["uri"]): list(entry.get("tags") or []) for entry in tagged_entries}
 
     async def _read_content(
-        self, uri: str, ctx: RequestContext, *, max_bytes: int | None = None
+        self,
+        uri: str,
+        ctx: RequestContext,
+        *,
+        max_bytes: int | None = None,
+        authorized: bool = False,
     ) -> tuple[str, str]:
         """Resolve the URI and read stored content without Privacy restoration."""
         viking_fs = self._ensure_initialized()
-        resolved_uri = await self._resolve_uri(uri, ctx)
+        resolved_uri = uri if authorized else await self._resolve_uri(uri, ctx)
         reader = (
             viking_fs.read_file
             if max_bytes is None
             else partial(viking_fs.read_file_bytes, max_bytes=max_bytes)
         )
         try:
+            if authorized:
+                raw = await viking_fs._read_bytes(resolved_uri, ctx, max_bytes=max_bytes)
+                return resolved_uri, viking_fs._decode_bytes(raw)
             content = await reader(resolved_uri, ctx=ctx)
         except NotFoundError:
             if "%20" not in resolved_uri:
@@ -1567,22 +1588,30 @@ class FSService:
         ctx: RequestContext,
         offset: int = 0,
         limit: int = -1,
+        *,
+        user_settings: ResolvedPrivacyConfig | None = None,
+        acl_checked: bool = False,
     ) -> str:
         """Read public content, hiding reserved metadata from memory files.
         Accepts a Viking URI or a 32-char hex vector record id.
         """
         # Resolve id to URI before classify_uri / visible_content which expect
         # a real viking:// URI.
+        viking_fs = self._ensure_initialized()
         resolved_uri = await self._resolve_uri(uri, ctx)
-        ctx = self._ensure_initialized().authorize_read(ctx, [resolved_uri])
-        settings = await self._visible_read_settings(resolved_uri, ctx)
+        ctx = viking_fs.authorize_read(ctx, [resolved_uri])
+        if acl_checked and not viking_fs._is_accessible(resolved_uri, ctx):
+            raise PermissionDeniedError(f"Access denied for {resolved_uri}", resource=resolved_uri)
+        settings = await self._visible_read_settings(resolved_uri, ctx, user_settings=user_settings)
         max_bytes = (
             self._privacy_sanitizer.max_content_bytes
             if self._privacy_sanitizer is not None and settings is not None
             else None
         )
         try:
-            resolved_uri, content = await self._read_content(resolved_uri, ctx, max_bytes=max_bytes)
+            resolved_uri, content = await self._read_content(
+                resolved_uri, ctx, max_bytes=max_bytes, authorized=acl_checked
+            )
         except ResourceExhaustedError as exc:
             if not exc.details or exc.details.get("reason") != "read_limit_exceeded":
                 raise
@@ -1597,12 +1626,56 @@ class FSService:
         sliced = lines[offset:] if limit == -1 else lines[offset : offset + limit]
         return "".join(sliced)
 
+    async def read_visible_many(
+        self,
+        uris: Sequence[str],
+        ctx: RequestContext,
+        *,
+        concurrency: int = 10,
+        acl_checked: bool = False,
+    ) -> Dict[str, str]:
+        """Read public content for multiple URIs, loading privacy settings once."""
+        unique_uris = list(dict.fromkeys(uris))
+        if not unique_uris:
+            return {}
+        try:
+            user_settings = (
+                await self._privacy_config_service.get_settings(
+                    self._privacy_sanitizer._privacy_read_context(ctx)
+                )
+                if self._privacy_sanitizer is not None
+                and self._privacy_config_service is not None
+                and ctx.data_access is None
+                else None
+            )
+        except Exception:
+            return {}
+
+        contents: Dict[str, str] = {}
+        semaphore = asyncio.Semaphore(concurrency)
+
+        async def _read(uri: str) -> None:
+            async with semaphore:
+                try:
+                    contents[uri] = await self.read_visible(
+                        uri, ctx, user_settings=user_settings, acl_checked=acl_checked
+                    )
+                except Exception:
+                    pass
+
+        await asyncio.gather(*(_read(uri) for uri in unique_uris))
+        return contents
+
     async def _visible_read_settings(
-        self, uri: str, ctx: RequestContext
+        self,
+        uri: str,
+        ctx: RequestContext,
+        *,
+        user_settings: ResolvedPrivacyConfig | None = None,
     ) -> ResolvedPrivacyConfig | None:
         if self._privacy_sanitizer is None or ctx.data_access is not None:
             return None
-        return await self._privacy_sanitizer.settings_for_uri(uri, ctx)
+        return await self._privacy_sanitizer.settings_for_uri(uri, ctx, user_settings=user_settings)
 
     async def make_visible(self, uri: str, content: str, ctx: RequestContext) -> str:
         """Apply ``read_visible``'s read-time visibility step to text already read from uri.
@@ -1656,55 +1729,77 @@ class FSService:
         self,
         uri: str | Sequence[str],
         ctx: RequestContext,
-        run_for_scope: Callable[[str, RequestContext, bool], Awaitable[Dict]],
+        run_for_scope: Callable[..., Awaitable[Dict]],
         *,
-        validate_scope: Callable[[str, RequestContext], Awaitable[object]],
+        validate_scope: Callable[[str | Sequence[str], RequestContext], Awaitable[object]],
         match_key: Callable[[Any], Hashable],
         node_limit: int | None,
         uses_tags: bool,
         unsupported_fields: set[str] | None = None,
+        run_batch: Callable[[list[str], RequestContext], Awaitable[Dict | None]] | None = None,
     ) -> tuple[list[Dict], list[Any], bool]:
         viking_fs = self._ensure_initialized()
         scopes = list(dict.fromkeys([uri] if isinstance(uri, str) else uri))
         if not scopes:
             raise InvalidArgumentError("uri must contain at least one search scope")
-        if len(scopes) > 1:
-            ctx = viking_fs.authorize_read(ctx, scopes)
 
-        limit = node_limit if node_limit is not None and node_limit > 0 else None
-        results = []
-        matches_by_key = {}
-        skipped_scopes = False
-        for scope in scopes:
+        async def _call(resource: str, coro: Awaitable[Any]) -> Any:
             try:
-                file_only = (
-                    namespace_policy_for_uri(scope).processing_mode
-                    is NamespaceProcessingMode.FILE_ONLY
-                )
-                if file_only:
-                    await viking_fs._ensure_access(scope, ctx)
-                    if uses_tags:
-                        raise InvalidArgumentError(f"tags are not supported for namespace: {scope}")
-                    if unsupported_fields:
-                        raise InvalidArgumentError(
-                            f"fields are not supported for namespace {scope}: "
-                            + ", ".join(sorted(unsupported_fields))
-                        )
-                if limit is not None and len(matches_by_key) >= limit:
-                    await validate_scope(scope, ctx)
-                    skipped_scopes = True
-                    continue
-                result = await run_for_scope(scope, ctx, file_only)
+                return await coro
             except Exception as exc:
-                mapped = map_exception(exc, resource=scope, resource_type="file")
+                mapped = map_exception(exc, resource=resource, resource_type="file")
                 if mapped is None or mapped is exc:
                     raise
                 raise mapped from exc
+
+        file_only_flags = [
+            namespace_policy_for_uri(s).processing_mode is NamespaceProcessingMode.FILE_ONLY
+            for s in scopes
+        ]
+        all_indexed = not any(file_only_flags)
+        if len(scopes) > 1 and all_indexed and run_batch is not None:
+            batch_result = await _call(scopes[0], run_batch(scopes, ctx))
+            if batch_result is not None:
+                return [batch_result], batch_result["matches"], False
+
+        validated_paths: Dict[str, Any] = {}
+        if len(scopes) > 1:
+            ctx = viking_fs.authorize_read(ctx, scopes)
+            if all_indexed:
+                ctx, validated = await _call(scopes[0], validate_scope(scopes, ctx))
+                if isinstance(validated, dict):
+                    validated_paths = validated
+
+        limit = node_limit if node_limit is not None and node_limit > 0 else None
+        results, matches_by_key = [], {}
+        skipped_scopes = False
+        remaining_to_validate: list[str] = []
+        for scope, file_only in zip(scopes, file_only_flags, strict=True):
+            if file_only:
+                await _call(scope, viking_fs._ensure_access(scope, ctx))
+                if uses_tags:
+                    raise InvalidArgumentError(f"tags are not supported for namespace: {scope}")
+                if unsupported_fields:
+                    raise InvalidArgumentError(
+                        f"fields are not supported for namespace {scope}: "
+                        + ", ".join(sorted(unsupported_fields))
+                    )
+            if limit is not None and len(matches_by_key) >= limit:
+                if not validated_paths:
+                    remaining_to_validate.append(scope)
+                skipped_scopes = True
+                continue
+            result = await _call(
+                scope, run_for_scope(scope, ctx, file_only, validated_paths.get(scope))
+            )
             if len(scopes) == 1:
                 return [result], result["matches"], False
             results.append(result)
             for match in result["matches"]:
                 matches_by_key.setdefault(match_key(match), match)
+
+        if remaining_to_validate:
+            await _call(remaining_to_validate[0], validate_scope(remaining_to_validate, ctx))
 
         matches = list(matches_by_key.values())
         if limit is not None and len(matches) > limit:
@@ -1744,19 +1839,22 @@ class FSService:
             "after_context": after_context,
         }
 
-        async def grep_scope(scope: str, scope_ctx: RequestContext, file_only: bool) -> Dict:
+        async def grep_batch(scopes: list[str], scope_ctx: RequestContext) -> Dict | None:
+            memory_flags = {_may_include_memory_content(s) for s in scopes}
+            if len(memory_flags) != 1:
+                return None
+            batch_kwargs = dict(kwargs, ctx=scope_ctx, force_fs=False)
+            if next(iter(memory_flags)):
+                batch_kwargs["content_transform"] = _visible_grep_content
+            return dict(await viking_fs.grep(scopes, pattern, **batch_kwargs))
+
+        async def grep_scope(
+            scope: str, scope_ctx: RequestContext, file_only: bool, _validated: Any = None
+        ) -> Dict:
             scope_kwargs = dict(kwargs, ctx=scope_ctx, force_fs=file_only)
             if _may_include_memory_content(scope):
                 scope_kwargs["content_transform"] = _visible_grep_content
-            result = dict(await viking_fs.grep(scope, pattern, **scope_kwargs))
-            matches = result.get("matches", [])
-            if include_tags and not normalized_tags and any("tags" not in m for m in matches):
-                matches = await self._attach_and_filter_tags(
-                    matches, scope_ctx, None, include_tags=True
-                )
-            result["matches"] = matches
-            result["count"] = len(matches)
-            return result
+            return dict(await viking_fs.grep(scope, pattern, **scope_kwargs))
 
         results, matches, truncated = await self._search_pattern_scopes(
             uri,
@@ -1768,9 +1866,12 @@ class FSService:
             match_key=lambda match: (match["uri"], match["line"]),
             node_limit=node_limit,
             uses_tags=bool(tags or include_tags),
+            run_batch=grep_batch,
         )
+        if include_tags and not normalized_tags and any("tags" not in m for m in matches):
+            matches = await self._attach_and_filter_tags(matches, ctx, None, include_tags=True)
         if len(results) == 1 and not truncated:
-            return results[0]
+            return {**results[0], "matches": matches, "count": len(matches)}
 
         result = {
             "matches": matches,
@@ -1809,29 +1910,22 @@ class FSService:
 
             tag_filter = build_search_tags_filter(normalized_tags)
 
-        async def glob_scope(scope: str, scope_ctx: RequestContext, file_only: bool) -> Dict:
-            result = dict(
-                await viking_fs.glob(
-                    pattern,
-                    uri=scope,
-                    node_limit=node_limit,
-                    ctx=scope_ctx,
-                    extra_fields=extra_fields
-                    if extra_fields is not None
-                    else ([] if project_tags else None),
-                    tag_filter=tag_filter,
-                    force_fs=file_only,
-                )
-            )
-            if project_tags:
-                matches = await self._attach_and_filter_tags(
-                    result.get("matches", []), scope_ctx, normalized_tags, include_tags=True
-                )
-                if node_limit is not None and node_limit > 0:
-                    matches = matches[:node_limit]
-                result["matches"] = matches
-                result["count"] = len(matches)
-            return result
+        async def glob_scope(
+            scope: str, scope_ctx: RequestContext, file_only: bool, validated_path: Any = None
+        ) -> Dict:
+            glob_kwargs: Dict[str, Any] = {
+                "uri": scope,
+                "node_limit": node_limit,
+                "ctx": scope_ctx,
+                "extra_fields": extra_fields
+                if extra_fields is not None
+                else ([] if project_tags else None),
+                "tag_filter": tag_filter,
+                "force_fs": file_only,
+            }
+            if isinstance(validated_path, str):
+                glob_kwargs["validated_path"] = validated_path
+            return dict(await viking_fs.glob(pattern, **glob_kwargs))
 
         results, matches, truncated = await self._search_pattern_scopes(
             uri,
@@ -1841,12 +1935,18 @@ class FSService:
                 scope, scope_ctx
             ),
             match_key=lambda match: match if isinstance(match, str) else match["uri"],
-            node_limit=node_limit,
+            node_limit=None if normalized_tags else node_limit,
             uses_tags=bool(tags or include_tags),
             unsupported_fields=unsupported_fields,
         )
+        if project_tags:
+            matches = await self._attach_and_filter_tags(
+                matches, ctx, normalized_tags, include_tags=True
+            )
+            if node_limit is not None and node_limit > 0:
+                matches = matches[:node_limit]
         if len(results) == 1 and not truncated:
-            return results[0]
+            return {**results[0], "matches": matches, "count": len(matches)}
 
         return {"matches": matches, "count": len(matches)}
 
@@ -2299,8 +2399,11 @@ class FSService:
                     if missing and wait:
                         queue_status = await self._wait_for_refresh()
                         if (queue_status.get("Embedding") or {}).get("error_count", 0):
+                            work_errors = collect_queue_work_errors({"queue_status": queue_status})
                             raise OpenVikingError(
-                                f"Directory index processing failed: {uri}", code="PROCESSING_ERROR"
+                                f"Directory index processing failed: {uri}",
+                                code=resolve_queue_status_error_code(queue_status),
+                                details={"errors": work_errors} if work_errors else None,
                             )
                         indexed = await self._wait_for_directory_index(uri, ctx, required)
                     result = {

@@ -1,19 +1,18 @@
+import { i18next } from '../../i18n/instance.js';
+import { Button } from '@arco-design/web-react';
 import { useExposure } from '../../shared/analytics/use-exposure.js';
-import { Button } from '../../shared/primitives/button/button.js';
+
 import { useId } from 'react';
 import { CheckIcon, CopyIcon } from '../../icons/index.js';
 import { CopyFeedbackPopover } from '../../shared/path-copy-button/copy-feedback-popover.js';
 import EyeIcon from '../../../../icons/svg/agent-connect/eye.svg?react';
 import EyeInvisibleIcon from '../../../../icons/svg/agent-connect/eye-invisible.svg?react';
-import { resolveAgentConnectLabels } from './agent-connect-copy.js';
-import type { AgentConnectLocale } from './types.js';
 import { useAgentConnectCopy } from './use-agent-connect-copy.js';
 
 export interface CodeBlockControls {
-  locale: AgentConnectLocale;
   visibleBlockId: string | null;
-  onReveal: (id: string | null) => void;
-  onCopy?: (text: string) => void;
+  onReveal: (_id: string | null) => void;
+  onCopy?: (_text: string) => void;
 }
 
 interface CodeBlockProps extends CodeBlockControls {
@@ -29,7 +28,6 @@ export function AgentConnectCodeBlock({
   copyText,
   hasKey,
   language,
-  locale,
   visibleBlockId,
   onReveal,
   onCopy,
@@ -37,19 +35,29 @@ export function AgentConnectCodeBlock({
   const exposure = useExposure('agent_connect_code_block_copy_show');
   const id = useId();
   const revealed = visibleBlockId === id;
-  const labels = resolveAgentConnectLabels(locale);
   const blockType = language || 'text';
-  const copyLabel = labels.copyBlock(blockType);
+  const copyLabel = i18next
+    .t(
+      'copy_{blocktype}',
+      i18next.t('copy_{blocktype}', '复制 {blockType}', {
+        blockType: '{blockType}',
+      }),
+    )
+    .replace('{blockType}', () => blockType);
   const { status, setRoot, copy } = useAgentConnectCopy(copyText, onCopy);
   const canCopy = !!copyText.trim();
-  const revealLabel = revealed ? labels.hideApiKey : labels.showApiKey;
+  const revealLabel = revealed
+    ? i18next.t('hide_api_key', '隐藏 API Key')
+    : i18next.t('show_api_key', '显示 API Key');
   const RevealIcon = revealed ? EyeInvisibleIcon : EyeIcon;
   const ClipboardIcon = status === 'copied' ? CheckIcon : CopyIcon;
   const feedback =
     status === 'failed'
-      ? labels.failed
+      ? i18next.t('copy_failed__please_try_again', '复制失败，请重试')
       : status === 'copied'
-        ? labels.blockCopied(blockType)
+        ? i18next
+            .t('{blocktype}_copied', '{blockType} 已复制')
+            .replace('{blockType}', () => blockType)
         : '';
   return (
     <div ref={setRoot} className="ov-agent-connect__code-block">

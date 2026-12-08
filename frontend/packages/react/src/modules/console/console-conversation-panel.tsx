@@ -27,6 +27,9 @@ export function ConsoleConversationPanel({
   activation,
   media,
   activationIntro,
+  activationActions,
+  isActivationStartDisabled,
+  onBeforeActivationStart,
   activationTitle,
   activationDescription,
   conversation,
@@ -44,6 +47,9 @@ export function ConsoleConversationPanel({
   activation: ReturnType<typeof useBotActivation>;
   media?: ReactNode;
   activationIntro?: ReactNode;
+  activationActions?: ReactNode;
+  isActivationStartDisabled?: boolean;
+  onBeforeActivationStart?: () => boolean;
   activationTitle?: string;
   activationDescription?: string;
   conversation: Partial<VikingBotProps>;
@@ -114,6 +120,12 @@ export function ConsoleConversationPanel({
                   : 'inactive'
           }
           onAction={(event) => {
+            if (
+              (state.status === 'not-started' ||
+                state.status === 'start-error') &&
+              onBeforeActivationStart?.() === false
+            )
+              return;
             const action = event.currentTarget;
             // Keep keyboard focus in this stable panel before its action is removed.
             if (action.ownerDocument.activeElement === action)
@@ -123,6 +135,11 @@ export function ConsoleConversationPanel({
             if (failed) activation.retry();
             else activation.start();
           }}
+          actionDisabled={
+            isActivationStartDisabled &&
+            (state.status === 'not-started' || state.status === 'start-error')
+          }
+          actions={activationActions}
           media={media}
           intro={activationIntro}
           title={activationTitle}

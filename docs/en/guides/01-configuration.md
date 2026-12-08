@@ -1178,8 +1178,13 @@ Account. Queue messages store the owner and remote file/response IDs, without th
 parser key. A running parser call keeps the key it acquired; a later call or
 recovery reads the current key. Rotation must preserve access to previously
 created remote IDs under the same remote identity. Permission failures propagate
-without resubmission or another credential attempt. Result ZIP URLs are fetched
-without attaching the parser Authorization header.
+without resubmission or another credential attempt.
+
+Uploads, submissions and polls authenticate with `Authorization: Bearer <parser service key>`.
+When the deployment sets `OV_RESOURCE_ID`, these requests also send the knowledge base ID in
+`X-OpenViking-Resource-Id`. An empty environment value falls back to
+`server.ttl_adapter.config.resource_id`. If both are empty, the client omits the header.
+Redirected requests also carry the resource ID. Result ZIP downloads use neither header.
 
 The built-in file configuration source persists Account settings through AGFS.
 They use existing file encryption when `encryption.enabled=true`; encryption is
@@ -2261,7 +2266,7 @@ Notes:
   - Sessions without an explicit or deployment-default policy get the built-in policy below.
   - With `idle_backend="local"`, `scheduler` nodes run `SessionAutoCommitScheduler`, which scans immediately and waits at least `check_interval_seconds` between rounds. Session `.meta.json` files are read serially at no more than `scan_rate_limit_files_per_second`.
   - With `idle_backend="redis"`, top-level `expiry` settings control shared scheduling: `scheduler` nodes publish due events and `queue_worker` nodes execute callbacks.
-- Token- and message-count auto commit run inline after message writes, do not depend on the scheduler, but still require the session to carry an `auto_commit_policy`.
+- Token- and message-count auto commits are checked after each message write and after a `PATCH` that saves the policy. They do not depend on the scheduler, but still require the session to carry an `auto_commit_policy`.
 
 #### Distributed Expiry Configuration
 

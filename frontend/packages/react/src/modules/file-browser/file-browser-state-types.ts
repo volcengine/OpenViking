@@ -1,5 +1,4 @@
 import type { ExperienceDashboardProps } from '../../components/experience-dashboard/index.js';
-import type { FileBrowserExpansionSnapshot } from './types.js';
 import type { DirectorySummaryLabels } from './file-browser-labels.js';
 import type { ReactNode } from 'react';
 import type { OvRequestOptions } from '../../client/index.js';
@@ -13,7 +12,12 @@ import type { Workflow } from '../../shared/monitoring/workflow.js';
 import type { FileBrowserDashboard } from './dashboard-model.js';
 import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
 import type { FileBrowserOpenResourceOptions } from './resource-navigation-types.js';
-import type { FileBrowserDashboardLabels, FileBrowserLabels } from './types.js';
+import type {
+  FileBrowserDashboardLabels,
+  FileBrowserExpansionSnapshot,
+  FileBrowserLabels,
+  FileBrowserProps,
+} from './types.js';
 import type { WikiSaveFeedback } from './use-wiki-save-feedback.js';
 
 /** View data and operations for the composed FileBrowser. */
@@ -97,7 +101,7 @@ export interface FileBrowserActions {
   /** 重新加载失败的子节点。Retries a failed children load. */
   retry: (row: FileTreeRow) => Promise<void>;
   /** 重新加载整棵树并保留选中。Reloads the whole tree, keeping the selection. */
-  refresh: () => Promise<void>;
+  refresh: (directoryUri?: string) => Promise<void>;
   /** 切换预览页签。Switches the preview tab. */
   setPreviewKey: (key: string) => void;
 }
@@ -105,6 +109,9 @@ export interface FileBrowserActions {
 /** Internal options for the composed FileBrowser loader. */
 export interface UseFileBrowserOptions {
   rootUri: string;
+  acl?: FileBrowserProps['acl'];
+  readOnly?: boolean;
+  aclLabels?: FileBrowserLabels['acl'];
   hideDeniedEntries?: boolean;
   accessLabels?: Pick<FileBrowserLabels, 'accessDenied' | 'traverseOnly'>;
   /** Built-in copy; inherits the Provider locale, otherwise en-US. */

@@ -84,6 +84,7 @@ def config(
                 "search_implementation": implementation,
                 "filtered_knn_options": options or {},
                 "candidate_limit": 20,
+                "connection_pool_write_size": 2,
             }
         ),
     )

@@ -73,9 +73,9 @@ def _split_safe_extension(segment: str) -> tuple[str, str]:
 
 
 def _portable_uri_segment(segment: str) -> str:
-    """Rewrite one non-portable segment without collapsing distinct logical names."""
+    """Rewrite one segment so it is portable and free of whitespace."""
     if _is_portable_uri_segment(segment):
-        return segment
+        return re.sub(r"\s+", "_", segment)
 
     digest = hashlib.sha256(segment.encode("utf-8", errors="surrogatepass")).hexdigest()
     suffix = f"{_PORTABLE_SEGMENT_MARKER}{digest[:_PORTABLE_SEGMENT_HASH_LENGTH]}"
@@ -98,7 +98,7 @@ def _portable_uri_segment(segment: str) -> str:
 
     stem, extension = _split_safe_extension(cleaned)
     stem = stem.rstrip(" .") or "_"
-    return f"{stem}{suffix}{extension}"
+    return re.sub(r"\s+", "_", f"{stem}{suffix}{extension}")
 
 
 def _render_portable_uri_template(

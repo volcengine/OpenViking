@@ -75,10 +75,17 @@ class LiveContextMountStore:
 
     def __init__(self, db_path: Path | None = None) -> None:
         self._db_path = db_path
+        self._initialized = False
+        self._initialize_lock = asyncio.Lock()
         self._locks: dict[str, asyncio.Lock] = {}
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        if self._initialized:
+            return
+        async with self._initialize_lock:
+            if not self._initialized:
+                await asyncio.to_thread(self._initialize_sync)
+                self._initialized = True
 
     def _initialize_sync(self) -> None:
         path = self._db_path
@@ -95,10 +102,11 @@ class LiveContextMountStore:
             yield
 
     @contextmanager
-    def _database(self) -> Iterator[sqlite3.Connection]:
+    def _database(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
         if self._db_path is None:
             raise NotInitializedError("LiveContextMountStore")
-        uri = f"{self._db_path.as_uri()}?mode=rw"
+        mode = "rw" if write else "ro"
+        uri = f"{self._db_path.as_uri()}?mode={mode}"
         with closing(sqlite3.connect(uri, uri=True)) as connection, connection:
             connection.row_factory = sqlite3.Row
             yield connection
@@ -107,7 +115,7 @@ class LiveContextMountStore:
     def _mutation(self, uri: str) -> Iterator[sqlite3.Connection]:
         try:
             # Do not suspend between executing the statement and committing it.
-            with self._database() as connection:
+            with self._database(write=True) as connection:
                 yield connection
         except sqlite3.Error as exc:
             raise OpenVikingError(
@@ -116,7 +124,14 @@ class LiveContextMountStore:
                 details={"node_uri": uri},
             ) from exc
 
+    def _database_exists(self) -> bool:
+        if self._db_path is None:
+            raise NotInitializedError("LiveContextMountStore")
+        return self._db_path.exists()
+
     async def get(self, uri: str, ctx: RequestContext) -> LiveContextMountRecord | None:
+        if not self._database_exists():
+            return None
         with self._database() as connection:
             row = connection.execute(
                 f"SELECT {_RECORD_COLUMNS} FROM live_context_nodes "
@@ -134,6 +149,8 @@ class LiveContextMountStore:
         tool_name: str | None = None,
     ) -> list[LiveContextMountRecord]:
         if not tools_roots:
+            return []
+        if not self._database_exists():
             return []
         conditions = [
             "account_id = ?",
@@ -156,6 +173,7 @@ class LiveContextMountStore:
         return [LiveContextMountRecord(**dict(row)) for row in rows]
 
     async def upsert(self, record: LiveContextMountRecord, ctx: RequestContext) -> None:
+        await self.initialize()
         with self._mutation(record.node_uri) as connection:
             connection.execute(_UPSERT, (ctx.account_id, *astuple(record)))
 
@@ -171,6 +189,8 @@ class LiveContextMountStore:
         return condition, parameters
 
     async def remove(self, uri: str, ctx: RequestContext, *, recursive: bool) -> None:
+        if not self._database_exists():
+            return
         condition, parameters = self._scope(uri, recursive)
         with self._mutation(uri) as connection:
             connection.execute(

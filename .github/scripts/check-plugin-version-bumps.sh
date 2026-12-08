@@ -20,6 +20,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
 # <plugin directory>:<manifest holding the version>
+# Magpie versions are set when preparing an explicit npm release. Shared
+# changes still run Magpie's tests without forcing a bump in every PR.
 PLUGINS=(
   "examples/agent-hook-plugin:examples/agent-hook-plugin/.claude-plugin/plugin.json"
   "examples/agent-hook-plugin:examples/agent-hook-plugin/.codex-plugin/plugin.json"
@@ -27,12 +29,10 @@ PLUGINS=(
   "examples/opencode-plugin:examples/opencode-plugin/package.json"
   "examples/dsh-memory-plugin:examples/dsh-memory-plugin/package.json"
   "examples/pi-coding-agent-extension:examples/pi-coding-agent-extension/package.json"
-  "examples/magpie-memory-plugin:examples/magpie-memory-plugin/package.json"
 )
 
-# A change to the shared library reaches every plugin, and it does not reach
-# them through a vendored copy inside their directory: the packaged plugins
-# build their copies at pack time. So the library counts as a change to all.
+# For the plugins listed above, treat shared library changes as plugin changes.
+# Packaged plugins build their vendored copies at pack time.
 SHARED_LIB=("examples/agent-hook-plugin/lib" "examples/memory-plugin-shared/lib")
 
 read_version() { # read_version <ref-or-empty> <path>
