@@ -574,8 +574,8 @@ The most common labels you will use while investigating dashboards are:
 
 ## Optional event reporting
 
-Set `metric_tracking_logs.enabled` to `true` in `ov.conf` and set
-`openviking_store.file_log_path` to the local JSONL path. Reporting defaults to off.
+Set `server.observability.reporting.enabled` to `true` in `ov.conf` and set
+`server.observability.reporting.file_log.path` to the local JSONL path. Reporting defaults to off.
 An invalid or unwritable path disables Dashboard reporting and logs an error.
 
 Events including space and membership changes are queued in memory and written
@@ -595,15 +595,10 @@ New files in the `resources` and `agent` scopes record the creating user as
 Deployments may set `account_id`, `resource_id` and `region` in `reporting.telemetry.deployment`.
 `OV_METRICS_ACCOUNT_ID`, `OV_RESOURCE_ID` and `OV_REGION` remain fallback values.
 Original space and member identities remain in `ov_account_id` and `ov_user_id`.
-Set `OV_MODEL_COST_BEARER` to `customer` or `ov`
-only when the deployment knows who owns its model credentials. Otherwise the
-owner stays `unknown`. For mixed credentials, trusted provisioning should set
-`cost_bearer` (`ov`, `customer`, or `unknown`) on each VLM or embedding credential.
-The selected credential's metadata follows successful and failed calls, including
-failover candidates. An explicit `unknown` remains unknown; endpoint rules or a
-deployment default cannot relabel it. Only legacy calls without credential metadata
-use precise `telemetry.model_cost_bearers` rules and then the deployment default;
-conflicting rules stay `unknown`. Events exclude document content, prompts and API keys.
+The selected VLM or embedding credential supplies `cost_bearer` (`ov`, `customer`,
+or `unknown`) on successful and failed calls, including failover candidates.
+Calls without credential ownership record `unknown`. Events exclude document content,
+prompts and API keys.
 
 Shared memory batches derive reporting ownership from the current input requests,
 not the long-lived timer's inherited request context. A model call shared by several
@@ -624,11 +619,11 @@ Example `ov.conf` settings
 
 ```json
 {
-  "metric_tracking_logs": {"enabled": true},
-  "openviking_store": {"file_log_path": "/var/log/metric_logs/dashboard.jsonl"},
   "server": {
     "observability": {
       "reporting": {
+        "enabled": true,
+        "file_log": {"path": "/var/log/metric_logs/dashboard.jsonl"},
         "telemetry": {
           "queue_capacity": 1024,
           "deployment": {

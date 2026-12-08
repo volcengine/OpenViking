@@ -45,10 +45,15 @@ class _MetricFileHandler(ProcessSafeTimedRotatingFileHandler):
         self._writer = writer
         super().__init__(filename, **kwargs)
 
-    def createLock(self):
-        # The writer owns this handler. At interpreter exit, logging.shutdown
-        # must not wait on the writer if filesystem I/O is blocked.
-        self.lock = None
+    def acquire(self):
+        # logging.shutdown calls acquire from outside the writer. Keep the
+        # standard lock for FileHandler internals without waiting at shutdown.
+        if threading.current_thread() is self._writer:
+            super().acquire()
+
+    def release(self):
+        if threading.current_thread() is self._writer:
+            super().release()
 
     def flush(self):
         if threading.current_thread() is self._writer:

@@ -132,43 +132,12 @@ def make_subscriber(reporter, config):
                 )
             payload["usage_purpose"] = _usage_purpose(name, payload)
             payload["call_count"] = 1
-        if name in {"vlm_call", "embedding_call"}:
-            # An unclassified billing owner stays unknown, rather than silently charged to OV.
-            mappings = config.get("telemetry", {}).get("model_cost_bearers", [])
-            matching = [
-                item
-                for item in mappings
-                if item.get("provider") == source.get("provider")
-                and item.get("model_name") == source.get("model_name")
-                and item.get("cost_bearer") in {"ov", "customer"}
-                and all(
-                    not item.get(key) or item[key] == payload.get(key)
-                    for key in ("account_id", "resource_id", "ov_account_id")
-                )
-            ]
-
-            def specificity(item):
-                return sum(
-                    bool(item.get(key)) for key in ("account_id", "resource_id", "ov_account_id")
-                )
-
-            rank = max((specificity(item) for item in matching), default=-1)
-            bearers = {item["cost_bearer"] for item in matching if specificity(item) == rank}
-            # Explicit per-credential provenance wins over library defaults and
-            # compatibility rules. An explicit unknown must not become customer.
-            if payload.get("cost_bearer") is None:
-                default_bearer = deployment.get("model_cost_bearer") or os.getenv(
-                    "OV_MODEL_COST_BEARER"
-                )
-                payload["cost_bearer"] = (
-                    next(iter(bearers))
-                    if len(bearers) == 1
-                    else default_bearer
-                    if not matching and default_bearer in {"ov", "customer"}
-                    else "unknown"
-                )
-            elif payload["cost_bearer"] not in {"ov", "customer", "unknown"}:
-                payload["cost_bearer"] = "unknown"
+        if name in {"vlm_call", "embedding_call"} and payload.get("cost_bearer") not in (
+            "ov",
+            "customer",
+            "unknown",
+        ):
+            payload["cost_bearer"] = "unknown"
         if tasks:
             for task in tasks:
                 task_event_id = (
@@ -215,8 +184,9 @@ async def start_reporting(settings):
     global _reporter
     if not settings.enabled:
         return None
-    if not settings.file_log_path.strip():
-        logger.error("Dashboard reporting requires openviking_store.file_log_path")
+    path = settings.file_log.get("path")
+    if not isinstance(path, str) or not path.strip():
+        logger.error("Dashboard reporting requires server.observability.reporting.file_log.path")
         return None
     try:
         config = load_configuration(settings)

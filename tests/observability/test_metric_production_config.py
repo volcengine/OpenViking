@@ -26,17 +26,13 @@ def reporting_ov_conf(tmp_path, monkeypatch):
     monkeypatch.setenv("OV_REPORTING_TEST_MODEL_KEY", "business-key")
     content = json.dumps(
         {
-            "metric_tracking_logs": {"enabled": True},
-            "openviking_store": {
-                "file_log_path": str(tmp_path / "private" / "logs" / "metric.log")
-            },
             "server": {
                 "port": "UNQUOTED_PORT",
                 "observability": {
                     "reporting": {
-                        "enabled": "ignored-legacy-switch",
+                        "enabled": True,
                         "file_log": {
-                            "path": str(tmp_path / "legacy.log"),
+                            "path": str(tmp_path / "private" / "logs" / "metric.log"),
                             "rotation_interval_hours": 2,
                         },
                         "telemetry": {
@@ -71,7 +67,6 @@ async def test_reporting_routes_events_to_jsonl_from_ov_conf(reporting_ov_conf, 
     request = {"method": "POST", "status": "202"}
     config = load_server_config(str(path))
     assert config.port == 1944
-    assert config.observability.reporting.file_log == {"rotation_interval_hours": 2}
     try:
         reporter = await runtime.start_reporting(config.observability.reporting)
         assert reporter is not None
@@ -123,7 +118,6 @@ async def test_reporting_routes_events_to_jsonl_from_ov_conf(reporting_ov_conf, 
         )
     assert file_event["event_name"] == "file_mutation"
     assert file_event["collection_version"] == "enterprise"
-    assert not (tmp_path / "legacy.log").exists()
     if os.name == "posix":
         assert stat.S_IMODE(log_path.parent.parent.stat().st_mode) == 0o700
         assert stat.S_IMODE(log_path.parent.stat().st_mode) == 0o700
@@ -206,32 +200,73 @@ def test_config_readers_preserve_literal_credentials(reporting_ov_conf, monkeypa
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("tracking", [None, {"enabled": False}, {"enabled": True}])
-async def test_reporting_only_uses_new_switch_and_file_path(tmp_path, tracking, monkeypatch):
+@pytest.mark.parametrize(("enabled", "valid_path"), [(None, True), (False, True), (True, False)])
+async def test_invalid_or_disabled_reporting_config_stays_local(
+    tmp_path, enabled, valid_path, monkeypatch
+):
     create_reporter = Mock()
     monkeypatch.setattr(runtime, "FileEventReporter", create_reporter)
     data = {
         "server": {
             "observability": {
                 "reporting": {
-                    "enabled": True,
-                    "file_log": {"path": str(tmp_path / "legacy.log")},
-                    "telemetry": {"enabled": True},
+                    "enabled": enabled,
+                    "file_log": {"path": str(tmp_path / "dashboard.jsonl") if valid_path else []},
                 },
             },
         },
+        "metric_tracking_logs": {"enabled": True},
         "openviking_store": {
-            "file_log_path": str(tmp_path / "dashboard.jsonl") if not tracking else [],
+            "file_log_path": str(tmp_path / "legacy.log"),
         },
     }
-    if tracking is not None:
-        data["metric_tracking_logs"] = tracking
     path = tmp_path / "ov.conf"
     path.write_text(json.dumps(data), encoding="utf-8")
 
     settings = load_server_config(str(path)).observability.reporting
     assert await runtime.start_reporting(settings) is None
     create_reporter.assert_not_called()
+
+
+def test_existing_kernel_config_can_still_report(tmp_path):
+    path = tmp_path / "ov.conf"
+    log_path = str(tmp_path / "legacy.jsonl")
+    path.write_text(
+        json.dumps(
+            {
+                "metric_tracking_logs": {"enabled": True},
+                "openviking_store": {"file_log_path": log_path},
+                "server": {"observability": {"reporting": {"telemetry": {"queue_capacity": 32}}}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    settings = load_server_config(str(path)).observability.reporting
+    assert settings.enabled
+    assert settings.file_log["path"] == log_path
+    assert settings.telemetry["queue_capacity"] == 32
+
+
+@pytest.mark.parametrize("event_name", ["vlm.call", "embedding.call"])
+def test_model_billing_ownership_comes_from_the_call(event_name, monkeypatch):
+    monkeypatch.setenv("OV_MODEL_COST_BEARER", "ov")
+    config = {
+        "telemetry": {
+            "deployment": {"model_cost_bearer": "ov"},
+            "model_cost_bearers": [
+                {"provider": "openai", "model_name": "test", "cost_bearer": "customer"}
+            ],
+        },
+    }
+    reporter = Mock()
+    subscriber = runtime.make_subscriber(reporter, config)
+    call = {"provider": "openai", "model_name": "test"}
+    subscriber(ObservabilityEvent(event_name, call))
+    subscriber(ObservabilityEvent(event_name, {**call, "cost_bearer": "customer"}))
+    assert [call.args[0]["cost_bearer"] for call in reporter.report.call_args_list] == [
+        "unknown",
+        "customer",
+    ]
 
 
 @pytest.mark.asyncio

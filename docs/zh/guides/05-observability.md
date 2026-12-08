@@ -566,8 +566,8 @@ OpenViking 仓库里已经提供了可直接导入的 dashboard JSON：
 
 ## 可选事件上报
 
-在 `ov.conf` 中将 `metric_tracking_logs.enabled` 设置为 `true`，并通过
-`openviking_store.file_log_path` 指定 JSONL 文件路径。事件上报默认关闭。
+在 `ov.conf` 中将 `server.observability.reporting.enabled` 设置为 `true`，并通过
+`server.observability.reporting.file_log.path` 指定 JSONL 文件路径。事件上报默认关闭。
 开启时如果无法初始化日志文件，记录错误并跳过 Dashboard 事件上报。
 
 包括空间和成员变更在内的事件先进入内存队列，再由后台线程写入和轮转。
@@ -583,13 +583,9 @@ OpenViking 仓库里已经提供了可直接导入的 dashboard JSON：
 
 部署可在 `reporting.telemetry.deployment` 中设置 `account_id`、`resource_id` 和 `region`。
 `OV_METRICS_ACCOUNT_ID`、`OV_RESOURCE_ID` 和 `OV_REGION` 仍可用作后备值。
-原始数据空间和成员保留为 `ov_account_id`、`ov_user_id`。仅当部署能够确定模型凭据
-归属时，设置 `OV_MODEL_COST_BEARER=customer` 或 `ov`；未设置时保持 `unknown`。
-混用不同归属的凭据时，可信部署配置应在每个 VLM／Embedding 凭据上分别设置
-`cost_bearer`（`ov`、`customer` 或 `unknown`）。实际选中的凭据将此元数据带入成功及失败
-调用事件，候选凭据切换时分别归属。明确的 `unknown` 不会被端点规则或整库默认值改写；
-只有未携带凭据元数据的历史调用才依次使用 `telemetry.model_cost_bearers` 精确规则和
-部署默认值，冲突规则保持 `unknown`。上报不包含原文、提示词或 API Key。
+原始数据空间和成员保留为 `ov_account_id`、`ov_user_id`。实际选中的 VLM／Embedding 凭据
+将 `cost_bearer`（`ov`、`customer` 或 `unknown`）带入成功及失败调用事件。候选凭据切换时
+使用当次凭据的归属，缺少归属时记录 `unknown`。上报不包含原文、提示词或 API Key。
 
 共享记忆批处理根据本批输入请求确定上报归属，不使用长期存活的定时协程继承的旧请求。
 多个提交共用的模型调用只上报一次，通过 `source_task_ids` 保留已知来源任务；无法确定
@@ -606,11 +602,11 @@ OpenViking 仓库里已经提供了可直接导入的 dashboard JSON：
 
 ```json
 {
-  "metric_tracking_logs": {"enabled": true},
-  "openviking_store": {"file_log_path": "/var/log/metric_logs/dashboard.jsonl"},
   "server": {
     "observability": {
       "reporting": {
+        "enabled": true,
+        "file_log": {"path": "/var/log/metric_logs/dashboard.jsonl"},
         "telemetry": {
           "queue_capacity": 1024,
           "deployment": {
