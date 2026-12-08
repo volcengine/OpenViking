@@ -11,9 +11,11 @@ import pytest
 from openviking.storage.errors import ResourceBusyError
 from openviking.storage.ovpack import operations
 from tests.misc.test_ovpack_import_policy import _write_ovpack_with_manifest
-from tests.storage.test_transfer_merge_binding import binding_fs as binding_fs
-from tests.storage.test_transfer_merge_binding import indexed_fs as indexed_fs
-from tests.storage.test_transfer_merge_binding import root_ctx
+from tests.storage import test_transfer_merge_binding as transfer_binding
+
+binding_fs = transfer_binding.binding_fs
+indexed_fs = transfer_binding.indexed_fs
+root_ctx = transfer_binding.root_ctx
 
 ROOT = "viking://resources/demo"
 OLD_FILES = {
@@ -144,9 +146,8 @@ async def test_backup_failure_never_deletes_original(indexed_fs, tmp_path, monke
     records = await seed_target(fs, backend)
     remove = AsyncMock(wraps=fs.rm)
     monkeypatch.setattr(fs, "rm", remove)
+    scan = backend._scan_uri_transfer_scope
     if failure == "scan":
-        scan = backend._scan_uri_transfer_scope
-
         async def fail_scan(*args, **kwargs):
             raise OSError("injected incomplete index backup")
 

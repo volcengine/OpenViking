@@ -250,6 +250,9 @@ async def _import_overwrite_guard(
     async def cleanup():
         await viking_fs.delete_temp(recovery_uri, ctx=ctx, lease_ref=lease)
 
+    async def release_lease():
+        await agfs.pathlock_release(lease)
+
     async def rollback():
         nonlocal rollback_complete
         # Restore the files even if the index backend is unavailable.
@@ -324,7 +327,7 @@ async def _import_overwrite_guard(
             if not preserve_recovery:
                 await run_to_completion(cleanup)
         finally:
-            await run_to_completion(lambda: agfs.pathlock_release(lease))
+            await run_to_completion(release_lease)
 
 
 def _is_optional_abstract_overview(entry: dict[str, Any]) -> bool:
