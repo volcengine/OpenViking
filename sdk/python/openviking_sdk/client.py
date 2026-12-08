@@ -1695,17 +1695,20 @@ class AsyncHTTPClient:
     @overload
     async def read(
         self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[False] = False
-    ) -> str: ...
+    ) -> str:
+        pass
 
     @overload
     async def read(
         self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[True]
-    ) -> ReadResult: ...
+    ) -> ReadResult:
+        pass
 
     @overload
     async def read(
         self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool
-    ) -> Union[str, ReadResult]: ...
+    ) -> Union[str, ReadResult]:
+        pass
 
     async def read(
         self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool = False
@@ -3714,17 +3717,20 @@ class SyncHTTPClient:
     @overload
     def read(
         self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[False] = False
-    ) -> str: ...
+    ) -> str:
+        pass
 
     @overload
     def read(
         self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[True]
-    ) -> ReadResult: ...
+    ) -> ReadResult:
+        pass
 
     @overload
     def read(
         self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool
-    ) -> Union[str, ReadResult]: ...
+    ) -> Union[str, ReadResult]:
+        pass
 
     def read(
         self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool = False

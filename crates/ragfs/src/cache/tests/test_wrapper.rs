@@ -50,6 +50,100 @@ async fn stat_bypass_observes_backend_updates_without_using_query_cache() {
         .unwrap();
     assert_eq!(fresh.size, 11);
     assert_eq!(fresh.timestamp_version, 1_700_000_000_124);
+    // A bypass is read-only: it does not refresh the ordinary query cache.
+    let still_cached = cached.stat("/file.txt").await.unwrap();
+    assert_eq!(still_cached.size, 3);
+    assert_eq!(still_cached.timestamp_version, old.timestamp_version);
+}
+
+#[tokio::test]
+async fn legacy_stat_cache_without_timestamp_version_refills_from_backend() {
+    use crate::plugins::localfs::LocalFileSystem;
+    use std::time::UNIX_EPOCH;
+
+    #[derive(serde::Deserialize)]
+    struct LegacyFileInfo {
+        name: String,
+        size: u64,
+        mode: u32,
+        mod_time: u64,
+        is_dir: bool,
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("file.txt");
+    std::fs::write(&path, b"backend body").unwrap();
+    let modified = UNIX_EPOCH + Duration::from_millis(1_700_000_000_123);
+    std::fs::File::open(&path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    let backend = LocalFileSystem::new(dir.path().to_str().unwrap()).unwrap();
+    let runtime = CacheRuntime::memory();
+    let cached =
+        CachedFileSystem::with_runtime(Box::new(backend), Arc::clone(&runtime), SERVICE_NAME);
+    let (request, query_hash) = canonical_query_request(json!({"path": "/file.txt"})).unwrap();
+    let bucket_key = query_bucket_key(SERVICE_NAME, "/file.txt", "stat");
+    let legacy = Bytes::from(
+        serde_json::to_vec(&json!({
+            "request": request,
+            "payload": {
+                "name": "file.txt",
+                "size": 5,
+                "mode": 0o644,
+                "mod_time": 1_700_000_000_u64,
+                "is_dir": false,
+            },
+        }))
+        .unwrap(),
+    );
+    assert!(QueryCacheEnvelope::<FileInfo>::decode(&legacy).is_err());
+
+    // An old instance can refill the same shared bucket during rolling upgrades.
+    for expected_fallbacks in 1..=2 {
+        let (epoch, _) = cached
+            .begin_query_fill(&bucket_key, &query_hash, cached.query_ttl_ms())
+            .await
+            .unwrap();
+        assert!(
+            cached
+                .cache_hash_put(
+                    &bucket_key,
+                    epoch,
+                    &query_hash,
+                    legacy.clone(),
+                    cached.query_ttl_ms(),
+                )
+                .await
+        );
+        let fresh = cached.stat("/file.txt").await.unwrap();
+        assert_eq!(fresh.size, 12);
+        assert_eq!(fresh.timestamp_version, 1_700_000_000_123);
+        assert_eq!(
+            cached.metrics().snapshot().backend_fallbacks,
+            expected_fallbacks
+        );
+
+        let refilled = runtime
+            .hget(&bucket_key, &query_hash)
+            .await
+            .unwrap()
+            .unwrap();
+        let modern = QueryCacheEnvelope::<FileInfo>::decode(&refilled)
+            .unwrap()
+            .into_payload();
+        assert_eq!(modern.timestamp_version, fresh.timestamp_version);
+        // Old readers ignore the additional field in a modern cached payload.
+        let old_reader = QueryCacheEnvelope::<LegacyFileInfo>::decode(&refilled)
+            .unwrap()
+            .into_payload();
+        assert_eq!(old_reader.name, "file.txt");
+        assert_eq!(old_reader.size, fresh.size);
+        assert_eq!(old_reader.mode, 0o644);
+        assert_eq!(old_reader.mod_time, 1_700_000_000);
+        assert!(!old_reader.is_dir);
+    }
+    assert!(cached.metrics().snapshot().errors > 0);
 }
 
 /// An external write must be visible to an uncached stat, without caching its result.

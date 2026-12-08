@@ -288,6 +288,38 @@ async def test_batch_timestamp_preflight_and_skip_conflicts(timestamp_write, ski
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("use_timestamp,use_sha", [(True, False), (False, True), (True, True)])
+async def test_sha_guard_detects_changed_bytes_with_unchanged_timestamp(
+    timestamp_write, use_timestamp, use_sha
+):
+    uri = "viking://resources/wiki/a.md"
+    version = 1_700_000_000_000
+    vfs, service, ctx = timestamp_write(uri, version=version)
+    # Simulate a second write within the backend's timestamp granularity.
+    vfs.files[uri] = "newer"
+    operation = {"uri": uri, "content": "edited"}
+    if use_timestamp:
+        operation["expected_timestamp_version"] = version
+    if use_sha:
+        operation["expected_sha256"] = hashlib.sha256(b"old").hexdigest()
+    write = service.batch_write(
+        root_uri=vfs.root,
+        operations=[operation],
+        ctx=ctx,
+        defer_processing=True,
+    )
+    if use_sha:
+        with pytest.raises(ConflictError):
+            await write
+        assert vfs.files[uri] == "newer"
+        assert vfs.writes == []
+    else:
+        await write
+        assert vfs.files[uri] == "edited"
+    assert not vfs._async_agfs.held
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("batch", [False, True])
 async def test_timestamp_stat_transport_failure_is_not_a_conflict(timestamp_write, batch):
     vfs, service, ctx = timestamp_write("viking://resources/wiki/a.md")
