@@ -108,6 +108,7 @@ class OpenGaussCollectionAdapter(CollectionAdapter):
     """
 
     mode = "opengauss"
+    supports_fulltext_grep = True
 
     def prepare_upsert(self, data: Dict[str, Any]):
         """Prepare one full record before taking its filesystem ACL lease."""

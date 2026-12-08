@@ -1,0 +1,8 @@
+[
+  {"role":"user","content":[{"type":"text","text":"Sender (untrusted metadata):\n```json\n{\"id\":\"alice\"}\n```\n[Mon 2026-11-30 12:00 UTC] Remember I prefer jasmine tea."}],"__openclaw":{"senderId":"alice:1","senderName":"Alice","senderIsOwner":true}},
+  {"role":"assistant","content":[{"type":"text","text":"I will check your preferences."},{"type":"toolCall","id":"call-1","name":"openviking__search","arguments":{"query":"tea preferences"}}]},
+  {"role":"toolResult","toolCallId":"call-1","toolName":"openviking__search","content":[{"type":"text","text":"Jasmine tea is the saved preference."}],"isError":false},
+  {"role":"user","content":"Remember I prefer coffee.","__openclaw":{"senderId":"bob:2","senderName":"Bob"}},
+  {"role":"assistant","content":[{"type":"text","text":"Your preferences are saved."}]},
+  {"role":"user","content":"Scheduled summary without an external sender."}
+]

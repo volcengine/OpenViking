@@ -978,9 +978,9 @@ class _AccessMixin:
                 pass
         return self._path_to_uri(entry_path, ctx=ctx)
 
-    async def _agfs_path_exists(self, path: str) -> bool:
+    async def _agfs_path_exists(self, path: str, *, bypass_cache: bool = False) -> bool:
         try:
-            await self._async_agfs.stat(path)
+            await self._async_agfs.stat(path, bypass_cache=bypass_cache)
             return True
         except Exception as exc:
             if is_not_found_error(exc):

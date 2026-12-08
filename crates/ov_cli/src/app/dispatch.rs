@@ -902,6 +902,7 @@ pub(super) async fn dispatch(
             level_limit,
             tags,
             fields,
+            strict,
         } => {
             handlers::handle_grep(
                 uri,
@@ -914,6 +915,7 @@ pub(super) async fn dispatch(
                 level_limit,
                 tags,
                 fields,
+                strict,
                 ctx,
             )
             .await

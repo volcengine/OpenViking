@@ -1152,6 +1152,8 @@ def test_quick_local_wizard_links_only_after_success(tmp_path, monkeypatch, caps
     assert provider_config["ovcli_config_path"] == str(paths.ovcli_config)
     assert "server_command_path" not in provider_config
     assert "OpenViking memory is ready" in capsys.readouterr().out
+    assert setup_flow._profile_env(tmp_path / ".env")["OPENVIKING_QUICK_LOCAL_API_KEY"] == _cfg["server"]["root_api_key"]
+    previous_env = (tmp_path / ".env").read_bytes()
     engine.provision.side_effect = quick_local.QuickLocalSetupError("bad configuration")
     previous = dict(provider_config)
     assert (
@@ -1161,6 +1163,7 @@ def test_quick_local_wizard_links_only_after_success(tmp_path, monkeypatch, caps
         is False
     )
     assert provider_config == previous
+    assert (tmp_path / ".env").read_bytes() == previous_env
 
 
 def test_cloud_custom_menu_positions_are_unchanged(monkeypatch):

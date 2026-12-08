@@ -235,6 +235,7 @@ fn cli_parses_grep_context_lines() {
         "2",
         "-b",
         "3",
+        "--strict",
         "needle",
     ])
     .expect("grep context should parse");
@@ -244,11 +245,13 @@ fn cli_parses_grep_context_lines() {
             uri,
             after_context,
             before_context,
+            strict,
             ..
         } => {
             assert_eq!(uri, ["viking://resources", "viking://~/resources"]);
             assert_eq!(after_context, 2);
             assert_eq!(before_context, 3);
+            assert!(strict);
         }
         _ => panic!("expected grep command"),
     }
