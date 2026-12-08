@@ -7,6 +7,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator
 
+from openviking.core.namespace import is_session_uri
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error
 from openviking.service.task_tracker_concurrency import run_to_completion
@@ -95,12 +96,13 @@ class OverwriteChanges:
                     self.keep.add(rel)
                 continue
             if new and not new["isDir"] and new.get("sha256"):
-                # Avoid object reads when sizes already prove the contents differ.
-                old_size = old.get("size")
-                if old_size is None:
-                    old_size = (await agfs.stat(self.path(rel), fs_ctx=self.fs_ctx)).get("size")
-                if old_size is not None and new.get("size") != old_size:
-                    continue
+                # Encrypted storage reports ciphertext sizes; compare plaintext instead.
+                if getattr(self.fs, "_encryptor", None) is None:
+                    old_size = old.get("size")
+                    if old_size is None:
+                        old_size = (await agfs.stat(self.path(rel), fs_ctx=self.fs_ctx)).get("size")
+                    if old_size is not None and new.get("size") != old_size:
+                        continue
                 data = await self.fs.read_file_bytes(join_uri(self.root, rel), ctx=self.ctx)
                 if sha256_hex(data) == new["sha256"]:
                     self.keep.add(rel)
@@ -246,7 +248,7 @@ async def overwrite_changes(
         raise
     try:
         changes = OverwriteChanges(fs, root, ctx, guard.lease, incoming, scopes)
-        store = getattr(fs, "vector_store", None) or vector_store
+        store = None if is_session_uri(root) else getattr(fs, "vector_store", None) or vector_store
         await changes.prepare(store)
         if on_write is not None:
             await on_write(root, False)

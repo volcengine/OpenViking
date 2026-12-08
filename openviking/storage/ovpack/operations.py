@@ -1501,13 +1501,14 @@ async def _validate_bundle_parts(
     bundle_manifest: dict[str, Any],
     root_uri: str,
     resolve_part: Callable[[int], AsyncContextManager[str]],
-) -> int:
-    """Validate every part archive in order, streaming one part at a time, returning total dense count."""
+) -> tuple[int, list, dict]:
+    """Validate every part and retain its parsed manifest and members for application."""
     expected_base = bundle_manifest["root"]["name"]
     total_dense_count = 0
     seen_entries = {}
     total_files = 0
     total_bytes = 0
+    archives, incoming = [], {}
     bundle_embedding = bundle_manifest.get("embedding")
     for part_info in bundle_manifest["parts"]:
         part_index = part_info["part_index"]
@@ -1548,7 +1549,7 @@ async def _validate_bundle_parts(
                 part_manifest = read_manifest(zf, base_name, expected_kinds=(OVPACK_PART_KIND,))
                 validate_manifest_root_matches_zip(part_manifest, base_name)
                 validate_part_manifest_against_bundle(part_manifest, bundle_manifest, part_index)
-                validated_import_members(infolist, base_name, root_uri)
+                members = validated_import_members(infolist, base_name, root_uri)
                 summary = validate_manifest_content(zf, part_manifest, infolist, base_name)
                 entries = manifest_entries_by_path(part_manifest)
                 if is_backup_package(bundle_manifest):
@@ -1589,6 +1590,8 @@ async def _validate_bundle_parts(
                             details={"part_index": part_index},
                         )
                 total_dense_count += summary.dense_count
+                incoming.update(_overwrite_incoming(entries, part_index=part_index))
+                archives.append((part_index, part_manifest, entries, members))
     for rel in seen_entries:
         parent = rel
         while "/" in parent:
@@ -1604,7 +1607,26 @@ async def _validate_bundle_parts(
             type(bundle_manifest[key]) is not int or bundle_manifest[key] != actual
         ):
             raise InvalidArgumentError(f"ovpack bundle {key} does not match content")
-    return total_dense_count
+    return total_dense_count, archives, incoming
+
+
+@asynccontextmanager
+async def _prepared_bundle_parts(bundle_manifest, root_uri, part_resolver):
+    # Retain exact validated uploads through application, with one ZIP reader at a time.
+    async with AsyncExitStack() as sources:
+        paths = {}
+        for part in bundle_manifest["parts"]:
+            index = part["part_index"]
+            paths[index] = await sources.enter_async_context(part_resolver(index))
+
+        @asynccontextmanager
+        async def prepared_part(index):
+            yield paths[index]
+
+        dense_count, archives, incoming = await _validate_bundle_parts(
+            bundle_manifest, root_uri, prepared_part
+        )
+        yield paths, dense_count, archives, incoming
 
 
 async def import_ovpack_bundle(
@@ -1650,30 +1672,12 @@ async def import_ovpack_bundle(
     part_resolver = resolve_part or _local_dir_part_resolver(
         os.path.dirname(os.path.abspath(manifest_path)), bundle_manifest
     )
-    async with AsyncExitStack() as sources:
-        # Keep the exact local archives that passed validation through commit.
-        # This avoids downloading mutable parts again after target mutation.
-        paths = {}
-        for part_info in bundle_manifest["parts"]:
-            part_index = part_info["part_index"]
-            paths[part_index] = await sources.enter_async_context(part_resolver(part_index))
-
-        @asynccontextmanager
-        async def prepared_part(part_index):
-            yield paths[part_index]
-
-        total_dense_count = await _validate_bundle_parts(bundle_manifest, root_uri, prepared_part)
-        archives = []
-        incoming = {}
-        for part_info in bundle_manifest["parts"]:
-            part_index = part_info["part_index"]
-            with zipfile.ZipFile(paths[part_index], "r") as zf:
-                part_manifest = read_manifest(zf, base_name, expected_kinds=(OVPACK_PART_KIND,))
-                manifest_entries = manifest_entries_by_path(part_manifest)
-                members = validated_import_members(zf.infolist(), base_name, root_uri)
-            incoming.update(_overwrite_incoming(manifest_entries, part_index=part_index))
-            archives.append((part_index, part_manifest, manifest_entries, members))
-
+    async with _prepared_bundle_parts(bundle_manifest, root_uri, part_resolver) as (
+        paths,
+        total_dense_count,
+        archives,
+        incoming,
+    ):
         target_exists = await viking_fs._ensure_destination_access(root_uri, ctx)
         import_ctx = replace(ctx, bypass_acl=True)
         if target_exists:
@@ -1789,28 +1793,12 @@ async def restore_ovpack_bundle(
     part_resolver = resolve_part or _local_dir_part_resolver(
         os.path.dirname(os.path.abspath(manifest_path)), bundle_manifest
     )
-    async with AsyncExitStack() as sources:
-        paths = {}
-        for part_info in bundle_manifest["parts"]:
-            part_index = part_info["part_index"]
-            paths[part_index] = await sources.enter_async_context(part_resolver(part_index))
-
-        @asynccontextmanager
-        async def prepared_part(part_index):
-            yield paths[part_index]
-
-        total_dense_count = await _validate_bundle_parts(bundle_manifest, root_uri, prepared_part)
-        archives = []
-        incoming = {}
-        for part_info in bundle_manifest["parts"]:
-            part_index = part_info["part_index"]
-            with zipfile.ZipFile(paths[part_index], "r") as zf:
-                part_manifest = read_manifest(zf, base_name, expected_kinds=(OVPACK_PART_KIND,))
-                manifest_entries = manifest_entries_by_path(part_manifest)
-                members = validated_import_members(zf.infolist(), base_name, root_uri)
-            incoming.update(_overwrite_incoming(manifest_entries, part_index=part_index))
-            archives.append((part_index, part_manifest, manifest_entries, members))
-
+    async with _prepared_bundle_parts(bundle_manifest, root_uri, part_resolver) as (
+        paths,
+        total_dense_count,
+        archives,
+        incoming,
+    ):
         existing_roots = []
         for scope in backup_scopes:
             scope_uri = f"viking://{scope}"

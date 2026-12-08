@@ -13,7 +13,7 @@ import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -1204,7 +1204,7 @@ async def test_import_ovpack_rejects_manifest_unexpected_directory(
 
 @pytest.mark.asyncio
 async def test_import_ovpack_restores_user_session_without_vectorization(
-    temp_ovpack_path: Path, request_ctx: RequestContext
+    temp_ovpack_path: Path, request_ctx: RequestContext, binding_fs, tmp_path
 ):
     files = {
         ".meta.json": json.dumps({"session_id": "victim"}),
@@ -1249,6 +1249,35 @@ async def test_import_ovpack_restores_user_session_without_vectorization(
             request_ctx,
         )
     assert invalid_fs.written_files == []
+
+    fs = binding_fs
+    store = SimpleNamespace(
+        _iter_uri_transfer_scope=Mock(side_effect=AssertionError("session scan"))
+    )
+    fs.vector_store = store
+    root = result
+    await fs.write_file_bytes(root + "/messages.jsonl", b"old", ctx=request_ctx)
+    await import_ovpack(
+        fs,
+        str(temp_ovpack_path),
+        "viking://user/alice/sessions",
+        request_ctx,
+        on_conflict="overwrite",
+        vector_store=store,
+    )
+    bundle = tmp_path / "session-bundle"
+    await PackService(fs).export_ovpack_bundle(
+        root, ctx=request_ctx, max_part_size=1, output_dir=str(bundle)
+    )
+    await import_ovpack_bundle(
+        fs,
+        str(bundle),
+        "viking://user/alice/sessions",
+        request_ctx,
+        on_conflict="overwrite",
+        vector_store=store,
+    )
+    store._iter_uri_transfer_scope.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -1727,14 +1756,22 @@ async def test_bundle_prevalidates_all_parts_before_first_mutation(
 
 
 @pytest.mark.asyncio
-async def test_restore_bundle_consumes_only_prevalidated_part_sources(
-    tmp_path, request_ctx, monkeypatch
+@pytest.mark.parametrize("operation", ["import", "restore"])
+async def test_bundle_consumes_only_prevalidated_part_sources(
+    tmp_path, request_ctx, monkeypatch, operation
 ):
+    from openviking.storage.ovpack import operations
+
     ctx = RequestContext(user=request_ctx.user, role=Role.ADMIN)
     bundle = tmp_path / "bundle"
-    manifest = await PackService(FakeBackupVikingFS()).backup_ovpack_bundle(
-        ctx=ctx, max_part_size=5, output_dir=str(bundle)
-    )
+    if operation == "restore":
+        manifest = await PackService(FakeBackupVikingFS()).backup_ovpack_bundle(
+            ctx=ctx, max_part_size=5, output_dir=str(bundle)
+        )
+    else:
+        manifest = await PackService(FakeExportVikingFS()).export_ovpack_bundle(
+            "viking://resources/demo", ctx=ctx, max_part_size=5, output_dir=str(bundle)
+        )
     resolved = set()
 
     @asynccontextmanager
@@ -1748,12 +1785,64 @@ async def test_restore_bundle_consumes_only_prevalidated_part_sources(
     monkeypatch.setattr(
         "openviking.storage.ovpack.operations._enqueue_direct_vectorization", AsyncMock()
     )
-    await PackService(fs).restore_ovpack_bundle(
+    read_manifest = Mock(wraps=operations.read_manifest)
+    members = Mock(wraps=operations.validated_import_members)
+    monkeypatch.setattr(operations, "read_manifest", read_manifest)
+    monkeypatch.setattr(operations, "validated_import_members", members)
+    method = getattr(PackService(fs), operation + "_ovpack_bundle")
+    kwargs = {"parent": "viking://resources"} if operation == "import" else {}
+    await method(
         str(bundle),
         ctx=ctx,
         on_conflict="overwrite",
         vector_mode="recompute",
         resolve_part=resolver,
+        **kwargs,
     )
+    assert read_manifest.call_count == members.call_count == manifest["total_parts"]
     assert resolved == set(range(1, manifest["total_parts"] + 1))
     assert fs.written_files
+
+
+@pytest.mark.asyncio
+async def test_encrypted_overwrite_skips_identical_plaintext(tmp_path, request_ctx, monkeypatch):
+    from openviking.crypto.encryptor import FileEncryptor
+    from openviking.crypto.providers import LocalFileProvider
+    from openviking.pyagfs import get_binding_client
+    from openviking.storage.viking_fs import VikingFS
+    from openviking.utils.agfs_utils import RagfsBindingConfig, mount_agfs_backend
+    from openviking_cli.utils.config.agfs_config import AGFSConfig
+
+    encryptor = FileEncryptor(LocalFileProvider(root_key="ab" * 32))
+    config = RagfsBindingConfig(
+        agfs=AGFSConfig(path=str(tmp_path), backend="local"),
+        root_key=await encryptor.provider.get_root_key(),
+        provider_type=encryptor.provider_type,
+    )
+    client_type, _ = get_binding_client()
+    client = client_type(None, config=config.to_binding_dict())
+    mount_agfs_backend(client, config)
+    fs = VikingFS(agfs=client, encryptor=encryptor)
+    root = "viking://resources/demo"
+    await fs.write_file_bytes(root + "/same.md", b"same", ctx=request_ctx)
+    await fs.write_file_bytes(root + "/changed.md", b"old longer content", ctx=request_ctx)
+    stat = await fs._async_agfs.stat(fs._uri_to_path(root + "/same.md", ctx=request_ctx))
+    assert stat["size"] > len(b"same")
+    package = tmp_path / "demo.ovpack"
+    _write_ovpack_with_manifest(package, "demo", {"same.md": "same", "changed.md": "new"})
+    write = AsyncMock(wraps=fs.write_file_bytes)
+    monkeypatch.setattr(fs, "write_file_bytes", write)
+    monkeypatch.setattr(
+        "openviking.storage.ovpack.operations._enqueue_direct_vectorization", AsyncMock()
+    )
+    await import_ovpack(
+        fs,
+        str(package),
+        "viking://resources",
+        request_ctx,
+        on_conflict="overwrite",
+        vector_mode="recompute",
+    )
+    assert [call.args[0] for call in write.await_args_list] == [root + "/changed.md"]
+    assert await fs.read_file_bytes(root + "/same.md", ctx=request_ctx) == b"same"
+    assert await fs.read_file_bytes(root + "/changed.md", ctx=request_ctx) == b"new"

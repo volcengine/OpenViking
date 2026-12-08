@@ -363,8 +363,9 @@ and bundle counts. All validated local parts remain available until application 
 this requires temporary disk space for the uploaded bundle. Only one ZIP reader is open at a time.
 
 Overwrite prepares file metadata and vector IDs without copying old files or exporting old
-vectors. It checks sizes before reading matching files to compare plaintext checksums, and
-skips identical file writes. Files without checksums are written directly. Metadata and vector
+vectors. On unencrypted storage it checks sizes before reading matching files to compare
+plaintext checksums; encrypted storage compares plaintext without using ciphertext sizes.
+Identical file writes are skipped. Files without checksums are written directly. Metadata and vector
 IDs still consume memory proportional to the target size. Old vectors are cleared before
 replacement; target-only files are removed after all package files and synchronous vectors
 are applied. Type conflicts remove the conflicting path and its descendants first.
