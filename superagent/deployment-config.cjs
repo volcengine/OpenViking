@@ -101,6 +101,8 @@ const DAEMON_SECRET_ENV_FIELDS = Object.freeze([
   'XAI_API_KEY',
   // Alibaba Bailian, for a listen judge on its System One endpoint.
   'DASHSCOPE_API_KEY',
+  // A listen judge at a provider that has no variable of its own here.
+  'LISTEN_JUDGE_API_KEY',
   // Claude Code on an Anthropic-compatible endpoint (a gateway, Ollama,
   // OpenRouter) instead of the Anthropic login: the URL travels with its token.
   'ANTHROPIC_BASE_URL',
