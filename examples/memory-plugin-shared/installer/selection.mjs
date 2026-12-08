@@ -127,7 +127,8 @@ export async function selectHarnesses(ctx, state, options) {
     await pickHarnesses(ctx, state, options);
   } else if (ctx.interactive) {
     ctx.info(`${ctx.t("Detected AI tools:", "检测到的 AI 工具：")} ${detected.join(",") || "none"}`);
-    const reply = await ctx.ui.ask(`${ctx.t("AI tools to install", "要安装的 AI 工具")} [${defaults.join(",")}]: `);
+    const question = options.uninstall ? ctx.t("AI tools to uninstall from", "要卸载的 AI 工具") : ctx.t("AI tools to install", "要安装的 AI 工具");
+    const reply = await ctx.ui.ask(`${question} [${defaults.join(",")}]: `);
     state.selected = reply ? splitHarnesses(reply) : defaults;
   } else {
     state.selected = defaults;
@@ -185,6 +186,10 @@ async function pickHarnesses(ctx, state, { uninstall }) {
     : row.kind === "codex" ? picked.codex.includes(row.bin) : picked.ids.has(row.kind));
   const hasNpm = ctx.hasCli("npm");
   const noteFor = (row) => {
+    // --uninstall only prints how to remove these (catalog `uninstall: "printed"`).
+    if (uninstall && harness(row.kind)?.uninstall === "printed") {
+      return { note: t("(prints its uninstall command)", "（只给出卸载命令）"), noteColor: "cyan" };
+    }
     const detected = row.kind === "claude" || row.kind === "codex" || row.kind === "opencode" || row.kind === "pi"
       ? ctx.hasCli(row.bin)
       : row.kind === "cli" ? ctx.hasCli("ov") : state.have[row.kind];
@@ -197,7 +202,8 @@ async function pickHarnesses(ctx, state, { uninstall }) {
   };
   const toggleIn = (list, bin) => (list.includes(bin) ? list.filter((item) => item !== bin) : [...list, bin]);
   await ctx.ui.checklist({
-    title: t("Select the AI tools to install for", "选择要安装的 AI 工具"),
+    title: uninstall ? t("Select the AI tools to uninstall OpenViking from", "选择要卸载 OpenViking 的 AI 工具")
+      : t("Select the AI tools to install for", "选择要安装的 AI 工具"),
     hint: t("(↑/↓ to move, Space to check or uncheck, Enter to confirm)", "（↑/↓ 移动，空格 勾选/取消，回车 确认）"),
     footer: t("a: check all · Enter on +: add another command", "a：全选 · 在 + 上按回车：添加其他命令"),
     rows: () => menuRows(state).map((row) => (row.kind === "add"

@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { collectArgv, parseArgs, usage } from "./args.mjs";
 import {
-  CLI_PACKAGE, HARNESSES, UNINSTALL_IDS, UNSET, VERSION_FLOORS, harness,
+  HARNESSES, UNINSTALL_IDS, UNSET, VERSION_FLOORS, harness,
 } from "./catalog.mjs";
 import { createBundle, downloadBases, installSite, resolveRelease, resolveSourceMode, resolverNames, selectDownloadBase } from "./bundle.mjs";
 import { createContext } from "./context.mjs";
@@ -30,7 +30,7 @@ import {
 import { installCommand } from "./self-copy.mjs";
 import { removeSharedRuntimeIfUnused } from "./steps/agent-integration.mjs";
 import { checkServer, gatherCredentials, writeOvcli } from "./steps/ovcli.mjs";
-import { NEXT_STEPS_ORDER, printSummary } from "./summary.mjs";
+import { NEXT_STEPS_ORDER, printManualUninstalls, printSummary } from "./summary.mjs";
 import { createUi } from "./tui.mjs";
 import { validateInstall } from "./validate.mjs";
 import { INSTALLER_VERSION } from "./version.mjs";
@@ -265,9 +265,7 @@ export async function main({ argv = process.argv.slice(2), platform: given, io: 
         }
       }
       removeSharedRuntimeIfUnused(ctx);
-      if (selection.selected.includes("cli")) {
-        ctx.info(`${t("The CLI is removed with:", "CLI 用这条命令卸载：")} npm uninstall -g ${CLI_PACKAGE}`);
-      }
+      await printManualUninstalls(ctx, selections, moduleFor);
       return 0;
     }
 

@@ -7,7 +7,7 @@ import { createContext } from "./context.mjs";
 import { knownLocationsFor } from "./install.mjs";
 import { createPlatform } from "./platform.mjs";
 import { memoryProbe } from "../testing/memory-probe.mjs";
-import { detectedList, initialState, menuRows, refreshAvailable } from "./selection.mjs";
+import { detectedList, initialState, menuRows, refreshAvailable, selectHarnesses } from "./selection.mjs";
 
 test("Windows: detection through known install locations and PATHEXT; Desktop offered", () => {
   const platform = createPlatform({
@@ -26,4 +26,22 @@ test("Windows: detection through known install locations and PATHEXT; Desktop of
   assert.equal(state.dshDesktopOffered, true);
   assert.deepEqual(detectedList(state), ["codex", "cursor", "trae", "opencode"], "a .ps1 shim alone is not pi");
   assert.equal(menuRows(state).some((row) => row.kind === "dsh-desktop"), true);
+});
+
+// The uninstall picker showed the install title and "(installs from npm)".
+test("the --uninstall picker says uninstall and marks the hosts it only prints commands for", async () => {
+  const platform = createPlatform({ os: "linux", env: { HOME: "/nonexistent-ov-home", PATH: "" } });
+  let shown = null;
+  const ui = { interactive: true, raw: true, checklist: async (options) => { shown = options; } };
+  const ctx = createContext({ platform, ui, io: { stdout: { write() {} }, stderr: { write() {} }, color: false }, knownLocations: knownLocationsFor(platform) });
+  const options = { ...defaultOptions(), uninstall: true };
+  const state = initialState(ctx, options);
+  await selectHarnesses(ctx, state, options);
+  assert.equal(shown.title, "Select the AI tools to uninstall OpenViking from");
+  const rows = shown.rows();
+  const note = (label) => rows.find((row) => row.label === label)?.note;
+  assert.equal(note("CLI (ov)"), "(prints its uninstall command)");
+  assert.equal(note("Claude Code"), "(prints its uninstall command)");
+  assert.equal(note("Cursor"), "(not installed)");
+  assert.ok(!rows.some((row) => /installs from npm/u.test(row.note || "")));
 });

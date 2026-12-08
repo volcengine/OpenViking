@@ -1,3 +1,5 @@
+import { CLI_PACKAGE } from "./catalog.mjs";
+
 // The order the bash installer printed next steps in.
 export const NEXT_STEPS_ORDER = Object.freeze([
   "claude", "codex", "cursor", "trae", "trae-cn", "zcode", "kimicode", "antigravity", "copilot", "codebuddy", "qoder",
@@ -22,6 +24,24 @@ export function nextStepLines(t, step, { bold = "", reset = "" } = {}) {
   if (step.verify) lines.push(`    ${t("Verify:", "验证：")} ${step.verify}`);
   lines.push(`    ${t("Uninstall:", "卸载：")} ${step.uninstall ?? ""}`);
   return lines;
+}
+
+/**
+ * --uninstall leaves the hosts whose catalog entry says `uninstall: "printed"` alone: it says so and prints the
+ * Uninstall line the install summary gives for each (the CLI's from catalog data, as nothing was installed in this run).
+ */
+export async function printManualUninstalls(ctx, selections, moduleFor) {
+  const { t } = ctx;
+  const lines = [];
+  for (const sel of selections) {
+    if (sel.spec.uninstall !== "printed" || sel.publicId === "trae-cli") continue;
+    const step = await moduleFor(sel).nextSteps(ctx, sel);
+    const command = step?.uninstall || (sel.id === "cli" ? `npm uninstall -g ${CLI_PACKAGE}` : "");
+    lines.push(`${step?.title || sel.label}: ${command || t(`${sel.label} was not found on this computer.`, `这台电脑上未找到 ${sel.label}。`)}`);
+  }
+  if (!lines.length) return;
+  ctx.warn(t("The installer does not remove these; uninstall them yourself with:", "以下工具不由安装程序卸载，请自行运行："));
+  for (const line of lines) ctx.stdout(`      ${line}\n`);
 }
 
 export function printSummary(ctx, run) {

@@ -4,7 +4,9 @@ import test from "node:test";
 
 import { UNSET } from "./catalog.mjs";
 import { createContext } from "./context.mjs";
+import { HOST_MODULES } from "./hosts/index.mjs";
 import { detectLangDefault } from "./i18n.mjs";
+import { main } from "./install.mjs";
 import { confirmPlan, planLines, printPlan, warnDefaultConnection } from "./plan.mjs";
 import { createPlatform } from "./platform.mjs";
 import { memoryProbe } from "../testing/memory-probe.mjs";
@@ -85,4 +87,21 @@ test("language on Windows: the launcher's hint, then the UI locale; OPENVIKING_L
   assert.equal(detectLangDefault(win({ OPENVIKING_LANG_DETECTED: "zh", OPENVIKING_LANG: "en" })), "en");
   const linux = createPlatform({ os: "linux", env: { HOME: "/h", OPENVIKING_LANG_DETECTED: "zh", LANG: "en_US.UTF-8" } });
   assert.equal(detectLangDefault(linux), "en", "only the Windows launcher sets it");
+});
+
+// --uninstall left Claude Code and the CLI in place and said nothing about them.
+test("--uninstall --yes: hosts it does not remove get one sentence and the summary's Uninstall line, and the run exits 0", async () => {
+  let text = "";
+  const io = { stdout: { write: (s) => { text += s; return true; } }, stderr: { write: (s) => { text += s; return true; } }, color: false };
+  const claude = { nextSteps: async (ctx, sel) => ({ title: sel.label, uninstall: "claude plugin uninstall openviking-memory@openviking" }) };
+  const status = await main({
+    argv: ["--uninstall", "--yes", "--lang", "en", "--harness", "claude,cli"],
+    platform: createPlatform({ os: "linux", env: { HOME: "/nonexistent-ov-home", PATH: "", OPENVIKING_INSTALLER_REEXEC: "0" } }),
+    io,
+    engine: { root: "/nowhere", kind: "zip", checkoutDir: null },
+    detect: () => ({ detected: false }),
+    hosts: { claude, cli: HOST_MODULES.cli },
+  });
+  assert.equal(status, 0, text);
+  assert.match(text, /!! {2}The installer does not remove these; uninstall them yourself with:\n {6}Claude Code: claude plugin uninstall openviking-memory@openviking\n {6}CLI \(ov\): npm uninstall -g @openviking\/cli\n/u);
 });
