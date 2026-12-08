@@ -123,7 +123,7 @@ For upgrades and rollbacks, see the [platform-specific instructions](docs/instal
 
 ### Local Console
 
-Open `http://127.0.0.1:3737` for the console: status, Router conversation, tasks, the activity trace of every turn (messages, tool calls, delivery), channels, OpenViking, timers and settings of every instance.
+Open `http://127.0.0.1:3737` for the console: status, Router and Worker conversations, tasks, the activity trace of every turn (messages, tool calls, delivery), channels, OpenViking, timers and settings of every instance. The sidebar supports white/black themes with system mode by default; see [console settings](docs/console-settings.md) for runtime configuration and worker transcript limits.
 
 > [!IMPORTANT]
 > **Connect trusted chats only.** The agent can operate on its configured workspace, and chats served by one instance share runtime context. Feishu setup asks whether to authorize searching and reading messages as your user; review the scope before granting access. See [message access](docs/usage-reference.md#message-access).

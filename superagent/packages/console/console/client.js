@@ -275,6 +275,8 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
         status: () => get(`${base}/status`),
         /** @returns {Promise<Runtime>} */
         runtime: () => get(`${base}/runtime`),
+        runtimeSettings: () => get(`${base}/runtime-settings`),
+        saveRuntimeSettings: payload => get(`${base}/runtime-settings`, {}, payload),
         /** @returns {Promise<Conversation>} */
         conversation: ({ before } = {}) => get(`${base}/conversation`, { before }),
         /**

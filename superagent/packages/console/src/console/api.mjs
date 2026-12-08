@@ -11,6 +11,7 @@
 // (the instance's database is not there, or the console cannot run jobs now).
 // console/client.js is the client for it.
 
+import { readRuntimeSettings, saveRuntimeSettings } from './runtime-settings.mjs';
 import { readActivity } from './activity.mjs';
 import { readChat, readChats } from './chats.mjs';
 import { readConversation } from './conversation.mjs';
@@ -136,6 +137,11 @@ export function createConsoleApi({
       const agent = found(listInstances(env).find((item) => item.id === target), 'instance_not_found');
       return service.act(agent, action, { all: body.all === true });
     }
+    const runtime = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/runtime-settings$/.exec(url.pathname);
+    if (runtime) {
+      if (method === 'POST' && !writable) throw new ApiError(403, 'api_key_required');
+      return method === 'POST' ? saveRuntimeSettings(runtime[1], body, { env }) : readRuntimeSettings(runtime[1], env);
+    }
     if (method !== 'GET') throw new ApiError(404, 'not_found');
     if (url.pathname === '/api/instances') return { instances: listInstances(env).map(publicInstance) };
     for (const [pattern, handler] of ROUTES) {
@@ -153,7 +159,8 @@ export function createConsoleApi({
         const body = await route(url, { method, body: sent });
         return Buffer.isBuffer(body.body) ? { status: 200, ...body } : { status: 200, body };
       } catch (error) {
-        if (error instanceof ApiError || error instanceof ServiceError) return { status: error.status, body: { error: error.code } };
+        if (error.status && error.code) return { status: error.status, body: { error: error.code } };
+        if (error instanceof ApiError) return { status: error.status, body: { error: error.code } };
         if (error instanceof InstanceUnavailable) return { status: 503, body: { error: error.code } };
         throw error;
       }

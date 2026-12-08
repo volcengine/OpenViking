@@ -124,6 +124,7 @@ export function recentTranscript(file, runtime, {
   toolChars = HANDOVER_TOOL_CHARS,
   inputChars = HANDOVER_INPUT_CHARS,
   chars = HANDOVER_CHARS,
+  fullInputs = false,
 } = {}) {
   const reader = READERS[runtime];
   if (!file || !reader) return [];
@@ -142,7 +143,7 @@ export function recentTranscript(file, runtime, {
       } else if (entry.role === 'input') {
         // Where a turn started: its brief's first line.
         const [first, ...rest] = String(entry.text).trim().split('\n');
-        entries.push({ role: 'input', text: `${clip(first, inputChars)}${rest.some((line) => line.trim()) ? ' (…)' : ''}` });
+        entries.push({ role: 'input', text: fullInputs ? clip(entry.text, inputChars) : `${clip(first, inputChars)}${rest.some((line) => line.trim()) ? ' (…)' : ''}` });
       } else {
         entries.push({ role: entry.role, text: clip(entry.text, entryChars) });
       }

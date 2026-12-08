@@ -418,10 +418,10 @@ function ring(percent) {
     return c;
   };
   const length = 2 * Math.PI * 50;
-  svg.append(circle('#3a3a40', `${length} 0`), circle('#aab3d3', `${(length * percent) / 100} ${length}`));
+  svg.append(circle('var(--line-2)', `${length} 0`), circle('var(--blue)', `${(length * percent) / 100} ${length}`));
   const text = (content, y, cls) => {
     const t = document.createElementNS(ns, 'text');
-    Object.entries({ x: 60, y, 'text-anchor': 'middle', fill: '#ececef', class: cls }).forEach(([k, v]) => t.setAttribute(k, v));
+    Object.entries({ x: 60, y, 'text-anchor': 'middle', fill: 'var(--text)', class: cls }).forEach(([k, v]) => t.setAttribute(k, v));
     t.textContent = content;
     return t;
   };
@@ -532,7 +532,7 @@ async function openTask(taskId, card) {
   };
   tabs.append(
     h('button', { class: 'tab active', role: 'tab', 'aria-selected': 'true', 'data-key': 'overview', onclick: () => select('overview') }, '概览'),
-    h('button', { class: 'tab', role: 'tab', 'aria-selected': 'false', 'data-key': 'session', onclick: () => select('session') }, 'Session 对话'));
+    h('button', { class: 'tab', role: 'tab', 'aria-selected': 'false', 'data-key': 'session', onclick: () => select('session') }, 'Session 对话'), h('a', { class: 'tab', href: `#/workers/${task.id}` }, '打开会话页 ↗'));
   body.replaceChildren(
     h('div', { class: 'drawer-title' }, h('h3', {}, task.title),
       h('div', { style: 'display:flex;gap:8px;align-items:center' }, h('span', { class: `chip ${tone}` }, statusText), h('span', { class: 'muted num' }, task.id),
@@ -597,6 +597,7 @@ async function loadSession(task, pane) {
   try {
     data = await api().taskSession(task.id);
   } catch (error) {
+    delete pane.dataset.loaded;
     pane.replaceChildren(h('div', { class: 'section' }, h('div', { class: 'banner bad' }, errorText(error))));
     return;
   }
@@ -608,7 +609,7 @@ async function loadSession(task, pane) {
   }
   const role = { input: '任务输入', worker: 'Worker', tool: '工具调用' };
   pane.replaceChildren(h('div', { class: 'section' }, head,
-    h('div', { class: 'muted', style: 'font-size:12.5px;margin-bottom:10px' }, '最近的会话片段'),
+    h('div', { class: 'muted', style: 'font-size:12.5px;margin-bottom:10px' }, '最近最多 200 条会话片段（读取文件末尾 2 MiB；较长内容会截断，不含工具输出）'),
     data.entries.map((entry) => h('div', { class: `msg ${entry.role === 'tool' ? 'tool' : ''}` },
       h('div', { class: 'msg-head' }, role[entry.role] ?? entry.role),
       h('div', { class: 'msg-body' }, entry.role === 'input' ? stripMeta(entry.text) : entry.text)))));
@@ -622,12 +623,70 @@ const OV_CONNECTION = {
   not_configured: ['未配置', '', '这个实例没有可用的 OpenViking 配置'],
 };
 
-async function renderSettings(seq) {
-  // The page reads three views; one failing leaves its card saying so.
-  const [settings, status, ov] = await Promise.allSettled([
-    api().runtime(), api().status(), api().openviking()]);
+async function renderWorkers(seq) {
+  const client = api();
+  const data = await client.tasks();
   if (seq !== state.seq) return;
-  if (settings.status === 'rejected') throw settings.reason;
+  const selected = state.path[0] || data.tasks[0]?.id;
+  const list = h('div', {}, data.tasks.map(task => h('a', {
+    class: `card ${task.id === selected ? 'selected' : ''}`, href: `#/workers/${task.id}`,
+  }, h('b', {}, task.title), h('div', { class: 'muted' }, `${task.id} · ${runtimeLabel(task.runtime)} · ${TASK_STATUS[task.status]?.[0] ?? task.status}`))));
+  const pane = h('section', { class: 'panel' });
+  show(pageHead('Worker 会话', [instanceName()], h('button', { class: 'btn', onclick: () => render() }, '刷新')),
+    data.tasks.length ? h('p', { class: 'muted' }, '所有进行中的任务及最近 60 个已结束任务。') : null,
+    selected ? h('div', { class: 'worker-sessions' }, list, pane) : h('div', { class: 'note-box' }, data.enabled ? '还没有 Worker 会话。' : '这个实例没有启用 Workers。'));
+  if (!selected) return;
+  const task = await client.task(selected);
+  if (seq !== state.seq) return;
+  const session = h('div');
+  pane.append(h('div', { class: 'panel-head' }, h('h2', {}, task.title), h('span', { class: 'chip' }, task.id)), session);
+  await loadSession(task, session);
+  if (seq !== state.seq) return;
+  // Inputs and reports survive native session cleanup, and are available for
+  // runtimes whose session format is not exported (including DSH).
+  const records = [...task.inputs.map(item => ({ at: item.at, label: '任务输入', text: item.text })),
+    ...task.reports.map(item => ({ at: item.at, label: 'Worker 报告', text: item.summary }))].sort((a, b) => a.at - b.at);
+  pane.append(h('details', { class: 'section' }, h('summary', {}, '任务输入与报告（任务记录，非原生 Session）'),
+    ...records.map(item => h('div', { class: 'msg' }, h('div', { class: 'msg-head' }, `${item.label} · ${time(item.at, { date: true })}`), h('div', { class: 'msg-body' }, item.text)))));
+}
+
+function runtimeSettingsCard(data, client, instanceId) {
+  const select = (value, label) => h('select', { 'aria-label': label }, data.runtimes.map(id => h('option', { value: id, selected: id === value }, runtimeLabel(id))));
+  const runtime = select(data.runtime, '主要 Runtime');
+  const fallback = select(data.fallbackRuntime, '备用 Runtime');
+  const delay = h('input', { type: 'number', required: true, min: 0, max: 86400000, step: 1, value: data.fallbackReturnAfterMs });
+  const notice = h('div', { role: 'status', 'aria-live': 'polite' });
+  const button = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+    if (!delay.reportValidity()) return;
+    button.disabled = true;
+    notice.textContent = '正在保存…';
+    try {
+      const result = await client.saveRuntimeSettings({ revision: data.revision, runtime: runtime.value, fallbackRuntime: fallback.value, fallbackReturnAfterMs: Number(delay.value) });
+      notice.textContent = '已保存，重启实例后生效；当前会话继续运行。';
+      // Use the exact saved revision; never accept a concurrent edit unseen.
+      data.revision = result.revision;
+    } catch (error) { notice.textContent = error.code === 'manifest_conflict' ? '配置已在别处修改，请刷新页面后重试。' : `保存失败：${errorText(error)}`; }
+    finally { if (state.instance === instanceId) button.disabled = false; }
+  } }, '保存 Runtime');
+  return h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, 'Runtime 配置')),
+    h('div', { class: 'runtime-form' },
+      h('p', { class: 'muted' }, '这里显示已保存配置。状态卡显示当前运行值；保存不会安装或启动 runtime，请先完成对应登录/配置。写入配置需要控制台 API Key。'),
+      h('label', {}, '主要 Runtime', runtime), h('label', {}, '备用 Runtime', fallback),
+      h('label', {}, '故障切换后尝试返回主要 Runtime 的间隔（毫秒，0 为禁用）', delay), button, notice));
+}
+
+async function renderSettings(seq) {
+  // Independent views: one failure leaves the other cards available.
+  const client = api();
+  const instanceId = state.instance;
+  const [settings, status, ov, runtimeConfig] = await Promise.allSettled([
+    client.runtime(), client.status(), client.openviking(), client.runtimeSettings()]);
+  if (seq !== state.seq) return;
+  if (settings.status === 'rejected') {
+    if (runtimeConfig.status !== 'fulfilled') throw settings.reason;
+    show(pageHead('实例设置'), runtimeConfig.status === 'fulfilled' ? runtimeSettingsCard(runtimeConfig.value, client, instanceId) : null);
+    return;
+  }
   const data = settings.value;
   const basics = data.basics;
   const unread = h('span', { class: 'muted' }, '暂无数据');
@@ -656,6 +715,8 @@ async function renderSettings(seq) {
         kvRow('Router Runtime', runtimeLabel(data.router.runtime)),
         kvRow('Worker 默认 Runtime', data.worker ? `${runtimeLabel(data.worker.runtime)}${data.worker.followsRouter ? '（跟随 Router）' : ''}` : '未启用 Workers'),
         kvRow('调度模式', h('span', { title: scheduler[1] }, scheduler[0])))),
+    h('div', { class: 'settings-config' },
+    runtimeConfig.status === 'fulfilled' ? runtimeSettingsCard(runtimeConfig.value, client, instanceId) : h('p', { class: 'muted' }, 'Runtime 配置暂时无法读取。')),
     h('section', { class: 'panel' },
       h('div', { class: 'panel-head' }, h('h2', {}, '本机 Runtime 检测')),
       h('div', { class: 'runtime-check' }, others.map((runtime) => h('div', { class: 'item' },
@@ -1341,6 +1402,7 @@ const PAGES = {
   conversation: ['Router 会话', renderConversation],
   activity: ['活动轨迹', renderActivity],
   tasks: ['后台任务', renderTasks],
+  workers: ['Worker 会话', renderWorkers],
   channels: ['消息渠道', renderChannels],
   timers: ['定时任务', renderTimers],
   openviking: ['OpenViking', renderOpenViking],
