@@ -2229,6 +2229,7 @@ pub async fn handle_grep(
     level_limit: i32,
     tags: Vec<String>,
     fields: Option<Vec<String>>,
+    strict: bool,
     ctx: CliContext,
 ) -> Result<()> {
     // Prevent grep from root directory to avoid excessive server load and timeouts
@@ -2248,6 +2249,9 @@ pub async fn handle_grep(
     }
     if ignore_case {
         params.push("-i".to_string());
+    }
+    if strict {
+        params.push("--strict".to_string());
     }
     if after_context > 0 {
         params.push(format!("-a {}", after_context));
@@ -2276,6 +2280,7 @@ pub async fn handle_grep(
         level_limit,
         &tags,
         fields.as_ref().is_some_and(|items| items.iter().any(|item| item == "tags")),
+        strict,
         ctx.output_format,
         ctx.compact,
     )

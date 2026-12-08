@@ -993,6 +993,9 @@ pub(crate) enum Commands {
         /// Case insensitive
         #[arg(short, long, help_heading = "Common options")]
         ignore_case: bool,
+        /// Search filesystem content directly, bypassing index candidates
+        #[arg(long, help_heading = "Common options")]
+        strict: bool,
         /// Number of lines to show after each match
         #[arg(
             short = 'a',
