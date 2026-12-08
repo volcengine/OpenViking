@@ -718,9 +718,11 @@ const listenPath = (dataDir) => path.join(dataDir, 'listen.json');
 // questions nobody @mentions it for, so every line wakes it.
 const newListenLevel = (role) => (role === 'qa' ? 'all' : 'mention');
 // What a saved instance's groups default to: listen.json's "*", else what the
-// daemon writes there at its next start.
+// daemon writes there at its next start. A file setup cannot see (none yet, or
+// in a data directory another user owns) sets no level.
 // TODO(2027-03-01): Remove no later than this date: the groupAddressedOnly fallback, with the manifest field.
-const savedListenLevel = (agent) => new ListenFile({ file: listenPath(agent.dataDir) }).current().config.default
+const savedListenLevel = (agent) => (fs.existsSync(listenPath(agent.dataDir))
+  ? new ListenFile({ file: listenPath(agent.dataDir) }).current().config.default : null)
   ?? (agent.groupAddressedOnly ? 'mention' : 'all');
 
 // Whether the instance's Feishu/Lark bot has no user access: a new app as

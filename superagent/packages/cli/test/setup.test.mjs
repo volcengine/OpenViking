@@ -861,6 +861,19 @@ test('saving an instance moves its legacy group switch into listen.json and keep
   assert.equal(fs.existsSync(path.join(bare.dataDir, 'listen.json')), false);
 });
 
+test('setup opens an instance whose data directory it cannot read', { skip: process.getuid?.() === 0 }, async (t) => {
+  const h = harness(t, ['2', '1', 'New name', '11']);
+  const locked = path.join(h.home, 'locked');
+  const before = existing(h, { dataDir: path.join(locked, 'asd') });
+  fs.mkdirSync(before.dataDir, { recursive: true });
+  fs.writeFileSync(path.join(before.dataDir, 'listen.json'), '{"*": "mention"}');
+  fs.chmodSync(locked, 0o000);
+  try {
+    assert.equal(await setupCommand(h.options), 0);
+  } finally { fs.chmodSync(locked, 0o700); }
+  assert.equal(h.manifest().agents[0].displayName, 'New name');
+});
+
 test('an invalid listen.json is named and nothing is saved', async (t) => {
   const h = harness(t, ['2', '1', 'New name', '11']);
   const before = existing(h, {});
