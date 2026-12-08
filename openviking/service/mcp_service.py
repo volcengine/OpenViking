@@ -524,9 +524,9 @@ class MCPService:
             "kind": "mcp_tool",
             "server": server["name"],
             "instruction": (
-                "Call OpenViking's invoke_mcp_tool with "
+                "To call this tool, use OpenViking's invoke_mcp_tool with "
                 f'tool_uri="{tools_root}/{server["name"]}/{tool.name}.json" '
-                "and arguments matching tool.inputSchema."
+                "and arguments that conform to tool.inputSchema."
             ),
             "revision": MCPService._tool_revision(raw_tool),
             "input_revision": MCPService._input_revision(raw_tool),
