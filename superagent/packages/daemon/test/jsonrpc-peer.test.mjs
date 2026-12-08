@@ -142,12 +142,16 @@ describe('JsonRpcPeer', () => {
     lines.read('{"method":"next"}\n');
     assert.equal(inbound.at(-1), 'next', 'the oversized line was dropped, not kept in front of the next one');
 
+    lines.read(JSON.stringify({ method: 'oversized', text: '界'.repeat(30) }) + '\n');
+    assert.equal(overflows.length, 2, 'a complete oversized UTF-8 line is bounded too');
+    assert.ok(!inbound.includes('oversized'));
+
     const { peer: frames } = newPeer({
       framing: 'content-length', maxFrameBytes: 64, onOverflow: (error) => overflows.push(error.message),
     });
     frames.read('Content-Length: 65\r\n\r\n');
-    assert.equal(overflows.length, 2);
+    assert.equal(overflows.length, 3);
     frames.read('z'.repeat(9_000));
-    assert.equal(overflows.length, 3, 'a stream that never frames is cut off too');
+    assert.equal(overflows.length, 4, 'a stream that never frames is cut off too');
   });
 });

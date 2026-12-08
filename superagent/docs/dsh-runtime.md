@@ -11,7 +11,7 @@ DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工
 - **DSH 的模型设置不写在 manifest 里。** `OV_SUPERAGENT_DSH_EFFORT` 只从启动 OpenViking SuperAgent 的进程环境读取；模型和路由只属于 DSH 自己的设置文档，密钥值只属于 DSH 的 credential 库（见下节）。写进 `config.json` 的这类字段会被当作未知项忽略并告警。
 - 一次启动（从 spawn 到握手结束）默认最多 30 秒。DSH 从源码树跑时是两次 `node --import tsx`（版本探测一次、进程一次），机器空闲时各约 0.4 秒，机器忙时可能是几十秒；超时会让 daemon 启动失败。机器负载高或同时起多个实例时用 `OV_SUPERAGENT_DSH_START_TIMEOUT_MS` 放宽（同样只从进程环境读取）。
 - 默认模型是内置的 `deepseek-official/deepseek-flash`，它要的 `DEEPSEEK_API_KEY` 从进程环境（`~/.ov-superagent/secrets.env` 里的值也会被载入 daemon 进程环境）或实例的 credential 库来：`ovsa dsh model key set DEEPSEEK_API_KEY` 存的值同样能让这条内置 route 列出 model（实测）。操作方自己的路由来自 DSH 的设置文档，用 `ovsa dsh model` 配置；配好凭据后不依赖环境里的 `DEEPSEEK_API_KEY`。`OV_SUPERAGENT_DSH_EFFORT` 只设置新实例的初始 effort，取值为 `off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`，默认 `high`；之后由 `/effort` 与持久化设置决定。
-- 默认独立模式的 DSH_HOME 不读用户自己 `~/.dsh` 保存的凭据或路由；setup 选共享模式后则直接使用它们。`DEEPSEEK_BASE_URL` 不会被 OpenViking SuperAgent 删掉，daemon 环境里已经有它时会原样传给 DSH 子进程（OpenViking SuperAgent 不为它做转发，写进 manifest 的 `env` 会被当成未知项忽略）。工作区 `.env` 仍可能被 DSH 读取，但进程环境优先；`DSH_*`、`DEEPSEEK_BASE_URL`、`PATH` 这类启动变量不能由 `.env` 提供。
+- setup 始终使用实例独立的 DSH_HOME，不读用户 `~/.dsh` 保存的凭据或路由。`DEEPSEEK_BASE_URL` 不会被 OpenViking SuperAgent 删掉，daemon 环境里已经有它时会原样传给 DSH 子进程（OpenViking SuperAgent 不为它做转发，写进 manifest 的 `env` 会被当成未知项忽略）。工作区 `.env` 仍可能被 DSH 读取，但进程环境优先；`DSH_*`、`DEEPSEEK_BASE_URL`、`PATH` 这类启动变量不能由 `.env` 提供。
 - `/runtime dsh` 直接选择。`ovsa setup` 的检查是 `dsh --version` 加一次 `initialize → superagent/hello → superagent/llm/models → shutdown` 探测，不创建会话，也不调用模型。探测默认使用临时 DSH_HOME，因此看不到实例自己的路由；编辑已有实例时，setup 会用该实例自己的 DSH_HOME 再跑一次同样的握手（启动补丁换成 `ovsa dsh model` 用的控制补丁），所以已配置的实例不会被显示成「没有路由」，见「setup 里没有可用 model 时怎么办」。
 
 ## 模型路由存在哪里、字段怎么填
@@ -166,25 +166,25 @@ ovsa dsh model --instance <实例>    # 菜单里选「添加 model」
 
 `/model` 的菜单来自 DSH 自己的模型目录（bridge `superagent/llm/models`），只列**能真正运行**的模型：没有凭据的路由、未登录的 `deepseek-account`、目录查询失败的路由都不会出现（它们通常一个模型也返回不了）。`ovsa dsh model list` 会把这些路由和原因显式列出来。
 
-切换在**下一轮开始前**的空闲边界生效：daemon 发一次 bridge `superagent/session/model/select {sessionId, provider, model, reasoningEffort}`，把请求的选择记录到运行中的会话；**不重启 DSH 进程，也不打断在途轮次**。没有显式选 effort 时不传 `reasoningEffort`（DSH 记录的是请求值，不会把默认档位钉成用户选择）；**保存为「无覆盖」的模型重启用同样语义**——initialize 不带 `reasoningEffort`，由 DSH 用模型自己的默认档位，不会被补成配置默认值再被 DSH 拒绝（那会给模型注入一条「请修复模型配置」的提示）。`OV_SUPERAGENT_DSH_EFFORT` 只对「从未选择过」的实例生效。`/effort` 的候选来自 `superagent/llm/model/info`，查不到时按 DSH 认识的七档展示，最终由 DSH 校验：不支持的档位以 `UNSUPPORTED_REASONING_EFFORT` 被拒，此时进程继续跑它实际在用的路由与档位，排队输入收到失败通知。**被拒的选择已经写进持久化设置**（`/model`、`/effort` 都在命令返回前就落了记录），所以下次启动会再试一次；为了避免每轮重发，daemon 也记住这个组合：**在用户重新 `/model`、`/effort`、`/new` 或进程重启之前，不会自动再次提交它**（否则每次可用性回调都会把同一个被拒请求重发一遍）。进程重启后新进程会再试一次——恢复会话时的重新选择若仍被拒，下一次轮次边界再试一次，之后重新记为被拒，因为文档可能已经补上了这条路由。
+模型与 effort 在共享 Engine 的空闲边界应用，通过 bridge `superagent/session/model/select` 更新当前会话，不重启进程。清除 effort 覆盖也会提交；恢复 native session 后重新选择，避免继续使用历史设置。模型能力来自 `superagent/llm/model/info`，启动时按实际支持档位匹配 effort。显式选择不可用的模型会失败，不会偷偷改用另一家 provider。升级前依赖旧版自动回退的实例需要修正其路由或凭据；初始化和模型选择错误会附上当前实例的 `ovsa dsh model list` 与 `ovsa dsh model` 修复入口。选择请求超时、无法确认是否生效时关闭连接，重新确认后才继续处理输入。
 
-配置文档的内容变化（比较的是设置文档的**内容 hash**，不是 mtime；基线在拉起 DSH 子进程**之前**采样，握手完成时不重采，所以握手期间落盘的写入仍算变化）会在轮次边界或 `/model` 刷新时被发现：空闲时 daemon 重启一次 DSH 进程（`model-settings-changed`），因为 DSH 只在启动时读 profile 文档。`/model` 在给出菜单前会先做这个比较，所以在菜单里加完 model 马上看 `/model` 就能看到新路由；轮次进行中则拒绝重启，菜单先显示正在运行的进程实际可用的模型。凭据文件由 DSH 自己的 watcher 热加载，**不需要重启**。
-
-启动握手时如果请求的 route 起不来：DSH 这一侧先试「去掉 effort 再 initialize 一次」（档位不受支持的那条路），daemon 再拿内置 `deepseek-official/deepseek-flash` 试一次。manifest 只写 `dsh`（没指定具体 model）的实例还允许再降一步：起来的 route 在目录里一个 model 都服务不了时，从 DSH 自己的目录里挑一条能服务的 route 采纳，并在「从来没存过选择」时记成这个实例的 model。所有降级只记日志与事件，不覆盖持久化的用户选择；降级过的那一轮会带一条提示，告诉模型自己实际跑在哪个 route 上。`session/resume` 之后会重新发一次 `select`，因为 resume 会恢复会话自己的选择。`llm-pi-ai` 未能激活不是致命启动失败：DSH 用内置路由照常启动，daemon 记可读告警。
+配置文档按内容 hash 检测变化，在下一轮或空闲时刷新模型菜单前由 Engine 重启进程并恢复会话。已有文档在启动前采样，因此启动期间的修改也会被发现；首次由 DSH 自动生成的空模板在初始化后建立基线，避免无意义的第二次启动。凭据由 DSH 自己热加载。
 
 ## 实例跑什么进程、用哪些文件
 
-每个实例一个 DSH 子进程，工作目录为实例 workspace。`<dataDir>/dsh` 及其下由 OpenViking SuperAgent 创建的目录（`home`、`agents`、`run`）为 0700，OpenViking SuperAgent 写的 `run/patch.yml`、`run/control-patch.yml` 为 0600。`home` 里面由 DSH 自己创建的东西不由 OpenViking SuperAgent 决定：实测它把 `profiles/`、`profiles/sdk/` 建成 0755，`profiles/sdk/cordis.patch.yml` 初次生成是 0644（那时还只有注释模板，没有路由），settings 服务第一次写入后是 0600。凭据库 `.credentials.yaml` 是 0600。
+每个实例一个 DSH 子进程，工作目录为实例 workspace。`<dataDir>/dsh` 及其下由 OpenViking SuperAgent 创建的目录（`home`、`agents`、`run`）为 0700，OpenViking SuperAgent 写的运行 overlay 与 `run/control-patch.yml` 为 0600。`home` 里面由 DSH 自己创建的东西不由 OpenViking SuperAgent 决定：实测它把 `profiles/`、`profiles/sdk/` 建成 0755，`profiles/sdk/cordis.patch.yml` 初次生成是 0644（那时还只有注释模板，没有路由），settings 服务第一次写入后是 0600。凭据库 `.credentials.yaml` 是 0600。
 
 ```text
 <dataDir>/dsh/home/     DSH_HOME：会话、附件、缓存，以及 DSH 自己的设置与凭据文档
 <dataDir>/dsh/agents/   DSH_AGENTS_HOME：实例自有 skills 与 AGENTS.md
-<dataDir>/dsh/run/      daemon 每次启动生成的 patch.yml；ovsa dsh model 用的 control-patch.yml（0600）
+<dataDir>/dsh/run/      ovsa dsh model 用的 control-patch.yml（0600）
+<Engine process dir>/patch.yml  router 每次启动的独立 overlay
+<dataDir>/workers/<taskId>/patch.yml  worker overlay
 ```
 
-启动命令是 `dsh --profile sdk --patch <dataDir>/dsh/run/patch.yml`。patch 是 JSON 写出的 YAML 兼容配置：禁用原版 `sdk-jsonrpc-server` 行，换入 OpenViking SuperAgent bridge，挂载 `personal_agent` stdio MCP，并禁用无人值守不需要的行。bridge 通过 DSH CLI 的包依赖解析 SDK server 与消息 API，不依赖 OpenViking SuperAgent 安装额外 DSH 包。除 OpenViking SuperAgent 自有的 `superagent/hello`、`session/steer`、`session/cancel` 和 bridge v2 的模型/设置/凭据方法外，请求原样交给原版 SDK transport。
+启动命令是 `dsh --profile sdk --patch <Engine process dir>/patch.yml`。patch 是 JSON 写出的 YAML 兼容配置：禁用原版 `sdk-jsonrpc-server` 行，换入 OpenViking SuperAgent bridge，挂载 `personal_agent` stdio MCP，并禁用无人值守不需要的行。bridge 通过 DSH CLI 的包依赖解析 SDK server 与消息 API，不依赖 OpenViking SuperAgent 安装额外 DSH 包。除 OpenViking SuperAgent 自有的 `superagent/hello`、`session/steer`、`session/cancel` 和 bridge v2 的模型/设置/凭据方法外，请求原样交给原版 SDK transport。
 
-帧格式是 LF 定界的字节流，不是 `readline`：U+2028、U+2029 是合法的 JSON 字符串内容，`readline` 会把一行切成两段而让这一帧解析失败。桥按 0x0A 切帧、逐行 UTF-8 解码（跨 chunk 的多字节字符不会截断）、剥掉行尾 CR、EOF 时补发最后一帧，单帧上限 16 MB（与 daemon 自己的行读取上限同一个数；超限丢该帧并告警，不退出进程）。回归用例 `packages/daemon/test/dsh-bridge.test.mjs` 覆盖 U+2028、U+2029、UTF-8 切分、CRLF、超长行和畸形行。
+帧格式是 LF 定界的字节流，不是 `readline`：U+2028、U+2029 是合法的 JSON 字符串内容，`readline` 会把一行切成两段而让这一帧解析失败。桥按 0x0A 切帧、逐行 UTF-8 解码（跨 chunk 的多字节字符不会截断）、剥掉行尾 CR、EOF 时补发最后一帧，单帧上限 16 MB（与 daemon 自己的行读取上限同一个数；bridge 超限丢帧并告警；daemon 收到超限帧则关闭连接；发送前拒绝超限输入）。回归用例 `packages/daemon/test/dsh-bridge.test.mjs` 覆盖 U+2028、U+2029、UTF-8 切分、CRLF、超长行和畸形行。
 
 patch 的分层顺序是 bundle → profile（`<DSH_HOME>/profiles/sdk/cordis.patch.yml`，即模型设置文档）→ home（`<DSH_HOME>/cordis.patch.yml`）→ `--patch` overlay（OpenViking SuperAgent 的 patch 最后应用）。实测（`dsh --profile sdk --patch … --dump-config`）：
 
@@ -193,20 +193,33 @@ patch 的分层顺序是 bundle → profile（`<DSH_HOME>/profiles/sdk/cordis.pa
 - home patch 也能把某一行整行 `disabled: true`；`disabled` 与 `config` 是不同键，两个都会留下。把 `llm-pi-ai` 整行禁用后模型插件不激活，需要删掉这一行才能继续用 `ovsa dsh model`。
 - 引用不存在的 id 会在 stderr 报 `patch: entry "…" not found`，其余层照常应用。
 
-无人值守策略关闭提问、DSH 定时器、插件管理和 Web 交付卡片工具，并关闭 `subagent_fork`：fork 子 agent 继承父会话历史（含 `decision_id`）且不支持独立 preset，是唯一无法被 preset 收敛的委派入口，因此在 patch 里被 `disabled` 掉。`subagent`（spawn）保留。权限模式为 `danger-full-access`，即本机进程没有额外安全边界；服务端若请求审批，OpenViking SuperAgent 一律拒绝并记录。遥测关闭。工作区 AGENTS.md 保留，技能根由 setup 中勾选的目录决定（见「技能目录」）。
+SDK 的 flat profile 没有 Desktop 的 `agentPreset` 选择接口，因此通过按角色生成的 overlay 复用 [dsh-superagent-prototype 的 router/worker preset 设计](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/cordis.patch.yml)。两者关闭原生提问、定时、插件管理、交付卡片、plan、goal、workflow 和 fork 子 agent，交由 OVSA 的任务流程处理。shell 前台及 job 等待均上限 5 秒。官方 tool-bash 在后台功能和 jobs 可用时会将未完成命令转为后台 job，返回 job ID，进程继续执行；job_output 可等待或读取输出，并有完成通知，不要求每 5 秒轮询。jobs 不可用、转后台关闭或注册 job 失败时可能退回超时终止路径。worker 沿用 prototype 的短前台等待，并非已证明 5 秒为最佳值；工具结果保留头尾并压缩过长内容。Router 仅保留文件读取、shell、job、skill 与 Core MCP，Worker 保留文件编辑、搜索、Web、todo 和 spawn 子 agent。这些是工具配置，不是操作系统隔离。
+
+权限模式仍为 `danger-full-access`；SDK 审批请求拒绝，遥测关闭。工作区 AGENTS.md 保留，技能根由 setup 的勾选决定。
+
+## DSH Worker
+
+DSH 可作为 worker runtime，也可与其他 router runtime 混用。新建 DSH 实例默认启用 workers 调度；已有实例保留原调度设置。
+
+每个任务每轮启动原生 `dsh --profile headless --json`，复用 WorkerExecutor 的进程生命周期、NDJSON 读取与停止流程。固定 Worker policy 和任务 authority 写入该任务 overlay。只有进程成功退出且收到 `final` 的 `completed` 才算成功；退出缺少 final、aborted、max-tokens 均报告失败。usage 来自原生 step_end 事件。
+
+后续轮次用 `--session-id` 恢复任务会话。缺失 session 由任务调度器从记录重建。worker 读取实例 SDK profile 中的模型路由作为 overlay，并从同一独立 DSH_HOME 读取凭据，不把密钥复制到任务 patch。并发任务使用不同 overlay 和 session，不读取 router 历史。
+
+headless 是单轮 CLI，不支持运行中推送 steer；新增任务输入由 `task_check` 读取。暂不支持跨任务 native fork 或导出 transcript。恢复会话时，未显式指定 effort 会沿用 headless 原生恢复语义；要改变已有 effort 应显式指定档位。
 
 ## 技能目录
 
-setup 选择 DSH 后会先问配置目录，再按模式列出技能根供勾选。默认是独立模式，列出 6 个根，其中 `~/.agents/skills` 和 `~/.dsh/skills` 默认不勾选，其余 4 个默认勾选；共享模式列出 4 个根并默认全部勾选。已有实例可以在「修改实例 → DSH 配置与技能」里改模式和勾选；每次切换模式会按新模式的这套默认值初始化，再逐项调整。
+setup 选择 DSH 后直接勾选 6 个技能根，不再提供将 SDK profile 放进用户 `~/.dsh` 的选项。`~/.agents/skills` 和 `~/.dsh/skills` 默认不勾选，其余 4 个默认勾选；宿主技能可单独启用，不必共享模型、凭据或 profile。
 
-| 模式 | DSH_HOME / DSH_AGENTS_HOME | 可勾选的技能根 |
-|---|---|---|
-| 独立 `isolated` | `<dataDir>/dsh/home`、`<dataDir>/dsh/agents` | `<workspace>/.dsh/skills`、`<projectRoot>/.agents/skills`、`~/.agents/skills`、`~/.dsh/skills`、`<dataDir>/dsh/home/skills`、`<dataDir>/dsh/agents/skills` |
-| 共享 `shared` | `~/.dsh`、`~/.agents` | `<workspace>/.dsh/skills`、`<projectRoot>/.agents/skills`、`~/.agents/skills`、`~/.dsh/skills` |
+| DSH_HOME / DSH_AGENTS_HOME | 可勾选的技能根 |
+|---|---|
+| `<dataDir>/dsh/home`、`<dataDir>/dsh/agents` | `<workspace>/.dsh/skills`、`<projectRoot>/.agents/skills`、`~/.agents/skills`、`~/.dsh/skills`、`<dataDir>/dsh/home/skills`、`<dataDir>/dsh/agents/skills` |
+
+旧 `shared` manifest 仍能运行，不自动搬动或复制凭据。已有实例进入“DSH 配置与技能”或重新选择 DSH 时，会先询问是否迁移（默认取消）；取消保持原 model、技能根和目录不变。确认后才转为独立配置，并在保存前检查独立目录的 model route；只升级或改其他设置不会迁移。
 
 `projectRoot` 是最近的 `.git` 祖先，没有就用工作区；Windows 的 `~` 是当前运行账号的 home。manifest 保存 `dshHomeMode` 和逻辑根 ID 数组 `dshSkillRoots`，不写死工作区路径，所以之后修改 workspace 时根会跟着移动。缺省配置按独立模式启用 workspace、projectRoot 和实例数据目录下的 4 个根，不启用两个宿主根；`dshSkillRoots: []` 表示全部不启用。
 
-生成的 `skill-filesystem` 行会设 `includeDefaultRoots: false`，只把勾选项写进 `customSkillDirs`。这样 DSH 自己不会再把未勾选的项目根或用户根加回来。共享配置由本机 DSH 和其他工具共同使用，OpenViking SuperAgent 不创建也不修改这两个根目录的权限；`ovsa dsh model` 和运行时的模型设置、凭据路径都跟随同一模式。
+生成的 `skill-filesystem` 行会设 `includeDefaultRoots: false`，只把勾选项写进 `customSkillDirs`。这样 DSH 自己不会再把未勾选的项目根或用户根加回来。`ovsa dsh model` 和运行时使用同一实例的模型设置和凭据路径。
 
 技能是目录包 `<name>/SKILL.md` 或平铺 `<name>.md`，`name` 必须是 kebab-case，frontmatter 至少要有 `name` 和 `description`。目录只扫一层，不递归 `**/SKILL.md`。注意是 `.agents/skills`（两个都复数），不是 `.agent/skill`。不存在的根目录会被探测，运行中新建也能被发现，不用重启。
 
@@ -241,17 +254,11 @@ setup 选择 DSH 后会先问配置目录，再按模式列出技能根供勾选
 
 ## 会话、插话与崩溃恢复怎么处理
 
-OpenViking SuperAgent session id 就是 DSH session id。`session/working-directory/get` 建立会话，所有实际输入都经 `session/steer`，轮次以 `session/wait` 结算。轮次中的新消息立即 steer，在下一个步骤边界生效；`cancelTurn` 清掉 DSH 未消费 inbox 但保留会话，供死循环检测原地打断。`/new` 另起一个 DSH 进程建立新的空会话，原子提交后停掉旧进程；新进程起不来或提交失败时，旧进程和旧会话保持原样。
+DSH router 使用与其他 runtime 相同的 SessionRuntime/Engine，统一管理队列、持久化、重连、设置切换、取消和新建会话。driver 只处理 SDK 协议，不再维护另一套状态机。native session 可恢复时继续使用；恢复失败由 Engine 建立新会话并处理历史前缀。
 
-每批输入都有显式终态，不会「接受了就当成功」：已 ack 且被模型看见才算完成；ack 了但始终没被看见的输入以 `DSH_INPUT_UNOBSERVED` 判失败并通知，不推进 journal；cancel 主动清掉的那部分单独记 `dropped`，不算一次失败；进程崩溃时，**未 ack** 的输入放回队列并强制新会话与历史前缀（重放不会重复作用于旧会话）；**已 ack** 的输入（无论模型是否看见）一律判失败并通知、永不重放——DSH 已经把它收进自己的会话，重放可能重复工具调用与回复；是否被看见只决定 journal 游标停在什么位置。`session/wait` 有 600 秒的空闲上限，到期只是重新发一次 wait，不会把长的正常轮次判超时。
+输入通过 `session/steer` 提交，只有收到 messageId 且观察到对应 user/message 才确认消费；两种通知的先后顺序都支持。`turn/end` 不足以结算轮次，还需 whole-agent `session/wait` 返回，覆盖子任务和重叠的 steer。SDK 接受但连续三次 idle 都未确认消费的输入导致连接失败，不重放可能已经执行的输入。取消使用 `keepInbox: false` 并等待空闲。
 
-模型或 effort 在轮次之间变更时，daemon 在下一个轮次边界用 `superagent/session/model/select` 应用到运行中的会话，不重启进程；配置文档本身变化（新增路由、改端点）才在空闲时重启一次，见「什么时候生效、要不要重启」。选择被 DSH 拒绝时保留进程实际在用的路由，排队输入收到失败通知。
-
-崩溃后进程按 1 秒起步、30 秒上限退避重连；连续 3 次重连都失败且队列里还有输入时，先按这次的真实错误把这些输入判失败通知出去（不让它们无限等待）；连续 20 次仍没起来就停止自动重连（日志 `dsh_reconnect_exhausted`，队列里剩下的以「dsh reconnect attempts exhausted」判失败）。原会话可恢复时继续 resume；失败则记日志后开新会话。SDK 没有 `session/close`；`/new` 提交后旧进程退出，旧会话不再使用。
-
-队列有上限（100 批 / 500 条），`stdin` 写满时等待 drain 而不是无限缓冲；超限的输入收到失败通知而不是静默丢弃。
-
-assistant 文本、reasoning、工具调用、usage 和结束原因写入 OpenViking SuperAgent 活动记录；子 agent 的事件不作为根会话活动。回复始终通过 `personal_agent`，活动页中的 assistant 文本不作为聊天回复。活动行的事件键含每次进程运行的 `runId`，同一 session 重启不会把新行当成重复丢掉。
+assistant 文本、reasoning、工具调用、usage 写入活动记录，仅处理根会话事件。回复仍通过 `personal_agent`，活动中的文本不会自动发送到聊天。审批请求一律拒绝，包括子 agent 请求。
 
 ## 怎么自检、有哪些已知限制
 
@@ -262,7 +269,9 @@ DSH_BIN=/path/to/dsh npm run check:dsh
 
 `check:dsh` 用不应答的本地 HTTP 端点代替真实模型，覆盖 `superagent/hello`（bridge v2 的全部方法）、`settings/describe`、`settings/mutate`、`credentials/set`（含晚就绪的 `NOT_READY` 重试）、`credentials/unset`、`llm/models`（有/无凭据两种）、`llm/model/info`、`session/model/select`（含被拒档位）、initialize、两个 steer、第三个含 U+2028/U+2029 的 steer（S0-1 回归）、运行中 cancel、`turn/end aborted` 与 shutdown，不需要真实 API key。启动预算是 120 秒（`DSH_CHECK_STARTUP_MS` 可调），因为源码树的 tsx 启动器抖动很大：本机同一份代码实测 startup 在 3.7 秒和 20.8 秒都出现过。不要用耗时判断它有没有卡住，看它打印的那行 startup 毫秒数。
 
-DSH 的回归用例是新增的扁平文件，不重组上游既有测试：`packages/daemon/test/dsh-{runtime,runtime-fallback,session,turn,models,events,startup,bridge,control,model-selection,model-command,mcp-readonly,config}.test.mjs` 与 `packages/cli/test/dsh-{model,model-import,model-interactive,probe,detect,setup,setup-model,manifest}.test.mjs`；夹具都在 `packages/daemon/test/` 下：`dsh-agent-fixture.mjs`、`dsh-model-selection-fixture.mjs`、`fake-dsh.mjs`、`fake-provider.mjs`、`real-dsh.mjs`、`cli-fixture.mjs`。真实进程用例 `dsh-live.test.mjs`、`dsh-turn.e2e.test.mjs`、`dsh-model-cli.e2e.test.mjs` 在找不到 `dsh` 时整体跳过。
+回归分为共享 `runtime-engine` / `runtime-contract` 契约、`dsh-driver` 协议边界、`dsh-worker` 原生 JSON 解析、保留的 bridge/control/config/model CLI 测试，以及 `dsh-engine.e2e` 和 `dsh-worker.e2e`。真实进程用例使用本地模拟 provider，不需要真实 API key；设置 `OV_SUPERAGENT_REQUIRE_DSH=1` 可将缺少 DSH 从跳过改成失败。
+
+原生 headless 默认的 session title 模型请求已关闭：三轮 worker 验证只触发三次任务请求，避免额外标题生成开销。此处未声称真实模型推理质量或生产环境延迟有提升。
 
 已知限制（都已按现状核对，不是待办清单）：
 
@@ -272,3 +281,9 @@ DSH 的回归用例是新增的扁平文件，不重组上游既有测试：`pac
 - 子 agent 只能用 `subagent`（spawn）；`subagent_fork` 在 patch 里被禁用。
 - `ovsa dsh model list` 的凭据状态依赖 DSH 的 credentials 服务：服务晚就绪时那一行显示 `credential 状态未知`，`--json` 里对应 `credential.known: false`，重跑一次即可。模型行后面的 `（目录未返回）` 同理，是模型目录暂时没给出该模型，不是设置文档里没有。
 - 明文 HTTP 网关（如内网 `http://`）的链路安全由部署方自己负责；daemon 不做 TLS 强制。
+
+## 会话存储边界
+
+并发任务使用不同 session ID 和 patch，官方 JSONL persistence 用每会话跨进程写锁避免两个进程同时写同一会话。凭据服务使用文件锁、持锁重读和原子替换，watcher 让其他进程重载；这不是同一系统账号内的权限隔离。现有回归验证并发任务续接及凭据读取，未覆盖同时运行 router 和多 worker 的持续压力。
+
+DSH worker 目前仍以 native resume 检查会话存在，`sessionState()` 返回 `kept`，没有其他 runtime 的 4 MiB 续接限制，也没有自动归档、总磁盘配额或清理策略。工具输出裁剪和模型上下文 compaction 不保证追加日志的磁盘大小有界。需要长期运行的部署应先确定非活跃会话的保留/归档策略并监测磁盘；本 PR 不应以“已有锁/压缩”宣称容量问题解决。未实现的生命周期策略保留为评审事项，不在运行中删除活跃 session。

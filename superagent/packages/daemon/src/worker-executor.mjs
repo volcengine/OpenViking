@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import fs from 'node:fs';
+import { dshWorkerCommand, dshWorkerReader } from './dsh-worker.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
@@ -51,7 +52,7 @@ const TRANSIENT = /\b(429|5\d\d)\b|rate.?limit|overloaded|ECONNRESET|ETIMEDOUT|E
 // What Claude Code, Codex and agy say when the session a turn resumes is gone
 // (`claude --resume`, `codex exec resume`, `agy --conversation`): the task
 // starts a new session from its record instead of failing.
-const SESSION_LOST = /No conversation found with session ID|Invalid session identifier|找不到源会话 transcript|transcript.*(?:不存在|not found)|no rollout found for thread id|conversation "[^"]*" not found/i;
+const SESSION_LOST = /No conversation found with session ID|Invalid session identifier|找不到源会话 transcript|transcript.*(?:不存在|not found)|no rollout found for thread id|conversation "[^"]*" not found|session "[^"]*" does not exist/i;
 
 function tail(text, chars = 1_500) {
   const value = String(text ?? '').trim();
@@ -174,6 +175,7 @@ function agyRuleParts(policy) {
 
 // Where a runtime keeps one of a task's sessions, if it is still there.
 export function sessionFile(config, env, runtime, taskId, sessionId) {
+  if (runtime === 'dsh') return null; // SDK persistence is not a Pi JSONL file.
   if (runtime === 'claude') return claudeSessionFile(env, sessionId);
   if (runtime === 'qoder') return qoderSessionFile(config, env, sessionId);
   if (runtime === 'codex') return codexSessionFile(env, sessionId);
@@ -238,6 +240,7 @@ function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 
 
 // Each runtime: how to build one turn's command, and how to read its result.
 const RUNTIMES = {
+  dsh: { command: dshWorkerCommand, reader: dshWorkerReader },
   pi: {
     async command({ config, task, prompt, authority, model, effort, policyFile, fork }) {
       const env = sanitizePiEnv(process.env, config.profile, agentToolEnv(config, authority), config);
@@ -490,6 +493,8 @@ export class WorkerExecutor {
   // and clean them up themselves (Claude Code after 30 days by default).
   sessionState(task, { maxBytes = FORK_MAX_BYTES } = {}) {
     if (!task.native_session || !WORKER_RUNTIMES.includes(task.runtime)) return 'kept';
+    // DSH owns its persistence layout; session/resume is the existence check.
+    if (task.runtime === 'dsh') return 'kept';
     const file = sessionFile(this.config, process.env, task.runtime, task.id, task.native_session);
     if (!file) return 'deleted';
     try { return fs.statSync(file).size > maxBytes ? 'large' : 'kept'; } catch { return 'deleted'; }

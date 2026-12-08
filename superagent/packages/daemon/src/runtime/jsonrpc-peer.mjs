@@ -148,6 +148,7 @@ export class JsonRpcPeer {
     while ((index = this.text.indexOf('\n')) >= 0) {
       const line = this.text.slice(0, index);
       this.text = this.text.slice(index + 1);
+      if (Buffer.byteLength(line, 'utf8') > this.maxFrameBytes) { this._overflow(); return; }
       if (line.trim()) this._dispatch(line);
     }
     // What is left is one unfinished line: the bound is on that, not on how

@@ -92,6 +92,8 @@ function outcomeOf(items, error = null) {
  *   '' = leave as it is; resolves with what the CLI now runs. A setting the answer does not name
  *   could not be applied now: the engine asks for it again before the next turn. Null: this
  *   process cannot take them, only a launch can; the engine gives the session a new process
+ * @property {boolean} [clearsEffort=false] an empty effort resets the native override
+ * @property {() => boolean} [needsReload] profile changed; applySettings returns null to relaunch
  * @property {() => Promise<object[]|null>} listModels  contract.mjs ModelEntry; null: nothing
  *   newer than the session's `models`
  * @property {(body: string, turn: TurnHandle) => void} prompt  starts a turn. Never throws: a
@@ -279,6 +281,10 @@ export class SessionRuntime {
   }
 
   async listModels() {
+    if (this.phase === 'idle' && this.driver.needsReload?.()) {
+      this._gate();
+      await this.applying;
+    }
     if (this._connected()) this.models = await this.driver.listModels() ?? this.models;
     return this.models;
   }
@@ -504,11 +510,12 @@ export class SessionRuntime {
   }
 
   // The session was not given what is requested now. An empty request is the
-  // CLI's own default, which cannot be applied: the session keeps what it runs.
+  // CLI's own default. Only drivers with clearsEffort can reset that override.
   _settingsPending() {
     const target = this._targetSettings();
-    return (target.model !== '' && target.model !== this.applied.model)
-      || (target.effort !== '' && target.effort !== this.applied.effort);
+    return Boolean(this.driver.needsReload?.())
+      || (target.model !== '' && target.model !== this.applied.model)
+      || ((target.effort !== '' || this.driver.clearsEffort) && target.effort !== this.applied.effort);
   }
 
   // A setting the driver's answer does not name was not applied (Copilot with
