@@ -89,7 +89,30 @@ function run(command, args, options) {
 // slashes mean the same path to every MSYS tool and to Windows.
 const bashPath = (abs) => (process.platform === "win32" ? abs.split(path.sep).join("/") : abs);
 
+// The WSL launchers answer to `bash` too, but cannot open C:/ paths.
+const isWslBash = (file) => /[\\/](system32|windowsapps)[\\/]bash\.exe$/iu.test(file);
+
+/**
+ * Windows: Git Bash by full path, from OPENVIKING_TEST_GIT_BASH, the Git for
+ * Windows that `git` on PATH belongs to, or the default install location;
+ * `bash` on PATH is often System32's WSL launcher.
+ */
+function stageBash() {
+  if (process.platform !== "win32") return "bash";
+  const candidates = [process.env.OPENVIKING_TEST_GIT_BASH];
+  for (const dir of String(process.env.PATH || process.env.Path || "").split(path.delimiter)) {
+    if (!dir || !existsSync(path.join(dir, "git.exe"))) continue;
+    // <Git>\cmd, <Git>\bin or <Git>\mingw64\bin.
+    for (let root = dir, i = 0; i < 3; i += 1, root = path.dirname(root)) candidates.push(path.join(root, "bin", "bash.exe"));
+  }
+  candidates.push(path.join(process.env.ProgramFiles || "C:\\Program Files", "Git", "bin", "bash.exe"));
+  const found = candidates.find((file) => file && !isWslBash(file) && existsSync(file));
+  if (!found) throw new Error("Staging the plugin bundle needs Git for Windows (its bin\\bash.exe); install it, or set OPENVIKING_TEST_BUNDLE_DIR to a bundle staged elsewhere.");
+  return found;
+}
+
 function build(dir) {
+  const bash = stageBash();
   const generated = generatedDirs();
   const src = path.join(dir, "src");
   for (const root of [...stagingInputs(), ...STAGE_SCRIPTS]) {
@@ -105,7 +128,7 @@ function build(dir) {
   }
   // The staged copies start empty, so sync.mjs builds every one of them from
   // the sources rather than trusting whatever the checkout had generated.
-  run("bash", [bashPath(path.join(src, STAGE_SCRIPTS[0])), bashPath(path.join(dir, "memory-plugin-marketplace"))], { cwd: src });
+  run(bash, [bashPath(path.join(src, STAGE_SCRIPTS[0])), bashPath(path.join(dir, "memory-plugin-marketplace"))], { cwd: src });
 
   const latest = path.join(dir, "tos", "releases", "latest");
   mkdirSync(latest, { recursive: true });
