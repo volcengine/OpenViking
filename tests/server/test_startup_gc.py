@@ -79,6 +79,7 @@ def test_application_freezes_after_start_and_unfreezes_before_close():
     run_isolated("""
 import asyncio
 import gc
+import logging
 import tempfile
 from types import SimpleNamespace
 import openviking.server.app as app_module
@@ -88,9 +89,16 @@ from openviking_cli.utils.config.open_viking_config import OpenVikingConfigSingl
 async def verify(failure, enabled):
     gc.unfreeze()
     events = []
+    captured = []
+
+    class CaptureHandler(logging.Handler):
+        def emit(self, record):
+            captured.append(record)
+
+    handler = CaptureHandler()
     class Runtime:
         def __init__(self, app, service, config, **kwargs):
-            pass
+            self.startup_stage = "service_initialize"
         async def start(self, token):
             assert gc.get_freeze_count() == 0
             events.append("start")
@@ -119,6 +127,7 @@ async def verify(failure, enabled):
         )
         # External freeze skipping is covered separately.
         gc.unfreeze()
+        app_module.logger.addHandler(handler)
         try:
             async with app.router.lifespan_context(app):
                 assert (gc.get_freeze_count() > 0) == (enabled is not False)
@@ -129,11 +138,23 @@ async def verify(failure, enabled):
             assert failure is not None
         else:
             assert failure is None
+        finally:
+            app_module.logger.removeHandler(handler)
         assert gc.get_freeze_count() == 0
         assert events == (
             ["start", "close"] if failure == "start"
             else ["start", "serving", "close"]
         )
+        critical_records = [r for r in captured if r.levelno == logging.CRITICAL]
+        if failure == "start":
+            assert len(critical_records) == 1
+            rec = critical_records[0]
+            assert rec.operation == "server.startup"
+            assert rec.task_stage == "service_initialize"
+            assert rec.error_type == "ValueError"
+            assert rec.error_code == "INVALID_ARGUMENT"
+        else:
+            assert critical_records == []
 
 async def main():
     for enabled in (None, False):

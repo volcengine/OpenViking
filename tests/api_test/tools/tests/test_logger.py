@@ -182,6 +182,46 @@ def test_safe_log_filter_omits_unknown_fields_and_exception_text():
     assert not hasattr(record, "peer_id") and not hasattr(record, "api_key")
     assert not hasattr(record, "content") and not hasattr(record, "total")
 
+    traceback_cases = [
+        (
+            "Traceback (most recent call last):\n"
+            f'  File "{secret}/app.py", line 10, in startup\n'
+            f'    raise RuntimeError("{secret}")\n'
+            f"RuntimeError: {secret}\n",
+            "RuntimeError",
+        ),
+        (
+            "Traceback (most recent call last):\n"
+            f'  File "{secret}/config.py", line 42, in load\n'
+            "    validate()\n"
+            "pydantic_core._pydantic_core.ValidationError: 1 validation error for ServerConfig\n"
+            "root_api_key\n"
+            f"  Field required [input_value={secret}]\n",
+            "ValidationError",
+        ),
+        (
+            "  + Exception Group Traceback (most recent call last):\n"
+            f'  |   File "{secret}/mcp.py", line 8, in run\n'
+            "  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)\n"
+            "  +-+---------------- 1 ----------------\n"
+            "    | Traceback (most recent call last):\n"
+            f'    |   File "{secret}/runtime.py", line 12, in start\n'
+            f"    | PermissionError: {secret}\n"
+            "    +------------------------------------\n",
+            "PermissionError",
+        ),
+    ]
+    for raw_tb, expected_error_type in traceback_cases:
+        uvicorn_record = logging.LogRecord(
+            "uvicorn.error", logging.ERROR, __file__, 1, raw_tb, (), None
+        )
+        _SafeLogRecordFilter().filter(uvicorn_record)
+        uvicorn_line = CommonLogFormatter().format(uvicorn_record)
+        assert 'message="asgi runtime failed"' in uvicorn_line
+        assert 'error_code="ASGI_RUNTIME_FAILED"' in uvicorn_line
+        assert f'error_type="{expected_error_type}"' in uvicorn_line
+        assert secret not in uvicorn_line
+
 
 def test_server_root_configuration_is_idempotent_and_sdk_preserves_host(tmp_path):
     import subprocess
