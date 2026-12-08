@@ -2113,10 +2113,12 @@ Default local mode
 
 <details>
 <summary><b>volcengine vikingDB</b></summary>
-Supports cloud-deployed VikingDB on Volcengine
+The `volcengine` backend connects to cloud-hosted VikingDB from either of two providers. They use the same backend type and configuration fields, and serve different regions:
 
-For BytePlus, set separate `console_host` and `data_host` overrides for AK/SK
-access. See [BytePlus VikingDB setup](28-byteplus-vikingdb.md) for the full example.
+- **Volcengine VikingDB**: for deployments in China.
+- **BytePlus VikingDB**: for deployments outside China. Set `console_host` and `data_host` to the BytePlus hosts.
+
+**BytePlus VikingDB (outside China)**
 
 ```json
 {
@@ -2126,7 +2128,9 @@ access. See [BytePlus VikingDB setup](28-byteplus-vikingdb.md) for the full exam
       "backend": "volcengine",
       "project": "default",
       "volcengine": {
-        "region": "cn-beijing",
+        "region": "ap-southeast-1",
+        "console_host": "vikingdb.ap-southeast-1.byteplusapi.com",
+        "data_host": "api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com",
         "ak": "your-access-key",
         "sk": "your-secret-key"
       }
@@ -2134,6 +2138,8 @@ access. See [BytePlus VikingDB setup](28-byteplus-vikingdb.md) for the full exam
   }
 }
 ```
+
+See [BytePlus VikingDB setup](28-byteplus-vikingdb.md) for the full configuration, including embeddings.
 </details>
 
 ##### ACL schema

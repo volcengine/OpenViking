@@ -132,6 +132,8 @@ index_meta = {
 | `http` | HTTP 远程服务 |
 | `volcengine` | 火山引擎 VikingDB |
 
+`volcengine` 后端也可连接 BytePlus VikingDB，适用于中国地区以外的地域。连接时需要将 `console_host` 和 `data_host` 设置为 BytePlus 主机名，详见 [BytePlus VikingDB 配置指南](../guides/28-byteplus-vikingdb.md)。
+
 ## 向量同步
 
 文件系统操作协调文件与向量记录的变更。目录摘要可能继续异步刷新，失败也可能留下部分变更；各操作的具体行为见[文件系统 API](../api/03-filesystem.md)。下面的示例使用已初始化的同步 Python SDK 客户端。

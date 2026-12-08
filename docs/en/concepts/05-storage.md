@@ -135,6 +135,8 @@ index_meta = {
 | `http` | HTTP remote service |
 | `volcengine` | Volcengine VikingDB |
 
+The `volcengine` backend also connects to BytePlus VikingDB, which serves regions outside China. Set `console_host` and `data_host` to the BytePlus hosts; see [BytePlus VikingDB setup](../guides/28-byteplus-vikingdb.md).
+
 ## Vector Synchronization
 
 Filesystem operations coordinate changes to files and vector records. Summary refreshes can continue asynchronously, and failures can leave partial changes; see the [filesystem API](../api/03-filesystem.md) for operation-specific behavior. The examples below use an initialized synchronous Python SDK client.
