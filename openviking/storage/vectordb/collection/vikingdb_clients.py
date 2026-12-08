@@ -2,25 +2,22 @@
 # SPDX-License-Identifier: AGPL-3.0
 import json
 from typing import Any, Dict, Optional
-
-import requests
-from requests.adapters import HTTPAdapter
+from urllib.parse import urlsplit
 
 import openviking
+from openviking.pysvr.volcengine import HttpClient, TransportError
 from openviking.storage.errors import ConnectionError
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-# Default request timeout (seconds)
+# Default request timeout (seconds); enforced by the Rust transport
+# (crates/ov_svr/volcengine/src/http.rs).
 DEFAULT_TIMEOUT = 30
 
 # VikingDB API Version
 VIKING_DB_VERSION = "2025-06-09"
 
-# Connection pool sizing for the per-client keep-alive session.
-_POOL_CONNECTIONS = 16
-_POOL_MAXSIZE = 32
 
 # SDK Action to VikingDB API path and method mapping
 VIKINGDB_APIS = {
@@ -49,6 +46,10 @@ class VikingDBClient:
     """
     Client for VikingDB private deployment.
     Uses custom host and headers for authentication/context.
+
+    Transport is the pooled Rust HTTP client from ``ov_svr_python``; network
+    failures raise ``openviking.storage.errors.ConnectionError`` with
+    ``retryable=True``, exactly like the previous requests-based transport.
     """
 
     def __init__(self, host: str, headers: Optional[Dict[str, str]] = None):
@@ -56,7 +57,9 @@ class VikingDBClient:
         Initialize VikingDB client.
 
         Args:
-            host: VikingDB service host (e.g., "http://localhost:8080")
+            host: VikingDB service host (e.g., "http://localhost:8080"); a
+                path prefix (reverse proxy, e.g. "http://proxy.internal/vikingdb")
+                is kept ahead of every request path
             headers: Custom headers for requests
         """
         self.host = host.rstrip("/")
@@ -65,12 +68,9 @@ class VikingDBClient:
         if not self.host:
             raise ValueError("Host is required for VikingDBClient")
 
-        # One long-lived session per client so repeated data-plane calls reuse
-        # keep-alive connections instead of re-handshaking on every request.
-        self._session = requests.Session()
-        adapter = HTTPAdapter(pool_connections=_POOL_CONNECTIONS, pool_maxsize=_POOL_MAXSIZE)
-        self._session.mount("https://", adapter)
-        self._session.mount("http://", adapter)
+        # One long-lived pooled native client so repeated data-plane calls
+        # reuse keep-alive connections, like the previous requests.Session.
+        self._client = HttpClient()
 
     def do_req(
         self,
@@ -78,7 +78,7 @@ class VikingDBClient:
         path: str = "/",
         req_params: Optional[Dict[str, Any]] = None,
         req_body: Optional[Dict[str, Any]] = None,
-    ) -> requests.Response:
+    ):
         """
         Perform HTTP request to VikingDB service.
 
@@ -89,33 +89,40 @@ class VikingDBClient:
             req_body: Request body
 
         Returns:
-            requests.Response object
+            HttpResponse object with status_code / json() / text.
+
+        Raises:
+            openviking.storage.errors.ConnectionError: On network failure
+                (retryable=True), like the previous transport.
         """
         if not path.startswith("/"):
             path = "/" + path
 
-        url = f"{self.host}{path}"
-        headers = {
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-            "User-Agent": f"openviking/{openviking.__version__}",
-        }
-        headers.update(self.headers)
-
+        split = urlsplit(self.host)
+        if not split.netloc:
+            # Scheme-less "host:port/prefix": urlsplit would read the host as
+            # a scheme, so re-parse with a protocol-relative prefix.
+            split = urlsplit("//" + self.host)
+        scheme = split.scheme or "https"
+        netloc = split.netloc or self.host
+        # A reverse-proxy path prefix on the host (e.g.
+        # "http://proxy.internal/vikingdb") stays ahead of the API path.
+        path_prefix = split.path.rstrip("/")
         try:
-            response = self._session.request(
+            return self._client.request(
                 method=method,
-                url=url,
-                headers=headers,
-                params=req_params,
-                data=json.dumps(req_body) if req_body is not None else None,
-                timeout=DEFAULT_TIMEOUT,
+                scheme=scheme,
+                host=netloc,
+                path=path_prefix + path,
+                query=req_params,
+                headers=self.headers,
+                user_agent=f"openviking/{openviking.__version__}",
+                body=json.dumps(req_body) if req_body is not None else None,
             )
-            return response
-        except requests.RequestException as e:
-            logger.debug("Request to %s failed: %s", type(url).__name__, type(e).__name__)
+        except TransportError as e:
+            logger.debug("Request to %s failed: %s", path, type(e).__name__)
             raise ConnectionError(
-                f"Request to {path} failed: {e}",
+                str(e),
                 error_type="connection_error",
                 retryable=True,
                 action=path,

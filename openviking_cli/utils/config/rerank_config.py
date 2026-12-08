@@ -18,8 +18,13 @@ class RerankConfig(BaseModel):
     # VikingDB fields
     ak: Optional[str] = Field(default=None, description="VikingDB Access Key")
     sk: Optional[str] = Field(default=None, description="VikingDB Secret Key")
-    host: str = Field(
-        default="api-vikingdb.vikingdb.cn-beijing.volces.com", description="VikingDB API host"
+    host: Optional[str] = Field(
+        default=None,
+        description="VikingDB API host; resolved from 'region' when omitted (e.g. BytePlus uses api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com)",
+    )
+    region: str = Field(
+        default="cn-beijing",
+        description="VikingDB region used for signing and host resolution (BytePlus: ap-southeast-1)",
     )
     model_name: str = Field(default="doubao-seed-rerank", description="Rerank model name")
     model_version: str = Field(default="251028", description="Rerank model version")

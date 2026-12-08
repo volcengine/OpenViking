@@ -14,6 +14,7 @@ import math
 import os
 import re
 import threading
+import uuid
 from typing import Literal, cast
 
 from openviking.observability.log_safety import short_hash
@@ -39,6 +40,7 @@ from .opengauss.sql import (
     _build_where_clause,
     _distance_to_similarity,
     _quote_identifier,
+    _sql_normalized_path,
     _validate_identifier,
     _validate_vector,
 )
@@ -47,12 +49,189 @@ from .opengauss_adapter import OpenGaussCollectionAdapter, _save_collection_meta
 logger = get_logger(__name__)
 
 
+def _require_stored_nonzero_capability(cursor, extension_schema: str) -> None:
+    """Distinguish marker-aware binaries that still report envelope version 1.
+
+    A marker-aware extension must reject an invalid expression, even on an empty
+    temporary index. Roll back the probe's objects and expected error together.
+    No business relation is opened or changed by this check.
+    """
+    schema = _quote_identifier(extension_schema)
+    name = "ov_nonzero_probe_" + uuid.uuid4().hex
+    table = _quote_identifier(name)
+    index = _quote_identifier(name + "_idx")
+    cursor.execute("SAVEPOINT ov_nonzero_capability")
+    try:
+        cursor.execute(
+            f"CREATE TEMP TABLE {table} (id text PRIMARY KEY, vector {schema}.vector(3), "
+            "_ov_vector_nonzero boolean GENERATED ALWAYS AS (false) STORED)"
+        )
+        cursor.execute(
+            f"CREATE INDEX {index} ON pg_temp.{table} USING hnsw "
+            f"(vector {schema}.vector_cosine_ops)"
+        )
+        try:
+            cursor.execute(
+                f"SELECT {schema}.ov_filtered_knn(%s::regclass, %s::{schema}.vector, "
+                """'{"op":"or","conds":[]}'::jsonb, 1, '{"mode":"exact"}'::jsonb)""",
+                (f"pg_temp.{index}", "[1,0,0]"),
+            )
+        except Exception as error:
+            if (
+                getattr(error, "pgcode", None) == "22023"
+                and getattr(getattr(error, "diag", None), "message_primary", None)
+                == "ov_filtered_knn: invalid stored nonzero expression"
+            ):
+                return
+            raise
+        raise FailedPreconditionError(
+            "pgvector enhanced cosine migration requires a bd-pgvector binary "
+            "with stored nonzero expression validation; upgrade the extension first"
+        )
+    finally:
+        cursor.execute("ROLLBACK TO SAVEPOINT ov_nonzero_capability")
+        cursor.execute("RELEASE SAVEPOINT ov_nonzero_capability")
+
+
 class PgvectorCollection(OpenGaussCollection):
     """SQL collection with native pgvector or ByteDance enhanced dense search."""
 
     _search_implementation: Literal["native", "enhanced"]
     _filtered_knn_schema: str | None
     _filtered_knn_options: FilteredKnnOptions
+
+    def _row_to_dict(self, row, columns):
+        record = super()._row_to_dict(row, columns)
+        if "_ov_vector_nonzero" not in self._field_names:
+            record.pop("_ov_vector_nonzero", None)
+        return record
+
+    def _requires_nonzero_column(self, meta) -> bool:
+        return (
+            getattr(self, "_search_implementation", "native") == "enhanced"
+            and getattr(self, "_filtered_knn_schema", None) is not None
+            and meta["_pg_index_type"] == "hnsw"
+            and meta["_distance"] == "cosine"
+        )
+
+    def _check_nonzero_capability(self) -> None:
+        cursor = self._cursor()
+        try:
+            _require_stored_nonzero_capability(cursor, self._filtered_knn_schema)
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+        finally:
+            cursor.close()
+
+    def _ensure_nonzero_column(self, index_meta=None, *, capability_checked=False) -> None:
+        """Explicit index lifecycle migration; never called while loading."""
+        indexes = [index_meta] if index_meta else list(self._indexes.values())
+        indexes = [meta for meta in indexes if self._requires_nonzero_column(meta)]
+        if not indexes:
+            return
+        schema = _quote_identifier(self._filtered_knn_schema)
+        cursor = self._cursor()
+        try:
+            if not capability_checked:
+                _require_stored_nonzero_capability(cursor, self._filtered_knn_schema)
+            cursor.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                ("openviking.pgvector.collection." + self._name,),
+            )
+            cursor.execute(
+                "SELECT a.atttypid = 'boolean'::regtype, a.attgenerated "
+                "FROM pg_attribute a WHERE a.attrelid = %s::regclass "
+                "AND a.attname = '_ov_vector_nonzero' AND NOT a.attisdropped",
+                (_quote_identifier(self._name),),
+            )
+            existing = cursor.fetchone()
+            if existing is None:
+                cursor.execute(
+                    f"ALTER TABLE {_quote_identifier(self._name)} ADD COLUMN "
+                    f"_ov_vector_nonzero boolean GENERATED ALWAYS AS "
+                    f"({schema}.vector_norm(vector) > '0'::double precision) STORED"
+                )
+            elif existing != (True, "s"):
+                raise FailedPreconditionError(
+                    "pgvector _ov_vector_nonzero must be a stored generated boolean"
+                )
+            # The extension validates the expression's function/operator OIDs
+            # and indexed-vector identity. An empty filter avoids reading data.
+            for meta in indexes:
+                cursor.execute(
+                    f"SELECT {schema}.ov_filtered_knn(%s::regclass, %s::{schema}.vector, "
+                    """'{"op":"or","conds":[]}'::jsonb, 1, '{"mode":"exact"}'::jsonb)""",
+                    (
+                        _quote_identifier(meta["_pg_index_name"]),
+                        "[" + ",".join(["1"] + ["0"] * (self._dim - 1)) + "]",
+                    ),
+                )
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+        finally:
+            cursor.close()
+
+    def _scalar_index_definitions(
+        self, index_name: str, scalar_field: str
+    ) -> list[tuple[str, str]]:
+        definitions = super()._scalar_index_definitions(index_name, scalar_field)
+        if any(
+            (field.get("FieldName") or field.get("field_name") or field.get("name")) == scalar_field
+            and (field.get("FieldType") or field.get("field_type") or field.get("type")) == "path"
+            for field in self._meta.get("Fields", [])
+        ):
+            name = _bounded_identifier(f"idx_{self._name}_{index_name}_{scalar_field}_path_scope")
+            # Match PathScope's expression exactly; pattern ops also supports
+            # descendant prefix scans under non-C database collations.
+            expression = _sql_normalized_path(_quote_identifier(scalar_field))
+            definitions.append((name, f"{expression} text_pattern_ops"))
+        return definitions
+
+    def _lock_index_lifecycle_on_cursor(self, cursor) -> None:
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            ("openviking.pgvector.collection." + self._name,),
+        )
+
+    def _ensure_path_scope_indexes(self) -> None:
+        """Explicitly upgrade persisted path indexes; collection loading is read-only."""
+        index_names = list({**self._pending_indexes, **self._indexes})
+        if not index_names:
+            return
+        cursor = self._cursor()
+        try:
+            # Coordinate explicit upgrades across adapter instances/processes.
+            self._lock_index_lifecycle_on_cursor(cursor)
+            # An index may be updated/dropped after _load_index_meta. Read its
+            # current declaration while holding the lifecycle advisory lock
+            # so an old handle cannot recreate a removed path index.
+            cursor.execute(
+                f"SELECT index_name, meta_json FROM "
+                f"{_quote_identifier(self._index_catalog_table())} "
+                "WHERE index_name = ANY(%s) ORDER BY index_name",
+                (index_names,),
+            )
+            definitions = [
+                definition
+                for index_name, value in cursor.fetchall()
+                for field in json.loads(value).get("ScalarIndex", [])
+                for definition in self._scalar_index_definitions(index_name, field)[1:]
+            ]
+            for name, expression in definitions:
+                cursor.execute(
+                    f"CREATE INDEX IF NOT EXISTS {_quote_identifier(name)} "
+                    f"ON {_quote_identifier(self._name)} ({expression})"
+                )
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+        finally:
+            cursor.close()
 
     def _uses_enhanced_search(self, index_name):
         if getattr(self, "_search_implementation", "native") == "native":
@@ -233,6 +412,10 @@ class PgvectorCollection(OpenGaussCollection):
     def create_index(self, index_name, meta_data):
         _validate_identifier(index_name)
         meta = self._normalized_index_meta(index_name, meta_data)
+        needs_nonzero = self._requires_nonzero_column(meta)
+        if needs_nonzero:
+            # Check before sparse/physical index DDL as well as the table rewrite.
+            self._check_nonzero_capability()
         if meta.get("SparseIndex"):
             self.create_sparse_index(
                 candidate_limit=self._retrieval_config["candidate_limit"],
@@ -251,6 +434,7 @@ class PgvectorCollection(OpenGaussCollection):
                     f"(vector {meta['_operator_class']}) "
                     f"WITH (m = {int(m)}, ef_construction = {int(ef)})"
                 )
+        self._ensure_nonzero_column(meta, capability_checked=needs_nonzero)
         self._persist_index_meta_and_scalar_indexes(index_name, meta)
         self._indexes[index_name] = meta
         return _PgIndex(index_name, meta)
@@ -604,11 +788,20 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
         if distance != self._distance_metric:
             raise ValueError("pgvector collection distance differs from configured distance")
         cursor = self._conn.cursor()
+        locked = False
         try:
+            if (
+                self._config.search_implementation == "enhanced"
+                and self._index_type == "hnsw"
+                and distance == "cosine"
+            ):
+                # New collections also fail before any business-table DDL.
+                _require_stored_nonzero_capability(cursor, self._filtered_knn_schema)
             cursor.execute(
                 "SELECT pg_advisory_lock(hashtextextended(%s, 0))",
                 ("openviking.pgvector.collection." + name,),
             )
+            locked = True
             return super().create_collection(
                 name,
                 schema,
@@ -619,11 +812,12 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
         finally:
             try:
                 self._conn.rollback()
-                cursor.execute(
-                    "SELECT pg_advisory_unlock(hashtextextended(%s, 0))",
-                    ("openviking.pgvector.collection." + name,),
-                )
-                self._conn.commit()
+                if locked:
+                    cursor.execute(
+                        "SELECT pg_advisory_unlock(hashtextextended(%s, 0))",
+                        ("openviking.pgvector.collection." + name,),
+                    )
+                    self._conn.commit()
             finally:
                 cursor.close()
 

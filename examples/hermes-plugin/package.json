@@ -1,0 +1,10 @@
+{
+  "name": "hermes-plugin-openviking",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Hermes installs the OpenViking Node bridge from this file into the plugin's node_modules.",
+  "license": "MIT",
+  "dependencies": {
+    "@openviking/hermes-plugin": "3.0.0"
+  }
+}

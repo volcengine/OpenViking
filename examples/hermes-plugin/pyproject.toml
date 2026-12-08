@@ -1,7 +1,7 @@
 [project]
 name = "hermes-plugin-openviking"
-version = "2.1.7"
-description = "Hermes Agent memory provider plugin: openviking"
+version = "3.0.0"
+description = "Hermes Agent context integration with OpenViking"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 # Installed into the Hermes venv by `hermes plugins install` / `enable` and re-applied after

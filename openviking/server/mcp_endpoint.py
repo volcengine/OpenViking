@@ -92,6 +92,7 @@ from openviking.server.routers.search import context_only_fields_error, resolve_
 from openviking.server.skill_ingest import install_skills
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.server.upload_token_store import download_token_store, upload_token_store
+from openviking.service.fs_service import binary_file_read_error, is_binary_read_error
 from openviking.service.rule_service import RuleSearchRequest
 from openviking.service.skill_sources import GIT_SKILL_SOURCE_PREFIXES
 from openviking.session import history as _history
@@ -1285,8 +1286,8 @@ def _mcp_audio_content(data: bytes, mime_type: str) -> AudioContent:
     return AudioContent(type="audio", data=encoded, mimeType=mime_type)
 
 
-def _mcp_media_download_hint(uri: str) -> str:
-    """Return actionable fallbacks when media cannot be inlined."""
+def _mcp_download_hint(uri: str) -> str:
+    """Return actionable fallbacks when a file cannot be returned inline."""
     path = uri.split("#", 1)[0].split("?", 1)[0]
     filename = PurePosixPath(path).name or "download"
     return (
@@ -1310,7 +1311,7 @@ async def read(
     limit: int = -1,
     raw: bool = False,
 ) -> str | list[ContentBlock] | CallToolResult:
-    """Read viking:// files. Pass uri for one file, or uris with a list to read several files in one call. A complete read of an OpenViking Live Context node returns its definition and guidance followed by the evaluated text under Live Result. Set raw=true to return stored text without memory-field cleanup or live tool execution; paginated reads also skip live execution. Text reads accept line-based offset/limit. Raster images and supported audio return native MCP content blocks. For directory listing, use the list tool instead."""
+    """Read viking:// files. Pass uri for one file, or uris with a list to read several files in one call. A complete read of an OpenViking Live Context node returns its definition and guidance followed by the evaluated text under Live Result. Set raw=true to return stored text without memory-field cleanup or live tool execution; paginated reads also skip live execution. Text reads accept line-based offset/limit. Raster images and supported audio return native MCP content blocks; other binary files (such as PDFs, Office documents, archives, or videos) are rejected and should be fetched with the download tool. For directory listing, use the list tool instead."""
     import asyncio
 
     # `uri` matches every other tool. Both names accept a string or a list, so a
@@ -1359,7 +1360,7 @@ async def read(
                     None,
                     _mcp_failure(
                         f"Cannot render {uri}: MCP has no standard VideoContent block. "
-                        f"{_mcp_media_download_hint(uri)}"
+                        f"{_mcp_download_hint(uri)}"
                     ),
                 )
 
@@ -1369,8 +1370,7 @@ async def read(
                     resolved_uri,
                     None,
                     _mcp_failure(
-                        f"Cannot render {uri}: file size is unavailable. "
-                        f"{_mcp_media_download_hint(uri)}"
+                        f"Cannot render {uri}: file size is unavailable. {_mcp_download_hint(uri)}"
                     ),
                 )
             return resolved_uri, size, None
@@ -1385,13 +1385,13 @@ async def read(
             if size > _MCP_MEDIA_MAX_BYTES:
                 error = _mcp_failure(
                     f"Media file is too large to inline through MCP ({size} bytes; limit "
-                    f"{_MCP_MEDIA_MAX_BYTES} bytes). {_mcp_media_download_hint(uri)}"
+                    f"{_MCP_MEDIA_MAX_BYTES} bytes). {_mcp_download_hint(uri)}"
                 )
             elif media_total + size > _MCP_MEDIA_MAX_BYTES:
                 error = _mcp_failure(
                     f"Cannot inline {uri}: combined media size would exceed the MCP tool-call "
                     f"limit of {_MCP_MEDIA_MAX_BYTES} bytes. Read fewer media files at once. "
-                    f"{_mcp_media_download_hint(uri)}"
+                    f"{_mcp_download_hint(uri)}"
                 )
             else:
                 media_total += size
@@ -1422,7 +1422,7 @@ async def read(
                     if mime_type is None:
                         return _mcp_failure(
                             f"Cannot render {uri}: its bytes do not match a supported media "
-                            f"format. {_mcp_media_download_hint(uri)}"
+                            f"format. {_mcp_download_hint(uri)}"
                         )
                     if is_image:
                         return _mcp_image_content(data, mime_type)
@@ -1440,6 +1440,8 @@ async def read(
                         return result
                 return content
             except OpenVikingError as exc:
+                if is_binary_read_error(exc):
+                    return _mcp_failure(binary_file_read_error(uri, hint=_mcp_download_hint(uri)))
                 return _mcp_failure(exc)
 
     if len(uri_list) == 1:
@@ -2681,6 +2683,7 @@ async def grep(
         bool,
         Field(description=_INCLUDE_TAGS_DESCRIPTION),
     ] = False,
+    strict: bool = False,
 ) -> str:
     """Search content in viking:// files using regex patterns (like grep).
 
@@ -2688,6 +2691,10 @@ async def grep(
     If a pattern reaches the limit, more matches may exist. Increase node_limit
     or narrow the pattern or URI to check. Candidate search may also be capped
     before regex matching. Use search for semantic retrieval.
+
+    Index-based results may be incomplete. Set strict=true to search filesystem
+    content without index candidate retrieval, including when verifying no matches.
+    Strict search still respects node_limit and access permissions.
     """
     import asyncio
 
@@ -2699,7 +2706,7 @@ async def grep(
     patterns = [pattern] if isinstance(pattern, str) else pattern
     semaphore = asyncio.Semaphore(10)
 
-    async def _grep_one(p: str) -> tuple[str, list[dict], bool, bool, Optional[str]]:
+    async def _grep_one(p: str) -> tuple[str, list[dict], bool, bool, Optional[str], Optional[str]]:
         async with semaphore:
             try:
                 result = await service.fs.grep(
@@ -2710,13 +2717,21 @@ async def grep(
                     node_limit=node_limit,
                     tags=tags,
                     include_tags=include_tags,
+                    strict=strict,
                 )
                 matches = result.get("matches", [])
                 limit_reached = bool(result.get("limit_reached")) or (
                     node_limit > 0 and len(matches) >= node_limit
                 )
                 candidate_limit_reached = bool(result.get("candidate_limit_reached"))
-                return (p, matches, limit_reached, candidate_limit_reached, None)
+                return (
+                    p,
+                    matches,
+                    limit_reached,
+                    candidate_limit_reached,
+                    result.get("notice"),
+                    None,
+                )
             except Exception as exc:
                 # One bad pattern must not cost the others their matches -- that is what
                 # the fan-out is for -- but an empty list is indistinguishable from a real
@@ -2724,7 +2739,7 @@ async def grep(
                 # and re-raises these; reporting them is what keeps the two faces agreeing
                 # about whether a failure is a result.
                 code = exc.code if isinstance(exc, OpenVikingError) else type(exc).__name__
-                return (p, [], False, False, f"{code}: {exc}")
+                return (p, [], False, False, None, f"{code}: {exc}")
 
     results = await asyncio.gather(*[_grep_one(p) for p in patterns])
 
@@ -2734,13 +2749,16 @@ async def grep(
     capped_patterns: list[str] = []
     capped_candidate_patterns: list[str] = []
     failures: list[tuple[str, str]] = []
-    for p, matches, limit_reached, candidate_limit_reached, error in results:
+    notices: list[str] = []
+    for p, matches, limit_reached, candidate_limit_reached, notice, error in results:
         if error is not None:
             failures.append((p, error))
         if limit_reached:
             capped_patterns.append(p)
         if candidate_limit_reached:
             capped_candidate_patterns.append(p)
+        if notice and notice not in notices:
+            notices.append(notice)
         total += len(matches)
         for m in matches:
             m_uri = m.get("uri", "?")
@@ -2756,10 +2774,11 @@ async def grep(
     if merged:
         lines = [f"Found {total} match(es) across {len(patterns)} pattern(s):"]
     else:
-        successful = [p for p, _, _, _, error in results if error is None]
-        action = "returned" if capped_patterns or capped_candidate_patterns else "found"
+        successful = [p for p, _, _, _, _, error in results if error is None]
+        action = "returned" if notices or capped_patterns or capped_candidate_patterns else "found"
         label = "successful pattern(s)" if failures else "pattern(s)"
         lines = [f"No matches {action} for {label}: {', '.join(successful)}"]
+    lines = notices + lines
     if capped_patterns:
         lines.append(
             f"Result limit reached ({node_limit} matches per pattern); more matches may exist. "

@@ -9,6 +9,8 @@ pub(super) struct LeaseEntry {
     /// The entry stays in the registry and keeps refreshing, but the original
     /// ownership_ref can no longer operate it.
     pub(super) pending_handoff: bool,
+    /// Explicit handoff revocation prevents adoption even when tokens remain live.
+    pub(super) abandoned: bool,
     lock_kinds: HashMap<String, PathLockKind>,
     last_active_at: Instant,
     /// Irreversible; retain the capability and references until cleanup finishes.
@@ -27,6 +29,7 @@ pub(super) enum InvalidationReason {
     TokenLost,
     ConfirmationDeadlineExceeded,
     ReleaseFailed,
+    Abandoned,
 }
 
 impl LeaseEntry {
@@ -110,6 +113,7 @@ impl OwnerRegistry {
                 lease,
                 ownership_ref,
                 pending_handoff: false,
+                abandoned: false,
                 lock_kinds,
                 last_active_at: Instant::now(),
                 invalidation: None,

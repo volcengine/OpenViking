@@ -1,0 +1,38 @@
+{
+  "name": "@openviking/hermes-plugin",
+  "version": "3.0.0",
+  "description": "Node bridge that runs the shared OpenViking context flow for the Hermes Agent plugin",
+  "author": "OpenViking",
+  "homepage": "https://github.com/volcengine/OpenViking/tree/main/examples/hermes-plugin",
+  "type": "module",
+  "files": [
+    "run.mjs",
+    "host.mjs",
+    "decode.mjs",
+    "shared/",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "prepack": "node ../../memory-plugin-shared/sync.mjs",
+    "check": "node --check run.mjs && node --check host.mjs && node --check decode.mjs",
+    "test": "node --test host.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "keywords": [
+    "hermes",
+    "openviking",
+    "context"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/volcengine/OpenViking.git",
+    "directory": "examples/hermes-plugin/node"
+  },
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  }
+}
