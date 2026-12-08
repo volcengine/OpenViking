@@ -2217,6 +2217,31 @@ describe('inbox scheduler', () => {
     await assert.rejects(call('message_check', {}, 'retired-token'), (error) => error.code === 'authority_revoked');
   });
 
+  it('stops repeated empty message checks for one scope and resets on delivery', async (t) => {
+    const stops = [];
+    const { store, service, call } = setup(t, { scheduler: 'inbox', onNoProgress: (info) => stops.push(info) });
+    const { inbox } = attach(store, service);
+    t.after(() => inbox.stop());
+    const chatId = 'oc_chatA123456789';
+    const check = (limit) => call('message_check', { chat_id: chatId, limit });
+
+    await check(20);
+    await check(20);
+    await call('message_check', { chat_id: 'oc_chatB123456789' });
+    assert.equal(stops.length, 0, 'another scope does not count towards this loop');
+    const row = store.ingest(chatEvent({ messageId: 'om_waitingA12345', chatId })).inbound;
+    inbox.add(...wait({ ...row, chatId }));
+    assert.equal((await check(20)).data.delivered, 1);
+
+    await check(20);
+    await check(20);
+    assert.equal(stops.length, 0, 'delivery resets the count');
+    const result = await check(10);
+    assert.deepEqual(result.data, { delivered: 0, waiting: 0 });
+    assert.match(result.text, /daemon is ending this turn/);
+    assert.deepEqual(stops, [{ tool: 'message_check', decisionSeq: null, count: 3, runtime: 'codex' }]);
+  });
+
   it('a delivery held by newer input that was still waiting delivers that input, and says so', async (t) => {
     const { store, service, call, connectors } = setup(t, { scheduler: 'inbox' });
     const { runtime, inbox } = attach(store, service);
@@ -2352,6 +2377,32 @@ describe('workers scheduler', () => {
     await assert.rejects(call('task_route', { task_id: 't9', trigger_ids: ['message:om_taskMore123456'], role: 'owner' }),
       (error) => error.code === 'unknown_task');
     await assert.rejects(call('task_create', { trigger_ids: ['message:om_neverSeen12345'], title: 'x' }), (error) => error.code === 'unknown_decision');
+  });
+
+  it('stops repeated unknown parent errors and resets on successful task creation', async (t) => {
+    const stops = [];
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', onNoProgress: (info) => stops.push(info) });
+    attachTasks(service, store, workspace);
+    for (const messageId of ['om_taskOrigin1234', 'om_otherTask1234']) {
+      store.ingest(chatEvent({ messageId, chatType: 'group' }));
+    }
+    const create = (messageId, options = {}) => call('task_create', {
+      trigger_ids: [`message:${messageId}`], title: 'check', ...options,
+    });
+    const follow = (follows = 't0') => create('om_taskOrigin1234', { follows });
+    const unknownParent = { code: 'unknown_task' };
+
+    await assert.rejects(follow(), unknownParent);
+    await assert.rejects(follow(), unknownParent);
+    await assert.rejects(follow('t99'), unknownParent);
+    assert.equal(stops.length, 0, 'another parent does not count towards this loop');
+    assert.equal((await create('om_otherTask1234')).data.task_id, 't1');
+
+    await assert.rejects(follow(), unknownParent);
+    await assert.rejects(follow(), unknownParent);
+    assert.equal(stops.length, 0, 'successful creation resets the count');
+    await assert.rejects(follow(), { ...unknownParent, message: /daemon is ending this turn/ });
+    assert.deepEqual(stops, [{ tool: 'task_create', decisionSeq: null, count: 3, runtime: 'codex' }]);
   });
 
   it('reopens an ended task for a new round of work on its result, answered where that round was asked; separate work follows it', async (t) => {
