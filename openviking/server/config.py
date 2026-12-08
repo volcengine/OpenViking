@@ -13,6 +13,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    PrivateAttr,
     StrictBool,
     StrictInt,
     StrictStr,
@@ -417,10 +418,27 @@ class TraceDumpBodyConfig(BaseModel):
 class EventReportingConfig(BaseModel):
     """Dashboard JSONL reporting configuration."""
 
-    enabled: bool = False
-    file_log_path: str = ""
     file_log: Dict[str, Any] = Field(default_factory=dict)
     telemetry: Dict[str, Any] = Field(default_factory=dict)
+
+    # The loader initializes these from the top-level configuration.
+    _enabled: bool = PrivateAttr(default=False)
+    _file_log_path: str = PrivateAttr(default="")
+
+    @property
+    def enabled(self) -> bool:
+        return self._enabled
+
+    @property
+    def file_log_path(self) -> str:
+        return self._file_log_path
+
+    @field_validator("file_log", mode="before")
+    @classmethod
+    def _discard_legacy_file_path(cls, value: Any) -> Any:
+        if isinstance(value, Mapping) and "path" in value:
+            return {key: option for key, option in value.items() if key != "path"}
+        return value
 
 
 class ObservabilityConfig(BaseModel):
@@ -654,15 +672,16 @@ def _load_event_reporting(data: dict, reporting: Any) -> EventReportingConfig:
     path = store.get("file_log_path") if isinstance(store, dict) else None
     reporting = reporting if isinstance(reporting, dict) else {}
     try:
-        return EventReportingConfig(
-            enabled=True,
-            file_log_path=path if isinstance(path, str) else "",
+        settings = EventReportingConfig(
             file_log=reporting.get("file_log", {}),
             telemetry=reporting.get("telemetry", {}),
         )
     except ValidationError:
         logger.error("Invalid Dashboard reporting metadata")
         return EventReportingConfig()
+    settings._enabled = True
+    settings._file_log_path = path if isinstance(path, str) else ""
+    return settings
 
 
 def load_server_config(config_path: Optional[str] = None) -> ServerConfig:

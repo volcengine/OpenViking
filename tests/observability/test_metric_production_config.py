@@ -34,6 +34,7 @@ def reporting_ov_conf(tmp_path, monkeypatch):
                 "port": "UNQUOTED_PORT",
                 "observability": {
                     "reporting": {
+                        "enabled": "ignored-legacy-switch",
                         "file_log": {
                             "path": str(tmp_path / "legacy.log"),
                             "rotation_interval_hours": 2,
@@ -70,6 +71,7 @@ async def test_reporting_routes_events_to_jsonl_from_ov_conf(reporting_ov_conf, 
     request = {"method": "POST", "status": "202"}
     config = load_server_config(str(path))
     assert config.port == 1944
+    assert config.observability.reporting.file_log == {"rotation_interval_hours": 2}
     try:
         reporter = await runtime.start_reporting(config.observability.reporting)
         assert reporter is not None
