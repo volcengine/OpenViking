@@ -64,8 +64,10 @@ test('DSH factory uses Engine: real router prompt, clear effort, reload, and per
   const request = provider.requests.find(item => item.method === 'POST');
   const names = request.body.tools.map(tool => tool.name);
   assert.ok(names.includes('read'));
-  assert.ok(names.includes('write'));
-  assert.ok(names.includes('edit'));
+  // The Router keeps read-only file tools; native write/edit belong to the
+  // Worker preset (dsh-host/presets.mjs), so the Router prompt must not offer them.
+  assert.ok(!names.includes('write'));
+  assert.ok(!names.includes('edit'));
   assert.ok(names.some(name => name.includes('task_create')));
   runtime.applySettings({ effort: '' });
   await turn('clear explicit effort');
