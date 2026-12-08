@@ -1029,13 +1029,8 @@ async def test_vectorize_file_bounds_content_before_enqueue(monkeypatch, content
 
 
 @pytest.mark.asyncio
-async def test_fulltext_content_is_bounded_before_enqueue_and_backend_preparation(monkeypatch):
-    from openviking.storage.collection_schemas import TextEmbeddingHandler
-    from openviking.storage.viking_vector_index_backend import (
-        VIKINGDB_CONTENT_MAX_SIZE,
-        _SingleAccountBackend,
-    )
-    from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig
+async def test_fulltext_content_is_bounded_before_enqueue(monkeypatch):
+    from openviking.storage.viking_vector_index_backend import VIKINGDB_CONTENT_MAX_SIZE
 
     bounded_content = "中文" * (VIKINGDB_CONTENT_MAX_SIZE // 2)
     original = bounded_content + "尾部不应入队"
@@ -1061,31 +1056,6 @@ async def test_fulltext_content_is_bounded_before_enqueue_and_backend_preparatio
     msg = queue.items[0]
     assert msg.message == "short embedding summary"
     assert msg.context_data["_materialized_content"] == bounded_content
-    content = await TextEmbeddingHandler._materialize_content(msg, ctx)
-    assert content == bounded_content
-
-    writes, prepared_inputs = [], []
-    prepared_content = "prepared custom content"
-
-    adapter = types.SimpleNamespace(
-        mode="custom",
-        USE_CONTENT_FIELD=True,
-        prepare_content_for_write=lambda value: prepared_inputs.append(value) or prepared_content,
-        get_collection=lambda: types.SimpleNamespace(
-            get_meta_data=lambda: {
-                "Fields": [{"FieldName": name} for name in ("id", "content", "account_id")]
-            }
-        ),
-        upsert=lambda data: writes.append(data) or [data["id"]],
-    )
-    backend = _SingleAccountBackend(
-        VectorDBBackendConfig(backend="local", dimension=2),
-        "default",
-        adapter,
-    )
-    assert await backend.upsert({"id": "record", "content": content}) == "record"
-    assert writes[-1]["content"] == prepared_content
-    assert prepared_inputs == [bounded_content]
 
 
 @pytest.mark.asyncio

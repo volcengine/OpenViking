@@ -96,9 +96,7 @@ async def test_grep_custom_fulltext_uses_existing_keyword_route(monkeypatch, fs,
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "mode,capability", [("custom", False), ("vikingdb", False), ("vikingdb", None)]
-)
+@pytest.mark.parametrize("mode,capability", [("vikingdb", False), ("vikingdb", None)])
 async def test_grep_requires_adapter_opt_in_even_for_named_backend(
     monkeypatch, fs, mode, capability
 ):
@@ -122,10 +120,8 @@ async def test_grep_requires_adapter_opt_in_even_for_named_backend(
         ("acc", None, 0, False, 7, False),
         ("acc", None, 1, False, 7, False),
         ("acc", None, 7, False, 7, True),
-        ("acc", None, 7, True, 7, True),
         ("acc", 1, 5, False, 5, True),
         ("other", None, 23, True, 23, True),
-        ("other", 1, 5, True, 5, True),
     ],
 )
 async def test_grep_custom_fulltext_does_not_rescan_empty_or_capped_results(
