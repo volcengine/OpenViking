@@ -1,17 +1,16 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { dshInvocation } from '../../../../../managed-dsh.cjs';
-
+import { dshHost } from '../../dsh-host/manager.mjs';
 import { randomUUID } from 'node:crypto';
-import { agentToolEnv, agentToolServer } from '../../actions/api.mjs';
+import { agentToolEnv } from '../../actions/api.mjs';
 import { agentCliCommands } from '../../agent-clis.mjs';
-import { dshHostHome, dshSkillDirectories } from '../../dsh-config.mjs';
+import { dshHostHome } from '../../dsh-config.mjs';
 import {
   assertDshNodeVersion, assertSupportedDshVersion, bridgeHelloSupports,
   DSH_BRIDGE_DAEMON_METHODS, DSH_DEFAULT_MODEL, DSH_EFFORTS,
-  dshCommand, dshProfilePatchHash, dshVersionText, parseDshModel,
-  retryDshNotReady, sanitizeDshEnv, writeDshPatch,
+  dshProfilePatchHash, dshVersionText, parseDshModel,
+  retryDshNotReady, sanitizeDshEnv,
 } from '../../dsh-runtime.mjs';
 import { compatibleModelEffort } from '../../runtime-catalog.mjs';
 import { turnFailure } from '../../runtime-input.mjs';
@@ -21,8 +20,8 @@ const number = value => Number.isFinite(value) ? value : 0;
 const live = (link, current) => link === current && !current.peer.closed;
 const selection = (model, effort) => ({ ...parseDshModel(model), ...(effort ? { reasoningEffort: effort } : {}) });
 
-// SDK is the persistent CLI surface. Headless --json is one-shot and cannot
-// steer a live router. This driver owns only SDK frames and their meaning;
+// The host plugin exposes the session protocol over a logical channel.
+// This driver owns only protocol frames and their meaning;
 // Engine owns input queues, receipts, policy, session ledger and reconnect.
 export function createDshDriver({ config, logger, host, timeouts, probe }) {
   let link;
@@ -176,26 +175,23 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
 
   const dirty = () => Boolean(link && link.profileHash !== dshProfilePatchHash(home));
   return {
-    id: 'dsh', policyVersion: 'dsh-sdk-v1', clearsEffort: true, needsReload: dirty,
+    id: 'dsh', policyVersion: 'dsh-shared-host-v1', clearsEffort: true, needsReload: dirty,
     async preflight() {
       assertDshNodeVersion();
       const invocation = dshInvocation(config.dshBin || 'dsh', ['--version']);
       const answer = await probe(invocation.command, invocation.args, environment());
       version = dshVersionText(answer.stdout, answer.stderr);
       if (version) assertSupportedDshVersion(version);
+      await dshHost(config).prepare();
     },
     launch({ dir, systemPrompt, authorityToken, model, effort }) {
       link.requested = { model: model || DSH_DEFAULT_MODEL, effort };
       link.profileHash = dshProfilePatchHash(home);
-      const patchPath = writeDshPatch({
-        ...home, runDir: dir, policy: systemPrompt,
-        role: config.scheduler === 'legacy' ? 'worker' : 'router',
-        mcp: { ...agentToolServer(config, authorityToken), toolCallTimeoutMs: Math.max(10_000, (config.sendTimeoutMs || 0) + 5000) },
-        skillDirs: dshSkillDirectories({ workspace: config.workspace, dataDir: config.dataDir,
-          mode: config.dshHomeMode, selected: config.dshSkillRoots, homeDir }),
-        includeDefaultSkillRoots: false,
-      });
-      return { ...dshCommand({ bin: config.dshBin || 'dsh', patchPath }), env: environment(authorityToken) };
+      return dshHost(config).issue({
+        role: config.scheduler === 'legacy' ? 'worker' : 'router', owner: 'router',
+        policy: systemPrompt, cwd: config.workspace,
+        socketPath: config.actionSocketPath, authority: authorityToken,
+      }, dir);
     },
     attach(io) {
       const attached = { sessionId: null, turn: null, model: '', effort: '' };

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { dshHost, closeDshHost } from '../src/dsh-host/manager.mjs';
 import { SessionRuntime } from '../src/runtime/engine.mjs';
 import { createRuntimeFactories } from '../src/runtime-factory.mjs';
 import { Store } from '../src/store.mjs';
@@ -38,14 +39,16 @@ test('DSH factory uses Engine: real router prompt, clear effort, reload, and per
     model: 'deepseek-official/deepseek-flash', effort: 'high',
     onTurnSucceeded: () => settled?.(), onTurnFailed: value => settled?.(new Error(value.error)),
     onTurnAbandoned() {}, onAvailable() {},
-    spawn(bin, args, options) {
+  };
+  dshHost(config, {
+    spawnHost(bin, args, options) {
       const env = hermeticDshEnv({ root, env: options.env, apiKey: 'test-only', baseURL: provider.baseURL });
       for (const key of ['DSH_HOME', 'DSH_AGENTS_HOME', 'DSH_PERMISSION_MODE', 'DSH_TELEMETRY_DISABLED']) env[key] = options.env[key];
       if (args.includes('--patch')) launches++;
       return spawn(bin, args, { ...options, env });
     },
-  };
-  t.after(async () => { await runtime?.stop(); await stopActionApi(server); await provider.close(); store.close(); cleanupLiveDshRoot(root.root); });
+  });
+  t.after(async () => { await runtime?.stop(); await closeDshHost(config); await stopActionApi(server); await provider.close(); store.close(); cleanupLiveDshRoot(root.root); });
   const factory = createRuntimeFactories(config, store, logger).dsh;
   runtime = factory(options);
   assert.ok(runtime instanceof SessionRuntime);
