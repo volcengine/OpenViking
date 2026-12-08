@@ -5,8 +5,19 @@ import { ConsoleError, createConsoleClient } from './client.js';
 import { createServiceControl } from './service.js';
 import { createSetupPage } from './setup.js';
 
-const RUNTIME_BRAND = new Set(['codex', 'claude', 'opencode', 'traex', 'pi']);
-const RUNTIME_LABELS = { codex: 'Codex', claude: 'Claude Code', opencode: 'OpenCode', traex: 'TraeX', pi: 'Pi', durable: 'Durable', agy: 'Antigravity', dsh: 'DSH', volc: 'Ark' };
+const RUNTIME_BRANDS = new Map([
+  ['codex', 'codex.png'],
+  ['traex', 'traex.svg'],
+  ['claude', 'claude.svg'],
+  ['pi', 'pi.svg'],
+  ['dsh', 'dsh.svg'],
+  ['opencode', 'opencode.svg'],
+  ['qoder', 'qoder.png'],
+  ['agy', 'agy.svg'],
+  ['copilot', 'copilot.svg'],
+  ['droid', 'droid.svg'],
+]);
+const RUNTIME_LABELS = { codex: 'Codex', claude: 'Claude Code', opencode: 'OpenCode', traex: 'TraeX', pi: 'Pi', durable: 'Durable', agy: 'Antigravity', dsh: 'DSH', qoder: 'Qoder', copilot: 'GitHub Copilot', droid: 'Factory Droid', volc: 'Ark' };
 const CHANNEL_LABELS = { lark: '飞书', weixin: '微信', telegram: 'Telegram', slack: 'Slack', qq: 'QQ', onebot: 'OneBot', dingtalk: '钉钉', email: '邮件' };
 const SCHEDULER_TEXT = {
   workers: ['Workers', 'Router 受理，独立 Worker 执行'],
@@ -80,10 +91,10 @@ function tokens(n) {
 const runtimeLabel = (id) => (id ? RUNTIME_LABELS[id] ?? id : '—');
 
 function logo(runtime, size = '') {
-  const label = runtimeLabel(runtime);
-  return h('span', { class: `logo ${size} ${RUNTIME_BRAND.has(runtime) ? 'brand-tile' : ''}` }, RUNTIME_BRAND.has(runtime)
-    ? h('img', { src: `/brand/${runtime}.svg`, alt: '' })
-    : label.slice(0, 1));
+  const brand = RUNTIME_BRANDS.get(runtime);
+  return h('span', { class: `logo ${size} ${brand ? 'brand-tile' : ''}` }, brand
+    ? h('img', { src: `/brand/${brand}`, alt: '' })
+    : runtimeLabel(runtime).slice(0, 1));
 }
 
 const CHANNEL_BRAND = new Set(['lark', 'weixin']);

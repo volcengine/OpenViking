@@ -307,12 +307,16 @@ export class Harness {
   // decision_id) and original seq: it never moves the fence or counts as a new
   // input, but lets the next turn end settle it until the reminder limit. A
   // line a loop-stopped turn left behind uses the same seq mechanics, with the
-  // tag only where the policy explains it.
+  // tag only where the policy explains it. Resolves false, showing nothing,
+  // for a reminder whose input was decided while it waited behind other
+  // inputs, and when the daemon is stopping.
   redeliverUndecided(row, { seq = null, undecided = true } = {}) {
     return this.enqueueIngress(async () => {
       await this.runtime.prepareInputContext?.();
+      if (undecided && this.store.decisionOutcome(row.seq)) return false;
       const { item, meta } = this.redelivery(row, { seq, undecided });
       this.route(item, meta);
+      return true;
     });
   }
 
@@ -330,7 +334,7 @@ export class Harness {
           undecided,
         }),
       }),
-      meta: inputMeta(row, { owner, mention }),
+      meta: { ...inputMeta(row, { owner, mention }), undecided },
     };
   }
 
@@ -340,7 +344,8 @@ export class Harness {
   enqueueIngress(action) {
     this.pendingIngress += 1;
     const run = this.ingressBarrier.then(async () => {
-      if (!this.isStopping()) await action();
+      if (!this.isStopping()) return await action();
+      return false;
     }).finally(() => { this.pendingIngress -= 1; });
     this.ingressBarrier = run.catch((error) => {
       this.logger.error('ingress_barrier_action_failed', { error: safeError(error) });

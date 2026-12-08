@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { startMockEnv, textMessage } from '../../packages/daemon/test/mock-env.mjs';
 import { assessScenario } from './scorer.mjs';
 import { scenarioById, scenarios } from './scenarios.mjs';
@@ -12,8 +13,8 @@ const output = path.resolve(value('--out', './benchmark-results/message-decision
 const selected = value('--scenario', smoke ? 'combined' : 'all');
 const chosen = selected === 'all' ? scenarios : [scenarioById(selected)];
 const model = value('--model', 'GPT-5.6-Sol');
-const binary = value('--bin', '/Users/bytedance/.local/bin/traecli');
-const authPath = value('--auth-file', '/Users/bytedance/.trae/cli/auth.json');
+const binary = value('--bin', 'traecli');
+const authPath = value('--auth-file', path.join(os.homedir(), '.trae/cli/auth.json'));
 const timeoutMs = Number(value('--timeout', smoke ? '20' : '120')) * 1000;
 fs.mkdirSync(output, { recursive: true, mode: 0o700 });
 
@@ -99,6 +100,8 @@ async function runScenario(scenario) {
       await env.waitFor(() => env.daemon.store.db.prepare(
         "SELECT COUNT(*) AS count FROM outbox WHERE status = 'PENDING'",
       ).get().count === 0, Math.min(timeoutMs, 10_000));
+      await env.waitFor(() => !env.daemon.agentRuntime.snapshot().work.turnInProgress
+        && env.daemon.harness.pendingIngress === 0, timeoutMs);
     } catch (failure) {
       error = failure.message;
     }
@@ -110,7 +113,9 @@ async function runScenario(scenario) {
       error,
       turnInProgressAtCapture: env.daemon.agentRuntime.snapshot().work.turnInProgress,
       ...evidence,
-      assessment: assessScenario(scenario, { ...evidence, error }) };
+      assessment: assessScenario(scenario, {
+        ...evidence, error, turnInProgressAtCapture: env.daemon.agentRuntime.snapshot().work.turnInProgress,
+      }) };
     const resultPath = path.join(directory, 'result.json');
     fs.writeFileSync(resultPath, JSON.stringify(result, null, 2));
     return { scenario: scenario.id, passed: result.assessment.passed, error, resultPath };
