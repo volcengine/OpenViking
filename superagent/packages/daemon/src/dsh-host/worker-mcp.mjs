@@ -30,7 +30,7 @@ export function readWorkerMcp(file) {
 }
 
 export async function mountWorkerMcp(agent, role, servers, plugin) {
-  if (role !== 'worker') return;
+  if (!['router', 'worker'].includes(role)) return;
   // Scope-local registrations remain visible after the native-tool restriction.
   // Dynamic MCP list updates stay in this scope, never in the shared host.
   for (const server of servers) await agent.ctx.plugin(plugin, server).await();

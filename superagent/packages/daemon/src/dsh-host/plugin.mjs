@@ -21,7 +21,6 @@ const { createUserMessage } = await import(pathToFileURL(requireSdk.resolve('@de
 const { scopeParentOf } = await import(pathToFileURL(requireSdk.resolve('@deepseek-ai/dsh-scope')));
 const mcpPlugin = await import(pathToFileURL(requireSdk.resolve('@deepseek-ai/dsh-mcp-client')));
 const { createMcpToolDefinition } = mcpPlugin;
-const { readPluginInventory } = await import(pathToFileURL(requireSdk.resolve('@deepseek-ai/dsh-host-plugin-inventory')));
 const skillPlugin = await import(pathToFileURL(requireSdk.resolve('@deepseek-ai/dsh-skill-filesystem')));
 export const name = 'ovsa-shared-host';
 export const inject = ['agents', 'agentPresets', 'llm', 'loader', 'skills', 'agentTeams', 'permissionPresets'];
@@ -56,7 +55,7 @@ export function apply(ctx, config) {
     assertLive(rec);
     owners.set(agent.id, rec);
     await agent.ctx.plugin(skillPlugin, { includeDefaultRoots: false, customSkillDirs: rec.spec.skillDirs, watch: false }).await();
-    agent.ctx.tools.restrict({ allow: (rec.spec.role === 'worker' ? selectedTools(WORKER_TOOLS, rec.plugins) : ROUTER_TOOLS)
+    agent.ctx.tools.restrict({ allow: selectedTools(rec.spec.role === 'worker' ? WORKER_TOOLS : ROUTER_TOOLS, rec.plugins)
       .filter(name => agent.ctx.tools.get(name, scopeParentOf(agent))) });
     agent.ctx.tools.guard(() => rec.closed ? 'OVSA task authority ended' : undefined);
     agent.ctx.systemPrompt.section({ name: 'ovsa-policy', order: 9999, interpolate: false, text: rec.spec.policy });
@@ -78,10 +77,10 @@ export function apply(ctx, config) {
         return response.result;
       },
     }));
-    await mountWorkerMcp(agent, rec.spec.role, workerMcp.filter(server => rec.plugins?.[`mcp:${server.serverName}`] !== false), mcpPlugin);
+    await mountWorkerMcp(agent, rec.spec.role, workerMcp.filter(server => rec.spec.role === 'worker' ? rec.plugins?.[`mcp:${server.serverName}`] !== false : rec.plugins?.[`mcp:${server.serverName}`] === true), mcpPlugin);
     assertLive(rec);
     const permissions = ctx.get('permissionPresets');
-    permissions?.set(agent.session, rec.spec.role === 'worker' && rec.plugins['auto-review'] ? 'auto' : 'danger-full-access');
+    permissions?.set(agent.session, rec.plugins['auto-review'] ? 'auto' : 'danger-full-access');
     // Headless denial is final; never create an unanswered approval prompt.
     ctx.get('approval')?.setPolicy(agent, 'never');
   }
@@ -130,12 +129,12 @@ export function apply(ctx, config) {
       } else if (fs.existsSync(file)) throw new Error('Session identity already exists');
       rec.preset = `ovsa-${rec.spec.role}`;
       rec.plugins = {};
-      if (rec.spec.role === 'worker') {
+      {
         const task = /^task:(t[0-9]{1,6})$/.exec(rec.spec.owner)?.[1];
-        rec.plugins = selectionFor(readSelection(config.pluginSelectionFile), task ?? 'defaults');
-        rec.preset = `ovsa-worker-${createHash('sha256').update(rec.spec.owner).digest('hex').slice(0, 24)}`;
+        rec.plugins = selectionFor(readSelection(config.pluginSelectionFile), rec.spec.role === 'router' ? 'router' : task ?? 'defaults');
+        rec.preset = `ovsa-${rec.spec.role}-${createHash('sha256').update(rec.spec.owner).digest('hex').slice(0, 24)}`;
         if (rec.plugins['auto-review']) await ensureAutoReview();
-        const definition = configuredPreset(rec.preset, rec.plugins);
+        const definition = configuredPreset(rec.preset, rec.plugins, rec.spec.role, { constrained: Boolean(rec.spec.routerConstraints) });
         const encoded = JSON.stringify(definition);
         const previous = presets.get(rec.preset);
         if (previous?.encoded !== encoded) {
@@ -152,12 +151,12 @@ export function apply(ctx, config) {
       };
       rec.handle = await (resume ? ctx.agents.resume({ resumeSessionId: id, agentOptions: rec.selection, setup })
         : ctx.agents.create({ sessionId: id, meta: { cwd: rec.spec.cwd, agentPreset: rec.preset }, agentOptions: rec.selection, setup }));
-      await ctx.agentTeams.setEnabled(rec.handle.agent, rec.spec.role === 'worker' && Boolean(rec.plugins['agent-teams']), rec.abort.signal);
+      await ctx.agentTeams.setEnabled(rec.handle.agent, Boolean(rec.plugins['agent-teams']), rec.abort.signal);
       if (!resume) fs.writeFileSync(file, JSON.stringify(expected), { flag: 'wx', mode: 0o600 });
       assertLive(rec);
       return rec.handle.agent;
     })();
-    const task = rec.spec.role === 'worker' && /^task:(t[0-9]{1,6})$/.exec(rec.spec.owner)?.[1];
+    const task = rec.spec.role === 'router' ? 'router' : /^task:(t[0-9]{1,6})$/.exec(rec.spec.owner)?.[1] ?? 'defaults';
     const recordStatus = state => {
       if (!task) return;
       const file = path.join(path.dirname(config.bindingDir), `plugin-status-${task}.json`);
@@ -218,7 +217,7 @@ export function apply(ctx, config) {
     const parent = owners.get(agent.session.header.parentSession);
     if (agent.session.header.origin === 'subagent' && !parent) throw new Error('Unknown OVSA subagent owner');
     if (parent) {
-      if (ctx.agentPresets.presetForSession(agent.session) !== parent.preset) throw new Error('OVSA subagents require the worker preset');
+      if (ctx.agentPresets.presetForSession(agent.session) !== parent.preset) throw new Error('OVSA subagents require their parent preset');
       await decorate(agent, parent);
     }
   });
@@ -235,15 +234,6 @@ export function apply(ctx, config) {
     void ready.then(async () => {
       // The outer envelope comes only from the daemon's private stdio pipe.
       // Session sockets can supply inner RPC frames, never these envelopes.
-      if (packet.controlId && packet.method === 'plugin/inventory') {
-        try {
-          const inventory = await readPluginInventory(ctx);
-          process.stdout.write(`${JSON.stringify({ controlId: packet.controlId, result: inventory.entries.map(row => ({
-            id: row.entryId, module: row.moduleName, enabled: row.enabled, phase: row.fiberPhase,
-          })) })}\n`);
-        } catch { process.stdout.write(`${JSON.stringify({ controlId: packet.controlId, error: true })}\n`); }
-        return;
-      }
       if (packet.method === 'bind') {
         if (channels.has(packet.channel) || !['router', 'worker'].includes(packet.params?.role)) throw new Error('Invalid channel binding');
         const rec = { id: packet.channel, spec: packet.params, closed: false, abort: new AbortController() };

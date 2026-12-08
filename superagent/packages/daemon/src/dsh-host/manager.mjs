@@ -27,7 +27,6 @@ export class DshHost {
     this.spawnHost = spawnHost;
     this.offers = new Map();
     this.clients = new Map();
-    this.controls = new Map();
     this.sockets = new Set();
     this.child = null;
     this.closed = false;
@@ -91,12 +90,6 @@ export class DshHost {
     child.stderr.on('data', () => {}); // Never forward plugin diagnostics containing caller data.
     const framer = new DshBridgeFramer({ onFrame: ({ text }) => {
       let message; try { message = JSON.parse(text); } catch { return; }
-      if (message.controlId) {
-        const pending = this.controls.get(message.controlId);
-        if (pending) { this.controls.delete(message.controlId); clearTimeout(pending.timer);
-          message.error ? pending.reject(new Error('DSH plugin inventory unavailable')) : pending.resolve(message.result); }
-        return;
-      }
       const socket = this.clients.get(message.channel);
       if (message.frame?.method === 'host/bound' && !this.profileReady) {
         this.profileHash = dshProfilePatchHash(this.config); this.profileReady = true;
@@ -107,29 +100,9 @@ export class DshHost {
     child.once('error', error => this.failHost(error, child));
     child.once('exit', () => this.failHost(new Error('DSH host exited'), child));
   }
-  async pluginInventory() {
-    await this.ready;
-    this.startHost();
-    const controlId = randomUUID();
-    try {
-      return await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => { this.controls.delete(controlId); reject(new Error('DSH plugin inventory timed out')); }, 30000);
-        this.controls.set(controlId, { resolve, reject, timer });
-        send(this.child.stdin, { controlId, method: 'plugin/inventory' });
-      });
-    } finally {
-      if (!this.clients.size) {
-        clearTimeout(this.idleTimer);
-        this.idleTimer = setTimeout(() => { if (!this.clients.size && !this.controls.size) this.failHost(new Error('idle')); }, 3000);
-        this.idleTimer.unref();
-      }
-    }
-  }
   failHost(error, child = this.child) {
     if (!child || this.child !== child) return;
     this.child = null;
-    for (const pending of this.controls.values()) { clearTimeout(pending.timer); pending.reject(new Error('DSH host stopped')); }
-    this.controls.clear();
     terminateProcessTree(child, 'SIGKILL');
     for (const socket of this.clients.values()) socket.destroy();
     this.clients.clear();

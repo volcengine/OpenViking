@@ -18,7 +18,6 @@ import { runtimeAvailability } from './runtime-availability.mjs';
 import { executeCommand, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
 import { settingsModels } from './settings-models.mjs';
-import { PLUGIN_CARD, PluginCards } from './plugin-card.mjs';
 import { SETTINGS_CARD, applySettings, listenStatusText, redrawn, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
 import { executePrimaryCommand } from './primary-channel.mjs';
 import { executeTasksCommand, executeWorkerCommand, refreshesCard, taskStatusLine } from './task-commands.mjs';
@@ -452,13 +451,6 @@ export class PersonalAgentDaemon {
         eventHandler: (event) => {
           // A choice on the Runtime and model card: the Core redraws or
           // applies it (handleSettingsCard); it never reaches the model.
-          if (event.messageType === 'card_action' && event.data?.interaction?.value?.[PLUGIN_CARD]) {
-            return (accepted) => {
-              const card = this.pluginCards().apply(accepted);
-              if (card) void editCard(this.connectors, accepted.parentId, card, { waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON })
-                .catch(error => this.logger.error('plugin_card_failed', { error: safeError(error) }));
-            };
-          }
           if (event.messageType === 'card_action' && event.data?.interaction?.value?.[SETTINGS_CARD]) {
             return (accepted) => { void this.handleSettingsCard(accepted)
               .catch((error) => this.logger.error('settings_card_failed', { error: safeError(error) })); };
@@ -665,7 +657,6 @@ export class PersonalAgentDaemon {
           event, config: this.config, connectors: this.connectors,
         }),
         tasks: (parsed) => executeTasksCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, publicView }),
-        plugin: (parsed) => this.pluginCards().open(parsed, event),
         worker: (parsed) => executeWorkerCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, settings: this.workerSettings }),
         statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks), listenStatusText(listen)].filter(Boolean).join('\n'),
         // The status card is shared by groups and direct chats; settings stay private.
@@ -829,11 +820,6 @@ export class PersonalAgentDaemon {
   // sent to: a runtime chosen above the form redraws the card; the form
   // submitted applies what changed, as the commands it stands for; cancel
   // closes it. The card is updated in place.
-  pluginCards() {
-    return this._pluginCards ??= new PluginCards({ config: this.config, settings: this.workerSettings,
-      tasks: this.tasks, connectors: this.connectors });
-  }
-
   async handleSettingsCard(event) {
     if (event.chatType !== 'p2p') return;
     const interaction = event.data.interaction;

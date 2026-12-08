@@ -39,6 +39,7 @@ const commands = () => {
       ['pi', t('[参数...]', '[arguments...]'), t('打开内置的 Pi（例如用 /login 登录模型）', 'Open the built-in Pi (e.g. /login to a model)')],
     ]],
     [t('模型', 'Models'), [
+      ['dsh plugin', '<list|show|set> <router|worker|t123>', t('配置本地 DSH 插件', 'Configure local DSH plugins')],
       ['dsh model', t('[list|remove|import|repair|key]', '[list|remove|import|repair|key]'),
         t('查看和修改实例的 DSH 模型与凭据', 'Show and change an instance’s DSH models and credentials')],
     ]],
@@ -174,8 +175,10 @@ async function main([command, ...args], lang) {
       return new Promise((resolve) => child.once('exit', (code) => resolve(code ?? 0)));
     }
     case 'dsh': {
-      // `ovsa dsh model ...`: the only dsh subcommand today. A future one is
-      // added here, not as another top-level name.
+      if (args[0] === 'plugin') {
+        const { dshPluginCommand } = await import('../src/dsh-plugin.mjs');
+        return dshPluginCommand(args.slice(1));
+      }
       if (args[0] !== 'model') break;
       // The model command resolves its own instance (import --dry-run works
       // without one), so the manifest is not required before it loads.

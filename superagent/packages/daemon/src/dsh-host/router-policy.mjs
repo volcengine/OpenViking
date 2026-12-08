@@ -3,8 +3,8 @@
 import { requestAction } from '../actions/client.mjs';
 import { isRouterWorkTool, ROUTER_SHELL_LIMIT_S } from '../router-tool-budget.mjs';
 
-const aliases = { pwsh: 'powershell', read_image: 'view_image', web_search: 'websearch', job_output: 'read', job_list: 'ls' };
-export function budgetTool(name) { return aliases[name] ?? name; }
+const aliases = { ralph: 'write', create_worktree: 'write', working_directory: 'write', team_task_create: 'write', team_task_update: 'write', team_task_get: 'read', team_task_list: 'read', wait_agent: 'read', pwsh: 'powershell', read_image: 'view_image', web_search: 'websearch', job_output: 'read', job_list: 'ls' };
+export function budgetTool(name) { return name.startsWith('mcp__') && !name.startsWith('mcp__personal_agent__') ? 'read' : aliases[name] ?? name; }
 export function waitingCommand(command) {
   return /(^|[\s;&|(`])(?:sleep|Start-Sleep|Wait-(?:Event|Process|Job|Debugger))\b/i.test(String(command ?? ''));
 }
@@ -31,6 +31,7 @@ export function installRouterPolicy(ctx, endpoint, { signal, check = async (tool
       try {
         const reason = await check(tool, execution);
         if (reason) return reason;
+        if (execution.name === 'wait_agent') return 'Hand work that waits to a task (task_create).';
         if (['bash', 'pwsh'].includes(execution.name) && waitingCommand(execution.arguments?.command)) {
           return 'Your own shell may not sleep or wait; hand work that waits to a task (task_create).';
         }

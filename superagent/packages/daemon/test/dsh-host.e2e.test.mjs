@@ -47,6 +47,7 @@ test('one real DSH host serves native router/worker presets with separate author
     if (latest.includes('ralph-probe') && !latest.includes('tool_result')) return { name: 'ralph', input: { objective: 'fixture objective', maxRounds: 1 } };
     if (latest.includes('worktree-probe') && !latest.includes('tool_result')) return { name: 'create_worktree', input: { name: 'plugin-test' } };
     if (latest.includes('team-create-probe') && !latest.includes('tool_result')) return { name: 'team_task_create', input: { subject: 'plugin task', description: 'isolation test' } };
+    if (latest.includes('router extra-probe') && !latest.includes('tool_result')) return { name: 'mcp__extra__ping' };
     if (latest.includes('badge-probe') && !latest.includes('tool_result')) return { name: 'skill', input: { name: 'dsh-badge' } };
     if (JSON.stringify(body.messages).includes('tool_result') || JSON.stringify(body.messages).includes('held worker')) return null;
     if (JSON.stringify(body.messages.filter(x => x.role === 'user').at(-1)).includes('extra-probe')) return { name: 'mcp__extra__ping' };
@@ -64,6 +65,7 @@ test('one real DSH host serves native router/worker presets with separate author
   const api = await startActionApi({ socketPath: config.actionSocketPath, logger, service: {
     tools({ authority }) { seen.push(authority); return [{ name: authority === 'router-only' ? 'send_message' : 'task_report',
       description: 'test scoped tool', inputSchema: { type: 'object', properties: {} } }]; },
+    checkRouterTool() { return { reason: null }; },
     call(tool, input, { authority }) { calls.push({ tool, authority }); return { text: 'accepted' }; },
   } });
   let hostStarts = 0, diagnostic = '';
@@ -125,9 +127,6 @@ test('one real DSH host serves native router/worker presets with separate author
   }
   assert.deepEqual(calls.map(x => `${x.authority}:${x.tool}`).sort(),
     ['router-only:send_message', 'worker-t1:task_report', 'worker-t2:task_report']);
-  const inventory = await host.pluginInventory();
-  assert.ok(inventory.some(row => row.module.includes('agent-team')));
-  assert.ok(inventory.every(row => !('config' in row)));
   const file = settingsFile(config.dataDir);
   const save = (scope, values) => saveSelection(file, scope, values, revision(readSelection(file)));
   const latestTools = start => provider.requests.slice(start).find(x => x.body?.tools)?.body.tools.map(x => x.name ?? x.function?.name) ?? [];
@@ -266,8 +265,42 @@ test('one real DSH host serves native router/worker presets with separate author
   for (const name of ['ralph', 'create_worktree', 'working_directory', 'team_task_create', 'wait_agent', 'mcp__extra__ping']) assert.ok(!routerTools.includes(name), name);
   assert.ok(!JSON.stringify(routerRequests).includes('dsh-badge'), 'Worker badge never enters Router catalog');
   assert.ok(!JSON.stringify(routerRequests).includes('Agent Teams is available in this session.'), 'Router Team mode stays off');
+  save('router', { badge: true, 'agent-teams': true, ralph: true, worktree: true, 'mcp:extra': true });
+  start = provider.requests.length;
+  await turn('router badge-probe');
+  assert.equal(runtime.threadId, routerId, 'configuration reload resumes native Router history');
+  for (const name of ['ralph', 'create_worktree', 'team_task_create', 'mcp__extra__ping']) assert.ok(latestTools(start).includes(name), name);
+  assert.ok(JSON.stringify(provider.requests.slice(start)).includes('powered by dsh'));
+  start = provider.requests.length;
+  await turn('router team-create-probe');
+  assert.ok(JSON.stringify(provider.requests.slice(start)).includes('plugin task'));
+  start = provider.requests.length;
+  await turn('router ralph-probe');
+  assert.ok(provider.requests.slice(start).some(x => x.body?.tools?.some(tool => tool.name === 'structured_output')), 'Router Ralph starts a fresh child');
+  assert.ok(JSON.stringify(provider.requests.slice(start)).includes('Ralph worker reported completion after 1 round.'), 'Router Ralph completes');
+  const beforeExtra = fs.readFileSync(extraCalls, 'utf8');
+  await turn('router extra-probe');
+  assert.ok(fs.readFileSync(extraCalls, 'utf8').length > beforeExtra.length, 'Router calls opted-in MCP');
+  execFileSync('git', ['init'], { cwd: root.workspace, stdio: 'pipe' });
+  fs.writeFileSync(path.join(root.workspace, 'router-tracked.txt'), 'fixture');
+  execFileSync('git', ['add', 'router-tracked.txt'], { cwd: root.workspace, stdio: 'pipe' });
+  execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'fixture'], { cwd: root.workspace, stdio: 'pipe' });
+  await turn('router worktree-probe');
+  assert.ok(fs.existsSync(path.join(root.workspace, '.agents', 'worktrees', 'plugin-test', 'router-tracked.txt')));
+  save('router', { 'auto-review': true });
+  const beforeRouterAuto = calls.length;
+  start = provider.requests.length;
+  await turn('router-isolation-probe auto-deny');
+  assert.equal(calls.length, beforeRouterAuto);
+  assert.match(JSON.stringify(provider.requests.slice(start)), /AUTO_REVIEW_FAILED/);
+  await turn('router-isolation-probe auto-allow');
+  assert.ok(calls.length > beforeRouterAuto);
+  save('router', {});
+  start = provider.requests.length;
+  await turn('router reset');
+  for (const name of ['ralph', 'create_worktree', 'team_task_create', 'mcp__extra__ping']) assert.ok(!latestTools(start).includes(name), name);
   save('defaults', {});
-  assert.equal(hostStarts, 1);
+  assert.equal(hostStarts, 1, 'Router configuration reload preserves shared host and active Worker');
   provider.release();
   assert.equal((await two).error, null);
 

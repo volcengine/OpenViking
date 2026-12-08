@@ -43,3 +43,14 @@ test('waiting commands denied and separate agent scopes do not share cached deci
   assert.match(a.guard(e), /may not sleep/);
   assert.match(b.guard(e), /missing/);
 });
+
+test('optional work and extra MCP share Router budget; Core and cleanup stay exempt', async () => {
+  const budget = new RouterToolBudget(); const h = harness(async name => budget.check(name));
+  for (const name of ['ralph', 'create_worktree', 'working_directory', 'team_task_create', 'team_task_list', 'mcp__extra__ping']) {
+    const e = h.call(name); await h.events['tools/pre-execute'](e, async () => null); assert.equal(h.guard(e), undefined);
+  }
+  const e = h.call('team_task_update'); await h.events['tools/pre-execute'](e, async () => null); assert.match(h.guard(e), /task_create/);
+  assert.equal(h.guard(h.call('mcp__personal_agent__task_create')), undefined);
+  const waiting = harness(async () => null), wait = waiting.call('wait_agent');
+  await waiting.events['tools/pre-execute'](wait, async () => null); assert.match(waiting.guard(wait), /waits/);
+});

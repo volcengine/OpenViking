@@ -18,41 +18,52 @@ export function readSelection(file) {
   try {
     const value = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (value.version !== 1 || !value.scopes || typeof value.scopes !== 'object' || Array.isArray(value.scopes)) throw new Error();
+    for (const [scope, values] of Object.entries(value.scopes)) {
+      if (!['router', 'defaults'].includes(scope) && !/^t[0-9]{1,6}$/.test(scope)) throw new Error();
+      if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error();
+      for (const [id, enabled] of Object.entries(values)) {
+        if (typeof enabled !== 'boolean' || ![...OPTIONAL_PLUGINS.map(row => row.id), 'agent-teams'].includes(id) && !/^mcp:[A-Za-z0-9_-]{1,32}$/.test(id)) throw new Error();
+      }
+    }
     return value;
   } catch (error) {
     if (error.code === 'ENOENT') return { version: 1, scopes: {} };
     throw new Error('Cannot read DSH plugin selections');
   }
 }
-export function selectionFor(state, scope) { return state.scopes[scope] ?? state.scopes.defaults ?? {}; }
+export function selectionFor(state, scope) { return state.scopes[scope] ?? (scope === 'router' ? {} : state.scopes.defaults) ?? {}; }
 export function revision(state) { return createHash('sha256').update(JSON.stringify(state)).digest('hex'); }
-export function workerPluginCatalog(dataDir) {
+export function pluginCatalog(dataDir, role = 'worker') {
   const entries = [...OPTIONAL_PLUGINS];
   entries.push({ id: 'agent-teams', label: 'Agent Teams', enabled: false, modules: ['@deepseek-ai/dsh-tool-agent-team'] });
   for (const server of readWorkerMcp(path.join(dataDir, 'dsh', 'worker-mcp.json'))) {
-    entries.push({ id: `mcp:${server.serverName}`, label: `MCP · ${server.serverName}`, enabled: true, modules: ['@deepseek-ai/dsh-mcp-client'] });
+    entries.push({ id: `mcp:${server.serverName}`, label: `MCP · ${server.serverName}`, enabled: role === 'worker', modules: ['@deepseek-ai/dsh-mcp-client'] });
   }
   return entries;
 }
 export function validateSelection(catalog, selected) {
   if (!Array.isArray(selected) || selected.some(id => typeof id !== 'string') || new Set(selected).size !== selected.length) throw new Error('插件选择无效');
   const known = new Set(catalog.map(row => row.id));
-  if (selected.some(id => !known.has(id))) throw new Error('插件目录已变化，请重新 /plugin');
+  if (selected.some(id => !known.has(id))) throw new Error('Unknown plugin; query the catalog again');
   const values = Object.fromEntries(catalog.map(row => [row.id, selected.includes(row.id)]));
   return values;
 }
 export function saveSelection(file, scope, values, seen) {
-  if (scope !== 'defaults' && !/^t[0-9]{1,6}$/.test(scope)) throw new Error('Invalid task');
-  const state = readSelection(file);
-  if (revision(state) !== seen) throw new Error('设置已变化，请重新 /plugin');
-  state.scopes[scope] = values;
+  if (!['defaults', 'router'].includes(scope) && !/^t[0-9]{1,6}$/.test(scope)) throw new Error('Invalid task');
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const lock = `${file}.lock`;
+  const fd = fs.openSync(lock, 'wx', 0o600);
   const temp = `${file}.${randomUUID()}.tmp`;
-  try { fs.writeFileSync(temp, JSON.stringify(state), { mode: 0o600, flag: 'wx' }); fs.renameSync(temp, file); }
-  finally { fs.rmSync(temp, { force: true }); }
+  try {
+    const state = readSelection(file);
+    if (revision(state) !== seen) throw new Error('Selection changed; read the current revision again');
+    state.scopes[scope] = values;
+    fs.writeFileSync(temp, JSON.stringify(state), { mode: 0o600, flag: 'wx' });
+    fs.renameSync(temp, file);
+  } finally { fs.closeSync(fd); fs.rmSync(temp, { force: true }); fs.rmSync(lock); }
 }
-export function configuredPreset(id, values) {
-  const preset = rolePreset('worker');
+export function configuredPreset(id, values, role = 'worker', options) {
+  const preset = rolePreset(role, options);
   preset.id = id;
   const subagent = preset.plugins.find(row => row.id === 'tool-subagent');
   if (subagent) subagent.config.agentPreset = id;
