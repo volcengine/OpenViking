@@ -33,7 +33,7 @@ function printUsage(report) {
       `  ${t('主会话', 'Primary')} ${format(primary.input + primary.output)} · Worker ${format(worker.input + worker.output)}`,
     );
     if (status === 'partial') {
-      lines.push(t('  部分记录暂不可读，已显示可读取的用量。', '  Partial coverage: only readable records are included.'));
+      lines.push(t('  用量统计不完整，已显示可确认的用量。', '  Partial coverage: only observed usage is included.'));
     }
   }
   process.stdout.write(`${lines.join('\n')}\n`);

@@ -40,6 +40,7 @@ export function createRuntimeFactories(config, store, logger, overrides = {}) {
       return new SessionRuntime(runtimeConfig, store, runtimeLogger, {
         ...backendOptions,
         onAgentSession: overrides.onAgentSession,
+        onAgentUsage: overrides.onAgentUsage,
         ...(definition.id === 'dsh' && !backendOptions.startTimeoutMs && runtimeConfig.dshStartTimeoutMs
           ? { startTimeoutMs: runtimeConfig.dshStartTimeoutMs } : {}),
       }, createDriver);

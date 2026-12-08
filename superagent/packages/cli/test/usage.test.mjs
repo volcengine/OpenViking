@@ -70,6 +70,12 @@ test('ovsa usage reads the selected daemon, including unavailable records and ol
   source.totalTokens = null;
   assert.match((await run('usage')).stdout, /尚无可读取的用量记录/);
   assert.equal(JSON.parse((await run('usage', '--json')).stdout).usage[0].totalTokens, null);
+
+  agent.runtime = 'claude';
+  agent.usage = [{ ...source, runtime: 'claude', status: 'partial', totalTokens: 1900 }];
+  const partial = await run('usage');
+  assert.match(partial.stdout, /本次启动用量 · claude/);
+  assert.match(partial.stdout, /用量统计不完整/);
   await assert.rejects(run('usage', 'primary'), { code: 1, stderr: /守护进程尚未提供用量查询/ });
   await assert.rejects(run('usage', 'unknown'), { code: 1, stderr: /没有叫 unknown 的实例/ });
   await assert.rejects(run('usage', '--unknown'), { code: 2, stderr: /ovsa usage/ });

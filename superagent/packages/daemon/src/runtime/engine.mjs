@@ -158,6 +158,7 @@ export class SessionRuntime {
       onTurnAbandoned: options.onTurnAbandoned,
       onAvailable: options.onAvailable,
       onAgentSession: options.onAgentSession,
+      onAgentUsage: options.onAgentUsage,
     };
     this.processOptions = {
       spawn: options.spawn,
@@ -846,6 +847,9 @@ export class SessionRuntime {
       // contextWindow, costUsd }): the turn's counts so far; the driver does
       // any summing.
       usage: inTurn((counts) => this.telemetry.usage(counts)),
+      // A process can report partial usage as it detaches after a failed turn.
+      agentUsage: this.callbacks.onAgentUsage
+        ? (usage) => this._notify('onAgentUsage', { runtime: this.runtime, usage }) : null,
       // (method): the driver declined a request for a person's decision.
       interactionDeclined: (method) => this.telemetry.interactionDeclined(method),
       // ({ model, effort, models }): the CLI changed what it runs, by itself;

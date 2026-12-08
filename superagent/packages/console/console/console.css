@@ -136,6 +136,14 @@ button { font: inherit; color: inherit; }
 
 .agent-usage { border-top: 1px solid var(--line); }
 .agent-usage h3 { margin-top: 0; font-size: inherit; }
+.usage-icon::before {
+  content: '';
+  width: 14px;
+  height: 13px;
+  background: linear-gradient(currentColor, currentColor) left bottom / 3px 5px no-repeat,
+    linear-gradient(currentColor, currentColor) center bottom / 3px 9px no-repeat,
+    linear-gradient(currentColor, currentColor) right bottom / 3px 13px no-repeat;
+}
 .usage-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; padding-bottom: 4px; }
 .usage-heading .kv-title { margin-bottom: 0; }
 .agent-usage .kv-cols .kv-col { padding-top: 6px; }

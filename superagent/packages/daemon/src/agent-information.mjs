@@ -7,14 +7,18 @@ export class AgentInformation {
   }
 
   track(runtime, scope, sessionId) {
-    this.adapters.get(runtime)?.track(scope, sessionId);
+    this.adapters.get(runtime)?.track?.(scope, sessionId);
+  }
+
+  record(runtime, scope, sample) {
+    this.adapters.get(runtime)?.record?.(scope, sample);
   }
 
   async snapshot({ runtime = null, model = null } = {}) {
     const usage = [];
     for (const [source, adapter] of this.adapters) {
-      // An adapter reports this process's usage with primary and worker totals
-      // (requests, input, cachedInput, output) and a coverage status.
+      // Adapters count this process's observed requests and report coverage.
+      // Input includes cache reads and writes; cachedInput is the read subset.
       const { startedAt, status, primary, worker, latestPrimaryModel } = await adapter.snapshot();
       if (source === runtime) model ||= latestPrimaryModel ?? null;
       if (source === runtime || status !== 'unavailable') {

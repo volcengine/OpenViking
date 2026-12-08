@@ -45,9 +45,10 @@ after(() => dirs.forEach(removeTempDir));
 // A driver attached to a scripted claude. `seen` is everything the driver told
 // the engine, in order: host events as [name, value], handle calls as [name]
 // or [name, outcome]. `cli` is the other end of the pipe.
-function attachDriver({ launch = {}, driverConfig = config, probes = {}, controlTimeoutMs = 1_000 } = {}) {
+function attachDriver({ launch = {}, driverConfig = config, probes = {}, controlTimeoutMs = 1_000, observeUsage = false } = {}) {
   const seen = [];
-  const host = Object.fromEntries(HOST_EVENTS.map((name) => [name, (value) => seen.push([name, value])]));
+  const names = observeUsage ? [...HOST_EVENTS, 'agentUsage'] : HOST_EVENTS;
+  const host = Object.fromEntries(names.map((name) => [name, (value) => seen.push([name, value])]));
   const probed = [];
   const driver = createClaudeDriver({
     config: driverConfig,
@@ -255,7 +256,7 @@ describe('Claude driver: sessions, models and settings', () => {
 
 describe('Claude driver: a turn', () => {
   it('writes the prompt as a user message, acknowledges at init and ends at the result with the run\'s usage', async () => {
-    const { driver, cli, seen, turn, trace } = await openSession();
+    const { driver, cli, seen, turn, trace } = await openSession({ observeUsage: true });
     driver.prompt('hello', turn);
     const [message] = cli.messages();
     assert.deepEqual(message.message, { role: 'user', content: [{ type: 'text', text: 'hello' }] });
@@ -265,7 +266,7 @@ describe('Claude driver: a turn', () => {
     await cli.lifecycle(message.uuid, 'queued');
     await cli.lifecycle(message.uuid, 'started');
     await cli.init({ model: 'claude-sonnet-5-5' });
-    await cli.feed({ type: 'assistant', message: { content: [{ type: 'thinking', thinking: 'hm' }] } });
+    await cli.feed({ type: 'assistant', message: { id: 'msg_1', model: 'claude-sonnet-5-5', content: [{ type: 'thinking', thinking: 'hm' }] } });
     await cli.feed({ type: 'assistant', message: { content: [{ type: 'text', text: 'Looking.' }] } });
     await cli.feed({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'ls' } }] } });
     await cli.feed({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'a.txt' }] } });
@@ -287,6 +288,7 @@ describe('Claude driver: a turn', () => {
       ['toolCalled', { id: 'toolu_1', name: 'Bash', input: { command: 'ls' } }],
       ['toolEnded', { id: 'toolu_1', failed: false, output: 'a.txt' }],
       ['toolEnded', { id: 'toolu_2', failed: true, output: 'denied' }],
+      ['agentUsage', { requests: 1, input: 1000, cachedInput: 900, output: 50, model: 'claude-sonnet-5-5', partial: false }],
       ['usage', { inputTokens: 1000, cachedInputTokens: 900, outputTokens: 50, costUsd: 0.02 }],
       ['ended', { error: null, refused: false }],
     ]);

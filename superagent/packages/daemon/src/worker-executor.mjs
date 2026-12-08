@@ -11,6 +11,7 @@ import { agentToolEnv, agentToolServer } from './actions/api.mjs';
 import { assembleWorkerPolicy, workerPreferencesContext } from './conversation-policy.mjs';
 import { sanitizePiEnv } from './pi-runtime.mjs';
 import { sanitizeClaudeEnv } from './claude-runtime.mjs';
+import { createClaudeUsageRecorder } from './claude-usage.mjs';
 import { sanitizeCodexEnv, sanitizeTraexEnv } from './codex-runtime.mjs';
 import { sanitizeRuntimeEnv } from './runtime/child-env.mjs';
 import { qoderCliBin, qoderConfigDirEnv, qoderDefaultConfigDir, qoderDefaultCli, qoderLaunchEnv, qoderResultError, qoderToken, qoderTokenEnvVars } from './qoder-runtime.mjs';
@@ -323,11 +324,14 @@ const RUNTIMES = {
       ];
       return { command: config.claudeBin, args, env: sanitizeClaudeEnv(process.env, config.profile, agentToolEnv(config, authority), config) };
     },
-    reader() {
+    reader(onUsage) {
+      const usage = onUsage ? createClaudeUsageRecorder(onUsage) : null;
       const state = { text: '', usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 }, error: null };
       return {
         state,
+        close: usage?.close,
         line(event) {
+          usage?.line(event);
           if (event.type !== 'result') return;
           if (typeof event.result === 'string') state.text = event.result.trim();
           if (event.is_error) state.error = String(event.result || event.subtype || 'claude turn failed');
@@ -458,8 +462,8 @@ export class WorkerExecutor {
   // a model of its own follows on the router's runtime (tasks from before
   // workers had settings of their own). preferences(task): the owner's and
   // the requester's preferences for the turn's policy (daemon.mjs), or null.
-  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null, onAgentSession = null }) {
-    Object.assign(this, { config, logger, settings, spawn, preferences, onAgentSession });
+  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null, onAgentSession = null, onAgentUsage = null }) {
+    Object.assign(this, { config, logger, settings, spawn, preferences, onAgentSession, onAgentUsage });
   }
 
   // Read for every turn, so a preference changed while the task works counts
@@ -542,7 +546,7 @@ export class WorkerExecutor {
         config: this.config, task, prompt: turnPrompt, authority, model, effort, policy, policyFile, scratch, fork: compatibleFork,
       });
       if (stopped) return { text: '', error: 'stopped' };
-      const reader = definition.reader();
+      const reader = definition.reader(this.onAgentUsage && ((usage) => this.onAgentUsage(task.runtime, usage)));
       let stderr = '';
       return await new Promise((resolve) => {
         child = this.spawn(command, args, {
@@ -564,6 +568,7 @@ export class WorkerExecutor {
         // exit can precede the last stdout/stderr data. Wait for both pipes
         // to close so the final result or model error is included.
         child.once('close', (code, signal) => {
+          reader.close?.();
           const failed = stopped ? 'stopped' : reader.state.error ?? (code === 0 ? reader.incompleteError ?? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
           const sessionLost = Boolean(failed && !stopped && task.native_session && SESSION_LOST.test(`${failed}\n${stderr}`));
           resolve({ ...reader.state, error: failed, transient: Boolean(failed && !stopped && (TRANSIENT.test(failed) || classifyModelError(reader.failure).retryable)), ...(sessionLost ? { sessionLost } : {}) });

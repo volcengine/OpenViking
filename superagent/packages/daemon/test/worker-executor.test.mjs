@@ -451,13 +451,20 @@ describe('WorkerExecutor', () => {
   it('runs Claude Code with --print, resuming its session after the first turn', async (t) => {
     const { dir, config, task } = setup(t);
     config.claudeBin = fakeCli(dir, 'claude', [
-      { type: 'assistant', message: { content: [{ type: 'text', text: 'thinking aloud' }] } },
-      { type: 'result', result: '结果在这里', is_error: false, usage: { input_tokens: 7, cache_read_input_tokens: 3, output_tokens: 1 } },
+      { type: 'assistant', message: { id: 'msg_test', model: 'claude-sonnet-5-5', content: [{ type: 'text', text: 'thinking aloud' }] } },
+      { type: 'result', result: '结果在这里', is_error: false,
+        usage: { input_tokens: 7, cache_read_input_tokens: 3, cache_creation_input_tokens: 2, output_tokens: 1 } },
     ]);
-    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'claude', model: 'sonnet', effort: 'medium' }) });
+    const usage = [];
+    const executor = new WorkerExecutor({
+      config, settings: () => ({ runtime: 'claude', model: 'sonnet', effort: 'medium' }),
+      onAgentUsage: (runtime, sample) => usage.push([runtime, sample]),
+    });
     const first = await executor.start({ task: task({ runtime: 'claude' }), prompt: 'one', authority: 'tok' }).done;
     assert.equal(first.text, '结果在这里');
     await executor.start({ task: task({ runtime: 'claude', native_session: task().session_id, turns: 2 }), prompt: 'two', authority: 'tok' }).done;
+    const sample = { requests: 1, input: 12, cachedInput: 3, output: 1, model: 'claude-sonnet-5-5', partial: false };
+    assert.deepEqual(usage, [['claude', sample], ['claude', sample]]);
     const [one, two] = calls(dir, 'claude');
     const arg = (call, flag) => call.argv[call.argv.indexOf(flag) + 1];
     assert.equal(arg(one, '--session-id'), task().session_id);

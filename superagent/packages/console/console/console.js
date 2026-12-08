@@ -168,7 +168,7 @@ const usageNumber = new Intl.NumberFormat('zh-CN');
 
 function usageGroup({ runtime, status, totalTokens, primary, worker }, showSource) {
   const format = usageNumber.format;
-  const title = h('h3', { class: 'kv-title' }, logo(runtime, 'xs'),
+  const title = h('h3', { class: 'kv-title' }, h('span', { class: 'ico usage-icon', 'aria-hidden': 'true' }),
     showSource ? `本次启动用量 · ${runtimeLabel(runtime)}` : '本次启动用量');
   if (totalTokens === null) {
     return h('section', { class: 'agent-usage kv-col' }, title,
@@ -188,7 +188,7 @@ function usageGroup({ runtime, status, totalTokens, primary, worker }, showSourc
         kv('请求次数', format(primary.requests + worker.requests)),
         kv('主会话', format(primaryTokens)),
         kv('Worker', format(workerTokens)))),
-    status === 'partial' ? h('p', { class: 'kv-col usage-note muted' }, '部分记录暂不可读，已显示可读取的用量。') : null);
+    status === 'partial' ? h('p', { class: 'kv-col usage-note muted' }, '用量统计不完整，已显示可确认的用量。') : null);
 }
 
 function agentInformationPanel({ router, worker, agentInformation }) {
