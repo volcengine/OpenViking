@@ -76,3 +76,22 @@ test("win32 Desktop installed elsewhere: found from HKCU InstallLocation (UTF-8,
   assert.ok(!query.includes("\""));
   assert.equal(ctx.state.dshDesktopCli, cli);
 });
+
+// `dsh plugin add` forwards to pnpm; without it the run said only "dsh plugin add failed".
+test("win32 npm dsh: a failed plugin add names pnpm when it is missing, else passes on the CLI's first error line", async () => {
+  const PNPM = `${WIN_HOME}\\AppData\\Roaming\\npm\\pnpm.cmd`;
+  const failing = (files) => win32Ctx({
+    files, confirmed: true,
+    respond: ({ args }) => (args.join(" ").includes("add") ? { status: 1, stderr: "\n ERR_PNPM_FETCH_404  GET https://registry.npmjs.org/x: Not Found - 404\nmore\n" } : {}),
+  });
+  const missing = failing([NPM_CMD]);
+  assert.deepEqual(await dsh.install(missing.ctx, selection(missing.ctx.platform, "dsh")), { status: "done" });
+  assert.deepEqual(missing.ctx.records.notDone, [
+    `dsh plugin add failed: dsh installs plugins with pnpm, which is not on PATH. Install it (npm install -g pnpm), then run: dsh.cmd plugin --profile web add ${PKG}@latest`,
+  ]);
+  const present = failing([NPM_CMD, PNPM]);
+  await dsh.install(present.ctx, selection(present.ctx.platform, "dsh"));
+  assert.deepEqual(present.ctx.records.notDone, [
+    `dsh plugin add failed (ERR_PNPM_FETCH_404  GET https://registry.npmjs.org/x: Not Found - 404); run it manually: dsh.cmd plugin --profile web add ${PKG}@latest`,
+  ]);
+});

@@ -272,11 +272,25 @@ async function installNpmDsh(ctx) {
   const profile = dshProfile(ctx);
   const command = npmDshCommand(ctx);
   const { spec, origin } = await selectSpec(ctx, command, profile);
-  if (ok(await ctx.runCli(command, ["plugin", "--profile", profile, "add", spec]))) {
+  const added = await ctx.runCli(command, ["plugin", "--profile", profile, "add", spec]);
+  if (ok(added)) {
     ctx.info(`${ctx.t("DeepSeek Harness bundle installed into profile:", "DeepSeek Harness 插件已安装到 profile：")} ${profile} (${ctx.t("source", "来源")}: ${origin})`);
-  } else {
-    ctx.notDone(`${ctx.t("dsh plugin add failed; run it manually:", "dsh plugin add 失败；请手动执行：")} ${npmDshTyped(ctx)} plugin --profile ${profile} add ${pasteSpec(ctx, spec)}`);
+    return { status: "done" };
   }
+  const manual = `${npmDshTyped(ctx)} plugin --profile ${profile} add ${pasteSpec(ctx, spec)}`;
+  if (!ctx.hasCli("pnpm")) {
+    // `dsh plugin add` installs through pnpm, which the npm dsh does not bring along.
+    ctx.notDone(ctx.t(
+      `dsh plugin add failed: dsh installs plugins with pnpm, which is not on PATH. Install it (npm install -g pnpm), then run: ${manual}`,
+      `dsh plugin add 失败：dsh 通过 pnpm 安装插件，但 PATH 中没有 pnpm。请先安装（npm install -g pnpm），再执行：${manual}`,
+    ));
+    return { status: "done" };
+  }
+  const reason = `${added.stderr || ""}\n${added.stdout || ""}`.split(/\r?\n/u).map((line) => line.trim()).find(Boolean)
+    || added.error?.message || "";
+  ctx.notDone(reason
+    ? ctx.t(`dsh plugin add failed (${reason}); run it manually: ${manual}`, `dsh plugin add 失败（${reason}）；请手动执行：${manual}`)
+    : `${ctx.t("dsh plugin add failed; run it manually:", "dsh plugin add 失败；请手动执行：")} ${manual}`);
   return { status: "done" };
 }
 

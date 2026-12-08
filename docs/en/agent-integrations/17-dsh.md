@@ -6,7 +6,7 @@ Source: [examples/dsh-memory-plugin](https://github.com/volcengine/OpenViking/tr
 
 ## Install
 
-Requirements: DSH 0.1.7-rc.2 or later.
+Requirements: DSH 0.1.7-rc.2 or later, and [pnpm](https://pnpm.io/installation) on `PATH` for the `dsh` CLI: `dsh plugin add` installs plugins with it. Without it, run `npm install -g pnpm` first.
 
 > **Upgrading from DSH 0.1.5 or earlier:** current bundles require DSH 0.1.7-rc.2 or later; upgrade DSH. To stay on an older DSH, keep `@openviking/dsh-memory-plugin@0`, which gets no further fixes.
 
