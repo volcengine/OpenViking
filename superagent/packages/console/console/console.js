@@ -1042,7 +1042,8 @@ function memoryPreview(data) {
   }[data.state]);
   return [
     data.uri ? memoryUri(data.uri) : null,
-    data.text.trim() ? h('pre', { class: 'memory-preview' }, data.text) : h('p', { class: 'muted' }, '文件为空。'),
+    data.text.trim() ? h('pre', { class: 'memory-preview' }, data.text)
+      : h('p', { class: 'muted' }, data.truncated ? '预览范围内没有正文。' : '文件为空。'),
     data.truncated ? h('p', { class: 'muted' }, '正文较长，此处只展示开头。') : null,
   ];
 }

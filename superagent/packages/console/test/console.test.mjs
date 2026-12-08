@@ -13,6 +13,7 @@ import { createLarkReader } from '../src/console/lark.mjs';
 import { createService } from '../src/console/service.mjs';
 import { createSetupSessions } from '../src/console/setup.mjs';
 import { WebPrompter } from '../../cli/src/web-prompter.mjs';
+import { DEFAULT_PROMPT_DIR, LEGACY_OV_SOUL_URI, OV_SOUL_URI } from '../../daemon/src/conversation-policy.mjs';
 
 const NOW = Date.now();
 
@@ -960,5 +961,47 @@ test('memory previews read scoped archive files and the instance soul', async ()
     assert.deepEqual((await get(base + '/soul?uri=ignored')).body, {
       state: 'ok', uri: null, text: '# Local persona', truncated: false,
     });
+  }, { fetchImpl });
+});
+
+test('the soul card and preview use the same legacy sources as the runtime', async () => {
+  let defaultText = ' \n\t';
+  const reads = [];
+  const fetchImpl = async (url) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname === '/api/v1/content/read') {
+      const uri = searchParams.get('uri');
+      const limit = Number(searchParams.get('limit'));
+      reads.push(uri);
+      const text = uri === OV_SOUL_URI ? defaultText : '# Legacy persona';
+      return Response.json({ status: 'ok', result: limit === -1 ? text : text.split('\n').slice(0, limit).join('\n') });
+    }
+    return Response.json({ status: 'ok', result: [] });
+  };
+  await withConsole(async ({ get, manifest, root }) => {
+    const base = '/api/instances/alpha/openviking';
+    fs.writeFileSync(path.join(root, 'ov.json'), JSON.stringify({ url: 'http://ov.test', api_key: 'k' }));
+    assert.deepEqual((await get(base + '/soul')).body, {
+      state: 'ok', uri: LEGACY_OV_SOUL_URI, text: '# Legacy persona', truncated: false,
+    });
+    assert.deepEqual(reads.splice(0), [OV_SOUL_URI, LEGACY_OV_SOUL_URI]);
+
+    defaultText = '\n'.repeat(130) + '# Default persona';
+    const defaultPreview = (await get(base + '/soul')).body;
+    assert.equal(defaultPreview.uri, OV_SOUL_URI);
+    assert.equal(defaultPreview.truncated, true);
+    assert.deepEqual(reads.splice(0), [OV_SOUL_URI]);
+
+    const config = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    config.agents[0].soulUri = path.join(DEFAULT_PROMPT_DIR, 'roles', 'colleague.md');
+    fs.writeFileSync(manifest, JSON.stringify(config));
+    const overview = (await get(base)).body;
+    assert.deepEqual(overview.soul, {
+      kind: 'file', uri: path.join(DEFAULT_PROMPT_DIR, 'SOUL.md'), readable: true,
+    });
+    const localPreview = (await get(base + '/soul')).body;
+    assert.equal(localPreview.state, 'ok');
+    assert.match(localPreview.text, /AI counterpart/);
+    assert.deepEqual(reads, []);
   }, { fetchImpl });
 });

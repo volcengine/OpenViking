@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { LEGACY_OV_SOUL_URI, OV_SOUL_URI } from '../../../daemon/src/conversation-policy.mjs';
+import { OV_SOUL_URI, isLocalSoul, readOpenVikingSoul, resolveLocalSoulPath } from '../../../daemon/src/conversation-policy.mjs';
 import { mailArchiveRoot, readTarget } from '../../../daemon/src/email/archive.mjs';
 import { meetingNotesRoot, meetingReadTarget } from '../../../daemon/src/meeting/note-archive.mjs';
 import { OVConnection, readOVConfig } from '../../../daemon/src/ov-connection.mjs';
@@ -97,8 +97,12 @@ async function readSoul(agent, client, env) {
   const uri = agent.soulUri;
   if (!uri) return { kind: 'default', uri: null, readable: true };
   if (!uri.startsWith('viking://')) {
+    let file = uri;
+    if (isLocalSoul(uri)) {
+      try { file = resolveLocalSoulPath(uri); } catch { /* Keep reporting the configured path. */ }
+    }
     const home = env.HOME || os.homedir();
-    return { kind: 'file', uri: home && uri.startsWith(`${home}${path.sep}`) ? `~${uri.slice(home.length)}` : uri, readable: fs.existsSync(uri) };
+    return { kind: 'file', uri: home && file.startsWith(`${home}${path.sep}`) ? `~${file.slice(home.length)}` : file, readable: isLocalSoul(file) && fs.existsSync(file) };
   }
   if (!client) return { kind: 'openviking', uri, readable: null };
   try {
@@ -193,9 +197,10 @@ export async function readMemoryArchive(agent, kind, id, fetchImpl) {
 
 export async function readMemorySoul(agent, fetchImpl) {
   if (agent.soulUri && !agent.soulUri.startsWith('viking://')) {
-    if (!path.isAbsolute(agent.soulUri)) return { state: 'unavailable' };
+    if (!isLocalSoul(agent.soulUri)) return { state: 'unavailable' };
     try {
-      const file = await fs.promises.open(agent.soulUri, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+      const source = resolveLocalSoulPath(agent.soulUri);
+      const file = await fs.promises.open(source, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
       try {
         const stat = await file.stat();
         if (!stat.isFile()) return { state: 'unavailable' };
@@ -210,13 +215,9 @@ export async function readMemorySoul(agent, fetchImpl) {
   const client = ovConnection(agent, fetchImpl);
   if (!client) return { state: 'not_configured' };
   const uri = agent.soulUri || OV_SOUL_URI;
-  const candidates = uri === OV_SOUL_URI ? [uri, LEGACY_OV_SOUL_URI] : [uri];
-  for (const candidate of candidates) {
-    try {
-      return preview(candidate, await readOVText(client, candidate, PREVIEW_LINES + 1));
-    } catch (error) {
-      if (error?.httpStatus !== 404) return { state: 'unavailable' };
-    }
-  }
-  return { state: 'missing' };
+  // Determine which file is in use before clipping the response. A long
+  // whitespace prefix may be followed by content outside the preview.
+  const result = await readOpenVikingSoul(uri, (candidate) => readOVText(client, candidate, -1));
+  if (result.unavailable) return { state: 'unavailable' };
+  return result.uri ? preview(result.uri, result.text) : { state: 'missing' };
 }
