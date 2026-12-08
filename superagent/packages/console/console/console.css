@@ -422,7 +422,7 @@ tr.clickable:hover .row-link { color: var(--text); }
 .login h1 { margin: 0 0 8px; font-size: 20px; }
 .login p { margin: 0 0 18px; font-size: var(--type-body); }
 .login-row { display: flex; gap: 8px; }
-.login-row input { flex: 1; min-width: 0; height: 36px; padding: 0 11px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); font: inherit; }
+.login-row input { flex: 1; min-width: 0; height: var(--control); padding: 0 12px; border-radius: var(--control-radius); border: 1px solid var(--line-2); background: var(--bg); color: var(--text); font: inherit; }
 .login-row input:focus { border-color: var(--blue); }
 .login-note { min-height: 20px; margin-top: 10px; color: var(--red); font-size: var(--type-label); }
 .link-button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
