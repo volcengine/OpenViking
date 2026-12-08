@@ -95,37 +95,68 @@ async def test_readable_member_does_not_expose_restricted_item(client, service, 
     ]
 
 
-@pytest.mark.parametrize("mode", ["require", "recompute"])
-async def test_item_identity_and_tags_round_trip(client, service, tmp_path, mode):
-    ctx = replace(service.viking_fs._ctx_or_default(None), role=Role.ROOT)
+@pytest.mark.parametrize(
+    ("package", "mode"),
+    [
+        ("single", "require"),
+        ("single", "recompute"),
+        ("resource_bundle", "recompute"),
+        ("account_bundle", "recompute"),
+    ],
+)
+async def test_item_identity_and_tags_round_trip(client, service, tmp_path, package, mode):
+    fs = service.viking_fs
+    ctx = replace(fs._ctx_or_default(None), role=Role.ROOT)
+    dest_ctx = replace(ctx, user=UserIdentifier("pack-target", ctx.user.user_id))
     root = "viking://resources/source"
-    item = await post(client, "fs/mkdir", uri=root, as_item=True, item_attrs={"kind": "root"})
-    empty = await post(client, "fs/mkdir", uri=root + "/empty", as_item=True)
-    await post(
-        client,
-        "content/write",
-        uri=root + "/member.md",
-        content="evidence",
-        tags=["kind=member"],
-        wait=True,
-        processing_mode="vectors_only",
-    )
+    declarations = {}
+    for relative in ("", "/nested", "/empty"):
+        declarations[root + relative] = await post(
+            client, "fs/mkdir", uri=root + relative, as_item=True, item_attrs={"kind": "root"}
+        )
+    for name in ("a.md", "b.md"):
+        await post(
+            client,
+            "content/write",
+            uri=f"{root}/nested/{name}",
+            content="evidence",
+            tags=["kind=member"],
+            wait=True,
+            processing_mode="vectors_only",
+        )
     await service.resources.wait_processed()
-    path = await service.pack.export_ovpack(
-        root, str(tmp_path / "items.ovpack"), ctx, include_vectors=mode == "require"
-    )
-    await service.viking_fs.rm(root, recursive=True, ctx=ctx)
-    dest = await service.pack.import_ovpack(path, "viking://resources", ctx, vector_mode=mode)
+    if package == "single":
+        path = await service.pack.export_ovpack(
+            root, str(tmp_path / "items.ovpack"), ctx, include_vectors=mode == "require"
+        )
+        await service.pack.import_ovpack(path, "viking://resources", dest_ctx, vector_mode=mode)
+    else:
+        path = str(tmp_path / "bundle")
+        options = {"ctx": ctx, "output_dir": path, "max_part_size": 1}
+        if package == "resource_bundle":
+            manifest = await service.pack.export_ovpack_bundle(root, **options)
+            await service.pack.import_ovpack_bundle(
+                path, "viking://resources", dest_ctx, vector_mode=mode
+            )
+        else:
+            manifest = await service.pack.backup_ovpack_bundle(**options)
+            await service.pack.restore_ovpack_bundle(
+                path, dest_ctx, on_conflict="overwrite", vector_mode=mode
+            )
+        assert manifest["total_parts"] > 1
     await service.resources.wait_processed()
-    service.viking_fs._get_vector_store()._shared_adapter.close()
-    assert await post(client, "fs/mkdir", uri=dest, as_item=True) == item
-    assert await post(client, "fs/mkdir", uri=dest + "/empty", as_item=True) == empty
-    result = await post(
-        client,
-        "search/find",
-        target_uri=dest,
-        tags=["kind=member", "kind=root"],
+    fs._get_vector_store()._shared_adapter.close()
+    for uri, item in declarations.items():
+        assert await service.fs.mkdir(uri, dest_ctx, as_item=True) == item
+    result = await fs.find(
+        "",
+        target_uri=root,
+        item_tags=["kind=member", "kind=root"],
         level=[2],
         search_as_item=True,
+        ctx=dest_ctx,
     )
-    assert [r["item_uuid"] for r in result["resources"]] == [item["item_uuid"]]
+    assert {hit.item_uuid for hit in result.resources} == {
+        declarations[uri]["item_uuid"] for uri in (root, root + "/nested")
+    }
+    assert all(hit.item_extra_info["candidate_members_count"] == 2 for hit in result.resources)

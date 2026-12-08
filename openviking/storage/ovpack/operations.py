@@ -571,6 +571,7 @@ async def _enqueue_direct_vectorization(
     entries: Optional[list[dict[str, Any]]] = None,
     *,
     include_root: bool = True,
+    indexed_directories_only: bool = False,
 ) -> None:
     if not is_index_source_uri(uri, is_directory=True):
         return
@@ -602,6 +603,11 @@ async def _enqueue_direct_vectorization(
         async with semaphore:
             rel_path = relative_uri_path(manifest_path_root_uri, dir_uri)
             records_by_level = _index_records_by_level(index_records, rel_path)
+            # Bundle parts repeat ancestor directories for extraction. Only the
+            # part with index records owns their metadata; later placeholders
+            # must not reindex them from sidecars without the archived scalars.
+            if indexed_directories_only and not records_by_level:
+                return
             scalar_overrides = _index_scalar_overrides(index_records, rel_path)
             abstract = str(records_by_level.get(0, {}).get("text") or "")
             overview = str(records_by_level.get(1, {}).get("text") or "")
@@ -924,7 +930,9 @@ async def _write_bundle_archive(
                 if bundle_embedding is None:
                     bundle_embedding = part_embedding
                 elif bundle_embedding != part_embedding:
-                    raise InvalidArgumentError("Inconsistent embedding metadata across OVPack parts")
+                    raise InvalidArgumentError(
+                        "Inconsistent embedding metadata across OVPack parts"
+                    )
 
             part_record: dict[str, Any] = {
                 "part_index": index,
@@ -976,7 +984,9 @@ async def _write_bundle_archive(
                     and current_builder.file_count > 0
                     and current_builder.payload_bytes + hint_size > part_limit
                 ):
-                    await seal_part(part_index, current_temp_dir, current_builder, current_part_path)
+                    await seal_part(
+                        part_index, current_temp_dir, current_builder, current_part_path
+                    )
                     part_index += 1
                     current_temp_dir, current_builder, current_part_path = open_part(part_index)
 
@@ -993,7 +1003,9 @@ async def _write_bundle_archive(
                     current_builder.file_count > 0
                     and current_builder.payload_bytes + len(data) > part_limit
                 ):
-                    await seal_part(part_index, current_temp_dir, current_builder, current_part_path)
+                    await seal_part(
+                        part_index, current_temp_dir, current_builder, current_part_path
+                    )
                     part_index += 1
                     current_temp_dir, current_builder, current_part_path = open_part(part_index)
 
@@ -1219,6 +1231,8 @@ async def _apply_restore_recompute(
     restored_entries: list[dict[str, Any]],
     index_records_map: dict[str, dict[int, dict[str, Any]]],
     ctx: RequestContext,
+    *,
+    indexed_directories_only: bool = False,
 ) -> None:
     vectorization_groups: dict[str, list[dict[str, Any]]] = {}
     for entry in restored_entries:
@@ -1239,6 +1253,7 @@ async def _apply_restore_recompute(
             index_records=index_records_map,
             manifest_path_root_uri=root_uri,
             entries=entries,
+            indexed_directories_only=indexed_directories_only,
         )
         logger.debug("Enqueued direct vectorization for: %s", safe_uri_for_log(str(group_uri)))
 
@@ -1506,9 +1521,7 @@ async def _validate_bundle_parts(
                             "actual": base_name,
                         },
                     )
-                part_manifest = read_manifest(
-                    zf, base_name, expected_kinds=(OVPACK_PART_KIND,)
-                )
+                part_manifest = read_manifest(zf, base_name, expected_kinds=(OVPACK_PART_KIND,))
                 validate_manifest_root_matches_zip(part_manifest, base_name)
                 validate_part_manifest_against_bundle(part_manifest, bundle_manifest, part_index)
                 validated_import_members(infolist, base_name, root_uri)
@@ -1614,9 +1627,7 @@ async def import_ovpack_bundle(
         async with part_resolver(part_index) as part_path:
             with zipfile.ZipFile(part_path, "r") as zf:
                 infolist = zf.infolist()
-                part_manifest = read_manifest(
-                    zf, base_name, expected_kinds=(OVPACK_PART_KIND,)
-                )
+                part_manifest = read_manifest(zf, base_name, expected_kinds=(OVPACK_PART_KIND,))
                 manifest_entries = manifest_entries_by_path(part_manifest)
                 members = validated_import_members(infolist, base_name, root_uri)
                 written_entries = await _write_import_members(
@@ -1642,6 +1653,7 @@ async def import_ovpack_bundle(
                             index_records=index_map,
                             entries=written_entries,
                             include_root=(part_index == 1),
+                            indexed_directories_only=True,
                         )
 
     if on_write is not None:
@@ -1730,9 +1742,7 @@ async def restore_ovpack_bundle(
         async with part_resolver(part_index) as part_path:
             with zipfile.ZipFile(part_path, "r") as zf:
                 infolist = zf.infolist()
-                part_manifest = read_manifest(
-                    zf, base_name, expected_kinds=(OVPACK_PART_KIND,)
-                )
+                part_manifest = read_manifest(zf, base_name, expected_kinds=(OVPACK_PART_KIND,))
                 manifest_entries = manifest_entries_by_path(part_manifest)
                 members = validated_import_members(infolist, base_name, root_uri)
                 restored_entries = await _write_restore_members(
@@ -1751,7 +1761,12 @@ async def restore_ovpack_bundle(
                 else:
                     index_map = _index_records_map_from_zip(zf, base_name, manifest_entries)
                     await _apply_restore_recompute(
-                        viking_fs, root_uri, restored_entries, index_map, ctx
+                        viking_fs,
+                        root_uri,
+                        restored_entries,
+                        index_map,
+                        ctx,
+                        indexed_directories_only=True,
                     )
 
     if on_write is not None:
