@@ -233,7 +233,6 @@ export function ModelFields({
               />
             ) : field.type === 'toggle' ? (
               <Switch
-                aria-label={label}
                 id={id}
                 aria-label={label}
                 checked={current === true}
