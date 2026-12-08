@@ -130,9 +130,6 @@ grep-searcher = "0.1.16"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
-
 # Development dependencies
 [dev-dependencies]
 tempfile = "3.12"

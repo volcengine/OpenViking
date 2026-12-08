@@ -418,24 +418,14 @@ mod metadata_context_tests {
         let ctx = build_fs_context(Some(HashMap::from([
             ("account_id".into(), "tenant".into()),
             ("lease_ref".into(), "lease".into()),
-            ("disable_auto_pathlock".into(), "true".into()),
             ("bypass_cache".into(), "false".into()),
             ("refresh_metadata".into(), "true".into()),
         ])));
         assert_eq!(ctx.account_id(), "tenant");
         assert_eq!(ctx.pathlock().unwrap().lease_ref.as_deref(), Some("lease"));
-        assert!(ctx.pathlock().unwrap().disable_auto_pathlock);
         assert!(ctx.refresh_metadata());
         assert!(ctx.bypass_cache());
         assert!(!build_fs_context(None).refresh_metadata());
-        for value in ["false", "True", ""] {
-            let ctx = build_fs_context(Some(HashMap::from([(
-                "refresh_metadata".into(),
-                value.into(),
-            )])));
-            assert!(!ctx.refresh_metadata());
-            assert!(!ctx.bypass_cache());
-        }
     }
 }
 

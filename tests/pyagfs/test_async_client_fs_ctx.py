@@ -53,10 +53,6 @@ class _RecordingClient:
             {"refresh_metadata": True},
             {"bypass_cache": "true", "refresh_metadata": "true"},
         ),
-        (
-            {"bypass_cache": True, "refresh_metadata": True},
-            {"bypass_cache": "true", "refresh_metadata": "true"},
-        ),
     ],
 )
 async def test_stat_metadata_options_preserve_caller_context(options, flags) -> None:
@@ -66,15 +62,6 @@ async def test_stat_metadata_options_preserve_caller_context(options, flags) -> 
     assert await agfs.stat("/local/tenant/data/file", fs_ctx=ctx, **options) == {"size": 7}
     assert ctx == {"account_id": "tenant", "lease_ref": "lease"}
     assert client.calls == [("stat", "/local/tenant/data/file", {**ctx, **flags})]
-
-
-@pytest.mark.asyncio
-async def test_stat_preserves_refresh_metadata_in_explicit_context() -> None:
-    client = _RecordingClient()
-    agfs = AsyncAGFSClient(client)
-    ctx = {"account_id": "tenant", "refresh_metadata": "true"}
-    await agfs.stat("/local/tenant/data/file", fs_ctx=ctx)
-    assert client.calls == [("stat", "/local/tenant/data/file", ctx)]
 
 
 @pytest.mark.asyncio

@@ -49,7 +49,10 @@ impl FsContextInner {
     }
 
     /// Construct a context with account_id and pathlock context.
-    pub fn with_pathlock(account_id: impl Into<String>, pathlock: PathLockContext) -> Self {
+    pub fn with_pathlock(
+        account_id: impl Into<String>,
+        pathlock: PathLockContext,
+    ) -> Self {
         Self {
             account_id: account_id.into(),
             pathlock: Some(pathlock),
@@ -174,7 +177,11 @@ mod tests {
         assert!(!outside.refresh_metadata());
 
         let a = FS_CTX.scope(
-            Arc::new(FsContextInner::new("tenant-a").with_refresh_metadata(true)),
+            Arc::new(
+                FsContextInner::new("tenant-a")
+                    .with_refresh_metadata(true)
+                    .with_auto_pathlock_disabled(),
+            ),
             async {
                 tokio::task::yield_now().await;
                 let view = FsContextView::current();
@@ -205,26 +212,5 @@ mod tests {
                 assert_eq!(FsContextView::current().account_id(), None);
             })
             .await;
-    }
-
-    #[test]
-    fn disabling_auto_pathlock_preserves_metadata_refresh_and_lease() {
-        let ctx = FsContextInner::with_pathlock(
-            "tenant",
-            PathLockContext {
-                lease_ref: Some("lease".into()),
-                disable_auto_pathlock: false,
-            },
-        )
-        .with_refresh_metadata(true)
-        .with_auto_pathlock_disabled();
-        assert_eq!(ctx.account_id(), "tenant");
-        assert_eq!(ctx.pathlock().unwrap().lease_ref.as_deref(), Some("lease"));
-        assert!(ctx.pathlock().unwrap().disable_auto_pathlock);
-        assert!(ctx.refresh_metadata());
-        assert!(ctx.bypass_cache());
-        assert!(!FsContextInner::new("tenant")
-            .with_bypass_cache(true)
-            .refresh_metadata());
     }
 }

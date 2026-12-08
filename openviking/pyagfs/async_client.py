@@ -279,13 +279,12 @@ class AsyncAGFSClient:
         bypass_cache: bool = False,
         refresh_metadata: bool = False,
     ) -> Dict[str, Any]:
-        """Stat a path, optionally requesting backend metadata revalidation.
+        """Stat a path; refresh_metadata also bypasses application metadata caches.
 
-        ``bypass_cache`` skips application metadata caches. ``refresh_metadata``
-        additionally uses read-only open + handle metadata on LocalFS (including
-        NFS/EFS mounts), requiring read permission and adding open/close overhead.
-        On S3 it requests uncached backend metadata. This is not a consistency
-        guarantee or an atomic snapshot with a separate content read.
+        For regular LocalFS files, refresh uses read-only open + fstat and requires
+        read permission. It adds open/close overhead and depends on NFS/EFS mount
+        semantics; it does not guarantee an atomic metadata/content snapshot.
+        Other path types follow platform open semantics. S3 uses uncached metadata.
         """
         ctx = dict(_fs_ctx_or_default(path, fs_ctx))
         if bypass_cache or refresh_metadata:

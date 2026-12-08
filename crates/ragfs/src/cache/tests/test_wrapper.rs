@@ -85,7 +85,11 @@ async fn wait_for_set_start(provider: &MemoryMockProvider) {
 }
 
 /// Wait until one query index member disappears.
-async fn wait_for_index_member_removed(runtime: &Arc<CacheRuntime>, index_key: &str, member: &str) {
+async fn wait_for_index_member_removed(
+    runtime: &Arc<CacheRuntime>,
+    index_key: &str,
+    member: &str,
+) {
     for _ in 0..50 {
         if runtime
             .zscan_match(index_key, member, 100)
@@ -114,21 +118,11 @@ async fn query_cache_hits_and_invalidates_after_write() {
     let cached = CachedFileSystem::with_runtime(Box::new(backend), runtime, SERVICE_NAME);
 
     assert_eq!(
-        sorted_names(
-            cached
-                .read_dir("/docs", None, None, None, None)
-                .await
-                .unwrap()
-        ),
+        sorted_names(cached.read_dir("/docs", None, None, None, None).await.unwrap()),
         vec!["a.txt"]
     );
     assert_eq!(
-        sorted_names(
-            cached
-                .read_dir("/docs", None, None, None, None)
-                .await
-                .unwrap()
-        ),
+        sorted_names(cached.read_dir("/docs", None, None, None, None).await.unwrap()),
         vec!["a.txt"]
     );
     let snapshot = cached.metrics().snapshot();
@@ -145,12 +139,7 @@ async fn query_cache_hits_and_invalidates_after_write() {
     wait_for_unlink_count(&provider, expected_unlinks).await;
 
     assert_eq!(
-        sorted_names(
-            cached
-                .read_dir("/docs", None, None, None, None)
-                .await
-                .unwrap()
-        ),
+        sorted_names(cached.read_dir("/docs", None, None, None, None).await.unwrap()),
         vec!["a.txt", "b.txt"]
     );
     assert_eq!(cached.metrics().snapshot().query_misses, 2);

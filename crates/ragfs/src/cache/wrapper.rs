@@ -2,7 +2,9 @@
 
 use super::envelope::QueryCacheEnvelope;
 use super::CacheMetrics;
-use crate::cache_runtime::{CacheError, CacheResult, CacheRuntime, ScriptRequest, ScriptValue};
+use crate::cache_runtime::{
+    CacheError, CacheResult, CacheRuntime, ScriptRequest, ScriptValue,
+};
 use crate::core::filesystem::{apply_read_dir_options, normalize_prefix_path};
 use crate::core::internal_names::is_hidden_internal_name;
 use crate::core::{
