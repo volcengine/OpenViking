@@ -2172,9 +2172,12 @@ export class ActionService {
     if (['level', 'keywords', 'focus', 'names'].every((key) => input[key] === undefined)) {
       throw blocked('invalid_input', 'Pass the level, keywords, focus or names to change');
     }
-    const connector = !all && chatId ? this.store.connectorForChat(chatId) : null;
-    if (!all && (!connector || this.store.chatContext(connector, chatId).chat_type !== 'group')) {
-      throw blocked('unknown_chat', `Not changed: ${chatId ? `chat_id=${chatId} is not a group chat this daemon has seen` : 'that input is not from a chat'}. Pass a group's chat_id from list_chats, or "*" for the default. ${NO_ACTION}`);
+    // A group the daemon has a line from, or one list_chats or a history read
+    // found: a group just joined has no line yet.
+    const seen = !all && chatId ? this.store.connectorForChat(chatId) : null;
+    const known = seen ? this.store.chatContext(seen, chatId).chat_type === 'group' : Boolean(chatId && this.queryOwner('chat', chatId));
+    if (!all && !known) {
+      throw blocked('unknown_chat', `Not changed: ${chatId ? `chat_id=${chatId} is not a group chat this daemon has seen or listed` : 'that input is not from a chat'}. Pass a group's chat_id from list_chats, or "*" for the default. ${NO_ACTION}`);
     }
     // An empty list or text removes the key, so the file keeps only what is set.
     const set = (target, key, value) => {
