@@ -272,13 +272,27 @@ class AsyncAGFSClient:
         )
 
     async def stat(
-        self, path: str, *, fs_ctx: Dict[str, str] | None = None, bypass_cache: bool = False
+        self,
+        path: str,
+        *,
+        fs_ctx: Dict[str, str] | None = None,
+        bypass_cache: bool = False,
+        refresh: bool = False,
     ) -> Dict[str, Any]:
+        """Stat a path; refresh also bypasses application metadata caches.
+
+        For regular LocalFS files, refresh uses read-only open + fstat and requires
+        read permission. It adds open/close overhead and depends on NFS/EFS mount
+        semantics; it does not guarantee an atomic metadata/content snapshot.
+        Other path types follow platform open semantics. S3 uses uncached metadata.
+        """
         ctx = dict(_fs_ctx_or_default(path, fs_ctx))
-        if bypass_cache:
+        if bypass_cache or refresh:
             # Force plugin-local metadata caches (e.g. S3FS stat cache) to serve
             # fresh backend state so pollers observe writer-side changes.
             ctx["bypass_cache"] = "true"
+        if refresh:
+            ctx["refresh"] = "true"
         return await self.run("stat", path, ctx=ctx)
 
     async def mv(
