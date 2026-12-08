@@ -1651,12 +1651,16 @@ def test_private_vikingdb_collection_marks_server_error_retryable(monkeypatch):
 
 
 def test_private_vikingdb_client_wraps_connection_error(monkeypatch):
-    def _raise_connection_error(**kwargs):
+    from openviking.pysvr.volcengine import TransportError
+
+    def _raise_transport_error(**kwargs):
         del kwargs
-        raise requests.ConnectionError("connection refused")
+        raise TransportError(
+            "Request to /api/vikingdb/data/upsert failed: connection refused"
+        )
 
     client = VikingDBClient("https://vikingdb.example.com")
-    monkeypatch.setattr(client._session, "request", _raise_connection_error)
+    monkeypatch.setattr(client._client, "request", _raise_transport_error)
 
     with pytest.raises(ConnectionError, match="connection refused") as exc_info:
         client.do_req(
@@ -1669,6 +1673,55 @@ def test_private_vikingdb_client_wraps_connection_error(monkeypatch):
     assert exc_info.value.error_type == "connection_error"
     assert exc_info.value.retryable is True
     assert exc_info.value.action == "/api/vikingdb/data/upsert"
+
+
+@pytest.mark.parametrize(
+    ("host", "expected_scheme", "expected_host", "expected_path"),
+    [
+        (
+            "https://vikingdb.example.com",
+            "https",
+            "vikingdb.example.com",
+            "/api/vikingdb/data/upsert",
+        ),
+        (
+            "http://proxy.internal/vikingdb",
+            "http",
+            "proxy.internal",
+            "/vikingdb/api/vikingdb/data/upsert",
+        ),
+        (
+            "http://proxy.internal:8080/vikingdb/",
+            "http",
+            "proxy.internal:8080",
+            "/vikingdb/api/vikingdb/data/upsert",
+        ),
+        (
+            "proxy.internal:8080/vikingdb",
+            "https",
+            "proxy.internal:8080",
+            "/vikingdb/api/vikingdb/data/upsert",
+        ),
+        ("localhost:8080", "https", "localhost:8080", "/api/vikingdb/data/upsert"),
+    ],
+)
+def test_private_vikingdb_client_keeps_host_path_prefix(
+    monkeypatch, host, expected_scheme, expected_host, expected_path
+):
+    captured = {}
+
+    def _capture(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(status_code=200)
+
+    client = VikingDBClient(host)
+    monkeypatch.setattr(client._client, "request", _capture)
+
+    client.do_req("POST", "/api/vikingdb/data/upsert", req_body={})
+
+    assert captured["scheme"] == expected_scheme
+    assert captured["host"] == expected_host
+    assert captured["path"] == expected_path
 
 
 def test_resource_service_raises_on_queue_status_errors():
