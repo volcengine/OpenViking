@@ -70,6 +70,38 @@ test("a trailing comma is not doubled", () => {
   assert.deepEqual(Object.keys(parse(next).mcp), ["other", "openviking"]);
 });
 
+for (const comment of ["// keep this note", "/* keep this note */"]) {
+  for (const trailingComma of [false, true]) {
+    for (const target of ["plugin", "mcp", "root"]) {
+      test(`${target} insertion preserves a trailing comment (comma=${trailingComma}, ${comment})`, () => {
+        const comma = trailingComma ? "," : "";
+        const raw = target === "plugin"
+          ? `{\n  "plugin": [\n    "other-plugin"${comma}\n    ${comment}\n  ]\n}\n`
+          : target === "mcp"
+            ? `{\n  "mcp": {\n    "other": { "type": "local", "command": ["node", "other.js"] }${comma}\n    ${comment}\n  }\n}\n`
+            : `{\n  "theme": "system"${comma}\n  ${comment}\n}\n`;
+
+        const next = updateOpencodeConfig(raw, { pluginSpec: SPEC, mcpProxy: PROXY });
+        const data = parse(next);
+        assert.ok(next.includes(comment));
+        assert.deepEqual(data.plugin, target === "plugin" ? ["other-plugin", SPEC] : [SPEC]);
+        assert.deepEqual(data.mcp.openviking.command, ["node", PROXY]);
+        if (target === "mcp") assert.deepEqual(data.mcp.other.command, ["node", "other.js"]);
+        if (target === "root") assert.equal(data.theme, "system");
+        assert.equal(updateOpencodeConfig(next, { pluginSpec: SPEC, mcpProxy: PROXY }), next);
+      });
+    }
+  }
+
+  test(`comment-only containers need no separator (${comment})`, () => {
+    const raw = `{\n  "plugin": [ ${comment}\n  ],\n  "mcp": { ${comment}\n  }\n}\n`;
+    const next = updateOpencodeConfig(raw, { pluginSpec: SPEC, mcpProxy: PROXY });
+    assert.deepEqual(parse(next).plugin, [SPEC]);
+    assert.deepEqual(parse(next).mcp.openviking.command, ["node", PROXY]);
+    assert.equal(next.split(comment).length - 1, 2);
+  });
+}
+
 // A single quote makes the whole file unparseable, so this is the one case the
 // editor gets through on the text walk alone: nothing tells it where "mcp" is
 // except the scan, and the brace and the `//` inside the string would end the
