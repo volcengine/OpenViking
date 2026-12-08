@@ -16,6 +16,11 @@ import { startFakeProvider } from './fake-provider.mjs';
 import { cleanupLiveDshRoot, hermeticDshEnv, prepareLiveDshRoot, realDshAvailability } from './real-dsh.mjs';
 const available = await realDshAvailability();
 const logger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
+// A PATH shim (`dsh` on Unix, `dsh.cmd` on Windows) is not a file in the
+// working directory; only a probe that answered with a real path is resolved.
+function liveDshBin() {
+  return fs.existsSync(available.bin) ? fs.realpathSync(available.bin) : available.bin;
+}
 
 test('one real DSH host serves native router/worker presets with separate authority and resume', {
   skip: available.ok ? false : available.reason, timeout: 120000,
@@ -35,7 +40,7 @@ test('one real DSH host serves native router/worker presets with separate author
   } });
   const store = new Store(path.join(root.dataDir, 'state.sqlite3'), logger);
   const cognition = store.initializeCognition('dsh', 'router-only');
-  const config = { ...root, scheduler: 'workers', connectors: [], dshBin: fs.realpathSync(available.bin), dshSkillRoots: [],
+  const config = { ...root, scheduler: 'workers', connectors: [], dshBin: liveDshBin(), dshSkillRoots: [],
     actionSocketPath: localSocketPath(root.dataDir) };
   const seen = [], calls = [];
   const api = await startActionApi({ socketPath: config.actionSocketPath, logger, service: {
@@ -194,7 +199,7 @@ test('releasing a worker kills its native background shell job', {
   const hasResult = body => JSON.stringify(body.messages).includes('tool_result');
   const provider = await startFakeProvider({ hold: hasResult,
     toolCall: body => hasResult(body) ? null : { name: 'bash', input: { command, description: 'Start a disposable background test process' } } });
-  const config = { ...root, connectors: [], dshBin: fs.realpathSync(available.bin), dshSkillRoots: [], actionSocketPath: localSocketPath(root.dataDir) };
+  const config = { ...root, connectors: [], dshBin: liveDshBin(), dshSkillRoots: [], actionSocketPath: localSocketPath(root.dataDir) };
   const api = await startActionApi({ socketPath: config.actionSocketPath, logger, service: { tools: () => [] } });
   dshHost(config, { spawnHost(bin, args, options) {
     const env = hermeticDshEnv({ root, env: options.env, apiKey: 'test-only', baseURL: provider.baseURL });
@@ -227,3 +232,4 @@ test('releasing a worker kills its native background shell job', {
   while (alive() && Date.now() < stoppedBy) await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(alive(), false, 'disposing the native agent must reap its background process');
 });
+
