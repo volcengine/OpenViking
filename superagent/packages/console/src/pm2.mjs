@@ -16,6 +16,7 @@ const {
   DAEMON_ENV_FIELDS,
   DAEMON_SECRET_ENV_FIELDS,
   DAEMON_SHELL_ENV_FIELDS,
+  loadSecretsFile,
 } = require('../../../deployment-config.cjs');
 const DAEMON_ENV_FIELD_SET = new Set(DAEMON_ENV_FIELDS);
 const PM2_CONTROL_ENV_KEYS = Object.freeze([
@@ -60,6 +61,14 @@ export function requestPm2Env(requestEnv = null, own = process.env) {
   return env;
 }
 
+// The environment for a job the console's own page asked for: nobody sends
+// one. The console's holds secrets.env as it was when the console started, and
+// the ecosystem prefers an environment value to the file, so a key saved since
+// then would be started with its old value. What the file says now replaces it.
+export function pagePm2Env(own = process.env) {
+  return cleanPm2ControlEnv({ ...own, ...loadSecretsFile(own) });
+}
+
 export async function waitUntilReady(url, fetchImpl, {
   attempts = 30,
   intervalMs = 1000,
@@ -83,6 +92,18 @@ export async function waitUntilReady(url, fetchImpl, {
 export function isInside(parent, child) {
   const relative = path.relative(parent, child);
   return relative !== '' && !relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative);
+}
+
+// The release an app is actually running from. pm2 keeps the script path it was
+// given; only a path under releases/<version>/ names the code the live process
+// loaded, because a path through `current` resolves to whatever the link names
+// now.
+export function releaseOfProcess(baseDir, processInfo) {
+  const execPath = processInfo?.pm2_env?.pm_exec_path;
+  if (typeof execPath !== 'string' || execPath === '') return null;
+  const relative = path.relative(path.join(baseDir, 'releases'), path.resolve(execPath));
+  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return null;
+  return relative.split(path.sep)[0];
 }
 
 // The first pm2 command on a machine spawns its daemon and prints a banner

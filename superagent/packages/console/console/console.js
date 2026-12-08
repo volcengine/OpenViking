@@ -2,6 +2,7 @@
 // Everything is built with DOM calls; no server text is ever parsed as HTML.
 
 import { ConsoleError, createConsoleClient } from './client.js';
+import { createServiceControl } from './service.js';
 import { createSetupPage } from './setup.js';
 
 const RUNTIME_BRAND = new Set(['codex', 'claude', 'opencode', 'traex', 'pi']);
@@ -213,7 +214,8 @@ async function renderStatus(seq) {
         h('div', { class: 'panel-head' }, h('h2', {}, '实例'), h('span', { class: `chip ${service[1]}` }, service[0])),
         kvRow('服务状态', data.service.failure ? HEALTH_FAILURE[data.service.failure] ?? '无法读取'
           : `${service[0]}（HTTP ${data.service.httpStatus}）`),
-        kvRow('持续运行', uptime(data.service.uptimeSeconds))),
+        kvRow('持续运行', uptime(data.service.uptimeSeconds)),
+        serviceControl.panel(instance)),
       h('section', { class: 'panel' },
         h('div', { class: 'panel-head' }, h('h2', {}, '消息渠道'),
           h('a', { class: 'link', href: '#/channels' }, `${connected} / ${data.connectors.length} 已连接 ›`)),
@@ -1342,6 +1344,7 @@ const PAGES = {
   channels: ['消息渠道', renderChannels],
   timers: ['定时任务', renderTimers],
   openviking: ['OpenViking', renderOpenViking],
+  logs: ['运行日志', (seq) => serviceControl.renderLogs(seq, state.instance)],
   settings: ['实例设置', renderSettings],
   setup: ['实例管理', () => setupPage.render()],
 };
@@ -1358,6 +1361,10 @@ async function reloadInstances() {
   renderPicker();
 }
 const setupPage = createSetupPage({ h, client, show, pageHead, errorText, onInstancesChanged: reloadInstances });
+// Start, stop, restart, upgrade and the log of an instance. When a job it followed has ended, the overview reads again.
+const serviceControl = createServiceControl({ h, client, show, pageHead, errorText, time, clock, kvRow, instanceName,
+  instances: () => state.instances, alive: (seq) => seq === state.seq,
+  onSettled: () => { if (state.page === 'status' && drawer.hidden) render(); }, onUnauthorized: () => showLogin() });
 
 async function render() {
   const [title, renderer] = PAGES[state.page] ?? PAGES.status;

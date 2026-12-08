@@ -1,0 +1,333 @@
+// An instance as a process: start, stop, restart, upgrade and its log. The
+// server runs each action as a job (src/console/service.mjs); this page asks
+// for one, follows it, and says how it ended.
+
+const JOB_POLL_MS = 1000;
+// How long the page waits for a console that said it moves to another release.
+const CONSOLE_MOVE_MS = 120_000;
+const LOG_POLL_MS = 2000;
+const LOG_MAX_ROWS = 2000;
+
+const PROCESS = {
+  online: ['运行中', 'ok'], stopped: ['已停止', ''], stopping: ['停止中', 'warn'], launching: ['启动中', 'info'],
+  'one-launch-status': ['启动中', 'info'], 'waiting restart': ['等待重启', 'warn'], errored: ['反复退出，已不再自动重启', 'bad'],
+  absent: ['未启动', ''], unknown: ['读不到进程列表', 'warn'],
+};
+
+// What each action is called, what it costs (said before it is confirmed), and how its job reads.
+const ACTIONS = {
+  start: { label: '启动', running: '正在启动…', failed: '启动没有成功' },
+  stop: {
+    label: '停止', confirm: '确认停止', tone: 'danger', running: '正在停止…', failed: '停止没有成功',
+    cost: '停止后这个实例不再收发消息，运行中的任务会等到下次启动再继续。',
+  },
+  restart: {
+    label: '重启', confirm: '确认重启', running: '正在重启…', failed: '重启没有成功',
+    cost: '重启会打断正在处理的消息，大约半分钟内不收发消息；运行中的任务在重启后接着做。',
+  },
+  upgrade: {
+    label: '升级', confirm: '确认升级', running: '正在升级…', failed: '升级没有完成',
+    cost: '下载最新版本并重启到新版本，已是最新时什么都不动。换了版本后管理台自己也会重启，页面会断开几秒。',
+  },
+};
+
+const REFUSED = {
+  api_key_required: '这个管理台没有设置 API key，只能查看。在这台机器上运行 ovsa console auth 设置后再操作。',
+  busy: '管理台正在执行另一个启停或升级，等它结束再试。',
+  console_restarting: '管理台正在重启，稍后再试。',
+  control_unavailable: '这个管理台不能启停实例。',
+  instance_not_found: '实例不存在或已被移除。',
+  network: '连不上管理台服务。',
+};
+
+export function createServiceControl({ h, client, show, pageHead, errorText, time, clock, kvRow, instanceName, instances, alive, onSettled, onUnauthorized }) {
+  // One block per instance, kept across the overview's refreshes so that a
+  // confirmation in progress and a job being followed stay on the page.
+  const blocks = new Map();
+
+  function jobText(job) {
+    const action = ACTIONS[job.action] ?? { running: '正在执行…', failed: '没有成功' };
+    const scope = job.all ? '（全部实例）' : '';
+    if (job.status === 'running') {
+      if (job.action === 'upgrade' && job.phase === 'publishing') return ['info', `正在下载并检查最新版本…${scope}`];
+      if (job.action === 'upgrade' && job.phase === 'rolling') return ['info', `正在把实例切到新版本…${scope}`];
+      return ['info', `${action.running}${scope}`];
+    }
+    const when = time(job.finishedAt);
+    if (job.status === 'failed') return ['bad', `${action.failed}${scope}（${when}）：${job.error ?? '原因未知'}`];
+    const result = job.result ?? {};
+    const version = result.version ?? '';
+    if (job.action === 'stop') return ['', `已停止（${when}）`];
+    if (job.action === 'start') return ['ok', result.unchanged ? `已经在运行，没有改动（${when}）` : `已启动并就绪（${when}）`];
+    if (job.action === 'restart') return ['ok', `已重启并就绪${scope}（${when}）`];
+    if (result.skippedOlder) return ['', `发布通道的版本${result.staleVersion ? ` ${result.staleVersion} ` : ''}比当前的旧，保持 ${version} 不动（${when}）`];
+    const moved = result.unchanged ? `已经是最新版本 ${version}，没有重启` : `已升级到 ${version} 并就绪`;
+    return ['ok', `${moved}${scope}（${when}）${result.restartsConsole ? '。管理台正在切到新版本，页面稍后自动刷新。' : ''}`];
+  }
+
+  function createBlock(instance) {
+    const rows = h('div', {});
+    const controls = h('div', { class: 'service-controls' });
+    const note = h('div', { class: 'service-note', role: 'status', 'aria-live': 'polite', hidden: true });
+    const node = h('div', { class: 'service' }, rows, controls, note);
+    let data = null;
+    let failure = null;
+    // The action being confirmed, and the one whose request is on its way.
+    let confirming = null;
+    let sending = false;
+    let refusal = null;
+    let timer = null;
+    let reading = false;
+    // The job that said the console moves to another release: once the console
+    // that answers no longer knows it, the page it serves is the new one.
+    let consoleMoves = null;
+    let movesUntil = 0;
+    let stopEscape = null;
+
+    const say = (tone, ...content) => {
+      note.className = `service-note ${tone}`;
+      note.replaceChildren(...content.filter((item) => item != null).map((item) => (typeof item === 'string' ? h('span', {}, item) : item)));
+      note.hidden = false;
+    };
+
+    async function act(action, body = {}) {
+      confirming = null;
+      refusal = null;
+      sending = true;
+      draw();
+      try {
+        const answer = await client.instance(instance).service[action](body);
+        data = { ...data, job: answer.job, busy: null };
+      } catch (error) {
+        if (error?.status === 401) { onUnauthorized(); return; }
+        refusal = REFUSED[error?.code] ?? `没有执行（${error?.status || ''} ${error?.code || ''}）`;
+      } finally {
+        sending = false;
+      }
+      draw();
+      follow();
+    }
+
+    function confirmRow(name) {
+      const action = ACTIONS[name];
+      const others = instances().filter((item) => item.id !== instance).length;
+      const all = name === 'upgrade' && others > 0
+        ? h('input', { type: 'checkbox', id: `service-all-${instance}` }) : null;
+      const cancel = () => { confirming = null; draw(); controls.querySelector(`[data-action="${name}"]`)?.focus(); };
+      // Escape leaves the confirmation wherever the focus is.
+      const onKey = (event) => { if (event.key === 'Escape') cancel(); };
+      document.addEventListener('keydown', onKey);
+      stopEscape = () => document.removeEventListener('keydown', onKey);
+      // What it costs is said where the action's button was, the buttons below it: the second click of a double
+      // click lands on the text.
+      const row = h('div', { class: 'service-confirm' },
+        h('p', {}, action.cost),
+        all ? h('label', { class: 'service-all', for: all.id }, all, `同时升级其他 ${others} 个实例`) : null,
+        h('div', { class: 'service-confirm-actions' },
+          h('button', { class: 'btn small', type: 'button', onclick: cancel }, '取消'),
+          h('button', { class: `btn small ${action.tone === 'danger' ? 'danger' : 'primary'}`, type: 'button', 'data-confirm': name,
+            onclick: () => act(name, all?.checked ? { all: true } : {}) }, action.confirm)));
+      return row;
+    }
+
+    function draw() {
+      stopEscape?.();
+      stopEscape = null;
+      if (!data) {
+        rows.replaceChildren(kvRow('进程', failure ? h('span', { class: 'muted' }, errorText(failure)) : h('span', { class: 'muted' }, '读取中…')));
+        controls.replaceChildren();
+        note.hidden = true;
+        return;
+      }
+      const [stateText, tone] = PROCESS[data.process.state] ?? [data.process.state, ''];
+      const { version } = data.process;
+      const installed = data.installed.version;
+      const behind = version && installed && version !== installed;
+      rows.replaceChildren(
+        kvRow('进程', h('span', { class: 'service-state' }, h('span', { class: `chip ${tone}` }, stateText),
+          data.process.since ? h('span', { class: 'muted num' }, `${time(data.process.since, { date: true })} 启动`) : null,
+          data.process.restarts ? h('span', { class: 'muted num', title: 'pm2 记录的重启次数，包含升级和手动重启' }, `重启过 ${data.process.restarts} 次`) : null)),
+        kvRow('版本', h('span', { class: 'service-state' }, h('span', { class: 'num' }, version ?? installed ?? '—'),
+          behind ? h('span', { class: 'chip warn', title: '已安装的版本比这个实例运行的新，重启或升级后切过去' }, `已安装 ${installed}`) : null)));
+
+      const job = data.job;
+      const working = job?.status === 'running';
+      const state = data.process.state;
+      const names = state === 'unknown' ? [] : ['online', 'stopping', 'launching', 'one-launch-status', 'waiting restart'].includes(state)
+        ? ['restart', 'stop', 'upgrade'] : ['start', 'upgrade'];
+      const blocked = !data.writable || working || sending || Boolean(data.busy);
+      if (confirming && (blocked || !names.includes(confirming))) confirming = null;
+      const logs = h('a', { class: 'link service-logs', href: '#/logs' }, '查看日志 ›');
+      if (confirming) {
+        controls.replaceChildren(confirmRow(confirming));
+        controls.querySelector('[data-confirm]').focus();
+      } else {
+        controls.replaceChildren(...(data.controllable ? names.map((name) => h('button', {
+          class: `btn small ${ACTIONS[name].tone ?? ''}`, type: 'button', disabled: blocked, 'data-action': name,
+          onclick: () => {
+            refusal = null;
+            if (!ACTIONS[name].confirm) { act(name); return; }
+            confirming = name;
+            draw();
+          } }, ACTIONS[name].label)) : []), logs);
+      }
+
+      if (refusal) say('bad', refusal);
+      // What is being confirmed says what it costs; how the last job went is not about it.
+      else if (confirming) note.hidden = true;
+      else if (working) say('info', h('span', { class: 'spin' }), jobText(job)[1]);
+      else if (sending) say('info', h('span', { class: 'spin' }), '正在提交…');
+      // The upgrade that makes the console restart says so itself, with how it went.
+      else if (data.busy && !(data.busy === 'restarting' && job?.result?.restartsConsole)) say('', { job: '管理台正在启停或升级另一个实例，结束后这里可以操作。', updating: '管理台正在更新自己，结束后这里可以操作。', restarting: '管理台正在重启，页面稍后恢复。' }[data.busy]);
+      else if (!data.controllable) say('', REFUSED.control_unavailable);
+      else if (!data.writable) say('', '只读：给管理台设置 API key 后才能启停和升级（在这台机器上运行 ', h('span', { class: 'mono' }, 'ovsa console auth'), '）。');
+      else if (job) say(...jobText(job), job.status === 'failed' ? h('a', { class: 'link service-why', href: '#/logs' }, '看日志 ›') : null);
+      else if (state === 'unknown') say('', '读不到 pm2 的进程列表，暂时不能启停。');
+      else note.hidden = true;
+    }
+
+    // Follows a running job, or a console that is busy, until it has ended.
+    function follow() {
+      clearTimeout(timer);
+      // A console that never restarted is not waited for forever.
+      if (consoleMoves !== null && Date.now() > movesUntil) consoleMoves = null;
+      const pending = data?.job?.status === 'running' || Boolean(data?.busy) || consoleMoves !== null;
+      if (pending && node.isConnected) timer = setTimeout(refresh, JOB_POLL_MS);
+    }
+
+    async function refresh() {
+      if (reading) return;
+      reading = true;
+      const wasWorking = data?.job?.status === 'running';
+      try {
+        const next = await client.instance(instance).service.read();
+        failure = null;
+        if (consoleMoves !== null && next.job?.id !== consoleMoves) { location.reload(); return; }
+        data = next;
+        if (consoleMoves === null && wasWorking && next.job?.status === 'succeeded' && next.job.result?.restartsConsole) {
+          consoleMoves = next.job.id;
+          movesUntil = Date.now() + CONSOLE_MOVE_MS;
+        }
+      } catch (error) {
+        if (error?.status === 401) { onUnauthorized(); return; }
+        // A console that is restarting does not answer for a few seconds: keep what is shown.
+        if (!data) failure = error;
+      } finally {
+        reading = false;
+      }
+      if (!confirming) draw();
+      follow();
+      if (wasWorking && data?.job?.status !== 'running') onSettled();
+    }
+
+    draw();
+    return { node, refresh };
+  }
+
+  // The rows and buttons for the overview's instance panel.
+  function panel(instance) {
+    if (!blocks.has(instance)) blocks.set(instance, createBlock(instance));
+    const block = blocks.get(instance);
+    // Read once it is on the page: following a job needs the node attached.
+    queueMicrotask(() => block.refresh());
+    return block.node;
+  }
+
+  // ------------------------------------------------------------ logs
+
+  const LEVEL = { error: 'bad', warn: 'warn', debug: 'faint' };
+
+  function logRow(line) {
+    return h('div', { class: `log-row ${LEVEL[line.level] ?? ''}` },
+      h('span', { class: 'log-time num' }, line.at ? clock(line.at) : ''),
+      h('span', { class: 'log-level' }, line.level ?? ''),
+      h('span', { class: 'log-text' }, line.text, line.detail ? h('span', { class: 'log-detail' }, ` ${line.detail}`) : null));
+  }
+
+  async function renderLogs(seq, instance) {
+    let stream = 'out';
+    let live = true;
+    let next = null;
+    let query = '';
+    let reading = false;
+    let problem = null;
+    const list = h('div', { class: 'log-list', tabindex: '0', role: 'log', 'aria-label': '运行日志' });
+    const empty = h('div', { class: 'empty', hidden: true });
+    const earlier = h('div', { class: 'log-earlier', hidden: true }, '更早的日志没有加载：在这台机器上运行 ',
+      h('span', { class: 'mono' }, `ovsa logs ${instance}`), ' 查看完整输出。');
+    const tabs = h('div', { class: 'tabs flush', role: 'tablist' });
+    const foot = h('div', { class: 'panel-foot' });
+    const liveButton = h('button', { class: 'btn small', type: 'button', onclick: () => { live = !live; drawChrome(); } });
+    const filter = h('input', { type: 'search', placeholder: '筛选已加载的日志', 'aria-label': '筛选已加载的日志',
+      oninput: () => { query = filter.value.trim().toLowerCase(); for (const row of list.children) row.hidden = !matches(row); } });
+    const matches = (row) => !query || row.textContent.toLowerCase().includes(query);
+
+    function drawChrome() {
+      tabs.replaceChildren(...[['out', '输出'], ['err', '错误输出']].map(([key, label]) => h('button', {
+        class: `tab ${stream === key ? 'active' : ''}`, role: 'tab', 'aria-selected': String(stream === key), type: 'button',
+        onclick: () => {
+          if (stream === key) return;
+          stream = key;
+          next = null;
+          list.replaceChildren();
+          drawChrome();
+          load();
+        } }, label)));
+      liveButton.replaceChildren(h('span', { class: `dot ${live ? 'ok' : ''}` }), live ? ' 实时更新中' : ' 已暂停');
+      foot.replaceChildren(problem ? h('span', { class: 'log-problem' }, problem)
+        : `已加载 ${list.children.length} 行 · pm2 为这个实例保存的${stream === 'err' ? '错误输出' : '标准输出'}，凭证类内容已打码。`);
+    }
+
+    async function load() {
+      if (reading) return;
+      reading = true;
+      const asked = stream;
+      try {
+        const page = await client.instance(instance).logs({ stream: asked, after: next });
+        if (!alive(seq) || asked !== stream) return;
+        problem = null;
+        // The reader follows the end only while it is at the end.
+        const pinned = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+        if (!page.continues) {
+          list.replaceChildren();
+          earlier.hidden = !page.earlier;
+        }
+        const rows = page.lines.map(logRow);
+        for (const row of rows) row.hidden = !matches(row);
+        list.append(...rows);
+        while (list.children.length > LOG_MAX_ROWS) {
+          list.firstChild.remove();
+          earlier.hidden = false;
+        }
+        next = page.next || null;
+        empty.hidden = list.children.length > 0;
+        empty.textContent = page.missing ? '还没有这个日志文件：实例可能从未启动过。' : '这个日志现在是空的。';
+        if (pinned || !page.continues) list.scrollTop = list.scrollHeight;
+      } catch (error) {
+        if (!alive(seq)) return;
+        if (error?.status === 401) { onUnauthorized(); return; }
+        problem = error?.code === 'log_unreadable' ? '读不到日志文件。' : `读取失败：${errorText(error)}`;
+      } finally {
+        reading = false;
+        if (alive(seq)) drawChrome();
+        // A tab picked while this read was on its way.
+        if (alive(seq) && asked !== stream) load();
+      }
+    }
+
+    drawChrome();
+    show(
+      pageHead('运行日志', [instanceName(), '实例进程最近写出的内容'], h('div', { class: 'head-actions' }, liveButton,
+        h('button', { class: 'btn', type: 'button', onclick: () => load() }, '↻ 刷新'))),
+      h('section', { class: 'panel log-panel' },
+        h('div', { class: 'log-bar' }, tabs, h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, filter)),
+        earlier, list, empty, foot));
+    await load();
+    const timer = setInterval(() => {
+      if (!alive(seq)) { clearInterval(timer); return; }
+      if (live && !document.hidden) load();
+    }, LOG_POLL_MS);
+  }
+
+  return { panel, renderLogs };
+}
