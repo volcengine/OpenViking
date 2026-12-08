@@ -48,6 +48,8 @@ export default createConfigHost({
         configPath: sel.paths.config, hooksPath: sel.paths.hooks, mcpPath: sel.paths.mcp, os: ctx.platform.os,
       });
     } catch (error) {
+      // A config.json to fix or close first is Not done for ZCode (createConfigHost).
+      if (error instanceof hostJsonConfig.ConfigFileError) throw error;
       ctx.stderr(`${error?.message || String(error)}\n`);
       ctx.warn(ctx.t("Failed to merge ZCode config", "ZCode 配置合并失败"));
       throw Object.assign(new Error("ZCode config merge failed"), { reported: true });

@@ -12,6 +12,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  ConfigFileError,
   mergeZcodeConfig,
   ownsHook,
   readJson,
@@ -139,9 +140,32 @@ test("an mcp.json that does not parse stops the write before hooks.json changes"
   fs.writeFileSync(hooksPath, hooksBefore);
   fs.writeFileSync(mcpPath, mcpBefore);
   assert.throws(() => writeHostJsonConfigs({ kind: "cursor", hooksPath, mcpPath, root, clientId: "cursor", sourceMode: "archive",
-    templateRoot: PLUGIN, nodeBin: "/usr/bin/node" }), /Cannot safely update/u);
+    templateRoot: PLUGIN, nodeBin: "/usr/bin/node" }),
+  (error) => error instanceof ConfigFileError && error.reason === "invalid" && error.file === mcpPath && /^Cannot safely update /u.test(error.message));
   assert.equal(fs.readFileSync(hooksPath, "utf8"), hooksBefore);
   assert.equal(fs.readFileSync(mcpPath, "utf8"), mcpBefore);
+});
+
+// Windows refuses to rename over a read-only file; hooks.json, already written, goes back to what it was.
+test("win32: a read-only mcp.json is a ConfigFileError that names it, and hooks.json is put back", { skip: process.platform !== "win32" && "the read-only attribute is Windows behaviour" }, (t) => {
+  const dir = tempHome(t);
+  const hooksPath = path.join(dir, "hooks.json");
+  const mcpPath = path.join(dir, "mcp.json");
+  const root = path.join(dir, "ctx", "agent-integrations", "cursor");
+  fs.mkdirSync(root, { recursive: true });
+  const hooksBefore = `${JSON.stringify({ version: 1, hooks: { stop: [{ command: "echo mine" }] } })}\n`;
+  fs.writeFileSync(hooksPath, hooksBefore);
+  fs.writeFileSync(mcpPath, "{}\n");
+  fs.chmodSync(mcpPath, 0o444);
+  try {
+    assert.throws(() => writeHostJsonConfigs({ kind: "cursor", hooksPath, mcpPath, root, clientId: "cursor", sourceMode: "archive",
+      templateRoot: PLUGIN, nodeBin: "C:\\nodejs\\node.exe", os: "win32", home: "C:\\Users\\u" }),
+    (error) => error instanceof ConfigFileError && error.reason === "readonly" && error.file === mcpPath);
+  } finally {
+    fs.chmodSync(mcpPath, 0o644);
+  }
+  assert.equal(fs.readFileSync(hooksPath, "utf8"), hooksBefore);
+  assert.equal(fs.readFileSync(mcpPath, "utf8"), "{}\n");
 });
 
 test("ZCode: win32 process-form groups fold into config.json and replace our earlier command-form groups", (t) => {

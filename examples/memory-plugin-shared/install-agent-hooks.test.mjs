@@ -964,7 +964,7 @@ test("cursor installs and uninstalls through a symlinked OPENVIKING_HOME", () =>
   }
 });
 
-test("malformed existing agent JSON fails without overwriting user configuration", () => {
+test("malformed existing agent JSON is Not done for that host, without overwriting user configuration", () => {
   const home = mkdtempSync(join(tmpdir(), "openviking-agent-invalid-json-"));
   try {
     const hooks = join(home, ".cursor", "hooks.json");
@@ -979,7 +979,8 @@ test("malformed existing agent JSON fails without overwriting user configuration
       "--api-key", "",
       "--yes",
     ]);
-    assert.notEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    assert.match(result.stdout, /Not done:[\s\S]*Cursor: ~\/\.cursor\/hooks\.json is not plain JSON \(.+\), so it was left unchanged\./);
     assert.equal(readFileSync(hooks, "utf8"), original);
   } finally {
     rmSync(home, { recursive: true, force: true });

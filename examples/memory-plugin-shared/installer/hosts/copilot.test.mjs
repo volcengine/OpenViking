@@ -30,6 +30,28 @@ test("uninstall keeps our hooks file when a hook someone else added is left in i
   assert.deepEqual(JSON.parse(fs.readFileSync(sel.paths.hooks, "utf8")).hooks, { sessionStart: [theirs] });
 });
 
+// A JSONC mcp-config.json ended the whole run with "installer stopped unexpectedly".
+test("a config file that is not plain JSON is Not done for the host, not fatal, and validation does not fail the run on it", async (t) => {
+  const home = fs.mkdtempSync(path.join(tmpdir(), "ov-copilot-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const os = process.platform === "win32" ? "win32" : "linux";
+  const platform = createPlatform({ os, env: { ...process.env, HOME: home, USERPROFILE: home, OPENVIKING_HOME: "", COPILOT_HOME: "" } });
+  const bundle = { mode: "dev", root: EXAMPLES, plannedRoot: EXAMPLES, ensure: async () => EXAMPLES, dir: (s) => path.join(EXAMPLES, s) };
+  const ctx = createContext({ platform, io: quiet, bundle, state: { sourceMode: "dev" } });
+  const sel = selection(platform, "copilot");
+  const jsonc = "{\n  // mine\n  \"mcpServers\": {}\n}\n";
+  fs.mkdirSync(path.dirname(sel.paths.mcp), { recursive: true });
+  fs.writeFileSync(sel.paths.mcp, jsonc);
+  ctx.confirm();
+  assert.deepEqual(await copilot.install(ctx, sel), { status: "failed" });
+  assert.equal(ctx.records.notDone.length, 1);
+  assert.match(ctx.records.notDone[0], /^GitHub Copilot: ~[\\/]\.copilot[\\/]mcp-config\.json is not plain JSON \(.+\), so it was left unchanged\. Fix or remove its comments or invalid JSON and run the installer again\.$/u);
+  assert.equal(fs.readFileSync(sel.paths.mcp, "utf8"), jsonc);
+  assert.ok(!fs.existsSync(sel.paths.hooks));
+  const validation = await copilot.validate(ctx, sel);
+  assert.equal(validation.agentFatal, false);
+});
+
 test("win32: the other-hook-file scan matches our own file in any letter case", () => {
   const home = "C:\\Users\\张三";
   const dir = `${home}\\.copilot\\hooks`;

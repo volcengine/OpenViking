@@ -2,7 +2,9 @@
 // installed through the host's own plugin CLI. hooks.json is rendered per OS (see renderMarketplaceHooks).
 
 import { PLUGIN_NAME, VERSION_FLOORS } from "../catalog.mjs";
+import { BusyDirectoryError } from "../context.mjs";
 import { StepFailure } from "../errors.mjs";
+import { quitAndRerun } from "../hosts/opencode.mjs";
 import {
   marketplacePluginRegistrations, powershellArg, renderMarketplaceHooks as renderHooksForOs, renderMarketplaceManifest,
 } from "../../lib/install/registrations.mjs";
@@ -113,7 +115,15 @@ export async function installMarketplaceHost(ctx, { host, clis, qoderExec = true
   if (!staged) return { status: "failed", fatal: true };
   // Built beside the integration and swapped in whole, which also drops stale content
   ctx.swapDir(staged, path.join(`${final.integration}.tmp`, "marketplace"));
-  ctx.swapDir(`${final.integration}.tmp`, final.integration);
+  try {
+    ctx.swapDir(`${final.integration}.tmp`, final.integration);
+  } catch (error) {
+    ctx.remove(`${final.integration}.tmp`);
+    // A running host holds its integration directory (Windows): the old one stays, the other hosts go on.
+    if (!(error instanceof BusyDirectoryError)) throw error;
+    ctx.notDone(quitAndRerun(ctx, label, error.dir));
+    return { status: "failed" };
+  }
   const marketplace = final.marketplace;
   for (const cli of clis) {
     // Quoted on win32 so the line survives a paste into PowerShell with a spaced

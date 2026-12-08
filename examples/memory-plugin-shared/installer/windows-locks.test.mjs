@@ -14,7 +14,7 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { rm } from "node:fs/promises";
@@ -202,5 +202,91 @@ test("a held shared-runtime integration directory is Not done for that host, and
     assert.match(readFileSync(join(home, ".trae", "hooks.json"), "utf8"), /scripts\/hook\.mjs/u, "TRAE, after Cursor, was installed");
     assert.ok(existsSync(join(integrations, "cursor", "scripts", "hook.mjs")), "Cursor's old integration stays");
     assert.deepEqual(leftovers(integrations), []);
+  });
+});
+
+// Cursor's own editors keep JSONC with comments in mcp.json, and a held or read-only file refused the rename:
+// either stopped the whole run at Cursor.
+test("a Cursor config file that is JSONC, read-only or held open is Not done for Cursor, and the later hosts still install", { skip: SKIP, timeout: 600_000 }, async (t) => {
+  const bundle = await stagedBundle();
+  const home = profileDir(t);
+  for (const dir of [".cursor", ".trae", join("AppData", "Roaming", "Trae", "User"), join("AppData", "Local")]) mkdirSync(join(home, dir), { recursive: true });
+  const hooks = join(home, ".cursor", "hooks.json");
+  const mcp = join(home, ".cursor", "mcp.json");
+  await withMockOpenViking((req, res) => writeJson(res, { status: "ok", result: {} }), async (server) => {
+    const args = ["--harness", "cursor,trae", "--url", server, "--api-key", ""];
+    const jsonc = "{\n  // mine\n  \"mcpServers\": {},\n}\n";
+    writeFileSync(mcp, jsonc);
+    const invalid = await runEngine(home, bundle, args);
+    assert.equal(invalid.code, 0, invalid.out);
+    assert.doesNotMatch(invalid.out, /stopped unexpectedly/u, invalid.out);
+    assert.match(invalid.out, /Not done:[\s\S]*Cursor: ~\\\.cursor\\mcp\.json is not plain JSON \(.+\), so it was left unchanged\. Fix or remove its comments or invalid JSON and run the installer again\./u, invalid.out);
+    assert.equal(readFileSync(mcp, "utf8"), jsonc);
+    assert.ok(!existsSync(hooks), "hooks.json was not written either");
+    assert.match(readFileSync(join(home, ".trae", "hooks.json"), "utf8"), /scripts\/hook\.mjs/u, "TRAE, after Cursor, was installed");
+
+    // A read-only mcp.json: hooks.json, written first, is put back.
+    const hooksBefore = `${JSON.stringify({ version: 1, hooks: { stop: [{ command: "echo mine" }] } })}\n`;
+    writeFileSync(hooks, hooksBefore);
+    writeFileSync(mcp, "{}\n");
+    chmodSync(mcp, 0o444);
+    let readOnly;
+    try {
+      readOnly = await runEngine(home, bundle, args);
+    } finally {
+      chmodSync(mcp, 0o644);
+    }
+    assert.equal(readOnly.code, 0, readOnly.out);
+    assert.match(readOnly.out, /Cursor: ~\\\.cursor\\mcp\.json is read-only, so it was left unchanged\. Make it writable and run the installer again\./u, readOnly.out);
+    assert.equal(readFileSync(hooks, "utf8"), hooksBefore);
+    assert.equal(readFileSync(mcp, "utf8"), "{}\n");
+
+    // Held open past the rename's retry budget, as an editor or Cursor itself may.
+    const holder = await holdFile(mcp, 30_000);
+    let held;
+    try {
+      held = await runEngine(home, bundle, args);
+    } finally {
+      holder.child.kill();
+      await holder.exited;
+    }
+    assert.equal(held.code, 0, held.out);
+    assert.match(held.out, /Cursor: ~\\\.cursor\\mcp\.json could not be written; it is read-only or open in another program\. Close Cursor and run the installer again\./u, held.out);
+    assert.equal(readFileSync(hooks, "utf8"), hooksBefore);
+    assert.deepEqual(leftovers(join(home, ".cursor")), []);
+  });
+});
+
+// Antigravity assembled its integration outside its try, and the Qoder/CodeBuddy marketplace step swapped theirs
+// without catching BusyDirectoryError: a held directory stopped the whole run.
+test("a held Antigravity, Qoder or CodeBuddy integration directory is Not done for that host, and the later hosts still install", { skip: SKIP, timeout: 900_000 }, async (t) => {
+  const bundle = await stagedBundle();
+  const home = profileDir(t);
+  for (const dir of [".trae", join("AppData", "Roaming", "Trae", "User"), join("AppData", "Local"), join(".gemini", "config")]) mkdirSync(join(home, dir), { recursive: true });
+  const integrations = join(home, ".openviking", "agent-integrations");
+  const hosts = [["antigravity", "Antigravity"], ["qoder", "Qoder CLI"], ["codebuddy", "CodeBuddy Code"]];
+  await withMockOpenViking((req, res) => writeJson(res, { status: "ok", result: {} }), async (server) => {
+    const connection = ["--url", server, "--api-key", ""];
+    const first = await runEngine(home, bundle, ["--harness", "antigravity,qoder,codebuddy", ...connection]);
+    assert.equal(first.code, 0, first.out);
+    const holders = [];
+    let again;
+    try {
+      for (const [id] of hosts) {
+        holders.push(await startHolder(process.execPath, ["-e", "console.log('ready'); setTimeout(() => {}, 120000)"], { cwd: join(integrations, id) }));
+      }
+      again = await runEngine(home, bundle, ["--harness", "antigravity,qoder,codebuddy,trae", ...connection]);
+    } finally {
+      for (const holder of holders) { holder.child.kill(); await holder.exited; }
+    }
+    // They install in the order CodeBuddy, Qoder, Antigravity: a Not done for each means the run went past each.
+    assert.equal(again.code, 0, again.out);
+    assert.doesNotMatch(again.out, /stopped unexpectedly/u, again.out);
+    for (const [id, label] of hosts) {
+      assert.match(again.out, new RegExp(`Not done:[\\s\\S]*${label} is using \\S*agent-integrations[\\\\/]${id}\\. Quit ${label} and run the installer again\\.`, "u"), again.out);
+    }
+    assert.match(readFileSync(join(home, ".trae", "hooks.json"), "utf8"), /scripts\/hook\.mjs/u, "TRAE was installed");
+    assert.deepEqual(leftovers(integrations), []);
+    assert.ok(!existsSync(join(integrations, "qoder.tmp")) && !existsSync(join(integrations, "codebuddy.tmp")));
   });
 });
