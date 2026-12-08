@@ -1367,10 +1367,14 @@ async def test_cleanup_deletes_expired_snapshots_before_run(setup):
     setup.tracker.tasks[task.task_id].status = TaskStatus.COMPLETED
     run = new_run(task)
     run.update(status="completed", finished_at=100)
-    run["meta"].update(start_snapshot="a" * 40, finish_snapshot="b" * 40)
+    run["meta"].update(
+        start_snapshot="a" * 40, finish_snapshot="b" * 40, base_snapshot="c" * 40
+    )
     await setup.store.put_run("acme", "alice", name, run)
+    setup.fs.messages["a" * 40] = f"compile cmp_{'e' * 32} start"
+    setup.fs.messages["c" * 40] = f"compile cmp_{'d' * 32} start"
     other = new_record(PARAMS)
-    other["progress"] = {"source_commit": "a" * 40}
+    other["progress"] = {"source_commit": "b" * 40}
     await setup.store.create("acme", "bob", other, compile_name="wiki-other")
     list_runs = setup.store.list_runs = AsyncMock(wraps=setup.store.list_runs)
 
@@ -1379,7 +1383,7 @@ async def test_cleanup_deletes_expired_snapshots_before_run(setup):
 
     setup.fs.delete_snapshots.assert_awaited_once()
     kwargs = setup.fs.delete_snapshots.await_args.kwargs
-    assert kwargs["commit_ids"] == ["b" * 40]
+    assert kwargs["commit_ids"] == ["a" * 40, "c" * 40]
     assert kwargs["dry_run"] is False
     assert kwargs["ctx"].role == Role.ROOT
     assert await setup.store.get_run("acme", "alice", name, task.task_id) is None

@@ -285,6 +285,9 @@ class CompileSnapshotCleanup:
     ) -> bool:
         meta = run.get("meta") or {}
         delete_oids = self.snapshot_oids(run) - keep_oids
+        base_oid = meta.get("base_snapshot")
+        if base_oid and base_oid not in keep_oids:
+            delete_oids.add(base_oid)
         # Skill snapshots belong to the Skill API; generic deletion rejects them.
         skill_oid = meta.get("skill_snapshot_id")
         if skill_oid:
@@ -299,10 +302,10 @@ class CompileSnapshotCleanup:
             )
             return True
         ctx = self._snapshot_ctx(account_id, owner_user_id)
-        # A no-op commit may reuse other runs' or manual commits; only reclaim this run's.
+        # Shared start/finish/base may be created by an earlier Compile run.
         owned_oids: set[str] = set()
         for oid in delete_oids:
-            owned = await self._owned_commit(oid, ctx, task_id)
+            owned = await self._owned_commit(oid, ctx)
             if owned is None:
                 return False
             if owned:

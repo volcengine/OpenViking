@@ -1209,6 +1209,7 @@ class TestDeleteSnapshotsRealGit:
             "meta": {
                 "start_snapshot": manual["commit_oid"],
                 "finish_snapshot": compiled["commit_oid"],
+                "base_snapshot": manual["commit_oid"],
             },
         }
         assert await CompileSnapshotCleanup(None, vfs).delete_run_snapshots(
