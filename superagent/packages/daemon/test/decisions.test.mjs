@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DecisionPolicy } from '../src/decisions.mjs';
 import { Harness } from '../src/harness.mjs';
+import { MessageInbox } from '../src/inbox.mjs';
 import { Store } from '../src/store.mjs';
 import { chatEvent, mailEvent } from './event-fixture.mjs';
 
@@ -50,6 +51,7 @@ function setup(t, { runtime = 'codex', decisionReminderLimit = undefined, notify
     const due = timers.filter((timer) => !timer.cleared && !timer.fired);
     for (const timer of due) { timer.fired = true; timer.fn(); }
     await harness.ingressBarrier;
+    await Promise.all([...policy.pending.values()].map((entry) => entry.delivery));
     harness.flushBufferedIngress();
     return due.length;
   };
@@ -57,18 +59,71 @@ function setup(t, { runtime = 'codex', decisionReminderLimit = undefined, notify
   const turn = async (inboundSeqs) => {
     policy.onTurnSucceeded({ inboundSeqs });
     await harness.ingressBarrier;
+    await Promise.all([...policy.pending.values()].map((entry) => entry.delivery));
     // A group line waits out the burst window otherwise.
     harness.flushBufferedIngress();
   };
   const stopped = async (inboundSeqs) => {
     policy.onTurnStopped({ inboundSeqs });
     await harness.ingressBarrier;
+    await Promise.all([...policy.pending.values()].map((entry) => entry.delivery));
     harness.flushBufferedIngress();
   };
   return { store, policy, submitted, activities, logs, state, timers, ingest, silence, deliver, fire, settlement, turn, stopped };
 }
 
 describe('turn-end decision settlement', () => {
+  it('does not show or charge a reminder whose input is decided while it waits behind other inputs', async (t) => {
+    const { policy, submitted, activities, ingest, silence } = setup(t);
+    let release;
+    const preparing = new Promise((resolve) => { release = resolve; });
+    // Another input still being prepared holds the ingress barrier.
+    policy.harness.enqueueIngress(() => preparing);
+    const row = ingest({ messageId: 'om_lateReminder123' });
+    policy.onTurnSucceeded({ inboundSeqs: [row.seq] });
+    silence(row);
+    release();
+    await policy.pending.get(row.seq).delivery;
+    assert.equal(submitted.length, 0);
+    assert.deepEqual(activities, []);
+    policy.stop();
+  });
+
+  it('does not duplicate a waiting turn-end reminder when the stale timer fires', async (t) => {
+    const { store, policy, activities, ingest, turn, fire } = setup(t);
+    const inbox = new MessageInbox({
+      db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) },
+      capabilities: () => ({ agentTools: 'core' }),
+    });
+    policy.harness.inbox = inbox;
+    t.after(() => { policy.stop(); inbox.stop(); });
+    const row = ingest({ messageId: 'om_beforeTimer123' });
+    await turn([row.seq]);
+    policy.onStaleDecision({ seq: row.seq });
+    await fire();
+    assert.equal(inbox.size, 1);
+    assert.deepEqual(activities.map(({ status }) => status), ['NUDGED']);
+  });
+
+  it('waits for a timer reminder still in the inbox instead of recording its input missing', async (t) => {
+    const { store, policy, activities, ingest, turn, fire } = setup(t, { decisionReminderLimit: 0 });
+    const runtime = {
+      snapshot: () => ({ work: { turnInProgress: true } }),
+      submit: () => ({ accepted: true }),
+    };
+    const inbox = new MessageInbox({ db: store.db, runtime, capabilities: () => ({ agentTools: 'core' }) });
+    policy.harness.inbox = inbox;
+    t.after(() => inbox.stop());
+    const row = ingest({ messageId: 'om_queuedTimer12' });
+    policy.onStaleDecision({ seq: row.seq });
+    await fire();
+    // The turn that held the input ends while its one reminder still waits.
+    await turn([row.seq]);
+    assert.equal(inbox.size, 1);
+    assert.equal(store.decisionOutcome(row.seq), null);
+    assert.deepEqual(activities.map(({ status }) => status), ['NUDGED']);
+  });
+
   it('leaves a decided input alone', async (t) => {
     const { activities, submitted, ingest, silence, settlement, turn } = setup(t);
     const row = ingest({ messageId: 'om_decided123456' });
@@ -297,6 +352,17 @@ describe('loop-stopped turn recovery', () => {
     assert.deepEqual(notices.map((info) => info.inboundSeqs), [[waiting.seq]]);
     assert.match(notices[0].error, /中止/);
     assert.deepEqual(activities.at(-1).status, 'MISSING');
+  });
+
+  it('clears an armed stale timer on loop-stop recovery instead of firing a duplicate', async (t) => {
+    const { policy, submitted, ingest, stopped, fire } = setup(t);
+    const row = ingest({ messageId: 'om_staleThenStop1' });
+    policy.onStaleDecision({ seq: row.seq });
+    await stopped([row.seq]);
+    assert.equal(submitted.length, 1);
+    // The timer the held reply armed does not show it a second time.
+    assert.equal(await fire(), 0);
+    assert.equal(submitted.length, 1);
   });
 });
 
