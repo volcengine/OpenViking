@@ -10,6 +10,7 @@
 #include <limits>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include "spdlog/spdlog.h"
 #include "common/ann_utils.h"
 #include "index/detail/scalar/filter/op_base.h"
@@ -821,27 +822,48 @@ bool contains_attrs(const JsonValue& filter) {
   return std::any_of(children.begin(), children.end(), contains_attrs);
 }
 
-// Only a required positive URI condition may restrict the posting walk.
-// A union of paths (including the usual multi-target scope) is left to the
-// existing candidate filter.
-std::string required_item_path(const JsonValue& filter) {
-  const auto op = member_text(filter, "op");
-  if ((op == "and" || op == "or") && filter.HasMember("conds") && filter["conds"].IsArray()) {
-    if (op == "or" && filter["conds"].Size() != 1) return {};
-    std::string narrowest;
-    for (const auto& child : filter["conds"].GetArray()) {
-      auto path = required_item_path(child);
-      if (path.size() > narrowest.size()) narrowest = std::move(path);
-    }
-    return narrowest;
-  }
-  if (op != "must" || member_text(filter, "field") != "uri" ||
+std::string_view item_path(const JsonValue& filter) {
+  if (member_text(filter, "op") != "must" || member_text(filter, "field") != "uri" ||
       !filter.HasMember("conds") || !filter["conds"].IsArray() ||
       filter["conds"].Size() != 1 || !filter["conds"][0].IsString()) return {};
   auto path = std::string_view(filter["conds"][0].GetString(), filter["conds"][0].GetStringLength());
   if (path.size() < 2 || path.front() != '/' || path.find("//") != std::string_view::npos) return {};
   if (path.back() == '/') path.remove_suffix(1);
-  return std::string(path);
+  return path;
+}
+
+// Only required positive paths may restrict the walk, including a flat union
+// of recursive PathScope leaves. The candidate bitmap still applies the full filter.
+std::vector<std::string_view> required_item_paths(const JsonValue& filter) {
+  const auto op = member_text(filter, "op");
+  if ((op == "and" || op == "or") && filter.HasMember("conds") && filter["conds"].IsArray()) {
+    const auto children = filter["conds"].GetArray();
+    if (op == "or") {
+      if (children.Size() == 1) return required_item_paths(children[0]);
+      std::vector<std::string_view> paths;
+      for (const auto& child : children) {
+        const auto path = item_path(child);
+        if (path.empty() || member_text(child, "para") != "-d=-1") return {};
+        paths.push_back(path);
+      }
+      return paths;
+    }
+    std::vector<std::string_view> narrowest;
+    size_t best = 0;
+    for (const auto& child : children) {
+      auto paths = required_item_paths(child);
+      if (paths.empty()) continue;
+      size_t shortest = paths.front().size();
+      for (auto path : paths) shortest = std::min(shortest, path.size());
+      if (shortest > best) {
+        best = shortest;
+        narrowest = std::move(paths);
+      }
+    }
+    return narrowest;
+  }
+  const auto path = item_path(filter);
+  return path.empty() ? std::vector<std::string_view>{} : std::vector<std::string_view>{path};
 }
 
 BitmapPtr member_bitmap(const JsonValue& filter, const FieldBitmapGroupSetPtr& fields) {
@@ -1035,20 +1057,38 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
   ItemRoots roots;
   std::unordered_map<uint32_t, const std::string*> member_paths;
   std::vector<uint32_t> offsets;
-  const auto path_scope = required_item_path(predicate);
+  const auto path_scopes = required_item_paths(predicate);
   const auto visit_paths = [&](const auto& visit) {
-    if (path_scope.empty()) {
+    if (path_scopes.empty()) {
       uris->visit_postings(visit);
       return true;
     }
-    if (!uris->visit_postings_with_prefix(path_scope + '/', visit)) return false;
-    // The prefix omits the scope itself and its ancestors.
-    for (auto path = path_scope; !path.empty(); path.resize(path.rfind('/'))) {
-      bool keep_going = true;
-      uris->visit_posting(path, [&](const std::string& uri, const Bitmap& posting) {
-        keep_going = visit(uri, posting);
-      });
-      if (!keep_going) return false;
+    const bool multiple = path_scopes.size() > 1;
+    std::unordered_set<std::string_view> targets, ancestors;
+    if (multiple) targets.insert(path_scopes.begin(), path_scopes.end());
+    for (auto scope : path_scopes) {
+      if (multiple) {
+        if (ancestors.find(scope) != ancestors.end()) continue;
+        bool covered = false;
+        for (auto parent = scope.substr(0, scope.rfind('/')); !parent.empty();
+             parent = parent.substr(0, parent.rfind('/'))) {
+          if (targets.find(parent) != targets.end()) {
+            covered = true;
+            break;
+          }
+        }
+        if (covered) continue;
+      }
+      if (!uris->visit_postings_with_prefix(std::string(scope) + '/', visit)) return false;
+      // The prefix omits the scope itself and its ancestors.
+      for (auto path = scope; !path.empty(); path = path.substr(0, path.rfind('/'))) {
+        if (multiple && !ancestors.insert(path).second) break;
+        bool keep_going = true;
+        uris->visit_posting(std::string(path), [&](const std::string& uri, const Bitmap& posting) {
+          keep_going = visit(uri, posting);
+        });
+        if (!keep_going) return false;
+      }
     }
     return true;
   };
@@ -1058,7 +1098,7 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
   constexpr size_t kScopeProbeLimit = 128;
   std::vector<std::pair<const std::string*, uint32_t>> root_rows;
   bool point_read = false;
-  if (!path_scope.empty() && candidates->nbit() <= kScopeProbeLimit && options.fetch_root_fields) {
+  if (!path_scopes.empty() && candidates->nbit() <= kScopeProbeLimit && options.fetch_root_fields) {
     size_t remaining_paths = kScopeProbeLimit;
     point_read = visit_paths([&](const std::string& uri, const Bitmap& posting) {
       if (remaining_paths == 0) return false;
