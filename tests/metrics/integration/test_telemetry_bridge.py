@@ -11,7 +11,7 @@ from openviking.server.config import MetricsConfig, ObservabilityConfig, ServerC
 from openviking.storage.errors import VikingDBException
 
 
-def test_business_events_reach_prometheus(registry, render_prometheus, configured_cluster):
+def test_business_events_reach_prometheus(registry, render_prometheus):
     init_metrics_from_server_config(
         ServerConfig(observability=ObservabilityConfig(metrics=MetricsConfig(enabled=True))),
         app=None,
@@ -63,9 +63,7 @@ def test_business_events_reach_prometheus(registry, render_prometheus, configure
         shutdown_metrics()
 
 
-def test_telemetry_bridge_records_operation_and_resource_metrics(
-    registry, render_prometheus, configured_cluster
-):
+def test_telemetry_bridge_records_operation_and_resource_metrics(registry, render_prometheus):
     init_metrics_from_server_config(
         ServerConfig(observability=ObservabilityConfig(metrics=MetricsConfig(enabled=True))),
         app=None,
@@ -184,9 +182,7 @@ def test_telemetry_bridge_records_operation_and_resource_metrics(
         shutdown_metrics(app=None)
 
 
-def test_telemetry_bridge_semantic_nodes_total_is_cumulative(
-    registry, render_prometheus, configured_cluster
-):
+def test_telemetry_bridge_semantic_nodes_total_is_cumulative(registry, render_prometheus):
     init_metrics_from_server_config(
         ServerConfig(observability=ObservabilityConfig(metrics=MetricsConfig(enabled=True))),
         app=None,
