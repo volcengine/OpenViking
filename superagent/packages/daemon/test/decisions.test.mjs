@@ -251,12 +251,7 @@ describe('turn-end decision settlement', () => {
     assert.deepEqual(activities.map(({ status, inboundSeq }) => [status, inboundSeq]), [['NUDGED', asked.seq]]);
   });
 
-  it('does nothing for Volc or while the daemon stops', async (t) => {
-    const volc = setup(t, { runtime: 'volc' });
-    const row = volc.ingest({ messageId: 'om_volc12345678' });
-    await volc.turn([row.seq]);
-    assert.deepEqual([volc.activities, volc.submitted, volc.logs], [[], [], []]);
-
+  it('does nothing while the daemon stops', async (t) => {
     const stopping = setup(t);
     stopping.state.stopping = true;
     const other = stopping.ingest({ messageId: 'om_stopping123456' });
@@ -302,17 +297,6 @@ describe('loop-stopped turn recovery', () => {
     assert.deepEqual(notices.map((info) => info.inboundSeqs), [[waiting.seq]]);
     assert.match(notices[0].error, /中止/);
     assert.deepEqual(activities.at(-1).status, 'MISSING');
-  });
-
-  it('brings a line back untagged on Volc, which has no stay_silent and whose turn ends check nothing', async (t) => {
-    const { submitted, ingest, turn, stopped } = setup(t, { runtime: 'volc' });
-    const row = ingest({ messageId: 'om_plain12345678', chatId: 'oc_plain1234567' });
-    await turn([row.seq]);
-    assert.deepEqual(submitted, [], 'no reminder after a normal turn');
-    await stopped([row.seq]);
-    assert.equal(submitted.length, 1);
-    assert.equal(submitted[0].seq, row.seq);
-    assert.doesNotMatch(submitted[0].text, /undecided=/);
   });
 });
 

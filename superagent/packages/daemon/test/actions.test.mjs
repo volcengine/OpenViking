@@ -685,6 +685,17 @@ describe('agent tools', () => {
     assert.equal(store.decisionFor(event.connectorInstance, event.eventId), null);
   });
 
+  it('sends a notice the console left to the owner once per notice id', async (t) => {
+    const { service, connectors } = setup(t);
+    assert.deepEqual(await service.notifyOwnerOf('upgrade-a-00000001', '✅ 已升级到 0.6.0', 'owner-notice:upgrade'), { ok: true });
+    // Sent again after a crash between sending and removing the file: a duplicate.
+    assert.deepEqual(await service.notifyOwnerOf('upgrade-a-00000001', '✅ 已升级到 0.6.0', 'owner-notice:upgrade'), { ok: true });
+    assert.deepEqual(await service.notifyOwnerOf('upgrade-a-00000002', '⚠️ 升级没有完成', 'owner-notice:upgrade'), { ok: true });
+    assert.equal(connectors.calls.length, 2);
+    assert.equal(connectors.calls[0].input.user_id, OWNER.id);
+    assert.deepEqual(connectors.calls.map((call) => call.input.content.text), ['✅ 已升级到 0.6.0', '⚠️ 升级没有完成']);
+  });
+
   it('does not reserve or invoke anything in dry-run mode', async (t) => {
     const { store, service, call, connectors, inbound } = setup(t);
     service.config.dryRun = true;
@@ -1006,7 +1017,7 @@ describe('agent tool front-ends', () => {
         arguments: { ...target, markdown: text, decision_id: 'message:om_text123456789' } } };
       const result = await handle(request);
       assert.equal(result.result.isError, undefined, result.result.content[0].text);
-      assert.equal(result.result.structuredContent.message_id, 'om_textDelivered1');
+      assert.match(result.result.content[0].text, /message_id=om_textDelivered1/);
       const args = lark.calls[0].args;
       assert.deepEqual(args.slice(0, 6), ['--profile', 'test-profile', 'im', threaded ? '+messages-reply' : '+messages-send', '--as', 'bot']);
       const flag = name === 'notify_owner' ? '--user-id' : threaded ? '--message-id' : '--chat-id';
@@ -1018,7 +1029,7 @@ describe('agent tool front-ends', () => {
       assert.ok(args.includes('--idempotency-key'));
       assert.equal(store.decisionFor('lark', 'message:om_text123456789').outcome, 'delivered');
       const repeated = await handle({ ...request, id: 3 });
-      assert.equal(repeated.result.structuredContent.duplicate, true);
+      assert.match(repeated.result.content[0].text, /^Already delivered earlier/);
       assert.equal(lark.calls.length, 1, 'the repeated MCP call sends nothing twice');
     });
   }
@@ -1051,8 +1062,8 @@ describe('agent tool front-ends', () => {
 
     const sent = await handle({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'send_message',
       arguments: { chat_id: 'oc_chat12345678', markdown: 'hi', decision_id: 'message:om_decision123456' } } });
-    assert.match(sent.result.content[0].text, /Delivered message/);
-    assert.equal(sent.result.structuredContent.message_id, 'om_delivered123456');
+    assert.match(sent.result.content[0].text, /Delivered message.* message_id=om_delivered123456/);
+    assert.equal(sent.result.structuredContent, undefined, 'the text is the whole result');
 
     const media = await handle({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_message_media',
       arguments: { message_id: 'om_decision123456', key: 'img_abcdefgh1234' } } });
@@ -2531,10 +2542,10 @@ describe('workers scheduler', () => {
 
   it('refuses a task on a runtime workers do not run on', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
-    attachTasks(service, store, workspace, 'durable');
-    store.ingest(chatEvent({ messageId: 'om_durableTask123', chatType: 'group' }));
-    await assert.rejects(call('task_create', { trigger_ids: ['message:om_durableTask123'], title: 'x' }),
-      (error) => error.code === 'unsupported' && /Workers run on pi, codex, traex, claude or agy; this runtime is durable/.test(error.message));
+    attachTasks(service, store, workspace, 'opencode');
+    store.ingest(chatEvent({ messageId: 'om_opencodeTask123', chatType: 'group' }));
+    await assert.rejects(call('task_create', { trigger_ids: ['message:om_opencodeTask123'], title: 'x' }),
+      (error) => error.code === 'unsupported' && /Workers run on codex, traex, claude, pi, dsh, qoder, agy; this runtime is opencode/.test(error.message));
   });
 });
 

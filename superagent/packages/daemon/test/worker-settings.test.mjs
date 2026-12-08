@@ -71,7 +71,7 @@ describe('WorkerSettings', () => {
     // A runtimes' bare alias as model is no model (the router's "codex").
     state.router = { runtime: 'codex', model: 'codex', effort: '' };
     assert.equal(settings.modelFor('codex').model, null);
-    assert.throws(() => settings.setRuntime('dsh'), /workers do not run on dsh/);
+    assert.throws(() => settings.setRuntime('opencode'), /workers do not run on opencode/);
   });
 
   it('runs workers on agy, whose model id names its effort', () => {
@@ -80,6 +80,17 @@ describe('WorkerSettings', () => {
     assert.equal(settings.preferred(), 'agy');
     assert.equal(settings.modelFor('agy').model, 'gemini-4-hydrogen-low');
     assert.deepEqual(settings.efforts('agy'), [], 'no effort apart from the model');
+  });
+
+  it('follows a Qoder router and permits Qoder as a worker runtime and fallback', () => {
+    const { settings } = settingsWith({ router: { runtime: 'qoder', model: 'auto', effort: '' }, config: { fallbackRuntime: 'pi' } });
+    assert.equal(settings.forNewWork(), 'qoder');
+    assert.equal(settings.modelFor('qoder').model, 'auto');
+    assert.deepEqual(settings.efforts('qoder'), []);
+    settings.setRuntime('pi');
+    settings.setFallback('qoder');
+    assert.equal(settings.fallback(), 'qoder');
+    assert.equal(settings.switchTarget('pi'), 'qoder');
   });
 
   it('sends new work and moving tasks past a runtime whose quota ran out, and back once the pause is over', () => {
@@ -105,7 +116,7 @@ describe('WorkerSettings', () => {
     settings.setRuntime('claude');
     assert.equal(settings.unavailable('claude'), null);
     // The fallback: the router's backup where workers run, set, or off.
-    assert.equal(settingsWith({ config: { fallbackRuntime: 'dsh' } }).settings.fallback(), null);
+    assert.equal(settingsWith({ config: { fallbackRuntime: 'dsh' } }).settings.fallback(), 'dsh');
     settings.setFallback('traex');
     assert.deepEqual([settings.fallback(), settings.fallbackSource(), settings.switchTarget('claude')], ['traex', 'set', 'traex']);
     settings.setFallback('off');

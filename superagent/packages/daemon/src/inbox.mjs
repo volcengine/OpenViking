@@ -14,7 +14,7 @@ import { safeError } from './logger.mjs';
 //   NOTICE_DELAY_MS, which later inputs do not extend): which chats have
 //   inputs waiting, never their text.
 // - It reads them at a checkpoint with the message_check tool, oldest first.
-//   They are delivered through the runtime's own submit path, so the adapter
+//   They are delivered through the runtime's own submit path, so the runtime
 //   books them like any steered input (journal, inboundSeqs, decisions).
 // - When the runtime is idle, waiting inputs start a turn by themselves.
 //
@@ -118,7 +118,7 @@ export class MessageInbox {
   get size() { return this.entries.length; }
 
   // The inbox needs the message_check tool: a runtime without the Core tools
-  // (Volc) gets every input the legacy way, at once.
+  // gets every input the legacy way, at once.
   usable() {
     return this.capabilities()?.agentTools === 'core';
   }

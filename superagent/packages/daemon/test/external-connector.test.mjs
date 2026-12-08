@@ -8,7 +8,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { ActionService } from '../src/actions/service.mjs';
-import { AgentRuntime } from '../src/agent-runtime.mjs';
 import { childConfig, connectorInstances, ConnectorProcess } from '../src/connectors/process.mjs';
 import { assembleConversationPolicy } from '../src/conversation-policy.mjs';
 import { Harness } from '../src/harness.mjs';
@@ -16,6 +15,22 @@ import { ProcessRegistry } from '../src/process-utils.mjs';
 import { Store } from '../src/store.mjs';
 
 const logger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
+
+// A stopped worker can keep its directory busy for a moment on Windows: rm
+// fails with EPERM/EBUSY until the process has really gone. Retry briefly so
+// the teardown that removes the fixtures' directory is not what fails the
+// test, and does not leave a worker holding the test process open.
+async function removeDir(dir) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (attempt >= 40 || !['EPERM', 'EBUSY', 'ENOTEMPTY', 'EACCES'].includes(error?.code)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+}
 
 test('an external connector is its own program, listed beside built-in ones', () => {
   const instances = connectorInstances({
@@ -42,7 +57,6 @@ test('an external connector config carries no Lark profile or owner', () => {
 
 test('the configured program speaks protocol 0.2 and names the owner', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-external-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const fixture = fileURLToPath(new URL('./external-connector-fixture.mjs', import.meta.url));
   const registry = new ProcessRegistry(logger);
   const connector = new ConnectorProcess({
@@ -51,7 +65,7 @@ test('the configured program speaks protocol 0.2 and names the owner', async (t)
     projectDir: dir, dataDir: dir, maxEventBytes: 1_000_000, logLevel: 'error',
     profile: 'should-not-leak', larkOwnerOpenId: 'ou_secret', larkCliBin: '/fake/lark-cli',
   }, registry, logger);
-  t.after(async () => { await connector.stop(); await registry.stopAll(1000); });
+  t.after(async () => { await connector.stop(); await registry.stopAll(1000); await removeDir(dir); });
   const spec = await connector.preflight();
   assert.equal(spec.manifest.name, 'mattermost');
   assert.equal(spec.manifest.actions['message.send'].content.includes('markdown'), true);
@@ -114,7 +128,6 @@ test('an external prompt shows at most 16384 characters', () => {
 
 test('an inbound line wakes the model and the reply, then /help, is delivered back', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-external-e2e-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const fixture = fileURLToPath(new URL('./external-connector-fixture.mjs', import.meta.url));
   const registry = new ProcessRegistry(logger);
   const connector = new ConnectorProcess({
@@ -158,6 +171,7 @@ test('an inbound line wakes the model and the reply, then /help, is delivered ba
     await connector.stop();
     await registry.stopAll(1000);
     store.close();
+    await removeDir(dir);
   });
   await connector.preflight();
   await connector.startSubscription(
@@ -195,10 +209,3 @@ test('an inbound line wakes the model and the reply, then /help, is delivered ba
   );
 });
 
-test('Volc cannot run an external connector', () => {
-  const runtime = Object.create(AgentRuntime.prototype);
-  runtime.config = { connectors: ['mattermost'], externalConnectors: [{ id: 'mattermost' }] };
-  assert.throws(() => runtime._assertConnectorSupport('volc'), /external connector/);
-  runtime.config = { connectors: ['lark'], externalConnectors: [] };
-  assert.doesNotThrow(() => runtime._assertConnectorSupport('volc'));
-});

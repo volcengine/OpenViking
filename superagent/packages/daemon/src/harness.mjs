@@ -305,7 +305,9 @@ export class Harness {
     // A document has no members to list: its Connector names the commenter.
     if (event.source === 'lark' && event.chatId && event.chatType !== 'doc_comment') await this.roster?.warm(event.chatId);
     // Bounded like the warm-up above, and never rejects.
-    const recall = this.recall ? await this.recall.forEvent(event, { owner, ...recallScope(event, mention) }) : '';
+    const recall = this.recall ? await this.recall.forEvent(event, {
+      owner, ...recallScope(event, mention), report: (attached) => this.recordAttachedMemory(event, inbound.seq, attached),
+    }) : '';
     await this.runtime.prepareInputContext?.();
     const line = formatInboundLine(event, null, {
       ...(idleHint ?? {}),
@@ -322,6 +324,23 @@ export class Harness {
     }) : '';
     this.route(eventDeliveryItem(event, inbound.seq, { text: [line, hint, block, recall].filter(Boolean).join('\n') }),
       inputMeta(event, { owner, mention }));
+  }
+
+  // What recall attached to a line, for the console's memory page. Nothing was
+  // attached and nothing searched: nothing to record.
+  recordAttachedMemory(event, seq, attached) {
+    if (!attached.ownerFiles && !attached.senderFiles && attached.search === 'off') return;
+    const found = { hits: `搜到 ${attached.hits.length} 条`, none: '搜索没有命中', timeout: '搜索超时', failed: '搜索失败' }[attached.search];
+    this.recordActivity('memory.attached', {
+      conversationKey: event.conversationKey,
+      inboundSeq: seq,
+      summary: [
+        attached.ownerFiles ? `主人偏好 ${attached.ownerFiles} 个文件` : null,
+        attached.senderFiles ? `发送者偏好 ${attached.senderFiles} 个文件` : null,
+        found,
+      ].filter(Boolean).join('，'),
+      metadata: { ...attached, from: event.senderId || event.senderName ? senderLabel(event) : null },
+    });
   }
 
   // Every input line's way to the runtime: the inbox scheduler's inbox, or

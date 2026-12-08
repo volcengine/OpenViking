@@ -37,15 +37,15 @@ if (process.platform === 'win32') {
 
 check(process.execPath, '--check', [
   'scripts/*.mjs', 'scripts/release/*.mjs', 'tests/a2a/scripts/*.mjs',
-  'packages/daemon/src/*.mjs',
-  'packages/daemon/src/dsh/*.mjs', 'packages/daemon/src/dsh-bridge/*.mjs',
+  'packages/daemon/src/*.mjs', 'packages/daemon/src/runtime/*.mjs', 'packages/daemon/src/runtime/drivers/*.mjs',
+  'packages/daemon/src/dsh-bridge/*.mjs',
   'packages/daemon/src/platform/*.mjs',
   'packages/daemon/src/actions/*.mjs', 'packages/daemon/src/connectors/*.mjs',
   'packages/daemon/src/extensions/*.mjs', 'packages/daemon/src/meeting/*.mjs',
   'packages/daemon/src/qq/*.mjs', 'packages/daemon/src/telegram/*.mjs',
   'packages/daemon/src/slack/*.mjs', 'packages/daemon/src/onebot/*.mjs', 'packages/daemon/src/weixin/*.mjs',
   'packages/daemon/src/email/*.mjs', 'packages/daemon/scripts/*.mjs',
-  'packages/web/src/*.mjs', 'packages/web/scripts/*.mjs', 'packages/web/public/*.js',
-  'packages/updater/src/*.mjs', 'packages/cli/src/*.mjs', 'packages/cli/bin/*.mjs',
+  'packages/console/src/*.mjs', 'packages/console/src/console/*.mjs', 'packages/console/console/*.js',
+  'packages/cli/src/*.mjs', 'packages/cli/bin/*.mjs',
   'tests/integration/*.mjs', 'tests/integration/support/*.mjs', 'tests/integration/cases/*.mjs', 'tests/integration/rules/cases/*.mjs',
 ]);
