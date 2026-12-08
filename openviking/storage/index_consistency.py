@@ -178,16 +178,14 @@ def _record_level(record: dict[str, Any]) -> int | None:
     return level
 
 
-async def _fetch_index_records(
-    vector_store, uri: str, ctx: RequestContext, *, require_dense: bool = False
-) -> list[dict[str, Any]]:
+async def _fetch_index_records(vector_store, uri: str, ctx: RequestContext) -> list[dict[str, Any]]:
     if not vector_store or not hasattr(vector_store, "filter"):
         return []
 
     kwargs = {
         "filter": Eq("uri", uri),
         "limit": 10,
-        "output_fields": ["uri", "level", "vector"] if require_dense else ["uri", "level"],
+        "output_fields": ["uri", "level"],
     }
     try:
         return await vector_store.filter(**kwargs, ctx=ctx)
@@ -217,7 +215,6 @@ async def check_index_consistency(
     ctx: RequestContext,
     *,
     include_root: bool = True,
-    require_dense: bool = False,
 ) -> IndexConsistencyReport:
     """Check that filesystem content has the expected vector index records."""
     expectations = await build_index_expectations(
@@ -228,14 +225,12 @@ async def check_index_consistency(
     records_by_uri: dict[str, dict[int, dict[str, Any]]] = {}
     for expectation in expectations:
         if expectation.uri not in records_by_uri:
-            records = await _fetch_index_records(
-                vector_store, expectation.uri, ctx, require_dense=require_dense
-            )
+            records = await _fetch_index_records(vector_store, expectation.uri, ctx)
             records_by_uri[expectation.uri] = {
                 level: record for record in records if (level := _record_level(record)) is not None
             }
         record = records_by_uri[expectation.uri].get(expectation.level)
-        if record is None or (require_dense and not coerce_dense_vector(record.get("vector"))):
+        if record is None:
             missing_records.append(expectation)
 
     return IndexConsistencyReport(

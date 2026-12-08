@@ -109,15 +109,20 @@ vector snapshots currently support pure dense indexes only. If the underlying
 importing into a hybrid-index environment, `auto` recomputes vectors and
 `require` fails.
 
-Before exporting a dense vector snapshot, OpenViking runs a data consistency
-check. It verifies that content expected to be in the vector index already has
+When exporting a dense vector snapshot, OpenViking validates the same records it
+packages, querying each URI once and retaining only that URI's vectors. It verifies that content expected to be in the vector index already has
 matching index records with nonempty, valid dense vectors. Missing records or dense vectors fail the export so the package does not
 carry an incomplete index snapshot.
+Vector query failures also fail the export.
 
 Import and restore check that every packaged index record has a dense vector
 reference. A partial snapshot fails `require` before target changes; `auto`
 recomputes the whole package, including healthy parts of a multipart bundle.
-Files and directories without index records do not require vector references.
+Coverage is also checked against nonempty text files and directory summary sidecars
+in the package, using the source namespace's indexing rules. This detects historical
+packages that omitted entire index records. Directory coverage is aggregated across
+all parts. Sessions, hidden files, empty files, file-only namespaces, and unindexed
+memory directory summaries do not require invented index records.
 
 You can call the consistency check directly when debugging data state:
 

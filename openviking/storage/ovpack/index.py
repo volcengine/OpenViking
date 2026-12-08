@@ -78,12 +78,22 @@ async def call_vector_filter(
         try:
             return await vector_store.filter(**kwargs)
         except Exception as exc:
+            if include_vectors:
+                raise InvalidArgumentError(
+                    "Cannot export vector snapshot: vector query failed",
+                    details={"reason": "vector_query_failed", "uri": uri},
+                ) from exc
             logger.info(
                 "Failed to export vector scalars for %s: %s",
                 safe_uri_for_log(str(uri)),
                 type(exc).__name__,
             )
     except Exception as exc:
+        if include_vectors:
+            raise InvalidArgumentError(
+                "Cannot export vector snapshot: vector query failed",
+                details={"reason": "vector_query_failed", "uri": uri},
+            ) from exc
         logger.info(
             "Failed to export vector scalars for %s: %s",
             safe_uri_for_log(str(uri)),
