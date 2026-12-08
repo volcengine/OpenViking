@@ -266,6 +266,7 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
     const matches = (row) => !query || row.textContent.toLowerCase().includes(query);
     let logMissing = false;
     let loaded = false;
+    let gen = 0;
 
     function applyFilter() {
       let visible = 0;
@@ -295,6 +296,7 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
         onclick: () => {
           if (stream === key) return;
           stream = key;
+          gen += 1;
           next = null;
           loaded = false;
           problem = null;
@@ -312,9 +314,10 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
       if (reading) return;
       reading = true;
       const asked = stream;
+      const reqGen = gen;
       try {
         const page = await client.instance(instance).logs({ stream: asked, after: next });
-        if (!alive(seq) || asked !== stream) return;
+        if (!alive(seq) || reqGen !== gen) return;
         problem = null;
         loaded = true;
         // The reader follows the end only while it is at the end.
@@ -337,14 +340,14 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
       } catch (error) {
         if (!alive(seq)) return;
         if (error?.status === 401) { onUnauthorized(); return; }
-        if (asked !== stream) return;
+        if (reqGen !== gen) return;
         problem = error?.code === 'log_unreadable' ? '读不到日志文件。' : `读取失败：${errorText(error)}`;
         applyFilter();
       } finally {
         reading = false;
         if (alive(seq)) drawChrome();
         // A tab picked while this read was on its way.
-        if (alive(seq) && asked !== stream) load();
+        if (alive(seq) && reqGen !== gen) load();
       }
     }
 
