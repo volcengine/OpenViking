@@ -726,11 +726,13 @@ const listenPath = (dataDir) => path.join(dataDir, 'listen.json');
 // has no judge yet: that is set by changing the instance.
 const newListenLevel = (role) => (role === 'qa' ? 'all' : 'mention');
 // What a saved instance's groups default to: listen.json's "*", else what the
-// daemon writes there at its next start. `smart` is read even with the judge
-// gone from the manifest, so setup still opens to add it back; saving checks
-// the level against the judge.
+// daemon writes there at its next start. A file setup cannot see (none yet, or
+// in a data directory another user owns) sets no level. `smart` is read even
+// with the judge gone from the manifest, so setup still opens to add it back;
+// saving checks the level against the judge.
 // TODO(2027-03-01): Remove no later than this date: the groupAddressedOnly fallback, with the manifest field.
-const savedListenLevel = (agent) => new ListenFile({ file: listenPath(agent.dataDir), judge: true }).current().config.default
+const savedListenLevel = (agent) => (fs.existsSync(listenPath(agent.dataDir))
+  ? new ListenFile({ file: listenPath(agent.dataDir), judge: true }).current().config.default : null)
   ?? (agent.groupAddressedOnly ? 'mention' : 'all');
 
 // The judge backends setup offers, each with a model to start from.
