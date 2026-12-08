@@ -8,6 +8,7 @@ import { updateOpencodeConfig } from "../../lib/install/jsonc-edit.mjs";
 import { BusyDirectoryError, WriteBeforeConfirmError, busyOr } from "../context.mjs";
 import { retryTransient } from "../platform.mjs";
 import { commandPath, nodeCommand } from "../self-copy.mjs";
+import { leaveUnchanged } from "../validate.mjs";
 import { assembleAgentIntegration, removeLeftover, syncSharedRuntime } from "../steps/agent-integration.mjs";
 
 export { BusyDirectoryError };
@@ -154,6 +155,7 @@ export function createOpencodeHost(deps = sharedSteps) {
       } catch (error) {
         if (!(error instanceof BusyDirectoryError)) throw error;
         ctx.notDone(quitAndRerun(ctx, "OpenCode", dest));
+        leaveUnchanged(ctx, sel.id);
         return { status: "failed" };
       }
 

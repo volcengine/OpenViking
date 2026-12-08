@@ -10,6 +10,7 @@ import { pluginId } from "./claude.mjs";
 import { quitAndRerun } from "./opencode.mjs";
 import { assembleAgentIntegration, installHostSkills, skillsPredateOwnership, uninstallHostSkills } from "../steps/agent-integration.mjs";
 import { nodeCommand, uninstallCommand } from "../self-copy.mjs";
+import { leaveUnchanged } from "../validate.mjs";
 
 /** Seams a test may replace. */
 export const deps = {
@@ -55,8 +56,6 @@ export function createConfigHost(def) {
   const client = (sel) => sel.id;
   const label = (sel) => sel.label || harness(sel.id)?.label || sel.id;
   const integration = (ctx, sel) => ctx.paths.integration(client(sel));
-  // Per run: the hosts whose config files were left unchanged, which validation then does not hold against the run.
-  const leftUnchanged = new WeakMap();
 
   /**
    * A failing step stops the run with exit 1, as the bash installer's set -e did; a config file the user must fix
@@ -68,8 +67,7 @@ export function createConfigHost(def) {
     } catch (error) {
       if (error instanceof hostJsonConfig.ConfigFileError) {
         ctx.notDone(configFileProblem(ctx, label(sel), error, { uninstall }));
-        if (!leftUnchanged.has(ctx)) leftUnchanged.set(ctx, new Set());
-        leftUnchanged.get(ctx).add(client(sel));
+        leaveUnchanged(ctx, sel.id);
         return { status: "failed" };
       }
       // An InstallerExit (a bundle that failed its checksum) ends the run.
@@ -119,6 +117,7 @@ export function createConfigHost(def) {
           // A running agent holds its integration directory (Windows): the old one stays, the other hosts go on.
           if (!(error instanceof BusyDirectoryError)) throw error;
           ctx.notDone(quitAndRerun(ctx, label(sel), error.dir));
+          leaveUnchanged(ctx, sel.id);
           return { status: "failed" };
         }
         def.writeConfigs(ctx, sel, root);
@@ -143,11 +142,6 @@ export function createConfigHost(def) {
       const { path, isWindows } = ctx.platform;
       const id = client(sel);
       const root = integration(ctx, sel);
-      if (leftUnchanged.get(ctx)?.has(id)) {
-        const line = `${id}: ${ctx.t("not configured; see Not done", "未配置；见“未完成”")}`;
-        ctx.warn(line);
-        return { level: "warn", agentFatal: false, problems: [line] };
-      }
       const problem = (message) => {
         const line = `${id}: ${message}`;
         ctx.warn(line);

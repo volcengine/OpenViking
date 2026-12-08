@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { BusyDirectoryError, createContext } from "../context.mjs";
 import { createPlatform } from "../platform.mjs";
+import { validateInstall } from "../validate.mjs";
 import { memoryProbe } from "../../testing/memory-probe.mjs";
 import copilot, { otherOpenVikingHookFiles } from "./copilot.mjs";
 import { EXAMPLES, selection } from "./support.test.mjs";
@@ -48,8 +49,7 @@ test("a config file that is not plain JSON is Not done for the host, not fatal, 
   assert.match(ctx.records.notDone[0], /^GitHub Copilot: ~[\\/]\.copilot[\\/]mcp-config\.json is not plain JSON \(.+\), so it was left unchanged\. Fix or remove its comments or invalid JSON and run the installer again\.$/u);
   assert.equal(fs.readFileSync(sel.paths.mcp, "utf8"), jsonc);
   assert.ok(!fs.existsSync(sel.paths.hooks));
-  const validation = await copilot.validate(ctx, sel);
-  assert.equal(validation.agentFatal, false);
+  assert.ok(ctx.state.leftUnchanged.has("copilot"), "validation leaves it to the Not done line");
 });
 
 /** A confirmed context over a fresh home on the running OS, installing from this checkout. */
@@ -89,6 +89,21 @@ test("a held integration directory stays Not done when its staged copy cannot be
   assert.deepEqual(await copilot.install(ctx, sel), { status: "failed" });
   assert.equal(ctx.records.notDone.length, 1);
   assert.match(ctx.records.notDone[0], /^GitHub Copilot is using \S*agent-integrations[\\/]copilot\. Quit GitHub Copilot and run the installer again\.$/u);
+});
+
+// The held directory was Not done, but validation then judged the old copy an older installer left, found a file
+// today's list expects missing, and failed the run with exit 1.
+test("a held integration directory whose kept copy lacks a file today's install writes does not fail validation", async (t) => {
+  const { ctx, sel } = realCtx(t);
+  assert.deepEqual(await copilot.install(ctx, sel), { status: "done" });
+  fs.rmSync(path.join(ctx.paths.integration("copilot"), "scripts", "uri-guard.mjs"));
+  holdIntegration(ctx);
+  assert.deepEqual(await copilot.install(ctx, sel), { status: "failed" });
+  let text = "";
+  const write = (s) => { text += s; return true; };
+  ctx.bundle = { ...ctx.bundle, mode: "archive" };
+  const result = await validateInstall(ctx, { stepHeading() {}, io: { stdout: { write }, stderr: { write } } }, [sel], () => copilot);
+  assert.deepEqual(result, { ok: false, agentFatal: false });
 });
 
 test("win32: the other-hook-file scan matches our own file in any letter case", () => {

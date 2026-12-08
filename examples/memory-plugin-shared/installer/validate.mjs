@@ -11,6 +11,15 @@ const validationRank = (sel) => {
   return rank === -1 ? VALIDATION_ORDER.length : rank;
 };
 
+/**
+ * A host whose install left its files as they were (a held directory, a config file to fix or close first) and said
+ * so under Not done. Validation then does not judge what was there before, which an older installer may have left
+ * incomplete, and the run does not fail on it.
+ */
+export function leaveUnchanged(ctx, id) {
+  ctx.state.leftUnchanged = new Set([...(ctx.state.leftUnchanged || []), id]);
+}
+
 export async function validateInstall(ctx, run, selections, moduleFor) {
   const { t } = ctx;
   run.stepHeading(t("Validation", "安装校验"));
@@ -18,6 +27,11 @@ export async function validateInstall(ctx, run, selections, moduleFor) {
   let agentFatal = false;
   // A stable sort: the bins of one perBin harness stay in their order.
   for (const sel of [...selections].sort((a, b) => validationRank(a) - validationRank(b))) {
+    if (ctx.state.leftUnchanged?.has(sel.id)) {
+      ctx.warn(`${sel.id}: ${t("not configured; see Not done", "未配置；见“未完成”")}`);
+      ok = false;
+      continue;
+    }
     const result = await moduleFor(sel).validate(ctx, sel);
     if (!result || result.level === "ok") continue;
     ok = false;
