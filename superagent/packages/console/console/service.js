@@ -337,6 +337,7 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
       } catch (error) {
         if (!alive(seq)) return;
         if (error?.status === 401) { onUnauthorized(); return; }
+        if (asked !== stream) return;
         problem = error?.code === 'log_unreadable' ? '读不到日志文件。' : `读取失败：${errorText(error)}`;
         applyFilter();
       } finally {

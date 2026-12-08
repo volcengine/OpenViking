@@ -105,7 +105,7 @@ button { font: inherit; color: inherit; }
 .brand-text b { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
 .brand-text small { font-size: var(--type-meta); color: var(--muted); letter-spacing: 0.02em; }
 .brand:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-.nav { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.nav { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 .nav a { position: relative; flex: none; white-space: nowrap; display: flex; align-items: center; gap: 11px; height: 40px; padding: 0 12px; border-radius: var(--radius-medium); color: var(--muted); font-size: var(--type-body); transition: background 120ms ease, color 120ms ease; }
 .nav a:hover { background: var(--panel-2); color: var(--text); }
 .nav a.active { background: var(--blue-bg); color: var(--blue); font-weight: 500; }
@@ -353,7 +353,7 @@ tr.clickable:hover .row-link { color: var(--text); }
 @media (max-width: 760px) {
   .app { grid-template-columns: minmax(0, 1fr); }
   .sidebar { position: static; height: auto; min-width: 0; border-right: 0; border-bottom: 1px solid var(--line); }
-  .nav { flex: none; flex-direction: row; overflow-x: auto; overflow-y: visible; min-width: 0; }
+  .nav { flex: none; flex-direction: row; overflow-x: auto; overflow-y: visible; overscroll-behavior-x: contain; min-width: 0; }
   .main { padding: 20px 14px 40px; }
   .hero { flex-wrap: wrap; }
   .hero .btn { margin-left: 0; }
