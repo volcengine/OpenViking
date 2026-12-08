@@ -130,14 +130,12 @@ class CompileSnapshotCleanup:
             }
         return bool(cls._COMPILE_COMMIT_RE.fullmatch(message))
 
-    async def _owned_commit(
-        self, oid: str, ctx: RequestContext, task_id: Optional[str] = None
-    ) -> Optional[bool]:
-        """Return commit ownership, or None when its metadata is temporarily unreadable."""
+    async def _commit_message(self, oid: str, ctx: RequestContext) -> Optional[str]:
+        """Return the commit message, "" when missing, or None when unreadable."""
         try:
             commit = await self._fs.show(oid, ctx=ctx)
         except AGFSNotFoundError:
-            return False
+            return ""
         except Exception as exc:
             logger.warning(
                 "Compile snapshot cleanup cannot read commit oid=%s error_type=%s",
@@ -145,7 +143,15 @@ class CompileSnapshotCleanup:
                 type(exc).__name__,
             )
             return None
-        message = str(commit.get("message") or "") if isinstance(commit, Mapping) else ""
+        return str(commit.get("message") or "") if isinstance(commit, Mapping) else ""
+
+    async def _owned_commit(
+        self, oid: str, ctx: RequestContext, task_id: Optional[str] = None
+    ) -> Optional[bool]:
+        """Return commit ownership, or None when its metadata is temporarily unreadable."""
+        message = await self._commit_message(oid, ctx)
+        if message is None:
+            return None
         return self._is_compile_commit(message, task_id)
 
     @staticmethod
@@ -282,6 +288,8 @@ class CompileSnapshotCleanup:
         owner_user_id: str,
         run: Mapping[str, Any],
         keep_oids: set[str],
+        *,
+        own_task_id: Optional[str] = None,
     ) -> bool:
         meta = run.get("meta") or {}
         delete_oids = self.snapshot_oids(run) - keep_oids
@@ -303,9 +311,10 @@ class CompileSnapshotCleanup:
             return True
         ctx = self._snapshot_ctx(account_id, owner_user_id)
         # Shared start/finish/base may be created by an earlier Compile run.
+        # Callers that pass own_task_id reclaim only commits this task created.
         owned_oids: set[str] = set()
         for oid in delete_oids:
-            owned = await self._owned_commit(oid, ctx)
+            owned = await self._owned_commit(oid, ctx, own_task_id)
             if owned is None:
                 return False
             if owned:
@@ -422,20 +431,38 @@ class CompileSnapshotCleanup:
                 payload = await self._read_tombstone(path)
                 if not payload:
                     continue
-                oids = sorted({oid for oid in (payload.get("oids") or []) if oid})
-                if not oids:
+                pending = {
+                    str(oid): [str(task_id) for task_id in task_ids]
+                    for oid, task_ids in (payload.get("pending") or {}).items()
+                    if oid and task_ids
+                }
+                oids = {oid for oid in (payload.get("oids") or []) if oid}
+                if not oids and not pending:
                     await self._remove_tombstone(path)
                     processed += 1
                     continue
                 keep_oids = await self.account_keep(account_id)
-                oids = [oid for oid in oids if oid not in keep_oids]
-                if not oids:
-                    await self._remove_tombstone(path)
-                    processed += 1
-                    continue
+                oids = {oid for oid in oids if oid not in keep_oids}
                 ctx = self._snapshot_ctx(
                     account_id, str(payload.get("user_id") or account_id)
                 )
+                # Re-check ownership for snapshots whose metadata was unreadable.
+                retry_pending: dict[str, list[str]] = {}
+                for oid, task_ids in pending.items():
+                    if oid in keep_oids or oid in oids:
+                        continue
+                    message = await self._commit_message(oid, ctx)
+                    if message is None:
+                        retry_pending[oid] = task_ids
+                    elif any(
+                        self._is_compile_commit(message, task_id) for task_id in task_ids
+                    ):
+                        oids.add(oid)
+                oids = sorted(oids)
+                if not oids and not retry_pending:
+                    await self._remove_tombstone(path)
+                    processed += 1
+                    continue
                 retry_oids: list[str] = []
                 for start in range(0, len(oids), SNAPSHOT_GC_BATCH):
                     batch = oids[start : start + SNAPSHOT_GC_BATCH]
@@ -485,10 +512,11 @@ class CompileSnapshotCleanup:
                     else:
                         continue
                     break
-                if not retry_oids:
+                if not retry_oids and not retry_pending:
                     await self._remove_tombstone(path)
                 else:
                     payload["oids"] = sorted(set(retry_oids))
+                    payload["pending"] = retry_pending
                     payload["attempts"] = int(payload.get("attempts") or 0) + 1
                     payload["last_error_at"] = time.time()
                     await self._write_tombstone(path, payload)
@@ -498,7 +526,7 @@ class CompileSnapshotCleanup:
     async def record_user_snapshot_gc(self, account_id: str, user_id: str) -> None:
         """Persist snapshots owned by a deleted user without touching live references."""
         ctx = self._snapshot_ctx(account_id, user_id)
-        delete_oids: set[str] = set()
+        candidates: dict[str, set[str]] = {}
         keep_oids: set[str] = set()
         async for _, name, record in self._store.list_configs(account_id=account_id):
             owner = record["execution_context"]["owner_user_id"]
@@ -513,19 +541,39 @@ class CompileSnapshotCleanup:
                 task_id = run.get("task_id")
                 if not task_id:
                     continue
-                candidates = self.snapshot_oids(run)
+                run_oids = self.snapshot_oids(run)
                 skill_oid = (run.get("meta") or {}).get("skill_snapshot_id")
                 if skill_oid:
-                    candidates.discard(skill_oid)
-                for oid in candidates:
-                    if await self._owned_commit(oid, ctx, task_id):
-                        delete_oids.add(oid)
+                    run_oids.discard(skill_oid)
+                for oid in run_oids:
+                    candidates.setdefault(oid, set()).add(task_id)
+        delete_oids: set[str] = set()
+        pending: dict[str, list[str]] = {}
+        for oid, task_ids in candidates.items():
+            if oid in keep_oids:
+                continue
+            message = await self._commit_message(oid, ctx)
+            if message is None:
+                pending[oid] = sorted(task_ids)
+            elif any(self._is_compile_commit(message, task_id) for task_id in task_ids):
+                delete_oids.add(oid)
         path = self.snapshot_gc_path(account_id, user_id)
         existing = await self._read_tombstone(path)
         if existing:
             delete_oids |= {oid for oid in (existing.get("oids") or []) if oid}
+            for oid, task_ids in (existing.get("pending") or {}).items():
+                if oid and task_ids:
+                    pending.setdefault(str(oid), []).extend(
+                        str(task_id) for task_id in task_ids
+                    )
         oids = delete_oids - keep_oids
-        if not oids:
+        # Verified or live-baseline snapshots no longer need a pending re-check.
+        pending = {
+            oid: list(dict.fromkeys(task_ids))
+            for oid, task_ids in pending.items()
+            if oid not in oids and oid not in keep_oids
+        }
+        if not oids and not pending:
             if existing:
                 await self._remove_tombstone(path)
             return
@@ -535,13 +583,16 @@ class CompileSnapshotCleanup:
                 "account_id": account_id,
                 "user_id": user_id,
                 "oids": sorted(oids),
+                "pending": pending,
                 "created_at": time.time(),
                 "attempts": 0,
             },
         )
         logger.info(
-            "Compile snapshot cleanup queued user snapshots account=%s user=%s oids=%s",
+            "Compile snapshot cleanup queued user snapshots account=%s user=%s "
+            "oids=%s pending=%s",
             account_id,
             user_id,
             sorted(oids),
+            sorted(pending),
         )

@@ -1498,6 +1498,65 @@ async def test_user_snapshot_gc_keeps_other_config_baseline(setup):
     assert bob_path not in setup.files.files
 
 
+async def test_user_snapshot_gc_queries_each_oid_once(setup, monkeypatch):
+    record = new_record(PARAMS)
+    name = await setup.store.create("acme", "alice", record, compile_name="wiki")
+    first = new_run(make_task(setup, compile_name=name, record=record))
+    first["meta"].update(start_snapshot="a" * 40, finish_snapshot="b" * 40)
+    second = new_run(make_task(setup, compile_name=name, record=record))
+    second["meta"].update(start_snapshot="b" * 40, finish_snapshot="c" * 40)
+    await setup.store.put_run("acme", "alice", name, first)
+    await setup.store.put_run("acme", "alice", name, second)
+
+    other = new_record(PARAMS)
+    other["progress"] = {"source_commit": "c" * 40}
+    await setup.store.create("acme", "bob", other, compile_name="other")
+
+    shown = []
+    show = setup.fs.show
+
+    async def counting_show(oid, **kwargs):
+        shown.append(oid)
+        return await show(oid, **kwargs)
+
+    monkeypatch.setattr(setup.fs, "show", counting_show)
+
+    await setup.lifecycle.record_user_snapshot_gc("acme", "alice")
+
+    assert sorted(shown) == ["a" * 40, "b" * 40]
+
+
+async def test_tombstone_defers_unreadable_snapshot_ownership(setup, monkeypatch):
+    record = new_record(PARAMS)
+    name = await setup.store.create("acme", "alice", record, compile_name="wiki")
+    task = make_task(setup, compile_name=name, record=record)
+    run = new_run(task)
+    run.update(status="completed", finished_at=100)
+    run["meta"].update(start_snapshot="a" * 40, finish_snapshot="b" * 40)
+    await setup.store.put_run("acme", "alice", name, run)
+
+    failing = {"a" * 40}
+    show = setup.fs.show
+
+    async def flaky_show(oid, **kwargs):
+        if oid in failing:
+            raise RuntimeError("transient read")
+        return await show(oid, **kwargs)
+
+    monkeypatch.setattr(setup.fs, "show", flaky_show)
+
+    await setup.lifecycle.record_user_snapshot_gc("acme", "alice")
+    path = setup.lifecycle._snapshot_cleanup.snapshot_gc_path("acme", "alice")
+    payload = json.loads(setup.files.files[path])
+    assert payload["pending"] == {"a" * 40: [task.task_id]}
+    assert payload["oids"] == ["b" * 40]
+
+    failing.clear()
+    assert await setup.lifecycle._snapshot_cleanup.cleanup_tombstones(limit=10) == 1
+    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["a" * 40, "b" * 40]
+    assert path not in setup.files.files
+
+
 async def test_oneoff_snapshot_cleanup_reclaims_task_snapshots(setup):
     other = new_record(PARAMS)
     other["progress"] = {"source_commit": "b" * 40}
@@ -1517,6 +1576,24 @@ async def test_oneoff_snapshot_cleanup_reclaims_task_snapshots(setup):
 
     setup.fs.delete_snapshots.assert_awaited_once()
     assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["a" * 40]
+
+
+async def test_oneoff_snapshot_cleanup_keeps_reused_task_snapshots(setup):
+    task = DeletedTask(
+        "cmp_" + "1" * 32,
+        "acme",
+        "alice",
+        "compile",
+        start_snapshot="a" * 40,
+        finish_snapshot="b" * 40,
+    )
+    # Both snapshots were created by another run; this task only reused them.
+    setup.fs.messages["a" * 40] = f"compile cmp_{'2' * 32} start"
+    setup.fs.messages["b" * 40] = f"compile cmp_{'2' * 32} finish"
+
+    await setup.lifecycle.delete_oneoff_snapshots((task,))
+
+    setup.fs.delete_snapshots.assert_not_awaited()
 
 
 async def test_cleanup_keeps_progress_baseline(setup):

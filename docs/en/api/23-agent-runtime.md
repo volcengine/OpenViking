@@ -188,7 +188,7 @@ List endpoints accept `limit` (1–100, default 20) and an optional `cursor`. Pa
 
 #### Run and snapshot retention
 
-Compile keeps runs from the last 30 days or the latest 50 full-success runs for a compile-name; the latest incremental baseline and runs still in progress are always kept. Cleanup runs at most once per hour and only reclaims Compile-created snapshots that are no longer referenced by a retained run or the current baseline. Snapshots saved manually by users are never removed.
+Compile keeps runs from the last 30 days or the latest 50 full-success runs for a compile-name; the latest incremental baseline and runs still in progress are always kept. Cleanup runs at most once per hour and only reclaims Compile-created snapshots that are no longer referenced by a retained run or the current baseline. One-off Compile task cleanup follows a stricter rule: it only reclaims snapshots created by the expired task itself. Snapshots created by other runs, including ones the task reused, are reclaimed automatically by the cleanup of the run that created them. Snapshots saved manually by users are never removed.
 
 Cleanup is scoped per compile-name and does not scan other compile-name histories. When a run has no file changes, Compile does not create a new snapshot and instead uses the account's current snapshot. If that snapshot was created by an expired run under another compile-name and is reclaimed, reading the reused run's historical outputs or version fails. Compile execution is unaffected.
 

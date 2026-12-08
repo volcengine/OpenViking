@@ -1028,7 +1028,11 @@ class CompileLifecycle:
                     },
                 }
                 if not await self._snapshot_cleanup.delete_run_snapshots(
-                    account_id, task.user_id, run, keep_oids
+                    account_id,
+                    task.user_id,
+                    run,
+                    keep_oids,
+                    own_task_id=task.task_id,
                 ):
                     logger.warning(
                         "Compile one-off snapshot cleanup deferred account=%s task=%s",
