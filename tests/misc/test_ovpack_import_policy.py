@@ -412,11 +412,6 @@ class FakeVectorStore:
         return data.get("id", "")
 
 
-class IncompleteVectorStore(FakeVectorStore):
-    async def filter(self, **kwargs):
-        return []
-
-
 class BackupVectorStore(FakeVectorStore):
     async def filter(self, **kwargs):
         uri = kwargs["filter"].value
@@ -951,25 +946,41 @@ async def test_restore_ovpack_applies_backup_manifest_scalar_metadata(
     assert readme["scalar_override"]["md5"] == "portable-md5"
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("operation", ["export", "backup"])
-@pytest.mark.parametrize("multipart", [False, True])
-async def test_dense_export_reads_each_uri_once(tmp_path, request_ctx, operation, multipart):
-    if operation == "backup":
-        request_ctx = RequestContext(user=request_ctx.user, role=Role.ROOT)
-    store = BackupVectorStore()
-    store.filter = AsyncMock(wraps=store.filter)
-    fs = FakeExportVikingFS() if operation == "export" else FakeBackupVikingFS()
-    pack = PackService(fs, vector_store=store, vector_config_resolver=store)
-    args = ["viking://resources/demo"] if operation == "export" else []
-    options = {"ctx": request_ctx, "include_vectors": True}
+async def _pack_dense_snapshot(
+    fs,
+    store,
+    tmp_path,
+    ctx,
+    *,
+    operation="export",
+    multipart=False,
+    include_vectors=True,
+    max_part_size=10,
+    on_part_ready=None,
+):
+    args = [fs, "viking://resources/demo"] if operation == "export" else [fs]
+    options = {}
     if multipart:
-        options.update(output_dir=str(tmp_path / "bundle"), max_part_size=10)
-        action = getattr(pack, operation + "_ovpack_bundle")
+        options.update(
+            output_dir=str(tmp_path / "bundle"),
+            max_part_size=max_part_size,
+            on_part_ready=on_part_ready,
+        )
+        action = export_ovpack_bundle if operation == "export" else backup_ovpack_bundle
     else:
         args.append(str(tmp_path / "snapshot.ovpack"))
-        action = getattr(pack, operation + "_ovpack")
-    await action(*args, **options)
+        action = export_ovpack if operation == "export" else backup_ovpack
+    return await action(
+        *args,
+        ctx=ctx,
+        vector_store=store,
+        vector_config_resolver=store,
+        include_vectors=include_vectors,
+        **options,
+    )
+
+
+def _assert_single_vector_query_per_uri(store):
     uris = [call.kwargs["filter"].value for call in store.filter.await_args_list]
     assert uris
     assert len(uris) == len(set(uris))
@@ -995,17 +1006,15 @@ async def test_dense_export_fails_closed_on_query_error(
         return await original_filter(filter=filter, limit=limit, output_fields=output_fields)
 
     store.filter = failing_filter
-    pack = PackService(FakeExportVikingFS(), vector_store=store, vector_config_resolver=store)
-    options = {"ctx": request_ctx, "include_vectors": True}
-    args = ["viking://resources/demo"]
-    if multipart:
-        options.update(output_dir=str(tmp_path / "bundle"), max_part_size=100_000)
-        action = pack.export_ovpack_bundle
-    else:
-        args.append(str(tmp_path / "snapshot.ovpack"))
-        action = pack.export_ovpack
     with pytest.raises(error_type, match="temporary vector backend failure") as error:
-        await action(*args, **options)
+        await _pack_dense_snapshot(
+            FakeExportVikingFS(),
+            store,
+            tmp_path,
+            request_ctx,
+            multipart=multipart,
+            max_part_size=100_000,
+        )
     assert error.value is backend_error
     assert not (tmp_path / "snapshot.ovpack").exists()
     assert not (tmp_path / "bundle" / "manifest.json").exists()
@@ -1015,9 +1024,23 @@ async def test_dense_export_fails_closed_on_query_error(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["export", "backup"])
 @pytest.mark.parametrize("multipart", [False, True])
-async def test_export_include_vectors_rejects_missing_index_records(
-    tmp_path, request_ctx, operation, multipart
+@pytest.mark.parametrize("dense", ["missing-record", None, [], [True], ["bad"], [float("nan")]])
+async def test_export_include_vectors_rejects_incomplete_index(
+    tmp_path, request_ctx, operation, multipart, dense
 ):
+    class BrokenDenseStore(BackupVectorStore):
+        async def filter(self, **kwargs):
+            if dense == "missing-record":
+                return []
+            records = await super().filter(**kwargs)
+            for record in records:
+                if record["uri"] in {
+                    "viking://resources/demo/notes.txt",
+                    "viking://resources/README.md",
+                }:
+                    record["vector"] = dense
+            return records
+
     fs = FakeExportVikingFS() if operation == "export" else FakeBackupVikingFS()
     mutations = [
         AsyncMock(side_effect=AssertionError("pack must not modify source data")) for _ in range(4)
@@ -1026,43 +1049,44 @@ async def test_export_include_vectors_rejects_missing_index_records(
         ("write_file", "write_file_bytes", "mkdir", "rm"), mutations, strict=True
     ):
         setattr(fs, name, mutation)
-    vector_store = IncompleteVectorStore()
+    vector_store = BrokenDenseStore()
     vector_store.filter = AsyncMock(wraps=vector_store.filter)
     vector_store.upsert = AsyncMock(side_effect=AssertionError("pack must not write indexes"))
-    options = {
-        "ctx": request_ctx,
-        "vector_store": vector_store,
-        "vector_config_resolver": vector_store,
-        "include_vectors": True,
-    }
-    if multipart:
-        options["output_dir"] = str(tmp_path / "bundle")
-        action = export_ovpack_bundle if operation == "export" else backup_ovpack_bundle
-        args = [fs, "viking://resources/demo"] if operation == "export" else [fs]
-    else:
-        action = export_ovpack if operation == "export" else backup_ovpack
-        args = [fs, "viking://resources/demo"] if operation == "export" else [fs]
-        args.append(str(tmp_path / "snapshot.ovpack"))
+    options = {"operation": operation, "multipart": multipart, "max_part_size": 100_000}
     with pytest.raises(InvalidArgumentError, match="incomplete OpenViking") as exc_info:
-        await action(*args, **options)
+        await _pack_dense_snapshot(fs, vector_store, tmp_path, request_ctx, **options)
     details = exc_info.value.details
     if not multipart:
         assert not (tmp_path / "snapshot.ovpack").exists()
     expected_count = 3 if operation == "export" else 2
-    assert details["expected_count"] == details["missing_record_count"] == expected_count
-    assert (
-        len(details["missing_records"]) == len(details["missing_index_records"]) == expected_count
-    )
+    missing_count = expected_count if dense == "missing-record" else 1
+    assert details["expected_count"] == expected_count
+    assert details["missing_record_count"] == missing_count
+    assert len(details["missing_records"]) == len(details["missing_index_records"]) == missing_count
     assert details["missing_records_truncated"] is False
     assert details["checked_scope"] == ("part" if multipart else "subtree")
     if multipart:
         assert details["part_index"] == 1
-    uris = [call.kwargs["filter"].value for call in vector_store.filter.await_args_list]
-    assert len(uris) == len(set(uris))
-    options["include_vectors"] = False
-    assert await action(*args, **options)
+    _assert_single_vector_query_per_uri(vector_store)
+    assert await _pack_dense_snapshot(
+        fs, vector_store, tmp_path, request_ctx, include_vectors=False, **options
+    )
     for mutation in [*mutations, vector_store.upsert]:
         mutation.assert_not_awaited()
+
+
+class ManyFilesExportFS(FakeExportVikingFS):
+    def __init__(self, count):
+        super().__init__()
+        self.binary_files = {
+            f"viking://resources/demo/file_{i:02d}.txt": b"hello" for i in range(count)
+        }
+
+    async def tree(self, *args, **kwargs):
+        return [
+            {"uri": uri, "rel_path": uri.rsplit("/", 1)[-1], "isDir": False, "size": len(data)}
+            for uri, data in self.binary_files.items()
+        ]
 
 
 @pytest.mark.asyncio
@@ -1070,24 +1094,6 @@ async def test_export_include_vectors_rejects_missing_index_records(
 async def test_dense_export_counts_entire_scope_and_bounds_missing_sample(
     tmp_path, request_ctx, multipart
 ):
-    class ManyFilesFS(FakeExportVikingFS):
-        def __init__(self):
-            super().__init__()
-            self.binary_files = {
-                f"viking://resources/demo/file_{i:02d}.txt": b"hello" for i in range(25)
-            }
-
-        async def tree(self, *args, **kwargs):
-            return [
-                {
-                    "uri": uri,
-                    "rel_path": uri.rsplit("/", 1)[-1],
-                    "isDir": False,
-                    "size": len(data),
-                }
-                for uri, data in self.binary_files.items()
-            ]
-
     class PartiallyIndexedStore(FakeVectorStore):
         async def filter(self, **kwargs):
             uri = kwargs["filter"].value
@@ -1103,25 +1109,17 @@ async def test_dense_export_counts_entire_scope_and_bounds_missing_sample(
 
     store = PartiallyIndexedStore()
     store.filter = AsyncMock(wraps=store.filter)
-    fs = ManyFilesFS()
-    options = {
-        "ctx": request_ctx,
-        "vector_store": store,
-        "vector_config_resolver": store,
-        "include_vectors": True,
-    }
     ready = AsyncMock()
-    if multipart:
-        action = export_ovpack_bundle
-        args = [fs, "viking://resources/demo"]
-        options.update(
-            output_dir=str(tmp_path / "bundle"), max_part_size=100_000, on_part_ready=ready
-        )
-    else:
-        action = export_ovpack
-        args = [fs, "viking://resources/demo", str(tmp_path / "snapshot.ovpack")]
     with pytest.raises(InvalidArgumentError, match="run reindex") as error:
-        await action(*args, **options)
+        await _pack_dense_snapshot(
+            ManyFilesExportFS(25),
+            store,
+            tmp_path,
+            request_ctx,
+            multipart=multipart,
+            max_part_size=100_000,
+            on_part_ready=ready,
+        )
     details = error.value.details
     assert details["expected_count"] == 27  # Both root levels and all 25 text files.
     assert details["missing_record_count"] == 24  # One root level and 23 file records.
@@ -1141,23 +1139,10 @@ async def test_dense_export_counts_entire_scope_and_bounds_missing_sample(
 
 @pytest.mark.asyncio
 async def test_dense_export_counts_only_the_failed_part(tmp_path, request_ctx):
-    class SplitFilesFS(FakeExportVikingFS):
-        def __init__(self):
-            super().__init__()
-            self.binary_files = {
-                f"viking://resources/demo/file_{i}.txt": b"hello" for i in range(3)
-            }
-
-        async def tree(self, *args, **kwargs):
-            return [
-                {"uri": uri, "rel_path": uri.rsplit("/", 1)[-1], "isDir": False, "size": 5}
-                for uri in self.binary_files
-            ]
-
     class FirstFileIndexedStore(FakeVectorStore):
         async def filter(self, **kwargs):
             uri = kwargs["filter"].value
-            if uri.endswith("file_0.txt"):
+            if uri.endswith("file_00.txt"):
                 return [{"uri": uri, "level": 2, "vector": [1, 2, 3]}]
             return await super().filter(**kwargs)
 
@@ -1165,64 +1150,25 @@ async def test_dense_export_counts_only_the_failed_part(tmp_path, request_ctx):
     store.filter = AsyncMock(wraps=store.filter)
     ready = AsyncMock()
     with pytest.raises(InvalidArgumentError, match="run reindex") as error:
-        await export_ovpack_bundle(
-            SplitFilesFS(),
-            "viking://resources/demo",
-            ctx=request_ctx,
-            vector_store=store,
-            vector_config_resolver=store,
-            include_vectors=True,
+        await _pack_dense_snapshot(
+            ManyFilesExportFS(3),
+            store,
+            tmp_path,
+            request_ctx,
+            multipart=True,
             max_part_size=100,
-            output_dir=str(tmp_path / "bundle"),
             on_part_ready=ready,
         )
     details = error.value.details
     assert details["checked_scope"] == "part"
     assert details["part_index"] == 2
     assert details["expected_count"] == details["missing_record_count"] == 2
-    assert details["missing_records"] == ["file_1.txt#level=2", "file_2.txt#level=2"]
+    assert details["missing_records"] == ["file_01.txt#level=2", "file_02.txt#level=2"]
     ready.assert_awaited_once()
     assert ready.await_args.args[0]["part_index"] == 1
     uris = [call.kwargs["filter"].value for call in store.filter.await_args_list]
     assert len(uris) == len(set(uris)) == 4
     assert not (tmp_path / "bundle" / "manifest.json").exists()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("operation", ["export", "backup"])
-@pytest.mark.parametrize("multipart", [False, True])
-@pytest.mark.parametrize("dense", [None, [], [True], ["bad"], [float("nan")]])
-async def test_export_rejects_records_without_actual_dense_vectors(
-    tmp_path, request_ctx, operation, multipart, dense
-):
-    class BrokenDenseStore(BackupVectorStore):
-        async def filter(self, **kwargs):
-            records = await super().filter(**kwargs)
-            for record in records:
-                if record["uri"] in {
-                    "viking://resources/demo/notes.txt",
-                    "viking://resources/README.md",
-                }:
-                    record["vector"] = dense
-            return records
-
-    fs = FakeExportVikingFS() if operation == "export" else FakeBackupVikingFS()
-    store = BrokenDenseStore()
-    options = {"ctx": request_ctx, "vector_store": store, "vector_config_resolver": store}
-    args = [fs, "viking://resources/demo"] if operation == "export" else [fs]
-    if multipart:
-        options["output_dir"] = str(tmp_path / "bundle")
-        action = export_ovpack_bundle if operation == "export" else backup_ovpack_bundle
-    else:
-        args.append(str(tmp_path / "snapshot.ovpack"))
-        action = export_ovpack if operation == "export" else backup_ovpack
-    with pytest.raises(InvalidArgumentError, match="run reindex") as error:
-        await action(*args, include_vectors=True, **options)
-    assert error.value.details["missing_record_count"] == 1
-    assert "#level=2" in error.value.details["missing_records"][0]
-    assert store.upserts == []
-    # Content-only packaging still works with missing/invalid vectors.
-    assert await action(*args, include_vectors=False, **options)
 
 
 @pytest.mark.parametrize(
@@ -1267,8 +1213,18 @@ def test_restore_expected_records_follow_source_namespace(
     )
 
 
-def _remove_snapshot_vector(archive: Path, *, omit_record=False, omit_directory=False) -> dict:
+def _remove_snapshot_vector(package: Path, *, bundle=None, omit_record=False, omit_directory=False):
     """Create a checksum-valid snapshot missing a vector or its entire index record."""
+    if bundle:
+        # Directory indexes are in the first part; break a later part for file coverage.
+        part = (
+            bundle["parts"][0]
+            if omit_directory
+            else next(p for p in reversed(bundle["parts"]) if p["has_dense"])
+        )
+        archive = package / part["filename"]
+    else:
+        archive = package
     with zipfile.ZipFile(archive) as zf:
         payloads = {info.filename: zf.read(info) for info in zf.infolist()}
     manifest_path = next(p for p in payloads if p.endswith("/_ovpack/manifest.json"))
@@ -1306,57 +1262,57 @@ def _remove_snapshot_vector(archive: Path, *, omit_record=False, omit_directory=
     with zipfile.ZipFile(archive, "w") as zf:
         for path, data in payloads.items():
             zf.writestr(path, data)
-    return manifest
+    if bundle:
+        part.update(
+            dense_count=part["dense_count"] - 1,
+            has_dense="dense" in manifest["index"],
+            sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
+            size=archive.stat().st_size,
+        )
+        bundle["total_dense_count"] -= 1
+        (package / "manifest.json").write_text(json.dumps(bundle))
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("multipart", [False, True])
-@pytest.mark.parametrize("omit_directory", [False, True])
-async def test_directory_index_coverage_across_parts(
-    tmp_path, request_ctx, monkeypatch, multipart, omit_directory
+@pytest.mark.parametrize(
+    "operation,omit_directory", [("export", False), ("export", True), ("backup", False)]
+)
+async def test_dense_snapshot_directory_and_unindexed_content_coverage(
+    tmp_path, request_ctx, monkeypatch, multipart, operation, omit_directory
 ):
-    store = FakeVectorStore()
-    source = FakeExportVikingFS()
+    if operation == "backup":
+        request_ctx = RequestContext(user=request_ctx.user, role=Role.ROOT)
+    store = BackupVectorStore()
+    store.filter = AsyncMock(wraps=store.filter)
+    source = FakeExportVikingFS() if operation == "export" else FakeBackupVikingFS()
     original_tree = source.tree
 
     async def summary_after_content(*args, **kwargs):
         return list(reversed(await original_tree(*args, **kwargs)))
 
     source.tree = summary_after_content
-    pack = PackService(source, vector_store=store, vector_config_resolver=store)
     package = tmp_path / ("bundle" if multipart else "snapshot.ovpack")
-    if multipart:
-        bundle = await pack.export_ovpack_bundle(
-            "viking://resources/demo",
-            ctx=request_ctx,
-            include_vectors=True,
-            max_part_size=10,
-            output_dir=str(package),
-        )
-        # Root indexes reside in the first part, while summary sidecars can be in later parts.
-        archive = package / bundle["parts"][0]["filename"]
-    else:
-        await pack.export_ovpack(
-            "viking://resources/demo", str(package), ctx=request_ctx, include_vectors=True
-        )
-        archive = package
+    bundle = await _pack_dense_snapshot(
+        source, store, tmp_path, request_ctx, operation=operation, multipart=multipart
+    )
+    _assert_single_vector_query_per_uri(store)
     if omit_directory:
-        _remove_snapshot_vector(archive, omit_record=True, omit_directory=True)
-        if multipart:
-            part = bundle["parts"][0]
-            part["dense_count"] -= 1
-            part["sha256"] = hashlib.sha256(archive.read_bytes()).hexdigest()
-            part["size"] = archive.stat().st_size
-            bundle["total_dense_count"] -= 1
-            (package / "manifest.json").write_text(json.dumps(bundle))
-    target = FakeVikingFS()
-    action = import_ovpack_bundle if multipart else import_ovpack
-    options = {"ctx": request_ctx, "vector_store": store, "vector_config_resolver": store}
+        _remove_snapshot_vector(
+            package, bundle=bundle if multipart else None, omit_record=True, omit_directory=True
+        )
+    target = FakeVikingFS() if operation == "export" else FakeRestoreVectorVikingFS()
+    pack = PackService(target, vector_store=store, vector_config_resolver=store)
+    restore_name = "import" if operation == "export" else "restore"
+    action = getattr(pack, restore_name + ("_ovpack_bundle" if multipart else "_ovpack"))
     recompute = AsyncMock()
     monkeypatch.setattr(
         "openviking.storage.ovpack.operations._enqueue_direct_vectorization", recompute
     )
-    args = [target, str(package), "viking://resources/imported"]
+    args = [str(package)]
+    if operation == "export":
+        args.append("viking://resources/imported")
+    options = {"ctx": request_ctx}
     if omit_directory:
         with pytest.raises(InvalidArgumentError, match="snapshot is incomplete") as error:
             await action(*args, vector_mode="require", **options)
@@ -1367,8 +1323,16 @@ async def test_directory_index_coverage_across_parts(
         assert recompute.await_count == (len(bundle["parts"]) if multipart else 1)
     else:
         await action(*args, vector_mode="require", **options)
-        assert len(store.upserts) == 3
+        expected_uris = (
+            {"viking://resources/imported/demo", "viking://resources/imported/demo/notes.txt"}
+            if operation == "export"
+            else {"viking://resources/README.md", "viking://agent/skills/shared/SKILL.md"}
+        )
+        assert {record["uri"] for record in store.upserts} == expected_uris
+        assert len(store.upserts) == (3 if operation == "export" else 2)
         recompute.assert_not_awaited()
+        if operation == "backup":
+            assert "viking://user/resources/sessions/sess_1/.meta.json" in target.written_files
 
 
 @pytest.mark.asyncio
@@ -1382,33 +1346,17 @@ async def test_partial_dense_snapshot_requires_completeness_before_writes(
         request_ctx = RequestContext(user=request_ctx.user, role=Role.ROOT)
     source = FakeExportVikingFS() if operation == "import" else FakeBackupVikingFS()
     store = BackupVectorStore()
-    pack = PackService(source, vector_store=store, vector_config_resolver=store)
     package = tmp_path / ("bundle" if multipart else "snapshot.ovpack")
-    export_name = "export" if operation == "import" else "backup"
-    export_args = ["viking://resources/demo"] if operation == "import" else []
-    if multipart:
-        bundle = await getattr(pack, export_name + "_ovpack_bundle")(
-            *export_args,
-            ctx=request_ctx,
-            include_vectors=True,
-            max_part_size=max_part_size,
-            output_dir=str(package),
-        )
-        # Break a later part, leaving earlier parts with healthy dense vectors.
-        part = next(p for p in reversed(bundle["parts"]) if p["has_dense"])
-        archive = package / part["filename"]
-        manifest = _remove_snapshot_vector(archive, omit_record=omit_record)
-        part["dense_count"] -= 1
-        part["has_dense"] = "dense" in manifest["index"]
-        part["sha256"] = hashlib.sha256(archive.read_bytes()).hexdigest()
-        part["size"] = archive.stat().st_size
-        bundle["total_dense_count"] -= 1
-        (package / "manifest.json").write_text(json.dumps(bundle))
-    else:
-        await getattr(pack, export_name + "_ovpack")(
-            *export_args, str(package), ctx=request_ctx, include_vectors=True
-        )
-        _remove_snapshot_vector(package, omit_record=omit_record)
+    bundle = await _pack_dense_snapshot(
+        source,
+        store,
+        tmp_path,
+        request_ctx,
+        operation="export" if operation == "import" else "backup",
+        multipart=multipart,
+        max_part_size=max_part_size,
+    )
+    _remove_snapshot_vector(package, bundle=bundle if multipart else None, omit_record=omit_record)
     target = FakeRestoreVectorVikingFS() if operation == "restore" else FakeVikingFS()
 
     async def restored_tree(uri, **kwargs):
@@ -1459,37 +1407,6 @@ async def test_partial_dense_snapshot_requires_completeness_before_writes(
     assert store.upserts == []
     if operation == "restore":
         assert "viking://user/resources/sessions/sess_1/.meta.json" in target.written_files
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("multipart", [False, True])
-async def test_complete_backup_restores_dense_vectors_with_unindexed_session_files(
-    tmp_path, request_ctx, monkeypatch, multipart
-):
-    ctx = RequestContext(user=request_ctx.user, role=Role.ROOT)
-    store = BackupVectorStore()
-    source = PackService(FakeBackupVikingFS(), vector_store=store, vector_config_resolver=store)
-    package = tmp_path / ("bundle" if multipart else "snapshot.ovpack")
-    if multipart:
-        await source.backup_ovpack_bundle(
-            ctx=ctx, include_vectors=True, max_part_size=10, output_dir=str(package)
-        )
-    else:
-        await source.backup_ovpack(str(package), ctx=ctx, include_vectors=True)
-    target_fs = FakeRestoreVectorVikingFS()
-    target = PackService(target_fs, vector_store=store, vector_config_resolver=store)
-    recompute = AsyncMock()
-    monkeypatch.setattr(
-        "openviking.storage.ovpack.operations._enqueue_direct_vectorization", recompute
-    )
-    action = target.restore_ovpack_bundle if multipart else target.restore_ovpack
-    await action(str(package), ctx=ctx, vector_mode="require")
-    assert {record["uri"] for record in store.upserts} == {
-        "viking://resources/README.md",
-        "viking://agent/skills/shared/SKILL.md",
-    }
-    assert "viking://user/resources/sessions/sess_1/.meta.json" in target_fs.written_files
-    recompute.assert_not_awaited()
 
 
 @pytest.mark.asyncio
