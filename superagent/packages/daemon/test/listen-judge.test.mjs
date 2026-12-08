@@ -230,6 +230,11 @@ describe('listen judge: chat', () => {
     assert.match(system.content, /SECURITY/);
     assert.match(system.content, /"verdict": "notify" \| "ignore"/);
     assert.deepEqual(user, { role: 'user', content: judgeMaterial({ profile: PROFILE, messages: MESSAGES }) });
+
+    // The manifest's body rides along; the adapter's own fields win over it.
+    await createJudge({ ...chat(fake.baseURL), body: { thinking: { type: 'disabled' }, stream: true } })({ profile: PROFILE, messages: MESSAGES });
+    assert.deepEqual(fake.requests[1].body.thinking, { type: 'disabled' });
+    assert.equal(fake.requests[1].body.stream, false);
   });
 
   it('reads ignore as 0, and a fenced object too', async () => {

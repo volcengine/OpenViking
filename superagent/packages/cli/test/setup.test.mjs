@@ -884,7 +884,15 @@ test('其他设置 sets up a judge backend, saves its key to secrets.env, and on
   assert.doesNotMatch(plain.written(), /群里叫醒它\s+判断相关时/);
 });
 
-test('a chat judge names its address and key variable; a key already saved is kept unless replaced', async (t) => {
+test('a chat judge starts on Ark; another address and key variable can be named, and a key already saved is kept unless replaced', async (t) => {
+  //                      change  other  judge  chat  model  url  key var  key           done  save
+  const ark = harness(t, ['2',    '10',  '3',   '4',  '',    '',  '',      'ark-secret', '5',  '11']);
+  const plain = existing(ark, {});
+  assert.equal(await setupCommand(ark.options), 0);
+  assert.deepEqual(ark.manifest().agents, [{ ...plain, listenJudge: { api: 'chat', model: 'doubao-seed-2-1-lite-260915' } }]);
+  assert.match(fs.readFileSync(path.join(ark.home, '.ov-superagent', 'secrets.env'), 'utf8'), /^ARK_API_KEY=ark-secret$/m);
+
+
   //                    change  other  judge  chat  model            url with the path, then without                   DEEPSEEK  keep  done  save
   const h = harness(t, ['2',    '10',  '3',   '4',  'deepseek-chat', 'https://api.deepseek.com/v1/chat/completions', 'https://api.deepseek.com/v1/', '3', '', '5', '11']);
   const before = existing(h, {});

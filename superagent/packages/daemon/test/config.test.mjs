@@ -512,6 +512,8 @@ describe('release-owned prompts and the instance role', () => {
     assert.deepEqual(getConfig().listenJudge, {
       api: 'systemone', model: 'doubao-seed-2-1-lite-260915', baseUrl: 'https://ark.cn-beijing.volces.com/api/v1', threshold: 0.5, apiKey: 'ark-key',
     });
+    setEnv('OV_SUPERAGENT_LISTEN_JUDGE_JSON', JSON.stringify({ ...judge, api: 'chat', body: { thinking: { type: 'disabled' } } }));
+    assert.deepEqual(getConfig().listenJudge.body, { thinking: { type: 'disabled' } });
     setEnv('ARK_API_KEY', undefined);
     assert.throws(() => getConfig(), /listenJudge needs ARK_API_KEY/);
     setEnv('ARK_API_KEY', 'ark-key');

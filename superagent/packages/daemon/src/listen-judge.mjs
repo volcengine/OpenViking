@@ -177,7 +177,10 @@ const adapters = {
   },
   chat: {
     headers: {},
-    body: (model, material) => ({
+    // `extra` is the manifest's listenJudge.body: fields this provider needs,
+    // such as the one that turns a model's thinking off.
+    body: (model, material, extra) => ({
+      ...extra,
       model,
       messages: [{ role: 'system', content: CHAT_SYSTEM }, { role: 'user', content: material }],
       stream: false,
@@ -236,7 +239,7 @@ export function createJudge(config, { fetch = globalThis.fetch, timeoutMs = 10_0
             'content-type': 'application/json',
             ...adapter.headers,
           },
-          body: JSON.stringify(adapter.body(config.model, judgeMaterial({ profile, messages }))),
+          body: JSON.stringify(adapter.body(config.model, judgeMaterial({ profile, messages }), config.body)),
           signal: controller.signal,
         });
         raw = await response.text();

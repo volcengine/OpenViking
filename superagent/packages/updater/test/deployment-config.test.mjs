@@ -656,6 +656,7 @@ test('the listen judge gets its api defaults, is pinned per instance in the daem
     });
     assert.deepEqual({ ...selectDeploymentAgent(deployment, 'beta').listenJudge }, {
       api: 'chat', model: 'deepseek-chat', baseUrl: 'https://api.deepseek.com/v1', threshold: 0.5, apiKeyEnv: 'DEEPSEEK_API_KEY',
+      body: { thinking: { type: 'disabled' } },
     });
     assert.equal(selectDeploymentAgent(deployment, 'gamma').listenJudge, null);
     applyDeploymentAgentEnv(env, deployment, 'alpha');
@@ -663,11 +664,24 @@ test('the listen judge gets its api defaults, is pinned per instance in the daem
     applyDeploymentAgentEnv(env, deployment, 'gamma');
     assert.equal(env.OV_SUPERAGENT_LISTEN_JUDGE_JSON, undefined, 'another instance\'s or the shell\'s judge does not leak in');
   });
+  // chat with nothing else named is Ark's chat API with thinking off; a body
+  // in the manifest is sent instead.
+  const chat = validManifest();
+  chat.agents[0].listenJudge = { api: 'chat', model: 'm' };
+  chat.agents[1].listenJudge = { api: 'chat', model: 'm', body: { reasoning_effort: 'minimal' } };
+  withManifest(chat, (manifestPath) => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    assert.deepEqual(JSON.parse(JSON.stringify(selectDeploymentAgent(deployment, 'alpha').listenJudge)), {
+      api: 'chat', model: 'm', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', threshold: 0.5, apiKeyEnv: 'ARK_API_KEY',
+      body: { thinking: { type: 'disabled' } },
+    });
+    assert.deepEqual(selectDeploymentAgent(deployment, 'beta').listenJudge.body, { reasoning_effort: 'minimal' });
+  });
   for (const [judge, message] of [
     [{ api: 'other', model: 'm' }, /listenJudge\.api must be systemone, decisions, chat/],
     [{ api: 'systemone' }, /listenJudge\.model is required/],
-    [{ api: 'chat', model: 'm', apiKeyEnv: 'OPENAI_API_KEY' }, /listenJudge\.baseUrl is required for api chat/],
-    [{ api: 'chat', model: 'm', baseUrl: 'https://example.test/v1' }, /listenJudge\.apiKeyEnv is required for api chat/],
+    [{ api: 'systemone', model: 'm', body: {} }, /listenJudge\.body is only for api chat/],
+    [{ api: 'chat', model: 'm', body: 'thinking' }, /listenJudge\.body must be an object/],
     [{ api: 'chat', model: 'm', baseUrl: 'https://example.test/v1', apiKeyEnv: 'OPENAI_API_KEY', threshold: 0.7 }, /listenJudge\.threshold is not used by api chat/],
     [{ api: 'decisions', model: 'm', threshold: 0 }, /listenJudge\.threshold must be a number above 0 and at most 1/],
     [{ api: 'decisions', model: 'm', threshold: '0.5' }, /listenJudge\.threshold must be a number/],

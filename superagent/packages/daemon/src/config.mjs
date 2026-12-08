@@ -182,14 +182,15 @@ function listenJudgeEnv() {
   if (raw === undefined || raw === '') return null;
   let value = null;
   try { value = JSON.parse(raw); } catch {}
-  const { api, model, baseUrl, threshold, apiKeyEnv } = value ?? {};
+  const { api, model, baseUrl, threshold, apiKeyEnv, body } = value ?? {};
   if (!Object.hasOwn(LISTEN_JUDGE_APIS, api ?? '') || typeof model !== 'string' || !model
-    || !/^https?:\/\//.test(baseUrl ?? '') || !(threshold > 0 && threshold <= 1) || !/^[A-Z][A-Z0-9_]*$/.test(apiKeyEnv ?? '')) {
+    || !/^https?:\/\//.test(baseUrl ?? '') || !(threshold > 0 && threshold <= 1) || !/^[A-Z][A-Z0-9_]*$/.test(apiKeyEnv ?? '')
+    || (body !== undefined && (!body || typeof body !== 'object' || Array.isArray(body)))) {
     throw new Error('OV_SUPERAGENT_LISTEN_JUDGE_JSON is invalid');
   }
   const apiKey = (process.env[apiKeyEnv] ?? '').trim();
   if (!apiKey) throw new Error(`listenJudge needs ${apiKeyEnv}: set it in secrets.env or the environment`);
-  return Object.freeze({ api, model, baseUrl, threshold, apiKey });
+  return Object.freeze({ api, model, baseUrl, threshold, apiKey, ...(body ? { body } : {}) });
 }
 
 function assertLoopbackHost(host) {

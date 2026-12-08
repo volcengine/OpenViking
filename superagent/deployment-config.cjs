@@ -184,12 +184,17 @@ const EMAIL_INSTANCE_ID = /^email-[a-z0-9][a-z0-9-]{0,39}$/;
 // agents[].listenJudge: the small model the `smart` listen level asks whether a
 // quiet batch of group lines should wake the agent. In the manifest, not in
 // listen.json, because the agent can write listen.json. Each api's defaults:
-// `path` is what the adapter appends to baseUrl; chat has no default endpoint
-// or key, so the manifest names both.
+// `path` is what the adapter appends to baseUrl. chat starts on Ark too; its
+// `body` is added to the request and turns thinking off, since a model that
+// thinks first does not answer within the judge's timeout. The manifest's
+// body replaces it.
 const LISTEN_JUDGE_APIS = Object.freeze({
   systemone: Object.freeze({ path: '/systemone', baseUrl: 'https://ark.cn-beijing.volces.com/api/v1', keyEnv: 'ARK_API_KEY' }),
   decisions: Object.freeze({ path: '/decisions', baseUrl: 'https://api.openai.com/v1', keyEnv: 'OPENAI_API_KEY' }),
-  chat: Object.freeze({ path: '/chat/completions', baseUrl: null, keyEnv: null }),
+  chat: Object.freeze({
+    path: '/chat/completions', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', keyEnv: 'ARK_API_KEY',
+    body: Object.freeze({ thinking: Object.freeze({ type: 'disabled' }) }),
+  }),
 });
 const LISTEN_JUDGE_THRESHOLD = 0.5;
 // The key reaches the daemon the way runtime provider keys do (the operator
@@ -577,13 +582,12 @@ function parseAgent(value, index, ignored) {
 function manifestListenJudge(value, label, ignored) {
   if (value === undefined || value === null) return null;
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label} must be an object`);
-  ignoreUnknownFields(value, ['api', 'model', 'baseUrl', 'threshold', 'apiKeyEnv'], `${label}.`, ignored);
+  ignoreUnknownFields(value, ['api', 'model', 'baseUrl', 'threshold', 'apiKeyEnv', 'body'], `${label}.`, ignored);
   if (typeof value.api !== 'string' || !Object.hasOwn(LISTEN_JUDGE_APIS, value.api)) {
     throw new Error(`${label}.api must be ${Object.keys(LISTEN_JUDGE_APIS).join(', ')}`);
   }
   const api = LISTEN_JUDGE_APIS[value.api];
   const model = manifestString(value.model, `${label}.model`);
-  if (value.baseUrl == null && !api.baseUrl) throw new Error(`${label}.baseUrl is required for api ${value.api}`);
   const baseUrl = value.baseUrl == null ? api.baseUrl
     : manifestString(value.baseUrl, `${label}.baseUrl`, { maxLength: 2048 }).replace(/\/+$/, '');
   let url = null;
@@ -597,10 +601,16 @@ function manifestListenJudge(value, label, ignored) {
   if (value.threshold != null && (typeof value.threshold !== 'number' || !(value.threshold > 0 && value.threshold <= 1))) {
     throw new Error(`${label}.threshold must be a number above 0 and at most 1`);
   }
-  if (value.apiKeyEnv == null && !api.keyEnv) throw new Error(`${label}.apiKeyEnv is required for api ${value.api}`);
   const apiKeyEnv = value.apiKeyEnv ?? api.keyEnv;
   if (!LISTEN_JUDGE_KEY_ENV.includes(apiKeyEnv)) throw new Error(`${label}.apiKeyEnv must be one of ${LISTEN_JUDGE_KEY_ENV.join(', ')}`);
-  return Object.freeze({ api: value.api, model, baseUrl, threshold: value.threshold ?? LISTEN_JUDGE_THRESHOLD, apiKeyEnv });
+  // Extra fields of the chat request, in place of the default one that turns
+  // thinking off; the adapter's own fields win over them.
+  if (value.body != null && value.api !== 'chat') throw new Error(`${label}.body is only for api chat`);
+  if (value.body != null && (typeof value.body !== 'object' || Array.isArray(value.body))) throw new Error(`${label}.body must be an object`);
+  const body = value.body ?? api.body;
+  return Object.freeze({
+    api: value.api, model, baseUrl, threshold: value.threshold ?? LISTEN_JUDGE_THRESHOLD, apiKeyEnv, ...(body ? { body } : {}),
+  });
 }
 
 function manifestPrivacyConsent(value, label, ignored) {

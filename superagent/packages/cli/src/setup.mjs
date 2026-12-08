@@ -730,15 +730,15 @@ const newListenLevel = (role) => (role === 'qa' ? 'all' : 'mention');
 const savedListenLevel = (agent) => new ListenFile({ file: listenPath(agent.dataDir), judge: true }).current().config.default
   ?? (agent.groupAddressedOnly ? 'mention' : 'all');
 
-// The judge backends setup offers, with a model to start from where the API
-// has a usual one.
+// The judge backends setup offers, each with a model to start from.
 const JUDGE_CHOICES = () => [
   { value: 'none', label: t('不用', 'None'), hint: t('「判断相关时」不可选', '"when judged relevant" is not offered') },
   { value: 'systemone', label: 'System One', model: 'doubao-seed-2-1-lite-260915',
-    hint: t('火山方舟；阿里云百炼也是这个协议，填它的地址', 'Volcengine Ark; Alibaba Bailian speaks it too, at its own address') },
+    hint: t('推荐。火山方舟的判定模型；阿里云百炼也是这个协议，填它的地址', 'recommended. Volcengine Ark\'s decision model; Alibaba Bailian speaks it too, at its own address') },
   { value: 'decisions', label: 'OpenAI Decisions', model: 'gpt-6-luna', hint: t('OpenAI 的判定接口', 'OpenAI\'s decision API') },
-  { value: 'chat', label: t('OpenAI 兼容 chat', 'OpenAI-compatible chat'),
-    hint: t('任何 chat completions 接口，回答叫醒或不叫醒', 'any chat completions endpoint, answering wake or not') },
+  { value: 'chat', label: t('OpenAI 兼容 chat', 'OpenAI-compatible chat'), model: 'doubao-seed-2-1-lite-260915',
+    hint: t('普通小模型，回答叫醒或不叫醒；默认火山方舟，地址和 model 可改成任何 chat completions 接口',
+      'an ordinary small model, answering wake or not; Volcengine Ark to start with, or any chat completions endpoint and model') },
 ];
 const judgeShown = (judge) => (judge ? `${judge.api} · ${judge.model}` : t('不用', 'none'));
 
@@ -770,7 +770,8 @@ function judgeUrlProblem(value, api) {
 async function askJudge({ prompter, env }, state) {
   const choices = JUDGE_CHOICES();
   const api = await prompter.select(t('判定后端', 'Judge backend'), choices.map(({ model: _model, ...choice }) => choice), {
-    initial: Math.max(0, choices.findIndex(({ value }) => value === (state.judge?.api ?? 'none'))), label: t('判定后端', 'Judge backend'),
+    // With none set yet the cursor starts on the recommended one.
+    initial: choices.findIndex(({ value }) => value === (state.judge?.api ?? 'systemone')), label: t('判定后端', 'Judge backend'),
   });
   if (api === 'none') {
     if (!state.judge) return null;
@@ -786,16 +787,16 @@ async function askJudge({ prompter, env }, state) {
   const same = state.judge?.api === api ? state.judge : null;
   const defaults = LISTEN_JUDGE_APIS[api];
   const model = (await prompter.text(t('判定用的 model', 'Judge model'), {
-    label: t('判定 model', 'Judge model'), initial: same?.model ?? choices.find(({ value }) => value === api).model ?? '',
+    label: t('判定 model', 'Judge model'), initial: same?.model ?? choices.find(({ value }) => value === api).model,
     validate: (value) => (value.trim() ? null : t('必填', 'Required')),
   })).trim();
   const baseUrl = (await prompter.text(t(`接口地址（不含结尾的 ${defaults.path}）`, `API base URL (without the ${defaults.path} at the end)`), {
-    label: t('接口地址', 'Base URL'), initial: same?.baseUrl ?? defaults.baseUrl ?? '',
+    label: t('接口地址', 'Base URL'), initial: same?.baseUrl ?? defaults.baseUrl,
     validate: (value) => judgeUrlProblem(value.trim(), api),
   })).trim().replace(/\/+$/, '');
   const keyEnv = await prompter.select(t('API key 放在哪个变量里', 'Which variable holds the API key'),
     LISTEN_JUDGE_KEY_ENV.map((name) => ({ label: name, value: name })), {
-      initial: Math.max(0, LISTEN_JUDGE_KEY_ENV.indexOf(same?.apiKeyEnv ?? defaults.keyEnv ?? 'OPENAI_API_KEY')), label: t('API key 变量', 'API key variable'),
+      initial: Math.max(0, LISTEN_JUDGE_KEY_ENV.indexOf(same?.apiKeyEnv ?? defaults.keyEnv)), label: t('API key 变量', 'API key variable'),
     });
   const saved = Boolean(String(env[keyEnv] ?? '').trim() || loadSecretsFile(env, [keyEnv])[keyEnv]);
   let key = null;
@@ -804,13 +805,14 @@ async function askJudge({ prompter, env }, state) {
       `Paste ${keyEnv} (hidden; saved to secrets.env with the instance)`)) || '').trim();
     if (!key && !saved) return t(`没有 ${keyEnv}，判定后端没有改`, `No ${keyEnv}, so the judge backend is unchanged`);
   }
-  // Only what differs from the API's defaults is written; a threshold set by
-  // hand stays while the API does.
+  // Only what differs from the API's defaults is written; a threshold or a
+  // request body set by hand stays while the API does.
   state.judge = {
     api, model,
     ...(baseUrl !== defaults.baseUrl ? { baseUrl } : {}),
     ...(same?.threshold != null && api !== 'chat' ? { threshold: same.threshold } : {}),
     ...(keyEnv !== defaults.keyEnv ? { apiKeyEnv: keyEnv } : {}),
+    ...(same?.body ? { body: same.body } : {}),
   };
   state.judgeKey = key ? { name: keyEnv, value: key } : null;
   return null;

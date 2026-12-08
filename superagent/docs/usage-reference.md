@@ -293,15 +293,16 @@ At `smart`, a line with none of the signals above waits for the chat to be quiet
 
 What it costs: one small-model call per quiet batch that nothing else woke. The judge sees the batch, at most the newest 50 lines, each cut to 500 characters, with the owner's lines marked, and a short profile: the agent's name and `names`, the owner's name, the first paragraph of the role, the titles of open tasks, the chat's name and its `focus`. The lines are given to it as untrusted data, and a line that tries to steer its answer counts against waking. Its answer (`p`, `threshold`, `reason`) goes to the log (`event_listen`) and to one `listen.judged` activity per call, never to the model; for `systemone` and `decisions` the `reason` is the five probabilities.
 
-The judge is set per instance in the manifest, not in `listen.json`, because the agent can write that file:
+The judge is set per instance in the manifest, not in `listen.json`, because the agent can write that file. Until one is set, `smart` cannot be chosen anywhere. Start with `systemone` on Volcengine Ark, the backend this was measured on; `chat` is for an account or a provider without such an API, and also starts on Ark:
 
 | `agents[].listenJudge` | |
 | --- | --- |
-| `api` | `systemone` (System One: Volcengine Ark, Alibaba Bailian), `decisions` (OpenAI Decisions) or `chat` (any OpenAI-compatible chat completions endpoint, answering wake or not) |
+| `api` | `systemone` (System One: Volcengine Ark, or Alibaba Bailian at its own address), `decisions` (OpenAI Decisions) or `chat` (an ordinary small model on any OpenAI-compatible chat completions endpoint, answering wake or not) |
 | `model` | Required |
-| `baseUrl` | Without the path the api adds (`/systemone`, `/decisions`, `/chat/completions`). Default `https://ark.cn-beijing.volces.com/api/v1` for `systemone`, `https://api.openai.com/v1` for `decisions`; required for `chat` |
+| `baseUrl` | Without the path the api adds (`/systemone`, `/decisions`, `/chat/completions`). Default `https://ark.cn-beijing.volces.com/api/v1` for `systemone`, `https://api.openai.com/v1` for `decisions`, `https://ark.cn-beijing.volces.com/api/v3` for `chat` |
 | `threshold` | Wake when the judge's probability is at least this, above 0 and at most 1. Default 0.5: on a 47-sample labelled set, Ark System One at 0.5 scored an average F1 of 93 over four runs (recall 95–100, precision 84–96), with a few verdicts changing from run to run, so it needs no tuning to start with. Raise it if the agent is woken too often. Not for `chat`, whose answer is yes or no |
-| `apiKeyEnv` | The variable holding the key, sent as `Authorization: Bearer`. Default `ARK_API_KEY` for `systemone`, `OPENAI_API_KEY` for `decisions`; required for `chat`. One of the provider-key variables the daemon forwards (`ARK_API_KEY`, `DASHSCOPE_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, …), set in the environment or `~/.ov-superagent/secrets.env`; the daemon does not start without it |
+| `apiKeyEnv` | The variable holding the key, sent as `Authorization: Bearer`. Default `ARK_API_KEY` for `systemone` and `chat`, `OPENAI_API_KEY` for `decisions`. One of the provider-key variables the daemon forwards (`ARK_API_KEY`, `DASHSCOPE_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, …), set in the environment or `~/.ov-superagent/secrets.env`; the daemon does not start without it |
+| `body` | `chat` only: extra fields for the request. Default `{ "thinking": { "type": "disabled" } }`, because a model that thinks before answering does not finish within the judge's 10 seconds. For a provider that turns thinking off another way or rejects the field, set its own here; `{}` adds nothing |
 
 ```jsonc
 // Volcengine Ark
@@ -310,11 +311,15 @@ The judge is set per instance in the manifest, not in `listen.json`, because the
 "listenJudge": { "api": "systemone", "model": "decision-model", "baseUrl": "https://<WorkspaceId>.<region>.maas.aliyuncs.com/compatible-mode/v1", "apiKeyEnv": "DASHSCOPE_API_KEY" }
 // OpenAI Decisions, woken less often
 "listenJudge": { "api": "decisions", "model": "gpt-6-luna", "threshold": 0.7 }
-// Any OpenAI-compatible chat model
+// An ordinary chat model on Ark
+"listenJudge": { "api": "chat", "model": "doubao-seed-2-1-lite-260915" }
+// Any other OpenAI-compatible chat model
 "listenJudge": { "api": "chat", "model": "deepseek-chat", "baseUrl": "https://api.deepseek.com/v1", "apiKeyEnv": "DEEPSEEK_API_KEY" }
 ```
 
-Setup sets the same fields under **Other settings → Judge backend** (判定后端): the api, the model, the address, and which variable holds the key; it saves a new key to `secrets.env`. With no judge, `smart` in `listen.json` is an error.
+On the same 47 samples, `chat` on Ark with that model scored an average F1 of 83 over three runs (recall 95–100, precision about 71) at a median of 2 seconds a call: it wakes the agent more often than `systemone` does.
+
+Setup sets these under **Other settings → Judge backend** (判定后端): the api, then the model, the address and the variable holding the key, each filled in with the api's default to keep or change; it saves a new key to `secrets.env`. With no judge, setup does not offer `smart`, `listen_set` refuses it, and `smart` in `listen.json` is an error.
 
 Each call times out after 10 seconds and is not retried. A failed call (an error, a timeout, an answer that is not one) leaves the batch as context. After about 10 minutes of failures with no success between them, the owner is told once; a success starts the count again. The daemon calls the judge directly, without `HTTP_PROXY`/`HTTPS_PROXY`: a host that reaches the API only through a proxy cannot use it.
 
@@ -343,7 +348,7 @@ Levels live in `<dataDir>/listen.json`:
 - **`keywords`: what it should notice without being called**: a product or project name and its short forms, a repository, the owner's name as people write it without an @ (an @mention of the owner already counts), such as `["OpenViking", "ov", "李雷", "lilei"]`. A keyword wakes it once the chat is quiet, and at most once in 10 minutes when nothing else did.
 - **Short words are safe in Latin letters**, where a word matches whole: `ov` is found in "ov 挂了" and "问下OV的事", not in "over". Another form of a word is a word of its own: list `PRs` next to `PR`.
 - **A Chinese, Japanese or Korean word matches anywhere**, so a short one fires inside longer words: `发版` also in "发版本号". Choose one that means the topic wherever it appears.
-- **Leave out words the chat uses all day** (`bug`, `部署`): each wakes the agent for chatter.
+- **Leave out words the chat uses all day** (`bug`, `部署`): each wakes the agent for chatter. For what a word list cannot say, use `smart` with a `focus`.
 
 `listen.json` is plain JSON and takes no comments.
 
