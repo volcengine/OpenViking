@@ -76,11 +76,13 @@ function run(file, args, { env, cwd, timeoutMs = 120_000 } = {}) {
     const child = spawn(file, args, { env, cwd, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     let stdout = "";
     let stderr = "";
-    child.stdout.on("data", (chunk) => { stdout += chunk; });
-    child.stderr.on("data", (chunk) => { stderr += chunk; });
+    const bytes = { stdout: [], stderr: [] };
+    child.stdout.on("data", (chunk) => { stdout += chunk; bytes.stdout.push(chunk); });
+    child.stderr.on("data", (chunk) => { stderr += chunk; bytes.stderr.push(chunk); });
+    const raw = () => ({ stdoutBytes: Buffer.concat(bytes.stdout), stderrBytes: Buffer.concat(bytes.stderr) });
     const timer = setTimeout(() => child.kill(), timeoutMs);
-    child.on("error", (error) => { clearTimeout(timer); resolve({ code: null, stdout, stderr: `${stderr}${error}` }); });
-    child.on("close", (code) => { clearTimeout(timer); resolve({ code, stdout, stderr }); });
+    child.on("error", (error) => { clearTimeout(timer); resolve({ code: null, stdout, stderr: `${stderr}${error}`, ...raw() }); });
+    child.on("close", (code) => { clearTimeout(timer); resolve({ code, stdout, stderr, ...raw() }); });
   });
 }
 
@@ -272,6 +274,60 @@ for (const shell of SHELLS.length ? SHELLS : [{ name: "PowerShell" }]) {
         // The form the header gives for cmd and CI hands the code to the process.
         const ci = await run(shell.file, commandArgs(`irm ${site}/install.ps1 | iex; exit $LASTEXITCODE`), { env });
         assert.equal(ci.code, 5, ci.stdout + ci.stderr);
+      });
+    } finally {
+      box.cleanup();
+    }
+  });
+
+  // Captured output is one file in one encoding: node writes UTF-8, so the launcher's own lines must too,
+  // even when the console code page (forced to GBK where it can be) says otherwise.
+  test(`${shell.name}: redirected, the launcher's lines are UTF-8 like the engine's, and the session's encoding is kept`, { skip }, async () => {
+    const box = sandbox();
+    const engine = 'process.stdout.write("engine 中文 out\\n"); process.stderr.write("engine 中文 err\\n");';
+    const routes = {
+      "/install.ps1": readFileSync(LAUNCHER),
+      "/dl/memory-plugin-shared/installer.zip": zipOf({
+        [`${ZIP_TOP_DIR}/${ENGINE_MARKER}`]: `${JSON.stringify({ schema: 1, name: "openviking-installer", version: "test", entry: ENTRY })}\n`,
+        [`${ZIP_TOP_DIR}/${ENTRY}`]: engine,
+      }),
+      "/bad/memory-plugin-shared/installer.zip": stubZip({ name: "something-else" }),
+    };
+    const decode = (bytes) => new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    try {
+      await withServer(routes, async (site) => {
+        const session = (base) => commandArgs([
+          "$orig = [Console]::OutputEncoding",
+          "try { [Console]::OutputEncoding = [Text.Encoding]::GetEncoding(936) } catch { }",
+          "$before = [Console]::OutputEncoding.WebName",
+          `$env:OPENVIKING_DOWNLOAD_BASE = '${base}'`,
+          `irm ${site}/install.ps1 | iex`,
+          "$code = $LASTEXITCODE",
+          "$after = [Console]::OutputEncoding.WebName",
+          "[Console]::OutputEncoding = $orig",
+          "Write-Output \"code=$code before=$before after=$after\"",
+          "exit 0",
+        ].join("; "));
+        const env = envWith(box.env, { OPENVIKING_LANG: "zh", OPENVIKING_YES: "1" });
+        const ok = await run(shell.file, session(`${site}/dl`), { env });
+        assert.equal(ok.code, 0, ok.stdout + ok.stderr);
+        const out = decode(ok.stdoutBytes);
+        assert.ok(!out.startsWith("﻿"), "no BOM");
+        assert.match(out, /==> 正在下载 OpenViking 安装脚本\.\.\./u);
+        assert.match(out, /engine 中文 out/u);
+        assert.match(decode(ok.stderrBytes), /engine 中文 err/u);
+        const state = /code=(\S+) before=(\S+) after=(\S+)/u.exec(out);
+        assert.ok(state, out);
+        assert.equal(state[1], "0");
+        assert.equal(state[3], state[2], "[Console]::OutputEncoding as it was");
+
+        // The xx lines, through the host's error line otherwise.
+        const bad = await run(shell.file, session(`${site}/bad`), { env });
+        assert.equal(bad.code, 0, bad.stdout + bad.stderr);
+        const err = decode(bad.stderrBytes);
+        assert.match(err, /xx  \S+ 不是 OpenViking 安装脚本。/u);
+        assert.match(err, /xx  无法从以下地址下载安装脚本：/u);
+        assert.match(decode(bad.stdoutBytes), /code=1 before=(\S+) after=\1/u);
       });
     } finally {
       box.cleanup();

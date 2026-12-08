@@ -53,11 +53,35 @@ $OpenVikingInstallResult = @(& {
     return $En
   }
 
-  function Write-Info { param([string]$Message) Write-Host "==> $Message" }
-  function Write-Warn { param([string]$Message) Write-Host "!!  $Message" }
-  # Through the host: the console draws it as Unicode and sends it to stderr when redirected;
-  # [Console]::Error would encode it in the console code page.
-  function Write-Err { param([string]$Message) $Host.UI.WriteErrorLine("xx  $Message") }
+  # Redirected (a log, a CI step), the host encodes in the console code page while node writes UTF-8 to the
+  # same handle, so these lines go there as UTF-8 bytes. Not through [Console]::OutputEncoding: the host keeps
+  # the stdout writer it made first, so a change there would be too late or would outlive the run.
+  $RedirectedOut = $null
+  $RedirectedErr = $null
+  if ($Host.Name -eq 'ConsoleHost') {
+    try { if ([Console]::IsOutputRedirected) { $RedirectedOut = [Console]::OpenStandardOutput() } } catch { }
+    try { if ([Console]::IsErrorRedirected) { $RedirectedErr = [Console]::OpenStandardError() } } catch { }
+  }
+
+  # To a console through the host, which draws Unicode ([Console]::Error would encode in the code page).
+  function Write-Line {
+    param([string]$Text, [switch]$ToError)
+    $stream = $RedirectedOut
+    if ($ToError) { $stream = $RedirectedErr }
+    if ($null -ne $stream) {
+      try {
+        $bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes($Text + [Environment]::NewLine)
+        $stream.Write($bytes, 0, $bytes.Length)
+        $stream.Flush()
+        return
+      } catch { }
+    }
+    if ($ToError) { $Host.UI.WriteErrorLine($Text) } else { Write-Host $Text }
+  }
+
+  function Write-Info { param([string]$Message) Write-Line "==> $Message" }
+  function Write-Warn { param([string]$Message) Write-Line "!!  $Message" }
+  function Write-Err { param([string]$Message) Write-Line "xx  $Message" -ToError }
 
   # PowerShell hands a script its arguments as objects: `--harness a,b` is an array, joined back with commas.
   function ConvertTo-LauncherArgs {
@@ -343,9 +367,9 @@ $OpenVikingInstallResult = @(& {
   }
 
   function Write-NodeHelp {
-    Write-Host (T 'Two ways to get Node.js:' '\u83b7\u53d6 Node.js \u6709\u4e24\u79cd\u65b9\u5f0f\uff1a')
-    Write-Host (T '  1. Run: winget install OpenJS.NodeJS.LTS, then open a new PowerShell window and run this command again.' '  1. \u8fd0\u884c winget install OpenJS.NodeJS.LTS\uff0c\u7136\u540e\u6253\u5f00\u65b0\u7684 PowerShell \u7a97\u53e3\u91cd\u65b0\u8fd0\u884c\u672c\u547d\u4ee4\u3002')
-    Write-Host ((T '  2. To install Node.js for your user in {0}, run  $env:OPENVIKING_INSTALL_NODE = ''1''  and then this command again (when you pass options, add --install-node instead).' '  2. \u5982\u9700\u4e3a\u5f53\u524d\u7528\u6237\u628a Node.js \u5b89\u88c5\u5230 {0}\uff0c\u5148\u8fd0\u884c  $env:OPENVIKING_INSTALL_NODE = ''1''  \u518d\u91cd\u65b0\u8fd0\u884c\u672c\u547d\u4ee4\uff08\u5e26\u9009\u9879\u8fd0\u884c\u65f6\uff0c\u6539\u4e3a\u52a0\u4e0a --install-node\uff09\u3002') -f (Get-PrivateNodeDir))
+    Write-Line (T 'Two ways to get Node.js:' '\u83b7\u53d6 Node.js \u6709\u4e24\u79cd\u65b9\u5f0f\uff1a')
+    Write-Line (T '  1. Run: winget install OpenJS.NodeJS.LTS, then open a new PowerShell window and run this command again.' '  1. \u8fd0\u884c winget install OpenJS.NodeJS.LTS\uff0c\u7136\u540e\u6253\u5f00\u65b0\u7684 PowerShell \u7a97\u53e3\u91cd\u65b0\u8fd0\u884c\u672c\u547d\u4ee4\u3002')
+    Write-Line ((T '  2. To install Node.js for your user in {0}, run  $env:OPENVIKING_INSTALL_NODE = ''1''  and then this command again (when you pass options, add --install-node instead).' '  2. \u5982\u9700\u4e3a\u5f53\u524d\u7528\u6237\u628a Node.js \u5b89\u88c5\u5230 {0}\uff0c\u5148\u8fd0\u884c  $env:OPENVIKING_INSTALL_NODE = ''1''  \u518d\u91cd\u65b0\u8fd0\u884c\u672c\u547d\u4ee4\uff08\u5e26\u9009\u9879\u8fd0\u884c\u65f6\uff0c\u6539\u4e3a\u52a0\u4e0a --install-node\uff09\u3002') -f (Get-PrivateNodeDir))
   }
 
   # Both PowerShells take -NonInteractive as -noni... or /noni..., pwsh also as --noni....
@@ -376,7 +400,7 @@ $OpenVikingInstallResult = @(& {
     # The usage comes from the core, so --help without Node.js says where it
     # is and offers no install unless --install-node asks for one.
     if ($Options.Help -and -not $Options.InstallNode) {
-      Write-Host (T 'The full option list comes from the installer, which runs on Node.js 22 or newer. Settings also read from the environment: OPENVIKING_YES, OPENVIKING_HARNESS, OPENVIKING_URL, OPENVIKING_API_KEY, OPENVIKING_LANG, OPENVIKING_INSTALL_NODE.' '\u5b8c\u6574\u7684\u9009\u9879\u5217\u8868\u7531\u5b89\u88c5\u811a\u672c\u7ed9\u51fa\uff0c\u5b83\u5728 Node.js 22 \u6216\u66f4\u9ad8\u7248\u672c\u4e0a\u8fd0\u884c\u3002\u4ee5\u4e0b\u8bbe\u7f6e\u4e5f\u53ef\u4ee5\u4ece\u73af\u5883\u53d8\u91cf\u8bfb\u53d6\uff1aOPENVIKING_YES\u3001OPENVIKING_HARNESS\u3001OPENVIKING_URL\u3001OPENVIKING_API_KEY\u3001OPENVIKING_LANG\u3001OPENVIKING_INSTALL_NODE\u3002')
+      Write-Line (T 'The full option list comes from the installer, which runs on Node.js 22 or newer. Settings also read from the environment: OPENVIKING_YES, OPENVIKING_HARNESS, OPENVIKING_URL, OPENVIKING_API_KEY, OPENVIKING_LANG, OPENVIKING_INSTALL_NODE.' '\u5b8c\u6574\u7684\u9009\u9879\u5217\u8868\u7531\u5b89\u88c5\u811a\u672c\u7ed9\u51fa\uff0c\u5b83\u5728 Node.js 22 \u6216\u66f4\u9ad8\u7248\u672c\u4e0a\u8fd0\u884c\u3002\u4ee5\u4e0b\u8bbe\u7f6e\u4e5f\u53ef\u4ee5\u4ece\u73af\u5883\u53d8\u91cf\u8bfb\u53d6\uff1aOPENVIKING_YES\u3001OPENVIKING_HARNESS\u3001OPENVIKING_URL\u3001OPENVIKING_API_KEY\u3001OPENVIKING_LANG\u3001OPENVIKING_INSTALL_NODE\u3002')
       Write-NodeHelp
       return @{ Help = $true }
     }
