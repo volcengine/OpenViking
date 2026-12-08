@@ -1272,13 +1272,18 @@ class _OpsMixin:
                     logger.info("Failed to count nodes for directory stat: %s", type(e).__name__)
         return result
 
-    async def exists(self, uri: str, ctx: Optional[RequestContext] = None) -> bool:
+    async def exists(
+        self, uri: str, ctx: Optional[RequestContext] = None, *, bypass_cache: bool = False
+    ) -> bool:
         """Check whether a URI is physically present in the caller's namespace.
 
         Resource ACLs control access to content, not namespace occupancy.  In
         particular, auto-naming must not treat an occupied but unreadable URI
         as available.  Namespace isolation still applies to private user,
         actor-peer, upload, and internal paths.
+
+        ``bypass_cache`` reads backend metadata directly. Stat caches are
+        process-local, so a cached miss can hide a path another instance wrote.
         """
         real_ctx = self._ctx_or_default(ctx)
         if real_ctx.role == Role.GLOBAL:
@@ -1289,7 +1294,9 @@ class _OpsMixin:
         self._safe_uri_parts(uri)
         if not self._is_accessible(uri, real_ctx):
             return False
-        return await self._agfs_path_exists(self._uri_to_path(uri, ctx=ctx))
+        return await self._agfs_path_exists(
+            self._uri_to_path(uri, ctx=ctx), bypass_cache=bypass_cache
+        )
 
     async def _validate_glob_scope(
         self, target: str | Sequence[str], ctx: Optional[RequestContext]
