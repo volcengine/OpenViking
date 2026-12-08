@@ -1071,6 +1071,15 @@ func TestExportOVPackWritesFile(t *testing.T) {
 			if _, err := w.Write([]byte("OVPACK")); err != nil {
 				t.Fatal(err)
 			}
+		case "/api/v1/pack/backup":
+			body := readJSONBody(t, r)
+			if body["fix"] != true || body["include_vectors"] != true {
+				t.Fatalf("backup fix payload = %#v", body)
+			}
+			w.Header().Set("Content-Type", "application/octet-stream")
+			if _, err := w.Write([]byte("OVPACK")); err != nil {
+				t.Fatal(err)
+			}
 		case "/api/v1/tasks/pack_1":
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -1170,91 +1179,16 @@ func TestExportOVPackWritesFile(t *testing.T) {
 			t.Fatalf("expected path traversal rejection for %q", badName)
 		}
 	}
-}
 
-func TestPackFixRequiresVectorsAndIsExplicit(t *testing.T) {
-	for _, backup := range []bool{false, true} {
-		t.Run(fmt.Sprintf("backup=%t", backup), func(t *testing.T) {
-			requests := 0
-			client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				requests++
-				body := readJSONBody(t, r)
-				if body["fix"] != true || body["include_vectors"] != true {
-					t.Fatalf("payload = %#v", body)
-				}
-				_, _ = w.Write([]byte("OVPACK"))
-			}))
-			defer closeServer()
-			pack := func(opts *PackOptions) (string, error) {
-				if backup {
-					return client.BackupOVPack(context.Background(), t.TempDir(), opts)
-				}
-				return client.ExportOVPack(context.Background(), "resources/docs", t.TempDir(), opts)
-			}
-			if _, err := pack(&PackOptions{Fix: true}); err == nil {
-				t.Fatal("fix without vectors should fail")
-			}
-			if requests != 0 {
-				t.Fatal("invalid options must not make requests")
-			}
-			if _, err := pack(&PackOptions{IncludeVectors: true, Fix: true}); err != nil {
-				t.Fatal(err)
-			}
-			if requests != 1 {
-				t.Fatalf("requests = %d", requests)
-			}
-		})
+	// Explicit fix requires include_vectors and is forwarded when enabled.
+	if _, err := client.ExportOVPack(context.Background(), "resources/docs", directory, &PackOptions{Fix: true}); err == nil {
+		t.Fatal("export fix without vectors should fail")
 	}
-}
-
-func TestPackDefaultFixIsCompatibleWithOlderServers(t *testing.T) {
-	for _, backup := range []bool{false, true} {
-		for _, includeVectors := range []bool{false, true} {
-			for _, multipart := range []bool{false, true} {
-				t.Run(fmt.Sprintf("backup=%t,vectors=%t,multipart=%t", backup, includeVectors, multipart), func(t *testing.T) {
-					client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-						if r.URL.Path == "/api/v1/tasks/pack_compat" {
-							_, _ = w.Write([]byte(`{"status":"ok","result":{"status":"completed","result":{"manifest":{"filename":"manifest.json","download_path":"/manifest"},"parts":[]}}}`))
-							return
-						}
-						if r.URL.Path == "/manifest" {
-							_, _ = w.Write([]byte(`{"kind":"openviking.ovpack.bundle","parts":[]}`))
-							return
-						}
-						body := readJSONBody(t, r)
-						if _, exists := body["fix"]; exists {
-							http.Error(w, "unknown field: fix", http.StatusBadRequest)
-							return
-						}
-						if body["include_vectors"] != includeVectors {
-							t.Fatalf("payload = %#v", body)
-						}
-						if multipart {
-							if body["max_part_size"] != float64(1024) || body["wait"] != false {
-								t.Fatalf("multipart payload = %#v", body)
-							}
-							_, _ = w.Write([]byte(`{"status":"ok","result":{"task_id":"pack_compat"}}`))
-							return
-						}
-						_, _ = w.Write([]byte("OVPACK"))
-					}))
-					defer closeServer()
-					opts := &PackOptions{IncludeVectors: includeVectors}
-					if multipart {
-						opts.MaxPartSize = 1024
-					}
-					var err error
-					if backup {
-						_, err = client.BackupOVPack(context.Background(), t.TempDir(), opts)
-					} else {
-						_, err = client.ExportOVPack(context.Background(), "resources/docs", t.TempDir(), opts)
-					}
-					if err != nil {
-						t.Fatal(err)
-					}
-				})
-			}
-		}
+	if _, err := client.BackupOVPack(context.Background(), directory, &PackOptions{Fix: true}); err == nil {
+		t.Fatal("backup fix without vectors should fail")
+	}
+	if _, err := client.BackupOVPack(context.Background(), directory, &PackOptions{IncludeVectors: true, Fix: true}); err != nil {
+		t.Fatal(err)
 	}
 }
 

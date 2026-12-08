@@ -925,10 +925,7 @@ describe("OpenVikingClient", () => {
             wait: false,
           });
           return new Response(
-            JSON.stringify({
-              status: "ok",
-              result: { task_id: "t1", status: "accepted" },
-            }),
+            JSON.stringify({ status: "ok", result: { task_id: "t1", status: "accepted" } }),
             { status: 200, headers: { "Content-Type": "application/json" } },
           );
         }
@@ -986,6 +983,13 @@ describe("OpenVikingClient", () => {
         baseUrl: "https://example.com",
         fetch: bundleFetcher,
       });
+      await expect(
+        bundleClient.exportOVPack("resources/docs", bundleDir, false, { fix: true }),
+      ).rejects.toThrow("fix requires");
+      await expect(
+        bundleClient.backupOVPack(bundleDir, false, { fix: true }),
+      ).rejects.toThrow("fix requires");
+      expect(bundleFetcher).not.toHaveBeenCalled();
       const exportedBundleDir = await bundleClient.exportOVPack(
         "resources/docs",
         bundleDir,
@@ -1001,11 +1005,7 @@ describe("OpenVikingClient", () => {
       ).toBe("viking://resources/imported/docs");
 
       // Path traversal in manifest.json must be rejected before uploading.
-      for (const badName of [
-        "../docs.ovpack",
-        "/etc/passwd",
-        "sub/part-0001.ovpack",
-      ]) {
+      for (const badName of ["../docs.ovpack", "/etc/passwd", "sub/part-0001.ovpack"]) {
         await writeFile(
           join(bundleDir, "manifest.json"),
           JSON.stringify({
@@ -1022,41 +1022,6 @@ describe("OpenVikingClient", () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
-
-  it.each([true, false])(
-    "passes explicit pack fix and requires vectors (backup=%s)",
-    async (backup) => {
-      const directory = await mkdtemp(join(tmpdir(), "openviking-sdk-fix-"));
-      try {
-        const fetcher = vi
-          .fn<typeof fetch>()
-          .mockImplementation(
-            async () => new Response(new Uint8Array([1, 2, 3])),
-          );
-        const client = new OpenVikingClient({
-          baseUrl: "https://example.com",
-          fetch: fetcher,
-        });
-        const pack = (vectors: boolean) =>
-          backup
-            ? client.backupOVPack(directory, vectors, { fix: true })
-            : client.exportOVPack(
-                "viking://resources/docs",
-                directory,
-                vectors,
-                { fix: true },
-              );
-        await expect(pack(false)).rejects.toThrow("fix requires");
-        expect(fetcher).not.toHaveBeenCalled();
-        await pack(true);
-        const body = JSON.parse(String(fetcher.mock.calls[0]![1]?.body));
-        expect(body.fix).toBe(true);
-        expect(body.include_vectors).toBe(true);
-      } finally {
-        await rm(directory, { recursive: true, force: true });
-      }
-    },
-  );
 
   it.each([true, false])(
     "preserves the final OVPack when a download stream fails",
