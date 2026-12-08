@@ -240,6 +240,21 @@ test("a custom URL that is not an http(s) URL is refused and asked again", async
   assert.equal(`${wiz.url}|${wiz.key}`, "http://ov.example:1933|");
 });
 
+test("an API key with full-width or CJK characters is refused at the prompt and asked again; '-' and Enter keep their meaning", async (t) => {
+  const pasted = await (async () => {
+    const { ctx, stderr } = coreContext(t, { menu: [0], input: "ｓｋ－密钥\nsk-ascii\n" });
+    const wiz = await promptConnection(ctx, "", "");
+    assert.match(stderr(), /The API key contains characters other than printable ASCII \(such as full-width or CJK characters\)/);
+    assert.doesNotMatch(stderr(), /密钥/);
+    return wiz;
+  })();
+  assert.equal(`${pasted.url}|${pasted.key}`, "http://127.0.0.1:1933|sk-ascii");
+  const cleared = await promptConnection(coreContext(t, { menu: [0], input: "-\n" }).ctx, "http://127.0.0.1:1933", "old-key");
+  assert.equal(cleared.key, "");
+  const kept = await promptConnection(coreContext(t, { menu: [0], input: "\n" }).ctx, "http://127.0.0.1:1933", "old-key");
+  assert.equal(kept.key, "__OPENVIKING_KEEP__");
+});
+
 test("the credentials step writes ovcli.conf when the stored key is kept", async (t) => {
   const home = makeTempHome(t);
   const conf = join(home, "ovcli.conf");
