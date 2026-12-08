@@ -3,7 +3,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import { assertManagedDshNode, dshInstallRoot, installedDshBin, testedDshVersion } from '../../../managed-dsh.cjs';
@@ -34,8 +33,9 @@ export async function installManagedDsh({ version, env = process.env, run = exec
       return bin;
     }
     stage = fs.mkdtempSync(path.join(parent, `.${version}-`));
-    const source = fileURLToPath(new URL(`../../../dsh-locks/${version}/`, import.meta.url));
-    for (const file of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(source, file), path.join(stage, file));
+    fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({
+      private: true, dependencies: { '@deepseek-ai/dsh': version },
+    }));
     const npm = path.join(path.dirname(require.resolve('npm/package.json')), 'bin', 'npm-cli.js');
     // Ignore operator npm configs. In particular, do not execute global prefix
     // changes or lifecycle scripts and never use a host DSH/DSH_HOME.
@@ -45,7 +45,7 @@ export async function installManagedDsh({ version, env = process.env, run = exec
     const config = path.join(stage, 'empty.npmrc');
     fs.writeFileSync(config, '');
     fs.writeFileSync(config + '.global', '');
-    await run(process.execPath, [npm, 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--no-update-notifier',
+    await run(process.execPath, [npm, 'install', '--package-lock=false', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--no-update-notifier',
       '--registry=https://registry.npmjs.org', `--userconfig=${config}`, `--globalconfig=${config}.global`,
       `--cache=${path.join(parent, '.npm-cache')}`],
     { cwd: stage, env: childEnv, timeout: 600_000, maxBuffer: 2_000_000, windowsHide: true }).catch(() => {

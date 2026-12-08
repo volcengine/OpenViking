@@ -35,18 +35,20 @@ test('managed binary ignores host DSH; unknown and missing versions fail closed'
   assert.throws(() => managedDshBin(version, env), /version mismatch/);
 });
 
-test('installation stages pinned dependencies, validates, publishes, and reuses without npm', async t => {
+test('installation resolves only the selected DSH version, validates, publishes, and reuses without npm', async t => {
   const { env } = fixture(t);
   const calls = [];
   const run = async (command, args, options) => {
     calls.push(args);
     assert.equal(command, process.execPath);
-    if (args.includes('ci')) {
+    if (args.includes('install')) {
       assert.ok(args.includes('--ignore-scripts'));
       assert.ok(args.includes('--no-audit'));
       assert.equal(options.env.DSH_BIN, undefined);
       assert.equal(fs.existsSync(dshInstallRoot(version, env)), false);
-      assert.equal(JSON.parse(fs.readFileSync(path.join(options.cwd, 'package-lock.json'))).packages['node_modules/@deepseek-ai/dsh'].version, version);
+      assert.ok(args.includes('--package-lock=false'));
+      assert.equal(fs.existsSync(path.join(options.cwd, 'package-lock.json')), false);
+      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(options.cwd, 'package.json'))).dependencies, { '@deepseek-ai/dsh': version });
       packageAt(options.cwd);
     }
     return { stdout: version };
@@ -55,7 +57,7 @@ test('installation stages pinned dependencies, validates, publishes, and reuses 
   const bin = await installManagedDsh({ version, env, run, probe });
   assert.equal(bin, managedDshBin(version, env));
   assert.equal(await installManagedDsh({ version, env, run, probe }), bin);
-  assert.equal(calls.filter(args => args.includes('ci')).length, 1);
+  assert.equal(calls.filter(args => args.includes('install')).length, 1);
   assert.equal(fs.existsSync(path.join(env.HOME, '.dsh')), false);
 });
 
@@ -66,7 +68,7 @@ test('failed install or handshake publishes nothing and allows retry; concurrent
   assert.equal(fs.existsSync(target), false);
   assert.equal(fs.existsSync(target + '.lock'), false);
   const run = async (_command, args, options) => {
-    if (args.includes('ci')) packageAt(options.cwd);
+    if (args.includes('install')) packageAt(options.cwd);
     return { stdout: version };
   };
   await assert.rejects(installManagedDsh({ version, env, run, probe: async () => ({ compatible: false, reason: 'fixture' }) }), /SDK check/);
@@ -110,12 +112,6 @@ test('alpha follows its declared Node engine range before any download', () => {
 });
 
 
-test('version menu pins one current RC and one current alpha with matching dependency locks', () => {
+test('version menu pins one current RC and one current alpha', () => {
   assert.deepEqual(versions.map(row => row.version), ['0.2.2-rc.5', '0.2.3-alpha.4']);
-  for (const { version } of versions) {
-    const lock = JSON.parse(fs.readFileSync(new URL(`../../../dsh-locks/${version}/package-lock.json`, import.meta.url)));
-    assert.equal(lock.packages['node_modules/@deepseek-ai/dsh'].version, version);
-    assert.equal(lock.packages[''].dependencies['@deepseek-ai/dsh'], version);
-    assert.ok(lock.packages['node_modules/@deepseek-ai/dsh'].integrity);
-  }
 });
