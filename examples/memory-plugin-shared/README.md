@@ -29,6 +29,8 @@ irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
 # Without prompts:
 & ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --yes --harness claude,codex --url <server-url> --api-key <api-key>
 
-# From cmd or a script, keeping the installer's exit code:
+# From cmd, keeping the installer's exit code:
 powershell -NoProfile -Command "irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex; exit $LASTEXITCODE"
+# The same from PowerShell, a CI step or bash (single quotes keep $LASTEXITCODE for the inner PowerShell):
+powershell -NoProfile -Command 'irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex; exit $LASTEXITCODE'
 ```
