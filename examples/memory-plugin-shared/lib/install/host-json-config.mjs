@@ -94,11 +94,13 @@ export function writeHostJsonConfigs({ kind, hooksPath, mcpPath, root, clientId,
 
   const hooks = renderJsonHooks({ kind, clientId, root, nodeBin, version, os, home,
     template: readJson(path.join(hostDir, "hooks.json")) });
-  atomicWrite(hooksPath, mergeJsonHooks(readJson(hooksPath), hooks, { kind }), { os });
-
   const server = renderJsonMcpServer({ clientId, root, nodeBin, version, os,
     templateServer: readJson(path.join(hostDir, ".mcp.json")).mcpServers?.openviking });
-  atomicWrite(mcpPath, mergeJsonMcp(readJson(mcpPath), server), { os });
+  // Both files are read before either is written, so one that does not parse leaves the other as it was.
+  const hooksConfig = mergeJsonHooks(readJson(hooksPath), hooks, { kind });
+  const mcpConfig = mergeJsonMcp(readJson(mcpPath), server);
+  atomicWrite(hooksPath, hooksConfig, { os });
+  atomicWrite(mcpPath, mcpConfig, { os });
 
   // The record of this machine's install stays in native paths: only what a
   // host reads is written with forward slashes.

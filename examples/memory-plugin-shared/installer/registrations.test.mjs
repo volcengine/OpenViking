@@ -128,6 +128,22 @@ test("win32 over a BOM file with a foreign hook and our POSIX entry: one PowerSh
   assert.equal(readJson(mcpPath).mcpServers.openviking, undefined);
 });
 
+test("an mcp.json that does not parse stops the write before hooks.json changes", (t) => {
+  const dir = tempHome(t);
+  const hooksPath = path.join(dir, "hooks.json");
+  const mcpPath = path.join(dir, "mcp.json");
+  const root = path.join(dir, "ctx", "agent-integrations", "cursor");
+  fs.mkdirSync(root, { recursive: true });
+  const hooksBefore = `${JSON.stringify({ version: 1, hooks: { sessionStart: [{ command: "echo mine" }] } })}\n`;
+  const mcpBefore = "{\n  // a comment\n  \"mcpServers\": {}\n}\n";
+  fs.writeFileSync(hooksPath, hooksBefore);
+  fs.writeFileSync(mcpPath, mcpBefore);
+  assert.throws(() => writeHostJsonConfigs({ kind: "cursor", hooksPath, mcpPath, root, clientId: "cursor", sourceMode: "archive",
+    templateRoot: PLUGIN, nodeBin: "/usr/bin/node" }), /Cannot safely update/u);
+  assert.equal(fs.readFileSync(hooksPath, "utf8"), hooksBefore);
+  assert.equal(fs.readFileSync(mcpPath, "utf8"), mcpBefore);
+});
+
 test("ZCode: win32 process-form groups fold into config.json and replace our earlier command-form groups", (t) => {
   const dir = tempHome(t);
   const configPath = path.join(dir, "config.json");
