@@ -26,7 +26,32 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 const USER_RESERVED_DIRS = new Set(["memories"]);
+const MAX_EXCLUDE_URIS = 200;
 let _userSpaceCache = null;
+
+function normalizeExcludeUris(values, space) {
+  if (!Array.isArray(values) || values.length === 0) return [];
+  const out = [];
+  const seen = new Set();
+  for (const raw of values.slice(0, MAX_EXCLUDE_URIS)) {
+    let uri = String(raw || "").trim().replace(/\/+$/, "");
+    if (!uri) continue;
+    if (space && (uri === "viking://~" || uri.startsWith("viking://~/"))) {
+      uri = `viking://user/${space}${uri.slice("viking://~".length)}`;
+    }
+    if (!seen.has(uri)) {
+      seen.add(uri);
+      out.push(uri);
+    }
+  }
+  return out;
+}
+
+function isExcludedUri(uri, excluded) {
+  if (!excluded.length) return false;
+  const normalized = String(uri || "").replace(/\/+$/, "");
+  return excluded.some((prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`));
+}
 
 /**
  * Mirrors auto-recall.mjs resolveScopeSpace for scope="user" (lines 123-147).
@@ -411,9 +436,10 @@ function formatSkillCatalog(groups, budgetTokens) {
  * @param {Function} fetchJSON  ov-session.mjs:makeFetchJSON closure
  * @param {number} totalBudgetTokens  budget for the profiles and memory listings
  * @param {string} [actorPeerId]  adds the peer root alongside the user root
- * @param {{ skillCatalog?: boolean, skillCatalogTokenBudget?: number, sessionStartMaxBytes?: number }} [options]
+ * @param {{ skillCatalog?: boolean, skillCatalogTokenBudget?: number, sessionStartMaxBytes?: number, recallExcludeUris?: string[] }} [options]
  *   callers pass their resolved plugin config: its skillCatalog knob adds
- *   <available-skills>, budgeted separately by skillCatalogTokenBudget.
+ *   <available-skills>, budgeted separately by skillCatalogTokenBudget, and
+ *   recallExcludeUris filters matching entries/subtrees from <available-memories>.
  *   Without it the block is unchanged.
  * @returns {Promise<null | {
  *   block: string, chars: number, tokens: number, profileUri: string,
@@ -425,7 +451,12 @@ function formatSkillCatalog(groups, budgetTokens) {
  *   Counts are summed across both roots; profileChars covers both raw profiles.
  */
 export async function buildProfileBlock(fetchJSON, totalBudgetTokens, actorPeerId = "", options = {}) {
-  const { skillCatalog = false, skillCatalogTokenBudget = 0, sessionStartMaxBytes = 0 } = options;
+  const {
+    skillCatalog = false,
+    skillCatalogTokenBudget = 0,
+    sessionStartMaxBytes = 0,
+    recallExcludeUris = [],
+  } = options;
   // Hosts that spill (Claude Code, Codex) or drop (ZCode) oversized hook output
   // get a byte cap. An estimated token is about 4 UTF-8 bytes at most, so the
   // token budgets shrink to fit under it.
@@ -434,6 +465,7 @@ export async function buildProfileBlock(fetchJSON, totalBudgetTokens, actorPeerI
     : Infinity;
   const skillBudget = Math.min(skillCatalogTokenBudget, Math.floor(capTokens / 4));
   const space = await resolveUserSpace(fetchJSON, actorPeerId);
+  const excluded = normalizeExcludeUris(recallExcludeUris, space);
 
   // Profile, preferences and entities carry no message range, so extraction
   // writes the user's own facts to the user root even inside a peer session:
@@ -451,8 +483,8 @@ export async function buildProfileBlock(fetchJSON, totalBudgetTokens, actorPeerI
   const reads = await Promise.all([
     ...scopes.flatMap((s) => [
       readProfile(fetchJSON, s.profileUri, actorPeerId),
-      lsDir(fetchJSON, s.prefUri, actorPeerId),
-      lsDir(fetchJSON, s.entUri, actorPeerId),
+      isExcludedUri(s.prefUri, excluded) ? [] : lsDir(fetchJSON, s.prefUri, actorPeerId),
+      isExcludedUri(s.entUri, excluded) ? [] : lsDir(fetchJSON, s.entUri, actorPeerId),
     ]),
     skillCatalog && skillBudget > 0
       ? fetchSkillCatalog(fetchJSON, actorPeerId)
@@ -460,7 +492,14 @@ export async function buildProfileBlock(fetchJSON, totalBudgetTokens, actorPeerI
   ]);
   const skillGroups = reads.pop();
   scopes.forEach((s, i) => {
-    [s.profile, s.prefs, s.ents] = reads.slice(i * 3, i * 3 + 3);
+    const [profile, rawPrefs, rawEnts] = reads.slice(i * 3, i * 3 + 3);
+    s.profile = profile;
+    s.prefs = excluded.length
+      ? rawPrefs.filter((e) => !isExcludedUri(`${s.prefUri}/${e.name}`, excluded))
+      : rawPrefs;
+    s.ents = excluded.length
+      ? rawEnts.filter((e) => !isExcludedUri(`${s.entUri}/${e.name}`, excluded))
+      : rawEnts;
   });
   const [user, peer] = scopes;
   const skills = formatSkillCatalog(skillGroups, skillBudget);
