@@ -107,9 +107,10 @@ export function readTaskSession(agent, taskId, { env = agent.sessionEnv ?? proce
   if (!task) return null;
   if (!task.native_session) return { runtime: task.runtime, state: 'none', entries: [] };
   const file = sessionFile({ dataDir: agent.dataDir }, env, task.runtime, task.id, task.native_session);
+  if (task.runtime === 'dsh') return { runtime: task.runtime, state: 'unsupported', entries: [] };
   if (!file) return { runtime: task.runtime, state: 'missing', entries: [] };
   const entries = recentTranscript(file, task.runtime, {
-    entries: 40, entryChars: 2_000, toolChars: 160, inputChars: 2_000, chars: 40_000,
+    entries: 200, entryChars: 8_000, toolChars: 2_000, inputChars: 8_000, chars: 200_000, fullInputs: true,
   });
   return {
     runtime: task.runtime,
