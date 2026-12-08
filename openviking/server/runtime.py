@@ -62,6 +62,7 @@ class ServerRuntime:
         self.owns_service = owns_service
         self._stack = AsyncExitStack()
         self._mcp_stack = AsyncExitStack()
+        self.startup_stage = "runtime_start"
 
     def _mount_ttl_routes(self) -> None:
         if "api" in self.config.roles and self.service.ttl_adapter is not None:
@@ -91,13 +92,16 @@ class ServerRuntime:
         from openviking.server.temp_upload_store import TempUploadStore
 
         app, service, config, stack = self.app, self.service, self.config, self._stack
+        self.startup_stage = "configure_runtime"
         service.configure_runtime(config)
         service.pack_tasks.upload_store = TempUploadStore.build(app.state.config)
         set_service(service)
+        self.startup_stage = "service_initialize"
         await service.initialize()
         if config.with_bot:
             service.compile.configure_local_backend(config.bot_api_url, bot_gateway_token)
 
+        self.startup_stage = "observability"
         from openviking.metrics.global_api import (
             init_metrics_from_server_config,
             shutdown_metrics_async,
@@ -125,6 +129,7 @@ class ServerRuntime:
         app.state.event_reporter = await start_reporting(config.observability.reporting)
         oauth_store = getattr(app.state, "oauth_store", None)
         if oauth_store is not None:
+            self.startup_stage = "oauth"
             stack.push_async_callback(oauth_store.close)
             await oauth_store.initialize()
 
@@ -147,22 +152,28 @@ class ServerRuntime:
 
             stack.push_async_callback(stop_oauth_gc)
 
+        self.startup_stage = "telemetry"
         from openviking.telemetry import tracer_module
 
         tracer_module.init_tracer_from_server_config(config)
         init_otel_log_handler_from_server_config(config)
         if "api" in config.roles:
+            self.startup_stage = "mcp"
             from openviking.server.mcp_endpoint import mcp_lifespan
 
             await self._mcp_stack.enter_async_context(mcp_lifespan())
             stack.push_async_callback(self._mcp_stack.aclose)
         gateway = app.state.gateway_app
         if gateway is not None:
+            self.startup_stage = "gateway"
             await stack.enter_async_context(gateway.router.lifespan_context(gateway))
+        self.startup_stage = "wire"
         await self.wire()
+        self.startup_stage = "recover"
         await service.recover()
         manager = app.state.api_key_manager
         if manager is not None and service._config.reconcile_system_assets_on_startup:
+            self.startup_stage = "reconcile"
             count = await service.reconcile_system_assets(manager)
             logger.info("Reconciled system assets for %d active accounts", count)
         if (
@@ -170,9 +181,11 @@ class ServerRuntime:
             and config.get_effective_auth_mode() == "dev"
             and service._config.enable_default_resources
         ):
+            self.startup_stage = "seed_defaults"
             from openviking_gateway.app import seed_defaults
 
             await seed_defaults(gateway, "default")
+        self.startup_stage = "background"
         await service.start_background(
             queue_worker="queue_worker" in config.roles,
             scheduler="scheduler" in config.roles,
