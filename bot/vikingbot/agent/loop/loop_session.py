@@ -68,6 +68,11 @@ class _AssistantBoundary:
     reasoning_content: str | None = None
 
 
+def _inbound_media_kwargs(msg: InboundMessage) -> dict[str, Any]:
+    """Extra session-record fields for an inbound message that carries media."""
+    return {"media": list(msg.media)} if msg.media else {}
+
+
 @dataclass(slots=True)
 class _ActiveTurn:
     """The single turn currently running in the serial AgentLoop."""
@@ -1456,13 +1461,19 @@ Respond with ONLY valid JSON, no markdown fences."""
                     "user",
                     item.msg.content,
                     sender_id=item.msg.sender_id,
+                    **_inbound_media_kwargs(item.msg),
                 )
 
     async def _complete_interrupted_message(self, msg: InboundMessage) -> OutboundMessage:
         session_key = msg.session_key
         skip_heartbeat = session_key.type == "cli"
         session = self.sessions.get_or_create(session_key, skip_heartbeat=skip_heartbeat)
-        session.add_message("user", msg.content, sender_id=msg.sender_id)
+        session.add_message(
+            "user",
+            msg.content,
+            sender_id=msg.sender_id,
+            **_inbound_media_kwargs(msg),
+        )
         active = self._active_turn
         accepted_steers: list[_AcceptedSteer] = []
         if active is not None and active.session_key == session_key:
@@ -1476,6 +1487,7 @@ Respond with ONLY valid JSON, no markdown fences."""
                     "user",
                     steer_msg.content,
                     sender_id=steer_msg.sender_id,
+                    **_inbound_media_kwargs(steer_msg),
                 )
         await self.sessions.save(session)
         for steer in accepted_steers:
