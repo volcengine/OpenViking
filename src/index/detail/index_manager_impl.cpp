@@ -1052,7 +1052,8 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
     uris->visit_postings(collect_path);
   } else {
     uris->visit_postings_with_prefix(path_scope + '/', collect_path);
-    // A target can be inside an Item, so its ancestors are still declarations.
+    // The prefix omits the scope itself and its ancestors. Look up those
+    // exact paths because any of them can be an explicitly declared Item.
     do {
       uris->visit_posting(path_scope, collect_path);
       path_scope.resize(path_scope.rfind('/'));

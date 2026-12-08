@@ -53,62 +53,7 @@ def _attrs(values: Any) -> list[str]:
     return sorted(values)
 
 
-class DirectoryItemDeclarations:
-    """Item identity is the explicit directory L0 record, not a separate catalog."""
-
-    def catalog_execute(self, request: dict[str, Any]) -> dict[str, Any]:
-        op = request["op"]
-        if op not in (
-            "declare_item",
-            "validate_resource_update",
-        ):
-            # The ordinary vector lifecycle already moves and deletes Item roots.
-            raise NotImplementedError(f"VikingDB Catalog operation is not supported: {op}")
-        if op == "validate_resource_update" and request.get("as_item") is False:
-            # The ordinary update plan removes the L0 records of deleted directories.
-            return {"valid": True}
-        scope = request.get("scope")
-        if not isinstance(scope, str) or not scope or "\0" in scope:
-            raise ValueError("Catalog requires an account scope")
-        uri = _uri(request["uri"])
-        if op == "declare_item":
-            # A new Skill seeds its identity in the normal L0 merge, which already
-            # reads the stored record and keeps any existing declaration.
-            own = (
-                {}
-                if request.get("new_skill")
-                else self._fetch_item_roots(scope, [uri]).get(uri, {})
-            )
-            existing = own.get("item_uuids") or []
-            attrs = _attrs(request["item_attrs"]) if "item_attrs" in request else None
-            if existing and attrs is not None and attrs != sorted(own.get("item_attrs") or []):
-                raise ValueError("item_attrs cannot change after an Item is declared")
-            ids = request.get("item_uuids", [])
-            if "item_uuids" in request and (
-                not isinstance(ids, list)
-                or len(ids) != 1
-                or not isinstance(ids[0], str)
-                or not ids[0]
-                or "\0" in ids[0]
-            ):
-                raise ValueError("Item declaration requires one item_uuids value")
-            if not (existing or ids):
-                return {"has_root_record": bool(own)}
-            return {
-                "uri": uri,
-                "item_uuid": (existing or ids)[0],
-                "item_attrs": own.get("item_attrs") if existing else attrs or [],
-                "index_with_root": not existing,
-                "has_root_record": bool(own),
-            }
-
-        rows = self._fetch_item_roots(scope, [_uri(p) for p in request.get("uris", [])])
-        if any(p != uri and row.get("item_uuids") for p, row in rows.items()):
-            raise ValueError("Cannot replace a resource root containing independent child Items")
-        return {"valid": True}
-
-
-class VikingDBItemCollectionMixin(DirectoryItemDeclarations):
+class VikingDBItemCollectionMixin:
     def _item_metadata(self) -> Dict[str, Any] | None:
         return self.meta_data
 
@@ -347,9 +292,56 @@ class VikingDBItemCollectionMixin(DirectoryItemDeclarations):
             )
 
     def catalog_execute(self, request: dict[str, Any]) -> dict[str, Any]:
-        if request.get("op") == "declare_item" or request.get("as_item") is not False:
-            self._validate_schema()
-        return super().catalog_execute(request)
+        op = request["op"]
+        if op not in (
+            "declare_item",
+            "validate_resource_update",
+        ):
+            # The ordinary vector lifecycle already moves and deletes Item roots.
+            raise NotImplementedError(f"VikingDB Catalog operation is not supported: {op}")
+        if op == "validate_resource_update" and request.get("as_item") is False:
+            # The ordinary update plan removes the L0 records of deleted directories.
+            return {"valid": True}
+        self._validate_schema()
+        scope = request.get("scope")
+        if not isinstance(scope, str) or not scope or "\0" in scope:
+            raise ValueError("Catalog requires an account scope")
+        uri = _uri(request["uri"])
+        if op == "declare_item":
+            # A new Skill seeds its identity in the normal L0 merge, which already
+            # reads the stored record and keeps any existing declaration.
+            own = (
+                {}
+                if request.get("new_skill")
+                else self._fetch_item_roots(scope, [uri]).get(uri, {})
+            )
+            existing = own.get("item_uuids") or []
+            attrs = _attrs(request["item_attrs"]) if "item_attrs" in request else None
+            if existing and attrs is not None and attrs != sorted(own.get("item_attrs") or []):
+                raise ValueError("item_attrs cannot change after an Item is declared")
+            ids = request.get("item_uuids", [])
+            if "item_uuids" in request and (
+                not isinstance(ids, list)
+                or len(ids) != 1
+                or not isinstance(ids[0], str)
+                or not ids[0]
+                or "\0" in ids[0]
+            ):
+                raise ValueError("Item declaration requires one item_uuids value")
+            if not (existing or ids):
+                return {"has_root_record": bool(own)}
+            return {
+                "uri": uri,
+                "item_uuid": (existing or ids)[0],
+                "item_attrs": own.get("item_attrs") if existing else attrs or [],
+                "index_with_root": not existing,
+                "has_root_record": bool(own),
+            }
+
+        rows = self._fetch_item_roots(scope, [_uri(p) for p in request.get("uris", [])])
+        if any(p != uri and row.get("item_uuids") for p, row in rows.items()):
+            raise ValueError("Cannot replace a resource root containing independent child Items")
+        return {"valid": True}
 
 
 def _parse_item_groups(result: Any, score_threshold: float | None, action: str) -> dict[str, Any]:

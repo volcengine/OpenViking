@@ -25,9 +25,6 @@ from openviking.storage.vectordb.collection.result import (
     SearchResult,
     UpsertDataResult,
 )
-from openviking.storage.vectordb.collection.vikingdb_item_collection import (
-    DirectoryItemDeclarations,
-)
 from openviking.storage.vectordb.index.index import IIndex
 from openviking.storage.vectordb.index.local_index import LocalIndex, PersistentIndex, VolatileIndex
 from openviking.storage.vectordb.meta.collection_meta import CollectionMeta, create_collection_meta
@@ -226,7 +223,7 @@ def get_or_create_local_collection(
         return Collection(collection)
 
 
-class LocalCollection(DirectoryItemDeclarations, ICollection):
+class LocalCollection(ICollection):
     def __init__(
         self,
         meta: CollectionMeta,
@@ -291,6 +288,66 @@ class LocalCollection(DirectoryItemDeclarations, ICollection):
                 index.close()
                 self.indexes.remove(name)
             self.store_mgr = None
+
+    def catalog_execute(self, request: dict[str, Any]) -> dict[str, Any]:
+        """Resolve Item declarations against existing directory L0 records."""
+        op = request["op"]
+        if op not in ("declare_item", "validate_resource_update"):
+            raise NotImplementedError(f"Local Item operation is not supported: {op}")
+        if op == "validate_resource_update" and request.get("as_item") is False:
+            return {"valid": True}
+        scope = request.get("scope")
+        if not isinstance(scope, str) or not scope or "\0" in scope:
+            raise ValueError("Catalog requires an account scope")
+
+        def item_path(value: Any) -> str:
+            if not isinstance(value, str) or not value.startswith("/"):
+                raise ValueError("Catalog URI must be an absolute path")
+            if "\0" in value or any(part in (".", "..") for part in value.split("/")):
+                raise ValueError("Invalid Catalog URI")
+            return value.rstrip("/") or "/"
+
+        uri = item_path(request["uri"])
+        if op == "validate_resource_update":
+            rows = self._fetch_item_roots(scope, [item_path(p) for p in request.get("uris", [])])
+            if any(p != uri and row.get("item_uuids") for p, row in rows.items()):
+                raise ValueError(
+                    "Cannot replace a resource root containing independent child Items"
+                )
+            return {"valid": True}
+
+        # A new Skill seeds its declaration in the normal L0 merge.
+        own = {} if request.get("new_skill") else self._fetch_item_roots(scope, [uri]).get(uri, {})
+        existing = own.get("item_uuids") or []
+        attrs = None
+        if "item_attrs" in request:
+            values = request["item_attrs"]
+            if not isinstance(values, list) or any(
+                not isinstance(v, str) or "\0" in v or "=" not in v or not v.split("=", 1)[0]
+                for v in values
+            ):
+                raise ValueError("item_attrs must contain key=value strings")
+            attrs = sorted(values)
+        if existing and attrs is not None and attrs != sorted(own.get("item_attrs") or []):
+            raise ValueError("item_attrs cannot change after an Item is declared")
+        ids = request.get("item_uuids", [])
+        if "item_uuids" in request and (
+            not isinstance(ids, list)
+            or len(ids) != 1
+            or not isinstance(ids[0], str)
+            or not ids[0]
+            or "\0" in ids[0]
+        ):
+            raise ValueError("Item declaration requires one item_uuids value")
+        if not (existing or ids):
+            return {"has_root_record": bool(own)}
+        return {
+            "uri": uri,
+            "item_uuid": (existing or ids)[0],
+            "item_attrs": own.get("item_attrs") if existing else attrs or [],
+            "index_with_root": not existing,
+            "has_root_record": bool(own),
+        }
 
     def _fetch_item_roots(self, scope: str, uris: list[str]):
         paths = {
