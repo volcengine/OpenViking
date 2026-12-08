@@ -7,6 +7,7 @@ import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { JsonRpcPeer } from '../src/runtime/jsonrpc-peer.mjs';
 import test from 'node:test';
+import { RouterToolBudget } from '../src/router-tool-budget.mjs';
 import { dshHost, closeDshHost } from '../src/dsh-host/manager.mjs';
 import { WorkerExecutor } from '../src/worker-executor.mjs';
 import { createRuntimeFactories } from '../src/runtime-factory.mjs';
@@ -100,7 +101,7 @@ test('one real DSH host serves native router/worker presets with separate author
     const names=req.body.tools.map(x=>x.name??x.function?.name);
     const isWorker=JSON.stringify(req.body.messages.filter(x => x.role === 'user')).includes('worker t');
     assert.equal(names.includes('mcp__extra__ping'), isWorker);
-    assert.equal(names.includes('write'),isWorker,JSON.stringify(names));
+    assert.equal(names.includes('write'),true,JSON.stringify(names));
     assert.equal(names.includes('mcp__personal_agent__send_message'),!isWorker);
     assert.equal(names.includes('mcp__personal_agent__task_report'),isWorker);
   }
@@ -245,4 +246,81 @@ test('releasing a worker kills its native background shell job', {
   const stoppedBy = Date.now() + 5000;
   while (alive() && Date.now() < stoppedBy) await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(alive(), false, 'disposing the native agent must reap its background process');
+});
+
+
+// Real SDK path: the scripted model keeps trying native writes past the cap.
+test('router native budget blocks the seventh write before dispatch', {
+  skip: available.ok ? false : available.reason, timeout: 60000,
+}, async t => {
+  const root = prepareLiveDshRoot({ prefix: 'dsh-router-budget-' });
+  let step = 0;
+  const provider = await startFakeProvider({ toolCall: () => ++step <= 7
+    ? { name: 'write', input: { file_path: path.join(root.workspace, `write-${step}.txt`), content: 'test' } } : null });
+  const budget = new RouterToolBudget(); let checks = 0;
+  const config = { ...root, scheduler: 'workers', connectors: [], dshBin: liveDshBin(), dshSkillRoots: [], actionSocketPath: localSocketPath(root.dataDir) };
+  const api = await startActionApi({ socketPath: config.actionSocketPath, logger, service: {
+    tools: () => [], checkRouterTool({tool}) { checks++; return {reason: budget.check(tool)}; },
+  } });
+  let diagnostic = '';
+  dshHost(config, { spawnHost(bin,args,options) {
+    const env = hermeticDshEnv({root,env:options.env,apiKey:'test-only',baseURL:provider.baseURL});
+    for (const key of ['DSH_HOME','DSH_AGENTS_HOME','DSH_PERMISSION_MODE','DSH_TELEMETRY_DISABLED']) env[key]=options.env[key];
+    const child=spawn(bin,args,{...options,env}); child.stderr.on('data', x=>diagnostic+=x); return child;
+  } });
+  const store = new Store(path.join(root.dataDir,'state.sqlite3'), logger);
+  const cognition = store.initializeCognition('dsh','router-budget');
+  let resolve, reject;
+  const done = new Promise((a,b)=>{resolve=a;reject=b;});
+  const runtime = createRuntimeFactories(config,store,logger).dsh({cognitionEpoch:cognition.epoch,authorityToken:'router-budget',
+    model:'deepseek-official/deepseek-flash', onTurnSucceeded:resolve,onTurnFailed:x=>reject(Error(x.error+' '+diagnostic)),onTurnAbandoned(){},onAvailable(){},startTimeoutMs:60000});
+  t.after(async()=>{await runtime.stop();await closeDshHost(config);await stopActionApi(api);await provider.close();store.close();cleanupLiveDshRoot(root.root);});
+  await runtime.start();runtime.submit([{text:'Write seven test files.',receiptId:'budget'}]);await done;
+  assert.equal(checks,7,diagnostic);
+  for(let i=1;i<=6;i++) assert.equal(fs.readFileSync(path.join(root.workspace,`write-${i}.txt`),'utf8'),'test');
+  assert.equal(fs.existsSync(path.join(root.workspace,'write-7.txt')),false);
+  assert.match(JSON.stringify(provider.requests),/6 times/);
+});
+
+for (const background of [false, true]) test(`router shell enforces ${background ? 'background hard cap' : 'foreground short deadline'}`, {
+  skip: !available.ok ? available.reason : !supportsPosixSignals ? 'POSIX process liveness assertion' : false, timeout: 60000,
+}, async t => {
+  const root = prepareLiveDshRoot({ prefix: 'dsh-router-budget-' });
+  const pidFile = path.join(root.workspace,'pid');
+  const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+  const script = `require('node:fs').writeFileSync(${JSON.stringify(pidFile)},String(process.pid));setInterval(()=>{},1000)`;
+  const command = `${quote(process.execPath)} -e ${quote(script)}`;
+  let step = 0;
+  const provider = await startFakeProvider({toolCall:()=>++step === 1 ? {name:'bash', input:{command,
+    description:'test deadline',timeoutMs:background?90000:500,run_in_background:background}} : null});
+  const budget = new RouterToolBudget(); let checks = 0;
+  const config = { ...root, scheduler: 'workers', connectors: [], dshBin: liveDshBin(), dshSkillRoots: [], actionSocketPath: localSocketPath(root.dataDir) };
+  const api = await startActionApi({ socketPath: config.actionSocketPath, logger, service: {
+    tools: () => [], checkRouterTool({tool}) { checks++; return {reason: budget.check(tool)}; },
+  } });
+  let diagnostic = '';
+  dshHost(config, { spawnHost(bin,args,options) {
+    const env = hermeticDshEnv({root,env:options.env,apiKey:'test-only',baseURL:provider.baseURL});
+    for (const key of ['DSH_HOME','DSH_AGENTS_HOME','DSH_PERMISSION_MODE','DSH_TELEMETRY_DISABLED']) env[key]=options.env[key];
+    const child=spawn(bin,args,{...options,env}); child.stderr.on('data', x=>diagnostic+=x); return child;
+  } });
+  const store = new Store(path.join(root.dataDir,'state.sqlite3'), logger);
+  const cognition = store.initializeCognition('dsh','router-budget');
+  let resolve, reject;
+  const done = new Promise((a,b)=>{resolve=a;reject=b;});
+  const runtime = createRuntimeFactories(config,store,logger).dsh({cognitionEpoch:cognition.epoch,authorityToken:'router-budget',
+    model:'deepseek-official/deepseek-flash', onTurnSucceeded:resolve,onTurnFailed:x=>reject(Error(x.error+' '+diagnostic)),onTurnAbandoned(){},onAvailable(){},startTimeoutMs:60000});
+  t.after(async()=>{await runtime.stop();await closeDshHost(config);await stopActionApi(api);await provider.close();store.close();cleanupLiveDshRoot(root.root);});
+  await runtime.start();runtime.submit([{text:'Write seven test files.',receiptId:'budget'}]);await done;
+  assert.equal(checks,1,diagnostic);
+  const spawnBy = Date.now()+5000;
+  while (!fs.existsSync(pidFile) && Date.now()<spawnBy) await new Promise(r=>setTimeout(r,20));
+  assert.ok(fs.existsSync(pidFile),JSON.stringify(provider.requests.map(r=>r.body?.messages)).slice(-4000));
+  const pid = Number(fs.readFileSync(pidFile,'utf8'));
+  const alive=()=>{try{process.kill(pid,0);return true;}catch{return false;}};
+  t.after(()=>{if(alive())process.kill(pid,'SIGKILL');});
+  const deadline=Date.now()+35000;
+  while(alive()&&Date.now()<deadline) await new Promise(r=>setTimeout(r,25));
+  assert.equal(alive(),false,'deadline must stop the process, not merely return the job id');
+  assert.ok(dshHost(config).child,'the shared host remains running');
 });

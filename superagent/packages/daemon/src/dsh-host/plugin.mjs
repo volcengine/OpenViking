@@ -10,6 +10,7 @@ import { DshBridgeFramer } from '../dsh-bridge/framer.mjs';
 import { createBridgeHandlers, bridgeErrorFrame } from '../dsh-bridge/handlers.mjs';
 import { createMcpHandler } from '../actions/mcp.mjs';
 import { DSH_BRIDGE_DAEMON_METHODS } from '../dsh-runtime.mjs';
+import { installRouterPolicy } from './router-policy.mjs';
 import { rolePreset, ROUTER_TOOLS, WORKER_TOOLS } from './presets.mjs';
 import { readWorkerMcp, mountWorkerMcp } from './worker-mcp.mjs';
 
@@ -49,6 +50,7 @@ export function apply(ctx, config) {
     // Session-local endpoint closure: no router token in inherited host env or
     // the global MCP tree. ActionService still checks each individual call.
     const endpoint = { socketPath: rec.spec.socketPath, authority: rec.spec.authority, client: 'dsh-host' };
+    if (rec.spec.role === 'router' && rec.spec.routerConstraints) installRouterPolicy(agent.ctx, endpoint, { signal: rec.abort.signal });
     const handle = createMcpHandler(endpoint, { readOnly: Boolean(agent.session.header.parentSession) });
     const { result: { tools } } = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' },
       { signal: AbortSignal.any([rec.abort.signal, AbortSignal.timeout(30000)]) });
@@ -179,7 +181,7 @@ export function apply(ctx, config) {
   // resume a descendant without making that parent resident again.
   // Registry activation audits need the host loader to have settled first.
   const ready = new Promise(resolve => setImmediate(resolve)).then(async () => {
-    await ctx.agentPresets.register(rolePreset('router'));
+    await ctx.agentPresets.register(rolePreset('router', { constrained: Boolean(config.routerConstraints) }));
     await ctx.agentPresets.register(rolePreset('worker'));
   });
   ready.catch(error => { console.error('OVSA preset activation failed:', error.message); process.exitCode = 1; process.stdin.destroy(); });
