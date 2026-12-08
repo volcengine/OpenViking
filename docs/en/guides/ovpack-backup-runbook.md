@@ -67,12 +67,27 @@ ov task list --status pending
 ov task list --status running
 ov task list --status cancelling
 
-curl -fsS "$OV_BASE_URL/api/v1/observer/queue?scope=account" \
+curl -fsS "$OV_BASE_URL/api/v1/observer/queue?scope=account&format=json" \
   -H "X-API-Key: $OV_API_KEY" \
   --output ./backup-evidence/queue-before.json
+
+jq '.result.status | {summary, queues}' ./backup-evidence/queue-before.json
 ```
 
-`system wait` covers processing queues, not every asynchronous operation.
+`ov system wait` waits for runtime queues by default. Other active accounts can
+extend that wait. For a single-account maintenance window, replace that command
+with the account-scoped HTTP request below; the remaining checks still apply:
+
+```bash
+curl -fsS -X POST "$OV_BASE_URL/api/v1/system/wait" \
+  -H "X-API-Key: $OV_API_KEY" -H "Content-Type: application/json" \
+  -d '{"scope":"account"}' \
+  --output ./backup-evidence/wait-account.json
+
+jq '.result' ./backup-evidence/wait-account.json
+```
+
+Both wait forms cover processing queues, not every asynchronous operation.
 Inspect its errors as well as account queue counts. Task listings are subject to
 caller visibility and pagination; one list is not proof that every user's work
 has finished. Include internal tasks where needed using the
@@ -94,6 +109,19 @@ resource, user, and agent paths in the account inventory:
 ```bash
 ov system consistency viking://resources/my-project
 ```
+
+An ADMIN's normal consistency requests cannot access another user's
+`viking://user/<uid>` subtree. For each such subtree, switch to that user's
+source client configuration and key, for example:
+
+```bash
+OPENVIKING_CLI_CONFIG_FILE=./source-alice.ovcli.conf \
+  ov system consistency viking://user/alice/memories
+```
+
+Repeat for the relevant users and paths. Keep backup/download operations on the
+original admin identity; their account-wide authority does not grant the same
+access to ordinary consistency requests.
 
 Require `ok=true` and inspect errors/missing records. Non-indexed paths follow
 namespace policy. If records are missing or vectors are known to be stale,
@@ -218,21 +246,54 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
   ov restore ./backups/openviking --on-conflict overwrite --vector-mode require
 ```
 
+The synchronous example is suitable for small restores that finish within the
+configured HTTP timeout (default 60 seconds). Multipart upload timeouts are
+calculated separately; they do not extend the final synchronous restore POST.
+For large bundles, submit asynchronously instead:
+
+```bash
+OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
+  ov restore ./backups/openviking --on-conflict overwrite --vector-mode require \
+  --wait false
+
+export OV_RESTORE_TASK_ID='<returned-restore-task-id>'
+OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
+  ov task status "$OV_RESTORE_TASK_ID"
+```
+
+Use the same target admin identity to poll until `status=completed` with no task
+error before validating or reopening target writes. `pending`, `running`, or
+`cancelling` is not success. If a synchronous request times out, the server may
+still be writing: confirm the operation has stopped through deployment
+monitoring/control before retrying, reinitializing the target, or resuming
+writes. A client timeout alone is not cancellation.
+
 Use `restore`, not `import`, for account backup packages. `require` rejects
 incompatible/missing vectors instead of silently re-embedding. The restore does
 not provide an atomic replacement guarantee for an existing business account.
 Keep target writers paused; a failed restore may leave partial data.
 
+Register target users with the source `user_id` values before checking their
+subtrees. User directories do not create account registrations; source API keys
+are not restored.
+
 Check restored file/sidecar bytes, manifest file and record counts, representative
 portable scalars/tags, vector availability, and retrieval using known queries.
-Run `ov system consistency` on the restored indexed subtrees with the target
-configuration. If byte-identical dense preservation is required, compare
+Run `ov system consistency` on the restored indexed subtrees. For another user's
+subtree, use that target user's new key and client configuration, not the restore
+admin's configuration:
+
+```bash
+OPENVIKING_CLI_CONFIG_FILE=./target-alice.ovcli.conf \
+  ov system consistency viking://user/alice/memories
+```
+
+Repeat for the relevant users and paths, and test reads with their new keys.
+If byte-identical dense preservation is required, compare
 normalized float32 dense values through a verified backend audit; successful
 retrieval alone does not prove equality.
 
-Register target users with the source `user_id` values and test reads with their
-new keys. User directories do not create account registrations; source API keys
-are not restored. Mark the backup accepted only after download validation and
+Mark the backup accepted only after download validation and
 the required restore checks succeed.
 
 ## Failure handling and handover
@@ -246,7 +307,8 @@ the required restore checks succeed.
 | Download returns `412` | Task is not complete; check status, do not mark the backup accepted |
 | Download returns `404` | Check submitting identity and retention; an expired archive requires a new maintenance-window backup |
 | Download interrupted or checksum mismatch | Retry download of the same completed artifact within retention; discard unverified local files |
-| Isolated restore fails | Keep the target out of service; discard/reinitialize the disposable target before another attempt |
+| Restore request times out | Keep target writers paused; confirm server work has stopped before retrying or reinitializing |
+| Isolated restore fails | Keep the target out of service; confirm restore work has stopped, then discard/reinitialize the disposable target before another attempt |
 
 Cancellation permissions depend on task ownership; ROOT cannot cancel tasks.
 Never assume a polling timeout stopped the exporter. If service must resume
