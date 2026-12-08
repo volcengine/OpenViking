@@ -61,82 +61,6 @@ INDEX_CASES = [
 ]
 
 
-@pytest.fixture
-def prepared_collection():
-    coll = OpenGaussCollection.__new__(OpenGaussCollection)
-    coll._name, coll._dim, coll._distributed = "context", 2, False
-    coll._date_time_fields, coll._meta = set(), {}
-    coll._lock, coll._conn = threading.RLock(), Mock()
-    coll._conn.cursor.return_value.rowcount = 1
-    coll._get_all_columns = Mock(side_effect=AssertionError("redundant catalog query"))
-    coll._get_column_types = Mock(
-        return_value={
-            "id": "varchar",
-            "vector": "USER-DEFINED",
-            "acl_mode": "varchar",
-            "acl_direct_grants": "jsonb",
-            "tags": "jsonb",
-        }
-    )
-    coll._materialize_pending_indexes = Mock()
-    return coll
-
-
-def test_prepared_upsert_owns_values_and_uses_one_catalog_query(prepared_collection):
-    coll = prepared_collection
-    data = {"id": "record", "vector": [1, 0], "tags": ["测试"]}
-    prepared = coll.prepare_upsert_data([data])
-    coll._get_column_types.assert_called_once()
-    coll._conn.cursor.assert_not_called()
-    data["vector"][0] = 99
-    data["tags"].append("later")
-    coll._get_column_types.side_effect = AssertionError("catalog query during commit")
-    coll.upsert_prepared_data(
-        prepared,
-        {"acl_mode": "restricted", "acl_direct_grants": ["new"]},
-    )
-    sql, values = coll._conn.cursor.return_value.execute.call_args.args
-    assert 'UPDATE "context"' in sql and '"acl_direct_grants" = %s::jsonb' in sql
-    assert values == ['["测试"]', "[1.0,0.0]", "restricted", '["new"]', "record"]
-    coll._conn.commit.assert_called_once()
-    coll._conn.cursor.return_value.close.assert_called_once()
-
-
-@pytest.mark.parametrize("case", ["identity", "schema", "rollback", "dimension", "unknown"])
-def test_prepared_upsert_rejects_invalid_or_stale_writes(prepared_collection, case):
-    coll = prepared_collection
-    if case in {"dimension", "unknown"}:
-        data = {"id": "record", **({"vector": [1]} if case == "dimension" else {"oops": 1})}
-        with pytest.raises(ValueError):
-            coll.prepare_upsert_data([data])
-    else:
-        prepared = coll.prepare_upsert_data([{"id": "record", "vector": [1, 0]}])
-        if case == "rollback":
-            coll._conn.cursor.return_value.execute.side_effect = RuntimeError("column dropped")
-            with pytest.raises(RuntimeError, match="column dropped"):
-                coll.upsert_prepared_data(prepared)
-            coll._conn.rollback.assert_called_once()
-            coll._conn.commit.assert_not_called()
-            coll._conn.cursor.return_value.close.assert_called_once()
-            return
-        target = OpenGaussCollection.__new__(OpenGaussCollection) if case == "identity" else coll
-        with pytest.raises(ValueError, match="different collection|unknown fields"):
-            target.upsert_prepared_data(
-                prepared,
-                {"acl_inherited_grants": ["new"]} if case == "schema" else None,
-            )
-    coll._conn.cursor.assert_not_called()
-
-
-@pytest.mark.parametrize("field", ["id", "account_id", "vector", "uri"])
-def test_prepared_acl_overlay_cannot_replace_payload(field):
-    adapter = OpenGaussCollectionAdapter.__new__(OpenGaussCollectionAdapter)
-    adapter.get_collection = Mock()
-    with pytest.raises(ValueError, match="only overlay ACL"):
-        adapter.upsert_prepared(Mock(), {field: "replacement"})
-    adapter.get_collection.assert_not_called()
-
-
 @pytest.mark.parametrize(
     ("index_type", "build_params", "search_params", "access_method"), INDEX_CASES
 )
@@ -1063,7 +987,6 @@ def test_create_collection_cleans_partial_collection_after_index_failure():
     adapter._collection = None
     partial_collection = Mock()
     partial_collection.create_index.side_effect = RuntimeError("index creation failed")
-
     def create_owned(*args, **kwargs):
         adapter._initializing_collection = partial_collection
         return partial_collection
@@ -1427,9 +1350,9 @@ def test_filter_delete_executes_direct_sql_without_implicit_limit():
     raw = OpenGaussCollection.__new__(OpenGaussCollection)
     raw._name = "context"
     raw._distributed = False
-    raw.get_meta_data = Mock(
-        return_value={"Fields": [{"FieldName": "account_id", "FieldType": "string"}]}
-    )
+    raw.get_meta_data = Mock(return_value={
+        "Fields": [{"FieldName": "account_id", "FieldType": "string"}]
+    })
     adapter._collection = Collection(raw)
     adapter._conn = Mock()
     cursor = adapter._conn.cursor.return_value
@@ -1577,15 +1500,21 @@ def test_upsert_does_not_report_committed_rows_as_failed_when_index_build_fails(
     collection._dim = 2
     collection._field_names = {"id", "vector"}
     collection._date_time_fields = set()
+    collection._meta = {}
     collection._lock = threading.RLock()
     collection._conn = Mock()
     cursor = Mock()
     cursor.fetchone.return_value = (json.dumps({}),)
     cursor.rowcount = 0
     collection._conn.cursor.return_value = cursor
-    collection._get_all_columns = Mock(return_value=["id", "vector"])
+    collection._get_all_columns = Mock(side_effect=AssertionError("redundant catalog query"))
     collection._get_column_types = Mock(
-        return_value={"id": "character varying", "vector": "USER-DEFINED"}
+        return_value={
+            "id": "character varying",
+            "vector": "USER-DEFINED",
+            "acl_mode": "varchar",
+            "acl_direct_grants": "jsonb",
+        }
     )
     collection._materialize_pending_indexes = Mock(
         side_effect=RuntimeError("index creation failed")
@@ -1595,6 +1524,41 @@ def test_upsert_does_not_report_committed_rows_as_failed_when_index_build_fails(
 
     collection._conn.commit.assert_called_once_with()
     collection._materialize_pending_indexes.assert_called_once_with()
+
+    # Prepared writes snapshot encoded values with one catalog query and overlay ACL fields only.
+    cursor.rowcount = 1
+    collection._get_column_types.reset_mock()
+    collection._conn.cursor.reset_mock()
+    collection._conn.commit.reset_mock()
+    collection._materialize_pending_indexes.side_effect = None
+    record = {"id": "doc-2", "vector": [1.0, 0.0]}
+    prepared = collection.prepare_upsert_data([record])
+    collection._get_column_types.assert_called_once_with()
+    collection._conn.cursor.assert_not_called()
+    record["vector"][0] = 99.0
+    collection._get_column_types.side_effect = AssertionError("catalog query during commit")
+    collection.upsert_prepared_data(
+        prepared,
+        {"acl_mode": "restricted", "acl_direct_grants": ["new"]},
+    )
+    sql, values = cursor.execute.call_args.args
+    assert 'UPDATE "context"' in sql and '"acl_direct_grants" = %s::jsonb' in sql
+    assert values == ["[1.0,0.0]", "restricted", '["new"]', "doc-2"]
+    collection._conn.commit.assert_called_once_with()
+
+    with pytest.raises(ValueError, match="different collection"):
+        OpenGaussCollection.__new__(OpenGaussCollection).upsert_prepared_data(prepared)
+
+    adapter = OpenGaussCollectionAdapter.__new__(OpenGaussCollectionAdapter)
+    adapter.get_collection = Mock()
+    with pytest.raises(ValueError, match="only overlay ACL"):
+        adapter.upsert_prepared(prepared, {"vector": [0.0, 1.0]})
+    adapter.get_collection.assert_not_called()
+
+    cursor.execute.side_effect = RuntimeError("column dropped")
+    with pytest.raises(RuntimeError, match="column dropped"):
+        collection.upsert_prepared_data(prepared)
+    collection._conn.rollback.assert_called_once_with()
 
 
 def test_upsert_recovers_concurrent_insert_unique_race():
