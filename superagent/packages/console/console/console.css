@@ -115,12 +115,12 @@ button { font: inherit; color: inherit; }
 :is(.nav a, .system-link):focus-visible { outline: none; }
 :is(.nav a, .system-link):focus-visible span { text-decoration: underline 2px; text-underline-offset: 4px; }
 .sidebar-foot { margin-top: auto; flex: none; display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--type-meta); }
-.sidebar-foot #access { padding-inline: 12px; }
-.sidebar-foot #access:empty { display: none; }
 
-.preferences { max-width: 620px; overflow: visible; }
+.preferences { max-width: 32rem; overflow: visible; }
 .login .ui-select { width: 150px; margin-top: 12px; }
-.preferences .ui-select { width: 150px; }
+.preferences .list-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 48%); padding: 12px 18px; }
+.preferences .list-row:first-child { border-top: 0; }
+.preferences :is(.ui-select, .btn) { width: 100%; }
 
 
 .main { padding: 28px 32px 52px; min-width: 0; width: 100%; outline: none; }

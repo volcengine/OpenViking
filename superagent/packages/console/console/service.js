@@ -253,7 +253,7 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
     let query = '';
     let reading = false;
     let problem = null;
-    const list = h('div', { class: 'log-list', tabindex: '0', role: 'log', 'aria-label': t("运行日志") });
+    const list = h('div', { class: 'log-list', tabindex: '0', role: 'log', 'aria-label': t("实例日志") });
     const empty = h('div', { class: 'empty', hidden: true });
     const earlier = h('div', { class: 'log-earlier', hidden: true }, t("更早的日志没有加载：在这台机器上运行 "),
       h('span', { class: 'mono' }, `ovsa logs ${instance}`), t(" 查看完整输出。"));
@@ -355,7 +355,7 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
 
     drawChrome();
     show(
-      pageHead(t("运行日志"), [instanceName(), t("实例进程最近写出的内容")], h('div', { class: 'head-actions' }, liveButton,
+      pageHead(t("实例日志"), [instanceName(), t("实例进程最近写出的内容")], h('div', { class: 'head-actions' }, liveButton,
         h('button', { class: 'btn', type: 'button', onclick: () => load() }, t("↻ 刷新")))),
       h('section', { class: 'panel log-panel' },
         h('div', { class: 'log-bar' }, tabs, h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, filter)),

@@ -911,7 +911,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
       if (data.job?.id !== id || data.job.status === 'running') continue;
       const succeeded = data.job.status === 'succeeded';
       feedback.classList.add(succeeded ? 'ok' : 'bad');
-      feedback.textContent = succeeded ? t("实例已重启。") : t("配置已保存，但实例重启失败。请在概览查看任务结果和运行日志。");
+      feedback.textContent = succeeded ? t("实例已重启。") : t("配置已保存，但实例重启失败。请在概览查看任务结果和实例日志。");
       if (succeeded && form.isConnected) void refresh();
       return;
     }
@@ -1880,9 +1880,14 @@ function renderSystemSettings() {
       document.documentElement.dataset.theme = value;
       try { localStorage.setItem('superagent-console-theme', value); } catch { /* Keep this tab’s choice. */ }
     } });
+  const signOut = localStorage.getItem(KEY_STORE) ? h('button', { type: 'button', class: 'btn', onclick: () => {
+    localStorage.removeItem(KEY_STORE);
+    location.reload();
+  } }, t("退出")) : null;
   show(pageHead(t("系统设置"), [t("此浏览器的偏好设置适用于所有实例。")]),
-    h('section', { class: 'panel panel-body preferences' },
-      kvRow(t("界面语言"), languagePicker()), kvRow(themeLabel, themes.el)));
+    h('section', { class: 'panel preferences' },
+      kvRow(t("界面语言"), languagePicker()), kvRow(themeLabel, themes.el),
+      signOut && kvRow(t("当前登录"), signOut)));
 }
 
 const PAGES = {
@@ -1894,7 +1899,7 @@ const PAGES = {
   channels: [t("消息渠道"), renderChannels],
   timers: [t("定时任务"), renderTimers],
   openviking: [t("记忆"), renderOpenViking],
-  logs: [t("运行日志"), (seq) => serviceControl.renderLogs(seq, state.instance)],
+  logs: [t("实例日志"), (seq) => serviceControl.renderLogs(seq, state.instance)],
   settings: [t("实例设置"), renderSettings],
   setup: [t("实例管理"), () => setupPage.render()],
 };
@@ -2227,12 +2232,6 @@ async function start() {
     return;
   }
   document.querySelector('.app').classList.remove('locked');
-  if (localStorage.getItem(KEY_STORE)) {
-    document.getElementById('access').replaceChildren(h('button', { class: 'link-button', onclick: () => {
-      localStorage.removeItem(KEY_STORE);
-      location.reload();
-    } }, t("退出")));
-  }
   const saved = localStorage.getItem('superagent-console-instance');
   state.instance = state.instances.find((item) => item.id === saved)?.id
     ?? state.instances.find((item) => item.isDefault)?.id ?? state.instances[0]?.id ?? null;
