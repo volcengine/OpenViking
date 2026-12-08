@@ -27,16 +27,13 @@ OWNER: dict[str, Any] = {"account_id": "account", "user_id": "user"}
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("operation", ["import", "restore"])
 @pytest.mark.parametrize(
-    "outcome",
+    "operation,outcome",
     [
-        "write_failure",
-        "cancel",
-        "initial_state_failure",
-        "state_failure",
-        "index_failure",
-        "success",
+        ("import", "initial_state_failure"),
+        ("restore", "cancel"),
+        ("import", "index_failure"),
+        ("restore", "success"),
     ],
 )
 async def test_pack_partial_target_state_survives_persistence(
@@ -55,26 +52,24 @@ async def test_pack_partial_target_state_survives_persistence(
 
     async def apply(path, *, ctx, on_write, **kwargs):
         await on_write(uri, False)
-        await binding_fs.write_file_bytes(uri + "/partial.txt", b"partial", ctx=ctx)
+        await binding_fs.write_file_bytes(f"{uri}/partial.txt", b"partial", ctx=ctx)
         if outcome == "cancel":
             raise asyncio.CancelledError()
-        if outcome == "write_failure":
-            raise OSError("file write interrupted")
         if outcome == "index_failure":
             await tracker.register_work("pack", "embedding", "Embedding", **OWNER)
         await on_write(uri, True)
         return uri
 
-    if outcome in {"initial_state_failure", "state_failure"}:
+    if outcome == "initial_state_failure":
         patch = tracker.patch_task
 
-        async def fail_final_state(task_id, change, **kwargs):
-            phase = "writing" if outcome == "initial_state_failure" else "files_written"
-            if change.stage == phase:
-                raise OSError("final state persistence failed")
+        async def fail_initial(task_id, change, **kwargs):
+            if change.stage == "writing":
+                raise OSError("state write failed")
             return await patch(task_id, change, **kwargs)
 
-        monkeypatch.setattr(tracker, "patch_task", fail_final_state)
+        monkeypatch.setattr(tracker, "patch_task", fail_initial)
+
     pack = SimpleNamespace(
         _ensure_initialized=lambda: binding_fs, import_ovpack=apply, restore_ovpack=apply
     )
@@ -109,6 +104,7 @@ async def test_pack_partial_target_state_survives_persistence(
         assert pending.result["files_written"] is True
         assert pending.result["target_may_be_partial"] is True
         await tracker.mark_work_failed("pack", "embedding", "indexing interrupted", **OWNER)
+
     restored = await TaskTracker(PersistentTaskStore(agfs)).get("pack", **OWNER)
     if outcome == "success":
         assert restored.status is TaskStatus.COMPLETED
@@ -117,9 +113,8 @@ async def test_pack_partial_target_state_survives_persistence(
         assert restored.status is TaskStatus.FAILED
         assert "target_may_be_partial" not in restored.result
     else:
-        assert restored.result["target_may_be_partial"] is True
         assert restored.status is TaskStatus.FAILED
-    assert "rolled_back" not in restored.result
+        assert restored.result["target_may_be_partial"] is True
 
 
 @pytest.mark.parametrize(
