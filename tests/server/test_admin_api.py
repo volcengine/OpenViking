@@ -2103,6 +2103,15 @@ async def test_create_user_paths_accept_initial_user_config(
     ):
         assert viking_fs.agfs.write_contexts[path]["lease_ref"] == "account-provisioning"
 
+    duplicate = await lightweight_admin_client.post(
+        "/api/v1/admin/accounts",
+        json={"account_id": acct, "admin_user_id": "alice"},
+        headers=root_headers(),
+    )
+    assert duplicate.status_code == 409, duplicate.text
+    assert duplicate.json()["error"]["code"] == "ALREADY_EXISTS"
+    assert service.account_lock_events == [("acquire", acct), ("release", acct)]
+
     alice_settings = await read_user_config(
         viking_fs,
         RequestContext(user=UserIdentifier(acct, "alice"), role=Role.ADMIN),

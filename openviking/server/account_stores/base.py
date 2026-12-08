@@ -3,6 +3,7 @@
 """Asynchronous account and API key persistence contract."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Awaitable, Callable
 
 from typing_extensions import deprecated
 
@@ -57,7 +58,7 @@ class AccountStore(ABC):
         account_id: str,
         admin_user_id: str,
         *,
-        lease_ref: object | None = None,
+        acquire_workspace_lease: Callable[[], Awaitable[object]] | None = None,
     ) -> None: ...
 
     @abstractmethod
@@ -67,7 +68,7 @@ class AccountStore(ABC):
         admin_user_id: str,
         api_key: str,
         *,
-        lease_ref: object | None = None,
+        acquire_workspace_lease: Callable[[], Awaitable[object]] | None = None,
     ) -> None: ...
 
     @abstractmethod

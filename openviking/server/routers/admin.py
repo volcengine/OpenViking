@@ -4,6 +4,7 @@
 
 import asyncio
 from collections.abc import Mapping
+from contextlib import AsyncExitStack
 from dataclasses import asdict
 from typing import Annotated, Any, Literal, Optional
 
@@ -514,14 +515,27 @@ async def create_account(
     user_key = None
     account_created = False
     try:
-        async with service.account_workspace_lock(account_ctx) as lease:
+        async with AsyncExitStack() as lock_stack:
+            workspace_lease: object | None = None
+            lease_acquired = False
+
+            async def acquire_workspace_lease() -> object:
+                nonlocal workspace_lease, lease_acquired
+                if not lease_acquired:
+                    workspace_lease = await lock_stack.enter_async_context(
+                        service.account_workspace_lock(account_ctx)
+                    )
+                    lease_acquired = True
+                return workspace_lease
+
             user_key = await manager.create_account(
                 body.account_id,
                 body.admin_user_id,
                 seed=body.seed,
-                lease_ref=lease,
+                acquire_workspace_lease=acquire_workspace_lease,
             )
             account_created = True
+            lease = await acquire_workspace_lease()
             if body.settings and runtime_config is not None:
                 # Persist the pre-validated override.
                 await runtime_config.patch_account(

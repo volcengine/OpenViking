@@ -6,6 +6,7 @@ import base64
 import hashlib
 import hmac
 import secrets
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Optional, Tuple, TypeGuard
 
 from typing_extensions import deprecated
@@ -190,15 +191,22 @@ class APIKeyManager:
         admin_user_id: str,
         seed: Optional[str] = None,
         *,
-        lease_ref: object | None = None,
+        acquire_workspace_lease: Callable[[], Awaitable[object]] | None = None,
     ) -> str | None:
         if not self._issue_user_keys:
-            await self._store.create_account(account_id, admin_user_id, lease_ref=lease_ref)
+            await self._store.create_account(
+                account_id,
+                admin_user_id,
+                acquire_workspace_lease=acquire_workspace_lease,
+            )
             key = None
         else:
             key = generate_api_key(account_id, admin_user_id, seed)
             await self._store.create_account_with_api_key(
-                account_id, admin_user_id, key, lease_ref=lease_ref
+                account_id,
+                admin_user_id,
+                key,
+                acquire_workspace_lease=acquire_workspace_lease,
             )
         _report_registry_change(
             "space_change", account_id, "", "created", registration_source="admin_api"

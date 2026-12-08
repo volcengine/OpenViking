@@ -8,6 +8,7 @@ import fnmatch
 import hashlib
 import hmac
 import json
+from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from datetime import datetime, timezone
 from typing import Dict, Optional
@@ -442,7 +443,7 @@ class FileStore(AccountStore):
         admin_user_id: str,
         api_key: str | None = None,
         *,
-        lease_ref: object | None = None,
+        acquire_workspace_lease: Callable[[], Awaitable[object]] | None = None,
     ) -> None:
         """Create an account and its first admin, optionally with a credential."""
         if error := validate_account_id(account_id):
@@ -476,6 +477,9 @@ class FileStore(AccountStore):
                 reject_existing_account_ids={account_id},
             )
             account_was_created = account_id in created
+            lease_ref = (
+                await acquire_workspace_lease() if acquire_workspace_lease is not None else None
+            )
             await self._save_users_json(
                 account_id,
                 {admin_user_id: user_info},
@@ -1625,7 +1629,7 @@ class FileStore(AccountStore):
         admin_user_id: str,
         api_key: str,
         *,
-        lease_ref: object | None = None,
+        acquire_workspace_lease: Callable[[], Awaitable[object]] | None = None,
     ) -> None:
         self._require_writable()
         async with self._mutation_lock:
@@ -1634,7 +1638,7 @@ class FileStore(AccountStore):
                 account_id,
                 admin_user_id,
                 api_key,
-                lease_ref=lease_ref,
+                acquire_workspace_lease=acquire_workspace_lease,
             )
 
     async def create_account(
@@ -1642,12 +1646,16 @@ class FileStore(AccountStore):
         account_id: str,
         admin_user_id: str,
         *,
-        lease_ref: object | None = None,
+        acquire_workspace_lease: Callable[[], Awaitable[object]] | None = None,
     ) -> None:
         self._require_writable()
         async with self._mutation_lock:
             await self._refresh_accounts_for_management_read_unlocked()
-            await self._create_account_identity(account_id, admin_user_id, lease_ref=lease_ref)
+            await self._create_account_identity(
+                account_id,
+                admin_user_id,
+                acquire_workspace_lease=acquire_workspace_lease,
+            )
 
     async def create_user(self, account_id: str, user_id: str, role: str) -> None:
         self._require_writable()

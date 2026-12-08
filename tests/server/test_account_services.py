@@ -30,6 +30,7 @@ from openviking.server.store_assembly import build_api_key_manager
 from openviking.storage.viking_fs import VikingFS
 from openviking.utils.agfs_utils import RagfsBindingConfig, create_agfs_client
 from openviking_cli.exceptions import (
+    AlreadyExistsError,
     InvalidArgumentError,
     NotFoundError,
     PermissionDeniedError,
@@ -185,17 +186,33 @@ async def test_file_account_creation_reuses_optional_outer_lease(use_outer_lease
     store._async_agfs.pathlock_acquire_exact = record_acquire
     store._async_agfs.pathlock_release = record_release
     outer_lease = {"lease_ref": "account-tree"}
+    workspace_lease_calls = 0
+
+    async def acquire_outer_lease():
+        nonlocal workspace_lease_calls
+        workspace_lease_calls += 1
+        assert acquired_paths == ["/local/_system/accounts.json"]
+        return outer_lease
+
     try:
         await manager.create_account(
             "acme",
             "alice",
-            lease_ref=outer_lease if use_outer_lease else None,
+            acquire_workspace_lease=acquire_outer_lease if use_outer_lease else None,
         )
+        if use_outer_lease:
+            with pytest.raises(AlreadyExistsError):
+                await manager.create_account(
+                    "acme",
+                    "alice",
+                    acquire_workspace_lease=acquire_outer_lease,
+                )
     finally:
         await manager.close()
 
     assert acquired_paths[0] == "/local/_system/accounts.json"
     assert len(released_leases) == len(acquired_paths)
+    assert workspace_lease_calls == (1 if use_outer_lease else 0)
     if use_outer_lease:
         assert acquired_paths == ["/local/_system/accounts.json"]
     else:
