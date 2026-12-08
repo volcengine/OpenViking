@@ -11,7 +11,7 @@ import { randomBytes } from 'node:crypto';
 
 // The CLI is loaded when the first setup starts: the console serves upgrades
 // too, and must come up without it.
-async function runCliSetup({ env }) {
+async function runCliSetup({ env, language }) {
   const [{ setupCommand, setupConnect, setupControl }, { removeManagedApps }, { WebPrompter }, { PromptAborted }] = await Promise.all([
     import('../../../cli/src/setup.mjs'), import('../../../cli/src/control.mjs'),
     import('../../../cli/src/web-prompter.mjs'), import('../../../cli/src/prompt.mjs'),
@@ -26,7 +26,7 @@ async function runCliSetup({ env }) {
     start: (target, options) => (target === 'console' ? 0 : setupControl.start(target, options)),
     remove: (targets, options) => removeManagedApps(targets.filter((target) => target !== 'console'), options),
   };
-  const done = setupCommand({ prompter, env, connect, control }).then(
+  const done = setupCommand({ prompter, env, connect, control, lang: language, persistLanguage: false }).then(
     (code) => ({ state: code === 0 ? 'done' : 'stopped' }),
     (error) => (error instanceof PromptAborted ? { state: 'cancelled' } : { state: 'failed', error: String(error?.message ?? error) }),
   );
@@ -47,9 +47,9 @@ export function createSetupSessions({ env = process.env, run = runCliSetup, idle
     ...current.prompter.view(),
   });
 
-  async function open() {
+  async function open(language) {
     const current = { id: randomBytes(8).toString('hex'), state: 'running', seenAt: Date.now() };
-    const { prompter, done } = await run({ env });
+    const { prompter, done } = await run({ env, language });
     current.prompter = prompter;
     // A page nobody has open any more cannot answer: the setup is cancelled,
     // which also removes what it had only prepared.
@@ -70,9 +70,9 @@ export function createSetupSessions({ env = process.env, run = runCliSetup, idle
 
   return {
     // The running setup, or a new one.
-    async start() {
+    async start(language) {
       if (session?.state !== 'running') {
-        opening ??= open().finally(() => { opening = null; });
+        opening ??= open(language).finally(() => { opening = null; });
         await opening;
       }
       session.seenAt = Date.now();
