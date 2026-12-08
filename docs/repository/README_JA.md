@@ -114,7 +114,7 @@ viking://resources/my_project/
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/dolphinbench-dark.svg">
-  <img alt="DolphinBench, Hermes Agent 0.21.0 + GPT 5.6 Luna, tasks passed out of 600: OpenViking 475 (79.2%, median 33.6 s); Hindsight 417 (55.3 s); Honcho 411 (44.7 s); Hermes built-in memory 394 (44.4 s); Supermemory 355 (52.7 s)." src="../images/dolphinbench-light.svg">
+  <img alt="DolphinBench, Hermes Agent 0.21.0 + GPT 5.6 Luna, tasks passed out of 600: OpenViking 475 (79.2%, median 33.6 s); Mem0 (open source) 424 (37.7 s); Hindsight 417 (55.3 s); Honcho 411 (44.7 s); Hermes built-in memory 394 (44.4 s); Supermemory 355 (52.7 s)." src="../images/dolphinbench-light.svg">
 </picture>
 
 - OpenViking は **600問中475問（79.2%）** を通過し、Hermes 組み込みメモリ（394問、65.7%）より81問多く正解しました。

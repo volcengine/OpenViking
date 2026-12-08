@@ -114,7 +114,7 @@ Every run below uses the same agent (Hermes Agent 0.21.0), the same model (GPT 5
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/dolphinbench-dark.svg">
-  <img alt="DolphinBench, Hermes Agent 0.21.0 + GPT 5.6 Luna, tasks passed out of 600: OpenViking 475 (79.2%, median 33.6 s); Hindsight 417 (55.3 s); Honcho 411 (44.7 s); Hermes built-in memory 394 (44.4 s); Supermemory 355 (52.7 s)." src="docs/images/dolphinbench-light.svg">
+  <img alt="DolphinBench, Hermes Agent 0.21.0 + GPT 5.6 Luna, tasks passed out of 600: OpenViking 475 (79.2%, median 33.6 s); Mem0 (open source) 424 (37.7 s); Hindsight 417 (55.3 s); Honcho 411 (44.7 s); Hermes built-in memory 394 (44.4 s); Supermemory 355 (52.7 s)." src="docs/images/dolphinbench-light.svg">
 </picture>
 
 - OpenViking passes **475 of 600 tasks (79.2%)**, 81 more than Hermes' built-in memory (394, 65.7%).
