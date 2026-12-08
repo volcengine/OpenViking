@@ -18,7 +18,7 @@ import { InstanceUnavailable, listInstances, publicInstance } from './instance.m
 import { createLarkReader } from './lark.mjs';
 import { SERVICE_ACTIONS, ServiceError, createService } from './service.mjs';
 import { createSetupSessions } from './setup.mjs';
-import { readOpenViking, searchOpenViking } from './openviking.mjs';
+import { readOpenViking } from './openviking.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
 import { readTask, readTaskSession, readTasks } from './tasks.mjs';
 import { readTimers } from './timers.mjs';
@@ -71,12 +71,7 @@ const ROUTES = [
   ['channels/lark/avatar', async ({ agent, query, lark, fetchImpl }) => found(await lark.avatar(agent, query.get('chat'), fetchImpl))],
   ['chats', ({ agent }) => readChats(agent)],
   ['chats/:chat', ({ agent, params, query }) => found(readChat(agent, params[0], { before: int(query, 'before') }), 'chat_not_found')],
-  ['openviking', ({ agent, fetchImpl }) => readOpenViking(agent, { fetchImpl })],
-  ['openviking/search', ({ agent, query, fetchImpl }) => {
-    const text = query.get('q')?.trim();
-    if (!text || text.length > 500) throw new ApiError(400, 'invalid_query');
-    return searchOpenViking(agent, text, { fetchImpl });
-  }],
+  ['openviking', ({ agent, env, fetchImpl }) => readOpenViking(agent, { env, fetchImpl })],
   ['timers', ({ agent, fetchImpl }) => readTimers(agent, { fetchImpl })],
   // The instance as a process: pm2's state, versions, and the job that last touched it.
   ['service', ({ agent, service, writable }) => service.read(agent, { writable })],

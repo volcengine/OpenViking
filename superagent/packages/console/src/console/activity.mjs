@@ -9,7 +9,8 @@ import { clip, marks, parseJson, withDatabase } from './instance.mjs';
 const ACTIVITY_PAGE = 200;
 const ACTIVITY_FOCUS_MAX = 800;
 const ACTIVITY_TEXT_CHARS = 6_000;
-const ACTIVITY_HIDDEN = ['message.duplicate', 'agent.tool_waiting', 'agent.ov_plugin_loaded'];
+// memory.attached comes with every line; the memory page shows it.
+const ACTIVITY_HIDDEN = ['message.duplicate', 'agent.tool_waiting', 'agent.ov_plugin_loaded', 'memory.attached'];
 
 function trimDetail(value, depth = 0) {
   if (typeof value === 'string') return clip(value, ACTIVITY_TEXT_CHARS);
