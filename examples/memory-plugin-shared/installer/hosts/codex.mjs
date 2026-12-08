@@ -139,18 +139,26 @@ function ensureSectionLine(src, table, key, value) {
 const CODEX_SETTINGS = (id) => [{ table: ["plugins", id], key: "enabled" }, { table: ["features"], key: "plugin_hooks" }];
 
 /**
- * The new config.toml text, or `manual`: the settings, as dotted keys, to add by hand when a table is already
- * defined in a form this editor does not extend; the text is then returned unchanged.
+ * The new config.toml text, or `manual`: when a table is already defined in a form this editor does not extend, the
+ * text is returned unchanged and `manual` lists, as dotted keys, every setting still missing, editable ones included.
  */
 export function codexConfigEdit(text, id) {
   let next = text;
-  const manual = [];
+  let blocked = false;
+  const missing = [];
   for (const { table, key } of CODEX_SETTINGS(id)) {
     const form = tableForm(text, table, key);
-    if (form === "other") manual.push(`${tomlHeader(table).slice(1, -1)}.${key} = true`);
-    else if (form === "header") next = ensureSectionLine(next, table, key, "true");
+    if (form === "set") continue;
+    if (form === "other") {
+      blocked = true;
+    } else {
+      const edited = ensureSectionLine(next, table, key, "true");
+      if (edited === next) continue;
+      next = edited;
+    }
+    missing.push(`${tomlHeader(table).slice(1, -1)}.${key} = true`);
   }
-  return manual.length ? { text, manual } : { text: next, manual };
+  return blocked ? { text, manual: missing } : { text: next, manual: [] };
 }
 
 export function ensureCodexConfigText(text, id) {
@@ -434,8 +442,8 @@ export default {
       if (manual.length) {
         // Appending a [table] Codex already defines another way would leave a config.toml Codex cannot read.
         ctx.notDone(`${ctx.t(
-          `Codex: ${config} already defines these settings' tables with dotted keys or an inline table, so it was left unchanged. Add them yourself, next to the existing definition:`,
-          `Codex：${config} 已用点分键或内联表定义了这些设置所在的表，因此未做修改。请在原有定义处自行加上：`,
+          `Codex: ${config} defines a table the installer would extend with dotted keys or an inline table, so it was left unchanged. Add these settings yourself, in the same form as that definition:`,
+          `Codex：${config} 用点分键或内联表定义了安装程序要修改的表，因此未做修改。请按该定义的写法自行加上这些设置：`,
         )} ${manual.join("; ")}`);
       } else {
         // The old file stays as config.toml.bak, as the JSON configs' do.

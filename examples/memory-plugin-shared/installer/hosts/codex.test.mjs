@@ -78,7 +78,11 @@ test("config.toml: a spaced or single-quoted header is the same table; dotted ke
     assert.ok(result.manual.length > 0, text);
     assert.ok(result.manual.every((line) => [`plugins."${ID}".enabled = true`, "features.plugin_hooks = true"].includes(line)), result.manual.join("\n"));
   }
-  assert.deepEqual(codexConfigEdit("features.web_search = true\n", ID).manual, ["features.plugin_hooks = true"]);
+  // The edit is abandoned as a whole, so every setting still missing is listed, the editable [plugins."..."] one too.
+  const plugin = `plugins."${ID}".enabled = true`;
+  assert.deepEqual(codexConfigEdit("features.web_search = true\n", ID).manual, [plugin, "features.plugin_hooks = true"]);
+  assert.deepEqual(codexConfigEdit("features = { web_search = true }\n", ID).manual, [plugin, "features.plugin_hooks = true"]);
+  assert.deepEqual(codexConfigEdit(`features.a = 1\n\n[plugins."${ID}"]\nenabled = true\n`, ID).manual, ["features.plugin_hooks = true"], "an already enabled plugin is not listed");
 
   // Already set the user's way: nothing to add there, and no second table.
   const done = codexConfigEdit("features.plugin_hooks = true\n", ID);
@@ -170,5 +174,5 @@ test("win32 Codex app: a config.toml that defines [features] with dotted keys is
   assert.equal(run.files.get(`${CODEX_HOME}\\config.toml`), before);
   assert.equal(run.files.has(`${CODEX_HOME}\\config.toml.bak`), false);
   assert.equal(run.ctx.records.notDone.length, 1);
-  assert.match(run.ctx.records.notDone[0], /already defines these settings' tables with dotted keys or an inline table, so it was left unchanged\. Add them yourself, next to the existing definition: features\.plugin_hooks = true$/u);
+  assert.match(run.ctx.records.notDone[0], /defines a table the installer would extend with dotted keys or an inline table, so it was left unchanged\. Add these settings yourself, in the same form as that definition: plugins\."openviking-memory@openviking"\.enabled = true; features\.plugin_hooks = true$/u);
 });
