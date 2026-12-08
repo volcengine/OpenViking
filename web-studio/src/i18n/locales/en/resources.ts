@@ -348,6 +348,8 @@ const resources = {
       },
       status: {
         cancelled: 'Cancelled',
+        pending: 'Queued',
+        uploading: 'Uploading',
         processing: 'Processing',
         success: 'Processed',
         failed: 'Processing failed',

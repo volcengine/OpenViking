@@ -328,6 +328,8 @@ const resources = {
       },
       status: {
         cancelled: '已取消',
+        pending: '排队中',
+        uploading: '上传中',
         processing: '处理中',
         success: '处理成功',
         failed: '处理失败',

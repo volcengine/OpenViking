@@ -1,5 +1,5 @@
 import { UserApiKeyCell } from './components/user-api-key-cell'
-import { UserSpaceSwitcher } from './components/user-space-switcher'
+import { UserSpaceSwitcher } from '#/features/connection/components/user-space-switcher'
 import {
   DropdownMenu,
   DropdownMenuTrigger,

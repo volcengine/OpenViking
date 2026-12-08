@@ -1,5 +1,6 @@
-import { validateFilesystemSearch } from '#/features/workbench/filesystem/lib/types'
+import { validateFilesystemSearch } from '#/shared/lib/filesystem-search'
 import { TasksRoute } from '#/features/workbench/tasks/page'
+import { BrowserUploadTasks } from '#/features/workbench/resources/components/browser-upload-tasks'
 import { createFileRoute, Link, useSearch } from '@tanstack/react-router'
 import { ArrowLeftIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -26,6 +27,7 @@ function WorkbenchTasksPage() {
         <ArrowLeftIcon className="size-4" />
         {t('backToWorkbench')}
       </Link>
+      <BrowserUploadTasks />
       <TasksRoute />
     </div>
   )

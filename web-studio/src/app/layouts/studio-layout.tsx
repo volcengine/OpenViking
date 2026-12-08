@@ -1,4 +1,4 @@
-import { StudioHeaderActionsContext } from './studio-header-actions'
+import { StudioHeaderActionsContext } from '#/shared/components/studio-header-actions'
 import { StudioModeSwitch } from '#/features/connection/components/studio-mode-switch'
 import { StudioHeader } from '#/app/layouts/studio-header'
 import { StudioManagementNavigation } from '#/app/navigation/studio-management-navigation'
@@ -14,6 +14,7 @@ import {
   isSharedStudioPath,
 } from '#/features/connection/lib/studio-mode'
 import { canManageStudioGateway } from '#/features/connection/lib/studio-permissions'
+import { ResourceUploadProvider } from '#/features/workbench/resources/hooks/use-resource-upload'
 import { ScrollArea } from '#/shared/ui/scroll-area'
 import {
   Sidebar,
@@ -122,7 +123,7 @@ export function StudioLayout({ children }: { children: React.ReactNode }) {
                     Boolean(connection.adminApiKey.trim())
                   }
                   showGateway={showGateway}
-                  gatewayOnly={isGatewayHost}
+                  gatewayOnly={isGatewayHost || !canManage}
                   developmentMode={serverMode === 'dev'}
                 />
               </SidebarContent>
@@ -148,7 +149,12 @@ export function StudioLayout({ children }: { children: React.ReactNode }) {
                       : 'flex w-full min-w-0 flex-col gap-6 px-4 py-4 sm:py-6 md:px-8 lg:px-12'
                 }
               >
-                {children}
+                {/* Keep upload operations and browser-side results across route transitions. */}
+                <ResourceUploadProvider
+                  enabled={workbenchChrome && provider === 'opensource'}
+                >
+                  {children}
+                </ResourceUploadProvider>
               </div>
             </ScrollArea>
           </SidebarInset>

@@ -128,7 +128,7 @@ const activity = {
       noApiKey: 'No API key available. Select an identity or paste a key.',
     },
     verify: {
-      title: 'Cross-device verify',
+      title: 'Cross-device verification',
       description:
         'Enter the 6-character code shown on the device that started the MCP client login.',
       codeLabel: 'Verification code',

@@ -4,6 +4,8 @@ import type * as ConnectionHealth from '#/features/connection/lib/health'
 
 import en from '#/i18n/locales/en/workspace'
 import zh from '#/i18n/locales/zh-CN/workspace'
+import enResources from '#/i18n/locales/en/resources'
+import zhResources from '#/i18n/locales/zh-CN/resources'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type * as TanStackRouter from '@tanstack/react-router'
 import {
@@ -31,11 +33,16 @@ import { commitSession } from '#/features/workbench/sessions/lib/api'
 import { TasksRoute } from '#/features/workbench/tasks/page'
 import { ovClient } from '#/shared/api/ov-client/index'
 import type { TaskRecord } from '#/features/workbench/tasks/lib/task-record'
+import type { ResourceUploadTask } from '#/features/workbench/resources/resource-upload'
 import { postResources } from '#/gen/ov-client'
 import { Route } from '#/routes/tasks/route'
 import { toast } from 'sonner'
 
 const clientMocks = vi.hoisted(() => ({ getTasks: vi.fn() }))
+const uploadMocks = vi.hoisted(() => ({ tasks: [] as ResourceUploadTask[] }))
+vi.mock('#/features/workbench/resources/resource-upload', () => ({
+  useResourceUpload: () => uploadMocks,
+}))
 
 const credentialMocks = vi.hoisted(() => ({ users: vi.fn(), health: vi.fn() }))
 vi.mock('#/shared/api/admin', () => ({
@@ -145,7 +152,10 @@ async function renderPage(
   const i18n = createInstance()
   await i18n.init({
     lng,
-    resources: { en, 'zh-CN': zh },
+    resources: {
+      en: { ...en, ...enResources },
+      'zh-CN': { ...zh, ...zhResources },
+    },
     interpolation: { escapeValue: false },
   })
   const queryClient =
@@ -179,6 +189,7 @@ function expectRunningRows(count: number) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  uploadMocks.tasks = []
   navigationMocks.search = {}
   connectionState.connection.accountId = 'default'
   connectionState.connection.adminApiKey = 'management-key'
@@ -209,6 +220,35 @@ beforeEach(() => {
       .sort((left, right) => Number(right.created_at) - Number(left.created_at))
       .slice(0, query.limit),
   )
+})
+
+it('shows browser upload failures without a server task ID', async () => {
+  uploadMocks.tasks = [
+    {
+      id: 'browser-upload',
+      source: 'local',
+      serverTaskId: null,
+      fileName: 'example.md',
+      fileSize: 1024,
+      fileType: 'markdown',
+      status: 'failed',
+      progress: null,
+      createdAt: 1,
+      finishedAt: 2,
+      errorCode: 'UPLOAD_REJECTED',
+      errorMessage: 'The service rejected the file.',
+      rootUri: null,
+    },
+  ]
+  const user = await renderPage()
+  const uploads = screen.getByRole('region', { name: 'File Processing Tasks' })
+  expect(within(uploads).getByText('example.md')).toBeTruthy()
+  await user.click(within(uploads).getByText('Toggle error details'))
+  expect(
+    within(uploads)
+      .getByText('The service rejected the file.')
+      .closest('details')?.open,
+  ).toBe(true)
 })
 
 afterEach(() => {

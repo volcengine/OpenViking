@@ -10,7 +10,7 @@ import {
   providers,
   upcomingProviders,
 } from '#/features/admin/vikingbot/providers/registry'
-import { UserSpaceSwitcher } from '#/features/admin/users/components/user-space-switcher'
+import { UserSpaceSwitcher } from '#/features/connection/components/user-space-switcher'
 import styles from '../management-page.module.css'
 import { Button } from '#/shared/ui/button'
 import {

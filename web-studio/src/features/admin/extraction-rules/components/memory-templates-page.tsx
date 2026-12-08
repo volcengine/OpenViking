@@ -1,5 +1,5 @@
 import userIllustration from '#/assets/memory-templates/user.svg'
-import { UserSpaceSwitcher } from '#/features/admin/users/components/user-space-switcher'
+import { UserSpaceSwitcher } from '#/features/connection/components/user-space-switcher'
 import { Input } from '#/shared/ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/shared/ui/tooltip'
 import type {
@@ -67,6 +67,11 @@ function fieldValidationError(field: string, value: string) {
     return 'tooLong'
   }
   return null
+}
+
+export function ScopedMemoryTemplatesPage() {
+  const { identityScopeKey } = useAppConnection()
+  return <MemoryTemplatesPage key={identityScopeKey} />
 }
 
 export function MemoryTemplatesPage() {

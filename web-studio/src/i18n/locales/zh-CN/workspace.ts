@@ -170,9 +170,6 @@ const workspace = {
       home: {
         title: '首页',
       },
-      crossDeviceVerify: {
-        title: 'OAuth 验证',
-      },
       operations: {
         title: '运维',
       },

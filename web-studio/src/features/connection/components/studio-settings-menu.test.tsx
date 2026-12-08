@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -116,13 +117,36 @@ it('hides personal usage for a hosted API key connection', () => {
   openMenu()
   expect(screen.queryByRole('link', { name: 'home:myUsage' })).toBeNull()
 })
-it('activates a saved connection and closes the preferences menu', () => {
+it('links ordinary workbench users to cross-device verification and monitoring', () => {
+  state.role = 'user'
+  openMenu()
+  expect(
+    screen
+      .getByRole('link', { name: 'oauth:verify.title' })
+      .getAttribute('href'),
+  ).toBe('/oauth/verify')
+  expect(
+    screen.getByRole('link', { name: 'navigation.monitoring.title' }),
+  ).toBeTruthy()
+})
+it('omits workbench shortcuts from the management menu', () => {
+  openMenu(true)
+  expect(screen.queryByRole('link', { name: 'oauth:verify.title' })).toBeNull()
+  expect(
+    screen.queryByRole('link', { name: 'navigation.monitoring.title' }),
+  ).toBeNull()
+})
+it('activates a saved connection and closes the preferences menu', async () => {
   openMenu()
   fireEvent.click(screen.getByRole('button', { name: /Bob/ }))
   expect(state.activateProfile).toHaveBeenCalledWith('other')
-  expect(
-    screen.queryByRole('group', { name: 'studioSettings.connections' }),
-  ).toBeNull()
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole('button', { name: 'studioSettings.open' })
+        .getAttribute('aria-expanded'),
+    ).toBe('false'),
+  )
 })
 it.each([
   [false, '/connections/new', '/settings'],

@@ -3,7 +3,7 @@ import { OpenVikingConfigurationPage } from '#/features/admin/account-configurat
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 
-vi.mock('#/features/admin/users/components/admin-scope-filters', () => ({
+vi.mock('#/features/connection/components/admin-scope-filters', () => ({
   AdminScopeFilters: () => <div>scope-filter</div>,
 }))
 

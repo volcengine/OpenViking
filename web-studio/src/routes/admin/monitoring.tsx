@@ -1,4 +1,4 @@
-import { MonitoringRoute } from '#/features/admin/monitoring/page'
+import { MonitoringRoute } from '#/features/workbench/monitoring/page'
 import { TasksRoute } from '#/features/workbench/tasks/page'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '#/shared/ui/tabs'
 import { createFileRoute } from '@tanstack/react-router'
@@ -33,7 +33,7 @@ function AdminMonitoringPage() {
         <TabsTrigger value="tasks">{t('adminNavigation.tasks')}</TabsTrigger>
       </TabsList>
       <TabsContent value="components">
-        <MonitoringRoute />
+        <MonitoringRoute management />
       </TabsContent>
       <TabsContent value="tasks">
         <TasksRoute management />

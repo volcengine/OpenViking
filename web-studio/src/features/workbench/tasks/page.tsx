@@ -1,7 +1,7 @@
 import {
   AdminScopeFilters,
   useAdminUserScope,
-} from '#/features/admin/users/components/admin-scope-filters'
+} from '#/features/connection/components/admin-scope-filters'
 import { showErrorToast } from '#/shared/lib/error-toast'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'

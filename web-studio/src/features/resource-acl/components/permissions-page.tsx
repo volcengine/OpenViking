@@ -1,4 +1,4 @@
-import { AdminScopeFilters } from '#/features/admin/users/components/admin-scope-filters'
+import { AdminScopeFilters } from '#/features/connection/components/admin-scope-filters'
 import styles from './permissions-page.module.css'
 import { AccountAclSettings } from '#/features/resource-acl/components/account-acl-settings'
 import { ResourceAclIdentityRecovery } from '#/features/resource-acl/components/resource-acl-identity-recovery'

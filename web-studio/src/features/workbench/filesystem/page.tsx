@@ -3,7 +3,7 @@ import type {
   FilePreviewActions,
 } from '@openviking/react/components/file-preview'
 import type { FileBrowserHandle } from '@openviking/react/modules/file-browser'
-import { StudioHeaderActions } from '#/app/layouts/studio-header-actions'
+import { StudioHeaderActions } from '#/shared/components/studio-header-actions'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import styles from './workbench.module.css'
 import { WorkbenchDirectory } from './components/workbench-directory'
@@ -50,10 +50,7 @@ import { WorkbenchTextEditor } from './components/workbench-text-editor'
 import type { WorkbenchTextEditorHandle } from './components/workbench-text-editor'
 import { WorkbenchFileBrowser } from './components/workbench-file-browser'
 import { SharedFilePreview } from './components/shared-file-preview'
-import {
-  ResourceUploadProvider,
-  useResourceUpload,
-} from '#/features/workbench/resources/hooks/use-resource-upload'
+import { useResourceUpload } from '#/features/workbench/resources/hooks/use-resource-upload'
 import { useInvalidateVikingFs } from '#/features/workbench/resources/hooks/viking-fm'
 import { fetchFsStat } from '#/features/workbench/resources/lib/api'
 import {
@@ -92,7 +89,7 @@ import {
 import type {
   FilesystemPanel,
   ResourceOpenHandler,
-} from '#/features/workbench/filesystem/lib/types'
+} from '#/shared/lib/filesystem-search'
 import {
   clampNumber,
   cleanVikingUri,
@@ -106,15 +103,6 @@ import {
 const routeApi = getRouteApi('/filesystem')
 
 export function FilesystemRoute() {
-  const { provider } = useStudioService()
-  return (
-    <ResourceUploadProvider enabled={provider === 'opensource'}>
-      <FilesystemWorkbench />
-    </ResourceUploadProvider>
-  )
-}
-
-function FilesystemWorkbench() {
   const { t } = useTranslation(['filesystem', 'resources', 'tasksPage'])
   const { provider } = useStudioService()
   const canUseLocalTools = provider === 'opensource'

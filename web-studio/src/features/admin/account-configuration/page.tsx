@@ -1,4 +1,4 @@
-import { AdminScopeFilters } from '#/features/admin/users/components/admin-scope-filters'
+import { AdminScopeFilters } from '#/features/connection/components/admin-scope-filters'
 import { EvolutionSettingRow } from '#/features/admin/account-configuration/experience-setting'
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { useTranslation } from 'react-i18next'

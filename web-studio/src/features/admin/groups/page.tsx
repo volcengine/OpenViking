@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { UserGroups } from '#/features/admin/groups/components/user-groups'
 import { UserManagementPanel } from '#/features/admin/users/page'
-import { UserSpaceSwitcher } from '#/features/admin/users/components/user-space-switcher'
+import { UserSpaceSwitcher } from '#/features/connection/components/user-space-switcher'
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { resolveStudioManagementCapabilities } from '#/features/connection/lib/studio-permissions'
 

@@ -861,7 +861,12 @@ export function AppConnectionProvider({
         if (connectionRole !== 'root') {
           throw createConnectionError('rootRequired')
         }
-        if (accountId.trim() === connection.accountId) return
+        const nextAccountId = accountId.trim()
+        if (
+          nextAccountId === connection.accountId &&
+          (serverMode !== 'trusted' || connection.userId === 'default')
+        )
+          return
         storeProfiles({
           ...profilesRef.current!,
           profiles: profilesRef.current!.profiles.map((profile) =>
@@ -872,10 +877,10 @@ export function AppConnectionProvider({
         })
         commitConnection(
           serverMode === 'trusted'
-            ? { ...connection, accountId: accountId.trim(), userId: 'default' }
+            ? { ...connection, accountId: nextAccountId, userId: 'default' }
             : createManagementAccountConnection(
                 connection,
-                accountId,
+                nextAccountId,
                 isGatewayHost,
               ),
           false,

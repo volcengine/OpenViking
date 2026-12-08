@@ -1,7 +1,7 @@
 import {
   AdminScopeFilters,
   useAdminUserScope,
-} from '#/features/admin/users/components/admin-scope-filters'
+} from '#/features/connection/components/admin-scope-filters'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'

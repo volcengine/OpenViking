@@ -2,7 +2,7 @@ import styles from './page.module.css'
 import {
   AdminScopeFilters,
   useAdminUserScope,
-} from '#/features/admin/users/components/admin-scope-filters'
+} from '#/features/connection/components/admin-scope-filters'
 import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
 

@@ -7,13 +7,13 @@ import { featureForPath } from '#/shared/lib/studio-service'
 
 const api = vi.hoisted(() => ({ observer: vi.fn(), scope: 'first' }))
 vi.mock('#/features/connection/hooks/use-admin-space-headers', () => ({
-  useAdminSpaceHeaders: () => ({
-    headers: { 'X-API-Key': `${api.scope}-admin` },
+  useAdminSpaceHeaders: (management: boolean) => ({
+    headers: management ? { 'X-API-Key': `${api.scope}-admin` } : undefined,
     scopeKey: api.scope,
     isLoading: false,
   }),
 }))
-vi.mock('#/features/admin/users/components/admin-scope-filters', () => ({
+vi.mock('#/features/connection/components/admin-scope-filters', () => ({
   AdminScopeFilters: () => <div>scope-filter</div>,
 }))
 vi.mock('#/features/connection/hooks/use-app-connection', () => ({
@@ -44,20 +44,25 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }))
 afterEach(cleanup)
-function mount() {
+function mount(management = true) {
   return render(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <MonitoringRoute />
+      <MonitoringRoute management={management} />
     </QueryClientProvider>,
   )
 }
-it('places monitoring in management and removes the workbench destination', () => {
-  expect(featureForPath('/monitoring')).toBeUndefined()
+it('preserves data-scoped workbench monitoring and gates admin monitoring separately', async () => {
+  expect(featureForPath('/monitoring')?.domain).toBe('extensions')
   expect(featureForPath('/admin/monitoring')?.domain).toBe('management')
+  api.observer.mockResolvedValue({ is_healthy: true, components: {} })
+  mount(false)
+  await screen.findByText('summary.healthy')
+  expect(api.observer).toHaveBeenLastCalledWith({ headers: undefined })
+  expect(screen.queryByText('scope-filter')).toBeNull()
 })
 it('shows actual component health and opens its matching detail from a card', async () => {
   api.observer.mockResolvedValue({

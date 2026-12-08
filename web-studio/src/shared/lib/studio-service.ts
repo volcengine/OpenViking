@@ -92,6 +92,12 @@ export const STUDIO_FEATURES = [
   { id: 'home', domain: 'extensions', to: '/home' },
   { id: 'usage', domain: 'extensions', to: '/usage' },
   { id: 'arranger', domain: 'extensions', to: '/arranger' },
+  {
+    id: 'monitoring',
+    domain: 'extensions',
+    to: '/monitoring',
+    probe: '/api/v1/observer/system',
+  },
 
   { id: 'vikingbot', domain: 'extensions', to: '/vikingbot' },
   { id: 'compile', domain: 'extensions', to: '/compile' },
@@ -109,10 +115,9 @@ export const STUDIO_FEATURES = [
     probe: '/api/v1/watches',
   },
   {
-    id: 'monitoring',
+    id: 'adminMonitoring',
     domain: 'management',
     to: '/admin/monitoring',
-    probe: '/api/v1/observer/system',
   },
   { id: 'gateway', domain: 'management', to: '/admin/gateway' },
   { id: 'botManagement', domain: 'management', to: '/admin/vikingbot' },

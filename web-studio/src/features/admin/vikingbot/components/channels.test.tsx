@@ -15,7 +15,7 @@ vi.mock('react-i18next', () => ({
       values?.user ? `User: ${values.user}` : key,
   }),
 }))
-vi.mock('#/features/admin/users/components/user-space-switcher', () => ({
+vi.mock('#/features/connection/components/user-space-switcher', () => ({
   UserSpaceSwitcher: () => <button>space</button>,
 }))
 vi.mock('#/features/admin/vikingbot/components/delete-connection', () => ({

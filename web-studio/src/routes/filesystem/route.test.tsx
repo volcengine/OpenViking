@@ -35,7 +35,6 @@ import type * as OvClientModule from '#/shared/api/ov-client'
 
 const mocks = vi.hoisted(() => ({
   provider: 'opensource',
-  uploadProvider: vi.fn(),
   preview: vi.fn(),
   saveDocument: vi.fn(),
   agent: vi.fn(),
@@ -68,7 +67,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
   })
 })
 
-vi.mock('#/app/layouts/studio-header-actions', () => ({
+vi.mock('#/shared/components/studio-header-actions', () => ({
   StudioHeaderActions: ({ children }: PropsWithChildren) => children,
 }))
 
@@ -127,13 +126,6 @@ vi.mock('#/features/workbench/resources/components/add-resource-page', () => ({
 }))
 
 vi.mock('#/features/workbench/resources/hooks/use-resource-upload', () => ({
-  ResourceUploadProvider: ({
-    children,
-    enabled,
-  }: PropsWithChildren<{ enabled: boolean }>) => {
-    mocks.uploadProvider(enabled)
-    return children
-  },
   useResourceUpload: () => ({
     activeTaskCount: 0,
     hasActiveTasks: false,
@@ -291,7 +283,6 @@ describe('filesystem workbench', () => {
 
   beforeEach(() => {
     mocks.provider = 'opensource'
-    mocks.uploadProvider.mockClear()
     mocks.preview.mockClear()
     mocks.saveDocument.mockReset().mockResolvedValue(undefined)
     mocks.agent.mockReset().mockReturnValue(null)
@@ -685,7 +676,6 @@ describe('filesystem workbench', () => {
     ).toBeNull()
     expect(screen.getByTestId('preview').textContent).toBe(firstFile)
     expect(mocks.preview.mock.lastCall?.[0].previewActions.delete).toBe(false)
-    expect(mocks.uploadProvider.mock.lastCall?.[0]).toBe(false)
     expect(mocks.agent).not.toHaveBeenCalled()
     expect(mocks.console.mock.lastCall?.[0]).toMatchObject({ mode: 'command' })
     expect(mocks.console.mock.lastCall?.[0].conversation).toBeUndefined()

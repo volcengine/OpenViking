@@ -1,4 +1,4 @@
-import { validateFilesystemSearch } from '#/features/workbench/filesystem/lib/types'
+import { validateFilesystemSearch } from '#/shared/lib/filesystem-search'
 import { FilesystemRoute } from '#/features/workbench/filesystem/page'
 import { createFileRoute } from '@tanstack/react-router'
 

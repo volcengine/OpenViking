@@ -2,7 +2,7 @@
 import { StudioLayout } from '#/app/layouts/studio-layout'
 import { IdentityScopedAppShell } from '#/app/layouts/connection-boundary'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({
@@ -13,6 +13,8 @@ const state = vi.hoisted(() => ({
   role: 'unknown',
   control: '',
   provider: 'opensource',
+  uploadMount: vi.fn(),
+  uploadUnmount: vi.fn(),
 }))
 beforeEach(() =>
   Object.assign(state, {
@@ -26,6 +28,23 @@ beforeEach(() =>
   }),
 )
 vi.mock('#/shared/hooks/use-mobile', () => ({ useIsMobile: () => false }))
+vi.mock('#/features/workbench/resources/hooks/use-resource-upload', () => ({
+  ResourceUploadProvider: ({
+    children,
+    enabled,
+  }: {
+    children: React.ReactNode
+    enabled: boolean
+  }) => {
+    useEffect(() => {
+      state.uploadMount(enabled)
+      return () => {
+        state.uploadUnmount()
+      }
+    }, [])
+    return children
+  },
+}))
 vi.mock('#/features/connection/components/studio-scope-switcher', () => ({
   StudioScopeSwitcher: () => null,
 }))
@@ -87,6 +106,8 @@ vi.mock('@tanstack/react-router', async (original) => ({
 }))
 afterEach(cleanup)
 it('keeps the workbench header when opening the standalone tasks page', () => {
+  state.uploadMount.mockClear()
+  state.uploadUnmount.mockClear()
   const view = render(<StudioLayout>{null}</StudioLayout>)
   const header = screen.getByRole('banner')
   expect(header.parentElement?.getAttribute('data-workbench')).toBe('true')
@@ -100,6 +121,11 @@ it('keeps the workbench header when opening the standalone tasks page', () => {
   expect(screen.getByRole('banner')).toBe(header)
   expect(header.parentElement?.getAttribute('data-workbench')).toBe('true')
   expect(header.querySelector('[aria-current="page"]')).toBeTruthy()
+  expect(state.uploadMount).toHaveBeenCalledExactlyOnceWith(true)
+  expect(state.uploadUnmount).not.toHaveBeenCalled()
+  state.pathname = '/monitoring'
+  view.rerender(<StudioLayout>{null}</StudioLayout>)
+  expect(state.uploadUnmount).not.toHaveBeenCalled()
 })
 it('keeps settings reachable while a health request is pending', () => {
   state.pathname = '/filesystem'
@@ -134,7 +160,9 @@ it.each([
       screen.queryByRole('link', { name: /Connection settings/i }),
     ).toBeNull()
     if (path.startsWith('/admin'))
-      expect(screen.getByText('Admin console')).toBeTruthy()
+      expect(screen.getByRole('banner').getAttribute('data-admin-header')).toBe(
+        'true',
+      )
     fireEvent.click(screen.getByRole('button', { name: /Studio settings/i }))
     const link = screen.getByRole('link', { name: /Manage connections/i })
     expect(link.getAttribute('href')).toBe(destination)

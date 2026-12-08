@@ -1,4 +1,4 @@
-import { AdminScopeFilters } from '#/features/admin/users/components/admin-scope-filters'
+import { AdminScopeFilters } from '#/features/connection/components/admin-scope-filters'
 import { useAdminSpaceHeaders } from '#/features/connection/hooks/use-admin-space-headers'
 import styles from './page.module.css'
 import { useQuery } from '@tanstack/react-query'
@@ -140,17 +140,29 @@ function HealthBadge({
   )
 }
 
-export function MonitoringRoute() {
+export function MonitoringRoute({
+  management = false,
+}: {
+  management?: boolean
+}) {
   const { i18n, t } = useTranslation('monitoringPage')
   const { identityScopeKey, serverMode } = useAppConnection()
-  const scoped = useAdminSpaceHeaders(true)
+  const scoped = useAdminSpaceHeaders(management)
+  const scopeUnavailable = management && scoped.headers === null
+  const canFetch =
+    serverMode !== 'offline' &&
+    (!management || !scoped.isLoading) &&
+    !scopeUnavailable
   const [activeType, setActiveType] = React.useState<MonitorType>('overview')
   const monitoringQuery = useQuery({
-    enabled:
-      serverMode !== 'offline' && !scoped.isLoading && scoped.headers !== null,
+    enabled: canFetch,
     queryFn: () => fetchMonitoringOverview(scoped.headers ?? undefined),
-    queryKey: ['monitoring-overview', identityScopeKey, scoped.scopeKey],
-    meta: { adminSpaceScope: scoped.scopeKey },
+    queryKey: [
+      'monitoring-overview',
+      identityScopeKey,
+      management ? scoped.scopeKey : null,
+    ],
+    meta: { adminSpaceScope: management ? scoped.scopeKey : undefined },
     refetchInterval: 10_000,
     retry: false,
     staleTime: 5_000,
@@ -189,7 +201,7 @@ export function MonitoringRoute() {
             size="icon-sm"
             aria-label={t('refresh')}
             title={t('refresh')}
-            disabled={monitoringQuery.isFetching}
+            disabled={!canFetch || monitoringQuery.isFetching}
             onClick={() => void monitoringQuery.refetch()}
           >
             <RefreshCwIcon
@@ -201,10 +213,11 @@ export function MonitoringRoute() {
           </Button>
         </div>
       </header>
-      {(activeType === 'overview' ||
-        activeType === 'models' ||
-        activeType === 'vikingdb') && <AdminScopeFilters />}
-      {!scoped.isLoading && scoped.headers === null && (
+      {management &&
+        (activeType === 'overview' ||
+          activeType === 'models' ||
+          activeType === 'vikingdb') && <AdminScopeFilters />}
+      {!scoped.isLoading && scopeUnavailable && (
         <p role="status">{t(scoped.unavailableKey)}</p>
       )}
 
@@ -215,7 +228,7 @@ export function MonitoringRoute() {
           <AlertDescription>
             {t('offline.description')}{' '}
             <Link
-              to="/admin/settings"
+              to={management ? '/admin/settings' : '/settings'}
               className="font-medium text-primary underline"
             >
               {t('offline.action')}
