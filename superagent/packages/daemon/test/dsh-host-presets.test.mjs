@@ -12,9 +12,6 @@ test('router disables native file writing and editing while worker retains them'
     assert.ok(tools.includes('read'));
     for (const tool of ['write', 'edit']) assert.equal(tools.includes(tool), role === 'worker', `${role}: ${tool}`);
     assert.equal(new Set(tools).size, tools.length);
-    for (const tool of ['team_task_create', 'team_task_list', 'team_task_get', 'team_task_update', 'wait_agent'])
-      assert.equal(tools.includes(tool), role === 'worker');
-    assert.equal(preset.plugins.some(plugin => plugin.id === 'tool-agent-team'), role === 'worker');
     assert.equal(tools.includes('subagent'), role === 'worker');
     assert.equal(tools.includes('web_search'), role === 'worker');
     assert.equal(preset.plugins.some(plugin => plugin.id === 'tool-subagent'), role === 'worker');

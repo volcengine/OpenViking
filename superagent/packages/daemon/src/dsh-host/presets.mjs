@@ -5,8 +5,7 @@ import { codingShell } from '../platform/index.mjs';
 
 export const ROUTER_TOOLS = ['read', 'read_image', 'bash', 'pwsh', 'job_output', 'job_list', 'job_kill', 'skill'];
 export const WORKER_TOOLS = [...ROUTER_TOOLS, 'write', 'edit', 'glob', 'grep', 'web_search', 'todo_write',
-  'team_task_create', 'team_task_list', 'team_task_get', 'team_task_update',
-  'subagent', 'list_subagent_models', 'send_message', 'list_agents', 'wait_agent', 'interrupt_agent'];
+  'subagent', 'list_subagent_models', 'send_message', 'list_agents', 'interrupt_agent'];
 const row = (id, config) => ({ id, name: `@deepseek-ai/dsh-${id}`, ...(config ? { config } : {}) });
 
 // Explicit native compositions, rather than subtracting known tools from the
@@ -27,7 +26,7 @@ export function rolePreset(role) {
         row('compaction-basic'), row('command-compact'),
         row('compaction-tool-result-pruner', { thresholdChars: 8192, headChars: 4096, tailChars: 1024 }),
       ] },
-    ...(role === 'worker' ? [row('tool-agent-team'), row('tool-fs-search', { sampleOverCapGlobResults: false }), row('tool-todo', { allowParallelInProgress: true }),
+    ...(role === 'worker' ? [row('tool-fs-search', { sampleOverCapGlobResults: false }), row('tool-todo', { allowParallelInProgress: true }),
       row('tool-web', { fetch: false, searchTimeoutMs: 60000 }),
       row('tool-subagent-control'), row('tool-subagent', { provider: 'spawn', toolName: 'subagent', agentPreset: 'ovsa-worker', modelSelection: true, modelDiscovery: true })] : []),
   ] };
