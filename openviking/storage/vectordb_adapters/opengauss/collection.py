@@ -153,6 +153,8 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         self._dim = dim
         self._distance = distance
         self._distributed = distributed
+        # Serialize writes and schema changes. Scalar/fetch/aggregate reads use
+        # independent pooled transactions so scans do not hold this lock.
         self._lock = threading.RLock()
         self._field_names = {
             _validate_identifier(
@@ -310,7 +312,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
 
     def _get_all_columns(self) -> List[str]:
         """Return all non-system column names of the collection table."""
-        rows = self._execute(
+        _, rows = self._query_rows(
             """
             SELECT column_name
             FROM information_schema.columns
@@ -319,13 +321,12 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             ORDER BY ordinal_position
             """,
             (self._name,),
-            fetch=True,
         )
         return [row[0] for row in rows] if rows else []
 
     def _get_column_types(self) -> Dict[str, str]:
         """Return column name to data type mapping."""
-        rows = self._execute(
+        _, rows = self._query_rows(
             """
             SELECT column_name, data_type
             FROM information_schema.columns
@@ -333,7 +334,6 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
               AND table_schema = current_schema()
             """,
             (self._name,),
-            fetch=True,
         )
         return {row[0]: row[1] for row in rows} if rows else {}
 
@@ -814,18 +814,27 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                 return False
         return True
 
+    def _scalar_index_definitions(
+        self, index_name: str, scalar_field: str
+    ) -> list[tuple[str, str]]:
+        name = _bounded_identifier(
+            f"idx_{self._name}_{index_name}_{scalar_field}",
+            kind="openGauss scalar index name",
+        )
+        return [(name, _quote_identifier(scalar_field))]
+
+    def _lock_index_lifecycle_on_cursor(self, cursor) -> None:
+        """Backend hook for coordinating index mutations with explicit upgrades."""
+
     def _create_scalar_indexes(self, index_name: str, index_meta: Dict[str, Any]) -> None:
         for scalar_field in index_meta.get("ScalarIndex", []):
             if scalar_field not in self._field_names:
                 raise ValueError(f"Unknown openGauss scalar index field: {scalar_field!r}")
-            scalar_index_name = _bounded_identifier(
-                f"idx_{self._name}_{index_name}_{scalar_field}",
-                kind="openGauss scalar index name",
-            )
-            self._execute(
-                f"CREATE INDEX IF NOT EXISTS {_quote_identifier(scalar_index_name)} "
-                f"ON {_quote_identifier(self._name)} ({_quote_identifier(scalar_field)})"
-            )
+            for name, expression in self._scalar_index_definitions(index_name, scalar_field):
+                self._execute(
+                    f"CREATE INDEX IF NOT EXISTS {_quote_identifier(name)} "
+                    f"ON {_quote_identifier(self._name)} ({expression})"
+                )
 
     def _persist_index_meta_and_scalar_indexes(
         self,
@@ -844,17 +853,13 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         meta_json = json.dumps(index_meta)
 
         def execute_transaction(cursor, *, allow_insert: bool) -> None:
+            self._lock_index_lifecycle_on_cursor(cursor)
             for scalar_field in scalar_fields:
-                scalar_index_name = _bounded_identifier(
-                    f"idx_{self._name}_{index_name}_{scalar_field}",
-                    kind="openGauss scalar index name",
-                )
-                cursor.execute(
-                    f"CREATE INDEX IF NOT EXISTS "
-                    f"{_quote_identifier(scalar_index_name)} "
-                    f"ON {_quote_identifier(self._name)} "
-                    f"({_quote_identifier(scalar_field)})"
-                )
+                for name, expression in self._scalar_index_definitions(index_name, scalar_field):
+                    cursor.execute(
+                        f"CREATE INDEX IF NOT EXISTS {_quote_identifier(name)} "
+                        f"ON {_quote_identifier(self._name)} ({expression})"
+                    )
             cursor.execute(
                 f"UPDATE {idx_table} SET meta_json = %s WHERE index_name = %s",
                 (meta_json, index_name),
@@ -1080,14 +1085,12 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         with self._lock:
             cursor = self._cursor()
             try:
+                self._lock_index_lifecycle_on_cursor(cursor)
                 if physical_index_name:
                     cursor.execute(f"DROP INDEX IF EXISTS {_quote_identifier(physical_index_name)}")
                 for scalar_field in index_meta.get("ScalarIndex", []):
-                    scalar_index_name = _bounded_identifier(
-                        f"idx_{self._name}_{index_name}_{scalar_field}",
-                        kind="openGauss scalar index name",
-                    )
-                    cursor.execute(f"DROP INDEX IF EXISTS {_quote_identifier(scalar_index_name)}")
+                    for name, _ in self._scalar_index_definitions(index_name, scalar_field):
+                        cursor.execute(f"DROP INDEX IF EXISTS {_quote_identifier(name)}")
                 cursor.execute(
                     f"DELETE FROM {idx_table} WHERE index_name = %s",
                     (index_name,),
@@ -1113,12 +1116,10 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         with self._lock:
             cursor = self._cursor()
             try:
+                self._lock_index_lifecycle_on_cursor(cursor)
                 for scalar_field in index_meta.get("ScalarIndex", []):
-                    scalar_index_name = _bounded_identifier(
-                        f"idx_{self._name}_{index_name}_{scalar_field}",
-                        kind="openGauss scalar index name",
-                    )
-                    cursor.execute(f"DROP INDEX IF EXISTS {_quote_identifier(scalar_index_name)}")
+                    for name, _ in self._scalar_index_definitions(index_name, scalar_field):
+                        cursor.execute(f"DROP INDEX IF EXISTS {_quote_identifier(name)}")
                 cursor.execute(
                     f"DELETE FROM {idx_table} WHERE index_name = %s",
                     (index_name,),
@@ -1155,6 +1156,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         with self._lock:
             cursor = self._cursor()
             try:
+                self._lock_index_lifecycle_on_cursor(cursor)
                 cursor.execute(
                     f"SELECT meta_json FROM {idx_table} WHERE index_name = %s FOR UPDATE",
                     (index_name,),
@@ -1173,21 +1175,28 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                 removed_fields = sorted(set(old_scalar_fields) - set(new_scalar_fields))
                 added_fields = sorted(set(new_scalar_fields) - set(old_scalar_fields))
                 for scalar_field in removed_fields:
-                    scalar_index_name = _bounded_identifier(
-                        f"idx_{self._name}_{index_name}_{scalar_field}",
-                        kind="openGauss scalar index name",
-                    )
-                    cursor.execute(f"DROP INDEX IF EXISTS {_quote_identifier(scalar_index_name)}")
+                    for name, _ in self._scalar_index_definitions(index_name, scalar_field):
+                        cursor.execute(f"DROP INDEX IF EXISTS {_quote_identifier(name)}")
                 for scalar_field in added_fields:
-                    scalar_index_name = _bounded_identifier(
-                        f"idx_{self._name}_{index_name}_{scalar_field}",
-                        kind="openGauss scalar index name",
-                    )
-                    cursor.execute(
-                        f"CREATE INDEX {_quote_identifier(scalar_index_name)} "
-                        f"ON {_quote_identifier(self._name)} "
-                        f"({_quote_identifier(scalar_field)})"
-                    )
+                    for name, expression in self._scalar_index_definitions(
+                        index_name, scalar_field
+                    ):
+                        cursor.execute(
+                            f"CREATE INDEX {_quote_identifier(name)} "
+                            f"ON {_quote_identifier(self._name)} ({expression})"
+                        )
+                if scalar_index is not None:
+                    # An explicit update also repairs backend-specific indexes
+                    # for retained fields from older collection versions.
+                    retained_fields = sorted(set(old_scalar_fields) & set(new_scalar_fields))
+                    for scalar_field in retained_fields:
+                        for name, expression in self._scalar_index_definitions(
+                            index_name, scalar_field
+                        )[1:]:
+                            cursor.execute(
+                                f"CREATE INDEX IF NOT EXISTS {_quote_identifier(name)} "
+                                f"ON {_quote_identifier(self._name)} ({expression})"
+                            )
                 cursor.execute(
                     f"UPDATE {idx_table} SET meta_json = %s WHERE index_name = %s",
                     (json.dumps(updated_meta), index_name),
@@ -1344,18 +1353,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         params = where_params + [limit, offset]
 
         try:
-            with self._lock:
-                cur = self._cursor()
-                try:
-                    cur.execute(sql, params)
-                    col_names = [desc[0] for desc in cur.description]
-                    rows = cur.fetchall()
-                    self._conn.commit()
-                except Exception:
-                    self._conn.rollback()
-                    raise
-                finally:
-                    cur.close()
+            col_names, rows = self._query_rows(sql, params)
         except Exception as error:
             logger.debug("opengauss_adapter: search_by_scalar failed: %s", type(error).__name__)
             raise
@@ -1404,18 +1402,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         params = where_params + [limit, offset]
 
         try:
-            with self._lock:
-                cur = self._cursor()
-                try:
-                    cur.execute(sql, params)
-                    col_names = [desc[0] for desc in cur.description]
-                    rows = cur.fetchall()
-                    self._conn.commit()
-                except Exception:
-                    self._conn.rollback()
-                    raise
-                finally:
-                    cur.close()
+            col_names, rows = self._query_rows(sql, params)
         except Exception as error:
             logger.debug("opengauss_adapter: search_by_random failed: %s", type(error).__name__)
             raise
@@ -1852,18 +1839,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         sql = f'SELECT * FROM "{self._name}" WHERE id IN ({placeholders})'
 
         try:
-            with self._lock:
-                cur = self._cursor()
-                try:
-                    cur.execute(sql, str_keys)
-                    col_names = [desc[0] for desc in cur.description]
-                    rows = cur.fetchall()
-                    self._conn.commit()
-                except Exception:
-                    self._conn.rollback()
-                    raise
-                finally:
-                    cur.close()
+            col_names, rows = self._query_rows(sql, str_keys)
         except Exception as error:
             logger.debug("opengauss_adapter: fetch_data failed: %s", type(error).__name__)
             raise
@@ -1935,7 +1911,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
                     GROUP BY {quoted_field}
                 """
                 try:
-                    rows = self._execute(sql, where_params, fetch=True)
+                    _, rows = self._query_rows(sql, where_params)
                 except Exception as error:
                     logger.debug(
                         "opengauss_adapter: aggregate_data (grouped) failed: %s",
@@ -1964,7 +1940,7 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
             else:
                 sql = f'SELECT COUNT(*) FROM "{self._name}" {where_clause}'
                 try:
-                    rows = self._execute(sql, where_params, fetch=True)
+                    _, rows = self._query_rows(sql, where_params)
                     total = rows[0][0] if rows else 0
                 except Exception as error:
                     logger.debug(
