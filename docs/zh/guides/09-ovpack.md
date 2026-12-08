@@ -153,6 +153,21 @@ ov restore ./backups/openviking --on-conflict overwrite
 
 备份包只能通过 `restore` 恢复，不能通过普通 `import` 导入到任意父目录。
 
+客户端可限制导出和备份的下载速度：
+
+```bash
+ov backup ./backups/openviking --max-part-size 256MB --max-download-mbps 20
+ov export viking://resources/my-project ./exports/my-project.ovpack --max-download-mbps 10
+```
+
+也可在客户端 `ovcli.conf` 中配置 `"pack": {"max_download_mbps": 20}`。
+命令行参数覆盖配置；默认 `0` 表示不限速，也可用 `--max-download-mbps 0` 临时取消配置中的限制。
+单位为 MB/s（1 MB = 1,000,000 字节），支持小数。每次操作的所有分片、重试和 manifest 共用限速预算，
+按下载包的响应内容字节计量；多个客户端或并发操作分别限速。
+客户端通过分块读取和等待施加背压，网络缓冲仍可能出现短时突发。
+此选项不限制服务端打包时的文件读取、压缩或向量导出开销，也不影响仅提交任务而不下载的操作。
+限速时 `timeout` 仍约束连接、等待响应头及每次网络读取等待，主动限速等待不计入读取超时。
+
 备份是在线逐文件读取，不是同一时刻的原子快照。备份期间仍在变化的内容可能来自不同时间点；
 需要严格一致性时，应由使用方在备份窗口暂停写入。
 

@@ -3,6 +3,38 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
+fn pack_download_rate_accepts_decimal_and_zero_and_rejects_invalid_rates() {
+    for command in ["backup", "export"] {
+        let base = if command == "backup" {
+            vec!["ov", command, "./backup"]
+        } else {
+            vec!["ov", command, "viking://resources", "./export"]
+        };
+        for rate in ["0", "1.5"] {
+            let mut args = base.clone();
+            args.extend(["--max-download-mbps", rate]);
+            let cli = Cli::try_parse_from(args).unwrap();
+            let actual = match cli.command {
+                Commands::Backup {
+                    max_download_mbps, ..
+                }
+                | Commands::Export {
+                    max_download_mbps, ..
+                } => max_download_mbps,
+                _ => panic!("expected pack command"),
+            };
+            assert_eq!(actual, Some(rate.parse::<f64>().unwrap()));
+        }
+        for rate in ["NaN", "inf", "-1", "1e-300", "1e308"] {
+            let mut args = base.clone();
+            let flag = format!("--max-download-mbps={rate}");
+            args.push(&flag);
+            assert!(Cli::try_parse_from(args).is_err(), "{rate}");
+        }
+    }
+}
+
+#[test]
 fn cli_parses_global_identity_override_flags() {
     let cli = Cli::try_parse_from([
         "ov",

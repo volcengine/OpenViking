@@ -169,6 +169,25 @@ ov restore ./backups/openviking --on-conflict overwrite
 Backup packages can only be restored with `restore`; regular `import` rejects
 them.
 
+Limit client download bandwidth for export and backup:
+
+```bash
+ov backup ./backups/openviking --max-part-size 256MB --max-download-mbps 20
+ov export viking://resources/my-project ./exports/my-project.ovpack --max-download-mbps 10
+```
+
+Alternatively, set `"pack": {"max_download_mbps": 20}` in the client `ovcli.conf`.
+The CLI flag overrides configuration; the default `0` means unlimited, and
+`--max-download-mbps 0` disables a configured cap for one operation.
+Rates accept decimals and use MB/s (1 MB = 1,000,000 bytes). All parts, retries,
+and the manifest share one budget per operation, measured in downloaded response
+content bytes. Separate clients or concurrent operations have separate budgets.
+Chunked reads and pacing apply backpressure; network buffers can still burst briefly.
+This does not limit server-side file reads, compression, or vector export work,
+and has no effect on task submissions that do not download an artifact.
+When capped, `timeout` still bounds connection, response-header, and individual
+network-read waits; intentional pacing does not count toward the read timeout.
+
 Backup reads live files and is not an atomic point-in-time snapshot. Content
 that changes during backup may represent different moments. Pause writes during
 the backup window when strict consistency is required.
