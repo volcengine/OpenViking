@@ -134,7 +134,7 @@ data: {"event":"response","data":{"content":"当前知识库包含……","respo
 
 `event` 可能为 `reasoning`、`reasoning_delta`、`tool_call`、`tool_result`、`content_delta`、`iteration` 或 `response`。
 
-VikingBot 为模型发起的每次工具调用生成独立的 `tool_call_id`。对应的 `tool_call` 和 `tool_result` 事件携带相同的顶层 ID，供客户端在流内配对。其他工具事件可能省略该字段。`data` 仍为字符串。`/bot/v1/chat/channel/stream` 也遵循此约定。
+模型发起的工具调用在对应的 `tool_call` 和 `tool_result` 事件顶层携带相同的 `tool_call_id`，沿用 VikingBot 已有的工具调用 ID。客户端可在同一轮 `iteration` 内按 ID 配对。ID 在不同轮次间可能重复，例如模型接口未返回 ID 时，VikingBot 会按该轮响应中的工具下标补值。其他工具事件可能省略该字段。`data` 仍为字符串。`/bot/v1/chat/channel/stream` 也遵循此约定。
 
 ### feedback()
 

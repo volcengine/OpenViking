@@ -758,10 +758,10 @@ async def test_agent_loop_interrupt_marks_active_and_current_queued_messages(mak
         ("/bot/v1/chat/channel/stream", {"channel_id": "test-bot"}),
     ],
 )
-async def test_chat_sse_correlates_calls_and_results(make_loop, temp_dir, route, options):
+async def test_chat_sse_preserves_tool_call_ids(make_loop, temp_dir, route, options):
     bus = MessageBus()
     config = Config(storage_workspace=str(temp_dir), channels=[BotChannelConfig(id="test-bot")])
-    provider_ids = ("tool_call_0", "tool_call_1", "tool_call_0")
+    provider_ids = ("call_first", "call_second", "call_first")
     rounds = [
         [
             ToolCallRequest(id=call_id, name="wait_for_steer", arguments={}, tokens=1)
@@ -805,10 +805,8 @@ async def test_chat_sse_correlates_calls_and_results(make_loop, temp_dir, route,
     ]
     calls = [frame for frame in frames if frame["event"] == "tool_call"]
     results = [frame for frame in frames if frame["event"] == "tool_result"]
-    public_ids = [frame["tool_call_id"] for frame in calls]
-    assert len(public_ids) == len(set(public_ids)) == 3
-    assert set(public_ids).isdisjoint(provider_ids)
-    assert [frame["tool_call_id"] for frame in results] == public_ids
+    assert [frame["tool_call_id"] for frame in calls] == list(provider_ids)
+    assert [frame["tool_call_id"] for frame in results] == list(provider_ids)
     assert [frame["data"] for frame in calls] == ["wait_for_steer({})"] * 3
     assert [frame["data"] for frame in results] == ["tool result"] * 3
     assert [

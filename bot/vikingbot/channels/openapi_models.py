@@ -269,7 +269,7 @@ class ChatStreamEvent(BaseModel):
 
 
 class ToolChatStreamEvent(ChatStreamEvent):
-    """An SSE event with a public identifier for one tool invocation."""
+    """An SSE event carrying the model-facing tool call ID."""
 
     tool_call_id: str
 
