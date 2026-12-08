@@ -131,6 +131,7 @@ const AGENT_FIELDS = Object.freeze([
   'workspace',
   'ovConfig',
   'ovAutoRecall',
+  'ovSkillRecall',
   'soulUri',
   'groupAddressedOnly',
   'scheduler',
@@ -469,6 +470,9 @@ function parseAgent(value, index, ignored) {
   if (value.ovAutoRecall !== undefined && typeof value.ovAutoRecall !== 'boolean') {
     throw new Error(`${label}.ovAutoRecall must be a boolean`);
   }
+  if (value.ovSkillRecall !== undefined && typeof value.ovSkillRecall !== 'boolean') {
+    throw new Error(`${label}.ovSkillRecall must be a boolean`);
+  }
   if (value.soulUri != null && (typeof value.soulUri !== 'string'
     || !(SOUL_URI.test(value.soulUri) || path.isAbsolute(value.soulUri)))) {
     throw new Error(`${label}.soulUri must be a viking:// address or an absolute file path`);
@@ -532,6 +536,7 @@ function parseAgent(value, index, ignored) {
     workspace: manifestAbsolutePath(value.workspace, `${label}.workspace`),
     ovConfig: manifestAbsolutePath(value.ovConfig, `${label}.ovConfig`),
     ovAutoRecall: value.ovAutoRecall ?? false,
+    ovSkillRecall: value.ovSkillRecall ?? true,
     soulUri: value.soulUri ?? null,
     scheduler: value.scheduler ?? 'workers',
     // Legacy: when on, the daemon writes "*": "mention" into a listen.json
@@ -790,6 +795,7 @@ function openVikingAgentEnv(agent) {
     OPENVIKING_CODEX_STATE_DIR: path.join(state, 'codex-plugin-state'),
     OPENVIKING_PENDING_DIR: path.join(state, 'pending'),
     OPENVIKING_RECALL_LEDGER_DIR: path.join(state, 'recall-ledger'),
+    OV_SUPERAGENT_OV_SKILL_RECALL: agent.ovSkillRecall ? 'true' : 'false',
   };
 }
 

@@ -78,12 +78,57 @@ export class OVConnection {
     }, timeoutMs);
   }
 
+  async delete(route, { timeoutMs = this.timeoutMs } = {}) {
+    const { 'Content-Type': _json, ...headers } = this.headers;
+    return this.send(route, { method: 'DELETE', headers }, timeoutMs);
+  }
+
   // One file as multipart form data, for temp_upload.
   async upload(route, { data, name, type }, { timeoutMs = this.timeoutMs } = {}) {
     const form = new FormData();
     form.append('file', new Blob([data], { type: type || 'application/octet-stream' }), name);
     const { 'Content-Type': _json, ...headers } = this.headers;
     return this.send(route, { method: 'POST', headers, body: form }, timeoutMs);
+  }
+
+  async bytes(route, { timeoutMs = this.timeoutMs, maxBytes = 20 * 1024 * 1024 } = {}) {
+    let response;
+    try {
+      const { 'Content-Type': _json, ...headers } = this.headers;
+      response = await this.fetch(`${this.url}${route}`, {
+        method: 'GET', headers, signal: AbortSignal.timeout(timeoutMs), redirect: 'error',
+      });
+      if (!response.ok) throw new Error();
+      const declared = Number(response.headers.get('content-length'));
+      if (Number.isFinite(declared) && declared > maxBytes) {
+        await response.body?.cancel();
+        throw new Error();
+      }
+      const reader = response.body?.getReader();
+      if (!reader) return Buffer.alloc(0);
+      const chunks = [];
+      let size = 0;
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > maxBytes) {
+            await reader.cancel();
+            throw new Error();
+          }
+          chunks.push(Buffer.from(value));
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      return Buffer.concat(chunks, size);
+    } catch (error) {
+      throw Object.assign(new OVUnavailableError(
+        `OpenViking request failed${response ? ` (HTTP ${response.status})` : ' or timed out'}`,
+        response?.status,
+      ), { timedOut: error?.name === 'TimeoutError' });
+    }
   }
 
   async send(route, init, timeoutMs) {

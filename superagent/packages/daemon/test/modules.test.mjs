@@ -57,6 +57,7 @@ describe('module boundaries', () => {
           workspace: '/Users/test/Documents/work/beta-workspace',
           ovConfig: '/Users/test/.openviking/ovcli.conf.beta',
           ovAutoRecall: true,
+          ovSkillRecall: false,
           model: 'claude:sonnet',
         },
       ],
@@ -122,6 +123,8 @@ describe('module boundaries', () => {
     assert.equal(alpha.env.ARK_API_KEY, 'system-only-secret');
     assert.equal(beta.env.OV_SUPERAGENT_LARK_PROFILE, 'cli_beta');
     assert.equal(beta.env.OV_SUPERAGENT_MODEL, 'claude:sonnet');
+    assert.equal(alpha.env.OV_SUPERAGENT_OV_SKILL_RECALL, 'true');
+    assert.equal(beta.env.OV_SUPERAGENT_OV_SKILL_RECALL, 'false');
     assert.equal(beta.env.OV_SUPERAGENT_CODEX_MODEL, undefined);
     if (capabilities.upgrade) {
       assert.match(consoleApp.script, /packages[\\/]console[\\/]src[\\/]main\.mjs$/);

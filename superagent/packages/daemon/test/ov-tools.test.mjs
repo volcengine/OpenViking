@@ -6,7 +6,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
+import { zipSync, strToU8 } from 'fflate';
+import { OVRecall } from '../src/ov-recall.mjs';
 import { OV_DEFAULT_PARENT, OVToolClient, reservedTarget } from '../src/ov-tools.mjs';
+import { chatEvent } from './event-fixture.mjs';
 import { fakeOV } from './ov-server-fixture.mjs';
 
 // The instance's ovConfig files, one per client.
@@ -41,6 +44,47 @@ function hangingFetch() {
 }
 
 describe('OpenViking tool client', () => {
+  it('rejects unsafe cross-platform manifest paths before creating cache directories', async (t) => {
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-manifest-path-'));
+    t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+    const root = 'viking://user/owner/skills/report';
+    for (const relative of ['..\\escape.py', 'C:/escape.py', 'scripts/file:stream', 'scripts/../escape.py']) {
+      const tools = new OVToolClient({
+        configPath: configFile({ url: 'http://ov.test' }),
+        fetch: async () => Response.json({ status: 'ok', result: {
+          root_uri: root,
+          files: [{ path: relative, uri: `${root}/${relative}`, sha256: 'b6ce788d9786917c9d19adaa0d904213365607c7f683d7277f508dcf142b4cc2' }],
+        } }),
+      });
+      await assert.rejects(() => tools.download({ skill: 'report', workspace }),
+        (error) => error.code === 'openviking_failed');
+      assert.equal(fs.existsSync(path.join(workspace, '.openviking-skills')), false);
+    }
+  });
+
+  it('refuses an incomplete integrity manifest without pruning cached files', async (t) => {
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-manifest-invalid-'));
+    t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+    const root = 'viking://user/owner/skills/report';
+    const directory = path.join(workspace, '.openviking-skills', 'report');
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(path.join(directory, 'old.py'), 'keep');
+    fs.writeFileSync(path.join(directory, 'SKILL.md'), 'Report');
+    const tools = new OVToolClient({
+      configPath: configFile({ url: 'http://ov.test' }),
+      fetch: async () => Response.json({ status: 'ok', result: {
+        root_uri: root,
+        files: [
+          { path: 'SKILL.md', uri: `${root}/SKILL.md`, sha256: 'b6ce788d9786917c9d19adaa0d904213365607c7f683d7277f508dcf142b4cc2' },
+          { path: 'old.py', uri: `${root}/old.py` },
+        ],
+      } }),
+    });
+    await assert.rejects(() => tools.download({ skill: 'report', workspace }),
+      (error) => error.code === 'openviking_failed');
+    assert.equal(fs.readFileSync(path.join(directory, 'old.py'), 'utf8'), 'keep');
+  });
+
   it('speaks as the instance from its ovConfig with no peer, and refuses a missing or broken config', async (t) => {
     const ov = await fakeOV(t);
     // A config from before peers were dropped still names one: never sent.
@@ -229,6 +273,258 @@ describe('OpenViking tool client', () => {
     assert.equal(ov.state.uploads.get(resource.body.temp_file_id).name, 'report.md');
     assert.match(added.text, /report\.md|Resource accepted/);
     assert.equal(added.data.root_uri, 'viking://user/owner/resources/reports/report.md');
+  });
+
+  it('adds inline and Git Skills through the Skills API', async (t) => {
+    const ov = await fakeOV(t);
+    const tools = client(ov);
+    const inline = await tools.addSkill({
+      data: '---\nname: inline-skill\ndescription: Inline example\n---\n# Instructions',
+    });
+    assert.deepEqual(requests(ov, 'POST /api/v1/skills').at(-1).body, {
+      data: '---\nname: inline-skill\ndescription: Inline example\n---\n# Instructions',
+      wait: false,
+    });
+    assert.equal(inline.data.root_uri, 'viking://user/owner/skills/installed-skill');
+
+    const installed = await tools.addSkill({
+      git_url: 'https://github.com/example/agent-skills.git',
+      skills: ['review-pr', 'docs'],
+    });
+    assert.deepEqual(requests(ov, 'POST /api/v1/skills').at(-1).body, {
+      data: 'https://github.com/example/agent-skills.git',
+      skills: ['review-pr', 'docs'],
+      wait: false,
+    });
+    assert.deepEqual(installed.data.root_uris, [
+      'viking://user/owner/skills/review-pr',
+      'viking://user/owner/skills/docs',
+    ]);
+    assert.match(installed.text, /2 Skills accepted/);
+  });
+
+  it('shows an installed Skill on the next line and in a new recall session', async (t) => {
+    const ov = await fakeOV(t, { apiKeys: { 'test-key': 'owner' } });
+    const configPath = configFile({ url: ov.url, api_key: 'test-key' });
+    await new OVToolClient({ configPath, timeoutMs: 2_000 }).addSkill({
+      git_url: 'https://github.com/example/skills.git', skills: ['report'],
+    });
+    const event = chatEvent({ content: '生成报告', messageId: 'om-skill-visible' });
+    const recall = () => new OVRecall({ configPath, logger: { debug() {} }, timeoutMs: 2_000 });
+    assert.match(await recall().forEvent(event), /report: Installed report .*\/report\/SKILL\.md/);
+    assert.match(await recall().forEvent(event), /report: Installed report .*\/report\/SKILL\.md/);
+  });
+
+  it('uploads a workspace Skill package before installing it', async (t) => {
+    const ov = await fakeOV(t);
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-skill-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(directory, 'report.skill'), zipSync({
+      'report/SKILL.md': strToU8('---\nname: report\ndescription: Report\n---\n'),
+      'report/scripts/run.py': strToU8('print("ok")\n'),
+    }));
+    const added = await client(ov).addSkill({
+      file_path: 'report.skill',
+      workspace: directory,
+    });
+    const upload = requests(ov, 'POST /api/v1/resources/temp_upload').at(-1);
+    assert.equal(upload.body, null);
+    assert.equal(ov.state.uploads.get(requests(ov, 'POST /api/v1/skills').at(-1).body.temp_file_id).name, 'report.skill');
+    assert.deepEqual(requests(ov, 'POST /api/v1/skills').at(-1).body.wait, false);
+    assert.equal(added.data.root_uri, 'viking://user/owner/skills/report');
+  });
+
+  it('downloads one Skill file and reuses its digest-addressed workspace cache', async (t) => {
+    const ov = await fakeOV(t);
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-download-'));
+    t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+    const uri = 'viking://user/owner/skills/report/scripts/run.py';
+    ov.state.files.set(uri, Buffer.from('print("ok")\n'));
+    const tools = client(ov);
+    const first = await tools.download({ uri, workspace });
+    const second = await tools.download({ uri, workspace });
+    assert.equal(requests(ov, /^GET \/api\/v1\/skills\//).at(-1).query.target_uri, 'viking://~/skills');
+    assert.equal(first.data.path, second.data.path);
+    assert.equal(fs.readFileSync(first.data.path, 'utf8'), 'print("ok")\n');
+    assert.equal(requests(ov, 'GET /api/v1/content/download').length, 1);
+  });
+
+  it('rejects malformed Skill archives before uploading anything', async (t) => {
+    const ov = await fakeOV(t);
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-invalid-archive-'));
+    t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+    const packages = [
+      Buffer.from('not a zip'),
+      zipSync({ 'README.md': strToU8('no skill') }),
+      zipSync({ 'SKILL.md': strToU8('---\nname: bad name\ndescription: Test\n---\n') }),
+      zipSync({ 'SKILL.md': strToU8('---\nname: report\ndescription: " "\n---\n') }),
+      zipSync({ 'SKILL.md': strToU8('---\nname: report\ndescription: null\n---\n') }),
+      zipSync({ '../SKILL.md': strToU8('---\nname: report\ndescription: Test\n---\n') }),
+      zipSync({
+        'SKILL.md': strToU8('---\nname: report\ndescription: Test\n---\n'),
+        'scripts/run.py:payload': strToU8('unsafe stream'),
+      }),
+      zipSync({
+        'SKILL.md': strToU8('---\nname: report\ndescription: Test\n---\n'),
+        'large.bin': new Uint8Array(21 * 1024 * 1024),
+      }),
+    ];
+    for (const bytes of packages) {
+      fs.writeFileSync(path.join(workspace, 'report.zip'), bytes);
+      await assert.rejects(() => client(ov).addSkill({ file_path: 'report.zip', workspace }),
+        (error) => error.code === 'invalid_input');
+    }
+    assert.equal(requests(ov, 'POST /api/v1/resources/temp_upload').length, 0);
+  });
+
+  it('removes remotely deleted files when syncing a whole Skill', async (t) => {
+    const ov = await fakeOV(t);
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-sync-delete-'));
+    t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+    const root = 'viking://user/owner/skills/report';
+    ov.state.files.set(`${root}/SKILL.md`, Buffer.from('Report'));
+    ov.state.files.set(`${root}/scripts/old.sh`, Buffer.from('echo stale'));
+    const tools = client(ov);
+    const first = await tools.download({ skill: 'report', workspace });
+    ov.state.files.delete(`${root}/scripts/old.sh`);
+    await tools.download({ skill: 'report', workspace });
+    assert.equal(fs.existsSync(path.join(first.data.path, 'scripts/old.sh')), false);
+    assert.equal(fs.readFileSync(path.join(first.data.path, 'SKILL.md'), 'utf8'), 'Report');
+  });
+
+  it('does not remove other cached files when downloading one Skill file', async (t) => {
+    const ov = await fakeOV(t);
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-single-keep-'));
+    t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+    const root = 'viking://user/owner/skills/report';
+    ov.state.files.set(`${root}/SKILL.md`, Buffer.from('Report'));
+    ov.state.files.set(`${root}/scripts/run.py`, Buffer.from('print("ok")'));
+    const tools = client(ov);
+    const synced = await tools.download({ skill: 'report', workspace });
+    await tools.download({ uri: `${root}/SKILL.md`, workspace });
+    assert.equal(fs.readFileSync(path.join(synced.data.path, 'scripts/run.py'), 'utf8'), 'print("ok")');
+  });
+
+  it('syncs a whole Skill from its integrity manifest and refuses non-Skill paths', async (t) => {
+    const ov = await fakeOV(t);
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-skill-sync-'));
+    t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+    const root = 'viking://user/owner/skills/report';
+    ov.state.files.set(`${root}/SKILL.md`, Buffer.from('---\nname: report\ndescription: Report\n---\n'));
+    ov.state.files.set(`${root}/scripts/run.py`, Buffer.from('print("ok")\n'));
+    const synced = await client(ov).download({ skill: 'report', workspace });
+    assert.equal(synced.data.files.length, 2);
+    assert.equal(fs.readFileSync(path.join(synced.data.path, 'scripts/run.py'), 'utf8'), 'print("ok")\n');
+    await assert.rejects(() => client(ov).download({
+      uri: 'viking://user/owner/resources/secret.bin', workspace,
+    }), /Skill directory/);
+    await assert.rejects(() => client(ov).download({ skill: '../report', workspace }), /skill/);
+  });
+
+  it('refuses a symlink inside the workspace Skill cache', async (t) => {
+    const ov = await fakeOV(t);
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-skill-link-'));
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-skill-outside-'));
+    t.after(() => {
+      fs.rmSync(workspace, { recursive: true, force: true });
+      fs.rmSync(outside, { recursive: true, force: true });
+    });
+    const root = 'viking://user/owner/skills/report';
+    ov.state.files.set(`${root}/scripts/run.py`, Buffer.from('print("ok")\n'));
+    fs.mkdirSync(path.join(workspace, '.openviking-skills'));
+    fs.symlinkSync(outside, path.join(workspace, '.openviking-skills', 'report'));
+    await assert.rejects(() => client(ov).download({ skill: 'report', workspace }), /unsafe directory/);
+    assert.deepEqual(fs.readdirSync(outside), []);
+  });
+
+  it('validates inline and package Skill inputs before contacting OpenViking', async (t) => {
+    const ov = await fakeOV(t);
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-skill-invalid-'));
+    t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(workspace, 'not-a-package.md'), '# nope');
+    const tools = client(ov);
+    await assert.rejects(() => tools.addSkill({ data: '# no frontmatter' }), /frontmatter/);
+    await assert.rejects(() => tools.addSkill({
+      data: '---\nname: bad name\ndescription: Test\n---\n',
+    }), /name/);
+    await assert.rejects(() => tools.addSkill({
+      data: '---\nname: valid\n---\n',
+    }), /description/);
+    await assert.rejects(() => tools.addSkill({ file_path: 'not-a-package.md', workspace }), /\.zip or \.skill/);
+    assert.equal(requests(ov, 'POST /api/v1/skills').length, 0);
+  });
+
+  it('bounds inline Skill bytes before contacting OpenViking', async (t) => {
+    const ov = await fakeOV(t);
+    const data = '---\nname: bounded\ndescription: 测试\n---\n# Instructions';
+    const tools = client(ov, { uploadMaxBytes: data.length });
+    await assert.rejects(() => tools.addSkill({ data }),
+      (error) => error.code === 'invalid_input' && /size limit/.test(error.message));
+    assert.equal(requests(ov, 'POST /api/v1/skills').length, 0);
+    const bounded = client(ov, { uploadMaxBytes: Buffer.byteLength(data, 'utf8') });
+    await bounded.addSkill({ data });
+    assert.equal(requests(ov, 'POST /api/v1/skills').length, 1);
+    await assert.rejects(() => bounded.addSkill({ data: `${data}!` }),
+      (error) => error.code === 'invalid_input');
+    assert.equal(requests(ov, 'POST /api/v1/skills').length, 1);
+  });
+
+  it('rejects ambiguous or invalid add_skill sources before calling OpenViking', async (t) => {
+    const ov = await fakeOV(t);
+    const tools = client(ov);
+    await assert.rejects(() => tools.addSkill({}), /exactly one of data, git_url or file_path/);
+    await assert.rejects(() => tools.addSkill({ data: 'x', git_url: 'https://github.com/example/repo.git' }),
+      /exactly one of data, git_url or file_path/);
+    await assert.rejects(() => tools.addSkill({ git_url: 'ftp://example.com/not-git' }), /Git repository/);
+    await assert.rejects(() => tools.addSkill({ file_path: '../escape.skill', workspace: '/tmp' }), /file_path/);
+    assert.equal(requests(ov, 'POST /api/v1/skills').length, 0);
+  });
+
+  it('removes a private Skill and clears its local workspace cache', async (t) => {
+    const ov = await fakeOV(t);
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-remove-skill-'));
+    t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+    const tools = client(ov);
+    await tools.addSkill({
+      data: '---\nname: temp-skill\ndescription: Temporary skill\n---\nUse it.',
+      skills: ['temp-skill'],
+    });
+    const cachedDir = path.join(workspace, '.openviking-skills', 'temp-skill');
+    fs.mkdirSync(cachedDir, { recursive: true });
+    fs.writeFileSync(path.join(cachedDir, 'SKILL.md'), 'cached');
+    const removed = await tools.removeSkill({ skill: 'temp-skill', workspace });
+    assert.equal(removed.data.removed, true);
+    assert.equal(fs.existsSync(cachedDir), false);
+    assert.equal(ov.state.skills.some((s) => s.name === 'temp-skill'), false);
+    await assert.rejects(() => tools.removeSkill({ skill: '../bad', workspace }), /letters, numbers/);
+  });
+
+  it('rejects cross-user Skill URIs and enforces total file count and byte budgets on download', async (t) => {
+    const ov = await fakeOV(t);
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-download-limits-'));
+    t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+    ov.state.files.set('viking://user/owner/skills/budget/SKILL.md', Buffer.from('a'.repeat(12)));
+    ov.state.files.set('viking://user/owner/skills/budget/scripts/run.py', Buffer.from('b'.repeat(12)));
+
+    const tools = client(ov);
+    await assert.rejects(
+      () => tools.download({ uri: 'viking://user/someone-else/skills/budget/SKILL.md', workspace }),
+      (error) => error.code === 'openviking_forbidden',
+    );
+
+    const tooMany = client(ov);
+    tooMany.skillMaxFiles = 1;
+    await assert.rejects(
+      () => tooMany.download({ skill: 'budget', workspace }),
+      (error) => error.code === 'openviking_failed' && /maximum file count/.test(error.message),
+    );
+
+    const tooLarge = client(ov);
+    tooLarge.skillMaxTotalBytes = 16;
+    await assert.rejects(
+      () => tooLarge.download({ skill: 'budget', workspace }),
+      (error) => error.code === 'openviking_failed' && /maximum total size/.test(error.message),
+    );
   });
 
   it('rejects add_resource input that is not exactly one URL or one workspace file', async (t) => {

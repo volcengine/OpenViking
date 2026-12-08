@@ -51,6 +51,7 @@
         "OPENVIKING_CODEX_STATE_DIR": "<HOME>/data/openviking/codex-plugin-state",
         "OPENVIKING_PENDING_DIR": "<HOME>/data/openviking/pending",
         "OPENVIKING_RECALL_LEDGER_DIR": "<HOME>/data/openviking/recall-ledger",
+        "OV_SUPERAGENT_OV_SKILL_RECALL": "true",
         "PATH": "/fixture/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
       }
     },

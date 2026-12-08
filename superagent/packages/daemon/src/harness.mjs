@@ -21,7 +21,8 @@ function recallScope(event, mention) {
   const fromPerson = !BOT_SENDERS.has(event.senderType) && !['recall', 'reaction'].includes(event.messageType);
   const likelyAnswered = !event.chatId || event.chatType === 'p2p' || event.chatType === 'doc_comment'
     || mention === 'me' || mention === 'mixed';
-  return { sender: fromPerson, search: fromPerson && event.messageType !== 'card_action' && likelyAnswered };
+  const humanMessage = fromPerson && event.messageType !== 'card_action';
+  return { sender: fromPerson, search: humanMessage && likelyAnswered, skills: humanMessage, freshSkills: likelyAnswered };
 }
 
 // Whom a line calls, as far as the daemon can tell, for the event_delivered
@@ -328,9 +329,19 @@ export class Harness {
     // A document has no members to list: its Connector names the commenter.
     if (event.source === 'lark' && event.chatId && event.chatType !== 'doc_comment') await this.roster?.warm(event.chatId);
     // Bounded like the warm-up above, and never rejects.
-    const recall = this.recall ? await this.recall.forEvent(event, {
-      owner, ...recallScope(event, mention), report: (attached) => this.recordAttachedMemory(event, inbound.seq, attached),
-    }) : '';
+    const recalled = this.recall
+      ? (typeof this.recall.forEventResult === 'function'
+        ? await this.recall.forEventResult(event, {
+          owner, ...recallScope(event, mention), report: (attached) => this.recordAttachedMemory(event, inbound.seq, attached),
+        })
+        : {
+          recall: await this.recall.forEvent(event, {
+            owner, ...recallScope(event, mention), report: (attached) => this.recordAttachedMemory(event, inbound.seq, attached),
+          }),
+          skills: '',
+        })
+      : { recall: '', skills: '' };
+    const { recall, skills } = recalled;
     await this.runtime.prepareInputContext?.();
     const line = formatInboundLine(event, null, {
       ...(idleHint ?? {}),
@@ -345,7 +356,10 @@ export class Harness {
     const block = context ? scopeContext(this.store, event, inbound.seq, {
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event),
     }) : '';
-    this.route(eventDeliveryItem(event, inbound.seq, { text: [line, hint, block, recall].filter(Boolean).join('\n') }),
+    this.route(eventDeliveryItem(event, inbound.seq, {
+      text: [line, hint, block, recall].filter(Boolean).join('\n'),
+      ...(skills ? { skills } : {}),
+    }),
       inputMeta(event, { owner, mention }));
   }
 

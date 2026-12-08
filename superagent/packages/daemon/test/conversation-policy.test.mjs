@@ -40,6 +40,14 @@ const read = (name) => fs.readFileSync(path.join(DEFAULT_PROMPT_DIR, name), 'utf
 const role = (name) => rolePresetText(name);
 
 describe('conversation policy assemble', () => {
+  it('gives router and worker the same total Skill pagination limit', () => {
+    for (const policy of [assembleConversationPolicy({}), assembleWorkerPolicy({})]) {
+      assert.match(policy, /at most three pages in total, including the first page/);
+      assert.match(policy, /`offset=0`, `limit=200`/);
+      assert.match(policy, /`openviking_download`/);
+    }
+  });
+
   it('assembles one Core for every connector set, with a section per connector in use', () => {
     const order = ['## Lark', '## Slack', '## Weixin', '## Telegram', '## QQ', '## OneBot', '## Email'];
     for (const connectors of [['lark'], ['weixin'], ['telegram', 'email'], ['slack'], ['qq'], ['qq', 'email'], ['slack', 'qq'], ['onebot'],

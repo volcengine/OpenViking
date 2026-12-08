@@ -75,7 +75,9 @@ const HANDLERS = {
   openviking_search: 'openvikingSearch',
   openviking_read: 'openvikingRead',
   openviking_list: 'openvikingList',
+  openviking_download: 'openvikingDownload',
   openviking_add_resource: 'openvikingAddResource',
+  openviking_manage_skill: 'openvikingManageSkill',
   openviking_remember: 'openvikingRemember',
   openviking_write: 'openvikingWrite',
   listen_set: 'listenSet',
@@ -103,7 +105,8 @@ function changesState(tool, result) {
   if (tool?.name === 'message_check') return result?.data?.delivered > 0;
   if (tool?.name === 'task_create') return Boolean(result?.data?.task_id);
   if (tool?.name === 'finish_timer_occurrence') return result?.data?.completed === true;
-  if (tool?.openviking) return Boolean(result?.data?.task_id || result?.data?.root_uri || result?.data?.stored || result?.data?.removed);
+  if (tool?.openviking) return Boolean(result?.data?.task_id || result?.data?.root_uri
+    || result?.data?.stored || result?.data?.removed || result?.data?.downloaded);
   return Boolean(tool?.action) || STATE_TOOLS.has(tool?.name);
 }
 
@@ -167,6 +170,7 @@ export class ActionService {
     hasTurnInput = () => false,
     onTimersChanged = () => {},
     onPreferencesChanged = () => {},
+    onSkillsChanged = () => {},
     onNoProgress = null,
     onStaleDecision = null,
     onDelivered = null,
@@ -174,7 +178,7 @@ export class ActionService {
     logger,
   }) {
     Object.assign(this, {
-      config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, listen, clock, hasTurnInput, onTimersChanged, onPreferencesChanged,
+      config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, listen, clock, hasTurnInput, onTimersChanged, onPreferencesChanged, onSkillsChanged,
       onNoProgress, onStaleDecision, onDelivered, loopBreakAfter, logger,
     });
     // Loop guard: no-progress outcomes in the current turn, cleared
@@ -2116,12 +2120,44 @@ export class ActionService {
     return result;
   }
 
+  async openvikingDownload(input, caller) {
+    if (Boolean(input.uri) === Boolean(input.skill)) {
+      throw blocked('invalid_input', 'Pass exactly one of uri or skill');
+    }
+    caller.trace.invoked = true;
+    return await this.ovToolClient().download({ ...input, workspace: this.config.workspace });
+  }
+
   // Writes check authority only before the request leaves, which call() did:
   // a write the server took must not be reported failed because the runtime
   // was retired while it landed. Neither is ever retried automatically.
   async openvikingAddResource(input, caller) {
     caller.trace.invoked = true;
     return await this.ovToolClient().addResource({ ...input, workspace: this.config.workspace });
+  }
+
+  async openvikingManageSkill(input, caller) {
+    const { check } = this.ownerOrTimerDecision(input, caller);
+    if (check) {
+      throw blocked('owner_required', 'Managing a Skill requires an authenticated owner request.');
+    }
+    if (input.action === 'remove') {
+      if (!String(input.skill ?? '').trim()) {
+        throw blocked('invalid_input', 'skill is required when action is remove');
+      }
+      caller.trace.invoked = true;
+      const result = await this.ovToolClient().removeSkill({ skill: input.skill, workspace: this.config.workspace });
+      this.onSkillsChanged?.();
+      return result;
+    }
+    const sources = [input.data, input.git_url, input.file_path].filter((value) => String(value ?? '').trim());
+    if (sources.length !== 1) {
+      throw blocked('invalid_input', 'Pass exactly one of data, git_url or file_path');
+    }
+    caller.trace.invoked = true;
+    const result = await this.ovToolClient().addSkill({ ...input, workspace: this.config.workspace });
+    this.onSkillsChanged?.();
+    return result;
   }
 
   // A preference of the person who sent the input decision_id names, kept in
