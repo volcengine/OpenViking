@@ -157,7 +157,10 @@ export function createService({
       const app = appOf(agent);
       const { asked, info } = await findProcess(agent);
       const status = info?.pm2_env?.status;
-      const runs = releaseOfProcess(baseDir, info);
+      // pm2 names the script by the path the ecosystem file gave it, which is the
+      // real one where the install directory is reached through a link (a linked home).
+      const runs = releaseOfProcess(baseDir, info)
+        ?? releaseOfProcess(await fs.promises.realpath(baseDir).catch(() => baseDir), info);
       const installed = await currentRelease(baseDir).catch(() => null);
       const mine = (jobs?.list() ?? []).filter((job) => job.target === agent.id || job.target === 'all');
       const job = mine.find((item) => item.status === 'running') ?? mine.at(-1) ?? null;

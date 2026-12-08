@@ -681,6 +681,21 @@ function fakeJobs() {
   return jobs;
 }
 
+test('the release an instance runs is found when the install directory is reached through a link', { skip: process.platform === 'win32' }, async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-console-')));
+  try {
+    fs.mkdirSync(path.join(root, 'real'));
+    fs.symlinkSync(path.join(root, 'real'), path.join(root, 'home'), 'dir');
+    // pm2 reports the real path of the script; the console knows its install directory through the link.
+    const service = fakeService({ apps: () => [{ name: 'superagent-alpha', pm2_env: { status: 'online', pm_uptime: NOW,
+      pm_exec_path: path.join(root, 'real', '.ov-superagent', 'releases', '0.5.6', 'packages', 'daemon', 'src', 'main.mjs') } }] })({}, path.join(root, 'home'));
+    const { process: running, installed } = await service.read({ id: 'alpha' });
+    assert.deepEqual([running.version, installed.version], ['0.5.6-preview', '0.5.7-preview']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('console shows an instance as a process: pm2\'s state, the release it runs next to the one installed, and its last job', async () => {
   const jobs = fakeJobs();
   let list = (base) => [{ name: 'superagent-alpha', pm2_env: { status: 'online', pm_uptime: NOW - 60_000, restart_time: 3,
