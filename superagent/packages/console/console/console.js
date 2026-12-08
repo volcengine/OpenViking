@@ -1399,7 +1399,7 @@ async function renderTimers(seq) {
         h('thead', {}, h('tr', {}, h('th', {}, '任务'), h('th', {}, '计划'), h('th', {}, '投递到'), h('th', {}, '下次触发'), h('th', {}, '操作'))),
         h('tbody', {}, data.timers.map((timer) => {
           const open = (event) => openTimer(timer, event.currentTarget.closest('tr'));
-          return h('tr', { class: 'clickable', tabindex: '0', onclick: open, onkeydown: (event) => { if (event.key === 'Enter') open(event); } },
+          return h('tr', { class: 'clickable', tabindex: '0', onclick: open, onkeydown: (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(event); } } },
             h('td', { class: 'title' }, timer.title), h('td', {}, scheduleText(timer.schedule)),
             h('td', { class: 'muted' }, deliveryText(timer.delivery)),
             h('td', { class: 'num' }, time(timer.nextRunAt, { date: true })), h('td', {}, h('span', { class: 'row-link' }, '查看详情 ›')));
@@ -1775,7 +1775,11 @@ const serviceControl = createServiceControl({ h, client, show, pageHead, errorTe
 async function render() {
   const [title, renderer] = PAGES[state.page] ?? PAGES.status;
   const seq = ++state.seq;
-  for (const link of document.querySelectorAll('#nav a')) link.classList.toggle('active', link.dataset.page === state.page);
+  for (const link of document.querySelectorAll('#nav a')) {
+    const current = link.dataset.page === state.page;
+    link.classList.toggle('active', current);
+    if (current) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+  }
   document.title = `${title} · SuperAgent 管理台`;
   if (!state.instance && state.page !== 'setup') {
     show(pageHead(title), h('div', { class: 'note-box' }, '还没有配置任何实例。',

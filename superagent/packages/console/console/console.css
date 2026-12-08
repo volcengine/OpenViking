@@ -29,7 +29,11 @@
   --type-body: .875rem;
   --type-label: .8125rem;
   --type-meta: .75rem;
+  --type-stat: 1.625rem;
+  --type-hero: 1.75rem;
+  --type-gauge: 2.25rem;
   --control: 36px;
+  --control-large: 40px;
   --control-small: 32px;
   --control-radius: 8px;
   --radius: 12px;
@@ -50,7 +54,7 @@ button { font: inherit; color: inherit; }
 
 .sidebar { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 14px; padding: 22px 12px 16px; border-right: 1px solid var(--line); background: var(--bg); }
 .instance-picker { position: relative; margin-top: 6px; }
-.instance-trigger { display: flex; align-items: center; gap: 8px; width: 100%; height: 40px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--panel); text-align: left; cursor: pointer; transition: border-color .12s, background .12s; }
+.instance-trigger { display: flex; align-items: center; gap: 8px; width: 100%; height: var(--control-large); padding: 0 10px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--panel); text-align: left; cursor: pointer; transition: border-color .12s, background .12s; }
 .instance-trigger:hover, .instance-trigger[aria-expanded="true"] { border-color: var(--line-2); background: var(--panel-2); }
 .instance-trigger:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .instance-trigger:disabled { cursor: default; }
@@ -132,7 +136,7 @@ button { font: inherit; color: inherit; }
 .hero.working .hero-icon { border-color: var(--blue-border); background: var(--blue-bg); color: var(--blue); }
 .hero.offline .hero-icon { border-color: var(--red-border); background: var(--red-bg); color: var(--red); }
 .hero-label { color: var(--muted); font-size: var(--type-label); }
-.hero-title { font-size: 28px; font-weight: 700; line-height: 1.25; }
+.hero-title { font-size: var(--type-hero); font-weight: 700; line-height: 1.25; }
 .hero-text { color: var(--muted); font-size: var(--type-body); }
 .hero .btn { margin-left: auto; }
 
@@ -140,7 +144,7 @@ button { font: inherit; color: inherit; }
 .stat { padding: 16px; }
 .stat + .stat { border-left: 1px solid var(--line); }
 .stat-label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--type-label); }
-.stat-value { font-size: 26px; font-weight: 700; margin-top: 2px; }
+.stat-value { font-size: var(--type-stat); font-weight: 700; margin-top: 2px; }
 .slots { padding: 14px 17px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
 .slot-bars { display: flex; gap: 5px; margin-top: 8px; }
 .slot-bars i { width: 22px; height: 5px; border-radius: 3px; background: var(--line-2); }
@@ -198,7 +202,7 @@ details.fold > summary .muted { font-weight: 400; }
 
 .gauge { display: grid; place-items: center; padding: 18px 0 6px; }
 .gauge svg { width: 150px; height: 150px; }
-.gauge-num { font-size: 36px; font-weight: 700; }
+.gauge-num { font-size: var(--type-gauge); font-weight: 700; }
 .gauge-cap { fill: var(--muted); font-size: var(--type-meta); }
 .split { display: grid; grid-template-columns: 1fr 1fr; padding: 12px 17px; }
 .split > div + div { border-left: 1px solid var(--line); padding-left: 14px; }
@@ -551,7 +555,7 @@ main[data-page="setup"] { max-width: 860px; }
 .setup-busy { padding: 6px 0; }
 .setup-ask { padding: 18px 20px; animation: setup-in 160ms ease-out; }
 .setup-ask h3 { margin: 0 0 12px; font-size: 16px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
-.setup-input { width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--bg); color: var(--text); font: inherit; }
+.setup-input { width: 100%; height: var(--control-large); padding: 0 12px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--bg); color: var(--text); font: inherit; }
 .setup-input:focus { border-color: var(--blue); }
 .setup-options { display: flex; flex-direction: column; gap: 6px; }
 .setup-option { display: flex; align-items: flex-start; gap: 11px; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: transparent; text-align: left; cursor: pointer; transition: border-color 120ms ease, background 120ms ease; }
