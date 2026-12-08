@@ -137,6 +137,8 @@ data: {"event":"response","data":{"content":"The knowledge base contains…","re
 
 `event` can be `reasoning`, `reasoning_delta`, `tool_call`, `tool_result`, `content_delta`, `iteration`, or `response`.
 
+When a tool call has an ID, its `tool_call` and `tool_result` events include the same top-level `tool_call_id`. Use it to match the result to its call. The `data` field stays a string. This also applies to `/bot/v1/chat/channel/stream`.
+
 ### feedback()
 
 Submit explicit feedback for an existing assistant response.

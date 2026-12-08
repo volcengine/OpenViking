@@ -134,6 +134,8 @@ data: {"event":"response","data":{"content":"当前知识库包含……","respo
 
 `event` 可能为 `reasoning`、`reasoning_delta`、`tool_call`、`tool_result`、`content_delta`、`iteration` 或 `response`。
 
+工具调用有 ID 时，对应的 `tool_call` 和 `tool_result` 事件会携带相同的顶层字段 `tool_call_id`，用于配对调用和结果。`data` 仍为字符串。`/bot/v1/chat/channel/stream` 也遵循此约定。
+
 ### feedback()
 
 对已经生成的回复提交显式反馈。

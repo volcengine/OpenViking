@@ -268,6 +268,12 @@ class ChatStreamEvent(BaseModel):
     timestamp: datetime = Field(default_factory=datetime.now, description="Event timestamp")
 
 
+class ToolChatStreamEvent(ChatStreamEvent):
+    """An SSE event associated with a provider tool call."""
+
+    tool_call_id: str
+
+
 class SessionInfo(BaseModel):
     """Session information."""
 
