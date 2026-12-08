@@ -5,6 +5,10 @@ backing up supported content trees under `viking://`. It stores file content,
 semantic sidecar files, portable index scalar fields, and optional dense vector
 snapshots.
 
+For maintenance-window steps, asynchronous archive completion, download, and an
+isolated restore rehearsal, see the
+[Backup and Restore Runbook](./ovpack-backup-runbook.md).
+
 OVPack is not a raw ZIP copy and is not a trusted publishing format. Import
 validates the manifest, file list, directory list, and checksums so package
 content cannot drift from the manifest. If an attacker can rewrite both content
