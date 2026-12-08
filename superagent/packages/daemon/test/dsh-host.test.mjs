@@ -94,4 +94,3 @@ test("starts a managed DSH entry with OVSA's Node on every platform", async t =>
   assert.equal(launch.args[0], managed);
   assert.deepEqual(launch.args.slice(1), ['--profile', 'sdk', '--patch', path.join(dir, 'dsh', 'host', 'patch.json')]);
 });
-

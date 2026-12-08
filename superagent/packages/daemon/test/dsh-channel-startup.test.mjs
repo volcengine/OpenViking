@@ -57,4 +57,3 @@ test('worker initialization can exceed the control timeout within startup budget
   assert.equal(result.code, 0);
   assert.equal(result.frames.at(-1).reason.kind, 'completed');
 });
-
