@@ -238,22 +238,48 @@ def create_app(
     async def lifespan(app: FastAPI):
         """Application lifespan handler."""
         nonlocal service
-        _configure_default_executor(config)
-        if owns_service:
-            service = OpenVikingService()
-        assert service is not None
-        if service._initialized:
-            raise RuntimeError("An injected service must not have background execution running")
-        runtime = ServerRuntime(app, service, config, owns_service=owns_service)
-        app.state.server_runtime = runtime
+        runtime = None
+        stage = "service_create"
         try:
-            await runtime.start(bot_gateway_token)
+            try:
+                _configure_default_executor(config)
+                if owns_service:
+                    service = OpenVikingService()
+                assert service is not None
+                if service._initialized:
+                    raise RuntimeError(
+                        "An injected service must not have background execution running"
+                    )
+                stage = "runtime_start"
+                runtime = ServerRuntime(app, service, config, owns_service=owns_service)
+                app.state.server_runtime = runtime
+                await runtime.start(bot_gateway_token)
+            except Exception as exc:
+                error_type = type(exc).__name__
+                mapped = exc if isinstance(exc, OpenVikingError) else map_exception(exc)
+                error_code = mapped.code if mapped is not None else "SERVER_STARTUP_FAILED"
+                failed_stage = runtime.startup_stage if runtime is not None else stage
+                logger.critical(
+                    "server startup failed stage=%s error_type=%s error_code=%s",
+                    failed_stage,
+                    error_type,
+                    error_code,
+                    extra={
+                        "operation": "server.startup",
+                        "task_stage": failed_stage,
+                        "error_type": error_type,
+                        "error_code": error_code,
+                    },
+                )
+                raise
+
             from openviking.server.startup_gc import startup_gc_freeze
 
             with startup_gc_freeze(config.gc_freeze_on_startup):
                 yield
         finally:
-            await runtime.close()
+            if runtime is not None:
+                await runtime.close()
 
     app = FastAPI(
         title="OpenViking API",

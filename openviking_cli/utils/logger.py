@@ -10,6 +10,7 @@ import copy
 import json
 import logging
 import queue
+import re
 import sys
 import threading
 import warnings
@@ -164,6 +165,33 @@ def _server_showwarning(message, category, filename, lineno, file=None, line=Non
     )
 
 
+_TRACEBACK_EXCEPTION_RE = re.compile(
+    r"^(?:[A-Za-z_][A-Za-z0-9_]*\.)*([A-Za-z_][A-Za-z0-9_]*)(?::|$)"
+)
+
+
+def _extract_traceback_error_type(message: str) -> Optional[str]:
+    marker = "Traceback (most recent call last):"
+    if marker not in message:
+        return None
+    tail = message.rsplit(marker, 1)[1]
+    for raw_line in tail.splitlines():
+        stripped = raw_line.lstrip()
+        if stripped.startswith("| "):
+            line = stripped[2:]
+        elif stripped == "|":
+            continue
+        else:
+            line = raw_line
+        if not line or line[0].isspace():
+            continue
+        match = _TRACEBACK_EXCEPTION_RE.match(line)
+        if match:
+            return match.group(1)
+        break
+    return None
+
+
 class _SafeLogRecordFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         safe = safe_log_fields(record.__dict__)
@@ -196,6 +224,10 @@ class _SafeLogRecordFilter(logging.Filter):
             message = "log message formatting failed"
             record.msg, record.args = message, ()
         if record.name == "uvicorn.error" and "Traceback (most recent call last)" in message:
+            if not record.__dict__.get("error_type"):
+                error_type = _extract_traceback_error_type(message)
+                if error_type is not None:
+                    record.error_type = error_type
             message = "asgi runtime failed"
             record.msg, record.args = message, ()
             record.error_code = "ASGI_RUNTIME_FAILED"
