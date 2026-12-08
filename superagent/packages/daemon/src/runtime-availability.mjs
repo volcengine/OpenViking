@@ -6,13 +6,13 @@
 // runtime-catalog.mjs answers what OpenViking SuperAgent supports, and it is the same
 // list on every machine. This answers the other question the Runtime dropdown asks:
 // whether the runtime is here. The card used to offer every id in the catalogue, so an
-// install running on the runtimes it ships with showed codex, traex, claude, volc,
+// install running on the runtimes it ships with showed codex, traex, claude,
 // opencode and agy as if they were choices: picking one interrupted the running turn
 // and then failed to start.
 //
 // A local runtime is available when the command the daemon would spawn resolves, using
 // the same PATH lookup the spawn uses (the daemon's own environment, fixed at start).
-// Ark runs remotely and needs its key instead. Being signed in is a separate question
+// Being signed in is a separate question
 // this does not answer: a CLI that is installed but logged out still starts, and says
 // so in its own words.
 
@@ -22,12 +22,11 @@ import path from 'node:path';
 import { RUNTIME_IDS } from './runtime-catalog.mjs';
 import { findExecutable } from './platform/index.mjs';
 import { managedPiBin } from './pi-runtime.mjs';
-import { durableHostPath } from './durable-runtime.mjs';
+import { qoderCliBin } from './qoder-runtime.mjs';
 
 // The command the daemon spawns for one runtime, or '' where it spawns none.
 function spawnCommand(id, config) {
   try {
-    if (id === 'durable') return durableHostPath(config.durableHostPath ?? '');
     if (id === 'pi') return config.piBin || managedPiBin();
     return config[`${id}Bin`] || id;
   } catch {
@@ -54,7 +53,7 @@ const defaultExists = (file) => {
 
 /**
  * Whether each runtime in the catalogue can start on this machine.
- * @param {object} [config] - the daemon configuration (the `*Bin` fields, `durableHostPath`, `volcApiKey`).
+ * @param {object} [config] - the daemon configuration (the `*Bin` fields, `volcApiKey`).
  * @param {object} [options] - injected environment and lookups, for tests.
  * @param {object} [options.env] - the environment to resolve bare commands in.
  * @param {Function} [options.findExecutable] - PATH lookup.
@@ -68,8 +67,14 @@ export function runtimeAvailability(config = {}, options = {}) {
     exists: options.exists ?? defaultExists,
   };
   return Object.fromEntries(RUNTIME_IDS.map((id) => {
-    if (id === 'volc') {
-      return [id, { available: Boolean(String(config.volcApiKey ?? probe.env.ARK_API_KEY ?? '').trim()) }];
+    if (id === 'qoder') {
+      // Only the selected site's CLI counts: CN and Global use different
+      // binaries, credentials and config homes.
+      const cli = qoderCliBin(config, probe.env, {
+        findExecutable: probe.find,
+        exists: probe.exists,
+      });
+      return [id, { available: Boolean(cli) }];
     }
     return [id, { available: resolves(spawnCommand(id, config), probe) }];
   }));

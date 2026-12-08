@@ -24,6 +24,7 @@ import {
 import { resolveContent } from './content.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
 import { TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from './tools.mjs';
+import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
 import { updateListenFile } from '../listen-config.mjs';
@@ -240,7 +241,7 @@ export class ActionService {
     const tasks = this.requireTasks();
     const runtime = this.taskRuntime();
     if (!this.taskRuntimeSupported(runtime)) {
-      throw blocked('unsupported', `Workers run on pi, codex, traex, claude or agy; this runtime is ${runtime}. Handle the request yourself. ${NO_ACTION}`);
+      throw blocked('unsupported', `Workers run on ${WORKER_RUNTIMES.join(', ')}; this runtime is ${runtime}. Handle the request yourself. ${NO_ACTION}`);
     }
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
     // One request, one task: a line a live task already holds as its request
@@ -635,6 +636,14 @@ export class ActionService {
       this.logger.warn('daemon_owner_notice', { ...trace, outcome: 'failed', error: safeError(error) });
       return { ok: false, stage: 'send', error };
     }
+  }
+
+  // A daemon-authored notice that answers no inbound event: one the console
+  // left when an upgrade or restart job ended (owner-notices.mjs). `ref`
+  // stands in for the event in the idempotency key, so sending it again after
+  // a crash is a duplicate, not a second message.
+  async notifyOwnerOf(ref, text, purpose) {
+    return this.notifyOwnerForEvent({ connectorInstance: 'owner-notice', eventId: String(ref) }, text, purpose);
   }
 
   // A removal a turn's end started is forgotten from temporaryReactions at once,

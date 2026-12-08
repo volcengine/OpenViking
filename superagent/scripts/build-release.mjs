@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// Builds the release archives the installer and updater download: one
+// Builds the release archives the installer and console download: one
 // superagent-<version>-<platform>.tar.gz per platform, each holding the committed
 // code, its production dependencies, the pinned lark-cli, Slack CLI, DWS and ripgrep binaries
 // and the official Node it runs on, plus a release manifest with their SHA-256s.
@@ -12,7 +12,7 @@
 //
 // Only committed files go in (git archive). A tag openviking-superagent@X on the ref
 // makes the version X; otherwise it is <package version>-<commit>. The download
-// base is written into each release so its updater knows where newer ones live.
+// base is written into each release so its console knows where newer ones live.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -20,8 +20,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  PLATFORMS, artifactName, assertSha256, assertVersion, checksumFor, download, fetchText, hostPlatform, platform, sha256File,
-} from '../packages/updater/src/artifacts.mjs';
+  GITHUB_DOWNLOAD_BASE, PLATFORMS, artifactName, assertSha256, assertVersion, checksumFor, download, fetchText, hostPlatform, platform,
+  releaseSources, sha256File,
+} from '../packages/console/src/artifacts.mjs';
 import { installDwsCliBinary } from './release/dws.mjs';
 import { installLarkCliBinary } from './release/lark-cli.mjs';
 import { installRipgrepBinary } from './release/ripgrep.mjs';
@@ -31,7 +32,10 @@ const REPO = fileURLToPath(new URL('..', import.meta.url));
 const NODE_MIRROR = (process.env.OV_SUPERAGENT_NODE_MIRROR || 'https://nodejs.org/dist').replace(/\/$/, '');
 
 function options(argv) {
-  const result = { ref: 'HEAD', platforms: [], out: path.join(REPO, 'dist'), version: null, downloadBase: process.env.OV_SUPERAGENT_DOWNLOAD_BASE || '' };
+  // GitHub Releases is the second download source next to downloadBase (TOS);
+  // an empty OV_SUPERAGENT_GITHUB_BASE or --github-base '' leaves it out.
+  const result = { ref: 'HEAD', platforms: [], out: path.join(REPO, 'dist'), version: null, downloadBase: process.env.OV_SUPERAGENT_DOWNLOAD_BASE || '',
+    githubBase: process.env.OV_SUPERAGENT_GITHUB_BASE ?? GITHUB_DOWNLOAD_BASE };
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
     const value = () => {
@@ -45,6 +49,7 @@ function options(argv) {
     else if (flag === '--out') result.out = path.resolve(value());
     else if (flag === '--version') result.version = value();
     else if (flag === '--download-base') result.downloadBase = value();
+    else if (flag === '--github-base') result.githubBase = argv[++index] ?? '';
     else throw new Error(`unknown option ${flag}`);
   }
   if (result.platforms.length === 0) result.platforms.push(hostPlatform());
@@ -90,7 +95,7 @@ async function nodeBinary(version, platformId, cache) {
   return { file, name };
 }
 
-async function buildPlatform({ stage, platformId, version, commit, nodeVersion, downloadBase, out, cache }) {
+async function buildPlatform({ stage, platformId, version, commit, nodeVersion, downloadBase, githubBase, out, cache }) {
   const directory = `superagent-${version}-${platformId}`;
   const root = path.join(out, 'work', directory);
   fs.rmSync(root, { recursive: true, force: true });
@@ -114,7 +119,10 @@ async function buildPlatform({ stage, platformId, version, commit, nodeVersion, 
 
   const metadata = {
     name: 'superagent', version, commit, platform: platformId, node: nodeVersion, slackCli: slack.version, ripgrep: ripgrep.version, dwsCli: dws.version,
-    builtAt: new Date().toISOString(), ...(downloadBase ? { downloadBase: downloadBase.replace(/\/+$/, '') } : {}),
+    builtAt: new Date().toISOString(),
+    // The console tries `sources` in order (packages/console/src/artifacts.mjs);
+    // releases from before them read `downloadBase`, which stays the TOS bucket.
+    ...(downloadBase ? { downloadBase: downloadBase.replace(/\/+$/, ''), sources: releaseSources(downloadBase, githubBase) } : {}),
   };
   fs.writeFileSync(path.join(root, 'release.json'), `${JSON.stringify(metadata, null, 2)}\n`);
 
@@ -127,7 +135,6 @@ async function buildPlatform({ stage, platformId, version, commit, nodeVersion, 
       + `${run(path.join(root, 'node', 'bin', 'node'), [path.join(root, 'packages', 'cli', 'bin', 'ov-superagent.mjs'), '--version'])}, `
       + `${run(path.join(root, 'node_modules', '@larksuite', 'cli', 'bin', 'lark-cli'), ['--version'])}`);
     run(path.join(root, 'node', 'bin', 'node'), [path.join(root, 'packages', 'daemon', 'scripts', 'check-pi.mjs')]);
-    run(path.join(root, 'node', 'bin', 'node'), [path.join(root, 'packages', 'daemon', 'scripts', 'check-durable.mjs')]);
     run(slack.bin, ['version', '--skip-update', '--no-color']);
     const dwsConfigDir = path.join(out, 'work', '.dws-smoke');
     const dwsEnv = { ...process.env, DWS_CONFIG_DIR: dwsConfigDir,
@@ -161,7 +168,7 @@ stageApp(opts.ref, stage);
 
 const files = {};
 for (const platformId of opts.platforms) {
-  files[platformId] = await buildPlatform({ stage, platformId, version, commit, nodeVersion, downloadBase: opts.downloadBase, out: opts.out, cache });
+  files[platformId] = await buildPlatform({ stage, platformId, version, commit, nodeVersion, downloadBase: opts.downloadBase, githubBase: opts.githubBase, out: opts.out, cache });
   say(`${files[platformId].name}  ${(files[platformId].size / 1024 / 1024).toFixed(1)} MB  ${files[platformId].sha256}`);
 }
 fs.rmSync(path.join(opts.out, 'work'), { recursive: true, force: true });

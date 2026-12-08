@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Store } from './store.mjs';
 import { ProcessRegistry } from './process-utils.mjs';
@@ -12,10 +13,9 @@ import { TaskManager } from './tasks.mjs';
 import { WorkerExecutor } from './worker-executor.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
-import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
 import { executeCommand, statusHeadline } from './commands.mjs';
-import { commandFeedback } from './command-cards.mjs';
+import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
 import { settingsModels } from './settings-models.mjs';
 import { SETTINGS_CARD, applySettings, listenStatusText, redrawn, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
 import { executePrimaryCommand } from './primary-channel.mjs';
@@ -40,6 +40,7 @@ import { ListenFile, seedDefaultLevel } from './listen-config.mjs';
 import { migrateDingTalkPolicy, migrateOneBotPolicy } from './policy-migration.mjs';
 import { Listen } from './listen.mjs';
 import { createJudge } from './listen-judge.mjs';
+import { OWNER_NOTICE_DIR, OwnerNoticeInbox } from './owner-notices.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
 import { OVUnavailableError } from './ov-connection.mjs';
@@ -363,7 +364,7 @@ export class PersonalAgentDaemon {
       this.inbox = ['inbox', 'workers'].includes(this.config.scheduler) ? new MessageInbox({
         db: this.store.db,
         runtime: this.agentRuntime,
-        capabilities: () => getRuntimeDefinition(this.agentRuntime.runtime)?.capabilities,
+        capabilities: () => this.agentRuntime.snapshot().capabilities,
         logger: this.logger.child({ component: 'inbox' }),
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         maxAgeMs: this.config.maxEventAgeMs,
@@ -572,6 +573,19 @@ export class PersonalAgentDaemon {
         summary: '可以接收消息并按需回复',
         status: 'READY',
       }, 'ready');
+      // What the console has to tell the owner (an upgrade that ended) goes
+      // out once the connectors are up.
+      this.ownerNotices = new OwnerNoticeInbox({
+        dir: path.join(this.config.dataDir, OWNER_NOTICE_DIR),
+        actions: this.actions,
+        logger: this.logger,
+        recordActivity: (notice) => this.recordSystemActivity('system.owner_notice', {
+          summary: notice.text.slice(0, 200),
+          status: 'SENT',
+          metadata: { notify: 'owner', id: notice.id, kind: notice.kind },
+        }, `owner-notice:${notice.id}`),
+      });
+      this.ownerNotices.start();
     } catch (error) {
       this.recordSystemActivity('system.startup_failed', {
         summary: safeError(error),
@@ -586,7 +600,7 @@ export class PersonalAgentDaemon {
   // runtime's connection state, then reply on the event's own route.
   // Local commands are a priority control plane: read-only commands such as
   // /help and /status answer alongside an active turn; session-mutating
-  // commands interrupt that turn inside executeCommand before rotating.
+  // commands interrupt that turn inside executeCommand before replacing the session.
   async handleSlashCommand(command, event, inbound) {
     if (this.shuttingDown) return;
     const label = command.name ? `/${command.name}` : String(event.content).trim().split(/\s+/)[0];
@@ -650,7 +664,7 @@ export class PersonalAgentDaemon {
   async replyCommand(outcome, event, inbound, command) {
     const card = outcome.card ?? commandFeedback(command, outcome);
     const sent = await this.actions.replyToEvent({ ...event, seq: inbound?.seq }, outcome.text, 'command-reply',
-      { card, headerIcon: outcome.card ? outcome.cardIcon : null });
+      { card, headerIcon: COMMAND_CARD_ICON });
     if (!sent.ok) {
       this.recordSystemActivity('command.reply_failed', {
         summary: safeChatLookupError(sent.error),
@@ -700,7 +714,7 @@ export class PersonalAgentDaemon {
       return this.logRefresh(press, 'replied');
     }
     try {
-      const edit = await editCard(this.connectors, event.parentId, outcome.card, { superseded, waitMs: this.cardEditWaitMs });
+      const edit = await editCard(this.connectors, event.parentId, outcome.card, { superseded, waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
       this.logRefresh(press, edit.superseded ? 'superseded' : 'redrawn', { tries: edit.tries });
     } catch (error) {
       const reason = safeError(error);
@@ -807,7 +821,7 @@ export class PersonalAgentDaemon {
         status: result.stale || result.steps.some((step) => !step.ok) ? 'FAILED' : 'OK', conversationKey: event.conversationKey,
       });
     }
-    if (card) await editCard(this.connectors, event.parentId, card, { waitMs: this.cardEditWaitMs });
+    if (card) await editCard(this.connectors, event.parentId, card, { waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
   }
 
   runMaintenance() {
@@ -888,6 +902,8 @@ export class PersonalAgentDaemon {
         metadata: { reason: safeError(reason), exitCode },
       }, 'stopping');
       if (this.maintenanceTimer) clearInterval(this.maintenanceTimer);
+      // Before the actions close: a notice being sent finishes first.
+      try { await this.ownerNotices?.stop(); } catch {}
       this.failurePolicy?.stop();
       if (this.ovSyncTimer) clearInterval(this.ovSyncTimer);
       this.larkMessageEdits?.stop();

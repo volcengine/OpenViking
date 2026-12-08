@@ -39,32 +39,51 @@ function selects(card) {
   return found;
 }
 
-// The rows of every table on the card.
-function tables(card) {
-  const found = [];
-  JSON.stringify(card, (key, value) => {
-    if (value && value.tag === 'table') found.push(value.rows);
-    return value;
-  });
-  return found;
+// What runs now, per role: the runtime and the model (and effort). The form
+// says it in one line of small print, an answered card on a grey strip.
+function nowFacts(card) {
+  const strip = card.body.elements.find((element) => element.tag === 'column_set' && element.background_style === 'grey');
+  if (strip) {
+    return Object.fromEntries(strip.columns.map((column) => {
+      const [, who, runtime, detail] = /^<font color='grey'>(.*)<\/font>\n\*\*(.*)\*\*\n(.*)$/.exec(column.elements[0].content);
+      return [who, { runtime, detail }];
+    }));
+  }
+  const line = card.body.elements.find((element) => element.tag === 'div' && element.text.content.startsWith('当前　')).text.content;
+  return Object.fromEntries(line.split('　').slice(1).map((part) => {
+    const [, who, runtime, detail] = /^(\S+) (.*?) · (.*)$/.exec(part);
+    return [who, { runtime, detail }];
+  }));
+}
+
+// The label/value lines a card shows under its now strip (factLines), one
+// list per block.
+function factBlocks(card) {
+  return card.body.elements
+    .filter((element) => element.tag === 'markdown' && element.content.startsWith("<font color='grey'>"))
+    .map((element) => element.content.split('\n').map((line) => {
+      const [, key, value] = /^<font color='grey'>(.*?)<\/font>　(.*)$/.exec(line);
+      return { key, value };
+    }));
 }
 
 const routerModelOptions = (card) => selects(card).find((select) => select.name === 'router_model');
 const workerModelOptions = (card) => selects(card).find((select) => select.name === 'worker_model');
 const runtimeOptions = (card, name = 'router_runtime') => selects(card).find((select) => select.name === name);
 
-// What runtime-availability.mjs reports for an install that has the two bundled
-// runtimes plus DSH, which is what a fresh install looks like.
+// What runtime-availability.mjs reports for an install that has the bundled
+// Pi plus DSH, which is what a fresh install looks like.
 const ONE_MACHINE = {
   pi: { available: true },
-  durable: { available: true },
   dsh: { available: true },
   codex: { available: false },
   traex: { available: false },
   claude: { available: false },
   opencode: { available: false },
+  qoder: { available: false },
   agy: { available: false },
-  volc: { available: false },
+  copilot: { available: false },
+  droid: { available: false },
 };
 
 describe('runtime settings card', () => {
@@ -88,7 +107,7 @@ describe('runtime settings card', () => {
     assert.equal(routerModelOptions(card).initial, 'default');
 
     // The table names the model the session runs on, not the selector.
-    assert.equal(tables(card)[0][0].model, '默认（ollama/deepseek-v4.1-flash:1017）');
+    assert.deepEqual(nowFacts(card).Router, { runtime: 'pi', detail: '默认（ollama/deepseek-v4.1-flash:1017） · high' });
     // The worker follows the router, so its default says so instead of
     // repeating the selector as if it were a model someone had set.
     assert.deepEqual(workerModelOptions(card).options.map((option) => option.label),
@@ -115,7 +134,7 @@ describe('runtime settings card', () => {
     assert.deepEqual(routerModelOptions(card).options.map((option) => option.value),
       ['ollama/deepseek-v4.1-flash:1017']);
     assert.equal(routerModelOptions(card).initial, 'ollama/deepseek-v4.1-flash:1017');
-    assert.equal(tables(card)[0][0].model, 'ollama/deepseek-v4.1-flash:1017');
+    assert.deepEqual(nowFacts(card).Router, { runtime: 'pi', detail: 'ollama/deepseek-v4.1-flash:1017 · high' });
     // A worker on the router's runtime takes the router's model, so the
     // inherited option says which one.
     assert.deepEqual(workerModelOptions(card).options.map((option) => option.label),
@@ -232,7 +251,10 @@ describe('runtime settings card', () => {
     });
 
     assert.deepEqual(result, { stale: false, steps: [{ label: 'router Runtime', ok: false, text: 'spawn codex ENOENT' }] });
-    assert.equal(settledCard({ ...result, snapshot, settings }).header.title.content, '未应用');
+    const settled = settledCard({ ...result, snapshot, settings });
+    assert.deepEqual(settled.header, { template: 'orange', title: { tag: 'plain_text', content: '设置未应用' } });
+    assert.deepEqual(settled.body.elements[0], { tag: 'markdown', content: '❌ **router Runtime**　spawn codex ENOENT' });
+    assert.equal(nowFacts(settled).Router.runtime, 'traex', 'what is set now is still the old runtime');
   });
 
   it('keeps applying to a separately selected worker runtime after a router switch fails', async () => {
@@ -281,19 +303,19 @@ describe('runtime settings card', () => {
     const card = settingsCard({ snapshot: snapshotFor(), settings: settingsOn({ runtime: 'pi', model: 'pi', effort: 'max' }),
       availability: ONE_MACHINE });
 
-    // The catalogue has nine runtimes; this machine runs three, and the dropdown
-    // says so instead of offering five that would fail to start.
-    assert.deepEqual(runtimeOptions(card).options.map((option) => option.value), ['pi', 'durable', 'dsh']);
+    // The catalogue has eleven runtimes; this machine runs three, and the dropdown
+    // says so instead of offering eight that would fail to start.
+    assert.deepEqual(runtimeOptions(card).options.map((option) => option.value), ['pi', 'dsh']);
     // The workers run on a subset of the same catalogue; Pi is the router's runtime
-    // here, so the worker list offers following it.
-    assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['router']);
+    // here, so the worker list offers following it, and DSH, which workers also run on.
+    assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['router', 'dsh']);
     // What was left out is not listed under the row either.
     assert.doesNotMatch(JSON.stringify(card.body), /codex|volc/);
 
     // Drawn without a probe (older callers), the card keeps the whole catalogue.
     const unprobed = settingsCard({ snapshot: snapshotFor() });
     assert.deepEqual(runtimeOptions(unprobed).options.map((option) => option.value),
-      ['codex', 'traex', 'claude', 'volc', 'pi', 'durable', 'dsh', 'opencode', 'agy']);
+      ['codex', 'traex', 'claude', 'pi', 'dsh', 'opencode', 'qoder', 'agy', 'copilot', 'droid']);
   });
 
   it('keeps the runtimes in use listed even when the probe no longer finds them', () => {
@@ -307,9 +329,9 @@ describe('runtime settings card', () => {
       availability: ONE_MACHINE });
 
     // Catalogue order: the keep list is what the instance is set to, not where it is.
-    assert.deepEqual(runtimeOptions(card).options.map((option) => option.value), ['codex', 'claude', 'pi', 'durable', 'dsh']);
+    assert.deepEqual(runtimeOptions(card).options.map((option) => option.value), ['codex', 'claude', 'pi', 'dsh']);
     assert.equal(runtimeOptions(card).initial, 'claude');
-    assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['pi', 'codex', 'claude']);
+    assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['codex', 'claude', 'pi', 'dsh']);
     assert.equal(runtimeOptions(card, 'worker_runtime').initial, 'codex');
   });
 
@@ -343,7 +365,7 @@ describe('listen in /status', () => {
   it('shows a group only its own level', () => {
     assert.equal(listenStatusText({ level: 'all' }), '本群叫醒它：每条消息');
     const card = statusCard({ headline: '状态：空闲', snapshot: snapshotFor(), listen: { level: 'mention' } });
-    assert.deepEqual(tables(card)[0], [{ key: '本群叫醒它', value: '被找时' }]);
+    assert.deepEqual(factBlocks(card)[0], [{ key: '本群叫醒它', value: '被找时' }]);
   });
 
   it('shows the owner the default, each configured chat, what was held, a broken file and blind instances', () => {
@@ -355,8 +377,9 @@ describe('listen in /status', () => {
       '看不到 @ 的实例：weixin',
     ].join('\n'));
     const card = statusCard({ headline: '状态：空闲', snapshot: snapshotFor(), listen: owner });
-    assert.deepEqual(tables(card)[0].map((row) => row.key),
-      ['群里叫醒它', '单独设置的群', '近 24 小时压下', 'listen.json', '看不到 @ 的实例']);
+    assert.deepEqual(factBlocks(card)[0].map((row) => row.key),
+      // A card's text writes @ full width, so it can never mention anyone.
+      ['群里叫醒它', '单独设置的群', '近 24 小时压下', 'listen.json', '看不到 ＠ 的实例']);
     // A healthy file with no chat of its own and every instance seeing @mentions says only that.
     assert.equal(listenStatusText({ ...owner, chats: [], error: null, blind: [], held: 0 }),
       '群里叫醒它：被找时（默认）\n近 24 小时压下：0 条（只作上下文）');
@@ -372,6 +395,6 @@ describe('listen in /status', () => {
 
   it('says nothing about listen where it has no part (a non-owner direct chat)', () => {
     assert.equal(listenStatusText(null), '');
-    assert.equal(tables(statusCard({ headline: '状态：空闲', snapshot: snapshotFor() })).length, 1);
+    assert.equal(factBlocks(statusCard({ headline: '状态：空闲', snapshot: snapshotFor() })).length, 0);
   });
 });

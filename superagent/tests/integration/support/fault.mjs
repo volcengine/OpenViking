@@ -27,6 +27,10 @@ import path from 'node:path';
 // Anthropic and an OpenAI-compatible endpoint at once. The message holds no
 // word the Core reads as recoverable ("rate limit", "too many requests",
 // "overloaded") and none it reads as final ("unauthorized", "forbidden").
+// Where a fault's configuration files go: /tmp where there is one (short
+// socket paths), else the host's temp folder (Windows).
+export const FAULT_DIR_PREFIX = path.join(fs.existsSync('/tmp') ? '/tmp' : os.tmpdir(), 'sa-it-fault-');
+
 export async function faultGateway({ status = 429, message = 'request rejected by the test gateway' } = {}) {
   const requests = [];
   const server = http.createServer(async (request, response) => {
@@ -104,14 +108,9 @@ export const MODEL_FAULT = {
     },
   },
   // A provider in pi's own models.json (`src/pi.mjs:57-66`), which the model
-  // id then names. durable reads the same file (`src/durable-models.mjs`).
+  // id then names.
   pi: {
-    breaks: ['pi', 'durable'],
-    how: 'a provider in models.json of a temporary PI_CODING_AGENT_DIR, named by the model id',
-    build: (gateway, dir) => piProvider(gateway, dir),
-  },
-  durable: {
-    breaks: ['pi', 'durable'],
+    breaks: ['pi'],
     how: 'a provider in models.json of a temporary PI_CODING_AGENT_DIR, named by the model id',
     build: (gateway, dir) => piProvider(gateway, dir),
   },
@@ -173,7 +172,7 @@ export async function injectModelFault(runtime) {
   if (recipe.breaks.includes(other.id)) {
     return { blocked: `the only fallback runtime on this host is ${other.id}, whose own model route this recipe breaks too (${recipe.how})` };
   }
-  const root = fs.mkdtempSync(path.join(fs.existsSync('/tmp') ? '/tmp' : os.tmpdir(), 'sa-it-fault-'));
+  const root = fs.mkdtempSync(FAULT_DIR_PREFIX);
   const gateway = await faultGateway();
   const { env, model } = recipe.build(gateway, path.join(root, 'config'));
   return {

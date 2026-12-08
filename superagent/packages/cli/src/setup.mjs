@@ -459,6 +459,7 @@ async function seedSoul({ prompter, soul }, { role, configPath, uri, agentName }
 
 async function askRuntime(ctx, state) {
   const { prompter, runtimes, kept } = ctx;
+  const previousRuntime = state.runtime;
   const choices = [...(kept ? [kept] : []), ...runtimes];
   state.runtime = await prompter.select(t('Agent 运行时', 'Agent runtime'), choices.map((runtime) => ({
     label: runtime.label, value: runtime,
@@ -470,7 +471,7 @@ async function askRuntime(ctx, state) {
       `${state.runtime.label} cannot run now: ${state.runtime.note || 'not installed, not logged in, or no model is available'}. Nothing was saved; fix this and run setup again.`,
     ));
   }
-  await askDshConfig(ctx, state);
+  if (await askDshConfig(ctx, state) === false) { state.runtime = previousRuntime; return; }
   // DSH cannot serve a turn without a route: guide the operator into adding one
   // instead of saving an instance whose runtime has nothing to run.
   await ensureDshModel(ctx, state);
@@ -479,18 +480,20 @@ async function askRuntime(ctx, state) {
 async function askDshConfig({ prompter, homeDir }, state) {
   if (state.runtime?.id !== 'dsh') return;
   const before = state.dshHomeMode;
-  const mode = await prompter.select(t('DSH 配置目录', 'DSH configuration'), [
-    { label: t('独立（默认）', 'Isolated (default)'), value: 'isolated',
-      hint: t('配置放在实例数据目录，不与其他实例共享', 'keep configuration in this instance’s data directory') },
-    { label: t('共享', 'Shared'), value: DSH_HOME_SHARED,
-      hint: t('直接使用本机 ~/.dsh 和 ~/.agents', 'use this account’s ~/.dsh and ~/.agents directly') },
-  ], { initial: before === DSH_HOME_SHARED ? 1 : 0, label: t('DSH 配置目录', 'DSH configuration') });
+  // New setup always owns an independent SDK profile. Existing shared
+  // manifests remain readable until the operator edits this setting.
+  const mode = 'isolated';
+  if (before === DSH_HOME_SHARED && !await prompter.confirm(t(
+    '迁移到实例独立 DSH 配置？不会复制共享凭据，需要验证独立目录的模型。取消则保持现有配置。',
+    'Migrate to independent DSH configuration? Shared credentials are not copied; the independent model must be validated. Cancel keeps current settings.'), false)) return false;
   if (mode !== before) {
     state.dshHomeMode = mode;
     state.dshSkillRoots = defaultDshSkillRoots(mode);
     state.dshHomeRoute = null;
     state.dshProbedHome = null;
-    state.runtime = { ...state.runtime, route: '', probedHome: null, kept: false };
+    state.runtime = { ...state.runtime, model: 'dsh', route: '', probedHome: null, kept: false };
+    prompter.info(t('DSH 配置改为实例独立目录；请配置该目录的 model route，原共享配置保留。',
+      'DSH now uses this instance’s independent directory; configure its model route. The old shared configuration is kept.'));
   }
   const choices = dshSkillRootChoices(mode).map((id) => {
     const [directory] = dshSkillDirectories({
@@ -499,8 +502,8 @@ async function askDshConfig({ prompter, homeDir }, state) {
     return { label: shortenHome(directory, homeDir), value: id };
   });
   state.dshSkillRoots = await prompter.multiselect(
-    t(`启用哪些技能目录（${mode === DSH_HOME_SHARED ? '共享 4 个' : '独立 6 个'}；未勾选的不生效）`,
-      `Which skill directories are enabled (${mode === DSH_HOME_SHARED ? '4 shared' : '6 isolated'}; unchecked roots stay off)`),
+    t('启用哪些技能目录（独立 6 个；未勾选的不生效）',
+      'Which skill directories are enabled (6 isolated; unchecked roots stay off)'),
     choices,
     { initial: choices.map((choice, index) => state.dshSkillRoots.includes(choice.value) ? index : -1).filter(index => index >= 0), min: 0,
       label: t('DSH 技能目录', 'DSH skill directories') },
@@ -939,7 +942,7 @@ const SETTINGS = [
   { key: 'runtime', label: () => t('Agent 运行时', 'Agent runtime'), ask: askRuntime,
     shown: (state) => `${state.runtime.kept ? state.runtime.model : state.runtime.label}${state.dshModel ? t('（保存时加 model route）', ' (adds a model route on save)') : ''}` },
   { key: 'dshConfig', label: () => t('DSH 配置与技能', 'DSH configuration & skills'),
-    ask: async (ctx, state) => { await askDshConfig(ctx, state); await ensureDshModel(ctx, state); },
+    ask: async (ctx, state) => { if (await askDshConfig(ctx, state) !== false) await ensureDshModel(ctx, state); },
     shown: (state) => state.runtime?.id === 'dsh'
       ? `${state.dshHomeMode === DSH_HOME_SHARED ? t('共享', 'shared') : t('独立', 'isolated')} · ${state.dshSkillRoots.length}/${dshSkillRootChoices(state.dshHomeMode).length}`
       : t('仅使用 DSH 时可改', 'available when DSH is selected') },
@@ -1548,16 +1551,8 @@ export async function loginPi({ prompter, env }) {
   });
 }
 
-// The built-in Durable needs one provider key, not a login screen. Setup saves
-// it to the same secrets.env the daemon reads, so the runtime is usable in this
-// run and on every later start; a listen judge's key is kept there too.
-const DURABLE_PROVIDERS = [
-  { value: 'DEEPSEEK_API_KEY', label: 'DeepSeek' },
-  { value: 'OPENAI_API_KEY', label: 'OpenAI' },
-  { value: 'ANTHROPIC_API_KEY', label: 'Anthropic' },
-  { value: 'ARK_API_KEY', label: '火山方舟 Ark' },
-];
-
+// A listen judge's key is kept in the same secrets.env the daemon reads, so
+// the judge can use it on every later start.
 function secretsFile(env) {
   const configured = String(env.OV_SUPERAGENT_SECRETS_FILE || '').trim();
   if (configured) return configured;
@@ -1579,20 +1574,6 @@ function saveSecret(env, name, value) {
   fs.writeFileSync(file, `${lines.join('\n')}\n`, { mode: 0o600 });
   try { fs.chmodSync(file, 0o600); } catch {}
   return file;
-}
-
-export async function configureDurable({ prompter, env }) {
-  const provider = await prompter.select(t('内置的 Durable 用哪个模型提供方', 'Which provider should the built-in Durable use'),
-    DURABLE_PROVIDERS, { back: false });
-  const key = String(await prompter.secret(t('粘贴 API key（不回显，只写入 secrets.env）',
-    'Paste the API key (hidden; saved only to secrets.env)')) || '').trim();
-  if (!key) {
-    prompter.warn(t('没有填 key，Durable 仍然不可用', 'No key entered, so Durable is still unavailable'));
-    return false;
-  }
-  const file = saveSecret(env, provider, key);
-  prompter.success(t(`密钥已写入 ${file}`, `Key saved to ${file}`));
-  return true;
 }
 
 export function greet({ larkCliBin, profile, userId, text }) {
@@ -1689,10 +1670,11 @@ function greeting({ name, newInstance, primary }) {
     ? t(`你好，我是 ${name}，已经在你的电脑上跑起来了。直接给我发消息就行；把我拉进群，我也能参与群聊。`,
       `Hi, I'm ${name}, now running on your computer. Just message me here; add me to a group and I can join in there too.`)
     : t(`你好，我是 ${name}，现在也能在飞书里找到我了。`, `Hi, I'm ${name}; you can reach me here too now.`);
-  return primary
+  const message = primary
     ? `${hello}${t('以后我主动找你的消息（比如新邮件提醒、待你确认的邮件回复）会发到这里。',
       ' When I need to reach you on my own (new-mail alerts, replies waiting for your OK), it will be here.')}`
     : hello;
+  return `${message}\n\n${t('使用 /help 了解如何使用命令。', 'Use /help to learn how to use commands.')}`;
 }
 
 // What the machine offers once the check is done: the runtimes that come
@@ -1730,8 +1712,6 @@ async function ensureRuntime({ prompter, env, detect, connect, live }, runtimes)
       choices.push({ label: t('用内置的 Pi，现在登录一个模型', 'Use the built-in Pi and log in to a model now'), value: 'pi',
         hint: t('在 Pi 里输入 /login，登录后 /quit 回到这里', 'type /login in Pi, then /quit to come back') });
     }
-    choices.push({ label: t('用内置的 Durable，现在填一个模型密钥', 'Use the built-in Durable and enter a model key now'), value: 'durable',
-      hint: t('填一个 provider 的 API key，写进 secrets.env', 'enter one provider API key; saved to secrets.env') });
     choices.push({ label: t('先退出，我去登录 Codex 或 Claude Code', 'Quit; I will log in to Codex or Claude Code'), value: 'quit' });
     const next = await prompter.select(t('现在怎么办', 'What now'), choices, { back: false });
     if (next === 'quit') {
@@ -1744,8 +1724,6 @@ async function ensureRuntime({ prompter, env, detect, connect, live }, runtimes)
       await connect.pi({ prompter, env });
       live?.resume();
       prompter.redraw();
-    } else {
-      await configureDurable({ prompter, env });
     }
     detected = await step(prompter, t('再看一次有哪些 agent', 'Looking for agents again'), () => detect.runtimes({ env }),
       (again) => foundLine(again, t('还是没有能用的 agent', 'Still no usable agent')));
@@ -2012,6 +1990,11 @@ export async function setupCommand(options = {}) {
   }
 }
 
+// How setup connects each IM and runs the instance. A caller that is not a
+// terminal passes its own, without what only a terminal can do (console/setup.mjs).
+export const setupConnect = Object.freeze({ lark: connectLark, weixin: connectWeixin, telegram: connectTelegram, slack: connectSlack, qq: connectQQ, onebot: connectOneBot, dingtalk: connectDingTalk, email: askEmail, greet, pi: loginPi });
+export const setupControl = Object.freeze({ start: startCommand, restart: restartCommand, autostart: autostartCommand });
+
 async function setupFlow({
   prompter,
   env = process.env,
@@ -2021,8 +2004,8 @@ async function setupFlow({
   dshModels = null,
   configureOV = configureOpenViking,
   soul = null,
-  connect = { lark: connectLark, weixin: connectWeixin, telegram: connectTelegram, slack: connectSlack, qq: connectQQ, onebot: connectOneBot, dingtalk: connectDingTalk, email: askEmail, greet, pi: loginPi },
-  control = { start: startCommand, restart: restartCommand, autostart: autostartCommand },
+  connect = setupConnect,
+  control = setupControl,
   listen = larkMessageListener,
   allocate = allocatePort,
   live = null,
@@ -2204,7 +2187,7 @@ async function setupFlow({
     // How inputs reach the model (agents[].scheduler), chosen once, for a new
     // instance: workers on a runtime workers run on, legacy elsewhere. An edit
     // keeps what the instance has, set here or by hand. Without the field the
-    // manifest defaults to workers (legacy on Ark).
+    // manifest defaults to workers.
     if (!current) agent.scheduler = WORKER_RUNTIMES.includes(state.runtime?.id) ? 'workers' : 'legacy';
     if (emailAccounts.length) agent.emailAccounts = emailAccounts;
     else delete agent.emailAccounts;
@@ -2490,12 +2473,10 @@ async function setupFlow({
     if (code) noteFailure(id, instanceErrors.text() || thrown || t('没有就绪', 'not ready'));
   }
   if (!current) {
-    // The instance is up. The shared Web (it routes to every instance, so it
-    // restarts to pick this one up) and the updater are helpers: report, go on.
-    for (const [action, target, label] of [
-      ['restart', 'web', t(`控制台 http://127.0.0.1:${WEB_PORT}`, `Console http://127.0.0.1:${WEB_PORT}`)],
-      ...(capabilities.updater ? [['start', 'updater', t('自动升级服务', 'Auto-upgrade service')]] : []),
-    ]) {
+    // The instance is up. The console, which also runs upgrades (it reads
+    // the manifest on every request, so it needs no restart), is a helper: report, go on.
+    for (const [action, target, label] of capabilities.upgrade
+      ? [['start', 'console', t(`控制台 http://127.0.0.1:${WEB_PORT} 和自动升级服务`, `Console http://127.0.0.1:${WEB_PORT} and auto-upgrade service`)]] : []) {
       const spinning = prompter.spin(t(`启动${label}`, `Starting the ${label.toLowerCase()}`));
       const errors = capture();
       let code = 0;
@@ -2573,9 +2554,10 @@ async function setupFlow({
           `Message the account in a private QQ chat; groups ${policy} does not name are "${kept}", and a group it names follows its own entry`)]);
   }
   if (!current) {
-    next.push([t('控制台', 'Console'), t(`http://127.0.0.1:${WEB_PORT}  每一轮在做什么都在这里`, `http://127.0.0.1:${WEB_PORT}  what every turn did`)]);
-    if (env.SSH_CONNECTION) {
-      next.push(['', t(`远程机器：本地 ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} 再打开`, `Remote machine: ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} first, then open it`)]);
+    if (capabilities.upgrade) next.push([t('控制台', 'Console'), t(`http://127.0.0.1:${WEB_PORT}  每一轮在做什么都在这里`, `http://127.0.0.1:${WEB_PORT}  what every turn did`)]);
+    if (capabilities.upgrade && env.SSH_CONNECTION) {
+      next.push(['', t(`远程机器：本地 ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} 再打开，或 ovsa console auth 设 API key 后直接打开`,
+        `Remote machine: ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} first, or ovsa console auth for an API key and open it directly`)]);
     }
     next.push([t('常用命令', 'Commands'), 'ovsa status · ovsa logs · ovsa setup']);
   }

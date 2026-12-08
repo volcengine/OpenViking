@@ -11,7 +11,7 @@ import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { GoBack, Prompter } from '../src/prompt.mjs';
-import { OWNER_MESSAGE_SCOPES, configureDurable, connectLark, expandHome, larkMessageListener, larkScopes, offerAutostart, registerApp, setupCommand } from '../src/setup.mjs';
+import { OWNER_MESSAGE_SCOPES, connectLark, expandHome, larkMessageListener, larkScopes, offerAutostart, registerApp, setupCommand } from '../src/setup.mjs';
 import { superagentCommand } from '../src/manifest.mjs';
 import { stripAnsi } from '../src/ui.mjs';
 import { connectTelegram } from '../src/telegram.mjs';
@@ -229,10 +229,10 @@ test('a first setup: Feishu + Weixin, Codex, OpenViking; scans run only after ev
     ['lark', 'primary'],
     ['weixin', dataDir],
     ['start', 'primary'],
-    ['restart', 'web'],
-    ...(capabilities.updater ? [['start', 'updater']] : []),
+    ...(capabilities.upgrade ? [['start', 'console']] : []),
     ['greet', 'ou_owner'],
   ]);
+  assert.match(h.calls.find(([kind]) => kind === 'greet')[2], /\n\n使用 \/help 了解如何使用命令。$/);
   // Feishu gets a hello; Weixin delivers nothing until the owner writes, so the owner is told to.
   assert.match(h.written(), /已就绪。\n  飞书：私聊里它已经跟你打了招呼，直接回它\n  微信：先给它发一句「你好」，在那之前它没法主动找你\n  控制台：http:\/\/127\.0\.0\.1:3737/);
   assert.doesNotMatch(h.written(), /最后一步/, 'said once, in the list of what to do next');
@@ -606,7 +606,7 @@ test('mixed Telegram setup describes each authorization method and keeps email a
   assert.deepEqual(h.manifest().agents[0].connectors, ['lark', 'weixin', 'telegram', 'email']);
   assert.equal(h.manifest().agents[0].channel, 'telegram');
   assert.match(h.written(), /接下来接入：飞书 2 次，微信 1 次，Telegram Bot token \+ Start 绑定/);
-  assert.deepEqual(h.calls.map(([kind]) => kind), ['email', 'lark', 'weixin', 'telegram', 'start', 'restart', ...(capabilities.updater ? ['start'] : []), 'greet']);
+  assert.deepEqual(h.calls.map(([kind]) => kind), ['email', 'lark', 'weixin', 'telegram', 'start', ...(capabilities.upgrade ? ['start'] : []), 'greet']);
 });
 
 test('a second instance keeps the shared env and the default instance', async (t) => {
@@ -640,7 +640,7 @@ test('declining before the scans writes nothing; a Weixin-only instance has no p
   // OV is required and one IM leaves no primary-channel choice.
   assert.match(weixin.written(), /OpenViking 已就绪/);
   assert.doesNotMatch(weixin.written(), /没有检测到 OpenViking|主渠道是/);
-  assert.deepEqual(weixin.calls.map(([kind]) => kind), ['weixin', 'start', 'restart', ...(capabilities.updater ? ['start'] : [])]);
+  assert.deepEqual(weixin.calls.map(([kind]) => kind), ['weixin', 'start', ...(capabilities.upgrade ? ['start'] : [])]);
 });
 
 test('mailboxes come with an IM, are checked before the scans and saved with the manifest', async (t) => {
@@ -663,7 +663,7 @@ test('mailboxes come with an IM, are checked before the scans and saved with the
   assert.equal(JSON.parse(fs.readFileSync(file('email-qq'), 'utf8')).address, '10001@qq.com');
   if (supportsFileModes) assert.equal(fs.statSync(file('email-gmail')).mode & 0o777, 0o600);
   assert.match(h.written(), /邮箱\s+alice\.example@gmail\.com、10001@qq\.com\n/);
-  assert.deepEqual(h.calls.map(([kind]) => kind), ['email', 'email', 'weixin', 'start', 'restart', ...(capabilities.updater ? ['start'] : [])]);
+  assert.deepEqual(h.calls.map(([kind]) => kind), ['email', 'email', 'weixin', 'start', ...(capabilities.upgrade ? ['start'] : [])]);
 
   const declined = harness(t, ['', '', '', '1', '1,3', '', '', 'n', 'n']);
   assert.equal(await setupCommand(declined.options), 1);
@@ -717,7 +717,7 @@ test('setup offers removal without requiring a usable runtime or OpenViking', as
   const h = harness(t, ['3', '1', 'y'], { runtimes: [], ov: { usable: false } });
   const agent = existing(h, {});
   assert.equal(await setupCommand(h.options), 0);
-  assert.deepEqual(h.calls, [['remove', ['updater', agent.id, 'web']]]);
+  assert.deepEqual(h.calls, [['remove', ['console', agent.id]]]);
   assert.equal(fs.existsSync(path.join(h.home, '.ov-superagent', 'config.json')), false);
   assert.match(h.written(), /删除一个实例/);
   assert.match(h.written(), /确认删除这个实例？.*y\/N/);
@@ -1038,7 +1038,7 @@ test('a role file from before the soul moved to OpenViking still loads, and is d
   assert.deepEqual(h.souls, []);
 });
 
-test('dropping the primary IM moves the primary to what is left; a change the daemon would reject goes back to the list', async (t) => {
+test('dropping the primary IM moves the primary to what is left', async (t) => {
   //                    change  IMs  weixin  save
   const h = harness(t, ['2',    '5', '2',    '11']);
   existing(h, { connectors: ['lark', 'weixin'], channel: 'lark' });
@@ -1048,14 +1048,6 @@ test('dropping the primary IM moves the primary to what is left; a change the da
   assert.match(h.written(), /主渠道原来是飞书，它不再接入，改成微信[\s\S]*不再接飞书\n  主渠道：飞书 → 微信/);
   assert.deepEqual(h.calls, [['restart', 'asd']]);
 
-  //                     change IMs  +weixin save  (refused)  leave
-  const ark = harness(t, ['2',  '5', '1,2',  '11',            '12']);
-  const config = existing(ark, { model: 'ark', volcSessionId: 'sesn-seed12345678', volcEnvironmentId: 'env-12345678' });
-  assert.equal(await setupCommand(ark.options), 0);
-  assert.match(ark.written(), /4\) Agent 运行时\s+ark\n/);
-  assert.match(ark.written(), /这样改不行：.*cannot use the ark runtime[\s\S]*12\) 放弃修改/);
-  assert.deepEqual(ark.manifest().agents, [config]);
-  assert.deepEqual(ark.calls, []);
 });
 
 test('an instance\'s mailboxes are changed from their own menu until done', async (t) => {
@@ -1082,14 +1074,19 @@ test('setup stops early when no runtime can run, and reports a start failure aft
   assert.equal(await setupCommand(none.options), 1);
   assert.match(none.written(), /没有可用的 agent 运行时/);
 
-  const webDown = harness(t, ['', '', '', '1', '1', '', '', 'y']);
-  webDown.options.control.restart = async () => { throw new Error('port 3737 is in use'); };
-  // A Web that does not come up fails the start too: it is reported with its
-  // reason, setup returns 1, and nobody is greeted on a half-started install.
-  assert.equal(await setupCommand(webDown.options), 1);
-  assert.match(webDown.written(), /superagent-web 没有起来：port 3737 is in use/);
-  assert.match(webDown.written(), /配置已保存，但启动没有完成：\n\s+port 3737 is in use/);
-  assert.deepEqual(webDown.calls.map(([kind]) => kind), ['lark', 'start', ...(capabilities.updater ? ['start'] : [])]);
+  if (capabilities.upgrade) {
+    const consoleDown = harness(t, ['', '', '', '1', '1', '', '', 'y']);
+    consoleDown.options.control.start = async (target) => {
+      consoleDown.calls.push(['start', target]);
+      if (target === 'console') throw new Error('pm2 lost the console');
+    };
+    // A console that does not come up fails the start too: it is
+    // reported with its reason, setup returns 1, and nobody is greeted on a half-started install.
+    assert.equal(await setupCommand(consoleDown.options), 1);
+    assert.match(consoleDown.written(), /superagent-console 没有起来：pm2 lost the console/);
+    assert.match(consoleDown.written(), /配置已保存，但启动没有完成：\n\s+pm2 lost the console/);
+    assert.deepEqual(consoleDown.calls.map(([kind]) => kind), ['lark', 'start', 'start']);
+  }
 
   const failing = harness(t, ['', '', '', '1', '1', '', '', 'y'], { failStart: true });
   assert.equal(await setupCommand(failing.options), 1);
@@ -1138,7 +1135,7 @@ test('quitting to log in to Codex or Claude Code is not a failure', async (t) =>
   const h = terminalHarness(t, { runtimes: none });
   // Pi can still be offered, so the question is reached before the answer matters.
   h.options.connect.pi = async () => {};
-  const driving = h.drive([['现在怎么办', DOWN, DOWN, '\r']]);
+  const driving = h.drive([['现在怎么办', DOWN, '\r']]);
   // The installer chains this exit code into its own: a deliberate pause must
   // not make the install look like it failed.
   assert.equal(await setupCommand(h.options), 0);
@@ -1528,7 +1525,7 @@ test('Feishu is offered with the account it needs; a scan by one that cannot run
   // Said after the screen comes back to the confirmation, then asked again.
   assert.match(output, new RegExp(`⚠ ${notice}\\n[\\s\\S]*将添加实例 primary[\\s\\S]*开始扫码？`));
   assert.equal(h.manifest().agents[0].displayName, '小V');
-  assert.deepEqual(h.calls.map((call) => call[0]), ['lark', 'lark', 'start', 'restart', ...(capabilities.updater ? ['start'] : []), 'greet']);
+  assert.deepEqual(h.calls.map((call) => call[0]), ['lark', 'lark', 'start', ...(capabilities.upgrade ? ['start'] : []), 'greet']);
 });
 
 test('changing the app to one whose account cannot run bots comes back to the list, saying why, with nothing saved', async (t) => {
@@ -1574,6 +1571,7 @@ test('an instance with Feishu can switch to another app; the bot takes the app\'
   assert.equal(await setupCommand(keeping.options), 0);
   assert.deepEqual(keeping.manifest().agents, [kept0]);
   assert.match(keeping.calls.find(([kind]) => kind === 'greet')[2], /我是 ASD/);
+  assert.match(keeping.calls.find(([kind]) => kind === 'greet')[2], /\n\n使用 \/help 了解如何使用命令。$/);
 
   // Keeping the app connects nothing.
   const kept = harness(t, ['2', '6', '1', '11']);
@@ -1705,7 +1703,7 @@ test('on a terminal, setup asks the owner to reply on Feishu and waits; s skips 
     assert.equal(await setupCommand(h.options), 0);
     await driving;
     const screen = stripAnsi(h.screen());
-    assert.deepEqual(h.calls.map(([kind]) => kind), ['lark', 'start', 'restart', ...(capabilities.updater ? ['start'] : []), 'listen', 'greet']);
+    assert.deepEqual(h.calls.map(([kind]) => kind), ['lark', 'start', ...(capabilities.upgrade ? ['start'] : []), 'listen', 'greet']);
     assert.deepEqual(h.calls.find(([kind]) => kind === 'listen'), ['listen', 3738]);
     assert.match(screen, /在飞书里回它一句（说什么都行），确认它收得到你的消息/);
     if (arrives) {
@@ -1937,13 +1935,13 @@ test('the ovsa command prints usage, and upgrade lists the configured targets', 
   assert.equal(unknown.status, 2);
   const upgrade = spawnSync(process.execPath, [bin, 'upgrade', 'beta', 'extra'], {
     encoding: 'utf8',
-    env: { ...process.env, OV_SUPERAGENT_UPDATER_TARGETS_JSON: JSON.stringify({
-      beta: { app: 'superagent-beta', readyUrl: 'http://127.0.0.1:3740/ready', upgradeSharedWeb: false },
+    env: { ...process.env, OV_SUPERAGENT_CONSOLE_TARGETS_JSON: JSON.stringify({
+      beta: { app: 'superagent-beta', readyUrl: 'http://127.0.0.1:3740/ready' },
     }) },
   });
-  if (capabilities.updater) {
+  if (capabilities.upgrade) {
     assert.equal(upgrade.status, 2);
-    assert.equal(upgrade.stderr, 'usage: ovsa upgrade <beta|all>\n');
+    assert.equal(upgrade.stderr, 'usage: ovsa upgrade [beta|all] [--wait]\n');
   } else {
     assert.equal(upgrade.status, 1);
     assert.equal(upgrade.stderr, 'Automatic release upgrades are not available on this platform. Stop OpenViking SuperAgent and update the installation manually.\n');
@@ -2052,6 +2050,7 @@ test('in English, a first setup says it all in English, and the bot says hello i
   assert.match(text, /Vee \(primary\) is ready\.\n  Feishu\/Lark: It said hello in your chat; just reply\n  WeChat: Say "hi" to it first/);
   const [, , hello] = h.calls.find(([kind]) => kind === 'greet');
   assert.match(hello, /^Hi, I'm Vee, now running on your computer\. .* When I need to reach you on my own/);
+  assert.match(hello, /\n\nUse \/help to learn how to use commands\.$/);
   // OV_SUPERAGENT_LANG is the owner's own choice, so later commands keep it.
   assert.equal(fs.readFileSync(path.join(h.home, '.ov-superagent', 'language'), 'utf8'), 'en\n');
 });
@@ -2262,35 +2261,3 @@ test('expandHome expands home prefixes without changing literal paths', () => {
   }
 });
 
-test('setup writes a Durable provider key to secrets.env and keeps the other keys', async t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-durable-key-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const file = path.join(dir, 'secrets.env');
-  fs.writeFileSync(file, 'OPENAI_API_KEY=keep-me\n');
-  const prompter = {
-    select: async (_question, choices) => choices[0].value,
-    secret: async () => 'sk-test',
-    success() {},
-    warn() {},
-  };
-  assert.equal(await configureDurable({ prompter, env: { OV_SUPERAGENT_SECRETS_FILE: file } }), true);
-  const saved = fs.readFileSync(file, 'utf8');
-  assert.match(saved, /^DEEPSEEK_API_KEY=sk-test$/m);
-  assert.match(saved, /^OPENAI_API_KEY=keep-me$/m);
-  const blank = { ...prompter, secret: async () => '  ' };
-  assert.equal(await configureDurable({ prompter: blank, env: { OV_SUPERAGENT_SECRETS_FILE: file } }), false);
-  assert.match(fs.readFileSync(file, 'utf8'), /^DEEPSEEK_API_KEY=sk-test$/m);
-});
-test('Durable setup writes secrets under USERPROFILE when HOME is unset', async t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-userprofile-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const prompter = {
-    select: async (question, choices) => choices[0].value,
-    secret: async () => 'sk-userprofile',
-    success() {},
-    warn() {},
-  };
-  assert.equal(await configureDurable({ prompter, env: { USERPROFILE: dir } }), true);
-  const file = path.join(dir, '.ov-superagent', 'secrets.env');
-  assert.match(fs.readFileSync(file, 'utf8'), /^DEEPSEEK_API_KEY=sk-userprofile$/m);
-});

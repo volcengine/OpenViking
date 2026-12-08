@@ -8,7 +8,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { getRuntimeDefinition, modelIdPattern, staticModelEntries } from './runtime-catalog.mjs';
-import { loadDurableModels, availableChatModels } from './durable-models.mjs';
+import { loadPiModels, availableChatModels } from './pi-models.mjs';
 
 const execute = promisify(execFile);
 const cache = new Map();
@@ -24,8 +24,8 @@ export function cachedFileModels(runtime, directory) {
 async function discover(runtime, config) {
   if (runtime === 'codex') return cachedFileModels(runtime, process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
   if (runtime === 'traex') return cachedFileModels(runtime, path.join(process.env.TRAE_HOME || path.join(os.homedir(), '.trae'), 'cli'));
-  if (runtime === 'pi' || runtime === 'durable') {
-    const { models } = await loadDurableModels();
+  if (runtime === 'pi') {
+    const { models } = await loadPiModels();
     return (await availableChatModels(models)).map((m) => ({
       id: `${m.provider}/${m.id}`, efforts: m.reasoning ? getRuntimeDefinition(runtime).efforts : ['off'],
     }));

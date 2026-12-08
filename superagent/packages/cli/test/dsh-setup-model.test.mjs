@@ -109,6 +109,7 @@ function harness(t, { runtimes, detectDsh, script = [], answers = [], onAsk = ()
   };
   const options = {
     prompter,
+    soul: { read: async () => '', write: async () => {} },
     env: { HOME: home, PATH: '', LARK_CLI_BIN: '/opt/lark/bin/lark-cli', OV_SUPERAGENT_LANG: 'en' },
     homeDir: home,
     detect: {
@@ -145,13 +146,12 @@ function harness(t, { runtimes, detectDsh, script = [], answers = [], onAsk = ()
 
 // Every answer the DSH questions need, in a terminal flow, with `weixin` as the
 // only IM (no Feishu scan, so the DSH questions are the only interactive ones).
-function dshAnswers({ add = true, pasteKey = 'sk-test-only', mode = 'isolated', skills = null } = {}) {
+function dshAnswers({ add = true, pasteKey = 'sk-test-only', skills = null } = {}) {
   return [
     { match: /Bot name/, answer: 'OpenViking SuperAgent' },
     { match: /Its role/, answer: 'colleague' },
     { match: /Workspace/, answer: '' },
     { match: /Agent runtime/, answer: (choices) => choices.find((choice) => choice.value?.id === 'dsh').value },
-    { match: /DSH configuration/, answer: mode },
     { match: /Which skill directories/, answer: (choices) => skills ?? choices.map(choice => choice.value) },
     { match: /Add a model route now\?/, answer: add },
     // The route id is derived from this host (`api.deepseek.com` -> `deepseek`),
@@ -167,20 +167,20 @@ function dshAnswers({ add = true, pasteKey = 'sk-test-only', mode = 'isolated', 
   ];
 }
 
-test('shared DSH setup saves only the checked host skill root', async (t) => {
+test('DSH setup keeps an independent profile while selecting a host skill root', async (t) => {
   const h = harness(t, {
     runtimes: [dshRuntime(), ...OTHER_RUNTIMES], detectDsh: () => null,
-    script: dshAnswers({ mode: 'shared', skills: ['host-dsh'] }),
+    script: dshAnswers({ skills: ['host-dsh'] }),
   });
   assert.equal(await setupCommand(h.options), 0);
   const agent = h.manifest().agents[0];
-  assert.equal(agent.dshHomeMode, 'shared');
+  assert.equal(agent.dshHomeMode, 'isolated');
   assert.deepEqual(agent.dshSkillRoots, ['host-dsh']);
-  const skills = h.prompter.choices.get('Which skill directories are enabled (4 shared; unchecked roots stay off)');
-  assert.equal(skills.length, 4);
-  assert.ok(skills.every(choice => !choice.label.includes(`${path.sep}dsh${path.sep}home${path.sep}skills`)));
-  assert.equal(fs.existsSync(path.join(h.home, '.dsh', 'profiles', 'sdk', 'cordis.patch.yml')), true,
-    'the model route is written into the shared home');
+  const skills = h.prompter.choices.get('Which skill directories are enabled (6 isolated; unchecked roots stay off)');
+  assert.equal(skills.length, 6);
+  assert.equal(h.prompter.questions.includes('DSH configuration'), false);
+  assert.equal(fs.existsSync(path.join(h.home, '.dsh')), false, 'host configuration is untouched');
+  assert.equal(fs.existsSync(path.join(h.dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml')), true);
 });
 
 test('choosing DSH with no usable route offers the add-model step and writes it at save', async (t) => {
@@ -314,7 +314,7 @@ test('editing an instance that already has DSH routes probes its own home and do
   assert.match(choices.find((choice) => choice.value?.id === 'dsh').hint, /deepseek\/deepseek-chat/);
 });
 
-test('an existing DSH instance can change configuration mode and skill roots directly', async (t) => {
+test('an existing DSH instance can change skill roots directly', async (t) => {
   const h = harness(t, { runtimes: [dshRuntime(), ...OTHER_RUNTIMES], detectDsh: () => null, script: dshAnswers() });
   assert.equal(await setupCommand(h.options), 0);
   assert.match(h.manifest().agents[0].model, /^dsh:/);
@@ -327,7 +327,6 @@ test('an existing DSH instance can change configuration mode and skill roots dir
         ? choices.find(choice => choice.label.trim() === 'DSH configuration & skills').value
         : choices.find(choice => choice.value === 'save').value;
     } },
-    { match: /DSH configuration/, answer: 'shared' },
     { match: /Which skill directories/, answer: ['host-agents'] },
   ];
   const output = new PassThrough();
@@ -336,9 +335,120 @@ test('an existing DSH instance can change configuration mode and skill roots dir
   h.options.detect.dsh = async () => dshRuntime({ route: 'deepseek/deepseek-chat' });
   fs.mkdirSync(path.join(h.home, '.dsh'), { recursive: true });
   assert.equal(await setupCommand(h.options), 0);
-  assert.equal(h.manifest().agents[0].dshHomeMode, 'shared');
+  assert.equal(h.manifest().agents[0].dshHomeMode, 'isolated');
   assert.deepEqual(h.manifest().agents[0].dshSkillRoots, ['host-agents']);
   assert.match(h.manifest().agents[0].model, /^dsh:/, 'the configured route survives a config-only edit');
+});
+
+test('editing a legacy shared profile migrates to an independent home without copying credentials', async (t) => {
+  const h = harness(t, { runtimes: [dshRuntime(), ...OTHER_RUNTIMES], detectDsh: () => null, script: dshAnswers() });
+  assert.equal(await setupCommand(h.options), 0);
+  assert.match(h.manifest().agents[0].model, /^dsh:/);
+  const manifest = h.manifest();
+  manifest.agents[0].dshHomeMode = 'shared';
+  manifest.agents[0].dshSkillRoots = ['host-agents'];
+  fs.writeFileSync(path.join(h.home, '.ov-superagent', 'config.json'), JSON.stringify(manifest));
+  const shared = path.join(h.home, '.dsh');
+  fs.mkdirSync(shared, { recursive: true });
+  fs.writeFileSync(path.join(shared, '.credentials.yaml'), 'test-original-credentials');
+  let menuCalls = 0;
+  const script = [
+    { match: /What to do/, answer: (choices) => choices.find(choice => choice.value?.id === 'primary').value },
+    { match: /Change OpenViking SuperAgent \(primary\)/, answer: (choices) => {
+      menuCalls += 1;
+      return menuCalls === 1
+        ? choices.find(choice => choice.label.trim() === 'DSH configuration & skills').value
+        : choices.find(choice => choice.value === 'save').value;
+    } },
+    { match: /Migrate to independent DSH/, answer: true },
+    { match: /Which skill directories/, answer: ['host-agents'] },
+  ];
+  const output = new PassThrough();
+  output.on('data', () => {});
+  h.options.prompter = new ScriptedPrompter({ input: new PassThrough(), output, script });
+  h.options.detect.dsh = async ({ dataDir }) => { assert.equal(dataDir, h.dataDir); return dshRuntime({ route: 'deepseek/deepseek-chat' }); };
+  fs.mkdirSync(path.join(h.home, '.dsh'), { recursive: true });
+  assert.equal(await setupCommand(h.options), 0);
+  assert.equal(h.manifest().agents[0].dshHomeMode, 'isolated');
+  assert.deepEqual(h.manifest().agents[0].dshSkillRoots, ['host-agents']);
+  assert.equal(fs.readFileSync(path.join(shared, '.credentials.yaml'), 'utf8'), 'test-original-credentials');
+  assert.doesNotMatch(fs.readFileSync(path.join(h.dataDir, 'dsh', 'home', '.credentials.yaml'), 'utf8'), /test-original-credentials/);
+  assert.ok(!h.options.prompter.questions.includes('DSH configuration'));
+});
+
+test('declining shared profile migration keeps its model, roots and home', async (t) => {
+  const h = harness(t, { runtimes: [dshRuntime(), ...OTHER_RUNTIMES], detectDsh: () => null, script: dshAnswers() });
+  assert.equal(await setupCommand(h.options), 0);
+  assert.match(h.manifest().agents[0].model, /^dsh:/);
+  const manifest = h.manifest();
+  manifest.agents[0].dshHomeMode = 'shared';
+  manifest.agents[0].dshSkillRoots = ['host-agents'];
+  fs.writeFileSync(path.join(h.home, '.ov-superagent', 'config.json'), JSON.stringify(manifest));
+  const shared = path.join(h.home, '.dsh');
+  fs.mkdirSync(shared, { recursive: true });
+  fs.writeFileSync(path.join(shared, '.credentials.yaml'), 'test-original-credentials');
+  let menuCalls = 0;
+  const script = [
+    { match: /What to do/, answer: (choices) => choices.find(choice => choice.value?.id === 'primary').value },
+    { match: /Change OpenViking SuperAgent \(primary\)/, answer: (choices) => {
+      menuCalls += 1;
+      return menuCalls === 1
+        ? choices.find(choice => choice.label.trim() === 'DSH configuration & skills').value
+        : choices.find(choice => choice.value === 'save').value;
+    } },
+    { match: /Migrate to independent DSH/, answer: false },
+  ];
+  const output = new PassThrough();
+  output.on('data', () => {});
+  h.options.prompter = new ScriptedPrompter({ input: new PassThrough(), output, script });
+  h.options.detect.dsh = async ({ dataDir }) => { assert.equal(dataDir, h.dataDir); return dshRuntime({ route: 'deepseek/deepseek-chat' }); };
+  fs.mkdirSync(path.join(h.home, '.dsh'), { recursive: true });
+  assert.equal(await setupCommand(h.options), 0);
+  assert.equal(h.manifest().agents[0].dshHomeMode, 'shared');
+  assert.equal(h.manifest().agents[0].model, manifest.agents[0].model);
+  assert.ok(!h.options.prompter.questions.some(question => /Which skill directories|Add a model route/.test(question)));
+  assert.deepEqual(h.manifest().agents[0].dshSkillRoots, ['host-agents']);
+  assert.equal(fs.readFileSync(path.join(shared, '.credentials.yaml'), 'utf8'), 'test-original-credentials');
+  assert.doesNotMatch(fs.readFileSync(path.join(h.dataDir, 'dsh', 'home', '.credentials.yaml'), 'utf8'), /test-original-credentials/);
+  assert.ok(!h.options.prompter.questions.includes('DSH configuration'));
+});
+
+test('declining migration after reselecting DSH restores the original runtime choice', async (t) => {
+  const h = harness(t, { runtimes: [dshRuntime(), ...OTHER_RUNTIMES], detectDsh: () => null, script: dshAnswers() });
+  assert.equal(await setupCommand(h.options), 0);
+  assert.match(h.manifest().agents[0].model, /^dsh:/);
+  const manifest = h.manifest();
+  manifest.agents[0].dshHomeMode = 'shared';
+  manifest.agents[0].dshSkillRoots = ['host-agents'];
+  fs.writeFileSync(path.join(h.home, '.ov-superagent', 'config.json'), JSON.stringify(manifest));
+  const shared = path.join(h.home, '.dsh');
+  fs.mkdirSync(shared, { recursive: true });
+  fs.writeFileSync(path.join(shared, '.credentials.yaml'), 'test-original-credentials');
+  let menuCalls = 0;
+  const script = [
+    { match: /What to do/, answer: (choices) => choices.find(choice => choice.value?.id === 'primary').value },
+    { match: /Change OpenViking SuperAgent \(primary\)/, answer: (choices) => {
+      menuCalls += 1;
+      return menuCalls === 1
+        ? choices.find(choice => choice.label.trim() === 'Agent runtime').value
+        : choices.find(choice => choice.value === 'save').value;
+    } },
+    { match: /^Agent runtime$/, answer: choices => choices.find(choice => choice.value?.id === 'dsh').value },
+    { match: /Migrate to independent DSH/, answer: false },
+  ];
+  const output = new PassThrough();
+  output.on('data', () => {});
+  h.options.prompter = new ScriptedPrompter({ input: new PassThrough(), output, script });
+  h.options.detect.dsh = async ({ dataDir }) => { assert.equal(dataDir, h.dataDir); return dshRuntime({ route: 'deepseek/deepseek-chat' }); };
+  fs.mkdirSync(path.join(h.home, '.dsh'), { recursive: true });
+  assert.equal(await setupCommand(h.options), 0);
+  assert.equal(h.manifest().agents[0].dshHomeMode, 'shared');
+  assert.equal(h.manifest().agents[0].model, manifest.agents[0].model);
+  assert.ok(!h.options.prompter.questions.some(question => /Which skill directories|Add a model route/.test(question)));
+  assert.deepEqual(h.manifest().agents[0].dshSkillRoots, ['host-agents']);
+  assert.equal(fs.readFileSync(path.join(shared, '.credentials.yaml'), 'utf8'), 'test-original-credentials');
+  assert.doesNotMatch(fs.readFileSync(path.join(h.dataDir, 'dsh', 'home', '.credentials.yaml'), 'utf8'), /test-original-credentials/);
+  assert.ok(!h.options.prompter.questions.includes('DSH configuration'));
 });
 
 test('saving an instance whose own home serves a route replaces the bare dsh alias with the qualified id', async (t) => {

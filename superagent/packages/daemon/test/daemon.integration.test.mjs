@@ -388,9 +388,10 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       assert.match(reply, /om-cmd/);          // quote-replies the command message
       assert.equal(card.schema, '2.0');
       assert.equal(card.header.title.content, '命令帮助');
-      const rows = card.body.elements.filter(({ tag }) => tag === 'table').flatMap((element) => element.rows);
-      assert.ok(rows.some(({ command }) => command === '/worker'));
-      assert.ok(rows.some(({ label, value }) => label === '当前会话' && value === 'thread-mock'));
+      assert.equal(card.header.template, 'indigo');
+      const lines = card.body.elements.filter(({ tag }) => tag === 'markdown').flatMap(({ content }) => content.split('\n'));
+      assert.ok(lines.some((line) => line.startsWith('**/worker**　')));
+      assert.match(card.body.elements.at(-1).text.content, /会话 ID：thread-mock$/);
       assert.equal(env.codexInput().length, 0); // codex never woke up
       assert.equal(env.daemon.store.stats().inbound.RULE_IGNORED, 1);
       // The daemon's own reply goes through the same outbox as agent deliveries.
@@ -598,9 +599,8 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     });
     try {
       assert.deepEqual(reads, [['viking://~/memories/alpha-soul.md', 0, -1]]);
-      const instructions = process.platform === 'win32' ? env.codexThreadParams()[0].developerInstructions
-        : env.codexSpawnArgs()[0].find((argument) => argument.startsWith('developer_instructions='));
-      assert.ok(instructions, 'codex receives developer instructions in the platform-selected transport');
+      const instructions = env.codexThreadParams()[0].developerInstructions;
+      assert.ok(instructions, 'codex receives developer instructions in thread/start');
       assert.match(instructions, /## Role/);
       assert.match(instructions, /kept in OpenViking at `viking:\/\/~\/memories\/alpha-soul\.md`/);
       assert.match(instructions, /You are Alpha\. Soul fixture marker: zircon-e2e-7742/);
@@ -609,14 +609,13 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
 
       const initial = env.daemon.store.getCognitionState();
       await env.daemon.agentRuntime.transition({ kind: 'new-session' });
-      assert.equal(env.codexSpawnArgs().length, 1, 'unchanged soul uses the current app-server');
+      assert.equal(env.codexSpawnArgs().length, 2, 'a new session is a new app-server, with the same soul');
 
       marker = 'peridot-e2e-5183';
       const result = await env.daemon.agentRuntime.transition({ kind: 'new-session' });
       assert.equal(result.runtime, 'codex');
-      assert.equal(env.codexSpawnArgs().length, 2);
-      const refreshed = process.platform === 'win32' ? env.codexThreadParams().at(-1).developerInstructions
-        : env.codexSpawnArgs().at(-1).find((argument) => argument.startsWith('developer_instructions='));
+      assert.equal(env.codexSpawnArgs().length, 3);
+      const refreshed = env.codexThreadParams().at(-1).developerInstructions;
       assert.match(refreshed, /You are Alpha\. Soul fixture marker: peridot-e2e-5183/);
       assert.doesNotMatch(refreshed, /zircon-e2e-7742/);
       assert.equal(env.daemon.store.getCognitionState().epoch, initial.epoch + 2);
@@ -757,7 +756,7 @@ describe('/model immediate switch', () => {
     await daemon.handleSlashCommand({ name: 'model', arg: 'gpt-x' }, event, { seq: 1 });
     assert.deepEqual(order, ['setModel:gpt-x']);
     assert.equal(replies.length, 1);
-    assert.match(replies[0].text, /已切到 gpt-x（下一轮生效，上下文保留）/);
+    assert.match(replies[0].text, /已切到 gpt-x（从你下次发消息起生效，上下文保留）/);
   });
 });
 

@@ -8,13 +8,13 @@ const { homeDir } = require('./packages/daemon/src/platform/index.mjs');
 const path = require('node:path');
 
 const INSTANCE_ID = /^[a-z][a-z0-9-]{0,31}$/;
-// `all` is the upgrade target for every instance; superagent-web and superagent-updater
-// are the shared control-plane pm2 apps, so these ids cannot name an instance.
-const RESERVED_INSTANCE_IDS = Object.freeze(['all', 'web', 'updater']);
+// `all` is the upgrade target for every instance; superagent-console is the
+// shared control-plane pm2 app (superagent-updater, and superagent-web, in releases
+// before it), so these ids cannot name an instance.
+const RESERVED_INSTANCE_IDS = Object.freeze(['all', 'console', 'web', 'updater']);
 const CONTROL_ENV_MAX_BYTES = 262_144;
 const DEPLOYMENT_MANIFEST_MAX_BYTES = 1_048_576;
-const TOP_LEVEL_FIELDS = Object.freeze(['version', 'defaultInstance', 'env', 'agents', 'web']);
-const WEB_FIELDS = Object.freeze(['host']);
+const TOP_LEVEL_FIELDS = Object.freeze(['version', 'defaultInstance', 'env', 'agents']);
 const DAEMON_ENV_FIELDS = Object.freeze([
   'LARK_CLI_BIN',
   'DWS_CLI_BIN',
@@ -53,22 +53,26 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_CLAUDE_MODEL',
   'OV_SUPERAGENT_PI_EFFORT',
   'OV_SUPERAGENT_PI_MODEL',
-  'OV_SUPERAGENT_DURABLE_EFFORT',
-  'OV_SUPERAGENT_DURABLE_MODEL',
   'OV_SUPERAGENT_OPENCODE_MODEL',
   'OV_SUPERAGENT_AGY_MODEL',
-  'OV_SUPERAGENT_VOLC_SESSION_ID',
-  'OV_SUPERAGENT_VOLC_ENVIRONMENT_ID',
-  'OV_SUPERAGENT_VOLC_BASE_URL',
-  'OV_SUPERAGENT_VOLC_REQUEST_TIMEOUT_MS',
-  'OV_SUPERAGENT_VOLC_STREAM_IDLE_TIMEOUT_MS',
+  'OV_SUPERAGENT_COPILOT_MODEL',
+  'OV_SUPERAGENT_COPILOT_EFFORT',
+  'OV_SUPERAGENT_DROID_MODEL',
+  'OV_SUPERAGENT_DROID_EFFORT',
+  'OV_SUPERAGENT_QODER_MODEL',
+  'OV_SUPERAGENT_QODER_MCP_CONFIG',
+  'OV_SUPERAGENT_QODER_SITE',
+  'QODER_BIN',
+  'QODERCLI_PATH',
+  'QODERCN_CONFIG_DIR',
+  'QODER_CONFIG_DIR',
   'FALLBACK_MODEL',
   'OV_SUPERAGENT_PRIMARY_RUNTIME',
   'OV_SUPERAGENT_FALLBACK_RUNTIME',
   'OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS',
   'OV_SUPERAGENT_HISTORY_LIMIT',
 ]);
-// Read from the operator environment only: forwarded to the daemon and updater
+// Read from the operator environment only: forwarded to the daemon and console
 // processes, but never accepted from the deployment manifest. DSH owns its model
 // configuration (`ovsa dsh model`, the instance's DSH settings document), so a
 // manifest copy would be a second source that only some callers ever read.
@@ -77,11 +81,13 @@ const DAEMON_ENV_FIELDS = Object.freeze([
 const DAEMON_SHELL_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_DSH_EFFORT',
 ]);
-// Secrets may flow from the operator environment into daemon/updater PM2
+// Secrets may flow from the operator environment into daemon/console PM2
 // processes, but are deliberately excluded from the deployment manifest.
 const DAEMON_SECRET_ENV_FIELDS = Object.freeze([
+  'QODERCN_PERSONAL_ACCESS_TOKEN',
+  'QODER_PERSONAL_ACCESS_TOKEN',
   'ARK_API_KEY',
-  // Providers of the durable runtime (pi-ai) read their key from the child
+  // Pi's providers (pi-ai) read their key from the child
   // environment. They may come from the operator environment or ~/.ov-superagent/secrets
   // but never from the deployment manifest.
   'ANTHROPIC_API_KEY',
@@ -132,8 +138,6 @@ const AGENT_FIELDS = Object.freeze([
   'dshHomeMode',
   'dshSkillRoots',
   'dwsAuthMode',
-  'volcSessionId',
-  'volcEnvironmentId',
   'meetingNotes',
   'emailAccounts',
   'privacyConsent',
@@ -175,8 +179,7 @@ const SOUL_URI = /^viking:\/\/[^\s%\\?#]+$/;
 // inputs wait and it gets a notice; it reads them, oldest first, at a
 // checkpoint (message_check), or they start the next turn. workers: the inbox,
 // and the main session hands longer work to worker sessions (tasks). An
-// instance without the field runs workers; Ark, which has no Core tools to
-// read the inbox with, runs legacy.
+// instance without the field runs workers.
 const SCHEDULERS = Object.freeze(['legacy', 'inbox', 'workers']);
 // Each mailbox is its own email Connector instance; the id is how the model
 // and the logs tell them apart.
@@ -384,7 +387,7 @@ function parseAgent(value, index, ignored) {
     throw new Error(`${label}.port must be an integer between 1 and 65535`);
   }
   const model = manifestString(value.model, `${label}.model`);
-  const runtimeIds = ['codex', 'traex', 'claude', 'pi', 'durable', 'opencode', 'agy', 'dsh', 'volc'];
+  const runtimeIds = ['codex', 'traex', 'claude', 'pi', 'opencode', 'agy', 'dsh', 'copilot', 'droid', 'qoder'];
   for (const field of ['primaryRuntime', 'fallbackRuntime']) {
     if (value[field] !== undefined && !runtimeIds.includes(value[field])) throw new Error(`${label}.${field} must name a supported runtime`);
   }
@@ -424,41 +427,9 @@ function parseAgent(value, index, ignored) {
   if (externalConnectors.some((item) => !connectors.includes(item.id))) {
     throw new Error(`${label}.externalConnectors is not listed in ${label}.connectors`);
   }
-  const volcSessionId = optionalManifestString(value.volcSessionId, `${label}.volcSessionId`);
-  const volcEnvironmentId = optionalManifestString(
-    value.volcEnvironmentId,
-    `${label}.volcEnvironmentId`,
-  );
-  if (Boolean(volcSessionId) !== Boolean(volcEnvironmentId)) {
-    throw new Error(`${label}.volcSessionId and ${label}.volcEnvironmentId must be configured together`);
-  }
-  if (model === 'ark' && !volcSessionId) {
-    throw new Error(`${label} using ark must configure volcSessionId and volcEnvironmentId`);
-  }
-  if (connectors.includes('telegram') && model === 'ark') {
-    throw new Error(`${label} using the telegram connector cannot use the ark runtime`);
-  }
-  if (connectors.includes('qq') && model === 'ark') {
-    throw new Error(`${label} using the qq connector cannot use the ark runtime`);
-  }
-  if (connectors.includes('slack') && model === 'ark') {
-    throw new Error(`${label} using the slack connector cannot use the ark runtime`);
-  }
-  if (connectors.includes('onebot') && model === 'ark') {
-    throw new Error(`${label} using the onebot connector cannot use the ark runtime`);
-  }
-  if (connectors.includes('weixin') && model === 'ark') {
-    throw new Error(`${label} using the weixin connector cannot use the ark runtime`);
-  }
-  if (externalConnectors.length > 0 && model === 'ark') {
-    throw new Error(`${label} using an external connector cannot use the ark runtime`);
-  }
   const emailAccounts = manifestEmailAccounts(value.emailAccounts, `${label}.emailAccounts`, ignored);
   if (connectors.includes('email') !== (emailAccounts.length > 0)) {
     throw new Error(`${label}.emailAccounts and the email connector must be configured together`);
-  }
-  if (connectors.includes('email') && model === 'ark') {
-    throw new Error(`${label} using the email connector cannot use the ark runtime`);
   }
   // The lark-cli profile belongs to the lark connector; other instances have none.
   if (!connectors.includes('lark') && value.profile !== undefined) {
@@ -503,10 +474,6 @@ function parseAgent(value, index, ignored) {
   }
   if (value.scheduler !== undefined && !SCHEDULERS.includes(value.scheduler)) {
     throw new Error(`${label}.scheduler must be ${SCHEDULERS.join(' or ')}`);
-  }
-  // The inbox is read with a Core tool, which Ark has not got.
-  if (value.scheduler !== undefined && value.scheduler !== 'legacy' && model === 'ark') {
-    throw new Error(`${label}.scheduler ${value.scheduler} needs a runtime with Core tools; ark has none`);
   }
   if (value.meetingNotes !== undefined && typeof value.meetingNotes !== 'boolean') {
     throw new Error(`${label}.meetingNotes must be a boolean`);
@@ -557,7 +524,7 @@ function parseAgent(value, index, ignored) {
     ovConfig: manifestAbsolutePath(value.ovConfig, `${label}.ovConfig`),
     ovAutoRecall: value.ovAutoRecall ?? false,
     soulUri: value.soulUri ?? null,
-    scheduler: value.scheduler ?? (model === 'ark' ? 'legacy' : 'workers'),
+    scheduler: value.scheduler ?? 'workers',
     // Legacy: when on, the daemon writes "*": "mention" into a listen.json
     // without "*" at start. Setup moves it into listen.json and drops it.
     // TODO(2027-03-01): Remove no later than this date, with OV_SUPERAGENT_GROUP_ADDRESSED_ONLY.
@@ -569,8 +536,6 @@ function parseAgent(value, index, ignored) {
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
     dwsAuthMode,
-    volcSessionId,
-    volcEnvironmentId,
     meetingNotes: value.meetingNotes ?? false,
     emailAccounts: Object.freeze(emailAccounts),
     privacyConsent,
@@ -661,8 +626,6 @@ function assertUniqueAgentFields(agents) {
     'dataDir',
     'workspace',
     'ovConfig',
-    'volcSessionId',
-    'volcEnvironmentId',
   ]) {
     const seen = new Set();
     for (const agent of agents) {
@@ -709,30 +672,6 @@ function assertIsolatedAgentStorage(agents) {
   }
 }
 
-const WEB_HOSTS = new Set(['127.0.0.1', '0.0.0.0', '::']);
-
-function parseWebSettings(value, ignored) {
-  if (value === undefined || value === null) return Object.freeze({ host: '127.0.0.1' });
-  if (typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('deployment manifest web must be an object');
-  }
-  ignoreUnknownFields(value, WEB_FIELDS, 'web.', ignored);
-  const host = value.host === undefined ? '127.0.0.1' : manifestString(value.host, 'deployment manifest web.host', { maxLength: 253 });
-  // Each of these also answers on 127.0.0.1, where the CLI and updater probe /ready.
-  if (!WEB_HOSTS.has(host)) {
-    throw new Error('deployment manifest web.host must be 127.0.0.1, 0.0.0.0 or ::');
-  }
-  return Object.freeze({ host });
-}
-
-// The Web's API key lives in secrets.env; empty overrides any key in pm2's own environment.
-function webProcessEnv(deployment, sourceEnv = process.env) {
-  return {
-    OV_SUPERAGENT_WEB_HOST: deployment.web.host,
-    OV_SUPERAGENT_WEB_API_KEY: loadSecretsFile(sourceEnv, ['OV_SUPERAGENT_WEB_API_KEY']).OV_SUPERAGENT_WEB_API_KEY || '',
-  };
-}
-
 function loadDeploymentManifest(env) {
   env = env ?? process.env;
   const manifestPath = resolveDeploymentManifestPath(env);
@@ -762,7 +701,6 @@ function loadDeploymentManifest(env) {
   }
   const defaultInstance = manifestString(value.defaultInstance, 'deployment manifest defaultInstance');
   const daemonEnv = parseDaemonEnv(value.env, ignored);
-  const web = parseWebSettings(value.web, ignored);
   const agents = value.agents.map((agent, index) => parseAgent(agent, index, ignored));
   assertUniqueAgentFields(agents);
   assertIsolatedAgentStorage(agents);
@@ -771,7 +709,6 @@ function loadDeploymentManifest(env) {
     defaultInstance,
     env: daemonEnv,
     agents: Object.freeze(agents),
-    web,
     manifestPath,
     // Paths such as `env.OV_SUPERAGENT_OLD_SETTING` or `agents[0].oldField`, for a warning.
     ignoredFields: Object.freeze(ignored),
@@ -913,24 +850,15 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   } else delete env.OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON;
   if (agent.emailAccounts.length > 0) env.OV_SUPERAGENT_EMAIL_ACCOUNTS_JSON = JSON.stringify(agent.emailAccounts);
   else delete env.OV_SUPERAGENT_EMAIL_ACCOUNTS_JSON;
-  if (agent.volcSessionId) {
-    env.OV_SUPERAGENT_VOLC_SESSION_ID = agent.volcSessionId;
-    env.OV_SUPERAGENT_VOLC_ENVIRONMENT_ID = agent.volcEnvironmentId;
-  } else {
-    delete env.OV_SUPERAGENT_VOLC_SESSION_ID;
-    delete env.OV_SUPERAGENT_VOLC_ENVIRONMENT_ID;
-  }
   return agent;
 }
 
-function updaterTargetsFor(deployment) {
-  const upgradeSharedWeb = deployment.agents.length === 1;
+function consoleTargetsFor(deployment) {
   return Object.fromEntries(deployment.agents.map((agent) => [
     agent.id,
     {
       app: `superagent-${agent.id}`,
       readyUrl: `http://127.0.0.1:${agent.port}/ready`,
-      upgradeSharedWeb,
     },
   ]));
 }
@@ -950,8 +878,6 @@ module.exports = {
   DAEMON_SHELL_ENV_FIELDS,
   DEPLOYMENT_MANIFEST_MAX_BYTES,
   TOP_LEVEL_FIELDS,
-  parseWebSettings,
-  webProcessEnv,
   applyDeploymentAgentEnv,
   applyDeploymentDaemonEnv,
   deploymentDaemonEnvOverrides,
@@ -963,5 +889,5 @@ module.exports = {
   resolveSecretsFilePath,
   resolvedDeploymentDaemonEnv,
   selectDeploymentAgent,
-  updaterTargetsFor,
+  consoleTargetsFor,
 };

@@ -13,6 +13,7 @@ import { bundledLarkCli } from './lark-cli-bin.mjs';
 import { managedPiBin } from './pi-runtime.mjs';
 import { OV_SOUL_URI } from './conversation-policy.mjs';
 import { defaultDshSkillRoots, dshSkillRootChoices } from './dsh-config.mjs';
+import { qoderConfigDirEnv, qoderDefaultCli } from './qoder-runtime.mjs';
 import { RUNTIME_IDS } from './runtime-catalog.mjs';
 
 // A deployment manifest may name its storage directories with POSIX paths even
@@ -286,6 +287,7 @@ export function getConfig() {
   if (pathsOverlap(workspace, dataDir)) {
     throw new Error('OV_SUPERAGENT_WORKSPACE must not overlap OV_SUPERAGENT_DATA_DIR');
   }
+  const qoderSite = enumEnv('OV_SUPERAGENT_QODER_SITE', 'cn', ['cn', 'global']);
   const dshHomeMode = enumEnv('OV_SUPERAGENT_DSH_HOME_MODE', 'isolated', ['isolated', 'shared']);
   const dshSkillRoots = jsonStringArrayEnv('OV_SUPERAGENT_DSH_SKILL_ROOTS', defaultDshSkillRoots(dshHomeMode));
   const allowedDshSkillRoots = new Set(dshSkillRootChoices(dshHomeMode));
@@ -301,15 +303,6 @@ export function getConfig() {
   // of the agent workspace too. Bare command names keep their PATH semantics.
   const cliBin = (value) => (value?.includes('/') || value?.includes(path.sep))
     ? path.resolve(projectDir, value) : value;
-  const volcBaseUrl = (process.env.OV_SUPERAGENT_VOLC_BASE_URL
-    || 'https://ark.cn-beijing.volces.com/api/v3').replace(/\/+$/, '');
-  let parsedVolcBaseUrl;
-  try { parsedVolcBaseUrl = new URL(volcBaseUrl); } catch {
-    throw new Error('OV_SUPERAGENT_VOLC_BASE_URL must be a valid HTTPS URL');
-  }
-  if (parsedVolcBaseUrl.protocol !== 'https:') {
-    throw new Error('OV_SUPERAGENT_VOLC_BASE_URL must be a valid HTTPS URL');
-  }
 
   return {
     projectDir,
@@ -366,6 +359,8 @@ export function getConfig() {
     piBin: process.env.PI_BIN || managedPiBin(),
     opencodeBin: process.env.OPENCODE_BIN || 'opencode',
     agyBin: process.env.AGY_BIN || 'agy',
+    copilotBin: process.env.COPILOT_BIN || 'copilot',
+    droidBin: process.env.DROID_BIN || 'droid',
     initialModel: process.env.OV_SUPERAGENT_MODEL || '',
     primaryRuntime,
     fallbackRuntime,
@@ -380,17 +375,23 @@ export function getConfig() {
       'medium',
       ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
     ),
-    // Durable harness (built-in @earendil-works/pi-durable host). The model is
-    // spoken as provider/modelId; the effort set matches pi-durable thinking
-    // levels.
-    durableModel: process.env.OV_SUPERAGENT_DURABLE_MODEL || '',
-    durableEffort: enumEnv(
-      'OV_SUPERAGENT_DURABLE_EFFORT',
-      'medium',
-      ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
-    ),
     opencodeModel: process.env.OV_SUPERAGENT_OPENCODE_MODEL || '',
     agyModel: process.env.OV_SUPERAGENT_AGY_MODEL || '',
+    // Qoder CN by default (the package and the CLI are separate for Global);
+    // qoderConfigDir pins the CLI's config home.
+    qoderBin: process.env.QODER_BIN || process.env.QODERCLI_PATH || qoderDefaultCli({ qoderSite }),
+    qoderModel: process.env.OV_SUPERAGENT_QODER_MODEL || '',
+    qoderMcpConfig: process.env.OV_SUPERAGENT_QODER_MCP_CONFIG || '',
+    qoderSite,
+    qoderConfigDir: process.env[qoderConfigDirEnv({ qoderSite })] || '',
+    copilotModel: process.env.OV_SUPERAGENT_COPILOT_MODEL || '',
+    copilotEffort: enumEnv('OV_SUPERAGENT_COPILOT_EFFORT', 'medium', ['low', 'medium', 'high', 'xhigh', 'max']),
+    droidModel: process.env.OV_SUPERAGENT_DROID_MODEL || '',
+    droidEffort: enumEnv(
+      'OV_SUPERAGENT_DROID_EFFORT',
+      'medium',
+      ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+    ),
     dshBin: process.env.DSH_BIN || 'dsh',
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
@@ -412,21 +413,6 @@ export function getConfig() {
     // while an unpack and a second instance start at the same time. A start that
     // times out fails the daemon, so the bound is adjustable.
     dshStartTimeoutMs: intEnv('OV_SUPERAGENT_DSH_START_TIMEOUT_MS', 30_000, { min: 1_000 }),
-    volcApiKey: process.env.ARK_API_KEY || '',
-    volcSessionId: process.env.OV_SUPERAGENT_VOLC_SESSION_ID
-      || process.env.ARK_SESSION_ID
-      || process.env.SESSION_ID
-      || '',
-    volcEnvironmentId: (process.env.OV_SUPERAGENT_VOLC_ENVIRONMENT_ID || '').trim(),
-    volcBaseUrl,
-    volcRequestTimeoutMs: intEnv('OV_SUPERAGENT_VOLC_REQUEST_TIMEOUT_MS', 30_000, {
-      min: 1_000,
-      max: 300_000,
-    }),
-    volcStreamIdleTimeoutMs: intEnv('OV_SUPERAGENT_VOLC_STREAM_IDLE_TIMEOUT_MS', 900_000, {
-      min: 30_000,
-      max: 3_600_000,
-    }),
     // Only Codex uses the legacy model default; other backends keep their own
     // saved/configured model and effort unless explicitly overridden.
     fallbackModel: process.env.FALLBACK_MODEL || (fallbackRuntime === 'codex' ? 'gpt-5.6-sol' : ''),
@@ -434,6 +420,8 @@ export function getConfig() {
     port: intEnv('OV_SUPERAGENT_PORT', 3738, { min: 1, max: 65535 }),
     httpEnabled: boolEnv('OV_SUPERAGENT_HTTP_ENABLED', true),
     logLevel: enumEnv('OV_SUPERAGENT_LOG_LEVEL', 'info', ['debug', 'info', 'warn', 'error']),
+    // Debugging only: every protocol frame of an engine runtime, prompts included (runtime/engine.mjs).
+    runtimeTraceFile: (process.env.OV_SUPERAGENT_RUNTIME_TRACE ?? '').trim(),
     profile: daemonProfile || cliProfile,
     ignoredSenderIds: csvEnv('OV_SUPERAGENT_IGNORED_SENDER_IDS'),
     sendTimeoutMs: intEnv('OV_SUPERAGENT_SEND_TIMEOUT_MS', 30_000, { min: 1_000 }),

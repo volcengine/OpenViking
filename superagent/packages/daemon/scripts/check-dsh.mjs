@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { spawn, supportsFileModes } from '../src/platform/index.mjs';
 import {
   DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_PATH, DSH_BRIDGE_VERSION, DSH_NOT_READY_CODE,
   assertDshNodeVersion, assertSupportedDshVersion, bridgeHelloSupports, dshCommand, isDshNotReady,
@@ -37,14 +37,42 @@ let server;
 // so startup is far slower than a packaged install; the bound is generous on
 // purpose. Assertions are not weakened to fit it.
 const STARTUP_MS = Number(process.env.DSH_CHECK_STARTUP_MS || 120_000);
-const timer = setTimeout(() => finish(new Error(`dsh bridge check timed out after ${STARTUP_MS / 1000}s`)), STARTUP_MS);
+let finished = false;
+const timer = setTimeout(() => { void finish(new Error(`dsh bridge check timed out after ${STARTUP_MS / 1000}s`)); }, STARTUP_MS);
 
-function finish(error = null) {
+// The child is a launcher: killing the tree and deleting its home while it is
+// still going leaves files busy on Windows. Wait briefly, then retry the
+// removal, so a clean run does not end in EPERM on its own teardown.
+const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+async function removeTree(dir) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (attempt >= 40 || !['EPERM', 'EBUSY', 'ENOTEMPTY', 'EACCES'].includes(error?.code)) throw error;
+      await delay(100);
+    }
+  }
+}
+
+async function finish(error = null) {
+  if (finished) return;
+  finished = true;
   clearTimeout(timer);
-  if (child) terminateProcessTree(child, 'SIGKILL');
+  if (child) {
+    terminateProcessTree(child, 'SIGKILL');
+    if (child.exitCode === null && child.signalCode === null) {
+      await Promise.race([new Promise(resolve => child.once('exit', resolve)), delay(2_000)]);
+    }
+  }
   server?.close();
   if (server) for (const socket of sockets) socket.destroy();
-  fs.rmSync(dataDir, { recursive: true, force: true });
+  try {
+    await removeTree(dataDir);
+  } catch (cleanupError) {
+    error ??= cleanupError;
+  }
   if (error) {
     process.stderr.write(`${error.message}\n${stderr.slice(-4000)}\n`);
     process.exitCode = 1;
@@ -99,11 +127,11 @@ try {
   });
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', chunk => { stderr = `${stderr}${chunk}`.slice(-12000); });
-  child.once('error', finish);
+  child.once('error', error => { void finish(error); });
   child.once('exit', (code, signal) => {
-    if (code !== 0) finish(new Error(`dsh exited early (code ${code}, signal ${signal})`));
+    if (code !== 0) void finish(new Error(`dsh exited early (code ${code}, signal ${signal})`));
   });
-  child.stdin.on('error', error => finish(error));
+  child.stdin.on('error', error => { void finish(error); });
   let nextId = 0;
   const pending = new Map();
   const events = [];
@@ -233,7 +261,9 @@ try {
   assert.deepEqual(configured.credential, { ref: CREDENTIAL_REF, present: true, known: true });
   assert.deepEqual(configured.models.map(model => model.id), ['deepseek-chat']);
   assert.ok(fs.existsSync(credentialsFile), `credentials/set must write ${credentialsFile}`);
-  assert.equal(fs.statSync(credentialsFile).mode & 0o777, 0o600);
+  // Windows has no POSIX file modes; the daemon does its own private-directory
+  // checks there, so this one is only meaningful where modes exist.
+  if (supportsFileModes) assert.equal(fs.statSync(credentialsFile).mode & 0o777, 0o600);
   assert.match(fs.readFileSync(credentialsFile, 'utf8'), new RegExp(`^\\s+${CREDENTIAL_REF}: `, 'm'));
   assert.doesNotMatch(fs.readFileSync(profilePatch, 'utf8'), new RegExp(CREDENTIAL_VALUE),
     'the profile patch references the credential, never its value');
@@ -269,7 +299,7 @@ try {
   await new Promise(resolve => child.once('exit', resolve));
   if (/did not activate|unmatched|not matched/i.test(stderr)) throw new Error(`dsh patch warning: ${stderr.slice(-2000)}`);
   process.stdout.write(`DSH startup to initialize response: ${startupMs} ms\n`);
-  finish();
+  await finish();
 } catch (error) {
-  finish(error);
+  await finish(error);
 }
