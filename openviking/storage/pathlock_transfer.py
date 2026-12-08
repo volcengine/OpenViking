@@ -70,6 +70,10 @@ class PathLockGuard:
 
         return await run_to_completion(settle)
 
+    async def abandon(self, handoff: Any) -> None:
+        """Revoke handoff without adopting it; return None after native cleanup."""
+        await run_to_completion(lambda: self._agfs.pathlock_abandon(handoff))
+
     async def handoff(self) -> None:
         """Transfer ownership when dispatch was performed by a compatibility caller."""
         if self._lease is None:
@@ -100,7 +104,11 @@ class PathLockGuard:
 
             async def reclaim() -> None:
                 adopt = getattr(self._agfs, "pathlock_adopt", None)
-                self._lease = await adopt(handoff) if callable(adopt) else lease
+                try:
+                    self._lease = await adopt(handoff) if callable(adopt) else lease
+                except BaseException:
+                    await self.abandon(handoff)
+                    raise
 
             try:
                 result = await dispatch()

@@ -161,6 +161,10 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
                     await self._persist_result(metadata, result)
                     return result
                 if started.code is StoreOperationCode.ALREADY_TERMINAL:
+                    if ctx.queue in ("Semantic", "ContentWrite"):
+                        result = await ctx.cancel()
+                        if result.outcome is ProcessOutcome.RETRY:
+                            return result
                     await self._tracker.settle_work(metadata.task_id, metadata.work_id, **owner)
                     return ProcessResult.success()
                 if started.code is StoreOperationCode.WORK_NOT_OPEN:

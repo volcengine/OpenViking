@@ -35,6 +35,10 @@ class _FakePathLock:
     async def pathlock_release(self, lease):
         self.release_calls.append(lease["id"])
 
+    async def pathlock_abandon(self, handoff):
+        """Record cleanup of handoff; return None."""
+        self.release_calls.append(handoff["id"])
+
 
 class _FakeVikingFS:
     def __init__(self, pathlock=None):
