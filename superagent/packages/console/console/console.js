@@ -168,29 +168,26 @@ const usageNumber = new Intl.NumberFormat('zh-CN');
 
 function usageGroup({ runtime, status, totalTokens, primary, worker }, showSource) {
   const format = usageNumber.format;
-  const title = h('h3', {}, showSource ? `本次启动用量 · ${runtimeLabel(runtime)}` : '本次启动用量');
+  const title = h('h3', { class: 'kv-title' }, showSource ? `本次启动用量 · ${runtimeLabel(runtime)}` : '本次启动用量');
   if (totalTokens === null) {
-    return h('div', { class: 'agent-usage' }, title, h('p', { class: 'muted' }, '本次启动尚无可读取的用量记录。'));
+    return h('section', { class: 'agent-usage kv-col' }, title,
+      h('p', { class: 'usage-note muted' }, '本次启动尚无可读取的用量记录。'));
   }
   const primaryTokens = primary.input + primary.output;
   const workerTokens = worker.input + worker.output;
-  const metrics = [
-    ['输入', primary.input + worker.input],
-    ['其中命中缓存', primary.cachedInput + worker.cachedInput],
-    ['输出', primary.output + worker.output],
-  ];
-  return h('div', { class: 'agent-usage' }, title,
-    h('div', { class: 'usage-summary' },
-      h('span', {}, h('strong', { class: 'num usage-total' }, format(totalTokens)), ' Token'),
-      h('span', { class: 'muted num' }, `${format(primary.requests + worker.requests)} 次请求`)),
-    h('dl', { class: 'usage-metrics' }, metrics.map(([label, count]) =>
-      h('div', {}, h('dt', {}, label), h('dd', { class: 'num' }, format(count))))),
-    h('div', { class: 'usage-bar', 'aria-hidden': 'true' }, totalTokens > 0
-      ? h('span', { style: `width:${primaryTokens / totalTokens * 100}%` }) : null),
-    h('div', { class: 'usage-scope num' },
-      h('span', {}, h('span', { class: 'dot info' }), '主会话', h('b', {}, format(primaryTokens))),
-      h('span', {}, h('span', { class: 'dot ok' }), 'Worker', h('b', {}, format(workerTokens)))),
-    status === 'partial' ? h('p', { class: 'muted' }, '部分记录暂不可读，已显示可读取的用量。') : null);
+  return h('section', { class: 'agent-usage' },
+    h('div', { class: 'kv-col usage-heading' }, title,
+      h('span', { class: 'kv-title num' }, `${format(totalTokens)} Token`)),
+    h('div', { class: 'kv-cols num' },
+      h('div', { class: 'kv-col' },
+        kv('输入', format(primary.input + worker.input)),
+        kv('缓存命中', format(primary.cachedInput + worker.cachedInput)),
+        kv('输出', format(primary.output + worker.output))),
+      h('div', { class: 'kv-col' },
+        kv('请求次数', format(primary.requests + worker.requests)),
+        kv('主会话', format(primaryTokens)),
+        kv('Worker', format(workerTokens)))),
+    status === 'partial' ? h('p', { class: 'kv-col usage-note muted' }, '部分记录暂不可读，已显示可读取的用量。') : null);
 }
 
 function agentInformationPanel({ router, worker, agentInformation }) {
@@ -207,7 +204,7 @@ function agentInformationPanel({ router, worker, agentInformation }) {
         kv('Runtime', `${runtimeLabel(worker.runtime)}${worker.followsRouter ? '（跟随 Router）' : ''}`),
         kv('模型', worker.model ?? 'CLI 默认'), kv('推理档位', worker.effort ?? 'CLI 默认'),
         worker.unavailable ? kv('状态', `暂不可用，${time(worker.unavailable.until, { date: true })} 恢复`) : null) : null),
-    coverage ? h('p', { class: 'agent-usage muted' }, coverage) : null,
+    coverage ? h('p', { class: 'agent-usage kv-col usage-note muted' }, coverage) : null,
     usage.map((entry) => usageGroup(entry, usage.length > 1 || runtime !== entry.runtime)));
 }
 
