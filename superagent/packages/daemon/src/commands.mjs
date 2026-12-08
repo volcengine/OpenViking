@@ -26,7 +26,7 @@ import {
 // Default vocabulary for callers; command validation uses current model metadata.
 export const EFFORT_LEVELS = getRuntimeDefinition(DEFAULT_RUNTIME_ID).efforts;
 
-const COMMANDS = ['new', 'help', 'status', 'runtime', 'model', 'effort', 'primary', 'tasks', 'task', 'worker'];
+const COMMANDS = ['new', 'help', 'status', 'runtime', 'model', 'effort', 'primary', 'tasks', 'task', 'worker', 'plugin'];
 
 // Group commands are queries; task-commands.mjs scopes their tasks to the chat.
 const PUBLIC_COMMANDS = new Set(['help', 'status', 'tasks', 'task']);
@@ -112,7 +112,8 @@ export function parseCommand(text) {
   const body = trimmed.slice(1);
   const token = /^\S*/.exec(body)[0];
   const arg = body.slice(token.length).trim();
-  const matches = matchPrefix(token.toLowerCase(), COMMANDS);
+  // Preserve the established /p shortcut after adding /plugin (/pl).
+  const matches = matchPrefix(token.toLowerCase() === 'p' ? 'primary' : token.toLowerCase(), COMMANDS);
   if (matches.length === 1) return { name: matches[0], arg };
   return { name: null, arg, token, matches };
 }
@@ -143,6 +144,7 @@ function helpContent(snapshot, publicView) {
       ]],
       ['后台任务 · 仅限 owner 私聊', [
         ['/worker', '查看 Worker 配置、槽位和排队情况'],
+        ['/plugin [任务编号]', '选择 DSH Worker 插件（飞书选择卡）'],
         ['/tasks [编号 | stop 编号]', '查看或停止后台任务'],
         ['/task <编号>', '查看后台任务详情'],
       ]],
@@ -315,7 +317,7 @@ function modelMenu(models, runtime) {
 // argument) and /status with a card too, where the caller can send one.
 // `availability` is what runtime-availability.mjs reports for this machine: /runtime
 // lists the runtimes it can start, not every runtime the catalogue knows.
-export async function executeCommand(command, runtime, { primary, tasks, worker, statusExtra = () => '', runtimeCard = null, statusCard = null, publicView = false, availability = null } = {}) {
+export async function executeCommand(command, runtime, { primary, tasks, worker, plugin, statusExtra = () => '', runtimeCard = null, statusCard = null, publicView = false, availability = null } = {}) {
   // A group line reached the command layer only because it @mentioned the bot;
   // anything that is not one of the read-only views is answered here, before a
   // runtime call or a handler could change anything.
@@ -334,6 +336,7 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
   if (command.name === 'tasks' || command.name === 'task') {
     return tasks ? tasks(command) : { ok: false, text: `当前环境不支持 /${command.name}。` };
   }
+  if (command.name === 'plugin') return plugin ? plugin(command) : { ok: false, text: '当前环境不支持 /plugin。' };
   if (command.name === 'worker') {
     return worker ? worker(command) : { ok: false, text: '当前环境不支持 /worker。' };
   }

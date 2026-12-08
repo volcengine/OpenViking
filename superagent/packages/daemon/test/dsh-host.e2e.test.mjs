@@ -4,9 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { JsonRpcPeer } from '../src/runtime/jsonrpc-peer.mjs';
 import test from 'node:test';
+import { settingsFile, readSelection, revision, saveSelection } from '../src/dsh-host/plugin-settings.mjs';
 import { dshHost, closeDshHost } from '../src/dsh-host/manager.mjs';
 import { WorkerExecutor } from '../src/worker-executor.mjs';
 import { createRuntimeFactories } from '../src/runtime-factory.mjs';
@@ -36,7 +38,15 @@ test('one real DSH host serves native router/worker presets with separate author
   const skillDir = path.join(root.workspace, '.dsh', 'skills', 'host-test');
   fs.mkdirSync(skillDir, { recursive: true });
   fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '---\nname: host-test\ndescription: DISABLED_SKILL_MARKER\n---\nTest only');
-  const provider = await startFakeProvider({ reply: 'shared answer', hold: body => JSON.stringify(body.messages).includes('held worker'), toolCall(body) {
+  const provider = await startFakeProvider({ reply: body => JSON.stringify(body.messages).includes('auto-allow') ? '{"risk":"low","decision":"allow"}' : 'shared answer', hold: body => JSON.stringify(body.messages).includes('held worker'), toolCall(body) {
+    if (!body.tools?.length) return null;
+    if (body.tools?.some(x => (x.name ?? x.function?.name) === 'structured_output')) return { name: 'structured_output', input: { status: 'complete', summary: 'fixture done', evidence: ['local fixture'], nextSteps: [], blocker: '' } };
+    const latest = JSON.stringify(body.messages.filter(x => x.role === 'user').at(-1));
+    if (latest.includes('router-isolation-probe') && !latest.includes('tool_result')) return { name: 'mcp__personal_agent__send_message' };
+    if (latest.includes('ralph-probe') && !latest.includes('tool_result')) return { name: 'ralph', input: { objective: 'fixture objective', maxRounds: 1 } };
+    if (latest.includes('worktree-probe') && !latest.includes('tool_result')) return { name: 'create_worktree', input: { name: 'plugin-test' } };
+    if (latest.includes('team-create-probe') && !latest.includes('tool_result')) return { name: 'team_task_create', input: { subject: 'plugin task', description: 'isolation test' } };
+    if (latest.includes('badge-probe') && !latest.includes('tool_result')) return { name: 'skill', input: { name: 'dsh-badge' } };
     if (JSON.stringify(body.messages).includes('tool_result') || JSON.stringify(body.messages).includes('held worker')) return null;
     if (JSON.stringify(body.messages.filter(x => x.role === 'user').at(-1)).includes('extra-probe')) return { name: 'mcp__extra__ping' };
     if (JSON.stringify(body.messages).includes('try-delivery')) return { name: 'mcp__personal_agent__send_message' };
@@ -58,6 +68,14 @@ test('one real DSH host serves native router/worker presets with separate author
   let hostStarts = 0, diagnostic = '';
   const host = dshHost(config, { spawnHost(bin,args,options) {
     hostStarts++;
+    // A profile-level Team default must not turn Router into a Team root.
+    const patchAt = args.indexOf('--patch');
+    if (patchAt >= 0) {
+      const file = args[patchAt + 1];
+      const patch = JSON.parse(fs.readFileSync(file, 'utf8'));
+      patch.push({ id: 'agent-team', config: { defaultEnabled: true } });
+      fs.writeFileSync(file, JSON.stringify(patch));
+    }
     const env = hermeticDshEnv({ root, env: options.env, apiKey: 'test-only', baseURL: provider.baseURL });
     for (const key of ['DSH_HOME','DSH_AGENTS_HOME','DSH_PERMISSION_MODE','DSH_TELEMETRY_DISABLED']) env[key] = options.env[key];
     const child = spawn(bin,args,{...options,env});
@@ -106,6 +124,61 @@ test('one real DSH host serves native router/worker presets with separate author
   }
   assert.deepEqual(calls.map(x => `${x.authority}:${x.tool}`).sort(),
     ['router-only:send_message', 'worker-t1:task_report', 'worker-t2:task_report']);
+  const inventory = await host.pluginInventory();
+  assert.ok(inventory.some(row => row.module.includes('agent-team')));
+  assert.ok(inventory.every(row => !('config' in row)));
+  const file = settingsFile(config.dataDir);
+  const save = (scope, values) => saveSelection(file, scope, values, revision(readSelection(file)));
+  const latestTools = start => provider.requests.slice(start).find(x => x.body?.tools)?.body.tools.map(x => x.name ?? x.function?.name) ?? [];
+  save('t1', { 'agent-teams': true, ralph: true, worktree: true, badge: true, 'mcp:extra': false });
+  let start = provider.requests.length;
+  const optional = await run('t1', a.nativeSession, 'worker t1 optional plugins badge-probe');
+  assert.equal(optional.error, null, diagnostic + '\n' + optional.error);
+  assert.equal(optional.nativeSession, a.nativeSession);
+  let selected = latestTools(start);
+  for (const name of ['team_task_create', 'ralph', 'create_worktree', 'working_directory']) assert.ok(selected.includes(name), JSON.stringify(selected));
+  for (const name of ['mcp__extra__ping']) assert.ok(!selected.includes(name));
+  assert.ok(JSON.stringify(provider.requests.slice(start)).includes('powered by dsh'), 'badge skill loads its real content');
+  start = provider.requests.length;
+  assert.equal((await run('t2', b.nativeSession)).error, null, diagnostic);
+  selected = latestTools(start);
+  assert.ok(selected.includes('web_search') && selected.includes('mcp__extra__ping'));
+  assert.ok(!selected.includes('ralph') && !selected.includes('team_task_create'));
+  start = provider.requests.length;
+  const loop = await run('t1', a.nativeSession, 'ralph-probe');
+  assert.equal(loop.error, null, diagnostic + '\n' + loop.error);
+  assert.ok(provider.requests.slice(start).some(x => x.body?.tools?.some(tool => tool.name === 'structured_output')), 'Ralph starts a fresh child');
+  const loopResults = provider.requests.slice(start).flatMap(x => x.body?.messages ?? []).flatMap(x => Array.isArray(x.content) ? x.content : []).filter(x => x.type === 'tool_result');
+  assert.ok(JSON.stringify(loopResults).includes('Ralph worker reported completion after 1 round.'), 'Ralph returns the completed child report');
+  const gitDir = path.join(root.workspace, 't1');
+  const git = args => execFileSync('git', args, { cwd: gitDir, stdio: 'pipe' });
+  git(['init']);
+  fs.writeFileSync(path.join(gitDir, 'tracked.txt'), 'fixture');
+  git(['add', 'tracked.txt']);
+  git(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'fixture']);
+  start = provider.requests.length;
+  assert.equal((await run('t1', a.nativeSession, 'worktree-probe')).error, null, diagnostic);
+  assert.ok(fs.existsSync(path.join(gitDir, '.agents', 'worktrees', 'plugin-test', 'tracked.txt')), 'real tool creates checkout');
+  start = provider.requests.length;
+  assert.equal((await run('t1', a.nativeSession, 'team-create-probe')).error, null, diagnostic);
+  assert.ok(JSON.stringify(provider.requests.slice(start)).includes('plugin task'), 'Team tool call reaches real board');
+  save('t1', {});
+  start = provider.requests.length;
+  assert.equal((await run('t1', a.nativeSession)).error, null, diagnostic);
+  selected = latestTools(start);
+  assert.ok(selected.includes('web_search') && !selected.includes('ralph') && !selected.includes('team_task_create'));
+  assert.equal(hostStarts, 1, 'selection changes do not restart the shared host');
+  save('t3', { 'auto-review': true });
+  const beforeAutoCalls = calls.length;
+  start = provider.requests.length;
+  const reviewed = await run('t3', null, 'worker t3 auto review');
+  assert.equal(reviewed.error, null, diagnostic + '\n' + reviewed.error);
+  assert.equal(calls.length, beforeAutoCalls, 'invalid reviewer output fails closed before Core');
+  assert.match(JSON.stringify(provider.requests.slice(start)), /AUTO_REVIEW_FAILED/);
+  save('t4', { 'auto-review': true });
+  const allowed = await run('t4', null, 'worker t4 auto-allow');
+  assert.equal(allowed.error, null, diagnostic + '\n' + allowed.error);
+  assert.ok(calls.some(x => x.authority === 'worker-t4'), 'valid review allows the real Core call');
   // Completion acknowledges disposal; immediate resume must not race release.
   const resumed=await run('t1',a.nativeSession);
   assert.equal(resumed.error,null,diagnostic+'\n'+resumed.error);
@@ -168,6 +241,7 @@ test('one real DSH host serves native router/worker presets with separate author
   assert.equal((await subtree).error, 'stopped');
   await turn('router after subtree cancellation');
   provider.release();
+  save('defaults', { 'agent-teams': true, ralph: true, worktree: true, badge: true, 'auto-review': true });
   const one = run('stop-one', null, 'held worker one');
   const oneHandle = workers.at(-1);
   const two = run('keep-two', null, 'held worker two');
@@ -181,7 +255,17 @@ test('one real DSH host serves native router/worker presets with separate author
   fs.writeFileSync(profile, oldProfile);
   oneHandle.stop();
   assert.equal((await one).error, 'stopped');
-  await turn('router while worker runs');
+  start = provider.requests.length;
+  const routerCalls = calls.filter(x => x.authority === 'router-only').length;
+  await turn('router-isolation-probe');
+  const routerRequests = provider.requests.slice(start).filter(x => x.method === 'POST');
+  assert.ok(routerRequests.every(x => x.body.tools?.length), 'Router does not invoke Auto review');
+  assert.equal(calls.filter(x => x.authority === 'router-only').length, routerCalls + 1);
+  const routerTools = latestTools(start);
+  for (const name of ['ralph', 'create_worktree', 'working_directory', 'team_task_create', 'wait_agent', 'mcp__extra__ping']) assert.ok(!routerTools.includes(name), name);
+  assert.ok(!JSON.stringify(routerRequests).includes('dsh-badge'), 'Worker badge never enters Router catalog');
+  assert.ok(!JSON.stringify(routerRequests).includes('Agent Teams is available in this session.'), 'Router Team mode stays off');
+  save('defaults', {});
   assert.equal(hostStarts, 1);
   provider.release();
   assert.equal((await two).error, null);
