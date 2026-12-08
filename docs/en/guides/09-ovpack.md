@@ -109,15 +109,20 @@ vector snapshots currently support pure dense indexes only. If the underlying
 importing into a hybrid-index environment, `auto` recomputes vectors and
 `require` fails.
 
-Before exporting a dense vector snapshot, OpenViking runs a data consistency
-check. It verifies that content expected to be in the vector index already has
+When exporting a dense vector snapshot, OpenViking validates the same records it
+packages, querying each URI once and retaining only that URI's vectors. It verifies that content expected to be in the vector index already has
 matching index records with nonempty, valid dense vectors. Missing records or dense vectors fail the export so the package does not
 carry an incomplete index snapshot.
+Vector query failures also fail the export.
 
 Import and restore check that every packaged index record has a dense vector
 reference. A partial snapshot fails `require` before target changes; `auto`
 recomputes the whole package, including healthy parts of a multipart bundle.
-Files and directories without index records do not require vector references.
+Coverage is also checked against nonempty text files and directory summary sidecars
+in the package, using the source namespace's indexing rules. This detects historical
+packages that omitted entire index records. Directory coverage is aggregated across
+all parts. Sessions, hidden files, empty files, file-only namespaces, and unindexed
+memory directory summaries do not require invented index records.
 
 Export and backup do not repair source indexes or modify source files, including
 single-file, multi-part, and asynchronous operations. Index repair belongs to
@@ -156,8 +161,9 @@ details include up to 20 relative keys and matching full records
 (`missing_index_records`: `uri`, `path`, `level`, `key`), with an explicit
 truncation flag. `reindex_requests` provides bounded suggested request bodies;
 skill-internal paths are normalized to a supported skill package root. The CLI
-displays copyable reindex commands. A multipart error identifies the failed
-part and its counts; it does not claim to list missing records in other parts.
+displays copyable reindex commands. Export stops at the first URI with missing
+records; its diagnostics are not an exhaustive subtree audit. A multipart error
+also identifies the failed part.
 
 Python SDK:
 

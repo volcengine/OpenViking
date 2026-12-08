@@ -30,7 +30,7 @@ from openviking.server.identity import RequestContext
 from openviking.storage.index_consistency import (
     IndexConsistencyReport,
     IndexExpectation,
-    check_index_consistency,
+    build_index_expectations,
     is_index_source_uri,
 )
 from openviking.storage.ovpack.format import (
@@ -165,27 +165,6 @@ def _export_index_diagnostics(
     return details
 
 
-async def _check_export_index(
-    viking_fs, vector_store, root_uri, entries, ctx, *, include_root=True, part_index=None
-) -> None:
-    """Validate source indexes without repairing or otherwise changing source data."""
-    report = await check_index_consistency(
-        viking_fs,
-        vector_store,
-        root_uri,
-        entries,
-        ctx,
-        include_root=include_root,
-        require_dense=True,
-    )
-    if not report.ok:
-        raise InvalidArgumentError(
-            "Cannot export incomplete OpenViking vector index snapshot; "
-            "run reindex on the affected source URIs, wait for completion, and retry",
-            details=_export_index_diagnostics(report, root_uri, part_index=part_index),
-        )
-
-
 async def _export_index_records(
     viking_fs,
     vector_store,
@@ -196,12 +175,35 @@ async def _export_index_records(
     include_vectors=False,
     source_root_uri,
     part_index=None,
+    source_entry=None,
 ):
-    """Preserve actionable diagnostics if a vector disappears during packaging."""
+    """Validate and package the same fetched vectors, retaining only the current URI."""
     try:
-        return await index_records_for_uri(
+        records = await index_records_for_uri(
             viking_fs, vector_store, uri, is_dir, ctx, include_vectors=include_vectors
         )
+        if include_vectors:
+            entry = {
+                **(source_entry or {}),
+                "uri": uri,
+                "isDir": is_dir,
+                "rel_path": relative_uri_path(source_root_uri, uri),
+            }
+            expected = await build_index_expectations(
+                viking_fs, source_root_uri, [entry], ctx, include_root=False
+            )
+            levels = {record["level"] for record in records}
+            missing = tuple(item for item in expected if item.level not in levels)
+            if missing:
+                raise InvalidArgumentError(
+                    "Cannot export incomplete OpenViking vector index snapshot; "
+                    "run reindex on the affected source URIs, wait for completion, and retry",
+                    details={
+                        "reason": "incomplete_vector_index",
+                        "missing_index_records": [item.to_dict() for item in missing],
+                    },
+                )
+        return records
     except InvalidArgumentError as exc:
         if exc.details.get("reason") != "incomplete_vector_index":
             raise
@@ -514,7 +516,6 @@ class _PartArchiveBuilder:
         self.file_count = 0
         self.content_bytes = 0
         self.payload_bytes = 0
-        self.consistency_entries: list[dict[str, Any]] = []
 
         self._index_writer = StreamingIndexWriter(work_dir)
         self._zf = zipfile.ZipFile(self.archive_path, "w", zipfile.ZIP_DEFLATED, allowZip64=True)
@@ -584,7 +585,6 @@ class _PartArchiveBuilder:
             self._record_scope(rel_path)
             zip_path = get_ovpack_zip_path(self.base_name, rel_path)
             self._zf.writestr(zip_path.rstrip("/") + "/", "")
-        self.consistency_entries.append(entry)
         if records:
             self.payload_bytes += self._index_writer.append(
                 rel_path,
@@ -616,7 +616,6 @@ class _PartArchiveBuilder:
         self.manifest_file_entries[rel_path] = manifest_entry
         self.seen_paths.add(rel_path)
         self._record_scope(rel_path)
-        self.consistency_entries.append(entry)
 
         zip_path = get_ovpack_zip_path(self.base_name, rel_path)
         _write_zip_member(self._zf, zip_path, data)
@@ -810,22 +809,7 @@ async def _write_single_archive(
                     continue
                 is_dir = bool(entry.get("isDir"))
                 entry_uri = entry.get("uri") or join_uri(root_uri, rel_path)
-                records = (
-                    []
-                    if is_session_uri(entry_uri)
-                    else await _export_index_records(
-                        viking_fs,
-                        vector_store,
-                        entry_uri,
-                        is_dir=is_dir,
-                        ctx=ctx,
-                        include_vectors=include_vectors,
-                        source_root_uri=root_uri,
-                    )
-                )
-                if is_dir:
-                    builder.add_directory(entry, records)
-                else:
+                if not is_dir:
                     try:
                         data = await viking_fs.read_file_bytes(entry_uri, ctx=ctx)
                     except Exception as exc:
@@ -838,6 +822,23 @@ async def _write_single_archive(
                     actual_bytes += len(data)
                     if max_single_file_bytes is not None and actual_bytes > max_single_file_bytes:
                         _raise_single_file_limit_exceeded(actual_bytes, max_single_file_bytes)
+                records = (
+                    []
+                    if is_session_uri(entry_uri)
+                    else await _export_index_records(
+                        viking_fs,
+                        vector_store,
+                        entry_uri,
+                        is_dir=is_dir,
+                        ctx=ctx,
+                        include_vectors=include_vectors,
+                        source_root_uri=root_uri,
+                        source_entry=entry if is_dir else {**entry, "size": len(data)},
+                    )
+                )
+                if is_dir:
+                    builder.add_directory(entry, records)
+                else:
                     builder.add_file(entry, data, records)
                     del data
 
@@ -876,13 +877,6 @@ async def export_ovpack(
     )
     if include_vectors:
         await ensure_dense_snapshot_supported(vector_store, vector_config_resolver, ctx)
-        await _check_export_index(
-            viking_fs,
-            vector_store,
-            uri,
-            entries,
-            ctx,
-        )
     await _write_single_archive(
         viking_fs,
         uri,
@@ -921,13 +915,6 @@ async def backup_ovpack(
     )
     if include_vectors:
         await ensure_dense_snapshot_supported(vector_store, vector_config_resolver, ctx)
-        await _check_export_index(
-            viking_fs,
-            vector_store,
-            "viking://",
-            entries,
-            ctx,
-        )
     await _write_single_archive(
         viking_fs,
         "viking://",
@@ -1005,16 +992,6 @@ async def _write_bundle_archive(
     ) -> None:
         nonlocal total_files, total_bytes, total_dense_count, bundle_embedding
         try:
-            if include_vectors:
-                await _check_export_index(
-                    viking_fs,
-                    vector_store,
-                    root_uri,
-                    builder.consistency_entries,
-                    ctx,
-                    include_root=(index == 1 and root_uri != "viking://"),
-                    part_index=index,
-                )
             manifest = await builder.finalize(
                 vector_config_resolver,
                 ctx,
@@ -1122,6 +1099,7 @@ async def _write_bundle_archive(
                         include_vectors=include_vectors,
                         source_root_uri=root_uri,
                         part_index=part_index,
+                        source_entry={**entry, "size": len(data)},
                     )
                 )
                 current_builder.add_file(entry, data, records)
@@ -1139,6 +1117,7 @@ async def _write_bundle_archive(
                         include_vectors=include_vectors,
                         source_root_uri=root_uri,
                         part_index=part_index,
+                        source_entry=entry,
                     )
                 )
                 current_builder.add_directory(entry, records)
@@ -1614,6 +1593,8 @@ async def _validate_bundle_parts(
     expected_base = bundle_manifest["root"]["name"]
     total_dense_count = 0
     total_missing_dense_count = 0
+    expected_index_keys = set()
+    packaged_index_keys = set()
     seen_entries = {}
     total_files = 0
     total_bytes = 0
@@ -1699,7 +1680,9 @@ async def _validate_bundle_parts(
                             details={"part_index": part_index},
                         )
                 total_dense_count += summary.dense_count
-                total_missing_dense_count += summary.missing_dense_count
+                total_missing_dense_count += summary.record_count - summary.dense_count
+                expected_index_keys.update(summary.expected_keys)
+                packaged_index_keys.update(summary.record_keys)
                 incoming.update(_overwrite_incoming(entries, part_index=part_index))
                 archives.append((part_index, part_manifest, entries, members))
     for rel in seen_entries:
@@ -1717,6 +1700,7 @@ async def _validate_bundle_parts(
             type(bundle_manifest[key]) is not int or bundle_manifest[key] != actual
         ):
             raise InvalidArgumentError(f"ovpack bundle {key} does not match content")
+    total_missing_dense_count += len(expected_index_keys - packaged_index_keys)
     return total_dense_count, total_missing_dense_count, archives, incoming
 
 
