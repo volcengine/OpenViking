@@ -477,35 +477,6 @@ mod tests {
 
     use super::{Config, KNOWN_CONFIG_KEYS, UploadConfig, merge_csv_options};
 
-    #[test]
-    fn pack_download_config_defaults_roundtrips_and_rejects_invalid_rates() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("ovcli.conf");
-        for (input, expected) in [
-            ("{}", Some(0.0)),
-            (r#"{"pack":{"max_download_mbps":1.5}}"#, Some(1.5)),
-            (r#"{"pack":{"max_download_mbps":0}}"#, Some(0.0)),
-            (r#"{"pack":{"max_download_mbps":-1}}"#, None),
-            (r#"{"pack":{"max_download_mbps":1e-300}}"#, None),
-            (r#"{"pack":{"max_download_mbps":1e308}}"#, None),
-        ] {
-            std::fs::write(&path, input).unwrap();
-            let result = Config::from_file(path.to_str().unwrap());
-            if let Some(rate) = expected {
-                let config = result.unwrap();
-                assert_eq!(config.pack.max_download_mbps, rate);
-                let roundtrip: Config =
-                    serde_json::from_value(serde_json::to_value(config).unwrap()).unwrap();
-                assert_eq!(roundtrip.pack.max_download_mbps, rate);
-            } else {
-                assert!(result.is_err(), "{input}");
-            }
-        }
-        for invalid in [f64::NAN, f64::INFINITY, -1.0] {
-            assert!(super::validate_download_mbps(invalid).is_err());
-        }
-    }
-
     // A field added to `Config` but missing from KNOWN_CONFIG_KEYS would be
     // treated as somebody else's key and restored from the file being replaced,
     // making it impossible to clear.
@@ -542,6 +513,8 @@ mod tests {
         };
 
         let value = serde_json::to_value(&config).expect("config should serialize");
+        let roundtrip: Config = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(roundtrip.pack.max_download_mbps, 20.0);
         let serialized: Vec<&str> = value
             .as_object()
             .expect("config serializes to an object")
@@ -579,6 +552,7 @@ mod tests {
         assert_eq!(defaults.url, "http://127.0.0.1:1933");
         assert!(defaults.extra_headers.is_none());
         assert!(defaults.upload.is_default());
+        assert_eq!(defaults.pack.max_download_mbps, 0.0);
     }
 
     #[test]
@@ -593,6 +567,28 @@ mod tests {
 
         let error = Config::load_required_from_path(&path).unwrap_err();
         assert!(error.to_string().contains("actor_peer_id cannot be used"));
+
+        std::fs::write(&path, r#"{"pack":{"max_download_mbps":1.5}}"#).unwrap();
+        assert_eq!(
+            Config::from_file(path.to_str().unwrap())
+                .unwrap()
+                .pack
+                .max_download_mbps,
+            1.5
+        );
+        for invalid in [
+            r#"{"pack":{"max_download_mbps":-1}}"#,
+            r#"{"pack":{"max_download_mbps":1e-300}}"#,
+            r#"{"pack":{"max_download_mbps":1e308}}"#,
+        ] {
+            std::fs::write(&path, invalid).unwrap();
+            assert!(
+                Config::from_file(path.to_str().unwrap()).is_err(),
+                "{invalid}"
+            );
+        }
+        assert!(super::validate_download_mbps(f64::NAN).is_err());
+        assert!(super::validate_download_mbps(f64::INFINITY).is_err());
     }
 
     #[test]

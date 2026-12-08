@@ -3264,6 +3264,10 @@ mod tests {
 
     #[tokio::test]
     async fn ovpack_download_progress_reports_failure_for_http_error() {
+        use sha2::{Digest, Sha256};
+        use std::time::Duration;
+        use tokio::time::Instant;
+
         let base_url = spawn_test_response(
             "500 Internal Server Error",
             r#"{"error":{"code":"INTERNAL_ERROR","message":"export failed"}}"#,
@@ -3310,6 +3314,106 @@ mod tests {
                 "expected manifest path rejection for {bad}"
             );
         }
+
+        // Capped single download outlasts total timeout, zero restores unlimited,
+        // and stalled capped reads time out without clobbering existing files.
+        let body = vec![42; 40_000];
+        let body2 = vec![43; 40_000];
+        let (url, server) = spawn_pack_download_server(vec![
+            (body.clone(), Duration::ZERO),
+            (body2.clone(), Duration::ZERO),
+            (vec![42; 100], Duration::from_millis(350)),
+        ])
+        .await;
+        let single_dir = tempfile::tempdir().unwrap();
+        let single_path = single_dir.path().join("backup.ovpack");
+        let capped_client = HttpClient::new(url, None, None, None, None, 0.2, false, None)
+            .with_pack_download_mbps(0.1)
+            .unwrap();
+        let start = Instant::now();
+        capped_client
+            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .await
+            .unwrap();
+        let capped_elapsed = start.elapsed();
+        assert!(capped_elapsed >= Duration::from_millis(400));
+        assert_eq!(std::fs::read(&single_path).unwrap(), body);
+        assert_eq!(std::fs::read_dir(single_dir.path()).unwrap().count(), 1);
+
+        let start = Instant::now();
+        capped_client
+            .clone()
+            .with_pack_download_mbps(0.0)
+            .unwrap()
+            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .await
+            .unwrap();
+        assert!(start.elapsed() < capped_elapsed);
+        assert_eq!(std::fs::read(&single_path).unwrap(), body2);
+
+        let error = capped_client
+            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, crate::error::Error::Timeout(_)));
+        assert_eq!(std::fs::read(&single_path).unwrap(), body2);
+        assert_eq!(std::fs::read_dir(single_dir.path()).unwrap().count(), 1);
+        server.await.unwrap();
+
+        // Capped bundle download shares one limiter across retry, parts, and manifest
+        // while preserving checksums.
+        let part = vec![7; 12_000];
+        let manifest = vec![9; 8_000];
+        let sha = |bytes: &[u8]| hex::encode(Sha256::digest(bytes));
+        let bundle = json!({
+            "status": "completed", "result": {
+                "bundle_id": "bundle",
+                "parts": [
+                    {"filename": "part-0001.ovpack", "download_path": "/part1", "sha256": sha(&part)},
+                    {"filename": "part-0002.ovpack", "download_path": "/part2", "sha256": sha(&part)}
+                ],
+                "manifest": {"filename": "manifest.json", "download_path": "/manifest", "sha256": sha(&manifest)}
+            }
+        });
+        let (url, server) = spawn_pack_download_server(vec![
+            (br#"{"task_id":"task"}"#.to_vec(), Duration::ZERO),
+            (
+                serde_json::to_vec(&json!({"status": "success", "result": bundle})).unwrap(),
+                Duration::ZERO,
+            ),
+            (vec![0; part.len()], Duration::ZERO), // checksum mismatch triggers retry
+            (part.clone(), Duration::ZERO),
+            (part.clone(), Duration::ZERO),
+            (manifest.clone(), Duration::ZERO),
+        ])
+        .await;
+        let bundle_dir = tempfile::tempdir().unwrap();
+        let client = HttpClient::new(url, None, None, None, None, 2.0, false, None)
+            .with_pack_download_mbps(0.1)
+            .unwrap();
+        let start = Instant::now();
+        let result = client
+            .export_ovpack(
+                "viking://resources",
+                Some(bundle_dir.path().to_str().unwrap()),
+                false,
+                Some(256_000_000),
+                false,
+            )
+            .await
+            .unwrap();
+        // 44,000 bytes / 100,000 bytes/s + 200 ms retry backoff.
+        assert!(start.elapsed() >= Duration::from_millis(640));
+        assert_eq!(result["total_parts"], 2);
+        for filename in ["part-0001.ovpack", "part-0002.ovpack"] {
+            assert_eq!(std::fs::read(bundle_dir.path().join(filename)).unwrap(), part);
+        }
+        assert_eq!(
+            std::fs::read(bundle_dir.path().join("manifest.json")).unwrap(),
+            manifest
+        );
+        assert_eq!(std::fs::read_dir(bundle_dir.path()).unwrap().count(), 3);
+        server.await.unwrap();
     }
 
     #[tokio::test]
@@ -3407,5 +3511,26 @@ mod tests {
         });
 
         (format!("http://{addr}"), request_rx)
+    }
+
+    async fn spawn_pack_download_server(
+        responses: Vec<(Vec<u8>, std::time::Duration)>,
+    ) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            for (body, delay) in responses {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                crate::base_client::drain_test_request(&mut socket).await;
+                let headers = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                socket.write_all(headers.as_bytes()).await.unwrap();
+                tokio::time::sleep(delay).await;
+                let _ = socket.write_all(&body).await;
+            }
+        });
+        (url, task)
     }
 }

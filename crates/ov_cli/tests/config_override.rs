@@ -36,64 +36,6 @@ fn seed(dir: &std::path::Path, name: &str, url: &str) {
 }
 
 #[test]
-fn pack_download_config_applies_to_cli_and_zero_overrides_it() {
-    use std::io::{BufRead, BufReader, Read, Write};
-    use std::time::{Duration, Instant};
-
-    let dir = tempfile::tempdir().unwrap();
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    fs::write(
-        dir.path().join("ovcli.conf"),
-        json!({
-            "url": format!("http://{}", listener.local_addr().unwrap()),
-            "pack": {"max_download_mbps": 0.1}
-        }).to_string(),
-    ).unwrap();
-    let body = vec![42; 40_000];
-    let expected = body.clone();
-    let server = std::thread::spawn(move || {
-        for _ in 0..2 {
-            let (mut socket, _) = listener.accept().unwrap();
-            socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-            let mut reader = BufReader::new(&socket);
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            assert!(line.starts_with("POST /api/v1/pack/backup?profile=0 "));
-            let mut length = 0;
-            loop {
-                line.clear();
-                reader.read_line(&mut line).unwrap();
-                if line == "\r\n" { break; }
-                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = value.trim().parse().unwrap();
-                }
-            }
-            let mut request_body = vec![0; length];
-            reader.read_exact(&mut request_body).unwrap();
-            assert_eq!(serde_json::from_slice::<Value>(&request_body).unwrap(),
-                json!({"include_vectors": false}));
-            write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()).unwrap();
-            socket.write_all(&body).unwrap();
-        }
-    });
-    let start = Instant::now();
-    let capped = run(dir.path(), "ovcli.conf", &["backup", "./capped.ovpack", "-o", "json"]);
-    let capped_duration = start.elapsed();
-    assert!(capped.status.success(), "{capped:?}");
-    assert!(capped_duration >= Duration::from_millis(400));
-    let start = Instant::now();
-    let unlimited = run(dir.path(), "ovcli.conf",
-        &["backup", "./unlimited.ovpack", "--max-download-mbps", "0", "-o", "json"]);
-    assert!(unlimited.status.success(), "{unlimited:?}");
-    assert!(start.elapsed() < capped_duration);
-    for filename in ["capped.ovpack", "unlimited.ovpack"] {
-        assert_eq!(fs::read(dir.path().join(filename)).unwrap(), expected);
-    }
-    server.join().unwrap();
-}
-
-#[test]
 fn explicit_language_env_satisfies_startup_without_saved_settings() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");

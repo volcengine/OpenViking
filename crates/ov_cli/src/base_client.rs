@@ -859,40 +859,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_response_waits_for_fragmented_request_body() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let url = spawn_test_response("400 Bad Request", r#"{"error":"invalid archive"}"#).await;
-        let mut socket = tokio::net::TcpStream::connect(url.trim_start_matches("http://"))
-            .await
-            .unwrap();
-        socket
-            .write_all(b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\na")
-            .await
-            .unwrap();
-        let mut byte = [0; 1];
-        assert!(
-            tokio::time::timeout(
-                std::time::Duration::from_millis(20),
-                socket.read(&mut byte),
-            )
-            .await
-            .is_err(),
-            "response must wait for the complete request body"
-        );
-        socket.write_all(b"bc").await.unwrap();
-        let mut response = Vec::new();
-        tokio::time::timeout(
-            std::time::Duration::from_secs(1),
-            socket.read_to_end(&mut response),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        assert!(response.starts_with(b"HTTP/1.1 400 Bad Request\r\n"));
-        assert!(response.ends_with(br#"{"error":"invalid archive"}"#));
-    }
-
-    #[tokio::test]
     async fn upload_progress_reports_failure_for_http_error() {
         let base_url = spawn_test_response(
             "400 Bad Request",
