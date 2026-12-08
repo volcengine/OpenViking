@@ -21,6 +21,7 @@ Select OpenViking. The wizard supports a managed service, your own server, an ex
 - Commits use the server's session policy: 20,000 pending tokens by default, plus the shared idle timeout. Session end and pre-compression request a commit. Idle extraction requires `memory.session_auto_commit.enabled` on the server.
 - An unset `recall_scope` now means `shared` (all peers). Previously it implicitly used the configured assistant actor without an explicit scope.
 - `recall_full_read_limit`, `recall_resources`, `recall_request_timeout_seconds` and `recall_max_injected_chars`, together with leaf-hit ranking bonuses, are retired. Shared flow owns retrieval and formatting.
+- Automatic recall sends the same request as the other OpenViking plugins. It draws on events, entities, preferences, experiences, resources and skills. Case and trajectory memories, which a server writes only with agent evolution enabled, are no longer injected automatically; the `search` tool still finds them.
 - Old pending-session markers are recovered for one release by directly committing through their matching connection. Markers for other connections or live owners remain untouched.
 
 ## Peers and sessions
