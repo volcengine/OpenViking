@@ -296,8 +296,9 @@ describe('runtime settings card', () => {
     // says so instead of offering eight that would fail to start.
     assert.deepEqual(runtimeOptions(card).options.map((option) => option.value), ['pi', 'dsh']);
     // The workers run on a subset of the same catalogue; Pi is the router's runtime
-    // here, so the worker list offers following it.
-    assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['router']);
+    // here, so the worker list offers following it, and DSH runs native headless
+    // workers of its own.
+    assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['router', 'dsh']);
     // What was left out is not listed under the row either.
     assert.doesNotMatch(JSON.stringify(card.body), /codex|volc/);
 
@@ -320,7 +321,7 @@ describe('runtime settings card', () => {
     // Catalogue order: the keep list is what the instance is set to, not where it is.
     assert.deepEqual(runtimeOptions(card).options.map((option) => option.value), ['codex', 'claude', 'pi', 'dsh']);
     assert.equal(runtimeOptions(card).initial, 'claude');
-    assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['codex', 'claude', 'pi']);
+    assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['codex', 'claude', 'pi', 'dsh']);
     assert.equal(runtimeOptions(card, 'worker_runtime').initial, 'codex');
   });
 
