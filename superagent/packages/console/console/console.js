@@ -168,7 +168,8 @@ const usageNumber = new Intl.NumberFormat('zh-CN');
 
 function usageGroup({ runtime, status, totalTokens, primary, worker }, showSource) {
   const format = usageNumber.format;
-  const title = h('h3', { class: 'kv-title' }, showSource ? `本次启动用量 · ${runtimeLabel(runtime)}` : '本次启动用量');
+  const title = h('h3', { class: 'kv-title' }, logo(runtime, 'xs'),
+    showSource ? `本次启动用量 · ${runtimeLabel(runtime)}` : '本次启动用量');
   if (totalTokens === null) {
     return h('section', { class: 'agent-usage kv-col' }, title,
       h('p', { class: 'usage-note muted' }, '本次启动尚无可读取的用量记录。'));

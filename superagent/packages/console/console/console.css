@@ -136,7 +136,7 @@ button { font: inherit; color: inherit; }
 
 .agent-usage { border-top: 1px solid var(--line); }
 .agent-usage h3 { margin-top: 0; font-size: inherit; }
-.usage-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; padding-bottom: 4px; }
+.usage-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; padding-bottom: 4px; }
 .usage-heading .kv-title { margin-bottom: 0; }
 .agent-usage .kv-cols .kv-col { padding-top: 6px; }
 .usage-note { margin: 0; }
