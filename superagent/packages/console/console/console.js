@@ -112,7 +112,8 @@ function runtimeIcon(runtime) {
 
 function runtimeInline(runtime, suffix = null) {
   if (!runtime) return '—';
-  return h('span', { class: 'inline-brand' }, runtimeIcon(runtime), h('span', {}, runtimeLabel(runtime)), suffix);
+  const pair = h('span', { class: 'inline-brand-pair' }, runtimeIcon(runtime), h('span', {}, runtimeLabel(runtime)));
+  return suffix ? h('span', { class: 'inline-brand' }, pair, suffix) : pair;
 }
 
 function runtimeChip(runtime) {
@@ -225,11 +226,11 @@ async function renderStatus(seq) {
   const runtimePanel = h('section', { class: 'panel' },
     h('div', { class: 'panel-head' }, h('h2', {}, 'Runtime 与模型'), h('a', { class: 'link', href: '#/settings' }, '查看设置 ›')),
     h('div', { class: `kv-cols ${worker ? '' : 'single'}`.trim() },
-      h('div', { class: 'kv-col' }, h('div', { class: 'kv-title' }, h('span', { class: 'ico' }, '⌘'), 'Router'),
+      h('div', { class: 'kv-col' }, h('div', { class: 'kv-title' }, h('span', { class: 'ico router' }, svgIcon(ICON_ROUTER)), 'Router'),
         kv('Runtime', runtimeInline(data.router.runtime)),
         kv('模型', data.router.model ? h('span', { class: 'mono' }, data.router.model) : '默认'),
         kv('推理档位', h('span', { class: 'chip' }, data.router.effort ?? '默认'))),
-      worker ? h('div', { class: 'kv-col' }, h('div', { class: 'kv-title' }, h('span', { class: 'ico' }, '▥'), 'Worker 默认'),
+      worker ? h('div', { class: 'kv-col' }, h('div', { class: 'kv-title' }, h('span', { class: 'ico worker' }, svgIcon(ICON_WORKER)), 'Worker 默认'),
         kv('Runtime', runtimeInline(worker.runtime, worker.followsRouter ? h('span', { class: 'chip' }, '跟随 Router') : null)),
         kv('模型', worker.model ? h('span', { class: 'mono' }, worker.model) : 'CLI 默认'),
         kv('推理档位', h('span', { class: 'chip' }, worker.effort ?? 'CLI 默认')),
@@ -1864,6 +1865,17 @@ function checkMark() {
   el.firstChild.setAttribute('d', 'm5 12.5 4.5 4.5L19 7.5');
   return el;
 }
+function svgIcon(paths) {
+  const el = document.createElementNS(SVG, 'svg');
+  el.setAttribute('viewBox', '0 0 24 24');
+  el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = paths;
+  return el;
+}
+
+const ICON_ROUTER = '<circle cx="6" cy="12" r="2.2"/><circle cx="18" cy="6" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path d="M8.2 12H11a2.5 2.5 0 0 0 2.5-2.5v-1A2.5 2.5 0 0 1 15.8 6M8.2 12H11a2.5 2.5 0 0 1 2.5 2.5v1A2.5 2.5 0 0 0 15.8 18"/>';
+const ICON_WORKER = '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx=".8"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/>';
+
 function chevronIcon() {
   const el = document.createElementNS(SVG, 'svg');
   el.setAttribute('class', 'select-caret');
