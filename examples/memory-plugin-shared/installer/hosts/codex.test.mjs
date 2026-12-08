@@ -15,6 +15,16 @@ test("config.toml: a table header with a trailing comment is reused, not duplica
   assert.equal(ensureCodexConfigText(existing, ID), `[features] # mine\nfoo = true\n\nplugin_hooks = true\n[plugins."${ID}"] # mine\nenabled = true\n`);
 });
 
+// Codex on Windows may keep config.toml in CRLF; the added lines ended in LF.
+test("config.toml: lines added to a CRLF file end in CRLF; an LF file keeps LF", () => {
+  const crlf = '[marketplaces.x]\r\nsource_type = "local"\r\n\r\n[features]\r\nfoo = true\r\n';
+  const edited = ensureCodexConfigText(crlf, ID);
+  assert.equal(edited, `[marketplaces.x]\r\nsource_type = "local"\r\n\r\n[features]\r\nfoo = true\r\n\r\nplugin_hooks = true\r\n[plugins."${ID}"]\r\nenabled = true\r\n`);
+  assert.doesNotMatch(edited, /[^\r]\n/u);
+  assert.equal(ensureCodexConfigText(edited, ID), edited, "a re-run changes nothing");
+  assert.doesNotMatch(ensureCodexConfigText(crlf.replaceAll("\r\n", "\n"), ID), /\r/u);
+});
+
 /** Every [table] header once, however it is spelled: TOML refuses a table defined twice. A test helper, not a parser. */
 function assertNoTableTwice(text) {
   const names = text.split(/\r?\n/u).map((line) => /^\s*\[([^[\]]+)\]\s*(?:#.*)?$/u.exec(line)?.[1]).filter(Boolean)

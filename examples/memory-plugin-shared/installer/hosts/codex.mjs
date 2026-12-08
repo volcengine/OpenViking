@@ -87,12 +87,22 @@ function tableForm(text, table, key) {
   return form;
 }
 
+/** "\r\n" when most line endings in `text` are CRLF, else "\n". */
+export function dominantEol(text) {
+  const crlf = (String(text).match(/\r\n/gu) || []).length;
+  const lf = (String(text).match(/\n/gu) || []).length - crlf;
+  return crlf > lf ? "\r\n" : "\n";
+}
+
 function tomlHeader(table) {
   return `[${table.map((key) => (/^[A-Za-z0-9_-]+$/u.test(key) ? key : JSON.stringify(key))).join(".")}]`;
 }
 
 function ensureSectionLine(src, table, key, value) {
-  const finish = (text) => text.replace(/\n*$/u, "\n");
+  // Lines added to a CRLF file end in CRLF too, so Windows editors see one line ending.
+  const eol = dominantEol(src);
+  const cr = eol === "\r\n" ? "\r" : "";
+  const finish = (text) => `${text.replace(/(?:\r?\n)+$/u, "")}${eol}`;
   const lines = src.split("\n");
   const start = lines.findIndex((line) => {
     const path = headerPath(line);
@@ -100,17 +110,17 @@ function ensureSectionLine(src, table, key, value) {
   });
   if (start === -1) {
     const prefix = src.trimEnd();
-    return `${prefix}${prefix ? "\n\n" : ""}${tomlHeader(table)}\n${key} = ${value}\n`;
+    return `${prefix}${prefix ? eol + eol : ""}${tomlHeader(table)}${eol}${key} = ${value}${eol}`;
   }
   let end = lines.length;
   for (let i = start + 1; i < lines.length; i += 1) if (/^\s*\[/u.test(lines[i])) { end = i; break; }
   for (let i = start + 1; i < end; i += 1) {
     if (new RegExp(`^\\s*${key}\\s*=`, "u").test(lines[i])) {
-      lines[i] = `${key} = ${value}`;
+      lines[i] = `${key} = ${value}${lines[i].endsWith("\r") ? "\r" : ""}`;
       return finish(lines.join("\n"));
     }
   }
-  lines.splice(end, 0, `${key} = ${value}`);
+  lines.splice(end, 0, `${key} = ${value}${cr}`);
   return finish(lines.join("\n"));
 }
 

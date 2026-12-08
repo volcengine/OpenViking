@@ -246,65 +246,65 @@ function rangeHasValue(s, range) {
   return false;
 }
 
-function formatProperty(name, value, indent) {
+function formatProperty(name, value, indent, eol = "\n") {
   const json = JSON.stringify(value, null, 2);
-  const formatted = json.split("\n").map((line, idx) => idx === 0 ? line : `${indent}${line}`).join("\n");
+  const formatted = json.split("\n").map((line, idx) => idx === 0 ? line : `${indent}${line}`).join(eol);
   return `${JSON.stringify(name)}: ${formatted}`;
 }
 
-function setPropertyInObject(s, objectRange, name, value) {
+function setPropertyInObject(s, objectRange, name, value, eol = "\n") {
   const existing = findTopLevelProperty(s, objectRange, name);
   if (existing) {
     const indent = findLineIndent(s, existing.keyStart) || detectPropertyIndent(s, objectRange);
-    return `${s.slice(0, existing.keyStart)}${formatProperty(name, value, indent)}${s.slice(existing.replaceEnd)}`;
+    return `${s.slice(0, existing.keyStart)}${formatProperty(name, value, indent, eol)}${s.slice(existing.replaceEnd)}`;
   }
 
   const indent = detectPropertyIndent(s, objectRange);
   const closeIndent = findLineIndent(s, objectRange.end);
   const needsComma = hasTopLevelProperty(s, objectRange) && !objectEndsWithComma(s, objectRange);
   const prefix = needsComma ? "," : "";
-  const insertion = `${prefix}\n${indent}${formatProperty(name, value, indent)}\n${closeIndent}`;
+  const insertion = `${prefix}${eol}${indent}${formatProperty(name, value, indent, eol)}${eol}${closeIndent}`;
   return `${s.slice(0, objectRange.end)}${insertion}${s.slice(objectRange.end)}`;
 }
 
-function setTopLevelProperty(s, name, value) {
+function setTopLevelProperty(s, name, value, eol = "\n") {
   let objectRange = findTopLevelObject(s);
   if (!objectRange) {
-    s = "{\n}\n";
+    s = `{${eol}}${eol}`;
     objectRange = findTopLevelObject(s);
   }
-  return setPropertyInObject(s, objectRange, name, value);
+  return setPropertyInObject(s, objectRange, name, value, eol);
 }
 
-function setNestedObjectProperty(s, parentName, childName, childValue, fallbackParentValue) {
+function setNestedObjectProperty(s, parentName, childName, childValue, fallbackParentValue, eol = "\n") {
   let objectRange = findTopLevelObject(s);
   if (!objectRange) {
-    s = "{\n}\n";
+    s = `{${eol}}${eol}`;
     objectRange = findTopLevelObject(s);
   }
   const parent = findTopLevelProperty(s, objectRange, parentName);
-  if (!parent) return setPropertyInObject(s, objectRange, parentName, fallbackParentValue);
+  if (!parent) return setPropertyInObject(s, objectRange, parentName, fallbackParentValue, eol);
   const parentRange = findObjectRangeAt(s, parent.valueStart, parent.replaceEnd);
-  if (!parentRange) return setPropertyInObject(s, objectRange, parentName, fallbackParentValue);
-  return setPropertyInObject(s, parentRange, childName, childValue);
+  if (!parentRange) return setPropertyInObject(s, objectRange, parentName, fallbackParentValue, eol);
+  return setPropertyInObject(s, parentRange, childName, childValue, eol);
 }
 
-function appendStringToTopLevelArray(s, name, value) {
+function appendStringToTopLevelArray(s, name, value, eol = "\n") {
   let objectRange = findTopLevelObject(s);
   if (!objectRange) {
-    s = "{\n}\n";
+    s = `{${eol}}${eol}`;
     objectRange = findTopLevelObject(s);
   }
   const prop = findTopLevelProperty(s, objectRange, name);
-  if (!prop) return setPropertyInObject(s, objectRange, name, [value]);
+  if (!prop) return setPropertyInObject(s, objectRange, name, [value], eol);
   const arrayRange = findArrayRangeAt(s, prop.valueStart, prop.replaceEnd);
-  if (!arrayRange) return setPropertyInObject(s, objectRange, name, [value]);
+  if (!arrayRange) return setPropertyInObject(s, objectRange, name, [value], eol);
   const propIndent = findLineIndent(s, prop.keyStart) || detectPropertyIndent(s, objectRange);
   const itemIndent = `${propIndent}  `;
   const closeIndent = findLineIndent(s, arrayRange.end) || propIndent;
   const needsComma = rangeHasValue(s, arrayRange) && !s.slice(arrayRange.start + 1, arrayRange.end).trimEnd().endsWith(",");
   const prefix = needsComma ? "," : "";
-  const insertion = `${prefix}\n${itemIndent}${JSON.stringify(value)}\n${closeIndent}`;
+  const insertion = `${prefix}${eol}${itemIndent}${JSON.stringify(value)}${eol}${closeIndent}`;
   return `${s.slice(0, arrayRange.end)}${insertion}${s.slice(arrayRange.end)}`;
 }
 
@@ -318,19 +318,22 @@ const NPM_PACKAGE_SPEC = /^@openviking\/opencode-plugin(@.*)?$/;
 export function updateOpencodeConfig(raw, { pluginSpec = "", mcpProxy = "" } = {}) {
   let data = {};
   try { data = raw.trim() ? JSON.parse(stripJsonc(raw)) : {}; } catch { data = {}; }
+  // What is spliced into a CRLF file ends its lines in CRLF too.
+  const crlf = (raw.match(/\r\n/g) || []).length;
+  const eol = crlf > (raw.match(/\n/g) || []).length - crlf ? "\r\n" : "\n";
   let nextRaw = raw.trim() ? raw : "{\n}\n";
   if (Array.isArray(data.plugin)) {
     const kept = data.plugin.filter((item) => item === pluginSpec || !NPM_PACKAGE_SPEC.test(item));
     if (kept.length !== data.plugin.length) {
       data.plugin = kept;
-      nextRaw = setTopLevelProperty(nextRaw, "plugin", kept);
+      nextRaw = setTopLevelProperty(nextRaw, "plugin", kept, eol);
     }
   }
   if (pluginSpec) {
     const next = Array.isArray(data.plugin) ? data.plugin.slice() : [];
     if (!next.includes(pluginSpec)) {
       next.push(pluginSpec);
-      nextRaw = appendStringToTopLevelArray(nextRaw, "plugin", pluginSpec);
+      nextRaw = appendStringToTopLevelArray(nextRaw, "plugin", pluginSpec, eol);
     }
     data.plugin = next;
   }
@@ -343,10 +346,10 @@ export function updateOpencodeConfig(raw, { pluginSpec = "", mcpProxy = "" } = {
         enabled: true,
         timeout: 15000,
       };
-      nextRaw = setNestedObjectProperty(nextRaw, "mcp", "openviking", data.mcp.openviking, data.mcp);
+      nextRaw = setNestedObjectProperty(nextRaw, "mcp", "openviking", data.mcp.openviking, data.mcp, eol);
     }
   }
-  if (!nextRaw.endsWith("\n")) nextRaw += "\n";
+  if (!nextRaw.endsWith("\n")) nextRaw += eol;
   return nextRaw;
 }
 
