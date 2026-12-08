@@ -330,7 +330,7 @@ export async function detectDsh({
     result.note = explicit
       ? t(`找不到可执行文件：${explicit}（既不是绝对路径，也不在 PATH 里）`,
         `Cannot find the executable ${explicit}: it is neither an absolute path nor on PATH`)
-      : t('未安装：需要 dsh 0.2.x 和 Node 24.9+', 'Not installed: requires dsh 0.2.x and Node 24.9+');
+      : t('未找到 dsh：安装兼容版本，或用 DSH_BIN 指定已有可执行文件', 'dsh not found: install a compatible version or set DSH_BIN to an existing executable');
     return result;
   }
   let version = await run(execFileImpl, bin, ['--version'], env);

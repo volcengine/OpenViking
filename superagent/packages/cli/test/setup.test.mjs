@@ -1014,7 +1014,7 @@ test('with no runtime on a terminal, setup offers to log the built-in Pi in to a
   assert.equal(fs.existsSync(path.join(h.home, '.ov-superagent', 'config.json')), false);
 });
 
-test('quitting to log in to Codex or Claude Code is not a failure', async (t) => {
+test('quitting to install or configure another runtime is not a failure', async (t) => {
   const none = RUNTIMES.map((runtime) => ({ ...runtime, available: false }));
   const h = terminalHarness(t, { runtimes: none });
   // Pi can still be offered, so the question is reached before the answer matters.
@@ -1024,7 +1024,7 @@ test('quitting to log in to Codex or Claude Code is not a failure', async (t) =>
   // not make the install look like it failed.
   assert.equal(await setupCommand(h.options), 0);
   await driving;
-  assert.match(h.screen(), /登录好其中一个后，重新运行 .*setup/);
+  assert.match(h.screen(), /安装并配置好任一运行时后，重新运行 .*setup/);
   assert.equal(fs.existsSync(path.join(h.home, '.ov-superagent', 'config.json')), false);
 });
 
