@@ -43,7 +43,13 @@ export function copyAgentIntegration(ctx, host, destName, dest = null, source = 
   for (const entry of NOT_FOR_HOSTS) ctx.remove(platform.path.join(tmp, ...entry.split("/")));
   const record = platform.path.join(target, "integration.json");
   if (fs.existsSync(record)) fs.copyFileSync(record, platform.path.join(tmp, "integration.json"));
-  ctx.swapDir(tmp, target);
+  try {
+    ctx.swapDir(tmp, target);
+  } catch (error) {
+    // The old tree stays (a running agent holds it on Windows); the staged copy goes.
+    ctx.remove(tmp);
+    throw error;
+  }
   return target;
 }
 
@@ -66,7 +72,12 @@ export function assembleAgentIntegration(ctx, { host, destName = host, bundleRoo
     ctx.remove(tmp);
     ctx.mkdir(platform.path.dirname(installDest));
     ctx.copyDir(platform.path.join(shared, "lib", "install"), tmp);
-    ctx.swapDir(tmp, installDest);
+    try {
+      ctx.swapDir(tmp, installDest);
+    } catch (error) {
+      ctx.remove(tmp);
+      throw error;
+    }
   }
   return root;
 }

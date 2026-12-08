@@ -6,7 +6,8 @@
  *   rename writeFileAtomic makes; the retry waits it out, or gives up with
  *   one of the codes it retries;
  * - a directory some process has as its working directory refuses
- *   ctx.swapDir, which reports BusyDirectoryError and leaves the old tree.
+ *   ctx.swapDir, which reports BusyDirectoryError and leaves the old tree;
+ *   through the engine that is a "Not done" for that host, and the run goes on.
  *
  * win32 only: the locks are Windows behaviour.
  */
@@ -15,12 +16,18 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { rm } from "node:fs/promises";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { BusyDirectoryError, createContext } from "./context.mjs";
 import { createPlatform, writeFileAtomic } from "./platform.mjs";
+import { stagedBundle } from "../testing/staged-bundle.mjs";
+import { withMockOpenViking, writeJson } from "../testing/support.mjs";
+import { homeEnv, withPath } from "../test-home.mjs";
+
+const ENGINE = join(dirname(fileURLToPath(import.meta.url)), "install.mjs");
 
 const SKIP = process.platform !== "win32" && "win32 only: real Windows file locks";
 const RETRIED = new Set(["EPERM", "EACCES", "EBUSY"]);
@@ -143,3 +150,57 @@ test("swapDir on a directory a running process has as its cwd is a BusyDirectory
   assert.ok(!existsSync(join(dest, "lib")));
 });
 
+/** The engine as install.ps1 runs it, in the profile `home`, from the staged bundle. */
+function runEngine(home, bundle, args) {
+  const env = Object.fromEntries(Object.entries(process.env)
+    .filter(([key]) => !/^(OPENVIKING_|NODE_USE_ENV_PROXY$|HTTPS?_PROXY$|NO_PROXY$|NODE_OPTIONS$|APPDATA$|LOCALAPPDATA$)/iu.test(key)));
+  const sys = process.env.SystemRoot || "C:\\Windows";
+  const child = spawn(process.execPath, [ENGINE, "--dist", "tos", "--yes", "--lang", "en", ...args], {
+    env: {
+      ...withPath(env, [dirname(process.execPath), join(sys, "System32"), sys, join(sys, "System32", "WindowsPowerShell", "v1.0")].join(";")),
+      ...homeEnv(home),
+      APPDATA: join(home, "AppData", "Roaming"),
+      LOCALAPPDATA: join(home, "AppData", "Local"),
+      OPENVIKING_DOWNLOAD_BASE: bundle.base,
+      OPENVIKING_SKIP_VERSION_CHECK: "1",
+      OPENVIKING_INSTALLER_REEXEC: "0",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
+  });
+  let out = "";
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stdout.on("data", (chunk) => { out += chunk; });
+  child.stderr.on("data", (chunk) => { out += chunk; });
+  return new Promise((resolve) => child.on("close", (code) => resolve({ code, out })));
+}
+
+test("a held shared-runtime integration directory is Not done for that host, and the later hosts still install", { skip: SKIP, timeout: 600_000 }, async (t) => {
+  const bundle = await stagedBundle();
+  const home = profileDir(t);
+  for (const dir of [".cursor", ".trae", join("AppData", "Roaming", "Trae", "User"), join("AppData", "Local")]) mkdirSync(join(home, dir), { recursive: true });
+  const integrations = join(home, ".openviking", "agent-integrations");
+  await withMockOpenViking((req, res) => writeJson(res, { status: "ok", result: {} }), async (server) => {
+    const connection = ["--url", server, "--api-key", ""];
+    const first = await runEngine(home, bundle, ["--harness", "cursor", ...connection]);
+    assert.equal(first.code, 0, first.out);
+
+    // An agent (or a terminal) whose working directory is inside Cursor's integration.
+    const holder = await startHolder(process.execPath, ["-e", "console.log('ready'); setTimeout(() => {}, 120000)"],
+      { cwd: join(integrations, "cursor", "scripts") });
+    let again;
+    try {
+      again = await runEngine(home, bundle, ["--harness", "cursor,trae", ...connection]);
+    } finally {
+      holder.child.kill();
+      await holder.exited;
+    }
+    assert.equal(again.code, 0, again.out);
+    assert.doesNotMatch(again.out, /stopped unexpectedly/u, again.out);
+    assert.match(again.out, /Not done:[\s\S]*Cursor is using \S*agent-integrations[\\/]cursor\. Quit Cursor and run the installer again\./u, again.out);
+    assert.match(readFileSync(join(home, ".trae", "hooks.json"), "utf8"), /scripts\/hook\.mjs/u, "TRAE, after Cursor, was installed");
+    assert.ok(existsSync(join(integrations, "cursor", "scripts", "hook.mjs")), "Cursor's old integration stays");
+    assert.deepEqual(leftovers(integrations), []);
+  });
+});
