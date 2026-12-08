@@ -180,7 +180,7 @@ class SQLCompileStore:
 
     def __init__(self, params: dict[str, object], service_name: str) -> None:
         options = dict(params)
-        self._configs, self._runs = make_compile_tables(
+        self._configs, self._runs, self._snapshot_gc = make_compile_tables(
             options.pop("table", "ov_compile"), self.dialect
         )
         self._service_name = normalize_service_name(service_name)
@@ -224,7 +224,7 @@ class SQLCompileStore:
             await self._prepare_schema(engine)
             sessions = async_sessionmaker(engine, class_=SQLAsyncSession, expire_on_commit=False)
             async with sessions() as session:
-                for table in (self._configs, self._runs):
+                for table in (self._configs, self._runs, self._snapshot_gc):
                     await session.execute(select(*table.c).limit(0))
         except ImportError:
             await wait_sql_cleanup(cleanup())
@@ -607,6 +607,93 @@ class SQLCompileStore:
             if where is None:
                 return False
             return (await session.execute(delete(table).where(*where))).rowcount > 0
+
+    async def get_snapshot_gc(self, account_id: str, user_id: str) -> dict | None:
+        table = self._snapshot_gc
+        async with self._session() as session:
+            row = await session.execute(
+                select(table.c.payload).where(
+                    table.c.service_name == self._service_name,
+                    table.c.account_id == account_id,
+                    table.c.user_id == user_id,
+                )
+            )
+            return row.scalar_one_or_none()
+
+    async def save_snapshot_gc(self, account_id: str, user_id: str, payload: dict) -> None:
+        table = self._snapshot_gc
+        values = {
+            "service_name": self._service_name,
+            "account_id": account_id,
+            "user_id": user_id,
+            "payload": payload,
+            "updated_at": time.time(),
+        }
+        async with self._write() as session:
+            if self.dialect == "mysql":
+                from sqlalchemy.dialects.mysql import insert as dialect_insert
+
+                statement = dialect_insert(table).values(**values)
+                statement = statement.on_duplicate_key_update(
+                    payload=statement.inserted.payload,
+                    updated_at=statement.inserted.updated_at,
+                )
+            elif self.dialect == "postgresql":
+                from sqlalchemy.dialects.postgresql import insert as dialect_insert
+
+                statement = dialect_insert(table).values(**values)
+                statement = statement.on_conflict_do_update(
+                    index_elements=[
+                        table.c.service_name,
+                        table.c.account_id,
+                        table.c.user_id,
+                    ],
+                    set_={
+                        "payload": statement.excluded.payload,
+                        "updated_at": statement.excluded.updated_at,
+                    },
+                )
+            else:
+                from sqlalchemy.dialects.sqlite import insert as dialect_insert
+
+                statement = dialect_insert(table).values(**values)
+                statement = statement.on_conflict_do_update(
+                    index_elements=[
+                        table.c.service_name,
+                        table.c.account_id,
+                        table.c.user_id,
+                    ],
+                    set_={
+                        "payload": statement.excluded.payload,
+                        "updated_at": statement.excluded.updated_at,
+                    },
+                )
+            await session.execute(statement)
+
+    async def delete_snapshot_gc(self, account_id: str, user_id: str) -> None:
+        table = self._snapshot_gc
+        async with self._write() as session:
+            await session.execute(
+                delete(table).where(
+                    table.c.service_name == self._service_name,
+                    table.c.account_id == account_id,
+                    table.c.user_id == user_id,
+                )
+            )
+
+    async def iter_snapshot_gc(self, limit: int) -> list[tuple[str, str, dict]]:
+        table = self._snapshot_gc
+        async with self._session() as session:
+            rows = await session.execute(
+                select(table.c.account_id, table.c.user_id, table.c.payload)
+                .where(table.c.service_name == self._service_name)
+                .order_by(table.c.account_id, table.c.user_id)
+                .limit(limit)
+            )
+            return [
+                (account_id, user_id, payload)
+                for account_id, user_id, payload in rows
+            ]
 
     async def _matching_run_key(self, session, key, task_id, expected):
         table = self._runs

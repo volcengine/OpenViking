@@ -51,3 +51,12 @@ CREATE INDEX ix_ov_compile_runs_history
     ON ov_compile_runs (config_id, created_at, task_id);
 CREATE INDEX ix_ov_compile_runs_expiry
     ON ov_compile_runs (finished_at, config_id, task_id);
+
+CREATE TABLE ov_compile_snapshot_gc (
+    service_name VARCHAR(255) COLLATE "C" NOT NULL,
+    account_id VARCHAR(255) COLLATE "C" NOT NULL CHECK (account_id ~ '^[A-Za-z0-9_.@-]+$'),
+    user_id VARCHAR(255) COLLATE "C" NOT NULL CHECK (user_id ~ '^[A-Za-z0-9_.@-]+$'),
+    payload JSONB NOT NULL,
+    updated_at DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (service_name, account_id, user_id)
+);

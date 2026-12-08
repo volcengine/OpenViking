@@ -80,6 +80,9 @@ class CompileSnapshotCleanup:
         self._store = store
         self._fs = viking_fs
         self.keep_success_runs = keep_success_runs
+        from openviking.service.compile_store_sql import SQLCompileStore
+
+        self._sql_store = store if isinstance(store, SQLCompileStore) else None
         self._account_keep_cache: dict[str, set[str]] = {}
         self._config_keep_cache: dict[
             tuple[str, str, str], tuple[set[str], set[str]]
@@ -397,12 +400,41 @@ class CompileSnapshotCleanup:
         except (AGFSNotFoundError, FileNotFoundError):
             return
 
-    async def cleanup_tombstones(self, limit: int) -> int:
+    async def _load_tombstone(self, account_id: str, user_id: str) -> Optional[dict]:
+        if self._sql_store is not None:
+            return await self._sql_store.get_snapshot_gc(account_id, user_id)
+        return await self._read_tombstone(self.snapshot_gc_path(account_id, user_id))
+
+    async def _save_tombstone(
+        self, account_id: str, user_id: str, payload: dict
+    ) -> None:
+        if self._sql_store is not None:
+            await self._sql_store.save_snapshot_gc(account_id, user_id, payload)
+        else:
+            await self._write_tombstone(
+                self.snapshot_gc_path(account_id, user_id), payload
+            )
+
+    async def _delete_tombstone(self, account_id: str, user_id: str) -> None:
+        if self._sql_store is not None:
+            await self._sql_store.delete_snapshot_gc(account_id, user_id)
+        else:
+            await self._remove_tombstone(self.snapshot_gc_path(account_id, user_id))
+
+    async def _iter_tombstones(
+        self, limit: int
+    ) -> AsyncIterator[tuple[str, str, dict]]:
+        if self._sql_store is not None:
+            for account_id, user_id, payload in await self._sql_store.iter_snapshot_gc(
+                limit
+            ):
+                yield account_id, user_id, payload
+            return
         agfs = self._fs._async_agfs
         try:
             accounts = await agfs.ls("/local")
         except (AGFSNotFoundError, FileNotFoundError):
-            return 0
+            return
         processed = 0
         for account_entry in accounts:
             if processed >= limit:
@@ -427,100 +459,110 @@ class CompileSnapshotCleanup:
                     "isDir", entry.get("is_dir", False)
                 ):
                     continue
-                path = f"{gc_dir}/{name}"
-                payload = await self._read_tombstone(path)
+                payload = await self._read_tombstone(f"{gc_dir}/{name}")
                 if not payload:
                     continue
-                pending = {
-                    str(oid): [str(task_id) for task_id in task_ids]
-                    for oid, task_ids in (payload.get("pending") or {}).items()
-                    if oid and task_ids
-                }
-                oids = {oid for oid in (payload.get("oids") or []) if oid}
-                if not oids and not pending:
-                    await self._remove_tombstone(path)
-                    processed += 1
-                    continue
-                keep_oids = await self.account_keep(account_id)
-                oids = {oid for oid in oids if oid not in keep_oids}
-                ctx = self._snapshot_ctx(
-                    account_id, str(payload.get("user_id") or account_id)
+                processed += 1
+                yield (
+                    account_id,
+                    str(payload.get("user_id") or account_id),
+                    payload,
                 )
-                # Re-check ownership for snapshots whose metadata was unreadable.
-                retry_pending: dict[str, list[str]] = {}
-                for oid, task_ids in pending.items():
-                    if oid in keep_oids or oid in oids:
-                        continue
-                    message = await self._commit_message(oid, ctx)
-                    if message is None:
-                        retry_pending[oid] = task_ids
-                    elif any(
-                        self._is_compile_commit(message, task_id) for task_id in task_ids
-                    ):
-                        oids.add(oid)
-                oids = sorted(oids)
-                if not oids and not retry_pending:
-                    await self._remove_tombstone(path)
-                    processed += 1
+
+    async def cleanup_tombstones(self, limit: int) -> int:
+        processed = 0
+        async for account_id, user_id, payload in self._iter_tombstones(limit):
+            pending = {
+                str(oid): [str(task_id) for task_id in task_ids]
+                for oid, task_ids in (payload.get("pending") or {}).items()
+                if oid and task_ids
+            }
+            oids = {oid for oid in (payload.get("oids") or []) if oid}
+            if not oids and not pending:
+                await self._delete_tombstone(account_id, user_id)
+                processed += 1
+                continue
+            keep_oids = await self.account_keep(account_id)
+            oids = {oid for oid in oids if oid not in keep_oids}
+            ctx = self._snapshot_ctx(account_id, user_id)
+            # Re-check ownership for snapshots whose metadata was unreadable.
+            retry_pending: dict[str, list[str]] = {}
+            for oid, task_ids in pending.items():
+                if oid in keep_oids or oid in oids:
                     continue
-                retry_oids: list[str] = []
-                for start in range(0, len(oids), SNAPSHOT_GC_BATCH):
-                    batch = oids[start : start + SNAPSHOT_GC_BATCH]
+                message = await self._commit_message(oid, ctx)
+                if message is None:
+                    retry_pending[oid] = task_ids
+                elif any(
+                    self._is_compile_commit(message, task_id) for task_id in task_ids
+                ):
+                    oids.add(oid)
+            oids = sorted(oids)
+            if not oids and not retry_pending:
+                await self._delete_tombstone(account_id, user_id)
+                processed += 1
+                continue
+            retry_oids: list[str] = []
+            for start in range(0, len(oids), SNAPSHOT_GC_BATCH):
+                batch = oids[start : start + SNAPSHOT_GC_BATCH]
+                try:
+                    await self._fs.delete_snapshots(
+                        commit_ids=batch, dry_run=False, ctx=ctx
+                    )
+                    continue
+                except AGFSNotFoundError:
+                    pass
+                except Exception as exc:
+                    logger.warning(
+                        "Compile snapshot tombstone batch retry account=%s user=%s "
+                        "error_type=%s",
+                        account_id,
+                        user_id,
+                        type(exc).__name__,
+                    )
+                # A branch/tag tip or a Skill commit can never be removed
+                # through the generic snapshot API. Drop only that oid so one
+                # permanent failure cannot pin the rest of the tombstone.
+                for index, oid in enumerate(batch):
                     try:
                         await self._fs.delete_snapshots(
-                            commit_ids=batch, dry_run=False, ctx=ctx
+                            commit_ids=[oid], dry_run=False, ctx=ctx
                         )
-                        continue
                     except AGFSNotFoundError:
-                        pass
-                    except Exception as exc:
-                        logger.warning(
-                            "Compile snapshot tombstone batch retry path=%s "
-                            "error_type=%s",
-                            path,
+                        continue
+                    except (AGFSInvalidOperationError, InvalidArgumentError) as exc:
+                        logger.info(
+                            "Compile snapshot tombstone dropped oid=%s account=%s "
+                            "user=%s error_type=%s",
+                            oid,
+                            account_id,
+                            user_id,
                             type(exc).__name__,
                         )
-                    # A branch/tag tip or a Skill commit can never be removed
-                    # through the generic snapshot API. Drop only that oid so one
-                    # permanent failure cannot pin the rest of the tombstone.
-                    for index, oid in enumerate(batch):
-                        try:
-                            await self._fs.delete_snapshots(
-                                commit_ids=[oid], dry_run=False, ctx=ctx
-                            )
-                        except AGFSNotFoundError:
-                            continue
-                        except (AGFSInvalidOperationError, InvalidArgumentError) as exc:
-                            logger.info(
-                                "Compile snapshot tombstone dropped oid=%s path=%s "
-                                "error_type=%s",
-                                oid,
-                                path,
-                                type(exc).__name__,
-                            )
-                        except Exception as exc:
-                            logger.warning(
-                                "Compile snapshot tombstone retry oid=%s path=%s "
-                                "error_type=%s",
-                                oid,
-                                path,
-                                type(exc).__name__,
-                            )
-                            retry_oids.extend(batch[index:])
-                            retry_oids.extend(oids[start + SNAPSHOT_GC_BATCH :])
-                            break
-                    else:
-                        continue
-                    break
-                if not retry_oids and not retry_pending:
-                    await self._remove_tombstone(path)
+                    except Exception as exc:
+                        logger.warning(
+                            "Compile snapshot tombstone retry oid=%s account=%s "
+                            "user=%s error_type=%s",
+                            oid,
+                            account_id,
+                            user_id,
+                            type(exc).__name__,
+                        )
+                        retry_oids.extend(batch[index:])
+                        retry_oids.extend(oids[start + SNAPSHOT_GC_BATCH :])
+                        break
                 else:
-                    payload["oids"] = sorted(set(retry_oids))
-                    payload["pending"] = retry_pending
-                    payload["attempts"] = int(payload.get("attempts") or 0) + 1
-                    payload["last_error_at"] = time.time()
-                    await self._write_tombstone(path, payload)
-                processed += 1
+                    continue
+                break
+            if not retry_oids and not retry_pending:
+                await self._delete_tombstone(account_id, user_id)
+            else:
+                payload["oids"] = sorted(set(retry_oids))
+                payload["pending"] = retry_pending
+                payload["attempts"] = int(payload.get("attempts") or 0) + 1
+                payload["last_error_at"] = time.time()
+                await self._save_tombstone(account_id, user_id, payload)
+            processed += 1
         return processed
 
     async def record_user_snapshot_gc(self, account_id: str, user_id: str) -> None:
@@ -557,8 +599,7 @@ class CompileSnapshotCleanup:
                 pending[oid] = sorted(task_ids)
             elif any(self._is_compile_commit(message, task_id) for task_id in task_ids):
                 delete_oids.add(oid)
-        path = self.snapshot_gc_path(account_id, user_id)
-        existing = await self._read_tombstone(path)
+        existing = await self._load_tombstone(account_id, user_id)
         if existing:
             delete_oids |= {oid for oid in (existing.get("oids") or []) if oid}
             for oid, task_ids in (existing.get("pending") or {}).items():
@@ -575,10 +616,11 @@ class CompileSnapshotCleanup:
         }
         if not oids and not pending:
             if existing:
-                await self._remove_tombstone(path)
+                await self._delete_tombstone(account_id, user_id)
             return
-        await self._write_tombstone(
-            path,
+        await self._save_tombstone(
+            account_id,
+            user_id,
             {
                 "account_id": account_id,
                 "user_id": user_id,

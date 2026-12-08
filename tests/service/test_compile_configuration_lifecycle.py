@@ -1557,6 +1557,26 @@ async def test_tombstone_defers_unreadable_snapshot_ownership(setup, monkeypatch
     assert path not in setup.files.files
 
 
+async def test_sqlite_snapshot_gc_tombstone_roundtrip(tmp_path):
+    store = SQLiteCompileStore({"path": str(tmp_path / "compile.db")}, "test")
+    await store.load()
+    try:
+        assert await store.iter_snapshot_gc(10) == []
+        await store.save_snapshot_gc("acme", "alice", {"oids": ["a"], "pending": {}})
+        assert await store.get_snapshot_gc("acme", "alice") == {
+            "oids": ["a"],
+            "pending": {},
+        }
+        await store.save_snapshot_gc("acme", "alice", {"oids": [], "pending": {"b": ["t"]}})
+        assert await store.iter_snapshot_gc(10) == [
+            ("acme", "alice", {"oids": [], "pending": {"b": ["t"]}})
+        ]
+        await store.delete_snapshot_gc("acme", "alice")
+        assert await store.iter_snapshot_gc(10) == []
+    finally:
+        await store.close()
+
+
 async def test_oneoff_snapshot_cleanup_reclaims_task_snapshots(setup):
     other = new_record(PARAMS)
     other["progress"] = {"source_commit": "b" * 40}
