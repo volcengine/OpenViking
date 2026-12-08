@@ -238,11 +238,14 @@ for (const shell of SHELLS.length ? SHELLS : [{ name: "PowerShell" }]) {
     try {
       await withServer({ ...STUB_ROUTES(), "/install.ps1": readFileSync(LAUNCHER) }, async (site) => {
         const env = envWith(box.env, { OPENVIKING_DOWNLOAD_BASE: `${site}/dl`, OPENVIKING_YES: "1", STUB_EXIT: "5" });
+        // The TLS setting is process-wide: SystemDefault must not become Tls12 (TLS 1.3 off).
         const command = [
           "$pathBefore = $env:PATH",
+          "$tlsBefore = [string][Net.ServicePointManager]::SecurityProtocol",
           `irm ${site}/install.ps1 | iex`,
           "$code = $LASTEXITCODE",
           "if ($env:PATH -ne $pathBefore) { $code = 'PATH changed' }",
+          "if ([string][Net.ServicePointManager]::SecurityProtocol -ne $tlsBefore) { $code = \"TLS changed from $tlsBefore to $([Net.ServicePointManager]::SecurityProtocol)\" }",
           "$leaked = @(Get-Variable -Name 'OpenViking*' -ErrorAction SilentlyContinue).Count + @(Get-Command -Name 'Invoke-Main' -ErrorAction SilentlyContinue).Count",
           "$argvLeft = [string]$env:OPENVIKING_INSTALL_ARGV",
           "Write-Output \"code=$code leaked=$leaked argv=[$argvLeft] alive=yes\"",
@@ -252,6 +255,16 @@ for (const shell of SHELLS.length ? SHELLS : [{ name: "PowerShell" }]) {
         assert.equal(result.code, 0, result.stdout + result.stderr);
         assert.match(result.stdout, /code=5 leaked=0 argv=\[\] alive=yes/u, "no exit: the session kept running");
         assert.deepEqual(JSON.parse(readStub(box).json), []);
+
+        // An explicit list without TLS 1.2 gets it for the run and is put back exactly.
+        const old = await run(shell.file, commandArgs([
+          "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls11",
+          `irm ${site}/install.ps1 | iex`,
+          "Write-Output \"code=$LASTEXITCODE tls=$([Net.ServicePointManager]::SecurityProtocol)\"",
+          "exit 0",
+        ].join("; ")), { env });
+        assert.equal(old.code, 0, old.stdout + old.stderr);
+        assert.match(old.stdout, /code=5 tls=Tls11\s*$/u, old.stdout + old.stderr);
 
         // The form the header gives for cmd and CI hands the code to the process.
         const ci = await run(shell.file, commandArgs(`irm ${site}/install.ps1 | iex; exit $LASTEXITCODE`), { env });

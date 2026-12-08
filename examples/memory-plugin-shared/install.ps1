@@ -563,12 +563,15 @@ $OpenVikingInstallResult = @(& {
 
   function Invoke-Main {
     param([string[]]$ArgList, $Options)
-    # Windows PowerShell 5.1 may not offer TLS 1.2 by default.
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-
+    # An explicit protocol list (old .NET defaults) may lack TLS 1.2. SystemDefault (0) is left alone: the OS
+    # offers TLS 1.2 and 1.3 there, and Tls12 alone would turn 1.3 off. Process-wide, so it is put back.
+    $savedProtocol = [Net.ServicePointManager]::SecurityProtocol
     $workDir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'openviking-install-' + [guid]::NewGuid().ToString('N'))
-    [void](New-Item -ItemType Directory -Force -Path $workDir)
     try {
+      if ((([int]$savedProtocol) -ne 0) -and ((([int]$savedProtocol) -band [int][Net.SecurityProtocolType]::Tls12) -eq 0)) {
+        [Net.ServicePointManager]::SecurityProtocol = $savedProtocol -bor [Net.SecurityProtocolType]::Tls12
+      }
+      [void](New-Item -ItemType Directory -Force -Path $workDir)
       $node = $null
       try {
         $node = Initialize-Node $Options $workDir
@@ -601,6 +604,7 @@ $OpenVikingInstallResult = @(& {
       return (Invoke-Engine $node.Path $engine.Entry $environment)
     } finally {
       Remove-TreeQuietly $workDir
+      [Net.ServicePointManager]::SecurityProtocol = $savedProtocol
     }
   }
 
