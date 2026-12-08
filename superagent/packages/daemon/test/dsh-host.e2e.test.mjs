@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
-import { fileURLToPath } from 'node:url';
 import { JsonRpcPeer } from '../src/runtime/jsonrpc-peer.mjs';
 import test from 'node:test';
 import { dshHost, closeDshHost } from '../src/dsh-host/manager.mjs';
@@ -27,18 +26,12 @@ test('one real DSH host serves native router/worker presets with separate author
   skip: available.ok ? false : available.reason, timeout: 120000,
 }, async t => {
   const root = prepareLiveDshRoot({ prefix: 'dsh-shared-' });
-  const extraCalls = path.join(root.root, 'extra-calls');
-  fs.mkdirSync(path.join(root.dataDir, 'dsh'), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(path.join(root.dataDir, 'dsh', 'worker-mcp.json'), JSON.stringify({ mcpServers: {
-    extra: { command: process.execPath, args: [fileURLToPath(new URL('./fake-extra-mcp.mjs', import.meta.url)), extraCalls] },
-  } }));
   fs.writeFileSync(path.join(root.workspace, 'AGENTS.md'), 'Instruction marker OVSA_HOST_TEST.');
   const skillDir = path.join(root.workspace, '.dsh', 'skills', 'host-test');
   fs.mkdirSync(skillDir, { recursive: true });
   fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '---\nname: host-test\ndescription: DISABLED_SKILL_MARKER\n---\nTest only');
   const provider = await startFakeProvider({ reply: 'shared answer', hold: body => JSON.stringify(body.messages).includes('held worker'), toolCall(body) {
     if (JSON.stringify(body.messages).includes('tool_result') || JSON.stringify(body.messages).includes('held worker')) return null;
-    if (JSON.stringify(body.messages.filter(x => x.role === 'user').at(-1)).includes('extra-probe')) return { name: 'mcp__extra__ping' };
     if (JSON.stringify(body.messages).includes('try-delivery')) return { name: 'mcp__personal_agent__send_message' };
     if (JSON.stringify(body.messages).includes('spawn-held')) return { name: 'subagent', input: { description: 'held child', prompt: 'held worker child' } };
     if (JSON.stringify(body.messages).includes('spawn-check')) return { name: 'subagent', input: { description: 'test child', prompt: 'child-probe' } };
@@ -99,8 +92,7 @@ test('one real DSH host serves native router/worker presets with separate author
   for(const req of requests){
     const names=req.body.tools.map(x=>x.name??x.function?.name);
     const isWorker=JSON.stringify(req.body.messages.filter(x => x.role === 'user')).includes('worker t');
-    assert.equal(names.includes('mcp__extra__ping'), isWorker);
-    assert.equal(names.includes('write'),true,JSON.stringify(names));
+    assert.equal(names.includes('write'),isWorker,JSON.stringify(names));
     assert.equal(names.includes('mcp__personal_agent__send_message'),!isWorker);
     assert.equal(names.includes('mcp__personal_agent__task_report'),isWorker);
   }
@@ -138,18 +130,12 @@ test('one real DSH host serves native router/worker presets with separate author
   const denied = await run('denied', null, 'try-delivery');
   assert.equal(denied.error, null, diagnostic);
   assert.ok(!calls.some(x => x.authority === 'worker-denied'), 'unlisted delivery tool must never reach Core');
-  await turn('extra-probe router');
-  assert.equal(fs.existsSync(extraCalls), false, 'a guessed extra tool must not execute for Router');
-  const extraResult = await run('extra', null, 'extra-probe worker');
-  assert.equal(extraResult.error, null, diagnostic);
-  assert.equal(fs.readFileSync(extraCalls, 'utf8'), 'called\n');
   const delegated = await run('delegate', null, 'spawn-check');
   assert.equal(delegated.error, null, diagnostic);
   const childRequest = provider.requests.find(x => JSON.stringify(x.body?.messages).includes('child-probe'));
   assert.ok(childRequest, 'native worker preset must support subagent creation');
   const childTools = childRequest.body.tools.map(x => x.name ?? x.function?.name);
   assert.ok(!childTools.includes('mcp__personal_agent__send_message'));
-  assert.ok(childTools.includes('mcp__extra__ping'));
   assert.ok(calls.some(x => x.authority === 'worker-delegate' && x.tool === 'task_report'));
   const waitFor = async predicate => {
     const deadline = Date.now() + 15000;
@@ -245,81 +231,4 @@ test('releasing a worker kills its native background shell job', {
   const stoppedBy = Date.now() + 5000;
   while (alive() && Date.now() < stoppedBy) await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(alive(), false, 'disposing the native agent must reap its background process');
-});
-
-
-// Real SDK path: the scripted model keeps trying native writes past the cap.
-test('router native budget blocks the seventh write before dispatch', {
-  skip: available.ok ? false : available.reason, timeout: 60000,
-}, async t => {
-  const root = prepareLiveDshRoot({ prefix: 'dsh-router-budget-' });
-  let step = 0;
-  const provider = await startFakeProvider({ toolCall: () => ++step <= 7
-    ? { name: 'write', input: { file_path: path.join(root.workspace, `write-${step}.txt`), content: 'test' } } : null });
-  const budget = new RouterToolBudget(); let checks = 0;
-  const config = { ...root, scheduler: 'workers', connectors: [], dshBin: liveDshBin(), dshSkillRoots: [], actionSocketPath: localSocketPath(root.dataDir) };
-  const api = await startActionApi({ socketPath: config.actionSocketPath, logger, service: {
-    tools: () => [], checkRouterTool({tool}) { checks++; return {reason: budget.check(tool)}; },
-  } });
-  let diagnostic = '';
-  dshHost(config, { spawnHost(bin,args,options) {
-    const env = hermeticDshEnv({root,env:options.env,apiKey:'test-only',baseURL:provider.baseURL});
-    for (const key of ['DSH_HOME','DSH_AGENTS_HOME','DSH_PERMISSION_MODE','DSH_TELEMETRY_DISABLED']) env[key]=options.env[key];
-    const child=spawn(bin,args,{...options,env}); child.stderr.on('data', x=>diagnostic+=x); return child;
-  } });
-  const store = new Store(path.join(root.dataDir,'state.sqlite3'), logger);
-  const cognition = store.initializeCognition('dsh','router-budget');
-  let resolve, reject;
-  const done = new Promise((a,b)=>{resolve=a;reject=b;});
-  const runtime = createRuntimeFactories(config,store,logger).dsh({cognitionEpoch:cognition.epoch,authorityToken:'router-budget',
-    model:'deepseek-official/deepseek-flash', onTurnSucceeded:resolve,onTurnFailed:x=>reject(Error(x.error+' '+diagnostic)),onTurnAbandoned(){},onAvailable(){},startTimeoutMs:60000});
-  t.after(async()=>{await runtime.stop();await closeDshHost(config);await stopActionApi(api);await provider.close();store.close();cleanupLiveDshRoot(root.root);});
-  await runtime.start();runtime.submit([{text:'Write seven test files.',receiptId:'budget'}]);await done;
-  assert.equal(checks,7,diagnostic);
-  for(let i=1;i<=6;i++) assert.equal(fs.readFileSync(path.join(root.workspace,`write-${i}.txt`),'utf8'),'test');
-  assert.equal(fs.existsSync(path.join(root.workspace,'write-7.txt')),false);
-  assert.match(JSON.stringify(provider.requests),/6 times/);
-});
-
-for (const background of [false, true]) test(`router shell enforces ${background ? 'background hard cap' : 'foreground short deadline'}`, {
-  skip: !available.ok ? available.reason : !supportsPosixSignals ? 'POSIX process liveness assertion' : false, timeout: 60000,
-}, async t => {
-  const root = prepareLiveDshRoot({ prefix: 'dsh-router-budget-' });
-  const pidFile = path.join(root.workspace,'pid');
-  const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
-  const script = `require('node:fs').writeFileSync(${JSON.stringify(pidFile)},String(process.pid));setInterval(()=>{},1000)`;
-  const command = `${quote(process.execPath)} -e ${quote(script)}`;
-  let step = 0;
-  const provider = await startFakeProvider({toolCall:()=>++step === 1 ? {name:'bash', input:{command,
-    description:'test deadline',timeoutMs:background?90000:500,run_in_background:background}} : null});
-  const budget = new RouterToolBudget(); let checks = 0;
-  const config = { ...root, scheduler: 'workers', connectors: [], dshBin: liveDshBin(), dshSkillRoots: [], actionSocketPath: localSocketPath(root.dataDir) };
-  const api = await startActionApi({ socketPath: config.actionSocketPath, logger, service: {
-    tools: () => [], checkRouterTool({tool}) { checks++; return {reason: budget.check(tool)}; },
-  } });
-  let diagnostic = '';
-  dshHost(config, { spawnHost(bin,args,options) {
-    const env = hermeticDshEnv({root,env:options.env,apiKey:'test-only',baseURL:provider.baseURL});
-    for (const key of ['DSH_HOME','DSH_AGENTS_HOME','DSH_PERMISSION_MODE','DSH_TELEMETRY_DISABLED']) env[key]=options.env[key];
-    const child=spawn(bin,args,{...options,env}); child.stderr.on('data', x=>diagnostic+=x); return child;
-  } });
-  const store = new Store(path.join(root.dataDir,'state.sqlite3'), logger);
-  const cognition = store.initializeCognition('dsh','router-budget');
-  let resolve, reject;
-  const done = new Promise((a,b)=>{resolve=a;reject=b;});
-  const runtime = createRuntimeFactories(config,store,logger).dsh({cognitionEpoch:cognition.epoch,authorityToken:'router-budget',
-    model:'deepseek-official/deepseek-flash', onTurnSucceeded:resolve,onTurnFailed:x=>reject(Error(x.error+' '+diagnostic)),onTurnAbandoned(){},onAvailable(){},startTimeoutMs:60000});
-  t.after(async()=>{await runtime.stop();await closeDshHost(config);await stopActionApi(api);await provider.close();store.close();cleanupLiveDshRoot(root.root);});
-  await runtime.start();runtime.submit([{text:'Write seven test files.',receiptId:'budget'}]);await done;
-  assert.equal(checks,1,diagnostic);
-  const spawnBy = Date.now()+5000;
-  while (!fs.existsSync(pidFile) && Date.now()<spawnBy) await new Promise(r=>setTimeout(r,20));
-  assert.ok(fs.existsSync(pidFile),JSON.stringify(provider.requests.map(r=>r.body?.messages)).slice(-4000));
-  const pid = Number(fs.readFileSync(pidFile,'utf8'));
-  const alive=()=>{try{process.kill(pid,0);return true;}catch{return false;}};
-  t.after(()=>{if(alive())process.kill(pid,'SIGKILL');});
-  const deadline=Date.now()+35000;
-  while(alive()&&Date.now()<deadline) await new Promise(r=>setTimeout(r,25));
-  assert.equal(alive(),false,'deadline must stop the process, not merely return the job id');
-  assert.ok(dshHost(config).child,'the shared host remains running');
 });
