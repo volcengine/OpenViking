@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
+import { fileURLToPath } from 'node:url';
 import { JsonRpcPeer } from '../src/runtime/jsonrpc-peer.mjs';
 import test from 'node:test';
 import { dshHost, closeDshHost } from '../src/dsh-host/manager.mjs';
@@ -26,12 +27,18 @@ test('one real DSH host serves native router/worker presets with separate author
   skip: available.ok ? false : available.reason, timeout: 120000,
 }, async t => {
   const root = prepareLiveDshRoot({ prefix: 'dsh-shared-' });
+  const extraCalls = path.join(root.root, 'extra-calls');
+  fs.mkdirSync(path.join(root.dataDir, 'dsh'), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(root.dataDir, 'dsh', 'worker-mcp.json'), JSON.stringify({ mcpServers: {
+    extra: { command: process.execPath, args: [fileURLToPath(new URL('./fake-extra-mcp.mjs', import.meta.url)), extraCalls] },
+  } }));
   fs.writeFileSync(path.join(root.workspace, 'AGENTS.md'), 'Instruction marker OVSA_HOST_TEST.');
   const skillDir = path.join(root.workspace, '.dsh', 'skills', 'host-test');
   fs.mkdirSync(skillDir, { recursive: true });
   fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '---\nname: host-test\ndescription: DISABLED_SKILL_MARKER\n---\nTest only');
   const provider = await startFakeProvider({ reply: 'shared answer', hold: body => JSON.stringify(body.messages).includes('held worker'), toolCall(body) {
     if (JSON.stringify(body.messages).includes('tool_result') || JSON.stringify(body.messages).includes('held worker')) return null;
+    if (JSON.stringify(body.messages.filter(x => x.role === 'user').at(-1)).includes('extra-probe')) return { name: 'mcp__extra__ping' };
     if (JSON.stringify(body.messages).includes('try-delivery')) return { name: 'mcp__personal_agent__send_message' };
     if (JSON.stringify(body.messages).includes('spawn-held')) return { name: 'subagent', input: { description: 'held child', prompt: 'held worker child' } };
     if (JSON.stringify(body.messages).includes('spawn-check')) return { name: 'subagent', input: { description: 'test child', prompt: 'child-probe' } };
@@ -92,6 +99,7 @@ test('one real DSH host serves native router/worker presets with separate author
   for(const req of requests){
     const names=req.body.tools.map(x=>x.name??x.function?.name);
     const isWorker=JSON.stringify(req.body.messages.filter(x => x.role === 'user')).includes('worker t');
+    assert.equal(names.includes('mcp__extra__ping'), isWorker);
     assert.equal(names.includes('write'),isWorker,JSON.stringify(names));
     assert.equal(names.includes('mcp__personal_agent__send_message'),!isWorker);
     assert.equal(names.includes('mcp__personal_agent__task_report'),isWorker);
@@ -130,12 +138,18 @@ test('one real DSH host serves native router/worker presets with separate author
   const denied = await run('denied', null, 'try-delivery');
   assert.equal(denied.error, null, diagnostic);
   assert.ok(!calls.some(x => x.authority === 'worker-denied'), 'unlisted delivery tool must never reach Core');
+  await turn('extra-probe router');
+  assert.equal(fs.existsSync(extraCalls), false, 'a guessed extra tool must not execute for Router');
+  const extraResult = await run('extra', null, 'extra-probe worker');
+  assert.equal(extraResult.error, null, diagnostic);
+  assert.equal(fs.readFileSync(extraCalls, 'utf8'), 'called\n');
   const delegated = await run('delegate', null, 'spawn-check');
   assert.equal(delegated.error, null, diagnostic);
   const childRequest = provider.requests.find(x => JSON.stringify(x.body?.messages).includes('child-probe'));
   assert.ok(childRequest, 'native worker preset must support subagent creation');
   const childTools = childRequest.body.tools.map(x => x.name ?? x.function?.name);
   assert.ok(!childTools.includes('mcp__personal_agent__send_message'));
+  assert.ok(childTools.includes('mcp__extra__ping'));
   assert.ok(calls.some(x => x.authority === 'worker-delegate' && x.tool === 'task_report'));
   const waitFor = async predicate => {
     const deadline = Date.now() + 15000;

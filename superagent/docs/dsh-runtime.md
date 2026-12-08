@@ -46,3 +46,7 @@ setup 里可勾选 6 个技能根：`<workspace>/.dsh/skills`、`<projectRoot>/.
 - 工具结果里的图片只有在当前模型声明了 `image` 输入时才会交给模型。
 - 会话日志没有自动归档或磁盘配额，长期运行请自己留意磁盘。
 - 自检：`DSH_BIN=/path/to/dsh npm run check:dsh`，不需要真实 API key。
+
+## Worker-only MCP servers
+
+To expose additional MCP servers only to DSH workers and their subagents, configure the instance's [worker MCP file](dsh-worker-mcp.md). Router does not load these servers.

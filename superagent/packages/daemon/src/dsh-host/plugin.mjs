@@ -11,12 +11,14 @@ import { createBridgeHandlers, bridgeErrorFrame } from '../dsh-bridge/handlers.m
 import { createMcpHandler } from '../actions/mcp.mjs';
 import { DSH_BRIDGE_DAEMON_METHODS } from '../dsh-runtime.mjs';
 import { rolePreset, ROUTER_TOOLS, WORKER_TOOLS } from './presets.mjs';
+import { readWorkerMcp, mountWorkerMcp } from './worker-mcp.mjs';
 
 const requireDsh = createRequire(fs.realpathSync(process.argv[1]));
 const requireSdk = createRequire(requireDsh.resolve('@deepseek-ai/dsh-sdk-app/package.json'));
 const { createUserMessage } = await import(pathToFileURL(requireSdk.resolve('@deepseek-ai/dsh-llm')));
 const { scopeParentOf } = await import(pathToFileURL(requireSdk.resolve('@deepseek-ai/dsh-scope')));
-const { createMcpToolDefinition } = await import(pathToFileURL(requireSdk.resolve('@deepseek-ai/dsh-mcp-client')));
+const mcpPlugin = await import(pathToFileURL(requireSdk.resolve('@deepseek-ai/dsh-mcp-client')));
+const { createMcpToolDefinition } = mcpPlugin;
 const skillPlugin = await import(pathToFileURL(requireSdk.resolve('@deepseek-ai/dsh-skill-filesystem')));
 export const name = 'ovsa-shared-host';
 export const inject = ['agents', 'agentPresets', 'llm', 'loader', 'skills'];
@@ -24,6 +26,7 @@ export const inject = ['agents', 'agentPresets', 'llm', 'loader', 'skills'];
 // This private stdio connection belongs to OVSA's host manager. Role, policy,
 // working directory and authority are never accepted from a model tool call.
 export function apply(ctx, config) {
+  const workerMcp = readWorkerMcp(config.workerMcpFile);
   const channels = new Map();
   const owners = new Map();
   const handles = new Map();
@@ -60,6 +63,8 @@ export function apply(ctx, config) {
         return response.result;
       },
     }));
+    await mountWorkerMcp(agent, rec.spec.role, workerMcp, mcpPlugin);
+    assertLive(rec);
     const permissions = ctx.get('permissionPresets');
     permissions?.set(agent.session, 'danger-full-access');
   }
