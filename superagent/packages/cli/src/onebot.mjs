@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { OneBotError, validToken, validUrl } from '../../daemon/src/onebot/api.mjs';
 import { loginOneBot } from '../../daemon/src/onebot/auth.mjs';
 import { PolicyFile } from '../../daemon/src/onebot/policy.mjs';
+import { migrateOneBotPolicy } from '../../daemon/src/policy-migration.mjs';
 import { OneBotState } from '../../daemon/src/onebot/state.mjs';
 import { t } from './i18n.mjs';
 import { IM_LABELS } from './instances.mjs';
@@ -14,16 +16,17 @@ import { GoBack, PromptAborted } from './prompt.mjs';
 // Lagrange.OneBot) keeps logged in. OpenViking SuperAgent connects to that implementation's
 // WebSocket server; the owner is whoever sends the one-time code to the
 // account in a private friend message. Every group the account is in is
-// followed unless the policy file sets it to "mention" or "off".
+// followed unless the policy file sets it to "off"; which of its lines wake
+// the agent is the Core's listen.json.
 
-const STARTER_POLICY = '{\n  "groups": {\n    "*": "ambient"\n  }\n}\n';
+const STARTER_POLICY = '{\n  "groups": {\n    "*": "on"\n  }\n}\n';
 
 export const policyPath = (dataDir) => new PolicyFile(dataDir).path;
 
 // What the policy file puts in force for the groups it does not name, read
 // as the daemon reads it: null when there is no file or it is the starter
-// file below (every group "ambient"), "invalid" for a file the daemon would
-// refuse, else the mode of "*".
+// file below (every group "on"), "invalid" for a file the daemon would
+// refuse, else the value of "*".
 export function groupDefault(dataDir) {
   const file = new PolicyFile(dataDir);
   if (!fs.existsSync(file.path)) return null;
@@ -74,6 +77,11 @@ export async function connectOneBot({ plan, prompter, WebSocketImpl = globalThis
     '2. Add that account as a friend from your own QQ: binding the owner takes a code in a private friend message.'));
   prompter.info(t('这个号可以同时接着别的 OneBot 程序；token 不能省，因为能连上这个服务器的程序就能操作这个 QQ 号。',
     'Other OneBot programs may use the same account. The token is required: any program that reaches the server can act as the account.'));
+  // A policy file from before the upgrade is in the new shape before it is
+  // described; the daemon would rewrite it the same way at its next start.
+  // An invalid listen.json is left for the daemon to report.
+  // TODO(2027-03-01): Remove no later than this date, with policy-migration.mjs.
+  try { migrateOneBotPolicy(plan.dataDir, path.join(plan.dataDir, 'listen.json')); } catch {}
   const file = policyPath(plan.dataDir);
   const kept = groupDefault(plan.dataDir);
   prompter.info(kept === null ? t(`绑定后，这个号会跟进它所在的每个群；不想让它进群，先在 ${file} 里写上 {"groups": {"*": "off"}}。`,
@@ -145,10 +153,13 @@ function showGroups(prompter, dataDir, groups) {
   try { fs.writeFileSync(file, STARTER_POLICY, { flag: 'wx', mode: 0o600 }); } catch (error) {
     if (error.code !== 'EEXIST') throw error;
   }
-  prompter.info(kept === null ? t(`这个账号所在的每个群默认都接入，按 "ambient"：看群里所有消息，自己决定要不要说话。在 ${file} 的 "groups" 里可以把某个群号改成 "mention"（只在有人 @ 它、回复它，或说到 "names" 里列出的某个名字时回应）或 "off"（不接）；"*" 改的是没写出来的群。保存后自动生效，不用重启。`,
-    `Every group the account is in is followed by default as "ambient": it reads every message and decides when to speak. Under "groups" in ${file}, set a group's number to "mention" (answers only when someone @mentions it, replies to it or uses one of the names listed under "names") or "off" (not connected); "*" sets the groups not listed. Saved changes apply without a restart.`)
-    : `${keptPolicy(file, kept)}${t('在 "groups" 里可以把某个群号改成 "ambient"（看群里所有消息，自己决定要不要说话）、"mention"（只在有人 @ 它、回复它，或说到 "names" 里列出的某个名字时回应）或 "off"（不接）；"*" 改的是没写出来的群。保存后自动生效，不用重启。',
-      ' Under "groups", set a group\'s number to "ambient" (reads every message and decides when to speak), "mention" (answers only when someone @mentions it, replies to it or uses one of the names listed under "names") or "off" (not connected); "*" sets the groups not listed. Saved changes apply without a restart.')}`);
+  const listen = path.join(dataDir, 'listen.json');
+  const levels = t(`群里哪些消息会叫醒它，按群设在 ${listen} 里（"mention" 被找才看，"all" 全都看），也可以直接在聊天里跟它说。`,
+    ` Which group messages wake it is set per group in ${listen} ("mention": only when addressed, "all": every message), or just tell it in a chat.`);
+  prompter.info(kept === null ? t(`这个账号所在的每个群默认都接入。在 ${file} 的 "groups" 里把某个群号改成 "off" 就不接这个群；"*" 改的是没写出来的群。保存后自动生效，不用重启。${levels}`,
+    `Every group the account is in is connected by default. Under "groups" in ${file}, set a group's number to "off" to leave it; "*" sets the groups not listed. Saved changes apply without a restart.${levels}`)
+    : `${keptPolicy(file, kept)}${t(`在 "groups" 里可以把某个群号改成 "on"（接入）或 "off"（不接）；"*" 改的是没写出来的群。保存后自动生效，不用重启。${levels}`,
+      ` Under "groups", set a group's number to "on" (connected) or "off" (not connected); "*" sets the groups not listed. Saved changes apply without a restart.${levels}`)}`);
   if (!groups.length) {
     prompter.info(t('没有读到这个账号所在的群；群号可以在 QQ 的群资料里看到。', 'Could not list the account\'s groups; a group\'s number is on its profile in QQ.'));
     return;
@@ -156,6 +167,6 @@ function showGroups(prompter, dataDir, groups) {
   prompter.info(t('这个账号所在的群：', 'The account\'s groups:'));
   const width = Math.max(...groups.map((group) => group.id.length));
   prompter.write(`${groups.map((group) => `   ${group.id.padEnd(width)}  ${group.name}`.trimEnd()).join('\n')}\n`);
-  prompter.info(t(`例如：{ "groups": { "${groups[0].id}": "mention" } }；只接写出来的群：{ "groups": { "*": "off", "${groups[0].id}": "ambient" } }`,
-    `For example: { "groups": { "${groups[0].id}": "mention" } }; to follow only the groups listed: { "groups": { "*": "off", "${groups[0].id}": "ambient" } }`));
+  prompter.info(t(`例如：{ "groups": { "${groups[0].id}": "off" } }；只接写出来的群：{ "groups": { "*": "off", "${groups[0].id}": "on" } }`,
+    `For example: { "groups": { "${groups[0].id}": "off" } }; to follow only the groups listed: { "groups": { "*": "off", "${groups[0].id}": "on" } }`));
 }

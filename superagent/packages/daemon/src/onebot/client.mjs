@@ -4,8 +4,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { OneBotError, OneBotSocket, ONEBOT_VERSION } from './api.mjs';
 import { OneBotState } from './state.mjs';
-import { PolicyFile, admitted, classify, groupMode } from './policy.mjs';
-import { CONTEXT_AGE_MS, CONTEXT_LINES, ReleaseGate } from '../release-gate.mjs';
+import { PolicyFile, admitted, classify } from './policy.mjs';
 import {
   chatOf, cleanName, groupChat, historyMessage, messageId, namedUsers, normalizeMessage, parseChat, parseMessageId, privateChat,
 } from './events.mjs';
@@ -23,9 +22,6 @@ const FAILED_NAMES = 1000;
 // minute, and keeps no more of them than any QQ account can be in.
 const GROUP_LIST_MS = 60_000;
 const GROUP_LIST = 5000;
-// While the subscription runs, the policy file is looked at this often even
-// when nothing else reads it, so a change reaches the waiting lines without traffic.
-const POLICY_POLL_MS = 2000;
 // The model names reactions as Lark does; QQ wants a face id. Every id below
 // is in the QQ face table NapCat and LLOneBot ship (face_config.json): a
 // system face by QSid, or an emoji by its code point (QCid). DONE and
@@ -53,8 +49,9 @@ function unless(signal, promise, error) {
 
 // A QQ account over OneBot v11. The socket opens at preflight and stays open
 // until stop: actions need it before the subscription starts and after it is
-// paused. Lines are staged as they arrive, whether or not the subscription
-// runs, and the release gate decides when a chat's staged lines reach the Core.
+// paused. Lines are queued as they arrive, whether or not the subscription
+// runs, and reach the Core at once while it runs. Which lines wake the agent
+// is the Core's call.
 export class OneBotClient {
   constructor(config, _registry, logger, { WebSocketImpl = globalThis.WebSocket, fetchImpl = globalThis.fetch, paceMs = 1200,
     now = () => performance.now(), setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
@@ -63,8 +60,7 @@ export class OneBotClient {
     this.WebSocketImpl = WebSocketImpl;
     this.fetchImpl = fetchImpl;
     this.paceMs = paceMs;
-    // The gate's clock, monotonic. A line's staging time is wall-clock time
-    // instead: it is stored, and its age is still known after a restart.
+    // Monotonic, for the group list's lifetime.
     this.now = now;
     this.setTimer = setTimer;
     this.clearTimer = clearTimer;
@@ -72,7 +68,6 @@ export class OneBotClient {
     this.policyFile = new PolicyFile(config.dataDir, logger);
     this.running = false;
     this.stopping = false;
-    this.gate = null;
     this.sendTail = Promise.resolve();
     this.chatTails = new Map();
     this.writing = Promise.resolve();
@@ -81,40 +76,10 @@ export class OneBotClient {
     this.actions = new AbortController();
     this.failedNames = new Map();
     this.lookingUp = 0;
-    this.seenPolicy = null;
     this.groupList = null;
-    this.poll = null;
   }
 
-  // The policy as it is now. A policy that disconnects a chat (a group set to
-  // "off", "*": "off" for the groups not named, "private" back to "owner")
-  // deletes the lines waiting there the first time it is read, so they are
-  // not delivered later, when the chat may be connected again. One that sets
-  // a still connected group to "mention" turns its waiting ambient lines into
-  // context, so they no longer wake the agent.
-  policy() {
-    const policy = this.policyFile.current();
-    if (policy !== this.seenPolicy) {
-      this.seenPolicy = policy;
-      for (const { chat, classes } of this.state.pendingChats()) {
-        if (!admitted(policy, this.account, chat)) this.state.discard(chat);
-        else if (classes.has('ambient') && groupMode(policy, chat) === 'mention') {
-          this.state.demote(chat);
-          this.gate?.demoted(chat);
-        }
-      }
-    }
-    return policy;
-  }
-
-  // Reads the policy every POLICY_POLL_MS while the subscription runs.
-  pollPolicy() {
-    this.poll = this.setTimer(() => {
-      try { this.policy(); } catch { this.logger.warn('onebot_policy_poll_failed'); }
-      if (this.poll !== null) this.pollPolicy();
-    }, POLICY_POLL_MS);
-    this.poll?.unref?.();
-  }
+  policy() { return this.policyFile.current(); }
 
   async preflight() {
     this.account = this.state.account();
@@ -208,16 +173,11 @@ export class OneBotClient {
     this.stopping = false;
     this.onLine = onLine;
     this.onUnexpectedExit = onUnexpectedExit;
-    this.gate = new ReleaseGate({ settleMs: () => this.policy().settleMs, release: (chat) => this.release(chat),
-      now: this.now, setTimer: this.setTimer, clearTimer: this.clearTimer });
-    // Lines staged before a restart or while paused have waited long enough,
-    // unless the policy has since disconnected their chat.
-    this.policy();
-    for (const { chat, classes } of this.state.pendingChats()) this.gate.resume(chat, classes);
-    this.pollPolicy();
+    // Lines queued before a restart or while paused.
+    this.deliver();
   }
 
-  // Frames arrive in order, and their messages are staged in that order,
+  // Frames arrive in order, and their messages are queued in that order,
   // none before the account of the connection it came on is checked, and
   // none from a connection whose check failed. A message's names are looked
   // up as it arrives, beside those of the messages before it, so a slow
@@ -228,11 +188,11 @@ export class OneBotClient {
     named.catch(() => {});
     this.inbound = this.inbound.then(async () => {
       const names = await named;
-      if (names) await this.stage(raw, names);
+      if (names) await this.accept(raw, names);
     }).catch(() => this.logger.warn('onebot_message_rejected'));
   }
 
-  async stage(raw, names) {
+  async accept(raw, names) {
     if (typeof raw.message === 'string' && !this.stringFormat) {
       this.stringFormat = true;
       this.logger.warn('onebot_string_format', { hint: 'set the OneBot message format (messagePostFormat) to array' });
@@ -247,12 +207,8 @@ export class OneBotClient {
     // send on the socket settle, and its id be recorded, before deciding
     // whether it is the agent's. Sends still queued cannot have an echo yet.
     if (line.self) await this.writing;
-    const quoted = line.replyTo ? parseMessageId(line.replyTo) : null;
-    const cls = classify({
-      kind: parseChat(chat).kind, chat, self: line.self, own: line.self && this.state.isSent(chat, line.mid),
-      fromOwner: line.userId === account.ownerId, text: line.bareText, spoken: line.spokenText, atSelf: line.atSelf,
-      replyToOwn: Boolean(quoted && this.state.isSent(quoted.chat, quoted.mid)),
-    }, this.policy());
+    const cls = classify({ kind: parseChat(chat).kind, self: line.self, own: line.self && this.state.isSent(chat, line.mid),
+      fromOwner: line.userId === account.ownerId, text: line.bareText }, this.policy());
     if (cls === 'drop') return;
     this.state.recordRoute(line.id, { chat, mid: line.mid, files: line.files });
     for (const [user, name] of line.people) this.state.rememberPerson(chat, user, name);
@@ -262,24 +218,18 @@ export class OneBotClient {
     if (parseChat(chat).kind === 'private' && !line.self && !line.people.some(([user]) => user === line.userId)) {
       this.state.rememberPerson(chat, line.userId, '');
     }
-    const at = Date.now();
-    this.state.stage({ chat, cls, at, envelope: line.envelope });
-    this.state.pruneContext(chat, { maxLines: CONTEXT_LINES, before: at - CONTEXT_AGE_MS });
-    if (this.running) this.gate.staged(chat, cls);
+    const envelope = cls === 'context' ? { ...line.envelope, data: { ...line.envelope.data, context_only: true } } : line.envelope;
+    this.state.enqueue({ chat, envelope });
+    if (this.running) this.deliver();
   }
 
-  // Every line staged in the chat, in arrival order. The gate calls this and
-  // must not see it throw. A chat the policy no longer connects loses its lines.
-  release(chat) {
-    try {
-      this.state.pruneContext(chat, { maxLines: CONTEXT_LINES, before: Date.now() - CONTEXT_AGE_MS });
-      const connected = admitted(this.policy(), this.account, chat);
-      for (const { seq, envelope } of this.state.pending(chat)) {
-        if (connected) this.onLine(JSON.stringify(envelope));
-        this.state.delivered(seq);
-      }
-    } catch {
-      this.logger.warn('onebot_release_failed');
+  // Hands every queued line to the Core, in arrival order. A line queued in a
+  // chat the policy has since disconnected is dropped.
+  deliver() {
+    const policy = this.policy();
+    for (const { seq, chat, envelope } of this.state.pending()) {
+      if (admitted(policy, this.account, chat)) this.onLine(JSON.stringify(envelope));
+      this.state.delivered(seq);
     }
   }
 
@@ -372,11 +322,10 @@ export class OneBotClient {
         signal.throwIfAborted();
         const { kind, id } = this.target(chat);
         const message = this.segments(chat, kind, quoted, content);
-        // What a self line waits for (stage): this send, until its id is recorded.
+        // What a self line waits for (accept): this send, until its id is recorded.
         let settled;
         this.writing = new Promise((resolve) => { settled = resolve; });
         try {
-          const startedAt = this.now();
           let sent;
           try {
             sent = await this.call(kind === 'group' ? 'send_group_msg' : 'send_private_msg',
@@ -390,7 +339,6 @@ export class OneBotClient {
           // A send has no attachments to download, whatever an older
           // message with the same id had.
           this.state.recordRoute(result, { chat, mid, files: [] });
-          this.gate?.sent(chat, startedAt);
           return { message_id: result, chat_id: chat };
         } finally { settled(); }
       });
@@ -528,7 +476,7 @@ export class OneBotClient {
     // their text nor their attachments are kept.
     const policy = this.policy();
     const hidden = ({ self, bareText, message, route }) => kind === 'private' && (self ? !this.state.isSent(chat, route.mid)
-      : classify({ kind, chat, self, fromOwner: message.sender.id === this.account.ownerId, text: bareText }, policy) === 'drop');
+      : classify({ kind, self, fromOwner: message.sender.id === this.account.ownerId, text: bareText }, policy) === 'drop');
     // The page comes oldest first and QQ times are whole seconds: reversed
     // before the stable sort, messages of the same second are newest first too.
     const items = page.messages.map((raw) => historyMessage(raw, { account: this.account, chat, names }))
@@ -541,16 +489,12 @@ export class OneBotClient {
   }
 
   // Stops delivering; the socket stays open, because the Core still sends
-  // while it shuts down. Lines that arrive meanwhile are staged. A line
-  // still being staged is not waited for: it may wait on a send's answer,
-  // and with the gate gone it is staged without being delivered.
+  // while it shuts down. Lines that arrive meanwhile are queued. A line
+  // still being accepted is not waited for: it may wait on a send's answer,
+  // and is then queued without being delivered.
   async stopSubscription() {
     this.stopping = true;
     this.running = false;
-    this.gate?.stop();
-    this.gate = null;
-    if (this.poll !== null) this.clearTimer(this.poll);
-    this.poll = null;
   }
 
   // Outstanding actions are cancelled first, so a send stuck on its answer

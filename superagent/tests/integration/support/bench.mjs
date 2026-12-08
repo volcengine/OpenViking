@@ -218,6 +218,8 @@ export async function createBench({ runtime, keep = false, scheduler = 'legacy',
       world: (patch) => instance.probe({ op: 'world', patch }),
       // The OpenViking stand-in's state: files, sessions (the mirrored journal), requests.
       get ov() { return instance.ov.state; },
+      // The listen judge stand-in's state: the words it wakes on, and what each call showed it.
+      get judge() { return instance.judge.state; },
       // The owner's soul, viking://~/SOUL.md of the instance's OpenViking: how
       // an owner changes a running agent's policy. null puts the bench's own back.
       setSoul: (text) => { instance.ov.state.files.set(SOUL_URI, text ?? SOUL); },

@@ -7,12 +7,14 @@ import { createIsolatedTraex } from './environment.mjs';
 import { beforeFreshnessCheck } from '../../packages/daemon/test/freshness-fixture.mjs';
 
 const enabled = process.env.RUN_FRESHNESS_CHAIN === '1';
+// Each line calls the agent by name, so it wakes it at once and fences the
+// reply in flight; a line that waited for quiet would not.
 const messages = [
-  '1+1 等于多少？请回答这一题。',
-  '法国的首都是哪里？请回答这一题。',
-  '水的化学式是什么？请回答这一题。',
-  '一周有几天？请回答这一题。',
-  '地球有几颗天然卫星？请回答这一题。',
+  '机器人，1+1 等于多少？请回答这一题。',
+  '机器人，法国的首都是哪里？请回答这一题。',
+  '机器人，水的化学式是什么？请回答这一题。',
+  '机器人，一周有几天？请回答这一题。',
+  '机器人，地球有几颗天然卫星？请回答这一题。',
 ];
 const eventId = (index) => `freshness-chain-${index + 1}`;
 const messageId = (index) => `om_freshness_chain_${index + 1}`;

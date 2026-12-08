@@ -13,6 +13,7 @@ import {
   isRuntimeDefaultModel,
   modelMatchesRuntime,
   parseRuntimeModelSelector,
+  resolveRouterModel,
   resolveRuntimeModelTarget,
   staticModelEntries,
 } from '../src/runtime-catalog.mjs';
@@ -256,6 +257,29 @@ describe('runtime catalog', () => {
       { id: 'deepseek-official/deepseek-flash', efforts: getRuntimeDefinition('dsh').efforts },
       { id: 'deepseek-official/deepseek-v4-pro', efforts: getRuntimeDefinition('dsh').efforts },
     ]);
+  });
+
+  it('resolves display model and default effort for defaults, canonical selectors, and aliases', () => {
+    assert.deepEqual(resolveRouterModel({
+      runtime: 'codex',
+      model: '',
+      resolvedModel: 'gpt-6.2-astra',
+      models: [{ id: 'gpt-6.2-astra', isDefault: true, defaultEffort: 'medium', efforts: ['low', 'medium', 'high'] }],
+    }), { model: '', resolvedModel: 'gpt-6.2-astra', defaultEffort: 'medium' });
+
+    assert.deepEqual(resolveRouterModel({
+      runtime: 'pi',
+      model: 'pi',
+      resolvedModel: 'anthropic/claude-sonnet-4-6',
+      models: [{ id: 'anthropic/claude-sonnet-4-6', efforts: ['off', 'medium'] }],
+    }), { model: '', resolvedModel: 'anthropic/claude-sonnet-4-6', defaultEffort: '' });
+
+    assert.deepEqual(resolveRouterModel({
+      runtime: 'claude',
+      model: 'sonnet',
+      resolvedModel: '',
+      models: [{ id: 'sonnet', resolvedModel: 'claude-sonnet-4-6', defaultEffort: 'medium', efforts: ['low', 'medium'] }],
+    }), { model: 'sonnet', resolvedModel: 'claude-sonnet-4-6', defaultEffort: 'medium' });
   });
 });
 

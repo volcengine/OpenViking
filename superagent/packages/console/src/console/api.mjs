@@ -21,6 +21,7 @@ import { createLarkReader } from './lark.mjs';
 import { SERVICE_ACTIONS, ServiceError, createService } from './service.mjs';
 import { createSetupSessions } from './setup.mjs';
 import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking } from './openviking.mjs';
+import { callRouter } from './router.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
 import { readTask, readTaskSession, readTasks } from './tasks.mjs';
 import { readTimers } from './timers.mjs';
@@ -97,6 +98,7 @@ const ROUTES = [
 
 // POST /api/instances/:id/service/start|stop|restart|upgrade starts the job and
 // answers { job }; upgrade with { all: true } upgrades every instance.
+const ROUTER = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/router(?:\/(scheduler))?$/;
 const SERVICE_ACTION = new RegExp(`^/api/instances/([a-z][a-z0-9-]{0,31})/service/(${SERVICE_ACTIONS.join('|')})$`);
 
 // handle(url) answers { status, body } for JSON and { status, type, body } for
@@ -133,6 +135,20 @@ export function createConsoleApi({
 } = {}) {
   async function route(url, { method, body }) {
     if (url.pathname === '/api/setup' || url.pathname.startsWith('/api/setup/')) return setupRoute(url, { method, body, setup, writable });
+    const [, routerId, scheduler] = ROUTER.exec(url.pathname) ?? [];
+    if (routerId) {
+      const agent = found(listInstances(env).find((item) => item.id === routerId), 'instance_not_found');
+      if (method === 'GET' && !scheduler) {
+        const live = writable ? await callRouter(agent, fetchImpl).catch(() => null) : null;
+        return { writable, restartAvailable: Boolean(jobs), configuredScheduler: agent.scheduler, live };
+      }
+      if (method !== 'POST') throw new ApiError(404, 'not_found');
+      if (!writable) throw new ApiError(403, 'api_key_required');
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'invalid_body');
+      if (scheduler) return service.changeScheduler(agent, body);
+      if (jobs?.busy?.()) throw new ApiError(409, 'busy');
+      return callRouter(agent, fetchImpl, body);
+    }
     const [, target, action] = (method === 'POST' && SERVICE_ACTION.exec(url.pathname)) || [];
     if (action) {
       if (!writable) throw new ApiError(403, 'api_key_required');

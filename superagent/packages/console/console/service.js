@@ -257,10 +257,38 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
       h('span', { class: 'mono' }, `ovsa logs ${instance}`), ' 查看完整输出。');
     const tabs = h('div', { class: 'tabs flush', role: 'tablist' });
     const foot = h('div', { class: 'panel-foot' });
-    const liveButton = h('button', { class: 'btn small', type: 'button', onclick: () => { live = !live; drawChrome(); } });
+    const liveButton = h('button', { class: 'btn', type: 'button', onclick: () => { live = !live; drawChrome(); } });
     const filter = h('input', { type: 'search', placeholder: '筛选已加载的日志', 'aria-label': '筛选已加载的日志',
-      oninput: () => { query = filter.value.trim().toLowerCase(); for (const row of list.children) row.hidden = !matches(row); } });
+      oninput: () => {
+        query = filter.value.trim().toLowerCase();
+        applyFilter();
+      } });
     const matches = (row) => !query || row.textContent.toLowerCase().includes(query);
+    let logMissing = false;
+    let loaded = false;
+    let gen = 0;
+
+    function applyFilter() {
+      let visible = 0;
+      for (const row of list.children) {
+        const showRow = matches(row);
+        row.hidden = !showRow;
+        if (showRow) visible += 1;
+      }
+      if (visible > 0) {
+        empty.hidden = true;
+        return;
+      }
+      if (list.children.length > 0 && query) {
+        empty.hidden = false;
+        empty.textContent = '没有匹配的日志。';
+      } else if (loaded && !problem) {
+        empty.hidden = false;
+        empty.textContent = logMissing ? '还没有这个日志文件：实例可能从未启动过。' : '这个日志现在是空的。';
+      } else {
+        empty.hidden = true;
+      }
+    }
 
     function drawChrome() {
       tabs.replaceChildren(...[['out', '输出'], ['err', '错误输出']].map(([key, label]) => h('button', {
@@ -268,7 +296,11 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
         onclick: () => {
           if (stream === key) return;
           stream = key;
+          gen += 1;
           next = null;
+          loaded = false;
+          problem = null;
+          empty.hidden = true;
           list.replaceChildren();
           drawChrome();
           load();
@@ -282,10 +314,12 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
       if (reading) return;
       reading = true;
       const asked = stream;
+      const reqGen = gen;
       try {
         const page = await client.instance(instance).logs({ stream: asked, after: next });
-        if (!alive(seq) || asked !== stream) return;
+        if (!alive(seq) || reqGen !== gen) return;
         problem = null;
+        loaded = true;
         // The reader follows the end only while it is at the end.
         const pinned = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
         if (!page.continues) {
@@ -300,18 +334,20 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
           earlier.hidden = false;
         }
         next = page.next || null;
-        empty.hidden = list.children.length > 0;
-        empty.textContent = page.missing ? '还没有这个日志文件：实例可能从未启动过。' : '这个日志现在是空的。';
+        logMissing = Boolean(page.missing);
+        applyFilter();
         if (pinned || !page.continues) list.scrollTop = list.scrollHeight;
       } catch (error) {
         if (!alive(seq)) return;
         if (error?.status === 401) { onUnauthorized(); return; }
+        if (reqGen !== gen) return;
         problem = error?.code === 'log_unreadable' ? '读不到日志文件。' : `读取失败：${errorText(error)}`;
+        applyFilter();
       } finally {
         reading = false;
         if (alive(seq)) drawChrome();
         // A tab picked while this read was on its way.
-        if (alive(seq) && asked !== stream) load();
+        if (alive(seq) && reqGen !== gen) load();
       }
     }
 

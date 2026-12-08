@@ -13,6 +13,11 @@ mock Lark ingress
 
 It sends no real chat messages and publishes nothing externally.
 
+The lines go to a group chat whose level is pinned to `all` in the run's own
+`listen.json`, so a line that does not call the agent reaches it once the chat
+has been quiet for 3 s. The `concurrent-update` update calls the agent by name
+and wakes it at once, while the turn is live.
+
 ## Scenarios
 
 - `combined`: one reply handles two inputs; the newest input is the fence and both inputs are covered.

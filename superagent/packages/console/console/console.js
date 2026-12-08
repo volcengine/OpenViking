@@ -104,6 +104,58 @@ function channelLogo(id, size = 'sm') {
     : (CHANNEL_LABELS[id] ?? id).slice(0, 1));
 }
 
+function runtimeIcon(runtime) {
+  const brand = RUNTIME_BRANDS.get(runtime);
+  if (!brand) return null;
+  return h('span', { class: 'brand-ico', 'aria-hidden': 'true' }, h('img', { src: `/brand/${brand}`, alt: '' }));
+}
+
+function runtimeInline(runtime, suffix = null) {
+  if (!runtime) return '—';
+  const pair = h('span', { class: 'inline-brand-pair' }, runtimeIcon(runtime), h('span', {}, runtimeLabel(runtime)));
+  return suffix ? h('span', { class: 'inline-brand' }, pair, suffix) : pair;
+}
+
+function modelInline(item, defaultLabel = 'Runtime 默认') {
+  const model = item?.model || '';
+  const resolved = item?.resolvedModel || '';
+  const followsRouter = item?.modelSource === 'router';
+  if (model) {
+    const parts = [h('span', { class: 'mono' }, model)];
+    if (resolved && resolved !== model) parts.push(h('span', { class: 'muted mono' }, `(${resolved})`));
+    if (followsRouter) parts.push(h('span', { class: 'chip' }, '跟随 Router'));
+    return parts.length === 1 ? parts[0] : h('span', { class: 'inline-value' }, ...parts);
+  }
+  if (resolved) {
+    return h('span', { class: 'inline-value' }, h('span', { class: 'mono' }, resolved), h('span', { class: 'chip' }, defaultLabel));
+  }
+  return defaultLabel;
+}
+
+function effortInline(item, defaultLabel = '默认') {
+  const effort = item?.effort || '';
+  const fallback = item?.defaultEffort || '';
+  const followsRouter = item?.effortSource === 'router';
+  if (effort) {
+    const chip = h('span', { class: 'chip' }, effort);
+    return followsRouter ? h('span', { class: 'inline-value' }, chip, h('span', { class: 'chip' }, '跟随 Router')) : chip;
+  }
+  if (fallback) {
+    return h('span', { class: 'inline-value' }, h('span', { class: 'chip' }, fallback), h('span', { class: 'muted' }, defaultLabel));
+  }
+  return h('span', { class: 'chip' }, defaultLabel);
+}
+
+function runtimeChip(runtime) {
+  return h('span', { class: 'chip chip-brand' }, runtimeIcon(runtime), runtimeLabel(runtime));
+}
+
+function channelInline(id, text = CHANNEL_LABELS[id] ?? id) {
+  return h('span', { class: 'inline-brand' },
+    CHANNEL_BRAND.has(id) ? h('span', { class: 'brand-ico channel', 'aria-hidden': 'true' }, h('img', { src: `/brand/${id}.svg`, alt: '' })) : null,
+    h('span', {}, text));
+}
+
 // A console opened to other machines asks for its API key once and keeps it here.
 const KEY_STORE = 'superagent-console-key';
 const client = createConsoleClient({ apiKey: () => localStorage.getItem(KEY_STORE) });
@@ -203,13 +255,16 @@ async function renderStatus(seq) {
   const worker = data.worker;
   const runtimePanel = h('section', { class: 'panel' },
     h('div', { class: 'panel-head' }, h('h2', {}, 'Runtime 与模型'), h('a', { class: 'link', href: '#/settings' }, '查看设置 ›')),
-    h('div', { class: 'kv-cols' },
-      h('div', { class: 'kv-col' }, h('div', { class: 'kv-title' }, h('span', { class: 'ico' }, '⌘'), 'Router'),
-        kv('Runtime', runtimeLabel(data.router.runtime)), kv('模型', data.router.model ?? '默认'), kv('推理档位', data.router.effort ?? '默认')),
-      worker ? h('div', { class: 'kv-col' }, h('div', { class: 'kv-title' }, h('span', { class: 'ico' }, '▥'), 'Worker 默认'),
-        kv('Runtime', `${runtimeLabel(worker.runtime)}${worker.followsRouter ? '（跟随 Router）' : ''}`),
-        kv('模型', worker.model ?? 'CLI 默认'), kv('推理档位', worker.effort ?? 'CLI 默认'),
-        worker.unavailable ? kv('状态', `暂不可用，${time(worker.unavailable.until, { date: true })} 恢复`) : null) : null));
+    h('div', { class: `kv-cols ${worker ? '' : 'single'}`.trim() },
+      h('div', { class: 'kv-col' }, h('div', { class: 'kv-title' }, h('span', { class: 'ico router' }, svgIcon(ICON_ROUTER)), 'Router'),
+        kv('Runtime', runtimeInline(data.router.runtime)),
+        kv('模型', modelInline(data.router, 'Runtime 默认')),
+        kv('推理档位', effortInline(data.router, '默认'))),
+      worker ? h('div', { class: 'kv-col' }, h('div', { class: 'kv-title' }, h('span', { class: 'ico worker' }, svgIcon(ICON_WORKER)), 'Worker 默认'),
+        kv('Runtime', runtimeInline(worker.runtime, worker.followsRouter ? h('span', { class: 'chip' }, '跟随 Router') : null)),
+        kv('模型', modelInline(worker, 'CLI 默认')),
+        kv('推理档位', effortInline(worker, 'CLI 默认')),
+        worker.unavailable ? kv('状态', h('span', { class: 'chip warn' }, `暂不可用 · ${time(worker.unavailable.until, { date: true })} 恢复`)) : null) : null));
 
   show(
     pageHead('概览', [instanceName(), stale ? `最近一次成功更新 ${clock(data.generatedAt)}` : `${clock(data.generatedAt)} 更新`],
@@ -220,7 +275,7 @@ async function renderStatus(seq) {
       h('div', {}, h('div', { class: 'hero-label' }, 'Router 状态'), h('div', { class: 'hero-title' }, title), h('div', { class: 'hero-text' }, heroText)),
       h('a', { class: 'btn', href: '#/conversation' }, '查看 Router 会话 ›')),
     h('div', { class: 'grid-2' }, taskPanel, runtimePanel),
-    h('div', { class: 'grid-2', style: 'margin-top:14px' },
+    h('div', { class: 'grid-2' },
       h('section', { class: 'panel' },
         h('div', { class: 'panel-head' }, h('h2', {}, '实例'), h('span', { class: `chip ${service[1]}` }, service[0])),
         kvRow('服务状态', data.service.failure ? HEALTH_FAILURE[data.service.failure] ?? '无法读取'
@@ -231,8 +286,8 @@ async function renderStatus(seq) {
         h('div', { class: 'panel-head' }, h('h2', {}, '消息渠道'),
           h('a', { class: 'link', href: '#/channels' }, `${connected} / ${data.connectors.length} 已连接 ›`)),
         data.connectors.map((item) => h('a', { class: 'list-row link-row', href: `#/channels/${encodeURIComponent(item.id)}` },
-          h('span', { style: 'display:inline-flex;gap:8px;align-items:center' }, channelLogo(item.id, 'xs'),
-            CHANNEL_LABELS[item.id] ?? item.id, item.primary ? h('span', { class: 'muted' }, '主渠道') : null),
+          h('span', { class: 'inline-brand' }, channelLogo(item.id, 'xs'),
+            CHANNEL_LABELS[item.id] ?? item.id, item.primary ? h('span', { class: 'chip info' }, '主渠道') : null),
           connectorChip(item))))),
   );
 }
@@ -309,14 +364,14 @@ async function renderConversation(seq, before = null, previous = []) {
       ctx ? h('div', { class: 'split' },
         h('div', {}, h('span', { class: 'stat-label' }, h('span', { class: 'dot' }), '上一轮输入'), h('b', { class: 'num' }, tokens(ctx.inputTokens))),
         h('div', {}, h('span', { class: 'stat-label' }, h('span', { class: 'dot info' }), '预计剩余'), h('b', { class: 'num' }, tokens(ctx.remaining)))) : null,
-      ctx ? h('div', { class: 'muted', style: 'padding:0 17px 14px;font-size:12.5px' }, `${ctx.contextWindow ? `窗口 ${tokens(ctx.contextWindow)} tokens · ` : ''}${time(ctx.at)} 采样`) : null),
+      ctx ? h('div', { class: 'muted conv-sample' }, `${ctx.contextWindow ? `窗口 ${tokens(ctx.contextWindow)} tokens · ` : ''}${time(ctx.at)} 采样`) : null),
       h('div', {},
-        kvRow('Router', runtimeLabel(data.router?.runtime)),
-        kvRow('调度模式', SCHEDULER_TEXT[instance?.scheduler]?.[0] ?? instance?.scheduler ?? '—'),
-        kvRow('会话 epoch', current ?? '—'))));
+        kvRow('Router', runtimeInline(data.router?.runtime)),
+        kvRow('调度模式', h('span', { class: 'chip info' }, SCHEDULER_TEXT[instance?.scheduler]?.[0] ?? instance?.scheduler ?? '—')),
+        kvRow('会话 epoch', h('span', { class: 'num' }, current ?? '—')))));
 
   show(
-    pageHead('Router 会话', [instanceName(), runtimeLabel(data.router?.runtime), `${rounds.length} 条消息`],
+    pageHead('Router 会话', [instanceName(), runtimeInline(data.router?.runtime), `${rounds.length} 条消息`, percent != null ? `上下文余量 ${percent}%` : null].filter(Boolean),
       h('button', { class: 'btn', onclick: () => render() }, '↻ 刷新')),
     historyBar,
     h('section', { class: 'panel' }, table),
@@ -423,16 +478,16 @@ function ring(percent) {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('viewBox', '0 0 120 120');
-  const circle = (stroke, dash) => {
+  const circle = (cls, dash) => {
     const c = document.createElementNS(ns, 'circle');
-    Object.entries({ cx: 60, cy: 60, r: 50, fill: 'none', stroke, 'stroke-width': 10, transform: 'rotate(-90 60 60)', 'stroke-dasharray': dash }).forEach(([k, v]) => c.setAttribute(k, v));
+    Object.entries({ cx: 60, cy: 60, r: 50, fill: 'none', class: cls, 'stroke-width': 10, 'stroke-linecap': 'round', transform: 'rotate(-90 60 60)', 'stroke-dasharray': dash }).forEach(([k, v]) => c.setAttribute(k, v));
     return c;
   };
   const length = 2 * Math.PI * 50;
-  svg.append(circle('#3a3a40', `${length} 0`), circle('#aab3d3', `${(length * percent) / 100} ${length}`));
+  svg.append(circle('gauge-track', `${length} 0`), circle('gauge-arc', `${(length * percent) / 100} ${length}`));
   const text = (content, y, cls) => {
     const t = document.createElementNS(ns, 'text');
-    Object.entries({ x: 60, y, 'text-anchor': 'middle', fill: '#ececef', class: cls }).forEach(([k, v]) => t.setAttribute(k, v));
+    Object.entries({ x: 60, y, 'text-anchor': 'middle', class: cls }).forEach(([k, v]) => t.setAttribute(k, v));
     t.textContent = content;
     return t;
   };
@@ -478,15 +533,15 @@ function columnCards(tasks, limit) {
 }
 
 function taskCard(task) {
-  const [statusText] = TASK_STATUS[task.status] ?? [task.status];
+  const [statusText, statusTone] = TASK_STATUS[task.status] ?? [task.status, ''];
   return h('button', { class: 'card', 'data-task': task.id, onclick: (event) => openTask(task.id, event.currentTarget) },
     h('div', { class: 'card-top' }, h('span', { class: 'num' }, task.id), h('span', { class: 'num' }, time(task.updatedAt))),
     h('div', { class: 'card-title' }, task.title),
-    h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' },
-      h('span', { class: 'chip' }, runtimeLabel(task.runtime)),
+    h('div', { class: 'card-tags' },
+      ['blocked', 'failed', 'dropped', 'stopped'].includes(task.status) ? h('span', { class: `chip ${statusTone}` }, statusText) : null,
+      runtimeChip(task.runtime),
       task.model ? h('span', { class: 'chip num' }, task.model) : null,
       task.effort ? h('span', { class: 'chip num' }, task.effort) : null,
-      ['blocked', 'failed', 'dropped', 'stopped'].includes(task.status) ? h('span', { class: 'chip' }, statusText) : null,
       task.requester ? h('span', { class: 'chip' }, task.requester) : null));
 }
 
@@ -499,6 +554,7 @@ function openDrawer(title, body, returnFocus, size = '') {
     h('div', { class: 'drawer-head' }, h('span', { id: 'drawer-title' }, title),
       h('button', { class: 'icon-btn', 'aria-label': '关闭', onclick: closeDrawer }, '✕')),
     body);
+  document.querySelector('.app').inert = true;
   drawer.hidden = false;
   backdrop.hidden = false;
   drawer.querySelector('.icon-btn').focus();
@@ -506,6 +562,7 @@ function openDrawer(title, body, returnFocus, size = '') {
 
 function closeDrawer() {
   if (drawer.hidden) return;
+  document.querySelector('.app').inert = false;
   drawer.hidden = true;
   backdrop.hidden = true;
   drawer.replaceChildren();
@@ -546,8 +603,8 @@ async function openTask(taskId, card) {
     h('button', { class: 'tab', role: 'tab', 'aria-selected': 'false', 'data-key': 'session', onclick: () => select('session') }, 'Session 对话'));
   body.replaceChildren(
     h('div', { class: 'drawer-title' }, h('h3', {}, task.title),
-      h('div', { style: 'display:flex;gap:8px;align-items:center' }, h('span', { class: `chip ${tone}` }, statusText), h('span', { class: 'muted num' }, task.id),
-        task.runtime ? h('span', { class: 'chip' }, runtimeLabel(task.runtime)) : null,
+      h('div', { class: 'drawer-meta' }, h('span', { class: `chip ${tone}` }, statusText), h('span', { class: 'muted num' }, task.id),
+        task.runtime ? runtimeChip(task.runtime) : null,
         task.model ? h('span', { class: 'chip num', title: '模型' }, task.model) : null,
         task.effort ? h('span', { class: 'chip num', title: '推理档位' }, task.effort) : null)),
     tabs, content);
@@ -569,9 +626,9 @@ function requestSection(task) {
   const line = (input) => h('div', { class: 'request-line' }, h('span', { class: 'when num' }, time(input.at)), h('p', {}, stripMeta(input.text)));
   return h('div', { class: 'section' }, h('h4', {}, label),
     shown.length ? shown.map(line) : h('p', {}, stripMeta(task.request) || task.title),
-    task.requester ? h('div', { class: 'muted', style: 'margin-top:6px;font-size:12.5px' }, `来自 ${last?.requester ?? task.requester}`) : null,
-    asked.length > shown.length ? h('details', { class: 'exec all-requests', style: 'margin-top:10px' },
-      h('summary', {}, h('span', { class: 'muted' }, `全部请求（${asked.length} 条）`)), h('div', { style: 'padding:8px 0 0' }, asked.map(line))) : null);
+    task.requester ? h('div', { class: 'muted meta-note' }, `来自 ${last?.requester ?? task.requester}`) : null,
+    asked.length > shown.length ? h('details', { class: 'exec all-requests' },
+      h('summary', {}, h('span', { class: 'muted' }, `全部请求（${asked.length} 条）`)), h('div', {}, asked.map(line))) : null);
 }
 
 const TIMELINE_TEXT = {
@@ -611,7 +668,7 @@ async function loadSession(task, pane) {
     pane.replaceChildren(h('div', { class: 'section' }, h('div', { class: 'banner bad' }, errorText(error))));
     return;
   }
-  const head = h('h4', { style: 'display:flex;gap:8px;align-items:center' }, 'Worker Session', h('span', { class: 'chip' }, runtimeLabel(data.runtime)));
+  const head = h('h4', { class: 'drawer-meta' }, 'Worker Session', runtimeChip(data.runtime));
   const notice = { none: '这个任务还没有 Worker 会话。', missing: '会话记录已被清理或不在本机。', unsupported: `暂不支持读取 ${runtimeLabel(data.runtime)} 的会话记录，或记录为空。` }[data.state];
   if (notice) {
     pane.replaceChildren(h('div', { class: 'section' }, head, h('div', { class: 'note-box' }, notice)));
@@ -619,7 +676,7 @@ async function loadSession(task, pane) {
   }
   const role = { input: '任务输入', worker: 'Worker', tool: '工具调用' };
   pane.replaceChildren(h('div', { class: 'section' }, head,
-    h('div', { class: 'muted', style: 'font-size:12.5px;margin-bottom:10px' }, '最近的会话片段'),
+    h('div', { class: 'muted meta-note' }, '最近的会话片段'),
     data.entries.map((entry) => h('div', { class: `msg ${entry.role === 'tool' ? 'tool' : ''}` },
       h('div', { class: 'msg-head' }, role[entry.role] ?? entry.role),
       h('div', { class: 'msg-body' }, entry.role === 'input' ? stripMeta(entry.text) : entry.text)))));
@@ -633,6 +690,237 @@ const OV_CONNECTION = {
   not_configured: ['未配置', '', '这个实例没有可用的 OpenViking 配置'],
 };
 
+const ROUTER_SETTING_ERRORS = {
+  api_key_required: '配置管理台 API Key 后才能修改。',
+  router_settings_changed: '设置已在别处变更。请关闭抽屉后按最新值重试。',
+  router_unavailable: '当前实例尚未提供 Router 控制。请确认实例已启动并已升级。',
+  router_result_unknown: '暂未收到应用结果。请关闭抽屉后核对当前设置再重试。',
+  router_config_not_saved: '没有保存调度模式。请检查实例配置或稍后重试。',
+  runtime_unavailable: '这个 Runtime 当前无法启动。',
+  control_unavailable: '当前管理台无法启动实例重启任务。',
+  busy: '有实例操作正在运行，请稍后重试。',
+};
+
+// Short lists use the setup wizard's radio cards. Longer catalogues share the
+// console picker's trigger and menu styling and keep the selection in the form.
+function routerChoiceField(label, options, initial, onChange) {
+  const dropdown = options.length > 4;
+  const field = h('fieldset', { class: 'router-choice-field' }, h('legend', {}, label));
+  if (!options.length) {
+    field.append(h('p', { class: 'muted' }, '当前 Runtime 未提供可选模型。'));
+    return field;
+  }
+  const group = h('div', { class: dropdown ? 'instance-menu router-choice-menu' : 'setup-options',
+    role: dropdown ? 'listbox' : 'radiogroup', 'aria-label': label, id: 'router-choice-group', hidden: dropdown });
+  const selected = options.find(([id]) => id === initial);
+  const caption = h('span', { class: 'instance-name' }, selected?.[1] || initial || '请选择');
+  const trigger = h('button', { class: 'instance-trigger', type: 'button', 'aria-expanded': 'false',
+    'aria-haspopup': 'listbox', 'aria-label': label, 'aria-controls': group.id, onclick: () => setOpen(group.hidden) }, caption, chevronIcon());
+  let cursor = Math.max(0, options.indexOf(selected));
+  const selection = dropdown ? 'aria-selected' : 'aria-checked';
+  const buttons = options.map(([id, name, hint], index) => h('button', {
+    type: 'button', class: dropdown ? 'instance-option' : 'setup-option', role: dropdown ? 'option' : 'radio', [selection]: String(id === initial),
+    tabindex: index === cursor ? '0' : '-1', onclick: () => choose(index),
+  }, dropdown ? null : h('span', { class: 'setup-mark' }),
+    h('span', { class: 'setup-option-text' }, h('b', {}, name), hint && h('small', {}, hint)),
+    dropdown ? checkMark() : null));
+  group.append(...buttons);
+  function focusOption(index) {
+    buttons[cursor].tabIndex = -1;
+    cursor = index;
+    buttons[index].tabIndex = 0;
+    buttons[index].focus();
+  }
+  function setOpen(open) {
+    group.hidden = !open;
+    trigger.setAttribute('aria-expanded', String(open));
+    if (open) focusOption(Math.max(0, buttons.findIndex((b) => b.getAttribute(selection) === 'true')));
+  }
+  function choose(index) {
+    focusOption(index);
+    buttons.forEach((button, i) => button.setAttribute(selection, String(i === index)));
+    caption.textContent = options[index][1];
+    onChange(options[index][0]);
+    if (dropdown) { setOpen(false); trigger.focus(); }
+  }
+  group.addEventListener('keydown', (event) => {
+    if (dropdown && event.key === 'Escape') {
+      event.stopPropagation();
+      setOpen(false);
+      trigger.focus();
+      return;
+    }
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+    if (!step && event.key !== 'Home' && event.key !== 'End') return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+      : (cursor + step + buttons.length) % buttons.length;
+    if (dropdown) focusOption(next); else choose(next);
+  });
+  if (dropdown) {
+    trigger.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setOpen(true); }
+    });
+    field.addEventListener('focusout', (event) => {
+      if (!field.contains(event.relatedTarget)) setOpen(false);
+    });
+    field.append(trigger);
+  }
+  field.append(group);
+  return field;
+}
+
+function routerSettingsPanel(data, initialRouter, client, onChange) {
+  const fallback = { writable: false, restartAvailable: false, configuredScheduler: data.scheduler, live: null };
+  let current = fallback;
+  const actions = {};
+  const values = {};
+  const status = h('div', { class: 'panel-foot', role: 'status' }, '正在检查 Router 控制…');
+  const row = (key, label, button) => {
+    values[key] = h('span', { class: 'router-setting-value' });
+    actions[key] = h('button', { class: 'btn small', type: 'button', 'aria-label': button,
+      'aria-haspopup': 'dialog', disabled: true, onclick: () => edit(key, button) }, '修改');
+    return kvRow(label, [values[key], actions[key]]);
+  };
+  const panel = h('section', { class: 'panel router-settings-panel' },
+    h('div', { class: 'panel-head' }, h('h2', {}, 'Router 设置')),
+    h('div', { class: 'router-settings' },
+      row('runtime', 'Runtime', '修改 Router Runtime'), row('model', '模型', '修改 Router 模型'),
+      row('effort', '推理档位', '修改 Router 推理档位'), row('scheduler', '调度模式', '切换 Router 调度模式')),
+    status);
+  const schedulerLabel = (mode) => SCHEDULER_TEXT[mode]?.[0] ?? mode;
+
+  function draw() {
+    const { live, writable, restartAvailable, configuredScheduler } = current;
+    const shown = live ?? initialRouter;
+    values.runtime.replaceChildren(runtimeInline(shown.runtime));
+    values.model.replaceChildren(modelInline(shown, 'Runtime 默认'));
+    values.effort.replaceChildren(effortInline(shown, '默认'));
+    values.scheduler.replaceChildren(h('span', { class: 'chip info' }, schedulerLabel(live?.scheduler ?? configuredScheduler)));
+    if (live && live.scheduler !== configuredScheduler) {
+      values.scheduler.append(' ', h('span', { class: 'chip warn' }, `待生效：${schedulerLabel(configuredScheduler)}`));
+    }
+    actions.runtime.disabled = actions.model.disabled = !writable || !live;
+    actions.effort.disabled = !writable || !live?.efforts.length;
+    actions.scheduler.disabled = !writable || !restartAvailable;
+    actions.effort.title = live && !live.efforts.length ? '当前模型未提供可选推理档位' : '';
+    onChange(shown, live?.scheduler ?? configuredScheduler);
+  }
+
+  async function refresh() {
+    try {
+      current = await client.routerControls();
+      draw();
+      status.textContent = !current.writable ? '配置管理台 API Key 后可修改 Router 设置。'
+        : !current.live ? '暂时无法读取运行中的 Router。请确认实例已启动并已升级。'
+          : '模型和推理档位从下一轮生效。切换 Runtime 或调度模式会影响当前会话。';
+    } catch (error) {
+      status.textContent = errorText(error);
+    }
+  }
+
+  function edit(key, title) {
+    const live = current.live;
+    let options, initial, hint, label;
+    if (key === 'runtime') {
+      label = '目标 Runtime';
+      options = live.runtimes.map((id) => [id, runtimeLabel(id)]);
+      initial = live.runtime;
+      hint = '切换会开启该 Runtime 的会话，并尝试从 OpenViking 接续历史。正在处理的消息会按现有切换规则接续。';
+    } else if (key === 'model') {
+      label = '目标模型';
+      options = live.models.map((id) => [
+        id,
+        id,
+        !live.model && id === live.resolvedModel ? '当前默认'
+          : live.model && live.resolvedModel && live.resolvedModel !== live.model && id === live.resolvedModel ? '当前实际模型' : '',
+      ]);
+      initial = live.model || '';
+      hint = `适用于 ${runtimeLabel(live.runtime)}。新模型从下一轮生效，保留会话上下文。`;
+    } else if (key === 'effort') {
+      label = '目标推理档位';
+      options = live.efforts.map((value) => [value, value, !live.effort && value === live.defaultEffort ? '当前默认' : '']);
+      initial = live.effort || '';
+      hint = '档位选项来自当前模型。保存后从下一轮生效。';
+    } else {
+      label = '目标调度模式';
+      options = Object.entries(SCHEDULER_TEXT).map(([id, [name, description]]) => [id, name, description]);
+      initial = current.configuredScheduler;
+      hint = '切换模式会重启当前实例。离开 Workers 后，后台任务会暂停调度。';
+    }
+    const expected = current.configuredScheduler;
+    const feedback = h('p', { class: 'router-change-feedback', role: 'status' });
+    let value = options.some(([id]) => id === initial) ? initial : '';
+    const choice = routerChoiceField(label, options, initial, (id) => { value = id; describe(); });
+    const submit = h('button', { class: 'btn primary', type: 'submit' }, key === 'scheduler' ? '保存并重启' : '应用');
+    const form = h('form', { class: 'section router-change', onsubmit: apply },
+      choice, h('p', { class: 'muted router-change-hint' }, hint),
+      h('div', { class: 'router-change-actions' }, submit, h('button', { class: 'btn', type: 'button', onclick: closeDrawer }, '关闭')), feedback);
+    const pendingRestart = live && live.scheduler !== initial;
+    const canRetryRestart = key === 'scheduler' && pendingRestart;
+    function describe() {
+      submit.disabled = !value || (value === initial && !canRetryRestart);
+    }
+    describe();
+    openDrawer(title, form, actions[key], 'medium');
+
+    async function apply(event) {
+      event.preventDefault();
+      if (submit.disabled || !value) return;
+      submit.disabled = choice.disabled = true;
+      feedback.className = 'router-change-feedback';
+      feedback.textContent = key === 'scheduler' ? '正在保存配置并启动重启…' : '正在应用…';
+      try {
+        if (key === 'scheduler') {
+          const { job } = await client.updateScheduler({ scheduler: value, expected });
+          current = { ...current, configuredScheduler: value };
+          draw();
+          feedback.textContent = '配置已保存，正在重启实例…';
+          await followRestart(job.id, form, feedback);
+        } else {
+          const result = await client.updateRouter({ command: key, value, generation: live.generation, revision: live.revision });
+          current = { ...current, live: result.settings };
+          draw();
+          feedback.classList.add(result.ok ? 'ok' : 'bad');
+          feedback.textContent = result.message;
+          if (!result.ok) {
+            if (result.settings.generation !== live.generation || result.settings.revision !== live.revision) {
+              feedback.textContent = ROUTER_SETTING_ERRORS.router_settings_changed;
+              return;
+            }
+            choice.disabled = false;
+            describe();
+          }
+        }
+      } catch (error) {
+        feedback.classList.add('bad');
+        feedback.textContent = ROUTER_SETTING_ERRORS[error.code] ?? errorText(error);
+        if (form.isConnected) void refresh();
+      }
+    }
+  }
+
+  async function followRestart(id, form, feedback) {
+    for (let step = 0; step < 120 && form.isConnected; step++) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      if (!form.isConnected) return;
+      let data;
+      try { data = await client.service.read(); } catch { continue; }
+      if (data.job?.id !== id || data.job.status === 'running') continue;
+      const succeeded = data.job.status === 'succeeded';
+      feedback.classList.add(succeeded ? 'ok' : 'bad');
+      feedback.textContent = succeeded ? '实例已重启。' : '配置已保存，但实例重启失败。请在概览查看任务结果和运行日志。';
+      if (succeeded && form.isConnected) void refresh();
+      return;
+    }
+    if (form.isConnected) feedback.textContent = '配置已保存。请到概览查看重启进度。';
+  }
+
+  draw();
+  void refresh();
+  return panel;
+}
+
 async function renderSettings(seq) {
   // The page reads three views; one failing leaves its card saying so.
   const client = api();
@@ -645,41 +933,91 @@ async function renderSettings(seq) {
     return;
   }
   const data = settings.value;
+  const statusData = status.status === 'fulfilled' ? status.value : null;
+  const initialRouter = statusData?.router ?? data.router;
+  const workerBase = statusData?.worker ?? data.worker;
   const basics = data.basics;
   const unread = h('span', { class: 'muted' }, '暂无数据');
-  const primary = status.status === 'fulfilled' ? status.value.connectors.find((item) => item.primary) : null;
+  const primary = statusData ? statusData.connectors.find((item) => item.primary) : null;
   const conn = ov.status === 'fulfilled' ? OV_CONNECTION[ov.value.state] ?? ['未知', '', ''] : null;
-  const scheduler = SCHEDULER_TEXT[data.scheduler] ?? [data.scheduler, ''];
   const soul = { openviking: 'Soul 存于 OpenViking', file: 'Soul 存于本地文件', default: '默认 Soul' }[basics.soul.kind];
   const card = (title, link, ...rows) => h('section', { class: 'panel' },
     h('div', { class: 'panel-head' }, h('h2', {}, title), link), rows);
-  const others = data.runtimes;
+  const runtimeList = h('div', { class: 'runtime-check' });
+  const workerBody = h('div');
+  const workerPanel = h('section', { class: 'panel worker-settings-panel' },
+    h('div', { class: 'panel-head' }, h('h2', {}, 'Worker 默认'), h('a', { class: 'link', href: '#/tasks' }, '查看任务 ›')),
+    workerBody);
+  function resolveWorker(routerState) {
+    if (!workerBase) return null;
+    const runtime = workerBase.followsRouter ? routerState.runtime : workerBase.runtime;
+    const sameAsBase = runtime === workerBase.runtime;
+    const sameAsRouter = Boolean(runtime && routerState.runtime === runtime);
+    const saved = data.runtimes.find((item) => item.id === runtime);
+    const ownModel = saved?.workerModel || (sameAsBase && workerBase.modelSource === 'set' ? workerBase.model : null);
+    const ownEffort = saved?.workerEffort || (sameAsBase && workerBase.effortSource === 'set' ? workerBase.effort : null);
+    const routerModel = sameAsRouter && routerState.model && routerState.model !== runtime ? routerState.model : null;
+    const routerEffort = sameAsRouter ? (routerState.effort || null) : null;
+    const model = ownModel || routerModel || null;
+    const effort = ownEffort || routerEffort || null;
+    const modelSource = ownModel ? 'set' : routerModel ? 'router' : 'default';
+    const effortSource = ownEffort ? 'set' : routerEffort ? 'router' : 'default';
+    const sameModel = sameAsRouter && (modelSource !== 'set' || model === routerState.model || model === routerState.resolvedModel);
+    return {
+      ...workerBase,
+      runtime,
+      model,
+      resolvedModel: sameAsRouter && modelSource !== 'set' ? (routerState.resolvedModel || null) : null,
+      modelSource,
+      effort,
+      defaultEffort: sameModel && effortSource !== 'set' ? (routerState.defaultEffort || null) : null,
+      effortSource,
+    };
+  }
+  function syncRelated(routerState, mode) {
+    const runtimeId = routerState.runtime;
+    runtimeList.replaceChildren(...data.runtimes.map((runtime) => h('div', { class: 'item' },
+      logo(runtime.id, 'xs'), h('b', {}, runtimeLabel(runtime.id)),
+      runtime.id === runtimeId ? h('span', { class: 'chip ok' }, '当前 Router')
+        : h('span', { class: `chip ${runtime.available ? 'info' : ''}` }, runtime.available ? '可启动' : '不可启动'))));
+    if (mode !== 'workers') {
+      workerBody.className = 'panel-body muted';
+      workerBody.replaceChildren('当前调度模式未启用 Workers。');
+      return;
+    }
+    const worker = resolveWorker(routerState);
+    if (!worker) {
+      workerBody.className = 'panel-body muted';
+      workerBody.replaceChildren('请刷新查看 Worker 配置。');
+      return;
+    }
+    workerBody.className = 'worker-settings';
+    workerBody.replaceChildren(
+      kvRow('Runtime', runtimeInline(worker.runtime, worker.followsRouter ? h('span', { class: 'chip' }, '跟随 Router') : null)),
+      kvRow('模型', modelInline(worker, 'CLI 默认')),
+      kvRow('推理档位', effortInline(worker, 'CLI 默认')));
+  }
   show(
     pageHead('实例设置', [basics.displayName, h('span', { class: 'num' }, basics.id)], h('a', { class: 'btn', href: '#/setup' }, '修改实例')),
+    routerSettingsPanel(data, initialRouter, api(), syncRelated),
+    workerPanel,
     h('div', { class: 'settings-grid' },
       card('基本信息', null,
         kvRow('显示名称', basics.displayName),
         kvRow('角色', h('span', { title: basics.soul.uri ?? '' }, soul)),
         kvRow('工作区', basics.defaultWorkspace ? '实例默认工作区' : h('span', { class: 'mono' }, basics.workspace ?? '—'))),
-      card('OpenViking', h('a', { class: 'link', href: '#/openviking' }, '查看连接 ›'),
-        kvRow('连接来源', basics.ov === 'local' ? '本机 OpenViking' : basics.ov === 'remote' ? '远程 OpenViking' : unread),
+      card('OpenViking', h('a', { class: 'link', href: '#/openviking' }, '查看记忆 ›'),
+        kvRow('连接来源', basics.ov === 'local' ? h('span', { class: 'chip' }, '本机 OpenViking') : basics.ov === 'remote' ? h('span', { class: 'chip info' }, '远程 OpenViking') : unread),
         kvRow('连接状态', conn ? h('span', { class: `chip ${conn[1]}`, title: conn[2] }, conn[0]) : unread)),
       card('消息渠道', h('a', { class: 'link', href: '#/channels' }, '查看渠道 ›'),
-        kvRow('主渠道', h('span', { style: 'display:inline-flex;gap:8px;align-items:center' }, channelLogo(data.channel, 'xs'), CHANNEL_LABELS[data.channel] ?? data.channel)),
+        kvRow('主渠道', h('span', { class: 'inline-brand' }, channelLogo(data.channel, 'xs'), CHANNEL_LABELS[data.channel] ?? data.channel)),
         kvRow('连接状态', primary ? connectorChip(primary) : unread),
-        data.connectors.length > 1 ? kvRow('其他渠道', data.connectors.filter((id) => id !== data.channel).map((id) => CHANNEL_LABELS[id] ?? id).join('、')) : null),
-      card('Runtime 与 Worker', null,
-        kvRow('Router Runtime', runtimeLabel(data.router.runtime)),
-        kvRow('Worker 默认 Runtime', data.worker ? `${runtimeLabel(data.worker.runtime)}${data.worker.followsRouter ? '（跟随 Router）' : ''}` : '未启用 Workers'),
-        kvRow('调度模式', h('span', { title: scheduler[1] }, scheduler[0])))),
+        data.connectors.length > 1 ? kvRow('其他渠道', data.connectors.filter((id) => id !== data.channel).map((id) => CHANNEL_LABELS[id] ?? id).join('、')) : null)),
     h('section', { class: 'panel' },
       h('div', { class: 'panel-head' }, h('h2', {}, '本机 Runtime 检测')),
-      h('div', { class: 'runtime-check' }, others.map((runtime) => h('div', { class: 'item' },
-        logo(runtime.id, 'xs'), h('b', {}, runtimeLabel(runtime.id)),
-        runtime.current ? h('span', { class: 'chip ok' }, '当前 Router')
-          : h('span', { class: `chip ${runtime.available ? 'info' : ''}` }, runtime.available ? '可启动' : '不可启动')))),
+      runtimeList,
       h('div', { class: 'panel-foot' }, '“可启动”只说明本机找得到程序或配置，不代表已登录。')),
-    h('div', { class: 'muted', style: 'margin-top:14px;font-size:13px' }, '点“修改实例”或在终端运行 ', h('span', { class: 'mono' }, 'ovsa setup'), ' 修改实例配置。'));
+    h('div', { class: 'muted foot-note' }, '点“修改实例”或在终端运行 ', h('span', { class: 'mono' }, 'ovsa setup'), ' 修改实例配置。'));
 }
 
 // ---------------------------------------------------------------- Channels
@@ -830,9 +1168,9 @@ async function renderChannel(seq, source) {
       h('a', { class: 'btn', href: '#/channels' }, '‹ 全部渠道')),
     chats.status === 'rejected' ? h('div', { class: 'banner bad' }, `会话读取失败：${errorText(chats.reason)}`) : null,
     profile,
-    h('section', { class: 'panel', style: 'margin-top:14px' },
-      h('div', { class: 'panel-head' }, h('h2', {}, '会话'), h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, search)),
-      tabs, list, foot));
+    h('section', { class: 'panel panel-gap' },
+      h('div', { class: 'log-bar' }, tabs, h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, search)),
+      list, foot));
   drawProfile();
   draw();
   if (source !== 'lark') return;
@@ -884,7 +1222,7 @@ async function renderChat(seq, source, chatId, before = null, previous = []) {
   show(
     pageHead(name, [h('a', { class: 'crumb', href: '#/channels' }, '消息渠道'),
       h('a', { class: 'crumb', href: `#/channels/${encodeURIComponent(source)}` }, label), CHAT_TYPES[data.type] ?? '会话'],
-    h('div', { style: 'display:flex;gap:8px' },
+    h('div', { class: 'head-actions' },
       h('button', { class: 'btn', onclick: () => render() }, '↻ 刷新'),
       h('a', { class: 'btn', href: `#/channels/${encodeURIComponent(source)}` }, `‹ 返回${label}`))),
     h('div', { class: 'grid-side chat-layout' },
@@ -998,8 +1336,11 @@ function openMemoryRecord(row, button) {
 function memoryRecordTable(records) {
   if (!records.length) return h('div', { class: 'empty' }, '暂时没有记忆附带记录。');
   const input = h('input', { type: 'search', placeholder: '搜索发送人或会话', 'aria-label': '搜索发送人或会话' });
-  const select = (label, all, options) => h('select', { 'aria-label': label },
-    h('option', { value: '' }, all), options.map(([value, text]) => h('option', { value }, text)));
+  const select = (label, all, options) => createSelect({
+    label,
+    options: [['', all], ...options],
+    onChange: refresh,
+  });
   const chat = select('会话类型', '全部会话', Object.entries(MEMORY_CHAT));
   const recall = select('召回状态', '全部召回状态', Object.entries(RECALL_STATE).map(([key, [label]]) => [key, label]));
   const resultCount = h('span', { class: 'memory-result-count muted num', 'aria-live': 'polite' });
@@ -1008,7 +1349,9 @@ function memoryRecordTable(records) {
     h('thead', {}, h('tr', {}, ['消息', '附上的偏好', '自动召回', '操作'].map((title) => h('th', { scope: 'col' }, title)))), tbody));
   const empty = h('div', { class: 'empty' }, '没有符合筛选条件的记录。');
   const reset = h('button', { class: 'btn small', type: 'button', onclick: () => {
-    input.value = chat.value = recall.value = '';
+    input.value = '';
+    chat.setValue('');
+    recall.setValue('');
     refresh();
     input.focus();
   } }, '清除筛选');
@@ -1034,10 +1377,8 @@ function memoryRecordTable(records) {
   }
 
   input.addEventListener('input', refresh);
-  chat.addEventListener('change', refresh);
-  recall.addEventListener('change', refresh);
   refresh();
-  return [h('div', { class: 'memory-filters' }, input, chat, recall, reset, resultCount), table, empty,
+  return [h('div', { class: 'memory-filters' }, input, chat.el, recall.el, reset, resultCount), table, empty,
     h('div', { class: 'panel-foot' }, '最多展示最近 50 条记忆附带记录。')];
 }
 
@@ -1165,19 +1506,22 @@ async function renderTimers(seq) {
   const banner = data.state === 'error' ? h('div', { class: 'banner bad' }, '读取定时任务失败。')
     : data.state === 'not_configured' ? h('div', { class: 'banner' }, '定时任务存在 OpenViking 里，但这个实例没有可用的 OpenViking 配置。') : null;
   show(
-    pageHead('定时任务', [instanceName(), `时间以 ${zone} 显示`, data.storage === 'ov' ? '存于 OpenViking' : '存于实例数据库']),
+    pageHead('定时任务', [instanceName(), `时间以 ${zone} 显示`, data.storage === 'ov' ? '存于 OpenViking' : '存于实例数据库'],
+      h('button', { class: 'btn', onclick: () => render() }, '↻ 刷新')),
     banner,
-    h('section', { class: 'panel' },
+    h('section', { class: 'panel timers-panel' },
       h('div', { class: 'panel-head' }, h('h2', {}, '生效计划'), h('span', { class: 'muted num' }, `${data.timers.length} 项`)),
-      data.timers.length ? h('table', {},
+      data.timers.length ? h('div', { class: 'table-scroll' }, h('table', {},
         h('thead', {}, h('tr', {}, h('th', {}, '任务'), h('th', {}, '计划'), h('th', {}, '投递到'), h('th', {}, '下次触发'), h('th', {}, '操作'))),
         h('tbody', {}, data.timers.map((timer) => {
           const open = (event) => openTimer(timer, event.currentTarget.closest('tr'));
-          return h('tr', { class: 'clickable', tabindex: '0', onclick: open, onkeydown: (event) => { if (event.key === 'Enter') open(event); } },
-            h('td', { class: 'title' }, timer.title), h('td', {}, scheduleText(timer.schedule)),
-            h('td', { class: 'muted' }, deliveryText(timer.delivery)),
-            h('td', { class: 'num' }, time(timer.nextRunAt, { date: true })), h('td', {}, h('span', { class: 'row-link' }, '查看详情 ›')));
-        }))) : h('div', { class: 'empty' }, '没有生效中的计划。'),
+          return h('tr', { class: 'clickable', tabindex: '0', onclick: open, onkeydown: (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(event); } } },
+            h('td', { class: 'title' }, timer.title),
+            h('td', {}, h('span', { class: 'chip' }, scheduleText(timer.schedule))),
+            h('td', { class: 'muted' }, deliveryBadge(timer.delivery)),
+            h('td', { class: 'num' }, time(timer.nextRunAt, { date: true })),
+            h('td', {}, h('span', { class: 'row-link' }, '查看详情 ›')));
+        })))) : h('div', { class: 'empty' }, '没有生效中的计划。'),
       h('div', { class: 'panel-foot' }, '创建和取消计划可在助手私聊中操作。')));
 }
 
@@ -1187,19 +1531,25 @@ function deliveryText(delivery) {
   return `${CHANNEL_LABELS[delivery.source] ?? delivery.source ?? ''} · ${name}`;
 }
 
+function deliveryBadge(delivery) {
+  if (delivery.mode !== 'chat') return h('span', { class: 'chip' }, 'Owner 私聊');
+  const name = delivery.chatName ?? (delivery.chatType === 'p2p' ? '私聊' : '未命名会话');
+  return channelInline(delivery.source, `${CHANNEL_LABELS[delivery.source] ?? delivery.source ?? ''} · ${name}`);
+}
+
 function openTimer(timer, row) {
   openDrawer('计划详情', h('div', {},
     h('div', { class: 'drawer-title' }, h('h3', {}, timer.title), h('span', { class: 'chip' }, scheduleText(timer.schedule))),
-    h('div', { class: 'section', style: 'margin-top:14px' }, h('h4', {}, '任务指令'), h('p', {}, timer.text)),
+    h('div', { class: 'section section-gap' }, h('h4', {}, '任务指令'), h('p', {}, timer.text)),
     h('div', { class: 'section' }, h('h4', {}, '调度'),
-      kv('规则', scheduleText(timer.schedule)), kv('时区', timer.timezone ?? '—'),
+      kv('规则', h('span', { class: 'chip' }, scheduleText(timer.schedule))), kv('时区', timer.timezone ?? '—'),
       kv('下次触发', time(timer.nextRunAt, { date: true })), kv('上次触发', time(timer.lastRunAt, { date: true })),
       kv('已触发', `${timer.runCount} 次${timer.maxRuns ? ` / 上限 ${timer.maxRuns}` : ''}`)),
     h('div', { class: 'section' }, h('h4', {}, '投递目标'),
-      h('p', {}, deliveryText(timer.delivery)),
-      timer.delivery.mode === 'chat' && timer.delivery.chatId ? h('a', { class: 'link', style: 'display:inline-block;margin-top:6px',
+      h('p', {}, deliveryBadge(timer.delivery)),
+      timer.delivery.mode === 'chat' && timer.delivery.chatId ? h('a', { class: 'memory-link block-link',
         href: `#/channels/${encodeURIComponent(timer.delivery.source ?? 'lark')}/${encodeURIComponent(timer.delivery.chatId)}` }, '打开这个会话 ›') : null,
-      h('div', { class: 'muted', style: 'font-size:12.5px;margin-top:6px' }, '触发后交给 SuperAgent 处理，是否发出消息以那一次的执行为准。'))), row, 'medium');
+      h('div', { class: 'muted meta-note' }, '触发后交给 SuperAgent 处理，是否发出消息以那一次的执行为准。'))), row, 'medium');
 }
 
 // ---------------------------------------------------------------- Activity trace
@@ -1443,7 +1793,7 @@ async function renderActivity(seq) {
   const tabs = h('div', { class: 'tabs flush', role: 'tablist' });
   const sub = h('span', {});
   const foot = h('div', { class: 'more' });
-  const liveButton = h('button', { class: 'btn small', onclick: () => { live = !live; draw(); } });
+  const liveButton = h('button', { class: 'btn', onclick: () => { live = !live; draw(); } });
 
   function draw() {
     const items = buildTrace([...rows.values()].sort((a, b) => a.id - b.id));
@@ -1490,8 +1840,8 @@ async function renderActivity(seq) {
     pageHead(focusSeq ? '单轮轨迹' : '活动轨迹', [sub], h('div', { class: 'head-actions' },
       focusSeq ? h('a', { class: 'btn', href: '#/activity' }, '‹ 全部轨迹') : liveButton,
       focusSeq ? null : h('button', { class: 'btn', onclick: () => render() }, '↻ 刷新'))),
-    focusSeq ? null : h('div', { class: 'note-box' }, 'Router 每一轮做了什么：收到的消息、思考、工具调用的输入输出、最后发出去的内容。后台任务 worker 的执行过程在任务详情的“Session 对话”里。'),
-    h('section', { class: 'panel trace-panel' }, focusSeq ? null : tabs, list, foot));
+    h('section', { class: 'panel trace-panel' }, focusSeq ? null : tabs, list, foot,
+      focusSeq ? null : h('div', { class: 'panel-foot' }, '记录 Router 每轮收到的消息、思考、工具调用输入输出与投递；后台任务 Worker 过程见任务详情的“Session 对话”。')));
 
   if (focusSeq) return;
   clearInterval(state.timer);
@@ -1523,7 +1873,7 @@ const PAGES = {
   tasks: ['后台任务', renderTasks],
   channels: ['消息渠道', renderChannels],
   timers: ['定时任务', renderTimers],
-  openviking: ['OpenViking', renderOpenViking],
+  openviking: ['记忆', renderOpenViking],
   logs: ['运行日志', (seq) => serviceControl.renderLogs(seq, state.instance)],
   settings: ['实例设置', renderSettings],
   setup: ['实例管理', () => setupPage.render()],
@@ -1549,7 +1899,11 @@ const serviceControl = createServiceControl({ h, client, show, pageHead, errorTe
 async function render() {
   const [title, renderer] = PAGES[state.page] ?? PAGES.status;
   const seq = ++state.seq;
-  for (const link of document.querySelectorAll('#nav a')) link.classList.toggle('active', link.dataset.page === state.page);
+  for (const link of document.querySelectorAll('#nav a')) {
+    const current = link.dataset.page === state.page;
+    link.classList.toggle('active', current);
+    if (current) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+  }
   document.title = `${title} · SuperAgent 管理台`;
   if (!state.instance && state.page !== 'setup') {
     show(pageHead(title), h('div', { class: 'note-box' }, '还没有配置任何实例。',
@@ -1596,6 +1950,121 @@ function checkMark() {
   el.firstChild.setAttribute('d', 'm5 12.5 4.5 4.5L19 7.5');
   return el;
 }
+function svgIcon(paths) {
+  const el = document.createElementNS(SVG, 'svg');
+  el.setAttribute('viewBox', '0 0 24 24');
+  el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = paths;
+  return el;
+}
+
+const ICON_ROUTER = '<circle cx="6" cy="12" r="2.2"/><circle cx="18" cy="6" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path d="M8.2 12H11a2.5 2.5 0 0 0 2.5-2.5v-1A2.5 2.5 0 0 1 15.8 6M8.2 12H11a2.5 2.5 0 0 1 2.5 2.5v1A2.5 2.5 0 0 0 15.8 18"/>';
+const ICON_WORKER = '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx=".8"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/>';
+
+function chevronIcon() {
+  const el = document.createElementNS(SVG, 'svg');
+  el.setAttribute('class', 'select-caret');
+  el.setAttribute('viewBox', '0 0 24 24');
+  el.setAttribute('aria-hidden', 'true');
+  el.append(document.createElementNS(SVG, 'path'));
+  el.firstChild.setAttribute('d', 'm7 10 5 5 5-5');
+  return el;
+}
+
+let selectSeq = 0;
+function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange, className = '' }) {
+  const id = `ui-select-${++selectSeq}`;
+  let current = value;
+  const caption = h('span', { class: 'select-value' });
+  const trigger = h('button', {
+    type: 'button', class: 'select-trigger', 'aria-haspopup': 'listbox',
+    'aria-expanded': 'false', 'aria-controls': `${id}-menu`, 'aria-label': label,
+  }, caption, chevronIcon());
+  const menu = h('ul', {
+    class: 'select-menu', id: `${id}-menu`, role: 'listbox', 'aria-label': label, tabindex: '-1', hidden: true,
+  });
+  const el = h('div', { class: `ui-select ${className}`.trim() }, trigger, menu);
+  const items = options.map(([optValue, text], index) => h('li', {
+    class: 'select-option', role: 'option', id: `${id}-opt-${index}`,
+    'aria-selected': String(optValue === current),
+    onclick: () => choose(optValue),
+    onpointermove: () => { if (activeIndex() !== index) setActive(index); },
+  }, h('b', {}, text), checkMark()));
+  menu.append(...items);
+
+  const activeIndex = () => items.findIndex((item) => item.classList.contains('active'));
+  function setActive(index) {
+    if (!items.length) return;
+    const at = (index + items.length) % items.length;
+    items.forEach((item, i) => item.classList.toggle('active', i === at));
+    menu.setAttribute('aria-activedescendant', items[at].id);
+    items[at].scrollIntoView({ block: 'nearest' });
+  }
+  function sync() {
+    const match = options.find(([v]) => v === current) ?? options[0];
+    caption.textContent = match ? match[1] : '';
+    items.forEach((item, i) => item.setAttribute('aria-selected', String(options[i][0] === current)));
+  }
+  function open() {
+    if (!menu.hidden) return;
+    closeOpenSelects(el);
+    menu.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    setActive(Math.max(0, options.findIndex(([v]) => v === current)));
+    menu.focus();
+  }
+  function close({ focus = false } = {}) {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    if (focus) trigger.focus();
+  }
+  function choose(next) {
+    const changed = next !== current;
+    current = next;
+    sync();
+    close({ focus: true });
+    if (changed) onChange?.(current);
+  }
+  function setValue(next) {
+    current = next;
+    sync();
+  }
+
+  el._closeSelect = close;
+  sync();
+  trigger.addEventListener('click', () => (menu.hidden ? open() : close()));
+  trigger.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    open();
+  });
+  menu.addEventListener('keydown', (event) => {
+    const keys = {
+      ArrowDown: () => setActive(activeIndex() + 1),
+      ArrowUp: () => setActive(activeIndex() - 1),
+      Home: () => setActive(0),
+      End: () => setActive(-1),
+      Enter: () => items[activeIndex()]?.click(),
+      ' ': () => items[activeIndex()]?.click(),
+      Escape: () => close({ focus: true }),
+      Tab: () => close(),
+    };
+    const act = keys[event.key];
+    if (!act) return;
+    if (event.key !== 'Tab') event.preventDefault();
+    event.stopPropagation();
+    act();
+  });
+
+  return { el, get value() { return current; }, setValue };
+}
+
+function closeOpenSelects(except) {
+  for (const node of document.querySelectorAll('.ui-select')) {
+    if (node !== except) node._closeSelect?.();
+  }
+}
 
 function setActiveOption(index) {
   const options = pickerOptions();
@@ -1609,6 +2078,7 @@ const activeOption = () => pickerOptions().findIndex((option) => option.classLis
 
 function openPicker() {
   if (!pickerMenu.hidden || picker.disabled) return;
+  closeOpenSelects();
   pickerMenu.hidden = false;
   picker.setAttribute('aria-expanded', 'true');
   setActiveOption(Math.max(0, state.instances.findIndex((item) => item.id === state.instance)));
@@ -1663,9 +2133,46 @@ pickerMenu.addEventListener('keydown', (event) => {
 });
 document.addEventListener('pointerdown', (event) => {
   if (!event.target.closest?.('#instance-picker')) closePicker();
+  closeOpenSelects(event.target.closest?.('.ui-select'));
 });
+const DRAWER_FOCUSABLE = 'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+function drawerFocusables() {
+  return [...drawer.querySelectorAll(DRAWER_FOCUSABLE)].filter((el) => {
+    if (el.closest('[hidden], [inert]')) return false;
+    const closed = el.closest('details:not([open])');
+    if (closed && el.closest('summary')?.parentElement !== closed) return false;
+    return getComputedStyle(el).visibility !== 'hidden' && el.getClientRects().length > 0;
+  });
+}
+
+function trapDrawerFocus(event) {
+  if (drawer.hidden || event.key !== 'Tab') return;
+  const focusables = drawerFocusables();
+  if (!focusables.length) {
+    event.preventDefault();
+    return;
+  }
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  const active = document.activeElement;
+  if (!drawer.contains(active)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  } else if (event.shiftKey && active === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && active === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
 backdrop.addEventListener('click', closeDrawer);
-document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeDrawer(); });
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') closeDrawer();
+  else trapDrawerFocus(event);
+});
 window.addEventListener('hashchange', route);
 
 // The key form, in place of the page. A key that was saved and is refused has

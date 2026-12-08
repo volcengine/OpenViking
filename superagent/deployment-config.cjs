@@ -100,6 +100,10 @@ const DAEMON_SECRET_ENV_FIELDS = Object.freeze([
   'OPENAI_API_KEY',
   'OPENROUTER_API_KEY',
   'XAI_API_KEY',
+  // Alibaba Bailian, for a listen judge on its System One endpoint.
+  'DASHSCOPE_API_KEY',
+  // A listen judge at a provider that has no variable of its own here.
+  'LISTEN_JUDGE_API_KEY',
   // Claude Code on an Anthropic-compatible endpoint (a gateway, Ollama,
   // OpenRouter) instead of the Anthropic login: the URL travels with its token.
   'ANTHROPIC_BASE_URL',
@@ -141,6 +145,7 @@ const AGENT_FIELDS = Object.freeze([
   'meetingNotes',
   'emailAccounts',
   'privacyConsent',
+  'listenJudge',
 ]);
 // The roles shipped with the release (packages/daemon/agent/roles/<name>.md),
 // which setup can seed the instance's soul in OpenViking with.
@@ -183,6 +188,25 @@ const SCHEDULERS = Object.freeze(['legacy', 'inbox', 'workers']);
 // Each mailbox is its own email Connector instance; the id is how the model
 // and the logs tell them apart.
 const EMAIL_INSTANCE_ID = /^email-[a-z0-9][a-z0-9-]{0,39}$/;
+// agents[].listenJudge: the small model the `smart` listen level asks whether a
+// quiet batch of group lines should wake the agent. In the manifest, not in
+// listen.json, because the agent can write listen.json. Each api's defaults:
+// `path` is what the adapter appends to baseUrl. chat starts on Ark too; its
+// `body` is added to the request and turns thinking off, since a model that
+// thinks first does not answer within the judge's timeout. The manifest's
+// body replaces it.
+const LISTEN_JUDGE_APIS = Object.freeze({
+  systemone: Object.freeze({ path: '/systemone', baseUrl: 'https://ark.cn-beijing.volces.com/api/v1', keyEnv: 'ARK_API_KEY' }),
+  decisions: Object.freeze({ path: '/decisions', baseUrl: 'https://api.openai.com/v1', keyEnv: 'OPENAI_API_KEY' }),
+  chat: Object.freeze({
+    path: '/chat/completions', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', keyEnv: 'ARK_API_KEY',
+    body: Object.freeze({ thinking: Object.freeze({ type: 'disabled' }) }),
+  }),
+});
+const LISTEN_JUDGE_THRESHOLD = 0.5;
+// The key reaches the daemon the way runtime provider keys do (the operator
+// environment or secrets.env), so it can only be one of those variables.
+const LISTEN_JUDGE_KEY_ENV = Object.freeze(DAEMON_SECRET_ENV_FIELDS.filter((name) => /_(API_KEY|AUTH_TOKEN)$/.test(name)));
 
 function resolveDeploymentManifestPath(env = process.env) {
   env = env ?? process.env;
@@ -466,6 +490,7 @@ function parseAgent(value, index, ignored) {
     throw new Error(`${label}.meetingNotes needs the owner's user access, which larkMessageAccess bot does not have`);
   }
   const privacyConsent = manifestPrivacyConsent(value.privacyConsent, `${label}.privacyConsent`, ignored);
+  const listenJudge = manifestListenJudge(value.listenJudge, `${label}.listenJudge`, ignored);
   const dwsAuthMode = value.dwsAuthMode ?? 'isolated';
   if (!['isolated', 'shared'].includes(dwsAuthMode)) {
     throw new Error(`${label}.dwsAuthMode must be isolated or shared`);
@@ -509,8 +534,9 @@ function parseAgent(value, index, ignored) {
     ovAutoRecall: value.ovAutoRecall ?? false,
     soulUri: value.soulUri ?? null,
     scheduler: value.scheduler ?? 'workers',
-    // In groups, speak only when addressed, whatever the Role says. Setup turns
-    // it on for a new instance; a manifest without it keeps the Role's rules.
+    // Legacy: when on, the daemon writes "*": "mention" into a listen.json
+    // without "*" at start. Setup moves it into listen.json and drops it.
+    // TODO(2027-03-01): Remove no later than this date, with OV_SUPERAGENT_GROUP_ADDRESSED_ONLY.
     groupAddressedOnly: value.groupAddressedOnly ?? false,
     model,
     primaryRuntime: value.primaryRuntime ?? null,
@@ -523,6 +549,49 @@ function parseAgent(value, index, ignored) {
     meetingNotes: value.meetingNotes ?? false,
     emailAccounts: Object.freeze(emailAccounts),
     privacyConsent,
+    listenJudge,
+  });
+}
+
+// What is wrong with a judge baseUrl for `api`: 'url' when it is not an
+// http(s) URL without query or fragment, 'path' when it already ends in the
+// api's path (trailing slashes aside), or null. Setup asks the same.
+function listenJudgeUrlProblem(value, api) {
+  let url = null;
+  try { url = new URL(value); } catch {}
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.search || url.hash) return 'url';
+  return value.replace(/\/+$/, '').endsWith(LISTEN_JUDGE_APIS[api].path) ? 'path' : null;
+}
+
+// With each api's defaults applied, which is what the daemon receives.
+function manifestListenJudge(value, label, ignored) {
+  if (value === undefined || value === null) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label} must be an object`);
+  ignoreUnknownFields(value, ['api', 'model', 'baseUrl', 'threshold', 'apiKeyEnv', 'body'], `${label}.`, ignored);
+  if (typeof value.api !== 'string' || !Object.hasOwn(LISTEN_JUDGE_APIS, value.api)) {
+    throw new Error(`${label}.api must be ${Object.keys(LISTEN_JUDGE_APIS).join(', ')}`);
+  }
+  const api = LISTEN_JUDGE_APIS[value.api];
+  const model = manifestString(value.model, `${label}.model`);
+  const baseUrl = value.baseUrl == null ? api.baseUrl
+    : manifestString(value.baseUrl, `${label}.baseUrl`, { maxLength: 2048 }).replace(/\/+$/, '');
+  const problem = listenJudgeUrlProblem(baseUrl, value.api);
+  if (problem === 'url') throw new Error(`${label}.baseUrl must be an http(s) URL`);
+  if (problem === 'path') throw new Error(`${label}.baseUrl must not end in ${api.path}, which is added to it`);
+  // chat answers notify or ignore (1 or 0), not a probability to set a bar for.
+  if (value.threshold != null && value.api === 'chat') throw new Error(`${label}.threshold is not used by api chat`);
+  if (value.threshold != null && (typeof value.threshold !== 'number' || !(value.threshold > 0 && value.threshold <= 1))) {
+    throw new Error(`${label}.threshold must be a number above 0 and at most 1`);
+  }
+  const apiKeyEnv = value.apiKeyEnv ?? api.keyEnv;
+  if (!LISTEN_JUDGE_KEY_ENV.includes(apiKeyEnv)) throw new Error(`${label}.apiKeyEnv must be one of ${LISTEN_JUDGE_KEY_ENV.join(', ')}`);
+  // Extra fields of the chat request, in place of the default one that turns
+  // thinking off; the adapter's own fields win over them.
+  if (value.body != null && value.api !== 'chat') throw new Error(`${label}.body is only for api chat`);
+  if (value.body != null && (typeof value.body !== 'object' || Array.isArray(value.body))) throw new Error(`${label}.body must be an object`);
+  const body = value.body ?? api.body;
+  return Object.freeze({
+    api: value.api, model, baseUrl, threshold: value.threshold ?? LISTEN_JUDGE_THRESHOLD, apiKeyEnv, ...(body ? { body } : {}),
   });
 }
 
@@ -767,6 +836,7 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   Object.assign(env, openVikingAgentEnv(agent));
   // Always set, so neither the shell nor another instance's value leaks in.
   env.OV_SUPERAGENT_OV_AUTO_RECALL = agent.ovAutoRecall ? 'true' : 'false';
+  // TODO(2027-03-01): Remove no later than this date, with the field: it only seeds listen.json's "*".
   env.OV_SUPERAGENT_GROUP_ADDRESSED_ONLY = agent.groupAddressedOnly ? 'true' : 'false';
   env.OV_SUPERAGENT_SCHEDULER = agent.scheduler;
   env.OV_SUPERAGENT_MEETING_NOTES = agent.meetingNotes ? 'true' : 'false';
@@ -777,6 +847,10 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
     env.DSH_BIN = managedDshBin(agent.dshVersion, env);
     env.OV_SUPERAGENT_DSH_VERSION = agent.dshVersion;
   } else delete env.OV_SUPERAGENT_DSH_VERSION;
+  // Set or removed, so another instance's judge never leaks in. The key itself
+  // comes from the process environment (applyDeploymentDaemonEnv).
+  if (agent.listenJudge) env.OV_SUPERAGENT_LISTEN_JUDGE_JSON = JSON.stringify(agent.listenJudge);
+  else delete env.OV_SUPERAGENT_LISTEN_JUDGE_JSON;
   env.OV_SUPERAGENT_DSH_HOME_MODE = agent.dshHomeMode;
   env.OV_SUPERAGENT_DWS_AUTH_MODE = agent.dwsAuthMode;
   env.OV_SUPERAGENT_DSH_SKILL_ROOTS = JSON.stringify(agent.dshSkillRoots);
@@ -806,10 +880,13 @@ function consoleTargetsFor(deployment) {
 module.exports = {
   AGENT_FIELDS,
   INSTANCE_ID,
+  LISTEN_JUDGE_APIS,
+  LISTEN_JUDGE_KEY_ENV,
   PRIVACY_CAPABILITIES,
   PRIVACY_CONSENT_VERSION,
   RESERVED_INSTANCE_IDS,
   ROLE_PRESETS,
+  SCHEDULERS,
   CONTROL_ENV_MAX_BYTES,
   DAEMON_ENV_FIELDS,
   DAEMON_SECRET_ENV_FIELDS,
@@ -820,6 +897,7 @@ module.exports = {
   applyDeploymentDaemonEnv,
   deploymentDaemonEnvOverrides,
   loadDeploymentManifest,
+  listenJudgeUrlProblem,
   loadSecretsFile,
   openVikingAgentEnv,
   resolveDeploymentManifestPath,

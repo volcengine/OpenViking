@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { chatEvent } from './event-fixture.mjs';
 import { describe, it } from 'node:test';
 import {
@@ -12,6 +15,10 @@ import {
   parseCommand,
 } from '../src/commands.mjs';
 import { RUNTIME_IDS } from '../src/runtime-catalog.mjs';
+import { PersonalAgentDaemon } from '../src/daemon.mjs';
+import { getConnectorManifest } from '../src/connectors/catalog.mjs';
+import { ListenFile } from '../src/listen-config.mjs';
+import { registerNameResolver } from '../src/roster.mjs';
 
 function fakeCodex(overrides = {}) {
   const calls = [];
@@ -606,5 +613,102 @@ describe('executeCommand in a group', () => {
     const unknown = await executeCommand(parseCommand('/foo'), codex, { publicView: true });
     assert.match(unknown.text, /^未知命令：\/foo\n\n群里只能用/);
     assert.deepEqual(codex.calls, []);
+  });
+});
+
+describe('/status and listen', () => {
+  // The daemon's /status path with listen.json and the store stubbed.
+  function daemonWith(t, listen, { judge = null } = {}) {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'status-listen-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const file = path.join(directory, 'listen.json');
+    fs.writeFileSync(file, JSON.stringify(listen));
+    const since = [];
+    const daemon = {
+      agentRuntime: { snapshot: async () => ({ runtime: 'pi', model: 'model-a', work: { working: false, connected: true, queued: 0 } }) },
+      connectors: {
+        isOwner: (event) => event.senderId === 'ou_owner',
+        manifests: () => ['lark', 'weixin', 'email'].map((id) => [id, getConnectorManifest(id)]),
+        self: (id) => (id === 'lark' ? { id: 'ou_bot' } : null),
+      },
+      store: {
+        heldCount: (sinceMs) => { since.push(sinceMs); return 5; },
+        chatName: (chatId) => (chatId === 'oc_release' ? '发版群' : null),
+      },
+      listenFile: new ListenFile({ file, judge: Boolean(judge) }),
+      harness: { listen: { judgeStatus: () => judge } },
+      listenStatus: PersonalAgentDaemon.prototype.listenStatus,
+      tasks: null, workerSettings: null, runtimesAvailableHere: () => null, recordSystemActivity() {},
+    };
+    const run = (event) => PersonalAgentDaemon.prototype.runCommand.call(daemon, parseCommand('/status'),
+      { senderType: 'user', ...event }, null, '/status');
+    return { run, file, since };
+  }
+
+  it('shows the owner every configured chat, what was held, a broken file and the instances blind to @mentions', async (t) => {
+    const { run, file, since } = daemonWith(t, { '*': 'mention', chats: { oc_release: 'all', oc_quiet: { keywords: ['x'] } } });
+    const before = Date.now();
+    const owner = await run({ chatType: 'p2p', chatId: 'oc_dm', senderId: 'ou_owner' });
+    assert.ok(since[0] >= before - 24 * 60 * 60 * 1_000 && since[0] <= Date.now() - 24 * 60 * 60 * 1_000 + 1_000);
+    assert.match(owner.text, /\n群里叫醒它：被找时（默认）\n单独设置的群：发版群 每条消息 · oc_quiet 被找时（默认）\n近 24 小时压下：5 条（只作上下文）\n看不到 @ 的实例：weixin$/);
+    // A card writes @ full width, so it can never mention anyone.
+    assert.match(JSON.stringify(owner.card), /看不到 ＠ 的实例/);
+    // A hand edit that broke the file keeps the last good config and says so.
+    fs.writeFileSync(file, '{"chat": {}}');
+    assert.match((await run({ chatType: 'p2p', chatId: 'oc_dm', senderId: 'ou_owner' })).text,
+      /listen\.json：有错误，仍用上一份：listen\.json key "chat" is unknown/);
+  });
+
+  it('shows the owner the judge backend and its last error', async (t) => {
+    const { run } = daemonWith(t, { '*': 'smart' }, { judge: { api: 'systemone', model: 'doubao-lite', error: 'systemone judge: HTTP 401 AuthenticationError' } });
+    const owner = await run({ chatType: 'p2p', chatId: 'oc_dm', senderId: 'ou_owner' });
+    assert.match(owner.text, /\n群里叫醒它：判断相关时（默认）\n/);
+    assert.match(owner.text, /\n判定后端：systemone · doubao-lite\n判定上次失败：systemone judge: HTTP 401 AuthenticationError\n/);
+    const group = await run({ chatType: 'group', chatId: 'oc_x', senderId: 'ou_owner' });
+    assert.doesNotMatch(group.text, /判定/, 'a group sees only its level');
+  });
+
+  it('shows a group only its own level, and someone else\'s direct chat nothing of it', async (t) => {
+    const { run } = daemonWith(t, { '*': 'all', chats: { oc_release: 'mention' } });
+    const group = await run({ chatType: 'group', chatId: 'oc_release', senderId: 'ou_lisi' });
+    assert.match(group.text, /\n本群叫醒它：被找时$/);
+    assert.doesNotMatch(group.text, /单独设置|压下|看不到/);
+    assert.match((await run({ chatType: 'group', chatId: 'oc_other', senderId: 'ou_owner' })).text, /\n本群叫醒它：每条消息$/);
+    assert.doesNotMatch((await run({ chatType: 'p2p', chatId: 'oc_dm2', senderId: 'ou_lisi' })).text, /叫醒/);
+  });
+});
+
+describe('the listen judge profile', () => {
+  it('names the agent, its owner, the soul, open tasks, the chat and its focus', async (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'judge-profile-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const file = path.join(directory, 'listen.json');
+    fs.writeFileSync(file, JSON.stringify({ names: ['小维'], chats: { oc_team: { level: 'smart', focus: '发版' } } }));
+    const tasks = [{ title: '修登录', status: 'running' }, { title: '旧的', status: 'done' }];
+    // The roster names a Lark member only once warmed for that chat.
+    const warmed = new Set();
+    registerNameResolver((chatId, id) => (warmed.has(chatId) && id === 'ou_owner' ? '王总' : null));
+    t.after(() => registerNameResolver(null));
+    const owners = { lark: 'ou_owner', weixin: 'wx_owner' };
+    const daemon = {
+      config: { agentName: 'Vika', soulText: '我是 Vika。\n\n第二段' },
+      connectors: { owner: (id) => (owners[id] ? { id: owners[id], target: {} } : null) },
+      store: {
+        chatName: (chatId) => (chatId === 'oc_team' ? '发版群' : null),
+        latestSenderName: (instance, id) => (instance === 'weixin' && id === 'wx_owner' ? '老王' : null),
+      },
+      roster: { warm: async (chatId) => { warmed.add(chatId); return true; } },
+      listenFile: new ListenFile({ file, judge: true }),
+      tasks: { workingSet: () => tasks, isLive: (task) => task.status !== 'done' },
+    };
+    const profile = (event) => PersonalAgentDaemon.prototype.judgeProfile.call(daemon, event);
+    assert.deepEqual(await profile({ connectorInstance: 'lark', source: 'lark', chatId: 'oc_team', chatType: 'group' }), {
+      name: 'Vika', names: ['小维'], owner: '王总', role: '我是 Vika。\n\n第二段', tasks: ['修登录'], chat: '发版群', focus: '发版',
+    });
+    const other = await profile({ connectorInstance: 'weixin', source: 'weixin', chatId: 'oc_x', chatType: 'group' });
+    assert.equal(other.owner, '老王', 'the name the owner\'s own lines carry');
+    assert.deepEqual([...warmed], ['oc_team'], 'only a Lark chat has a roster to warm');
+    assert.equal(other.chat, '');
+    assert.equal(other.focus, '');
   });
 });

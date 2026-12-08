@@ -14,6 +14,8 @@ import { createService } from '../src/console/service.mjs';
 import { createSetupSessions } from '../src/console/setup.mjs';
 import { WebPrompter } from '../../cli/src/web-prompter.mjs';
 import { DEFAULT_PROMPT_DIR, LEGACY_OV_SOUL_URI, OV_SOUL_URI } from '../../daemon/src/conversation-policy.mjs';
+import { createConsoleRouter, CONSOLE_ROUTER_PATH } from '../../daemon/src/console-router.mjs';
+import { startHttpApi } from '../../daemon/src/http-api.mjs';
 
 const NOW = Date.now();
 
@@ -143,7 +145,7 @@ const HEALTHY = (request, response) => {
 };
 
 // `service`: given the console's env and its temporary root, the service the API uses.
-async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fetchImpl = undefined, apiKey = undefined, setup = undefined, service = undefined } = {}) {
+async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fetchImpl = undefined, apiKey = undefined, setup = undefined, service = undefined, jobs = null } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-console-'));
   const dataDir = path.join(root, 'data');
   fs.mkdirSync(dataDir);
@@ -164,7 +166,7 @@ async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fe
   const before = fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs;
   const env = { OV_SUPERAGENT_CONFIG: manifest, HOME: root };
   const server = await createConsoleServer({ port: 0, env, host: '127.0.0.1', ...(apiKey ? { apiKey } : {}),
-    ...(fetchImpl ? { fetchImpl } : {}), ...(setup ? { setup } : {}), ...(service ? { service: service(env, root) } : {}),
+    jobs, ...(fetchImpl ? { fetchImpl } : {}), ...(setup ? { setup } : {}), ...(service ? { service: service(env, root) } : {}),
     larkReader: createLarkReader({ env, runner: larkRunner ?? (async () => ({ code: 1, stdout: '' })) }) });
   const get = async (route, headers = {}) => {
     const response = await fetch(`${server.url.replace(/\/$/, '')}${route}`, { headers });
@@ -1005,3 +1007,211 @@ test('the soul card and preview use the same legacy sources as the runtime', asy
     assert.deepEqual(reads, []);
   }, { fetchImpl });
 });
+
+test('console router controls use the instance daemon, reject stale edits, and gate writes', async () => {
+  const apiKey = 'console-test-key';
+  await withConsole(async ({ get, post, manifest, dataDir }) => {
+    const logger = { warn() {}, error() {} };
+    let revision = 0;
+    let model = 'example-v1';
+    const runtime = {
+      async snapshot() {
+        return { runtime: 'codex', model, effort: '', revision,
+          models: [{ id: 'example-v1', efforts: [] }, { id: 'example-v2', efforts: [] }] };
+      },
+      async transition(request) {
+        assert.equal(request.kind, 'select-model');
+        assert.equal(request.expectedRevision, revision);
+        model = request.selector;
+        revision++;
+        return { ok: true, model };
+      },
+    };
+    const config = { dataDir, host: '127.0.0.1', port: 0, scheduler: 'workers' };
+    const recorded = [];
+    const daemon = await startHttpApi({
+      config, logger, store: {}, consoleRouter: createConsoleRouter({
+        config, runtime, logger, ready: () => true, available: () => ({ codex: { available: true } }),
+        record: (command, ok) => recorded.push([command, ok]),
+      }),
+    });
+    try {
+      const { port } = daemon.address();
+      const manifestValue = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+      manifestValue.agents[0].port = port;
+      fs.writeFileSync(manifest, JSON.stringify(manifestValue));
+      assert.equal((await fetch(`http://127.0.0.1:${port}${CONSOLE_ROUTER_PATH}`)).status, 403);
+      const base = '/api/instances/alpha/router';
+      assert.equal((await post(base, {}, { 'content-type': 'application/json' })).status, 401);
+      const headers = { authorization: `Bearer ${apiKey}` };
+      const { body: { live } } = await get(base, headers);
+      assert.deepEqual(live.runtimes, ['codex']);
+      assert.deepEqual(live.models, ['example-v1', 'example-v2']);
+      const edit = { revision: live.revision, generation: live.generation };
+      assert.equal((await post(base, { command: 'new', value: 'x', ...edit })).status, 400);
+      assert.equal((await post(base, { command: 'runtime', value: 'claude', ...edit })).status, 400);
+      const change = { command: 'model', value: 'example-v2', ...edit };
+      const applied = (await post(base, change)).body;
+      assert.equal(applied.ok, true);
+      assert.equal(applied.settings.model, 'example-v2');
+      assert.equal((await post(base, change)).status, 409);
+      assert.deepEqual(recorded, [['model', true]]);
+    } finally {
+      await new Promise((resolve) => daemon.close(resolve));
+    }
+  }, { apiKey });
+
+  await withConsole(async ({ get, post }) => {
+    const base = '/api/instances/alpha/router';
+    assert.equal((await get(base)).body.live, null);
+    assert.equal((await post(base, {})).status, 403);
+    assert.equal((await post(base + '/scheduler', {})).status, 403);
+  });
+});
+
+test('scheduler edits reserve the restart job and compare the latest manifest setting', async () => {
+  let busy = true;
+  const jobs = {
+    start(action, id, { beforeStart }) {
+      assert.equal(action, 'restart');
+      assert.equal(id, 'alpha');
+      if (busy) return { refused: 'busy' };
+      beforeStart();
+      return { job: { id: 'test', target: id, action, status: 'running', createdAt: new Date().toISOString() } };
+    },
+  };
+  await withConsole(async ({ post, manifest }) => {
+    const route = '/api/instances/alpha/router/scheduler';
+    const change = { scheduler: 'inbox', expected: 'workers' };
+    const read = () => JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    const initial = read();
+    initial.agents[0].id = ' alpha ';
+    fs.writeFileSync(manifest, JSON.stringify(initial));
+    assert.equal((await post(route, change)).body.error, 'busy');
+    assert.deepEqual(read(), initial);
+    busy = false;
+    assert.equal((await post(route, { ...change, scheduler: 'unknown' })).status, 400);
+    assert.equal((await post(route, change)).body.job.status, 'running');
+    assert.deepEqual(read(), { ...initial, agents: [{ ...initial.agents[0], scheduler: 'inbox' }] });
+    assert.equal((await post(route, { ...change, scheduler: 'legacy' })).body.error, 'router_settings_changed');
+    assert.equal(read().agents[0].scheduler, 'inbox');
+  }, { jobs, apiKey: 'console-test-key' });
+});
+
+test('console surfaces resolved default models, default efforts, and worker inheritance from router', async () => {
+  const apiKey = 'console-test-key';
+  const health = () => ({
+    status: 'ready',
+    uptimeSeconds: 12,
+    activeTurns: 0,
+    connectors: { lark: { running: true } },
+    router: {
+      runtime: 'codex',
+      model: null,
+      resolvedModel: 'gpt-6.2-astra',
+      effort: null,
+      defaultEffort: 'medium',
+    },
+  });
+  await withConsole(async ({ get, dataDir, manifest }) => {
+    const dbFile = path.join(dataDir, 'superagent.sqlite3');
+    const setMeta = (entries) => {
+      const db = new DatabaseSync(dbFile);
+      try {
+        const del = db.prepare('DELETE FROM meta WHERE key = ?');
+        const put = db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)');
+        for (const [key, value] of entries) {
+          if (value === null) del.run(key);
+          else put.run(key, value);
+        }
+      } finally {
+        db.close();
+      }
+    };
+    setMeta([['setting:codex_model', null], ['setting:codex_effort', null]]);
+
+    const headers = { authorization: `Bearer ${apiKey}` };
+    const { body: status } = await get('/api/instances/alpha/status', headers);
+    assert.equal(status.router.model, null);
+    assert.equal(status.router.resolvedModel, 'gpt-6.2-astra');
+    assert.equal(status.router.defaultEffort, 'medium');
+    assert.equal(status.worker.followsRouter, true);
+    assert.equal(status.worker.model, null);
+    assert.equal(status.worker.modelSource, 'default');
+    assert.equal(status.worker.resolvedModel, 'gpt-6.2-astra');
+    assert.equal(status.worker.effort, null);
+    assert.equal(status.worker.effortSource, 'default');
+    assert.equal(status.worker.defaultEffort, 'medium');
+
+    // When router has an explicit model/effort and worker follows on the same runtime, worker inherits them.
+    setMeta([['setting:codex_model', 'gpt-6.2-sol'], ['setting:codex_effort', 'high']]);
+    const { body: runtimeView } = await get('/api/instances/alpha/runtime', headers);
+    assert.equal(runtimeView.worker.model, 'gpt-6.2-sol');
+    assert.equal(runtimeView.worker.modelSource, 'router');
+    assert.equal(runtimeView.worker.effort, 'high');
+    assert.equal(runtimeView.worker.effortSource, 'router');
+
+    // Explicit worker override on a different model takes precedence and does not inherit the router model's default effort.
+    setMeta([['setting:worker_model:codex', 'gpt-6.1-sol'], ['setting:worker_model:claude', 'opus'], ['setting:worker_effort:claude', 'high']]);
+    const { body: withOverride } = await get('/api/instances/alpha/status', headers);
+    assert.equal(withOverride.worker.model, 'gpt-6.1-sol');
+    assert.equal(withOverride.worker.modelSource, 'set');
+    assert.equal(withOverride.worker.resolvedModel, null);
+    assert.equal(withOverride.worker.effort, null);
+    assert.equal(withOverride.worker.defaultEffort, null);
+
+    // Runtime settings expose per-runtime saved worker overrides so switching Router runtime updates Worker display live.
+    const { body: runtimeWithWorkerOverrides } = await get('/api/instances/alpha/runtime', headers);
+    const claudeEntry = runtimeWithWorkerOverrides.runtimes.find((item) => item.id === 'claude');
+    assert.equal(claudeEntry.workerModel, 'opus');
+    assert.equal(claudeEntry.workerEffort, 'high');
+
+    setMeta([['setting:worker_runtime', 'claude'], ['setting:worker_model:claude', null], ['setting:worker_effort:claude', null]]);
+    const { body: otherRuntime } = await get('/api/instances/alpha/status', headers);
+    assert.equal(otherRuntime.worker.runtime, 'claude');
+    assert.equal(otherRuntime.worker.followsRouter, false);
+    assert.equal(otherRuntime.worker.model, null);
+    assert.equal(otherRuntime.worker.modelSource, 'default');
+    assert.equal(otherRuntime.worker.resolvedModel, null);
+
+    // Console router control endpoint also exposes resolvedModel and defaultEffort and normalizes canonical defaults.
+    const logger = { warn() {}, error() {} };
+    const runtime = {
+      async snapshot() {
+        return {
+          runtime: 'pi',
+          model: 'pi',
+          resolvedModel: 'anthropic/claude-sonnet-4-6',
+          effort: '',
+          revision: 1,
+          models: [{ id: 'anthropic/claude-sonnet-4-6', defaultEffort: 'medium', efforts: ['off', 'medium', 'high'] }],
+        };
+      },
+    };
+    const config = { dataDir, host: '127.0.0.1', port: 0, scheduler: 'workers' };
+    const daemon = await startHttpApi({
+      config, logger, store: {}, consoleRouter: createConsoleRouter({
+        config, runtime, logger, ready: () => true, available: () => ({ pi: { available: true } }),
+        record() {},
+      }),
+    });
+    try {
+      const { port } = daemon.address();
+      const manifestValue = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+      manifestValue.agents[0].port = port;
+      fs.writeFileSync(manifest, JSON.stringify(manifestValue));
+      const { body: { live } } = await get('/api/instances/alpha/router', headers);
+      assert.equal(live.model, '');
+      assert.equal(live.resolvedModel, 'anthropic/claude-sonnet-4-6');
+      assert.equal(live.defaultEffort, 'medium');
+    } finally {
+      await new Promise((resolve) => daemon.close(resolve));
+    }
+  }, {
+    apiKey,
+    fetchImpl: async (url, init) => (String(url).endsWith('/health')
+      ? new Response(JSON.stringify(health()), { status: 200 })
+      : globalThis.fetch(url, init)),
+  });
+});
+

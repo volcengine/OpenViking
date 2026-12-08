@@ -27,6 +27,7 @@ import { TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from '
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
+import { updateListenFile } from '../listen-config.mjs';
 
 const NO_ACTION = 'No action was taken.';
 // Replies to bot messages in one chat/thread with no person writing there,
@@ -77,6 +78,7 @@ const HANDLERS = {
   openviking_add_resource: 'openvikingAddResource',
   openviking_remember: 'openvikingRemember',
   openviking_write: 'openvikingWrite',
+  listen_set: 'listenSet',
 };
 
 // What answers for a task's report (workers scheduler): a final delivery or a
@@ -96,7 +98,7 @@ function blocked(code, message, detail = null) {
 // counts only when the server took it (a task_id came back, or a preference
 // was stored or removed): the rest are reads, and a write that failed lands
 // nothing.
-const STATE_TOOLS = new Set(['stay_silent', 'create_timer', 'cancel_timer']);
+const STATE_TOOLS = new Set(['stay_silent', 'create_timer', 'cancel_timer', 'listen_set']);
 function changesState(tool, result) {
   if (tool?.name === 'message_check') return result?.data?.delivered > 0;
   if (tool?.name === 'task_create') return Boolean(result?.data?.task_id);
@@ -160,18 +162,20 @@ export class ActionService {
     ovClient = null,
     ovTools = null,
     timers = null,
+    listen = null,
     clock = () => Date.now(),
     hasTurnInput = () => false,
     onTimersChanged = () => {},
     onPreferencesChanged = () => {},
     onNoProgress = null,
     onStaleDecision = null,
+    onDelivered = null,
     loopBreakAfter = LOOP_BREAK_AFTER,
     logger,
   }) {
     Object.assign(this, {
-      config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, clock, hasTurnInput, onTimersChanged, onPreferencesChanged,
-      onNoProgress, onStaleDecision, loopBreakAfter, logger,
+      config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, listen, clock, hasTurnInput, onTimersChanged, onPreferencesChanged,
+      onNoProgress, onStaleDecision, onDelivered, loopBreakAfter, logger,
     });
     // Loop guard: no-progress outcomes in the current turn, cleared
     // by resetLoopGuard() at every turn end.
@@ -421,6 +425,7 @@ export class ActionService {
     if (tool.meetingNotes) return Boolean(this.config.meetingNotes);
     if (tool.openviking) return Boolean(this.ovTools || this.ovClient || this.config.openVikingConfigPath);
     if (tool.timer) return Boolean(this.timers);
+    if (tool.listen) return Boolean(this.listen);
     if (tool.inbox) return ['inbox', 'workers'].includes(this.config.scheduler);
     if (tool.router) return this.config.scheduler === 'workers';
     if (tool.worker) return false;
@@ -968,17 +973,23 @@ export class ActionService {
   // The owner hears once per run of bot messages: the key names the person's
   // message the run follows, so a later run is told again.
   tellOwnerOfFuse(fence, person, answered) {
+    const where = `${fence.connector_instance} 的会话 ${fence.chat_id}${fence.thread_id ? `（线程 ${fence.thread_id}）` : ''}`;
+    this.tellOwner('bot-fuse', [fence.scope_key, person],
+      `${where}里我已经回应了 ${answered} 条 bot 消息，期间一直没有人说话。我先停下，不再回应那里的 bot；有人在那里说一句话就会恢复。`);
+  }
+
+  // A notice from the daemon to the owner, sent once per purpose and key
+  // (a list of parts).
+  tellOwner(purpose, key, text) {
     const connector = this.config.channel;
     const owner = connector ? this.connectors.owner?.(connector) : null;
     if (!owner) return;
-    const where = `${fence.connector_instance} 的会话 ${fence.chat_id}${fence.thread_id ? `（线程 ${fence.thread_id}）` : ''}`;
-    const text = `${where}里我已经回应了 ${answered} 条 bot 消息，期间一直没有人说话。我先停下，不再回应那里的 bot；有人在那里说一句话就会恢复。`;
     this.deliver({
-      caller: { trace: { purpose: 'bot-fuse' } }, connector, action: 'message.send',
+      caller: { trace: { purpose } }, connector, action: 'message.send',
       input: { ...owner.target, content: { type: 'markdown', text } },
-      key: actionKey('daemon', 'bot-fuse', fence.scope_key, person), summary: text, scope: {},
+      key: actionKey('daemon', purpose, ...key), summary: text, scope: {},
     }).catch((error) => {
-      if (error.code !== 'in_progress') this.logger.warn('bot_fuse_notice_failed', { error: safeError(error) });
+      if (error.code !== 'in_progress') this.logger.warn('owner_notice_failed', { purpose, error: safeError(error) });
     });
   }
 
@@ -1199,6 +1210,12 @@ export class ActionService {
       throw error;
     }
     this.store.settleOutbox(reservation.id, 'SENT', { result });
+    // The agent answered in this conversation: the listen gate's grace after a
+    // release ends, and the chat must be quiet again before the next one. A
+    // reaction, a retract or an interim message is not that answer.
+    if (caller.authority && scope.convKey && final && (action === 'message.send' || action === 'message.reply')) {
+      this.onDelivered?.({ convKey: scope.convKey });
+    }
     this.liveness?.touch();
     return { ...result, outbox_id: reservation.id };
   }
@@ -2150,6 +2167,76 @@ export class ActionService {
     }
     caller.trace.invoked = true;
     return await this.ovToolClient().write({ uri: input.uri, content: input.content, mode: input.mode });
+  }
+
+  // What wakes the agent in a group (listen.json). Only the owner may change
+  // it, by the connector's authenticated identity as with openviking_remember;
+  // the file is the only record and the gate reads it again on its next line.
+  listenSet(input, caller) {
+    const row = this.resolveDecision(input, caller, 'Not changed');
+    const event = normalizeEvent(JSON.parse(row.event_json));
+    if (!this.isOwnerEvent(event)) {
+      throw blocked('not_owner', `Not changed: only the owner may change what wakes you, and that input is not the owner's. ${NO_ACTION}`);
+    }
+    const chatId = input.chat_id ?? event.chatId;
+    const all = chatId === '*';
+    if (all ? input.focus !== undefined : input.names !== undefined) {
+      throw blocked('invalid_input', all ? 'focus belongs to one chat: pass its chat_id' : 'names apply to every group: pass chat_id "*"');
+    }
+    if (all && input.level === 'default') {
+      throw blocked('invalid_input', 'level "default" puts one chat back on the default: pass its chat_id');
+    }
+    if (['level', 'keywords', 'focus', 'names'].every((key) => input[key] === undefined)) {
+      throw blocked('invalid_input', 'Pass the level, keywords, focus or names to change');
+    }
+    // A group the daemon has a line from, or one list_chats or a history read
+    // found: a group just joined has no line yet.
+    const seen = !all && chatId ? this.store.connectorForChat(chatId) : null;
+    const known = seen ? this.store.chatContext(seen, chatId).chat_type === 'group' : Boolean(chatId && this.queryOwner('chat', chatId));
+    if (!all && !known) {
+      throw blocked('unknown_chat', `Not changed: ${chatId ? `chat_id=${chatId} is not a group chat this daemon has seen or listed` : 'that input is not from a chat'}. Pass a group's chat_id from list_chats, or "*" for the default. ${NO_ACTION}`);
+    }
+    // An empty list or text removes the key, so the file keeps only what is set.
+    const set = (target, key, value) => {
+      if (value === undefined) return;
+      if (value === '' || (Array.isArray(value) && value.length === 0)) delete target[key];
+      else target[key] = value;
+    };
+    try {
+      updateListenFile(this.listen.path, (value) => {
+        if (all) {
+          set(value, '*', input.level);
+          set(value, 'keywords', input.keywords);
+          set(value, 'names', input.names);
+          return;
+        }
+        const chats = value.chats ?? {};
+        const entry = typeof chats[chatId] === 'string' ? { level: chats[chatId] } : { ...chats[chatId] };
+        // "default" drops the chat's own level, so it follows "*" again.
+        set(entry, 'level', input.level === 'default' ? '' : input.level);
+        set(entry, 'keywords', input.keywords);
+        set(entry, 'focus', input.focus?.trim());
+        const keys = Object.keys(entry);
+        if (keys.length === 0) delete chats[chatId];
+        else chats[chatId] = keys.length === 1 && entry.level ? entry.level : entry;
+        value.chats = chats;
+      }, { judge: this.listen.judge });
+    } catch (error) {
+      throw blocked('invalid_listen', `Not changed: ${error.message}. ${NO_ACTION}`);
+    }
+    const list = (items) => (items.length ? items.join(', ') : 'none');
+    if (all) {
+      const level = this.listen.defaultLevel();
+      const { names, keywords } = this.listen.current().config;
+      return { text: `Groups without their own level now wake you at: ${level}. Names: ${list(names)}. Keywords: ${list(keywords)}.`,
+        data: { chat_id: '*', level, names, keywords } };
+    }
+    const own = this.listen.current().config.chats.get(chatId)?.level;
+    const level = this.listen.level(chatId);
+    const keywords = this.listen.keywords(chatId);
+    const focus = this.listen.focus(chatId);
+    return { text: `chat_id=${chatId} now wakes you at: ${level}${own ? '' : ' (the default)'}. Keywords: ${list(keywords)}.${focus ? ` Focus: ${JSON.stringify(focus)}.` : ''}`,
+      data: { chat_id: chatId, level, keywords, focus } };
   }
 
   // Whether the owner sent an event, by the connector's authenticated identity.

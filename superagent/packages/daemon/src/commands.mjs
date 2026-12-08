@@ -317,7 +317,7 @@ function modelMenu(models, runtime) {
 // argument) and /status with a card too, where the caller can send one.
 // `availability` is what runtime-availability.mjs reports for this machine: /runtime
 // lists the runtimes it can start, not every runtime the catalogue knows.
-export async function executeCommand(command, runtime, { primary, tasks, worker, plugin, statusExtra = () => '', runtimeCard = null, statusCard = null, publicView = false, availability = null } = {}) {
+export async function executeCommand(command, runtime, { primary, tasks, worker, plugin, statusExtra = () => '', runtimeCard = null, statusCard = null, publicView = false, availability = null, expectedRevision } = {}) {
   // A group line reached the command layer only because it @mentioned the bot;
   // anything that is not one of the read-only views is answered here, before a
   // runtime call or a handler could change anything.
@@ -341,6 +341,9 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
     return worker ? worker(command) : { ok: false, text: '当前环境不支持 /worker。' };
   }
   const cached = await runtime.snapshot({ catalog: 'cached' });
+  if (expectedRevision !== undefined && expectedRevision !== cached.revision) {
+    return { ok: false, text: 'Router 设置已变更，请刷新后重试。' };
+  }
   if (!command.name) {
     const head = command.matches.length > 1
       ? `命令 /${command.token} 有歧义：${command.matches.map((name) => `/${name}`).join('、')}`
@@ -402,6 +405,9 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
 
   let current = cached;
   try { current = await runtime.snapshot({ catalog: 'refresh' }); } catch { /* offline: cached options */ }
+  if (expectedRevision !== undefined && expectedRevision !== current.revision) {
+    return { ok: false, text: 'Router 设置已变更，请刷新后重试。' };
+  }
   const models = current.models ?? [];
 
   if (command.name === 'model') {

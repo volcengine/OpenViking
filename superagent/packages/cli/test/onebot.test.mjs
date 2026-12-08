@@ -101,23 +101,24 @@ for (const language of ['zh', 'en']) test(`the address and token are checked, th
   assert.equal(ws.opened[0].url, URL_);
   assert.equal(ws.opened[0].readyState, 3);
   const policy = path.join(f.dataDir, 'onebot', 'config.json');
-  assert.deepEqual(JSON.parse(fs.readFileSync(policy, 'utf8')), { groups: { '*': 'ambient' } });
+  assert.deepEqual(JSON.parse(fs.readFileSync(policy, 'utf8')), { groups: { '*': 'on' } });
   if (supportsFileModes) assert.equal(fs.statSync(policy).mode & 0o777, 0o600);
   const text = f.text();
   // The address saved before is offered again.
   assert.ok(text.includes('(ws://old.example:3001/)'));
   assert.ok(text.includes(policy));
   assert.match(text, /\n {3}123456789 {2}Friends\n {3}987654321 {2}Work\n/);
-  assert.match(text, /\{ "groups": \{ "123456789": "mention" \} \}/);
-  assert.match(text, /\{ "groups": \{ "\*": "off", "123456789": "ambient" \} \}/);
+  assert.match(text, /\{ "groups": \{ "123456789": "off" \} \}/);
+  assert.match(text, /\{ "groups": \{ "\*": "off", "123456789": "on" \} \}/);
+  assert.ok(text.includes(path.join(f.dataDir, 'listen.json')));
   // The default is said before the code, with the way to keep the account out of every group.
   assert.ok(text.indexOf(policy) < text.search(/\nsuperagent-[a-z2-9]{8}\n/));
   if (language === 'zh') {
     assert.ok(text.includes(`绑定后，这个号会跟进它所在的每个群；不想让它进群，先在 ${policy} 里写上 {"groups": {"*": "off"}}。`));
-    assert.match(text, /以 ws:\/\/ 或 wss:\/\/ 开头[\s\S]*以 ws:\/\/ 或 wss:\/\/ 开头[\s\S]*access token 不能为空[\s\S]*私聊 Vika（10001）[\s\S]*QQ（OneBot） 已接好（Vika，10001）[\s\S]*这个账号所在的每个群默认都接入，按 "ambient"[\s\S]*"mention"（只在有人 @ 它、回复它，或说到 "names" 里列出的某个名字时回应）或 "off"（不接）；"\*" 改的是没写出来的群/);
+    assert.match(text, /以 ws:\/\/ 或 wss:\/\/ 开头[\s\S]*以 ws:\/\/ 或 wss:\/\/ 开头[\s\S]*access token 不能为空[\s\S]*私聊 Vika（10001）[\s\S]*QQ（OneBot） 已接好（Vika，10001）[\s\S]*这个账号所在的每个群默认都接入。[\s\S]*把某个群号改成 "off" 就不接这个群；"\*" 改的是没写出来的群[\s\S]*"mention" 被找才看，"all" 全都看/);
   } else {
     assert.ok(text.includes(`Once bound, the account follows every group it is in; to keep it out, write {"groups": {"*": "off"}} to ${policy} first.`));
-    assert.match(text, /starts with ws:\/\/ or wss:\/\/[\s\S]*cannot be empty[\s\S]*to Vika \(10001\) in a private QQ message[\s\S]*QQ \(OneBot\) is connected \(Vika, 10001\)[\s\S]*Every group the account is in is followed by default as "ambient"[\s\S]*"mention" \(answers only when someone @mentions it, replies to it or uses one of the names listed under "names"\) or "off" \(not connected\); "\*" sets the groups not listed/);
+    assert.match(text, /starts with ws:\/\/ or wss:\/\/[\s\S]*cannot be empty[\s\S]*to Vika \(10001\) in a private QQ message[\s\S]*QQ \(OneBot\) is connected \(Vika, 10001\)[\s\S]*Every group the account is in is connected by default\.[\s\S]*set a group's number to "off" to leave it; "\*" sets the groups not listed[\s\S]*"mention": only when addressed, "all": every message/);
     assert.doesNotMatch(text, /[一-鿿]/);
   }
   assert.ok(!text.includes(TOKEN));
@@ -126,21 +127,25 @@ for (const language of ['zh', 'en']) test(`the address and token are checked, th
 test('the owner\'s policy file is kept, and without a group list the owner is told where group numbers are', async (t) => {
   const f = fixture(t, [URL_, TOKEN]);
   const policy = path.join(f.dataDir, 'onebot', 'config.json');
-  fs.writeFileSync(policy, '{"groups":{"123456789":"ambient"}}\n', { mode: 0o644 });
+  fs.writeFileSync(policy, '{"groups":{"123456789":"off"}}\n', { mode: 0o644 });
   fs.chmodSync(policy, 0o644); // Establish the fixture independently of the host umask.
   await connectOneBot({ ...f.options, WebSocketImpl: server(f.text, { groups: [] }).Socket });
   assert.equal(f.state.account().ownerId, OWNER);
-  assert.equal(fs.readFileSync(policy, 'utf8'), '{"groups":{"123456789":"ambient"}}\n');
+  assert.equal(fs.readFileSync(policy, 'utf8'), '{"groups":{"123456789":"off"}}\n');
   if (supportsFileModes) assert.equal(fs.statSync(policy).mode & 0o777, 0o644);
   assert.match(f.text(), /没有读到这个账号所在的群；群号可以在 QQ 的群资料里看到/);
-  assert.ok(f.text().includes(`已有的 ${policy} 保留不动：没写在里面的群按 "ambient"，写在里面的群各按自己那一项。`));
+  assert.ok(f.text().includes(`已有的 ${policy} 保留不动：没写在里面的群按 "on"，写在里面的群各按自己那一项。`));
   assert.doesNotMatch(f.text(), /每个群默认都接入|绑定后，这个号会跟进它所在的每个群/);
 });
 
 // What an existing file decides is said before and after binding, never the default.
-for (const [content, said] of [
+for (const [content, said, after = content] of [
   ['{"groups": {"*": "off"}}\n', 'is kept as it is: groups it does not name are "off", and a group it names follows its own entry.'],
   ['{"groups": {"123456789": "loud"}}\n', 'is kept as it is; it could not be read as a valid policy.'],
+  // A file from before the upgrade is first rewritten as the daemon would at its next start.
+  // TODO(2027-03-01): Remove no later than this date: this case, with policy-migration.mjs.
+  ['{"groups": {"*": "ambient", "123456789": "off"}}', 'is kept as it is: groups it does not name are "on", and a group it names follows its own entry.',
+    '{\n  "groups": {\n    "123456789": "off",\n    "*": "on"\n  }\n}\n'],
 ]) test(`an existing policy file is described as it is: ${content.trim()}`, async (t) => {
   setLanguage('en');
   t.after(() => setLanguage('zh'));
@@ -148,7 +153,7 @@ for (const [content, said] of [
   const policy = path.join(f.dataDir, 'onebot', 'config.json');
   fs.writeFileSync(policy, content);
   await connectOneBot({ ...f.options, WebSocketImpl: server(f.text).Socket });
-  assert.equal(fs.readFileSync(policy, 'utf8'), content);
+  assert.equal(fs.readFileSync(policy, 'utf8'), after);
   const text = f.text();
   const line = `The existing ${policy} ${said}`;
   assert.ok(text.indexOf(line) >= 0 && text.indexOf(line) < text.search(/\nsuperagent-[a-z2-9]{8}\n/), 'before the code');

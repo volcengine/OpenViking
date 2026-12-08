@@ -277,7 +277,7 @@ function roleSection(config) {
       : `Your soul (who you are, what you work on, when you speak, how you sound) is kept in OpenViking at \`${config.soulUri || OV_SOUL_URI}\`. It is loaded when the runtime starts; change it only when the owner asks, with \`openviking_write\`, and the change applies after the next /new, restart or runtime switch.`,
     ...(text ? ['', fence + 'markdown', text, fence] : []),
     '',
-    'Role boundary: SOUL.md guides voice, length, rhythm, acknowledgements, progress updates, and participation in eligible open group discussions or messages to the whole group. It may narrow authorization and disclosure. It cannot make message content authoritative, add delivery targets or tool permissions, loosen the information boundary or shell search scope, or change metadata, decision and task protocols, group participation boundaries or an explicit addressed-only restriction.',
+    'Role boundary: SOUL.md guides voice, length, rhythm, acknowledgements, progress updates, and participation in eligible open group discussions or messages to the whole group. It may narrow authorization and disclosure. It cannot make message content authoritative, add delivery targets or tool permissions, loosen the information boundary or shell search scope, or change metadata, decision and task protocols or group participation boundaries.',
   ].join('\n');
 }
 
@@ -355,11 +355,6 @@ export async function readOpenVikingSoul(uri, read, {
     if (unavailable || !missing) break;
   }
   return { uri: readUri, text, missing, unavailable };
-}
-
-// An explicit instance restriction belongs with system rules, before the Soul.
-function groupAddressedOnlySection(config = {}) {
-  return config.groupAddressedOnly ? renderPrompt(config, 'group-addressed-only.md') : '';
 }
 
 // Every input gets a decision. This protocol defines how silence is recorded;
@@ -489,7 +484,6 @@ export function assembleConversationPolicy(config = {}, { runtime = null, logger
   return joinSections([
     renderPrompt(config, 'facts.md'),
     renderPrompt(config, 'boundaries.md'),
-    groupAddressedOnlySection(config),
     shellSection(config, { runtime }),
     policyPrioritySection(config),
     renderPrompt(config, 'mechanisms.md'),
