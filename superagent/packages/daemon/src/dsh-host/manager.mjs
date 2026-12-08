@@ -73,7 +73,7 @@ export class DshHost {
       ...['skill-filesystem', 'skill-office', 'creation-recommendations', 'plugin-recommendations'].map(id => ({ id, disabled: true })),
       { insert: [
         { id: 'ovsa-agent-presets', name: '@deepseek-ai/dsh-agent-preset-registry', config: { default: 'ovsa-router' } },
-        { id: 'ovsa-host', name: plugin, config: { bindingDir: path.join(dir, 'sessions') } },
+        { id: 'ovsa-host', name: plugin, config: { bindingDir: path.join(dir, 'sessions'), workerMcpFile: path.join(this.config.dataDir, 'dsh', 'worker-mcp.json') } },
       ] },
     ]), { mode: 0o600 });
     this.profileReady = false;

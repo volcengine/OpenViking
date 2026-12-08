@@ -305,3 +305,7 @@ DSH_BIN=/path/to/dsh npm run check:dsh
 DSH worker 目前仍以 native resume 检查会话存在，`sessionState()` 返回 `kept`，没有其他 runtime 的 4 MiB 续接限制，也没有自动归档、总磁盘配额或清理策略。工具输出裁剪和模型上下文 compaction 不保证追加日志的磁盘大小有界。需要长期运行的部署应先确定非活跃会话的保留/归档策略并监测磁盘；本 PR 不应以“已有锁/压缩”宣称容量问题解决。未实现的生命周期策略保留为评审事项，不在运行中删除活跃 session。
 
 托管安装使用当前 OVSA Node 发行版配套的 npm，不额外添加 npm 项目依赖。Linux/macOS 发行包保留 Node 的 `lib/node_modules/npm`；Windows 使用 `runtime/node_modules/npm`。源码运行也需要使用带配套 npm 的官方 Node 安装。
+
+## Worker-only MCP servers
+
+To expose additional MCP servers only to DSH workers and their subagents, configure the instance's [worker MCP file](dsh-worker-mcp.md). Router does not load these servers.
