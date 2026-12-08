@@ -193,16 +193,12 @@ function shareUrl(value) {
 // One message's segments as text, mentions, attachments and the quoted
 // message. `bareText` skips the leading quote and @self that addressing the
 // account puts first, so a command prefix can be checked on what was typed.
-// `spokenText` leaves out every @mention, so the agent's names are looked
-// for in what was typed and not in the names of the people it mentions.
 function render(raw, { chat, account, names }) {
   const selfId = String(account.selfId);
   const pieces = [];
   const bare = [];
-  const spoken = [];
   const mentions = new Map();
   const files = [];
-  let atSelf = false;
   let replyTo = null;
   let leading = true;
   for (const { type, data } of segmentsOf(raw)) {
@@ -219,7 +215,7 @@ function render(raw, { chat, account, names }) {
         const name = id === selfId ? cleanName(account.selfName) : cleanName(names.get(id)) ?? cleanName(data.name);
         piece = `@${name ?? id}`;
         if (!mentions.has(id)) mentions.set(id, name ?? null);
-        if (id === selfId) atSelf = addressing = true;
+        if (id === selfId) addressing = true;
       }
     } else if (type === 'reply') {
       const mid = midOf(data.id);
@@ -241,7 +237,6 @@ function render(raw, { chat, account, names }) {
     else if (type === 'face') piece = '[face]';
     else piece = MARKER.test(type) ? `[${type}]` : '[unsupported]';
     pieces.push(piece);
-    if (type !== 'at') spoken.push(piece);
     if (leading && addressing) continue;
     leading = false;
     bare.push(piece);
@@ -249,10 +244,9 @@ function render(raw, { chat, account, names }) {
   return {
     text: pieces.join('').trim().slice(0, TEXT_CHARS),
     bareText: bare.join('').trim().slice(0, TEXT_CHARS),
-    spokenText: spoken.join('').trim().slice(0, TEXT_CHARS),
     mentions: [...mentions].map(([id, name]) => ({ id, name })),
     files: files.map((file, index) => ({ id: String(index), ...file })),
-    atSelf, replyTo,
+    replyTo,
   };
 }
 
@@ -273,7 +267,7 @@ function senderName(raw, names, id) {
   return cleanName(raw.sender?.card) ?? cleanName(raw.sender?.nickname) ?? cleanName(names.get(id));
 }
 
-// The canonical event and what the client needs to stage, classify and route
+// The canonical event and what the client needs to classify, queue and route
 // it; null when it is not a fresh message of this account. Admission (which
 // chats exist) and classification are the caller's.
 export function normalizeMessage(raw, { account, instance = 'onebot', names = new Map() }) {
@@ -288,7 +282,7 @@ export function normalizeMessage(raw, { account, instance = 'onebot', names = ne
   if (!chat || !mid || !userId || at === null) throw new Error('Invalid OneBot message identity');
   if (at < account.activatedAt) return null;
   const self = isSelf(raw, selfId);
-  const { text, bareText, spokenText, mentions, files, atSelf, replyTo } = render(raw, { chat, account, names });
+  const { text, bareText, mentions, files, replyTo } = render(raw, { chat, account, names });
   if (!text && !files.length) return null;
   // The Core takes at most 100 mentions. The text still shows every @, and
   // the agent's own is kept so that the line still mentions it.
@@ -311,7 +305,7 @@ export function normalizeMessage(raw, { account, instance = 'onebot', names = ne
   for (const [user, label] of [...(self ? [] : [[userId, name]]), ...mentions.map((item) => [item.id, item.name])]) {
     if (label && user !== selfId && !people.has(user)) people.set(user, label);
   }
-  return { envelope, id, chat, mid, userId, self, text, bareText, spokenText, atSelf, replyTo, files, people: [...people] };
+  return { envelope, id, chat, mid, userId, self, text, bareText, files, people: [...people] };
 }
 
 // History is context, never a new event: it keeps the account's own and old

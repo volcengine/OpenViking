@@ -97,6 +97,10 @@ export function normalizeEvent(input) {
   };
   if (route && !KIND.test(route.action)) throw new Error('invalid reply action');
   const data = object(value.data ?? {}, 'event data');
+  // Facts a Connector may add for the listen gate (listen.mjs).
+  for (const key of ['addressed', 'context_only']) {
+    if (data[key] !== undefined && typeof data[key] !== 'boolean') throw new Error(`event data.${key} must be a boolean`);
+  }
   const conversationKey = conversation ? conversationKeyFor(instance, conversation) : null;
   const scopeKey = conversationKey ?? JSON.stringify([instance, subject.type, subject.id]);
   const envelope = {

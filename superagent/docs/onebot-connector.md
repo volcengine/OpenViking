@@ -25,9 +25,10 @@ can afford to lose, not your main one.
 A newly connected account follows every group it is in, and may speak in any of them. Any member of a followed group
 can address the agent, which runs commands and changes files in its workspace (see [Security](#security)). If the
 account sits in groups you do not want the agent to take part in, set `{"groups": {"*": "off"}}` (no group unless
-you name it) or `{"groups": {"*": "mention"}}` (every group, but only when addressed) in the
-[policy file](#the-policy-file). A change applies without a restart; to have it apply from the first message, write
-the file before you bind the account, since setup keeps a policy file that already exists.
+you name it) in the [policy file](#the-policy-file). A change applies without a restart; to have it apply from the
+first message, write the file before you bind the account, since setup keeps a policy file that already exists. To
+keep the agent in every group but wake it only when addressed, set the level `"mention"` in the instance's
+`listen.json` instead (see [Which messages reach the agent](#which-messages-reach-the-agent)).
 
 ## How it connects
 
@@ -98,13 +99,13 @@ Send that code to the account from your own QQ, as a private message. Your QQ mu
 temporary sessions and group messages do not count. The sender of the exact code becomes the owner. Messages from
 before the login started, other text and other chats do not bind anyone. Setup then lists the account's groups with
 their numbers, which the [policy file](#the-policy-file) uses to change a group, and writes a starter policy file
-(`{"groups": {"*": "ambient"}}`) if there is none. A file that is already there is kept, and setup says, before and
-after binding, which mode it gives the groups it does not name. The login gives up after five minutes. Nothing is
-saved until the owner is bound; a failed or cancelled login keeps the previous account.
+(`{"groups": {"*": "on"}}`) if there is none. A file that is already there is kept, and setup says, before and
+after binding, whether it connects the groups it does not name. The login gives up after
+five minutes. Nothing is saved until the owner is bound; a failed or cancelled login keeps the previous account.
 
 The address, token, account, owner and the time of the first binding live in `<dataDir>/onebot/state.sqlite3`
 (mode 0600, directory 0700), never in `config.json`. So do reply routes, the names the agent has been shown, the ids
-of messages it sent and the lines waiting for delivery. Messages sent before the first binding are never delivered.
+of messages it sent and the lines not yet handed to the Core. Messages sent before the first binding are never delivered.
 Rebinding the same account keeps that time. Binding a different account clears the old account's routes, names,
 sent ids and waiting lines.
 
@@ -115,137 +116,87 @@ approvals (`发送 N`) and `/primary` work there. `/primary status` shows it as 
 
 ## The policy file
 
-How closely the agent listens in each group, and which groups it stays out of, is set by hand in
-`<dataDir>/onebot/config.json`. By default every group the account is in is connected as `ambient`, including groups
-it joins later. Without the file, every group is followed that way, and of the private chats only the owner's is
-connected.
+Which groups and private chats the account is connected to is set by hand in `<dataDir>/onebot/config.json`. By
+default every group the account is in is connected, including groups it joins later. Without the file, every group is
+connected, and of the private chats only the owner's.
 
 ```json
 {
-  "groups": { "*": "mention", "123456789": "ambient", "987654321": "off" },
+  "groups": { "*": "on", "987654321": "off" },
   "private": "owner",
-  "commandPrefixes": ["#", "/rss"],
-  "names": ["SuperAgent"],
-  "settleMs": 3000
+  "commandPrefixes": ["#", "/rss"]
 }
 ```
 
-An entry under `groups` names a group by its number and sets its mode:
+An entry under `groups` names a group by its number and sets it `"on"` or `"off"`. A group that is `"off"` is not
+connected: its messages are dropped before anything is stored or looked up, the agent cannot send, reply, react or
+retract there or read its history, and `list_chats` does not show it. The key `"*"` sets every group that is not
+named, and is `"on"` when absent; `{"*": "off"}` connects only the groups you name `"on"`.
 
-- `"ambient"`: the agent reads every message and decides when to speak.
-- `"mention"`: the agent is woken only when addressed (an @mention, a quote-reply to its message, or one of
-  `names`), and then sees the chatter before that line as context.
-- `"off"`: the group is not connected. Its messages are dropped before anything is stored or looked up, the agent
-  cannot send, reply, react or retract there or read its history, and `list_chats` does not show it.
-
-The key `"*"` sets the mode of every group that is not named, and is `"ambient"` when absent. `{"*": "off"}`
-connects only the groups you name; `{"*": "mention"}` keeps the agent in every group but quiet until addressed.
-Any other key that is not a group number, and any other mode, is an error.
-
-**Before connecting an account that is in groups you do not trust,** set `"*"` to `"off"` or `"mention"`. With the
-default, a new account follows every group it is in and may speak in any of them, and any member of those groups can
-address the agent.
+**Before connecting an account that is in groups you do not trust,** set `"*"` to `"off"`. With the default, a new
+account follows every group it is in and may speak in any of them, and any member of those groups can address the
+agent.
 
 | Key | Meaning | Default |
 | --- | --- | --- |
-| `groups` | Group number, or `"*"` for every group not named → `"ambient"`, `"mention"` or `"off"` | `{}`: every group `"ambient"` |
+| `groups` | Group number, or `"*"` for every group not named → `"on"` or `"off"` | `{}`: every group `"on"` |
 | `private` | `"owner"`: only the owner's private chat is connected. `"friends"`: every friend's private chat is connected (never temporary sessions or strangers) | `"owner"` |
-| `commandPrefixes` | Text that starts with one of these is addressed to another program on the same account. The check is an exact, case-sensitive "starts with" on what was typed, after a leading quote, @account and whitespace. At most 50 entries | `[]` |
-| `names` | Other names people call the agent by. A group message whose text contains one anywhere, in any case, is addressed to it; the names in its @mentions of other people do not count. At most 10 entries | `[]` |
-| `settleMs` | How long an `ambient` group must be quiet before unaddressed lines are delivered, 0–60000 ms | `3000` |
+| `commandPrefixes` | Text that starts with one of these is addressed to another program on the same account. The check is an exact, case-sensitive "starts with" on what was typed, after a leading quote, @account and whitespace. At most 50 entries of 1–32 characters of one-line text that does not start with a space | `[]` |
 
-Entries in `commandPrefixes` and `names` are 1–32 characters of one-line text that does not start with a space. A
-`names` entry is a substring match, so a short name also matches inside longer words. @account always addresses the
-agent. The account's nickname does not, unless you list it in `names`.
+How closely the agent listens in a connected group is not set here: the Core decides which group lines wake the agent,
+by the level of each chat in the instance's `listen.json`, the same for every Connector (see
+[Features](usage-reference.md#what-wakes-the-agent-in-groups)). Earlier versions set it in this file; the daemon
+rewrites such a file once at its first start after the upgrade: `"ambient"` becomes `"on"` (a named group also gets
+the level `"all"` when the default level is not `"all"`), `"mention"` becomes `"on"` with the level `"mention"` on the chat `"group:<number>"` (or on `"*"`)
+in `listen.json`, `names` move to `names` in `listen.json`, and `settleMs` goes (the Core waits 3 s of quiet).
 
 Unknown keys, repeated keys and invalid values are errors, so a typo cannot quietly change a group. The file is at
-most 256 KiB. The Connector reads it again whenever it changes, with no restart. A changed file that does not parse
-keeps the last good policy and logs `onebot_policy_invalid`. An invalid file at startup fails the Connector's
-`check` with an error that names the file. A group's mode is worked out from the current file each time, whether it
-comes from the group's own entry or from `"*"`.
-
-The Connector reads the file whenever a message arrives or the agent acts, at every start, and, while it runs, every
-2 s besides, so a change reaches the lines already waiting within a few seconds even in a silent chat. When the
-Connector sees a policy that disconnects a chat (a group set to `"off"`, by its own entry or by `"*"`, or a friend's
-private chat when `"private"` goes back to `"owner"`), the lines waiting in that chat are deleted, and connecting the
-chat again does not bring them back. A change that is undone before the Connector sees it, for example while the
-daemon is stopped, is never seen, and the lines stay. When it sees a still connected group set to `"mention"`, the
-unaddressed lines waiting there become context: they no longer wake the agent and go out with the next addressed
-line. Setting a group to `"ambient"` does not wake the agent for lines that arrived before: the context lines
-waiting there keep riding along with the next release. Lines that arrive after a change follow the new mode, and a
-new `settleMs` applies at once to the lines already waiting.
+most 256 KiB. The Connector reads it again whenever it changes, with no restart, whenever a message arrives or the
+agent acts. A changed file that does not parse keeps the last good policy and logs `onebot_policy_invalid`. An invalid
+file at startup fails the Connector's `check` with an error that names the file.
 
 ## Which messages reach the agent
 
-### Classes
-
 The Connector admits a message only from a connected chat: a group that is not `"off"` (`sub_type: normal`) or a
-connected private chat (`sub_type: friend`). It then gives the message one of four classes:
+connected private chat (`sub_type: friend`). It then drops it, hands it to the Core as context, or hands it to the
+Core as an event:
 
-| Message | Class |
+| Message | Becomes |
 | --- | --- |
 | Any message in a group set to `"off"`, or in a private chat that is not connected | dropped, before anything is stored or looked up |
 | The echo of a message this Connector sent | dropped |
 | Private, sent from this account by another program or by hand | dropped |
-| Group, sent from this account by another program or by hand | context, shown as `sender=bot` |
 | Private, starts with a command prefix | dropped |
 | Private, from someone other than the owner, starts with `/` | dropped |
-| Private, from the owner (or from a friend under `"private": "friends"`) | direct |
+| Group, sent from this account by another program or by hand | context, shown as `sender=bot` |
 | Group, starts with a command prefix | context |
-| Group, @account, a quote-reply to the agent's message, or contains one of `names` | direct |
-| Other group message, `ambient` group | ambient |
-| Other group message, `mention` group | context |
+| Any other message | event |
 
-The echo of the agent's own message is dropped because, as an event, it would wake the model with its own words and
-make its next message stale. A message counts as the agent's own only if its id is one this Connector got back from a
+A context line is an event marked `data.context_only`: the Core stores it, syncs it to OpenViking and shows it in the
+context of the agent's next wake in that chat, but it never wakes the agent. An event goes to the Core as any line
+does, and the Core decides whether it wakes the agent: in a private chat it always does; in a group by the chat's
+level in `listen.json`. The Connector neither classifies addressing nor batches lines: an @account, a quote-reply to
+the agent and its names are the Core's to see.
+
+The echo of the agent's own message is dropped because, as an event, it would show the model its own words as
+someone else's. A message counts as the agent's own only if its id is one this Connector got back from a
 send. The echo can arrive before the send's answer, so the Connector waits for the send on the socket to be answered
 before it decides. Sends still waiting their turn are not waited for.
 
 In a private chat, an exchange with the other program on the account is not shown to the agent, in either
 direction: a command line, since anything typed there, a password included, must not reach the model, and whatever
-the account itself sends there from another client. The Core submits every private line on its own (only group lines
-share a window, see below), so each such line would cost the model a turn that ends in silence and delays the real
-answer. A private `/` line from anyone but the owner is dropped as well. The Core runs a leading `/` in every direct chat as a daemon command for
+the account itself sends there from another client. The Core submits every private line on its own, so each such line
+would cost the model a turn that ends in silence and delays the real answer. A private `/` line from anyone but the
+owner is dropped as well. The Core runs a leading `/` in every direct chat as a daemon command for
 whoever sent it, with no owner check (`commandCandidate` in `commands.mjs`, `handleSlashCommand` in `daemon.mjs`). A
 friend's `/new` or `/model` would then reset or reconfigure the session every chat shares. Only `/primary` checks the
 owner. The owner's `/` lines, typed from the owner's own QQ, still reach the Core, unless a command prefix matches
 first. In a group the Core runs no commands, so a `/` line sent from the account is context like any other.
 
-@全体成员 does not address the agent.
-
-### When lines are delivered
-
-The Core wakes the model for every event a Connector emits. It also refuses a delivery once it has accepted a newer
-event in the same chat (the freshness fence). A busy group delivered line by line would wake the model again and
-again, and each answer would be stale before it went out. So the Connector holds each chat's lines in its state
-(`pending` in `state.sqlite3`, which survives a restart) and decides when the chat is released:
-
-- **direct** releases its chat at once.
-- **ambient** makes its chat due once the chat has been quiet for `settleMs`: due at
-  `max(last activity + settleMs, grace end)`. Last activity is the newest line held in that chat, of any class, or
-  the agent's latest send there. Whatever the chat does, it is due 45 s after its oldest waiting ambient line.
-- **Grace.** After a release, more ambient lines wait until 20 s after that release, so that chatter does not make
-  the answer stale while the model is still writing it. The grace ends early at the agent's first send to that
-  chat written after that release; an answer to an earlier batch that is still on its way does not end it. This
-  matters most for runtimes that hold new input until the next turn (Antigravity before 1.5.20).
-- **context** never makes a chat due. It goes out with the chat's next release. Each chat keeps at most its newest
-  30 context lines, none older than 6 hours; older ones are deleted unseen.
-
-A release emits every line held in that chat, in arrival order. In a group, the Core's group window (400 ms) then
-hands them to the model as one input: one wake per batch, and the model decides once, on the newest line. The Core
-submits private lines one by one, but a private chat only ever holds direct lines, each released as it arrives, so
-there is never a batch there to split. In an `ambient` group the
-agent follows the conversation and decides whether to speak. In a `mention` group it is woken only when addressed,
-and then sees the chatter before that line (up to the 30-line, 6-hour bound) as context.
-
-With the default `settleMs`, a single unaddressed line in a quiet `ambient` group reaches the model about 3 s after
-it was sent. In a group where someone writes every two seconds, it reaches the model after 45 s.
-
-Lines that arrive while the Connector is paused are held too. After a restart, chats that hold a direct or ambient
-line are released at once; chats that hold only context wait for their next release. The lines of a chat the policy
-has disconnected in the meantime are deleted instead, and in a group it has set to `"mention"` the unaddressed lines
-are context. The Core still drops a line
-older than `OV_SUPERAGENT_MAX_EVENT_AGE_MS` (24 h by default).
+Each admitted line is written to `pending` in `state.sqlite3` and handed to the Core at once, in arrival order. Lines
+that arrive while the Connector is paused wait there, and go to the Core at the next start, after a restart too. The
+lines of a chat the policy has disconnected in the meantime are deleted instead. The Core still drops a line older
+than `OV_SUPERAGENT_MAX_EVENT_AGE_MS` (24 h by default).
 
 ## Sharing the account with another program
 
@@ -264,7 +215,7 @@ To keep them from talking over each other:
    coming from the agent. The model is told not to answer, repeat or contradict them as if someone else had said
    them, and to leave commands to the program that owns them. Messages you send by hand from the account's own QQ in
    a group show up the same way. In a private chat, what the account sends from another client is dropped either
-   way (see [Classes](#classes)).
+   way (see [Which messages reach the agent](#which-messages-reach-the-agent)).
 
 Choose prefixes the other program really requires: an entry like `gs` also catches ordinary text that begins with
 those letters, which the agent then sees only as context. Do not connect two OpenViking SuperAgent instances to one account: both

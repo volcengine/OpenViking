@@ -2,6 +2,7 @@
 // line the model decides on, and where each answer lands.
 
 import { sleep } from '../../support/instance.mjs';
+import { setLevel } from './listen.mjs';
 
 const ACTIVE_INPUT = ['steer', 'queue-next-turn'];
 
@@ -58,6 +59,7 @@ export default [
     rules: ['live.burst'],
     timeoutMs: 120_000,
     async run(t) {
+      setLevel(t, 'grp-p14', 'all');   // the second line has no @: only `all` wakes it
       const [x, y] = [Math.floor(10 + Math.random() * 40), Math.floor(10 + Math.random() * 40)];
       const lines = [
         t.owner.group(`@Vega [P14] First number: ${x}`, { mention: true }),

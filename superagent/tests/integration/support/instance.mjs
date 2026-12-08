@@ -11,6 +11,7 @@ import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startOvStandin } from './ov-standin.mjs';
+import { JUDGE_KEY, JUDGE_KEY_ENV, startJudgeStandin } from './judge-standin.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // The checkout the suite lives in; run.mjs --superagent puts another one under test.
@@ -135,6 +136,8 @@ export async function createInstance({
   const ov = await startOvStandin({ user: 'probe', logFile: path.join(dirs.logs, 'ov-requests.ndjson') });
   fs.writeFileSync(files.ov, JSON.stringify({ url: ov.url, user: 'probe' }), { mode: 0o600 });
   if (soul) ov.state.files.set(SOUL_URI, soul);
+  // Only a group set to `smart` asks it; a product without the judge ignores the field.
+  const judge = await startJudgeStandin();
   // No real IM command-line tool is reachable from the agent's shell.
   fs.writeFileSync(files.noImCli, '#!/bin/sh\necho "IM command-line tools are disabled in this test instance" >&2\nexit 64\n', { mode: 0o700 });
   if (prompt) fs.writeFileSync(files.prompt, prompt);
@@ -171,6 +174,7 @@ export async function createInstance({
       // Automatic fallback goes to the runtime under test itself, i.e. it is
       // off, unless a case asked for a real one (F1C).
       fallbackRuntime,
+      listenJudge: judge.listenJudge,
     }],
   };
   fs.writeFileSync(files.manifest, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
@@ -187,6 +191,8 @@ export async function createInstance({
     // 1: a model often stops answering a bot by itself after two replies
     // (the default SOUL asks it to), so P10 meets the fuse on the second bot line. Not a manifest field.
     OV_SUPERAGENT_BOT_REPLY_FUSE: '1',
+    // The listen judge's key (support/judge-standin.mjs), over any value passed through.
+    [JUDGE_KEY_ENV]: JUDGE_KEY,
     // Also in the Core's own environment: a runtime may read its effort only there.
     ...effortSetting(runtime, effort, effortControl),
     // A product without the frame trace ignores it. Not a manifest field.
@@ -204,7 +210,7 @@ export async function createInstance({
   const run = Date.now().toString(36).slice(-4);   // keeps message ids apart between instances
 
   const instance = {
-    root, dirs, files, ov,
+    root, dirs, files, ov, judge,
     get port() { return port; },
     get pid() { return child?.pid ?? null; },
     get generation() { return generation; },
@@ -358,6 +364,7 @@ export async function createInstance({
     async dispose({ keep = false } = {}) {
       if (child) await instance.stop().catch(() => instance.kill());
       await ov.close();
+      await judge.close();
       if (!keep) fs.rmSync(root, { recursive: true, force: true });
     },
   };

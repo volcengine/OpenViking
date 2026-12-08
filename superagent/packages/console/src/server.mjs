@@ -789,13 +789,15 @@ export async function createUpgradeServer({
   // an environment here, so pm2 runs in the console's own (pagePm2Env).
   const pageJobs = {
     // { job }, or { refused: 'restarting' | 'busy' } when the console takes no work.
-    start(action, target) {
+    start(action, target, { beforeStart } = {}) {
       if (restarting) return { refused: 'restarting' };
       if (active) return { refused: 'busy' };
       if (!Object.hasOwn(actions, action)) throw new Error('action must be start, stop, restart or upgrade');
       if (action === 'upgrade') assertUpgradeTarget(target);
       else restartSpecs(target);
-      return { job: startJob(action, target, { pm2Env: pageEnv(), publish: action === 'upgrade' }) };
+      const options = { pm2Env: pageEnv(), publish: action === 'upgrade' };
+      beforeStart?.();
+      return { job: startJob(action, target, options) };
     },
     list: () => [...jobs.values()],
     // What keeps a new job from starting: a job's id, `updating`, `restarting`, or null.

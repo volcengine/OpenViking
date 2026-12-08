@@ -423,6 +423,7 @@ export async function startMockEnv({
     ...getConfig(),
     projectDir,
     dataDir: path.join(dir, 'data'),
+    listenFile: path.join(dir, 'data', 'listen.json'),
     databasePath: path.join(dir, 'data', 'state.sqlite3'),
     lockPath: path.join(dir, 'data', 'daemon.lock'),
     // getConfig() derives the socket from the live dataDir; binding it would

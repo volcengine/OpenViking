@@ -138,6 +138,7 @@ The release-process guide is currently in Chinese.
 |---|---|
 | Installation, model sign-in, first connection | [Installation](install.md) |
 | Chat channels, email, attachments, and cards | [Feature reference](docs/usage-reference.md#chat-channels-and-email) |
+| Which group messages wake the agent (`listen.json`, the `smart` judge) | [What wakes the agent in groups](docs/usage-reference.md#what-wakes-the-agent-in-groups) |
 | QQ groups through a personal account (OneBot) | [OneBot Connector](docs/onebot-connector.md) |
 | DingTalk internal group mentions, replies and reminders | [DingTalk setup](docs/installation-reference.md#dingtalk-group-setup) |
 | An IM you connect yourself | [External Connector](docs/external-connector.md) |

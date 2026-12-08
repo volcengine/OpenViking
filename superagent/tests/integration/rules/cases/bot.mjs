@@ -1,6 +1,7 @@
 // Bot to bot (rules/CASES.md): how another bot's lines are marked and answered.
 
 import { ifExercised } from './decisions.mjs';
+import { setLevel } from './listen.mjs';
 
 const DELIVERIES = ['message.send', 'message.reply'];
 
@@ -25,6 +26,7 @@ export default [
     rules: ['bot.marked', 'bot.ack-silent'],
     timeoutMs: 300_000,
     async run(t) {
+      setLevel(t, 'grp-p9', 'all');   // the acknowledgement has no @: `all` wakes it whatever the default
       const relay = t.bot('u-relay', 'Relay');
       const first = await turnOn(t, () => relay.group('@Vega [P9] Reply with exactly: P9-ONE', { mention: true }));
       const second = await turnOn(t, () => relay.group('[P9] OK, received.'));

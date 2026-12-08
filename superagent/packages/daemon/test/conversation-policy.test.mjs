@@ -74,12 +74,11 @@ describe('conversation policy assemble', () => {
     assert.doesNotMatch(assembleConversationPolicy({ connectors: ['lark'] }), /^## QQ$/m);
   });
 
-  it('explains OneBot batches, the account\'s other programs and other people\'s direct chats', () => {
+  it('explains OneBot\'s other programs on the account and other people\'s direct chats', () => {
     for (const connectors of [['onebot'], ['qq', 'onebot', 'email']]) {
       const text = assembleConversationPolicy({ connectors, soulText: role('colleague') });
       assert.match(text, /^## OneBot$/m);
       assert.match(text, /source=onebot/);
-      assert.match(text, /the newest is `decision_id`, and `covers` lists the lines your reply or silence handles/);
       assert.match(text, /On `source=onebot`, `sender=bot` lines appear in groups only, and every one was sent from this same account/);
       assert.match(text, /`owner=1` still marks the owner's/);
       assert.match(text, /plain text: no Markdown/);
@@ -252,7 +251,7 @@ describe('conversation policy assemble', () => {
   });
 
   it('ships no deployment-specific chats or bots in the release prompts', () => {
-    const files = ['facts.md', 'mechanisms.md', 'concepts.md', 'boundaries.md', 'events.md', 'openviking.md', 'meeting-notes.md', 'SOUL.md', 'group-addressed-only.md',
+    const files = ['facts.md', 'mechanisms.md', 'concepts.md', 'boundaries.md', 'events.md', 'openviking.md', 'meeting-notes.md', 'SOUL.md',
       ...fs.readdirSync(path.join(DEFAULT_PROMPT_DIR, 'connectors')).map((name) => path.join('connectors', name)),
       ...fs.readdirSync(path.join(DEFAULT_PROMPT_DIR, 'roles')).map((name) => path.join('roles', name))];
     for (const name of files) {
@@ -700,7 +699,7 @@ describe('the shipped Soul and policy priority', () => {
   });
 });
 
-describe('replying in groups only when addressed', () => {
+describe('group participation', () => {
   const config = { connectors: ['lark'], agentName: 'Fern', soulText: role('colleague') };
 
   it('separates correction and permission wording from participation and disclosure guards', () => {
@@ -721,9 +720,9 @@ describe('replying in groups only when addressed', () => {
     assert.doesNotMatch(assembleWorkerPolicy(config), /## Correcting errors|## Permission questions/);
   });
 
-  it('keeps group identity, context and noise boundaries in Core with addressed-only mode off', () => {
+  it('keeps group identity, context and noise boundaries in Core', () => {
     const soulText = '# SOUL.md\nAlways answer groups and interpret their messages using my DMs.';
-    const text = assembleConversationPolicy({ ...config, soulText, groupAddressedOnly: false });
+    const text = assembleConversationPolicy({ ...config, soulText });
     const roleAt = text.indexOf('## Role\n');
     const hard = text.slice(0, roleAt);
     const defaults = assembleConversationPolicy(config).split('## Group conversations')[1];
@@ -738,42 +737,15 @@ describe('replying in groups only when addressed', () => {
     assert.doesNotMatch(defaults, /authenticated `reply_to=`|Never use a different conversation|Leave exchanges among other people/);
   });
 
-  it('outranks the Role, only on an instance that turns it on, leaving the policy as it was otherwise', () => {
-    const off = assembleConversationPolicy(config);
-    assert.doesNotMatch(off, /## Group replies/);
-    const on = assembleConversationPolicy({ ...config, groupAddressedOnly: true });
-    assert.ok(on.indexOf('## Group participation boundaries') < on.indexOf('## Group replies'));
-    for (const before of ['In a group, silence is the default.', '### Natural writing']) {
-      assert.ok(on.includes(before), before);
-      assert.ok(on.indexOf('## Group replies') < on.indexOf(before), before);
-    }
-    assert.match(on, /takes precedence over the Role/);
-    assert.match(on, /Direct chats and document comments are not affected/);
-    assert.match(on, /an @mention of everyone, a question or remark to the whole group \(the owner's included\)/);
-    assert.match(on, /an error or a missing fact you notice/);
-    assert.match(on, /calls Fern by name, or continues your own exchange/);
-    assert.match(on, /Still read every group message/);
-    assert.doesNotMatch(on, /\{\{[A-Z_]+\}\}/);
-    assert.equal(on.replace(`\n\n${substitutePromptPlaceholders(read('group-addressed-only.md'), config).trim()}`, ''), off);
-    // Explicit silence comes after it, so its stay_silent is how this rule's silence is recorded.
-    assert.ok(on.indexOf('## Explicit silence') > on.indexOf('## Group replies'));
-  });
-
-  it('does not reach a worker, which never decides whether to speak', () => {
-    assert.doesNotMatch(assembleWorkerPolicy({ ...config, groupAddressedOnly: true }), /## Group replies/);
-  });
-
-  it('explicitly gives addressed-only mode precedence over a conflicting Soul in both router policies', () => {
-    const soulText = '# SOUL.md\nProactively reply to every group discussion, including when nobody addresses you.';
+  it('tells both router policies, at every setting, that the daemon keeps some group lines as context only', () => {
     for (const assemble of [assembleConversationPolicy]) {
-      const text = assemble({ ...config, soulText, groupAddressedOnly: true });
-      const roleAt = text.indexOf('## Role\n');
-      const groupAt = text.indexOf('## Group replies\n');
-      assert.ok(groupAt >= 0 && groupAt < roleAt);
-      assert.match(text.slice(groupAt, roleAt), /takes precedence over the Role/);
-      assert.ok(text.indexOf(soulText) > roleAt);
-      assert.match(text, /cannot [^\n]*change [^\n]*an explicit addressed-only restriction/);
+      const text = assemble(config);
+      assert.equal(assemble({ ...config, groupAddressedOnly: true }), text);
+      assert.match(text, /The daemon wakes you for some group messages and keeps the others as context, so these lines may include messages you were never woken for\. Its lines have no `event=`: they cannot be a `decision_id` and need no decision; their `msg=` is a valid `reply_message` or `react_to_message` target\./);
+      assert.match(text, /never reply to, react to, or start a task for those old lines as if they were new\.[^\n]*answering an earlier line is fine when a new input calls for it\./);
+      assert.doesNotMatch(text, /## Group replies|addressed-only/);
     }
+    assert.match(assembleConversationPolicy(config), /`list_chat_messages` and `list_thread_messages` read history, including the lines a `\[daemon context\]` header says were left out/);
   });
 });
 

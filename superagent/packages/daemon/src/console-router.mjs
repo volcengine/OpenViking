@@ -1,0 +1,89 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { executeCommand } from './commands.mjs';
+import { redactSensitive, safeError } from './logger.mjs';
+import { getRuntimeDefinition, modelIdPattern, RUNTIME_IDS, supportedModelEfforts } from './runtime-catalog.mjs';
+import { parseUniqueJson } from './unique-json.mjs';
+
+export const CONSOLE_ROUTER_PATH = '/api/console/router';
+export const CONSOLE_ROUTER_HEADER = 'x-superagent-router-token';
+export const CONSOLE_ROUTER_TOKEN = 'console-router.token';
+const COMMANDS = new Set(['runtime', 'model', 'effort']);
+
+async function readRequest(request) {
+  if (!/^application\/json\b/i.test(request.headers['content-type'] ?? '')) return null;
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > 4096) return null;
+    chunks.push(chunk);
+  }
+  try { return parseUniqueJson(Buffer.concat(chunks).toString('utf8')); } catch { return null; }
+}
+
+export function createConsoleRouter({ config, runtime, available, ready, record, logger }) {
+  const token = randomBytes(32);
+  const generation = randomUUID();
+  const file = path.join(config.dataDir, CONSOLE_ROUTER_TOKEN);
+  const temporary = `${file}.${generation}.tmp`;
+  try {
+    fs.writeFileSync(temporary, token.toString('hex'), { mode: 0o600, flag: 'wx' });
+    fs.renameSync(temporary, file);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
+
+  function settings(snapshot) {
+    const { runtime: id, model, effort, revision } = snapshot;
+    const pattern = modelIdPattern(id);
+    const local = available();
+    return {
+      runtime: id, model, effort, revision, generation, scheduler: config.scheduler,
+      runtimes: RUNTIME_IDS.filter((key) => key === id || local[key]?.available),
+      models: [...new Set(snapshot.models.flatMap((entry) => [entry.id, entry.resolvedModel]).filter((item) => item && pattern.test(item)))],
+      efforts: supportedModelEfforts(snapshot),
+    };
+  }
+
+  return async function handle(request) {
+    const header = request.headers[CONSOLE_ROUTER_HEADER];
+    if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress)
+      || typeof header !== 'string' || !/^[0-9a-f]{64}$/.test(header)
+      || !timingSafeEqual(token, Buffer.from(header, 'hex'))) {
+      return { status: 403, body: { error: 'forbidden' } };
+    }
+    if (!ready()) return { status: 503, body: { error: 'router_unavailable' } };
+    if (request.method === 'GET') {
+      return { status: 200, body: settings(await runtime.snapshot({ catalog: 'refresh' }).catch(() => runtime.snapshot({ catalog: 'cached' }))) };
+    }
+    if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
+    const body = await readRequest(request);
+    if (!body || !COMMANDS.has(body.command) || typeof body.value !== 'string' || body.value.length > 400
+      || !body.value.trim() || /[\r\n\u0000]/.test(body.value) || !Number.isSafeInteger(body.revision)) {
+      return { status: 400, body: { error: 'invalid_body' } };
+    }
+    const current = await runtime.snapshot({ catalog: 'cached' });
+    if (body.generation !== generation || body.revision !== current.revision) {
+      return { status: 409, body: { error: 'router_settings_changed' } };
+    }
+    if (body.command === 'runtime' && (getRuntimeDefinition(body.value)?.id !== body.value
+      || (body.value !== current.runtime && !available()[body.value]?.available))) {
+      return { status: 400, body: { error: 'runtime_unavailable' } };
+    }
+    let outcome;
+    try {
+      outcome = await executeCommand({ name: body.command, arg: body.value.trim() }, runtime, { expectedRevision: body.revision });
+    } catch (error) {
+      logger.warn('console_router_command_failed', { command: body.command, error: safeError(error) });
+      outcome = { ok: false, text: '未能应用设置。请查看运行日志，确认实例状态后重试。' };
+    }
+    record(body.command, outcome.ok);
+    const latest = await runtime.snapshot({ catalog: 'cached' });
+    return { status: 200, body: { ok: outcome.ok, message: redactSensitive(outcome.text), settings: settings(latest) } };
+  };
+}
