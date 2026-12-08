@@ -171,26 +171,29 @@ export function updateListenFile(file, mutate, { judge = false } = {}) {
   }
 }
 
-// A name is called when it appears in the line outside its @mention tags (an
-// @mention is judged by the mention itself). Names with CJK characters match
-// as substrings, since CJK text has no spaces; other names need a boundary,
-// where a neighbouring CJK character counts as one ("问Vika一下").
+// A name or a keyword is found the same way. One with CJK characters matches
+// as a substring, since CJK text has no spaces; any other needs a boundary on
+// both sides, where a neighbouring CJK character counts as one ("问Vika一下"),
+// so a short word does not fire inside a longer one ("ov" in "over").
 const CJK = '[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}]';
 const WORD = `(?:(?!${CJK})[\\p{L}\\p{N}_])`;
 const escape = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const found = (text, word) => (new RegExp(CJK, 'u').test(word)
+  ? text.toLowerCase().includes(word.toLowerCase())
+  : new RegExp(`(?<!${WORD})${escape(word)}(?!${WORD})`, 'iu').test(text));
 
+// A name is called when it appears in the line outside its @mention tags (an
+// @mention is judged by the mention itself).
 export function nameMatch(text, names, mentions = []) {
   let value = String(text ?? '');
   for (const mention of mentions ?? []) {
     if (typeof mention?.key === 'string' && mention.key) value = value.split(mention.key).join(' ');
     if (typeof mention?.name === 'string' && mention.name) value = value.split(`@${mention.name}`).join(' ');
   }
-  return names.some((name) => (new RegExp(CJK, 'u').test(name)
-    ? value.toLowerCase().includes(name.toLowerCase())
-    : new RegExp(`(?<!${WORD})${escape(name)}(?!${WORD})`, 'iu').test(value)));
+  return names.some((name) => found(value, name));
 }
 
 export function keywordMatch(text, keywords) {
-  const value = String(text ?? '').toLowerCase();
-  return keywords.some((keyword) => value.includes(keyword.toLowerCase()));
+  const value = String(text ?? '');
+  return keywords.some((keyword) => found(value, keyword));
 }

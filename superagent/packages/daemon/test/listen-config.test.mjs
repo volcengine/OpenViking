@@ -176,9 +176,11 @@ test('nameMatch finds names outside mention tags, with boundaries for non-CJK na
   assert.equal(nameMatch('@小维 你好', ['小维'], [{ id: 'ou_x', name: '小维' }]), false);
 });
 
-test('keywordMatch is a case-insensitive substring match', () => {
+test('keywordMatch finds keywords the way names are found', () => {
   assert.equal(keywordMatch('who knows openviking?', ['OpenViking']), true);
   assert.equal(keywordMatch('今天发版吗', ['发版']), true);
+  assert.equal(keywordMatch('问下OV的事', ['ov']), true);
+  assert.equal(keywordMatch('it is over, move on', ['ov']), false, 'a short word does not fire inside a longer one');
   assert.equal(keywordMatch('nothing relevant', ['OpenViking', '发版']), false);
   assert.equal(keywordMatch('anything', []), false);
 });

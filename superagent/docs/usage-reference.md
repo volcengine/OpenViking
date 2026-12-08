@@ -282,7 +282,7 @@ A level decides only whether the model is woken. Whether to answer stays the age
 - **Wakes once the group is quiet:** a sender the agent answered in that group in the last 30 minutes; a thread whose root is the agent's message, or where it spoke in the last 8 hours; a keyword; an @mention of the owner. The two follow-up signals do not count when the line @mentions or replies to someone else. After a keyword alone woke the agent, further keyword-only lines in that chat or thread stay context for 10 minutes. In a group at `all`, every other line waits the same way.
 - **Context only:** anything else in a group at `mention`, and lines a Connector marks as context only (the account's own speech from another client).
 
-"Quiet" is 3 s without a new line, never more than 45 s after the first waiting one; after a wake, waiting lines hold for 20 s unless the agent has sent there since. Waiting lines go to the model together, in order, with any line that wakes it at once. Names are the agent's display name plus `names`; ASCII names match whole words in any case, names with Chinese, Japanese or Korean characters anywhere in the text, and @-mention text is ignored. Keywords match anywhere, in any case.
+"Quiet" is 3 s without a new line, never more than 45 s after the first waiting one; after a wake, waiting lines hold for 20 s unless the agent has sent there since. Waiting lines go to the model together, in order, with any line that wakes it at once. Names are the agent's display name plus `names`. A name and a keyword are found the same way, in any case: one in Latin letters or digits as a whole word, one with Chinese, Japanese or Korean characters anywhere in the text. For a name, @-mention text is ignored. [Choosing them](#choosing-names-and-keywords) is below.
 
 A context-only line is stored and synced to OpenViking like any other and needs no decision. The next time the agent is woken in that chat or thread, the `[daemon context]` block shows the lines since its last input there, the newest 20 and at least 5; when lines were left out, it gives the total and, where the Connector can read history, points to `list_chat_messages` (`list_thread_messages` in a thread). Waiting and context-only lines never make a reply stale, and the agent may still reply to one with `reply_message`. A level change applies to lines that arrive after it.
 
@@ -305,6 +305,16 @@ Levels live in `<dataDir>/listen.json`:
 ```
 
 `"*"` is the default level. Keys of `chats` are the Core's chat ids, as in `chat=`: Lark `oc_…`, Slack `C…`, OneBot `group:<number>`, DingTalk `dtc_…`. A chat is a level, or an object with an optional `level` (absent: the default), its own `keywords`, and `focus` (text kept for the future `smart` judge). `keywords` at the top apply to every group. Unknown and repeated keys are errors. Without the file, or without `"*"`, the default is `all`, today's behavior (`mention` for an instance that still has the legacy `groupAddressedOnly` switch on).
+
+#### Choosing names and keywords
+
+- **`names`: what people call the agent**, besides its display name, which always counts: a nickname, the name in pinyin or another script, a short form, such as `["小维", "xiaowei", "vk"]`. A name wakes it at once, so list only what is said to it.
+- **`keywords`: what it should notice without being called**: a product or project name and its short forms, a repository, the owner's name as people write it without an @ (an @mention of the owner already counts), such as `["OpenViking", "ov", "李雷", "lilei"]`. A keyword wakes it once the chat is quiet, and at most once in 10 minutes when nothing else did.
+- **Short words are safe in Latin letters**, where a word matches whole: `ov` is found in "ov 挂了" and "问下OV的事", not in "over". Another form of a word is a word of its own: list `PRs` next to `PR`.
+- **A Chinese, Japanese or Korean word matches anywhere**, so a short one fires inside longer words: `发版` also in "发版本号". Choose one that means the topic wherever it appears.
+- **Leave out words the chat uses all day** (`bug`, `部署`): each wakes the agent for chatter.
+
+`listen.json` is plain JSON and takes no comments.
 
 The daemon rereads the file when it changes, without a restart, and changing it never changes the prompt or starts a new session. An invalid file stops the daemon at start with the error; a file made invalid while running keeps the last good settings and `/status` shows the error.
 
