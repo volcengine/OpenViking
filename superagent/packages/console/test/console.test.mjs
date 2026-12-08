@@ -1085,6 +1085,8 @@ test('scheduler edits reserve the restart job and compare the latest manifest se
     const change = { scheduler: 'inbox', expected: 'workers' };
     const read = () => JSON.parse(fs.readFileSync(manifest, 'utf8'));
     const initial = read();
+    initial.agents[0].id = ' alpha ';
+    fs.writeFileSync(manifest, JSON.stringify(initial));
     assert.equal((await post(route, change)).body.error, 'busy');
     assert.deepEqual(read(), initial);
     busy = false;

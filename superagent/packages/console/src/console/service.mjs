@@ -203,9 +203,9 @@ export function createService({
         beforeStart: () => {
           try {
             updateManifest(resolveDeploymentManifestPath(env), (value, deployment) => {
-              const current = deployment.agents.find(({ id }) => id === agent.id);
-              if (current?.scheduler !== expected) throw new ServiceError(409, 'router_settings_changed');
-              value.agents.find(({ id }) => id === agent.id).scheduler = scheduler;
+              const index = deployment.agents.findIndex(({ id }) => id === agent.id);
+              if (deployment.agents[index]?.scheduler !== expected) throw new ServiceError(409, 'router_settings_changed');
+              value.agents[index].scheduler = scheduler;
             });
           } catch (error) {
             if (error instanceof ServiceError) throw error;

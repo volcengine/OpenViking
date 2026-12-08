@@ -763,7 +763,7 @@ function routerSettingsPanel(data, client, onChange) {
   }
 
   function edit(key, title) {
-    let live = current.live;
+    const live = current.live;
     let options, initial, hint, label;
     if (key === 'runtime') {
       label = '目标 Runtime';
@@ -822,7 +822,10 @@ function routerSettingsPanel(data, client, onChange) {
           feedback.classList.add(result.ok ? 'ok' : 'bad');
           feedback.textContent = result.message;
           if (!result.ok) {
-            live = result.settings;
+            if (result.settings.generation !== live.generation || result.settings.revision !== live.revision) {
+              feedback.textContent = ROUTER_SETTING_ERRORS.router_settings_changed;
+              return;
+            }
             choice.disabled = false;
             describe();
           }
