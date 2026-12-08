@@ -1,15 +1,17 @@
+import { localized, language, t } from './i18n.js';
+
 // The setup page: `ovsa setup` as the server runs it (src/console/setup.mjs),
 // shown and answered here. The server owns the flow; this page draws what it
 // says, the open question as a form, and a code to scan as an image.
 
 const POLL_MS = 1000;
 const ENTRY_ICON = { info: '·', warn: '!', success: '✓', fail: '✕' };
-const ENDED = {
-  done: ['ok', '向导已完成。'],
-  stopped: ['warn', '向导已结束，没有全部完成，原因见上面的记录。'],
-  cancelled: ['', '已取消，没有保存任何改动。'],
-  failed: ['bad', '向导出错中止'],
-};
+const ENDED = localized(() => ({
+  done: ['ok', t("向导已完成。")],
+  stopped: ['warn', t("向导已结束，没有全部完成，原因见上面的记录。")],
+  cancelled: ['', t("已取消，没有保存任何改动。")],
+  failed: ['bad', t("向导出错中止")],
+}));
 const SVG = 'http://www.w3.org/2000/svg';
 
 // A code from its rows of '0' and '1', one path, on white so any scanner reads it.
@@ -19,7 +21,7 @@ function qrImage(matrix) {
   svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
   svg.setAttribute('shape-rendering', 'crispEdges');
   svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', '二维码');
+  svg.setAttribute('aria-label', t("二维码"));
   const path = document.createElementNS(SVG, 'path');
   let d = '';
   matrix.forEach((row, y) => {
@@ -77,7 +79,7 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
       if (!same) draw();
     } catch (error) {
       if (!alive) return;
-      if (error?.status === 404) session = { ...session, state: 'failed', error: '管理台重启过，这次向导已经结束。', question: null, scan: null, keys: null };
+      if (error?.status === 404) session = { ...session, state: 'failed', error: t("管理台重启过，这次向导已经结束。"), question: null, scan: null, keys: null };
       else lost = true;
       draw();
     }
@@ -122,7 +124,7 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
       for (const button of buttons) button.disabled = true;
       answer({ question: question.id, value });
     };
-    const ok = h('button', { class: 'btn primary', type: 'submit' }, '确定');
+    const ok = h('button', { class: 'btn primary', type: 'submit' }, t("确定"));
     buttons.push(ok);
 
     if (question.type === 'text' || question.type === 'secret') {
@@ -134,8 +136,8 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
       body = input;
       queueMicrotask(() => { input.focus(); input.select(); });
     } else if (question.type === 'confirm') {
-      const yes = h('button', { class: `btn ${question.initial ? 'primary' : ''}`, type: 'button', onclick: () => submit(true) }, '是');
-      const no = h('button', { class: `btn ${question.initial ? '' : 'primary'}`, type: 'button', onclick: () => submit(false) }, '否');
+      const yes = h('button', { class: `btn ${question.initial ? 'primary' : ''}`, type: 'button', onclick: () => submit(true) }, t("是"));
+      const no = h('button', { class: `btn ${question.initial ? '' : 'primary'}`, type: 'button', onclick: () => submit(false) }, t("否"));
       buttons.length = 0;
       buttons.push(yes, no);
       body = null;
@@ -179,15 +181,25 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
     const back = question.back ? h('button', { class: 'btn', type: 'button', onclick: () => {
       for (const button of buttons) button.disabled = true;
       answer({ question: question.id, back: true });
-    } }, '← 上一步') : null;
+    } }, t("← 上一步")) : null;
     const insecure = question.type === 'secret' && location.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
     const form = h('form', { class: 'setup-ask panel', onsubmit: (event) => { event.preventDefault(); if (question.type !== 'confirm') submit(read()); } },
       h('h3', {}, linked(question.label)),
       body,
       question.footer ? h('div', { class: 'setup-foot' }, linked(question.footer)) : null,
-      insecure ? h('div', { class: 'setup-foot warn' }, '这个页面不是 HTTPS，填写的密钥会明文经过网络。不放心的话改用 ssh 隧道或终端里的 ovsa setup。') : null,
+      insecure ? h('div', { class: 'setup-foot warn' }, t("这个页面不是 HTTPS，填写的密钥会明文经过网络。不放心的话改用 ssh 隧道或终端里的 ovsa setup。")) : null,
       error,
       h('div', { class: 'setup-actions' }, back, h('span', { class: 'grow' }), question.type === 'confirm' ? buttons : ok));
+    form.relabel = () => {
+      ok.textContent = t("确定");
+      if (back) back.textContent = t("← 上一步");
+      if (question.type === 'confirm') {
+        buttons[0].textContent = t("是");
+        buttons[1].textContent = t("否");
+      }
+      const warning = form.querySelector('.setup-foot.warn');
+      if (warning) warning.textContent = t("这个页面不是 HTTPS，填写的密钥会明文经过网络。不放心的话改用 ssh 隧道或终端里的 ovsa setup。");
+    };
     form.setError = (text) => {
       error.textContent = text ?? '';
       for (const button of buttons) button.disabled = false;
@@ -201,7 +213,7 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
     const press = (body) => send(() => client.setup.answer(session.id, body));
     const buttons = [
       ...(keys?.keys ?? []).map((item) => h('button', { class: 'btn', type: 'button', onclick: () => press({ key: item.key }) }, item.label)),
-      keys?.back ? h('button', { class: 'btn', type: 'button', onclick: () => press({ back: true }) }, '← 返回') : null,
+      keys?.back ? h('button', { class: 'btn', type: 'button', onclick: () => press({ back: true }) }, t("← 返回")) : null,
     ];
     if (!scan) return h('div', { class: 'setup-ask panel setup-wait' }, h('div', { class: 'setup-actions' }, buttons));
     return h('div', { class: 'setup-ask panel setup-scan' },
@@ -211,10 +223,10 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
         h('div', { class: 'setup-line' }, h('span', { class: 'spin' }), h('span', {}, scan.status)),
         scan.notes.map((note) => h('div', { class: 'setup-line info' }, h('span', { class: 'setup-icon' }, '·'), h('span', {}, note))),
         web(scan.url)
-          ? h('div', { class: 'setup-foot' }, `扫不出来的话，在${scan.where}里打开：`, h('a', { class: 'link', href: scan.url, target: '_blank', rel: 'noopener noreferrer' }, '打开链接'),
+          ? h('div', { class: 'setup-foot' }, t("扫不出来的话，在{0}里打开：", scan.where), h('a', { class: 'link', href: scan.url, target: '_blank', rel: 'noopener noreferrer' }, t("打开链接")),
             ' · ', h('button', { class: 'link-button', type: 'button', onclick: (event) => {
-              navigator.clipboard?.writeText(scan.url).then(() => { event.target.textContent = '已复制'; }, () => {});
-            } }, '复制链接'))
+              navigator.clipboard?.writeText(scan.url).then(() => { event.target.textContent = t("已复制"); }, () => {});
+            } }, t("复制链接")))
           : null,
         h('div', { class: 'setup-actions' }, buttons)));
   }
@@ -223,37 +235,38 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
 
   function head(actions) {
     const section = session?.entries.findLast((entry) => entry.kind === 'section');
-    return pageHead('实例管理', [
-      '与终端里的 ovsa setup 是同一个向导',
+    return pageHead(t("实例管理"), [
+      t("与终端里的 ovsa setup 是同一个向导"),
       section && (session.state === 'running') ? section.text.trim() : null,
     ], actions);
   }
 
   function intro(note = null) {
     formFor = null;
-    const begin = h('button', { class: 'btn primary', onclick: () => { begin.disabled = true; send(() => client.setup.start()); } }, '开始');
+    const begin = h('button', { class: 'btn primary', onclick: () => { begin.disabled = true; send(() => client.setup.start(language)); } }, t("开始"));
     show(head(null), note,
       h('section', { class: 'panel setup-intro' },
-        h('h2', {}, '新建、修改或删除实例'),
-        h('p', {}, '向导会依次问 OpenViking 连接、机器人的名字和角色、Agent 运行时、要接入的消息渠道，确认后扫码接入并启动。修改已有实例时只改你选的那几项。'),
-        h('p', { class: 'muted' }, '确认之前不会保存任何配置，中途可以取消。同一时间只能有一个向导在进行。'),
+        h('h2', {}, t("新建、修改或删除实例")),
+        h('p', {}, t("向导会依次问 OpenViking 连接、机器人的名字和角色、Agent 运行时、要接入的消息渠道，确认后扫码接入并启动。修改已有实例时只改你选的那几项。")),
+        h('p', { class: 'muted' }, t("确认之前不会保存任何配置，中途可以取消。同一时间只能有一个向导在进行。")),
         h('div', { class: 'setup-actions' }, begin)));
   }
 
-  function draw() {
+  function draw({ relabel = false } = {}) {
     if (!alive) return;
     if (!session) { intro(); return; }
     const running = session.state === 'running';
-    const cancel = running ? h('button', { class: 'btn', onclick: () => send(() => client.setup.cancel(session.id)) }, '取消向导') : null;
+    const cancel = running ? h('button', { class: 'btn', onclick: () => send(() => client.setup.cancel(session.id)) }, t("取消向导")) : null;
     const record = h('section', { class: 'setup-record' }, session.entries.map(entryNode));
-    const banner = lost ? h('div', { class: 'banner bad' }, '和管理台的连接断了，正在重试。') : null;
+    const banner = lost ? h('div', { class: 'banner bad' }, t("和管理台的连接断了，正在重试。")) : null;
 
     let active;
     if (running && session.question) {
       // The same question again: keep its form and what is typed in it.
       const kept = formFor === session.question.id ? document.querySelector('.setup-ask') : null;
       if (kept?.setError) {
-        kept.setError(session.question.error);
+        if (relabel) kept.relabel();
+        else kept.setError(session.question.error);
         active = kept;
       } else {
         active = questionForm(session.question);
@@ -262,15 +275,15 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
     } else {
       formFor = null;
       if (running && (session.scan || session.keys)) active = waitPanel(session);
-      else if (running) active = session.entries.some((entry) => entry.kind === 'spin') ? null : h('div', { class: 'setup-line setup-busy' }, h('span', { class: 'spin' }), h('span', {}, '处理中'));
-      else if (session.state === 'cancelling') active = h('div', { class: 'setup-line setup-busy' }, h('span', { class: 'spin' }), h('span', {}, '正在取消。已经发起的扫码要等它过期才会结束，最长 15 分钟。'));
+      else if (running) active = session.entries.some((entry) => entry.kind === 'spin') ? null : h('div', { class: 'setup-line setup-busy' }, h('span', { class: 'spin' }), h('span', {}, t("处理中")));
+      else if (session.state === 'cancelling') active = h('div', { class: 'setup-line setup-busy' }, h('span', { class: 'spin' }), h('span', {}, t("正在取消。已经发起的扫码要等它过期才会结束，最长 15 分钟。")));
       else {
         const [tone, text] = ENDED[session.state] ?? ENDED.failed;
         active = h('div', { class: 'setup-end' },
           h('div', { class: `banner ${tone}` }, session.state === 'failed' ? `${text}：${session.error ?? ''}` : text),
           h('div', { class: 'setup-actions' },
-            h('a', { class: 'btn primary', href: '#/status' }, '回到概览'),
-            h('button', { class: 'btn', onclick: () => { session = null; draw(); } }, '再运行一次')));
+            h('a', { class: 'btn primary', href: '#/status' }, t("回到概览")),
+            h('button', { class: 'btn', onclick: () => { session = null; draw(); } }, t("再运行一次"))));
       }
     }
     const scrolled = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
@@ -294,17 +307,17 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
         state = await client.setup.state();
       } catch (error) {
         if (error?.status === 401) throw error;
-        show(pageHead('实例管理'), h('div', { class: 'banner bad' }, errorText(error)));
+        show(pageHead(t("实例管理")), h('div', { class: 'banner bad' }, errorText(error)));
         return;
       }
       if (!alive) return;
       if (!state.writable) {
-        show(pageHead('实例管理'),
+        show(pageHead(t("实例管理")),
           h('section', { class: 'panel setup-intro' },
-            h('h2', {}, '先给管理台设置 API key'),
-            h('p', {}, '在网页上新建、修改或删除实例会改动这台机器，所以只对带 API key 的管理台开放。在运行 SuperAgent 的机器上执行：'),
+            h('h2', {}, t("先给管理台设置 API key")),
+            h('p', {}, t("在网页上新建、修改或删除实例会改动这台机器，所以只对带 API key 的管理台开放。在运行 SuperAgent 的机器上执行：")),
             h('p', {}, h('span', { class: 'mono setup-command' }, 'ovsa console auth')),
-            h('p', { class: 'muted' }, '命令会生成一个 key 并重启管理台，之后刷新这个页面，用它登录。也可以继续在终端里用 ', h('span', { class: 'mono' }, 'ovsa setup'), '。')));
+            h('p', { class: 'muted' }, t("命令会生成一个 key 并重启管理台，之后刷新这个页面，用它登录。也可以继续在终端里用 "), h('span', { class: 'mono' }, 'ovsa setup'), '。')));
         return;
       }
       // A setup someone started is picked up where it is; one that ended is history.
@@ -312,6 +325,11 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
       ended = null;
       draw();
       schedule();
+    },
+    relabel() {
+      if (!alive || !session) return false;
+      draw({ relabel: true });
+      return true;
     },
     leave: stop,
   };

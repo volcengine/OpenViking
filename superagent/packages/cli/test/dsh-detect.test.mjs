@@ -45,7 +45,7 @@ test('DSH: requires a supported binary and a successful bridge handshake', async
   options.execFileImpl = async () => ({ stdout: '0.3.0\n' });
   assert.equal((await detectDsh(options)).available, false);
   assert.equal(probeCalls, 1, 'version gate precedes handshake');
-  options.execFileImpl = async () => ({ stdout: '0.2.2-rc.5\n' });
+  options.execFileImpl = async () => ({ stdout: '0.2.3-alpha.4\n' });
   options.probe = async () => ({ compatible: false, reason: 'bad bridge' });
   assert.match((await detectDsh(options)).note, /bad bridge/);
   assert.equal((await detectDsh({ env: { PATH: '' } })).installed, false);

@@ -256,7 +256,7 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
       /** @returns {Promise<{ writable: boolean, session: SetupSession | null }>} The running setup, or the last one. */
       state: () => get('/api/setup'),
       /** Starts a setup, or returns the one that runs. @returns {Promise<SetupSession>} */
-      start: () => get('/api/setup/sessions', undefined, {}),
+      start: (language) => get('/api/setup/sessions', undefined, language ? { language } : {}),
       /**
        * With `version` (the one the page has), `{ id, state, version, unchanged: true }` while nothing changed.
        * @returns {Promise<SetupSession | { id: string, state: string, version: number, unchanged: true }>}

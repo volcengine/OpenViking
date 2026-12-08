@@ -542,10 +542,11 @@ test('the key and the listen address come from the environment or secrets.env', 
 });
 
 // A setup of two questions, in place of the CLI's: what the routes carry is the same.
-function fakeSetup({ idleMs = 60_000 } = {}) {
+function fakeSetup({ idleMs = 60_000, onStart } = {}) {
   return createSetupSessions({
     idleMs,
-    run: async () => {
+    run: async ({ language }) => {
+      onStart?.(language);
       const prompter = new WebPrompter();
       const done = (async () => {
         try {
@@ -629,6 +630,22 @@ test('the client runs a setup: state, start, read by version, answer, cancel, an
   await withConsole(async ({ server }) => {
     await assert.rejects(createConsoleClient({ baseUrl: server.url.replace(/\/$/, '') }).setup.start(), { status: 403, code: 'api_key_required' });
   }, { setup: fakeSetup() });
+});
+
+test('a new wizard uses the requested language and an existing session keeps its language', async () => {
+  const languages = [];
+  const apiKey = 'k'.repeat(24);
+  const { createConsoleClient } = await import('../console/client.js');
+  await withConsole(async ({ server }) => {
+    const client = createConsoleClient({ baseUrl: server.url.replace(/\/$/, ''), apiKey });
+    await assert.rejects(client.setup.start('de'), { status: 400, code: 'invalid_language' });
+    const first = await client.setup.start('en');
+    assert.equal((await client.setup.start('zh')).id, first.id);
+    await client.setup.cancel(first.id);
+    const second = await client.setup.start('zh');
+    await client.setup.cancel(second.id);
+    assert.deepEqual(languages, ['en', 'zh']);
+  }, { apiKey, setup: fakeSetup({ onStart: (language) => languages.push(language) }) });
 });
 
 test('a setup whose page went away is cancelled', async () => {
@@ -1053,9 +1070,13 @@ test('console router controls use the instance daemon, reject stale edits, and g
       const change = { command: 'model', value: 'example-v2', ...edit };
       const applied = (await post(base, change)).body;
       assert.equal(applied.ok, true);
+      assert.equal(applied.code, 'applied');
       assert.equal(applied.settings.model, 'example-v2');
       assert.equal((await post(base, change)).status, 409);
-      assert.deepEqual(recorded, [['model', true]]);
+      const refused = (await post(base, { ...change, value: 'not-in-catalog', revision: applied.settings.revision })).body;
+      assert.equal(refused.ok, false);
+      assert.equal(refused.code, 'model_unknown');
+      assert.deepEqual(recorded, [['model', true], ['model', false]]);
     } finally {
       await new Promise((resolve) => daemon.close(resolve));
     }
