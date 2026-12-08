@@ -9,7 +9,9 @@
     "run.mjs",
     "host.mjs",
     "decode.mjs",
-    "shared/"
+    "shared/",
+    "LICENSE",
+    "README.md"
   ],
   "scripts": {
     "prepack": "node ../../memory-plugin-shared/sync.mjs",
@@ -29,7 +31,7 @@
     "url": "git+https://github.com/volcengine/OpenViking.git",
     "directory": "examples/hermes-plugin/node"
   },
-  "license": "MIT",
+  "license": "Apache-2.0",
   "publishConfig": {
     "access": "public"
   }
