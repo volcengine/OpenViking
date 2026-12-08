@@ -489,28 +489,9 @@ async function askDshConfig(ctx, state) {
     prompter.info(t('DSH 配置改为实例独立目录；请配置该目录的 model route，原共享配置保留。',
       'DSH now uses this instance’s independent directory; configure its model route. The old shared configuration is kept.'));
   }
-  if (state.runtime.managed || state.runtime.dshSourceChoice) {
-    const source = await prompter.select(t('DSH 来源', 'DSH source'), [
-      { label: t('下载 OVSA 已验证版本', 'Download an OVSA-tested version'), value: 'managed' },
-      { label: t('使用本地 DSH（检查版本与 SDK）', 'Use local DSH (check version and SDK)'), value: 'local' },
-    ], { initial: state.runtime.managed ? 0 : 1 });
-    if (source === 'local') {
-      const local = await ctx.detect.dsh({ env: ctx.probeEnv, dataDir: state.dataDir,
-        dshHomeMode: mode, homeDir });
-      if (!local?.available || !local.bin) throw new Error(t(
-        `本地 DSH 不可用：${local?.note || '未找到'}。未保存配置；请安装兼容版本，或重新选择托管下载。`,
-        `Local DSH is unavailable: ${local?.note || 'not found'}. Nothing was saved; install a compatible version or choose the managed download.`));
-      state.dshVersion = null;
-      state.dshModel = null; state.dshHomeRoute = null; state.dshProbedHome = null;
-      state.runtime = { ...local, managed: false, dshSourceChoice: true, model: 'dsh', kept: false };
-    } else {
-      state.runtime = { ...state.runtime, managed: true, dshSourceChoice: true };
-    }
-  }
   if (state.runtime.managed) {
-    const version = await prompter.select(t('安装的 DSH 版本（选择后下载，已验证）', 'DSH version (download an OVSA-tested version)'),
-      dshVersions.map(row => ({ label: row.version, value: row.version })),
-      { initial: Math.max(0, dshVersions.findIndex(row => row.version === state.dshVersion)) });
+    const version = dshVersions[0].version;
+    prompter.info(t(`DSH 固定使用 ${version}，首次使用时下载。`, `DSH is pinned to ${version}; downloaded on first use.`));
     if (state.dshVersion !== version) {
       state.dshModel = null;
       state.dshHomeRoute = null;

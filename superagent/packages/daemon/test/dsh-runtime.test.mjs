@@ -26,7 +26,7 @@ function temp(t) {
 
 test('DSH semver accepts prereleases and rejects out-of-range or malformed releases', () => {
   assert.equal(assertSupportedDshVersion(' 0.2.2-rc.5\n'), '0.2.2-rc.5');
-  assert.equal(assertSupportedDshVersion('0.2.3-alpha.4'), '0.2.3-alpha.4');
+  assert.throws(() => assertSupportedDshVersion('0.2.3-alpha.4'));
   assert.ok(compareDshVersions('0.2.2-rc.1', '0.2.2-alpha.11') > 0);
   assert.ok(compareDshVersions('0.2.2-rc.1', '0.2.2') < 0);
   assert.ok(compareDshVersions('0.2.2-rc.10', '0.2.2-rc.2') > 0);

@@ -15,7 +15,7 @@ import { DSH_HOME_SHARED, dshAgentsHomePath, dshHomePath, dshHostHome } from './
 
 const RUNTIME = getRuntimeDefinition('dsh');
 export const DSH_BRIDGE_PATH = fileURLToPath(new URL('./dsh-bridge.mjs', import.meta.url));
-const DSH_SUPPORTED = Object.freeze(['0.2.2-rc.5', '0.2.3-alpha.4']);
+const DSH_SUPPORTED = Object.freeze(['0.2.2-rc.5']);
 // The full set DSH understands for a route (`llm-pi-ai/src/catalog.ts`); which
 // of them a model offers is answered per model by `superagent/llm/model/info`.
 export const DSH_EFFORTS = RUNTIME?.efforts

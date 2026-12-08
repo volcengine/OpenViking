@@ -40,7 +40,7 @@ export async function installManagedDsh({ version, env = process.env, run = exec
   }
   let stage;
   try {
-    if (fs.existsSync(target)) {
+    if (fs.existsSync(path.join(target, 'node_modules'))) {
       const bin = installedDshBin(target, version);
       await verify(bin);
       return bin;
@@ -65,8 +65,10 @@ export async function installManagedDsh({ version, env = process.env, run = exec
       throw new Error(`Could not download DSH ${version}. Check npm registry connectivity and disk space, then retry setup. The instance was not saved.`);
     });
     await verify(installedDshBin(stage, version));
-    fs.renameSync(stage, target);
-    stage = null;
+    // Publish only the verified dependency tree into the fixed directory.
+    // Keep legacy version subdirectories untouched for already-running hosts.
+    fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+    fs.renameSync(path.join(stage, 'node_modules'), path.join(target, 'node_modules'));
     return installedDshBin(target, version);
   } finally {
     if (stage) fs.rmSync(stage, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

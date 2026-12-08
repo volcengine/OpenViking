@@ -148,7 +148,6 @@ function harness(t, { runtimes, detectDsh, script = [], answers = [], onAsk = ()
 // only IM (no Feishu scan, so the DSH questions are the only interactive ones).
 function dshAnswers({ add = true, pasteKey = 'sk-test-only', skills = null } = {}) {
   return [
-    { match: /DSH source/, answer: 'managed' },
     { match: /Bot name/, answer: 'OpenViking SuperAgent' },
     { match: /Its role/, answer: 'colleague' },
     { match: /Workspace/, answer: '' },
@@ -605,49 +604,25 @@ test('managed DSH setup downloads a tested version before URL/key and six skill 
   assert.equal(manifest.agents[0].dshHomeMode, 'isolated');
   assert.equal(manifest.agents[0].dshSkillRoots.length, 6);
   const questions = h.prompter.questions;
-  const version = questions.findIndex(q => /DSH version/.test(q));
+  assert.equal(questions.some(q => /DSH version|DSH source/.test(q)), false);
   const url = questions.findIndex(q => /Gateway base URL/.test(q));
   const key = questions.findIndex(q => /Key value/.test(q));
   const skills = questions.findIndex(q => /Which skill directories/.test(q));
-  assert.ok(version >= 0 && version < url && url < key && key < skills);
+  assert.ok(url >= 0 && url < key && key < skills);
   assert.equal(fs.existsSync(path.join(h.home, '.dsh')), false);
 });
 
 
-test('managed setup can select the second tested version and aborts before saving when download fails', async t => {
+test('fixed managed setup aborts before saving when download fails', async t => {
   const h = harness(t, {
     runtimes: [dshRuntime({ managed: true })], detectDsh: () => null,
-    script: [{ match: /DSH version/, answer: choices => choices.find(row => row.value === '0.2.3-alpha.4').value }, ...dshAnswers()],
+    script: dshAnswers(),
   });
   h.options.dshInstall = async ({ version }) => {
-    assert.equal(version, '0.2.3-alpha.4');
+    assert.equal(version, '0.2.2-rc.5');
     throw Error('fixture download failure');
   };
   await assert.rejects(setupCommand(h.options), /fixture download failure/);
   assert.equal(fs.existsSync(path.join(h.home, '.ov-superagent', 'config.json')), false);
   assert.equal(h.calls.some(call => call[0] === 'start'), false);
-});
-
-test('setup can choose local DSH without downloading or saving a managed version', async t => {
-  const h = harness(t, {
-    runtimes: [dshRuntime({ managed: true }), ...OTHER_RUNTIMES],
-    detectDsh: () => dshRuntime(),
-    script: [{ match: /DSH source/, answer: 'local' }, ...dshAnswers()],
-  });
-  h.options.dshInstall = async () => { throw Error('local selection must not download'); };
-  assert.equal(await setupCommand(h.options), 0);
-  assert.equal(h.manifest().agents[0].dshVersion, undefined);
-  assert.equal(h.manifest().env.DSH_BIN, '/opt/dsh/bin/dsh');
-  assert.equal(h.prompter.questions.some(q => /DSH version/.test(q)), false);
-});
-
-test('an incompatible local DSH cannot be saved or silently replaced by a download', async t => {
-  const h = harness(t, {
-    runtimes: [dshRuntime({ managed: true })],
-    detectDsh: () => dshRuntime({ available: false, note: 'unsupported DSH version' }),
-    script: [{ match: /DSH source/, answer: 'local' }, ...dshAnswers()],
-  });
-  h.options.dshInstall = async () => { throw Error('must not download'); };
-  await assert.rejects(setupCommand(h.options), /unsupported DSH version/);
-  assert.equal(fs.existsSync(path.join(h.home, '.ov-superagent', 'config.json')), false);
 });

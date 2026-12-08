@@ -101,19 +101,9 @@ test('instance version overrides shared DSH_BIN without changing the other insta
 });
 
 
-test('alpha follows its declared Node engine range before any download', () => {
-  for (const node of ['24.21.0', '24.22.2', '25.0.0', '26.13.0']) {
-    assert.throws(() => assertManagedDshNode('0.2.3-alpha.4', node), /requires Node/);
-  }
-  for (const node of ['24.22.3', '24.23.0', '26.13.1', '27.0.0']) {
-    assert.doesNotThrow(() => assertManagedDshNode('0.2.3-alpha.4', node));
-  }
-  assert.doesNotThrow(() => assertManagedDshNode('0.2.2-rc.5', '24.21.0'));
-});
-
-
-test('version menu pins one current RC and one current alpha', () => {
-  assert.deepEqual(versions.map(row => row.version), ['0.2.2-rc.5', '0.2.3-alpha.4']);
+test('managed DSH pins only rc.5 and rejects alpha', () => {
+  assert.deepEqual(versions.map(row => row.version), ['0.2.2-rc.5']);
+  assert.throws(() => assertManagedDshNode('0.2.3-alpha.4'), /not in.*tested/);
 });
 
 test('npm comes from the executing Node distribution on Unix and Windows', () => {
@@ -133,7 +123,7 @@ test('Windows keeps an existing USERPROFILE install when HOME differs', async t 
   });
   const { root } = fixture(t);
   const env = { HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'profile') };
-  const suffix = ['.ov-superagent', 'runtimes', 'dsh', version];
+  const suffix = ['.ov-superagent', 'runtimes', 'dsh'];
   const current = path.join(env.HOME, ...suffix), previous = path.join(env.USERPROFILE, ...suffix);
   assert.equal(module.exports.dshInstallRoot(version, env), current);
   packageAt(previous);
@@ -141,4 +131,24 @@ test('Windows keeps an existing USERPROFILE install when HOME differs', async t 
   assert.equal(module.exports.managedDshBin(version, env), path.join(previous, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js'));
   packageAt(current);
   assert.equal(module.exports.dshInstallRoot(version, env), current);
+});
+
+test('fixed directory replaces version selection and preserves a legacy install during preparation', async t => {
+  const { env } = fixture(t);
+  const target = dshInstallRoot(version, env);
+  assert.equal(target, path.join(env.HOME, '.ov-superagent', 'runtimes', 'dsh'));
+  const legacy = path.join(target, version);
+  packageAt(legacy);
+  const oldBin = managedDshBin(version, env);
+  assert.ok(oldBin.startsWith(legacy + path.sep));
+  const run = async (_command, args, options) => {
+    if (args.includes('install')) packageAt(options.cwd);
+    return { stdout: version };
+  };
+  await assert.rejects(installManagedDsh({ version, env, run, probe: async () => ({ compatible: false, reason: 'failure' }) }), /SDK check/);
+  assert.equal(managedDshBin(version, env), oldBin);
+  const bin = await installManagedDsh({ version, env, run, probe: async () => ({ compatible: true }) });
+  assert.equal(bin, path.join(target, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js'));
+  assert.equal(managedDshBin(version, env), bin);
+  assert.ok(fs.existsSync(oldBin), 'already running hosts keep their original files');
 });

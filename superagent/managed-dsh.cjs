@@ -13,17 +13,12 @@ function testedDshVersion(version) {
   if (!row) throw new Error(`DSH ${version} is not in this release's tested version list`);
   return row;
 }
-function assertManagedDshNode(version, node = process.versions.node) {
+function assertManagedDshNode(version) {
   testedDshVersion(version);
-  if (version !== '0.2.3-alpha.4') return;
-  const [major, minor, patch] = node.split('.').map(Number);
-  const supported = (major === 24 && (minor > 22 || (minor === 22 && patch >= 3)))
-    || (major === 26 && (minor > 13 || (minor === 13 && patch >= 1))) || major > 26;
-  if (!supported) throw new Error(`DSH ${version} requires Node ^24.22.3 || >=26.13.1; OVSA runs ${node}. Upgrade OVSA or use a supported Node before selecting this version.`);
 }
 function dshInstallRoot(version, env = process.env) {
   testedDshVersion(version);
-  const root = home => path.join(home || os.homedir(), '.ov-superagent', 'runtimes', 'dsh', version);
+  const root = home => path.join(home || os.homedir(), '.ov-superagent', 'runtimes', 'dsh');
   const current = root(homeDir(env));
   const previous = root(legacyRuntimeHomeDir(env));
   // Reuse an existing old-location install without moving or deleting it.
@@ -33,7 +28,7 @@ function installedDshBin(root, version) {
   const pkgDir = path.join(root, 'node_modules', '@deepseek-ai', 'dsh');
   let pkg;
   try { pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8')); }
-  catch { throw new Error(`Managed DSH ${version} is not installed. Run ovsa setup and select the DSH version again.`); }
+  catch { throw new Error(`Managed DSH ${version} is not installed. Run ovsa setup and select DSH again.`); }
   if (pkg.version !== version) throw new Error(`Managed DSH version mismatch: expected ${version}, found ${pkg.version}`);
   // Fixed entrypoint, never take an executable outside the managed package.
   const bin = path.join(pkgDir, 'lib', 'bin.js');
@@ -42,7 +37,10 @@ function installedDshBin(root, version) {
 }
 function managedDshBin(version = versions[0].version, env = process.env) {
   assertManagedDshNode(version);
-  return installedDshBin(dshInstallRoot(version, env), version);
+  const root = dshInstallRoot(version, env);
+  // Old installs remain readable until setup prepares the fixed directory.
+  const current = path.join(root, 'node_modules', '@deepseek-ai', 'dsh');
+  return installedDshBin(fs.existsSync(current) ? root : path.join(root, version), version);
 }
 function dshInvocation(bin, args) {
   // CLI scripts use OVSA's Node on every platform, never a shebang's PATH lookup.
