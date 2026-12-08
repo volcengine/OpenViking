@@ -10,8 +10,11 @@ import { probeDsh } from './runtime-probe.mjs';
 const exec = promisify(execFile);
 
 // Official Node archives put npm beside node.exe on Windows and under lib on Unix.
+// The separator decides how the path is read, not the host: a Windows test can
+// still exercise the Unix layout (and the reverse), and `C:/...` stays forward
+// slashed the way it was given.
 export function npmForNode(execPath = process.execPath) {
-  const paths = /\\/.test(execPath) ? path.win32 : path;
+  const paths = /\\/.test(execPath) ? path.win32 : path.posix;
   const binDir = paths.dirname(execPath);
   return paths.join(binDir, ...(paths.basename(execPath).toLowerCase().endsWith('.exe')
     ? ['node_modules', 'npm', 'bin', 'npm-cli.js']
