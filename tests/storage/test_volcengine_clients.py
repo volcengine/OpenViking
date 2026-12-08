@@ -168,6 +168,31 @@ def test_clients_keep_one_pooled_native_client_across_calls(monkeypatch):
     assert seen_clients[0] is seen_clients[1] is client._client
 
 
+def test_data_client_prepare_request_signs_without_sending():
+    """The embedders' async path signs through the same native signer as do_req."""
+    client = ClientForDataApi(
+        "test-ak",
+        "test-sk",
+        "ap-southeast-1",
+        session_token="test-session-token",
+    )
+
+    request = client.prepare_request(
+        "POST", "/api/vikingdb/embedding", data={"data": [{"text": "hello"}]}
+    )
+
+    assert (request.method, request.host, request.path) == (
+        "POST",
+        "api-vikingdb.vikingdb.ap-southeast-1.volces.com",
+        "/api/vikingdb/embedding",
+    )
+    assert request.body == '{"data": [{"text": "hello"}]}'
+    assert request.headers["X-Security-Token"] == "test-session-token"
+    assert request.headers["Authorization"].startswith("HMAC-SHA256 Credential=test-ak/")
+    assert "/ap-southeast-1/vikingdb/request, " in request.headers["Authorization"]
+    assert request.headers["User-Agent"] == client._user_agent
+
+
 def test_data_api_key_client_keeps_host_and_token():
     client = ClientForDataApiWithApiKey(
         api_key="vk-test-token",

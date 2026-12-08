@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 import json
+from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
 import openviking
@@ -10,6 +11,7 @@ from openviking.pysvr.volcengine import (
     HttpClient,
     SignatureV4Auth,
     TransportError,
+    sign_request,
 )
 from openviking.storage.errors import ConnectionError
 from openviking_cli.utils.logger import get_logger
@@ -86,6 +88,18 @@ class ClientForConsoleApi:
             raise _to_connection_error("/", e) from e
 
 
+@dataclass(frozen=True)
+class PreparedRequest:
+    """A signed request that the caller sends with its own transport."""
+
+    method: str
+    host: str
+    path: str
+    query: Dict[str, Any]
+    headers: Dict[str, str]
+    body: Optional[str]
+
+
 class ClientForDataApi:
     _global_host = {
         "cn-beijing": "api-vikingdb.vikingdb.cn-beijing.volces.com",
@@ -108,6 +122,40 @@ class ClientForDataApi:
         # reuse keep-alive connections, like the previous requests.Session.
         self._client = HttpClient()
         self._user_agent = f"openviking/{openviking.__version__}"
+
+    def prepare_request(self, method, path, params=None, data=None):
+        """Sign a data-plane request without sending it.
+
+        The VikingDB embedders' async path sends the result through their own
+        httpx client, so it needs the signature from the same native signer
+        ``do_req`` uses.
+        """
+        headers = {
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "Host": self.host,
+            "User-Agent": self._user_agent,
+        }
+        body = json.dumps(data) if data is not None else None
+        headers.update(
+            sign_request(
+                method=method,
+                host=self.host,
+                path=path,
+                query=params,
+                headers=headers,
+                body=body,
+                credential=Credential(self.ak, self.sk, _SERVICE, self.region, self.session_token),
+            )
+        )
+        return PreparedRequest(
+            method=method,
+            host=self.host,
+            path=path,
+            query=params or {},
+            headers=headers,
+            body=body,
+        )
 
     def do_req(self, req_method, req_path, req_params=None, req_body=None):
         """Call the data plane at ``req_path`` with Signature V4 auth."""
