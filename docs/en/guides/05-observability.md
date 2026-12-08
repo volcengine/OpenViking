@@ -574,26 +574,15 @@ The most common labels you will use while investigating dashboards are:
 
 ## Optional event reporting
 
-Enable `server.observability.reporting.enabled` and
-`server.observability.reporting.telemetry.enabled` in `ov.conf`.
-Set `reporting.file_log.path` for local JSONL output. A non-empty
-`reporting.kafka` selects Kafka as the sole output, including when `file_log`
-is also configured. With `kafka` omitted or set to `{}`, the exporter uses the
-configured file output. If both outputs are missing, the exporter logs a
-configuration error and stays off. For Kafka output, install
-`openviking[reporting]` and specify the broker, topic, and required authentication
-settings. Reporting is disabled by default.
+Set `server.observability.reporting.enabled` to `true` in `ov.conf` and set
+`server.observability.reporting.file_log.path` to the local JSONL path. Reporting defaults to off.
+An invalid or unwritable path disables Dashboard reporting and logs an error.
 
-The exporter uses an in-memory queue. `telemetry.queue_capacity` must be a positive
-integer (default `1024`). Space and member changes enter the same queue as other
-events. The file worker handles JSONL writes and rotation in the background.
-The Kafka worker submits a batch to the producer before waiting for individual
-acknowledgments. It retries failures to enqueue a send with the producer and
-counts failed or timed-out acknowledgments as delivery failures. Full queues,
-write failures, and process termination can lose events. Business requests can
-continue. The exporter records failed and dropped event counts and surfaces known
-delivery failures on flush and shutdown. Allow a graceful shutdown to drain the
-queue before stopping the process. Use this exporter for best-effort analytics.
+Events including space and membership changes are queued in memory and written
+and rotated by a background thread. The default
+`server.observability.reporting.telemetry.queue_capacity` is `1024`.
+The exporter records failed writes and dropped events. Business requests continue.
+Allow a graceful shutdown to drain the queue before stopping the service.
 
 For `space_change` and `membership_change`, `change_type=deleted` marks the first
 recorded deletion. Background cleanup and its retries reuse this deletion state,
@@ -606,15 +595,10 @@ New files in the `resources` and `agent` scopes record the creating user as
 Deployments may set `account_id`, `resource_id` and `region` in `reporting.telemetry.deployment`.
 `OV_METRICS_ACCOUNT_ID`, `OV_RESOURCE_ID` and `OV_REGION` remain fallback values.
 Original space and member identities remain in `ov_account_id` and `ov_user_id`.
-Set `OV_MODEL_COST_BEARER` to `customer` or `ov`
-only when the deployment knows who owns its model credentials. Otherwise the
-owner stays `unknown`. For mixed credentials, trusted provisioning should set
-`cost_bearer` (`ov`, `customer`, or `unknown`) on each VLM or embedding credential.
-The selected credential's metadata follows successful and failed calls, including
-failover candidates. An explicit `unknown` remains unknown; endpoint rules or a
-deployment default cannot relabel it. Only legacy calls without credential metadata
-use precise `telemetry.model_cost_bearers` rules and then the deployment default;
-conflicting rules stay `unknown`. Events exclude document content, prompts and API keys.
+The selected VLM or embedding credential supplies `cost_bearer` (`ov`, `customer`,
+or `unknown`) on successful and failed calls, including failover candidates.
+Calls without credential ownership record `unknown`. Events exclude document content,
+prompts and API keys.
 
 Shared memory batches derive reporting ownership from the current input requests,
 not the long-lived timer's inherited request context. A model call shared by several
@@ -631,7 +615,7 @@ When ROOT provisions or rotates account model credentials through the configurat
 client. Model sections remain ROOT-only; account admins and members cannot set billing
 ownership through the configuration API.
 
-Example Kafka reporting section in `ov.conf`:
+Example `ov.conf` settings
 
 ```json
 {
@@ -639,13 +623,8 @@ Example Kafka reporting section in `ov.conf`:
     "observability": {
       "reporting": {
         "enabled": true,
-        "kafka": {
-          "bootstrap_servers": "broker.example:9092",
-          "topic": "metric-log",
-          "security_protocol": "PLAINTEXT"
-        },
+        "file_log": {"path": "/var/log/metric_logs/dashboard.jsonl"},
         "telemetry": {
-          "enabled": true,
           "queue_capacity": 1024,
           "deployment": {
             "account_id": "cloud-account",
@@ -659,22 +638,9 @@ Example Kafka reporting section in `ov.conf`:
 }
 ```
 
-For local output, replace the `kafka` object in the example with this `file_log` object:
-
-```json
-{
-  "file_log": {
-    "path": "/var/log/metric_logs/metric.log",
-    "directory_mode": "0700",
-    "file_mode": "0600",
-    "rotation_interval_hours": 1,
-    "backup_count": 168
-  }
-}
-```
-
 Each line contains one JSON event. Point your log collector at the active file and
-its rotated copies. Restart OpenViking after updating the reporting configuration.
+its rotated copies. Optional rotation and permission settings are under
+`server.observability.reporting.file_log`. Restart OpenViking after updating the settings.
 
 On POSIX systems, new log directories, including missing intermediate directories,
 default to `0700`, and log files default to `0600`. File permissions are restricted
