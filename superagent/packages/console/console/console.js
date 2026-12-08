@@ -662,10 +662,11 @@ function routerChoiceField(label, options, initial, onChange) {
   let cursor = Math.max(0, options.indexOf(selected));
   const selection = dropdown ? 'aria-selected' : 'aria-checked';
   const buttons = options.map(([id, name, hint], index) => h('button', {
-    type: 'button', class: 'setup-option', role: dropdown ? 'option' : 'radio', [selection]: String(id === initial),
+    type: 'button', class: dropdown ? 'instance-option' : 'setup-option', role: dropdown ? 'option' : 'radio', [selection]: String(id === initial),
     tabindex: index === cursor ? '0' : '-1', onclick: () => choose(index),
-  }, h('span', { class: 'setup-mark' }), h('span', { class: 'setup-option-text' },
-    h('b', {}, name), hint && h('small', {}, hint))));
+  }, dropdown ? null : h('span', { class: 'setup-mark' }),
+    h('span', { class: 'setup-option-text' }, h('b', {}, name), hint && h('small', {}, hint)),
+    dropdown ? checkMark() : null));
   group.append(...buttons);
   function focusOption(index) {
     buttons[cursor].tabIndex = -1;
