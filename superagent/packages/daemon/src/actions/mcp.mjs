@@ -21,6 +21,7 @@ const MAX_REQUEST_BYTES = 1_000_000;
 const DEFAULT_WRITE_TOOLS = Object.freeze([
   'send_message', 'notify_owner', 'reply_message', 'react_to_message', 'retract_message',
   'stay_silent', 'create_timer', 'cancel_timer', 'finish_timer_occurrence', 'read_meeting_inbox',
+  'listen_set',
 ]);
 
 // MCP requires a call's `arguments` to be an object, so a string is never a
