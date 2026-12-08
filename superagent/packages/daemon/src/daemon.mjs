@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { closeDshHost } from './dsh-host/manager.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -843,6 +844,7 @@ export class PersonalAgentDaemon {
         await Promise.race([this.agentRuntime.whenIdle(), delay(drainMs)]);
       }
       try { await this.agentRuntime?.stop(); } catch (error) { this.logger.warn('agent_runtime_stop_failed', { error }); }
+      await closeDshHost(this.config);
       try { await stopActionApi(this.actionApi); } catch (error) {
         this.logger.warn('action_api_stop_failed', { error });
       }
