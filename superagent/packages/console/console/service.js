@@ -257,10 +257,29 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
       h('span', { class: 'mono' }, `ovsa logs ${instance}`), ' 查看完整输出。');
     const tabs = h('div', { class: 'tabs flush', role: 'tablist' });
     const foot = h('div', { class: 'panel-foot' });
-    const liveButton = h('button', { class: 'btn small', type: 'button', onclick: () => { live = !live; drawChrome(); } });
+    const liveButton = h('button', { class: 'btn', type: 'button', onclick: () => { live = !live; drawChrome(); } });
     const filter = h('input', { type: 'search', placeholder: '筛选已加载的日志', 'aria-label': '筛选已加载的日志',
-      oninput: () => { query = filter.value.trim().toLowerCase(); for (const row of list.children) row.hidden = !matches(row); } });
+      oninput: () => {
+        query = filter.value.trim().toLowerCase();
+        applyFilter();
+      } });
     const matches = (row) => !query || row.textContent.toLowerCase().includes(query);
+    let logMissing = false;
+
+    function applyFilter() {
+      let visible = 0;
+      for (const row of list.children) {
+        const showRow = matches(row);
+        row.hidden = !showRow;
+        if (showRow) visible += 1;
+      }
+      empty.hidden = visible > 0;
+      if (visible === 0) {
+        empty.textContent = list.children.length > 0 && query
+          ? '没有匹配的日志。'
+          : logMissing ? '还没有这个日志文件：实例可能从未启动过。' : '这个日志现在是空的。';
+      }
+    }
 
     function drawChrome() {
       tabs.replaceChildren(...[['out', '输出'], ['err', '错误输出']].map(([key, label]) => h('button', {
@@ -300,8 +319,8 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
           earlier.hidden = false;
         }
         next = page.next || null;
-        empty.hidden = list.children.length > 0;
-        empty.textContent = page.missing ? '还没有这个日志文件：实例可能从未启动过。' : '这个日志现在是空的。';
+        logMissing = Boolean(page.missing);
+        applyFilter();
         if (pinned || !page.continues) list.scrollTop = list.scrollHeight;
       } catch (error) {
         if (!alive(seq)) return;
