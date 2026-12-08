@@ -10,7 +10,7 @@ from openviking.core.context import ContextLevel
 from openviking.core.item_search import (
     validate_item_search_request,
 )
-from openviking.core.namespace import context_type_for_uri
+from openviking.core.namespace import context_type_for_uri, is_session_uri
 from openviking.core.retrieval_targets import resolve_retrieval_targets
 from openviking.core.retrieval_types import SearchType
 from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log
@@ -354,7 +354,8 @@ class _SemanticMixin:
                 level=level,
             )
 
-        await self._ensure_retrieval_scope(retrieval_targets.target_directories, real_ctx)
+        for target_dir in retrieval_targets.target_directories:
+            await self._ensure_retrieval_scope(target_dir, real_ctx)
 
         storage = self._get_vector_store()
         if not storage:
@@ -402,12 +403,23 @@ class _SemanticMixin:
             search_type=search_type,
         )
 
+        result = await self._augment_with_lexical(
+            query=query,
+            result=result,
+            retrieval_targets=retrieval_targets,
+            ctx=real_ctx,
+            limit=limit,
+        )
+
         # Convert QueryResult to FindResult
         memories, resources, skills = [], [], []
+        access = (
+            await self._can_access_many([hit.uri for hit in result.matched_contexts], real_ctx)
+            if real_ctx.data_access is not None
+            else None
+        )
         for ctx in result.matched_contexts:
-            if real_ctx.data_access is not None and not (
-                ctx.uri.startswith("viking://") and self._is_accessible(ctx.uri, real_ctx)
-            ):
+            if access is not None and not access.get(ctx.uri, False):
                 continue
             if (
                 ctx.level == ContextLevel.OVERVIEW
@@ -429,6 +441,235 @@ class _SemanticMixin:
         )
         telemetry.set("vector.returned", find_result.total)
         return find_result
+
+    async def _augment_with_lexical(
+        self,
+        *,
+        query: str,
+        result: Any,
+        retrieval_targets: Any,
+        ctx: RequestContext,
+        limit: int,
+    ) -> Any:
+        """Add exact lexical hits when the vector result is not convincing.
+
+        Local vector recall has no lexical arm (``search_by_keywords`` raises
+        NotImplementedError on the local backend), so a query made mostly of
+        symbols -- a path, a filename, a command, a commit hash -- has almost no
+        embedding signal and comes back with unrelated neighbours. Those
+        neighbours score in a middle band, which is exactly the signal used here
+        to decide whether a lexical pass is worth running.
+
+        The pass is additive and best effort: a query whose best semantic hit is
+        already strong keeps the exact upstream path, and any failure here leaves
+        the vector result untouched.
+        """
+        # Imported here, not at module scope: openviking.retrieve pulls in the
+        # retriever, which imports back into viking_fs. find() already imports the
+        # retriever lazily for the same reason.
+        from openviking.retrieve.lexical_recall import (
+            LEXICAL_MATCH_REASON,
+            LEXICAL_TRIGGER_SCORE,
+            symbolic_terms,
+        )
+
+        try:
+            config = self.retrieval_config
+            if config is not None and not getattr(
+                config, "lexical_fallback_enabled", True
+            ):
+                return result
+        except Exception:  # noqa: BLE001 - a config read must never gate recall
+            pass
+
+        terms = symbolic_terms(query)
+        if not terms:
+            return result
+
+        best = max((getattr(hit, "score", 0.0) for hit in result.matched_contexts), default=0.0)
+        if best >= LEXICAL_TRIGGER_SCORE:
+            return result
+
+        ranked = await self._lexical_hits(
+            terms=terms,
+            retrieval_targets=retrieval_targets,
+            ctx=ctx,
+            limit=max(limit, 5),
+        )
+        if not ranked:
+            return result
+
+        # A lexical hit the vector path already returned is not missing, it just
+        # came back with a weak score. Promote it in place rather than appending a
+        # duplicate, otherwise the exact match stays buried at the bottom.
+        by_uri = {hit.uri: hit for hit in result.matched_contexts}
+        promoted = 0
+        for uri, score in ranked:
+            existing = by_uri.get(uri)
+            if existing is not None and score > getattr(existing, "score", 0.0):
+                existing.score = score
+                existing.match_reason = LEXICAL_MATCH_REASON
+                promoted += 1
+
+        new_uris = [uri for uri, _score in ranked if uri not in by_uri]
+        added = []
+        if new_uris:
+            store = self._get_vector_store()
+            if store is not None:
+                added = await self._load_lexical_contexts(new_uris, ranked, ctx)
+
+        if not added and not promoted:
+            return result
+
+        logger.debug(
+            "lexical fallback added=%s promoted=%s semantic_best=%s",
+            len(added),
+            promoted,
+            round(best, 3),
+        )
+        if added:
+            result.matched_contexts = list(added) + list(result.matched_contexts)
+        # An exact match must not sit below a weaker neighbour after rescoring.
+        result.matched_contexts = sorted(
+            result.matched_contexts, key=lambda hit: -getattr(hit, "score", 0.0)
+        )
+        return result
+
+    async def _load_lexical_contexts(
+        self, uris: List[str], ranked: List[tuple], ctx: RequestContext
+    ) -> List[Any]:
+        """Fetch the vector records behind lexical hits and build contexts."""
+        from openviking.retrieve.lexical_recall import LEXICAL_MATCH_REASON, score_for_hit
+        from openviking.storage.expr import Eq, In
+        from openviking.storage.viking_fs._base import build_matched_context_from_record
+        from openviking.storage.vikingdb_manager import VikingDBManagerProxy
+
+        store = self._get_vector_store()
+        if store is None:
+            return []
+        proxy = VikingDBManagerProxy(store, ctx)
+        scores = dict(ranked)
+        try:
+            records = await proxy.filter_in_tenant(
+                extra_filter=Eq("uri", uris[0]) if len(uris) == 1 else In("uri", uris),
+                level=[2],
+                limit=len(uris) + 2,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("lexical record fetch skipped error_type=%s", type(exc).__name__)
+            return []
+
+        wanted = set(uris)
+        contexts = []
+        for record in records:
+            uri = str(record.get("uri", ""))
+            if uri not in wanted:
+                continue
+            matched = build_matched_context_from_record(record)
+            if matched is None:
+                continue
+            matched.score = scores.get(uri, score_for_hit(False))
+            # Callers must be able to tell an exact string match from a semantic
+            # one, and a fixed score cannot express that.
+            matched.match_reason = LEXICAL_MATCH_REASON
+            contexts.append(matched)
+            wanted.discard(uri)
+        return contexts
+
+    async def _lexical_hits(
+        self,
+        *,
+        terms: List[str],
+        retrieval_targets: Any,
+        ctx: RequestContext,
+        limit: int,
+    ) -> List[tuple]:
+        """Match ``terms`` against filenames (glob) and file bodies (grep).
+
+        A filename hit means the record is *about* the token; a body hit means it
+        merely mentions it. Ranking on that difference, then on how many lines
+        matched, keeps a passing mention from outranking the target record.
+        """
+        from openviking.retrieve.lexical_recall import score_for_hit
+
+        per_uri: Dict[str, Dict[str, Any]] = {}
+        for term in terms:
+            for target in retrieval_targets.target_directories or []:
+                if "/" not in term and "\\" not in term:
+                    await self._collect_glob_hits(term, target, ctx, limit, per_uri)
+                await self._collect_grep_hits(term, target, ctx, limit, per_uri)
+
+        ranked = sorted(
+            (
+                (uri, score_for_hit(entry["name"]), entry["name"], entry["lines"])
+                for uri, entry in per_uri.items()
+            ),
+            key=lambda item: (not item[2], -item[3], item[0]),
+        )
+        return [(uri, score) for uri, score, _name, _lines in ranked[:limit]]
+
+    async def _collect_glob_hits(
+        self, term: str, target: str, ctx: RequestContext, limit: int, per_uri: Dict
+    ) -> None:
+        """Record filename matches. grep reads bodies, so names need their own pass."""
+        from openviking.retrieve.lexical_recall import glob_pattern
+
+        try:
+            globbed = await self.glob(
+                pattern=glob_pattern(term),
+                uri=target,
+                node_limit=limit,
+                ctx=ctx,
+                force_fs=True,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(
+                "lexical glob skipped target=%s error_type=%s",
+                safe_uri_for_log(str(target)),
+                type(exc).__name__,
+            )
+            return
+        for hit in globbed.get("matches") or []:
+            uri = str(hit.get("uri", "") if isinstance(hit, dict) else hit)
+            if not uri or is_session_uri(uri):
+                continue
+            entry = per_uri.setdefault(uri, {"name": False, "lines": 0})
+            entry["name"] = True
+
+    async def _collect_grep_hits(
+        self, term: str, target: str, ctx: RequestContext, limit: int, per_uri: Dict
+    ) -> None:
+        """Record body matches, counting lines so density can order them."""
+        import re
+
+        from openviking.retrieve.lexical_recall import LEXICAL_GREP_DEPTH
+
+        try:
+            res = await self.grep(
+                target,
+                pattern=re.escape(term),
+                node_limit=limit,
+                level_limit=LEXICAL_GREP_DEPTH,
+                ctx=ctx,
+                force_fs=True,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(
+                "lexical grep skipped target=%s error_type=%s",
+                safe_uri_for_log(str(target)),
+                type(exc).__name__,
+            )
+            return
+        for match in res.get("matches") or []:
+            uri = str(match.get("uri", ""))
+            if not uri or is_session_uri(uri):
+                # Session transcripts are excluded from vector recall before top-k
+                # (see the scope_dsl in HierarchicalRetriever.retrieve); the lexical
+                # arm must apply the same exclusion or it resurrects exactly the rows
+                # that pass exists to hide.
+                continue
+            entry = per_uri.setdefault(uri, {"name": False, "lines": 0})
+            entry["lines"] += 1
 
     async def _find_by_filter(
         self,
@@ -457,7 +698,8 @@ class _SemanticMixin:
         if not store:
             raise RuntimeError("Vector store not initialized. Call OpenViking.initialize() first.")
 
-        await self._ensure_retrieval_scope(target_directories, ctx)
+        for target_dir in target_directories:
+            await self._ensure_retrieval_scope(target_dir, ctx)
 
         proxy = VikingDBManagerProxy(store, ctx)
         records = await proxy.filter_in_tenant(
@@ -473,11 +715,13 @@ class _SemanticMixin:
         # and L1 record and would otherwise be returned twice — inflating the
         # total and eating two of the caller's limit slots for one result.
         seen_uris: set = set()
+        access = (
+            await self._can_access_many([str(r.get("uri", "")) for r in records], ctx)
+            if ctx.data_access is not None
+            else None
+        )
         for record in records:
-            record_uri = str(record.get("uri", ""))
-            if ctx.data_access is not None and not (
-                record_uri.startswith("viking://") and self._is_accessible(record_uri, ctx)
-            ):
+            if access is not None and not access.get(str(record.get("uri", "")), False):
                 continue
             matched = build_matched_context_from_record(record)
             if matched is None or matched.uri in seen_uris:
@@ -586,7 +830,8 @@ class _SemanticMixin:
         current_messages = session_info.get("current_messages") if session_info else None
 
         query_plan: Optional[QueryPlan] = None
-        await self._ensure_retrieval_scope(retrieval_targets.target_directories, real_ctx)
+        for target_dir in retrieval_targets.target_directories:
+            await self._ensure_retrieval_scope(target_dir, real_ctx)
 
         # When target_uri exists, read its abstract as optional query-planning context.
         target_abstract = ""
@@ -697,11 +942,17 @@ class _SemanticMixin:
 
         # Aggregate results to FindResult
         memories, resources, skills = [], [], []
+        access = (
+            await self._can_access_many(  # type: ignore[attr-defined]
+                [hit.uri for result in query_results for hit in result.matched_contexts],
+                real_ctx,
+            )
+            if real_ctx.data_access is not None
+            else None
+        )
         for result in query_results:
             for hit in result.matched_contexts:
-                if real_ctx.data_access is not None and not (
-                    hit.uri.startswith("viking://") and self._is_accessible(hit.uri, real_ctx)
-                ):
+                if access is not None and not access.get(hit.uri, False):
                     continue
                 if (
                     hit.level == ContextLevel.OVERVIEW
