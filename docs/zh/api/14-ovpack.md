@@ -8,6 +8,18 @@ OVPack API 用于导入、导出、备份和恢复 OpenViking 数据。
 恢复快照要求包内每条索引记录都有 dense 引用。部分缺失时，`require` 在修改目标前报错，
 `auto` 对整个包重算，包括多分片包中的所有分片。
 
+缺失索引错误会在检查完整个单文件子树或当前分片后报告，`details` 包含：
+
+| 字段 | 含义 |
+| --- | --- |
+| `reason` / `source_uri` | `incomplete_vector_index` 和导出源根 URI |
+| `checked_scope` / `part_index` | 单文件为 `subtree`；多分片为 `part` 并携带从 1 开始的分片序号 |
+| `expected_count` / `missing_record_count` | 已检查范围内全部期望及缺失索引层数，包含实际 dense 向量缺失 |
+| `missing_records` / `missing_index_records` | 最多 20 条相对路径键和完整记录，包含 `uri`、`path`、`level`、`key` |
+| `missing_records_truncated` | 总缺失数是否超过诊断样本数 |
+
+残缺分片会在发布前被拒绝。向量后端查询异常立即终止导出，保留原异常分类。
+
 ## 异步执行
 
 四个接口默认在当前请求中返回文件或 URI。请求 JSON 显式传 `"wait": false` 时，返回

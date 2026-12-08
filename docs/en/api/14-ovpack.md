@@ -11,6 +11,20 @@ Every packaged index record must have a dense reference for snapshot restoration
 Partial snapshots fail `require` before target writes; `auto` recomputes the
 entire package, including all parts of a multipart bundle.
 
+Missing-record errors are reported after checking the entire single-file subtree
+or current multipart archive. Their `details` includes:
+
+| Field | Meaning |
+| --- | --- |
+| `reason` / `source_uri` | `incomplete_vector_index` and the export source root |
+| `checked_scope` / `part_index` | `subtree` for single-file export; `part` and a 1-based part index for multipart export |
+| `expected_count` / `missing_record_count` | Total required and missing index levels in the checked scope, including missing actual dense values |
+| `missing_records` / `missing_index_records` | Up to 20 relative keys and full records with `uri`, `path`, `level`, and `key` |
+| `missing_records_truncated` | Whether the total missing count exceeds the diagnostic sample |
+
+An incomplete part is rejected before it is published. Backend query exceptions
+abort export immediately and retain their original exception classification.
+
 ## Asynchronous operations
 
 By default, the four endpoints return the file or URI in the original response. Set

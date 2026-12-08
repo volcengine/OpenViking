@@ -79,10 +79,7 @@ async def call_vector_filter(
             return await vector_store.filter(**kwargs)
         except Exception as exc:
             if include_vectors:
-                raise InvalidArgumentError(
-                    "Cannot export vector snapshot: vector query failed",
-                    details={"reason": "vector_query_failed", "uri": uri},
-                ) from exc
+                raise
             logger.info(
                 "Failed to export vector scalars for %s: %s",
                 safe_uri_for_log(str(uri)),
@@ -90,10 +87,7 @@ async def call_vector_filter(
             )
     except Exception as exc:
         if include_vectors:
-            raise InvalidArgumentError(
-                "Cannot export vector snapshot: vector query failed",
-                details={"reason": "vector_query_failed", "uri": uri},
-            ) from exc
+            raise
         logger.info(
             "Failed to export vector scalars for %s: %s",
             safe_uri_for_log(str(uri)),
@@ -137,18 +131,8 @@ async def index_records_for_uri(
             level: coerce_dense_vector(record.get("vector"))
             for level, record in records_by_level.items()
         }
-        missing_levels = sorted(level for level, dense in dense_by_level.items() if not dense)
-        if missing_levels:
-            raise InvalidArgumentError(
-                "Cannot export incomplete OpenViking vector index snapshot; "
-                "run reindex on the affected source URIs, wait for completion, and retry",
-                details={
-                    "reason": "incomplete_vector_index",
-                    "missing_index_records": [
-                        {"uri": uri, "level": level} for level in missing_levels
-                    ],
-                },
-            )
+        # The archive writer aggregates missing dense values across the whole scope
+        # before rejecting it. Keep valid records at other levels in the same read.
     texts = await directory_vector_texts(viking_fs, uri, ctx) if is_dir else {}
 
     index_records: list[dict[str, Any]] = []

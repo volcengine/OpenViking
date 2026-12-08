@@ -27,7 +27,6 @@ from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.identity import RequestContext
 from openviking.storage.index_consistency import (
-    IndexConsistencyReport,
     IndexExpectation,
     build_index_expectations,
     is_index_source_uri,
@@ -114,6 +113,49 @@ logger = get_logger(__name__)
 
 OPTIONAL_ABSTRACT_OVERVIEW_FILES = frozenset({".abstract.md", ".overview.md"})
 _VECTORIZE_CONCURRENCY = 32
+_EXPORT_MISSING_RECORD_LIMIT = 20
+
+
+class _ExportIndexValidation:
+    """Count a full export scope while retaining only a bounded diagnostic sample."""
+
+    def __init__(self, root_uri: str, part_index: int | None = None) -> None:
+        self.root_uri = root_uri
+        self.part_index = part_index
+        self.expected_count = 0
+        self.missing_count = 0
+        self.missing: list[IndexExpectation] = []
+
+    def add(
+        self, uri: str, rel_path: str, expected_levels: set[int], missing_levels: set[int]
+    ) -> None:
+        self.expected_count += len(expected_levels)
+        self.missing_count += len(missing_levels)
+        for level in sorted(missing_levels):
+            if len(self.missing) >= _EXPORT_MISSING_RECORD_LIMIT:
+                break
+            self.missing.append(IndexExpectation(uri=uri, rel_path=rel_path, level=level))
+
+    def raise_if_incomplete(self) -> None:
+        if not self.missing_count:
+            return
+        details = {
+            "reason": "incomplete_vector_index",
+            "source_uri": self.root_uri,
+            "checked_scope": "subtree" if self.part_index is None else "part",
+            "expected_count": self.expected_count,
+            "missing_record_count": self.missing_count,
+            "missing_records": [item.key for item in self.missing],
+            "missing_index_records": [item.to_dict() for item in self.missing],
+            "missing_records_truncated": self.missing_count > len(self.missing),
+        }
+        if self.part_index is not None:
+            details["part_index"] = self.part_index
+        raise InvalidArgumentError(
+            "Cannot export incomplete OpenViking vector index snapshot; "
+            "run reindex on the affected source URIs, wait for completion, and retry",
+            details=details,
+        )
 
 
 async def _export_index_records(
@@ -125,51 +167,32 @@ async def _export_index_records(
     *,
     include_vectors=False,
     source_root_uri,
-    part_index=None,
+    validation: _ExportIndexValidation,
     source_entry=None,
 ):
     """Validate and package the same fetched vectors, retaining only the current URI."""
-    try:
-        records = await index_records_for_uri(
-            viking_fs, vector_store, uri, is_dir, ctx, include_vectors=include_vectors
+    records = await index_records_for_uri(
+        viking_fs, vector_store, uri, is_dir, ctx, include_vectors=include_vectors
+    )
+    if include_vectors:
+        entry = {
+            **(source_entry or {}),
+            "uri": uri,
+            "isDir": is_dir,
+            "rel_path": relative_uri_path(source_root_uri, uri),
+        }
+        expected = await build_index_expectations(
+            viking_fs, source_root_uri, [entry], ctx, include_root=False
         )
-        if include_vectors:
-            entry = {
-                **(source_entry or {}),
-                "uri": uri,
-                "isDir": is_dir,
-                "rel_path": relative_uri_path(source_root_uri, uri),
-            }
-            expected = await build_index_expectations(
-                viking_fs, source_root_uri, [entry], ctx, include_root=False
-            )
-            levels = {record["level"] for record in records}
-            missing = tuple(item for item in expected if item.level not in levels)
-            if missing:
-                raise InvalidArgumentError(
-                    "Cannot export incomplete OpenViking vector index snapshot; "
-                    "run reindex on the affected source URIs, wait for completion, and retry",
-                    details={
-                        "reason": "incomplete_vector_index",
-                        "missing_index_records": [item.to_dict() for item in missing],
-                    },
-                )
-        return records
-    except InvalidArgumentError as exc:
-        if exc.details.get("reason") != "incomplete_vector_index":
-            raise
-        missing = tuple(
-            IndexExpectation(
-                uri=item["uri"],
-                rel_path=relative_uri_path(source_root_uri, item["uri"]),
-                level=item["level"],
-            )
-            for item in exc.details["missing_index_records"]
-        )
-        raise InvalidArgumentError(
-            str(exc),
-            details=IndexConsistencyReport(expected=missing, missing_records=missing).details(),
-        ) from exc
+        # Every packaged record needs a dense vector, even if no source sidecar
+        # currently makes that level an expectation.
+        required_levels = {item.level for item in expected} | {
+            record["level"] for record in records
+        }
+        valid_levels = {record["level"] for record in records if record.get("_dense_vector")}
+        validation.add(uri, entry["rel_path"], required_levels, required_levels - valid_levels)
+        records = [record for record in records if record.get("_dense_vector")]
+    return records
 
 
 def _raise_single_file_limit_exceeded(observed_bytes: int, max_single_file_bytes: int) -> None:
@@ -463,6 +486,9 @@ class _PartArchiveBuilder:
         self.file_count = 0
         self.content_bytes = 0
         self.payload_bytes = 0
+        self.index_validation = _ExportIndexValidation(
+            root_uri, part_meta["index"] if part_meta is not None else None
+        )
 
         self._index_writer = StreamingIndexWriter(work_dir)
         self._zf = zipfile.ZipFile(self.archive_path, "w", zipfile.ZIP_DEFLATED, allowZip64=True)
@@ -585,6 +611,7 @@ class _PartArchiveBuilder:
         *,
         set_part_scopes: bool = False,
     ) -> dict[str, Any]:
+        self.index_validation.raise_if_incomplete()
         if set_part_scopes and self.root_uri == "viking://":
             self.manifest["scopes"] = [
                 scope for scope in OVPACK_SCOPES if scope in self.scopes_seen
@@ -748,6 +775,7 @@ async def _write_single_archive(
                     ctx=ctx,
                     include_vectors=include_vectors,
                     source_root_uri=root_uri,
+                    validation=builder.index_validation,
                 )
                 builder.append_root_index(root_records)
 
@@ -782,6 +810,7 @@ async def _write_single_archive(
                         ctx=ctx,
                         include_vectors=include_vectors,
                         source_root_uri=root_uri,
+                        validation=builder.index_validation,
                         source_entry=entry if is_dir else {**entry, "size": len(data)},
                     )
                 )
@@ -991,7 +1020,7 @@ async def _write_bundle_archive(
                 ctx=ctx,
                 include_vectors=include_vectors,
                 source_root_uri=root_uri,
-                part_index=part_index,
+                validation=current_builder.index_validation,
             )
             current_builder.append_root_index(root_records)
 
@@ -1047,7 +1076,7 @@ async def _write_bundle_archive(
                         ctx=ctx,
                         include_vectors=include_vectors,
                         source_root_uri=root_uri,
-                        part_index=part_index,
+                        validation=current_builder.index_validation,
                         source_entry={**entry, "size": len(data)},
                     )
                 )
@@ -1065,7 +1094,7 @@ async def _write_bundle_archive(
                         ctx=ctx,
                         include_vectors=include_vectors,
                         source_root_uri=root_uri,
-                        part_index=part_index,
+                        validation=current_builder.index_validation,
                         source_entry=entry,
                     )
                 )
@@ -1075,6 +1104,8 @@ async def _write_bundle_archive(
     except BaseException:
         current_builder.close()
         current_temp_dir.cleanup()
+        with suppress(FileNotFoundError):
+            os.unlink(current_part_path)
         raise
 
     root_manifest, _ = build_base_manifest(

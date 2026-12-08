@@ -979,17 +979,19 @@ async def test_dense_export_reads_each_uri_once(tmp_path, request_ctx, operation
 @pytest.mark.asyncio
 @pytest.mark.parametrize("multipart", [False, True])
 @pytest.mark.parametrize("accepts_ctx", [False, True])
+@pytest.mark.parametrize("error_type", [OSError, TimeoutError])
 async def test_dense_export_fails_closed_on_query_error(
-    tmp_path, request_ctx, multipart, accepts_ctx
+    tmp_path, request_ctx, multipart, accepts_ctx, error_type
 ):
     store = FakeVectorStore()
     original_filter = store.filter
+    backend_error = error_type("temporary vector backend failure")
 
     async def failing_filter(*, filter, limit, output_fields, **kwargs):
         if not accepts_ctx and kwargs:
             raise TypeError("ctx is unsupported")
         if filter.value.endswith("/notes.txt"):
-            raise OSError("temporary vector backend failure")
+            raise backend_error
         return await original_filter(filter=filter, limit=limit, output_fields=output_fields)
 
     store.filter = failing_filter
@@ -1002,9 +1004,9 @@ async def test_dense_export_fails_closed_on_query_error(
     else:
         args.append(str(tmp_path / "snapshot.ovpack"))
         action = pack.export_ovpack
-    with pytest.raises(InvalidArgumentError, match="vector query failed") as error:
+    with pytest.raises(error_type, match="temporary vector backend failure") as error:
         await action(*args, **options)
-    assert error.value.details["reason"] == "vector_query_failed"
+    assert error.value is backend_error
     assert not (tmp_path / "snapshot.ovpack").exists()
     assert not (tmp_path / "bundle" / "manifest.json").exists()
     assert store.upserts == []
@@ -1025,6 +1027,7 @@ async def test_export_include_vectors_rejects_missing_index_records(
     ):
         setattr(fs, name, mutation)
     vector_store = IncompleteVectorStore()
+    vector_store.filter = AsyncMock(wraps=vector_store.filter)
     vector_store.upsert = AsyncMock(side_effect=AssertionError("pack must not write indexes"))
     options = {
         "ctx": request_ctx,
@@ -1045,11 +1048,144 @@ async def test_export_include_vectors_rejects_missing_index_records(
     details = exc_info.value.details
     if not multipart:
         assert not (tmp_path / "snapshot.ovpack").exists()
-    assert details["missing_record_count"] > 0
+    expected_count = 3 if operation == "export" else 2
+    assert details["expected_count"] == details["missing_record_count"] == expected_count
+    assert (
+        len(details["missing_records"]) == len(details["missing_index_records"]) == expected_count
+    )
+    assert details["missing_records_truncated"] is False
+    assert details["checked_scope"] == ("part" if multipart else "subtree")
+    if multipart:
+        assert details["part_index"] == 1
+    uris = [call.kwargs["filter"].value for call in vector_store.filter.await_args_list]
+    assert len(uris) == len(set(uris))
     options["include_vectors"] = False
     assert await action(*args, **options)
     for mutation in [*mutations, vector_store.upsert]:
         mutation.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("multipart", [False, True])
+async def test_dense_export_counts_entire_scope_and_bounds_missing_sample(
+    tmp_path, request_ctx, multipart
+):
+    class ManyFilesFS(FakeExportVikingFS):
+        def __init__(self):
+            super().__init__()
+            self.binary_files = {
+                f"viking://resources/demo/file_{i:02d}.txt": b"hello" for i in range(25)
+            }
+
+        async def tree(self, *args, **kwargs):
+            return [
+                {
+                    "uri": uri,
+                    "rel_path": uri.rsplit("/", 1)[-1],
+                    "isDir": False,
+                    "size": len(data),
+                }
+                for uri, data in self.binary_files.items()
+            ]
+
+    class PartiallyIndexedStore(FakeVectorStore):
+        async def filter(self, **kwargs):
+            uri = kwargs["filter"].value
+            if uri == "viking://resources/demo":
+                records = await super().filter(**kwargs)
+                records[1]["vector"] = []  # Preserve the healthy level in this same query.
+                return records
+            if uri.endswith(("file_00.txt", "file_01.txt", "file_02.txt")):
+                return [
+                    {"uri": uri, "level": 2, "vector": [] if uri.endswith("02.txt") else [1, 2, 3]}
+                ]
+            return []
+
+    store = PartiallyIndexedStore()
+    store.filter = AsyncMock(wraps=store.filter)
+    fs = ManyFilesFS()
+    options = {
+        "ctx": request_ctx,
+        "vector_store": store,
+        "vector_config_resolver": store,
+        "include_vectors": True,
+    }
+    ready = AsyncMock()
+    if multipart:
+        action = export_ovpack_bundle
+        args = [fs, "viking://resources/demo"]
+        options.update(
+            output_dir=str(tmp_path / "bundle"), max_part_size=100_000, on_part_ready=ready
+        )
+    else:
+        action = export_ovpack
+        args = [fs, "viking://resources/demo", str(tmp_path / "snapshot.ovpack")]
+    with pytest.raises(InvalidArgumentError, match="run reindex") as error:
+        await action(*args, **options)
+    details = error.value.details
+    assert details["expected_count"] == 27  # Both root levels and all 25 text files.
+    assert details["missing_record_count"] == 24  # One root level and 23 file records.
+    assert len(details["missing_records"]) == len(details["missing_index_records"]) == 20
+    assert details["missing_records_truncated"] is True
+    assert details["missing_records"][0] == ".#level=1"
+    assert details["missing_records"][1] == "file_02.txt#level=2"
+    uris = [call.kwargs["filter"].value for call in store.filter.await_args_list]
+    assert len(uris) == len(set(uris)) == 26
+    assert "viking://resources/demo/file_24.txt" in uris
+    ready.assert_not_awaited()
+    assert not (tmp_path / "snapshot.ovpack").exists()
+    assert not (tmp_path / "bundle" / "manifest.json").exists()
+    assert not list((tmp_path / "bundle").glob("*.ovpack"))
+    assert store.upserts == []
+
+
+@pytest.mark.asyncio
+async def test_dense_export_counts_only_the_failed_part(tmp_path, request_ctx):
+    class SplitFilesFS(FakeExportVikingFS):
+        def __init__(self):
+            super().__init__()
+            self.binary_files = {
+                f"viking://resources/demo/file_{i}.txt": b"hello" for i in range(3)
+            }
+
+        async def tree(self, *args, **kwargs):
+            return [
+                {"uri": uri, "rel_path": uri.rsplit("/", 1)[-1], "isDir": False, "size": 5}
+                for uri in self.binary_files
+            ]
+
+    class FirstFileIndexedStore(FakeVectorStore):
+        async def filter(self, **kwargs):
+            uri = kwargs["filter"].value
+            if uri.endswith("file_0.txt"):
+                return [{"uri": uri, "level": 2, "vector": [1, 2, 3]}]
+            return await super().filter(**kwargs)
+
+    store = FirstFileIndexedStore()
+    store.filter = AsyncMock(wraps=store.filter)
+    ready = AsyncMock()
+    with pytest.raises(InvalidArgumentError, match="run reindex") as error:
+        await export_ovpack_bundle(
+            SplitFilesFS(),
+            "viking://resources/demo",
+            ctx=request_ctx,
+            vector_store=store,
+            vector_config_resolver=store,
+            include_vectors=True,
+            max_part_size=100,
+            output_dir=str(tmp_path / "bundle"),
+            on_part_ready=ready,
+        )
+    details = error.value.details
+    assert details["checked_scope"] == "part"
+    assert details["part_index"] == 2
+    assert details["expected_count"] == details["missing_record_count"] == 2
+    assert details["missing_records"] == ["file_1.txt#level=2", "file_2.txt#level=2"]
+    ready.assert_awaited_once()
+    assert ready.await_args.args[0]["part_index"] == 1
+    uris = [call.kwargs["filter"].value for call in store.filter.await_args_list]
+    assert len(uris) == len(set(uris)) == 4
+    assert not (tmp_path / "bundle" / "manifest.json").exists()
 
 
 @pytest.mark.asyncio

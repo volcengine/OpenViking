@@ -131,8 +131,15 @@ ov system consistency viking://resources/my-project
 ```
 
 The API returns only a summary and at most 20 missing records. It does not return
-the full expected-record list. When `--include-vectors` export fails, error
-details include only one missing key to keep logs small.
+the full expected-record list. When `--include-vectors` export detects missing
+records or dense values, it finishes checking the current subtree or part before
+rejecting that archive. Error details report `expected_count` and
+`missing_record_count` for the whole checked scope, up to 20 missing keys and
+full records, and `missing_records_truncated` when the total exceeds the sample.
+Multipart errors identify the failed part; their counts do not describe other
+parts. Each URI is queried once, and only the bounded diagnostic sample is retained.
+Vector backend exceptions abort export immediately and retain their original
+error classification rather than being converted to invalid-argument errors.
 
 Python SDK:
 

@@ -113,7 +113,12 @@ ov system consistency viking://resources/my-project
 ```
 
 接口只返回摘要和最多 20 条缺失记录，不返回完整 expected 列表。`--include-vectors`
-导出失败时，错误 details 只携带 1 条缺失 key，避免错误日志过大。
+导出发现缺失记录或 dense 向量时，会检查完当前子树或分片，再拒绝该归档。
+错误 details 中的 `expected_count` 和 `missing_record_count` 是整个已检查范围内的
+期望数与缺失数；最多返回 20 条缺失 key 及完整记录，超出时
+`missing_records_truncated` 为 true。多分片错误标注失败分片，计数不代表其他分片。
+每个 URI 只查询一次，仅保留有上限的诊断样本。
+向量后端异常会立即终止导出并保留原错误分类，不会统一转换成参数错误。
 
 Python SDK：
 
