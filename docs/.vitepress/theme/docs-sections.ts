@@ -310,6 +310,9 @@ export const sections: DocSection[] = [
         p('api/17-tasks'),
         p('api/18-observer'),
         p('api/09-metrics')
+      ]),
+      g('Design proposals', '设计草案', [
+        p('reference/ovpack-consistent-snapshot')
       ])
 
     ]

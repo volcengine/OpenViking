@@ -5,6 +5,11 @@ backing up supported content trees under `viking://`. It stores file content,
 semantic sidecar files, portable index scalar fields, and optional dense vector
 snapshots.
 
+For a proposed maintenance-window protocol covering write admission, draining,
+source validation, and full business scalars, see the
+[Consistent Snapshot Proposal](../reference/ovpack-consistent-snapshot.md).
+That proposal is not implemented by the commands below.
+
 OVPack is not a raw ZIP copy and is not a trusted publishing format. Import
 validates the manifest, file list, directory list, and checksums so package
 content cannot drift from the manifest. If an attacker can rewrite both content
