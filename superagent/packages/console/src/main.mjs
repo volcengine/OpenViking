@@ -37,7 +37,7 @@ const upgradeServer = await createUpgradeServer();
 // an older release, until an upgrade removes it) the console waits for it.
 let consoleServer = null;
 async function startConsole(retry = false) {
-  consoleServer = await createConsoleServer().catch((error) => {
+  consoleServer = await createConsoleServer({ jobs: upgradeServer.jobs }).catch((error) => {
     if (!retry) process.stderr.write(`${JSON.stringify({ time: new Date().toISOString(), level: 'warn', message: 'console_unavailable', error: String(error?.message ?? error) })}\n`);
     setTimeout(startConsole, 30_000, true).unref();
     return null;

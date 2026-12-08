@@ -1,0 +1,213 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0
+
+// An instance as a process: what pm2 says about it, the release it runs next
+// to the one installed, its log files, and starting, stopping, restarting and
+// upgrading it. Nothing here asks the instance's daemon for anything: pm2 and
+// the release directory are the console's own ground, and the four actions are
+// the jobs `ovsa restart` and `ovsa upgrade` already hand to this process
+// (../server.mjs), run one at a time.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import * as platform from '../../../daemon/src/platform/index.mjs';
+import { redactSensitive } from '../../../daemon/src/logger.mjs';
+import { cleanPm2ControlEnv, pm2Processes, releaseOfProcess } from '../pm2.mjs';
+import { currentRelease, readReleaseMetadata } from '../publisher.mjs';
+import { defaultReleaseLink } from '../targets.mjs';
+
+const execFile = promisify(platform.execFile);
+
+// What one read of a log returns at most: the end of the file, whole lines.
+const LOG_BYTES = 128 * 1024;
+const LOG_LINES = 400;
+const LINE_CHARS = 4_000;
+const ERROR_CHARS = 600;
+const PM2_LIST_MS = 500;
+const STREAMS = { out: 'pm_out_log_path', err: 'pm_err_log_path' };
+// pm2's own states, and two of ours: the app is not in pm2's list (`absent`),
+// or pm2 could not be asked (`unknown`).
+const STATES = new Set(['online', 'stopped', 'stopping', 'launching', 'errored', 'one-launch-status', 'waiting restart']);
+export const SERVICE_ACTIONS = ['start', 'stop', 'restart', 'upgrade'];
+
+// The API answers with this status and code.
+export class ServiceError extends Error {
+  constructor(status, code) {
+    super(code);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const appOf = (agent) => `superagent-${agent.id}`;
+
+// A release's version as its metadata names it, else its directory's name.
+async function versionOf(release) {
+  if (!release) return null;
+  return (await readReleaseMetadata(release).catch(() => null))?.version || path.basename(release);
+}
+
+// A job as the page shows it. The record's result names apps and release
+// paths; the page needs how it went for this instance.
+function jobView(job, app) {
+  const result = job.result ?? {};
+  return {
+    id: job.id,
+    action: job.action,
+    all: job.target === 'all',
+    status: job.status,
+    phase: job.status === 'running' ? job.phase ?? null : null,
+    createdAt: Date.parse(job.createdAt),
+    finishedAt: job.finishedAt ? Date.parse(job.finishedAt) : null,
+    // pm2's own words, without where its log file is: the page shows the log itself.
+    error: job.error ? redactSensitive(job.error).replace(/,?\s*error_log=[^,)]*/g, '').slice(0, ERROR_CHARS) : null,
+    result: job.status === 'succeeded' ? {
+      version: result.version ?? null,
+      // Already running (start) or already on the release (upgrade): left alone.
+      unchanged: (result.skipped ?? []).includes(app),
+      published: result.published === true,
+      skippedOlder: result.skippedOlder === true,
+      staleVersion: result.staleVersion ?? null,
+      restartsConsole: result.restartsConsole === true,
+    } : null,
+  };
+}
+
+// A log line as the page shows it. The daemon writes one JSON record a line
+// (logger.mjs); anything else (a stack trace, a runtime's own output) is text.
+function logLine(text) {
+  const clean = redactSensitive(text.replace(/\r$/, '').replace(/\u001b\[[0-9;]*[A-Za-z]/g, ''));
+  if (clean.startsWith('{')) {
+    try {
+      const { time, level, message, ...fields } = JSON.parse(clean);
+      if (typeof message === 'string') {
+        const rest = Object.keys(fields).length ? JSON.stringify(fields) : '';
+        return {
+          at: Date.parse(time) || null,
+          level: typeof level === 'string' ? level : null,
+          text: message.slice(0, LINE_CHARS),
+          detail: rest.length > LINE_CHARS ? `${rest.slice(0, LINE_CHARS)}…` : rest,
+        };
+      }
+    } catch {}
+  }
+  return { at: null, level: null, text: clean.length > LINE_CHARS ? `${clean.slice(0, LINE_CHARS)}…` : clean, detail: '' };
+}
+
+// The whole lines at the end of a file, or those after byte `after`.
+async function readTail(file, after) {
+  let handle;
+  try {
+    handle = await fs.promises.open(file, 'r');
+  } catch (error) {
+    if (error?.code === 'ENOENT') return { missing: true, continues: false, from: 0, next: 0, lines: [] };
+    throw new ServiceError(503, 'log_unreadable');
+  }
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) throw new ServiceError(503, 'log_unreadable');
+    const { size } = info;
+    // `after` is where the read before ended, at the start of a line. A file
+    // now shorter than that was rotated or emptied, and one that grew by more
+    // than a read holds is not followed line by line: start over from its end.
+    const continues = after !== null && after <= size && size - after <= LOG_BYTES;
+    const from = continues ? after : Math.max(0, size - LOG_BYTES);
+    const buffer = Buffer.alloc(size - from);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, from);
+    // What follows the last newline is still being written: it comes with the
+    // next read. A read that starts inside the file starts inside a line,
+    // which is dropped.
+    const end = buffer.subarray(0, bytesRead).lastIndexOf(0x0a) + 1;
+    const lines = buffer.subarray(0, end).toString('utf8').split('\n').slice(0, -1);
+    return { missing: false, continues, from, next: from + end, lines: !continues && from > 0 ? lines.slice(1) : lines };
+  } finally {
+    await handle.close();
+  }
+}
+
+// `jobs`: the console's job runner (createUpgradeServer().jobs), or null in a
+// console that only reads.
+export function createService({
+  env = process.env,
+  jobs = null,
+  releaseLink = env.OV_SUPERAGENT_CONSOLE_RELEASE_LINK || defaultReleaseLink(platform.homeDir(env) || undefined),
+  pm2Bin = env.PM2_BIN || 'pm2',
+  execFileImpl = execFile,
+  listMs = PM2_LIST_MS,
+} = {}) {
+  const baseDir = path.dirname(path.resolve(releaseLink));
+  // A page that follows a job asks every second, and every open page asks:
+  // one `pm2 jlist` answers all of them for a moment.
+  let listed = null;
+  const processes = () => {
+    if (!listed || Date.now() - listed.at >= listMs) {
+      listed = { at: Date.now(), list: pm2Processes({ pm2Bin, execFileImpl, pm2Env: cleanPm2ControlEnv(env) }).catch(() => null) };
+    }
+    return listed.list;
+  };
+  const findProcess = async (agent) => {
+    const list = await processes();
+    return { asked: list !== null, info: list?.find((item) => item?.name === appOf(agent)) ?? null };
+  };
+
+  return {
+    // { writable, controllable, process, installed, job, busy }.
+    async read(agent, { writable = false } = {}) {
+      const app = appOf(agent);
+      const { asked, info } = await findProcess(agent);
+      const status = info?.pm2_env?.status;
+      const runs = releaseOfProcess(baseDir, info);
+      const installed = await currentRelease(baseDir).catch(() => null);
+      const mine = (jobs?.list() ?? []).filter((job) => job.target === agent.id || job.target === 'all');
+      const job = mine.find((item) => item.status === 'running') ?? mine.at(-1) ?? null;
+      const busy = jobs?.busy() ?? null;
+      return {
+        writable,
+        // Whether this console can start, stop, restart and upgrade at all.
+        controllable: Boolean(jobs),
+        process: {
+          state: !asked ? 'unknown' : !info ? 'absent' : STATES.has(status) ? status : 'unknown',
+          since: status === 'online' ? Number(info.pm2_env.pm_uptime) || null : null,
+          restarts: Number(info?.pm2_env?.restart_time) || 0,
+          // null when pm2 knows the app only through `current`.
+          version: runs ? await versionOf(path.join(baseDir, 'releases', runs)) : null,
+        },
+        installed: { version: await versionOf(installed) },
+        job: job ? jobView(job, app) : null,
+        // What keeps an action from starting now: another instance's job
+        // (`job`), the console updating itself or about to restart.
+        busy: busy === null || busy === job?.id ? null : /^(updating|restarting)$/.test(busy) ? busy : 'job',
+      };
+    },
+
+    // Starts the job; 409 `busy` while another runs.
+    act(agent, action, { all = false } = {}) {
+      if (!jobs) throw new ServiceError(503, 'control_unavailable');
+      const started = jobs.start(action, all && action === 'upgrade' ? 'all' : agent.id);
+      if (started.refused) throw new ServiceError(started.refused === 'busy' ? 409 : 503, started.refused === 'busy' ? 'busy' : 'console_restarting');
+      return { job: jobView(started.job, appOf(agent)) };
+    },
+
+    // The end of one of the instance's two log files, or with `after` (the
+    // `next` of the read before) what was written since.
+    async logs(agent, { stream = 'out', after = null } = {}) {
+      const { info } = await findProcess(agent);
+      // pm2 names the files; an app it does not list still has its last ones.
+      const file = info?.pm2_env?.[STREAMS[stream]]
+        ?? path.join(env.PM2_HOME || path.join(baseDir, 'pm2'), 'logs', `${appOf(agent)}-${stream === 'err' ? 'error' : 'out'}.log`);
+      const tail = await readTail(file, after);
+      const dropped = Math.max(0, tail.lines.length - LOG_LINES);
+      return {
+        stream,
+        missing: tail.missing,
+        // False when this is not what follows `after`: the page starts over.
+        continues: tail.continues,
+        // Whether the file holds more before these lines.
+        earlier: tail.from > 0 || dropped > 0,
+        next: tail.next,
+        lines: tail.lines.slice(dropped).filter((line) => line.trim()).map(logLine),
+      };
+    },
+  };
+}
