@@ -317,6 +317,8 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
         chat: (chatId, { before } = {}) => get(`${base}/chats/${encodeURIComponent(chatId)}`, { before }),
         /** @returns {Promise<OpenViking>} */
         openviking: () => get(`${base}/openviking`),
+        memorySoul: () => get(`${base}/openviking/soul`),
+        memoryArchive: (kind, id) => get(`${base}/openviking/archives/${kind}`, { id }),
         /** @returns {Promise<Timers>} */
         timers: () => get(`${base}/timers`),
         /**
