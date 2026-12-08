@@ -139,11 +139,13 @@ test('the owner\'s policy file is kept, and without a group list the owner is to
 });
 
 // What an existing file decides is said before and after binding, never the default.
-for (const [content, said] of [
+for (const [content, said, after = content] of [
   ['{"groups": {"*": "off"}}\n', 'is kept as it is: groups it does not name are "off", and a group it names follows its own entry.'],
   ['{"groups": {"123456789": "loud"}}\n', 'is kept as it is; it could not be read as a valid policy.'],
-  // An old-shape file is the owner's, and the daemon's error names where its parts went.
-  ['{\n  "groups": {\n    "*": "ambient",\n    "123456789": "off"\n  }\n}\n', 'is kept as it is; it could not be read as a valid policy.'],
+  // A file from before the upgrade is first rewritten as the daemon would at its next start.
+  // TODO(2027-03-01): Remove no later than this date: this case, with policy-migration.mjs.
+  ['{"groups": {"*": "ambient", "123456789": "off"}}', 'is kept as it is: groups it does not name are "on", and a group it names follows its own entry.',
+    '{\n  "groups": {\n    "123456789": "off",\n    "*": "on"\n  }\n}\n'],
 ]) test(`an existing policy file is described as it is: ${content.trim()}`, async (t) => {
   setLanguage('en');
   t.after(() => setLanguage('zh'));
@@ -151,7 +153,7 @@ for (const [content, said] of [
   const policy = path.join(f.dataDir, 'onebot', 'config.json');
   fs.writeFileSync(policy, content);
   await connectOneBot({ ...f.options, WebSocketImpl: server(f.text).Socket });
-  assert.equal(fs.readFileSync(policy, 'utf8'), content);
+  assert.equal(fs.readFileSync(policy, 'utf8'), after);
   const text = f.text();
   const line = `The existing ${policy} ${said}`;
   assert.ok(text.indexOf(line) >= 0 && text.indexOf(line) < text.search(/\nsuperagent-[a-z2-9]{8}\n/), 'before the code');

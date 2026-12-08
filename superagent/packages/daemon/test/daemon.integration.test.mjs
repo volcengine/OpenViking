@@ -285,6 +285,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     }
   });
 
+  // TODO(2027-03-01): Remove no later than this date, with seedDefaultLevel.
   it('writes "*": "mention" into listen.json at start only when the legacy group switch is on', async () => {
     for (const groupAddressedOnly of [true, false]) {
       const env = await startMockEnv({ config: { groupAddressedOnly } });
@@ -293,6 +294,23 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
         assert.equal(fs.existsSync(env.config.listenFile), groupAddressedOnly);
       } finally { await env.stop(); }
     }
+  });
+
+  // TODO(2027-03-01): Remove no later than this date, with policy-migration.mjs.
+  it('rewrites an old OneBot policy at start before listen.json is read', async () => {
+    const env = await startMockEnv({
+      config: { connectors: ['lark', 'onebot'], groupAddressedOnly: true },
+      prepare: (dir) => {
+        fs.mkdirSync(path.join(dir, 'data', 'onebot'), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'data', 'onebot', 'config.json'), '{"groups": {"*": "ambient", "123": "ambient"}, "names": ["Vika"]}');
+      },
+    });
+    try {
+      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(env.config.dataDir, 'onebot', 'config.json'), 'utf8')), { groups: { '*': 'on', 123: 'on' } });
+      // With the legacy switch on, the named group follows the seeded default.
+      assert.deepEqual(JSON.parse(fs.readFileSync(env.config.listenFile, 'utf8')), { names: ['Vika'], '*': 'mention' });
+      assert.equal(env.daemon.listenFile.defaultLevel(), 'mention');
+    } finally { await env.stop(); }
   });
 
   it('the Lark Connector of the instance that stores meeting notes scans for them as the owner, and nothing reaches the agent', async () => {

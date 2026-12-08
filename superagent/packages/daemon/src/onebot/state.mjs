@@ -45,6 +45,7 @@ export class OneBotState {
       );
     `);
     // A table with the class and at columns drops them; its rows are delivered as they are.
+    // TODO(2027-03-01): Remove no later than this date: this upgrade of the old table.
     const columns = this.db.prepare('PRAGMA table_info(pending)').all().map((column) => column.name);
     if (columns.includes('class')) this.db.exec('ALTER TABLE pending DROP COLUMN class; ALTER TABLE pending DROP COLUMN at;');
   }

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { OneBotError, validToken, validUrl } from '../../daemon/src/onebot/api.mjs';
 import { loginOneBot } from '../../daemon/src/onebot/auth.mjs';
 import { PolicyFile } from '../../daemon/src/onebot/policy.mjs';
+import { migrateOneBotPolicy } from '../../daemon/src/policy-migration.mjs';
 import { OneBotState } from '../../daemon/src/onebot/state.mjs';
 import { t } from './i18n.mjs';
 import { IM_LABELS } from './instances.mjs';
@@ -76,6 +77,11 @@ export async function connectOneBot({ plan, prompter, WebSocketImpl = globalThis
     '2. Add that account as a friend from your own QQ: binding the owner takes a code in a private friend message.'));
   prompter.info(t('这个号可以同时接着别的 OneBot 程序；token 不能省，因为能连上这个服务器的程序就能操作这个 QQ 号。',
     'Other OneBot programs may use the same account. The token is required: any program that reaches the server can act as the account.'));
+  // A policy file from before the upgrade is in the new shape before it is
+  // described; the daemon would rewrite it the same way at its next start.
+  // An invalid listen.json is left for the daemon to report.
+  // TODO(2027-03-01): Remove no later than this date, with policy-migration.mjs.
+  try { migrateOneBotPolicy(plan.dataDir, path.join(plan.dataDir, 'listen.json')); } catch {}
   const file = policyPath(plan.dataDir);
   const kept = groupDefault(plan.dataDir);
   prompter.info(kept === null ? t(`绑定后，这个号会跟进它所在的每个群；不想让它进群，先在 ${file} 里写上 {"groups": {"*": "off"}}。`,

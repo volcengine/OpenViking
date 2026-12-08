@@ -537,7 +537,7 @@ function parseAgent(value, index, ignored) {
     scheduler: value.scheduler ?? (model === 'ark' ? 'legacy' : 'workers'),
     // Legacy: when on, the daemon writes "*": "mention" into a listen.json
     // without "*" at start. Setup moves it into listen.json and drops it.
-    // TODO(2027-03-01): delete with OV_SUPERAGENT_GROUP_ADDRESSED_ONLY.
+    // TODO(2027-03-01): Remove no later than this date, with OV_SUPERAGENT_GROUP_ADDRESSED_ONLY.
     groupAddressedOnly: value.groupAddressedOnly ?? false,
     model,
     primaryRuntime: value.primaryRuntime ?? null,
@@ -823,7 +823,7 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   Object.assign(env, openVikingAgentEnv(agent));
   // Always set, so neither the shell nor another instance's value leaks in.
   env.OV_SUPERAGENT_OV_AUTO_RECALL = agent.ovAutoRecall ? 'true' : 'false';
-  // TODO(2027-03-01): legacy seed for listen.json's "*"; delete with the field.
+  // TODO(2027-03-01): Remove no later than this date, with the field: it only seeds listen.json's "*".
   env.OV_SUPERAGENT_GROUP_ADDRESSED_ONLY = agent.groupAddressedOnly ? 'true' : 'false';
   env.OV_SUPERAGENT_SCHEDULER = agent.scheduler;
   env.OV_SUPERAGENT_MEETING_NOTES = agent.meetingNotes ? 'true' : 'false';

@@ -4,7 +4,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseUniqueJson } from '../unique-json.mjs';
-import { groupChat } from './events.mjs';
 
 // The owner's hand-written policy: which groups and private chats the account
 // is connected to. How closely the agent listens in a group is the Core's
@@ -12,13 +11,6 @@ import { groupChat } from './events.mjs';
 // so unknown keys and repeated keys are errors.
 
 const KEYS = new Set(['groups', 'private', 'commandPrefixes']);
-// Settings this file had before the Core decided which group lines wake the
-// agent: each error says where the setting lives now.
-const MOVED = {
-  names: 'OneBot policy "names" moved to "names" in listen.json in the instance data directory',
-  settleMs: 'OneBot policy "settleMs" was removed; the Core waits 3 s of quiet in every chat',
-};
-const MOVED_MODES = { ambient: 'all', mention: 'mention' };
 const GROUP_VALUES = new Set(['on', 'off']);
 const PRIVATE = new Set(['owner', 'friends']);
 const FILE_BYTES = 256 * 1024;
@@ -43,10 +35,7 @@ export function parsePolicy(text) {
     throw new Error(String(error.message).startsWith('duplicate JSON key') ? `OneBot policy has a ${error.message}` : 'OneBot policy is not valid JSON');
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('OneBot policy must be a JSON object');
-  for (const key of Object.keys(value)) {
-    if (Object.hasOwn(MOVED, key)) throw new Error(MOVED[key]);
-    if (!KEYS.has(key)) throw new Error(`OneBot policy key ${label(key)} is unknown`);
-  }
+  for (const key of Object.keys(value)) if (!KEYS.has(key)) throw new Error(`OneBot policy key ${label(key)} is unknown`);
   const groupsInput = value.groups === undefined ? {} : value.groups;
   if (!groupsInput || typeof groupsInput !== 'object' || Array.isArray(groupsInput)) throw new Error('OneBot policy groups must be an object');
   // A group that is not named takes the value of "*", which is "on" unless set.
@@ -55,10 +44,6 @@ export function parsePolicy(text) {
   for (const [id, mode] of Object.entries(groupsInput)) {
     if (id !== '*' && (!/^[1-9]\d{0,15}$/.test(id) || !Number.isSafeInteger(Number(id)))) {
       throw new Error(`OneBot policy group id ${label(id)} must be a group number or "*"`);
-    }
-    if (Object.hasOwn(MOVED_MODES, mode)) {
-      const key = id === '*' ? '"*"' : `chat "${groupChat(id)}"`;
-      throw new Error(`OneBot policy group ${id} is "${mode}": set it to "on", and set ${key} to "${MOVED_MODES[mode]}" in listen.json`);
     }
     if (!GROUP_VALUES.has(mode)) throw new Error(`OneBot policy group ${id} must be "on" or "off"`);
     if (id === '*') otherGroups = mode;

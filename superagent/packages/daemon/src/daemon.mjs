@@ -37,6 +37,7 @@ import { CARD_BUSY, CARD_TOO_OLD, editCard, resolveCardAction, settledChoiceCard
 import { LARK_MESSAGE_EVENT_KINDS, resolveLarkMessageEvent } from './lark-message-events.mjs';
 import { LarkMessageEdits } from './lark-message-edits.mjs';
 import { ListenFile, seedDefaultLevel } from './listen-config.mjs';
+import { migrateDingTalkPolicy, migrateOneBotPolicy } from './policy-migration.mjs';
 import { Listen } from './listen.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
@@ -200,8 +201,22 @@ export class PersonalAgentDaemon {
         }
       }
       this.runMaintenance();
+      // The connector policies' old wake settings move into listen.json once,
+      // before the legacy switch below: an instance with that switch on spoke
+      // only when addressed in every group, so its groups follow the seeded
+      // default and none is raised above it.
+      // TODO(2027-03-01): Remove no later than this date: this and policy-migration.mjs.
+      if (this.connectorIds.includes('onebot')) {
+        const changed = migrateOneBotPolicy(this.config.dataDir, this.config.listenFile);
+        if (changed) this.logger.info('onebot_policy_migrated', changed);
+      }
+      if (this.connectorIds.includes('dingtalk')) {
+        const changed = migrateDingTalkPolicy(this.config.dataDir, this.config.listenFile);
+        if (changed) this.logger.info('dingtalk_policy_migrated', changed);
+      }
       // The legacy manifest switch becomes listen.json's "*" once.
-      // TODO(2027-03-01): delete this and seedDefaultLevel in listen-config.mjs.
+      // TODO(2027-03-01): Remove no later than this date: this and seedDefaultLevel in
+      // listen-config.mjs.
       if (this.config.groupAddressedOnly && seedDefaultLevel(this.config.listenFile)) {
         this.logger.info('listen_default_migrated', { level: 'mention' });
       }

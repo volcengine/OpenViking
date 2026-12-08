@@ -716,7 +716,7 @@ const listenPath = (dataDir) => path.join(dataDir, 'listen.json');
 const newListenLevel = (role) => (role === 'qa' ? 'all' : 'mention');
 // What a saved instance's groups default to: listen.json's "*", else what the
 // daemon writes there at its next start.
-// TODO(2027-03-01): drop the groupAddressedOnly fallback with the manifest field.
+// TODO(2027-03-01): Remove no later than this date: the groupAddressedOnly fallback, with the manifest field.
 const savedListenLevel = (agent) => new ListenFile({ file: listenPath(agent.dataDir) }).current().config.default
   ?? (agent.groupAddressedOnly ? 'mention' : 'all');
 

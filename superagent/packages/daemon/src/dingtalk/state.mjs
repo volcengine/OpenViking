@@ -31,6 +31,7 @@ export class DingTalkState {
     `);
     this.db.exec('CREATE INDEX IF NOT EXISTS dws_sent_age ON dws_sent(sent_at)');
     // A table with a kind column may hold DWS rows; only Stream rows are delivered.
+    // TODO(2027-03-01): Remove no later than this date: the cleanup of those rows.
     const columns = this.db.prepare('PRAGMA table_info(pending)').all().map(({ name }) => name);
     if (columns.includes('kind')) this.db.exec("DELETE FROM pending WHERE kind <> 'stream'");
   }

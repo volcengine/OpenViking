@@ -145,10 +145,10 @@ agent.
 
 How closely the agent listens in a connected group is not set here: the Core decides which group lines wake the agent,
 by the level of each chat in the instance's `listen.json`, the same for every Connector (see
-[Features](usage-reference.md#what-wakes-the-agent-in-groups)). Earlier versions set it in this file. Their group modes and keys are now errors that
-say where the setting went: `"ambient"` is `"on"` with the level `"all"`, `"mention"` is `"on"` with the level
-`"mention"` (set on the chat `"group:<number>"`, or on `"*"`, in `listen.json`), `names` moved to `names` in
-`listen.json`, and `settleMs` is gone (the Core waits 3 s of quiet).
+[Features](usage-reference.md#what-wakes-the-agent-in-groups)). Earlier versions set it in this file; the daemon
+rewrites such a file once at its first start after the upgrade: `"ambient"` becomes `"on"` (a named group also gets
+the level `"all"` when the default level is not `"all"`), `"mention"` becomes `"on"` with the level `"mention"` on the chat `"group:<number>"` (or on `"*"`)
+in `listen.json`, `names` move to `names` in `listen.json`, and `settleMs` goes (the Core waits 3 s of quiet).
 
 Unknown keys, repeated keys and invalid values are errors, so a typo cannot quietly change a group. The file is at
 most 256 KiB. The Connector reads it again whenever it changes, with no restart, whenever a message arrives or the

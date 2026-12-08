@@ -152,6 +152,7 @@ test('updateListenFile edits under the lock, keeps the hand-written shape and va
   assert.deepEqual(fs.readdirSync(path.dirname(file)).sort(), ['listen.json'], 'no temp or lock file is left behind');
 });
 
+// TODO(2027-03-01): Remove no later than this date, with seedDefaultLevel.
 test('seedDefaultLevel writes "*": "mention" only when the file has no "*"', (t) => {
   const file = path.join(tempDir(t), 'listen.json');
   assert.equal(seedDefaultLevel(file), true);

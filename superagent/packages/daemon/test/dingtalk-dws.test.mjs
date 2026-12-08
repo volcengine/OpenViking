@@ -138,14 +138,9 @@ test('DingTalk policy keeps default Stream and validates each explicit group rou
   assert.throws(() => parsePolicy({ groups: { invalid: { channel: 'ambient' } } }), /Invalid DingTalk group route/);
 });
 
-test('DingTalk policy names the listen.json level that replaces a removed strategy', () => {
-  for (const [strategy, level] of [['ambient', 'all'], ['reply-only', 'mention']]) {
-    assert.throws(() => parsePolicy({ dws: config, groups: { [group]: { channel: 'dws', strategy } } }),
-      { message: `DingTalk group strategy was removed; set chat ${chatId(group)} to "${level}" in listen.json instead` });
-  }
-  for (const route of [{ channel: 'stream', strategy: 'mention' }, { channel: 'off', strategy: 'constructor' }]) {
-    assert.throws(() => parsePolicy({ groups: { g: route } }), /strategy was removed; delete it: the chat's level in listen.json/);
-  }
+test('DingTalk policy refuses a route strategy written by hand after the migration', () => {
+  assert.throws(() => parsePolicy({ dws: config, groups: { [group]: { channel: 'dws', strategy: 'reply-only' } } }),
+    /Invalid DingTalk group route: expected \{ "channel": "stream" \| "dws" \| "off" \}/);
   assert.equal(parsePolicy({ dws: { ...config, allGroups: true } }).route(group).channel, 'dws');
 });
 

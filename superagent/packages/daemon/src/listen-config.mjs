@@ -171,6 +171,7 @@ export function updateListenFile(file, mutate, { judge = false } = {}) {
 // returns whether it wrote. A file with `"*"` is not touched; an invalid one
 // throws its own error. For an instance whose manifest still has the legacy
 // groupAddressedOnly switch on.
+// TODO(2027-03-01): Remove no later than this date, with its call in daemon.mjs.
 export function seedDefaultLevel(file, { judge = false } = {}) {
   if (new ListenFile({ file, judge }).current().config.default !== null) return false;
   let wrote = false;

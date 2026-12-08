@@ -849,11 +849,9 @@ test('onebot policy validates the owner file strictly', () => {
     [JSON.stringify({ commandPrefixes: Array.from({ length: 51 }, (_, i) => `p${i}`) }), /at most 50/],
     ['{"commandPrefixes": [""]}', /1–32 characters/],
     ['{"commandPrefixes": [" gs"]}', /not starting with a space/],
-    // What moved to the Core says where it lives now.
-    ['{"groups": {"1": "ambient"}}', /group 1 is "ambient": set it to "on", and set chat "group:1" to "all" in listen\.json/],
-    ['{"groups": {"*": "mention"}}', /group \* is "mention": set it to "on", and set "\*" to "mention" in listen\.json/],
-    ['{"names": ["Vika"]}', /"names" moved to "names" in listen\.json/],
-    ['{"settleMs": 1500}', /"settleMs" was removed/],
+    // What moved to the Core is migrated at daemon start; written by hand later it is an ordinary error.
+    ['{"groups": {"1": "ambient"}}', /group 1 must be "on" or "off"/],
+    ['{"names": ["Vika"]}', /key "names" is unknown/],
   ];
   for (const [input, error] of invalid) assert.throws(() => parsePolicy(input), error, input);
   // A syntax error does not echo the file back.
