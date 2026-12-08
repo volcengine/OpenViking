@@ -217,23 +217,35 @@ class PackTasks(DequeueHandlerBase):
             return ProcessResult.failed("OVPack task is missing")
         result = dict(task.result or {})
 
-        async def record_write(uri: str, files_written: bool) -> None:
+        async def record_write(uri: str, files_written: bool | str) -> None:
             result["uri"] = uri
-            if files_written:
+            if files_written is True:
                 result.pop("target_may_be_partial", None)
                 result["files_written"] = True
-            else:
+                stage = "files_written"
+            elif files_written is False:
                 result["target_may_be_partial"] = True
+                result.pop("files_written", None)
+                result.pop("rolled_back", None)
+                stage = "writing"
+            else:
+                stage = files_written
+                result.pop("files_written", None)
+                if stage == "rolled_back":
+                    result.pop("target_may_be_partial", None)
+                    result["rolled_back"] = True
+                elif stage == "recovery_required":
+                    result["target_may_be_partial"] = True
             updated = await tracker.patch_task(
                 task_id,
-                TaskPatch(stage="files_written" if files_written else "writing", result=result),
+                TaskPatch(stage=stage, result=result),
                 **owner,
             )
             if not updated.is_applied:
                 raise FailedPreconditionError("Could not record OVPack write state.")
 
         try:
-            if task.stage in {"writing", "files_written"}:
+            if task.stage in {"writing", "files_written", "recovery_required"}:
                 raise FailedPreconditionError("OVPack write was interrupted; check the target URI.")
             if ctx.role != Role.ROOT and self.resolve_role is not None:
                 current_role = await self.resolve_role(ctx.account_id, ctx.user.user_id)
@@ -243,6 +255,9 @@ class PackTasks(DequeueHandlerBase):
                 ctx.group_ids = tuple(await self.resolve_groups(ctx.account_id, ctx.user.user_id))
             operation = payload["operation"]
             args = dict(payload["args"])
+            write_callbacks = {"on_write": record_write}
+            if operation == "import":
+                write_callbacks["on_state"] = record_write
             if operation in _UPLOAD_OPERATIONS:
                 store = self.upload_store
                 if store is None:
@@ -269,7 +284,7 @@ class PackTasks(DequeueHandlerBase):
                                 ctx=ctx,
                                 resolve_part=part_resolver,
                                 expected_part_count=len(part_ids),
-                                on_write=record_write,
+                                **write_callbacks,
                                 **args,
                             )
                             result["uri"] = uri
@@ -284,7 +299,7 @@ class PackTasks(DequeueHandlerBase):
                                 else self._pack.restore_ovpack
                             )
                             uri = await apply_pack(
-                                source.local_path, ctx=ctx, on_write=record_write, **args
+                                source.local_path, ctx=ctx, **write_callbacks, **args
                             )
                             result["uri"] = uri
                         finally:

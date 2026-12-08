@@ -357,15 +357,33 @@ curl -f -X POST http://localhost:1933/api/v1/pack/backup \
 | `overwrite` | Replace the existing root with package content and rebuild index state; restore the original files and index records if synchronous replacement fails. |
 | `skip` | Return the existing root URI without writing package content. |
 
-For an existing target, single-file and multi-part imports save the original file tree
-and complete vector records before deleting anything. A failed backup leaves the target
-unchanged. File writes, synchronous vector restore failures, and request cancellation
-trigger rollback. Multi-part imports queue recomputation only after every part is written.
-This requires temporary storage for the original tree and vector records, and memory
-for the original vector records. If rollback also fails, the error identifies the
-user-scoped temporary URI containing `files/` and `vectors.json`; retain it for recovery.
-Process crashes and failures in background index recomputation are outside this rollback
-boundary.
+For an existing target, single-file and multi-part imports prepare an add/replace/delete/keep
+list under the target path lock. They compare existing plaintext with validated package
+checksums, skip identical file writes, and back up only files being replaced or deleted,
+including hidden files and descendants of type conflicts. The existing directory root
+remains in place; target-only paths are deleted after all package writes and synchronous
+vector restores finish. Preparation failures leave the target unchanged.
+
+Complete original vector records, including root metadata and orphan records, are saved
+in pages of at most 100 records before index replacement. Dense vectors are retained only
+for the current page; path metadata and vector IDs still require memory proportional to
+the target size. Storage costs include changed/deleted original files and the full vector
+snapshot. Comparing matching files requires reading their existing plaintext. Multi-part
+imports retain all validated local part files until synchronous completion, requiring
+local disk space for the complete uploaded bundle.
+
+File writes, deletions, synchronous vector restores, final write-state recording failures,
+and request cancellation trigger rollback of original file bytes, directories, and vector
+records. A fully rolled-back task reports `rolled_back: true`, clears
+`target_may_be_partial`, and does not report `files_written: true`. If rollback fails, the
+error includes `details.recovery_uri`, identifying user-scoped temporary storage containing
+`changes.json`, changed/deleted original files in `files/`, and vector pages in `vectors/`
+(an original file at the import root is saved as `root-file`). Retain these artifacts for
+manual recovery; `changes.json` describes the complete prepared inverse, not a crash journal.
+
+Multi-part imports queue recomputation only after synchronous completion. This recovery
+boundary applies to overwriting existing targets; new-target imports, full-account restore,
+process crashes, and background indexing failures do not gain this rollback guarantee.
 
 `skip` is a root-level skip, not a file-level merge.
 

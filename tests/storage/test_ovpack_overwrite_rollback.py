@@ -10,6 +10,7 @@ import pytest
 
 from openviking.storage.errors import ResourceBusyError
 from openviking.storage.ovpack import operations
+from openviking_cli.exceptions import InternalError
 from tests.misc.test_ovpack_import_policy import _write_ovpack_with_manifest
 from tests.storage import test_transfer_merge_binding as transfer_binding
 
@@ -132,10 +133,15 @@ async def test_overwrite_restores_complete_original(
             vector_store=backend,
             vector_mode="recompute",
             on_write=on_write,
+            on_state=on_write,
         )
     await assert_original(fs, backend, records)
     enqueue.assert_not_awaited()
-    assert on_write.await_args_list == [((ROOT, False), {})]
+    assert on_write.await_args_list == [
+        ((ROOT, "preparing"), {}),
+        ((ROOT, False), {}),
+        ((ROOT, "rolled_back"), {}),
+    ]
 
 
 @pytest.mark.asyncio
@@ -146,12 +152,16 @@ async def test_backup_failure_never_deletes_original(indexed_fs, tmp_path, monke
     records = await seed_target(fs, backend)
     remove = AsyncMock(wraps=fs.rm)
     monkeypatch.setattr(fs, "rm", remove)
-    scan = backend._scan_uri_transfer_scope
+    scan = backend._iter_uri_transfer_scope
     if failure == "scan":
-        async def fail_scan(*args, **kwargs):
-            raise OSError("injected incomplete index backup")
 
-        monkeypatch.setattr(backend, "_scan_uri_transfer_scope", fail_scan)
+        async def fail_scan(*args, **kwargs):
+            async for page in scan(*args, **kwargs):
+                if page:
+                    raise OSError("injected incomplete index backup")
+                yield page
+
+        monkeypatch.setattr(backend, "_iter_uri_transfer_scope", fail_scan)
     elif failure == "copy":
         monkeypatch.setattr(fs._async_agfs, "cp", AsyncMock(side_effect=OSError("backup full")))
     else:
@@ -168,7 +178,7 @@ async def test_backup_failure_never_deletes_original(indexed_fs, tmp_path, monke
         )
     remove.assert_not_awaited()
     if failure == "scan":
-        monkeypatch.setattr(backend, "_scan_uri_transfer_scope", scan)
+        monkeypatch.setattr(backend, "_iter_uri_transfer_scope", scan)
     await assert_original(fs, backend, records)
 
 
@@ -225,12 +235,9 @@ async def test_failed_rollback_retains_files_and_full_vector_recovery(
     monkeypatch.setattr(fs, "create_temp_uri", lambda **kwargs: recovery)
     copy = fs._async_agfs.cp
     write = fs.write_file_bytes
-    copies = 0
 
     async def fail_rollback_copy(*args, **kwargs):
-        nonlocal copies
-        copies += 1
-        if copies == 2:
+        if args[0].startswith(fs._uri_to_path(recovery, ctx=root_ctx()) + "/files/"):
             raise OSError("disk remains full")
         return await copy(*args, **kwargs)
 
@@ -241,7 +248,7 @@ async def test_failed_rollback_retains_files_and_full_vector_recovery(
 
     monkeypatch.setattr(fs._async_agfs, "cp", fail_rollback_copy)
     monkeypatch.setattr(fs, "write_file_bytes", fail_import)
-    with pytest.raises(RuntimeError, match="Recovery data retained at") as exc:
+    with pytest.raises(InternalError, match="Recovery data retained at") as exc:
         await import_fn(
             fs,
             path,
@@ -254,9 +261,11 @@ async def test_failed_rollback_retains_files_and_full_vector_recovery(
     assert recovery in str(exc.value)
     for name, data in OLD_FILES.items():
         assert await fs.read_file_bytes(recovery + "/files/" + name, ctx=root_ctx()) == data
-    assert (
-        json.loads(await fs.read_file_bytes(recovery + "/vectors.json", ctx=root_ctx())) == records
-    )
+    plan = json.loads(await fs.read_file_bytes(recovery + "/changes.json", ctx=root_ctx()))
+    snapshots = []
+    for uri in plan["vector_pages"]:
+        snapshots.extend(json.loads(await fs.read_file_bytes(uri, ctx=root_ctx())))
+    assert snapshots == records
 
 
 @pytest.mark.asyncio
@@ -266,13 +275,17 @@ async def test_delete_failure_after_vector_and_file_removal_is_recovered(
     fs, backend = indexed_fs
     path, import_fn = await make_package(fs, tmp_path, False)
     records = await seed_target(fs, backend)
-    remove = fs.rm
+    remove = fs._async_agfs.rm
+    failed = False
 
     async def fail_delete(*args, **kwargs):
+        nonlocal failed
         await remove(*args, **kwargs)
-        raise OSError("delete failed after mutation")
+        if not failed and args[0] == fs._uri_to_path(ROOT + "/old-only.txt", ctx=root_ctx()):
+            failed = True
+            raise OSError("delete failed after mutation")
 
-    monkeypatch.setattr(fs, "rm", fail_delete)
+    monkeypatch.setattr(fs._async_agfs, "rm", fail_delete)
     with pytest.raises(OSError, match="delete failed"):
         await import_fn(
             fs,
@@ -283,6 +296,276 @@ async def test_delete_failure_after_vector_and_file_removal_is_recovered(
             vector_mode="recompute",
         )
     # Also exercises fallback to the filesystem's index store.
+    await assert_original(fs, backend, records)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bundle", [False, True])
+async def test_unchanged_files_are_neither_copied_written_nor_removed(
+    indexed_fs, tmp_path, monkeypatch, bundle
+):
+    fs, backend = indexed_fs
+    path, import_fn = await make_package(fs, tmp_path, bundle)
+    await seed_target(fs, backend)
+    await fs.write_file_bytes(ROOT + "/a.md", b"new body", ctx=root_ctx())
+    write = AsyncMock(wraps=fs.write_file_bytes)
+    copy = AsyncMock(wraps=fs._async_agfs.cp)
+    remove = AsyncMock(wraps=fs._async_agfs.rm)
+    monkeypatch.setattr(fs, "write_file_bytes", write)
+    monkeypatch.setattr(fs._async_agfs, "cp", copy)
+    monkeypatch.setattr(fs._async_agfs, "rm", remove)
+    monkeypatch.setattr(operations, "_enqueue_direct_vectorization", AsyncMock())
+    await import_fn(
+        fs,
+        path,
+        "viking://resources",
+        root_ctx(),
+        on_conflict="overwrite",
+        vector_store=backend,
+        vector_mode="recompute",
+    )
+    root_path = fs._uri_to_path(ROOT, ctx=root_ctx())
+    assert all(call.args[0] != ROOT + "/a.md" for call in write.await_args_list)
+    assert all(
+        call.args[0] not in {root_path, root_path + "/a.md"} and call.kwargs["recursive"] is False
+        for call in copy.await_args_list
+    )
+    assert all(
+        call.args[0] not in {root_path, root_path + "/a.md"} for call in remove.await_args_list
+    )
+    assert await fs.read_file_bytes(ROOT + "/a.md", ctx=root_ctx()) == b"new body"
+    assert not await fs.exists(ROOT + "/old-only.txt", ctx=root_ctx())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["uncertain_write", "commit_state"])
+async def test_uncertain_write_and_failed_commit_state_roll_back(
+    indexed_fs, tmp_path, monkeypatch, failure
+):
+    fs, backend = indexed_fs
+    path, import_fn = await make_package(fs, tmp_path, False)
+    records = await seed_target(fs, backend)
+    write = fs.write_file_bytes
+    states = []
+
+    async def on_write(uri, state):
+        states.append(state)
+        if failure == "commit_state" and state is True:
+            raise OSError("state store failed")
+
+    async def uncertain_write(uri, data, **kwargs):
+        await write(uri, data, **kwargs)
+        if uri == ROOT + "/a.md":
+            raise OSError("write failed after mutation")
+
+    if failure == "uncertain_write":
+        monkeypatch.setattr(fs, "write_file_bytes", uncertain_write)
+    monkeypatch.setattr(operations, "_enqueue_direct_vectorization", AsyncMock())
+    with pytest.raises(OSError):
+        await import_fn(
+            fs,
+            path,
+            "viking://resources",
+            root_ctx(),
+            on_conflict="overwrite",
+            vector_store=backend,
+            vector_mode="recompute",
+            on_write=on_write,
+            on_state=on_write,
+        )
+    assert states[-1] == "rolled_back"
+    await assert_original(fs, backend, records)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail", [False, True])
+async def test_type_conflicts_and_empty_directories(indexed_fs, tmp_path, monkeypatch, fail):
+    fs, backend = indexed_fs
+    await fs.write_file_bytes(ROOT + "/becomes-file/deep/old.txt", b"old", ctx=root_ctx())
+    await fs.mkdir(ROOT + "/becomes-file/empty", ctx=root_ctx())
+    await fs.write_file_bytes(ROOT + "/becomes-dir", b"old file", ctx=root_ctx())
+    await fs.mkdir(ROOT + "/keep-empty", ctx=root_ctx())
+    path = tmp_path / "demo.ovpack"
+    _write_ovpack_with_manifest(
+        path,
+        "demo",
+        {
+            "becomes-file": "new file",
+            "becomes-dir/new.txt": "new child",
+            "z-last.txt": "last",
+        },
+    )
+    write = fs.write_file_bytes
+
+    async def fail_last(uri, data, **kwargs):
+        if uri == ROOT + "/z-last.txt":
+            raise OSError("last write failed")
+        await write(uri, data, **kwargs)
+
+    monkeypatch.setattr(operations, "_enqueue_direct_vectorization", AsyncMock())
+    if fail:
+        monkeypatch.setattr(fs, "write_file_bytes", fail_last)
+        with pytest.raises(OSError):
+            await operations.import_ovpack(
+                fs,
+                str(path),
+                "viking://resources",
+                root_ctx(),
+                on_conflict="overwrite",
+                vector_store=backend,
+                vector_mode="recompute",
+            )
+        assert (
+            await fs.read_file_bytes(ROOT + "/becomes-file/deep/old.txt", ctx=root_ctx()) == b"old"
+        )
+        assert (await fs.stat(ROOT + "/becomes-file/empty", ctx=root_ctx()))["isDir"]
+        assert await fs.read_file_bytes(ROOT + "/becomes-dir", ctx=root_ctx()) == b"old file"
+        assert (await fs.stat(ROOT + "/keep-empty", ctx=root_ctx()))["isDir"]
+        assert not await fs.exists(ROOT + "/z-last.txt", ctx=root_ctx())
+    else:
+        await operations.import_ovpack(
+            fs,
+            str(path),
+            "viking://resources",
+            root_ctx(),
+            on_conflict="overwrite",
+            vector_store=backend,
+            vector_mode="recompute",
+        )
+        assert await fs.read_file_bytes(ROOT + "/becomes-file", ctx=root_ctx()) == b"new file"
+        assert (
+            await fs.read_file_bytes(ROOT + "/becomes-dir/new.txt", ctx=root_ctx()) == b"new child"
+        )
+        assert not await fs.exists(ROOT + "/keep-empty", ctx=root_ctx())
+
+
+@pytest.mark.asyncio
+async def test_vector_snapshot_pages_preserve_root_and_orphan_records(
+    indexed_fs, tmp_path, monkeypatch
+):
+    fs, backend = indexed_fs
+    path, import_fn = await make_package(fs, tmp_path, False)
+    await seed_target(fs, backend)
+    for index in range(105):
+        await backend.upsert(
+            {
+                "uri": ROOT if index < 2 else ROOT + f"/orphan-{index}",
+                "level": index if index < 2 else 2,
+                "vector": [0.1, 0.2, 0.3, 0.4],
+            },
+            ctx=root_ctx(),
+        )
+    records, _ = await backend._scan_uri_transfer_scope(
+        root_ctx(), ROOT, recursive=True, include_full_records=True
+    )
+    # The recovery path must not call the collecting API.
+    collect = backend._scan_uri_transfer_scope
+    monkeypatch.setattr(
+        backend, "_scan_uri_transfer_scope", AsyncMock(side_effect=AssertionError("unbounded scan"))
+    )
+    write = fs.write_file_bytes
+    page_sizes = []
+
+    async def fail_write(uri, data, **kwargs):
+        if "/vectors/" in uri:
+            page_sizes.append(len(json.loads(data)))
+        if uri == ROOT + "/a.md":
+            raise OSError("write failed")
+        await write(uri, data, **kwargs)
+
+    monkeypatch.setattr(fs, "write_file_bytes", fail_write)
+    with pytest.raises(OSError):
+        await import_fn(
+            fs,
+            path,
+            "viking://resources",
+            root_ctx(),
+            on_conflict="overwrite",
+            vector_store=backend,
+            vector_mode="recompute",
+        )
+    assert len(page_sizes) >= 2 and max(page_sizes) <= 100
+    monkeypatch.setattr(backend, "_scan_uri_transfer_scope", collect)
+    await assert_original(fs, backend, records)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail", [False, True])
+async def test_file_at_import_root_is_a_recoverable_type_conflict(
+    binding_fs, tmp_path, monkeypatch, fail
+):
+    fs = binding_fs
+    await fs.write_file_bytes(ROOT, b"original root file", ctx=root_ctx())
+    path = tmp_path / "demo.ovpack"
+    _write_ovpack_with_manifest(path, "demo", {"a.md": "replacement"})
+    write = fs.write_file_bytes
+
+    async def fail_write(uri, data, **kwargs):
+        if uri == ROOT + "/a.md":
+            raise OSError("write failed")
+        await write(uri, data, **kwargs)
+
+    monkeypatch.setattr(operations, "_enqueue_direct_vectorization", AsyncMock())
+    if fail:
+        monkeypatch.setattr(fs, "write_file_bytes", fail_write)
+        with pytest.raises(OSError):
+            await operations.import_ovpack(
+                fs,
+                str(path),
+                "viking://resources",
+                root_ctx(),
+                on_conflict="overwrite",
+                vector_mode="recompute",
+            )
+        assert await fs.read_file_bytes(ROOT, ctx=root_ctx()) == b"original root file"
+    else:
+        await operations.import_ovpack(
+            fs,
+            str(path),
+            "viking://resources",
+            root_ctx(),
+            on_conflict="overwrite",
+            vector_mode="recompute",
+        )
+        assert await fs.read_file_bytes(ROOT + "/a.md", ctx=root_ctx()) == b"replacement"
+
+
+@pytest.mark.asyncio
+async def test_cancellation_during_lock_acquisition_releases_acquired_lease(
+    indexed_fs, tmp_path, monkeypatch
+):
+    fs, backend = indexed_fs
+    path, import_fn = await make_package(fs, tmp_path, False)
+    records = await seed_target(fs, backend)
+    acquire = fs._async_agfs.pathlock_acquire_batch
+    acquired = asyncio.Event()
+    finish = asyncio.Event()
+
+    async def block_acquire(*args, **kwargs):
+        lease = await acquire(*args, **kwargs)
+        acquired.set()
+        await finish.wait()
+        return lease
+
+    monkeypatch.setattr(fs._async_agfs, "pathlock_acquire_batch", block_acquire)
+    task = asyncio.create_task(
+        import_fn(
+            fs,
+            path,
+            "viking://resources",
+            root_ctx(),
+            on_conflict="overwrite",
+            vector_store=backend,
+            vector_mode="recompute",
+        )
+    )
+    try:
+        await asyncio.wait_for(acquired.wait(), 5)
+        task.cancel()
+    finally:
+        finish.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
     await assert_original(fs, backend, records)
 
 
@@ -304,7 +587,7 @@ async def test_repeated_task_cancellation_waits_for_rollback(indexed_fs, tmp_pat
             await asyncio.Event().wait()
 
     async def block_rollback(src, dst, **kwargs):
-        if dst == fs._uri_to_path(ROOT, ctx=root_ctx()):
+        if dst.startswith(fs._uri_to_path(ROOT, ctx=root_ctx()) + "/"):
             rolling_back.set()
             await finish_rollback.wait()
         return await copy(src, dst, **kwargs)
