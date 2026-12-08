@@ -423,16 +423,16 @@ function ring(percent) {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('viewBox', '0 0 120 120');
-  const circle = (stroke, dash) => {
+  const circle = (cls, dash) => {
     const c = document.createElementNS(ns, 'circle');
-    Object.entries({ cx: 60, cy: 60, r: 50, fill: 'none', stroke, 'stroke-width': 10, transform: 'rotate(-90 60 60)', 'stroke-dasharray': dash }).forEach(([k, v]) => c.setAttribute(k, v));
+    Object.entries({ cx: 60, cy: 60, r: 50, fill: 'none', class: cls, 'stroke-width': 10, 'stroke-linecap': 'round', transform: 'rotate(-90 60 60)', 'stroke-dasharray': dash }).forEach(([k, v]) => c.setAttribute(k, v));
     return c;
   };
   const length = 2 * Math.PI * 50;
-  svg.append(circle('#3a3a40', `${length} 0`), circle('#aab3d3', `${(length * percent) / 100} ${length}`));
+  svg.append(circle('gauge-track', `${length} 0`), circle('gauge-arc', `${(length * percent) / 100} ${length}`));
   const text = (content, y, cls) => {
     const t = document.createElementNS(ns, 'text');
-    Object.entries({ x: 60, y, 'text-anchor': 'middle', fill: '#ececef', class: cls }).forEach(([k, v]) => t.setAttribute(k, v));
+    Object.entries({ x: 60, y, 'text-anchor': 'middle', class: cls }).forEach(([k, v]) => t.setAttribute(k, v));
     t.textContent = content;
     return t;
   };
@@ -660,7 +660,7 @@ function routerChoiceField(label, options, initial, onChange) {
   const selected = options.find(([id]) => id === initial);
   const caption = h('span', { class: 'instance-name' }, selected?.[1] || initial || '请选择');
   const trigger = h('button', { class: 'instance-trigger', type: 'button', 'aria-expanded': 'false',
-    'aria-haspopup': 'listbox', 'aria-label': label, 'aria-controls': group.id, onclick: () => setOpen(group.hidden) }, caption, h('span', { class: 'router-choice-caret', 'aria-hidden': 'true' }));
+    'aria-haspopup': 'listbox', 'aria-label': label, 'aria-controls': group.id, onclick: () => setOpen(group.hidden) }, caption, chevronIcon());
   let cursor = Math.max(0, options.indexOf(selected));
   const selection = dropdown ? 'aria-selected' : 'aria-checked';
   const buttons = options.map(([id, name, hint], index) => h('button', {
@@ -1224,8 +1224,11 @@ function openMemoryRecord(row, button) {
 function memoryRecordTable(records) {
   if (!records.length) return h('div', { class: 'empty' }, '暂时没有记忆附带记录。');
   const input = h('input', { type: 'search', placeholder: '搜索发送人或会话', 'aria-label': '搜索发送人或会话' });
-  const select = (label, all, options) => h('select', { 'aria-label': label },
-    h('option', { value: '' }, all), options.map(([value, text]) => h('option', { value }, text)));
+  const select = (label, all, options) => createSelect({
+    label,
+    options: [['', all], ...options],
+    onChange: refresh,
+  });
   const chat = select('会话类型', '全部会话', Object.entries(MEMORY_CHAT));
   const recall = select('召回状态', '全部召回状态', Object.entries(RECALL_STATE).map(([key, [label]]) => [key, label]));
   const resultCount = h('span', { class: 'memory-result-count muted num', 'aria-live': 'polite' });
@@ -1234,7 +1237,9 @@ function memoryRecordTable(records) {
     h('thead', {}, h('tr', {}, ['消息', '附上的偏好', '自动召回', '操作'].map((title) => h('th', { scope: 'col' }, title)))), tbody));
   const empty = h('div', { class: 'empty' }, '没有符合筛选条件的记录。');
   const reset = h('button', { class: 'btn small', type: 'button', onclick: () => {
-    input.value = chat.value = recall.value = '';
+    input.value = '';
+    chat.setValue('');
+    recall.setValue('');
     refresh();
     input.focus();
   } }, '清除筛选');
@@ -1260,10 +1265,8 @@ function memoryRecordTable(records) {
   }
 
   input.addEventListener('input', refresh);
-  chat.addEventListener('change', refresh);
-  recall.addEventListener('change', refresh);
   refresh();
-  return [h('div', { class: 'memory-filters' }, input, chat, recall, reset, resultCount), table, empty,
+  return [h('div', { class: 'memory-filters' }, input, chat.el, recall.el, reset, resultCount), table, empty,
     h('div', { class: 'panel-foot' }, '最多展示最近 50 条记忆附带记录。')];
 }
 
@@ -1826,6 +1829,110 @@ function checkMark() {
   el.firstChild.setAttribute('d', 'm5 12.5 4.5 4.5L19 7.5');
   return el;
 }
+function chevronIcon() {
+  const el = document.createElementNS(SVG, 'svg');
+  el.setAttribute('class', 'select-caret');
+  el.setAttribute('viewBox', '0 0 24 24');
+  el.setAttribute('aria-hidden', 'true');
+  el.append(document.createElementNS(SVG, 'path'));
+  el.firstChild.setAttribute('d', 'm7 10 5 5 5-5');
+  return el;
+}
+
+let selectSeq = 0;
+function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange, className = '' }) {
+  const id = `ui-select-${++selectSeq}`;
+  let current = value;
+  const caption = h('span', { class: 'select-value' });
+  const trigger = h('button', {
+    type: 'button', class: 'select-trigger', 'aria-haspopup': 'listbox',
+    'aria-expanded': 'false', 'aria-controls': `${id}-menu`, 'aria-label': label,
+  }, caption, chevronIcon());
+  const menu = h('ul', {
+    class: 'select-menu', id: `${id}-menu`, role: 'listbox', 'aria-label': label, tabindex: '-1', hidden: true,
+  });
+  const el = h('div', { class: `ui-select ${className}`.trim() }, trigger, menu);
+  const items = options.map(([optValue, text], index) => h('li', {
+    class: 'select-option', role: 'option', id: `${id}-opt-${index}`,
+    'aria-selected': String(optValue === current),
+    onclick: () => choose(optValue),
+    onpointermove: () => { if (activeIndex() !== index) setActive(index); },
+  }, h('b', {}, text), checkMark()));
+  menu.append(...items);
+
+  const activeIndex = () => items.findIndex((item) => item.classList.contains('active'));
+  function setActive(index) {
+    if (!items.length) return;
+    const at = (index + items.length) % items.length;
+    items.forEach((item, i) => item.classList.toggle('active', i === at));
+    menu.setAttribute('aria-activedescendant', items[at].id);
+    items[at].scrollIntoView({ block: 'nearest' });
+  }
+  function sync() {
+    const match = options.find(([v]) => v === current) ?? options[0];
+    caption.textContent = match ? match[1] : '';
+    items.forEach((item, i) => item.setAttribute('aria-selected', String(options[i][0] === current)));
+  }
+  function open() {
+    if (!menu.hidden) return;
+    closeOpenSelects(el);
+    menu.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    setActive(Math.max(0, options.findIndex(([v]) => v === current)));
+    menu.focus();
+  }
+  function close({ focus = false } = {}) {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    if (focus) trigger.focus();
+  }
+  function choose(next) {
+    const changed = next !== current;
+    current = next;
+    sync();
+    close({ focus: true });
+    if (changed) onChange?.(current);
+  }
+  function setValue(next) {
+    current = next;
+    sync();
+  }
+
+  el._closeSelect = close;
+  sync();
+  trigger.addEventListener('click', () => (menu.hidden ? open() : close()));
+  trigger.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    open();
+  });
+  menu.addEventListener('keydown', (event) => {
+    const keys = {
+      ArrowDown: () => setActive(activeIndex() + 1),
+      ArrowUp: () => setActive(activeIndex() - 1),
+      Home: () => setActive(0),
+      End: () => setActive(-1),
+      Enter: () => items[activeIndex()]?.click(),
+      ' ': () => items[activeIndex()]?.click(),
+      Escape: () => close({ focus: true }),
+      Tab: () => close(),
+    };
+    const act = keys[event.key];
+    if (!act) return;
+    if (event.key !== 'Tab') event.preventDefault();
+    event.stopPropagation();
+    act();
+  });
+
+  return { el, get value() { return current; }, setValue };
+}
+
+function closeOpenSelects(except) {
+  for (const node of document.querySelectorAll('.ui-select')) {
+    if (node !== except) node._closeSelect?.();
+  }
+}
 
 function setActiveOption(index) {
   const options = pickerOptions();
@@ -1839,6 +1946,7 @@ const activeOption = () => pickerOptions().findIndex((option) => option.classLis
 
 function openPicker() {
   if (!pickerMenu.hidden || picker.disabled) return;
+  closeOpenSelects();
   pickerMenu.hidden = false;
   picker.setAttribute('aria-expanded', 'true');
   setActiveOption(Math.max(0, state.instances.findIndex((item) => item.id === state.instance)));
@@ -1893,6 +2001,7 @@ pickerMenu.addEventListener('keydown', (event) => {
 });
 document.addEventListener('pointerdown', (event) => {
   if (!event.target.closest?.('#instance-picker')) closePicker();
+  closeOpenSelects(event.target.closest?.('.ui-select'));
 });
 backdrop.addEventListener('click', closeDrawer);
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeDrawer(); });

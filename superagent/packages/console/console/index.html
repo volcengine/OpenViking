@@ -32,13 +32,20 @@
         <a href="#/settings" data-page="settings"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>实例设置</span></a>
       </nav>
       <div class="sidebar-foot">
-        <label class="theme-control">外观
-          <select id="theme">
-            <option value="system">跟随系统</option>
-            <option value="light">浅色</option>
-            <option value="dark">深色</option>
-          </select>
-        </label>
+        <div class="theme-control">
+          <span class="theme-label" id="theme-label">外观</span>
+          <div class="ui-select select-sm select-up" id="theme-picker">
+            <button type="button" class="select-trigger" id="theme" aria-haspopup="listbox" aria-expanded="false" aria-controls="theme-menu" aria-labelledby="theme-label theme-value">
+              <span class="select-value" id="theme-value">跟随系统</span>
+              <svg class="select-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+            </button>
+            <ul class="select-menu" id="theme-menu" role="listbox" aria-labelledby="theme-label" tabindex="-1" hidden>
+              <li class="select-option" role="option" id="theme-option-system" data-value="system" aria-selected="true"><b>跟随系统</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></li>
+              <li class="select-option" role="option" id="theme-option-light" data-value="light" aria-selected="false"><b>浅色</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></li>
+              <li class="select-option" role="option" id="theme-option-dark" data-value="dark" aria-selected="false"><b>深色</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></li>
+            </ul>
+          </div>
+        </div>
         <span id="access"></span>
       </div>
     </aside>
