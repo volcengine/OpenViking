@@ -106,7 +106,7 @@ function codexApp({ listed = "[]", files = new Map(), confirmed = true } = {}) {
       readJson: (file) => (files.has(file) ? JSON.parse(files.get(file)) : {}),
       editText(file, edit, opts = {}) {
         const before = files.get(file);
-        if (opts.backup && before !== undefined) files.set(`${file}.bak`, before);
+        if (opts.backup && before !== undefined) files.set(opts.backup === "stamp" ? `${file}.bak.STAMP` : `${file}.bak`, before);
         files.set(file, edit(before ?? null));
         return true;
       },
@@ -161,7 +161,8 @@ test("win32 over an OpenViking Helper install: its marketplace and hooks go, for
   assert.deepEqual(run.removed, [`${CODEX_HOME}\\openviking-plugins-local-marketplace`, `${CODEX_HOME}\\plugins\\cache\\openviking-plugins-local`]);
   assert.deepEqual(JSON.parse(files.get(`${CODEX_HOME}\\hooks.json`)), { hooks: { Stop: [foreign] } });
   assert.deepEqual(JSON.parse(files.get(`${CODEX_HOME}\\hooks.json.bak`)), helperHooks);
-  assert.match(files.get(`${CODEX_HOME}\\config.toml.bak`), /^\[marketplaces\.openviking-plugins-local\]\r\n/u, "the old config.toml stays as config.toml.bak");
+  assert.match(files.get(`${CODEX_HOME}\\config.toml.bak.STAMP`), /^\[marketplaces\.openviking-plugins-local\]\r\n/u, "the old config.toml stays under a dated name");
+  assert.equal(files.has(`${CODEX_HOME}\\config.toml.bak`), false, "a config.toml.bak of the user's own is never overwritten");
   const toml = files.get(`${CODEX_HOME}\\config.toml`);
   assert.match(toml, /\[marketplaces\.openviking-plugins-local\]\r\nsource_type = "local"\r\n/u);
   assert.equal(ensureCodexConfigText(toml, ID), toml, "a re-run changes nothing");
@@ -172,7 +173,7 @@ test("win32 Codex app: a config.toml that defines [features] with dotted keys is
   const run = codexApp({ files: new Map([[`${CODEX_HOME}\\config.toml`, before]]) });
   assert.deepEqual(await codex.install(run.ctx, run.sel), { status: "done" });
   assert.equal(run.files.get(`${CODEX_HOME}\\config.toml`), before);
-  assert.equal(run.files.has(`${CODEX_HOME}\\config.toml.bak`), false);
+  assert.equal([...run.files.keys()].some((file) => file.startsWith(`${CODEX_HOME}\\config.toml.bak`)), false);
   assert.equal(run.ctx.records.notDone.length, 1);
   assert.match(run.ctx.records.notDone[0], /defines a table the installer would extend with dotted keys or an inline table, so it was left unchanged\. Add these settings yourself, in the same form as that definition: plugins\."openviking-memory@openviking"\.enabled = true; features\.plugin_hooks = true$/u);
 });

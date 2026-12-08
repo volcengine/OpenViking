@@ -446,8 +446,8 @@ export default {
           `Codex：${config} 用点分键或内联表定义了安装程序要修改的表，因此未做修改。请按该定义的写法自行加上这些设置：`,
         )} ${manual.join("; ")}`);
       } else {
-        // The old file stays as config.toml.bak, as the JSON configs' do.
-        ctx.editText(config, (text) => ensureCodexConfigText(text ?? "", id), { backup: "plain" });
+        // The user's own file: the old one stays beside it under a dated name, so no earlier .bak is overwritten.
+        ctx.editText(config, (text) => ensureCodexConfigText(text ?? "", id), { backup: "stamp" });
         ctx.info(`${ctx.t("Codex plugin enabled in", "Codex 插件已在配置中启用：")} ${config}`);
       }
     } else {
