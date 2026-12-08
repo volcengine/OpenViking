@@ -90,6 +90,26 @@ function applyEnv(options, given, platform) {
   }
 }
 
+/** An http or https URL that new URL() can read; the value itself is saved as given. */
+export function isServerUrl(value) {
+  try {
+    return ["http:", "https:"].includes(new URL(value).protocol);
+  } catch {
+    return false;
+  }
+}
+
+/** A server URL that cannot be used is a usage error, like an unknown argument. `argv` tells a flag from the env name. */
+export function checkConnectionArgs(options, argv, t) {
+  if (options.url && !isServerUrl(options.url)) {
+    const name = argv.includes("--url") ? "--url" : "OPENVIKING_URL";
+    throw new InstallerExit(2, t(
+      `Invalid ${name}: ${options.url} (expected an http:// or https:// URL, such as http://127.0.0.1:1933)`,
+      `${name} 无效：${options.url}（需要 http:// 或 https:// 开头的地址，例如 http://127.0.0.1:1933）`,
+    ), { usage: true });
+  }
+}
+
 export function splitCsv(value) {
   return String(value ?? "").split(",").map((item) => item.trim()).filter(Boolean);
 }

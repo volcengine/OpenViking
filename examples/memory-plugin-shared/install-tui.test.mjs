@@ -231,6 +231,15 @@ test("choosing the cloud service says where to get an API key", async (t) => {
   assert.equal(`${wiz.url}|${wiz.key}`, "https://api.vikingdb.cn-beijing.volces.com/openviking|cloud-key");
 });
 
+test("a custom URL that is not an http(s) URL is refused and asked again", async (t) => {
+  const { ctx, stderr } = coreContext(t, { menu: [2], input: "not a url\nftp://ov.example\nhttp://ov.example:1933\n\n" });
+  const wiz = await promptConnection(ctx, "", "");
+
+  assert.match(stderr(), /Not a server URL: not a url\. Enter an http:\/\/ or https:\/\/ URL/);
+  assert.match(stderr(), /Not a server URL: ftp:\/\/ov\.example\./);
+  assert.equal(`${wiz.url}|${wiz.key}`, "http://ov.example:1933|");
+});
+
 test("the credentials step writes ovcli.conf when the stored key is kept", async (t) => {
   const home = makeTempHome(t);
   const conf = join(home, "ovcli.conf");

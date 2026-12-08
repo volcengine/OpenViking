@@ -3,6 +3,7 @@
 
 import fs from "node:fs";
 
+import { isServerUrl } from "../args.mjs";
 import { DEFAULT_SERVER_URL, SERVICE_URLS, UNSET } from "../catalog.mjs";
 import { StepFailure, cancelRun } from "../errors.mjs";
 import { httpGet } from "../http.mjs";
@@ -120,8 +121,15 @@ export async function promptConnection(ctx, currentUrl, currentKey) {
     provider = which === 0 ? "volcengine" : "byteplus";
     url = SERVICE_URLS[provider];
   } else {
-    const answer = await ui.ask(`${t("Server URL", "服务地址")} [${currentUrl || DEFAULT_SERVER_URL}]: `);
-    url = answer || currentUrl || DEFAULT_SERVER_URL;
+    for (;;) {
+      const answer = await ui.ask(`${t("Server URL", "服务地址")} [${currentUrl || DEFAULT_SERVER_URL}]: `);
+      if (answer && !isServerUrl(answer)) {
+        ctx.error(t(`Not a server URL: ${answer}. Enter an http:// or https:// URL, such as ${DEFAULT_SERVER_URL}.`, `不是有效的服务地址：${answer}。请输入 http:// 或 https:// 开头的地址，例如 ${DEFAULT_SERVER_URL}。`));
+        continue;
+      }
+      url = answer || currentUrl || DEFAULT_SERVER_URL;
+      break;
+    }
   }
 
   // A blank answer may keep a key only for the endpoint that supplied it.

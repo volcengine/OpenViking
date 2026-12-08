@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { collectArgv, parseArgs } from "./args.mjs";
+import { collectArgv, isServerUrl, parseArgs } from "./args.mjs";
 import { UNSET } from "./catalog.mjs";
+import { main } from "./install.mjs";
 import { createPlatform } from "./platform.mjs";
 
 const linux = (env = {}) => createPlatform({ os: "linux", env: { HOME: "/home/u", ...env } });
@@ -26,4 +27,24 @@ test("the launcher's JSON argv keeps empty strings and quotes", () => {
   assert.deepEqual(argv, ["--dist", "tos", "--api-key", "", "--user", "a \"b\""]);
   const { options } = parseArgs(argv, win());
   assert.deepEqual([options.apiKey, options.user], ["", "a \"b\""]);
+});
+
+// "not a url" was saved to ovcli.conf and the run went on to "Cannot reach not a url".
+test("a server URL new URL() cannot read, or not http(s), is a usage error like an unknown argument", async () => {
+  assert.equal(isServerUrl("http://127.0.0.1:1933"), true);
+  assert.equal(isServerUrl("https://h.example/a b?q=\"x\""), true);
+  for (const bad of ["not a url", "127.0.0.1:1933", "localhost:1933", "ftp://h.example", "http://"]) assert.equal(isServerUrl(bad), false, bad);
+  const run = async (argv, platform) => {
+    let out = "";
+    const io = { stdout: { write: (s) => { out += s; return true; } }, stderr: { write: (s) => { out += s; return true; } }, color: false };
+    return { status: await main({ argv, platform, io, engine: { root: "/nowhere", kind: "zip", checkoutDir: null } }), out };
+  };
+  const flag = await run(["--yes", "--lang", "en", "--url", "not a url"], linux());
+  assert.equal(flag.status, 2, flag.out);
+  assert.match(flag.out, /^xx {2}Invalid --url: not a url \(expected an http:\/\/ or https:\/\/ URL, such as http:\/\/127\.0\.0\.1:1933\)\nUsage: install\.sh/u);
+  const zh = await run(["--yes", "--lang", "zh", "--url", "localhost:1933"], linux());
+  assert.match(zh.out, /--url 无效：localhost:1933/u);
+  const env = await run(["--yes", "--lang", "en"], win({ OPENVIKING_URL: "not a url" }));
+  assert.equal(env.status, 2, env.out);
+  assert.match(env.out, /Invalid OPENVIKING_URL: not a url/u);
 });

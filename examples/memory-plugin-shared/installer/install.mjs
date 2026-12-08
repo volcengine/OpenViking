@@ -9,7 +9,7 @@ import fs from "node:fs";
 import tty from "node:tty";
 import { fileURLToPath } from "node:url";
 
-import { collectArgv, parseArgs, usage } from "./args.mjs";
+import { checkConnectionArgs, collectArgv, parseArgs, usage } from "./args.mjs";
 import {
   HARNESSES, UNINSTALL_IDS, UNSET, VERSION_FLOORS, harness,
 } from "./catalog.mjs";
@@ -154,9 +154,13 @@ export async function main({ argv = process.argv.slice(2), platform: given, io: 
   try {
     const launcherArgv = given ? platform.getEnv("OPENVIKING_INSTALL_ARGV") : launcherArgvFromEnv;
     const argList = collectArgv(argv, launcherArgv);
-    let parsed;
+    let options;
     try {
-      parsed = parseArgs(argList, platform);
+      ({ options } = parseArgs(argList, platform));
+      if (!options.help) {
+        lang = options.lang || detectLangDefault(platform);
+        checkConnectionArgs(options, argList, run.t);
+      }
     } catch (error) {
       if (error instanceof InstallerExit && error.usage) {
         run.error(error.userMessage);
@@ -165,12 +169,10 @@ export async function main({ argv = process.argv.slice(2), platform: given, io: 
       }
       throw error;
     }
-    const { options } = parsed;
     if (options.help) {
       io.stdout.write(usage({ isWindows: platform.isWindows }));
       return 0;
     }
-    lang = options.lang || detectLangDefault(platform);
 
     const reexec = await reexecRelease(platform, run, argList, { engine });
     if (reexec !== null) return reexec;
