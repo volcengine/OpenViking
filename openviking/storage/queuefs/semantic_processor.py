@@ -983,19 +983,19 @@ class SemanticProcessor(DequeueHandlerBase):
         except (TypeError, ValueError) as exc:
             return ProcessResult.failed(str(exc))
 
-        await self._message_work(msg).cancel_queued()
+        try:
+            await self._message_work(msg).cancel_queued()
+        except Exception as exc:
+            logger.warning("Cancelled semantic lock cleanup will retry: %s", exc)
+            return ProcessResult.retry()
         await self._cleanup_local_artifact(msg)
         return ProcessResult.cancelled()
 
     async def _release_cancelled_semantic_lock(self, msg: SemanticMsg) -> None:
+        """Abandon msg's local handoff; return None or propagate cleanup errors."""
         if msg.lock_handoff is not None:
             lock_guard = PathLockGuard(get_viking_fs()._async_agfs)
-            try:
-                await lock_guard.adopt(msg.lock_handoff)
-            except Exception as exc:
-                logger.info("Failed to release cancelled semantic lock: %s", type(exc).__name__)
-            finally:
-                await lock_guard.close()
+            await lock_guard.abandon(msg.lock_handoff)
 
     async def _resolve_skill_semantic_lock(
         self,

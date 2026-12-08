@@ -115,16 +115,12 @@ class ContentWriteProcessor(DequeueHandlerBase):
         return True
 
     async def _release_orphaned_lock_handoff(self, msg: ContentWriteMsg) -> None:
+        """Abandon msg's local handoff; return None or propagate cleanup errors."""
         if msg.lock_handoff is None:
             return
 
         lock_guard = PathLockGuard(self._viking_fs._async_agfs)
-        try:
-            await lock_guard.adopt(msg.lock_handoff)
-        except Exception as exc:
-            logger.info("Failed to release orphaned lock handoff: %s", type(exc).__name__)
-        finally:
-            await lock_guard.close()
+        await lock_guard.abandon(msg.lock_handoff)
 
     async def on_cancelled(self, data: Optional[Dict[str, Any]]) -> ProcessResult:
         """Release a queued content-write lock before cancelled work is ACKed."""
@@ -136,7 +132,11 @@ class ContentWriteProcessor(DequeueHandlerBase):
         except (json.JSONDecodeError, TypeError, ValueError) as exc:
             return ProcessResult.failed(str(exc))
 
-        await self._release_orphaned_lock_handoff(msg)
+        try:
+            await self._release_orphaned_lock_handoff(msg)
+        except Exception as exc:
+            logger.warning("Cancelled content-write lock cleanup will retry: %s", exc)
+            return ProcessResult.retry()
         unregister_telemetry(msg.telemetry_id or "")
         return ProcessResult.cancelled()
 
