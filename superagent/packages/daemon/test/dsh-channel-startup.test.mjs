@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 
 async function channel(t, startupMs, delay) {
@@ -36,7 +37,7 @@ async function channel(t, startupMs, delay) {
   const file = path.join(root, 'channel.json');
   fs.writeFileSync(file, JSON.stringify({ port: server.address().port, ticket: 'test', startupMs,
     worker: { sessionId: 'test-session', prompt: 'hello' } }));
-  const child = spawn(process.execPath, [new URL('../src/dsh-host/channel.mjs', import.meta.url).pathname, file]);
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../src/dsh-host/channel.mjs', import.meta.url)), file]);
   t.after(() => { child.kill(); for (const timer of timers) clearTimeout(timer); for (const socket of sockets) socket.destroy(); server.close(); fs.rmSync(root, { recursive: true, force: true }); });
   let output = ''; child.stdout.on('data', chunk => { output += chunk; });
   const [code] = await once(child, 'exit');
@@ -56,3 +57,4 @@ test('worker initialization can exceed the control timeout within startup budget
   assert.equal(result.code, 0);
   assert.equal(result.frames.at(-1).reason.kind, 'completed');
 });
+
