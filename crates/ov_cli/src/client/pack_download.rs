@@ -13,7 +13,7 @@ mod tests {
     use crate::client::HttpClient;
     use crate::error::Error;
     use sha2::{Digest, Sha256};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::AsyncWriteExt;
     use tokio::net::TcpListener;
 
     // Each response opens a new connection; optional delay simulates a stalled body.
@@ -23,8 +23,7 @@ mod tests {
         let task = tokio::spawn(async move {
             for (body, delay) in responses {
                 let (mut socket, _) = listener.accept().await.unwrap();
-                let mut request = vec![0; 8192];
-                socket.read(&mut request).await.unwrap();
+                crate::base_client::drain_test_request(&mut socket).await;
                 let headers = format!(
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     body.len()
