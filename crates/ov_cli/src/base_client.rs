@@ -60,16 +60,39 @@ pub(crate) fn take_test_progress() -> Option<ProgressBar> {
 }
 
 #[cfg(test)]
+pub(crate) async fn drain_test_request(connection: &mut tokio::net::TcpStream) {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+
+    let mut reader = BufReader::new(connection);
+    let mut content_length = 0;
+    loop {
+        let mut line = String::new();
+        assert!(reader.read_line(&mut line).await.unwrap() > 0);
+        if line == "\r\n" {
+            break;
+        }
+        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            content_length = value.trim().parse::<u64>().unwrap();
+        }
+    }
+    // Closing a socket with unread request bytes can reset the connection on
+    // Linux, hiding the HTTP error response from the upload client.
+    let copied = tokio::io::copy(&mut reader.take(content_length), &mut tokio::io::sink())
+        .await
+        .unwrap();
+    assert_eq!(copied, content_length);
+}
+
+#[cfg(test)]
 pub(crate) async fn spawn_test_response(status: &'static str, body: &'static str) -> String {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::AsyncWriteExt;
     use tokio::net::TcpListener;
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move {
         let (mut connection, _) = listener.accept().await.unwrap();
-        let mut request = vec![0; 8192];
-        let _ = connection.read(&mut request).await.unwrap();
+        drain_test_request(&mut connection).await;
         let response = format!(
             "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()
         );
@@ -854,7 +877,10 @@ mod tests {
             .expect_err("HTTP error should fail upload");
         let progress = take_test_progress().expect("upload progress should be recorded");
 
-        assert!(matches!(error, Error::Api { status: Some(400), .. }));
+        assert!(
+            matches!(error, Error::Api { status: Some(400), .. }),
+            "{error:?}"
+        );
         assert!(progress.is_finished());
         assert_eq!(progress.message(), "Upload failed");
     }
