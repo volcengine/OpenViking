@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { dshInvocation } from '../../../../../managed-dsh.cjs';
 import { dshHost } from '../../dsh-host/manager.mjs';
 import { randomUUID } from 'node:crypto';
 import { agentToolEnv } from '../../actions/api.mjs';
