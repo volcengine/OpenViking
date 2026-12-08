@@ -1,0 +1,318 @@
+// The setup page: `ovsa setup` as the server runs it (src/console/setup.mjs),
+// shown and answered here. The server owns the flow; this page draws what it
+// says, the open question as a form, and a code to scan as an image.
+
+const POLL_MS = 1000;
+const ENTRY_ICON = { info: '·', warn: '!', success: '✓', fail: '✕' };
+const ENDED = {
+  done: ['ok', '向导已完成。'],
+  stopped: ['warn', '向导已结束，没有全部完成，原因见上面的记录。'],
+  cancelled: ['', '已取消，没有保存任何改动。'],
+  failed: ['bad', '向导出错中止'],
+};
+const SVG = 'http://www.w3.org/2000/svg';
+
+// A code from its rows of '0' and '1', one path, on white so any scanner reads it.
+function qrImage(matrix) {
+  const size = matrix.length;
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
+  svg.setAttribute('shape-rendering', 'crispEdges');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', '二维码');
+  const path = document.createElementNS(SVG, 'path');
+  let d = '';
+  matrix.forEach((row, y) => {
+    for (let x = 0; x < row.length; x += 1) {
+      if (row[x] !== '1') continue;
+      let end = x;
+      while (row[end + 1] === '1') end += 1;
+      d += `M${x} ${y}h${end - x + 1}v1h-${end - x + 1}z`;
+      x = end;
+    }
+  });
+  path.setAttribute('d', d);
+  svg.append(path);
+  return svg;
+}
+
+export function createSetupPage({ h, client, show, pageHead, errorText, onInstancesChanged }) {
+  let session = null;
+  let timer = null;
+  let alive = false;
+  // The question whose form is on the page, so a poll does not rebuild it
+  // under what is being typed.
+  let formFor = null;
+  let lost = false;
+  // The end state the instance list was last refreshed for.
+  let ended = null;
+
+  const web = (text) => /^https?:\/\//i.test(text);
+  // Text with its links clickable: setup prints addresses to open.
+  const linked = (text) => String(text).split(/(https?:\/\/[^\s）)，。]+)/g).map((part) => (web(part)
+    ? h('a', { class: 'link', href: part, target: '_blank', rel: 'noopener noreferrer' }, part) : part));
+
+  function stop() {
+    alive = false;
+    clearTimeout(timer);
+    timer = null;
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    if (alive && session && (session.state === 'running' || session.state === 'cancelling')) timer = setTimeout(poll, POLL_MS);
+  }
+
+  async function poll() {
+    if (!alive || !session) return;
+    try {
+      const next = await client.setup.read(session.id, { version: session.version });
+      if (!alive) return;
+      // An answer sent meanwhile already brought a newer state than this poll.
+      if (!next.unchanged && next.id === session.id && next.version < session.version) { schedule(); return; }
+      const same = next.unchanged && next.state === session.state && !lost;
+      lost = false;
+      if (next.unchanged) session.state = next.state;
+      else session = next;
+      if (!same) draw();
+    } catch (error) {
+      if (!alive) return;
+      if (error?.status === 404) session = { ...session, state: 'failed', error: '管理台重启过，这次向导已经结束。', question: null, scan: null, keys: null };
+      else lost = true;
+      draw();
+    }
+    schedule();
+  }
+
+  async function send(action) {
+    try {
+      session = await action();
+      lost = false;
+    } catch (error) {
+      if (error?.code !== 'not_open') lost = true;
+    }
+    if (!alive) return;
+    draw();
+    schedule();
+  }
+  const answer = (body) => send(() => client.setup.answer(session.id, body));
+
+  // ---- the record
+
+  function entryNode(entry) {
+    const text = entry.text.replace(/^\n+|\s+$/g, '');
+    if (entry.kind === 'section') {
+      return h('h2', { class: 'setup-section' }, text, entry.step ? h('span', { class: 'num' }, `${entry.step} / ${entry.total}`) : null);
+    }
+    if (!text) return null;
+    if (entry.kind === 'answer') return h('div', { class: 'setup-answer' }, h('span', {}, entry.label), h('b', {}, text));
+    if (entry.kind === 'text') return h('div', { class: 'setup-text' }, linked(text));
+    if (entry.kind === 'spin') return h('div', { class: 'setup-line' }, h('span', { class: 'spin' }), h('span', {}, text));
+    return h('div', { class: `setup-line ${entry.kind}` }, h('span', { class: 'setup-icon' }, ENTRY_ICON[entry.kind]), h('span', {}, linked(text)));
+  }
+
+  // ---- the open question
+
+  function questionForm(question) {
+    const error = h('div', { class: 'setup-error', role: 'alert' }, question.error ?? '');
+    const buttons = [];
+    let read = () => null;
+    let body;
+    const submit = (value) => {
+      for (const button of buttons) button.disabled = true;
+      answer({ question: question.id, value });
+    };
+    const ok = h('button', { class: 'btn primary', type: 'submit' }, '确定');
+    buttons.push(ok);
+
+    if (question.type === 'text' || question.type === 'secret') {
+      const input = h('input', {
+        class: 'setup-input', type: question.type === 'secret' ? 'password' : 'text', value: question.type === 'text' ? question.initial ?? '' : '',
+        autocomplete: question.type === 'secret' ? 'new-password' : 'off', spellcheck: 'false', 'aria-label': question.label,
+      });
+      read = () => input.value;
+      body = input;
+      queueMicrotask(() => { input.focus(); input.select(); });
+    } else if (question.type === 'confirm') {
+      const yes = h('button', { class: `btn ${question.initial ? 'primary' : ''}`, type: 'button', onclick: () => submit(true) }, '是');
+      const no = h('button', { class: `btn ${question.initial ? '' : 'primary'}`, type: 'button', onclick: () => submit(false) }, '否');
+      buttons.length = 0;
+      buttons.push(yes, no);
+      body = null;
+      queueMicrotask(() => (question.initial ? yes : no).focus());
+    } else {
+      const multiple = question.type === 'multiselect';
+      const chosen = new Set(question.initial ?? []);
+      const enabled = question.choices.map((choice, index) => (choice.disabled ? -1 : index)).filter((index) => index >= 0);
+      if (!multiple && !chosen.size) chosen.add(enabled[0]);
+      const options = question.choices.map((choice, index) => h('button', {
+        class: 'setup-option', type: 'button', role: multiple ? 'checkbox' : 'radio', disabled: choice.disabled,
+        'aria-checked': String(chosen.has(index)), tabindex: '-1',
+        onclick: () => pick(index), ondblclick: () => { if (!multiple) submit(index); },
+      }, h('span', { class: `setup-mark ${multiple ? 'box' : ''}` }), h('span', { class: 'setup-option-text' }, h('b', {}, choice.label), choice.hint ? h('small', {}, choice.hint) : null)));
+      const refresh = () => options.forEach((option, index) => option.setAttribute('aria-checked', String(chosen.has(index))));
+      let cursor = enabled.includes([...chosen][0]) ? [...chosen][0] : enabled[0];
+      const focus = (index) => {
+        cursor = index;
+        options.forEach((option, at) => option.setAttribute('tabindex', at === index ? '0' : '-1'));
+        options[index].focus();
+      };
+      function pick(index) {
+        if (multiple) { if (chosen.has(index)) chosen.delete(index); else chosen.add(index); } else { chosen.clear(); chosen.add(index); }
+        refresh();
+        focus(index);
+      }
+      body = h('div', {
+        class: 'setup-options', role: multiple ? 'group' : 'radiogroup', 'aria-label': question.label,
+        onkeydown: (event) => {
+          const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+          if (!step) return;
+          event.preventDefault();
+          const next = enabled[(enabled.indexOf(cursor) + step + enabled.length) % enabled.length];
+          if (multiple) focus(next); else pick(next);
+        },
+      }, options);
+      read = () => (multiple ? [...chosen] : [...chosen][0]);
+      queueMicrotask(() => focus(cursor));
+    }
+
+    const back = question.back ? h('button', { class: 'btn', type: 'button', onclick: () => {
+      for (const button of buttons) button.disabled = true;
+      answer({ question: question.id, back: true });
+    } }, '← 上一步') : null;
+    const insecure = question.type === 'secret' && location.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+    const form = h('form', { class: 'setup-ask panel', onsubmit: (event) => { event.preventDefault(); if (question.type !== 'confirm') submit(read()); } },
+      h('h3', {}, linked(question.label)),
+      body,
+      question.footer ? h('div', { class: 'setup-foot' }, linked(question.footer)) : null,
+      insecure ? h('div', { class: 'setup-foot warn' }, '这个页面不是 HTTPS，填写的密钥会明文经过网络。不放心的话改用 ssh 隧道或终端里的 ovsa setup。') : null,
+      error,
+      h('div', { class: 'setup-actions' }, back, h('span', { class: 'grow' }), question.type === 'confirm' ? buttons : ok));
+    form.setError = (text) => {
+      error.textContent = text ?? '';
+      for (const button of buttons) button.disabled = false;
+    };
+    return form;
+  }
+
+  // ---- a wait: a code to scan, or buttons only
+
+  function waitPanel({ scan, keys }) {
+    const press = (body) => send(() => client.setup.answer(session.id, body));
+    const buttons = [
+      ...(keys?.keys ?? []).map((item) => h('button', { class: 'btn', type: 'button', onclick: () => press({ key: item.key }) }, item.label)),
+      keys?.back ? h('button', { class: 'btn', type: 'button', onclick: () => press({ back: true }) }, '← 返回') : null,
+    ];
+    if (!scan) return h('div', { class: 'setup-ask panel setup-wait' }, h('div', { class: 'setup-actions' }, buttons));
+    return h('div', { class: 'setup-ask panel setup-scan' },
+      h('div', { class: 'setup-qr' }, qrImage(scan.matrix)),
+      h('div', { class: 'setup-scan-text' },
+        h('h3', {}, scan.title),
+        h('div', { class: 'setup-line' }, h('span', { class: 'spin' }), h('span', {}, scan.status)),
+        scan.notes.map((note) => h('div', { class: 'setup-line info' }, h('span', { class: 'setup-icon' }, '·'), h('span', {}, note))),
+        web(scan.url)
+          ? h('div', { class: 'setup-foot' }, `扫不出来的话，在${scan.where}里打开：`, h('a', { class: 'link', href: scan.url, target: '_blank', rel: 'noopener noreferrer' }, '打开链接'),
+            ' · ', h('button', { class: 'link-button', type: 'button', onclick: (event) => {
+              navigator.clipboard?.writeText(scan.url).then(() => { event.target.textContent = '已复制'; }, () => {});
+            } }, '复制链接'))
+          : null,
+        h('div', { class: 'setup-actions' }, buttons)));
+  }
+
+  // ---- the page
+
+  function head(actions) {
+    const section = session?.entries.findLast((entry) => entry.kind === 'section');
+    return pageHead('实例管理', [
+      '与终端里的 ovsa setup 是同一个向导',
+      section && (session.state === 'running') ? section.text.trim() : null,
+    ], actions);
+  }
+
+  function intro(note = null) {
+    formFor = null;
+    const begin = h('button', { class: 'btn primary', onclick: () => { begin.disabled = true; send(() => client.setup.start()); } }, '开始');
+    show(head(null), note,
+      h('section', { class: 'panel setup-intro' },
+        h('h2', {}, '新建、修改或删除实例'),
+        h('p', {}, '向导会依次问 OpenViking 连接、机器人的名字和角色、Agent 运行时、要接入的消息渠道，确认后扫码接入并启动。修改已有实例时只改你选的那几项。'),
+        h('p', { class: 'muted' }, '确认之前不会保存任何配置，中途可以取消。同一时间只能有一个向导在进行。'),
+        h('div', { class: 'setup-actions' }, begin)));
+  }
+
+  function draw() {
+    if (!alive) return;
+    if (!session) { intro(); return; }
+    const running = session.state === 'running';
+    const cancel = running ? h('button', { class: 'btn', onclick: () => send(() => client.setup.cancel(session.id)) }, '取消向导') : null;
+    const record = h('section', { class: 'setup-record' }, session.entries.map(entryNode));
+    const banner = lost ? h('div', { class: 'banner bad' }, '和管理台的连接断了，正在重试。') : null;
+
+    let active;
+    if (running && session.question) {
+      // The same question again: keep its form and what is typed in it.
+      const kept = formFor === session.question.id ? document.querySelector('.setup-ask') : null;
+      if (kept?.setError) {
+        kept.setError(session.question.error);
+        active = kept;
+      } else {
+        active = questionForm(session.question);
+      }
+      formFor = session.question.id;
+    } else {
+      formFor = null;
+      if (running && (session.scan || session.keys)) active = waitPanel(session);
+      else if (running) active = session.entries.some((entry) => entry.kind === 'spin') ? null : h('div', { class: 'setup-line setup-busy' }, h('span', { class: 'spin' }), h('span', {}, '处理中'));
+      else if (session.state === 'cancelling') active = h('div', { class: 'setup-line setup-busy' }, h('span', { class: 'spin' }), h('span', {}, '正在取消。已经发起的扫码要等它过期才会结束，最长 15 分钟。'));
+      else {
+        const [tone, text] = ENDED[session.state] ?? ENDED.failed;
+        active = h('div', { class: 'setup-end' },
+          h('div', { class: `banner ${tone}` }, session.state === 'failed' ? `${text}：${session.error ?? ''}` : text),
+          h('div', { class: 'setup-actions' },
+            h('a', { class: 'btn primary', href: '#/status' }, '回到概览'),
+            h('button', { class: 'btn', onclick: () => { session = null; draw(); } }, '再运行一次')));
+      }
+    }
+    const scrolled = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
+    const focused = document.activeElement;
+    show(head(cancel), banner, record, active);
+    // A form that stays was taken out and put back: give it its focus again.
+    if (focused && active?.contains?.(focused)) focused.focus();
+    // Follow the flow down, unless the reader went back up to read.
+    if (scrolled) window.scrollTo(0, document.body.scrollHeight);
+    if (ended !== session.state && !running && session.state !== 'cancelling') {
+      ended = session.state;
+      onInstancesChanged();
+    } else if (running) ended = null;
+  }
+
+  return {
+    async render() {
+      alive = true;
+      let state;
+      try {
+        state = await client.setup.state();
+      } catch (error) {
+        if (error?.status === 401) throw error;
+        show(pageHead('实例管理'), h('div', { class: 'banner bad' }, errorText(error)));
+        return;
+      }
+      if (!alive) return;
+      if (!state.writable) {
+        show(pageHead('实例管理'),
+          h('section', { class: 'panel setup-intro' },
+            h('h2', {}, '先给管理台设置 API key'),
+            h('p', {}, '在网页上新建、修改或删除实例会改动这台机器，所以只对带 API key 的管理台开放。在运行 SuperAgent 的机器上执行：'),
+            h('p', {}, h('span', { class: 'mono setup-command' }, 'ovsa console auth')),
+            h('p', { class: 'muted' }, '命令会生成一个 key 并重启管理台，之后刷新这个页面，用它登录。也可以继续在终端里用 ', h('span', { class: 'mono' }, 'ovsa setup'), '。')));
+        return;
+      }
+      // A setup someone started is picked up where it is; one that ended is history.
+      session = state.session && ['running', 'cancelling'].includes(state.session.state) ? state.session : null;
+      ended = null;
+      draw();
+      schedule();
+    },
+    leave: stop,
+  };
+}

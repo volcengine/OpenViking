@@ -10,6 +10,8 @@ import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_CONSOLE_PORT, consoleAccess, createConsoleServer } from '../src/console/server.mjs';
 import { createLarkReader } from '../src/console/lark.mjs';
+import { createSetupSessions } from '../src/console/setup.mjs';
+import { WebPrompter } from '../../cli/src/web-prompter.mjs';
 
 const NOW = Date.now();
 
@@ -138,7 +140,7 @@ const HEALTHY = (request, response) => {
     connectors: { lark: { state: 'running', running: true }, weixin: { state: 'reconnecting', running: false, retryAt: NOW + 5000 } } }));
 };
 
-async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fetchImpl = undefined, apiKey = undefined } = {}) {
+async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fetchImpl = undefined, apiKey = undefined, setup = undefined } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-console-'));
   const dataDir = path.join(root, 'data');
   fs.mkdirSync(dataDir);
@@ -159,14 +161,19 @@ async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fe
   const before = fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs;
   const env = { OV_SUPERAGENT_CONFIG: manifest, HOME: root };
   const server = await createConsoleServer({ port: 0, env, host: '127.0.0.1', ...(apiKey ? { apiKey } : {}),
-    ...(fetchImpl ? { fetchImpl } : {}),
+    ...(fetchImpl ? { fetchImpl } : {}), ...(setup ? { setup } : {}),
     larkReader: createLarkReader({ env, runner: larkRunner ?? (async () => ({ code: 1, stdout: '' })) }) });
   const get = async (route, headers = {}) => {
     const response = await fetch(`${server.url.replace(/\/$/, '')}${route}`, { headers });
     return { status: response.status, body: await response.json().catch(() => null), headers: response.headers };
   };
+  // A POST as the client sends it: a JSON body, with the key when there is one.
+  const post = async (route, body = {}, headers = { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) }) => {
+    const response = await fetch(`${server.url.replace(/\/$/, '')}${route}`, { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
+    return { status: response.status, body: await response.json().catch(() => null) };
+  };
   try {
-    await callback({ get, server, dataDir, before });
+    await callback({ get, post, server, dataDir, before, manifest });
   } finally {
     await server.close();
     await new Promise((resolve) => health.close(resolve));
@@ -528,4 +535,109 @@ test('the key and the listen address come from the environment or secrets.env', 
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+// A setup of two questions, in place of the CLI's: what the routes carry is the same.
+function fakeSetup({ idleMs = 60_000 } = {}) {
+  return createSetupSessions({
+    idleMs,
+    run: async () => {
+      const prompter = new WebPrompter();
+      const done = (async () => {
+        try {
+          const name = await prompter.text('机器人名字', { validate: (value) => (value ? null : '名字不能为空') });
+          if (!await prompter.confirm('保存并启动？')) return { state: 'stopped' };
+          prompter.success(`${name} 已就绪`);
+          return { state: 'done' };
+        } catch (error) {
+          return error.name === 'PromptAborted' ? { state: 'cancelled' } : { state: 'failed', error: error.message };
+        }
+      })();
+      return { prompter, done };
+    },
+  });
+}
+
+test('setup is closed on a console without an API key, and the read-only routes take no POST', async () => {
+  await withConsole(async ({ get, post }) => {
+    assert.deepEqual((await get('/api/setup')).body, { writable: false, session: null });
+    assert.deepEqual(await post('/api/setup/sessions'), { status: 403, body: { error: 'api_key_required' } });
+    assert.equal((await post('/api/instances')).status, 405);
+  }, { setup: fakeSetup() });
+});
+
+test('a setup runs from the page: started once, polled by version, answered, and its end stays readable', async () => {
+  const key = 'k'.repeat(24);
+  const auth = { authorization: `Bearer ${key}` };
+  await withConsole(async ({ get, post }) => {
+    assert.deepEqual((await get('/api/setup', auth)).body, { writable: true, session: null });
+    assert.equal((await post('/api/setup/sessions', {}, { 'content-type': 'application/json' })).status, 401, 'a POST needs the key too');
+    assert.deepEqual(await post('/api/setup/sessions', 'name=x', { ...auth, 'content-type': 'application/x-www-form-urlencoded' }),
+      { status: 400, body: { error: 'invalid_body' } });
+
+    const started = (await post('/api/setup/sessions')).body;
+    assert.equal(started.state, 'running');
+    assert.equal(started.question.label, '机器人名字');
+    assert.equal((await post('/api/setup/sessions')).body.id, started.id, 'one setup at a time: the second start joins it');
+    const at = `/api/setup/sessions/${started.id}`;
+    assert.deepEqual((await get(`${at}?version=${started.version}`, auth)).body, { id: started.id, state: 'running', version: started.version, unchanged: true });
+
+    // Refused by the question: it stays open and says why.
+    const refused = (await post(`${at}/answer`, { question: started.question.id, value: '' })).body;
+    assert.equal(refused.question.error, '名字不能为空');
+    assert.ok(refused.version > started.version);
+    const next = (await post(`${at}/answer`, { question: started.question.id, value: '小维' })).body;
+    assert.deepEqual([next.question.type, next.question.label], ['confirm', '保存并启动？']);
+    assert.deepEqual(await post(`${at}/answer`, { question: started.question.id, value: '又一次' }), { status: 409, body: { error: 'not_open' } });
+    assert.deepEqual(await post(`${at}/answer`, ['x']), { status: 400, body: { error: 'invalid_body' } });
+    await post(`${at}/answer`, { question: next.question.id, value: true });
+
+    const ended = (await get(at, auth)).body;
+    assert.equal(ended.state, 'done');
+    assert.deepEqual(ended.entries.map((entry) => [entry.kind, entry.text]), [['answer', '小维'], ['answer', '是'], ['success', '小维 已就绪']]);
+    assert.equal((await get('/api/setup', auth)).body.session.state, 'done');
+    assert.deepEqual(await post(`${at}/answer`, { question: 'q9', value: 'x' }), { status: 404, body: { error: 'setup_not_found' } });
+    assert.equal((await get('/api/setup/sessions/0000000000000000', auth)).status, 404);
+
+    // The next start is a new setup; cancelling it ends it.
+    const again = (await post('/api/setup/sessions')).body;
+    assert.notEqual(again.id, started.id);
+    await post(`/api/setup/sessions/${again.id}/cancel`);
+    assert.equal((await get(`/api/setup/sessions/${again.id}`, auth)).body.state, 'cancelled');
+  }, { apiKey: key, setup: fakeSetup() });
+});
+
+test('the client runs a setup: state, start, read by version, answer, cancel, and the errors by code', async () => {
+  const { createConsoleClient } = await import('../console/client.js');
+  const apiKey = 'k'.repeat(24);
+  await withConsole(async ({ server }) => {
+    const client = createConsoleClient({ baseUrl: server.url.replace(/\/$/, ''), apiKey });
+    assert.deepEqual(await client.setup.state(), { writable: true, session: null });
+    const session = await client.setup.start();
+    assert.equal((await client.setup.read(session.id, { version: session.version })).unchanged, true);
+    const next = await client.setup.answer(session.id, { question: session.question.id, value: '小维' });
+    assert.equal(next.question.type, 'confirm');
+    await assert.rejects(client.setup.answer(session.id, { question: session.question.id, value: 'x' }), { status: 409, code: 'not_open' });
+    await client.setup.cancel(session.id);
+    assert.equal((await client.setup.read(session.id)).state, 'cancelled');
+    await assert.rejects(client.setup.read('0000000000000000'), { status: 404, code: 'setup_not_found' });
+  }, { apiKey, setup: fakeSetup() });
+  await withConsole(async ({ server }) => {
+    await assert.rejects(createConsoleClient({ baseUrl: server.url.replace(/\/$/, '') }).setup.start(), { status: 403, code: 'api_key_required' });
+  }, { setup: fakeSetup() });
+});
+
+test('a setup whose page went away is cancelled', async () => {
+  const sessions = fakeSetup({ idleMs: 20 });
+  const { id } = await sessions.start();
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(sessions.latest().state, 'cancelled');
+  assert.equal(sessions.answer(id, { question: 'q1', value: 'x' }), null);
+});
+
+test('a machine without a manifest has no instances, and the console says so instead of failing', async () => {
+  await withConsole(async ({ get, manifest }) => {
+    fs.rmSync(manifest);
+    assert.deepEqual(await get('/api/instances').then(({ status, body }) => [status, body]), [200, { instances: [] }]);
+  });
 });

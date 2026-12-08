@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 
 const require = createRequire(import.meta.url);
-const { loadDeploymentManifest } = require('../../../../deployment-config.cjs');
+const { loadDeploymentManifest, resolveDeploymentManifestPath } = require('../../../../deployment-config.cjs');
 
 const HEALTH_TIMEOUT_MS = 2_000;
 
@@ -29,8 +29,10 @@ export function parseJson(text, fallback = null) {
 export const marks = (values) => values.map(() => '?').join(',');
 
 // The instances in the deployment manifest, in its order. Read on every call:
-// setup can add or remove one while the console runs.
+// setup can add or remove one while the console runs. A machine whose last
+// instance was removed has no manifest, and no instances.
 export function listInstances(env = process.env) {
+  if (!fs.existsSync(resolveDeploymentManifestPath(env))) return [];
   const deployment = loadDeploymentManifest(env);
   return deployment.agents.map((agent) => ({
     id: agent.id,

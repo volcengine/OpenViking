@@ -58,6 +58,8 @@ export function showScan(prompter, {
   url, title, where = t('飞书', 'Feishu/Lark'), label = t('等待扫码', 'Waiting for the scan'),
   stopKey = null, stopLabel = '', keys = {}, onBack = null, env = process.env,
 }) {
+  // A prompter that is not a terminal shows the code its own way (web-prompter.mjs).
+  if (typeof prompter.scan === 'function') return prompter.scan({ url, title, where, label, stopKey, stopLabel, keys, onBack });
   const { output, s } = prompter;
   const matrix = qrMatrix(url);
   const lines = terminalQr(matrix, s.enabled ? colorDepth(output, env) : 1);
