@@ -517,6 +517,11 @@ $OpenVikingInstallResult = @(& {
     foreach ($name in @('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy')) {
       if (-not [string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($name))) { $have = $true }
     }
+    # The user's own proxy variables: Node.js ignored them before NODE_USE_ENV_PROXY, so local addresses
+    # (a local server or mirror) skip the proxy unless the user set a NO_PROXY.
+    if ($have -and [string]::IsNullOrEmpty($env:NO_PROXY) -and [string]::IsNullOrEmpty($env:no_proxy)) {
+      $set['NO_PROXY'] = ConvertTo-NoProxy ''
+    }
     if (-not $have) {
       try {
         $uri = [Uri]$Base

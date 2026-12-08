@@ -129,7 +129,7 @@ const pick = (names) => Object.fromEntries(names.map((n) => [n, process.env[n] ?
 fs.writeFileSync(process.env.STUB_OUT, JSON.stringify({
   argv: process.argv.slice(1),
   json: process.env.OPENVIKING_INSTALL_ARGV ?? null,
-  env: pick(["OPENVIKING_DOWNLOAD_BASE", "OPENVIKING_INSTALLER_REEXEC", "OPENVIKING_NODE_SOURCE", "NODE_USE_ENV_PROXY", "HTTPS_PROXY", "PATH"]),
+  env: pick(["OPENVIKING_DOWNLOAD_BASE", "OPENVIKING_INSTALLER_REEXEC", "OPENVIKING_NODE_SOURCE", "NODE_USE_ENV_PROXY", "HTTPS_PROXY", "NO_PROXY", "PATH"]),
   execPath: process.execPath,
 }));
 process.exit(Number(process.env.STUB_EXIT || 0));
@@ -217,16 +217,19 @@ for (const shell of SHELLS.length ? SHELLS : [{ name: "PowerShell" }]) {
         assert.equal(stub.env.OPENVIKING_NODE_SOURCE, null, "Node.js was already there");
         assert.equal(stub.env.HTTPS_PROXY, "http://proxy.example:8080");
         assert.equal(stub.env.NODE_USE_ENV_PROXY, "1");
+        // Node.js used no proxy for a local server before that switch, so loopback still skips it.
+        assert.equal(stub.env.NO_PROXY, "localhost,127.0.0.1,::1");
         assert.ok(!existsSync(path.dirname(path.dirname(path.dirname(path.dirname(stub.argv[0]))))), "temp dir removed");
 
         // The documented form with options: PowerShell hands `a,b` over as an array and `''` as an empty string.
         const command = `& ([scriptblock]::Create((Get-Content -Raw -LiteralPath ${psQuote(LAUNCHER)}))) `
           + `--yes --harness claude,codex --api-key '' --url 'https://h.example/a b?q="x"' -y; exit $LASTEXITCODE`;
-        const block = await run(shell.file, commandArgs(command), { env: envWith(env, { OPENVIKING_DOWNLOAD_BASE: `${site}/dl/`, STUB_EXIT: "0" }) });
+        const block = await run(shell.file, commandArgs(command), { env: envWith(env, { OPENVIKING_DOWNLOAD_BASE: `${site}/dl/`, STUB_EXIT: "0", NO_PROXY: "corp.example" }) });
         assert.equal(block.code, 0, block.stdout + block.stderr);
         assert.deepEqual(JSON.parse(readStub(box).json),
           ["--yes", "--harness", "claude,codex", "--api-key", "", "--url", 'https://h.example/a b?q="x"', "-y"]);
         assert.equal(readStub(box).env.OPENVIKING_DOWNLOAD_BASE, `${site}/dl`, "trailing slash trimmed");
+        assert.equal(readStub(box).env.NO_PROXY, "corp.example", "the user's NO_PROXY is kept");
       });
     } finally {
       box.cleanup();
