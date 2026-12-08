@@ -3,13 +3,10 @@
 The OVPack API imports, exports, backs up, and restores OpenViking data.
 
 Export and backup only read and package source data. With `include_vectors=true`,
-missing index records or empty/invalid dense vectors fail validation and the error directs callers to run
+missing index records fail validation and the error directs callers to run
 `reindex` separately, wait for completion, and retry. Without vector snapshots,
 missing indexes do not block packaging.
 Import and restore still restore or recompute target indexes according to `vector_mode`.
-Every packaged index record must have a dense reference for snapshot restoration.
-Partial snapshots fail `require` before target writes; `auto` recomputes the
-entire package, including all parts of a multipart bundle.
 
 When vector index validation fails, error `details` includes:
 

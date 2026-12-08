@@ -7,12 +7,9 @@ from __future__ import annotations
 import hashlib
 import json
 import zipfile
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any, Iterator
 
-from openviking.core.context import ResourceContentType
-from openviking.core.namespace import uri_parts
-from openviking.storage.index_consistency import is_index_source_uri
 from openviking.storage.ovpack.format import (
     OVPACK_DENSE_PATH,
     OVPACK_INDEX_RECORDS_PATH,
@@ -31,11 +28,9 @@ from openviking.storage.ovpack.format import (
 from openviking.storage.ovpack.manifest import (
     manifest_dense_info,
     manifest_entries_by_path,
-    manifest_entry_target_uri,
     manifest_index_records_info,
 )
-from openviking.storage.ovpack.policy import manifest_root_uri, validate_import_target_uri
-from openviking.utils.embedding_utils import get_resource_content_type
+from openviking.storage.ovpack.policy import validate_import_target_uri
 from openviking_cli.exceptions import InvalidArgumentError
 
 
@@ -44,61 +39,6 @@ class ValidatedIndexSummary:
     record_count: int
     dense_count: int
     dense_dimensions: int | None
-    expected_keys: frozenset[tuple[str, int]] = frozenset()
-    record_keys: frozenset[tuple[str, int]] = frozenset()
-
-    @property
-    def missing_dense_count(self) -> int:
-        return self.record_count - self.dense_count + len(self.expected_keys - self.record_keys)
-
-
-def _source_record_key(
-    manifest: dict[str, Any],
-    entries: dict[str, dict[str, Any]],
-    rel_path: str,
-    level: int,
-) -> tuple[str, int]:
-    root_uri = manifest_root_uri(manifest)
-    uri = manifest_entry_target_uri(root_uri, rel_path, entries.get(rel_path, {}))
-    return uri, level
-
-
-def _expected_content_keys(
-    zf: zipfile.ZipFile,
-    manifest: dict[str, Any],
-    entries: dict[str, dict[str, Any]],
-    zip_files: dict[str, tuple[zipfile.ZipInfo, str]],
-    file_sizes: dict[str, int],
-) -> frozenset[tuple[str, int]]:
-    """Derive coverage from source namespaces; directory sidecars may cross bundle parts."""
-    expected: set[tuple[str, int]] = set()
-    if not manifest_root_uri(manifest):
-        return frozenset()
-    for rel_path, (_, zip_path) in zip_files.items():
-        uri, _ = _source_record_key(manifest, entries, rel_path, 2)
-        if not file_sizes[rel_path]:
-            continue
-        filename = rel_path.rsplit("/", 1)[-1]
-        if filename in {".abstract.md", ".overview.md"}:
-            parent = rel_path.rsplit("/", 1)[0] if "/" in rel_path else ""
-            parent_uri, _ = _source_record_key(manifest, entries, parent, 0)
-            parts = uri_parts(parent_uri)
-            if not is_index_source_uri(parent_uri, is_directory=True):
-                continue
-            if parts[0] == "user" and parts[2:3] == ["memories"]:
-                continue
-            try:
-                text = zf.read(zip_path).decode("utf-8")
-            except UnicodeDecodeError:
-                continue
-            if text:
-                expected.add((parent_uri, 0 if filename == ".abstract.md" else 1))
-        elif (
-            is_index_source_uri(uri, is_directory=False)
-            and get_resource_content_type(filename) == ResourceContentType.TEXT
-        ):
-            expected.add((uri, 2))
-    return frozenset(expected)
 
 
 def _hash_zip_member(
@@ -375,7 +315,6 @@ def _validate_index_content(
         )
 
     seen_record_ids: set[str] = set()
-    record_keys: set[tuple[str, int]] = set()
     dense_refs: list[tuple[int, int]] = []
     line_count = 0
     with zf.open(records_zip_path, "r") as member:
@@ -405,9 +344,6 @@ def _validate_index_content(
                     details={"record_id": record_id},
                 )
             seen_record_ids.add(record_id)
-            record_keys.add(
-                _source_record_key(manifest, manifest_entries, record["path"], record["level"])
-            )
             dense_ref = _extract_dense_ref(record, index)
             if dense_ref is not None:
                 dense_refs.append(dense_ref)
@@ -448,7 +384,6 @@ def _validate_index_content(
         record_count=line_count,
         dense_count=len(dense_refs),
         dense_dimensions=dense_info["dimensions"] if dense_info is not None else None,
-        record_keys=frozenset(record_keys),
     )
 
 
@@ -543,11 +478,9 @@ def validate_manifest_content(
             },
         )
 
-    file_sizes = {}
     for rel_path, (_, safe_zip_path) in sorted(zip_files.items()):
         entry = manifest_files[rel_path]
         actual_size, actual_sha256 = _hash_zip_member(zf, safe_zip_path)
-        file_sizes[rel_path] = actual_size
 
         expected_size = entry.get("size")
         if expected_size is not None:
@@ -587,11 +520,7 @@ def validate_manifest_content(
                     },
                 )
 
-    summary = _validate_index_content(zf, manifest, base_name, manifest_entries)
-    return replace(
-        summary,
-        expected_keys=_expected_content_keys(zf, manifest, manifest_entries, zip_files, file_sizes),
-    )
+    return _validate_index_content(zf, manifest, base_name, manifest_entries)
 
 
 def validated_import_members(

@@ -149,7 +149,6 @@ async def choose_vector_restore_action(
     vector_mode: str,
     ctx: RequestContext,
     package_embedding: dict[str, Any] | None = None,
-    missing_dense_count: int = 0,
 ) -> str:
     if vector_mode == "recompute":
         return "recompute"
@@ -159,18 +158,6 @@ async def choose_vector_restore_action(
             raise InvalidArgumentError(
                 "ovpack package does not contain a dense vector snapshot",
                 details={"vector_mode": vector_mode},
-            )
-        return "recompute"
-
-    if missing_dense_count:
-        if vector_mode == "require":
-            raise InvalidArgumentError(
-                "ovpack dense vector snapshot is incomplete",
-                details={
-                    "vector_mode": vector_mode,
-                    "dense_count": dense_count,
-                    "missing_dense_count": missing_dense_count,
-                },
             )
         return "recompute"
 
