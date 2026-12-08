@@ -15,6 +15,7 @@ use grep_searcher::{
 };
 use ignore::WalkBuilder;
 
+use crate::core::context::FsContextView;
 use crate::core::errors::{Error, Result};
 use crate::core::filesystem::{validate_virtual_path, FileSystem};
 use crate::core::glob::{decode_offset_token, encode_offset_token, PreparedGlob};
@@ -145,6 +146,49 @@ impl LocalFileSystem {
         } else {
             Ok(self.base_path.join(relative))
         }
+    }
+
+    /// Revalidate metadata through a read-only open, then inspect that handle.
+    /// Network filesystem consistency still depends on the mount/server semantics.
+    fn refreshed_metadata(local_path: &Path, path: &str) -> Result<fs::Metadata> {
+        let map_error = |error: io::Error| match error.kind() {
+            ErrorKind::NotFound => Error::NotFound(path.to_string()),
+            ErrorKind::PermissionDenied => Error::PermissionDenied(path.to_string()),
+            _ => Error::Io(error),
+        };
+        // Avoid opening known devices/FIFOs/sockets just to query metadata.
+        // This lookup is only a type guard; never return its potentially cached attributes.
+        // Even a cached negative lookup must proceed to open for revalidation.
+        if let Ok(initial) = fs::metadata(local_path) {
+            if !initial.is_file() && !initial.is_dir() {
+                return Err(Error::not_supported(
+                    "metadata refresh supports only regular files and directories",
+                ));
+            }
+        }
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            // A concurrent replacement with a FIFO must not block the worker.
+            options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
+            options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
+        }
+        let file = options.open(local_path).map_err(map_error)?;
+        let metadata = file.metadata().map_err(map_error)?;
+        if !metadata.is_file() && !metadata.is_dir() {
+            return Err(Error::not_supported(
+                "metadata refresh supports only regular files and directories",
+            ));
+        }
+        // `file` is closed on drop, including error paths.
+        Ok(metadata)
     }
 
     #[cfg(windows)]
@@ -996,10 +1040,16 @@ impl FileSystem for LocalFileSystem {
     async fn stat(&self, path: &str) -> Result<FileInfo> {
         let local_path = self.resolve_path(path)?;
         let path = path.to_string();
+        // Task-local context is not inherited by spawn_blocking.
+        let refresh_metadata = FsContextView::current().refresh_metadata();
 
         Self::run_blocking_fs(move || {
             // Get file metadata
-            let metadata = fs::metadata(&local_path).map_err(|_| Error::NotFound(path.clone()))?;
+            let metadata = if refresh_metadata {
+                Self::refreshed_metadata(&local_path, &path)?
+            } else {
+                fs::metadata(&local_path).map_err(|_| Error::NotFound(path.clone()))?
+            };
 
             let name = Path::new(&path)
                 .file_name()
@@ -1265,6 +1315,92 @@ mod tests {
             std::fs::create_dir_all(parent).unwrap();
         }
         std::fs::write(path, content).unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_stat_refresh_files_directories_and_missing_paths() {
+        use crate::core::context::{FsContextInner, FS_CTX};
+        use std::sync::Arc;
+
+        let (dir, fs) = localfs();
+        write_file(dir.path(), "nested/file", "content");
+        FS_CTX
+            .scope(
+                Arc::new(FsContextInner::new("tenant").with_refresh_metadata(true)),
+                async {
+                    let file = fs.stat("/nested/file").await.unwrap();
+                    assert_eq!(file.size, 7);
+                    assert!(!file.is_dir);
+                    assert!(fs.stat("/nested").await.unwrap().is_dir);
+                    assert!(fs.stat("/").await.unwrap().is_dir);
+                    assert!(matches!(fs.stat("/missing").await, Err(Error::NotFound(_))));
+                    // A successful stat leaves no live handle preventing replacement/removal.
+                    std::fs::remove_file(dir.path().join("nested/file")).unwrap();
+                    assert!(matches!(
+                        fs.stat("/nested/file").await,
+                        Err(Error::NotFound(_))
+                    ));
+                },
+            )
+            .await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_stat_refresh_symlinks_and_special_files() {
+        use crate::core::context::{FsContextInner, FS_CTX};
+        use std::os::unix::fs::symlink;
+        use std::sync::Arc;
+
+        let (dir, fs) = localfs();
+        write_file(dir.path(), "file", "content");
+        symlink("file", dir.path().join("link")).unwrap();
+        symlink("missing", dir.path().join("broken")).unwrap();
+        let fifo =
+            std::ffi::CString::new(dir.path().join("fifo").as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: `fifo` is a valid NUL-terminated path string.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        assert!(fs.stat("/fifo").await.is_ok());
+        FS_CTX
+            .scope(
+                Arc::new(FsContextInner::new("tenant").with_refresh_metadata(true)),
+                async {
+                    assert_eq!(fs.stat("/link").await.unwrap().size, 7);
+                    assert!(matches!(fs.stat("/broken").await, Err(Error::NotFound(_))));
+                    assert!(matches!(
+                        fs.stat("/fifo").await,
+                        Err(Error::NotSupported(_))
+                    ));
+                },
+            )
+            .await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_stat_refresh_reports_read_permission_failure() {
+        use crate::core::context::{FsContextInner, FS_CTX};
+        use std::os::unix::fs::PermissionsExt;
+        use std::sync::Arc;
+
+        // Root can open mode-000 files; this case is meaningful only for unprivileged users.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let (dir, fs) = localfs();
+        write_file(dir.path(), "file", "content");
+        std::fs::set_permissions(dir.path().join("file"), fs::Permissions::from_mode(0)).unwrap();
+        assert_eq!(fs.stat("/file").await.unwrap().size, 7);
+        let bypass = Arc::new(FsContextInner::new("tenant").with_bypass_cache(true));
+        assert_eq!(
+            FS_CTX.scope(bypass, fs.stat("/file")).await.unwrap().size,
+            7
+        );
+        let refresh = Arc::new(FsContextInner::new("tenant").with_refresh_metadata(true));
+        assert!(matches!(
+            FS_CTX.scope(refresh, fs.stat("/file")).await,
+            Err(Error::PermissionDenied(_))
+        ));
     }
 
     #[test]
