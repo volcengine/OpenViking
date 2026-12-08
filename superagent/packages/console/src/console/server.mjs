@@ -4,13 +4,15 @@
 // The console's web server, next to the upgrade socket in the console
 // process: /api/* is the JSON API (api.mjs), /ready the probe, and every other
 // path a file of the frontend directory. The frontend is only files: point
-// OV_SUPERAGENT_CONSOLE_PUBLIC_DIR at another build to replace it. DSH configuration also accepts JSON POST.
+// OV_SUPERAGENT_CONSOLE_PUBLIC_DIR at another build to replace it. Setup and DSH configuration accept JSON POST.
 //
 // Without an API key the console listens on loopback and answers this machine
 // only. With OV_SUPERAGENT_CONSOLE_API_KEY it listens on every interface
 // (OV_SUPERAGENT_CONSOLE_HOST picks another address) and /api/* needs
 // `Authorization: Bearer <key>`; the frontend's files and /ready stay open, so
-// the page can load and ask for the key.
+// the page can load and ask for the key. Only a console with a key changes
+// anything (setup): reading on loopback is what every user of the machine
+// could do anyway, creating instances and typing their secrets is not.
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
@@ -63,6 +65,21 @@ export function consoleAccess(env = process.env) {
 
 const digest = (text) => createHash('sha256').update(text).digest();
 
+const BODY_LIMIT = 64 * 1024;
+
+// The JSON body of a POST; undefined when it is not one.
+async function readBody(request) {
+  if (!/^application\/json\b/i.test(request.headers['content-type'] ?? '')) return undefined;
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > BODY_LIMIT) return undefined;
+    chunks.push(chunk);
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || 'null'); } catch { return undefined; }
+}
+
 // Without a key the console has no login, so any page the browser has open
 // could ask it. A page elsewhere can even point its own name at 127.0.0.1 (DNS
 // rebinding) and read this one as same-origin: only requests addressed to a
@@ -93,8 +110,9 @@ export async function createConsoleServer({
   publicDir = env.OV_SUPERAGENT_CONSOLE_PUBLIC_DIR || PUBLIC_DIR,
   logger = null,
   larkReader = undefined,
+  setup = undefined,
 } = {}) {
-  const api = createConsoleApi({ env, fetchImpl, lark: larkReader });
+  const api = createConsoleApi({ env, fetchImpl, lark: larkReader, writable: Boolean(apiKey), ...(setup ? { setup } : {}) });
   const frontendDir = path.join(path.resolve(publicDir), path.sep);
   if (!apiKey && !LOOPBACK.includes(host === '::1' ? '[::1]' : host)) {
     throw new Error(`the console listens beyond this machine (${host}) only with ${API_KEY_ENV} set`);
@@ -109,10 +127,14 @@ export async function createConsoleServer({
     if (!apiKey && !isLocalRequest(request, server.address().port)) return { status: 403, body: { error: 'forbidden' } };
     if (!['GET', 'HEAD', 'POST'].includes(request.method)) return { status: 405, body: { error: 'method_not_allowed' } };
     const url = new URL(request.url, 'http://localhost');
-    if (request.method === 'POST' && !/^\/api\/instances\/[a-z][a-z0-9-]{0,31}\/dsh$/.test(url.pathname)) return { status: 405, body: { error: 'method_not_allowed' } };
+    if (request.method === 'POST' && !url.pathname.startsWith('/api/setup/') && !/^\/api\/instances\/[a-z][a-z0-9-]{0,31}\/dsh$/.test(url.pathname)) return { status: 405, body: { error: 'method_not_allowed' } };
     if (url.pathname === '/ready') return { status: 200, body: { status: 'ready' } };
     if (url.pathname.startsWith('/api/')) {
       if (apiKey && !hasKey(request)) return { status: 401, headers: { 'www-authenticate': 'Bearer' }, body: { error: 'unauthorized' } };
+      if (request.method === 'POST' && url.pathname.startsWith('/api/setup/')) {
+        const body = await readBody(request);
+        return body === undefined ? { status: 400, body: { error: 'invalid_body' } } : api.handle(url, { method: 'POST', body });
+      }
       if (request.method === 'POST') {
         if (!/^application\/json(?:;|$)/i.test(request.headers['content-type'] || '')) return { status: 415, body: { error: 'json_required' } };
         const chunks = [];

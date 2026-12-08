@@ -64,6 +64,14 @@ test('HTTP mutation keeps authentication and rejects cross-origin, non-JSON and 
   const remote = await createConsoleServer({ port: 0, env, apiKey: 'fixture-key', host: '127.0.0.1' });
   t.after(() => remote.close());
   const remoteUrl = new URL('/api/instances/one/dsh', remote.url);
+  // Web setup and DSH settings share one server after #9052.
+  const setupUrl = new URL('/api/setup', remote.url);
+  assert.equal((await fetch(setupUrl)).status, 401);
+  const setupState = await (await fetch(setupUrl, { headers: { authorization: 'Bearer fixture-key' } })).json();
+  assert.equal(setupState.writable, true);
+  assert.equal((await fetch(new URL('/api/setup/sessions', local.url), request)).status, 403);
+  assert.equal((await fetch(remoteUrl, { headers: { authorization: 'Bearer fixture-key' } })).status, 200);
+
   assert.equal((await fetch(remoteUrl, request)).status, 401);
   assert.equal((await fetch(remoteUrl, { ...request, headers: { ...request.headers, authorization: 'Bearer fixture-key' } })).status, 400);
 });

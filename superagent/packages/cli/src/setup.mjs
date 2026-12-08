@@ -1856,6 +1856,11 @@ export async function setupCommand(options = {}) {
   }
 }
 
+// How setup connects each IM and runs the instance. A caller that is not a
+// terminal passes its own, without what only a terminal can do (console/setup.mjs).
+export const setupConnect = Object.freeze({ lark: connectLark, weixin: connectWeixin, telegram: connectTelegram, slack: connectSlack, qq: connectQQ, onebot: connectOneBot, dingtalk: connectDingTalk, email: askEmail, greet, pi: loginPi });
+export const setupControl = Object.freeze({ start: startCommand, restart: restartCommand, autostart: autostartCommand });
+
 async function setupFlow({
   prompter,
   env = process.env,
@@ -1866,8 +1871,8 @@ async function setupFlow({
   dshInstall = installManagedDsh,
   configureOV = configureOpenViking,
   soul = null,
-  connect = { lark: connectLark, weixin: connectWeixin, telegram: connectTelegram, slack: connectSlack, qq: connectQQ, onebot: connectOneBot, dingtalk: connectDingTalk, email: askEmail, greet, pi: loginPi },
-  control = { start: startCommand, restart: restartCommand, autostart: autostartCommand },
+  connect = setupConnect,
+  control = setupControl,
   listen = larkMessageListener,
   allocate = allocatePort,
   live = null,
