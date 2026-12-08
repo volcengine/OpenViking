@@ -40,28 +40,99 @@ export function codexMarketplaceSource(raw, name) {
   }
 }
 
-function ensureSectionLine(src, section, key, value) {
-  const lines = src.split(/\n/u);
-  const header = `[${section}]`;
-  const start = lines.findIndex((line) => line.replace(/\s+#.*$/u, "").trim() === header);
+// A TOML key: bare, "basic" or 'literal'; a dotted key or table name is several, joined by dots.
+const TOML_KEY = String.raw`(?:[A-Za-z0-9_-]+|"(?:[^"\\]|\\.)*"|'[^']*')`;
+const TOML_PATH = String.raw`${TOML_KEY}(?:\s*\.\s*${TOML_KEY})*`;
+const TABLE_HEADER = new RegExp(String.raw`^\s*\[\s*(${TOML_PATH})\s*\]\s*(?:#.*)?$`, "u");
+const ARRAY_HEADER = new RegExp(String.raw`^\s*\[\[\s*(${TOML_PATH})\s*\]\]\s*(?:#.*)?$`, "u");
+const KEY_VALUE = new RegExp(String.raw`^\s*(${TOML_PATH})\s*=\s*(.*)$`, "u");
+
+function tomlPath(text) {
+  return [...text.matchAll(new RegExp(TOML_KEY, "gu"))].map(([key]) => {
+    if (key.startsWith("'")) return key.slice(1, -1);
+    if (!key.startsWith('"')) return key;
+    try { return JSON.parse(key); } catch { return key.slice(1, -1); }
+  });
+}
+
+const startsWith = (list, prefix) => prefix.length <= list.length && prefix.every((key, i) => list[i] === key);
+
+/** The table a header line opens, `[ features ]` and `[plugins.'id']` included; null for any other line. */
+function headerPath(line) {
+  const match = TABLE_HEADER.exec(line.replace(/\r$/u, ""));
+  return match ? tomlPath(match[1]) : null;
+}
+
+/**
+ * How `table` is defined: "header" (a [table] line, or not at all), which this editor extends; or, through dotted
+ * keys or an inline table, "set" when `key = true` is already there and "other" otherwise, where appending a
+ * [table] would define it twice, which TOML refuses.
+ */
+function tableForm(text, table, key) {
+  let current = [];
+  let form = "header";
+  for (const raw of String(text).split("\n")) {
+    const line = raw.replace(/\r$/u, "");
+    const header = headerPath(line) || (ARRAY_HEADER.test(line) ? tomlPath(ARRAY_HEADER.exec(line)[1]) : null);
+    if (header) { current = header; continue; }
+    if (/^\s*\[/u.test(line)) { current = null; continue; }
+    const match = KEY_VALUE.exec(line);
+    if (!match || !current || startsWith(current, table)) continue;
+    const full = [...current, ...tomlPath(match[1])];
+    if (!startsWith(full, table) && !startsWith(table, full)) continue;
+    const set = (full.length === table.length + 1 && full.at(-1) === key && /^true\b/u.test(match[2]))
+      || (full.length === table.length && new RegExp(String.raw`^\{.*\b${key}\s*=\s*true\b`, "u").test(match[2]));
+    if (form !== "other") form = set ? "set" : "other";
+  }
+  return form;
+}
+
+function tomlHeader(table) {
+  return `[${table.map((key) => (/^[A-Za-z0-9_-]+$/u.test(key) ? key : JSON.stringify(key))).join(".")}]`;
+}
+
+function ensureSectionLine(src, table, key, value) {
+  const finish = (text) => text.replace(/\n*$/u, "\n");
+  const lines = src.split("\n");
+  const start = lines.findIndex((line) => {
+    const path = headerPath(line);
+    return path && path.length === table.length && startsWith(path, table);
+  });
   if (start === -1) {
     const prefix = src.trimEnd();
-    return `${prefix}${prefix ? "\n\n" : ""}${header}\n${key} = ${value}\n`;
+    return `${prefix}${prefix ? "\n\n" : ""}${tomlHeader(table)}\n${key} = ${value}\n`;
   }
   let end = lines.length;
   for (let i = start + 1; i < lines.length; i += 1) if (/^\s*\[/u.test(lines[i])) { end = i; break; }
   for (let i = start + 1; i < end; i += 1) {
     if (new RegExp(`^\\s*${key}\\s*=`, "u").test(lines[i])) {
       lines[i] = `${key} = ${value}`;
-      return lines.join("\n").replace(/\n*$/u, "\n");
+      return finish(lines.join("\n"));
     }
   }
   lines.splice(end, 0, `${key} = ${value}`);
-  return lines.join("\n").replace(/\n*$/u, "\n");
+  return finish(lines.join("\n"));
+}
+
+const CODEX_SETTINGS = (id) => [{ table: ["plugins", id], key: "enabled" }, { table: ["features"], key: "plugin_hooks" }];
+
+/**
+ * The new config.toml text, or `manual`: the settings, as dotted keys, to add by hand when a table is already
+ * defined in a form this editor does not extend; the text is then returned unchanged.
+ */
+export function codexConfigEdit(text, id) {
+  let next = text;
+  const manual = [];
+  for (const { table, key } of CODEX_SETTINGS(id)) {
+    const form = tableForm(text, table, key);
+    if (form === "other") manual.push(`${tomlHeader(table).slice(1, -1)}.${key} = true`);
+    else if (form === "header") next = ensureSectionLine(next, table, key, "true");
+  }
+  return manual.length ? { text, manual } : { text: next, manual };
 }
 
 export function ensureCodexConfigText(text, id) {
-  return ensureSectionLine(ensureSectionLine(text, `plugins."${id}"`, "enabled", "true"), "features", "plugin_hooks", "true");
+  return codexConfigEdit(text, id).text;
 }
 
 // The OpenViking Helper's Windows install put hooks running its repo copy of the codex plugin scripts into
@@ -337,8 +408,18 @@ export default {
     }
     if (native) {
       const { config } = codexFiles(ctx, sel);
-      ctx.editText(config, (text) => ensureCodexConfigText(text ?? "", id));
-      ctx.info(`${ctx.t("Codex plugin enabled in", "Codex 插件已在配置中启用：")} ${config}`);
+      const { manual } = codexConfigEdit(ctx.readText(config) ?? "", id);
+      if (manual.length) {
+        // Appending a [table] Codex already defines another way would leave a config.toml Codex cannot read.
+        ctx.notDone(`${ctx.t(
+          `Codex: ${config} already defines these settings' tables with dotted keys or an inline table, so it was left unchanged. Add them yourself, next to the existing definition:`,
+          `Codex：${config} 已用点分键或内联表定义了这些设置所在的表，因此未做修改。请在原有定义处自行加上：`,
+        )} ${manual.join("; ")}`);
+      } else {
+        // The old file stays as config.toml.bak, as the JSON configs' do.
+        ctx.editText(config, (text) => ensureCodexConfigText(text ?? "", id), { backup: "plain" });
+        ctx.info(`${ctx.t("Codex plugin enabled in", "Codex 插件已在配置中启用：")} ${config}`);
+      }
     } else {
       ctx.info(`${ctx.t("Codex-format plugin installed:", "Codex 格式插件已安装：")} ${bin} -> ${id}`);
     }
