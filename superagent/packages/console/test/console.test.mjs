@@ -14,6 +14,8 @@ import { createService } from '../src/console/service.mjs';
 import { createSetupSessions } from '../src/console/setup.mjs';
 import { WebPrompter } from '../../cli/src/web-prompter.mjs';
 import { DEFAULT_PROMPT_DIR, LEGACY_OV_SOUL_URI, OV_SOUL_URI } from '../../daemon/src/conversation-policy.mjs';
+import { createConsoleRouter, CONSOLE_ROUTER_PATH } from '../../daemon/src/console-router.mjs';
+import { startHttpApi } from '../../daemon/src/http-api.mjs';
 
 const NOW = Date.now();
 
@@ -143,7 +145,7 @@ const HEALTHY = (request, response) => {
 };
 
 // `service`: given the console's env and its temporary root, the service the API uses.
-async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fetchImpl = undefined, apiKey = undefined, setup = undefined, service = undefined } = {}) {
+async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fetchImpl = undefined, apiKey = undefined, setup = undefined, service = undefined, jobs = null } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-console-'));
   const dataDir = path.join(root, 'data');
   fs.mkdirSync(dataDir);
@@ -164,7 +166,7 @@ async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fe
   const before = fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs;
   const env = { OV_SUPERAGENT_CONFIG: manifest, HOME: root };
   const server = await createConsoleServer({ port: 0, env, host: '127.0.0.1', ...(apiKey ? { apiKey } : {}),
-    ...(fetchImpl ? { fetchImpl } : {}), ...(setup ? { setup } : {}), ...(service ? { service: service(env, root) } : {}),
+    jobs, ...(fetchImpl ? { fetchImpl } : {}), ...(setup ? { setup } : {}), ...(service ? { service: service(env, root) } : {}),
     larkReader: createLarkReader({ env, runner: larkRunner ?? (async () => ({ code: 1, stdout: '' })) }) });
   const get = async (route, headers = {}) => {
     const response = await fetch(`${server.url.replace(/\/$/, '')}${route}`, { headers });
@@ -1004,4 +1006,92 @@ test('the soul card and preview use the same legacy sources as the runtime', asy
     assert.match(localPreview.text, /AI counterpart/);
     assert.deepEqual(reads, []);
   }, { fetchImpl });
+});
+
+test('console router controls use the instance daemon, reject stale edits, and gate writes', async () => {
+  const apiKey = 'console-test-key';
+  await withConsole(async ({ get, post, manifest, dataDir }) => {
+    const logger = { warn() {}, error() {} };
+    let revision = 0;
+    let model = 'example-v1';
+    const runtime = {
+      async snapshot() {
+        return { runtime: 'codex', model, effort: '', revision,
+          models: [{ id: 'example-v1', efforts: [] }, { id: 'example-v2', efforts: [] }] };
+      },
+      async transition(request) {
+        assert.equal(request.kind, 'select-model');
+        assert.equal(request.expectedRevision, revision);
+        model = request.selector;
+        revision++;
+        return { ok: true, model };
+      },
+    };
+    const config = { dataDir, host: '127.0.0.1', port: 0, scheduler: 'workers' };
+    const recorded = [];
+    const daemon = await startHttpApi({
+      config, logger, store: {}, consoleRouter: createConsoleRouter({
+        config, runtime, logger, ready: () => true, available: () => ({ codex: { available: true } }),
+        record: (command, ok) => recorded.push([command, ok]),
+      }),
+    });
+    try {
+      const { port } = daemon.address();
+      const manifestValue = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+      manifestValue.agents[0].port = port;
+      fs.writeFileSync(manifest, JSON.stringify(manifestValue));
+      assert.equal((await fetch(`http://127.0.0.1:${port}${CONSOLE_ROUTER_PATH}`)).status, 403);
+      const base = '/api/instances/alpha/router';
+      assert.equal((await post(base, {}, { 'content-type': 'application/json' })).status, 401);
+      const headers = { authorization: `Bearer ${apiKey}` };
+      const { body: { live } } = await get(base, headers);
+      assert.deepEqual(live.runtimes, ['codex']);
+      assert.deepEqual(live.models, ['example-v1', 'example-v2']);
+      const edit = { revision: live.revision, generation: live.generation };
+      assert.equal((await post(base, { command: 'new', value: 'x', ...edit })).status, 400);
+      assert.equal((await post(base, { command: 'runtime', value: 'claude', ...edit })).status, 400);
+      const change = { command: 'model', value: 'example-v2', ...edit };
+      const applied = (await post(base, change)).body;
+      assert.equal(applied.ok, true);
+      assert.equal(applied.settings.model, 'example-v2');
+      assert.equal((await post(base, change)).status, 409);
+      assert.deepEqual(recorded, [['model', true]]);
+    } finally {
+      await new Promise((resolve) => daemon.close(resolve));
+    }
+  }, { apiKey });
+
+  await withConsole(async ({ get, post }) => {
+    const base = '/api/instances/alpha/router';
+    assert.equal((await get(base)).body.live, null);
+    assert.equal((await post(base, {})).status, 403);
+    assert.equal((await post(base + '/scheduler', {})).status, 403);
+  });
+});
+
+test('scheduler edits reserve the restart job and compare the latest manifest setting', async () => {
+  let busy = true;
+  const jobs = {
+    start(action, id, { beforeStart }) {
+      assert.equal(action, 'restart');
+      assert.equal(id, 'alpha');
+      if (busy) return { refused: 'busy' };
+      beforeStart();
+      return { job: { id: 'test', target: id, action, status: 'running', createdAt: new Date().toISOString() } };
+    },
+  };
+  await withConsole(async ({ post, manifest }) => {
+    const route = '/api/instances/alpha/router/scheduler';
+    const change = { scheduler: 'inbox', expected: 'workers' };
+    const read = () => JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    const initial = read();
+    assert.equal((await post(route, change)).body.error, 'busy');
+    assert.deepEqual(read(), initial);
+    busy = false;
+    assert.equal((await post(route, { ...change, scheduler: 'unknown' })).status, 400);
+    assert.equal((await post(route, change)).body.job.status, 'running');
+    assert.deepEqual(read(), { ...initial, agents: [{ ...initial.agents[0], scheduler: 'inbox' }] });
+    assert.equal((await post(route, { ...change, scheduler: 'legacy' })).body.error, 'router_settings_changed');
+    assert.equal(read().agents[0].scheduler, 'inbox');
+  }, { jobs, apiKey: 'console-test-key' });
 });

@@ -29,6 +29,7 @@ import { ChatNameTracker } from './chat-names.mjs';
 import { FailurePolicy } from './notices.mjs';
 import { DecisionPolicy } from './decisions.mjs';
 import { startHttpApi } from './http-api.mjs';
+import { createConsoleRouter } from './console-router.mjs';
 import { InstanceLock } from './lock.mjs';
 import { pruneLarkMedia } from './lark-media.mjs';
 import { safeChatLookupError, safeError } from './logger.mjs';
@@ -470,11 +471,27 @@ export class PersonalAgentDaemon {
       }, 'codex-connected');
 
       if (this.config.httpEnabled) {
+        let consoleRouter;
+        try {
+          consoleRouter = createConsoleRouter({
+            config: this.config,
+            runtime: this.agentRuntime,
+            available: () => this.runtimesAvailableHere(),
+            ready: () => this.ready && !this.shuttingDown,
+            record: (command, ok) => this.recordSystemActivity('command.executed', {
+              summary: `控制台 /${command}`, status: ok ? 'OK' : 'FAILED',
+            }),
+            logger: this.logger,
+          });
+        } catch (error) {
+          this.logger.warn('console_router_control_unavailable', { error: safeError(error) });
+        }
         this.httpServer = await startHttpApi({
           config: this.config,
           store: this.store,
           logger: this.logger,
           serviceSnapshot: (options) => this.serviceSnapshot(options),
+          consoleRouter,
         });
       }
       await this.connectors.startSubscription(

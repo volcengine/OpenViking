@@ -639,3 +639,26 @@ main[data-page="setup"] { max-width: 860px; }
 .memory-archive-item summary span { display: inline-block; margin-left: 8px; font-size: 12px; }
 .memory-preview { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.65; }
 @media (max-width: 1000px) { .memory-cards { grid-template-columns: 1fr; } }
+
+/* Router settings */
+.router-settings-panel { margin-bottom: 14px; }
+.router-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.router-settings .list-row:nth-child(odd) { border-right: 1px solid var(--line); }
+.router-settings .list-row { border-bottom: 1px solid var(--line); min-width: 0; }
+.router-settings .list-row:nth-last-child(-n+2) { border-bottom: 0; }
+.router-settings .list-row > span:last-child { display: flex; gap: 12px; align-items: center; min-width: 0; text-align: right; }
+.router-setting-value { overflow-wrap: anywhere; }
+.router-change { display: grid; gap: 11px; }
+.router-change label { font-weight: 650; }
+.router-change input, .router-change select { width: 100%; min-height: 37px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 8px; color: var(--text); background: var(--bg); font: inherit; }
+.router-change p { margin: 0; line-height: 1.6; }
+.router-change p:empty { display: none; }
+.router-change-actions { display: flex; gap: 8px; margin-top: 5px; }
+.router-change-feedback { white-space: pre-line; overflow-wrap: anywhere; }
+.router-change-feedback.ok { color: var(--green); }
+.router-change-feedback.bad { color: var(--red); }
+@media (max-width: 760px) {
+  .router-settings { grid-template-columns: 1fr; }
+  .router-settings .list-row:nth-child(odd) { border-right: 0; }
+  .router-settings .list-row:nth-last-child(2) { border-bottom: 1px solid var(--line); }
+}

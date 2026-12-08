@@ -633,6 +633,168 @@ const OV_CONNECTION = {
   not_configured: ['未配置', '', '这个实例没有可用的 OpenViking 配置'],
 };
 
+const ROUTER_SETTING_ERRORS = {
+  api_key_required: '配置管理台 API Key 后才能修改。',
+  router_settings_changed: '设置已在别处变更。请关闭抽屉后按最新值重试。',
+  router_unavailable: '当前实例尚未提供 Router 控制。请确认实例已启动并已升级。',
+  router_result_unknown: '暂未收到应用结果。请关闭抽屉后核对当前设置再重试。',
+  router_config_not_saved: '没有保存调度模式。请检查实例配置或稍后重试。',
+  runtime_unavailable: '这个 Runtime 当前无法启动。',
+  control_unavailable: '当前管理台无法启动实例重启任务。',
+  busy: '有实例操作正在运行，请稍后重试。',
+};
+
+function routerSettingsPanel(data, client, onChange) {
+  const fallback = { writable: false, restartAvailable: false, configuredScheduler: data.scheduler, live: null };
+  let current = fallback;
+  const actions = {};
+  const values = {};
+  const status = h('div', { class: 'panel-foot', role: 'status' }, '正在检查 Router 控制…');
+  const row = (key, label, button) => {
+    values[key] = h('span', { class: 'router-setting-value' });
+    actions[key] = h('button', { class: 'btn small', type: 'button', 'aria-label': button,
+      'aria-haspopup': 'dialog', disabled: true, onclick: () => edit(key, button) }, '修改');
+    return kvRow(label, [values[key], actions[key]]);
+  };
+  const panel = h('section', { class: 'panel router-settings-panel' },
+    h('div', { class: 'panel-head' }, h('h2', {}, 'Router 设置')),
+    h('div', { class: 'router-settings' },
+      row('runtime', 'Runtime', '修改 Router Runtime'), row('model', '模型', '修改 Router 模型'),
+      row('effort', '推理档位', '修改 Router 推理档位'), row('scheduler', '调度模式', '切换 Router 调度模式')),
+    status);
+  const schedulerLabel = (mode) => SCHEDULER_TEXT[mode]?.[0] ?? mode;
+
+  function draw() {
+    const { live, writable, restartAvailable, configuredScheduler } = current;
+    const shown = live ?? data.router;
+    values.runtime.textContent = runtimeLabel(shown.runtime);
+    values.model.textContent = shown.model || 'Runtime 默认';
+    values.effort.textContent = shown.effort || '默认';
+    values.scheduler.textContent = schedulerLabel(live?.scheduler ?? configuredScheduler);
+    if (live && live.scheduler !== configuredScheduler) {
+      values.scheduler.append(' ', h('span', { class: 'chip warn' }, `待生效：${schedulerLabel(configuredScheduler)}`));
+    }
+    actions.runtime.disabled = actions.model.disabled = !writable || !live;
+    actions.effort.disabled = !writable || !live?.efforts.length;
+    actions.scheduler.disabled = !writable || !restartAvailable;
+    actions.effort.title = live && !live.efforts.length ? '当前模型未提供可选推理档位' : '';
+    onChange(shown.runtime, live?.scheduler ?? configuredScheduler);
+  }
+
+  async function refresh() {
+    try {
+      current = await client.routerControls();
+      draw();
+      status.textContent = !current.writable ? '配置管理台 API Key 后可修改 Router 设置。'
+        : !current.live ? '暂时无法读取运行中的 Router。请确认实例已启动并已升级。'
+          : '模型和推理档位从下一轮生效。切换 Runtime 或调度模式会影响当前会话。';
+    } catch (error) {
+      status.textContent = errorText(error);
+    }
+  }
+
+  function edit(key, title) {
+    let live = current.live;
+    const select = (options) => h('select', { id: 'router-setting-choice', required: true },
+      options.map(([id, label]) => h('option', { value: id }, label)));
+    let input;
+    let choices = null;
+    let initial;
+    let hint;
+    if (key === 'runtime') {
+      input = select(live.runtimes.map((id) => [id, runtimeLabel(id)]));
+      initial = live.runtime;
+      hint = '切换会开启该 Runtime 的会话，并尝试从 OpenViking 接续历史。正在处理的消息会按现有切换规则接续。';
+    } else if (key === 'model') {
+      input = h('input', { id: 'router-setting-choice', list: 'router-model-options', required: true,
+        spellcheck: 'false', autocomplete: 'off', placeholder: '输入或选择模型 ID' });
+      choices = h('datalist', { id: 'router-model-options' }, live.models.map((id) => h('option', { value: id })));
+      initial = live.model || '';
+      hint = `适用于 ${runtimeLabel(live.runtime)}。新模型从下一轮生效，保留会话上下文。`;
+    } else if (key === 'effort') {
+      input = select([...(live.efforts.includes(live.effort) ? [] : [[live.effort || '', '当前设置']]),
+        ...live.efforts.map((value) => [value, value])]);
+      initial = live.effort || '';
+      hint = '档位选项来自当前模型。保存后从下一轮生效。';
+    } else {
+      input = select(Object.entries(SCHEDULER_TEXT).map(([id, [label]]) => [id, label]));
+      initial = current.configuredScheduler;
+      hint = '切换模式会重启当前实例。离开 Workers 后，后台任务会暂停调度。';
+    }
+    input.value = initial;
+    const expected = current.configuredScheduler;
+    const feedback = h('p', { class: 'router-change-feedback', role: 'status' });
+    const help = h('p', { class: 'muted' });
+    const submit = h('button', { class: 'btn primary', type: 'submit' }, key === 'scheduler' ? '保存并重启' : '应用');
+    const form = h('form', { class: 'section router-change', onsubmit: apply },
+      h('label', { for: input.id }, key === 'runtime' ? '目标 Runtime' : key === 'model' ? '目标模型' : key === 'effort' ? '目标推理档位' : '目标调度模式'),
+      input, choices, help, h('p', { class: 'muted router-change-hint' }, hint),
+      h('div', { class: 'router-change-actions' }, submit, h('button', { class: 'btn', type: 'button', onclick: closeDrawer }, '关闭')), feedback);
+    const pendingRestart = live && live.scheduler !== initial;
+    const canRetryRestart = key === 'scheduler' && pendingRestart;
+    function describe() {
+      if (key === 'scheduler') help.textContent = SCHEDULER_TEXT[input.value]?.[1] ?? '';
+      submit.disabled = !input.value.trim() || (input.value.trim() === initial && !canRetryRestart);
+    }
+    input.addEventListener(key === 'model' ? 'input' : 'change', describe);
+    describe();
+    openDrawer(title, form, actions[key], 'medium');
+
+    async function apply(event) {
+      event.preventDefault();
+      const value = input.value.trim();
+      if (submit.disabled || !value) return;
+      submit.disabled = input.disabled = true;
+      feedback.className = 'router-change-feedback';
+      feedback.textContent = key === 'scheduler' ? '正在保存配置并启动重启…' : '正在应用…';
+      try {
+        if (key === 'scheduler') {
+          const { job } = await client.updateScheduler({ scheduler: value, expected });
+          current = { ...current, configuredScheduler: value };
+          draw();
+          feedback.textContent = '配置已保存，正在重启实例…';
+          await followRestart(job.id, form, feedback);
+        } else {
+          const result = await client.updateRouter({ command: key, value, generation: live.generation, revision: live.revision });
+          current = { ...current, live: result.settings };
+          draw();
+          feedback.classList.add(result.ok ? 'ok' : 'bad');
+          feedback.textContent = result.message;
+          if (!result.ok) {
+            live = result.settings;
+            input.disabled = false;
+            describe();
+          }
+        }
+      } catch (error) {
+        feedback.classList.add('bad');
+        feedback.textContent = ROUTER_SETTING_ERRORS[error.code] ?? errorText(error);
+        if (form.isConnected) void refresh();
+      }
+    }
+  }
+
+  async function followRestart(id, form, feedback) {
+    for (let step = 0; step < 120 && form.isConnected; step++) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      if (!form.isConnected) return;
+      let data;
+      try { data = await client.service.read(); } catch { continue; }
+      if (data.job?.id !== id || data.job.status === 'running') continue;
+      const succeeded = data.job.status === 'succeeded';
+      feedback.classList.add(succeeded ? 'ok' : 'bad');
+      feedback.textContent = succeeded ? '实例已重启。' : '配置已保存，但实例重启失败。请在概览查看任务结果和运行日志。';
+      if (succeeded && form.isConnected) void refresh();
+      return;
+    }
+    if (form.isConnected) feedback.textContent = '配置已保存。请到概览查看重启进度。';
+  }
+
+  draw();
+  void refresh();
+  return panel;
+}
+
 async function renderSettings(seq) {
   // The page reads three views; one failing leaves its card saying so.
   const [settings, status, ov] = await Promise.allSettled([
@@ -644,13 +806,22 @@ async function renderSettings(seq) {
   const unread = h('span', { class: 'muted' }, '暂无数据');
   const primary = status.status === 'fulfilled' ? status.value.connectors.find((item) => item.primary) : null;
   const conn = ov.status === 'fulfilled' ? OV_CONNECTION[ov.value.state] ?? ['未知', '', ''] : null;
-  const scheduler = SCHEDULER_TEXT[data.scheduler] ?? [data.scheduler, ''];
   const soul = { openviking: 'Soul 存于 OpenViking', file: 'Soul 存于本地文件', default: '默认 Soul' }[basics.soul.kind];
   const card = (title, link, ...rows) => h('section', { class: 'panel' },
     h('div', { class: 'panel-head' }, h('h2', {}, title), link), rows);
-  const others = data.runtimes;
+  const runtimeList = h('div', { class: 'runtime-check' });
+  const workerLabel = h('span');
+  function syncRelated(runtimeId, mode) {
+    runtimeList.replaceChildren(...data.runtimes.map((runtime) => h('div', { class: 'item' },
+      logo(runtime.id, 'xs'), h('b', {}, runtimeLabel(runtime.id)),
+      runtime.id === runtimeId ? h('span', { class: 'chip ok' }, '当前 Router')
+        : h('span', { class: `chip ${runtime.available ? 'info' : ''}` }, runtime.available ? '可启动' : '不可启动'))));
+    workerLabel.textContent = mode !== 'workers' ? '未启用 Workers' : !data.worker ? '请刷新查看'
+      : data.worker.followsRouter ? `${runtimeLabel(runtimeId)}（跟随 Router）` : runtimeLabel(data.worker.runtime);
+  }
   show(
     pageHead('实例设置', [basics.displayName, h('span', { class: 'num' }, basics.id)], h('a', { class: 'btn', href: '#/setup' }, '修改实例')),
+    routerSettingsPanel(data, api(), syncRelated),
     h('div', { class: 'settings-grid' },
       card('基本信息', null,
         kvRow('显示名称', basics.displayName),
@@ -663,16 +834,10 @@ async function renderSettings(seq) {
         kvRow('主渠道', h('span', { style: 'display:inline-flex;gap:8px;align-items:center' }, channelLogo(data.channel, 'xs'), CHANNEL_LABELS[data.channel] ?? data.channel)),
         kvRow('连接状态', primary ? connectorChip(primary) : unread),
         data.connectors.length > 1 ? kvRow('其他渠道', data.connectors.filter((id) => id !== data.channel).map((id) => CHANNEL_LABELS[id] ?? id).join('、')) : null),
-      card('Runtime 与 Worker', null,
-        kvRow('Router Runtime', runtimeLabel(data.router.runtime)),
-        kvRow('Worker 默认 Runtime', data.worker ? `${runtimeLabel(data.worker.runtime)}${data.worker.followsRouter ? '（跟随 Router）' : ''}` : '未启用 Workers'),
-        kvRow('调度模式', h('span', { title: scheduler[1] }, scheduler[0])))),
+      card('Worker', null, kvRow('默认 Runtime', workerLabel))),
     h('section', { class: 'panel' },
       h('div', { class: 'panel-head' }, h('h2', {}, '本机 Runtime 检测')),
-      h('div', { class: 'runtime-check' }, others.map((runtime) => h('div', { class: 'item' },
-        logo(runtime.id, 'xs'), h('b', {}, runtimeLabel(runtime.id)),
-        runtime.current ? h('span', { class: 'chip ok' }, '当前 Router')
-          : h('span', { class: `chip ${runtime.available ? 'info' : ''}` }, runtime.available ? '可启动' : '不可启动')))),
+      runtimeList,
       h('div', { class: 'panel-foot' }, '“可启动”只说明本机找得到程序或配置，不代表已登录。')),
     h('div', { class: 'muted', style: 'margin-top:14px;font-size:13px' }, '点“修改实例”或在终端运行 ', h('span', { class: 'mono' }, 'ovsa setup'), ' 修改实例配置。'));
 }
