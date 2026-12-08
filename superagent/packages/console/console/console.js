@@ -116,6 +116,36 @@ function runtimeInline(runtime, suffix = null) {
   return suffix ? h('span', { class: 'inline-brand' }, pair, suffix) : pair;
 }
 
+function modelInline(item, defaultLabel = 'Runtime 默认') {
+  const model = item?.model || '';
+  const resolved = item?.resolvedModel || '';
+  const followsRouter = item?.modelSource === 'router';
+  if (model) {
+    const parts = [h('span', { class: 'mono' }, model)];
+    if (resolved && resolved !== model) parts.push(h('span', { class: 'muted mono' }, `(${resolved})`));
+    if (followsRouter) parts.push(h('span', { class: 'chip' }, '跟随 Router'));
+    return parts.length === 1 ? parts[0] : h('span', { class: 'inline-value' }, ...parts);
+  }
+  if (resolved) {
+    return h('span', { class: 'inline-value' }, h('span', { class: 'mono' }, resolved), h('span', { class: 'chip' }, defaultLabel));
+  }
+  return defaultLabel;
+}
+
+function effortInline(item, defaultLabel = '默认') {
+  const effort = item?.effort || '';
+  const fallback = item?.defaultEffort || '';
+  const followsRouter = item?.effortSource === 'router';
+  if (effort) {
+    const chip = h('span', { class: 'chip' }, effort);
+    return followsRouter ? h('span', { class: 'inline-value' }, chip, h('span', { class: 'chip' }, '跟随 Router')) : chip;
+  }
+  if (fallback) {
+    return h('span', { class: 'inline-value' }, h('span', { class: 'chip' }, fallback), h('span', { class: 'muted' }, defaultLabel));
+  }
+  return h('span', { class: 'chip' }, defaultLabel);
+}
+
 function runtimeChip(runtime) {
   return h('span', { class: 'chip chip-brand' }, runtimeIcon(runtime), runtimeLabel(runtime));
 }
@@ -228,12 +258,12 @@ async function renderStatus(seq) {
     h('div', { class: `kv-cols ${worker ? '' : 'single'}`.trim() },
       h('div', { class: 'kv-col' }, h('div', { class: 'kv-title' }, h('span', { class: 'ico router' }, svgIcon(ICON_ROUTER)), 'Router'),
         kv('Runtime', runtimeInline(data.router.runtime)),
-        kv('模型', data.router.model ? h('span', { class: 'mono' }, data.router.model) : '默认'),
-        kv('推理档位', h('span', { class: 'chip' }, data.router.effort ?? '默认'))),
+        kv('模型', modelInline(data.router, 'Runtime 默认')),
+        kv('推理档位', effortInline(data.router, '默认'))),
       worker ? h('div', { class: 'kv-col' }, h('div', { class: 'kv-title' }, h('span', { class: 'ico worker' }, svgIcon(ICON_WORKER)), 'Worker 默认'),
         kv('Runtime', runtimeInline(worker.runtime, worker.followsRouter ? h('span', { class: 'chip' }, '跟随 Router') : null)),
-        kv('模型', worker.model ? h('span', { class: 'mono' }, worker.model) : 'CLI 默认'),
-        kv('推理档位', h('span', { class: 'chip' }, worker.effort ?? 'CLI 默认')),
+        kv('模型', modelInline(worker, 'CLI 默认')),
+        kv('推理档位', effortInline(worker, 'CLI 默认')),
         worker.unavailable ? kv('状态', h('span', { class: 'chip warn' }, `暂不可用 · ${time(worker.unavailable.until, { date: true })} 恢复`)) : null) : null));
 
   show(
@@ -740,7 +770,7 @@ function routerChoiceField(label, options, initial, onChange) {
   return field;
 }
 
-function routerSettingsPanel(data, client, onChange) {
+function routerSettingsPanel(data, initialRouter, client, onChange) {
   const fallback = { writable: false, restartAvailable: false, configuredScheduler: data.scheduler, live: null };
   let current = fallback;
   const actions = {};
@@ -762,10 +792,10 @@ function routerSettingsPanel(data, client, onChange) {
 
   function draw() {
     const { live, writable, restartAvailable, configuredScheduler } = current;
-    const shown = live ?? data.router;
+    const shown = live ?? initialRouter;
     values.runtime.replaceChildren(runtimeInline(shown.runtime));
-    values.model.replaceChildren(shown.model ? h('span', { class: 'mono' }, shown.model) : 'Runtime 默认');
-    values.effort.replaceChildren(h('span', { class: 'chip' }, shown.effort || '默认'));
+    values.model.replaceChildren(modelInline(shown, 'Runtime 默认'));
+    values.effort.replaceChildren(effortInline(shown, '默认'));
     values.scheduler.replaceChildren(h('span', { class: 'chip info' }, schedulerLabel(live?.scheduler ?? configuredScheduler)));
     if (live && live.scheduler !== configuredScheduler) {
       values.scheduler.append(' ', h('span', { class: 'chip warn' }, `待生效：${schedulerLabel(configuredScheduler)}`));
@@ -774,7 +804,7 @@ function routerSettingsPanel(data, client, onChange) {
     actions.effort.disabled = !writable || !live?.efforts.length;
     actions.scheduler.disabled = !writable || !restartAvailable;
     actions.effort.title = live && !live.efforts.length ? '当前模型未提供可选推理档位' : '';
-    onChange(shown.runtime, live?.scheduler ?? configuredScheduler);
+    onChange(shown, live?.scheduler ?? configuredScheduler);
   }
 
   async function refresh() {
@@ -799,12 +829,17 @@ function routerSettingsPanel(data, client, onChange) {
       hint = '切换会开启该 Runtime 的会话，并尝试从 OpenViking 接续历史。正在处理的消息会按现有切换规则接续。';
     } else if (key === 'model') {
       label = '目标模型';
-      options = live.models.map((id) => [id, id]);
+      options = live.models.map((id) => [
+        id,
+        id,
+        !live.model && id === live.resolvedModel ? '当前默认'
+          : live.model && live.resolvedModel && live.resolvedModel !== live.model && id === live.resolvedModel ? '当前实际模型' : '',
+      ]);
       initial = live.model || '';
       hint = `适用于 ${runtimeLabel(live.runtime)}。新模型从下一轮生效，保留会话上下文。`;
     } else if (key === 'effort') {
       label = '目标推理档位';
-      options = live.efforts.map((value) => [value, value]);
+      options = live.efforts.map((value) => [value, value, !live.effort && value === live.defaultEffort ? '当前默认' : '']);
       initial = live.effort || '';
       hint = '档位选项来自当前模型。保存后从下一轮生效。';
     } else {
@@ -893,34 +928,79 @@ async function renderSettings(seq) {
   if (seq !== state.seq) return;
   if (settings.status === 'rejected') throw settings.reason;
   const data = settings.value;
+  const statusData = status.status === 'fulfilled' ? status.value : null;
+  const initialRouter = statusData?.router ?? data.router;
+  const workerBase = statusData?.worker ?? data.worker;
   const basics = data.basics;
   const unread = h('span', { class: 'muted' }, '暂无数据');
-  const primary = status.status === 'fulfilled' ? status.value.connectors.find((item) => item.primary) : null;
+  const primary = statusData ? statusData.connectors.find((item) => item.primary) : null;
   const conn = ov.status === 'fulfilled' ? OV_CONNECTION[ov.value.state] ?? ['未知', '', ''] : null;
   const soul = { openviking: 'Soul 存于 OpenViking', file: 'Soul 存于本地文件', default: '默认 Soul' }[basics.soul.kind];
   const card = (title, link, ...rows) => h('section', { class: 'panel' },
     h('div', { class: 'panel-head' }, h('h2', {}, title), link), rows);
   const runtimeList = h('div', { class: 'runtime-check' });
-  const workerLabel = h('span');
-  function syncRelated(runtimeId, mode) {
+  const workerBody = h('div');
+  const workerPanel = h('section', { class: 'panel worker-settings-panel' },
+    h('div', { class: 'panel-head' }, h('h2', {}, 'Worker 默认'), h('a', { class: 'link', href: '#/tasks' }, '查看任务 ›')),
+    workerBody);
+  function resolveWorker(routerState) {
+    if (!workerBase) return null;
+    const runtime = workerBase.followsRouter ? routerState.runtime : workerBase.runtime;
+    const sameAsBase = runtime === workerBase.runtime;
+    const sameAsRouter = Boolean(runtime && routerState.runtime === runtime);
+    const saved = data.runtimes.find((item) => item.id === runtime);
+    const ownModel = saved?.workerModel || (sameAsBase && workerBase.modelSource === 'set' ? workerBase.model : null);
+    const ownEffort = saved?.workerEffort || (sameAsBase && workerBase.effortSource === 'set' ? workerBase.effort : null);
+    const routerModel = sameAsRouter && routerState.model && routerState.model !== runtime ? routerState.model : null;
+    const routerEffort = sameAsRouter ? (routerState.effort || null) : null;
+    const model = ownModel || routerModel || null;
+    const effort = ownEffort || routerEffort || null;
+    const modelSource = ownModel ? 'set' : routerModel ? 'router' : 'default';
+    const effortSource = ownEffort ? 'set' : routerEffort ? 'router' : 'default';
+    const sameModel = sameAsRouter && (modelSource !== 'set' || model === routerState.model || model === routerState.resolvedModel);
+    return {
+      ...workerBase,
+      runtime,
+      model,
+      resolvedModel: sameAsRouter && modelSource !== 'set' ? (routerState.resolvedModel || null) : null,
+      modelSource,
+      effort,
+      defaultEffort: sameModel && effortSource !== 'set' ? (routerState.defaultEffort || null) : null,
+      effortSource,
+    };
+  }
+  function syncRelated(routerState, mode) {
+    const runtimeId = routerState.runtime;
     runtimeList.replaceChildren(...data.runtimes.map((runtime) => h('div', { class: 'item' },
       logo(runtime.id, 'xs'), h('b', {}, runtimeLabel(runtime.id)),
       runtime.id === runtimeId ? h('span', { class: 'chip ok' }, '当前 Router')
         : h('span', { class: `chip ${runtime.available ? 'info' : ''}` }, runtime.available ? '可启动' : '不可启动'))));
-    workerLabel.replaceChildren(mode !== 'workers' ? h('span', { class: 'muted' }, '未启用')
-      : !data.worker ? h('span', { class: 'muted' }, '请刷新查看')
-        : data.worker.followsRouter ? runtimeInline(runtimeId, h('span', { class: 'chip' }, '跟随 Router'))
-          : runtimeInline(data.worker.runtime));
+    if (mode !== 'workers') {
+      workerBody.className = 'panel-body muted';
+      workerBody.replaceChildren('当前调度模式未启用 Workers。');
+      return;
+    }
+    const worker = resolveWorker(routerState);
+    if (!worker) {
+      workerBody.className = 'panel-body muted';
+      workerBody.replaceChildren('请刷新查看 Worker 配置。');
+      return;
+    }
+    workerBody.className = 'worker-settings';
+    workerBody.replaceChildren(
+      kvRow('Runtime', runtimeInline(worker.runtime, worker.followsRouter ? h('span', { class: 'chip' }, '跟随 Router') : null)),
+      kvRow('模型', modelInline(worker, 'CLI 默认')),
+      kvRow('推理档位', effortInline(worker, 'CLI 默认')));
   }
   show(
     pageHead('实例设置', [basics.displayName, h('span', { class: 'num' }, basics.id)], h('a', { class: 'btn', href: '#/setup' }, '修改实例')),
-    routerSettingsPanel(data, api(), syncRelated),
+    routerSettingsPanel(data, initialRouter, api(), syncRelated),
+    workerPanel,
     h('div', { class: 'settings-grid' },
       card('基本信息', null,
         kvRow('显示名称', basics.displayName),
         kvRow('角色', h('span', { title: basics.soul.uri ?? '' }, soul)),
-        kvRow('工作区', basics.defaultWorkspace ? '实例默认工作区' : h('span', { class: 'mono' }, basics.workspace ?? '—')),
-        kvRow('Worker 默认', workerLabel)),
+        kvRow('工作区', basics.defaultWorkspace ? '实例默认工作区' : h('span', { class: 'mono' }, basics.workspace ?? '—'))),
       card('OpenViking', h('a', { class: 'link', href: '#/openviking' }, '查看记忆 ›'),
         kvRow('连接来源', basics.ov === 'local' ? h('span', { class: 'chip' }, '本机 OpenViking') : basics.ov === 'remote' ? h('span', { class: 'chip info' }, '远程 OpenViking') : unread),
         kvRow('连接状态', conn ? h('span', { class: `chip ${conn[1]}`, title: conn[2] }, conn[0]) : unread)),
