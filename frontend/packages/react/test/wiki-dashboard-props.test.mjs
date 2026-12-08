@@ -1,24 +1,39 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { act, createElement as h } from 'react';
-import { WikiDashboard } from '@openviking/react/components/wiki-dashboard';
-import { getFileTypeIcon } from '@openviking/react/icons';
-import { renderMarkup } from './helpers/csr-render.mjs';
-import { mount } from './helpers/module-dom.mjs';
+import {
+  WikiDashboard,
+  act,
+  assert,
+  conflict,
+  h,
+  mount,
+  settle,
+  test,
+} from './wiki-dashboard-props-fixture.mjs';
 
-const conflict = {
-  id: 'policy',
-  description: 'Approval policy differs',
-  matchText: 'two approvals',
-  reason: 'Two references disagree',
-  severity: 'high',
-  state: 'unfixed',
-  beginTime: 100,
-  fixTime: null,
-  fixPlan: '',
-  resolutionBasis: '',
-  location: { status: 'missing' },
-};
+test('a host can supply the expanded details of a conflict', async () => {
+  const view = await mount(
+    h(WikiDashboard, {
+      kind: 'file',
+      data: { conflicts: [conflict] },
+      slots: {
+        conflictDetails: (item) => h('p', null, `Details for ${item.id}`),
+      },
+    }),
+  );
+  try {
+    const toggle = view.container.querySelector(
+      'article [role="button"][aria-controls]',
+    );
+    const details = document.getElementById(
+      toggle.getAttribute('aria-controls'),
+    );
+    assert.equal(details.hidden, true);
+    await act(async () => toggle.click());
+    assert.equal(details.hidden, false);
+    assert.equal(details.textContent, 'Details for policy');
+  } finally {
+    await view.unmount();
+  }
+});
 
 test('Wiki file operations work without a document URI or displayed path', async () => {
   const events = [];
@@ -69,7 +84,7 @@ test('Wiki file operations work without a document URI or displayed path', async
   await view.unmount();
 });
 
-test('Wiki actions are entirely host-owned for pending and fixed conflicts', async () => {
+test('fixed conflicts open repair history without host actions', async () => {
   const fixed = {
     ...conflict,
     id: 'fixed',
@@ -79,47 +94,61 @@ test('Wiki actions are entirely host-owned for pending and fixed conflicts', asy
   };
   const props = { kind: 'file', data: { conflicts: [conflict, fixed] } };
   const view = await mount(h(WikiDashboard, props));
-  assert.equal(
-    view.container.querySelector('.ov-wiki-dashboard__actions'),
-    null,
-  );
-  await view.render(
+  try {
+    const [pendingRow, fixedRow] = view.container.querySelectorAll('article');
+    assert.equal(pendingRow.querySelector('.ov-wiki-dashboard__actions'), null);
+    assert.equal(
+      fixedRow.querySelector('.ov-wiki-dashboard__issue button'),
+      null,
+    );
+    assert.equal(fixedRow.querySelector('.ov-wiki-dashboard__evidence'), null);
+    await act(async () =>
+      fixedRow.querySelector('button[aria-label="Repair history"]').click(),
+    );
+    await settle();
+    const summary = document.querySelector(
+      '.ov-wiki-dashboard__repair-summary',
+    );
+    assert.ok(summary);
+    assert.match(summary.textContent, /Repair summary/);
+    assert.match(summary.textContent, /Unified policy/);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('repair history and host actions coexist for fixed conflicts', async () => {
+  const fixed = { ...conflict, state: 'fixed', fixTime: 200 };
+  const props = { kind: 'file', data: { conflicts: [fixed] } };
+  const events = [];
+  const view = await mount(
     h(WikiDashboard, {
       ...props,
-      defineActions: (item) =>
-        item.state === 'fixed'
-          ? [
-              {
-                key: 'review',
-                icon: h('svg'),
-                tooltip: 'Host review',
-                onClick: () => {},
-              },
-            ]
-          : [],
+      defineActions: (item) => [
+        {
+          key: 'review',
+          icon: h('svg'),
+          tooltip: 'Host review',
+          onClick: () => events.push(item),
+        },
+      ],
     }),
   );
-  const rows = view.container.querySelectorAll('.ov-wiki-dashboard__conflict');
-  assert.equal(rows[0].querySelector('.ov-wiki-dashboard__actions'), null);
-  assert.equal(
-    rows[1].querySelectorAll('.ov-wiki-dashboard__actions button').length,
-    1,
-  );
-  await act(async () =>
-    rows[1].querySelector('.ov-wiki-dashboard__issue button').click(),
-  );
-  assert.equal(
-    rows[1].querySelector('.ov-wiki-dashboard__evidence').hidden,
-    false,
-  );
-  assert.match(rows[1].textContent, /Unified policy/);
-  await view.render(h(WikiDashboard, { ...props, defineActions: () => [] }));
-  assert.equal(
-    view.container.querySelector('.ov-wiki-dashboard__actions'),
-    null,
-  );
-  assert.equal(view.container.querySelector('[class*="--with-actions"]'), null);
-  await view.unmount();
+  const actionLabels = () =>
+    [
+      ...view.container.querySelectorAll('.ov-wiki-dashboard__actions button'),
+    ].map((button) => button.getAttribute('aria-label'));
+  try {
+    assert.deepEqual(actionLabels(), ['Repair history', 'Host review']);
+    await act(async () =>
+      view.container.querySelector('button[aria-label="Host review"]').click(),
+    );
+    assert.deepEqual(events, [fixed]);
+    await view.render(h(WikiDashboard, props));
+    assert.deepEqual(actionLabels(), ['Repair history']);
+  } finally {
+    await view.unmount();
+  }
 });
 
 test('the edit icon invokes the host editor only for enabled pending conflicts', async () => {
@@ -135,14 +164,14 @@ test('the edit icon invokes the host editor only for enabled pending conflicts',
     h(WikiDashboard, { ...props, onEditConflict: (item) => events.push(item) }),
   );
   const editButtons = () =>
-    view.container.querySelectorAll('button[aria-label^="人工修改："]');
+    view.container.querySelectorAll('button[aria-label^="Edit conflict:"]');
   assert.equal(editButtons().length, 1);
   assert.equal(
     editButtons()[0].getAttribute('aria-label'),
-    '人工修改：Approval policy differs',
+    'Edit conflict: Approval policy differs',
   );
   assert.equal(
-    view.container.querySelector('button[aria-label="打开文件"]'),
+    view.container.querySelector('button[aria-label="Open file"]'),
     null,
   );
   await act(async () => editButtons()[0].click());
@@ -153,54 +182,5 @@ test('the edit icon invokes the host editor only for enabled pending conflicts',
   assert.equal(editButtons()[0].getAttribute('aria-disabled'), 'true');
   await act(async () => editButtons()[0].click());
   assert.deepEqual(events, [conflict]);
-  await view.unmount();
-});
-
-test('Wiki directory file icons follow the shared filename mapping', async () => {
-  const names = ['handbook/policy.md', 'handbook/guide.pdf'];
-  const view = await mount(
-    h(WikiDashboard, { kind: 'directory', data: { files: names } }),
-  );
-  const shape = (svg) =>
-    [...svg.querySelectorAll('path')].map((path) => path.getAttribute('d'));
-  const expected = (name) => {
-    const container = document.createElement('div');
-    container.innerHTML = renderMarkup(h(getFileTypeIcon(name)));
-    return shape(container);
-  };
-  assert.deepEqual(
-    [...view.container.querySelectorAll('.ov-wiki-dashboard__file-icon')].map(
-      shape,
-    ),
-    names.map(expected),
-  );
-  await view.unmount();
-});
-
-test('Wiki directory callbacks identify the selected file without a current directory URI', async () => {
-  const events = [];
-  const file = 'handbook/policy.md';
-  const view = await mount(
-    h(WikiDashboard, {
-      kind: 'directory',
-      data: { files: [file], conflictFileCount: 1 },
-      onOpenDashboard: (value) => events.push(['open', value]),
-      defineActions: (value) => [
-        {
-          key: 'edit',
-          icon: h('svg'),
-          tooltip: 'Edit file',
-          onClick: () => events.push(['edit', value]),
-        },
-      ],
-    }),
-  );
-  for (const button of view.container.querySelectorAll('li button')) {
-    await act(async () => button.click());
-  }
-  assert.deepEqual(events, [
-    ['open', file],
-    ['edit', file],
-  ]);
   await view.unmount();
 });

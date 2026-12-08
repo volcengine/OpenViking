@@ -139,7 +139,34 @@ curl -X POST http://localhost:1933/api/v1/system/consistency \
 ov backup ./backups/openviking.ovpack
 ```
 
+当导出或备份数据超过单文件上限（默认 `256MB`，可通过服务端 `pack.max_single_file_bytes` 配置）时，服务端会拒绝单文件打包并提示使用多文件分片模式。`export` 和 `backup` 均支持传入 `--max-part-size` 输出 OVPack v3 多文件分片目录（`manifest.json` + `part-0001.ovpack`…），单个大于阈值的业务文件会独占一个分片：
+
+```bash
+# 多文件分片导出与备份（默认每片 256MB，也可指定如 128MB）
+ov export viking://resources/my-project ./exports/my-project --max-part-size 256MB
+ov backup ./backups/openviking --max-part-size 256MB
+
+# 导入与恢复自动识别单个 .ovpack 文件或多文件目录 / manifest.json
+ov import ./exports/my-project viking://resources/imported/
+ov restore ./backups/openviking --on-conflict overwrite
+```
+
 备份包只能通过 `restore` 恢复，不能通过普通 `import` 导入到任意父目录。
+
+客户端可限制导出和备份的下载速度：
+
+```bash
+ov backup ./backups/openviking --max-part-size 256MB --max-download-mbps 20
+ov export viking://resources/my-project ./exports/my-project.ovpack --max-download-mbps 10
+```
+
+导出和备份下载默认限速 **20 MB/s**；用 `--max-download-mbps` 覆盖速度，
+或用 `--max-download-mbps 0` 取消限速。此选项仅通过 CLI 设置，不支持 `ovcli.conf` 配置。
+单位为 MB/s（1 MB = 1,000,000 字节），支持小数。每次操作的所有分片、重试和 manifest 共用限速预算，
+按下载包的响应内容字节计量；多个客户端或并发操作分别限速。
+客户端通过分块读取和等待施加背压，网络缓冲仍可能出现短时突发。
+此选项不限制服务端打包时的文件读取、压缩或向量导出开销，也不影响仅提交任务而不下载的操作。
+限速时 `timeout` 仍约束连接、等待响应头及每次网络读取等待，主动限速等待不计入读取超时。
 
 备份是在线逐文件读取，不是同一时刻的原子快照。备份期间仍在变化的内容可能来自不同时间点；
 需要严格一致性时，应由使用方在备份窗口暂停写入。

@@ -44,8 +44,11 @@ from openviking.pyagfs import AsyncAGFSClient
 from openviking.pyagfs.async_client import fs_ctx_from_agfs_path
 from openviking.pyagfs.exceptions import (
     AGFSAlreadyExistsError,
+    AGFSConnectionError,
+    AGFSNetworkError,
     AGFSNotFoundError,
     AGFSNotSupportedError,
+    AGFSTimeoutError,
     GitConcurrentCommitError,
     GitRestoreWritebackPartialError,
 )
@@ -72,6 +75,20 @@ logger = get_logger(__name__)
 LOCK_TIMEOUT_SECONDS = 30.0
 ROLLBACK_LOCK_MAX_RETRIES = 60
 _ROLLBACK_LOCK_EXHAUSTED = "COMPILE_ROLLBACK_LOCK_EXHAUSTED"
+_FINALIZE_FAILED = "COMPILE_FINALIZE_FAILED"
+
+
+def _is_retryable_finalize_error(error: BaseException) -> bool:
+    """Return True for transient finalize errors that must stay retryable."""
+    if isinstance(error, OSError) and not isinstance(error, PermissionError):
+        return True  # transient I/O; an explicit PermissionError stays permanent
+    if isinstance(error, (AGFSConnectionError, AGFSNetworkError, AGFSTimeoutError)):
+        return True
+    if isinstance(error, GitConcurrentCommitError):
+        return True
+    return isinstance(error, Exception) and is_compile_lock_conflict(error)
+
+
 # Pin the supported Unified_Ideograph ranges and 〇 so schema consumers need no Unicode property tables.
 _HAN = (
     "〇\u3400-\u4dbf\u4e00-\u9fff\ufa0e-\ufa0f\ufa11\ufa13-\ufa14\ufa1f\ufa21\ufa23-\ufa24\ufa27-\ufa29"
@@ -322,6 +339,9 @@ class CompileStore(Protocol):
     ) -> bool:
         """Delete a run only if expected fields match."""
 
+    async def delete_config(self, account_id: str, owner_user_id: Optional[str] = None) -> None:
+        """Delete one owner's configurations and runs, or all in an account."""
+
 
 class CompileStateStore:
     """Persist creator-scoped names and run records under AGFS path locks."""
@@ -453,6 +473,19 @@ class CompileStateStore:
             if run is None or any(run.get(k) != v for k, v in expected.items()):
                 return False
             return await self._delete_file(path, lease)
+
+    async def delete_config(self, account_id: str, owner_user_id: Optional[str] = None) -> None:
+        """Delete one owner's configs and runs, or all configs in an account."""
+        root = self.root(account_id, owner_user_id)
+        try:
+            await self._agfs.rm(root, recursive=True, auto_pathlock=False)
+        except (AGFSNotFoundError, FileNotFoundError):
+            return
+        try:
+            await self._agfs.stat(root)
+        except (AGFSNotFoundError, FileNotFoundError):
+            return
+        raise RuntimeError("Compile state directory still exists after deletion")
 
     @staticmethod
     def root(account_id: str, owner_user_id: Optional[str] = None) -> str:
@@ -759,11 +792,17 @@ def _params(request: Mapping[str, Any]) -> dict:
     }
 
 
-def new_run(task: Any) -> dict:
+def _executor_user_id(task: Any) -> str:
+    """Read the filesystem executor saved in the private connection for an assigned task."""
+    connection = (task.auth or {}).get("openviking_connection") or {}
+    return connection.get("executor_user_id") or task.user_id
+
+
+def new_run(task: Any, executor_user_id: str | None = None) -> dict:
     """Freeze public inputs and execution identity; private checkpoints stay on the Task."""
     return {
         "task_id": task.task_id,
-        "actor": task.user_id,
+        "actor": executor_user_id or _executor_user_id(task),
         "status": "queued",
         "created_at": task.created_at,
         "started_at": None,
@@ -833,6 +872,10 @@ class CompileLifecycle:
     ) -> None:
         if isinstance(self._store, CompileStateStore):
             # Hold the legacy state.json lease through preparation and publication.
+            if self.creation_guard is not None and await self.creation_guard(
+                account_id, owner_user_id
+            ):
+                raise FailedPreconditionError("Compile configuration owner is unavailable")
             await self._store.create(
                 account_id,
                 owner_user_id,
@@ -971,9 +1014,14 @@ class CompileLifecycle:
                         or finished >= cutoff
                     ):
                         continue
-                    task = await get_task_tracker().get_durable_task(
-                        scope[3], account_id=scope[0], user_id=run["actor"]
+                    tracker = get_task_tracker()
+                    task = await tracker.get_durable_task(
+                        scope[3], account_id=scope[0], user_id=scope[1]
                     )
+                    if task is None and run["actor"] != scope[1]:
+                        task = await tracker.get_durable_task(
+                            scope[3], account_id=scope[0], user_id=run["actor"]
+                        )
                     if task is not None and task.task_type == "compile" and not task.is_terminal():
                         continue
                     if await self._store.delete_run(
@@ -991,13 +1039,14 @@ class CompileLifecycle:
         so authorization cannot silently reuse stale group membership.
         """
         connection = (task.auth or {}).get("openviking_connection") or {}
+        user_id = _executor_user_id(task)
         groups = (
-            await self.resolve_groups(task.account_id, task.user_id)
+            await self.resolve_groups(task.account_id, user_id)
             if self.resolve_groups is not None
             else connection.get("group_ids", ())
         )
         return RequestContext(
-            user=UserIdentifier(account_id=task.account_id, user_id=task.user_id),
+            user=UserIdentifier(account_id=task.account_id, user_id=user_id),
             role=Role.parse(connection.get("role", Role.USER)),
             group_ids=tuple(groups),
             bypass_acl=False,
@@ -1109,8 +1158,10 @@ class CompileLifecycle:
                 },
             )
 
-    async def record_queued(self, task: Any, locked_record: Optional[dict] = None) -> None:
-        """Record acceptance idempotently before dispatch, marking the first run as initial."""
+    async def record_queued(
+        self, task: Any, locked_record: Optional[dict] = None, executor_user_id: str | None = None
+    ) -> None:
+        """Record acceptance; pass the executor explicitly when the Task has no private auth."""
         compile_name = self._compile_name(task)
         if not compile_name:
             return
@@ -1118,11 +1169,13 @@ class CompileLifecycle:
             async with self.edit_config(
                 task.account_id, self._owner_user_id(task), compile_name
             ) as record:
-                await self._ensure_queued_run(task, compile_name, record)
+                await self._ensure_queued_run(task, compile_name, record, executor_user_id)
             return
-        await self._ensure_queued_run(task, compile_name, locked_record)
+        await self._ensure_queued_run(task, compile_name, locked_record, executor_user_id)
 
-    async def _ensure_queued_run(self, task: Any, compile_name: str, locked_record: dict) -> dict:
+    async def _ensure_queued_run(
+        self, task: Any, compile_name: str, locked_record: dict, executor_user_id: str | None = None
+    ) -> dict:
         """Return the persisted run, repairing missing registration under the caller's config lock."""
         run = await self.get_run(
             task.account_id, self._owner_user_id(task), compile_name, task.task_id
@@ -1139,7 +1192,7 @@ class CompileLifecycle:
             if initial is not None:
                 locked_record["last_run_time"] = initial["created_at"]
         if run is None:
-            run = new_run(task)
+            run = new_run(task, executor_user_id)
             if locked_record["last_run_time"] is None:
                 run["meta"]["trigger"] = "initial"
             if not await self._store.create_run(
@@ -1196,6 +1249,89 @@ class CompileLifecycle:
         finally:
             await self._fs._async_agfs.pathlock_release(lease)
 
+    async def _source_has_files(self, uri: str, ctx: RequestContext) -> bool:
+        """Confirm a zero vector count against the filesystem before skipping a run."""
+        path = self._fs._uri_to_path(uri, ctx=ctx)
+        entries = await self._fs._async_agfs.tree_directory(
+            path, show_hidden=False, node_limit=1
+        )
+        return bool(entries)
+
+    async def _sources_are_empty(self, task: Any) -> bool:
+        """Return True only when every source directory has no indexed or stored files."""
+        from_dirs = task.meta["request"].get("from") or []
+        if not from_dirs:
+            return False
+
+        ctx = await self.task_ctx(task)
+        for uri in from_dirs:
+            if classify_uri(uri).is_system:
+                raise InvalidArgumentError("Compile source must not be in the system namespace")
+            info = await self._fs.stat(uri, ctx=ctx, skip_count=False)
+            if not info.get("isDir"):
+                raise InvalidArgumentError(f"Compile source must be a directory: {uri}")
+            count = info.get("count")
+            # A missing count cannot prove the directory is empty (for example an
+            # actor-peer view or a transient vector-store error). Fail open.
+            if count is None or count > 0:
+                return False
+            # A zero count can also mean files exist but are not indexed yet, so
+            # confirm against the filesystem before treating the source as empty.
+            try:
+                if await self._source_has_files(uri, ctx):
+                    return False
+            except Exception as exc:
+                logger.info(
+                    "Failed to confirm empty Compile source %s: %s", uri, type(exc).__name__
+                )
+                return False
+        return True
+
+    def _has_incremental_baseline(self, task: Any, record: Optional[dict]) -> bool:
+        """Return whether a saved successful source snapshot can drive an incremental diff."""
+        baseline = self._checkpoint(task).get("baseline") or {}
+        if baseline.get("source_commit"):
+            return True
+        if record is None:
+            return False
+        compile_meta = task.meta["request"].get("compile") or {}
+        if execution_signature(record) != compile_meta.get("input_signature"):
+            return False
+        return bool((record.get("progress") or {}).get("source_commit"))
+
+    async def _noop_start(self, task: Any, run: dict) -> ExternalTaskSnapshot:
+        """Publish a completed no-op run without creating snapshots or calling Runtime."""
+        from openviking.service.task_tracker import get_task_tracker
+
+        if await get_task_tracker().is_cancellation_requested(
+            task.task_id, account_id=task.account_id, user_id=task.user_id
+        ):
+            return ExternalTaskSnapshot(status="cancelled")
+
+        now = time.time()
+        run["status"] = "completed"
+        run["started_at"] = run.get("started_at") or now
+        run["finished_at"] = now
+        run["result"] = {
+            **dict.fromkeys(_RESULT_KEYS.values(), 0),
+            "completion_status": "noop",
+        }
+        run["meta"]["noop_reason"] = "empty_sources"
+
+        # Publish the run before the checkpoint so a crash between the two writes can
+        # still be replayed through _published_run_pending.
+        await self._save_run(task, run)
+        await self._save_checkpoint(
+            task,
+            {
+                "phase": "finished",
+                "noop": True,
+                "noop_reason": "empty_sources",
+                "outcome": self._run_outcome(task, run),
+            },
+        )
+        return ExternalTaskSnapshot(status="completed", result=run["result"])
+
     async def on_start(self, task: Any) -> Any:
         """Resume a fixed plan; target admission also serializes duplicate task deliveries."""
         compile_name = self._compile_name(task)
@@ -1222,10 +1358,18 @@ class CompileLifecycle:
                         status=checkpoint["terminal_status"], error_message=run.get("error")
                     )
                 if not checkpoint.get("plan"):
+                    if not self._has_incremental_baseline(
+                        task, record
+                    ) and await self._sources_are_empty(task):
+                        return await self._noop_start(task, run)
                     await self._begin_run(task, run, record)
                 if self._checkpoint(task).get("noop"):
                     return ExternalTaskSnapshot(
-                        status="completed", result=dict.fromkeys(_RESULT_KEYS.values(), 0)
+                        status="completed",
+                        result={
+                            **dict.fromkeys(_RESULT_KEYS.values(), 0),
+                            "completion_status": "noop",
+                        },
                     )
                 return "proceed"
         except LockAcquisitionError:
@@ -1600,6 +1744,11 @@ class CompileLifecycle:
                     run["result"] = dict.fromkeys(_RESULT_KEYS.values(), 0)
                     if partial:
                         run["result"]["completion_status"] = "partial"
+                    elif self._checkpoint(task).get("noop"):
+                        run["result"]["completion_status"] = "noop"
+                        run["meta"]["noop_reason"] = (
+                            self._checkpoint(task).get("noop_reason") or "no_changes"
+                        )
                     for change in changes:
                         if is_versioned(change["uri"]):
                             run["result"][_RESULT_KEYS[change["change_type"]]] += 1
@@ -1650,6 +1799,35 @@ class CompileLifecycle:
             if not exc.retryable or snapshot.status != "completed":
                 raise
             return ExternalTaskSnapshot(status="running", stage="committing")
+        except Exception as exc:
+            if _is_retryable_finalize_error(exc):
+                raise
+            # Publish a terminal Run instead of leaving it stuck in "committing".
+            terminal_status = (
+                snapshot.status if snapshot.status in {"failed", "cancelled"} else "failed"
+            )
+            message = "; ".join(
+                filter(
+                    None,
+                    [snapshot.error_message, sanitize_error(str(exc) or type(exc).__name__)],
+                )
+            )
+            logger.warning(
+                "Compile finalization failed; publishing terminal run",
+                extra={
+                    "task_id": task.task_id,
+                    "status": terminal_status,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            snapshot = ExternalTaskSnapshot(
+                status=terminal_status,
+                error_code=snapshot.error_code or _FINALIZE_FAILED,
+                error_message=message,
+            )
+            if terminal_status == "failed":
+                run["result"] = None
+                run["error"] = message
         run["status"] = snapshot.status
         # Publish the terminal Run after progress settles so recovery can still cancel
         # and compensate a baseline whose checkpoint write was interrupted.

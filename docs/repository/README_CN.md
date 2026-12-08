@@ -424,7 +424,8 @@ OpenViking 各组件采用不同的许可证（完整目录映射见 [LICENSING.
 
 - **主项目（服务端、前端、VikingBot）**：AGPLv3——详见 [LICENSE](../../LICENSE)
 - **SDK（`sdk/python`、`sdk/typescript`、`sdk/go`）**：Apache 2.0——详见 [sdk/python/LICENSE](../../sdk/python/LICENSE)、[sdk/typescript/LICENSE](../../sdk/typescript/LICENSE) 和 [sdk/go/LICENSE](../../sdk/go/LICENSE)
-- **CLI（`crates/ov\_cli`、`npm/cli`）**：Apache 2.0——详见 [crates/LICENSE](../../crates/LICENSE) 和 [npm/cli/LICENSE](../../npm/cli/LICENSE)
+- **CLI（`crates/ov\_cli`、`npm/cli`）**：Apache 2.0——详见 [crates/ov_cli/LICENSE](../../crates/ov_cli/LICENSE) 和 [npm/cli/LICENSE](../../npm/cli/LICENSE)
+- **RAGFS（`crates/ragfs`、`crates/ragfs-python`）**：Apache 2.0——详见 [crates/ragfs/LICENSE](../../crates/ragfs/LICENSE) 和 [crates/ragfs-python/LICENSE](../../crates/ragfs-python/LICENSE)
 - **插件与示例（`agent-plugins`、`examples`）**：Apache 2.0——详见 [agent-plugins/LICENSE](../../agent-plugins/LICENSE) 和 [examples/LICENSE](../../examples/LICENSE)。`examples/hermes-plugin` 中的 Hermes 插件保留其 [MIT 许可证](../../examples/hermes-plugin/LICENSE)。
 - **框架集成（`integrations/frameworks`）**：LangChain/LangGraph 适配器采用 Apache 2.0，Microsoft Agent Framework 适配器采用 MIT，详见各包的 `LICENSE`；可运行示例采用 Apache 2.0。
 - **third\_party**：各三方项目保留其原有协议

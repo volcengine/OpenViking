@@ -49,6 +49,10 @@ from openviking.storage.acl import AclManager
 from openviking.storage.collection_schemas import init_context_collection
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.index_consistency import check_index_consistency
+from openviking.storage.live_context_mount_store import (
+    LiveContextMountStore,
+    resolve_mount_database_path,
+)
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.add_resource_processor import AddResourceProcessor
 from openviking.storage.queuefs.compile_target_tag_processor import CompileTargetTagProcessor
@@ -157,6 +161,9 @@ class OpenVikingService:
         self._data_dir_lock_path: Optional[str] = None
 
         # Sub-services
+        self._live_context_mount_store = LiveContextMountStore(
+            resolve_mount_database_path(config.storage.workspace)
+        )
         self._fs_service = FSService()
         self._pack_service = PackService()
         self._pack_tasks = PackTasks(self._pack_service)
@@ -170,7 +177,7 @@ class OpenVikingService:
         self._external_task_service = ExternalTaskService(
             credential_encryptor=build_credential_encryptor(config.encryption)
         )
-        self._mcp_service = MCPService(self)
+        self._mcp_service = MCPService(self, self._live_context_mount_store)
         self._compile_service = CompileService(
             config.compile_api,
             self._external_task_service,
@@ -604,6 +611,7 @@ class OpenVikingService:
         self._session_service.set_tool_output_externalization_config(
             self._server_config.tool_output_externalization
         )
+        self._pack_service.set_pack_config(self._server_config.pack)
         self._usage_reporter = build_usage_reporter(self._server_config.usage_reporter)
         self._session_service.set_usage_reporter(self._usage_reporter)
         self.set_agent_evolution_config(self._server_config.agent_evolution)
@@ -905,6 +913,7 @@ class OpenVikingService:
             compile_store = sql_compile_store
         else:
             compile_store = CompileStateStore(self._agfs_client)
+            self.compile_config_cleanup = compile_store.delete_config
         compile_lifecycle = CompileLifecycle(compile_store, self._viking_fs)
         self._compile_service.configure_lifecycle(compile_lifecycle)
         get_task_tracker().compile_history_cleanup = compile_lifecycle.delete_expired
@@ -1251,7 +1260,7 @@ class OpenVikingService:
         if close_compile_store is not None:
             await close_compile_store()
             self._close_compile_store = None
-            self.compile_config_cleanup = None
+        self.compile_config_cleanup = None
 
         close_vlm_resolver = getattr(vlm_resolver, "close", None)
         if callable(close_vlm_resolver):

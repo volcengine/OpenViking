@@ -70,7 +70,7 @@ Switch the trailing position and scroll horizontally to compare the pinned and s
 | onRefresh               | Called after the refresh succeeds                                                                                                           | `() => void`                                           | -                                             |
 | slots                   | Custom toolbar and loading spinner                                                                                                          | `FileTreeSlots`                                        | -                                             |
 | labels                  | Overrides interface text                                                                                                                    | `FileTreeLabels`                                       | -                                             |
-| locale                  | Interface language, see [Internationalization](../guide/i18n)                                                                               | `'zh-CN' \| 'en-US'`                                   | Inherited, otherwise `'en-US'`                |
+| locale                  | Formatting and layout only; copy follows [i18next](../guide/i18n)                                                                           | `'zh-CN' \| 'en-US'`                                   | Inherited, otherwise follows i18next          |
 | className, style        | Appearance and layout; other HTML attributes are passed to the root element, and `aria-label` also names the tree                           | HTML attributes                                        | -                                             |
 | ref                     | Gives access to `FileTreeHandle` for finding row elements or scrolling to a row                                                             | `Ref<FileTreeHandle>`                                  | -                                             |
 
@@ -129,7 +129,7 @@ A directory or file row; extends `FileTreeRowBase`.
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------- |
 | kind        | Row type, always `'entry'`                                                                                                                          | `'entry'`                                | Required |
 | uri         | Resource identifier, passed back unchanged in callbacks and used to match built-in directory descriptions                                           | `string`                                 | Required |
-| name        | Display name, always shown in full                                                                                                                  | `string`                                 | Required |
+| name        | Display name; truncates to the available width by default and reveals the full text on hover                                                        | `string`                                 | Required |
 | type        | Node type                                                                                                                                           | `'directory' \| 'file'`                  | Required |
 | hasChildren | Whether a directory has children to load; pass `false` when it is known to be empty, and the expand arrow is hidden                                 | `boolean`                                | `true`   |
 | expanded    | Whether the directory is currently expanded                                                                                                         | `boolean`                                | `false`  |
@@ -342,7 +342,7 @@ treeRef.current?.scrollToRow('resources', { block: 'center' });
 
 - The root element is `100%` tall and scrolls its content internally, so give its container a height.
 - The panel and sticky trailing area share `--ov-ui-color-bg-1` in both light and dark themes. On hover or selection, the trailing area follows the row background.
-- Rows size to their content: names render in full, the container scrolls sideways, and deep indentation gets its space the same way.
+- Rows fit the visible width by default. Long names truncate before trailing icons and reveal the full text on hover. With `rowTrailingPosition="row-end"`, names render in full and the container scrolls sideways.
 - Descriptions are at most 200px wide and truncate beyond that, so a long description does not stretch the row.
 - Chromium browsers use the same scrollbar styling on every platform. Overflow reserves 12px of space for an 8px rounded thumb, with native macOS light and dark colors. Hovering the scrollbar reveals its track and border; hovering the thumb darkens it in light mode and lightens it in dark mode.
 - `rowTrailingPosition` defaults to `'viewport-end'`, keeping `renderRowTrailing` content at the visible right edge during horizontal scrolling. Set it to `'row-end'` to place the content after level markers at the full row end and scroll it with the row.

@@ -27,7 +27,7 @@ from openviking.connector.auth import (
     is_external_feishu_auth,
     validate_feishu_auth_args,
 )
-from openviking.core.namespace import classify_uri, is_content_root_uri
+from openviking.core.namespace import is_content_root_uri
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.parse.backend import ParserBackend, normalize_parser_backend
 from openviking.parse.mode import ParseMode, normalize_parse_mode
@@ -67,9 +67,13 @@ from openviking.server.user_config import (
     effective_resource_add_target,
     effective_skill_add_target,
 )
-from openviking.service.task_domain import TaskPatch, collect_queue_work_errors
+from openviking.service.task_domain import (
+    TaskPatch,
+    collect_queue_work_errors,
+    resolve_queue_status_error_code,
+)
 from openviking.storage.acl import AclAction, AclSpec
-from openviking.storage.expr import And, Eq, In, Or, PathScope
+from openviking.storage.catalog import ITEM_ATTRS_OMITTED, validate_item_declaration
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs import QueueManager, get_queue_manager
 from openviking.storage.queuefs.add_resource_msg import AddResourcePhase
@@ -99,6 +103,7 @@ from openviking_cli.exceptions import (
     InvalidArgumentError,
     NotInitializedError,
     OpenVikingError,
+    UnimplementedError,
 )
 from openviking_cli.utils import get_logger
 
@@ -155,8 +160,9 @@ _ADD_RESOURCE_ARGS_RESERVED_FIELDS = frozenset(
         "tags",
         "tag_mode",
         "acl",
+        "as_item",
+        "item_attrs",
         "internal_task",
-        "target_validator",
         "on_task_created",
         "task_id",
         "api_key",
@@ -183,7 +189,6 @@ _INTERNAL_INGESTION_FIELDS = frozenset(
         "parser_backend",
         "resolved_extension",
         "prepared_resource",
-        "target_validator",
         "on_task_created",
         "task_id",
     }
@@ -274,42 +279,6 @@ class ResourceService:
     def _get_watch_manager(self) -> Optional["WatchManager"]:
         return self._watch_manager
 
-    async def _ensure_resource_target_available(
-        self, uri: str, ctx: RequestContext, *, is_parent: bool = False
-    ) -> None:
-        """Reject ingestion overlapping tagged output nodes without reading compile configuration.
-
-        Parent destinations only test ancestors; exact destinations also protect tagged
-        descendants whose content an ingestion replacement could overwrite.
-        """
-        if not uri:
-            return
-        uri = normalize_storage_target_uri(uri)
-        await self._viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
-        store = self._viking_fs._get_vector_store()
-        if store is None:
-            return
-        namespace = classify_uri(uri)
-        boundary = (namespace.content_index or 0) + 1
-        ancestors = [
-            "viking://" + "/".join(namespace.parts[:length])
-            for length in range(boundary, len(namespace.parts) + 1)
-        ]
-        scope = Or([Eq("uri", ancestor) for ancestor in ancestors])
-        if not is_parent:
-            scope = Or([scope, PathScope("uri", uri)])
-        records, _ = await store.scroll(
-            filter=And([scope, In("level", [0, 1]), Eq("search_tags", "compile_target=true")]),
-            limit=1,
-            output_fields=["uri"],
-            ctx=ctx,
-        )
-        if records:
-            raise ConflictError(
-                "Add-resource destination overlaps a tagged Compile output directory.",
-                resource="COMPILE_TARGET",
-            )
-
     async def record_watch_execution(
         self,
         task_id: str,
@@ -347,6 +316,8 @@ class ResourceService:
                 "git_head_sha_hint",
                 "resource_lock",
                 "target_was_reserved",
+                "as_item",
+                "item_attrs",
             }:
                 continue
             try:
@@ -667,6 +638,13 @@ class ResourceService:
         if not self._viking_fs:
             raise NotInitializedError("VikingFS")
 
+    async def require_item_support(self, ctx: RequestContext) -> None:
+        self._ensure_initialized()
+        storage = self._viking_fs._get_vector_store()
+        if storage is None:
+            raise NotInitializedError("Item storage")
+        await storage.require_item_support(ctx)
+
     async def _lock_to_handoff_payload(self, lock_ref: Any) -> Optional[Dict[str, Any]]:
         """Convert either a native pathlock ref or legacy lease into a handoff payload."""
         if lock_ref is None:
@@ -927,6 +905,9 @@ class ResourceService:
                 internal_kwargs["create_parent"] = True
             if msg.source_name is not None:
                 internal_kwargs["source_name"] = msg.source_name
+            internal_kwargs["as_item"] = msg.as_item
+            if msg.item_attrs is not None:
+                internal_kwargs["item_attrs"] = msg.item_attrs
             if msg.git_head_sha_hint:
                 # One-shot SHA resolved by the add_resource preflight; lets
                 # the accessor download an immutable revision without a second
@@ -1487,6 +1468,8 @@ class ResourceService:
                 skip_watch_management=not manage_watch,
                 tags=tags,
                 tag_mode=tag_mode,
+                as_item=processor_kwargs.get("as_item", False),
+                item_attrs=processor_kwargs.get("item_attrs"),
                 allow_local_path_resolution=(
                     True
                     if (plan.staged_source is not None or plan.shared_source is not None)
@@ -1634,9 +1617,6 @@ class ResourceService:
             create_parent=create_parent,
         )
         if candidate_uri and defer_candidate_resolution:
-            await self._ensure_resource_target_available(
-                candidate_uri.rpartition("/")[0], ctx, is_parent=True
-            )
             await self._resource_processor.ensure_candidate_parent_write_access(
                 candidate_uri=candidate_uri,
                 ctx=ctx,
@@ -1646,11 +1626,9 @@ class ResourceService:
             root_uri, resource_lock = await self._resource_processor.reserve_unique_candidate(
                 candidate_uri=candidate_uri,
                 ctx=ctx,
-                target_validator=self._ensure_resource_target_available,
             )
             return root_uri, resource_lock, False, True
 
-        await self._ensure_resource_target_available(root_uri, ctx)
         await self._viking_fs._ensure_access(root_uri, ctx, action=AclAction.WRITE)
         # A tree lock may materialize an empty directory marker, so ownership
         # must be recorded immediately before acquiring it. The zero-timeout
@@ -1805,9 +1783,15 @@ class ResourceService:
         connector_auth_config: Optional[Dict[str, Any]] = None,
         shared_source: Optional["SharedSource"] = None,
         acl: AclSpec | dict[str, Any] | None = None,
+        as_item: bool = False,
+        item_attrs: Any = ITEM_ATTRS_OMITTED,
         **kwargs,
     ) -> Dict[str, Any]:
         """Accept and route a new resource-add request."""
+        normalized_item_attrs = validate_item_declaration(as_item, item_attrs)
+        kwargs["as_item"] = as_item
+        if normalized_item_attrs is not None:
+            kwargs["item_attrs"] = normalized_item_attrs
         internal_fields = sorted(set(kwargs).intersection(_INTERNAL_INGESTION_FIELDS))
         if internal_fields:
             raise InvalidArgumentError(
@@ -1984,6 +1968,8 @@ class ResourceService:
             InvalidArgumentError: If the URI scope is not 'resources'
         """
         self._ensure_initialized()
+        if kwargs.get("as_item", False):
+            await self.require_item_support(ctx)
         has_target = bool((to or "").strip() or (parent or "").strip())
         if is_active is False and (watch_interval <= 0 or not has_target):
             raise InvalidArgumentError(
@@ -2063,10 +2049,11 @@ class ResourceService:
         self._ensure_single_resource_target(to=to, parent=parent)
         target_to = to or ""
         target_parent = parent or ""
-        await self._ensure_resource_target_available(
-            target_to, ctx, is_parent=is_content_root_uri(target_to, kind="resource")
-        )
-        await self._ensure_resource_target_available(target_parent, ctx, is_parent=True)
+        for target in (target_to, target_parent):
+            if target:
+                await self._viking_fs._ensure_access(
+                    normalize_storage_target_uri(target), ctx, action=AclAction.WRITE
+                )
         target_create_parent = bool(kwargs.get("create_parent", False))
         if acl is not None:
             acl = AclSpec.model_validate(acl)
@@ -2100,6 +2087,11 @@ class ResourceService:
                     "parameters did not route to the Connector integration."
                 )
         if delegate_to_connector:
+            if kwargs.get("as_item", False):
+                raise UnimplementedError(
+                    "Connector-backed add_resource does not support as_item until the "
+                    "platform ingestion protocol is adapted"
+                )
             resolved = connector.resolve_add_type(path, add_type)
             if resolved is None:  # pragma: no cover - should_delegate already resolved it
                 raise InvalidArgumentError(f"'{path}' does not match any Connector source type.")
@@ -2319,8 +2311,13 @@ class ResourceService:
             "errors": [task.error],
         }
         if isinstance(task.result, dict):
-            code = task.result.get("code")
-            if isinstance(code, str) and code:
+            raw_code = task.result.get("code")
+            code = (
+                raw_code
+                if isinstance(raw_code, str) and raw_code
+                else resolve_queue_status_error_code(task.result.get("queue_status"), default="")
+            )
+            if code:
                 failure["code"] = code
             details = task.result.get("details")
             if isinstance(details, dict):
@@ -2384,10 +2381,6 @@ class ResourceService:
             self._ensure_single_resource_target(to=to, parent=parent)
             target_to = to or ""
             target_parent = parent or ""
-            await self._ensure_resource_target_available(
-                target_to, ctx, is_parent=is_content_root_uri(target_to, kind="resource")
-            )
-            await self._ensure_resource_target_available(target_parent, ctx, is_parent=True)
             if to_is_directory is None:
                 to_is_directory = bool(target_to)
             watch_to_is_directory = to_is_directory
@@ -2412,7 +2405,6 @@ class ResourceService:
                 stage_callback=stage_callback,
                 allow_local_path_resolution=allow_local_path_resolution,
                 prepared_resource=prepared_resource,
-                target_validator=self._ensure_resource_target_available,
                 defer_post_processing=True,
                 tags=tags,
                 tag_mode=tag_mode,
@@ -2623,7 +2615,15 @@ class ResourceService:
             and (int(group.get("error_count", 0) or 0) > 0 or bool(group.get("errors")))
         }
         if failed:
-            raise InternalError(f"queue processing failed: {failed}")
+            code = resolve_queue_status_error_code(failed, default="INTERNAL")
+            if code == "INTERNAL":
+                raise InternalError(f"queue processing failed: {failed}")
+            work_errors = collect_queue_work_errors({"queue_status": failed})
+            raise OpenVikingError(
+                f"queue processing failed: {failed}",
+                code=code,
+                details={"errors": work_errors} if work_errors else None,
+            )
 
     # ── Connector routing ──
 

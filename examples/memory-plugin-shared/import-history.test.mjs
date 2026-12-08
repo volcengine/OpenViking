@@ -887,7 +887,7 @@ test("--input: session ids, live ids and peers follow each host's plugin", async
   // Peers, against the plugin loader with each host's harness name.
   const ovcli = (body) => writeFileSync(join(root, "ovcli.conf"), JSON.stringify(body));
   const hosts = [["cursor", "cursor"], ["trae", "trae"], ["trae-cn", "trae_cn"], ["trae-cli", "trae_cli", "codex"], ["zcode", "zcode"],
-    ["kimicode", "kimicode"], ["codebuddy", "codebuddy"], ["qoder", "qoder"],
+    ["kimicode", "kimicode"], ["codebuddy", "codebuddy"], ["qoder", "qoder"], ["copilot", "copilot"],
     ["opencode", "opencode"], ["pi", "pi"], ["dsh", "dsh"]];
   for (const [name, key, pluginName = name] of hosts) {
     const scenarios = [
@@ -957,7 +957,6 @@ test("--input for OpenClaw and Hermes derives no peer; other hosts point at --in
     assert.equal(run.code, 0);
     assert.match(run.out, new RegExp(`History import for ${harness} is not supported yet\\..*\\n.*--input <file\\.jsonl>.*see --help`));
   }
-  assert.equal((await runMain(["--harness", "copilot", "--input", input], { HOME: home })).code, 2);
   for (const name of ["constructor", "__proto__", "toString"]) {
     const run = await runMain(["--harness", name, "--input", input], { HOME: home });
     assert.equal(run.code, 2);

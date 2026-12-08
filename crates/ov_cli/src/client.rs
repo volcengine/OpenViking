@@ -1,7 +1,10 @@
+use futures::StreamExt;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use std::env;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use tokio::io::AsyncWriteExt;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 
@@ -9,6 +12,10 @@ pub use crate::base_client::{BaseClient, FileUploader, TimeoutConfig};
 
 use crate::base_client::ProgressGuard;
 use crate::error::{Error, Result};
+
+mod pack_download;
+use pack_download::{DownloadLimiter, validate_download_mbps};
+pub(crate) use pack_download::parse_download_mbps;
 
 /// Drop null-valued keys (and an empty `args` object) from a request body before
 /// sending it. Older, stricter servers use `extra="forbid"` and reject any field
@@ -176,6 +183,9 @@ struct CompileCreateRequest<'a> {
 #[derive(Clone)]
 pub struct HttpClient {
     base: BaseClient,
+    pack_download_http: Option<reqwest::Client>,
+    pack_download_bytes_per_second: Option<f64>,
+    timeout: std::time::Duration,
 }
 
 impl HttpClient {
@@ -190,6 +200,9 @@ impl HttpClient {
         extra_headers: Option<std::collections::HashMap<String, String>>,
     ) -> Self {
         Self {
+            pack_download_http: None,
+            pack_download_bytes_per_second: None,
+            timeout: std::time::Duration::from_secs_f64(timeout_secs),
             base: BaseClient::new(
                 base_url,
                 api_key,
@@ -206,6 +219,45 @@ impl HttpClient {
     pub fn with_gateway_token(mut self, gateway_token: Option<String>) -> Self {
         self.base = self.base.with_gateway_token(gateway_token);
         self
+    }
+
+    /// Cap backup/export downloads in decimal MB/s; zero restores unlimited downloads.
+    pub fn with_pack_download_mbps(mut self, rate: f64) -> Result<Self> {
+        validate_download_mbps(rate).map_err(Error::Client)?;
+        self.pack_download_bytes_per_second = (rate > 0.0).then_some(rate * 1_000_000.0);
+        self.pack_download_http = if rate > 0.0 {
+            Some(
+                reqwest::Client::builder()
+                    .connect_timeout(self.timeout)
+                    .build()
+                    .map_err(|e| Error::from_reqwest("Failed to build pack download client", e))?,
+            )
+        } else {
+            None
+        };
+        Ok(self)
+    }
+
+    fn pack_http(&self) -> &reqwest::Client {
+        self.pack_download_http.as_ref().unwrap_or(&self.base.http)
+    }
+
+    async fn send_pack_download(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response> {
+        if self.pack_download_http.is_none() {
+            return self.base.send_request(request, "HTTP download request failed").await;
+        }
+        // Limit header/server-preparation waits, but exclude deliberate pacing
+        // from the download timeout. Each subsequent network read is bounded.
+        tokio::time::timeout(
+            self.timeout,
+            self.base
+                .send_request(request, "HTTP download request failed"),
+        )
+        .await
+        .map_err(|_| Error::Timeout("Waiting for OVPack response headers".into()))?
     }
 
     pub fn with_auth_mode(mut self, auth_mode: Option<String>) -> Self {
@@ -769,6 +821,8 @@ impl HttpClient {
         &self,
         uri: &str,
         description: Option<&str>,
+        as_item: bool,
+        item_attrs: Option<Value>,
         acl: Option<Value>,
     ) -> Result<serde_json::Value> {
         let mut body = match description {
@@ -778,7 +832,27 @@ impl HttpClient {
         if let Some(acl) = acl {
             body["acl"] = acl;
         }
-        self.post("/api/v1/fs/mkdir", &body).await
+        if as_item {
+            body["as_item"] = Value::Bool(true);
+        }
+        if let Some(item_attrs) = item_attrs {
+            body["item_attrs"] = item_attrs;
+        }
+        let result: Value = self.post("/api/v1/fs/mkdir", &body).await?;
+        if as_item
+            && result
+                .get("item_uuid")
+                .and_then(Value::as_str)
+                .is_none_or(|value| value.trim().is_empty())
+        {
+            return Err(Error::Api {
+                code: Some("FAILED_PRECONDITION".to_string()),
+                message: "Server did not confirm the Item declaration. Upgrade the server and check the target URI; an ordinary directory may already have been created.".to_string(),
+                details: Some(serde_json::json!({"uri": uri, "stage": "item_declaration_confirmation"})),
+                status: None,
+            });
+        }
+        Ok(result)
     }
 
     pub async fn rm(
@@ -844,6 +918,9 @@ impl HttpClient {
         tags: Option<Vec<String>>,
         read_content: bool,
         events_time_decay_protection: Option<String>,
+        filter: Option<&Value>,
+        search_as_item: bool,
+        args: Option<&Map<String, Value>>,
     ) -> Result<serde_json::Value> {
         let image_url = normalize_image_input(image)?;
         let mut body = serde_json::json!({
@@ -857,9 +934,12 @@ impl HttpClient {
             "time_field": time_field,
             "level": level,
             "context_type": context_type,
+            "filter": filter,
             "tags": tags,
             "read_content": read_content.then_some(true),
             "events_time_decay_protection": events_time_decay_protection,
+            "args": args,
+            "search_as_item": search_as_item.then_some(true),
         });
         compact_request_body(&mut body);
         self.post("/api/v1/search/find", &body).await
@@ -883,6 +963,8 @@ impl HttpClient {
         tags: Option<Vec<String>>,
         read_content: bool,
         events_time_decay_protection: Option<String>,
+        filter: Option<&Value>,
+        search_as_item: bool,
         args: Option<&Map<String, Value>>,
     ) -> Result<serde_json::Value> {
         let image_url = normalize_image_input(image)?;
@@ -901,10 +983,12 @@ impl HttpClient {
             "time_field": time_field,
             "level": level,
             "context_type": context_type,
+            "filter": filter,
             "tags": tags,
             "read_content": read_content.then_some(true),
             "events_time_decay_protection": events_time_decay_protection,
             "args": args,
+            "search_as_item": search_as_item.then_some(true),
         });
         compact_request_body(&mut body);
         self.post("/api/v1/search/search", &body).await
@@ -984,6 +1068,8 @@ impl HttpClient {
         resource_args: Option<Map<String, Value>>,
         tags: Vec<String>,
         tag_mode: String,
+        as_item: bool,
+        item_attrs: Option<Value>,
         acl: Option<Value>,
         show_progress: bool,
         verbose: bool,
@@ -1008,6 +1094,12 @@ impl HttpClient {
                 body["acl"] = acl.clone();
             }
             add_resource_tag_fields(&mut body, &tags, &tag_mode);
+            if as_item {
+                body["as_item"] = Value::Bool(true);
+            }
+            if let Some(item_attrs) = &item_attrs {
+                body["item_attrs"] = item_attrs.clone();
+            }
             if create_parent {
                 body.as_object_mut()
                     .expect("add_resource request body must be an object")
@@ -1577,22 +1669,318 @@ impl HttpClient {
 
     // ============ Pack Methods ============
 
+    async fn stream_response_to_file(
+        &self,
+        response: reqwest::Response,
+        final_path: &Path,
+        expected_sha256: Option<&str>,
+        limiter: &mut DownloadLimiter,
+    ) -> Result<()> {
+        let parent = final_path.parent().unwrap_or_else(|| Path::new("."));
+        tokio::fs::create_dir_all(parent).await?;
+        let file_name = final_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("ovpack");
+        let temp_path = parent.join(format!(".{file_name}.{}.tmp", uuid::Uuid::new_v4().simple()));
+
+        let write_result: Result<()> = async {
+            let mut file = tokio::fs::File::create(&temp_path).await?;
+            let mut hasher = expected_sha256.map(|_| Sha256::new());
+            let mut stream = response.bytes_stream();
+            loop {
+                let chunk = if self.pack_download_http.is_some() {
+                    tokio::time::timeout(self.timeout, stream.next())
+                        .await
+                        .map_err(|_| Error::Timeout("Waiting for OVPack response data".into()))?
+                } else {
+                    stream.next().await
+                };
+                let Some(chunk) = chunk else { break };
+                let bytes =
+                    chunk.map_err(|e| Error::from_reqwest("Failed to read response stream", e))?;
+                for slice in bytes.chunks(limiter.slice_size()) {
+                    limiter.consume(slice.len()).await;
+                    if let Some(h) = hasher.as_mut() {
+                        h.update(slice);
+                    }
+                    file.write_all(slice).await?;
+                }
+            }
+            file.flush().await?;
+            drop(file);
+
+            if let (Some(expected), Some(h)) = (expected_sha256, hasher) {
+                let actual = hex::encode(h.finalize());
+                if actual != expected.to_ascii_lowercase() {
+                    return Err(Error::Client(format!(
+                        "Downloaded OVPack file checksum mismatch for {}: expected {}, got {}",
+                        final_path.display(),
+                        expected,
+                        actual
+                    )));
+                }
+            }
+            Ok(())
+        }
+        .await;
+
+        if let Err(err) = write_result {
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            return Err(err);
+        }
+
+        if let Err(err) = tokio::fs::rename(&temp_path, final_path).await {
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            return Err(err.into());
+        }
+        Ok(())
+    }
+
+    async fn download_pack_artifact_with_retry(
+        &self,
+        download_path: &str,
+        final_path: &Path,
+        expected_sha256: Option<&str>,
+        limiter: &mut DownloadLimiter,
+    ) -> Result<()> {
+        let url = format!("{}{}", self.base.base_url, download_path);
+        let mut last_err = None;
+        for attempt in 0..3 {
+            let request = self
+                .pack_http()
+                .get(&url)
+                .headers(self.base.build_headers())
+                .query(&[("profile", "0")]);
+            let response = match self.send_pack_download(request).await {
+                Ok(resp) => resp,
+                Err(err) => {
+                    last_err = Some(err);
+                    if attempt < 2 {
+                        tokio::time::sleep(std::time::Duration::from_millis(200 * (attempt + 1)))
+                            .await;
+                        continue;
+                    }
+                    break;
+                }
+            };
+            let status = response.status();
+            if !status.is_success() {
+                let bytes = tokio::time::timeout(self.timeout, response.bytes())
+                    .await
+                    .map_err(|_| Error::Timeout("Waiting for OVPack error response".into()))?
+                    .map_err(|e| Error::from_reqwest("Failed to read error response", e))?;
+                return Err(crate::base_client::api_error_from_body(&bytes, status));
+            }
+            match self
+                .stream_response_to_file(response, final_path, expected_sha256, limiter)
+                .await
+            {
+                Ok(()) => return Ok(()),
+                Err(err) => {
+                    last_err = Some(err);
+                    if attempt < 2 {
+                        tokio::time::sleep(std::time::Duration::from_millis(200 * (attempt + 1)))
+                            .await;
+                        continue;
+                    }
+                }
+            }
+        }
+        Err(last_err.unwrap_or_else(|| Error::Client("Failed to download OVPack artifact".into())))
+    }
+
+    async fn wait_for_pack_task(&self, task_id: &str) -> Result<Value> {
+        loop {
+            let task = self.get_task(task_id).await?;
+            let status = task["status"].as_str().unwrap_or("");
+            match status {
+                "completed" => return Ok(task["result"].clone()),
+                "failed" | "cancelled" => {
+                    let message = task["error"]
+                        .as_str()
+                        .unwrap_or("OVPack task failed")
+                        .to_string();
+                    let code = task["result"]["code"].as_str().map(str::to_string);
+                    let details = task["result"].get("details").cloned();
+                    return Err(Error::Api {
+                        code,
+                        message,
+                        details,
+                        status: None,
+                    });
+                }
+                _ => tokio::time::sleep(std::time::Duration::from_millis(200)).await,
+            }
+        }
+    }
+
+    fn resolve_bundle_child_path(
+        base_dir: &Path,
+        filename: &str,
+        require_contained_file: bool,
+    ) -> Result<PathBuf> {
+        if filename.is_empty()
+            || filename == "."
+            || filename == ".."
+            || filename.contains('/')
+            || filename.contains('\\')
+            || filename.contains('\0')
+            || filename.contains(':')
+        {
+            return Err(Error::Client(format!(
+                "Invalid OVPack bundle filename: {filename}"
+            )));
+        }
+        let mut components = Path::new(filename).components();
+        if !matches!(
+            (components.next(), components.next()),
+            (Some(std::path::Component::Normal(_)), None)
+        ) {
+            return Err(Error::Client(format!(
+                "Invalid OVPack bundle filename: {filename}"
+            )));
+        }
+
+        let candidate = base_dir.join(filename);
+        if candidate.parent() != Some(base_dir) {
+            return Err(Error::Client(format!(
+                "OVPack bundle filename escapes target directory: {filename}"
+            )));
+        }
+        if require_contained_file {
+            if !candidate.is_file() {
+                return Err(Error::Client(format!(
+                    "Missing OVPack bundle part file: {}",
+                    candidate.display()
+                )));
+            }
+            let canonical_dir = std::fs::canonicalize(base_dir)?;
+            let canonical_file = std::fs::canonicalize(&candidate)?;
+            if canonical_file.parent() != Some(canonical_dir.as_path()) {
+                return Err(Error::Client(format!(
+                    "OVPack bundle part escapes bundle directory: {filename}"
+                )));
+            }
+        }
+        Ok(candidate)
+    }
+
+    async fn request_pack_bundle(
+        &self,
+        endpoint: &str,
+        mut body: Value,
+        to: &str,
+        show_progress: bool,
+    ) -> Result<Value> {
+        let out_dir = PathBuf::from(to);
+        if out_dir.is_file() {
+            return Err(Error::Client(format!(
+                "Output path '{}' is an existing file; multi-part OVPack requires a directory path",
+                out_dir.display()
+            )));
+        }
+        tokio::fs::create_dir_all(&out_dir).await?;
+
+        body["wait"] = json!(false);
+        let progress = show_progress.then(|| {
+            ProgressGuard::new("Preparing multi-part OVPack on server", "OVPack download failed")
+        });
+        let submitted: Value = self.post(endpoint, &body).await?;
+        let task_id = submitted["task_id"]
+            .as_str()
+            .ok_or_else(|| Error::Parse("Missing task_id in OVPack submission response".into()))?;
+        let bundle_result = self.wait_for_pack_task(task_id).await?;
+
+        let parts = bundle_result["parts"]
+            .as_array()
+            .ok_or_else(|| Error::Parse("Missing parts in multi-part OVPack task result".into()))?;
+        let total_parts = parts.len();
+        let mut downloaded_parts = Vec::with_capacity(total_parts);
+        let mut limiter = DownloadLimiter::new(self.pack_download_bytes_per_second);
+
+        for (idx, part) in parts.iter().enumerate() {
+            let filename = part["filename"]
+                .as_str()
+                .ok_or_else(|| Error::Parse("Missing filename in OVPack part".into()))?;
+            let download_path = part["download_path"]
+                .as_str()
+                .ok_or_else(|| Error::Parse("Missing download_path in OVPack part".into()))?;
+            let expected_sha = part["sha256"].as_str();
+            if let Some(progress) = &progress {
+                progress.set_message(format!(
+                    "Downloading OVPack part {}/{} ({filename})",
+                    idx + 1,
+                    total_parts
+                ));
+            }
+            let part_path = Self::resolve_bundle_child_path(&out_dir, filename, false)?;
+            self.download_pack_artifact_with_retry(
+                download_path,
+                &part_path,
+                expected_sha,
+                &mut limiter,
+            )
+            .await?;
+            downloaded_parts.push(part_path.to_string_lossy().into_owned());
+        }
+
+        let manifest_meta = &bundle_result["manifest"];
+        let manifest_filename = manifest_meta["filename"].as_str().unwrap_or("manifest.json");
+        let manifest_download_path = manifest_meta["download_path"]
+            .as_str()
+            .ok_or_else(|| Error::Parse("Missing manifest download_path".into()))?;
+        let manifest_path = Self::resolve_bundle_child_path(&out_dir, manifest_filename, false)?;
+        if let Some(progress) = &progress {
+            progress.set_message("Downloading OVPack manifest.json");
+        }
+        self.download_pack_artifact_with_retry(
+            manifest_download_path,
+            &manifest_path,
+            manifest_meta["sha256"].as_str(),
+            &mut limiter,
+        )
+        .await?;
+
+        if let Some(progress) = progress {
+            progress.finish("OVPack download complete");
+        }
+
+        Ok(json!({
+            "directory": out_dir.to_string_lossy(),
+            "manifest": manifest_path.to_string_lossy(),
+            "parts": downloaded_parts,
+            "total_parts": total_parts,
+            "bundle_id": bundle_result["bundle_id"],
+            "task_id": task_id,
+        }))
+    }
+
     async fn request_pack(
         &self,
         endpoint: &str,
         mut body: Value,
         to: Option<&str>,
         default_name: &str,
+        max_part_size: Option<u64>,
         show_progress: bool,
     ) -> Result<Value> {
+        if let Some(limit) = max_part_size {
+            body["max_part_size"] = json!(limit);
+        }
         let Some(to) = to else {
             body["wait"] = json!(false);
             return self.post(endpoint, &body).await;
         };
+        if max_part_size.is_some() {
+            return self
+                .request_pack_bundle(endpoint, body, to, show_progress)
+                .await;
+        }
+
         let url = format!("{}{}", self.base.base_url, endpoint);
         let request = self
-            .base
-            .http
+            .pack_http()
             .post(&url)
             .headers(self.base.build_headers())
             .json(&body)
@@ -1600,27 +1988,16 @@ impl HttpClient {
         let progress = show_progress.then(|| {
             ProgressGuard::new("Preparing OVPack on server", "OVPack download failed")
         });
-        let response = self
-            .base
-            .send_request(request, "HTTP request failed")
-            .await?;
+        let response = self.send_pack_download(request).await?;
 
         let status = response.status();
         if !status.is_success() {
-            let bytes = response
-                .bytes()
+            let bytes = tokio::time::timeout(self.timeout, response.bytes())
                 .await
+                .map_err(|_| Error::Timeout("Waiting for OVPack error response".into()))?
                 .map_err(|e| Error::from_reqwest("Failed to read error response", e))?;
             return Err(crate::base_client::api_error_from_body(&bytes, status));
         }
-
-        if let Some(progress) = &progress {
-            progress.set_message("Downloading OVPack");
-        }
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|e| Error::from_reqwest("Failed to read response bytes", e))?;
 
         let to_path = Path::new(to);
         let final_path = if to_path.is_dir() {
@@ -1631,10 +2008,12 @@ impl HttpClient {
             to_path.to_path_buf()
         };
 
-        if let Some(parent) = final_path.parent() {
-            std::fs::create_dir_all(parent)?;
+        if let Some(progress) = &progress {
+            progress.set_message("Downloading OVPack");
         }
-        std::fs::write(&final_path, bytes)?;
+        let mut limiter = DownloadLimiter::new(self.pack_download_bytes_per_second);
+        self.stream_response_to_file(response, &final_path, None, &mut limiter)
+            .await?;
 
         if let Some(progress) = progress {
             progress.finish("OVPack download complete");
@@ -1669,6 +2048,7 @@ impl HttpClient {
         uri: &str,
         to: Option<&str>,
         include_vectors: bool,
+        max_part_size: Option<u64>,
         show_progress: bool,
     ) -> Result<Value> {
         let body = serde_json::json!({
@@ -1680,14 +2060,22 @@ impl HttpClient {
             .split('/')
             .last()
             .unwrap_or("export");
-        self.request_pack("/api/v1/pack/export", body, to, base_name, show_progress)
-            .await
+        self.request_pack(
+            "/api/v1/pack/export",
+            body,
+            to,
+            base_name,
+            max_part_size,
+            show_progress,
+        )
+        .await
     }
 
     pub async fn backup_ovpack(
         &self,
         to: Option<&str>,
         include_vectors: bool,
+        max_part_size: Option<u64>,
         show_progress: bool,
     ) -> Result<Value> {
         self.request_pack(
@@ -1695,9 +2083,83 @@ impl HttpClient {
             serde_json::json!({"include_vectors": include_vectors}),
             to,
             "openviking-backup",
+            max_part_size,
             show_progress,
         )
         .await
+    }
+
+    fn detect_pack_bundle(path: &Path) -> Result<Option<(PathBuf, Vec<PathBuf>)>> {
+        if !path.exists() {
+            return Err(Error::Client(format!(
+                "Local ovpack path not found: {}",
+                path.display()
+            )));
+        }
+        let manifest_path = if path.is_dir() {
+            let candidate = path.join("manifest.json");
+            if !candidate.is_file() {
+                return Err(Error::Client(format!(
+                    "Missing manifest.json in OVPack bundle directory: {}",
+                    path.display()
+                )));
+            }
+            candidate
+        } else if path.file_name().and_then(|n| n.to_str()) == Some("manifest.json") {
+            path.to_path_buf()
+        } else {
+            return Ok(None);
+        };
+
+        let raw = std::fs::read(&manifest_path)?;
+        let manifest: Value = serde_json::from_slice(&raw)
+            .map_err(|e| Error::Client(format!("Invalid OVPack bundle manifest.json: {e}")))?;
+        if manifest["kind"].as_str() != Some("openviking.ovpack.bundle") {
+            return Err(Error::Client(format!(
+                "Invalid OVPack bundle manifest kind in {}",
+                manifest_path.display()
+            )));
+        }
+        let parts = manifest["parts"]
+            .as_array()
+            .ok_or_else(|| Error::Client("Missing parts list in OVPack bundle manifest".into()))?;
+        if parts.is_empty() {
+            return Err(Error::Client("OVPack bundle manifest contains no parts".into()));
+        }
+        let bundle_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
+        let mut part_paths = Vec::with_capacity(parts.len());
+        for part in parts {
+            let filename = part["filename"]
+                .as_str()
+                .ok_or_else(|| Error::Client("Missing filename in OVPack bundle manifest part".into()))?;
+            let part_path = Self::resolve_bundle_child_path(bundle_dir, filename, true)?;
+            part_paths.push(part_path);
+        }
+        Ok(Some((manifest_path, part_paths)))
+    }
+
+    async fn upload_pack_input(
+        &self,
+        path: &Path,
+        wait: bool,
+        show_progress: bool,
+        body: &mut Value,
+    ) -> Result<()> {
+        if let Some((manifest_path, part_paths)) = Self::detect_pack_bundle(path)? {
+            let manifest_id = self
+                .upload_pack_file(&manifest_path, wait, show_progress)
+                .await?;
+            let mut part_ids = Vec::with_capacity(part_paths.len());
+            for part_path in &part_paths {
+                part_ids.push(self.upload_pack_file(part_path, wait, show_progress).await?);
+            }
+            body["manifest_temp_file_id"] = json!(manifest_id);
+            body["part_temp_file_ids"] = json!(part_ids);
+            return Ok(());
+        }
+        let temp_file_id = self.upload_pack_file(path, wait, show_progress).await?;
+        body["temp_file_id"] = json!(temp_file_id);
+        Ok(())
     }
 
     pub async fn import_ovpack(
@@ -1709,16 +2171,14 @@ impl HttpClient {
         wait: bool,
         show_progress: bool,
     ) -> Result<serde_json::Value> {
-        let temp_file_id = self
-            .upload_pack_file(Path::new(file_path), wait, show_progress)
-            .await?;
         let conflict_policy = on_conflict.unwrap_or("fail");
-        let body = serde_json::json!({
-            "temp_file_id": temp_file_id,
+        let mut body = serde_json::json!({
             "parent": parent,
             "on_conflict": conflict_policy,
             "vector_mode": vector_mode.unwrap_or("auto"),
         });
+        self.upload_pack_input(Path::new(file_path), wait, show_progress, &mut body)
+            .await?;
         self.post_pack_operation(
             "/api/v1/pack/import",
             body,
@@ -1737,15 +2197,13 @@ impl HttpClient {
         wait: bool,
         show_progress: bool,
     ) -> Result<serde_json::Value> {
-        let temp_file_id = self
-            .upload_pack_file(Path::new(file_path), wait, show_progress)
-            .await?;
         let conflict_policy = on_conflict.unwrap_or("fail");
-        let body = serde_json::json!({
-            "temp_file_id": temp_file_id,
+        let mut body = serde_json::json!({
             "on_conflict": conflict_policy,
             "vector_mode": vector_mode.unwrap_or("auto"),
         });
+        self.upload_pack_input(Path::new(file_path), wait, show_progress, &mut body)
+            .await?;
         self.post_pack_operation(
             "/api/v1/pack/restore",
             body,
@@ -2547,6 +3005,8 @@ mod tests {
                     args,
                     tags,
                     tag_mode.to_string(),
+                    false,
+                    None,
                     None,
                     false,
                     false,
@@ -2592,6 +3052,8 @@ mod tests {
                 false,
                 None,
                 None,
+                false,
+                None,
             )
             .await
             .expect("list search should succeed");
@@ -2627,6 +3089,8 @@ mod tests {
                 Some(vec!["project=openviking".to_string()]),
                 false,
                 Some("7d".to_string()),
+                None,
+                false,
                 None,
             )
             .await
@@ -2724,6 +3188,7 @@ mod tests {
                     "viking://resources",
                     Some(destination.to_str().unwrap()),
                     false,
+                    None,
                     false,
                 )
                 .await;
@@ -2800,6 +3265,10 @@ mod tests {
 
     #[tokio::test]
     async fn ovpack_download_progress_reports_failure_for_http_error() {
+        use sha2::{Digest, Sha256};
+        use std::time::Duration;
+        use tokio::time::Instant;
+
         let base_url = spawn_test_response(
             "500 Internal Server Error",
             r#"{"error":{"code":"INTERNAL_ERROR","message":"export failed"}}"#,
@@ -2814,6 +3283,7 @@ mod tests {
                 "viking://resources/demo",
                 Some(destination.path().to_str().unwrap()),
                 false,
+                None,
                 true,
             )
             .await
@@ -2823,6 +3293,128 @@ mod tests {
         assert!(matches!(error, crate::error::Error::Api { status: Some(500), .. }));
         assert!(progress.is_finished());
         assert_eq!(progress.message(), "OVPack download failed");
+
+        // Bundle filename resolution rejects traversal and absolute paths on both upload and download.
+        for bad in ["../escape.ovpack", "/etc/passwd", "sub/part-0001.ovpack", r"sub\part.ovpack"] {
+            assert!(
+                HttpClient::resolve_bundle_child_path(destination.path(), bad, false).is_err(),
+                "expected download path rejection for {bad}"
+            );
+            std::fs::write(
+                destination.path().join("manifest.json"),
+                serde_json::json!({
+                    "kind": "openviking.ovpack.bundle",
+                    "format_version": 3,
+                    "parts": [{"part_index": 1, "filename": bad}],
+                })
+                .to_string(),
+            )
+            .unwrap();
+            assert!(
+                HttpClient::detect_pack_bundle(destination.path()).is_err(),
+                "expected manifest path rejection for {bad}"
+            );
+        }
+
+        // Capped single download outlasts total timeout, zero restores unlimited,
+        // and stalled capped reads time out without clobbering existing files.
+        let body = vec![42; 40_000];
+        let body2 = vec![43; 40_000];
+        let (url, server) = spawn_pack_download_server(vec![
+            (body.clone(), Duration::ZERO),
+            (body2.clone(), Duration::ZERO),
+            (vec![42; 100], Duration::from_millis(350)),
+        ])
+        .await;
+        let single_dir = tempfile::tempdir().unwrap();
+        let single_path = single_dir.path().join("backup.ovpack");
+        let capped_client = HttpClient::new(url, None, None, None, None, 0.2, false, None)
+            .with_pack_download_mbps(0.1)
+            .unwrap();
+        let start = Instant::now();
+        capped_client
+            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .await
+            .unwrap();
+        let capped_elapsed = start.elapsed();
+        assert!(capped_elapsed >= Duration::from_millis(400));
+        assert_eq!(std::fs::read(&single_path).unwrap(), body);
+        assert_eq!(std::fs::read_dir(single_dir.path()).unwrap().count(), 1);
+
+        let start = Instant::now();
+        capped_client
+            .clone()
+            .with_pack_download_mbps(0.0)
+            .unwrap()
+            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .await
+            .unwrap();
+        assert!(start.elapsed() < capped_elapsed);
+        assert_eq!(std::fs::read(&single_path).unwrap(), body2);
+
+        let error = capped_client
+            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, crate::error::Error::Timeout(_)));
+        assert_eq!(std::fs::read(&single_path).unwrap(), body2);
+        assert_eq!(std::fs::read_dir(single_dir.path()).unwrap().count(), 1);
+        server.await.unwrap();
+
+        // Capped bundle download shares one limiter across retry, parts, and manifest
+        // while preserving checksums.
+        let part = vec![7; 12_000];
+        let manifest = vec![9; 8_000];
+        let sha = |bytes: &[u8]| hex::encode(Sha256::digest(bytes));
+        let bundle = json!({
+            "status": "completed", "result": {
+                "bundle_id": "bundle",
+                "parts": [
+                    {"filename": "part-0001.ovpack", "download_path": "/part1", "sha256": sha(&part)},
+                    {"filename": "part-0002.ovpack", "download_path": "/part2", "sha256": sha(&part)}
+                ],
+                "manifest": {"filename": "manifest.json", "download_path": "/manifest", "sha256": sha(&manifest)}
+            }
+        });
+        let (url, server) = spawn_pack_download_server(vec![
+            (br#"{"task_id":"task"}"#.to_vec(), Duration::ZERO),
+            (
+                serde_json::to_vec(&json!({"status": "success", "result": bundle})).unwrap(),
+                Duration::ZERO,
+            ),
+            (vec![0; part.len()], Duration::ZERO), // checksum mismatch triggers retry
+            (part.clone(), Duration::ZERO),
+            (part.clone(), Duration::ZERO),
+            (manifest.clone(), Duration::ZERO),
+        ])
+        .await;
+        let bundle_dir = tempfile::tempdir().unwrap();
+        let client = HttpClient::new(url, None, None, None, None, 2.0, false, None)
+            .with_pack_download_mbps(0.1)
+            .unwrap();
+        let start = Instant::now();
+        let result = client
+            .export_ovpack(
+                "viking://resources",
+                Some(bundle_dir.path().to_str().unwrap()),
+                false,
+                Some(256_000_000),
+                false,
+            )
+            .await
+            .unwrap();
+        // 44,000 bytes / 100,000 bytes/s + 200 ms retry backoff.
+        assert!(start.elapsed() >= Duration::from_millis(640));
+        assert_eq!(result["total_parts"], 2);
+        for filename in ["part-0001.ovpack", "part-0002.ovpack"] {
+            assert_eq!(std::fs::read(bundle_dir.path().join(filename)).unwrap(), part);
+        }
+        assert_eq!(
+            std::fs::read(bundle_dir.path().join("manifest.json")).unwrap(),
+            manifest
+        );
+        assert_eq!(std::fs::read_dir(bundle_dir.path()).unwrap().count(), 3);
+        server.await.unwrap();
     }
 
     #[tokio::test]
@@ -2920,5 +3512,26 @@ mod tests {
         });
 
         (format!("http://{addr}"), request_rx)
+    }
+
+    async fn spawn_pack_download_server(
+        responses: Vec<(Vec<u8>, std::time::Duration)>,
+    ) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            for (body, delay) in responses {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                crate::base_client::drain_test_request(&mut socket).await;
+                let headers = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                socket.write_all(headers.as_bytes()).await.unwrap();
+                tokio::time::sleep(delay).await;
+                let _ = socket.write_all(&body).await;
+            }
+        });
+        (url, task)
     }
 }

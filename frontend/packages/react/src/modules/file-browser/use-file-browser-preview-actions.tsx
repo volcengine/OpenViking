@@ -16,6 +16,7 @@ import { scopeKeyOf } from '../../shared/request/fs-scope.js';
 import type { FileBrowserDashboard } from './dashboard-model.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
 import type { FileBrowserPreviewActions } from './preview-types.js';
+import type { CanEditCompileSkill } from './preview-workflow-types.js';
 
 export function useFileBrowserPreviewActions({
   uri,
@@ -24,6 +25,8 @@ export function useFileBrowserPreviewActions({
   enabled,
   dashboard,
   canWrite,
+  canEditCompileSkill,
+  allowSystemEdit,
   canManage,
   options,
   locale,
@@ -39,13 +42,15 @@ export function useFileBrowserPreviewActions({
   enabled: boolean;
   dashboard?: FileBrowserDashboard;
   canWrite: boolean;
+  canEditCompileSkill?: CanEditCompileSkill;
+  allowSystemEdit?: boolean;
   canManage: boolean;
   options?: FileBrowserPreviewActions;
   locale: Locale;
   text: ResolvedLabels;
   requestOptions?: OvRequestOptions;
   triggerRef: RefObject<HTMLElement | null>;
-  onDeleted: (uri: string) => void;
+  onDeleted: (_uri: string) => void;
   onUpdated: () => void;
 }) {
   const client = useOvClient();
@@ -55,6 +60,7 @@ export function useFileBrowserPreviewActions({
     rootUri,
     isFile,
     canWrite,
+    allowSystemEdit,
     canManage,
     dashboard,
   });
@@ -70,7 +76,9 @@ export function useFileBrowserPreviewActions({
   const transfer = usePreviewMutation(`${rootUri}:${uri}`, requestOptions);
   const canDelete = Boolean(client && enabled && policy.delete);
   const show = (kind: NonNullable<typeof opened>['kind']) => {
-    if (!uri) return;
+    if (!uri) {
+      return;
+    }
     setOpened({
       key,
       kind,
@@ -84,7 +92,9 @@ export function useFileBrowserPreviewActions({
     }
   };
   const confirm = () => {
-    if (!canDelete || !uri) return;
+    if (!canDelete || !uri) {
+      return;
+    }
     void deletion.run(
       (api, overrides) =>
         api.request({
@@ -110,8 +120,9 @@ export function useFileBrowserPreviewActions({
           show,
           deleteFile,
           download: (pack) => {
-            if (!transfer.pending)
+            if (!transfer.pending) {
               setTransferAction(pack ? 'exportPack' : 'download');
+            }
             return transfer.run(
               (api, overrides) => downloadPreview(api, uri, pack, overrides),
               undefined,
@@ -152,6 +163,7 @@ export function useFileBrowserPreviewActions({
             kind={kind}
             uri={opened?.uri ?? uri}
             canWrite={canWrite}
+            canEditCompileSkill={canEditCompileSkill}
             versioned={
               policy.versionedFile || (!isFile && dashboard?.kind === 'wiki')
             }

@@ -1,8 +1,9 @@
+import { Button, Input } from '@arco-design/web-react';
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
-import { Button } from '../../shared/primitives/button/button.js';
-import { Input } from '../../shared/primitives/input/input.js';
-import { Modal } from '../../shared/primitives/modal/modal.js';
-import { FormField } from '../../shared/primitives/form-field/form-field.js';
+
+import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
+
+import { InteractionFormItem } from './interaction/interaction-form-item.js';
 import type { Locale } from '../../shared/locale.js';
 import type { VikingBotSession, VikingBotSessions } from './capabilities.js';
 import type { VikingBotLabels } from './model.js';
@@ -92,7 +93,7 @@ export function SessionHistoryDialog({
           (renaming ? labels.renameSessionFailed : labels.removeSessionFailed)
         : undefined;
   return (
-    <Modal
+    <ScopedModal
       open
       title={heading}
       triggerRef={triggerRef}
@@ -111,7 +112,11 @@ export function SessionHistoryDialog({
       >
         <h2 id={id}>{heading}</h2>
         {renaming ? (
-          <FormField id={`${id}-name`} label={labels.sessionName} error={error}>
+          <InteractionFormItem
+            id={`${id}-name`}
+            label={labels.sessionName}
+            error={error}
+          >
             {(field) => (
               <Input
                 {...field}
@@ -121,13 +126,13 @@ export function SessionHistoryDialog({
                 maxLength={80}
                 required
                 disabled={pending}
-                onChange={(event) => {
-                  setName(event.target.value);
+                onChange={(value) => {
+                  setName(value);
                   setFailure(undefined);
                 }}
               />
             )}
-          </FormField>
+          </InteractionFormItem>
         ) : (
           <>
             <p className="ov-viking-bot__session-dialog-name">
@@ -158,6 +163,6 @@ export function SessionHistoryDialog({
           </Button>
         </div>
       </form>
-    </Modal>
+    </ScopedModal>
   );
 }

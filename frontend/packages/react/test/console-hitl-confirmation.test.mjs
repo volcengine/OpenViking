@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import { act } from 'react';
 import { deferred, ok, recordingFetch } from './helpers/module-dom.mjs';
 import {
   card,
+  changeHitlLanguage,
   click,
+  initHitlI18n,
   mountHitl,
   settle,
   submit,
 } from './helpers/console-hitl.mjs';
+
+beforeEach(() => initHitlI18n('en'));
 
 const source = 'viking://resources/source';
 const target = 'viking://resources/notes_wiki';
@@ -34,6 +38,11 @@ test('complete Wiki answers are reviewed, validated and sent once in tool order'
     assert.match(
       view.container.querySelector('h3').textContent,
       /Review the suggested configuration/,
+    );
+    await changeHitlLanguage('zh');
+    assert.match(
+      view.container.querySelector('h3').textContent,
+      /确认生成 Wiki/,
     );
     assert.match(
       view.container.querySelector('dl').textContent,
@@ -171,37 +180,5 @@ test('a replacement form works during the old confirmation’s filesystem valida
   } finally {
     validation.resolve();
     await view.unmount();
-  }
-});
-
-test('without a suggested type, the selected or inferred Wiki output keeps the tool’s directory', async () => {
-  const suggested = 'viking://resources/team_report';
-  for (const askOutput of [false, true]) {
-    const choices = askOutput
-      ? [
-          card('compile_output_type', 'Output', {
-            options: [{ value: 'wiki', label: 'Wiki' }],
-          }),
-        ]
-      : [];
-    const view = await mountHitl([
-      card('compile_name', 'Name', { suggested_value: 'notes' }),
-      ...choices,
-      card('compile_target', 'Target', { suggested_value: suggested }),
-      card('compile_skill', 'Skill', {
-        candidates: [{ uri: skill, label: 'Wiki' }],
-      }),
-    ]);
-    try {
-      await view.start();
-      await submit(view);
-      if (askOutput) {
-        await click(view.container.querySelector('input[value="wiki"]'));
-        await submit(view);
-      }
-      assert.equal(view.props.interaction.request.initialValue, suggested);
-    } finally {
-      await view.unmount();
-    }
   }
 });

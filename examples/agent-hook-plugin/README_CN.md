@@ -1,12 +1,12 @@
 # OpenViking 上下文：Hook 宿主插件
 
-本目录是所有运行 hook 脚本的宿主共用的 OpenViking 上下文插件：Claude Code、Codex、Cursor、TRAE / TRAE CN、Antigravity、ZCode、Kimi Code、CodeBuddy Code 和 Qoder CLI。每个宿主都运行 `lib/flow/` 里的同一套流程：每次 prompt 召回，会话开始注入画像和 skill 清单，回合结束捕获，压缩时和会话结束时 commit，服务端没接收的写入进入离线队列。宿主只提供一个小模块，描述自己的事件、payload 和输出格式。共享行为与配置见[能力参考](../../docs/zh/agent-integrations/16-capability-reference.md)。
+本目录是所有运行 hook 脚本的宿主共用的 OpenViking 上下文插件：Claude Code、Codex、Cursor、TRAE / TRAE CN、Antigravity、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI 和 GitHub Copilot。每个宿主都运行 `lib/flow/` 里的同一套流程：每次 prompt 召回，会话开始注入画像和 skill 清单，回合结束捕获，压缩时和会话结束时 commit，服务端没接收的写入进入离线队列。宿主只提供一个小模块，描述自己的事件、payload 和输出格式。共享行为与配置见[能力参考](../../docs/zh/agent-integrations/16-capability-reference.md)。
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
 ```
 
-安装脚本会询问要安装哪些宿主以及 OpenViking 连接信息。要从仓库 checkout 安装，在仓库根目录运行 `bash examples/memory-plugin-shared/install.sh --harness <cursor|trae|trae-cn|zcode|kimicode|codebuddy|qoder|antigravity>`。
+安装脚本会询问要安装哪些宿主以及 OpenViking 连接信息。要从仓库 checkout 安装，在仓库根目录运行 `bash examples/memory-plugin-shared/install.sh --harness <cursor|trae|trae-cn|zcode|kimicode|codebuddy|qoder|copilot|antigravity>`。
 
 ## 目录结构
 
@@ -39,6 +39,7 @@ agent-hook-plugin/
 | TRAE / TRAE CN | [13-trae.md](../../docs/zh/agent-integrations/13-trae.md) |
 | CodeBuddy Code | [20-codebuddy.md](../../docs/zh/agent-integrations/20-codebuddy.md) |
 | Qoder CLI | [21-qoder.md](../../docs/zh/agent-integrations/21-qoder.md) |
+| GitHub Copilot | [22-copilot.md](../../docs/zh/agent-integrations/22-copilot.md) |
 | ZCode、Kimi Code、Antigravity | [08-community-plugins.md](../../docs/zh/agent-integrations/08-community-plugins.md) |
 
 各宿主的事件列在能力参考中；如何接入新宿主见 [18-plugin-development.md](../../docs/zh/agent-integrations/18-plugin-development.md)。
@@ -49,7 +50,7 @@ agent-hook-plugin/
 node ~/.openviking/agent-integrations/<client>/scripts/ov-memory-doctor.mjs --offline
 ```
 
-`<client>` 为 `cursor`、`trae`、`trae-cn`、`zcode` 或 `antigravity`。Kimi Code、CodeBuddy Code 和 Qoder CLI 运行已安装插件里的副本：
+`<client>` 为 `cursor`、`trae`、`trae-cn`、`zcode`、`copilot` 或 `antigravity`。Kimi Code、CodeBuddy Code 和 Qoder CLI 运行已安装插件里的副本：
 
 ```bash
 node "${KIMI_CODE_HOME:-$HOME/.kimi-code}/plugins/managed/openviking-memory/agent-integrations/kimicode/scripts/ov-memory-doctor.mjs" --offline

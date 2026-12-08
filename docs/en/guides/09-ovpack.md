@@ -154,8 +154,39 @@ Do not use `export viking://` for full migration. Use a backup package:
 ov backup ./backups/openviking.ovpack
 ```
 
+When exported or backed-up content exceeds the single-file threshold (default `256MB`, configurable via `pack.max_single_file_bytes`), the server rejects single-file mode and instructs callers to use multi-part sharding. Both `export` and `backup` accept `--max-part-size` to produce an OVPack v3 multi-part directory (`manifest.json` + `part-0001.ovpack`...); a single file larger than the part threshold occupies its own part:
+
+```bash
+# Multi-part export and backup (defaults to 256MB when no size value is given)
+ov export viking://resources/my-project ./exports/my-project --max-part-size 256MB
+ov backup ./backups/openviking --max-part-size 256MB
+
+# Import and restore auto-detect a single .ovpack file or a multi-part directory / manifest.json
+ov import ./exports/my-project viking://resources/imported/
+ov restore ./backups/openviking --on-conflict overwrite
+```
+
 Backup packages can only be restored with `restore`; regular `import` rejects
 them.
+
+Limit client download bandwidth for export and backup:
+
+```bash
+ov backup ./backups/openviking --max-part-size 256MB --max-download-mbps 20
+ov export viking://resources/my-project ./exports/my-project.ovpack --max-download-mbps 10
+```
+
+Backup/export downloads default to **20 MB/s**. Use `--max-download-mbps` to
+override the rate, or `--max-download-mbps 0` for unlimited downloads.
+The rate is a CLI option only; there is no `ovcli.conf` setting.
+Rates accept decimals and use MB/s (1 MB = 1,000,000 bytes). All parts, retries,
+and the manifest share one budget per operation, measured in downloaded response
+content bytes. Separate clients or concurrent operations have separate budgets.
+Chunked reads and pacing apply backpressure; network buffers can still burst briefly.
+This does not limit server-side file reads, compression, or vector export work,
+and has no effect on task submissions that do not download an artifact.
+When capped, `timeout` still bounds connection, response-header, and individual
+network-read waits; intentional pacing does not count toward the read timeout.
 
 Backup reads live files and is not an atomic point-in-time snapshot. Content
 that changes during backup may represent different moments. Pause writes during

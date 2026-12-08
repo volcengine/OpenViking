@@ -160,6 +160,27 @@ fn cli_parses_search_image_with_query() {
 }
 
 #[test]
+fn item_flags_require_opt_in() {
+    assert!(Cli::try_parse_from(["ov", "find", "beach", "--aggregation", "sum"]).is_err());
+    let cli = Cli::try_parse_from([
+        "ov",
+        "find",
+        "beach",
+        "--search-as-item",
+        "--aggregation",
+        "sum",
+    ])
+    .expect("Item ranking options");
+    assert!(matches!(
+        cli.command,
+        Commands::Find {
+            item: crate::cli::ItemSearchArgs { search_as_item: true, aggregation: Some(ref value), .. },
+            ..
+        } if value == "sum"
+    ));
+}
+
+#[test]
 fn cli_parses_grep_context_lines() {
     let cli = Cli::try_parse_from([
         "ov",
@@ -672,6 +693,75 @@ fn cli_import_rejects_removed_force_flag() {
         result.is_err(),
         "removed import force flag should not parse"
     );
+
+    let default_part = Cli::try_parse_from([
+        "ov",
+        "backup",
+        "./out",
+        "--max-download-mbps",
+        "0",
+        "--max-part-size",
+    ])
+    .expect("--max-part-size without value should default to 256MB");
+    match default_part.command {
+        Commands::Backup {
+            max_part_size,
+            max_download_mbps,
+            ..
+        } => {
+            assert_eq!(max_part_size, Some(268_435_456));
+            assert_eq!(max_download_mbps, 0.0);
+        }
+        _ => panic!("expected backup command"),
+    }
+
+    let custom_part = Cli::try_parse_from([
+        "ov",
+        "export",
+        "viking://resources/demo",
+        "./out",
+        "--max-part-size",
+        "128MB",
+        "--max-download-mbps",
+        "1.5",
+    ])
+    .expect("--max-part-size 128MB should parse");
+    match custom_part.command {
+        Commands::Export {
+            max_part_size,
+            max_download_mbps,
+            ..
+        } => {
+            assert_eq!(max_part_size, Some(134_217_728));
+            assert_eq!(max_download_mbps, 1.5);
+        }
+        _ => panic!("expected export command"),
+    }
+
+    assert!(
+        Cli::try_parse_from(["ov", "backup", "./out", "--max-part-size", "0"]).is_err(),
+        "zero max-part-size must be rejected"
+    );
+    for command in [
+        vec!["ov", "backup", "./out"],
+        vec!["ov", "export", "viking://resources/demo", "./out"],
+    ] {
+        match Cli::try_parse_from(command.iter().copied()).unwrap().command {
+            Commands::Backup {
+                max_download_mbps, ..
+            }
+            | Commands::Export {
+                max_download_mbps, ..
+            } => assert_eq!(max_download_mbps, 20.0),
+            _ => panic!("expected pack command"),
+        }
+        for invalid in ["-1", "NaN", "inf", "1e-300", "1e308"] {
+            let mut args = command.clone();
+            let flag = format!("--max-download-mbps={invalid}");
+            args.push(&flag);
+            assert!(Cli::try_parse_from(args).is_err(), "{invalid}");
+        }
+    }
 }
 
 #[test]

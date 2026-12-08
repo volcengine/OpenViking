@@ -1,12 +1,11 @@
+import { getFeedbackCopy } from './feedback-copy.js';
 import { useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { OvClientError } from '../../client/errors.js';
 import { ErrorNotification } from '../../shared/feedback/error-notification.js';
 import type { Locale } from '../../shared/locale.js';
-import { Toast } from '../../shared/primitives/toast/toast.js';
+import { MessageFeedback } from '../../shared/feedback/message-feedback.js';
 import type { VikingBotChatResult } from './chat/types.js';
-import feedbackEn from './locales/feedback.en-US.js';
-import feedbackZh from './locales/feedback.zh-CN.js';
 
 export function renderConversationFeedback(
   chat: VikingBotChatResult,
@@ -19,7 +18,7 @@ export function renderConversationFeedback(
     ? chat.persistenceError
     : (chat.error ?? chat.persistenceError);
   if (!error) return validationFeedback;
-  const copy = { 'en-US': feedbackEn, 'zh-CN': feedbackZh }[locale];
+  const copy = getFeedbackCopy();
   return (
     <>
       <ConversationFeedback
@@ -62,8 +61,7 @@ export function ConversationFeedback({
     error.code === 'BOT_INVALID_ATTACHMENT'
   ) {
     return (
-      <Toast
-        locale={locale}
+      <MessageFeedback
         notices={notices}
         onRemove={() => setDismissed({ identity })}
       />

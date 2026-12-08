@@ -26,7 +26,12 @@ from openviking_cli.utils.config.vectordb_config import FilteredKnnOptions, Pgve
 
 from .opengauss.catalog import _create_collection_table, _ensure_meta_table, _load_collection_meta
 from .opengauss.collection import OpenGaussCollection, _PgIndex
-from .opengauss.connection import _import_psycopg2, _PooledConnectionProxy
+from .opengauss.connection import (
+    _import_psycopg2,
+    _PooledConnectionProxy,
+    _ReadWriteConnectionProxy,
+    read_operation,
+)
 from .opengauss.retrieval import _validate_search_parameters
 from .opengauss.sql import (
     _META_TABLE,
@@ -34,6 +39,7 @@ from .opengauss.sql import (
     _build_where_clause,
     _distance_to_similarity,
     _quote_identifier,
+    _sql_normalized_path,
     _validate_identifier,
     _validate_vector,
 )
@@ -48,6 +54,64 @@ class PgvectorCollection(OpenGaussCollection):
     _search_implementation: Literal["native", "enhanced"]
     _filtered_knn_schema: str | None
     _filtered_knn_options: FilteredKnnOptions
+
+    def _scalar_index_definitions(
+        self, index_name: str, scalar_field: str
+    ) -> list[tuple[str, str]]:
+        definitions = super()._scalar_index_definitions(index_name, scalar_field)
+        if any(
+            (field.get("FieldName") or field.get("field_name") or field.get("name")) == scalar_field
+            and (field.get("FieldType") or field.get("field_type") or field.get("type")) == "path"
+            for field in self._meta.get("Fields", [])
+        ):
+            name = _bounded_identifier(f"idx_{self._name}_{index_name}_{scalar_field}_path_scope")
+            # Match PathScope's expression exactly; pattern ops also supports
+            # descendant prefix scans under non-C database collations.
+            expression = _sql_normalized_path(_quote_identifier(scalar_field))
+            definitions.append((name, f"{expression} text_pattern_ops"))
+        return definitions
+
+    def _lock_index_lifecycle_on_cursor(self, cursor) -> None:
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            ("openviking.pgvector.collection." + self._name,),
+        )
+
+    def _ensure_path_scope_indexes(self) -> None:
+        """Explicitly upgrade persisted path indexes; collection loading is read-only."""
+        index_names = list({**self._pending_indexes, **self._indexes})
+        if not index_names:
+            return
+        cursor = self._cursor()
+        try:
+            # Coordinate explicit upgrades across adapter instances/processes.
+            self._lock_index_lifecycle_on_cursor(cursor)
+            # An index may be updated/dropped after _load_index_meta. Read its
+            # current declaration while holding the lifecycle advisory lock
+            # so an old handle cannot recreate a removed path index.
+            cursor.execute(
+                f"SELECT index_name, meta_json FROM "
+                f"{_quote_identifier(self._index_catalog_table())} "
+                "WHERE index_name = ANY(%s) ORDER BY index_name",
+                (index_names,),
+            )
+            definitions = [
+                definition
+                for index_name, value in cursor.fetchall()
+                for field in json.loads(value).get("ScalarIndex", [])
+                for definition in self._scalar_index_definitions(index_name, field)[1:]
+            ]
+            for name, expression in definitions:
+                cursor.execute(
+                    f"CREATE INDEX IF NOT EXISTS {_quote_identifier(name)} "
+                    f"ON {_quote_identifier(self._name)} ({expression})"
+                )
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+        finally:
+            cursor.close()
 
     def _uses_enhanced_search(self, index_name):
         if getattr(self, "_search_implementation", "native") == "native":
@@ -206,7 +270,8 @@ class PgvectorCollection(OpenGaussCollection):
     def _physical_index_definition(self, physical_index_name):
         # Reject incomplete concurrent builds, partial indexes and expression
         # indexes: their presence does not certify this collection's ANN index.
-        rows = self._execute(
+        # Use the concurrent read path rather than queue behind other collection operations.
+        _, rows = self._query_rows(
             """
             SELECT pg_get_indexdef(i.indexrelid)
             FROM pg_index i
@@ -221,7 +286,6 @@ class PgvectorCollection(OpenGaussCollection):
               AND a.attname = 'vector'
             """,
             (self._name, physical_index_name),
-            fetch=True,
         )
         return rows[0][0] if rows else None
 
@@ -307,6 +371,7 @@ class PgvectorCollection(OpenGaussCollection):
             [vector_text, *filter_params, budget],
         )
 
+    @read_operation
     def search_by_vector(
         self,
         index_name,
@@ -430,17 +495,38 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
             raise ImportError(
                 'Install the PostgreSQL driver: pip install "openviking[pgvector]"'
             ) from error
-        self._pool = driver.pool.ThreadedConnectionPool(
-            self._config.connection_pool_min_size,
-            self._config.connection_pool_max_size,
-            dsn=dsn,
-            connect_timeout=10,
-            options="-c client_encoding=UTF8 -c search_path=public",
-        )
+        pools = []
+        self._pool = None
         self._conn = None
         self._filtered_knn_schema = None
+
+        def create_pool(minimum, maximum):
+            pool = driver.pool.ThreadedConnectionPool(
+                minimum,
+                maximum,
+                dsn=dsn,
+                connect_timeout=10,
+                options="-c client_encoding=UTF8 -c search_path=public",
+            )
+            pools.append(pool)
+            return pool
+
         try:
-            self._conn = _PooledConnectionProxy(self._pool)
+            minimum = self._config.connection_pool_min_size
+            maximum = self._config.connection_pool_max_size
+            write_size = self._config.connection_pool_write_size
+            if write_size:
+                # Each pool needs one connection; min/max remain aggregate budgets.
+                minimum = max(minimum, 2)
+                write_min = max(1, minimum * write_size // maximum)
+                read_pool = create_pool(minimum - write_min, maximum - write_size)
+                self._pool = create_pool(write_min, write_size)
+                self._conn = _ReadWriteConnectionProxy(
+                    _PooledConnectionProxy(read_pool), _PooledConnectionProxy(self._pool)
+                )
+            else:
+                self._pool = create_pool(minimum, maximum)
+                self._conn = _PooledConnectionProxy(self._pool)
             cursor = self._conn.cursor()
             try:
                 cursor.execute("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
@@ -466,7 +552,13 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
                 if self._conn is not None:
                     self._conn.close()
                 else:
-                    self._pool.closeall()
+                    for pool in pools:
+                        try:
+                            pool.closeall()
+                        except Exception:
+                            logger.exception("Failed to close pgvector pool during initialization")
+            except Exception:
+                logger.exception("Failed to close pgvector connection during initialization")
             finally:
                 self._conn = None
                 self._pool = None

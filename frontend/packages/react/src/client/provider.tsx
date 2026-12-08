@@ -54,7 +54,7 @@ export interface OpenVikingProviderProps extends OvClientOptions {
   monitoring?: OpenVikingMonitoringOptions | false;
   /** Optional product analytics receiver. Omitted at the root disables collection. */
   analytics?: OpenVikingAnalyticsOptions | false;
-  /** 界面语言；省略时继承上层，无配置时默认英文。Subtree locale; inherits or defaults to en-US. */
+  /** 子树格式和布局设置；文案跟随 i18next。Subtree formatting and layout; copy follows i18next. */
   locale?: Locale;
   queryClient?: QueryClient | QueryClientInput;
   requestConcurrency?: RequestConcurrency;

@@ -9,7 +9,7 @@ import { useOvClient } from '../../client/provider.js';
 import { scopeKeyOf } from '../../shared/request/fs-scope.js';
 import { FileBrowserPreviewPaneContent } from './file-browser-preview-pane-content.js';
 import { useWikiDirectoryRepair } from './use-wiki-directory-repair.js';
-import { WikiSaveNotification } from './wiki-save-notification.js';
+import { WikiSaveMessage } from './wiki-save-message.js';
 
 export function FileBrowserPreviewPane(
   props: Parameters<typeof FileBrowserPreviewPaneContent>[0],
@@ -28,13 +28,10 @@ export function FileBrowserPreviewPane(
   });
   return (
     <MonitoringFlow operation={browser.previewMonitoring}>
-      <WikiSaveNotification
-        feedback={browser.wikiSaveFeedback}
-        locale={locale}
-      />
+      <WikiSaveMessage feedback={browser.wikiSaveFeedback} locale={locale} />
       <ErrorBoundary
         monitoringRegion="preview"
-        message={useRenderErrors(props.locale).preview}
+        message={useRenderErrors().preview}
         locale={props.locale}
         resetKeys={[props.browser.currentUri]}
       >

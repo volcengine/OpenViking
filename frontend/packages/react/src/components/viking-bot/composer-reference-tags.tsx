@@ -5,7 +5,7 @@ import {
   resolveFileTypeIconKey,
 } from '../../icons/file-type-icon.js';
 import { VikingBotIcon } from '../../icons/viking-bot-icons.js';
-import { MiddleEllipsisPath } from '../../shared/middle-ellipsis-path.js';
+import { MiddleEllipsisPath } from '../middle-ellipsis-path/index.js';
 import { ResourceLink } from '../../shared/resource-link/resource-link.js';
 import { BotPopover } from './bot-popover.js';
 import type {

@@ -20,7 +20,7 @@ export default function FileBrowserActionBarCustom() {
     >
       <FileBrowserActionBar
         locale={componentLocale}
-        agentConnect={{ apiKey: 'demo-api-key', locale: componentLocale }}
+        agentConnect={{ apiKey: 'demo-api-key' }}
         onImportResources={() => setMessage(text.received)}
         renderImportResources={(trigger) => (
           <span data-host-import-trigger>{trigger}</span>

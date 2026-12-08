@@ -62,6 +62,8 @@ Packages all resources under the specified URI into a `.ovpack` file for backup 
 |-----------|------|----------|---------|-------------|
 | uri | string | Yes | - | Viking URI to export |
 | include_vectors | boolean | No | false | Include a pure-dense vector snapshot; hybrid index types are rejected |
+| max_part_size | integer | No | - | Maximum bytes per part for multi-part mode (e.g. `268435456`); omitted uses single-file mode and rejects payloads above `pack.max_single_file_bytes` (default 256MB) |
+| wait | boolean | No | true | Whether to wait for completion; set `false` to return `task_id` immediately |
 
 **Permission Requirements**: ROOT, ADMIN, or USER
 
@@ -480,6 +482,8 @@ After an asynchronous export or backup succeeds, use `download_path` from the ta
 
 ```http
 GET /api/v1/pack/download/{task_id}
+GET /api/v1/pack/download/{task_id}/manifest
+GET /api/v1/pack/download/{task_id}/parts/{part_index}
 ```
 
 ```bash
@@ -488,7 +492,7 @@ curl -f http://localhost:1933/api/v1/pack/download/ceee086a-542a-4e03-90d7-3381d
   --output backup.ovpack
 ```
 
-A successful response returns HTTP `200` and streams `application/zip` bytes. `Content-Disposition` provides the file name, and `Content-Length` provides the file size. An unfinished task returns `412`. A missing task, a task owned by another identity, or an expired archive returns `404`.
+Single-file tasks stream `application/zip` from `GET /api/v1/pack/download/{task_id}`. Multi-part tasks (requested with `max_part_size`) return `manifest.download_path` (`/manifest`) and `parts[].download_path` (`/parts/{part_index}`) with `sha256` checksums for streamed part-by-part download. An unfinished task returns `412`. A missing task, a task owned by another identity, or an expired archive returns `404`.
 
 ---
 

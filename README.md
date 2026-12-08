@@ -194,7 +194,7 @@ Build your own integration with the [Python](sdk/python/README.md), [Go](sdk/go/
 
 ## Use it with your agent
 
-Connect your coding agent to OpenViking for cross-session context. The OpenViking plugin installer covers Claude Code, Codex, Cursor, TRAE, OpenCode and more, and detects which ones you have.
+Connect your coding agent to OpenViking for cross-session context. The OpenViking plugin installer covers Claude Code, Codex, TraeCode CLI, Cursor, TRAE, CodeBuddy Code, Qoder CLI, GitHub Copilot, ZCode, Kimi Code, Antigravity, OpenCode, pi and DeepSeek Harness (DSH), and detects which ones you have. All of them run one shared plugin flow: each one recalls context before a prompt and captures every turn into memory. To connect a client with no plugin, point it at the [OpenViking gateway](https://docs.openviking.ai/en/guides/15-gateway) instead; nothing is installed in the client.
 
 <details open>
 <summary><strong>Let your agent install it</strong></summary>
@@ -302,6 +302,8 @@ Setup guides for each integration:
 </tbody>
 </table>
 
+The installer also sets up these coding agents, each with its own guide: [CodeBuddy Code](https://docs.openviking.ai/en/agent-integrations/20-codebuddy), [Qoder CLI](https://docs.openviking.ai/en/agent-integrations/21-qoder), [GitHub Copilot](https://docs.openviking.ai/en/agent-integrations/22-copilot), [ZCode](https://docs.openviking.ai/en/agent-integrations/23-zcode), [Kimi Code](https://docs.openviking.ai/en/agent-integrations/24-kimicode) and [Antigravity](https://docs.openviking.ai/en/agent-integrations/25-antigravity).
+
 **General integrations**
 
 <table>
@@ -315,7 +317,7 @@ Setup guides for each integration:
 </tr>
 </table>
 
-For setup instructions and integration details, see [Integrations](https://openviking.ai/integrations).
+For setup instructions and integration details, see [Integrations](https://openviking.ai/integrations). To compare what each integration does, see the [capability reference](https://docs.openviking.ai/en/agent-integrations/16-capability-reference).
 
 For framework applications, see the [LangChain/LangGraph and Microsoft Agent Framework packages](integrations/frameworks/README.md), with a guide to adding other adapters.
 
@@ -427,7 +429,8 @@ The OpenViking project uses different licenses for different components (see [LI
 
 - **Main Project (Server, Frontend, VikingBot)**: AGPLv3 - see [LICENSE](./LICENSE) for details
 - **SDKs (`sdk/python`, `sdk/typescript`, `sdk/go`)**: Apache 2.0 - see [sdk/python/LICENSE](./sdk/python/LICENSE), [sdk/typescript/LICENSE](./sdk/typescript/LICENSE), and [sdk/go/LICENSE](./sdk/go/LICENSE)
-- **CLI (`crates/ov\_cli`, `npm/cli`)**: Apache 2.0 - see [crates/LICENSE](./crates/LICENSE) and [npm/cli/LICENSE](./npm/cli/LICENSE)
+- **CLI (`crates/ov\_cli`, `npm/cli`)**: Apache 2.0 - see [crates/ov_cli/LICENSE](./crates/ov_cli/LICENSE) and [npm/cli/LICENSE](./npm/cli/LICENSE)
+- **RAGFS (`crates/ragfs`, `crates/ragfs-python`)**: Apache 2.0 - see [crates/ragfs/LICENSE](./crates/ragfs/LICENSE) and [crates/ragfs-python/LICENSE](./crates/ragfs-python/LICENSE)
 - **Plugins & Examples (`agent-plugins`, `examples`)**: Apache 2.0 - see [agent-plugins/LICENSE](./agent-plugins/LICENSE) and [examples/LICENSE](./examples/LICENSE). The Hermes plugin in `examples/hermes-plugin` retains its [MIT license](./examples/hermes-plugin/LICENSE).
 - **Framework Integrations (`integrations/frameworks`)**: the LangChain/LangGraph adapter uses Apache 2.0 and the Microsoft Agent Framework adapter uses MIT; see each package's `LICENSE`. Their runnable examples use Apache 2.0.
 - **third\_party**: Respective original licenses of third-party projects

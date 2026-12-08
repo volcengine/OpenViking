@@ -412,7 +412,7 @@ async def test_glob_remote_entry_mode_fills_missing_stat_fields(monkeypatch, fs)
 
     stat_calls = []
 
-    async def fake_stat(uri, ctx=None, skip_count=False):
+    async def fake_stat(uri, ctx=None, skip_count=False, **_kwargs):
         stat_calls.append({"uri": uri, "skip_count": skip_count})
         return {
             "uri": uri,

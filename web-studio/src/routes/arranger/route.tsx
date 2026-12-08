@@ -12,7 +12,12 @@ import {
   useBlocker,
   useNavigate,
 } from '@tanstack/react-router'
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { useTheme } from 'next-themes'
 import { useTranslation } from 'react-i18next'
 import type { RJSFValidationError } from '@rjsf/utils'
@@ -25,11 +30,11 @@ import {
   FileTextIcon,
   FolderIcon,
   FolderPlusIcon,
-  GitBranchIcon,
-  ListIcon,
   Loader2Icon,
   Maximize2Icon,
+  MoveRightIcon,
   PencilIcon,
+  PlayIcon,
   PlusIcon,
   RefreshCwIcon,
   SaveIcon,
@@ -79,25 +84,30 @@ import { ResourceUploadProvider } from '#/features/workbench/resources/hooks/use
 import type { VikingFsEntry } from '#/shared/types/viking-fs'
 
 import { LiveContextInspector } from './-components/live-context'
+import { LiveMountStatusBadge } from './-components/mount-status'
+import { PathInput } from './-components/path-input'
+import { getLiveMountStatus, mountStatusStyles } from './-lib/mount-status'
+import { readPathHistory, rememberPath } from './-lib/path-history'
 import { SchemaArgumentsForm } from './-components/schema-arguments-form'
 import {
   createDirectory,
   createText,
   hashText,
   isLiveContextDocument,
+  invokeMcpTool,
   listDirectory,
   loadMcpCatalog,
   loadLiveMounts,
   mountLiveContext,
   mutateOrdinaryResource,
-  parseLiveContextMetadata,
   readTextDocument,
   saveText,
   statResource,
   unmountLiveContext,
 } from './-lib/api'
+import { formatLiveContextResult } from './-lib/live-result'
+import { relocateResource, RelocationError } from './-lib/relocate'
 import type {
-  ArrangerView,
   LiveContextMount,
   LiveMountIndex,
   McpCatalog,
@@ -106,7 +116,10 @@ import type {
 import { initialSchemaArguments, validateSchemaArguments } from './-lib/schema'
 import type { SchemaFormObject } from './-lib/schema'
 import {
+  defaultCopyTargetUri,
+  isWithinRoot,
   joinVikingUri,
+  LIVE_CONTEXT_EXTENSION,
   nameFromVikingUri,
   normalizeVikingUri,
   parentVikingUri,
@@ -123,10 +136,9 @@ const ContextGraph = lazy(() =>
 type ArrangerSearch = {
   selected?: string
   uri?: string
-  view?: ArrangerView
 }
 
-type ActionKind = 'copy' | 'file' | 'mkdir' | 'mount'
+type ActionKind = 'copy' | 'file' | 'mkdir' | 'mount' | 'move' | 'rename'
 
 type ActionState = {
   kind: ActionKind
@@ -138,10 +150,6 @@ export const Route = createFileRoute('/arranger')({
   validateSearch: (search: Record<string, unknown>): ArrangerSearch => ({
     selected: typeof search.selected === 'string' ? search.selected : undefined,
     uri: typeof search.uri === 'string' ? search.uri : undefined,
-    view:
-      search.view === 'graph' || search.view === 'list'
-        ? search.view
-        : undefined,
   }),
   component: ArrangerRoute,
 })
@@ -160,8 +168,17 @@ function ArrangerWorkbench() {
   const navigate = useNavigate({ from: Route.fullPath })
   const search = Route.useSearch()
   const queryClient = useQueryClient()
-  const [pathDraft, setPathDraft] = useState(
-    search.uri || 'viking://resources/arranger',
+  const [pathDraft, setPathDraft] = useState(search.uri || '')
+  const [pathHistory, setPathHistory] = useState(() => ({
+    scope: identityScopeKey,
+    paths: readPathHistory(identityScopeKey),
+  }))
+  const recentPaths = useMemo(
+    () =>
+      pathHistory.scope === identityScopeKey
+        ? pathHistory.paths
+        : readPathHistory(identityScopeKey),
+    [identityScopeKey, pathHistory],
   )
   const rootUri = useMemo(() => {
     try {
@@ -180,7 +197,6 @@ function ArrangerWorkbench() {
   const [action, setAction] = useState<ActionState>(null)
   const [addResourceOpen, setAddResourceOpen] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
-  const view = search.view || 'graph'
 
   const rootQuery = useQuery({
     enabled: Boolean(rootUri),
@@ -255,6 +271,10 @@ function ArrangerWorkbench() {
     setDirectoryLimits({})
   }, [rootUri, identityScopeKey])
 
+  useEffect(() => {
+    setPathDraft(search.uri || '')
+  }, [search.uri, identityScopeKey])
+
   const refresh = useCallback(async () => {
     await queryClient.invalidateQueries({
       queryKey: ['arranger', identityScopeKey, rootUri],
@@ -278,6 +298,11 @@ function ArrangerWorkbench() {
   const submitPath = () => {
     try {
       const uri = normalizeVikingUri(pathDraft)
+      setPathHistory({
+        scope: identityScopeKey,
+        paths: rememberPath(identityScopeKey, uri, recentPaths),
+      })
+      setPathDraft(uri)
       void navigate({
         search: (previous) => ({
           ...previous,
@@ -288,13 +313,6 @@ function ArrangerWorkbench() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
     }
-  }
-
-  const setView = (next: ArrangerView) => {
-    void navigate({
-      search: (previous) => ({ ...previous, view: next }),
-      replace: true,
-    })
   }
 
   const filteredEntries = useMemo(() => {
@@ -330,6 +348,7 @@ function ArrangerWorkbench() {
           <div className="space-y-2">
             <Label>{t('start.pathTitle')}</Label>
             <PathInput
+              history={recentPaths}
               value={pathDraft}
               onChange={setPathDraft}
               onSubmit={submitPath}
@@ -380,6 +399,7 @@ function ArrangerWorkbench() {
           </p>
         </div>
         <PathInput
+          history={recentPaths}
           value={pathDraft}
           onChange={setPathDraft}
           onSubmit={submitPath}
@@ -505,24 +525,6 @@ function ArrangerWorkbench() {
                 className="pl-8"
               />
             </div>
-            <div className="flex rounded-md border p-0.5">
-              <Button
-                variant={view === 'graph' ? 'secondary' : 'ghost'}
-                size="icon-sm"
-                title={t('views.graph')}
-                onClick={() => setView('graph')}
-              >
-                <GitBranchIcon />
-              </Button>
-              <Button
-                variant={view === 'list' ? 'secondary' : 'ghost'}
-                size="icon-sm"
-                title={t('views.list')}
-                onClick={() => setView('list')}
-              >
-                <ListIcon />
-              </Button>
-            </div>
           </div>
           {!liveIndex.complete && (
             <Alert className="m-2 shrink-0 rounded-md">
@@ -560,34 +562,25 @@ function ArrangerWorkbench() {
               />
             </ScrollArea>
             <section className="min-h-0 overflow-hidden border-r">
-              {view === 'graph' ? (
-                <Suspense
-                  fallback={
-                    <CenteredStatus
-                      icon={Loader2Icon}
-                      label={t('loading')}
-                      spin
-                    />
-                  }
-                >
-                  <ContextGraph
-                    root={rootEntry}
-                    entries={filteredEntries}
-                    expanded={expanded}
-                    selectedUri={selected?.uri}
-                    isLive={(uri) => liveIndex.mounts.has(uri)}
-                    onSelect={choose}
-                    onToggle={toggleExpanded}
+              <Suspense
+                fallback={
+                  <CenteredStatus
+                    icon={Loader2Icon}
+                    label={t('loading')}
+                    spin
                   />
-                </Suspense>
-              ) : (
-                <ContextList
+                }
+              >
+                <ContextGraph
+                  root={rootEntry}
                   entries={filteredEntries}
-                  liveIndex={liveIndex}
+                  expanded={expanded}
                   selectedUri={selected?.uri}
+                  liveMounts={liveIndex.mounts}
                   onSelect={choose}
+                  onToggle={toggleExpanded}
                 />
-              )}
+              </Suspense>
             </section>
             <ResourceInspector
               catalog={catalogQuery.data}
@@ -647,8 +640,28 @@ function ArrangerWorkbench() {
           liveIndex={liveIndex}
           rootUri={rootUri}
           onClose={() => setAction(null)}
+          onRefresh={refresh}
           onComplete={async (entryUri) => {
             setAction(null)
+            if (entryUri) {
+              setExpanded((current) => {
+                const next = new Set(
+                  [...current].filter((uri) =>
+                    action.kind === 'move' || action.kind === 'rename'
+                      ? !isWithinRoot(uri, action.source?.uri || rootUri)
+                      : true,
+                  ),
+                )
+                let parent = parentVikingUri(entryUri)
+                while (isWithinRoot(parent, rootUri)) {
+                  next.add(parent)
+                  if (parent === rootUri) break
+                  parent = parentVikingUri(parent)
+                }
+                if (action.source?.isDir) next.add(entryUri)
+                return next
+              })
+            }
             await refresh()
             if (entryUri) {
               try {
@@ -681,37 +694,6 @@ function ArrangerWorkbench() {
         </DialogContent>
       </Dialog>
     </div>
-  )
-}
-
-function PathInput({
-  onChange,
-  onSubmit,
-  value,
-}: {
-  onChange: (value: string) => void
-  onSubmit: () => void
-  value: string
-}) {
-  const { t } = useTranslation('arranger')
-  return (
-    <form
-      className="flex min-w-0 flex-1 gap-2"
-      onSubmit={(event) => {
-        event.preventDefault()
-        onSubmit()
-      }}
-    >
-      <Input
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        aria-label={t('pathLabel')}
-        className="min-w-0 font-mono text-xs"
-      />
-      <Button type="submit" size="sm">
-        {t('actions.load')}
-      </Button>
-    </form>
   )
 }
 
@@ -763,106 +745,84 @@ function ContextTree({
     return grouped
   }, [entries])
 
-  const renderEntry = (entry: VikingFsEntry, depth: number) => (
-    <div key={entry.uri}>
-      <button
-        type="button"
-        className={cn(
-          'flex h-8 w-full items-center gap-1.5 pr-2 text-left text-xs hover:bg-muted',
-          selectedUri === entry.uri && 'bg-muted font-medium',
-        )}
-        style={{ paddingLeft: `${8 + depth * 14}px` }}
-        onClick={() => {
-          onSelect(entry)
-          if (entry.isDir) onToggle(entry.uri)
-        }}
-      >
-        {entry.isDir ? (
-          <span aria-hidden="true">
-            {expanded.has(entry.uri) ? (
-              <ChevronDownIcon className="size-3.5" />
-            ) : (
-              <ChevronRightIcon className="size-3.5" />
-            )}
-          </span>
-        ) : (
-          <span className="w-3.5" />
-        )}
-        {liveIndex.mounts.has(entry.uri) ? (
-          <CableIcon className="size-4 text-emerald-600" />
-        ) : entry.isDir ? (
-          <FolderIcon className="size-4 text-amber-600" />
-        ) : (
-          <FileTextIcon className="size-4 text-muted-foreground" />
-        )}
-        <span className="truncate">{entry.name}</span>
-      </button>
-      {entry.isDir && expanded.has(entry.uri) && (
-        <>
-          {(children.get(normalizeVikingUri(entry.uri)) || []).map((child) =>
-            renderEntry(child, depth + 1),
+  const renderEntry = (entry: VikingFsEntry, depth: number) => {
+    const liveMount = liveIndex.mounts.get(normalizeVikingUri(entry.uri))
+    return (
+      <div key={entry.uri}>
+        <div
+          className={cn(
+            'flex h-8 w-full items-center gap-1.5 pr-2 text-left text-xs hover:bg-muted',
+            selectedUri === entry.uri && 'bg-muted font-medium',
           )}
-          {directoriesWithMore.has(entry.uri) && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="ml-7 h-7 text-xs"
-              onClick={() => onLoadMore(entry.uri)}
+          style={{ paddingLeft: `${8 + depth * 14}px` }}
+        >
+          {entry.isDir ? (
+            <button
+              type="button"
+              className="flex h-8 w-5 shrink-0 items-center justify-center rounded-sm hover:bg-muted-foreground/10"
+              aria-label={t(
+                expanded.has(entry.uri)
+                  ? 'actions.collapseDirectory'
+                  : 'actions.expandDirectory',
+                { name: entry.name },
+              )}
+              aria-expanded={expanded.has(entry.uri)}
+              onClick={() => onToggle(entry.uri)}
             >
-              {t('actions.loadMore')}
-            </Button>
+              {expanded.has(entry.uri) ? (
+                <ChevronDownIcon className="size-3.5" />
+              ) : (
+                <ChevronRightIcon className="size-3.5" />
+              )}
+            </button>
+          ) : (
+            <span className="w-5 shrink-0" />
           )}
-        </>
-      )}
-    </div>
-  )
+          <button
+            type="button"
+            className="flex h-8 min-w-0 flex-1 items-center gap-1.5 text-left"
+            onClick={() => onSelect(entry)}
+            onDoubleClick={() => {
+              if (entry.isDir) onToggle(entry.uri)
+            }}
+          >
+            {liveMount ? (
+              <CableIcon
+                className={cn(
+                  'size-4 shrink-0',
+                  mountStatusStyles[getLiveMountStatus(liveMount)].icon,
+                )}
+              />
+            ) : entry.isDir ? (
+              <FolderIcon className="size-4 shrink-0 text-amber-600" />
+            ) : (
+              <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
+            )}
+            <span className="truncate">{entry.name}</span>
+          </button>
+        </div>
+        {entry.isDir && expanded.has(entry.uri) && (
+          <>
+            {(children.get(normalizeVikingUri(entry.uri)) || []).map((child) =>
+              renderEntry(child, depth + 1),
+            )}
+            {directoriesWithMore.has(entry.uri) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="ml-7 h-7 text-xs"
+                onClick={() => onLoadMore(entry.uri)}
+              >
+                {t('actions.loadMore')}
+              </Button>
+            )}
+          </>
+        )}
+      </div>
+    )
+  }
 
   return <div className="py-2">{renderEntry(root, 0)}</div>
-}
-
-function ContextList({
-  entries,
-  liveIndex,
-  onSelect,
-  selectedUri,
-}: {
-  entries: VikingFsEntry[]
-  liveIndex: LiveMountIndex
-  onSelect: (entry: VikingFsEntry) => void
-  selectedUri?: string
-}) {
-  return (
-    <ScrollArea className="h-full">
-      <div className="divide-y">
-        {entries.map((entry) => {
-          const Icon = liveIndex.mounts.has(entry.uri)
-            ? CableIcon
-            : entry.isDir
-              ? FolderIcon
-              : FileTextIcon
-          return (
-            <button
-              key={entry.uri}
-              type="button"
-              className={cn(
-                'flex h-11 w-full items-center gap-3 px-4 text-left hover:bg-muted/60',
-                selectedUri === entry.uri && 'bg-muted',
-              )}
-              onClick={() => onSelect(entry)}
-            >
-              <Icon className="size-4 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate text-sm">
-                {entry.name}
-              </span>
-              <span className="hidden max-w-1/2 truncate font-mono text-[11px] text-muted-foreground sm:block">
-                {entry.uri}
-              </span>
-            </button>
-          )
-        })}
-      </div>
-    </ScrollArea>
-  )
 }
 
 function ResourceInspector({
@@ -880,7 +840,7 @@ function ResourceInspector({
   isRoot: boolean
   liveMount?: LiveContextMount
   mountsComplete: boolean
-  onAction: (kind: 'copy' | 'mount') => void
+  onAction: (kind: 'copy' | 'mount' | 'move' | 'rename') => void
   onDelete: () => Promise<void>
   onSaved: () => Promise<void>
 }) {
@@ -900,6 +860,25 @@ function ResourceInspector({
           <p className="break-all font-mono text-[11px] text-muted-foreground">
             {entry.uri}
           </p>
+          {liveMount && (
+            <div className="space-y-1.5">
+              <LiveMountStatusBadge mount={liveMount} />
+              {getLiveMountStatus(liveMount) !== 'VALID' && (
+                <>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    {t(
+                      `live.statusDescriptions.${getLiveMountStatus(liveMount)}`,
+                    )}
+                  </p>
+                  {liveMount.reason && (
+                    <p className="break-words text-xs leading-5">
+                      {liveMount.reason}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
           {!isRoot && (
             <div className="flex flex-wrap gap-1 pt-1">
               {liveMount && (
@@ -912,6 +891,24 @@ function ResourceInspector({
                   {t('actions.editMount')}
                 </Button>
               )}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!mountsComplete}
+                onClick={() => onAction('rename')}
+              >
+                <PencilIcon />
+                {t('actions.rename')}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!mountsComplete}
+                onClick={() => onAction('move')}
+              >
+                <MoveRightIcon />
+                {t('actions.move')}
+              </Button>
               <Button
                 variant="outline"
                 size="sm"
@@ -1249,6 +1246,7 @@ function ActionDialog({
   liveIndex,
   onClose,
   onComplete,
+  onRefresh,
   rootUri,
 }: {
   action: NonNullable<ActionState>
@@ -1258,14 +1256,19 @@ function ActionDialog({
   liveIndex: LiveMountIndex
   onClose: () => void
   onComplete: (uri?: string) => Promise<void>
+  onRefresh: () => Promise<void>
   rootUri: string
 }) {
   const { t } = useTranslation('arranger')
-  const [name, setName] = useState('')
+  const [name, setName] = useState(
+    action.kind === 'rename' ? action.source?.name || '' : '',
+  )
   const [target, setTarget] = useState(
-    action.kind === 'copy'
-      ? joinVikingUri(defaultParent, action.source?.name || '')
-      : defaultParent,
+    action.kind === 'copy' && action.source
+      ? defaultCopyTargetUri(action.source.uri, action.source.isDir)
+      : action.kind === 'move' && action.source
+        ? parentVikingUri(action.source.uri)
+        : defaultParent,
   )
   const [toolUri, setToolUri] = useState('')
   const [serverUri, setServerUri] = useState('')
@@ -1274,18 +1277,75 @@ function ActionDialog({
   const [timeout, setTimeoutValue] = useState('60')
   const [tags, setTags] = useState('')
   const [argumentValues, setArgumentValues] = useState<SchemaFormObject>({})
+  const [argumentsValid, setArgumentsValid] = useState(true)
   const [argumentErrors, setArgumentErrors] = useState<RJSFValidationError[]>(
     [],
   )
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const [relocationFailed, setRelocationFailed] = useState(false)
   const initializedMountRef = useRef<string | null>(null)
   const initializedArgumentsRef = useRef<string | null>(null)
+  const previewResultRef = useRef<HTMLElement | null>(null)
   const selectedTool = catalog?.tools.find((tool) => tool.uri === toolUri)
   const selectedServer = catalog?.servers.find(
     (server) => `${server.root_uri}/${server.name}` === serverUri,
   )
   const serverTools = selectedServer?.tools || []
+  const previewKey = JSON.stringify([toolUri, argumentValues])
+  const previewMutation = useMutation({
+    mutationFn: ({
+      uri,
+      arguments: args,
+    }: {
+      uri: string
+      arguments: SchemaFormObject
+      snapshot: string
+    }) => invokeMcpTool(uri, args),
+    retry: false,
+  })
+  const previewResult =
+    previewMutation.data === undefined
+      ? null
+      : formatLiveContextResult(previewMutation.data)
+  const previewStale =
+    Boolean(previewMutation.variables) &&
+    (!argumentsValid || previewMutation.variables?.snapshot !== previewKey)
+
+  useEffect(() => {
+    if (previewMutation.isPending) {
+      previewResultRef.current?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [previewMutation.isPending])
+
+  const validatedToolArguments = () => {
+    if (!selectedTool) throw new Error(t('validation.selectTool'))
+    if (!argumentsValid) throw new Error(t('validation.invalidArguments'))
+    const validated = validateSchemaArguments(
+      selectedTool.tool.inputSchema,
+      argumentValues,
+    )
+    setArgumentErrors(validated.errors)
+    if (validated.errors.length) {
+      throw new Error(t('validation.invalidArguments'))
+    }
+    return validated.arguments
+  }
+
+  const preview = () => {
+    if (previewMutation.isPending || submitting) return
+    setError('')
+    try {
+      const args = validatedToolArguments()
+      previewMutation.mutate({
+        uri: toolUri,
+        arguments: args,
+        snapshot: previewKey,
+      })
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+    }
+  }
 
   useEffect(() => {
     const source = action.source
@@ -1349,17 +1409,8 @@ function ActionDialog({
         if (!name.trim() || !toolUri || !title.trim()) {
           throw new Error(t('validation.mountRequired'))
         }
-        if (!selectedTool) throw new Error(t('validation.selectTool'))
-        const validated = validateSchemaArguments(
-          selectedTool.tool.inputSchema,
-          argumentValues,
-        )
-        setArgumentErrors(validated.errors)
-        if (validated.errors.length) {
-          throw new Error(t('validation.invalidArguments'))
-        }
         const input: MountInput = {
-          arguments: validated.arguments,
+          arguments: validatedToolArguments(),
           description: description || undefined,
           node_uri: resolveMountNodeUri(
             defaultParent,
@@ -1380,47 +1431,54 @@ function ActionDialog({
         ) {
           throw new Error(t('validation.invalidTimeout'))
         }
-        await mountLiveContext(input)
+        if (
+          action.source &&
+          input.node_uri !== normalizeVikingUri(action.source.uri)
+        ) {
+          await relocateResource({
+            mount: input,
+            rootUri,
+            source: action.source,
+            target: input.node_uri,
+          })
+        } else {
+          await mountLiveContext(input)
+        }
         await onComplete(input.node_uri)
         return
       }
       // Internal invariant: every non-create action has a source resource.
       // eslint-disable-next-line studio-i18n/no-literal-message
       if (!action.source) throw new Error('Missing source resource')
-      const mount = liveIndex.mounts.get(action.source.uri)
-      if (mount) {
-        const document = await readTextDocument(mount.node_uri)
-        const metadata = parseLiveContextMetadata(document.content) || {}
-        const completeMount = { ...mount, ...metadata }
-        await mountLiveContext({
-          arguments: completeMount.arguments,
-          description: completeMount.description,
-          node_uri: normalizeVikingUri(target),
-          tags: completeMount.tags,
-          timeout_seconds: completeMount.timeout_seconds || 60,
-          title:
-            completeMount.title || nameFromVikingUri(completeMount.node_uri),
-          tool_uri: completeMount.tool_uri,
-        })
-      } else {
-        await mutateOrdinaryResource({
-          kind: action.kind,
-          liveIndex,
-          rootUri,
-          source: action.source,
-          target: normalizeVikingUri(target),
-        })
+      if (action.kind === 'move' || action.kind === 'rename') {
+        const uri =
+          action.kind === 'rename'
+            ? joinVikingUri(parentVikingUri(action.source.uri), name)
+            : joinVikingUri(target, action.source.name)
+        await relocateResource({ rootUri, source: action.source, target: uri })
+        await onComplete(uri)
+        return
       }
+      await relocateResource({
+        kind: 'copy',
+        rootUri,
+        source: action.source,
+        target: normalizeVikingUri(target),
+      })
       await onComplete(normalizeVikingUri(target))
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
+      if (caught instanceof RelocationError) {
+        setRelocationFailed(true)
+        await onRefresh().catch(() => undefined)
+      }
     } finally {
       setSubmitting(false)
     }
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && !submitting && onClose()}>
       <DialogContent
         className={cn(
           action.kind === 'mount' &&
@@ -1442,22 +1500,52 @@ function ActionDialog({
         >
           {(action.kind === 'mkdir' ||
             action.kind === 'file' ||
+            action.kind === 'rename' ||
             action.kind === 'mount') && (
-            <Field label={t('fields.name')} required>
-              <Input
-                value={name}
-                readOnly={action.kind === 'mount' && Boolean(action.source)}
-                onChange={(event) => setName(event.target.value)}
-                placeholder={
-                  action.kind === 'mount'
-                    ? t('fields.mountNamePlaceholder')
-                    : undefined
-                }
-              />
+            <Field
+              label={t(action.kind === 'mount' ? 'fields.fileName' : 'fields.name')}
+              required
+            >
+              <div className="relative">
+                <Input
+                  value={
+                    action.kind === 'mount'
+                      ? name.replace(/\.md\s*$/i, '')
+                      : name
+                  }
+                  onChange={(event) =>
+                    setName(
+                      action.kind === 'mount'
+                        ? event.target.value.replace(/\.md\s*$/i, '')
+                        : event.target.value,
+                    )
+                  }
+                  placeholder={
+                    action.kind === 'mount'
+                      ? t('fields.mountNamePlaceholder')
+                      : undefined
+                  }
+                  className={cn(action.kind === 'mount' && 'pr-14')}
+                />
+                {action.kind === 'mount' && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 right-0 flex items-center rounded-r-md border-l border-input bg-muted/50 px-3 text-sm text-muted-foreground"
+                  >
+                    {LIVE_CONTEXT_EXTENSION}
+                  </span>
+                )}
+              </div>
             </Field>
           )}
-          {action.kind === 'copy' && (
-            <Field label={t('fields.targetUri')}>
+          {(action.kind === 'copy' || action.kind === 'move') && (
+            <Field
+              label={t(
+                action.kind === 'move'
+                  ? 'fields.targetDirectory'
+                  : 'fields.targetUri',
+              )}
+            >
               <Input
                 value={target}
                 onChange={(event) => setTarget(event.target.value)}
@@ -1476,6 +1564,7 @@ function ActionDialog({
                       setToolUri('')
                       setArgumentValues({})
                       setArgumentErrors([])
+                      setArgumentsValid(true)
                     }}
                   >
                     <SelectTrigger className="w-full">
@@ -1517,6 +1606,7 @@ function ActionDialog({
                       )
                       setToolUri(uri)
                       setArgumentErrors([])
+                      setArgumentsValid(true)
                       if (!tool) return
                       const defaults = initialSchemaArguments(
                         tool.tool.inputSchema,
@@ -1598,9 +1688,11 @@ function ActionDialog({
                 </div>
                 {selectedTool ? (
                   <SchemaArgumentsForm
+                    key={selectedTool.uri}
                     schema={selectedTool.tool.inputSchema}
                     values={argumentValues}
                     errors={argumentErrors}
+                    onValidityChange={setArgumentsValid}
                     onChange={(value) => {
                       setArgumentValues(value)
                       setArgumentErrors([])
@@ -1613,12 +1705,52 @@ function ActionDialog({
                 )}
               </div>
 
+              {(previewMutation.isPending ||
+                previewMutation.isError ||
+                previewResult) && (
+                <section
+                  ref={previewResultRef}
+                  className="space-y-3 rounded-md border p-3"
+                  aria-live="polite"
+                  aria-busy={previewMutation.isPending}
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-semibold">
+                      {t('mount.previewResult')}
+                    </h3>
+                    {previewStale && (
+                      <Badge variant="outline">{t('mount.previewStale')}</Badge>
+                    )}
+                  </div>
+                  {previewMutation.isPending ? (
+                    <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <Loader2Icon className="size-4 animate-spin" />
+                      {t('mount.previewRunning')}
+                    </p>
+                  ) : previewMutation.isError ? (
+                    <p className="whitespace-pre-wrap break-words text-sm text-destructive">
+                      {previewMutation.error.message}
+                    </p>
+                  ) : previewResult ? (
+                    <pre
+                      className={cn(
+                        'max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-5',
+                        previewResult.isError && 'text-destructive',
+                      )}
+                    >
+                      {previewResult.text}
+                    </pre>
+                  ) : null}
+                </section>
+              )}
+
               <div className="grid gap-4 border-t pt-4 sm:grid-cols-2">
                 <div className="sm:col-span-2">
                   <Field label={t('fields.description')} optional>
                     <Textarea
                       value={description}
                       onChange={(event) => setDescription(event.target.value)}
+                      placeholder={t('fields.descriptionPlaceholder')}
                       className="min-h-20"
                     />
                   </Field>
@@ -1642,10 +1774,42 @@ function ActionDialog({
           {error && <p className="text-sm text-destructive">{error}</p>}
         </div>
         <DialogFooter className={cn(action.kind === 'mount' && 'px-6 py-4')}>
-          <Button variant="outline" onClick={onClose}>
+          {action.kind === 'mount' && (
+            <div className="mr-auto flex items-center gap-3">
+              <Button
+                variant="outline"
+                disabled={
+                  !selectedTool ||
+                  !argumentsValid ||
+                  previewMutation.isPending ||
+                  submitting
+                }
+                onClick={preview}
+              >
+                {previewMutation.isPending ? (
+                  <Loader2Icon className="animate-spin" />
+                ) : (
+                  <PlayIcon />
+                )}
+                {t('mount.preview')}
+              </Button>
+              <span className="hidden text-xs text-muted-foreground sm:inline">
+                {t('mount.previewDescription')}
+              </span>
+            </div>
+          )}
+          <Button variant="outline" disabled={submitting} onClick={onClose}>
             {t('actions.cancel')}
           </Button>
-          <Button disabled={submitting} onClick={() => void submit()}>
+          <Button
+            disabled={
+              submitting ||
+              relocationFailed ||
+              previewMutation.isPending ||
+              (action.kind === 'mount' && !argumentsValid)
+            }
+            onClick={() => void submit()}
+          >
             {submitting && <Loader2Icon className="animate-spin" />}
             {t('actions.confirm')}
           </Button>

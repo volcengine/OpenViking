@@ -11,6 +11,8 @@ import { isSystemUri, normalizeResourceUri } from '../resource-uri.js';
 import type { QueryRequest } from '../request/use-query-scope.js';
 import type { UserRootMode } from './user-root-context.js';
 
+const DIRECTORY_FOCUS_REFRESH_AGE_MS = 1_800_000;
+
 export type DirectoryPage = Awaited<ReturnType<typeof loadPage>> & {
   nextOffset: number;
 };
@@ -44,6 +46,13 @@ export function directoryOptions(
   let seen: Set<string> | undefined;
   return {
     queryKey,
+    refetchOnWindowFocus: ({ state }) => {
+      const lastAttemptAt = Math.max(state.dataUpdatedAt, state.errorUpdatedAt);
+      return (
+        lastAttemptAt > 0 &&
+        Date.now() - lastAttemptAt > DIRECTORY_FOCUS_REFRESH_AGE_MS
+      );
+    },
     initialPageParam: 0,
     getNextPageParam: (page) => (page.hasMore ? page.nextOffset : undefined),
     queryFn: async ({ signal, pageParam }) => {
@@ -115,10 +124,10 @@ export function directoryOptions(
       const query = request.queryClient
         .getQueryCache()
         .find({ queryKey, exact: true });
-      if (pageParam > 0)
-        for (const span of inputs)
+      if (pageParam > 0) {
+        for (const span of inputs) {
           for (const previous of readData(binding, [query])) {
-            if (span !== previous)
+            if (span !== previous) {
               span.history.addLink(
                 traceLink(
                   previous.snapshot(),
@@ -126,7 +135,10 @@ export function directoryOptions(
                   'render-input',
                 ),
               );
+            }
           }
+        }
+      }
       tagData(binding, query, inputs);
       seen = pageSeen;
       return page;

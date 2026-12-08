@@ -164,7 +164,7 @@ The memory plugins built on the shared loader commit before a host compaction an
 | `commitIdleSeconds` | `OPENVIKING_COMMIT_IDLE_SECONDS` | `1800` | The server commits a session idle this long; `0` for none, and values under `300` count as `300`. Needs `memory.session_auto_commit.enabled` on the server |
 | `autoCommitOnCompact` | `OPENVIKING_AUTO_COMMIT_ON_COMPACT` | `true` | Commit before a host compaction |
 
-Threshold and idle commits need OpenViking server 0.4.13 or later; on an older server the session is committed only at a compaction or a session end. `commitTurnThreshold` and `commitKeepRecentCount` are no longer read by these plugins (OpenClaw keeps its own `commitKeepRecentCount`). `recallCompress` defaults to `off` for every plugin, Claude Code and Codex included; set it to `auto` for a recall digest.
+Threshold and idle commits need OpenViking server 0.4.14 or later; on an older server the session is committed only at a compaction or a session end. `commitTurnThreshold` and `commitKeepRecentCount` are no longer read by these plugins (OpenClaw keeps its own `commitKeepRecentCount`). `recallCompress` defaults to `off` for every plugin, Claude Code and Codex included; set it to `auto` for a recall digest.
 
 ## Workspace Configuration
 
@@ -218,7 +218,7 @@ No command writes the registry file. Create it by hand at the path `ov-memory-do
 | `recall.enabled` | boolean | Whether the plugin recalls at all |
 | `recall.peer_scope` | `"all"` / `"actor"` | `all` also sweeps this user's other peers, demoted in ranking; `actor` reads only user-level memories and this workspace's peer |
 | `recall.dedup_turns` | integer, `0`–`20` | Recent turns a recalled item is deduplicated against |
-| `recall.max_items` | integer, `1`–`100` | Maximum recalled items |
+| `recall.max_items` | integer, `1`–`50` | Maximum recalled items |
 | `recall.score_threshold` | number, `0`–`1` | Minimum score for a recalled item |
 | `capture.enabled` | boolean | Whether the session is captured |
 | `capture.commit_token_threshold` | integer, `1000`–`1000000` | Pending tokens at which the server commits the session |
@@ -268,7 +268,7 @@ The other ways to set it, highest precedence first:
 | `{git_root}` | Repository root path, with every non-alphanumeric character replaced by `-` | Outside a git repository. A `.openviking/config.json` inside a repository still leaves this the repository's own root, so marking a subdirectory does not split the default peer |
 | `{cwd}` | Working directory, with every non-alphanumeric character replaced by `-` | Never — and it is in no default chain, so a bare path becomes a peer only when you ask for one |
 | `{dir}` | The workspace root's directory name: the repository root, or the directory holding `.openviking/config.json` | The directory is not a workspace |
-| `{harness}` | The name of the agent running (`claude-code`, `codebuddy`, `codex`, `dsh`, `opencode`, `pi`, `cursor`, `trae`, `trae-cn`, `zcode`, `qoder`, `antigravity`) | Never — but the MCP proxy takes no part in derivation, so a read path that goes only through it cannot resolve it |
+| `{harness}` | The name of the agent running (`claude-code`, `codebuddy`, `codex`, `dsh`, `opencode`, `pi`, `cursor`, `trae`, `trae-cn`, `zcode`, `qoder`, `copilot`, `antigravity`) | Never — but the MCP proxy takes no part in derivation, so a read path that goes only through it cannot resolve it |
 
 In `/Users/x/Dev/OpenViking/examples/agent-hook-plugin` with `origin` `git@github.com:volcengine/OpenViking.git`, the peer is `github.com-volcengine-openviking` — the same value from any subdirectory, worktree, machine, or clone. Every clone of one repository therefore shares one peer, while a fork has a different `origin` and stays separate. The derivation reads the repository's files directly instead of running `git`, so it also works where `git` is missing from `PATH`, and the URL is normalized so that the ssh and https spellings of one repository agree and a token embedded in the URL never reaches the peer id.
 

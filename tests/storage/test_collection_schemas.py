@@ -1,16 +1,19 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import asyncio
 import hashlib
 import json
 import logging
 import threading
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 import requests
 
+import openviking.storage.viking_fs as fs_module
 from openviking.core.context import Context
 from openviking.models.embedder.base import DenseEmbedderBase, EmbedResult
 from openviking.models.model_error import ModelError, ModelErrorKind, brief_for
@@ -23,6 +26,8 @@ from openviking.observability.reporting.runtime import make_subscriber
 from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.server.identity import RequestContext, Role, UserIdentifier
 from openviking.service.resource_service import ResourceService
+from openviking.service.task_work_index import bind_task_context
+from openviking.storage.acl import ACL_CONTEXT_FIELDS, ACL_GRANT_FIELDS, EMPTY_ACL_GRANT
 from openviking.storage.collection_schemas import (
     CollectionSchemas,
     _build_embedding_metadata,
@@ -991,14 +996,25 @@ async def test_embedding_auth_error_fails_terminally_without_reenqueue(monkeypat
     assert vikingdb.enqueued == []  # terminal: not re-enqueued
     (await handler.breaker()).check()  # breaker not tripped (would raise if open)
 
-    # The failing resource carries a structured per-resource error: exact uri
-    # plus the actionable, kind-specific brief.
+    # The failing resource carries a structured per-resource error: exact uri,
+    # canonical API error code, and the actionable kind-specific brief.
     assert len(result.errors) == 1
     detail = result.errors[0]
     assert isinstance(detail, dict)
     assert detail["uri"] == "viking://resources/sample"
     assert detail["err_brief"] == brief_for(ModelErrorKind.AUTHENTICATION_ERROR.value)
+    assert detail["code"] == "UNAUTHENTICATED"
     assert detail["message"] == result.error
+
+    # Synchronous inline write_embedding preserves the same canonical error code
+    # instead of collapsing it to PROCESSING_ERROR (500).
+    from openviking_cli.exceptions import OpenVikingError
+
+    inline_msg = EmbeddingMsg.from_json(_build_queue_payload_for_account("acct")["data"])
+    with pytest.raises(OpenVikingError) as exc_info:
+        await handler.write_embedding(inline_msg)
+    assert exc_info.value.code == "UNAUTHENTICATED"
+    assert exc_info.value.details["errors"][0]["code"] == "UNAUTHENTICATED"
 
 
 @pytest.mark.asyncio
@@ -1070,6 +1086,88 @@ async def test_embedding_handler_treats_shutdown_write_lock_as_success(monkeypat
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("task_type", "level", "fail_write", "needs_lock"),
+    [
+        ("semantic_refresh", 0, False, True),
+        ("semantic_refresh", 1, False, True),
+        ("semantic_refresh", 0, True, True),
+        ("content_write", 0, False, False),
+    ],
+)
+async def test_directory_refresh_locks_only_its_index_commit(
+    monkeypatch, task_type, level, fail_write, needs_lock
+):
+    uri = "viking://resources/team"
+    path = "/local/default/resources/team"
+    lease = {"id": "directory-index"}
+    events = []
+    embedder = _DummyEmbedder()
+    monkeypatch.setattr(
+        "openviking_cli.utils.config.get_openviking_config", lambda: _DummyConfig(embedder)
+    )
+
+    async def acquire(actual_path, *, timeout_secs):
+        assert timeout_secs > 0
+        assert actual_path == path and embedder.calls == 1
+        events.append("lock")
+        return lease
+
+    async def release(actual_lease):
+        assert actual_lease is lease
+        events.append("unlock")
+
+    fs = SimpleNamespace(
+        _uri_to_path=lambda u, ctx: f"/local/{ctx.account_id}/{u.removeprefix('viking://')}",
+        _async_agfs=SimpleNamespace(pathlock_acquire_exact=acquire, pathlock_release=release),
+    )
+    monkeypatch.setattr(getattr(fs_module, "_wrapped", fs_module), "get_viking_fs", lambda: fs)
+
+    async def upsert(data, **kwargs):
+        async def write():
+            if needs_lock:
+                assert events[-1] == "lock"
+            events.append("write")
+            if fail_write:
+                raise RuntimeError("index write failed")
+
+        if guard := kwargs.get("_commit_guard"):
+            events.append("prepare")
+            async with guard():
+                await write()
+        else:
+            await write()
+        return data["id"]
+
+    handler = TextEmbeddingHandler(
+        SimpleNamespace(is_closing=False, uses_content_field=False, upsert=upsert)
+    )
+    msg = EmbeddingMsg(
+        message="directory summary",
+        context_data={"uri": uri, "account_id": "default", "is_leaf": False, "level": level},
+    )
+    with bind_task_context("task", "default", "user", task_type=task_type):
+        result = await handler.on_dequeue({"data": msg.to_json()})
+    assert result.outcome is (ProcessOutcome.FAILED if fail_write else ProcessOutcome.SUCCESS)
+    assert events == (["prepare", "lock", "write", "unlock"] if needs_lock else ["write"])
+
+    if task_type == "semantic_refresh" and level == 0 and not fail_write:
+        from openviking.storage.acl import AclSpec, AclUpdate
+
+        ctx = SimpleNamespace(account_id="default")
+        for options in (
+            UpsertOptions(partial_update=True),
+            UpsertOptions(acl_update=AclUpdate(uri=uri, acl=AclSpec(entries=()))),
+        ):
+            events.clear()
+            assert (
+                await handler._upsert_directory_refresh({"id": "record", "uri": uri}, ctx, options)
+                == "record"
+            )
+            assert events == ["lock", "write", "unlock"]
+
+
+@pytest.mark.asyncio
 async def test_embedding_handler_propagates_account_id_on_success(monkeypatch):
     class _DummyVikingDB:
         is_closing = False
@@ -1108,7 +1206,9 @@ async def test_embedding_handler_materialize_content_read_failure_is_not_hidden(
         "openviking_cli.utils.config.get_openviking_config",
         lambda: _DummyConfig(embedder),
     )
-    monkeypatch.setattr("openviking.storage.viking_fs.get_viking_fs", lambda: _BrokenFS())
+    monkeypatch.setattr(
+        getattr(fs_module, "_wrapped", fs_module), "get_viking_fs", lambda: _BrokenFS()
+    )
     handler = TextEmbeddingHandler(_DummyVikingDB())
     msg = EmbeddingMsg(
         "embedding text",
@@ -1158,7 +1258,9 @@ async def test_embedding_handler_materialize_content_uses_preloaded_source(monke
         async def read_file(self, uri, *, ctx):
             raise AssertionError(f"must not reread {uri}")
 
-    monkeypatch.setattr("openviking.storage.viking_fs.get_viking_fs", lambda: _BrokenFS())
+    monkeypatch.setattr(
+        getattr(fs_module, "_wrapped", fs_module), "get_viking_fs", lambda: _BrokenFS()
+    )
     handler = TextEmbeddingHandler(_DummyVikingDB())
     msg = EmbeddingMsg(
         "embedding text",
@@ -1268,7 +1370,11 @@ async def test_embedding_handler_drops_input_too_large_without_requeue(monkeypat
 
         def embed(self, text: str, is_query: bool = False) -> EmbedResult:
             del text, is_query
-            raise RuntimeError("Malformed input request: expected maxLength: 50000, actual: 75000")
+            raise ModelError(
+                ModelErrorKind.INPUT_TOO_LARGE,
+                "Malformed input request: expected maxLength: 50000, actual: 75000",
+                status_code=413,
+            )
 
         async def embed_async(self, text: str, is_query: bool = False) -> EmbedResult:
             return self.embed(text, is_query=is_query)
@@ -1545,12 +1651,16 @@ def test_private_vikingdb_collection_marks_server_error_retryable(monkeypatch):
 
 
 def test_private_vikingdb_client_wraps_connection_error(monkeypatch):
-    def _raise_connection_error(**kwargs):
+    from openviking.pysvr.volcengine import TransportError
+
+    def _raise_transport_error(**kwargs):
         del kwargs
-        raise requests.ConnectionError("connection refused")
+        raise TransportError(
+            "Request to /api/vikingdb/data/upsert failed: connection refused"
+        )
 
     client = VikingDBClient("https://vikingdb.example.com")
-    monkeypatch.setattr(client._session, "request", _raise_connection_error)
+    monkeypatch.setattr(client._client, "request", _raise_transport_error)
 
     with pytest.raises(ConnectionError, match="connection refused") as exc_info:
         client.do_req(
@@ -1565,7 +1675,58 @@ def test_private_vikingdb_client_wraps_connection_error(monkeypatch):
     assert exc_info.value.action == "/api/vikingdb/data/upsert"
 
 
+@pytest.mark.parametrize(
+    ("host", "expected_scheme", "expected_host", "expected_path"),
+    [
+        (
+            "https://vikingdb.example.com",
+            "https",
+            "vikingdb.example.com",
+            "/api/vikingdb/data/upsert",
+        ),
+        (
+            "http://proxy.internal/vikingdb",
+            "http",
+            "proxy.internal",
+            "/vikingdb/api/vikingdb/data/upsert",
+        ),
+        (
+            "http://proxy.internal:8080/vikingdb/",
+            "http",
+            "proxy.internal:8080",
+            "/vikingdb/api/vikingdb/data/upsert",
+        ),
+        (
+            "proxy.internal:8080/vikingdb",
+            "https",
+            "proxy.internal:8080",
+            "/vikingdb/api/vikingdb/data/upsert",
+        ),
+        ("localhost:8080", "https", "localhost:8080", "/api/vikingdb/data/upsert"),
+    ],
+)
+def test_private_vikingdb_client_keeps_host_path_prefix(
+    monkeypatch, host, expected_scheme, expected_host, expected_path
+):
+    captured = {}
+
+    def _capture(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(status_code=200)
+
+    client = VikingDBClient(host)
+    monkeypatch.setattr(client._client, "request", _capture)
+
+    client.do_req("POST", "/api/vikingdb/data/upsert", req_body={})
+
+    assert captured["scheme"] == expected_scheme
+    assert captured["host"] == expected_host
+    assert captured["path"] == expected_path
+
+
 def test_resource_service_raises_on_queue_status_errors():
+    from openviking_cli.exceptions import OpenVikingError
+
     status = {
         "embedding": {"processed_count": 1, "error_count": 1, "errors": ["AccessDenied"]},
         "indexing": {"processed_count": 0, "error_count": 0, "errors": []},
@@ -1575,6 +1736,18 @@ def test_resource_service_raises_on_queue_status_errors():
         ResourceService._raise_queue_status_errors(status)
 
     assert "AccessDenied" in str(exc_info.value)
+
+    coded_status = {
+        "Embedding": {
+            "processed": 0,
+            "error_count": 1,
+            "errors": [{"message": "401 Unauthorized", "code": "UNAUTHENTICATED"}],
+        },
+        "Semantic": {"processed": 1, "error_count": 0, "errors": []},
+    }
+    with pytest.raises(OpenVikingError) as coded_exc:
+        ResourceService._raise_queue_status_errors(coded_status)
+    assert coded_exc.value.code == "UNAUTHENTICATED"
 
 
 @pytest.mark.parametrize(
@@ -2571,26 +2744,125 @@ async def test_single_account_backend_count_raises_when_adapter_count_fails():
 
 @pytest.mark.asyncio
 async def test_single_account_backend_upsert_without_partial_update_keeps_legacy_upsert_behavior():
-    calls = []
+    calls, events, written = [], [], {}
+    locked = False
+    fields = ["id", "uri", "abstract", "vector", "account_id", *ACL_CONTEXT_FIELDS]
 
     class _Adapter:
         mode = "local"
         USE_CONTENT_FIELD = False
+        get_collection = staticmethod(
+            lambda: SimpleNamespace(
+                get_meta_data=lambda: {"Fields": [{"FieldName": f} for f in fields]}
+            )
+        )
 
         def upsert(self, data):
             calls.append(data)
-            return ["rec-1"]
+            return [data["id"]]
 
-    backend = _SingleAccountBackend(
+    adapter = _Adapter()
+    bound = _SingleAccountBackend(
         config=VectorDBBackendConfig(backend="local", name="context", dimension=2),
         bound_account_id="acc1",
-        shared_adapter=_Adapter(),
+        shared_adapter=adapter,
     )
 
-    result = await backend.upsert({"id": "rec-1", "abstract": "patched"})
-
-    assert result == "rec-1"
+    assert await bound.upsert({"id": "rec-1", "abstract": "patched"}) == "rec-1"
     assert calls == [{"id": "rec-1", "abstract": "patched", "account_id": "acc1"}]
+
+    vdb = object.__new__(VikingVectorIndexBackend)
+    vdb._get_backend_for_context = AsyncMock(return_value=bound)
+    ctx = SimpleNamespace(account_id="acc1")
+
+    @asynccontextmanager
+    async def guard():
+        nonlocal locked
+        events.append("lock")
+        locked = True
+        try:
+            yield
+        finally:
+            locked = False
+            events.append("unlock")
+
+    async def materialize_acl(records, _ctx):
+        assert locked and not (ACL_CONTEXT_FIELDS & records[0].keys())
+        events.append("acl")
+        return [
+            {
+                **records[0],
+                "acl_mode": "restricted",
+                ACL_GRANT_FIELDS[0]: ["latest"],
+                ACL_GRANT_FIELDS[1]: [],
+                "unknown_acl": "drop",
+            }
+        ]
+
+    vdb._materialize_acl_fields = materialize_acl
+    rec = {
+        "id": "rec-2",
+        "uri": "viking://resources/team",
+        "vector": [1, 0],
+        ACL_GRANT_FIELDS[0]: ["stale"],
+    }
+    with pytest.raises(ValueError, match="full write"):
+        await vdb.upsert(
+            rec, ctx=ctx, options=UpsertOptions(partial_update=True), _commit_guard=guard
+        )
+
+    def prepare(data):
+        assert not locked and not (ACL_CONTEXT_FIELDS & data.keys())
+        events.append("prepare")
+        return data
+
+    def upsert_prepared(prepared, acl_fields):
+        assert locked
+        events.append("commit")
+        written.update({**prepared, **acl_fields})
+        return [prepared["id"]]
+
+    adapter.prepare_upsert, adapter.upsert_prepared = prepare, upsert_prepared
+    assert await vdb.upsert(rec, ctx=ctx, _commit_guard=guard) == "rec-2"
+    assert events == ["prepare", "lock", "acl", "commit", "unlock"]
+    assert written[ACL_GRANT_FIELDS[0]] == ["latest"]
+    assert written[ACL_GRANT_FIELDS[1]] == [EMPTY_ACL_GRANT] and "unknown_acl" not in written
+
+    def fail_prepare(_data):
+        raise RuntimeError("prepare boom")
+
+    events.clear()
+    adapter.prepare_upsert = fail_prepare
+    with pytest.raises(RuntimeError, match="prepare boom"):
+        await vdb.upsert(rec, ctx=ctx, _commit_guard=guard)
+    assert events == []
+
+    # Fallback path and cancellation during locked commit still finish the write before unlock.
+    started, finish = threading.Event(), threading.Event()
+    adapter.prepare_upsert = None
+    calls.clear()
+
+    def blocked_upsert(data):
+        assert locked
+        started.set()
+        assert finish.wait(5)
+        events.append("commit")
+        calls.append(data)
+        return [data["id"]]
+
+    adapter.upsert = blocked_upsert
+    task = asyncio.create_task(vdb.upsert(rec, ctx=ctx, _commit_guard=guard))
+    try:
+        assert await asyncio.to_thread(started.wait, 5)
+        task.cancel()
+        await asyncio.sleep(0)
+        assert bound._operations and not task.done()
+    finally:
+        finish.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert events == ["lock", "acl", "commit", "unlock"]
+    assert calls[-1][ACL_GRANT_FIELDS[0]] == ["latest"] and not locked and not bound._operations
 
 
 @pytest.mark.asyncio

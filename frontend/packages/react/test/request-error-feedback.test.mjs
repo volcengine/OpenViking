@@ -5,11 +5,12 @@ import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { mount } from './helpers/module-dom.mjs';
 import { notificationError } from './helpers/feedback-dom.mjs';
+import { getI18n, initI18n } from './helpers/internal-i18n.mjs';
 const load = (name) =>
   import(pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, `${name}.js`)));
 const { OpenVikingProvider, useOvClient } = await load('provider');
 const { ErrorNotification } = await load('error-feedback');
-const { Modal } = await load('modal');
+const { ScopedModal: Modal } = await load('modal');
 const spec = { method: 'POST', path: '/example' };
 let rejected;
 let clientIdentity;
@@ -83,20 +84,31 @@ const tree = (props = {}, children = h(Requester)) =>
   );
 
 test('Provider feedback needs no per-call presentation and does not duplicate existing error views', async () => {
+  await initI18n('zh');
   const copied = [];
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
     value: { writeText: async (text) => copied.push(text) },
   });
-  const view = await mount(tree({ locale: 'zh-CN' }));
+  const view = await mount(tree());
   try {
     await click();
     assert.equal(rejected.message, 'Backend reason');
     assert.equal(
-      document.querySelectorAll('.ov-notification--error').length,
+      document.querySelectorAll('.arco-notification-error').length,
       1,
     );
     assert.match(notificationError().textContent, /请求失败/);
+    assert.equal(
+      notificationError().querySelector('.arco-notification-content')
+        .textContent,
+      'Backend reason',
+    );
+    assert.equal(
+      notificationError().querySelector('.arco-notification-btn-wrapper button')
+        ?.textContent,
+      '复制错误信息',
+    );
     assert.equal(
       view.container.querySelector('p').textContent,
       'Normal content',
@@ -110,13 +122,15 @@ test('Provider feedback needs no per-call presentation and does not duplicate ex
     assert.match(copied[0], /DEMO_ERROR/);
     assert.match(copied[0], /request-copy-42/);
     const before = clientIdentity;
-    await view.render(tree({ locale: 'en-US' }));
+    await act(() => getI18n().changeLanguage('en'));
     assert.equal(clientIdentity, before);
     assert.match(notificationError().textContent, /Request failed/);
     await act(async () =>
-      notificationError().querySelector('.ov-notification__close').click(),
+      notificationError()
+        .querySelector('.arco-notification-close-btn button')
+        .click(),
     );
-    await view.render(tree({ locale: 'zh-CN' }));
+    await act(() => getI18n().changeLanguage('zh'));
     assert.equal(Boolean(notificationError()), false);
   } finally {
     await view.unmount();
@@ -153,8 +167,9 @@ test('an outer request handler contributes feedback to the open Modal focus scop
     const error = notificationError();
     assert.ok(error);
     assert.match(error.textContent, /Backend reason/);
+    assert.ok(error.closest('.arco-modal'));
     assert.equal(
-      document.querySelectorAll('.ov-notification--error').length,
+      document.querySelectorAll('.arco-notification-error').length,
       1,
     );
   } finally {

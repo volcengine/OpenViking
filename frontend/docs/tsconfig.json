@@ -4,5 +4,11 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["rspress.config.ts", "docs/**/*.ts", "docs/**/*.tsx"]
+  "include": [
+    "arco-theme.tsx",
+    "ui-i18n.tsx",
+    "rspress.config.ts",
+    "docs/**/*.ts",
+    "docs/**/*.tsx"
+  ]
 }

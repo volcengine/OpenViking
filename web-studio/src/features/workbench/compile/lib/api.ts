@@ -47,6 +47,7 @@ export type CompileConfigCreate = Required<
 export type CompileConfigUpdate = {
   compile_name: string
   from: string[]
+  to: string
   skill: string
   instruction?: string | null
   args?: Record<string, unknown> | null

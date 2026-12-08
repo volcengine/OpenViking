@@ -721,3 +721,235 @@ describe('request estimated costs', () => {
     ).toBeTruthy()
   })
 })
+
+describe('request secret sealing', () => {
+  /** A user request with sealing fields, named by its model. */
+  function sealed(model: string, fields: Partial<LogRecord>): LogRecord {
+    return {
+      time: NOW - 30,
+      request_id: `req-${model}`,
+      kind: 'user',
+      model,
+      status: 200,
+      ...fields,
+    }
+  }
+
+  it('shows what was sealed on the row and in the details', async () => {
+    api.listLogs.mockResolvedValue([
+      sealed('sealed-model', {
+        secrets_sealed: 3,
+        secrets_enrolled: 1,
+        secrets_unsealed: 2,
+        seal_calls: 2,
+        seal_cache_hits: 1,
+        seal_ms: 12.5,
+      }),
+    ])
+    renderPage()
+    await screen.findByText('sealed-model')
+    const badge = within(rowOf('sealed-model')).getByText('Sealed 3')
+    expect(badge.closest('[title]')?.getAttribute('title')).toBe(
+      '3 texts sealed · 1 new value stored · 2 references unsealed',
+    )
+    expand('sealed-model')
+    expect(screen.getByText('Secret sealing')).toBeTruthy()
+    expect(
+      screen.getByText(
+        '3 texts sealed · 1 new value stored · 2 references unsealed',
+      ),
+    ).toBeTruthy()
+    expect(
+      screen.getByText('2 seal calls · 1 cache hit · 13 ms spent sealing'),
+    ).toBeTruthy()
+    expect(hrefsOf('Learn more')).toEqual([
+      'https://docs.openviking.ai/en/gateway/14-seal-secrets#request-log',
+    ])
+    expect(screen.queryByText('Troubleshooting')).toBeNull()
+  })
+
+  it('says so when sealing was on but sealed nothing', async () => {
+    api.listLogs.mockResolvedValue([
+      sealed('quiet-model', {
+        secrets_sealed: 0,
+        seal_calls: 0,
+        seal_cache_hits: 0,
+        seal_ms: 0.42,
+      }),
+    ])
+    renderPage()
+    await screen.findByText('quiet-model')
+    expect(within(rowOf('quiet-model')).queryByText(/Sealed/)).toBeNull()
+    expand('quiet-model')
+    expect(
+      screen.getByText('On; nothing was sealed in this request'),
+    ).toBeTruthy()
+    expect(screen.getByText('0 ms spent sealing')).toBeTruthy()
+  })
+
+  it('labels requests that only stored or unsealed values', async () => {
+    api.listLogs.mockResolvedValue([
+      sealed('enrolled-model', { secrets_sealed: 0, secrets_enrolled: 1 }),
+      sealed('unsealed-model', { secrets_sealed: 0, secrets_unsealed: 2 }),
+    ])
+    renderPage()
+    await screen.findByText('enrolled-model')
+    expect(within(rowOf('enrolled-model')).getByText('Stored 1')).toBeTruthy()
+    const unsealed = within(rowOf('unsealed-model')).getByText('Unsealed 2')
+    expect(unsealed.closest('[title]')?.getAttribute('title')).toBe(
+      '2 references unsealed',
+    )
+    expand('enrolled-model')
+    expect(screen.getByText('1 new value stored')).toBeTruthy()
+    // No seal pass figures were recorded, so the technical line is left out.
+    expect(screen.queryByText(/spent sealing/)).toBeNull()
+  })
+
+  it.each([
+    ['secret_seal_failed', 503, 'Seal failed', /older than 0\.5\.7/],
+    [
+      'secret_seal_invalid_request',
+      400,
+      "Can't seal",
+      /request itself cannot be sealed/,
+    ],
+    ['secret_unseal_failed', 502, 'Unseal failed', /client received HTTP 502/],
+  ])(
+    'explains %s without blaming the upstream',
+    async (code, status, label, happened) => {
+      api.listLogs.mockResolvedValue([
+        sealed('failed-model', {
+          status,
+          error_reason: code,
+          ...(code === 'secret_unseal_failed' ? { secrets_sealed: 1 } : {}),
+        }),
+      ])
+      renderPage()
+      await screen.findByText('failed-model')
+      const badge = within(rowOf('failed-model')).getByText(label)
+      expect(badge.closest('[title]')?.getAttribute('title')).toMatch(happened)
+      expand('failed-model')
+      // The row badge, the detail line and the callout title.
+      expect(screen.getAllByText(label)).toHaveLength(3)
+      expect(screen.getByText(happened)).toBeTruthy()
+      expect(screen.getByText(/turn Seal secrets off/)).toBeTruthy()
+      expect(screen.queryByText(/The upstream answered with HTTP/)).toBeNull()
+      expect(screen.queryByText(/nothing was sealed/)).toBeNull()
+      expect(hrefsOf('Troubleshooting')).toEqual([
+        gatewayDocsUrl('sealFailure', 'en'),
+      ])
+      expect(gatewayDocsUrl('sealFailure', 'en')).toBe(
+        'https://docs.openviking.ai/en/gateway/14-seal-secrets#when-sealing-cannot-be-done',
+      )
+    },
+  )
+
+  it('flags a streamed reply that could not be unsealed despite its 200', async () => {
+    api.listLogs.mockResolvedValue([
+      ...RECORDS,
+      sealed('streamed-model', {
+        secrets_sealed: 2,
+        error_reason: 'secret_unseal_failed',
+        stream_error: 'secret_unseal_failed',
+      }),
+    ])
+    renderPage('/admin/gateway/requests?filter=issues')
+    expect(await screen.findByText('streamed-model')).toBeTruthy()
+    expect(screen.queryByText('gpt-5')).toBeNull()
+    const issues = screen.getByRole('button', { name: /Issues/ })
+    expect(within(issues).getByText('4')).toBeTruthy()
+
+    const row = within(rowOf('streamed-model'))
+    expect(row.getByText('200')).toBeTruthy()
+    expect(row.getByText('Unseal failed')).toBeTruthy()
+    expand('streamed-model')
+    expect(screen.getByText(/The reply was already streaming/)).toBeTruthy()
+    expect(screen.queryByText(/client received HTTP 502/)).toBeNull()
+    expect(screen.getByText('2 texts sealed')).toBeTruthy()
+    expect(hrefsOf('Troubleshooting')).toEqual([
+      gatewayDocsUrl('sealFailure', 'en'),
+    ])
+  })
+
+  it.each([
+    ['secret_seal_failed', 'Seal failed', /would store more than 1,024/],
+    ['secret_seal_invalid_request', "Can't seal", /such as a tool result/],
+    ['secret_unseal_failed', 'Unseal failed', /could not be unsealed/],
+  ])(
+    'explains %s in a streamed tool loop by the sealing error alone',
+    async (code, label, happened) => {
+      // The gateway also records the tool loop it ended as degraded.
+      api.listLogs.mockResolvedValue([
+        sealed('loop-model', {
+          secrets_sealed: 1,
+          error_reason: code,
+          stream_error: code,
+          degradation: 'hidden_tool_loop_failed',
+        }),
+      ])
+      renderPage()
+      await screen.findByText('loop-model')
+      const row = within(rowOf('loop-model'))
+      expect(row.getByText('200')).toBeTruthy()
+      expect(row.getByText(label)).toBeTruthy()
+      expect(row.queryByText('OpenViking tools failed')).toBeNull()
+      expand('loop-model')
+      expect(screen.getByText(happened)).toBeTruthy()
+      expect(screen.getByText(/The reply was already streaming/)).toBeTruthy()
+      expect(screen.queryByText(/refused it with HTTP/)).toBeNull()
+      expect(screen.queryByText(/A model call failed/)).toBeNull()
+      expect(hrefsOf('Troubleshooting')).toEqual([
+        gatewayDocsUrl('sealFailure', 'en'),
+      ])
+    },
+  )
+
+  it('keeps another degradation next to a sealing error', async () => {
+    api.listLogs.mockResolvedValue([
+      sealed('degraded-model', {
+        status: 502,
+        error_reason: 'secret_unseal_failed',
+        degradation: 'capture_parse_failure',
+      }),
+    ])
+    renderPage()
+    await screen.findByText('degraded-model')
+    const row = within(rowOf('degraded-model'))
+    expect(row.getByText('Unseal failed')).toBeTruthy()
+    expect(row.getByText('Reply not saved')).toBeTruthy()
+    expand('degraded-model')
+    // The sealing error comes first: it is why the request failed.
+    expect(
+      screen
+        .getAllByText('What happened')
+        .map((term) => term.nextElementSibling?.textContent),
+    ).toEqual([
+      expect.stringMatching(/client received HTTP 502/),
+      expect.any(String),
+    ])
+  })
+
+  it('leaves records without sealing fields and other errors as before', async () => {
+    api.listLogs.mockResolvedValue([
+      RECORDS[0],
+      sealed('upstream-error', {
+        status: 500,
+        error_reason: 'upstream_error',
+      }),
+    ])
+    renderPage()
+    await screen.findByText('gpt-5')
+    expect(screen.queryByText(/Sealed|Seal failed|Unseal failed/)).toBeNull()
+    expand('gpt-5')
+    expand('upstream-error')
+    expect(screen.queryByText('Secret sealing')).toBeNull()
+    expect(
+      screen.getByText(
+        'The upstream answered with HTTP 500, and the client received this error.',
+      ),
+    ).toBeTruthy()
+    expect(hrefsOf('Troubleshooting')).toEqual([
+      gatewayDocsUrl('upstreamError', 'en'),
+    ])
+  })
+})

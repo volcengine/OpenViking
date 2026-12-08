@@ -3,11 +3,12 @@
 /**
  * Client-side diagnostics for the hook hosts.
  *
- * Cursor, TRAE, TRAE CN and ZCode are installed by writing into the host's own
- * configuration files rather than through a plugin marketplace, so what can go
- * wrong is different from Claude Code's and Codex's: the host config may have
- * lost the OpenViking entries, the assembled runtime beside the integration may
- * be missing or stale, or the client may simply never have been installed.
+ * Cursor, TRAE, TRAE CN, ZCode and GitHub Copilot are installed by writing into
+ * the host's own configuration files rather than through a plugin marketplace,
+ * so what can go wrong is different from Claude Code's and Codex's: the host
+ * config may have lost the OpenViking entries, the assembled runtime beside the
+ * integration may be missing or stale, or the client may simply never have
+ * been installed.
  * Antigravity, Kimi Code, CodeBuddy Code and Qoder CLI load a plugin directory
  * instead, where the equivalent failure is a plugin the host never registered.
  * The configuration and connection sections are the ones every harness shares.
@@ -55,6 +56,7 @@ const SKILLS = ["openviking-memory", "openviking-skills", "ov-experience-memory"
 // with this integration two levels inside it.
 const hostPlugin = (...rest) => resolvePath(PLUGIN_ROOT, "..", "..", ...rest);
 const antigravityPlugin = (...rest) => join(homedir(), ".gemini", "config", "plugins", "openviking-memory", ...rest);
+const copilotHome = (...rest) => join(process.env.COPILOT_HOME || join(homedir(), ".copilot"), ...rest);
 // CodeBuddy Code and Qoder CLI run an installed plugin from a versioned copy in
 // their cache. Uninstalling marks that copy orphaned instead of deleting it,
 // and disabling only flips the plugin's enabledPlugins entry.
@@ -118,6 +120,13 @@ const CLIENTS = {
     hooks: () => antigravityPlugin("hooks.json"),
     mcp: () => antigravityPlugin("mcp_config.json"),
     skills: () => antigravityPlugin("skills"),
+  },
+  copilot: {
+    cliName: "copilot",
+    launcherHint: "GitHub Copilot",
+    hooks: () => copilotHome("hooks", "openviking-copilot.json"),
+    mcp: () => copilotHome("mcp-config.json"),
+    skills: () => copilotHome("skills"),
   },
   kimicode: {
     cliName: "kimi",

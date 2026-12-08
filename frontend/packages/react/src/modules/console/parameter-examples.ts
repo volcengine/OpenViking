@@ -11,6 +11,8 @@ export const parameterExamples: Partial<
     'ov search OpenViking --mode list --events-time-decay-protection 7d',
     'ov search OpenViking --mode context --session-id <session-id>',
   ],
+  'privacy fields': ['ov privacy fields credential github'],
+  'privacy scan': ['ov privacy scan --uri viking://~/resources/project'],
   'task list': [
     'ov task list --status failed',
     'ov task list --task-type add_resource',

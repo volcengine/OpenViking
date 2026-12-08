@@ -423,7 +423,8 @@ OpenViking プロジェクトは、コンポーネントごとに異なるライ
 
 - **メインプロジェクト（サーバー、フロントエンド、VikingBot）**: AGPLv3 - 詳細は [LICENSE](../../LICENSE) を参照してください
 - **SDK（`sdk/python`、`sdk/typescript`、`sdk/go`）**: Apache 2.0 - 詳細は [sdk/python/LICENSE](../../sdk/python/LICENSE)、[sdk/typescript/LICENSE](../../sdk/typescript/LICENSE)、[sdk/go/LICENSE](../../sdk/go/LICENSE) を参照してください
-- **CLI（`crates/ov\_cli`、`npm/cli`）**: Apache 2.0 - 詳細は [crates/LICENSE](../../crates/LICENSE) および [npm/cli/LICENSE](../../npm/cli/LICENSE) を参照してください
+- **CLI（`crates/ov\_cli`、`npm/cli`）**: Apache 2.0 - 詳細は [crates/ov_cli/LICENSE](../../crates/ov_cli/LICENSE) および [npm/cli/LICENSE](../../npm/cli/LICENSE) を参照してください
+- **RAGFS（`crates/ragfs`、`crates/ragfs-python`）**: Apache 2.0 - 詳細は [crates/ragfs/LICENSE](../../crates/ragfs/LICENSE) および [crates/ragfs-python/LICENSE](../../crates/ragfs-python/LICENSE) を参照してください
 - **プラグインとサンプル（`agent-plugins`、`examples`）**: Apache 2.0 - 詳細は [agent-plugins/LICENSE](../../agent-plugins/LICENSE) および [examples/LICENSE](../../examples/LICENSE) を参照してください。`examples/hermes-plugin` の Hermes プラグインは元の [MIT ライセンス](../../examples/hermes-plugin/LICENSE) を保持します。
 - **フレームワーク連携（`integrations/frameworks`）**: LangChain/LangGraph アダプターは Apache 2.0、Microsoft Agent Framework アダプターは MIT を採用しています。各パッケージの `LICENSE` を参照してください。実行可能なサンプルは Apache 2.0 です。
 - **third\_party**: 各サードパーティプロジェクトの元のライセンス

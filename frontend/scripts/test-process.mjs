@@ -80,6 +80,10 @@ function frontendTestArguments(targets) {
   return [
     '--import',
     './packages/react/test/helpers/query-timers.mjs',
+    '--import',
+    './packages/react/test/helpers/arco-node.mjs',
+    '--import',
+    './packages/react/test/helpers/test-language.mjs',
     ...(targets.length
       ? targets
       : [

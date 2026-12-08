@@ -320,38 +320,30 @@
   white-space: nowrap;
 }
 
-/* 时间范围：纯文本触发器，主色只在悬停与聚焦时出现。 */
-.ov-experience-dashboard__range-trigger {
-  display: inline-flex;
+/* Arco Select 默认占满整行，时间范围需按内容宽度放在标题右侧。 */
+.ov-experience-dashboard__range-trigger.arco-select {
   flex: none;
-  min-width: 92px;
-  height: 28px;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
+  width: auto;
+}
+
+.ov-experience-dashboard__range-trigger.arco-select-single .arco-select-view {
   padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default, #0b0b0f));
-  font: inherit;
-  font-size: 13px;
-  line-height: 22px;
-  white-space: nowrap;
-  cursor: pointer;
 }
 
-.ov-experience-dashboard__range-trigger:hover {
-  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default, #5252ff));
+.ov-experience-dashboard__range-trigger:focus-visible,
+.ov-experience-dashboard__range-trigger:has(:focus-visible) {
+  outline: 2px solid var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+  outline-offset: 2px;
 }
 
-.ov-experience-dashboard__range-trigger .ov-select__arrow {
+.ov-experience-dashboard__range-trigger .arco-select-arrow-icon {
   flex: none;
   color: var(--ov-ui-experience-muted);
   width: 12px;
   height: 12px;
 }
 
-.ov-dropdown.ov-popover.ov-select__popover.ov-experience-dashboard__range-popover {
+.ov-experience-dashboard__range-popover {
   width: max-content;
   padding: 8px;
   border-radius: 12px;

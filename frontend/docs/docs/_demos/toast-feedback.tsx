@@ -1,26 +1,19 @@
+import { Button, Message, Notification } from '@arco-design/web-react';
 import { useLang } from '@rspress/core/runtime';
-import { Button, useNotification, useToast } from '#demo-controls';
-import '#toast-style.css';
-import '#notification-style.css';
 
 export default function ToastFeedback() {
   const zh = useLang() === 'zh';
-  const locale = zh ? 'zh-CN' : 'en-US';
-  const [toast, toastHolder] = useToast({ locale });
-  const [notification, notificationHolder] = useNotification({ locale });
   return (
     <div>
-      {toastHolder}
-      {notificationHolder}
       <p>
         {zh
-          ? '内部基础件演示：手动模拟反馈，不访问后端。'
-          : 'Internal controls: simulated feedback, no backend requests.'}
+          ? '手动模拟反馈，不访问后端。'
+          : 'simulated feedback, no backend requests.'}
       </p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         <Button
           onClick={() =>
-            toast.warning({
+            Message.warning({
               id: 'validation',
               content: zh ? '请选择导出目录' : 'Select a directory to export.',
             })
@@ -30,7 +23,7 @@ export default function ToastFeedback() {
         </Button>
         <Button
           onClick={() =>
-            notification.error({
+            Notification.error({
               id: 'export-error',
               title: zh ? '导出文件失败' : 'File export failed',
               content: 'INVALID_ARGUMENT: Export requires a directory URI.',
@@ -42,8 +35,9 @@ export default function ToastFeedback() {
         </Button>
         <Button
           onClick={() =>
-            toast.loading({
+            Message.loading({
               id: 'operation',
+              duration: 0,
               content: zh ? '正在检查文件…' : 'Checking files…',
             })
           }
@@ -52,7 +46,7 @@ export default function ToastFeedback() {
         </Button>
         <Button
           onClick={() =>
-            toast.success({
+            Message.success({
               id: 'operation',
               content: zh ? '文件检查完成' : 'Files checked',
             })
@@ -62,7 +56,7 @@ export default function ToastFeedback() {
         </Button>
         <Button
           onClick={() =>
-            toast.error({
+            Message.error({
               id: 'operation',
               content: zh
                 ? '文件格式不受支持，请选择 .ovpack 文件'
@@ -74,8 +68,8 @@ export default function ToastFeedback() {
         </Button>
         <Button
           onClick={() => {
-            toast.clear();
-            notification.clear();
+            Message.clear();
+            Notification.clear();
           }}
         >
           {zh ? '清空提示' : 'Clear feedback'}
