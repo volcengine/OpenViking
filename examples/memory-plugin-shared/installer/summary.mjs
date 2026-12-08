@@ -1,4 +1,4 @@
-import { CLI_PACKAGE } from "./catalog.mjs";
+import { ALIASES, CLI_PACKAGE } from "./catalog.mjs";
 
 // The order the bash installer printed next steps in.
 export const NEXT_STEPS_ORDER = Object.freeze([
@@ -33,8 +33,12 @@ export function nextStepLines(t, step, { bold = "", reset = "" } = {}) {
 export async function printManualUninstalls(ctx, selections, moduleFor) {
   const { t } = ctx;
   const lines = [];
-  for (const sel of selections) {
-    if (sel.spec.uninstall !== "printed" || sel.publicId === "trae-cli") continue;
+  for (const given of selections) {
+    if (given.spec.uninstall !== "printed") continue;
+    // TraeCode CLI 2.0: the uninstall removed its legacy hooks, not the Codex-format plugin, which its CLI removes.
+    const sel = given.publicId === "trae-cli" && !given.bin
+      ? { ...given, bin: ALIASES["trae-cli"].bins.find((bin) => ctx.hasCli(bin)) || ALIASES["trae-cli"].defaultBin }
+      : given;
     const step = await moduleFor(sel).nextSteps(ctx, sel);
     const command = step?.uninstall || (sel.id === "cli" ? `npm uninstall -g ${CLI_PACKAGE}` : "");
     lines.push(`${step?.title || sel.label}: ${command || t(`${sel.label} was not found on this computer.`, `这台电脑上未找到 ${sel.label}。`)}`);
