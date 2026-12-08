@@ -152,7 +152,8 @@ button { font: inherit; color: inherit; }
 
 .inline-brand { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; vertical-align: middle; }
 .inline-brand-pair { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.kv .inline-brand { justify-content: flex-end; }
+.inline-value { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; vertical-align: middle; }
+.kv .inline-brand, .kv .inline-value, .router-setting-value .inline-value, .worker-settings .inline-value { justify-content: flex-end; }
 .brand-ico { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 5px; background: #ececef; border: 1px solid light-dark(rgb(15 23 42 / 8%), transparent); }
 .brand-ico img { width: 12px; height: 12px; object-fit: contain; }
 .brand-ico.channel { background: var(--panel-2); border-color: var(--line); }
@@ -739,6 +740,10 @@ main[data-page="setup"] { max-width: 860px; }
 .router-settings .list-row:nth-last-child(-n+2) { border-bottom: 0; }
 .router-settings .list-row > span:last-child { display: flex; gap: 12px; align-items: center; min-width: 0; text-align: right; }
 .router-setting-value { overflow-wrap: anywhere; }
+.worker-settings-panel { margin-bottom: 14px; }
+.worker-settings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.worker-settings .list-row { border-bottom: 0; min-width: 0; }
+.worker-settings .list-row:not(:last-child) { border-right: 1px solid var(--line); }
 .router-change { display: grid; gap: 11px; }
 .router-choice-field { min-width: 0; position: relative; border: 0; margin: 0; padding: 0; }
 .router-choice-field legend { padding: 0; margin-bottom: 10px; font-weight: 650; }
@@ -757,4 +762,6 @@ main[data-page="setup"] { max-width: 860px; }
   .router-settings { grid-template-columns: 1fr; }
   .router-settings .list-row:nth-child(odd) { border-right: 0; }
   .router-settings .list-row:nth-last-child(2) { border-bottom: 1px solid var(--line); }
+  .worker-settings { grid-template-columns: 1fr; }
+  .worker-settings .list-row:not(:last-child) { border-right: 0; border-bottom: 1px solid var(--line); }
 }

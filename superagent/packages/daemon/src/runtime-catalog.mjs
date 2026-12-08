@@ -411,6 +411,17 @@ export function supportedModelEfforts(snapshot) {
   return currentModelEntry(snapshot)?.efforts ?? [];
 }
 
+export function resolveRouterModel(snapshot) {
+  const runtime = snapshot?.runtime || '';
+  const rawModel = snapshot?.model || '';
+  const model = isRuntimeDefaultModel(runtime, rawModel) ? '' : rawModel;
+  const entry = currentModelEntry(snapshot ?? {});
+  const fallbackDefault = !model && entry?.id && !isRuntimeDefaultModel(runtime, entry.id) ? entry.id : '';
+  const resolvedModel = entry?.resolvedModel || snapshot?.resolvedModel || fallbackDefault || '';
+  const defaultEffort = entry?.defaultEffort || '';
+  return { model, resolvedModel, defaultEffort };
+}
+
 // undefined means discovery did not establish capabilities; `null` explicitly
 // disables the override for a model that has no effort control. `null` is the
 // only spelling of "no override": '' was one too, and it is not a DSH level, so

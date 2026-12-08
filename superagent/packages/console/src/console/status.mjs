@@ -6,7 +6,7 @@
 
 import os from 'node:os';
 import path from 'node:path';
-import { RUNTIME_IDS } from '../../../daemon/src/runtime-catalog.mjs';
+import { isRuntimeDefaultModel, RUNTIME_IDS } from '../../../daemon/src/runtime-catalog.mjs';
 import { runtimeAvailability } from '../../../daemon/src/runtime-availability.mjs';
 import { readOVConfig } from '../../../daemon/src/ov-connection.mjs';
 import { clip, fetchHealth, parseJson, publicInstance, withDatabase } from './instance.mjs';
@@ -15,12 +15,19 @@ const WORKER_SLOTS = 3;
 const RESERVED_SLOTS = 1;
 const ENDED = new Set(['done', 'blocked', 'dropped', 'failed', 'stopped']);
 
-export function routerSettings(reader) {
-  const runtime = reader.meta('active_runtime') || reader.meta('global_session_runtime') || null;
+export function routerSettings(reader, liveRouter = null) {
+  const runtime = liveRouter?.runtime || reader.meta('active_runtime') || reader.meta('global_session_runtime') || null;
+  const sameLive = Boolean(liveRouter && runtime && liveRouter.runtime === runtime);
+  const savedModel = runtime ? reader.setting(`${runtime}_model`) : null;
+  const rawModel = sameLive ? (liveRouter.model ?? null) : savedModel;
+  const model = rawModel && !isRuntimeDefaultModel(runtime, rawModel) ? rawModel : null;
+  const effort = sameLive ? (liveRouter.effort ?? null) : (runtime ? reader.setting(`${runtime}_effort`) : null);
   return {
     runtime,
-    model: runtime ? reader.setting(`${runtime}_model`) : null,
-    effort: runtime ? reader.setting(`${runtime}_effort`) : null,
+    model,
+    resolvedModel: sameLive ? (liveRouter.resolvedModel || null) : null,
+    effort,
+    defaultEffort: sameLive ? (liveRouter.defaultEffort || null) : null,
     epoch: Number(reader.meta('global_cognition_epoch')) || null,
   };
 }
@@ -28,6 +35,15 @@ export function routerSettings(reader) {
 function workerSettings(reader, router) {
   const configured = reader.setting('worker_runtime');
   const runtime = configured || router.runtime;
+  const ownModel = runtime ? reader.setting(`worker_model:${runtime}`) : null;
+  const ownEffort = runtime ? reader.setting(`worker_effort:${runtime}`) : null;
+  const sameRuntime = Boolean(runtime && router.runtime === runtime);
+  const routerModel = sameRuntime && router.model && router.model !== runtime ? router.model : null;
+  const routerEffort = sameRuntime ? (router.effort || null) : null;
+  const model = ownModel || routerModel || null;
+  const effort = ownEffort || routerEffort || null;
+  const modelSource = ownModel ? 'set' : routerModel ? 'router' : 'default';
+  const effortSource = ownEffort ? 'set' : routerEffort ? 'router' : 'default';
   const unavailable = runtime ? parseJson(reader.setting(`worker_unavailable:${runtime}`) ?? '', null) : null;
   const int = (value, fallback) => {
     const parsed = Number.parseInt(value ?? '', 10);
@@ -36,8 +52,12 @@ function workerSettings(reader, router) {
   return {
     runtime,
     followsRouter: !configured,
-    model: runtime ? reader.setting(`worker_model:${runtime}`) : null,
-    effort: runtime ? reader.setting(`worker_effort:${runtime}`) : null,
+    model,
+    resolvedModel: sameRuntime && modelSource !== 'set' ? (router.resolvedModel || null) : null,
+    modelSource,
+    effort,
+    defaultEffort: sameRuntime && effortSource !== 'set' ? (router.defaultEffort || null) : null,
+    effortSource,
     slots: int(reader.setting('worker_slots'), WORKER_SLOTS),
     reservedSlots: int(reader.setting('worker_reserved_slots'), RESERVED_SLOTS),
     unavailable: unavailable && Number(unavailable.until) > Date.now()
@@ -78,8 +98,9 @@ function connectorStates(agent, health) {
 // Status: what /status says in chat, plus the instance's health.
 export async function readStatus(agent, { fetchImpl = globalThis.fetch } = {}) {
   const health = await fetchHealth(agent, fetchImpl);
+  const liveRouter = health.body?.router ?? null;
   const data = withDatabase(agent, (reader) => {
-    const router = routerSettings(reader);
+    const router = routerSettings(reader, liveRouter);
     const counts = taskCounts(reader);
     const worker = agent.scheduler === 'workers' ? workerSettings(reader, router) : null;
     const running = counts.running ?? 0;
