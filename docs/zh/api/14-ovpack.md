@@ -4,7 +4,27 @@ OVPack API 用于导入、导出、备份和恢复 OpenViking 数据。
 
 导出和备份只读取并打包源数据。`include_vectors=true` 时，缺失索引会导致校验失败，
 错误提示调用方单独执行 `reindex`，等待完成后重试。不带向量快照时，缺失索引不阻止
-打包。导出和备份不接受 `fix` 参数。导入和恢复仍按 `vector_mode` 恢复或重算目标索引。
+打包。导入和恢复仍按 `vector_mode` 恢复或重算目标索引。
+
+向量索引校验失败时，错误 `details` 包含：
+
+| 字段 | 含义 |
+| --- | --- |
+| `reason` | `incomplete_vector_index` 标识该类诊断 |
+| `source_uri` | 导出根 URI；全账号备份为 `viking://` |
+| `checked_scope` / `part_index` | 单文件为 `subtree`；多分片为 `part`，并携带从 1 开始的分片序号 |
+| `expected_count` / `missing_record_count` | 当前校验子树或分片的期望数与缺失数 |
+| `missing_records` | 保留兼容的相对路径键 |
+| `missing_index_records` | 最多 20 条完整记录，包含 `uri`、相对 `path`、`level` 和 `key` |
+| `missing_records_truncated` | 缺失列表是否省略了更多记录 |
+| `reindex_requests` | 最多 20 个建议的 reindex 请求体，包含 `uri`、`mode`、`recursive` 和 `wait` |
+| `reindex_request_count` / `reindex_requests_truncated` | 建议目标总数与列表是否截断 |
+| `reindex_all_request` | 全账号备份可选的全账号修复请求 |
+
+建议不会自动执行修复或赋予权限。请使用源服务配置与有权执行 reindex 的身份，
+确认修复完成并检查一致性后再重试打包。CLI 显示缺失 URI 和可复制的命令；
+JSON 输出与异步失败结果保留结构化 details。多分片失败只报告当前分片，
+不是整个账号的完整缺失清单。
 
 ## 异步执行
 

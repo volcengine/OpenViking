@@ -5,8 +5,30 @@ The OVPack API imports, exports, backs up, and restores OpenViking data.
 Export and backup only read and package source data. With `include_vectors=true`,
 missing index records fail validation and the error directs callers to run
 `reindex` separately, wait for completion, and retry. Without vector snapshots,
-missing indexes do not block packaging. Export and backup do not accept `fix`.
+missing indexes do not block packaging.
 Import and restore still restore or recompute target indexes according to `vector_mode`.
+
+When vector index validation fails, error `details` includes:
+
+| Field | Meaning |
+| --- | --- |
+| `reason` | `incomplete_vector_index` identifies this diagnostic |
+| `source_uri` | Export root, or `viking://` for an account backup |
+| `checked_scope` / `part_index` | `subtree` for a single-file archive; `part` with a 1-based part index for multipart validation |
+| `expected_count` / `missing_record_count` | Counts within the checked subtree or part |
+| `missing_records` | Relative-path keys retained for compatibility |
+| `missing_index_records` | Up to 20 records with full `uri`, relative `path`, `level`, and `key` |
+| `missing_records_truncated` | Whether the missing-record lists omit additional records |
+| `reindex_requests` | Up to 20 suggested reindex request bodies: `uri`, `mode`, `recursive`, and `wait` |
+| `reindex_request_count` / `reindex_requests_truncated` | Total number of suggested targets and whether the list is truncated |
+| `reindex_all_request` | Account-wide alternative for a backup |
+
+These suggestions do not execute repairs or grant permissions. Use the source
+server configuration and an identity authorized to reindex; check completion and
+consistency before retrying the archive. The CLI displays missing URIs and
+copyable commands. JSON output and asynchronous failure results retain the
+structured details. A multipart failure reports the current part, not a complete
+account-wide inventory.
 
 ## Asynchronous operations
 

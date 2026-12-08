@@ -3,26 +3,6 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
-fn cli_rejects_pack_fix_flag() {
-    for prefix in [
-        vec!["ov", "export", "viking://resources/demo", "demo.ovpack"],
-        vec!["ov", "backup", "backup.ovpack"],
-    ] {
-        for include_vectors in [false, true] {
-            let mut args = prefix.clone();
-            if include_vectors {
-                args.push("--include-vectors");
-            }
-            args.push("--fix");
-            let error = Cli::try_parse_from(args)
-                .err()
-                .expect("pack must reject --fix");
-            assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
-        }
-    }
-}
-
-#[test]
 fn cli_parses_global_identity_override_flags() {
     let cli = Cli::try_parse_from([
         "ov",

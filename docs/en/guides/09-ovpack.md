@@ -116,7 +116,7 @@ carry an incomplete index snapshot.
 
 Export and backup do not repair source indexes or modify source files, including
 single-file, multi-part, and asynchronous operations. Index repair belongs to
-`reindex`; there is no `--fix` option on export or backup. When indexes are missing,
+`reindex`. When indexes are missing,
 repair the affected source subtree, wait for completion, check consistency, then retry:
 
 ```bash
@@ -126,8 +126,18 @@ ov export viking://resources/my-project ./exports/my-project.ovpack --include-ve
 ```
 
 `vectors_only` preserves semantic sidecars. If semantics also need rebuilding, use
-`semantic_and_vectors`. A full backup may require reindexing several affected
-source subtrees. Without `--include-vectors`, missing indexes do not block packaging.
+`semantic_and_vectors`. Without `--include-vectors`, missing indexes do not block packaging.
+
+For a full backup, an administrator can repair the whole current account in one call:
+
+```bash
+ov reindex viking:// --mode vectors_only --wait true
+ov system consistency viking://
+```
+
+Use the source server configuration and an identity authorized to reindex.
+Shared resources require an admin identity. The error also suggests affected
+subtree requests when a narrower repair is preferred.
 
 You can call the consistency check directly when debugging data state:
 
@@ -137,7 +147,12 @@ ov system consistency viking://resources/my-project
 
 The API returns only a summary and at most 20 missing records. It does not return
 the full expected-record list. When `--include-vectors` export fails, error
-details include only one missing key to keep logs small.
+details include up to 20 relative keys and matching full records
+(`missing_index_records`: `uri`, `path`, `level`, `key`), with an explicit
+truncation flag. `reindex_requests` provides bounded suggested request bodies;
+skill-internal paths are normalized to a supported skill package root. The CLI
+displays copyable reindex commands. A multipart error identifies the failed
+part and its counts; it does not claim to list missing records in other parts.
 
 Python SDK:
 

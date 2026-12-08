@@ -26,7 +26,7 @@ logger = get_logger(__name__)
 NON_INDEX_SCOPES = frozenset({"session"})
 NON_INDEX_USER_DIRECTORIES = frozenset({"settings", "privacy"})
 PUBLIC_MISSING_RECORD_LIMIT = 20
-ERROR_DETAILS_MISSING_RECORD_LIMIT = 1
+ERROR_DETAILS_MISSING_RECORD_LIMIT = 20
 
 
 @dataclass(frozen=True)
@@ -68,6 +68,7 @@ class IndexConsistencyReport:
             "expected_count": len(self.expected),
             "missing_record_count": len(self.missing_records),
             "missing_records": [item.key for item in limited],
+            "missing_index_records": [item.to_dict() for item in limited],
             "missing_records_truncated": len(self.missing_records) > len(limited),
         }
 

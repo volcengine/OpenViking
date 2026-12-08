@@ -100,7 +100,7 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 迁移包。
 
 导出和备份不修复源索引，也不修改源文件；单文件、多分片和异步执行都遵循该边界。
-索引修复统一由 `reindex` 负责，导出和备份没有 `--fix` 选项。发现索引缺失后，
+索引修复统一由 `reindex` 负责。发现索引缺失后，
 先修复受影响的源子树，等待完成并检查一致性，再重试：
 
 ```bash
@@ -110,8 +110,17 @@ ov export viking://resources/my-project ./exports/my-project.ovpack --include-ve
 ```
 
 `vectors_only` 保留语义侧文件；需要重建语义时使用 `semantic_and_vectors`。
-全量备份可能需要分别对多个受影响的源子树执行 reindex。
 不带 `--include-vectors` 时，缺失索引不阻止打包。
+
+全量备份时，管理员可以一次修复当前账号的全部范围：
+
+```bash
+ov reindex viking:// --mode vectors_only --wait true
+ov system consistency viking://
+```
+
+请使用源服务配置及有权执行 reindex 的身份；共享 resources 需要管理员身份。
+若希望缩小修复范围，错误也会给出受影响子树的建议请求。
 
 可以单独调用一致性检查来调试当前数据状态：
 
@@ -120,7 +129,11 @@ ov system consistency viking://resources/my-project
 ```
 
 接口只返回摘要和最多 20 条缺失记录，不返回完整 expected 列表。`--include-vectors`
-导出失败时，错误 details 只携带 1 条缺失 key，避免错误日志过大。
+导出失败时，错误 details 返回最多 20 条相对路径键及对应完整记录
+（`missing_index_records`：`uri`、`path`、`level`、`key`），并明确标注是否截断。
+`reindex_requests` 提供有数量上限的建议请求体；skill 内部路径会归并到支持
+reindex 的 skill 包根目录。CLI 显示可复制的 reindex 命令。
+多分片错误标注失败分片及其数量，不代表其他分片的完整缺失清单。
 
 Python SDK：
 
