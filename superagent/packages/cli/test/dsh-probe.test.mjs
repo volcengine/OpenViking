@@ -14,16 +14,16 @@ import path from 'node:path';
 import { test } from '../../daemon/test/dsh-node-gate.mjs';
 import { dshCatalogueRoute, probeDsh } from '../src/runtime-probe.mjs';
 
-function fixture(t, script) {
+function fixture(t, script, extension = '') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-app-server-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const bin = path.join(dir, 'fake-cli');
+  const bin = path.join(dir, 'fake-cli' + extension);
   fs.writeFileSync(bin, `#!${process.execPath}\n${script}`, { mode: 0o755 });
   const children = [];
   const closed = [];
   const spawnImpl = (...args) => {
     // Keep a real subprocess without measuring fresh executable launch latency.
-    const child = spawn(process.execPath, [args[0], ...args[1]], args[2]);
+    const child = args[0] === process.execPath ? spawn(...args) : spawn(process.execPath, [args[0], ...args[1]], args[2]);
     children.push(child);
     closed.push(once(child, 'close'));
     return child;
@@ -31,7 +31,7 @@ function fixture(t, script) {
   return { bin, dir, children, closed, options: { env: { PATH: dir, HOME: dir }, spawnImpl, timeoutMs: 1000 } };
 }
 
-test('DSH probe completes initialize, hello and shutdown without a model turn', async t => {
+test('DSH script probe uses the OVSA interpreter and completes initialize, hello and shutdown', async t => {
   const f = fixture(t, `
     const fs = require('node:fs');
     const readline = require('node:readline');
@@ -44,7 +44,7 @@ test('DSH probe completes initialize, hello and shutdown without a model turn', 
       if (request.method === 'superagent/hello') process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { bridge: 'superagent-dsh-bridge', version: 2, methods: ['session/steer', 'session/cancel', 'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select', 'superagent/settings/describe', 'superagent/settings/mutate', 'superagent/credentials/set', 'superagent/credentials/unset'] } }) + '\\n');
       else process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: {} }) + '\\n');
     });
-  `);
+  `, '.cjs');
   const result = await probeDsh(f.bin, f.options);
   assert.equal(result.compatible, true);
   await Promise.all(f.closed);

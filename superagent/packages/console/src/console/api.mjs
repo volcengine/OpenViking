@@ -1,11 +1,12 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// The console's HTTP API: every route, in one table. All of it is GET and
-// read-only. A route answers JSON; an error is `{ error: <code> }` with 400
+// The console's HTTP API: read routes are in one table. They are GET and
+// read-only except the explicit DSH configuration endpoint. A route answers JSON; an error is `{ error: <code> }` with 400
 // (a bad query), 404 (no such route, instance, task or chat) or 503 (the
 // instance's database is not there). console/client.js is the client for it.
 
+import { readDshSettings, saveDshSettings } from './dsh.mjs';
 import { readActivity } from './activity.mjs';
 import { readChat, readChats } from './chats.mjs';
 import { readConversation } from './conversation.mjs';
@@ -92,11 +93,14 @@ export function createConsoleApi({ env = process.env, fetchImpl = globalThis.fet
   }
 
   return {
-    async handle(url) {
+    async handle(url, { method = 'GET', body: input } = {}) {
       try {
-        const body = await route(url);
+        const match = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/dsh$/.exec(url.pathname);
+        if (method === 'POST' && !match) throw new ApiError(405, 'method_not_allowed');
+        const body = match ? (method === 'POST' ? await saveDshSettings(match[1], input, { env }) : readDshSettings(match[1], env)) : await route(url);
         return Buffer.isBuffer(body.body) ? { status: 200, ...body } : { status: 200, body };
       } catch (error) {
+        if (error.status && error.code) return { status: error.status, body: { error: error.code } };
         if (error instanceof ApiError) return { status: error.status, body: { error: error.code } };
         if (error instanceof InstanceUnavailable) return { status: 503, body: { error: error.code } };
         throw error;

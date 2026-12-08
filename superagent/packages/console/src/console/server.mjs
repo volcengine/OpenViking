@@ -4,7 +4,7 @@
 // The console's web server, next to the upgrade socket in the console
 // process: /api/* is the JSON API (api.mjs), /ready the probe, and every other
 // path a file of the frontend directory. The frontend is only files: point
-// OV_SUPERAGENT_CONSOLE_PUBLIC_DIR at another build to replace it. GET only.
+// OV_SUPERAGENT_CONSOLE_PUBLIC_DIR at another build to replace it. DSH configuration also accepts JSON POST.
 //
 // Without an API key the console listens on loopback and answers this machine
 // only. With OV_SUPERAGENT_CONSOLE_API_KEY it listens on every interface
@@ -107,11 +107,25 @@ export async function createConsoleServer({
 
   async function respond(request) {
     if (!apiKey && !isLocalRequest(request, server.address().port)) return { status: 403, body: { error: 'forbidden' } };
-    if (request.method !== 'GET' && request.method !== 'HEAD') return { status: 405, body: { error: 'method_not_allowed' } };
+    if (!['GET', 'HEAD', 'POST'].includes(request.method)) return { status: 405, body: { error: 'method_not_allowed' } };
     const url = new URL(request.url, 'http://localhost');
+    if (request.method === 'POST' && !/^\/api\/instances\/[a-z][a-z0-9-]{0,31}\/dsh$/.test(url.pathname)) return { status: 405, body: { error: 'method_not_allowed' } };
     if (url.pathname === '/ready') return { status: 200, body: { status: 'ready' } };
     if (url.pathname.startsWith('/api/')) {
       if (apiKey && !hasKey(request)) return { status: 401, headers: { 'www-authenticate': 'Bearer' }, body: { error: 'unauthorized' } };
+      if (request.method === 'POST') {
+        if (!/^application\/json(?:;|$)/i.test(request.headers['content-type'] || '')) return { status: 415, body: { error: 'json_required' } };
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of request) {
+          chunks.push(chunk);
+          size += chunk.length;
+          if (size > 65536) return { status: 413, body: { error: 'body_too_large' } };
+        }
+        let body;
+        try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return { status: 400, body: { error: 'invalid_json' } }; }
+        return api.handle(url, { method: 'POST', body });
+      }
       return api.handle(url);
     }
     const file = await readFrontend(frontendDir, url.pathname);

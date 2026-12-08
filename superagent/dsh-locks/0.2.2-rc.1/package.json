@@ -1,0 +1,6 @@
+{
+  "name": "ovsa-managed-dsh",
+  "version": "0.2.2-rc.1",
+  "private": true,
+  "dependencies": { "@deepseek-ai/dsh": "0.2.2-rc.1" }
+}

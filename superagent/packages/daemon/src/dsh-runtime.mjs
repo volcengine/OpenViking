@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { dshInvocation } from '../../../managed-dsh.cjs';
+
 import { dshRolePatch } from './dsh-presets.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -254,7 +256,7 @@ export function escapeDshTemplate(text) {
 
 export function dshCommand({ bin = 'dsh', patchPath }) {
   if (!patchPath) throw new Error('dsh patchPath is required');
-  return { command: bin, args: ['--profile', 'sdk', '--patch', patchPath] };
+  return dshInvocation(bin, ['--profile', 'sdk', '--patch', patchPath]);
 }
 
 // JSON is a YAML subset. Keeping this file generated and private prevents a

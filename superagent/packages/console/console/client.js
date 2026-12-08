@@ -169,21 +169,22 @@ export class ConsoleError extends Error {
 
 export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globalThis.fetch } = {}) {
   function url(path, query = {}) {
+    query ??= {};
     const params = new URLSearchParams(Object.entries(query).filter(([, value]) => value != null));
     return `${baseUrl}${path}${params.size ? `?${params}` : ''}`;
   }
 
-  async function request(path, query) {
+  async function request(path, query, payload) {
     const key = typeof apiKey === 'function' ? apiKey() : apiKey;
     try {
-      return await fetch(url(path, query), { headers: key ? { authorization: `Bearer ${key}` } : {} });
+      return await fetch(url(path, query), { ...(payload ? { method: 'POST', body: JSON.stringify(payload) } : {}), headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(payload ? { 'content-type': 'application/json' } : {}) } });
     } catch {
       throw new ConsoleError(0, 'network');
     }
   }
 
-  async function get(path, query) {
-    const response = await request(path, query);
+  async function get(path, query, payload) {
+    const response = await request(path, query, payload);
     const body = await response.json().catch(() => null);
     if (!response.ok) throw new ConsoleError(response.status, body?.error ?? 'error');
     if (!body || typeof body !== 'object') throw new ConsoleError(response.status, 'malformed');
@@ -202,6 +203,8 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
         status: () => get(`${base}/status`),
         /** @returns {Promise<Runtime>} */
         runtime: () => get(`${base}/runtime`),
+        dsh: () => get(`${base}/dsh`),
+        saveDsh: payload => get(`${base}/dsh`, null, payload),
         /** @returns {Promise<Conversation>} */
         conversation: ({ before } = {}) => get(`${base}/conversation`, { before }),
         /**

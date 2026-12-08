@@ -1,13 +1,17 @@
 # DeepSeek Harness runtime
 
-DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工具和投递回执，驱动本机安装的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) SDK profile。它支持轮次中插话、原地打断、`/new`、`/model` 和 `/effort`；模型路由写在 DSH 自己的设置文档里，密钥值存在同一个 DSH home 的 credential 库里，两者都由 `ovsa dsh model` 维护。`ovsa setup` 会探测它，也可以直接 `/runtime dsh`。
+DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工具和投递回执，驱动 OVSA 托管的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) SDK profile。它支持轮次中插话、原地打断、`/new`、`/model` 和 `/effort`；模型路由写在 DSH 自己的设置文档里，密钥值存在同一个 DSH home 的 credential 库里，两者都由 `ovsa dsh model` 维护。`ovsa setup` 会探测它，也可以直接 `/runtime dsh`。
 
 操作上只有三件事：用 `ovsa dsh model` 的菜单加或改一条 route；用 `key set` 给 reference 存值；改完等一个轮次边界（daemon 发现文档变了会自己重启 DSH 进程），急着生效就直接 `ovsa restart <实例>`。看现状用 `list`，文档被写坏了用 `repair`；每条子命令的完整用法由它自己打印。
 
 ## 装什么、怎么选中它
 
-- 安装 `dsh`，支持版本为 `>=0.2.2-rc.1 <0.3.0`；Node 至少 24.9。OpenViking SuperAgent 安装包自带的 Node 会放在子进程 PATH 最前面，不受 pm2 PATH 中其他 Node 影响。
-- DSH 不随 OpenViking SuperAgent 打包。默认在 PATH 中查找 `dsh`，也可以用 `DSH_BIN` 指定可执行文件——和其他 runtime 的 `*_BIN` 一样，既可以写在 manifest 的 `env` 里，也可以从 shell 导出（shell 优先）。`ovsa setup` 探测时也读 manifest 里的值。`DSH_BIN` 有两种合法写法：裸命令名（如 `DSH_BIN=dsh`，同样走 PATH 查找）或路径（按路径使用）；裸名字不会被当成当前目录下的文件。
+- 在 `ovsa setup` 选择 DSH，下一步从已验证列表选版本，然后配置 URL、协议、模型 ID、Key 和六个技能目录。控制台的“实例设置 → DSH 安装与配置”也提供相同配置入口。首次选择才下载 DSH，不把 DSH 放进 OVSA 安装包，也不调用本机或 Desktop 的 DSH。
+- 可选版本由 `dsh-versions.json` 管理，目前为 `0.2.2-rc.1` 和 `0.2.2-rc.5`。每个版本的依赖和完整性哈希固定在 `dsh-locks/<version>/package-lock.json`，不使用 `latest` 或运行时查询到的任意版本。新增条目前要跑下载、SDK、Router 和 Worker 回归；不要把未测版本放进列表。Linux 已验证，Windows/macOS 的原生安装仍需对应平台验收。
+- 下载使用随 OVSA 提供的 npm 和 Node，禁用安装脚本，写到 `~/.ov-superagent/runtimes/dsh/<version>`，不同版本可并存。先装临时目录，通过版本和 SDK 握手检查后才原子发布。失败不会保存实例配置；中断留下的 `<version>.lock` 需确认没有其他安装进程后移除再重试。已下载版本复用，取消 setup 不删除缓存。
+- 实例通过 `agents[].dshVersion` 选择版本，优先于 shell/manifest 的 `DSH_BIN`；不修改全局 PATH、不全局 npm 安装、不修改 Desktop。版本文件共享，SDK profile、凭据、会话仍在各自 `<dataDir>/dsh/home`。运行 DSH 脚本始终使用当前 OVSA 的 Node，最低 24.9。
+- 老实例没有 `dshVersion` 时暂时保留原来的 `DSH_BIN`/PATH 行为。重新选择 DSH 后迁移为托管版本；共享 profile 的迁移仍须确认，不复制旧凭据。普通设置修改不会自动迁移老实例。
+- 控制台 API Key 现在也允许修改 DSH 配置。控制台保存后要运行 `ovsa restart <实例>` 生效，不会自动终止任务。版本/技能可以单独更改；首次切换或迁移共享 profile 必须填模型信息。新模型用独立 route/key 引用保留原配置，密钥只写实例凭据库，API 不返回密钥。模型验证检查 SDK 能否识别配置和凭据，不代表网关已接受 Key 或成功完成模型推理。
 - **DSH 的模型设置不写在 manifest 里。** `OV_SUPERAGENT_DSH_EFFORT` 只从启动 OpenViking SuperAgent 的进程环境读取；模型和路由只属于 DSH 自己的设置文档，密钥值只属于 DSH 的 credential 库（见下节）。写进 `config.json` 的这类字段会被当作未知项忽略并告警。
 - 一次启动（从 spawn 到握手结束）默认最多 30 秒。DSH 从源码树跑时是两次 `node --import tsx`（版本探测一次、进程一次），机器空闲时各约 0.4 秒，机器忙时可能是几十秒；超时会让 daemon 启动失败。机器负载高或同时起多个实例时用 `OV_SUPERAGENT_DSH_START_TIMEOUT_MS` 放宽（同样只从进程环境读取）。
 - 默认模型是内置的 `deepseek-official/deepseek-flash`，它要的 `DEEPSEEK_API_KEY` 从进程环境（`~/.ov-superagent/secrets.env` 里的值也会被载入 daemon 进程环境）或实例的 credential 库来：`ovsa dsh model key set DEEPSEEK_API_KEY` 存的值同样能让这条内置 route 列出 model（实测）。操作方自己的路由来自 DSH 的设置文档，用 `ovsa dsh model` 配置；配好凭据后不依赖环境里的 `DEEPSEEK_API_KEY`。`OV_SUPERAGENT_DSH_EFFORT` 只设置新实例的初始 effort，取值为 `off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`，默认 `high`；之后由 `/effort` 与持久化设置决定。

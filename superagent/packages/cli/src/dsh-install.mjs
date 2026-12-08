@@ -1,0 +1,68 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { execFile } from 'node:child_process';
+import { dshInstallRoot, installedDshBin, testedDshVersion } from '../../../managed-dsh.cjs';
+import { probeDsh } from './runtime-probe.mjs';
+
+const require = createRequire(import.meta.url);
+const exec = promisify(execFile);
+
+// Only the selected, reviewed version is fetched. Stage next to the final
+// directory so publication is atomic; failed downloads cannot become runnable.
+export async function installManagedDsh({ version, env = process.env, run = exec, probe = probeDsh } = {}) {
+  testedDshVersion(version);
+  const target = dshInstallRoot(version, env);
+  const parent = path.dirname(target);
+  fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
+  const lock = `${target}.lock`;
+  try { fs.mkdirSync(lock); }
+  catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    throw new Error(`DSH ${version} is being installed. Retry after the other setup finishes. If it was interrupted, remove ${lock} before retrying.`);
+  }
+  let stage;
+  try {
+    if (fs.existsSync(target)) {
+      const bin = installedDshBin(target, version);
+      await verify(bin);
+      return bin;
+    }
+    stage = fs.mkdtempSync(path.join(parent, `.${version}-`));
+    const source = fileURLToPath(new URL(`../../../dsh-locks/${version}/`, import.meta.url));
+    for (const file of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(source, file), path.join(stage, file));
+    const npm = path.join(path.dirname(require.resolve('npm/package.json')), 'bin', 'npm-cli.js');
+    // Ignore operator npm configs. In particular, do not execute global prefix
+    // changes or lifecycle scripts and never use a host DSH/DSH_HOME.
+    const childEnv = Object.fromEntries(Object.entries(env).filter(([key]) =>
+      !/^(npm_config_|DSH_|NODE_OPTIONS$|NODE_PATH$)/i.test(key)));
+    childEnv.PATH = path.dirname(process.execPath) + path.delimiter + (env.PATH || '');
+    const config = path.join(stage, 'empty.npmrc');
+    fs.writeFileSync(config, '');
+    fs.writeFileSync(config + '.global', '');
+    await run(process.execPath, [npm, 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--no-update-notifier',
+      '--registry=https://registry.npmjs.org', `--userconfig=${config}`, `--globalconfig=${config}.global`,
+      `--cache=${path.join(parent, '.npm-cache')}`],
+    { cwd: stage, env: childEnv, timeout: 600_000, maxBuffer: 2_000_000, windowsHide: true }).catch(() => {
+      throw new Error(`Could not download DSH ${version}. Check npm registry connectivity and disk space, then retry setup. The instance was not saved.`);
+    });
+    await verify(installedDshBin(stage, version));
+    fs.renameSync(stage, target);
+    stage = null;
+    return installedDshBin(target, version);
+  } finally {
+    if (stage) fs.rmSync(stage, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    fs.rmSync(lock, { recursive: true, force: true });
+  }
+
+  async function verify(bin) {
+    const result = await run(process.execPath, [bin, '--version'], { env: { ...env, PATH: path.dirname(process.execPath) + path.delimiter + (env.PATH || '') }, timeout: 30_000, windowsHide: true });
+    if (String(result.stdout).trim() !== version) throw new Error(`Managed DSH did not report expected version ${version}`);
+    const resultProbe = await probe(bin, { env });
+    if (!resultProbe.compatible) throw new Error(`Managed DSH ${version} failed its SDK check: ${resultProbe.reason}`);
+  }
+}
