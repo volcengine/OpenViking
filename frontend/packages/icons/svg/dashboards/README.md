@@ -6,6 +6,7 @@ SVG geometry comes from the OpenViking console implementation, authorized for us
 - `wiki-conflict-board.svg`: the authorized console conflict indicator, using the original 12px orange dashboard glyph.
 - `wiki-book.svg`: `pages/ContextManagement/components/assets/wiki-book-open.svg`.
 - `severity-filter.svg` and `filter-chevron.svg`: the same `WikiPreview/assets` directory, with original geometry.
+- `conflict-fact.svg` and `conflict-opinion.svg`: the supplied 14px document/hash (`2.svg`) and crossed-lightbulb (`1.svg`) assets. Original geometry, masks and stroke widths are preserved; monochrome colours use `currentColor`.
 - `warning.svg`: `pages/ContextManagement/components/ContextDetailPanel/WikiPreview/assets/warning.svg`.
 - `current-version.svg`: the 14px check-circle illustration from the file Wiki dashboard design.
 - `file-link.svg`: the console's `@arco-design/iconbox-react-viking` `IconFileLinkV2ColorfulDm`, keeping the

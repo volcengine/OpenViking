@@ -49,7 +49,7 @@ test('a configuration dialog keeps its resolved target and success state while a
     await click(
       button(
         'Save',
-        document.querySelector('.ov-compile-config [role="dialog"]'),
+        document.querySelector('.ov-compile-config[role="dialog"]'),
       ),
     );
     await settle(8);

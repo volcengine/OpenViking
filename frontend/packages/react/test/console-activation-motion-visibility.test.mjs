@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act } from './helpers/command-console-dom.mjs';
-import { mount } from './helpers/console-dom.mjs';
+import { changeLanguage, mount } from './helpers/console-activation-dom.mjs';
 import {
   motionEnvironment,
   motionEvents,
@@ -11,7 +11,6 @@ import {
 const unexpected = async () =>
   assert.fail('Unexpected network or start request');
 const propsFor = (activation, extra = {}) => ({
-  locale: 'en-US',
   defaultMode: 'conversation',
   conversation: { messages: [], composer: false },
   chatOptions: { activation },
@@ -65,7 +64,7 @@ for (const event of settledMotionEvents) {
   });
 }
 
-test('identity, locale and cancellation replace pending transition text and dispose listeners', async () => {
+test('identity, language and cancellation replace pending transition text and dispose listeners', async () => {
   const env = motionEnvironment();
   const scope = new AbortController();
   const props = propsFor(
@@ -85,7 +84,8 @@ test('identity, locale and cancellation replace pending transition text and disp
       env.emit(root, 'transitionend');
     });
     assert.ok(env.frames.size > 0);
-    await host.render({ ...props, locale: 'zh-CN', scopeKey: 'replacement' });
+    await changeLanguage('zh');
+    await host.render({ ...props, scopeKey: 'replacement' });
     await act(() => scope.abort());
     await env.flush();
     assert.equal(status.textContent, 'VikingBot 状态检查已取消。');

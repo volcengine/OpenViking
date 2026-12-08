@@ -215,7 +215,7 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
 | `recall.enabled` | boolean | 是否启用 Recall |
 | `recall.peer_scope` | `"all"` / `"actor"` | `all` 会额外扫描该用户的其他 peer 并对命中降分；`actor` 只读用户级记忆和本工作区的 peer |
 | `recall.dedup_turns` | integer，`0`–`20` | 与最近多少轮对话去重 |
-| `recall.max_items` | integer，`1`–`100` | Recall 结果条数上限 |
+| `recall.max_items` | integer，`1`–`50` | Recall 结果条数上限 |
 | `recall.score_threshold` | number，`0`–`1` | Recall 结果的最低分数 |
 | `capture.enabled` | boolean | 是否启用 Capture |
 | `capture.commit_token_threshold` | integer，`1000`–`1000000` | 服务端提交会话时的待提交 token 数 |

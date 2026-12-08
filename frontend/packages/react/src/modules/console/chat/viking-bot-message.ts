@@ -45,3 +45,14 @@ export function buildVikingBotMessage(
 export function isVikingBotMessage(message: string) {
   return message.startsWith(referencesPrefix);
 }
+
+/** Read only directory references emitted by the Console, before the user's question. */
+export function sourceDirectoryReferences(message: string) {
+  if (!isVikingBotMessage(message)) return [];
+  const end = message.indexOf(queryPrefix, referencesPrefix.length);
+  if (end === -1) return [];
+  const section = message.slice(referencesPrefix.length, end);
+  return [...section.matchAll(/^- 目录：(`+) (viking:\/\/[^\r\n]+) \1$/gm)].map(
+    (match) => match[2]!,
+  );
+}

@@ -23,6 +23,7 @@ from openviking.observability.reporting.runtime import make_subscriber
 from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.server.identity import RequestContext, Role, UserIdentifier
 from openviking.service.resource_service import ResourceService
+from openviking.service.task_work_index import bind_task_context
 from openviking.storage.collection_schemas import (
     CollectionSchemas,
     _build_embedding_metadata,
@@ -991,14 +992,25 @@ async def test_embedding_auth_error_fails_terminally_without_reenqueue(monkeypat
     assert vikingdb.enqueued == []  # terminal: not re-enqueued
     (await handler.breaker()).check()  # breaker not tripped (would raise if open)
 
-    # The failing resource carries a structured per-resource error: exact uri
-    # plus the actionable, kind-specific brief.
+    # The failing resource carries a structured per-resource error: exact uri,
+    # canonical API error code, and the actionable kind-specific brief.
     assert len(result.errors) == 1
     detail = result.errors[0]
     assert isinstance(detail, dict)
     assert detail["uri"] == "viking://resources/sample"
     assert detail["err_brief"] == brief_for(ModelErrorKind.AUTHENTICATION_ERROR.value)
+    assert detail["code"] == "UNAUTHENTICATED"
     assert detail["message"] == result.error
+
+    # Synchronous inline write_embedding preserves the same canonical error code
+    # instead of collapsing it to PROCESSING_ERROR (500).
+    from openviking_cli.exceptions import OpenVikingError
+
+    inline_msg = EmbeddingMsg.from_json(_build_queue_payload_for_account("acct")["data"])
+    with pytest.raises(OpenVikingError) as exc_info:
+        await handler.write_embedding(inline_msg)
+    assert exc_info.value.code == "UNAUTHENTICATED"
+    assert exc_info.value.details["errors"][0]["code"] == "UNAUTHENTICATED"
 
 
 @pytest.mark.asyncio
@@ -1067,6 +1079,63 @@ async def test_embedding_handler_treats_shutdown_write_lock_as_success(monkeypat
     assert result.error is None
     assert vikingdb.calls == 1
     assert embedder.calls == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("task_type", "level", "fail_write", "needs_lock"),
+    [
+        ("semantic_refresh", 0, False, True),
+        ("semantic_refresh", 1, False, True),
+        ("semantic_refresh", 0, True, True),
+        ("content_write", 0, False, False),
+    ],
+)
+async def test_directory_refresh_locks_only_its_index_commit(
+    monkeypatch, task_type, level, fail_write, needs_lock
+):
+    uri = "viking://resources/team"
+    path = "/local/default/resources/team"
+    lease = {"id": "directory-index"}
+    events = []
+    embedder = _DummyEmbedder()
+    monkeypatch.setattr(
+        "openviking_cli.utils.config.get_openviking_config", lambda: _DummyConfig(embedder)
+    )
+
+    async def acquire(actual_path, *, timeout_secs):
+        assert timeout_secs > 0
+        assert actual_path == path and embedder.calls == 1
+        events.append("lock")
+        return lease
+
+    async def release(actual_lease):
+        assert actual_lease is lease
+        events.append("unlock")
+
+    fs = SimpleNamespace(
+        _uri_to_path=lambda u, ctx: f"/local/{ctx.account_id}/{u.removeprefix('viking://')}",
+        _async_agfs=SimpleNamespace(pathlock_acquire_exact=acquire, pathlock_release=release),
+    )
+    monkeypatch.setattr("openviking.storage.viking_fs.get_viking_fs", lambda: fs)
+
+    async def upsert(data, **kwargs):
+        events.append("write")
+        if fail_write:
+            raise RuntimeError("index write failed")
+        return data["id"]
+
+    handler = TextEmbeddingHandler(
+        SimpleNamespace(is_closing=False, uses_content_field=False, upsert=upsert)
+    )
+    msg = EmbeddingMsg(
+        message="directory summary",
+        context_data={"uri": uri, "account_id": "default", "is_leaf": False, "level": level},
+    )
+    with bind_task_context("task", "default", "user", task_type=task_type):
+        result = await handler.on_dequeue({"data": msg.to_json()})
+    assert result.outcome is (ProcessOutcome.FAILED if fail_write else ProcessOutcome.SUCCESS)
+    assert events == (["lock", "write", "unlock"] if needs_lock else ["write"])
 
 
 @pytest.mark.asyncio
@@ -1268,7 +1337,11 @@ async def test_embedding_handler_drops_input_too_large_without_requeue(monkeypat
 
         def embed(self, text: str, is_query: bool = False) -> EmbedResult:
             del text, is_query
-            raise RuntimeError("Malformed input request: expected maxLength: 50000, actual: 75000")
+            raise ModelError(
+                ModelErrorKind.INPUT_TOO_LARGE,
+                "Malformed input request: expected maxLength: 50000, actual: 75000",
+                status_code=413,
+            )
 
         async def embed_async(self, text: str, is_query: bool = False) -> EmbedResult:
             return self.embed(text, is_query=is_query)
@@ -1566,6 +1639,8 @@ def test_private_vikingdb_client_wraps_connection_error(monkeypatch):
 
 
 def test_resource_service_raises_on_queue_status_errors():
+    from openviking_cli.exceptions import OpenVikingError
+
     status = {
         "embedding": {"processed_count": 1, "error_count": 1, "errors": ["AccessDenied"]},
         "indexing": {"processed_count": 0, "error_count": 0, "errors": []},
@@ -1575,6 +1650,18 @@ def test_resource_service_raises_on_queue_status_errors():
         ResourceService._raise_queue_status_errors(status)
 
     assert "AccessDenied" in str(exc_info.value)
+
+    coded_status = {
+        "Embedding": {
+            "processed": 0,
+            "error_count": 1,
+            "errors": [{"message": "401 Unauthorized", "code": "UNAUTHENTICATED"}],
+        },
+        "Semantic": {"processed": 1, "error_count": 0, "errors": []},
+    }
+    with pytest.raises(OpenVikingError) as coded_exc:
+        ResourceService._raise_queue_status_errors(coded_status)
+    assert coded_exc.value.code == "UNAUTHENTICATED"
 
 
 @pytest.mark.parametrize(

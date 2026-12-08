@@ -107,8 +107,8 @@
   white-space: nowrap;
   cursor: pointer;
   transition:
-    background-color 160ms ease,
-    color 160ms ease;
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ov-file-preview__tab:hover:not(:disabled) {
@@ -237,6 +237,10 @@
 
 .ov-file-preview__header-actions {
   flex: none;
+}
+
+.ov-file-preview__header-actions:empty {
+  display: none;
 }
 
 .ov-file-preview__path-row--pending {
@@ -389,7 +393,7 @@
 }
 
 /* Parent names determine the menu width, bounded by the viewport. */
-.ov-dropdown.ov-popover.ov-file-preview__breadcrumb-menu-surface {
+.ov-file-preview__breadcrumb-menu-surface {
   width: max-content;
 }
 
@@ -398,7 +402,7 @@
   overflow-y: auto;
 }
 
-.ov-file-preview__breadcrumb-menu .ov-dropdown__item > span {
+.ov-file-preview__breadcrumb-menu .arco-dropdown-menu-item > span {
   max-width: min(320px, calc(100vw - 56px));
   overflow: hidden;
   text-overflow: ellipsis;
@@ -607,13 +611,60 @@
   border-top: 1px solid var(--ov-ui-file-preview-border);
   color: var(--ov-ui-file-preview-text-muted);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Directory and file summary tabs preserve FilePreview's theme overrides. */
-.ov-file-preview .ov-tabs {
-  --ov-ui-tabs-text: var(--ov-ui-file-preview-text);
-  --ov-ui-tabs-text-secondary: var(--ov-ui-file-preview-text-secondary);
-  --ov-ui-tabs-focus-ring: var(--ov-ui-file-preview-focus-ring);
+/* Summary controls sit above a preview body rendered outside Arco Tabs. */
+.ov-file-preview__levels.arco-tabs {
+  flex: none;
+  min-width: 0;
+  padding-inline: 16px;
+}
+
+.ov-file-preview__levels .arco-tabs-header-nav-line::before,
+.ov-file-preview__levels .arco-tabs-content {
+  display: none;
+}
+
+.ov-file-preview__levels .arco-tabs-header-nav-line .arco-tabs-header-title {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  margin: 0;
+  margin-inline-end: 32px;
+  padding: 0 0 2px;
+  color: var(--ov-ui-file-preview-text-secondary);
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.ov-file-preview__levels
+  .arco-tabs-header-nav-line
+  .arco-tabs-header-title-active {
+  color: var(--ov-ui-file-preview-text);
+  font-weight: 500;
+}
+
+.ov-file-preview__levels
+  .arco-tabs-header-nav-line
+  .arco-tabs-header-title:focus-visible {
+  outline: none;
+  box-shadow: none;
+  background: var(--ov-ui-file-preview-row-hover);
+  border-radius: 4px;
+}
+
+/* Arco draws the line tab's focus ring on the label's pseudo-element. */
+.ov-file-preview__levels
+  .arco-tabs-header-nav-line
+  .arco-tabs-header-title:focus-visible
+  .arco-tabs-header-title-text::before {
+  box-shadow: none;
+}
+
+.ov-file-preview__levels .arco-tabs-header-nav-line .arco-tabs-header-ink {
+  height: 2px;
+  background: var(--ov-ui-file-preview-text);
 }
 
 .ov-file-preview__spinner {
@@ -741,6 +792,16 @@
   color: var(--ov-ui-file-preview-text);
 }
 
+.ov-file-preview__video-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.ov-file-preview__video-layout[aria-hidden='true'] {
+  visibility: hidden;
+}
+
 .ov-file-preview__video-layout:not([open]) {
   display: contents;
 }
@@ -766,7 +827,7 @@
   background: var(--ov-ui-color-overlay, var(--ov-ui-overlay-default));
 }
 
-.ov-file-preview__video-toggle.ov-button {
+.ov-file-preview__video-layout .ov-file-preview__video-toggle.arco-btn-text {
   --ov-ui-button-fill: var(
     --ov-ui-color-video-background,
     var(--ov-ui-video-background-default)
@@ -783,10 +844,21 @@
   inset-block-start: 12px;
   inset-inline-end: 16px;
   z-index: 1;
+  background: var(--ov-ui-button-fill);
   color: var(--ov-ui-button-text);
 }
 
-.ov-file-preview__video-toggle.ov-button svg {
+.ov-file-preview__video-layout
+  .ov-file-preview__video-toggle.arco-btn-text:not(:disabled):is(
+    :hover,
+    :active,
+    :focus-visible
+  ) {
+  background: var(--ov-ui-button-fill-hover);
+  color: var(--ov-ui-button-text);
+}
+
+.ov-file-preview__video-toggle.arco-btn svg {
   width: 16px;
   height: 16px;
 }
@@ -976,4 +1048,13 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.ov-file-preview__image-navigation {
+  display: flex;
+  gap: 8px;
+}
+
+.ov-file-preview__image-previous-icon {
+  transform: rotate(180deg);
 }

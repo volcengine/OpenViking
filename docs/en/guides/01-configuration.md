@@ -1178,8 +1178,13 @@ Account. Queue messages store the owner and remote file/response IDs, without th
 parser key. A running parser call keeps the key it acquired; a later call or
 recovery reads the current key. Rotation must preserve access to previously
 created remote IDs under the same remote identity. Permission failures propagate
-without resubmission or another credential attempt. Result ZIP URLs are fetched
-without attaching the parser Authorization header.
+without resubmission or another credential attempt.
+
+Uploads, submissions and polls authenticate with `Authorization: Bearer <parser service key>`.
+When the deployment sets `OV_RESOURCE_ID`, these requests also send the knowledge base ID in
+`X-OpenViking-Resource-Id`. An empty environment value falls back to
+`server.ttl_adapter.config.resource_id`. If both are empty, the client omits the header.
+Redirected requests also carry the resource ID. Result ZIP downloads use neither header.
 
 The built-in file configuration source persists Account settings through AGFS.
 They use existing file encryption when `encryption.enabled=true`; encryption is

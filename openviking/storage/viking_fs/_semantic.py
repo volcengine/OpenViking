@@ -354,8 +354,7 @@ class _SemanticMixin:
                 level=level,
             )
 
-        for target_dir in retrieval_targets.target_directories:
-            await self._ensure_retrieval_scope(target_dir, real_ctx)
+        await self._ensure_retrieval_scope(retrieval_targets.target_directories, real_ctx)
 
         storage = self._get_vector_store()
         if not storage:
@@ -405,13 +404,10 @@ class _SemanticMixin:
 
         # Convert QueryResult to FindResult
         memories, resources, skills = [], [], []
-        access = (
-            await self._can_access_many([hit.uri for hit in result.matched_contexts], real_ctx)
-            if real_ctx.data_access is not None
-            else None
-        )
         for ctx in result.matched_contexts:
-            if access is not None and not access.get(ctx.uri, False):
+            if real_ctx.data_access is not None and not (
+                ctx.uri.startswith("viking://") and self._is_accessible(ctx.uri, real_ctx)
+            ):
                 continue
             if (
                 ctx.level == ContextLevel.OVERVIEW
@@ -461,8 +457,7 @@ class _SemanticMixin:
         if not store:
             raise RuntimeError("Vector store not initialized. Call OpenViking.initialize() first.")
 
-        for target_dir in target_directories:
-            await self._ensure_retrieval_scope(target_dir, ctx)
+        await self._ensure_retrieval_scope(target_directories, ctx)
 
         proxy = VikingDBManagerProxy(store, ctx)
         records = await proxy.filter_in_tenant(
@@ -478,13 +473,11 @@ class _SemanticMixin:
         # and L1 record and would otherwise be returned twice — inflating the
         # total and eating two of the caller's limit slots for one result.
         seen_uris: set = set()
-        access = (
-            await self._can_access_many([str(r.get("uri", "")) for r in records], ctx)
-            if ctx.data_access is not None
-            else None
-        )
         for record in records:
-            if access is not None and not access.get(str(record.get("uri", "")), False):
+            record_uri = str(record.get("uri", ""))
+            if ctx.data_access is not None and not (
+                record_uri.startswith("viking://") and self._is_accessible(record_uri, ctx)
+            ):
                 continue
             matched = build_matched_context_from_record(record)
             if matched is None or matched.uri in seen_uris:
@@ -593,8 +586,7 @@ class _SemanticMixin:
         current_messages = session_info.get("current_messages") if session_info else None
 
         query_plan: Optional[QueryPlan] = None
-        for target_dir in retrieval_targets.target_directories:
-            await self._ensure_retrieval_scope(target_dir, real_ctx)
+        await self._ensure_retrieval_scope(retrieval_targets.target_directories, real_ctx)
 
         # When target_uri exists, read its abstract as optional query-planning context.
         target_abstract = ""
@@ -705,17 +697,11 @@ class _SemanticMixin:
 
         # Aggregate results to FindResult
         memories, resources, skills = [], [], []
-        access = (
-            await self._can_access_many(  # type: ignore[attr-defined]
-                [hit.uri for result in query_results for hit in result.matched_contexts],
-                real_ctx,
-            )
-            if real_ctx.data_access is not None
-            else None
-        )
         for result in query_results:
             for hit in result.matched_contexts:
-                if access is not None and not access.get(hit.uri, False):
+                if real_ctx.data_access is not None and not (
+                    hit.uri.startswith("viking://") and self._is_accessible(hit.uri, real_ctx)
+                ):
                     continue
                 if (
                     hit.level == ContextLevel.OVERVIEW

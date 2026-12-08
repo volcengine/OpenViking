@@ -29,7 +29,7 @@ test('compile required-field validation uses one Toast without making a write re
     await openAction('Compile configuration');
     await click(document.querySelector('[aria-label="Update schedule"]'));
     const edit = () =>
-      document.querySelector('.ov-compile-config [role="dialog"]');
+      document.querySelector('.ov-compile-config[role="dialog"]');
     await act(async () =>
       edit()
         .querySelector('form')
@@ -39,16 +39,19 @@ test('compile required-field validation uses one Toast without making a write re
     );
     await settle();
     assert.match(
-      document.querySelector('.ov-toast--warning').textContent,
+      document.querySelector('.arco-message-warning').textContent,
       /Enter at least one source directory/,
     );
     assert.equal(
       fetch.calls.some((call) => call.path.endsWith('/compile/config/update')),
       false,
     );
-    assert.equal(Boolean(workflow().querySelector('[role="alert"]')), false);
     assert.equal(
-      Boolean(document.querySelector('.ov-notification--error')),
+      Boolean(workflow().querySelector('form [role="alert"]')),
+      false,
+    );
+    assert.equal(
+      Boolean(document.querySelector('.arco-notification-error')),
       false,
     );
     assert.equal(edit().querySelector('input:checked').value, 'none');

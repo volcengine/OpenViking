@@ -405,7 +405,7 @@ export interface ScopeSwitcherLabels {
 
 /** Layout and language scope: each child owns its state and data subscription. */
 export interface ScopeSwitcherProps extends HTMLAttributes<HTMLDivElement> {
-  /** 可选文案语言；继承上层，最终默认英文。Optional locale; inherits or defaults to en-US. */
+  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
 }
 
@@ -420,7 +420,7 @@ export interface ScopeSelectorBaseProps {
    * Level identity: stable key, accessible name and trailing marker.
    */
   identity: ScopeSwitcherIdentity;
-  /** 可选文案语言；继承上层，最终默认英文。Optional locale; inherits or defaults to en-US. */
+  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
   /**
    * 触发器展示的当前值文本与图标。不传时从 `data.options` 里按 `data.selectedId`

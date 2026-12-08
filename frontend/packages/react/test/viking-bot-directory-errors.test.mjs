@@ -1,9 +1,10 @@
+import { mount } from './helpers/module-dom.mjs';
 import { notificationContent, toastContent } from './helpers/feedback-dom.mjs';
 import assert from 'node:assert/strict';
+import { getI18n, initI18n } from '@openviking/react/i18n';
 import test, { after } from 'node:test';
 import { act, createElement as h } from 'react';
 import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
-import { mount } from './helpers/module-dom.mjs';
 
 // JSDOM does not expose the browser APIs used by delayed tree reveal.
 const previousCSS = globalThis.CSS;
@@ -32,7 +33,7 @@ const button = (root, name) =>
   [...root.querySelectorAll('button')].find(
     (node) => node.textContent === name,
   );
-const modal = () => document.querySelector('.ov-context-picker [role=dialog]');
+const modal = () => document.querySelector('.ov-context-picker[role=dialog]');
 const trigger = (view) =>
   view.container.querySelector('.ov-viking-bot__directory-trigger');
 const uri = 'viking://resources/wiki';
@@ -57,7 +58,9 @@ const target = (operations = {}) => ({
 });
 const reasons = [undefined, null, false, '', new Error('')];
 
-test('empty target selection uses Toast without submitting or showing a backend notification', async () => {
+test('empty target selection uses Toast without submitting or showing a backend notification', async (t) => {
+  await initI18n('zh');
+  t.after(() => initI18n('en'));
   let submissions = 0;
   const view = await mount(
     h(VikingBotInteraction, {
@@ -116,6 +119,7 @@ test('target submission reports reasonless failures using current locale labels'
         request: target(),
         onSubmit: () => Promise.reject(reason),
       });
+    await initI18n('en');
     const view = await mount(render('en-US'));
     try {
       await submit(view.container.querySelector('form'));
@@ -123,6 +127,7 @@ test('target submission reports reasonless failures using current locale labels'
         notificationContent().textContent,
         'Submission failed. Please try again.',
       );
+      await act(() => getI18n().changeLanguage('zh'));
       await view.render(render('zh-CN'));
       assert.equal(notificationContent().textContent, '提交失败，请重试');
       assert.match(trigger(view).textContent, /resources\/wiki/);
@@ -143,6 +148,7 @@ test('reasonless directory creation reports a localized error, preserves input a
       },
     });
     const render = (locale) => h(VikingBotInteraction, { locale, request });
+    await initI18n('en');
     const view = await mount(render('en-US'));
     try {
       await click(trigger(view));
@@ -160,6 +166,7 @@ test('reasonless directory creation reports a localized error, preserves input a
       });
       await submit(form);
       assert.ok(form.querySelector('[role=alert]')?.textContent);
+      await act(() => getI18n().changeLanguage('zh'));
       await view.render(render('zh-CN'));
       assert.equal(
         form.querySelector('[role=alert]').textContent,

@@ -12,7 +12,7 @@ const visibleText = (document) =>
   layers(document).find((layer) => !layer.hasAttribute('aria-hidden'))
     ?.textContent ?? '';
 const level = (document, key) =>
-  [...document.querySelectorAll('.ov-file-preview__level')].find(
+  [...document.querySelectorAll('.ov-file-preview__levels [role="tab"]')].find(
     (button) => button.textContent === key,
   );
 

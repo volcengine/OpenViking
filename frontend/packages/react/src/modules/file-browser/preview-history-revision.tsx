@@ -1,7 +1,9 @@
+import { Button } from '@arco-design/web-react';
 import { useId, type ReactNode } from 'react';
 import { CheckIcon, CopyIcon } from '../../icons/index.js';
-import { Button } from '../../shared/primitives/button/button.js';
-import { Empty } from '../../shared/primitives/empty/empty.js';
+
+import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
+
 import { LazyContent } from '../../shared/lazy-content.js';
 import { PreviewLoading, PreviewQueryState } from './preview-query-state.js';
 import { PreviewHistoryTabs } from './preview-history-tabs.js';
@@ -140,7 +142,7 @@ export function PreviewHistoryRevision({
             </p>
           ) : null}
           {ready && deleted && !displayedChanges?.length ? (
-            <Empty
+            <IllustratedEmpty
               size="compact"
               illustration="tray"
               title={text.deletedVersion}

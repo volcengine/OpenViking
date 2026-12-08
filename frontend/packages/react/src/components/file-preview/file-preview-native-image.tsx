@@ -1,10 +1,17 @@
 import { useRef } from 'react';
 import { useImageDialogMonitoring } from './use-image-dialog-monitoring.js';
-import { Button } from '../../shared/primitives/button/button.js';
-import type { FilePreviewLabels } from './types.js';
+import { FilePreviewImageDialogClose } from './image-dialog/close.js';
+import {
+  FilePreviewImageNavigation,
+  handleImageArrow,
+} from './image-dialog/navigation.js';
+import { useImageGallery } from './image-dialog/use-gallery.js';
+import type { FilePreviewFileTab, FilePreviewLabels } from './types.js';
 
 export function FilePreviewNativeImage({
   attempt,
+  imageKey,
+  loadImageGallery,
   identity,
   reports,
   fileName,
@@ -14,15 +21,18 @@ export function FilePreviewNativeImage({
   onFail,
 }: {
   attempt: number;
+  imageKey: string;
+  loadImageGallery?: FilePreviewFileTab['loadImageGallery'];
   identity: object;
   reports: boolean;
   fileName: string;
   url: string;
   text: Required<FilePreviewLabels>;
   onReady: () => void;
-  onFail: (reportResource?: boolean) => void;
+  onFail: (_reportResource?: boolean) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const gallery = useImageGallery(imageKey, url, fileName, loadImageGallery);
   const imageDialog = useImageDialogMonitoring(dialog, identity, reports);
   return (
     <>
@@ -33,7 +43,10 @@ export function FilePreviewNativeImage({
         onClick={() => {
           const closed = !dialog.current?.open;
           dialog.current?.showModal();
-          if (closed) imageDialog.open();
+          if (closed) {
+            imageDialog.open();
+            gallery.open();
+          }
         }}
       >
         <img
@@ -47,24 +60,47 @@ export function FilePreviewNativeImage({
       </button>
       <dialog
         ref={dialog}
-        onClose={() => imageDialog.close()}
+        onClose={() => {
+          gallery.reset();
+          imageDialog.close();
+        }}
+        onKeyDown={(event) =>
+          handleImageArrow(event, gallery.previous, gallery.next)
+        }
+        aria-busy={gallery.pending}
         className="ov-file-preview__image-dialog"
-        aria-label={fileName}
+        aria-label={gallery.name ?? fileName}
       >
         <img
           ref={imageDialog.image}
-          src={url}
-          alt={fileName}
+          src={gallery.src}
+          alt={gallery.name ?? fileName}
           onLoad={() => imageDialog.load()}
           onError={() => {
-            if (!dialog.current?.open) return;
+            if (!dialog.current?.open) {
+              return;
+            }
+            if (gallery.src !== url) {
+              gallery.markFailed();
+              return;
+            }
             onFail(false);
             imageDialog.fail();
           }}
         />
-        <Button size="small" onClick={() => dialog.current?.close()}>
-          {text.closePreview}
-        </Button>
+        {gallery.failed && <span role="status">{text.loadFailed}</span>}
+        <FilePreviewImageDialogClose
+          label={text.closePreview}
+          onClose={() => dialog.current?.close()}
+        />
+        {gallery.hasNavigation && (
+          <FilePreviewImageNavigation
+            previous={gallery.previous}
+            next={gallery.next}
+            previousLabel={text.previousImage}
+            nextLabel={text.nextImage}
+          />
+        )}
       </dialog>
     </>
   );

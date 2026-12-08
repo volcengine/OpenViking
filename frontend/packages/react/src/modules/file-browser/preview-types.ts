@@ -4,6 +4,7 @@ import type { DirectorySummaryLabels } from './file-browser-labels.js';
 import type { ReactNode } from 'react';
 import type {
   FilePreviewActions,
+  FilePreviewFileTab,
   FilePreviewHeaderSlots,
   FilePreviewActionItems,
 } from '../../components/file-preview/index.js';
@@ -31,6 +32,15 @@ export interface FileBrowserPreviewActionContext extends FilePreviewActions {
 }
 
 export interface FileBrowserPreviewSlots {
+  /** Host-authorized editing for a single system file; read-only mode still applies. */
+  systemFileEditing?: {
+    uri: string;
+    editing: NonNullable<FilePreviewFileTab['editing']>;
+  };
+  /** Let an embedded editor confirm before leaving the current preview tab. */
+  requestPreviewTabChange?: (proceed: () => void) => void;
+  /** Replaces the read-only directory body under viking://system. */
+  systemDirectoryBody?: ReactNode;
   actions?:
     ReactNode | ((context: FileBrowserPreviewActionContext) => ReactNode);
   extraActions?: ReactNode;
@@ -42,6 +52,7 @@ export interface FileBrowserPreviewSlots {
 }
 
 export interface UseFsPreviewOptions {
+  onStaleDraft?: () => Error;
   client: OvClient | null;
   uri: string | null;
   /**
@@ -65,7 +76,7 @@ export interface UseFsPreviewOptions {
   onActiveLevelChange?: (key: string) => void;
   /** 目录两级摘要的标题。Titles of the two summary levels. */
   labels?: DirectorySummaryLabels;
-  /** 字符数文案；独立 Hook 默认英文。Character count copy; standalone Hooks default to English. */
+  /** 字符数文案；默认跟随 i18next。Character count copy; defaults to the i18next language. */
   formatCharacterCount?: (count: number) => string;
   /**
    * 打开路径上的某一级祖先。面包屑与目录页签共用它。

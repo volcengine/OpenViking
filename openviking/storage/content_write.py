@@ -35,8 +35,13 @@ from openviking.resource.processing_mode import (
     normalize_processing_mode,
 )
 from openviking.resource.watch_storage import is_watch_task_control_uri
+from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_domain import collect_queue_work_errors
+from openviking.service.task_domain import (
+    collect_queue_work_errors,
+    resolve_queue_status_error_code,
+    task_failure_to_error,
+)
 from openviking.service.task_tracker import (
     TaskStatus,
     get_task_tracker,
@@ -401,12 +406,14 @@ class ContentWriteCoordinator:
         *,
         ctx: RequestContext,
     ) -> None:
+        failure_result = mapped_error_result(exc) if isinstance(exc, Exception) else None
         await run_to_completion(
             lambda: get_task_tracker().fail(
                 task_id,
                 str(exc) or type(exc).__name__,
                 account_id=ctx.account_id,
                 user_id=ctx.user.user_id,
+                result=failure_result,
             )
         )
 
@@ -431,15 +438,7 @@ class ContentWriteCoordinator:
         if terminal.status == TaskStatus.FAILED and not (
             accept_failed_result is not None and accept_failed_result(terminal_result)
         ):
-            work_errors = collect_queue_work_errors(terminal_result)
-            details: Dict[str, Any] = {"task_id": task_id}
-            if work_errors:
-                details["errors"] = work_errors
-            raise OpenVikingError(
-                terminal.error or "Task processing failed",
-                code="PROCESSING_ERROR",
-                details=details,
-            )
+            raise task_failure_to_error(terminal, result=terminal_result)
         if terminal.status == TaskStatus.CANCELLED:
             raise OpenVikingError(
                 "Task processing was cancelled",
@@ -1379,10 +1378,15 @@ class ContentWriteCoordinator:
             if isinstance(status, dict) and (
                 int(status.get("error_count", 0) or 0) > 0 or bool(status.get("errors"))
             ):
+                code = resolve_queue_status_error_code(queue_status, default="INTERNAL")
+                work_errors = collect_queue_work_errors({"queue_status": queue_status})
+                details: Dict[str, Any] = {"queue_status": queue_status}
+                if work_errors:
+                    details["errors"] = work_errors
                 raise OpenVikingError(
                     f"Batch write {name.lower()} refresh failed",
-                    code="INTERNAL",
-                    details={"queue_status": queue_status},
+                    code=code,
+                    details=details,
                 )
 
     async def set_tags(

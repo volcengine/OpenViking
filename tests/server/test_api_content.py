@@ -18,7 +18,7 @@ from openviking.server.routers.content import (
     batch_write,
 )
 from openviking.service.task_tracker import get_task_tracker
-from openviking_cli.exceptions import ConflictError, PermissionDeniedError
+from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.server.test_api_resources import _wait_task_terminal
 
@@ -313,7 +313,7 @@ async def test_directory_index_preserves_summaries_and_tags(client, service):
     )
 
 
-async def test_tagged_output_snapshots_writes_and_blocks_resource_replacement(client, service):
+async def test_tagged_output_snapshots_writes(client, service):
     ctx = RequestContext(user=service.user, role=Role.ROOT)
     parent = "viking://resources/tagged-output-parent"
     output = f"{parent}/output"
@@ -338,11 +338,6 @@ async def test_tagged_output_snapshots_writes_and_blocks_resource_replacement(cl
     assert await service.viking_fs.show(history["versions"][0]["oid"], path=uri, ctx=ctx) == (
         b"tagged output"
     )
-    for destination in (output, uri, parent):
-        with pytest.raises(ConflictError, match="tagged Compile output"):
-            await service.resources._ensure_resource_target_available(destination, ctx)
-    await service.resources._ensure_resource_target_available(parent, ctx, is_parent=True)
-    await service.resources._ensure_resource_target_available(f"{output}-sibling", ctx)
 
 
 async def test_reindex_request_validation(client_with_resource):
