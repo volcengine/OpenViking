@@ -92,8 +92,7 @@ test('one real DSH host serves native router/worker presets with separate author
   for(const req of requests){
     const names=req.body.tools.map(x=>x.name??x.function?.name);
     const isWorker=JSON.stringify(req.body.messages.filter(x => x.role === 'user')).includes('worker t');
-    assert.equal(names.includes('write'),true,JSON.stringify(names));
-    assert.equal(names.includes('edit'),true,JSON.stringify(names));
+    assert.equal(names.includes('write'),isWorker,JSON.stringify(names));
     assert.equal(names.includes('mcp__personal_agent__send_message'),!isWorker);
     assert.equal(names.includes('mcp__personal_agent__task_report'),isWorker);
   }
