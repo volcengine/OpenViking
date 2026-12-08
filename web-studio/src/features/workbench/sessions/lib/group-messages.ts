@@ -63,6 +63,23 @@ function mergeParts(
         continue
       }
     }
+    if (part.type === 'tool_result' && part.tool_id) {
+      const index = parts.findIndex(
+        (candidate) =>
+          candidate.type === 'tool' && candidate.tool_id === part.tool_id,
+      )
+      if (index >= 0) {
+        const previous = parts[index]
+        if (previous.type === 'tool') {
+          parts[index] = {
+            ...previous,
+            tool_output: part.tool_output || previous.tool_output,
+            tool_status: part.is_error ? 'error' : 'completed',
+          }
+          continue
+        }
+      }
+    }
     parts.push(part)
   }
   return parts

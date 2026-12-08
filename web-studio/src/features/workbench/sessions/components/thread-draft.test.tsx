@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
-import { Thread } from '#/features/workbench/sessions/components/thread'
+import {
+  normalizeSessionMessagesResponse,
+  Thread,
+} from '#/features/workbench/sessions/components/thread'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
@@ -96,4 +99,63 @@ it('does not request server history or create a session when opening a draft', (
   renderThread(<Thread sessionId="draft" draft />)
   expect(mocks.history).toHaveBeenLastCalledWith(undefined)
   expect(mocks.request).not.toHaveBeenCalled()
+})
+
+it('merges open-source tool_transport records into assistant messages instead of user bubbles', async () => {
+  const jsonl = [
+    JSON.stringify({
+      id: 'm1',
+      role: 'user',
+      turn_id: 't1',
+      parts: [{ type: 'text', text: 'Search docs' }],
+    }),
+    JSON.stringify({
+      id: 'm2',
+      role: 'assistant',
+      turn_id: 't1',
+      parts: [
+        {
+          type: 'tool',
+          tool_id: 'call-1',
+          tool_name: 'search',
+          tool_status: 'running',
+        },
+      ],
+    }),
+    JSON.stringify({
+      id: 'm3',
+      role: 'user',
+      turn_id: 't1',
+      message_kind: 'tool_transport',
+      parts: [
+        {
+          type: 'tool_result',
+          tool_id: 'call-1',
+          tool_name: 'search',
+          tool_output: 'found result',
+          is_error: false,
+        },
+      ],
+    }),
+  ].join('\n')
+
+  const normalized = await normalizeSessionMessagesResponse(ok(jsonl))
+  const payload = (await normalized.json()) as { result: string }
+  const messages = payload.result
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+
+  expect(messages).toHaveLength(2)
+  expect(messages[0].role).toBe('user')
+  expect(messages[1].role).toBe('assistant')
+  expect(messages[1].parts).toEqual([
+    {
+      type: 'tool',
+      tool_id: 'call-1',
+      tool_name: 'search',
+      tool_status: 'completed',
+      tool_output: 'found result',
+    },
+  ])
 })

@@ -25,6 +25,7 @@ import { useAppConnection } from '#/features/connection/hooks/use-app-connection
 import {
   fetchDirectoryLevelContent,
   fetchFileContent,
+  fetchFsStat,
   saveFileContent,
 } from '#/features/workbench/resources/lib/api'
 import { isDirectorySemanticSidecarUri } from '#/shared/lib/viking-uri'
@@ -107,14 +108,34 @@ export function SharedFilePreview({
     key: string
   }>()
   const [allowedUri, setAllowedUri] = useState<string | null>(null)
-  const needsLoad =
-    !file.isDir &&
-    (file.sizeBytes ?? 0) > 2 * 1024 * 1024 &&
-    allowedUri !== file.uri
   const kind = detectFileType(file.uri)
   const binary = kind === 'image' || kind === 'binary'
+  // Deep links create file entries without size metadata; check stat first for
+  // JSON files so large payloads do not bypass the explicit load guard.
+  const isJson = /\.json$/i.test(file.uri) || kind === 'jsonl'
+  const needsSizeCheck =
+    !file.isDir && file.sizeBytes === null && isJson && allowedUri !== file.uri
+  const statQuery = useQuery({
+    enabled: needsSizeCheck,
+    queryKey: [
+      'studio-shared-preview-stat',
+      identityScopeKey,
+      file.uri,
+      file.modTime,
+    ],
+    queryFn: () => fetchFsStat(file.uri, { throwOnError: true }),
+    retry: false,
+  })
+  const resolvedSizeBytes = file.sizeBytes ?? statQuery.data?.sizeBytes ?? null
+  const waitingForSize = needsSizeCheck && statQuery.isPending
+  const needsLoad =
+    !file.isDir &&
+    allowedUri !== file.uri &&
+    (resolvedSizeBytes !== null
+      ? resolvedSizeBytes > 2 * 1024 * 1024
+      : needsSizeCheck && !waitingForSize)
   const query = useQuery({
-    enabled: !needsLoad,
+    enabled: !waitingForSize && !needsLoad,
     queryKey: [
       'studio-shared-preview',
       identityScopeKey,
@@ -485,7 +506,7 @@ export function SharedFilePreview({
         return []
       },
       slots: { extraActions },
-      loading: query.isPending,
+      loading: waitingForSize || query.isPending,
       source: nativeSource,
       editing: editing
         ? {

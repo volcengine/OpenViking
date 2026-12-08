@@ -118,6 +118,7 @@ export const STUDIO_FEATURES = [
     id: 'adminMonitoring',
     domain: 'management',
     to: '/admin/monitoring',
+    probe: '/api/v1/observer/system',
   },
   { id: 'gateway', domain: 'management', to: '/admin/gateway' },
   { id: 'botManagement', domain: 'management', to: '/admin/vikingbot' },

@@ -50,7 +50,9 @@ export function Channels({
     refetchInterval: 4000,
   })
   const [choosing, setChoosing] = useState(false)
-  const [channelFilter, setChannelFilter] = useState('feishu')
+  const [channelFilter, setChannelFilter] = useState<
+    'all' | keyof typeof providers
+  >('feishu')
   const [search, setSearch] = useState('')
   const visibleConnections = (connections.data ?? []).filter(
     (connection) =>
@@ -114,7 +116,11 @@ export function Channels({
             <DropdownMenuContent className="min-w-40">
               <DropdownMenuRadioGroup
                 value={channelFilter}
-                onValueChange={(value) => setChannelFilter(value)}
+                onValueChange={(value) => {
+                  if (value === 'all' || value in providers) {
+                    setChannelFilter(value as 'all' | keyof typeof providers)
+                  }
+                }}
               >
                 <DropdownMenuRadioItem value="all">
                   {t('all')}

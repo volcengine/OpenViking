@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { useState  } from 'react'
-import type {ReactNode} from 'react';
+import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { IdentityScopedAppShell } from './connection-boundary'
 
@@ -83,9 +83,7 @@ it.each(['/admin/dashboard', '/admin/request-logs', '/admin/monitoring'])(
     state.account = 'second'
     view.refresh()
     expect(screen.getByTestId('layout')).toBe(view.layout)
-    expect((screen.getByLabelText('draft')).value).toBe(
-      'kept',
-    )
+    expect(screen.getByLabelText<HTMLInputElement>('draft').value).toBe('kept')
   },
 )
 it('keeps the shell but resets write forms across Account changes', () => {
@@ -94,7 +92,7 @@ it('keeps the shell but resets write forms across Account changes', () => {
   state.account = 'second'
   view.refresh()
   expect(screen.getByTestId('layout')).toBe(view.layout)
-  expect((screen.getByLabelText('draft')).value).toBe('')
+  expect(screen.getByLabelText<HTMLInputElement>('draft').value).toBe('')
 })
 it('resets the shell if the control credential changes', () => {
   const view = mount()
@@ -110,5 +108,5 @@ it('retains identity isolation in the workbench', () => {
   state.account = 'second'
   view.refresh()
   expect(screen.getByTestId('layout')).not.toBe(view.layout)
-  expect((screen.getByLabelText('draft')).value).toBe('')
+  expect(screen.getByLabelText<HTMLInputElement>('draft').value).toBe('')
 })

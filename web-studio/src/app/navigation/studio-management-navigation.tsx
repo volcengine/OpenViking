@@ -95,13 +95,17 @@ export function StudioManagementNavigation({
               },
             ] as const)
           : []),
-        ...(showRootConfiguration && !gatewayOnly && !developmentMode
+        ...(!gatewayOnly && !developmentMode
           ? ([
               {
                 to: '/admin/configuration',
                 title: 'adminNavigation.generalConfiguration',
                 icon: HexagonIcon,
               },
+            ] as const)
+          : []),
+        ...(showRootConfiguration && !gatewayOnly && !developmentMode
+          ? ([
               {
                 to: '/admin/configuration/server',
                 title: 'adminNavigation.modelConfiguration',

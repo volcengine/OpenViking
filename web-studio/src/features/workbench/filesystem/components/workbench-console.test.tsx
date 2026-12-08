@@ -31,7 +31,12 @@ vi.mock('#/shared/api/ov-client/index', () => ({
   isOvClientError: () => false,
 }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  window.sessionStorage.clear()
+  mocks.request.mockReset()
+  mocks.invalidateAll.mockReset()
+})
 
 it('uses the Console shortcuts and routes its commands through Studio’s data client', async () => {
   mocks.request.mockResolvedValue({
@@ -62,4 +67,39 @@ it('uses the Console shortcuts and routes its commands through Studio’s data c
   expect(request.method).toBe('GET')
   expect(request.signal).toBeInstanceOf(AbortSignal)
   expect(mocks.invalidateAll).not.toHaveBeenCalled()
+})
+
+it('reuses the Idempotency-Key when retrying a compile command after a lost response', async () => {
+  mocks.request
+    .mockRejectedValueOnce(new Error('network lost'))
+    .mockResolvedValueOnce({
+      status: 200,
+      data: { status: 'ok', result: { task_id: 'task-1', status: 'pending' } },
+    })
+
+  render(
+    <WorkbenchConsole mode="command" onOpenResource={vi.fn()} toolbar={null} />,
+  )
+  const input = screen.getByRole('textbox')
+  const cmd =
+    'ov compile --from viking://resources/a --to viking://resources/b --skill viking://system/compile/example-skills/demo'
+
+  fireEvent.change(input, { target: { value: cmd } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1))
+
+  fireEvent.change(input, { target: { value: cmd } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(2))
+
+  const firstHeaders = mocks.request.mock.calls[0][0].headers as Record<
+    string,
+    string
+  >
+  const secondHeaders = mocks.request.mock.calls[1][0].headers as Record<
+    string,
+    string
+  >
+  expect(firstHeaders['idempotency-key']).toBeTruthy()
+  expect(secondHeaders['idempotency-key']).toBe(firstHeaders['idempotency-key'])
 })

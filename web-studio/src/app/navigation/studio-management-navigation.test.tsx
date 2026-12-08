@@ -39,13 +39,9 @@ it.each([false, true])(
       '/admin/users',
       '/admin/users/memory-templates',
       '/admin/users/permissions',
-      ...(isRoot
-        ? [
-            '/admin/vikingbot',
-            '/admin/configuration',
-            '/admin/configuration/server',
-          ]
-        : []),
+      ...(isRoot ? ['/admin/vikingbot'] : []),
+      '/admin/configuration',
+      ...(isRoot ? ['/admin/configuration/server'] : []),
       '/admin/monitoring',
       '/admin/request-logs',
     ])

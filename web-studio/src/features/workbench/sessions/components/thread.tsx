@@ -13,7 +13,9 @@ import { useTranslation } from 'react-i18next'
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { useStudioService } from '#/features/connection/hooks/use-studio-service'
 import { MemoryImpact } from '#/features/workbench/sessions/components/memory-impact'
+import { groupMessages } from '#/features/workbench/sessions/lib/group-messages'
 import { sharedMessages } from '#/features/workbench/sessions/lib/shared-messages'
+import type { Message } from '#/features/workbench/sessions/lib/types/message'
 import { useDefaultConversationTitles } from '#/features/workbench/sessions/lib/use-default-conversation-titles'
 import { useSessionTitles } from '#/features/workbench/sessions/lib/use-session-titles'
 import {
@@ -44,6 +46,37 @@ export function Thread(props: ThreadProps) {
   )
 }
 
+export async function normalizeSessionMessagesResponse(
+  response: Response,
+): Promise<Response> {
+  const cloned = response.clone()
+  try {
+    const payload = (await cloned.json()) as {
+      result?: unknown
+      [key: string]: unknown
+    }
+    if (typeof payload.result === 'string' && payload.result.trim()) {
+      const rawMessages = payload.result
+        .split('\n')
+        .filter((line) => line.trim())
+        .map((line) => JSON.parse(line) as Message)
+      const normalized = groupMessages(rawMessages)
+        .map((message) => JSON.stringify(message))
+        .join('\n')
+      const headers = new Headers(response.headers)
+      headers.delete('content-length')
+      return new Response(JSON.stringify({ ...payload, result: normalized }), {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      })
+    }
+  } catch {
+    // Return the original response if the payload is not a JSONL envelope.
+  }
+  return response
+}
+
 function SessionThread({
   sessionId,
   draft = false,
@@ -67,7 +100,8 @@ function SessionThread({
 
   const request = useCallback<typeof fetch>(
     async (input, init) => {
-      const { pathname } = new URL(String(input), window.location.origin)
+      const url = new URL(String(input), window.location.origin)
+      const { pathname } = url
       const creating = init?.method === 'POST' && pathname === OV_PATHS.sessions
       // VikingBot's sidebar identifies Web conversations by their session ID.
       let response = await requestStudioModule(
@@ -82,6 +116,16 @@ function SessionThread({
           OV_PATH_BUILDERS.session(sessionId),
           { signal: init.signal },
         )
+      }
+      // Normalize protocol records (e.g. role:user + message_kind:tool_transport)
+      // before Console's native JSONL reader displays open-source session history.
+      if (
+        response.ok &&
+        (!init?.method || init.method === 'GET') &&
+        pathname === OV_PATHS.contentRead &&
+        url.searchParams.get('uri')?.endsWith('/messages.jsonl')
+      ) {
+        return normalizeSessionMessagesResponse(response)
       }
       if (response.ok && init?.method === 'POST') {
         if (creating) {

@@ -95,7 +95,7 @@ export function TasksRoute({
 }: { management?: boolean } = {}) {
   const navigate = useNavigate()
   const { t } = useTranslation(['tasksPage', 'appShell'])
-  const { identityScopeKey, connection } = useAppConnection()
+  const { identityScopeKey } = useAppConnection()
   const { provider } = useStudioService()
   const showTaskInternals = provider !== 'volcengine'
   const {
@@ -286,14 +286,6 @@ export function TasksRoute({
     return 45
   }
 
-  const getTaskTotalSteps = (type?: string): number => {
-    if (type === 'session_commit') return 1
-    if (type === 'admin_reindex' || type === 'snapshot_restore_reindex')
-      return 2
-    if (type === 'connector_import') return 4
-    return 3
-  }
-
   const renderStatus = (task: TaskRecord) => {
     const taskId = task.task_id
     const status = normalizeTaskStatus(task.status)
@@ -356,9 +348,6 @@ export function TasksRoute({
   }
 
   const renderQueuePipeline = (task: TaskRecord) => {
-    const status = normalizeTaskStatus(task.status)
-    const type = task.task_type
-
     interface StepItem {
       name: string
       state: 'completed' | 'running' | 'pending' | 'failed'
@@ -442,7 +431,6 @@ export function TasksRoute({
 
     for (const item of allTasks) {
       const st = normalizeTaskStatus(item.status)
-      const qStatus = (item.result as any)?.queue_status
 
       if (item.task_type === 'session_commit') {
         if (st === 'running') map.SessionCommit.processing++

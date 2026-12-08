@@ -11,6 +11,7 @@ import { SharedFilePreview } from './shared-file-preview'
 const mocks = vi.hoisted(() => ({
   preview: vi.fn<(props: FilePreviewProps) => null>(() => null),
   read: vi.fn(),
+  stat: vi.fn(),
   directory: vi.fn(),
   download: vi.fn(),
   save: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock('#/features/connection/hooks/use-app-connection', () => ({
 }))
 vi.mock('#/features/workbench/resources/lib/api', () => ({
   fetchFileContent: mocks.read,
+  fetchFsStat: mocks.stat,
   fetchDirectoryLevelContent: mocks.directory,
   saveFileContent: mocks.save,
 }))
@@ -120,4 +122,24 @@ it('downloads image previews through the authenticated client and disables editi
   expect(mocks.download).toHaveBeenCalledWith(
     expect.objectContaining({ responseType: 'blob', throwOnError: true }),
   )
+})
+
+it('checks metadata before loading deep-linked JSON files with unknown size', async () => {
+  const largeJson = {
+    ...file,
+    uri: 'viking://resources/large.json',
+    name: 'large.json',
+    sizeBytes: null,
+  }
+  mocks.stat.mockResolvedValue({
+    ...largeJson,
+    sizeBytes: 3 * 1024 * 1024,
+  })
+  setup({ file: largeJson })
+  await waitFor(() =>
+    expect(mocks.stat).toHaveBeenCalledWith(largeJson.uri, {
+      throwOnError: true,
+    }),
+  )
+  expect(mocks.read).not.toHaveBeenCalled()
 })

@@ -156,7 +156,13 @@ export function MonitoringRoute({
   const [activeType, setActiveType] = React.useState<MonitorType>('overview')
   const monitoringQuery = useQuery({
     enabled: canFetch,
-    queryFn: () => fetchMonitoringOverview(scoped.headers ?? undefined),
+    queryFn: () => {
+      if (!canFetch) {
+        // eslint-disable-next-line studio-i18n/no-literal-message -- internal query guard; UI renders dedicated unavailable alert
+        throw new Error('Monitoring space scope is unavailable')
+      }
+      return fetchMonitoringOverview(scoped.headers ?? undefined)
+    },
     queryKey: [
       'monitoring-overview',
       identityScopeKey,
@@ -202,7 +208,10 @@ export function MonitoringRoute({
             aria-label={t('refresh')}
             title={t('refresh')}
             disabled={!canFetch || monitoringQuery.isFetching}
-            onClick={() => void monitoringQuery.refetch()}
+            onClick={() => {
+              if (!canFetch) return
+              void monitoringQuery.refetch()
+            }}
           >
             <RefreshCwIcon
               className={cn(
