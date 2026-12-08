@@ -424,6 +424,12 @@ class CompileSnapshotCleanup:
                     await self._remove_tombstone(path)
                     processed += 1
                     continue
+                keep_oids = await self.account_keep(account_id)
+                oids = [oid for oid in oids if oid not in keep_oids]
+                if not oids:
+                    await self._remove_tombstone(path)
+                    processed += 1
+                    continue
                 ctx = self._snapshot_ctx(
                     account_id, str(payload.get("user_id") or account_id)
                 )
@@ -510,10 +516,6 @@ class CompileSnapshotCleanup:
                     candidates.discard(skill_oid)
                 for oid in candidates:
                     if await self._owned_commit(oid, ctx, task_id):
-                        delete_oids.add(oid)
-            if not self.touches_skill(record):
-                for oid in self._progress_oids(record, include_skill=False):
-                    if await self._owned_commit(oid, ctx):
                         delete_oids.add(oid)
         path = self.snapshot_gc_path(account_id, user_id)
         existing = await self._read_tombstone(path)

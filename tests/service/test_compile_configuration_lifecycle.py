@@ -1460,12 +1460,13 @@ async def test_user_snapshot_gc_tombstone_cleans_snapshots(setup):
     payload = json.loads(setup.files.files[path])
     assert payload["oids"] == ["c" * 40, "d" * 40]
 
+    bob = new_record(PARAMS)
+    bob["progress"] = {"source_commit": "c" * 40}
+    await setup.store.create("acme", "bob", bob, compile_name="wiki-other")
+
     assert await setup.lifecycle._snapshot_cleanup.cleanup_tombstones(limit=10) == 1
     setup.fs.delete_snapshots.assert_awaited_once()
-    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == [
-        "c" * 40,
-        "d" * 40,
-    ]
+    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["d" * 40]
     assert path not in setup.files.files
 
 
@@ -1486,6 +1487,10 @@ async def test_user_snapshot_gc_keeps_other_config_baseline(setup):
     path = setup.lifecycle._snapshot_cleanup.snapshot_gc_path("acme", "alice")
     payload = json.loads(setup.files.files[path])
     assert payload["oids"] == ["a" * 40]
+
+    await setup.lifecycle.record_user_snapshot_gc("acme", "bob")
+    bob_path = setup.lifecycle._snapshot_cleanup.snapshot_gc_path("acme", "bob")
+    assert bob_path not in setup.files.files
 
 
 async def test_cleanup_keeps_progress_baseline(setup):
