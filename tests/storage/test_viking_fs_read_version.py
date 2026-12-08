@@ -77,6 +77,17 @@ async def test_bounded_binary_read_keeps_existing_size_check():
     assert agfs.read.await_args.kwargs["size"] == 9
 
 
+@pytest.mark.parametrize("metadata", [{"timestamp_version": None}, {}])
+async def test_read_with_unavailable_version_keeps_content_and_meta(metadata):
+    fs, agfs, ctx = make_fs()
+    agfs.stat.return_value = metadata
+    assert await fs.read_file(URI, ctx=ctx, with_meta=True) == ReadResult(
+        "one\ntwo\n", {"timestamp_version": None}
+    )
+    agfs.stat.assert_awaited_once()
+    agfs.read.assert_awaited_once()
+
+
 async def test_versioned_read_rejects_missing_metadata_before_body():
     fs, agfs, ctx = make_fs()
     agfs.stat.side_effect = FileNotFoundError(URI)

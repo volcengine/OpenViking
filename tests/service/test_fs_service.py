@@ -598,6 +598,27 @@ async def test_read_visible_strips_memory_metadata_before_slicing(request_contex
     viking_fs.read_file.assert_awaited_once_with(uri, ctx=request_context, with_meta=True)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("authorized", [False, True])
+@pytest.mark.parametrize("max_bytes", [None, 64])
+async def test_read_content_preserves_body_when_version_unavailable(
+    request_context, authorized, max_bytes
+):
+    viking_fs = VikingFS(agfs=SimpleNamespace())
+    viking_fs._ensure_access = AsyncMock()
+    viking_fs._uri_to_path = lambda *args, **kwargs: "/local/default/user/ryoma/file.md"
+    viking_fs._async_agfs = SimpleNamespace(
+        read=AsyncMock(return_value=b"stored content"),
+        stat=AsyncMock(return_value={"isDir": False, "size": 14}),
+    )
+    uri = "viking://user/ryoma/file.md"
+    result = await FSService(viking_fs=viking_fs)._read_content(
+        uri, request_context, authorized=authorized, max_bytes=max_bytes, with_meta=True
+    )
+    assert result == (uri, "stored content", {"timestamp_version": None})
+    viking_fs._async_agfs.stat.assert_awaited_once()
+
+
 @pytest.mark.parametrize(
     "raw",
     [

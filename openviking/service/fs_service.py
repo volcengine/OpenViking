@@ -1544,7 +1544,9 @@ class FSService:
                 raw = await viking_fs._read_bytes(
                     resolved_uri, ctx, max_bytes=max_bytes, file_stat=stat
                 )
-                meta = ReadMeta(timestamp_version=stat["timestamp_version"]) if with_meta else None
+                meta = (
+                    ReadMeta(timestamp_version=stat.get("timestamp_version")) if with_meta else None
+                )
                 return resolved_uri, viking_fs._decode_bytes(raw), meta
             content = await reader(resolved_uri, ctx=ctx)
         except Exception as exc:

@@ -2260,7 +2260,7 @@ class _OpsMixin:
                 if is_not_found_error(exc):
                     raise NotFoundError(uri, "file") from exc
                 raise
-            meta = ReadMeta(timestamp_version=stat["timestamp_version"])
+            meta = ReadMeta(timestamp_version=stat.get("timestamp_version"))
         text = self._decode_bytes(await self.read_file_bytes(uri, ctx=ctx))
         if offset == 0 and limit == -1:
             return ReadResult(text, meta)
