@@ -27,16 +27,14 @@ test('worker MCP configuration fails closed without exposing credentials', t => 
   assert.ok(servers.every(x => x.failOnStartupError));
 });
 
-test('both roles mount their selected MCP, with startup errors propagated', async () => {
+test('only workers mount extra MCP, with startup errors propagated', async () => {
   const seen = [];
   const agent = { ctx: { plugin: (_, config) => ({ await: async () => { seen.push(config); } }) } };
   const servers = [{ serverName: 'extra' }];
-  await mountWorkerMcp(agent, 'router', [], {});
+  await mountWorkerMcp(agent, 'router', servers, {});
   assert.deepEqual(seen, []);
   await mountWorkerMcp(agent, 'worker', servers, {});
   assert.deepEqual(seen, servers);
-  await mountWorkerMcp(agent, 'router', servers, {});
-  assert.deepEqual(seen, [...servers, ...servers]);
   agent.ctx.plugin = () => ({ await: async () => { throw new Error('unavailable'); } });
   await assert.rejects(mountWorkerMcp(agent, 'worker', servers, {}), /unavailable/);
 });

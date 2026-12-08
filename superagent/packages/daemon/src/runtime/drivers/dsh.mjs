@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { dshInvocation } from '../../../../../managed-dsh.cjs';
-import { readSelection, selectionFor, settingsFile, revision } from '../../dsh-host/plugin-settings.mjs';
 import { dshHost } from '../../dsh-host/manager.mjs';
 import { randomUUID } from 'node:crypto';
 import { agentToolEnv } from '../../actions/api.mjs';
@@ -175,8 +174,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     return error;
   }
 
-  const pluginHash = () => revision(selectionFor(readSelection(settingsFile(config.dataDir)), config.scheduler === 'legacy' ? 'defaults' : 'router'));
-  const dirty = () => Boolean(link && (link.profileHash !== dshProfilePatchHash(home) || link.pluginHash !== pluginHash()));
+  const dirty = () => Boolean(link && link.profileHash !== dshProfilePatchHash(home));
   return {
     id: 'dsh', policyVersion: 'dsh-shared-host-v1', clearsEffort: true, needsReload: dirty,
     async preflight() {
@@ -190,7 +188,6 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     launch({ dir, systemPrompt, authorityToken, model, effort }) {
       link.requested = { model: model || DSH_DEFAULT_MODEL, effort };
       link.profileHash = dshProfilePatchHash(home);
-      link.pluginHash = pluginHash();
       return dshHost(config).issue({
         role: config.scheduler === 'legacy' ? 'worker' : 'router', owner: 'router',
         routerConstraints: config.scheduler === 'workers',

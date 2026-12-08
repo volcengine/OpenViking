@@ -36,7 +36,7 @@ async function readBody(request) {
 
 /**
  * Start a fake OpenAI-compatible provider.
- * @param options.reply - assistant text, or a function of the request body returning text.
+ * @param options.reply - assistant text for the next completion.
  * @param options.deltas - explicit content deltas; defaults to slices of `reply`.
  * @param options.delayMs - wait before the first frame, so a cancel can race it.
  * @param options.chunkDelayMs - wait between content frames.
@@ -100,7 +100,6 @@ export async function startFakeProvider({
       return;
     }
 
-    const replyText = typeof reply === 'function' ? reply(body) : reply;
     const model = typeof body?.model === 'string' && body.model ? body.model : models[0];
 
     if (isMessages) {
@@ -115,7 +114,7 @@ export async function startFakeProvider({
         connection: 'keep-alive',
       });
       const write = (payload) => { if (!response.writableEnded) response.write(sseChunk(payload)); };
-      const chunks = Array.isArray(deltas) ? [...deltas] : splitReply(replyText);
+      const chunks = Array.isArray(deltas) ? [...deltas] : splitReply(reply);
       if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
       write({
         type: 'message_start',
@@ -161,7 +160,7 @@ export async function startFakeProvider({
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(`${JSON.stringify({
         id: completionId, object: 'chat.completion', created, model,
-        choices: [{ index: 0, message: { role: 'assistant', content: replyText }, finish_reason: finishReason }],
+        choices: [{ index: 0, message: { role: 'assistant', content: reply }, finish_reason: finishReason }],
         usage,
       })}\n`);
       return;
@@ -173,7 +172,7 @@ export async function startFakeProvider({
       connection: 'keep-alive',
     });
     const write = (payload) => { if (!response.writableEnded) response.write(sseChunk(payload)); };
-    const chunks = Array.isArray(deltas) ? [...deltas] : splitReply(replyText);
+    const chunks = Array.isArray(deltas) ? [...deltas] : splitReply(reply);
     if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
     write({ id: completionId, object: 'chat.completion.chunk', created, model, choices: [{ index: 0, delta: { role: 'assistant' }, finish_reason: null }] });
     if (typeof hold === 'function' ? hold(body) : hold) {

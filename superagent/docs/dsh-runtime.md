@@ -183,7 +183,7 @@ ovsa dsh model --instance <实例>    # 菜单里选「添加 model」
 OVSA Engine ── router 通道 ──┐
                             ├── DSH 宿主插件
 OVSA WorkerExecutor ── 通道 ─┘     ├── ovsa-router preset → router Session
-                                  └── task Worker preset → worker Session × N
+                                  └── ovsa-worker preset → worker Session × N
                                         │
                          每会话 Core 权限 → OVSA ActionService
 ```
@@ -211,9 +211,9 @@ patch 的分层顺序是 bundle → profile（`<DSH_HOME>/profiles/sdk/cordis.pa
 - home patch 也能把某一行整行 `disabled: true`；`disabled` 与 `config` 是不同键，两个都会留下。把 `llm-pi-ai` 整行禁用后模型插件不激活，需要删掉这一行才能继续用 `ovsa dsh model`。
 - 引用不存在的 id 会在 stderr 报 `patch: entry "…" not found`，其余层照常应用。
 
-角色组合参考 [dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/cordis.patch.yml)，实际使用原生 `ovsa-router` 和按任务派生的 Worker Session preset。Router 保留读文件、shell、job、skill 和其 Core 工具；worker 另有文件编辑、搜索、Web、todo、spawn 子 agent。两者都有短前台等待和 compaction，shell/job 等待上限 5 秒，未完成命令可转后台 job。默认未暴露原生交互提问、定时、模型侧插件管理、goal、workflow 或 fork。Owner 可通过本地 `ovsa dsh plugin` 为 Router、Worker 默认值或指定任务开启可选能力；Ralph 使用内部 workflow 引擎，不额外开放通用 workflow 工具。
+角色组合参考 [dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/cordis.patch.yml)，实际使用原生 `ovsa-router` / `ovsa-worker` Session preset。Router 保留读文件、shell、job、skill 和其 Core 工具；worker 另有文件编辑、搜索、Web、todo、spawn 子 agent。两者都有短前台等待和 compaction，shell/job 等待上限 5 秒，未完成命令可转后台 job。未暴露原生交互提问、定时、插件管理、goal、workflow 或 fork。
 
-权限模式默认仍为 `danger-full-access`；启用自动审核的 Worker 使用 `auto` 并将拒绝视为最终结果。这不是 OS 沙箱。角色白名单阻止误用工具，但共用操作系统账号、文件系统和模型凭据；shell 能访问的文件与外部 CLI 权限需要部署方单独限制。AGENTS.md 与时间上下文由角色 preset 加载。
+权限模式仍为 `danger-full-access`，不是 OS 沙箱。角色白名单阻止误用工具，但共用操作系统账号、文件系统和模型凭据；shell 能访问的文件与外部 CLI 权限需要部署方单独限制。AGENTS.md 与时间上下文由角色 preset 加载。
 
 ## DSH Worker
 
@@ -308,6 +308,4 @@ DSH worker 目前仍以 native resume 检查会话存在，`sessionState()` 返�
 
 ## Worker-only MCP servers
 
-To expose additional MCP servers only to DSH workers and their subagents, configure the instance's [worker MCP file](dsh-worker-mcp.md). Router loads these servers only when explicitly selected through the local plugin CLI.
-
-Router 和 Worker 通过本地 CLI 与可选 Skill 配置插件，详见 [本地插件配置](dsh-worker-plugins.md)。
+To expose additional MCP servers only to DSH workers and their subagents, configure the instance's [worker MCP file](dsh-worker-mcp.md). Router does not load these servers.

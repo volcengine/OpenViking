@@ -11,7 +11,6 @@ import { sanitizeDshEnv, dshProfilePatchHash, dshCommand } from '../dsh-runtime.
 import { agentCliCommands } from '../agent-clis.mjs';
 import { agentToolEnv } from '../actions/api.mjs';
 import { dshSkillDirectories, dshHostHome } from '../dsh-config.mjs';
-import { settingsFile } from './plugin-settings.mjs';
 import { DshBridgeFramer } from '../dsh-bridge/framer.mjs';
 
 const hosts = new Map();
@@ -74,7 +73,7 @@ export class DshHost {
       ...['skill-filesystem', 'skill-office', 'creation-recommendations', 'plugin-recommendations'].map(id => ({ id, disabled: true })),
       { insert: [
         { id: 'ovsa-agent-presets', name: '@deepseek-ai/dsh-agent-preset-registry', config: { default: 'ovsa-router' } },
-        { id: 'ovsa-host', name: plugin, config: { routerConstraints: this.config.scheduler === 'workers', bindingDir: path.join(dir, 'sessions'), workerMcpFile: path.join(this.config.dataDir, 'dsh', 'worker-mcp.json'), pluginSelectionFile: settingsFile(this.config.dataDir) } },
+        { id: 'ovsa-host', name: plugin, config: { bindingDir: path.join(dir, 'sessions'), workerMcpFile: path.join(this.config.dataDir, 'dsh', 'worker-mcp.json') } },
       ] },
     ]), { mode: 0o600 });
     this.profileReady = false;
