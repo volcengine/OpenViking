@@ -127,7 +127,7 @@ function qoderSessionFile(config, env, sessionId) {
 
 // Codex keeps a thread as sessions/YYYY/MM/DD/rollout-<time>-<thread id>.jsonl
 // in its home; TraeX the same way, under its home's cli/.
-function codexSessionFile(env, threadId) {
+export function codexSessionFile(env, threadId) {
   return rolloutFile(path.join(env.CODEX_HOME || path.join(env.HOME || os.homedir(), '.codex'), 'sessions'), threadId);
 }
 
@@ -458,8 +458,8 @@ export class WorkerExecutor {
   // a model of its own follows on the router's runtime (tasks from before
   // workers had settings of their own). preferences(task): the owner's and
   // the requester's preferences for the turn's policy (daemon.mjs), or null.
-  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null }) {
-    Object.assign(this, { config, logger, settings, spawn, preferences });
+  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null, onAgentSession = null }) {
+    Object.assign(this, { config, logger, settings, spawn, preferences, onAgentSession });
   }
 
   // Read for every turn, so a preference changed while the task works counts
@@ -548,7 +548,16 @@ export class WorkerExecutor {
         child = this.spawn(command, args, {
           cwd: task.workdir, env, shell: false, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'],
         });
-        jsonLines(child.stdout, (event) => reader.line(event));
+        let sessionId = task.native_session;
+        if (sessionId) this.onAgentSession?.(task.runtime, sessionId);
+        jsonLines(child.stdout, (event) => {
+          reader.line(event);
+          const nativeSession = reader.state.nativeSession;
+          if (nativeSession && nativeSession !== sessionId) {
+            sessionId = nativeSession;
+            this.onAgentSession?.(task.runtime, sessionId);
+          }
+        });
         child.stderr.setEncoding('utf8');
         child.stderr.on('data', (chunk) => { stderr = tail(stderr + chunk, 4_000); });
         child.once('error', (error) => resolve({ ...reader.state, error: safeError(error), transient: false }));

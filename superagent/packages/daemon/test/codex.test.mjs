@@ -202,6 +202,20 @@ describe('formatting helpers', () => {
 });
 
 describe('Codex runtime: start', () => {
+  it('reports the native session used for a real turn to the usage collector hook', async () => {
+    const sessions = [];
+    const env = newAgent(makeStore(), { onAgentSession: (session) => sessions.push(session) });
+    const child = await handshake(env);
+    try {
+      assert.deepEqual(sessions, []);
+      await deliver(env.agent, 'hello');
+      assert.deepEqual(sessions, [{ runtime: 'codex', sessionId: 'th-1' }]);
+      child.complete();
+    } finally {
+      await env.agent.stop();
+    }
+  });
+
   it('initializes, starts a fresh thread under the requested effort, and stores the session', async () => {
     const env = newAgent(makeStore(), { child: () => new FakeAppServer({ model: 'gpt-resolved' }) }, {
       projectDir: '/release',

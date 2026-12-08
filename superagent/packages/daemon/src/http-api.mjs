@@ -4,7 +4,7 @@
 import http from 'node:http';
 import { safeError } from './logger.mjs';
 
-// Local-only observation surface: /api/activity JSON feed plus health probes.
+// Local-only observation surface: activity, usage, and health probes.
 // GET only, loopback only, same-origin only. Sits beside the harness — nothing
 // here can reach the inbound pipe or the model.
 
@@ -55,8 +55,8 @@ function send(response, status, contentType, body, extraHeaders = {}) {
 
 // serviceSnapshot: ({ includeState }) => { healthy, ready, body } — owned by
 // the daemon, which holds the subscriber/runtime state this surface reports.
-export async function startHttpApi({ config, store, logger, serviceSnapshot }) {
-  const server = http.createServer((request, response) => {
+export async function startHttpApi({ config, store, logger, serviceSnapshot, agentInformation }) {
+  const server = http.createServer(async (request, response) => {
     try {
       if (!requestIsSameOrigin(request)) {
         send(response, 403, 'application/json; charset=utf-8', { error: 'forbidden' });
@@ -79,6 +79,11 @@ export async function startHttpApi({ config, store, logger, serviceSnapshot }) {
         url = new URL(request.url, 'http://localhost');
       } catch {
         send(response, 400, 'application/json; charset=utf-8', { error: 'invalid_request_target' });
+        return;
+      }
+
+      if (url.pathname === '/api/usage' && url.search === '' && agentInformation) {
+        send(response, 200, 'application/json; charset=utf-8', await agentInformation());
         return;
       }
 

@@ -183,6 +183,26 @@ async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fe
   }
 }
 
+test('the overview reads the usage snapshot from the selected daemon', async () => {
+  const agentInformation = {
+    runtime: 'codex', model: 'live-model',
+    usage: [{
+      runtime: 'codex', startedAt: NOW - 90_000, status: 'available', totalTokens: 123,
+      primary: { requests: 2, input: 100, cachedInput: 90, output: 8 },
+      worker: { requests: 1, input: 12, cachedInput: 8, output: 3 },
+    }],
+  };
+  await withConsole(async ({ get }) => {
+    const { status, body } = await get('/api/instances/alpha/status');
+    assert.equal(status, 200);
+    assert.deepEqual(body.agentInformation, agentInformation);
+  }, { onHealth(request, response) {
+    if (request.url !== '/api/usage') return HEALTHY(request, response);
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(agentInformation));
+  } });
+});
+
 test('console reads an instance\'s status, conversation, tasks, settings, channels and timers from its database', async () => {
   await withConsole(async ({ get, dataDir, before }) => {
     const { body: list } = await get('/api/instances');
@@ -194,6 +214,7 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     assert.equal(status.queued, 1);
     assert.equal(status.router.runtime, 'codex');
     assert.equal(status.router.model, 'gpt-5.6-sol');
+    assert.equal(status.agentInformation, null);
     assert.deepEqual(status.tasks.slots, { used: 1, of: 3, reserved: 0, reservedOf: 1 });
     assert.deepEqual(status.connectors.map((item) => [item.id, item.state, item.primary]),
       [['lark', 'connected', true], ['weixin', 'reconnecting', false]]);

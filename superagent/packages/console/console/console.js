@@ -164,6 +164,53 @@ function validStatus(data) {
 }
 const SERVICE_STATE = { ready: ['就绪', 'ok'], degraded: ['部分渠道异常', 'warn'], starting: ['启动中', 'info'], unhealthy: ['不可用', 'bad'] };
 
+const usageNumber = new Intl.NumberFormat('zh-CN');
+
+function usageGroup({ runtime, status, totalTokens, primary, worker }, showSource) {
+  const format = usageNumber.format;
+  const title = h('h3', {}, showSource ? `本次启动用量 · ${runtimeLabel(runtime)}` : '本次启动用量');
+  if (totalTokens === null) {
+    return h('div', { class: 'agent-usage' }, title, h('p', { class: 'muted' }, '本次启动尚无可读取的用量记录。'));
+  }
+  const primaryTokens = primary.input + primary.output;
+  const workerTokens = worker.input + worker.output;
+  const metrics = [
+    ['输入', primary.input + worker.input],
+    ['其中命中缓存', primary.cachedInput + worker.cachedInput],
+    ['输出', primary.output + worker.output],
+  ];
+  return h('div', { class: 'agent-usage' }, title,
+    h('div', { class: 'usage-summary' },
+      h('span', {}, h('strong', { class: 'num usage-total' }, format(totalTokens)), ' Token'),
+      h('span', { class: 'muted num' }, `${format(primary.requests + worker.requests)} 次请求`)),
+    h('dl', { class: 'usage-metrics' }, metrics.map(([label, count]) =>
+      h('div', {}, h('dt', {}, label), h('dd', { class: 'num' }, format(count))))),
+    h('div', { class: 'usage-bar', 'aria-hidden': 'true' }, totalTokens > 0
+      ? h('span', { style: `width:${primaryTokens / totalTokens * 100}%` }) : null),
+    h('div', { class: 'usage-scope num' },
+      h('span', {}, h('span', { class: 'dot info' }), '主会话', h('b', {}, format(primaryTokens))),
+      h('span', {}, h('span', { class: 'dot ok' }), 'Worker', h('b', {}, format(workerTokens)))),
+    status === 'partial' ? h('p', { class: 'muted' }, '部分记录暂不可读，已显示可读取的用量。') : null);
+}
+
+function agentInformationPanel({ router, worker, agentInformation }) {
+  const runtime = agentInformation?.runtime ?? router.runtime;
+  const usage = agentInformation?.usage ?? [];
+  const coverage = !agentInformation ? '当前实例未提供运行用量。'
+    : !usage.some((entry) => entry.runtime === runtime) ? '当前运行时未接入用量统计。' : null;
+  return h('section', { class: 'panel agent-info' },
+    h('div', { class: 'panel-head' }, h('h2', {}, 'Agent 信息'), h('a', { class: 'link', href: '#/settings' }, '查看设置 ›')),
+    h('div', { class: 'kv-cols' },
+      h('div', { class: 'kv-col' }, h('div', { class: 'kv-title' }, h('span', { class: 'ico' }, '⌘'), 'Router'),
+        kv('Runtime', runtimeLabel(runtime)), kv('模型', agentInformation?.model || router.model || '默认'), kv('推理档位', router.effort ?? '默认')),
+      worker ? h('div', { class: 'kv-col' }, h('div', { class: 'kv-title' }, h('span', { class: 'ico' }, '▥'), 'Worker 默认'),
+        kv('Runtime', `${runtimeLabel(worker.runtime)}${worker.followsRouter ? '（跟随 Router）' : ''}`),
+        kv('模型', worker.model ?? 'CLI 默认'), kv('推理档位', worker.effort ?? 'CLI 默认'),
+        worker.unavailable ? kv('状态', `暂不可用，${time(worker.unavailable.until, { date: true })} 恢复`) : null) : null),
+    coverage ? h('p', { class: 'agent-usage muted' }, coverage) : null,
+    usage.map((entry) => usageGroup(entry, usage.length > 1 || runtime !== entry.runtime)));
+}
+
 async function renderStatus(seq) {
   const instance = state.instance;
   let data;
@@ -200,17 +247,6 @@ async function renderStatus(seq) {
     : h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, '后台任务')),
       h('div', { class: 'panel-body muted' }, `这个实例的调度模式是 ${data.instance.scheduler}，没有启用 Workers。`));
 
-  const worker = data.worker;
-  const runtimePanel = h('section', { class: 'panel' },
-    h('div', { class: 'panel-head' }, h('h2', {}, 'Runtime 与模型'), h('a', { class: 'link', href: '#/settings' }, '查看设置 ›')),
-    h('div', { class: 'kv-cols' },
-      h('div', { class: 'kv-col' }, h('div', { class: 'kv-title' }, h('span', { class: 'ico' }, '⌘'), 'Router'),
-        kv('Runtime', runtimeLabel(data.router.runtime)), kv('模型', data.router.model ?? '默认'), kv('推理档位', data.router.effort ?? '默认')),
-      worker ? h('div', { class: 'kv-col' }, h('div', { class: 'kv-title' }, h('span', { class: 'ico' }, '▥'), 'Worker 默认'),
-        kv('Runtime', `${runtimeLabel(worker.runtime)}${worker.followsRouter ? '（跟随 Router）' : ''}`),
-        kv('模型', worker.model ?? 'CLI 默认'), kv('推理档位', worker.effort ?? 'CLI 默认'),
-        worker.unavailable ? kv('状态', `暂不可用，${time(worker.unavailable.until, { date: true })} 恢复`) : null) : null));
-
   show(
     pageHead('概览', [instanceName(), stale ? `最近一次成功更新 ${clock(data.generatedAt)}` : `${clock(data.generatedAt)} 更新`],
       h('button', { class: 'btn', onclick: () => render() }, '↻ 刷新')),
@@ -219,7 +255,7 @@ async function renderStatus(seq) {
       h('div', { class: 'hero-icon' }, icon),
       h('div', {}, h('div', { class: 'hero-label' }, 'Router 状态'), h('div', { class: 'hero-title' }, title), h('div', { class: 'hero-text' }, heroText)),
       h('a', { class: 'btn', href: '#/conversation' }, '查看 Router 会话 ›')),
-    h('div', { class: 'grid-2' }, taskPanel, runtimePanel),
+    h('div', { class: 'grid-2' }, taskPanel, agentInformationPanel(data)),
     h('div', { class: 'grid-2', style: 'margin-top:14px' },
       h('section', { class: 'panel' },
         h('div', { class: 'panel-head' }, h('h2', {}, '实例'), h('span', { class: `chip ${service[1]}` }, service[0])),

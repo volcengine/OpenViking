@@ -28,6 +28,7 @@ const commands = () => {
       ['stop', target, t('停止', 'Stop')],
       ['restart', `${target} [--wait]`, t('交给升级服务重启并立即返回；--wait 等待结果', 'Restart through the console and return; --wait follows it to the end')],
       ['status', '', t('查看各进程状态和接入的 IM', 'Show each process and its IMs')],
+      ['usage', t('[实例] [--json]', '[instance] [--json]'), t('查看实例本次启动的 Token 用量', 'Show token usage since an instance started')],
       ['logs', t('[实例]', '[instance]'), t('查看日志', 'Show the logs')],
       ['console auth', '[--key|--host|--show|--off]', t('给控制台设 API key，让别的机器不用 SSH 也能打开；--off 关掉',
         'Give the console an API key so other machines can open it without SSH; --off turns it off')],
@@ -121,6 +122,10 @@ async function main([command, ...args], lang) {
       await needInstances();
       const { statusCommand } = await import('../src/control.mjs');
       return statusCommand();
+    }
+    case 'usage': {
+      const { usageCommand } = await import('../src/usage.mjs');
+      return usageCommand(args);
     }
     case 'logs': {
       if (args.length > 1) break;

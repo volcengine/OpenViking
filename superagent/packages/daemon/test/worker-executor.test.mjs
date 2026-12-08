@@ -384,11 +384,16 @@ describe('WorkerExecutor', () => {
       { type: 'item.completed', item: { type: 'agent_message', text: 'done it' } },
       { type: 'turn.completed', usage: { input_tokens: 10, cached_input_tokens: 4, output_tokens: 2 } },
     ]);
-    const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'codex', model: 'gpt-6-astra', effort: 'high' }) });
+    const sessions = [];
+    const executor = new WorkerExecutor({
+      config, settings: () => ({ runtime: 'codex', model: 'gpt-6-astra', effort: 'high' }),
+      onAgentSession: (runtime, sessionId) => sessions.push([runtime, sessionId]),
+    });
     const first = await executor.start({ task: task({ runtime: 'codex' }), prompt: 'first', authority: 'tok' }).done;
     assert.equal(first.nativeSession, 'th_123');
     assert.equal(first.text, 'done it');
     await executor.start({ task: task({ runtime: 'codex', native_session: 'th_123', turns: 2 }), prompt: 'second', authority: 'tok' }).done;
+    assert.deepEqual(sessions, [['codex', 'th_123'], ['codex', 'th_123']]);
     const [one, two] = calls(dir, 'codex');
     assert.deepEqual(one.argv.slice(0, 3), ['exec', '--json', '--skip-git-repo-check']);
     assert.ok(!one.argv.includes('resume'));

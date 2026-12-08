@@ -328,11 +328,14 @@ Use a small, separate agent workspace so test coding agents cannot modify the da
 
 ```bash
 ovsa status
+ovsa usage [instance-id] [--json]
 ovsa logs <instance-id>
 curl http://127.0.0.1:3737/ready
 ovsa upgrade <instance-id>
 ovsa upgrade all
 ```
+
+`ovsa usage` and the console's Agent information card report usage since the instance started. The command queries the default instance unless a name is given. It shows totals, requests, input, cached input, output, and usage by Router and Worker. Input includes its cached portion. Codex is the first supported runtime. Missing usage is shown as unavailable. Use `--json` in scripts.
 
 `superagent-console` listens on a local Unix socket with mode 0600 (a per-user named pipe on Windows), not TCP, and never reads the agent's source checkout. It accepts only manifest IDs or `all`, rereading the manifest each time; requests cannot specify versions, paths, download URLs, or shell commands. On macOS/Linux it installs only the published `latest`, verifies SHA-256 and bundled-Node smoke checks, atomically switches `current` and restarts itself onto it, then rolls target daemons from the same ecosystem configuration as a job and tells each instance's owner how the upgrade ended; on Windows it publishes the newest Windows preview through the release's own `install-preview.ps1`, which verifies and unpacks the ZIP and switches `current`/`rollback`, and it moves everything back if an instance cannot start. Same-version requests reuse the release. The deployment lock is shared with the installer. A published release channel is required; see the pinned-install limitation in [install.md](../install.md).
 
