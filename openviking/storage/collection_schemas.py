@@ -21,8 +21,9 @@ from openviking.core.context import ContextType, ResourceContentType
 from openviking.models.embedder.base import embed_compat
 from openviking.models.model_error import UNKNOWN_BRIEF, ModelErrorKind, brief_for, model_error_kind
 from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log
+from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_domain import make_work_error
+from openviking.service.task_domain import make_work_error, resolve_work_errors_code
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.service.task_work_index import get_task_context
 from openviking.storage.acl import (
@@ -600,18 +601,24 @@ class TextEmbeddingHandler(DequeueHandlerBase):
         message: str,
         *,
         kind: Optional[ModelErrorKind] = None,
+        error: Optional[Exception] = None,
     ) -> ProcessResult:
-        """Fail with one structured per-resource error (uri + user brief).
+        """Fail with one structured per-resource error (uri + user brief + code).
 
-        Model failures keep their kind-specific brief; every non-model/internal
-        failure (``kind is None``) gets the generic brief. Control flow is left
-        to the caller; this only enriches the existing failed outcome.
+        Model failures keep their kind-specific brief and canonical API error
+        code; every non-model/internal failure gets the generic brief with no
+        code so callers fall back to ``PROCESSING_ERROR``.
         """
         err_brief = (brief_for(kind.value) if kind is not None else None) or UNKNOWN_BRIEF
+        mapped = map_upstream_model_error(error) if error is not None else None
+        code = mapped.code if mapped is not None else None
+        if code is None and isinstance(error, CircuitBreakerOpen):
+            code = "UNAVAILABLE"
         detail = make_work_error(
             message=message,
             uri=cls._embedding_uri(embedding_msg),
             err_brief=err_brief,
+            code=code,
         )
         return ProcessResult.failed(message, errors=(detail,))
 
@@ -722,9 +729,10 @@ class TextEmbeddingHandler(DequeueHandlerBase):
         if result.outcome is not ProcessOutcome.SUCCESS:
             from openviking_cli.exceptions import OpenVikingError
 
+            code = resolve_work_errors_code(result.errors, default="PROCESSING_ERROR")
             raise OpenVikingError(
                 result.error or f"Inline embedding ended with {result.outcome.value}",
-                code="PROCESSING_ERROR",
+                code=code,
                 details={"errors": list(result.errors or ())},
             )
         return True
@@ -858,7 +866,12 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         request_failed_message = self._embedding_error_msg(
                             embedding_msg, "Embedding provider circuit breaker is open"
                         )
-                        return self._embedding_failed(embedding_msg, request_failed_message)
+                        return self._embedding_failed(
+                            embedding_msg,
+                            request_failed_message,
+                            kind=model_error_kind(embed_err),
+                            error=embed_err,
+                        )
                     except Exception as embed_err:
                         error_msg = self._embedding_error_msg(
                             embedding_msg,
@@ -875,53 +888,23 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         except Exception:
                             pass
 
-                        if kind is ModelErrorKind.INPUT_TOO_LARGE:
-                            execute_status = "error"
-                            self._log_embedding_error(logging.INFO, error_msg, embedding_msg)
-                            self._merge_request_stats(queue_stats_id, error_count=1)
-                            request_failed_message = error_msg
-                            return self._embedding_failed(embedding_msg, error_msg, kind=kind)
-
-                        if kind in {
-                            ModelErrorKind.MODEL_NOT_FOUND,
-                            ModelErrorKind.UNSUPPORTED,
-                            ModelErrorKind.INVALID_REQUEST,
-                            ModelErrorKind.CONTENT_SAFETY,
-                        }:
-                            execute_status = "error"
-                            self._log_embedding_error(
-                                logging.INFO
-                                if kind
-                                in {ModelErrorKind.INVALID_REQUEST, ModelErrorKind.CONTENT_SAFETY}
-                                else logging.ERROR,
-                                error_msg,
-                                embedding_msg,
-                            )
-                            self._merge_request_stats(queue_stats_id, error_count=1)
-                            request_failed_message = error_msg
-                            return self._embedding_failed(embedding_msg, error_msg, kind=kind)
-
-                        if kind in {
-                            ModelErrorKind.AUTHENTICATION_ERROR,
-                            ModelErrorKind.PERMISSION_DENIED,
-                        }:
-                            execute_status = "error"
-                            # Bad/expired credential: retrying cannot succeed. Fail
-                            # terminally instead of re-enqueueing, which would cycle
-                            # forever and hold this resource's tree lock and its
-                            # add-resource --wait open. Don't trip the breaker: an open
-                            # breaker re-enqueues later messages and reintroduces the
-                            # same leak. See #2916.
-                            self._log_embedding_error(logging.ERROR, error_msg, embedding_msg)
-                            self._merge_request_stats(queue_stats_id, error_count=1)
-                            request_failed_message = error_msg
-                            return self._embedding_failed(embedding_msg, error_msg, kind=kind)
-
-                        self._merge_request_stats(queue_stats_id, error_count=1)
                         execute_status = "error"
-                        self._log_embedding_error(logging.ERROR, error_msg, embedding_msg)
+                        self._merge_request_stats(queue_stats_id, error_count=1)
+                        log_level = (
+                            logging.INFO
+                            if kind
+                            in {
+                                ModelErrorKind.INPUT_TOO_LARGE,
+                                ModelErrorKind.INVALID_REQUEST,
+                                ModelErrorKind.CONTENT_SAFETY,
+                            }
+                            else logging.ERROR
+                        )
+                        self._log_embedding_error(log_level, error_msg, embedding_msg)
                         request_failed_message = error_msg
-                        return self._embedding_failed(embedding_msg, error_msg, kind=kind)
+                        return self._embedding_failed(
+                            embedding_msg, error_msg, kind=kind, error=embed_err
+                        )
 
                     # Add dense vector
                     if result.dense_vector:
@@ -1118,7 +1101,9 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                 self._merge_request_stats(queue_stats_id, error_count=1)
                 execute_status = "error"
                 request_failed_message = error_msg
-            return self._embedding_failed(embedding_msg, error_msg)
+            return self._embedding_failed(
+                embedding_msg, error_msg, kind=model_error_kind(e), error=e
+            )
         finally:
             if embedding_msg is not None and execute_started_at is not None:
                 from openviking.metrics.datasources.resource import ResourceIngestionEventDataSource
