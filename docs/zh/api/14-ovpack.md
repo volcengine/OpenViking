@@ -2,6 +2,10 @@
 
 OVPack API 用于导入、导出、备份和恢复 OpenViking 数据。
 
+导出和备份只读取并打包源数据。`include_vectors=true` 时，缺失索引会导致校验失败，
+错误提示调用方单独执行 `reindex`，等待完成后重试。不带向量快照时，缺失索引不阻止
+打包。导出和备份不接受 `fix` 参数。导入和恢复仍按 `vector_mode` 恢复或重算目标索引。
+
 ## 异步执行
 
 四个接口默认在当前请求中返回文件或 URI。请求 JSON 显式传 `"wait": false` 时，返回
@@ -16,18 +20,6 @@ CLI 的 `export`、`backup`、`import`、`restore` 默认等待。
 异步导出和备份省略本地输出路径，例如 `ov export viking://resources/project --wait false`。
 
 ## API 参考
-
-导出和备份可同时传 `fix=true` 与 `include_vectors=true`，通过带路径锁的索引操作补齐缺失记录。
-仅存在缺失时检查写权限；skill 内缺失文件会归并到 skill 根目录，根目录也须具备写权限。
-文件仅缺 L2 时使用 `vectors_only`；目录缺 L0/L1 时基于已有摘要文件补齐向量，
-不重新生成摘要或递归重建命名空间。完整索引会直接复用。
-单文件、分片和异步导出均支持此选项。分片预检会先扫描完整目录树，再统一修复，
-批次之间仅保留缺失目标。
-
-修复会尽力尝试所有已授权目标，之后重新扫描文件并复核索引。
-仍有缺失时停止打包，错误详情列出所有剩余缺失记录。
-INFO 日志汇总成功与失败数量；DEBUG 日志逐条记录源文件、归并目标、索引层级及安全的错误码和类型。
-URI 使用脱敏定位符，不记录原始模型错误或正文。
 
 备份和导出会保留包内的隐藏文件。以 `.` 开头的文件和目录子树跳过向量校验、快照和恢复重算。
 普通目录下的 `.abstract.md` 和 `.overview.md` 仍用于该目录的 L0/L1。
@@ -69,7 +61,6 @@ URI 使用脱敏定位符，不记录原始模型错误或正文。
 |------|------|------|--------|------|
 | uri | string | 是 | - | 要导出的 Viking URI |
 | include_vectors | boolean | 否 | false | 导出纯 dense 向量快照；底层 index type 为 hybrid 时会拒绝 |
-| fix | boolean | 否 | false | 导出前补齐缺失索引；要求 `include_vectors=true` 和写权限 |
 | max_part_size | integer | 否 | - | 启用多文件分片模式时的单片最大字节数（例如 `268435456`）；未传时按单文件导出，超 `pack.max_single_file_bytes`（默认 256MB）会报错提示分片 |
 | wait | boolean | 否 | true | 是否等待处理完成；传 `false` 立即返回 `task_id` |
 
@@ -344,7 +335,6 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 `user/{user_id}/sessions` 一起包含，不包含 `temp`、`queue` 等内部运行态数据，也不包含
 用户账号或用于登录 OpenViking 的 API Key。用户 privacy 配置目录会包含在备份中，其中可能有外部服务密钥。该接口仅允许 ROOT 或 ADMIN 调用。
 设置 `include_vectors=true` 时，会额外导出兼容的纯 dense 向量快照；底层 index type 为 hybrid 时会拒绝导出向量快照。
-同时设置 `fix=true` 可在备份前补齐缺失索引。
 
 ZIP 包含导出文件的内容，本身不提供备份加密。含 `agent` 的备份需要支持该范围的服务端来恢复。新版服务端仍可恢复仅含 `resources` 和 `user` 的 OVPack v3 备份。
 

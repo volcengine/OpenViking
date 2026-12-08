@@ -1126,9 +1126,6 @@ pub(crate) enum Commands {
         /// Include dense vector snapshot when compatible metadata is available
         #[arg(long, default_value_t = false, help_heading = "Common options")]
         include_vectors: bool,
-        /// Repair missing indexes before exporting vectors (may invoke models)
-        #[arg(long, requires = "include_vectors", help_heading = "Advanced options")]
-        fix: bool,
         /// Maximum part size for multi-part OVPack export (e.g. 256MB; default 256MB when flag has no value)
         #[arg(
             long,
@@ -1160,9 +1157,6 @@ pub(crate) enum Commands {
         /// Include dense vector snapshot when compatible metadata is available
         #[arg(long, default_value_t = false, help_heading = "Common options")]
         include_vectors: bool,
-        /// Repair missing indexes before backing up vectors (may invoke models)
-        #[arg(long, requires = "include_vectors", help_heading = "Advanced options")]
-        fix: bool,
         /// Maximum part size for multi-part OVPack backup (e.g. 256MB; default 256MB when flag has no value)
         #[arg(
             long,

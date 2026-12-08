@@ -48,8 +48,6 @@ export type UploadSource = string;
 /** Options shared by OVPack export and backup operations. */
 export interface ExportPackOptions extends RequestOptions {
   maxPartSize?: number;
-  /** Repair missing indexes before export; requires includeVectors. */
-  fix?: boolean;
 }
 
 /** Options shared by OVPack import and restore operations. */

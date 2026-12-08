@@ -917,18 +917,11 @@ describe("OpenVikingClient", () => {
       let uploadCount = 0;
       const bundleFetcher = vi.fn<typeof fetch>(async (input, reqInit) => {
         const pathname = new URL(String(input)).pathname;
-        if (pathname === "/api/v1/pack/export") {
-          expect(JSON.parse(String(reqInit?.body))).toMatchObject({
-            fix: true,
-            include_vectors: true,
-            max_part_size: 1024,
-            wait: false,
-          });
+        if (pathname === "/api/v1/pack/export")
           return new Response(
             JSON.stringify({ status: "ok", result: { task_id: "t1", status: "accepted" } }),
             { status: 200, headers: { "Content-Type": "application/json" } },
           );
-        }
         if (pathname === "/api/v1/tasks/t1")
           return new Response(
             JSON.stringify({
@@ -983,18 +976,11 @@ describe("OpenVikingClient", () => {
         baseUrl: "https://example.com",
         fetch: bundleFetcher,
       });
-      await expect(
-        bundleClient.exportOVPack("resources/docs", bundleDir, false, { fix: true }),
-      ).rejects.toThrow("fix requires");
-      await expect(
-        bundleClient.backupOVPack(bundleDir, false, { fix: true }),
-      ).rejects.toThrow("fix requires");
-      expect(bundleFetcher).not.toHaveBeenCalled();
       const exportedBundleDir = await bundleClient.exportOVPack(
         "resources/docs",
         bundleDir,
-        true,
-        { maxPartSize: 1024, fix: true },
+        false,
+        { maxPartSize: 1024 },
       );
       expect(exportedBundleDir).toBe(bundleDir);
       expect(await readFile(join(bundleDir, "part-0001.ovpack"))).toEqual(

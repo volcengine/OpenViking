@@ -369,7 +369,6 @@ pub(super) async fn dispatch(
             uri,
             to,
             include_vectors,
-            fix,
             max_part_size,
             max_download_mbps,
             wait,
@@ -378,7 +377,6 @@ pub(super) async fn dispatch(
                 uri,
                 to,
                 include_vectors,
-                fix,
                 max_part_size,
                 max_download_mbps,
                 wait,
@@ -389,7 +387,6 @@ pub(super) async fn dispatch(
         Commands::Backup {
             to,
             include_vectors,
-            fix,
             max_part_size,
             max_download_mbps,
             wait,
@@ -397,7 +394,6 @@ pub(super) async fn dispatch(
             handlers::handle_backup(
                 to,
                 include_vectors,
-                fix,
                 max_part_size,
                 max_download_mbps,
                 wait,

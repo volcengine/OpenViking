@@ -1,14 +1,5 @@
 # OVPack 导入导出
 
-如需在导出前修复缺失索引，显式使用：
-
-```bash
-ov export viking://resources/my-project my-project.ovpack --include-vectors --fix
-ov backup openviking-backup.ovpack --include-vectors --fix
-```
-
-`--fix` 需要 `--include-vectors`。仅针对缺失目标检查写权限，然后尽力尝试所有已授权修复，等待 embedding 工作完成，再重新扫描、复核并打包。Skill 文件统一归并到 skill 根目录；目录向量基于已有摘要补齐。仍有缺失时停止打包，错误详情列出剩余缺失记录。INFO 日志汇总尝试数量，DEBUG 日志逐条记录脱敏的源文件、目标、索引层级及安全的错误码和类型。未指定时，导出不会调用模型，带向量导出遇到缺失索引会报错。
-
 OVPack 是 OpenViking 的可恢复内容包格式，用来迁移或备份 `viking://` 下受支持的内容树。
 它保存文件内容、语义侧边文件、可迁移的索引标量，以及可选的 dense 向量快照。
 
@@ -107,6 +98,20 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 导出 dense 向量快照前，OpenViking 会先做数据一致性检查。也就是检查导出范围内按系统规则
 应该进入向量索引的内容，是否已经有对应索引记录。缺失时会拒绝导出，避免生成不完整的
 迁移包。
+
+导出和备份不修复源索引，也不修改源文件；单文件、多分片和异步执行都遵循该边界。
+索引修复统一由 `reindex` 负责，导出和备份没有 `--fix` 选项。发现索引缺失后，
+先修复受影响的源子树，等待完成并检查一致性，再重试：
+
+```bash
+ov reindex viking://resources/my-project --mode vectors_only --wait true
+ov system consistency viking://resources/my-project
+ov export viking://resources/my-project ./exports/my-project.ovpack --include-vectors
+```
+
+`vectors_only` 保留语义侧文件；需要重建语义时使用 `semantic_and_vectors`。
+全量备份可能需要分别对多个受影响的源子树执行 reindex。
+不带 `--include-vectors` 时，缺失索引不阻止打包。
 
 可以单独调用一致性检查来调试当前数据状态：
 

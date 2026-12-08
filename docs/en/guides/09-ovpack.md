@@ -1,14 +1,5 @@
 # OVPack Import and Export
 
-To repair missing source indexes before exporting, opt in explicitly:
-
-```bash
-ov export viking://resources/my-project my-project.ovpack --include-vectors --fix
-ov backup openviking-backup.ovpack --include-vectors --fix
-```
-
-`--fix` requires `--include-vectors`. It checks write access only for missing targets, tries all authorized repairs, waits for embedding work, then reloads the inventory and checks consistency before packaging. Skill files are merged into one repair per skill root; directory markers are embedded from saved summaries. Remaining missing records stop packaging and are listed in the error details. INFO logs show attempt counts; DEBUG logs show each source/target, level and safe error code/type with masked URI locators. Without this option, export never calls models and vector export rejects missing indexes.
-
 OVPack is OpenViking's recoverable content package format for migrating or
 backing up supported content trees under `viking://`. It stores file content,
 semantic sidecar files, portable index scalar fields, and optional dense vector
@@ -122,6 +113,21 @@ Before exporting a dense vector snapshot, OpenViking runs a data consistency
 check. It verifies that content expected to be in the vector index already has
 matching index records. Missing records fail the export so the package does not
 carry an incomplete index snapshot.
+
+Export and backup do not repair source indexes or modify source files, including
+single-file, multi-part, and asynchronous operations. Index repair belongs to
+`reindex`; there is no `--fix` option on export or backup. When indexes are missing,
+repair the affected source subtree, wait for completion, check consistency, then retry:
+
+```bash
+ov reindex viking://resources/my-project --mode vectors_only --wait true
+ov system consistency viking://resources/my-project
+ov export viking://resources/my-project ./exports/my-project.ovpack --include-vectors
+```
+
+`vectors_only` preserves semantic sidecars. If semantics also need rebuilding, use
+`semantic_and_vectors`. A full backup may require reindexing several affected
+source subtrees. Without `--include-vectors`, missing indexes do not block packaging.
 
 You can call the consistency check directly when debugging data state:
 

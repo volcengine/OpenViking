@@ -3,6 +3,26 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
+fn cli_rejects_pack_fix_flag() {
+    for prefix in [
+        vec!["ov", "export", "viking://resources/demo", "demo.ovpack"],
+        vec!["ov", "backup", "backup.ovpack"],
+    ] {
+        for include_vectors in [false, true] {
+            let mut args = prefix.clone();
+            if include_vectors {
+                args.push("--include-vectors");
+            }
+            args.push("--fix");
+            let error = Cli::try_parse_from(args)
+                .err()
+                .expect("pack must reject --fix");
+            assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
+        }
+    }
+}
+
+#[test]
 fn cli_parses_global_identity_override_flags() {
     let cli = Cli::try_parse_from([
         "ov",
@@ -742,35 +762,6 @@ fn cli_import_rejects_removed_force_flag() {
         Cli::try_parse_from(["ov", "backup", "./out", "--max-part-size", "0"]).is_err(),
         "zero max-part-size must be rejected"
     );
-
-    for args in [
-        vec![
-            "ov",
-            "export",
-            "viking://resources/demo",
-            "demo.ovpack",
-            "--fix",
-        ],
-        vec!["ov", "backup", "backup.ovpack", "--fix"],
-    ] {
-        assert!(Cli::try_parse_from(args.clone()).is_err());
-        let mut with_vectors = args;
-        with_vectors.push("--include-vectors");
-        let cli = Cli::try_parse_from(with_vectors).expect("fix with vectors should parse");
-        assert!(matches!(
-            cli.command,
-            Commands::Export {
-                fix: true,
-                include_vectors: true,
-                ..
-            } | Commands::Backup {
-                fix: true,
-                include_vectors: true,
-                ..
-            }
-        ));
-    }
-
     for command in [
         vec!["ov", "backup", "./out"],
         vec!["ov", "export", "viking://resources/demo", "./out"],

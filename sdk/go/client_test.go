@@ -1053,9 +1053,6 @@ func TestExportOVPackWritesFile(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/v1/pack/export":
 			body := readJSONBody(t, r)
-			if _, exists := body["fix"]; exists {
-				t.Fatalf("default export must omit fix: %#v", body)
-			}
 			if body["uri"] != "viking://resources/docs" {
 				t.Fatalf("uri = %#v", body["uri"])
 			}
@@ -1066,15 +1063,6 @@ func TestExportOVPackWritesFile(t *testing.T) {
 					"result": map[string]any{"task_id": "pack_1", "status": "accepted"},
 				})
 				return
-			}
-			w.Header().Set("Content-Type", "application/octet-stream")
-			if _, err := w.Write([]byte("OVPACK")); err != nil {
-				t.Fatal(err)
-			}
-		case "/api/v1/pack/backup":
-			body := readJSONBody(t, r)
-			if body["fix"] != true || body["include_vectors"] != true {
-				t.Fatalf("backup fix payload = %#v", body)
 			}
 			w.Header().Set("Content-Type", "application/octet-stream")
 			if _, err := w.Write([]byte("OVPACK")); err != nil {
@@ -1178,17 +1166,6 @@ func TestExportOVPackWritesFile(t *testing.T) {
 		if _, err := client.ImportOVPack(context.Background(), bundleDir, "resources/imported", nil); err == nil {
 			t.Fatalf("expected path traversal rejection for %q", badName)
 		}
-	}
-
-	// Explicit fix requires include_vectors and is forwarded when enabled.
-	if _, err := client.ExportOVPack(context.Background(), "resources/docs", directory, &PackOptions{Fix: true}); err == nil {
-		t.Fatal("export fix without vectors should fail")
-	}
-	if _, err := client.BackupOVPack(context.Background(), directory, &PackOptions{Fix: true}); err == nil {
-		t.Fatal("backup fix without vectors should fail")
-	}
-	if _, err := client.BackupOVPack(context.Background(), directory, &PackOptions{IncludeVectors: true, Fix: true}); err != nil {
-		t.Fatal(err)
 	}
 }
 
