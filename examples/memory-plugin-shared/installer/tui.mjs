@@ -128,6 +128,15 @@ const CTRL_C = "\u0003";
 const CTRL_D = "\u0004";
 const BACKSPACE = new Set(["\u007f", "\b"]);
 
+/** East Asian wide and fullwidth characters (CJK, Hangul, fullwidth forms, emoji) take two terminal columns. */
+export function isWide(char) {
+  const cp = char.codePointAt(0);
+  return (cp >= 0x1100 && cp <= 0x115f) || (cp >= 0x2e80 && cp <= 0xa4cf && cp !== 0x303f) || (cp >= 0xac00 && cp <= 0xd7a3)
+    || (cp >= 0xf900 && cp <= 0xfaff) || (cp >= 0xfe30 && cp <= 0xfe4f) || (cp >= 0xff00 && cp <= 0xff60)
+    || (cp >= 0xffe0 && cp <= 0xffe6) || (cp >= 0x1f300 && cp <= 0x1f64f) || (cp >= 0x1f900 && cp <= 0x1f9ff)
+    || (cp >= 0x20000 && cp <= 0x3fffd);
+}
+
 export function createUi({ input = null, output, interactive = false, raw = false, lang = "en", color = false }) {
   const t = (en, zh) => ((typeof lang === "function" ? lang() : lang) === "zh" ? zh : en);
   const c = (name) => (color ? COLORS[name] : "");
@@ -180,9 +189,9 @@ export function createUi({ input = null, output, interactive = false, raw = fals
       if (BACKSPACE.has(key)) {
         if (value) {
           const chars = [...value];
-          chars.pop();
+          const removed = chars.pop();
           value = chars.join("");
-          if (!hidden) write("\b \b");
+          if (!hidden) write(isWide(removed) ? "\b\b  \b\b" : "\b \b");
         }
         continue;
       }
