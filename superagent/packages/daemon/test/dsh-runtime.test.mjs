@@ -25,13 +25,13 @@ function temp(t) {
 }
 
 test('DSH semver accepts prereleases and rejects out-of-range or malformed releases', () => {
-  assert.equal(assertSupportedDshVersion(' 0.2.2-rc.1\n'), '0.2.2-rc.1');
-  assert.equal(assertSupportedDshVersion('0.2.99+private'), '0.2.99+private');
+  assert.equal(assertSupportedDshVersion(' 0.2.2-rc.5\n'), '0.2.2-rc.5');
+  assert.equal(assertSupportedDshVersion('0.2.3-alpha.4'), '0.2.3-alpha.4');
   assert.ok(compareDshVersions('0.2.2-rc.1', '0.2.2-alpha.11') > 0);
   assert.ok(compareDshVersions('0.2.2-rc.1', '0.2.2') < 0);
   assert.ok(compareDshVersions('0.2.2-rc.10', '0.2.2-rc.2') > 0);
   assert.deepEqual(parseDshVersion('0.2.2-alpha.1').prerelease, ['alpha', 1]);
-  for (const value of ['', 'v0.2.2', '0.2', '0.3.0', '0.2.2-01', '1.0.0', '0.2.2-rc..1']) {
+  for (const value of ['0.2.2-rc.1', '0.2.99+private', '', 'v0.2.2', '0.2', '0.3.0', '0.2.2-01', '1.0.0', '0.2.2-rc..1']) {
     assert.throws(() => assertSupportedDshVersion(value));
   }
 });

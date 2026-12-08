@@ -20,7 +20,7 @@ async function fixture(t, options = {}) {
   const host = Object.fromEntries(['modelWorking', 'note', 'thinking', 'toolCalled', 'toolEnded',
     'usage', 'interactionDeclined', 'settingsChanged', 'fatal'].map(name => [name, value => seen.push([name, value])]));
   const driver = createDshDriver({ config, logger: quiet, host,
-    timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100 }, probe: async () => ({ stdout: '0.2.2-rc.1' }) });
+    timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100 }, probe: async () => ({ stdout: '0.2.2-rc.5' }) });
   const feed = frame => driver.receive(`${JSON.stringify(frame)}\n`);
   const reply = (frame, result) => feed({ id: frame.id, result });
   const failure = (frame, message, code = -32603) => feed({ id: frame.id, error: { code, message } });

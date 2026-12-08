@@ -28,13 +28,14 @@ test('one real DSH host serves native router/worker presets with separate author
   const provider = await startFakeProvider({ reply: 'shared answer', hold: body => JSON.stringify(body.messages).includes('held worker'), toolCall(body) {
     if (JSON.stringify(body.messages).includes('tool_result') || JSON.stringify(body.messages).includes('held worker')) return null;
     if (JSON.stringify(body.messages).includes('try-delivery')) return { name: 'mcp__personal_agent__send_message' };
+    if (JSON.stringify(body.messages).includes('spawn-held')) return { name: 'subagent', input: { description: 'held child', prompt: 'held worker child' } };
     if (JSON.stringify(body.messages).includes('spawn-check')) return { name: 'subagent', input: { description: 'test child', prompt: 'child-probe' } };
     const worker = JSON.stringify(body.messages).includes('worker t') || JSON.stringify(body.messages).includes('child-probe');
     return { name: `mcp__personal_agent__${worker ? 'task_report' : 'send_message'}` };
   } });
   const store = new Store(path.join(root.dataDir, 'state.sqlite3'), logger);
   const cognition = store.initializeCognition('dsh', 'router-only');
-  const config = { ...root, scheduler: 'workers', connectors: [], dshBin: available.bin, dshSkillRoots: [],
+  const config = { ...root, scheduler: 'workers', connectors: [], dshBin: fs.realpathSync(available.bin), dshSkillRoots: [],
     actionSocketPath: localSocketPath(root.dataDir) };
   const seen = [], calls = [];
   const api = await startActionApi({ socketPath: config.actionSocketPath, logger, service: {
@@ -137,6 +138,17 @@ test('one real DSH host serves native router/worker presets with separate author
     assert.ok(predicate(), diagnostic);
   };
   const hasPrompt = text => provider.requests.some(x => JSON.stringify(x.body?.messages).includes(text));
+  // A completed parent turn still owns pending subtree work in the new API.
+  let subtreeSettled = false;
+  const subtree = run('subtree-stop', null, 'spawn-held').then(result => { subtreeSettled = true; return result; });
+  const subtreeHandle = workers.at(-1);
+  await waitFor(() => hasPrompt('held worker child'));
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(subtreeSettled, false, 'session/wait must include pending descendant work');
+  subtreeHandle.stop();
+  assert.equal((await subtree).error, 'stopped');
+  await turn('router after subtree cancellation');
+  provider.release();
   const one = run('stop-one', null, 'held worker one');
   const oneHandle = workers.at(-1);
   const two = run('keep-two', null, 'held worker two');
@@ -182,7 +194,7 @@ test('releasing a worker kills its native background shell job', {
   const hasResult = body => JSON.stringify(body.messages).includes('tool_result');
   const provider = await startFakeProvider({ hold: hasResult,
     toolCall: body => hasResult(body) ? null : { name: 'bash', input: { command, description: 'Start a disposable background test process' } } });
-  const config = { ...root, connectors: [], dshBin: available.bin, dshSkillRoots: [], actionSocketPath: localSocketPath(root.dataDir) };
+  const config = { ...root, connectors: [], dshBin: fs.realpathSync(available.bin), dshSkillRoots: [], actionSocketPath: localSocketPath(root.dataDir) };
   const api = await startActionApi({ socketPath: config.actionSocketPath, logger, service: { tools: () => [] } });
   dshHost(config, { spawnHost(bin, args, options) {
     const env = hermeticDshEnv({ root, env: options.env, apiKey: 'test-only', baseURL: provider.baseURL });

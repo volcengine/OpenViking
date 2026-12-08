@@ -68,6 +68,9 @@ export class DshHost {
       { id: 'agent-preset-registry', disabled: true },
       { id: 'tool-plugin-manager', disabled: true },
       { id: 'schedule', disabled: true },
+      // Alpha skill providers merge across scopes; remove host catalogs so
+      // only each channel's explicitly selected roots reach its agent.
+      ...['skill-filesystem', 'skill-office', 'creation-recommendations', 'plugin-recommendations'].map(id => ({ id, disabled: true })),
       { insert: [
         { id: 'ovsa-agent-presets', name: '@deepseek-ai/dsh-agent-preset-registry', config: { default: 'ovsa-router' } },
         { id: 'ovsa-host', name: plugin, config: { bindingDir: path.join(dir, 'sessions') } },

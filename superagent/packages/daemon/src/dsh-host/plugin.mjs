@@ -72,7 +72,10 @@ export function apply(ctx, config) {
       // handle before admitting a replacement owner for this session.
       await rec.creating?.catch(() => {});
       try {
-        if (rec.handle) await rec.handle.dispose();
+        if (rec.handle) {
+          try { await ctx.get('subagents')?.drainDescendants([rec.handle.agent]); }
+          finally { await rec.handle.dispose(); }
+        }
       } finally {
         for (const [id, owner] of owners) if (owner === rec) owners.delete(id);
         if (rec.sessionId && handles.get(rec.sessionId) === rec) handles.delete(rec.sessionId);
@@ -122,7 +125,7 @@ export function apply(ctx, config) {
       assertLive(rec);
       await agent.whenIdle();
       const seq = agent.session.seq;
-      const children = await ctx.get('subagents')?.waitForChildren(agent);
+      const children = await ctx.get('subagents')?.waitForTreeWork(agent);
       assertLive(rec);
       if (!children && agent.status === 'idle' && agent.session.seq === seq) {
         if (rec.failure && !rec.terminal) throw rec.failure;
@@ -161,12 +164,14 @@ export function apply(ctx, config) {
   ctx.on('agent/status', ({ agent, status }) => { const rec = owners.get(agent.id); if (rec && !rec.closed) emit(rec.id, 'session.status', { sessionId: agent.id, status }); });
   ctx.on('agent/created', async ({ agent }) => {
     const parent = owners.get(agent.session.header.parentSession);
-    if (parent && !owners.has(agent.id)) {
+    if (agent.session.header.origin === 'subagent' && !parent) throw new Error('Unknown OVSA subagent owner');
+    if (parent) {
       if (ctx.agentPresets.presetForSession(agent.session) !== 'ovsa-worker') throw new Error('OVSA subagents require the worker preset');
       await decorate(agent, parent);
     }
   });
-  ctx.on('agent/disposed', ({ agent }) => owners.delete(agent.id));
+  // Retain lineage until channel release: newer DSH can evict a parent and
+  // resume a descendant without making that parent resident again.
   // Registry activation audits need the host loader to have settled first.
   const ready = new Promise(resolve => setImmediate(resolve)).then(async () => {
     await ctx.agentPresets.register(rolePreset('router'));

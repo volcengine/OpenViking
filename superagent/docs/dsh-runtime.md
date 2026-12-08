@@ -6,7 +6,7 @@ DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工
 
 ## 装什么、怎么选中它
 
-- 安装 `dsh`，支持版本为 `>=0.2.2-rc.1 <0.3.0`；Node 至少 24.9。OpenViking SuperAgent 安装包自带的 Node 会放在子进程 PATH 最前面，不受 pm2 PATH 中其他 Node 影响。
+- 安装 `dsh`，支持版本固定为 `0.2.2-rc.5` 和 `0.2.3-alpha.4`；建议使用打包的 Node 24.22.3（alpha 的 engines 为 `^24.22.3 || >=26.13.1`）。OpenViking SuperAgent 安装包自带的 Node 会放在子进程 PATH 最前面，不受 pm2 PATH 中其他 Node 影响。
 - DSH 不随 OpenViking SuperAgent 打包。默认在 PATH 中查找 `dsh`，也可以用 `DSH_BIN` 指定可执行文件——和其他 runtime 的 `*_BIN` 一样，既可以写在 manifest 的 `env` 里，也可以从 shell 导出（shell 优先）。`ovsa setup` 探测时也读 manifest 里的值。`DSH_BIN` 有两种合法写法：裸命令名（如 `DSH_BIN=dsh`，同样走 PATH 查找）或路径（按路径使用）；裸名字不会被当成当前目录下的文件。
 - **DSH 的模型设置不写在 manifest 里。** `OV_SUPERAGENT_DSH_EFFORT` 只从启动 OpenViking SuperAgent 的进程环境读取；模型和路由只属于 DSH 自己的设置文档，密钥值只属于 DSH 的 credential 库（见下节）。写进 `config.json` 的这类字段会被当作未知项忽略并告警。
 - 一次启动（从 spawn 到握手结束）默认最多 30 秒。DSH 从源码树跑时是两次 `node --import tsx`（版本探测一次、进程一次），机器空闲时各约 0.4 秒，机器忙时可能是几十秒；超时会让 daemon 启动失败。机器负载高或同时起多个实例时用 `OV_SUPERAGENT_DSH_START_TIMEOUT_MS` 放宽（同样只从进程环境读取）。
@@ -234,7 +234,7 @@ setup 选择 DSH 后直接勾选 6 个技能根，不再提供将 SDK profile �
 
 技能是目录包 `<name>/SKILL.md` 或平铺 `<name>.md`，`name` 必须是 kebab-case，frontmatter 至少要有 `name` 和 `description`。目录只扫一层，不递归 `**/SKILL.md`。注意是 `.agents/skills`（两个都复数），不是 `.agent/skill`。目录发现使用会话 provider；此版本关闭文件 watcher，新技能在新会话时重新扫描。
 
-当前支持的上限锁定 0.2.x，因为 bridge 使用 SDK 的进程内 Agent API；版本低于 `0.2.2-rc.1` 或不带该 bridge 的 DSH 会在启动/握手时被拒绝。
+当前只放行 `0.2.2-rc.5` 和 `0.2.3-alpha.4`，因为 bridge 使用 SDK 的进程内 Agent API；其他版本或不带该 bridge 的 DSH 会在启动/握手时被拒绝。
 
 ## 密钥存在哪里
 
