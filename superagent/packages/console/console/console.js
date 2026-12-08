@@ -1867,14 +1867,19 @@ async function renderActivity(seq) {
 
 // ---------------------------------------------------------------- Shell
 
+function preferenceChoices(name, label, options, current, onChange) {
+  return h('div', { class: 'preference-choices', role: 'radiogroup', 'aria-label': label },
+    options.map(([value, text]) => h('label', {},
+      h('input', { type: 'radio', name, value, checked: value === current, onchange: () => onChange(value) }),
+      h('span', {}, text))));
+}
+
 function languagePicker(onChange = setLanguage) {
-  return createSelect({ label: t("界面语言"), value: language,
-    options: [['zh', '简体中文'], ['en', 'English']], onChange }).el;
+  return preferenceChoices('language', t("界面语言"), [['zh', '简体中文'], ['en', 'English']], language, onChange);
 }
 
 const settingsDialog = document.getElementById('system-dialog');
 const settingsTrigger = document.querySelector('.system-link');
-let themeSelect;
 function openSystemSettings() {
   if (settingsDialog.open || document.querySelector('.app').classList.contains('locked')) return;
   const changeLanguage = (next) => {
@@ -1882,12 +1887,12 @@ function openSystemSettings() {
     setLanguage(next);
   };
   const themeLabel = t("外观");
-  themeSelect = createSelect({ label: themeLabel, value: document.documentElement.dataset.theme,
-    options: [['system', t("跟随系统")], ['light', t("浅色")], ['dark', t("深色")]],
-    onChange(value) {
+  const themes = preferenceChoices('theme', themeLabel,
+    [['system', t("跟随系统")], ['light', t("浅色")], ['dark', t("深色")]], document.documentElement.dataset.theme,
+    (value) => {
       document.documentElement.dataset.theme = value;
       try { localStorage.setItem('superagent-console-theme', value); } catch { /* Keep this tab’s choice. */ }
-    } });
+    });
   const signOut = localStorage.getItem(KEY_STORE) ? h('button', { type: 'button', class: 'btn', onclick: () => {
     localStorage.removeItem(KEY_STORE);
     location.reload();
@@ -1897,7 +1902,7 @@ function openSystemSettings() {
       h('h2', { id: 'system-title' }, t("系统设置")),
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': t("关闭"), onclick: () => settingsDialog.close() }, '×')),
     h('div', { class: 'preferences' },
-      kvRow(t("界面语言"), languagePicker(changeLanguage)), kvRow(themeLabel, themeSelect.el)),
+      kvRow(t("界面语言"), languagePicker(changeLanguage)), kvRow(themeLabel, themes)),
     ...(signOut ? [h('footer', { class: 'settings-dialog-foot' }, signOut)] : []));
   settingsDialog.showModal();
 }
@@ -2282,7 +2287,11 @@ for (const link of document.querySelectorAll('.sidebar a[data-page]')) {
 }
 for (const node of [picker, pickerMenu]) node.setAttribute('aria-label', t("实例"));
 window.addEventListener('console-theme-change', () => {
-  if (settingsDialog.open) themeSelect.setValue(document.documentElement.dataset.theme);
+  if (settingsDialog.open) {
+    for (const option of settingsDialog.querySelectorAll('input[name="theme"]')) {
+      option.checked = option.value === document.documentElement.dataset.theme;
+    }
+  }
 });
 
 start();
