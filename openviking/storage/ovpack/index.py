@@ -35,7 +35,6 @@ PORTABLE_VECTOR_SCALAR_FIELDS = [
     "name",
     "description",
     "tags",
-    "search_tags",
     "item_uuids",
     "item_attrs",
     "abstract",

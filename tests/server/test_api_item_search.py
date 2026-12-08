@@ -104,7 +104,7 @@ async def test_readable_member_does_not_expose_restricted_item(client, service, 
         ("account_bundle", "recompute"),
     ],
 )
-async def test_item_identity_and_tags_round_trip(client, service, tmp_path, package, mode):
+async def test_item_identity_round_trip(client, service, tmp_path, package, mode):
     fs = service.viking_fs
     ctx = replace(fs._ctx_or_default(None), role=Role.ROOT)
     dest_ctx = replace(ctx, user=UserIdentifier("pack-target", ctx.user.user_id))
@@ -120,7 +120,6 @@ async def test_item_identity_and_tags_round_trip(client, service, tmp_path, pack
             "content/write",
             uri=f"{root}/nested/{name}",
             content="evidence",
-            tags=["kind=member"],
             wait=True,
             processing_mode="vectors_only",
         )
@@ -149,9 +148,8 @@ async def test_item_identity_and_tags_round_trip(client, service, tmp_path, pack
     for uri, item in declarations.items():
         assert await service.fs.mkdir(uri, dest_ctx, as_item=True) == item
     result = await fs.find(
-        "",
+        "evidence",
         target_uri=root,
-        item_tags=["kind=member", "kind=root"],
         level=[2],
         search_as_item=True,
         ctx=dest_ctx,
