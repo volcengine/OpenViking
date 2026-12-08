@@ -1,4 +1,10 @@
-import { LinkIcon, PuzzleIcon, RefreshCwIcon, UploadIcon } from 'lucide-react'
+import {
+  CalendarClockIcon,
+  LinkIcon,
+  PuzzleIcon,
+  RefreshCwIcon,
+  UploadIcon,
+} from 'lucide-react'
 import type { ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -26,10 +32,14 @@ export function ResourceImportMenu({
   trigger,
   onImport,
   onImportSkill,
+  onManageSync,
+  onManageCompileSchedules,
 }: {
   trigger: ReactElement
   onImport: (entry: ResourceImportEntry) => void
   onImportSkill: () => void
+  onManageSync: () => void
+  onManageCompileSchedules: () => void
 }) {
   const { t } = useTranslation(['filesystem', 'addResource'])
 
@@ -73,6 +83,14 @@ export function ResourceImportMenu({
               ))}
             </DropdownMenuSubContent>
           </DropdownMenuSub>
+          <DropdownMenuItem onClick={onManageSync}>
+            <RefreshCwIcon />
+            {t('importMenu.manageSync')}
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={onManageCompileSchedules}>
+            <CalendarClockIcon />
+            {t('importMenu.manageCompileSchedules')}
+          </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onImportSkill}>

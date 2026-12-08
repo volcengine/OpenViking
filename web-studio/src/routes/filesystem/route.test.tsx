@@ -31,6 +31,7 @@ import {
 
 import type * as WorkbenchConsoleModule from '#/features/workbench/filesystem/components/workbench-console'
 import { Route } from '#/routes/filesystem/route'
+import type * as OvClientModule from '#/shared/api/ov-client'
 
 const mocks = vi.hoisted(() => ({
   provider: 'opensource',
@@ -40,6 +41,8 @@ const mocks = vi.hoisted(() => ({
   agent: vi.fn(),
   console: vi.fn(),
   fetchFsStat: vi.fn(),
+  getContentDownload: vi.fn(),
+  saveFileContent: vi.fn(),
   reveal: vi.fn(),
   mountBrowser: vi.fn(),
   invalidateList: vi.fn(),
@@ -90,6 +93,30 @@ vi.mock('#/features/workbench/resources/hooks/viking-fm', () => ({
 
 vi.mock('#/features/workbench/resources/lib/api', () => ({
   fetchFsStat: mocks.fetchFsStat,
+  saveFileContent: mocks.saveFileContent,
+}))
+
+vi.mock('#/shared/api/ov-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof OvClientModule>()),
+  getContentDownload: mocks.getContentDownload,
+}))
+
+vi.mock('#/shared/components/code-editor', () => ({
+  CodeEditor: ({
+    initialContent,
+    ariaLabel,
+    onChange,
+  }: {
+    initialContent: string
+    ariaLabel: string
+    onChange: (content: string) => void
+  }) => (
+    <textarea
+      aria-label={ariaLabel}
+      value={initialContent}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
 }))
 
 vi.mock('#/features/workbench/resources/components/add-resource-page', () => ({
@@ -130,6 +157,9 @@ vi.mock(
       return (
         <>
           <div data-testid="preview">{props.uri}</div>
+          {props.renderImportResources?.(
+            <button type="button">Import data</button>,
+          )}
           <FilePreview
             locale="en-US"
             labels={{ edit: 'Edit document', save: 'Save document' }}
@@ -146,6 +176,7 @@ vi.mock(
                 editing: props.readOnly
                   ? undefined
                   : { save: mocks.saveDocument },
+                slots: { extraActions: props.previewSlots?.extraActions },
                 actions: (context) => {
                   const actionItems = props.previewSlots?.actionItems
                   return typeof actionItems === 'function'
@@ -266,7 +297,11 @@ describe('filesystem workbench', () => {
     mocks.agent.mockReset().mockReturnValue(null)
     mocks.console.mockReset().mockReturnValue(null)
     mocks.search = { file: firstFile, uri: parentDirectory }
-    mocks.fetchFsStat.mockReset().mockResolvedValue({ isDir: true })
+    mocks.fetchFsStat.mockReset().mockImplementation(async (uri: string) => ({
+      isDir: uri.endsWith('/'),
+    }))
+    mocks.getContentDownload.mockReset()
+    mocks.saveFileContent.mockReset().mockResolvedValue(undefined)
     mocks.reveal.mockReset().mockResolvedValue(true)
     mocks.mountBrowser.mockClear()
     mocks.invalidateList.mockReset().mockResolvedValue(undefined)
@@ -320,7 +355,7 @@ describe('filesystem workbench', () => {
 
   it('edits and saves the current file in its own preview pane', async () => {
     renderFilesystem()
-    const edit = screen.getByRole('button', { name: 'Edit document' })
+    const edit = await screen.findByRole('button', { name: 'Edit document' })
     const pane = edit.closest('[role="tabpanel"]')
     await userEvent.click(edit)
 
@@ -334,6 +369,102 @@ describe('filesystem workbench', () => {
       await screen.findByRole('button', { name: 'Edit document' }),
     ).toBeTruthy()
   })
+
+  it('edits an extensionless text file in the existing pane and saves the full draft', async () => {
+    const uri = 'viking://user/default/memories/README'
+    mocks.search = { file: uri }
+    mocks.getContentDownload.mockResolvedValue({
+      data: {
+        size: 4,
+        arrayBuffer: async () => new TextEncoder().encode('old\n').buffer,
+      },
+    })
+    renderFilesystem()
+    const edit = await screen.findByRole('button', { name: 'filePreview.edit' })
+    const pane = edit.closest('[role="tabpanel"]')
+    await userEvent.click(edit)
+
+    const editor = await screen.findByRole('textbox', { name: 'README' })
+    expect(editor.closest('[role="tabpanel"]')).toBe(pane)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.change(editor, { target: { value: 'new\n' } })
+    await userEvent.click(
+      screen.getByRole('button', { name: 'filePreview.save' }),
+    )
+    await waitFor(() =>
+      expect(mocks.saveFileContent).toHaveBeenCalledExactlyOnceWith(
+        uri,
+        'new\n',
+        expect.any(AbortSignal),
+      ),
+    )
+    expect(
+      await screen.findByRole('button', { name: 'filePreview.edit' }),
+    ).toBeTruthy()
+  })
+
+  it('keeps the original file and draft if the server changed during editing', async () => {
+    const uri = 'viking://user/default/memories/script.py'
+    mocks.search = { file: uri }
+    for (const contents of ['original', 'changed']) {
+      mocks.getContentDownload.mockResolvedValueOnce({
+        data: {
+          size: contents.length,
+          arrayBuffer: async () => new TextEncoder().encode(contents).buffer,
+        },
+      })
+    }
+    renderFilesystem()
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'filePreview.edit' }),
+    )
+    const editor = await screen.findByRole('textbox', { name: 'script.py' })
+    fireEvent.change(editor, { target: { value: 'draft' } })
+    await userEvent.click(
+      screen.getByRole('button', { name: 'filePreview.save' }),
+    )
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'filesystem:ide.fileChangedDuringEdit',
+    )
+    expect((editor as HTMLTextAreaElement).value).toBe('draft')
+    expect(mocks.saveFileContent).not.toHaveBeenCalled()
+  })
+
+  it('removes write controls for an explicitly read-only text file', async () => {
+    const uri = 'viking://resources/readonly/script.py'
+    mocks.search = { file: uri }
+    mocks.fetchFsStat.mockImplementation(async (target: string) => ({
+      isDir: target.endsWith('/'),
+      access: 'read',
+    }))
+    renderFilesystem()
+    await waitFor(() =>
+      expect(mocks.fetchFsStat).toHaveBeenCalledWith(uri, {
+        throwOnError: true,
+      }),
+    )
+    expect(
+      screen.queryByRole('button', { name: 'filePreview.edit' }),
+    ).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Edit document' })).toBeNull()
+    expect(mocks.getContentDownload).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['importMenu.manageSync', { to: '/watches' }],
+    [
+      'importMenu.manageCompileSchedules',
+      { to: '/compile', search: { tab: 'schedules' } },
+    ],
+  ])(
+    'opens the management page for %s from the import menu',
+    async (name, target) => {
+      renderFilesystem()
+      await userEvent.click(screen.getByRole('button', { name: 'Import data' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name }))
+      expect(mocks.navigate).toHaveBeenCalledWith(target)
+    },
+  )
 
   it('keeps the current resource when FileBrowser blocks a navigation during editing', async () => {
     mocks.agent.mockImplementation(({ children }) => children(undefined))
@@ -456,6 +587,7 @@ describe('filesystem workbench', () => {
 
     await openPreviewActions()
     expect(mocks.fetchFsStat).toHaveBeenCalledWith(uri, { throwOnError: true })
+    expect(mocks.preview.mock.lastCall?.[0].readOnly).toBe(true)
     expect(
       screen.getByRole('menuitem', { name: 'dataManagement:historyMenu' }),
     ).toBeTruthy()
@@ -485,6 +617,7 @@ describe('filesystem workbench', () => {
     renderFilesystem()
 
     await openPreviewActions()
+    expect(mocks.preview.mock.lastCall?.[0].readOnly).toBe(false)
     expect(
       screen.getByRole('menuitem', { name: 'dataManagement:importMenu' }),
     ).toBeTruthy()
@@ -525,7 +658,7 @@ describe('filesystem workbench', () => {
     renderFilesystem()
 
     await openPreviewActions()
-    expect(mocks.fetchFsStat).toHaveBeenCalledExactlyOnceWith(uri, {
+    expect(mocks.fetchFsStat).toHaveBeenCalledWith(uri, {
       throwOnError: true,
     })
     expect(
@@ -572,6 +705,7 @@ describe('filesystem workbench', () => {
       const directory = 'viking://resources/deep/'
       renderFilesystem()
       const { onOpenResource } = mocks.console.mock.lastCall![0]
+      mocks.fetchFsStat.mockClear()
 
       await act(async () => onOpenResource(directory + name))
 

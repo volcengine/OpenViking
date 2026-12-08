@@ -46,6 +46,8 @@ import { FindPalette } from '#/features/workbench/resources/components/find-pale
 import { ImportSkillDialog } from '#/features/workbench/skills/components/import-skill-dialog'
 import { ResourceImportMenu } from './components/resource-import-menu'
 import type { ResourceImportEntry } from './components/resource-import-menu'
+import { WorkbenchTextEditor } from './components/workbench-text-editor'
+import type { WorkbenchTextEditorHandle } from './components/workbench-text-editor'
 import { WorkbenchFileBrowser } from './components/workbench-file-browser'
 import { SharedFilePreview } from './components/shared-file-preview'
 import {
@@ -55,6 +57,7 @@ import {
 import { useInvalidateVikingFs } from '#/features/workbench/resources/hooks/viking-fm'
 import { fetchFsStat } from '#/features/workbench/resources/lib/api'
 import {
+  detectFileType,
   fileNameFromUri,
   normalizeDirUri,
   normalizeFileUri,
@@ -138,6 +141,7 @@ function FilesystemWorkbench() {
   selectedFileRef.current = selectedFile
   const browserRef = useRef<FileBrowserHandle>(null)
   const previewActionsRef = useRef<FilePreviewActions>(null)
+  const textEditorRef = useRef<WorkbenchTextEditorHandle>(null)
   const refreshPending = useRef(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const [activePanel, setActivePanel] = useState<FilesystemPanel>(
@@ -172,6 +176,14 @@ function FilesystemWorkbench() {
     },
     [handleDirtyChange],
   )
+  const confirmTextEditorLeave = useCallback(
+    () => textEditorRef.current?.confirmLeave() ?? true,
+    [],
+  )
+  const finishTextEditing = useCallback(
+    () => handleEditingStateChange(false, false),
+    [handleEditingStateChange],
+  )
   useBlocker({
     shouldBlockFn: ({ current, next }) => {
       const previousDocument = current.search as { file?: string; uri?: string }
@@ -182,6 +194,7 @@ function FilesystemWorkbench() {
         previousDocument.uri === nextDocument.uri
       )
         return false
+      if (textEditorRef.current?.active) return !confirmTextEditorLeave()
       return (
         Boolean(previewActionsRef.current?.busy) || !confirmDocumentNavigation()
       )
@@ -239,7 +252,7 @@ function FilesystemWorkbench() {
   rightWidthRef.current = rightWidth
 
   const refreshBrowser = useCallback(() => {
-    if (previewActionsRef.current?.editing) {
+    if (previewActionsRef.current?.editing || textEditorRef.current?.active) {
       refreshPending.current = true
       return
     }
@@ -368,7 +381,9 @@ function FilesystemWorkbench() {
           if (version !== navigationVersion.current) return
           if (
             opened !== true &&
-            (dirtyRef.current || previewActionsRef.current?.busy)
+            (dirtyRef.current ||
+              previewActionsRef.current?.busy ||
+              textEditorRef.current?.busy)
           )
             return
         }
@@ -389,12 +404,10 @@ function FilesystemWorkbench() {
             uri: nextCurrentUri,
           })
         }
-        if (isDir) {
-          queryClient.setQueryData(
-            ['viking-fs-stat', identityScopeKey, normalized],
-            stat,
-          )
-        }
+        queryClient.setQueryData(
+          ['viking-fs-stat', identityScopeKey, normalized],
+          { ...stat, isDir },
+        )
       } catch (error) {
         if (version === navigationVersion.current)
           showErrorToast(error, t('readFailed', { uri: cleaned }))
@@ -434,13 +447,19 @@ function FilesystemWorkbench() {
     (rawUri: string) => {
       navigationVersion.current += 1
       const normalized = normalizeDirUri(rawUri)
-      if (!confirmDocumentNavigation(normalized)) return
+      if (!confirmTextEditorLeave() || !confirmDocumentNavigation(normalized))
+        return
       setCurrentUri(normalized)
       setSelectedFile(createEntryFromUri(normalized, true))
       syncSearch({ file: undefined, uri: normalized })
       refreshBrowser()
     },
-    [syncSearch, confirmDocumentNavigation, refreshBrowser],
+    [
+      syncSearch,
+      confirmDocumentNavigation,
+      confirmTextEditorLeave,
+      refreshBrowser,
+    ],
   )
 
   useEffect(() => {
@@ -486,7 +505,11 @@ function FilesystemWorkbench() {
   const directoryStat = useQuery({
     queryKey: ['viking-fs-stat', identityScopeKey, importDirectoryUri],
     queryFn: () => fetchFsStat(importDirectoryUri, { throwOnError: true }),
-    enabled: canTransferSelectedUri,
+    enabled:
+      canTransferSelectedUri ||
+      (selectedIsDirectory &&
+        selectedUri !== ROOT_URI &&
+        !isSystemUri(selectedUri)),
     staleTime: 30_000,
     retry: false,
   })
@@ -503,11 +526,33 @@ function FilesystemWorkbench() {
   const specialExperience =
     canUseLocalTools && needsExperienceDetailTab(selectedUri)
   const structuredFile = !selectedIsDirectory && /\.jsonl$/i.test(selectedUri)
-  const canEditFile =
+  const fileKind = detectFileType(selectedUri)
+  const textFile =
     !selectedIsDirectory &&
     !isSystemUri(selectedUri) &&
+    !isDirectoryLevelFile(selectedUri) &&
     !/\/experiences(?:\/|$)/i.test(selectedUri) &&
-    /\.(?:md|json|jsonl|txt|yaml|yml)$/i.test(selectedUri)
+    fileKind !== 'image' &&
+    fileKind !== 'binary'
+  const fileStat = useQuery({
+    queryKey: ['viking-fs-stat', identityScopeKey, selectedUri],
+    queryFn: () => fetchFsStat(selectedUri, { throwOnError: true }),
+    enabled: textFile,
+    staleTime: 30_000,
+    retry: false,
+  })
+  const fileAccess = fileStat.data?.access
+  // A successful stat from older servers can omit access. Writes remain enforced by the API.
+  const canEditFile =
+    textFile &&
+    fileStat.isSuccess &&
+    !fileStat.data.isDir &&
+    (fileAccess === undefined ||
+      fileAccess === 'write' ||
+      fileAccess === 'manage')
+  const nativeTextEditor = /\.(?:md|json|jsonl|txt|yaml|yml)$/i.test(
+    selectedUri,
+  )
   const resourceDialogTitle = specialDirectory
     ? t('ide.directoryContents')
     : structuredFile
@@ -761,7 +806,12 @@ function FilesystemWorkbench() {
         <WorkbenchFileBrowser
           key={`${identityScopeKey}:${refreshKey}`}
           ref={browserRef}
-          readOnly={!canEditFile}
+          readOnly={
+            selectedIsDirectory
+              ? !canImportIntoDirectory
+              : !canEditFile || !nativeTextEditor
+          }
+          confirmResourceLeave={confirmTextEditorLeave}
           onEditingStateChange={handleEditingStateChange}
           onDocumentSaved={handleDocumentSaved}
           onKeyDownCapture={(event) => {
@@ -783,6 +833,23 @@ function FilesystemWorkbench() {
             exportPack: false,
           }}
           previewSlots={{
+            extraActions:
+              canEditFile && !nativeTextEditor ? (
+                <WorkbenchTextEditor
+                  key={sharedResourceScope}
+                  ref={textEditorRef}
+                  uri={selectedUri}
+                  onDirtyChange={handleDirtyChange}
+                  onSettled={finishTextEditing}
+                  onSaved={() => {
+                    handleDocumentSaved()
+                    void browserRef.current?.refresh?.().catch(() => undefined)
+                  }}
+                />
+              ) : undefined,
+            requestPreviewTabChange: (proceed) => {
+              if (confirmTextEditorLeave()) proceed()
+            },
             actionItems: (actions) => {
               previewActionsRef.current = actions
               return [
@@ -810,6 +877,13 @@ function FilesystemWorkbench() {
                     trigger={trigger}
                     onImport={openResourceImport}
                     onImportSkill={() => setSkillImportScope(identityScopeKey)}
+                    onManageSync={() => void navigate({ to: '/watches' })}
+                    onManageCompileSchedules={() =>
+                      void navigate({
+                        to: '/compile',
+                        search: { tab: 'schedules' },
+                      })
+                    }
                   />
                 )
               : undefined

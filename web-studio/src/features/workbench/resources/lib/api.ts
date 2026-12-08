@@ -305,10 +305,12 @@ export async function deleteSharedResource(
 export async function saveFileContent(
   uri: string,
   content: string,
+  signal?: AbortSignal,
 ): Promise<void> {
   try {
     await getOvResult<ContentWriteResult>(
       postContentWrite({
+        signal,
         body: {
           uri,
           content,

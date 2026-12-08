@@ -153,6 +153,8 @@ const activity = {
       emptyDirectory: 'No files in this directory',
       loadFailed: 'Unable to load directory',
       discard: 'Discard unsaved changes?',
+      fileChangedDuringEdit:
+        'The file changed while you were editing. Reopen it before saving.',
       directoryContents: 'Directory contents',
       experienceDetails: 'Experience details',
       structuredPreview: 'Structured preview',
@@ -221,6 +223,8 @@ const activity = {
       localUpload: 'Local upload',
       webLink: 'Web link',
       sync: 'Sync data source',
+      manageSync: 'Manage sync tasks',
+      manageCompileSchedules: 'Compile schedules',
       skill: 'Skill',
     },
     agent: {

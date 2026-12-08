@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 type EditState = {
   scope: string
   draft?: string
+  original?: string
   error?: 'editFailed' | 'saveFailed'
   busy: boolean
 }
@@ -38,8 +39,11 @@ export function useCustomPreviewEditing(
     try {
       const draft = await options.loadContent?.(source)
       if (pending.current !== request) return
-      setState(draft === undefined ? undefined : { scope, draft, busy: false })
-      if (draft !== undefined) onDirtyChange(true)
+      setState(
+        draft === undefined
+          ? undefined
+          : { scope, draft, original: draft, busy: false },
+      )
     } catch {
       if (pending.current === request)
         setState({ scope, error: 'editFailed', busy: false })
@@ -53,7 +57,8 @@ export function useCustomPreviewEditing(
     if (!options || draft === undefined || pending.current) return false
     const request = {}
     pending.current = request
-    setState({ scope, draft, busy: true })
+    const original = active?.original
+    setState({ scope, draft, original, busy: true })
     try {
       await options.save(draft)
       if (pending.current !== request) return false
@@ -62,7 +67,7 @@ export function useCustomPreviewEditing(
       return true
     } catch {
       if (pending.current === request)
-        setState({ scope, draft, error: 'saveFailed', busy: false })
+        setState({ scope, draft, original, error: 'saveFailed', busy: false })
       return false
     } finally {
       if (pending.current === request) pending.current = null
@@ -80,12 +85,15 @@ export function useCustomPreviewEditing(
     error: active?.error,
     busy: active?.busy ?? false,
     editing: active?.draft !== undefined,
+    dirty: active?.draft !== active?.original,
     canEdit: Boolean(options),
     startEditing,
     saveEditing,
     cancelEditing,
     changeDraft: (draft: string) => {
-      if (!pending.current) setState({ scope, draft, busy: false })
+      if (active?.original === undefined || pending.current) return
+      setState({ ...active, draft, error: undefined })
+      onDirtyChange(draft !== active.original)
     },
   }
 }

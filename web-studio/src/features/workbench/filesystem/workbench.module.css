@@ -48,6 +48,29 @@
 .fileTypeIcon {
   color: var(--studio-file-icon-light);
 }
+.fileBrowser
+  :global(.ov-file-preview__body):has(> .textEditor)
+  > :not(.textEditor),
+.fileBrowser
+  :global(.ov-file-preview__toolbar):has(> .textEditorActions)
+  > :not(.textEditorActions) {
+  display: none;
+}
+.textEditorActions {
+  display: flex;
+  gap: 8px;
+}
+.textEditor {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.textEditor > :first-child {
+  flex: 1 1 auto;
+  min-height: 0;
+}
 :global(.dark) .fileTypeIcon {
   color: var(--studio-file-icon-dark);
 }
