@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { dshInvocation } from '../../../../../managed-dsh.cjs';
+
 import { randomUUID } from 'node:crypto';
 import { agentToolEnv, agentToolServer } from '../../actions/api.mjs';
 import { agentCliCommands } from '../../agent-clis.mjs';
@@ -177,7 +179,8 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     id: 'dsh', policyVersion: 'dsh-sdk-v1', clearsEffort: true, needsReload: dirty,
     async preflight() {
       assertDshNodeVersion();
-      const answer = await probe(config.dshBin || 'dsh', ['--version'], environment());
+      const invocation = dshInvocation(config.dshBin || 'dsh', ['--version']);
+      const answer = await probe(invocation.command, invocation.args, environment());
       version = dshVersionText(answer.stdout, answer.stderr);
       if (version) assertSupportedDshVersion(version);
     },

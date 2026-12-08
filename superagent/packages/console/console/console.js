@@ -622,12 +622,52 @@ const OV_CONNECTION = {
   not_configured: ['未配置', '', '这个实例没有可用的 OpenViking 配置'],
 };
 
+function dshSettingsCard(data, client, id) {
+  const version = h('select', { 'aria-label': 'DSH 版本' }, data.versions.map(row => h('option', { value: row.version, selected: row.version === data.version }, `${row.version}${row.installed ? '（已下载）' : '（保存时下载）'}`)));
+  const baseURL = h('input', { type: 'url', placeholder: 'https://api.example.com/v1', 'aria-label': '网关 URL' });
+  const model = h('input', { type: 'text', placeholder: 'model-id', 'aria-label': '模型 ID' });
+  const key = h('input', { type: 'password', autocomplete: 'new-password', 'aria-label': 'API Key' });
+  const protocol = h('select', { 'aria-label': '模型协议' }, ['openai-completions', 'openai-responses', 'anthropic-messages'].map(api => h('option', { value: api }, api)));
+  const labels = { 'workspace-dsh': '工作区 .dsh/skills', 'project-agents': '项目 .agents/skills', 'host-dsh': '用户 .dsh/skills', 'host-agents': '用户 .agents/skills', 'data-dsh': '实例 DSH 技能目录', 'data-agents': '实例 agents 技能目录' };
+  const roots = data.skillChoices.map(root => ({ root, input: h('input', { type: 'checkbox', checked: data.skillRoots.includes(root) }) }));
+  const message = h('p', { class: 'muted', role: 'status' });
+  const button = h('button', { class: 'btn', type: 'submit' }, '下载并保存 DSH 配置');
+  const form = h('form', { class: 'dsh-form', onsubmit: async event => {
+    event.preventDefault();
+    if (!window.confirm('保存为独立 DSH 配置？当前任务继续运行，重启实例后生效。')) return;
+    button.disabled = true;
+    message.textContent = '正在下载、验证并保存，首次下载可能需要几分钟…';
+    try {
+      await client.saveDsh({ revision: data.revision, version: version.value, skillRoots: roots.filter(row => row.input.checked).map(row => row.root),
+        baseURL: baseURL.value.trim(), model: model.value.trim(), api: protocol.value, apiKey: key.value });
+      key.value = '';
+      message.textContent = `已保存。运行 ovsa restart ${id} 后生效；更改前请先刷新此页。`;
+    } catch (error) {
+      const messages = { dsh_node_upgrade_required: '该版本需要 Node 24.22.3 或兼容的新版本，请先升级 OVSA。', manifest_conflict: '配置已在别处更改，请刷新后重试。', dsh_install_failed: '下载或验证失败，请检查网络和磁盘后重试。', dsh_model_required: '请填写 URL、模型 ID 和 API Key，配置独立模型。', invalid_dsh_model: '请补全模型 ID 和 API Key。', invalid_gateway_url: '网关 URL 无效。', dsh_model_validation_failed: '模型配置验证未通过，请检查输入。', dsh_setup_busy: '这个实例正在配置，请稍后重试。' };
+      message.textContent = messages[error.code] || '保存失败，请检查配置后重试。';
+      button.disabled = false;
+    }
+  } },
+    h('label', {}, 'DSH 版本', version),
+    h('p', { class: 'muted' }, `当前配置：${data.version || '未托管'} · ${data.model || '未配置模型'}`),
+    h('p', { class: 'muted' }, '只更改版本或技能时，可留空模型信息；切换到 DSH 或更换模型时请完整填写。原模型配置保留。'),
+    h('label', {}, '网关 URL', baseURL), h('label', {}, '协议', protocol), h('label', {}, '模型 ID', model), h('label', {}, 'API Key', key),
+    h('fieldset', {}, h('legend', {}, '启用的技能目录'), roots.map(row => h('label', { class: 'dsh-skill' }, row.input, labels[row.root]))), button, message);
+  return h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, 'DSH 安装与配置')), form);
+}
+
 async function renderSettings(seq) {
   // The page reads three views; one failing leaves its card saying so.
-  const [settings, status, ov] = await Promise.allSettled([
-    api().runtime(), api().status(), api().openviking()]);
+  const client = api();
+  const instanceId = state.instance;
+  const [settings, status, ov, dsh] = await Promise.allSettled([
+    client.runtime(), client.status(), client.openviking(), client.dsh()]);
   if (seq !== state.seq) return;
-  if (settings.status === 'rejected') throw settings.reason;
+  if (settings.status === 'rejected') {
+    if (dsh.status !== 'fulfilled') throw settings.reason;
+    show(pageHead('实例设置'), dshSettingsCard(dsh.value, client, instanceId));
+    return;
+  }
   const data = settings.value;
   const basics = data.basics;
   const unread = h('span', { class: 'muted' }, '暂无数据');
@@ -656,6 +696,7 @@ async function renderSettings(seq) {
         kvRow('Router Runtime', runtimeLabel(data.router.runtime)),
         kvRow('Worker 默认 Runtime', data.worker ? `${runtimeLabel(data.worker.runtime)}${data.worker.followsRouter ? '（跟随 Router）' : ''}` : '未启用 Workers'),
         kvRow('调度模式', h('span', { title: scheduler[1] }, scheduler[0])))),
+    dsh.status === 'fulfilled' ? dshSettingsCard(dsh.value, client, instanceId) : h('p', { class: 'muted' }, 'DSH 配置暂时无法读取。'),
     h('section', { class: 'panel' },
       h('div', { class: 'panel-head' }, h('h2', {}, '本机 Runtime 检测')),
       h('div', { class: 'runtime-check' }, others.map((runtime) => h('div', { class: 'item' },

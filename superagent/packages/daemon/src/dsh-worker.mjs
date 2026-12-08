@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { dshInvocation } from '../../../managed-dsh.cjs';
+
 import fs from 'node:fs';
 import path from 'node:path';
 import { agentToolEnv, agentToolServer } from './actions/api.mjs';
@@ -38,10 +40,9 @@ export function dshWorkerCommand({ config, task, prompt, authority, model, effor
   fs.writeFileSync(patchPath, `${JSON.stringify(patch, null, 2)}\n`, { mode: 0o600 });
   const routes = dshProfilePatchPath(home);
   return {
-    command: config.dshBin || 'dsh',
-    args: ['--profile', 'headless', ...(fs.existsSync(routes) ? ['--patch', routes] : []),
+    ...dshInvocation(config.dshBin || 'dsh', ['--profile', 'headless', ...(fs.existsSync(routes) ? ['--patch', routes] : []),
       '--patch', patchPath, '--json', '--permission-mode', 'danger-full-access', '--approval-policy', 'never',
-      ...(task.native_session ? ['--session-id', task.native_session] : []), prompt],
+      ...(task.native_session ? ['--session-id', task.native_session] : []), prompt]),
     env,
   };
 }

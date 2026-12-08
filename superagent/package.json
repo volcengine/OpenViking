@@ -30,6 +30,6 @@
     "simulator:claude-runtime": "node packages/daemon/simulator/claude-runtime-simulator.mjs"
   },
   "superagent": {
-    "node": "24.21.0"
+    "node": "24.22.3"
   }
 }

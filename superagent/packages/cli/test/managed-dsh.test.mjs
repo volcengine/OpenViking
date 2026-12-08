@@ -1,0 +1,123 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { assertManagedDshNode, versions, managedDshBin, dshInvocation, dshInstallRoot } from '../../../managed-dsh.cjs';
+import { dshBin } from '../src/dsh-model-store.mjs';
+import { installManagedDsh, npmForNode } from '../src/dsh-install.mjs';
+import { applyDeploymentAgentEnv, loadDeploymentManifest } from '../../../deployment-config.cjs';
+
+const version = versions[0].version;
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'managed-dsh-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return { root, env: { HOME: root, USERPROFILE: root, PATH: '', DSH_BIN: '/desktop/dsh' } };
+}
+function packageAt(root, actualVersion = version) {
+  const pkg = path.join(root, 'node_modules', '@deepseek-ai', 'dsh');
+  fs.mkdirSync(path.join(pkg, 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ version: actualVersion }));
+  fs.writeFileSync(path.join(pkg, 'lib', 'bin.js'), '');
+}
+
+test('managed binary ignores host DSH; unknown and missing versions fail closed', t => {
+  const { env } = fixture(t);
+  assert.throws(() => managedDshBin(version, env), /not installed/);
+  assert.throws(() => managedDshBin('latest', env), /not in.*tested/);
+  packageAt(dshInstallRoot(version, env));
+  const bin = dshBin(env, { env: { DSH_BIN: '/host/dsh' } }, { dshVersion: version });
+  assert.equal(bin, managedDshBin(version, env));
+  assert.deepEqual(dshInvocation(bin, ['--version']), { command: process.execPath, args: [bin, '--version'] });
+  packageAt(dshInstallRoot(version, env), '0.0.0');
+  assert.throws(() => managedDshBin(version, env), /version mismatch/);
+});
+
+test('installation resolves only the selected DSH version, validates, publishes, and reuses without npm', async t => {
+  const { env } = fixture(t);
+  const calls = [];
+  const run = async (command, args, options) => {
+    calls.push(args);
+    assert.equal(command, process.execPath);
+    if (args.includes('install')) {
+      assert.ok(args.includes('--ignore-scripts'));
+      assert.ok(args.includes('--no-audit'));
+      assert.equal(options.env.DSH_BIN, undefined);
+      assert.equal(fs.existsSync(dshInstallRoot(version, env)), false);
+      assert.ok(args.includes('--package-lock=false'));
+      assert.equal(fs.existsSync(path.join(options.cwd, 'package-lock.json')), false);
+      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(options.cwd, 'package.json'))).dependencies, { '@deepseek-ai/dsh': version });
+      packageAt(options.cwd);
+    }
+    return { stdout: version };
+  };
+  const probe = async () => ({ compatible: true });
+  const bin = await installManagedDsh({ version, env, run, probe });
+  assert.equal(bin, managedDshBin(version, env));
+  assert.equal(await installManagedDsh({ version, env, run, probe }), bin);
+  assert.equal(calls.filter(args => args.includes('install')).length, 1);
+  assert.equal(fs.existsSync(path.join(env.HOME, '.dsh')), false);
+});
+
+test('failed install or handshake publishes nothing and allows retry; concurrent install is refused', async t => {
+  const { env } = fixture(t);
+  const target = dshInstallRoot(version, env);
+  await assert.rejects(installManagedDsh({ version, env, run: async () => { throw Error('network'); } }), /Could not download/);
+  assert.equal(fs.existsSync(target), false);
+  assert.equal(fs.existsSync(target + '.lock'), false);
+  const run = async (_command, args, options) => {
+    if (args.includes('install')) packageAt(options.cwd);
+    return { stdout: version };
+  };
+  await assert.rejects(installManagedDsh({ version, env, run, probe: async () => ({ compatible: false, reason: 'fixture' }) }), /SDK check/);
+  assert.equal(fs.existsSync(target), false);
+  fs.mkdirSync(target + '.lock');
+  await assert.rejects(installManagedDsh({ version, env, run }), /being installed/);
+  assert.equal(fs.existsSync(target + '.lock'), true);
+});
+
+test('instance version overrides shared DSH_BIN without changing the other instance', t => {
+  const { root, env } = fixture(t);
+  packageAt(dshInstallRoot(version, env));
+  const file = path.join(root, 'config.json');
+  const manifest = { version: 1, defaultInstance: 'one', env: { DSH_BIN: '/host/dsh' }, agents: ['one', 'two'].map((id, i) => ({
+    id, displayName: id, profile: 'cli_' + id, port: 3738 + i, model: 'dsh',
+    dataDir: path.join(root, id), workspace: path.join(root, 'workspace', id), ovConfig: path.join(root, id + '.json'),
+    ...(i === 0 ? { dshVersion: version } : {}),
+  })) };
+  fs.writeFileSync(file, JSON.stringify(manifest));
+  const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: file });
+  const first = { ...env, DSH_BIN: '/host/dsh' };
+  const second = { ...env, DSH_BIN: '/host/dsh' };
+  applyDeploymentAgentEnv(first, deployment, 'one');
+  applyDeploymentAgentEnv(second, deployment, 'two');
+  assert.equal(first.DSH_BIN, managedDshBin(version, env));
+  assert.equal(second.DSH_BIN, '/host/dsh');
+  manifest.agents[0].dshVersion = 'latest';
+  fs.writeFileSync(file, JSON.stringify(manifest));
+  assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: file }), /tested DSH version/);
+});
+
+
+test('alpha follows its declared Node engine range before any download', () => {
+  for (const node of ['24.21.0', '24.22.2', '25.0.0', '26.13.0']) {
+    assert.throws(() => assertManagedDshNode('0.2.3-alpha.4', node), /requires Node/);
+  }
+  for (const node of ['24.22.3', '24.23.0', '26.13.1', '27.0.0']) {
+    assert.doesNotThrow(() => assertManagedDshNode('0.2.3-alpha.4', node));
+  }
+  assert.doesNotThrow(() => assertManagedDshNode('0.2.2-rc.5', '24.21.0'));
+});
+
+
+test('version menu pins one current RC and one current alpha', () => {
+  assert.deepEqual(versions.map(row => row.version), ['0.2.2-rc.5', '0.2.3-alpha.4']);
+});
+
+test('npm comes from the executing Node distribution on Unix and Windows', () => {
+  assert.equal(npmForNode('/release/node/bin/node'), '/release/node/lib/node_modules/npm/bin/npm-cli.js');
+  assert.equal(npmForNode('C:/release/runtime/node.exe'), 'C:/release/runtime/node_modules/npm/bin/npm-cli.js');
+  assert.equal(npmForNode('C:\\release\\runtime\\node.exe'), 'C:\\release\\runtime\\node_modules\\npm\\bin\\npm-cli.js');
+});

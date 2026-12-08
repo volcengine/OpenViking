@@ -28,7 +28,7 @@ function dshRuntime(overrides = {}) {
     id: 'dsh', label: 'DeepSeek Harness', model: 'dsh',
     bin: '/opt/dsh/bin/dsh', binEnv: 'DSH_BIN', installed: true, available: true,
     route: '', fallbackRoute: 'deepseek-official/deepseek-flash',
-    note: 'SDK bridge compatible (0.2.2-rc.1); the built-in route deepseek-official/deepseek-flash needs DEEPSEEK_API_KEY',
+    note: 'SDK bridge compatible (0.2.2-rc.5); the built-in route deepseek-official/deepseek-flash needs DEEPSEEK_API_KEY',
     ...overrides,
   };
 }
@@ -583,4 +583,46 @@ test('an instance home that already has a settings document keeps every other ro
   assert.equal(providers.deepseek.api, 'openai-completions');
   assert.equal(written.keyRef, 'DEEPSEEK_API_KEY');
   assert.match(fs.readFileSync(path.join(dataDir, 'dsh', 'home', '.credentials.yaml'), 'utf8'), /DEEPSEEK_API_KEY: "?sk-test-only"?/);
+});
+
+
+test('managed DSH setup downloads a tested version before URL/key and six skill roots', async t => {
+  const h = harness(t, {
+    runtimes: [dshRuntime({ managed: true, builtIn: true })], detectDsh: () => null,
+    script: [{ match: /DSH version/, answer: 0 }, ...dshAnswers()],
+  });
+  h.options.env.DSH_BIN = '/unrelated/desktop/dsh';
+  h.options.dshInstall = async ({ version, env }) => {
+    assert.equal(version, '0.2.2-rc.5');
+    assert.equal(env.HOME, h.home);
+    return '/managed/dsh/lib/bin.js';
+  };
+  assert.equal(await setupCommand(h.options), 0);
+  const manifest = h.manifest();
+  assert.equal(manifest.agents[0].dshVersion, '0.2.2-rc.5');
+  assert.equal(manifest.env?.DSH_BIN, undefined, 'does not repin the shared executable for other instances');
+  assert.equal(manifest.agents[0].dshHomeMode, 'isolated');
+  assert.equal(manifest.agents[0].dshSkillRoots.length, 6);
+  const questions = h.prompter.questions;
+  const version = questions.findIndex(q => /DSH version/.test(q));
+  const url = questions.findIndex(q => /Gateway base URL/.test(q));
+  const key = questions.findIndex(q => /Key value/.test(q));
+  const skills = questions.findIndex(q => /Which skill directories/.test(q));
+  assert.ok(version >= 0 && version < url && url < key && key < skills);
+  assert.equal(fs.existsSync(path.join(h.home, '.dsh')), false);
+});
+
+
+test('managed setup can select the second tested version and aborts before saving when download fails', async t => {
+  const h = harness(t, {
+    runtimes: [dshRuntime({ managed: true })], detectDsh: () => null,
+    script: [{ match: /DSH version/, answer: choices => choices.find(row => row.value === '0.2.3-alpha.4').value }, ...dshAnswers()],
+  });
+  h.options.dshInstall = async ({ version }) => {
+    assert.equal(version, '0.2.3-alpha.4');
+    throw Error('fixture download failure');
+  };
+  await assert.rejects(setupCommand(h.options), /fixture download failure/);
+  assert.equal(fs.existsSync(path.join(h.home, '.ov-superagent', 'config.json')), false);
+  assert.equal(h.calls.some(call => call[0] === 'start'), false);
 });

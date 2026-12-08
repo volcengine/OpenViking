@@ -1,6 +1,10 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { managedDshBin, versions as dshVersions } from '../../../managed-dsh.cjs';
+
+import { installManagedDsh } from './dsh-install.mjs';
+
 import { capabilities } from '../../daemon/src/capabilities.mjs';
 
 import { expandHome as platformExpandHome, homeDir as platformHomeDir } from '../../daemon/src/platform/index.mjs';
@@ -319,6 +323,7 @@ function initialState({ id, env, homeDir, current, runtimes, kept }) {
     ovConfig: current?.ovConfig,
     // A DSH route this run adds, kept in memory until the instance is saved;
     // the route the instance's own home reports, and the home it was read from.
+    dshVersion: current?.dshVersion ?? null,
     dshModel: null,
     dshHomeRoute: null,
     dshProbedHome: null,
@@ -465,7 +470,8 @@ async function askRuntime(ctx, state) {
   await ensureDshModel(ctx, state);
 }
 
-async function askDshConfig({ prompter, homeDir }, state) {
+async function askDshConfig(ctx, state) {
+  const { prompter, homeDir } = ctx;
   if (state.runtime?.id !== 'dsh') return;
   const before = state.dshHomeMode;
   // New setup always owns an independent SDK profile. Existing shared
@@ -482,6 +488,21 @@ async function askDshConfig({ prompter, homeDir }, state) {
     state.runtime = { ...state.runtime, model: 'dsh', route: '', probedHome: null, kept: false };
     prompter.info(t('DSH 配置改为实例独立目录；请配置该目录的 model route，原共享配置保留。',
       'DSH now uses this instance’s independent directory; configure its model route. The old shared configuration is kept.'));
+  }
+  if (state.runtime.managed) {
+    const version = await prompter.select(t('安装的 DSH 版本（选择后下载，已验证）', 'DSH version (download an OVSA-tested version)'),
+      dshVersions.map(row => ({ label: row.version, value: row.version })),
+      { initial: Math.max(0, dshVersions.findIndex(row => row.version === state.dshVersion)) });
+    if (state.dshVersion !== version) {
+      state.dshModel = null;
+      state.dshHomeRoute = null;
+      state.dshProbedHome = null;
+    }
+    const bin = await step(prompter, t('准备独立 DSH', 'Preparing managed DSH'),
+      () => ctx.dshInstall({ version, env: ctx.env }), () => version);
+    state.dshVersion = version;
+    state.runtime = { ...state.runtime, bin, binEnv: null, model: 'dsh', route: '', kept: false };
+    await ensureDshModel(ctx, state);
   }
   const choices = dshSkillRootChoices(mode).map((id) => {
     const [directory] = dshSkillDirectories({
@@ -814,7 +835,7 @@ const SETTINGS = [
   { key: 'dshConfig', label: () => t('DSH 配置与技能', 'DSH configuration & skills'),
     ask: async (ctx, state) => { if (await askDshConfig(ctx, state) !== false) await ensureDshModel(ctx, state); },
     shown: (state) => state.runtime?.id === 'dsh'
-      ? `${state.dshHomeMode === DSH_HOME_SHARED ? t('共享', 'shared') : t('独立', 'isolated')} · ${state.dshSkillRoots.length}/${dshSkillRootChoices(state.dshHomeMode).length}`
+      ? `${state.dshVersion ? state.dshVersion + ' · ' : ''}${state.dshHomeMode === DSH_HOME_SHARED ? t('共享', 'shared') : t('独立', 'isolated')} · ${state.dshSkillRoots.length}/${dshSkillRootChoices(state.dshHomeMode).length}`
       : t('仅使用 DSH 时可改', 'available when DSH is selected') },
   { key: 'ims', label: () => t('接入的 IM', 'Connected IMs'), ask: askIms, shown: (state) => imList(state.connectors) },
   { key: 'larkApp', label: () => t('飞书应用', 'Feishu/Lark app'), ask: askLarkApp,
@@ -1640,7 +1661,7 @@ async function probeInstanceRoutes(ctx, state) {
   if (!ctx.detect.dsh || !state.dataDir) return '';
   try {
     const probed = await ctx.detect.dsh({
-      env: ctx.probeEnv, dataDir: state.dataDir, dshHomeMode: state.dshHomeMode, homeDir: ctx.homeDir,
+      env: { ...ctx.probeEnv, ...(state.runtime.bin ? { DSH_BIN: state.runtime.bin } : {}) }, dataDir: state.dataDir, dshHomeMode: state.dshHomeMode, homeDir: ctx.homeDir,
     });
     return typeof probed?.route === 'string' ? probed.route : '';
   } catch {
@@ -1668,7 +1689,7 @@ async function refreshDshRoutes({ prompter, env, homeDir, detect, current, runti
   try {
     refreshed = await step(prompter,
       t(`读取实例 ${current.id} 自己的 DSH model route`, `Reading the DSH model routes of instance ${current.id}`),
-      () => detect.dsh({ env, dataDir: current.dataDir, dshHomeMode: current.dshHomeMode, homeDir }),
+      () => detect.dsh({ env: { ...env, ...(current.dshVersion ? { DSH_BIN: managedDshBin(current.dshVersion, env) } : {}) }, dataDir: current.dataDir, dshHomeMode: current.dshHomeMode, homeDir }),
       (runtime) => (runtime.route
         ? t(`model route：${runtime.route}`, `model route: ${runtime.route}`)
         : t('实例自己的 DSH 里现在没有能服务 model 的 route', 'the instance’s own DSH serves no model route right now')));
@@ -1681,7 +1702,7 @@ async function refreshDshRoutes({ prompter, env, homeDir, detect, current, runti
   // `probedHome` records where the route came from, so the manifest decision
   // can tell "the instance really serves this" from a throwaway probe.
   const noted = { ...refreshed, probedHome: current.dataDir, note: refreshed.route ? instanceRouteNote(refreshed.route) : refreshed.note };
-  return runtimes.map((runtime, index) => (index === at ? noted : runtime));
+  return runtimes.map((runtime, index) => (index === at ? { ...noted, ...(runtime.managed ? { managed: true, builtIn: true, binEnv: null } : {}) } : runtime));
 }
 
 // The add-model step a DSH choice with no usable route gets. Skipped quietly on
@@ -1847,6 +1868,7 @@ async function setupFlow({
   fetchImpl = globalThis.fetch,
   detect = { runtimes: detectRuntimes, openViking: detectOpenViking, larkApps: checkLarkApps, dsh: detectDsh },
   dshModels = null,
+  dshInstall = installManagedDsh,
   configureOV = configureOpenViking,
   soul = null,
   connect = setupConnect,
@@ -1912,7 +1934,7 @@ async function setupFlow({
   // Real DSH plumbing unless a caller (tests) replaced a piece of it.
   const dshTools = { validate: validateDshModelDraft, write: writeDshModelDraft, ...(dshModels ?? {}) };
   const ctx = {
-    prompter, out, env, probeEnv, homeDir, fetchImpl, runtimes, current, connect, kept, detect, dshTools,
+    prompter, out, env, probeEnv, homeDir, fetchImpl, runtimes, current, connect, kept, detect, dshTools, dshInstall,
     soul: soul ?? { read: (input) => readOVSoul({ ...input, fetchImpl }), write: (input) => writeOVSoul({ ...input, fetchImpl }) },
     menu: Boolean(current), startOver: others, notes: [], consent,
     agents: manifest?.agents ?? [],
@@ -1998,9 +2020,14 @@ async function setupFlow({
     // explicit soulUri values remain untouched as user configuration.
     agent.soulUri = current?.soulUri ?? (current ? LEGACY_OV_SOUL_URI : OV_SOUL_URI);
     if (state.runtime?.id === 'dsh') {
+      if (state.dshVersion) {
+        agent.dshVersion = state.dshVersion;
+        if (agent.primaryRuntime) agent.primaryRuntime = 'dsh';
+      }
       agent.dshHomeMode = state.dshHomeMode;
       agent.dshSkillRoots = [...state.dshSkillRoots];
     } else {
+      delete agent.dshVersion;
       delete agent.dshHomeMode;
       delete agent.dshSkillRoots;
     }
@@ -2081,7 +2108,7 @@ async function setupFlow({
       [t('机器人', 'Bot'), `${state.displayName} · ${state.runtime.label}`],
       ...(state.dshModel ? [[t('model route', 'Model route'), `${state.dshModel.route}/${state.dshModel.model}${t('（保存时写入 DSH）', ' (written to DSH on save)')}`]] : []),
       ...(state.runtime?.id === 'dsh' ? [[t('DSH 配置与技能', 'DSH configuration & skills'),
-        `${state.dshHomeMode === DSH_HOME_SHARED ? t('共享', 'shared') : t('独立', 'isolated')} · ${state.dshSkillRoots.length}/${dshSkillRootChoices(state.dshHomeMode).length}`]] : []),
+        `${state.dshVersion ? state.dshVersion + ' · ' : ''}${state.dshHomeMode === DSH_HOME_SHARED ? t('共享', 'shared') : t('独立', 'isolated')} · ${state.dshSkillRoots.length}/${dshSkillRootChoices(state.dshHomeMode).length}`]] : []),
       [t('角色', 'Role'), roleShown(state, homeDir)],
       [t('消息渠道', 'Channels'), channels],
       ...(larkSource(state, null) ? [[t('飞书机器人', 'Feishu/Lark bot'), larkAppShown(state, null)]] : []),
@@ -2471,6 +2498,7 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
       ? `${t('model：', 'Model: ')}${before.model} → ${after.model}`
       : `${t('运行时：', 'Runtime: ')}${before.model} → ${after.model}`);
   }
+  if (before.dshVersion !== after.dshVersion) changes.push(t(`DSH 版本：${before.dshVersion ?? '本机'} → ${after.dshVersion ?? '本机'}`, `DSH version: ${before.dshVersion ?? 'host'} → ${after.dshVersion ?? 'host'}`));
   const beforeDshMode = before.dshHomeMode ?? 'isolated';
   const afterDshMode = after.dshHomeMode ?? 'isolated';
   if (beforeDshMode !== afterDshMode) {
