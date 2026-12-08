@@ -22,18 +22,30 @@ Use this plugin command instead:
 openclaw plugins install clawhub:@openviking/openclaw-plugin
 ```
 
+## Convergence upgrade
+
+Automatic recall requires `plugins.entries.openviking.hooks.allowConversationAccess=true`. Setup adds this grant unless an existing value explicitly denies it. There is no `assemble` fallback. Capture and recall configuration still comes from OpenClaw and the plugin's environment variables; shared `ovcli.conf` and workspace overrides do not apply.
+
+`peer_role` now defaults to `sender`, including the owner's messages. Explicit `none` is preserved. Different channel sender IDs stay separate. With `assistant`, recall/capture keep the agent peer but MCP tools have no agent peer.
+
+Tools now come from the server as `openviking__*`, under host policy `bundle-mcp` / `group:plugins`. Check sandbox policy too. Runs without a requester and CLI backends have no requester-scoped tools. An existing `mcp.servers.openviking` is taken over by the plugin resolver; rename an independent server before enabling the plugin. Local file packaging/upload is no longer supported.
+
+Managed context, recall traces, runtime query overrides, and old plugin-defined tool names are removed. Old configuration keys remain accepted with notices. Normal commits use server session policy; idle commits require server `memory.session_auto_commit.enabled`. End/compaction commits remain. `openviking__remember` submits background extraction rather than waiting for a new memory. Capture is at least once; a lost acknowledgement may duplicate messages.
+
+See the [migration reference](./docs/openviking-plugin-reference.md#upgrade-from-the-legacy-plugin) for retired keys and interfaces. Use `OPENVIKING_DEBUG=1` on the Gateway process for diagnostics.
+
 ## Requirements
 
 | Component | Required |
 | --- | --- |
-| Node.js | >= 22 |
-| OpenClaw | >= 2026.5.27 |
+| Node.js | Compatible with your OpenClaw release; 22.22.3+ for 2026.8.1 |
+| OpenClaw | >= 2026.8.1 |
 
 The plugin connects to an existing OpenViking server. It does not start the OpenViking server for you. Start OpenViking first, keep it running, then point the plugin `baseUrl` at that HTTP service. The default local URL is `http://127.0.0.1:1933`.
 
 OpenClaw plugin package boundaries:
 
-- `2026.5.27` is the minimum supported OpenClaw version for the current plugin. This floor includes the July 2, 2026 OpenClaw advisory batch fixes, including GHSA-8wg3-5mcm-fjq8 and GHSA-83w9-h5wv-j9xm.
+- `2026.8.1` is the minimum supported OpenClaw version for the current plugin. Requester-scoped MCP connections require this version.
 - `2026.5.3` starts validating package installs so TypeScript plugin entries need compiled JavaScript output.
 - `2026.5.4` and later stop falling back to `.ts` source for installed/global plugin runtime loading when compiled JavaScript is missing.
 - The recommended `openclaw plugins install clawhub:@openviking/openclaw-plugin` path installs a published package that already includes `dist/*.js`.
@@ -145,11 +157,11 @@ Choose `--peer-role` from what the OpenViking user represents:
 
 | Value | Storage example | Use when |
 | --- | --- | --- |
-| `none` (default) | `viking://user/alice/memories/...` | All conversations for this OpenViking user share user-level memory. No peer-specific memory subtree is used. |
+| `none` (explicit) | `viking://user/alice/memories/...` | All conversations for this OpenViking user share user-level memory. No peer-specific memory subtree is used. |
 | `assistant` | `viking://user/alice/peers/main/memories/...` | The OpenViking user is a human and assistant-attributed peer memory should be separated by OpenClaw assistant. |
-| `sender` | `viking://user/support-agent/peers/customer-42/memories/...` | The OpenViking user is an agent and sender-attributed peer memory should be separated by human sender. |
+| `sender` (default) | `viking://user/support-agent/peers/customer-42/memories/...` | The OpenViking user is an agent and sender-attributed peer memory should be separated by human sender. |
 
-Setup and the installer accept only `sender`. An existing config that still says `person` keeps working as `sender`.
+For sender mode, setup and the installer accept `sender`, not the legacy alias `person`. An existing config that still says `person` keeps working as `sender`.
 
 For example, give each assistant its own peer memory and optionally namespace the assistant id:
 
@@ -175,6 +187,7 @@ If the `openclaw` CLI cannot run inside the container, merge the following field
     "entries": {
       "openviking": {
         "enabled": true,
+        "hooks": { "allowConversationAccess": true },
         "config": {
           "mode": "remote",
           "baseUrl": "http://openviking:1933",
@@ -262,7 +275,7 @@ Core fields:
 | `mode` | `remote` | Legacy compatibility field. Only remote mode is supported. |
 | `baseUrl` | `http://127.0.0.1:1933` | OpenViking HTTP endpoint |
 | `apiKey` | empty | OpenViking API key |
-| `peer_role` | `none` | Memory scope: `none` (shared `viking://user/<user_id>/memories`), `assistant` (`.../peers/<assistant_id>/memories`), or `sender` (`.../peers/<sender_id>/memories`). Legacy `person` is accepted as `sender`. Session messages use body `peer_id`; data-plane recall/search uses `X-OpenViking-Actor-Peer`. |
+| `peer_role` | `sender` (default) | Memory scope: `none` (shared `viking://user/<user_id>/memories`), `assistant` (`.../peers/<assistant_id>/memories`), or `sender` (`.../peers/<sender_id>/memories`). Legacy `person` is accepted as `sender`. Capture/recall use the selected peer. MCP tools use the sender peer only in `sender` mode; `assistant` tools carry no agent peer. |
 | `peer_prefix` | empty | Optional prefix for assistant `peer_id` / actor peer values when `peer_role=assistant`. |
 | `accountId` | empty | Required when using a root API key |
 | `userId` | empty | Required when using a root API key |
@@ -325,7 +338,7 @@ Useful backup/source flags:
 | Flag | Meaning |
 | --- | --- |
 | `--workdir PATH` | Target OpenClaw state directory |
-| `--plugin-version=REF` | Plugin version: npm version, npm dist-tag, or Git ref to install |
+| `--plugin-version=REF` | Plugin version: npm version, npm dist-tag, or Git ref to install (a Git ref at plugin version 2026.12.4 or later needs `openclaw-openviking-setup-helper` 2026.12.4 or later) |
 | `--current-version` | Print the version tracked by the helper |
 | `--base-url URL` | OpenViking server URL (enables non-interactive mode) |
 | `--api-key KEY` | OpenViking API key |
@@ -374,7 +387,7 @@ The plugin connects to an existing remote OpenViking server.
 | --- | --- | --- |
 | `baseUrl` | `http://127.0.0.1:1933` | Remote OpenViking HTTP endpoint |
 | `apiKey` | empty | Optional OpenViking API key |
-| `peer_role` | `none` | Memory scope: `none`, `assistant`, or `sender`; legacy `person` is accepted as `sender`. Session messages use body `peer_id`, while data-plane recall/search uses `X-OpenViking-Actor-Peer` |
+| `peer_role` | `sender` (default) | Memory scope: `none`, `assistant`, or `sender`; legacy `person` is accepted as `sender`. Capture/recall use the selected peer; MCP tools only send an actor peer in `sender` mode |
 | `peer_prefix` | empty | Optional prefix for assistant `peer_id` / actor peer values when `peer_role=assistant` |
 
 Common settings:
@@ -421,3 +434,5 @@ bash examples/openclaw-plugin/upgrade_scripts/cleanup-memory-openviking.sh
 ```
 
 See also: [INSTALL-ZH.md](./INSTALL-ZH.md), [INSTALL-AGENT.md](./INSTALL-AGENT.md), and [docs/openviking-tos-install-guide.md](./docs/openviking-tos-install-guide.md).
+
+With debug enabled, shared-flow diagnostics are written to `$OPENCLAW_STATE_DIR/openviking/debug.log` (default `~/.openclaw/openviking/debug.log`). Also inspect Gateway logs for plugin notices.
