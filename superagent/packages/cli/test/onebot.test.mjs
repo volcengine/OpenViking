@@ -189,7 +189,8 @@ test('back at the hidden token prompt leaves the step, as the hint says, and the
   await assert.rejects(leaving, { name: 'GoBack' });
   assert.match(f.text(), /按 ← \/ Esc 可以返回/);
   assert.match(f.text(), /OneBot access token: \*\*/);
-  assert.doesNotMatch(f.text(), /sk/);
+  // The fixture path or surrounding instructions may contain these letters.
+  assert.doesNotMatch(f.text().split('OneBot access token:').at(-1), /sk/);
   assert.equal(ws.opened.length, 0);
   assert.deepEqual(f.state.account(), OLD);
 });

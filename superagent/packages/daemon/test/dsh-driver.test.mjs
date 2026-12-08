@@ -20,7 +20,7 @@ async function fixture(t, options = {}) {
   const host = Object.fromEntries(['modelWorking', 'note', 'thinking', 'toolCalled', 'toolEnded',
     'usage', 'interactionDeclined', 'settingsChanged', 'fatal'].map(name => [name, value => seen.push([name, value])]));
   const driver = createDshDriver({ config, logger: quiet, host,
-    timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100 }, probe: async () => ({ stdout: '0.2.2-rc.5' }) });
+    timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100, ...options.timeouts }, probe: async () => ({ stdout: '0.2.2-rc.5' }) });
   const feed = frame => driver.receive(`${JSON.stringify(frame)}\n`);
   const reply = (frame, result) => feed({ id: frame.id, result });
   const failure = (frame, message, code = -32603) => feed({ id: frame.id, error: { code, message } });
@@ -203,4 +203,19 @@ test('oversized input is refused before writing any SDK frame', async t => {
   const result = f.seen.find(([name]) => name === 'end')[1];
   assert.equal(result.refused, true);
   assert.match(result.error.message, /frame limit/);
+});
+
+for (const resumed of [false, true]) test(`session ${resumed ? 'resume' : 'creation'} gets the startup budget`, async t => {
+  const h = await fixture(t, {
+    resume: resumed ? 'persisted-session' : null,
+    timeouts: { startTimeoutMs: 1000, controlTimeoutMs: 20 },
+    answer(frame, { reply }) {
+      if (['session/working-directory/get', 'session/resume', 'superagent/session/model/select'].includes(frame.method)) {
+        setTimeout(() => reply(frame, frame.method === 'superagent/session/model/select' ? frame.params : {}), 60);
+        return true;
+      }
+    },
+  });
+  assert.ok(h.session.sessionId);
+  assert.equal(JSON.parse(fs.readFileSync(h.launch.args[1], 'utf8')).startupMs, 1000);
 });

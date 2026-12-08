@@ -29,6 +29,8 @@ const peer = worker ? new JsonRpcPeer({ label: 'dsh-host-worker', maxFrameBytes:
     }
     if (type === 'turn/end') reason = data.reason;
   } }) : null;
+const deadline = Date.now() + (startupMs || 30_000);
+const remainingStartup = () => Math.max(1, deadline - Date.now());
 const startup = setTimeout(() => fail(new Error('DSH shared host startup timed out')), startupMs || 30_000);
 function fail(error) {
   if (finished) return;
@@ -44,9 +46,9 @@ function fail(error) {
 async function run() {
   try {
     const selection = parseDshModel(worker.model || DSH_DEFAULT_MODEL);
-    await peer.request('initialize', { ...selection, ...(worker.effort ? { reasoningEffort: worker.effort } : {}) });
-    await peer.request(worker.sessionId ? 'session/resume' : 'session/working-directory/get', { sessionId });
-    opened = true;
+    await peer.request('initialize', { ...selection, ...(worker.effort ? { reasoningEffort: worker.effort } : {}) }, remainingStartup());
+    await peer.request(worker.sessionId ? 'session/resume' : 'session/working-directory/get', { sessionId }, remainingStartup());
+    opened = true; clearTimeout(startup);
     output({ type: 'session', sessionId });
     await peer.request('session/steer', { sessionId, contentBlocks: [{ type: 'text', text: worker.prompt }] });
     await peer.request('session/wait', { sessionId }, Infinity);
@@ -61,7 +63,7 @@ const framer = new DshBridgeFramer({ onFrame: ({ text }) => {
   let frame; try { frame = JSON.parse(text); } catch { return fail(new Error('Malformed shared host frame')); }
   if (!bound) {
     if (frame.method !== 'host/bound') return fail(new Error(frame.error?.message || 'Invalid host handshake'));
-    clearTimeout(startup); bound = true;
+    if (!worker) clearTimeout(startup); bound = true;
     if (worker) void run(); else process.stdin.pipe(socket, { end: false });
     return;
   }

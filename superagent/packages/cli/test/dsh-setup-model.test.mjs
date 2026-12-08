@@ -148,6 +148,7 @@ function harness(t, { runtimes, detectDsh, script = [], answers = [], onAsk = ()
 // only IM (no Feishu scan, so the DSH questions are the only interactive ones).
 function dshAnswers({ add = true, pasteKey = 'sk-test-only', skills = null } = {}) {
   return [
+    { match: /DSH source/, answer: 'managed' },
     { match: /Bot name/, answer: 'OpenViking SuperAgent' },
     { match: /Its role/, answer: 'colleague' },
     { match: /Workspace/, answer: '' },
@@ -625,4 +626,28 @@ test('managed setup can select the second tested version and aborts before savin
   await assert.rejects(setupCommand(h.options), /fixture download failure/);
   assert.equal(fs.existsSync(path.join(h.home, '.ov-superagent', 'config.json')), false);
   assert.equal(h.calls.some(call => call[0] === 'start'), false);
+});
+
+test('setup can choose local DSH without downloading or saving a managed version', async t => {
+  const h = harness(t, {
+    runtimes: [dshRuntime({ managed: true }), ...OTHER_RUNTIMES],
+    detectDsh: () => dshRuntime(),
+    script: [{ match: /DSH source/, answer: 'local' }, ...dshAnswers()],
+  });
+  h.options.dshInstall = async () => { throw Error('local selection must not download'); };
+  assert.equal(await setupCommand(h.options), 0);
+  assert.equal(h.manifest().agents[0].dshVersion, undefined);
+  assert.equal(h.manifest().env.DSH_BIN, '/opt/dsh/bin/dsh');
+  assert.equal(h.prompter.questions.some(q => /DSH version/.test(q)), false);
+});
+
+test('an incompatible local DSH cannot be saved or silently replaced by a download', async t => {
+  const h = harness(t, {
+    runtimes: [dshRuntime({ managed: true })],
+    detectDsh: () => dshRuntime({ available: false, note: 'unsupported DSH version' }),
+    script: [{ match: /DSH source/, answer: 'local' }, ...dshAnswers()],
+  });
+  h.options.dshInstall = async () => { throw Error('must not download'); };
+  await assert.rejects(setupCommand(h.options), /unsupported DSH version/);
+  assert.equal(fs.existsSync(path.join(h.home, '.ov-superagent', 'config.json')), false);
 });

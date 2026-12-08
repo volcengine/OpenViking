@@ -40,3 +40,10 @@ test('file mode enforcement is a platform property: posix enforces it, win32 doe
   assert.equal(posix.supportsFileModes, true);
   assert.equal(windows.supportsFileModes, false);
 });
+
+test('legacy managed runtime home preserves the previous Windows precedence', () => {
+  const env = { HOME: 'D:/custom', USERPROFILE: 'C:/Users/operator' };
+  assert.equal(windows.homeDir(env), 'D:/custom');
+  assert.equal(windows.legacyRuntimeHomeDir(env), 'C:/Users/operator');
+  assert.equal(posix.legacyRuntimeHomeDir(env), 'D:/custom');
+});

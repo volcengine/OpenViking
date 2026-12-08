@@ -6,7 +6,7 @@ const path = require('node:path');
 const os = require('node:os');
 // The platform facade is synchronous and CJS-requireable, so this file asks it
 // where home is instead of reading the host OS itself.
-const { homeDir } = require('./packages/daemon/src/platform/index.mjs');
+const { homeDir, legacyRuntimeHomeDir } = require('./packages/daemon/src/platform/index.mjs');
 const versions = Object.freeze(require('./dsh-versions.json').map(row => Object.freeze(row)));
 function testedDshVersion(version) {
   const row = versions.find(row => row.version === version);
@@ -23,7 +23,11 @@ function assertManagedDshNode(version, node = process.versions.node) {
 }
 function dshInstallRoot(version, env = process.env) {
   testedDshVersion(version);
-  return path.join(homeDir(env) || os.homedir(), '.ov-superagent', 'runtimes', 'dsh', version);
+  const root = home => path.join(home || os.homedir(), '.ov-superagent', 'runtimes', 'dsh', version);
+  const current = root(homeDir(env));
+  const previous = root(legacyRuntimeHomeDir(env));
+  // Reuse an existing old-location install without moving or deleting it.
+  return !fs.existsSync(current) && fs.existsSync(previous) ? previous : current;
 }
 function installedDshBin(root, version) {
   const pkgDir = path.join(root, 'node_modules', '@deepseek-ai', 'dsh');

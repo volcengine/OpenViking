@@ -151,12 +151,12 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     });
   }
 
-  async function select(attached, model, effort) {
+  async function select(attached, model, effort, timeout = timeouts.controlTimeoutMs) {
     let result;
     try {
       result = await request(attached, 'superagent/session/model/select', {
         sessionId: attached.sessionId, ...selection(model || attached.model, effort),
-      });
+      }, timeout);
     } catch (error) {
       // A lost select reply leaves the native route unknown. Never run input
       // under the old bookkeeping; reconnect must confirm it first.
@@ -192,7 +192,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
         role: config.scheduler === 'legacy' ? 'worker' : 'router', owner: 'router',
         policy: systemPrompt, cwd: config.workspace,
         socketPath: config.actionSocketPath, authority: authorityToken,
-      }, dir);
+      }, dir, false, timeouts.startTimeoutMs);
     },
     attach(io) {
       const attached = { sessionId: null, turn: null, model: '', effort: '' };
@@ -234,14 +234,14 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     async open() {
       const attached = link;
       attached.sessionId = randomUUID();
-      await request(attached, 'session/working-directory/get', { sessionId: attached.sessionId });
+      await request(attached, 'session/working-directory/get', { sessionId: attached.sessionId }, timeouts.startTimeoutMs);
       return { sessionId: attached.sessionId, model: attached.model, effort: attached.effort, models: attached.models };
     },
     async resume(sessionId, params) {
       const attached = link;
-      await request(attached, 'session/resume', { sessionId });
+      await request(attached, 'session/resume', { sessionId }, timeouts.startTimeoutMs);
       attached.sessionId = sessionId;
-      const selected = await select(attached, params.model || attached.model, attached.effort);
+      const selected = await select(attached, params.model || attached.model, attached.effort, timeouts.startTimeoutMs);
       return { sessionId, ...selected, models: attached.models, empty: false };
     },
     async applySettings({ model, effort }) {

@@ -77,3 +77,6 @@ export const directoryLinkType = 'dir';
 
 // Native command tool used by the managed Pi runtime.
 export const codingShell = 'bash';
+
+// Runtime installs before the shared home helper used this location.
+export const legacyRuntimeHomeDir = homeDir;
