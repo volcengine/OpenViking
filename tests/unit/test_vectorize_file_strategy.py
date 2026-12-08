@@ -1029,7 +1029,7 @@ async def test_vectorize_file_bounds_content_before_enqueue(monkeypatch, content
 
 
 @pytest.mark.asyncio
-async def test_fulltext_source_is_preserved_until_backend_content_preparation(monkeypatch):
+async def test_fulltext_content_is_bounded_before_enqueue_and_backend_preparation(monkeypatch):
     from openviking.storage.collection_schemas import TextEmbeddingHandler
     from openviking.storage.viking_vector_index_backend import (
         VIKINGDB_CONTENT_MAX_SIZE,
@@ -1037,7 +1037,8 @@ async def test_fulltext_source_is_preserved_until_backend_content_preparation(mo
     )
     from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig
 
-    original = "中文" * (VIKINGDB_CONTENT_MAX_SIZE + 17)
+    bounded_content = "中文" * (VIKINGDB_CONTENT_MAX_SIZE // 2)
+    original = bounded_content + "尾部不应入队"
     queue, fs = DummyQueue(), DummyFS(original)
     monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
     monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: fs)
@@ -1059,9 +1060,9 @@ async def test_fulltext_source_is_preserved_until_backend_content_preparation(mo
     )
     msg = queue.items[0]
     assert msg.message == "short embedding summary"
-    assert msg.context_data["_materialized_content"] == original
-    content = await TextEmbeddingHandler._materialize_content(msg, ctx, trim=False)
-    assert content == original
+    assert msg.context_data["_materialized_content"] == bounded_content
+    content = await TextEmbeddingHandler._materialize_content(msg, ctx)
+    assert content == bounded_content
 
     writes, prepared_inputs = [], []
     prepared_content = "prepared custom content"
@@ -1077,19 +1078,14 @@ async def test_fulltext_source_is_preserved_until_backend_content_preparation(mo
         ),
         upsert=lambda data: writes.append(data) or [data["id"]],
     )
-    for mode, expected in [
-        ("custom", prepared_content), ("volcengine", original[:VIKINGDB_CONTENT_MAX_SIZE]),
-    ]:
-        adapter.mode = mode
-        if mode == "volcengine":
-            # Existing adapters without a content hook retain default truncation.
-            del adapter.prepare_content_for_write
-        backend = _SingleAccountBackend(
-            VectorDBBackendConfig(backend="local", dimension=2), "default", adapter,
-        )
-        assert await backend.upsert({"id": "record", "content": content}) == "record"
-        assert writes[-1]["content"] == expected
-    assert prepared_inputs == [original]
+    backend = _SingleAccountBackend(
+        VectorDBBackendConfig(backend="local", dimension=2),
+        "default",
+        adapter,
+    )
+    assert await backend.upsert({"id": "record", "content": content}) == "record"
+    assert writes[-1]["content"] == prepared_content
+    assert prepared_inputs == [bounded_content]
 
 
 @pytest.mark.asyncio

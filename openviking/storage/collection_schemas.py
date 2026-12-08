@@ -626,13 +626,11 @@ class TextEmbeddingHandler(DequeueHandlerBase):
     async def _materialize_content(
         embedding_msg: EmbeddingMsg,
         ctx: RequestContext,
-        *,
-        trim: bool = True,
     ) -> str:
         inserted_data = embedding_msg.context_data
         materialized = inserted_data.pop("_materialized_content", None)
         if isinstance(materialized, str):
-            return materialized[:VIKINGDB_CONTENT_MAX_SIZE] if trim else materialized
+            return materialized[:VIKINGDB_CONTENT_MAX_SIZE]
         if inserted_data.get("is_leaf") and inserted_data.get("context_type") in (
             ContextType.RESOURCE.value,
             ContextType.SKILL.value,
@@ -659,14 +657,13 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                 source_content = _coerce_text_file_content(
                     await viking_fs.read_file(source_uri, ctx=ctx)
                 )
-                return source_content[:VIKINGDB_CONTENT_MAX_SIZE] if trim else source_content
+                return source_content[:VIKINGDB_CONTENT_MAX_SIZE]
 
-        content = (
-            embedding_msg.message
+        return (
+            embedding_msg.message[:VIKINGDB_CONTENT_MAX_SIZE]
             if isinstance(embedding_msg.message, str)
-            else inserted_data["abstract"]
+            else inserted_data["abstract"][:VIKINGDB_CONTENT_MAX_SIZE]
         )
-        return content[:VIKINGDB_CONTENT_MAX_SIZE] if trim else content
 
     async def _apply_non_embedding_operation(
         self,
@@ -970,9 +967,6 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         inserted_data["content"] = await self._materialize_content(
                             embedding_msg,
                             ctx,
-                            # Keep the original until the backend write boundary.
-                            # The backend applies its physical field limits.
-                            trim=False,
                         )
                     inserted_data.pop("_materialized_content", None)
                     if embedding_msg.action is IndexAction.MERGE:

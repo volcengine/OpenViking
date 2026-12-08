@@ -1227,22 +1227,19 @@ async def test_embedding_handler_materialize_content_read_failure_is_not_hidden(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("trim", [True, False])
-async def test_embedding_handler_materialize_content_keeps_inline(trim):
+async def test_embedding_handler_materialize_content_keeps_inline():
     original = "x" * (VIKINGDB_CONTENT_MAX_SIZE + 17)
     msg = EmbeddingMsg(
         original,
         {"abstract": "abstract fallback", "is_leaf": False, "account_id": "default"},
     )
     ctx = RequestContext(user=UserIdentifier("default", "default"), role=Role.ROOT)
-    kwargs = {} if trim else {"trim": False}
-    content = await ProductionTextEmbeddingHandler._materialize_content(msg, ctx, **kwargs)
-    assert content == (original[:VIKINGDB_CONTENT_MAX_SIZE] if trim else original)
+    content = await ProductionTextEmbeddingHandler._materialize_content(msg, ctx)
+    assert content == original[:VIKINGDB_CONTENT_MAX_SIZE]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("trim", [True, False])
-async def test_embedding_handler_materialize_content_uses_preloaded_source(monkeypatch, trim):
+async def test_embedding_handler_materialize_content_uses_preloaded_source(monkeypatch):
     class _BrokenFS:
         async def read_file(self, uri, *, ctx):
             raise AssertionError(f"must not reread {uri}")
@@ -1263,9 +1260,8 @@ async def test_embedding_handler_materialize_content_uses_preloaded_source(monke
         },
     )
     ctx = RequestContext(user=UserIdentifier("default", "default"), role=Role.ROOT)
-    kwargs = {} if trim else {"trim": False}
-    content = await ProductionTextEmbeddingHandler._materialize_content(msg, ctx, **kwargs)
-    assert content == (original[:VIKINGDB_CONTENT_MAX_SIZE] if trim else original)
+    content = await ProductionTextEmbeddingHandler._materialize_content(msg, ctx)
+    assert content == original[:VIKINGDB_CONTENT_MAX_SIZE]
 
 
 @pytest.mark.asyncio
