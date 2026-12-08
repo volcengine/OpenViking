@@ -337,8 +337,8 @@ function fakeCodexSource(dir, { behavior, failBlob }) {
             work = callTool(endpoint, 'task_create', { trigger_ids: [decision], title: 'mock task' });
           }
           work.catch(logError).then(() => complete(turnId));
-        } else if (BEHAVIOR === 'inbox') {
-          if (/LONG/.test(text)) heldTurn = turnId;
+        } else if (BEHAVIOR === 'inbox' || BEHAVIOR === 'inbox-loop') {
+          if (/LONG/.test(text) && !text.startsWith('[daemon notice]')) heldTurn = turnId;
           else replyToNewest(text).then(() => complete(turnId));
         } else if (BEHAVIOR === 'switch') {
           // A turn whose input says HOLD works until it is interrupted; the
@@ -379,6 +379,10 @@ function fakeCodexSource(dir, { behavior, failBlob }) {
           fs.appendFileSync(INPUT_LOG, JSON.stringify({ method: 'turn/interrupt', text: msg.params.turnId }) + '\\n');
         }
         send({ id: msg.id, result: {} });
+        if (BEHAVIOR === 'inbox-loop' && heldTurn === msg.params.turnId) {
+          heldTurn = null;
+          send({ method: 'turn/completed', params: { turn: { id: msg.params.turnId, status: 'interrupted' } } });
+        }
         return;
       }
     });
