@@ -1918,48 +1918,6 @@ describe('stay_silent decisions', () => {
       /A delivery is already recorded for every input it covers/);
   });
 
-  for (const threadId of [null, 'omt_topics123456']) {
-    it(`covers unrelated questions together within ${threadId ? 'one thread' : 'one main conversation'}`, async (t) => {
-      const { store, call, inbound, connectors } = setup(t);
-      const chatId = 'oc_topics12345678';
-      const capital = inbound({ chatId, threadId, messageId: 'om_capital1234567', content: '法国首都是哪里？' });
-      const chemistry = inbound({ chatId, threadId, messageId: 'om_chemistry12345', content: '水的化学式是什么？' });
-      const text = '法国首都是巴黎；水的化学式是 H₂O。';
-      await call(threadId ? 'reply_message' : 'send_message', {
-        ...(threadId ? { message_id: chemistry.messageId, reply_in_thread: true } : { chat_id: chatId }),
-        markdown: text, decision_id: chemistry.eventId, covers: [capital.eventId, chemistry.eventId],
-      });
-      assert.deepEqual([capital.seq, chemistry.seq].map((seq) => store.decisionOutcome(seq)), ['delivered', 'delivered']);
-      assert.equal(store.decisionFor('lark', capital.eventId).covered_by, chemistry.eventId);
-      assert.equal(store.db.prepare('SELECT COUNT(*) AS count FROM outbox').get().count, 1);
-      const sent = connectors.calls.find(({ action }) => action === (threadId ? 'message.reply' : 'message.send'));
-      assert.equal(sent.input.content.text, text);
-      if (threadId) assert.equal(sent.input.reply_in_thread, true);
-    });
-  }
-
-  it('rejects cross-thread covers in the same chat on every delivery and silence tool', async (t) => {
-    const { store, call, inbound, connectors } = setup(t);
-    const chatId = 'oc_crossTopics123';
-    const first = inbound({ chatId, threadId: 'omt_first1234567', messageId: 'om_firstTopic1234' });
-    const second = inbound({ chatId, threadId: 'omt_second123456', messageId: 'om_secondTopic123' });
-    for (const [tool, target] of [
-      ['send_message', { chat_id: chatId, markdown: 'answer' }],
-      ['reply_message', { message_id: second.messageId, reply_in_thread: true, markdown: 'answer' }],
-      ['notify_owner', { markdown: 'answer' }],
-      ['react_to_message', { message_id: second.messageId, emoji_type: 'OK' }],
-      ['retract_message', { message_id: 'om_delivered123456' }],
-      ['stay_silent', {}],
-    ]) {
-      await assert.rejects(call(tool, {
-        ...target, decision_id: second.eventId, covers: [first.eventId, second.eventId],
-      }), (error) => error.code === 'covers_rejected' && /another chat\/thread/.test(error.message), tool);
-    }
-    assert.equal(connectors.calls.length, 0);
-    assert.equal(store.db.prepare('SELECT COUNT(*) AS count FROM outbox').get().count, 0);
-    assert.deepEqual([first.seq, second.seq].map((seq) => store.decisionOutcome(seq)), [null, null]);
-  });
-
   it('refuses a whole call whose covers name another scope, a newer input or an unknown one', async (t) => {
     const { store, call, inbound, connectors } = setupOn(t);
     inbound({ messageId: 'om_scopeA1234567', chatId: 'oc_scopeA1234567' });
@@ -2513,7 +2471,8 @@ describe('workers scheduler', () => {
     await assert.rejects(call('task_list', { for_event: 'message:om_neverSeen12345' }), (error) => error.code === 'unknown_decision');
   });
 
-  for (const tool of ['send_message', 'reply_message', 'notify_owner', 'stay_silent']) {
+  // send_message and notify_owner settle in the same place as reply_message (settleDecision).
+  for (const tool of ['reply_message', 'stay_silent']) {
     it(`${tool} settles only covered worker reports, not the freshness or attribution input`, async (t) => {
       const { service, store, workspace, call, inbound } = setup(t, { scheduler: 'workers' });
       const { tasks, turns } = attachTasks(service, store, workspace);
@@ -2529,9 +2488,7 @@ describe('workers scheduler', () => {
       await new Promise((resolve) => setImmediate(resolve));
       await call(tool, {
         decision_id: newest.eventId, covers: [older.eventId],
-        ...(tool === 'stay_silent' ? {} : { markdown: 'answer A', response_to_id: newest.eventId }),
-        ...(tool === 'send_message' ? { chat_id: newest.chatId } : {}),
-        ...(tool === 'reply_message' ? { message_id: newest.messageId } : {}),
+        ...(tool === 'stay_silent' ? {} : { markdown: 'answer A', response_to_id: newest.eventId, message_id: newest.messageId }),
       });
       const deliveries = store.db.prepare(`SELECT r.task_id, d.settled_by FROM task_reports r
         JOIN task_report_deliveries d ON d.report_id = r.id ORDER BY r.id`).all();

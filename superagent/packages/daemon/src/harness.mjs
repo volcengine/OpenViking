@@ -263,10 +263,11 @@ export class Harness {
   // tools) gets inputs the legacy way, after anything still waiting there.
   route(item, meta) {
     if (this.inbox?.usable()) {
-      return this.inbox.add(item, meta);
+      this.inbox.add(item, meta);
+      return;
     }
     this.inbox?.drain();
-    return this.groupBurst.route(item);
+    this.groupBurst.route(item);
   }
 
   // A line the Core composed about an accepted chat event (what an approval
@@ -287,14 +288,15 @@ export class Harness {
   // decision_id) and original seq: it never moves the fence or counts as a new
   // input, but lets the next turn end settle it until the reminder limit. A
   // line a loop-stopped turn left behind uses the same seq mechanics, with the
-  // tag only where the policy explains it.
+  // tag only where the policy explains it. Resolves false, showing nothing,
+  // for a reminder whose input was decided while it waited behind other
+  // inputs, and when the daemon is stopping.
   redeliverUndecided(row, { seq = null, undecided = true } = {}) {
     return this.enqueueIngress(async () => {
       await this.runtime.prepareInputContext?.();
-      if (this.isStopping()) return false;
       if (undecided && this.store.decisionOutcome(row.seq)) return false;
       const { item, meta } = this.redelivery(row, { seq, undecided });
-      if (!this.route(item, meta)) throw new Error('reminder input was not retained');
+      this.route(item, meta);
       return true;
     });
   }

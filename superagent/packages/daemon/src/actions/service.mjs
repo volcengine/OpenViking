@@ -478,8 +478,9 @@ export class ActionService {
         }
       }
       let result = await this[HANDLERS[name]](input, caller);
-      if (this.tasks && silence && !result.data?.dry_run) {
-        const settled = this.tasks.settleReports({ taskIds, seqs: (caller.covers ?? []).map((row) => row.seq),
+      // A delivery settles reports as it enters the outbox (settleDecision).
+      if (this.tasks && silence) {
+        const settled = this.tasks.settleReports({ taskIds, seqs: caller.covers.map((row) => row.seq),
           by: name, outboxId: null });
         if (settled) trace.settledReports = settled;
       }

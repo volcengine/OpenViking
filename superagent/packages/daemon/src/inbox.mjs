@@ -181,7 +181,6 @@ export class MessageInbox {
   }
 
   schedule() {
-    this.remove(this.entries.filter(this.isObsolete));
     if (this.stopped || this.entries.length === 0) return;
     if (this.busy()) {
       this.clearWake();

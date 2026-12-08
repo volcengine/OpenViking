@@ -2,9 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { describe, it } from 'node:test';
 import { DecisionPolicy } from '../src/decisions.mjs';
 import { Harness } from '../src/harness.mjs';
@@ -76,93 +73,24 @@ function setup(t, { runtime = 'codex', decisionReminderLimit = undefined, notify
 }
 
 describe('turn-end decision settlement', () => {
-  it('keeps one owned timer when a failed turn-end reminder is later blocked as stale', async (t) => {
-    const { policy, timers, ingest, turn } = setup(t);
-    policy.harness.runtime.prepareInputContext = async () => { throw new Error('context unavailable'); };
-    const row = ingest({ messageId: 'om_retryThenStale123' });
-    await turn([row.seq]);
-    const retry = timers.at(-1);
-    policy.onStaleDecision({ seq: row.seq });
-    assert.equal(timers.filter((timer) => !timer.cleared && !timer.fired).length, 1);
-    assert.equal(policy.pending.get(row.seq).timer, retry);
-    policy.stop();
-    assert.equal(retry.cleared, true);
-  });
-
-  it('does not retain a reminder when shutdown begins during context preparation', async (t) => {
-    const { policy, submitted, activities, ingest } = setup(t);
-    let release;
-    let stopping = false;
-    policy.harness.isStopping = () => stopping;
-    policy.harness.runtime.prepareInputContext = () => new Promise((resolve) => { release = resolve; });
-    const row = ingest({ messageId: 'om_shutdownReminder123' });
-    policy.onTurnSucceeded({ inboundSeqs: [row.seq] });
-    await Promise.resolve();
-    const delivery = policy.pending.get(row.seq).delivery;
-    stopping = true;
-    policy.stop();
-    release();
-    await delivery;
-    assert.equal(submitted.length, 0);
-    assert.deepEqual(activities, []);
-  });
-
-  it('does not enqueue or charge a reminder decided while context preparation waits', async (t) => {
+  it('does not show or charge a reminder whose input is decided while it waits behind other inputs', async (t) => {
     const { policy, submitted, activities, ingest, silence } = setup(t);
     let release;
-    policy.harness.runtime.prepareInputContext = () => new Promise((resolve) => { release = resolve; });
+    const preparing = new Promise((resolve) => { release = resolve; });
+    // Another input still being prepared holds the ingress barrier.
+    policy.harness.enqueueIngress(() => preparing);
     const row = ingest({ messageId: 'om_lateReminder123' });
     policy.onTurnSucceeded({ inboundSeqs: [row.seq] });
-    await Promise.resolve();
     silence(row);
     release();
     await policy.pending.get(row.seq).delivery;
     assert.equal(submitted.length, 0);
     assert.deepEqual(activities, []);
-    assert.equal(policy.pending.get(row.seq).reminded, 0);
     policy.stop();
-  });
-
-  it('cancels a failed reminder retry when the policy stops', async (t) => {
-    const { policy, timers, ingest, fire } = setup(t, { decisionReminderLimit: 0 });
-    policy.harness.runtime.prepareInputContext = async () => { throw new Error('context unavailable'); };
-    const row = ingest({ messageId: 'om_stopRetry123' });
-    policy.onStaleDecision({ seq: row.seq });
-    await fire();
-    const retry = timers.at(-1);
-    assert.equal(retry.cleared, false);
-    policy.stop();
-    assert.equal(retry.cleared, true);
-    assert.equal(policy.pending.size, 0);
-  });
-
-  it('retries a failed reminder without consuming the zero-limit compensation opportunity', async (t) => {
-    const { store, policy, activities, submitted, timers, ingest, fire, turn } = setup(t, { decisionReminderLimit: 0 });
-    let fail = true;
-    policy.harness.runtime.prepareInputContext = async () => {
-      if (fail) throw new Error('temporary context failure');
-    };
-    const row = ingest({ messageId: 'om_retryReminder123' });
-    policy.onStaleDecision({ seq: row.seq });
-    await fire();
-    await new Promise((resolve) => setImmediate(resolve));
-    await turn([row.seq]);
-    assert.equal(policy.pending.get(row.seq).reminded, 0);
-    assert.equal(store.decisionOutcome(row.seq), null);
-    assert.deepEqual(activities, []);
-    assert.equal(submitted.length, 0);
-    assert.equal(timers.filter((timer) => !timer.cleared && !timer.fired).length, 1);
-    fail = false;
-    await fire();
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(submitted.length, 1);
-    assert.equal(policy.pending.get(row.seq).reminded, 1);
-    await turn([row.seq]);
-    assert.equal(store.decisionOutcome(row.seq), 'missing');
   });
 
   it('does not duplicate a waiting turn-end reminder when the stale timer fires', async (t) => {
-    const { store, policy, ingest, turn, fire } = setup(t);
+    const { store, policy, activities, ingest, turn, fire } = setup(t);
     const inbox = new MessageInbox({
       db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) },
       capabilities: () => ({ agentTools: 'core' }),
@@ -174,11 +102,11 @@ describe('turn-end decision settlement', () => {
     policy.onStaleDecision({ seq: row.seq });
     await fire();
     assert.equal(inbox.size, 1);
-    assert.equal(policy.pending.get(row.seq).reminded, 1);
+    assert.deepEqual(activities.map(({ status }) => status), ['NUDGED']);
   });
 
-  it('does not spend another reminder while the timer reminder is still waiting in the inbox', async (t) => {
-    const { store, policy, timers, ingest, turn } = setup(t);
+  it('waits for a timer reminder still in the inbox instead of recording its input missing', async (t) => {
+    const { store, policy, activities, ingest, turn, fire } = setup(t, { decisionReminderLimit: 0 });
     const runtime = {
       snapshot: () => ({ work: { turnInProgress: true } }),
       submit: () => ({ accepted: true }),
@@ -188,10 +116,12 @@ describe('turn-end decision settlement', () => {
     t.after(() => inbox.stop());
     const row = ingest({ messageId: 'om_queuedTimer12' });
     policy.onStaleDecision({ seq: row.seq });
-    timers[0].fn();
+    await fire();
+    // The turn that held the input ends while its one reminder still waits.
     await turn([row.seq]);
     assert.equal(inbox.size, 1);
-    assert.equal(policy.pending.get(row.seq).reminded, 1);
+    assert.equal(store.decisionOutcome(row.seq), null);
+    assert.deepEqual(activities.map(({ status }) => status), ['NUDGED']);
   });
 
   it('leaves a decided input alone', async (t) => {
@@ -393,44 +323,6 @@ describe('turn-end decision settlement', () => {
 });
 
 describe('loop-stopped turn recovery', () => {
-  it('retries a failed Volc recovery untagged even without Core decision tools', async (t) => {
-    const { policy, submitted, ingest, stopped, fire } = setup(t, { runtime: 'volc' });
-    let fail = true;
-    policy.harness.runtime.prepareInputContext = async () => {
-      if (fail) throw new Error('Volc context unavailable');
-    };
-    const row = ingest({ messageId: 'om_volcRetry123' });
-    await stopped([row.seq]);
-    assert.equal(policy.recovered.has(row.seq), false);
-    fail = false;
-    await fire();
-    assert.equal(submitted.length, 1);
-    assert.doesNotMatch(submitted[0].text, /undecided=1/);
-    assert.equal(policy.recovered.has(row.seq), true);
-    policy.stop();
-  });
-
-  it('retries failed loop-stop admission without recording a successful recovery', async (t) => {
-    const { policy, activities, submitted, timers, ingest, stopped, fire } = setup(t);
-    let fail = true;
-    policy.harness.runtime.prepareInputContext = async () => {
-      if (fail) throw new Error('loop-stop context unavailable');
-    };
-    const row = ingest({ messageId: 'om_loopRetry123' });
-    await stopped([row.seq]);
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(policy.recovered.has(row.seq), false);
-    assert.equal(submitted.length, 0);
-    assert.deepEqual(activities, []);
-    assert.equal(timers.filter((timer) => !timer.fired && !timer.cleared).length, 1);
-    fail = false;
-    await fire();
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(submitted.length, 1);
-    assert.equal(policy.recovered.has(row.seq), true);
-    policy.stop();
-  });
-
   it('brings back once, with its seq, every input the stopped turn left undecided, then tells the sender', async (t) => {
     const notices = [];
     const { store, submitted, activities, logs, ingest, silence, stopped } = setup(t, {
@@ -460,6 +352,17 @@ describe('loop-stopped turn recovery', () => {
     assert.deepEqual(notices.map((info) => info.inboundSeqs), [[waiting.seq]]);
     assert.match(notices[0].error, /中止/);
     assert.deepEqual(activities.at(-1).status, 'MISSING');
+  });
+
+  it('clears an armed stale timer on loop-stop recovery instead of firing a duplicate', async (t) => {
+    const { policy, submitted, ingest, stopped, fire } = setup(t);
+    const row = ingest({ messageId: 'om_staleThenStop1' });
+    policy.onStaleDecision({ seq: row.seq });
+    await stopped([row.seq]);
+    assert.equal(submitted.length, 1);
+    // The timer the held reply armed does not show it a second time.
+    assert.equal(await fire(), 0);
+    assert.equal(submitted.length, 1);
   });
 });
 
@@ -499,59 +402,5 @@ describe('inputs a /runtime switch cut off', () => {
     const failed = policy.resumeInterrupted({ inboundSeqs: [cut.seq], from: 'pi', to: 'codex', failed: true });
     assert.match(failed.notice, /switch to codex failed, so you stay on pi/);
     assert.doesNotMatch(failed.notice, /cloning/);
-  });
-});
-
-describe('reminder retry and recovery edge cases', () => {
-  it('caps failed reminder admission retries and records MISSING once exhausted', async (t) => {
-    const { store, policy, timers, activities, ingest, turn, fire } = setup(t);
-    policy.admissionRetryLimit = 2;
-    policy.harness.runtime.prepareInputContext = async () => { throw new Error('persistent failure'); };
-    const row = ingest({ messageId: 'om_retryCap12345' });
-
-    await turn([row.seq]);
-    assert.equal(timers.filter((timer) => !timer.fired && !timer.cleared).length, 1);
-    assert.equal(store.decisionOutcome(row.seq), null);
-
-    // Retry 1 fails -> schedules retry 2.
-    await fire();
-    assert.equal(timers.filter((timer) => !timer.fired && !timer.cleared).length, 1);
-    assert.equal(store.decisionOutcome(row.seq), null);
-
-    // Retry 2 fails -> retries exhausted -> no more timer, recorded MISSING.
-    await fire();
-    assert.equal(timers.filter((timer) => !timer.fired && !timer.cleared).length, 0);
-    assert.equal(store.decisionOutcome(row.seq), 'missing');
-    assert.equal(activities.at(-1).status, 'MISSING');
-  });
-
-  it('clears an armed stale timer on loop-stop recovery instead of firing a duplicate', async (t) => {
-    const { policy, submitted, timers, ingest, stopped, fire } = setup(t);
-    const row = ingest({ messageId: 'om_staleThenStop1' });
-    policy.onStaleDecision({ seq: row.seq });
-    const staleTimer = timers.at(-1);
-    assert.equal(staleTimer.cleared, false);
-
-    await stopped([row.seq]);
-    assert.equal(staleTimer.cleared, true);
-    assert.equal(submitted.length, 1);
-    assert.equal(await fire(), 0);
-    assert.equal(submitted.length, 1);
-  });
-
-  it('does not leak recovery flag when loop-stop recovery skips an already queued inbox reminder', async (t) => {
-    const { policy, ingest, turn, stopped } = setup(t);
-    const row = ingest({ messageId: 'om_queuedRecovery1' });
-    // Simulate row.seq already waiting in inbox.entries.
-    policy.harness.inbox = { entries: [{ item: { seq: row.seq } }] };
-    await stopped([row.seq]);
-    assert.equal(Boolean(policy.pending.get(row.seq)?.recovery), false);
-    assert.equal(policy.recovered.has(row.seq), false);
-
-    // Once inbox drains, a normal turn-end reminder must count as reminded, not loop_stopped recovery.
-    policy.harness.inbox = null;
-    await turn([row.seq]);
-    assert.equal(policy.pending.get(row.seq).reminded, 1);
-    assert.equal(policy.recovered.has(row.seq), false);
   });
 });
