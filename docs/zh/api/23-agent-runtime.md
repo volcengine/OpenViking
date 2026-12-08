@@ -187,17 +187,11 @@ Python 示例使用 `SyncHTTPClient`；使用 `AsyncHTTPClient` 时添加 `await
 
 #### 运行记录与快照保留
 
-Compile 的运行记录和快照由后台任务定期清理。保留策略按 `account + user + compile_name` 分别计算：
+Compile 保留最近 30 天内、或该 compile-name 最近 50 次完整成功的运行；最新增量基线和未结束的运行始终保留。清理每小时最多一次，只回收过期运行自身创建的 `start_snapshot` 和 `finish_snapshot`，用户手动保存的快照不会被删除。
 
-- **运行记录**：满足任一条件即保留（取并集）：
-  - `finished_at` 在最近 30 天内；
-  - 属于该配置最近 50 次完整成功的运行（`completed` 且非 partial）。
-- **始终保留**：最新成功运行的增量基线（`progress.source_commit` 及其 Skill 快照），以及尚未进入终态的运行。
-- **失败或取消的运行**：只按 30 天窗口保留，不占用最近 50 次成功运行的名额。
-- **快照**：过期运行的 `start_snapshot` 和 `finish_snapshot` 会随运行记录一起回收。当前版本不自动清理 Skill 快照，`to` 或 `from` 位于 skills 命名空间的配置也不参与自动清理。
-- **执行频率**：清理最多每小时执行一次，属于后台异步任务；对象存储的物理空间回收还受快照 GC 宽限期影响。
+清理只按 compile-name 计算保留集，不扫描其他 compile-name 的运行历史。没有文件变化时，Compile 不会新建快照，而是直接使用账号当前最新的快照；如果这个快照由另一个 compile-name 的过期 run 创建并被回收，读取该 run 的历史产出或版本会失败。Compile 执行不受影响。
 
-运行记录超出保留窗口后会被删除，之后详情和产出接口返回 `404`。删除用户时，系统会先记录该用户 Compile 快照的待回收信息，再删除配置和运行记录，后台清理任务随后回收对应快照。
+运行记录删除后，详情和产出接口会读取失败。删除用户时，先记录待回收快照，再删除配置和运行记录。Skill 快照和 skills 命名空间下的配置不参与自动清理。
 
 配置更新必填 `compile_name`、`from`、`skill` 和顶层 `auto_update`。可选的 `instruction` 和 `args` 替换已保存的值。省略 `to` 或传 null 时沿用已保存的目标目录；传入不同的目录会把配置切换到该目录。旧目录保留已生成的产物和 `compile_target=true` 标签，新目录不能是旧目录的祖先或后代。
 

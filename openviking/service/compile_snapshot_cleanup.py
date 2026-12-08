@@ -11,14 +11,15 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import time
 from collections.abc import AsyncIterator, Mapping
-from dataclasses import dataclass, field
 from typing import Any, Optional, Protocol
 
 from openviking.core.namespace import classify_uri
 from openviking.pyagfs.exceptions import AGFSInvalidOperationError, AGFSNotFoundError
 from openviking.server.identity import RequestContext, Role
+from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import get_logger
 
@@ -27,16 +28,6 @@ logger = get_logger(__name__)
 KEEP_SUCCESS_RUNS = 50
 SNAPSHOT_GC_BATCH = 100
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
-
-
-@dataclass
-class AccountKeep:
-    """Retention result for one account, computed once per cleanup tick."""
-
-    configs: dict[tuple[str, str], tuple[set[str], set[str]]] = field(
-        default_factory=dict
-    )
-    oids: set[str] = field(default_factory=set)
 
 
 class CompileCleanupStore(Protocol):
@@ -89,7 +80,7 @@ class CompileSnapshotCleanup:
         self._store = store
         self._fs = viking_fs
         self.keep_success_runs = keep_success_runs
-        self._account_keep_cache: dict[str, AccountKeep] = {}
+        self._account_keep_cache: dict[str, set[str]] = {}
         self._config_keep_cache: dict[
             tuple[str, str, str], tuple[set[str], set[str]]
         ] = {}
@@ -124,6 +115,38 @@ class CompileSnapshotCleanup:
             for oid in (meta.get("start_snapshot"), meta.get("finish_snapshot"))
             if oid
         }
+
+    _COMPILE_SUFFIXES = frozenset({"start", "finish", "rollback", "rollback point"})
+    _COMPILE_COMMIT_RE = re.compile(
+        r"compile cmp_[0-9a-f]+ (?:start|finish|rollback|rollback point)"
+    )
+
+    @classmethod
+    def _is_compile_commit(cls, message: str, task_id: Optional[str] = None) -> bool:
+        """Return whether the commit message proves a Compile run created it."""
+        if task_id is not None:
+            return message in {
+                f"compile {task_id} {suffix}" for suffix in cls._COMPILE_SUFFIXES
+            }
+        return bool(cls._COMPILE_COMMIT_RE.fullmatch(message))
+
+    async def _owned_commit(
+        self, oid: str, ctx: RequestContext, task_id: Optional[str] = None
+    ) -> Optional[bool]:
+        """Return commit ownership, or None when its metadata is temporarily unreadable."""
+        try:
+            commit = await self._fs.show(oid, ctx=ctx)
+        except AGFSNotFoundError:
+            return False
+        except Exception as exc:
+            logger.warning(
+                "Compile snapshot cleanup cannot read commit oid=%s error_type=%s",
+                oid,
+                type(exc).__name__,
+            )
+            return None
+        message = str(commit.get("message") or "") if isinstance(commit, Mapping) else ""
+        return self._is_compile_commit(message, task_id)
 
     @staticmethod
     def _pinned_oids(run: Mapping[str, Any]) -> set[str]:
@@ -242,23 +265,16 @@ class CompileSnapshotCleanup:
         self._config_keep_cache[key] = result
         return result
 
-    async def account_keep(self, account_id: str, cutoff: float) -> AccountKeep:
+    async def account_keep(self, account_id: str) -> set[str]:
+        """Pin each configuration's incremental baseline without reading run history."""
         cached = self._account_keep_cache.get(account_id)
         if cached is not None:
             return cached
-        account = AccountKeep()
-        async for _, name, record in self._store.list_configs(account_id=account_id):
-            owner = record["execution_context"]["owner_user_id"]
-            key = (account_id, owner, name)
-            config_keep = self._config_keep_cache.get(key)
-            if config_keep is None:
-                runs = await self._store.list_runs(account_id, owner, name)
-                config_keep = self.config_keep(record, runs, cutoff)
-                self._config_keep_cache[key] = config_keep
-            account.configs[(owner, name)] = config_keep
-            account.oids |= config_keep[1]
-        self._account_keep_cache[account_id] = account
-        return account
+        oids: set[str] = set()
+        async for _, _, record in self._store.list_configs(account_id=account_id):
+            oids |= self._progress_oids(record)
+        self._account_keep_cache[account_id] = oids
+        return oids
 
     async def delete_run_snapshots(
         self,
@@ -267,13 +283,41 @@ class CompileSnapshotCleanup:
         run: Mapping[str, Any],
         keep_oids: set[str],
     ) -> bool:
+        meta = run.get("meta") or {}
         delete_oids = self.snapshot_oids(run) - keep_oids
+        # Skill snapshots belong to the Skill API; generic deletion rejects them.
+        skill_oid = meta.get("skill_snapshot_id")
+        if skill_oid:
+            delete_oids.discard(skill_oid)
         if not delete_oids:
             return True
+        task_id = run.get("task_id")
+        if not task_id:
+            logger.warning(
+                "Compile snapshot cleanup skipped account=%s run without task_id",
+                account_id,
+            )
+            return True
         ctx = self._snapshot_ctx(account_id, owner_user_id)
+        # A no-op commit may reuse other runs' or manual commits; only reclaim this run's.
+        owned_oids: set[str] = set()
+        for oid in delete_oids:
+            owned = await self._owned_commit(oid, ctx, task_id)
+            if owned is None:
+                return False
+            if owned:
+                owned_oids.add(oid)
+        if not owned_oids:
+            return True
+        logger.info(
+            "Compile snapshot cleanup reclaiming account=%s task=%s oids=%s",
+            account_id,
+            task_id,
+            sorted(owned_oids),
+        )
         try:
             await self._fs.delete_snapshots(
-                commit_ids=sorted(delete_oids), dry_run=False, ctx=ctx
+                commit_ids=sorted(owned_oids), dry_run=False, ctx=ctx
             )
             return True
         except AGFSNotFoundError:
@@ -282,24 +326,22 @@ class CompileSnapshotCleanup:
             logger.warning(
                 "Compile snapshot cleanup retrying account=%s task=%s error_type=%s",
                 account_id,
-                run.get("task_id"),
+                task_id,
                 type(exc).__name__,
             )
-        # A branch/tag tip or a stale oid can never be removed through the
-        # generic snapshot API. Drop only that oid so one permanent failure
-        # cannot retain the expired Run forever.
-        for oid in sorted(delete_oids):
+        # Permanent failures (ref tip, Skill path, stale oid) drop only that oid.
+        for oid in sorted(owned_oids):
             try:
                 await self._fs.delete_snapshots(commit_ids=[oid], dry_run=False, ctx=ctx)
             except AGFSNotFoundError:
                 continue
-            except AGFSInvalidOperationError as exc:
+            except (AGFSInvalidOperationError, InvalidArgumentError) as exc:
                 logger.info(
                     "Compile snapshot cleanup dropped oid=%s account=%s task=%s "
                     "error_type=%s",
                     oid,
                     account_id,
-                    run.get("task_id"),
+                    task_id,
                     type(exc).__name__,
                 )
             except Exception as exc:
@@ -308,7 +350,7 @@ class CompileSnapshotCleanup:
                     "error_type=%s",
                     oid,
                     account_id,
-                    run.get("task_id"),
+                    task_id,
                     type(exc).__name__,
                 )
                 return False
@@ -412,7 +454,7 @@ class CompileSnapshotCleanup:
                             )
                         except AGFSNotFoundError:
                             continue
-                        except AGFSInvalidOperationError as exc:
+                        except (AGFSInvalidOperationError, InvalidArgumentError) as exc:
                             logger.info(
                                 "Compile snapshot tombstone dropped oid=%s path=%s "
                                 "error_type=%s",
@@ -446,22 +488,33 @@ class CompileSnapshotCleanup:
 
     async def record_user_snapshot_gc(self, account_id: str, user_id: str) -> None:
         """Persist snapshots owned by a deleted user without touching live references."""
+        ctx = self._snapshot_ctx(account_id, user_id)
         delete_oids: set[str] = set()
         keep_oids: set[str] = set()
         async for _, name, record in self._store.list_configs(account_id=account_id):
             owner = record["execution_context"]["owner_user_id"]
-            runs = await self._store.list_runs(account_id, owner, name)
-            if owner == user_id:
-                for run in runs:
-                    if self.touches_skill(run.get("params") or {}):
-                        continue
-                    delete_oids |= self.snapshot_oids(run)
-                if not self.touches_skill(record):
-                    delete_oids |= self._progress_oids(record, include_skill=False)
+            if owner != user_id:
+                # Other owners' runs are not scanned; protect only their baselines.
+                keep_oids |= self._progress_oids(record)
                 continue
-            keep_oids |= self._progress_oids(record)
+            runs = await self._store.list_runs(account_id, owner, name)
             for run in runs:
-                keep_oids |= self._pinned_oids(run)
+                if self.touches_skill(run.get("params") or {}):
+                    continue
+                task_id = run.get("task_id")
+                if not task_id:
+                    continue
+                candidates = self.snapshot_oids(run)
+                skill_oid = (run.get("meta") or {}).get("skill_snapshot_id")
+                if skill_oid:
+                    candidates.discard(skill_oid)
+                for oid in candidates:
+                    if await self._owned_commit(oid, ctx, task_id):
+                        delete_oids.add(oid)
+            if not self.touches_skill(record):
+                for oid in self._progress_oids(record, include_skill=False):
+                    if await self._owned_commit(oid, ctx):
+                        delete_oids.add(oid)
         path = self.snapshot_gc_path(account_id, user_id)
         existing = await self._read_tombstone(path)
         if existing:
@@ -480,4 +533,10 @@ class CompileSnapshotCleanup:
                 "created_at": time.time(),
                 "attempts": 0,
             },
+        )
+        logger.info(
+            "Compile snapshot cleanup queued user snapshots account=%s user=%s oids=%s",
+            account_id,
+            user_id,
+            sorted(oids),
         )

@@ -188,6 +188,10 @@ class SnapshotFS:
         self._schedule_restore_reindex_for_paths = AsyncMock(return_value=None)
         self._schedule_vector_rebuild = Mock()
         self.delete_snapshots = AsyncMock(return_value={"deleted": []})
+        self.messages = {}
+
+    async def show(self, oid, *, ctx=None, **kwargs):
+        return {"oid": oid, "message": self.messages.get(oid, "")}
 
     def _uri_to_path(self, uri, **kwargs):
         return "/local/acme/" + uri.removeprefix("viking://")
@@ -217,6 +221,16 @@ def setup(monkeypatch):
     tracker = Tracker()
     fs = SnapshotFS(files)
     store = make_store(files)
+    put_run = store.put_run
+
+    async def put_run_with_messages(*args):
+        run = args[3]
+        for key in ("start_snapshot", "finish_snapshot"):
+            if run["meta"].get(key):
+                fs.messages[run["meta"][key]] = f"compile {run['task_id']} start"
+        return await put_run(*args)
+
+    store.put_run = put_run_with_messages
     finalize = AsyncMock(side_effect=AssertionError("Compile must not wait for target tagging"))
     monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
     monkeypatch.setattr(
@@ -1355,6 +1369,9 @@ async def test_cleanup_deletes_expired_snapshots_before_run(setup):
     run.update(status="completed", finished_at=100)
     run["meta"].update(start_snapshot="a" * 40, finish_snapshot="b" * 40)
     await setup.store.put_run("acme", "alice", name, run)
+    other = new_record(PARAMS)
+    other["progress"] = {"source_commit": "a" * 40}
+    await setup.store.create("acme", "bob", other, compile_name="wiki-other")
     list_runs = setup.store.list_runs = AsyncMock(wraps=setup.store.list_runs)
 
     now = 30 * 24 * 3600 + 1000
@@ -1362,7 +1379,7 @@ async def test_cleanup_deletes_expired_snapshots_before_run(setup):
 
     setup.fs.delete_snapshots.assert_awaited_once()
     kwargs = setup.fs.delete_snapshots.await_args.kwargs
-    assert kwargs["commit_ids"] == ["a" * 40, "b" * 40]
+    assert kwargs["commit_ids"] == ["b" * 40]
     assert kwargs["dry_run"] is False
     assert kwargs["ctx"].role == Role.ROOT
     assert await setup.store.get_run("acme", "alice", name, task.task_id) is None

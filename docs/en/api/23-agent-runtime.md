@@ -188,17 +188,11 @@ List endpoints accept `limit` (1–100, default 20) and an optional `cursor`. Pa
 
 #### Run and snapshot retention
 
-Compile runs and their snapshots are reclaimed by a background job. Retention is calculated per `account + user + compile_name`:
+Compile keeps runs from the last 30 days or the latest 50 full-success runs for a compile-name; the latest incremental baseline and runs still in progress are always kept. Cleanup runs at most once per hour and only reclaims `start_snapshot` and `finish_snapshot` created by the expired run. Snapshots saved manually by users are never removed.
 
-- **Run records** are kept when either condition holds (union):
-  - `finished_at` is within the last 30 days;
-  - the run is among the latest 50 full-success runs for the configuration (`completed`, not partial).
-- **Always kept**: the incremental baseline of the latest successful run (`progress.source_commit` and its Skill snapshot), plus runs that have not reached a terminal state.
-- **Failed or cancelled runs** are kept only by the 30-day window and do not consume one of the 50 success slots.
-- **Snapshots**: `start_snapshot` and `finish_snapshot` of expired runs are reclaimed together with the run record. This version does not automatically clean Skill snapshots, and configurations whose `to` or `from` is in the skills namespace are excluded from automatic cleanup.
-- **Cadence**: cleanup runs at most once per hour in the background. Physical object reclamation also depends on the snapshot GC grace period.
+Cleanup is scoped per compile-name and does not scan other compile-name histories. When a run has no file changes, Compile does not create a new snapshot and instead uses the account's current snapshot. If that snapshot was created by an expired run under another compile-name and is reclaimed, reading the reused run's historical outputs or version fails. Compile execution is unaffected.
 
-Run records removed after the retention window return `404` from the detail and output endpoints. When a user is deleted, Compile first records the snapshots to reclaim, then removes configurations and run records; the background job reclaims those snapshots afterwards.
+After a run record is removed, reading it from the detail and output endpoints fails. When a user is deleted, Compile records the snapshots to reclaim before removing configurations and runs. Skill snapshots and configurations whose `to` or `from` is in the skills namespace are excluded from automatic cleanup.
 
 Configuration updates require `compile_name`, `from`, `skill`, and top-level `auto_update`. Optional `instruction` and `args` replace their saved values. Omit `to` or pass null to keep the saved output directory; providing a different directory switches the configuration to it. The old directory keeps its generated outputs and `compile_target=true` tag, and the new directory must not be an ancestor or descendant of the old one.
 

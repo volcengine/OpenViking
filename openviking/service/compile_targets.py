@@ -1043,8 +1043,10 @@ class CompileLifecycle:
                         or finished >= cutoff
                     ):
                         continue
-                    keep_ids, _ = await self._snapshot_cleanup.config_keep_for(
-                        account_id, owner_user_id, compile_name, cutoff
+                    keep_ids, config_keep_oids = (
+                        await self._snapshot_cleanup.config_keep_for(
+                            account_id, owner_user_id, compile_name, cutoff
+                        )
                     )
                     if task_id in keep_ids:
                         continue
@@ -1060,11 +1062,14 @@ class CompileLifecycle:
                         )
                     if task is not None and task.task_type == "compile" and not task.is_terminal():
                         continue
-                    account_keep = await self._snapshot_cleanup.account_keep(
-                        account_id, cutoff
+                    account_oids = await self._snapshot_cleanup.account_keep(
+                        account_id
                     )
                     if not await self._snapshot_cleanup.delete_run_snapshots(
-                        account_id, owner_user_id, run, account_keep.oids
+                        account_id,
+                        owner_user_id,
+                        run,
+                        account_oids | config_keep_oids,
                     ):
                         continue
                     if await self._store.delete_run(

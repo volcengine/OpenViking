@@ -1190,6 +1190,34 @@ class TestDeleteSnapshotsRealGit:
                 commit_ids=[tip["commit_oid"]], dry_run=True, ctx=ctx
             )
 
+    async def test_cleanup_only_reclaims_own_compile_commits(self, vfs):
+        from openviking.service.compile_snapshot_cleanup import CompileSnapshotCleanup
+
+        ctx = _make_ctx(account="acct_cleanup_owned")
+        path = "viking://resources/proj/a.md"
+        await vfs.write_file(path, b"manual", ctx=ctx)
+        manual = await vfs.commit(message="manual version", paths=[path], ctx=ctx)
+        await vfs.write_file(path, b"compiled", ctx=ctx)
+        task_id = "cmp_" + "a" * 32
+        compiled = await vfs.commit(
+            message=f"compile {task_id} finish", paths=[path], ctx=ctx
+        )
+        await vfs.write_file(path, b"later", ctx=ctx)
+        await vfs.commit(message="later", paths=[path], ctx=ctx)
+        run = {
+            "task_id": task_id,
+            "meta": {
+                "start_snapshot": manual["commit_oid"],
+                "finish_snapshot": compiled["commit_oid"],
+            },
+        }
+        assert await CompileSnapshotCleanup(None, vfs).delete_run_snapshots(
+            "acct_cleanup_owned", "user1", run, set()
+        )
+        with pytest.raises(AGFSNotFoundError):
+            await vfs.show(compiled["commit_oid"], ctx=ctx)
+        assert (await vfs.show(manual["commit_oid"], ctx=ctx))["oid"] == manual["commit_oid"]
+
     async def test_delete_skill_path_is_rejected(self, vfs):
         from openviking_cli.exceptions import InvalidArgumentError
 
