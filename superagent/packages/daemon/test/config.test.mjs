@@ -475,6 +475,27 @@ describe('release-owned prompts and the instance role', () => {
     setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', undefined);
   });
 
+  it('reads the listen judge with its key from the environment, and fails start when the key is missing', () => {
+    setEnv('OV_SUPERAGENT_LISTEN_JUDGE_JSON', undefined);
+    assert.equal(getConfig().listenJudge, null);
+    const judge = { api: 'systemone', model: 'doubao-seed-2-1-lite-260915', baseUrl: 'https://ark.cn-beijing.volces.com/api/v1', threshold: 0.5, apiKeyEnv: 'ARK_API_KEY' };
+    setEnv('OV_SUPERAGENT_LISTEN_JUDGE_JSON', JSON.stringify(judge));
+    setEnv('ARK_API_KEY', ' ark-key ');
+    assert.deepEqual(getConfig().listenJudge, {
+      api: 'systemone', model: 'doubao-seed-2-1-lite-260915', baseUrl: 'https://ark.cn-beijing.volces.com/api/v1', threshold: 0.5, apiKey: 'ark-key',
+    });
+    setEnv('OV_SUPERAGENT_LISTEN_JUDGE_JSON', JSON.stringify({ ...judge, api: 'chat', body: { thinking: { type: 'disabled' } } }));
+    assert.deepEqual(getConfig().listenJudge.body, { thinking: { type: 'disabled' } });
+    setEnv('ARK_API_KEY', undefined);
+    assert.throws(() => getConfig(), /listenJudge needs ARK_API_KEY/);
+    setEnv('ARK_API_KEY', 'ark-key');
+    for (const broken of ['{', '{}', JSON.stringify({ ...judge, api: 'other' }), JSON.stringify({ ...judge, threshold: 0 })]) {
+      setEnv('OV_SUPERAGENT_LISTEN_JUDGE_JSON', broken);
+      assert.throws(() => getConfig(), /OV_SUPERAGENT_LISTEN_JUDGE_JSON is invalid/);
+    }
+    setEnv('OV_SUPERAGENT_LISTEN_JUDGE_JSON', undefined);
+  });
+
   it('has no switch for natural writing, explicit silence or staged replies: they are always on', () => {
     for (const name of ['OV_SUPERAGENT_NATURAL_WRITING', 'OV_SUPERAGENT_EXPLICIT_SILENCE', 'OV_SUPERAGENT_STAGED_REPLIES']) {
       setEnv(name, 'maybe');

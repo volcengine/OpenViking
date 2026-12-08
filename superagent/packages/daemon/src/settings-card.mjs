@@ -318,8 +318,9 @@ export function settledCard({ stale = false, cancelled = false, steps = [], snap
 // The listen gate in /status, as label/value rows: `{ level }` for a group;
 // for the owner's direct chat also `chats` ({ name, level, own }), `held` (lines
 // held in the last 24 hours), `error` (a broken listen.json) and `blind` (the
-// instances that report no bot identity, so an @mention of it is not seen).
-const LISTEN_LABELS = { mention: '被找时', all: '每条消息' };
+// instances that report no bot identity, so an @mention of it is not seen),
+// and `judge` ({ api, model, error }: the judge backend and its last error) or null.
+const LISTEN_LABELS = { mention: '被找时', smart: '判断相关时', all: '每条消息' };
 const listenLabel = (level) => LISTEN_LABELS[level] ?? level;
 
 export function listenStatusRows(listen) {
@@ -331,6 +332,8 @@ export function listenStatusRows(listen) {
       .map((chat) => `${chat.name} ${listenLabel(chat.level)}${chat.own ? '' : '（默认）'}`).join(' · ')]] : []),
     ['近 24 小时压下', `${listen.held} 条（只作上下文）`],
     ...(listen.error ? [['listen.json', `有错误，仍用上一份：${listen.error}`]] : []),
+    ...(listen.judge ? [['判定后端', `${listen.judge.api} · ${listen.judge.model}`]] : []),
+    ...(listen.judge?.error ? [['判定上次失败', listen.judge.error]] : []),
     ...(listen.blind.length ? [['看不到 @ 的实例', listen.blind.join('、')]] : []),
   ];
 }

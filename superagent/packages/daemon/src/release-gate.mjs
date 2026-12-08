@@ -63,6 +63,15 @@ export class ReleaseGate {
     this.run();
   }
 
+  // The last release in `chat` woke nobody, so no turn will answer it: the
+  // grace ends, which is not activity.
+  unanswered(chat) {
+    const state = this.chats.get(chat);
+    if (!state) return;
+    state.grace = false;
+    this.run();
+  }
+
   stop() {
     this.chats.clear();
     this.cancel();

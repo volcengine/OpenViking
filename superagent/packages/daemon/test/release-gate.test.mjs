@@ -147,6 +147,18 @@ test('release gate holds waiting lines through the grace after a release until t
   assert.equal(released[2][1], t2 - 500 + TURN_GRACE_MS);
 });
 
+test('release gate: an unanswered release ends the grace without counting as activity', () => {
+  const time = fakeTime();
+  const { gate: g, released, stage } = gate(time);
+  g.released('group:1');
+  time.advance(1000);
+  stage('group:1');
+  time.advance(4000);
+  g.unanswered('group:1');
+  assert.equal(released.length, 1, 'quiet since the line, so it goes at once');
+  assert.equal(released[0][1], time.now());
+});
+
 test('release gate runs on a monotonic clock, so a wall clock stepped back holds nothing', async () => {
   const released = [];
   const wall = Date.now;

@@ -590,28 +590,30 @@ describe('listen gate rows', () => {
     assert.equal(store.listActivities({ limit: 1 }).activities[0].metadata.listen, undefined, 'ungated lines carry no verdict');
   });
 
-  it('lists pending lines by scope in seq order and settles only pending ones', () => {
+  it('lists waiting lines (pending and judge) by scope in seq order and settles only those', () => {
     const a = say('a', {}, 'pending');
     say('b', {}, 'held');
-    const c = say('c', {}, 'pending');
-    const t = say('t', { threadId: 'omt_1' }, 'pending');
-    assert.deepEqual(store.pendingListenScopes().sort(), [a.scopeKey, t.scopeKey].sort());
-    assert.equal(store.newestPendingListen(a.scopeKey), c.seq);
-    assert.deepEqual(store.pendingListen(a.scopeKey, a.seq).map((row) => row.messageId), ['om_a'], 'only up to the bound');
-    const pending = store.pendingListen(a.scopeKey, c.seq);
-    assert.deepEqual(pending.map((row) => [row.messageId, row.seq, row.listen]), [['om_a', a.seq, 'pending'], ['om_c', c.seq, 'pending']]);
-    assert.equal(pending[0].content, 'line a', 'the event itself, ready to route');
-    assert.throws(() => store.setListen([a.seq], 'pending'), /unknown listen value/);
+    const c = say('c', {}, 'judge');
+    const t = say('t', { threadId: 'omt_1' }, 'judge');
+    assert.deepEqual(store.waitingListenScopes().sort(), [a.scopeKey, t.scopeKey].sort());
+    assert.equal(store.newestWaitingListen(a.scopeKey), c.seq);
+    assert.deepEqual(store.waitingListen(a.scopeKey, a.seq).map((row) => row.messageId), ['om_a'], 'only up to the bound');
+    const waiting = store.waitingListen(a.scopeKey, c.seq);
+    assert.deepEqual(waiting.map((row) => [row.messageId, row.seq, row.listen]), [['om_a', a.seq, 'pending'], ['om_c', c.seq, 'judge']]);
+    assert.equal(waiting[0].content, 'line a', 'the event itself, ready to route');
+    assert.throws(() => store.setListen([a.seq], 'judge'), /unknown listen value/);
+    assert.equal(store.setListen([c.seq, a.seq + 1], 'pending'), 1, 'a judge candidate waits as pending; a held row stays');
     assert.equal(store.setListen([a.seq, a.seq + 1, c.seq], null), 2, 'a held row is not released');
     assert.equal(store.setListen([t.seq], 'held'), 1);
-    assert.deepEqual(store.pendingListenScopes(), []);
-    assert.equal(store.newestPendingListen(a.scopeKey), null);
+    assert.deepEqual(store.waitingListenScopes(), []);
+    assert.equal(store.newestWaitingListen(a.scopeKey), null);
     assert.equal(store.inboundBySeq(a.seq + 1).listen, 'held');
   });
 
   it('fences a reply only with routed lines', () => {
     const asked = say('asked');
     say('waiting', {}, 'pending');
+    say('candidate', {}, 'judge');
     say('aside', {}, 'held');
     assert.equal(store.newerAcceptedSeq(asked.scopeKey, asked.seq), null);
     assert.deepEqual(store.newerAccepted(asked.scopeKey, asked.seq, 5), { total: 0, rows: [] });
@@ -680,7 +682,16 @@ describe('listen gate rows', () => {
     assert.equal(store.heldCount(since), 3);
   });
 
-  it('serves stickiness, catch-up and held counts from indexes', () => {
+  it('names a sender on an instance by the newest line that carries a name', () => {
+    say('a', { senderId: 'wx_owner', senderName: '王一' });
+    say('b', { senderId: 'wx_owner', senderName: '老王' });
+    say('c', { senderId: 'wx_owner' });
+    say('d', { senderId: 'wx_owner', senderName: '别处', connectorInstance: 'weixin-2' });
+    assert.equal(store.latestSenderName('lark', 'wx_owner'), '老王');
+    assert.equal(store.latestSenderName('lark', 'wx_else'), null);
+  });
+
+  it('serves stickiness, catch-up, held counts and sender names from indexes', () => {
     const plans = [];
     const prepare = store.db.prepare.bind(store.db);
     store.db.prepare = (sql) => {
@@ -689,11 +700,15 @@ describe('listen gate rows', () => {
     };
     store.answeredSender({ connector: 'lark', chatId: 'oc_room', senderId: 'ou-qin', sinceMs: 0 });
     store.spokeInThread({ connector: 'lark', chatId: 'oc_room', threadId: 'omt_a', threadRootId: 'om_root', sinceMs: 0 });
-    store.catchUp({ scopeKey: 'scope', chatId: 'oc_room', inboundSeq: 1, limit: 20 });
+    // The judge's lines before a batch are catch-up's, with a floor as high as the limit.
+    store.catchUp({ scopeKey: 'scope', chatId: 'oc_room', inboundSeq: 1, limit: 10, min: 10 });
     store.heldCount(0);
+    store.latestSenderName('lark', 'ou-qin');
+    assert.ok(plans.some((plan) => /USING INDEX connector_events_sender/.test(plan)));
     assert.equal(plans.filter((plan) => /USING INDEX outbox_chat_updated/.test(plan)).length, 2);
     assert.equal(plans.filter((plan) => /USING INDEX cognition_journal_inbound/.test(plan)).length, 2);
     assert.ok(plans.some((plan) => /USING INDEX connector_events_received_at/.test(plan)));
+    assert.ok(plans.some((plan) => /USING INDEX cognition_journal_chat_thread/.test(plan)));
     for (const plan of plans) assert.doesNotMatch(plan, /\bSCAN\b/);
   });
 });

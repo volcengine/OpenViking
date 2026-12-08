@@ -644,6 +644,68 @@ test('the legacy group switch (listen.json\'s default level) is off unless the i
   });
 });
 
+test('the listen judge gets its api defaults, is pinned per instance in the daemon env and never carries the key', () => {
+  const manifest = validManifest();
+  manifest.agents[0].listenJudge = { api: 'systemone', model: 'doubao-seed-2-1-lite-260915' };
+  manifest.agents[1].listenJudge = { api: 'chat', model: 'deepseek-chat', baseUrl: 'https://api.deepseek.com/v1/', apiKeyEnv: 'DEEPSEEK_API_KEY' };
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_LISTEN_JUDGE_JSON: '{"api":"shell"}' };
+    const deployment = loadDeploymentManifest(env);
+    assert.deepEqual({ ...selectDeploymentAgent(deployment, 'alpha').listenJudge }, {
+      api: 'systemone', model: 'doubao-seed-2-1-lite-260915', baseUrl: 'https://ark.cn-beijing.volces.com/api/v1', threshold: 0.5, apiKeyEnv: 'ARK_API_KEY',
+    });
+    assert.deepEqual({ ...selectDeploymentAgent(deployment, 'beta').listenJudge }, {
+      api: 'chat', model: 'deepseek-chat', baseUrl: 'https://api.deepseek.com/v1', threshold: 0.5, apiKeyEnv: 'DEEPSEEK_API_KEY',
+      body: { thinking: { type: 'disabled' } },
+    });
+    assert.equal(selectDeploymentAgent(deployment, 'gamma').listenJudge, null);
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(JSON.parse(env.OV_SUPERAGENT_LISTEN_JUDGE_JSON).apiKeyEnv, 'ARK_API_KEY');
+    applyDeploymentAgentEnv(env, deployment, 'gamma');
+    assert.equal(env.OV_SUPERAGENT_LISTEN_JUDGE_JSON, undefined, 'another instance\'s or the shell\'s judge does not leak in');
+  });
+  // chat with nothing else named is Ark's chat API with thinking off; a body
+  // in the manifest is sent instead.
+  const chat = validManifest();
+  chat.agents[0].listenJudge = { api: 'chat', model: 'm' };
+  chat.agents[1].listenJudge = { api: 'chat', model: 'm', body: { reasoning_effort: 'minimal' } };
+  withManifest(chat, (manifestPath) => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    assert.deepEqual(JSON.parse(JSON.stringify(selectDeploymentAgent(deployment, 'alpha').listenJudge)), {
+      api: 'chat', model: 'm', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', threshold: 0.5, apiKeyEnv: 'ARK_API_KEY',
+      body: { thinking: { type: 'disabled' } },
+    });
+    assert.deepEqual(selectDeploymentAgent(deployment, 'beta').listenJudge.body, { reasoning_effort: 'minimal' });
+  });
+  for (const [judge, message] of [
+    [{ api: 'other', model: 'm' }, /listenJudge\.api must be systemone, decisions, chat/],
+    [{ api: 'systemone' }, /listenJudge\.model is required/],
+    [{ api: 'systemone', model: 'm', body: {} }, /listenJudge\.body is only for api chat/],
+    [{ api: 'chat', model: 'm', body: 'thinking' }, /listenJudge\.body must be an object/],
+    [{ api: 'chat', model: 'm', baseUrl: 'https://example.test/v1', apiKeyEnv: 'OPENAI_API_KEY', threshold: 0.7 }, /listenJudge\.threshold is not used by api chat/],
+    [{ api: 'decisions', model: 'm', threshold: 0 }, /listenJudge\.threshold must be a number above 0 and at most 1/],
+    [{ api: 'decisions', model: 'm', threshold: '0.5' }, /listenJudge\.threshold must be a number/],
+    [{ api: 'decisions', model: 'm', baseUrl: 'ftp://example.test/v1' }, /listenJudge\.baseUrl must be an http\(s\) URL/],
+    [{ api: 'decisions', model: 'm', baseUrl: 'https://api.openai.com/v1/decisions' }, /listenJudge\.baseUrl must not end in \/decisions/],
+    [{ api: 'systemone', model: 'm', apiKeyEnv: 'PATH' }, /listenJudge\.apiKeyEnv must be one of ARK_API_KEY/],
+    [{ api: 'systemone', model: 'm', apiKeyEnv: 'ANTHROPIC_BASE_URL' }, /listenJudge\.apiKeyEnv must be one of/],
+  ]) {
+    const broken = validManifest();
+    broken.agents[0].listenJudge = judge;
+    withManifest(broken, (manifestPath) => {
+      assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), message);
+    });
+  }
+  // Bailian speaks System One at its own address with its own key.
+  const bailian = validManifest();
+  bailian.agents[0].listenJudge = { api: 'systemone', model: 'decision-model', baseUrl: 'https://ws1.cn-beijing.maas.aliyuncs.com/compatible-mode/v1', apiKeyEnv: 'DASHSCOPE_API_KEY', threshold: 0.7 };
+  withManifest(bailian, (manifestPath) => {
+    const judge = selectDeploymentAgent(loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), 'alpha').listenJudge;
+    assert.equal(judge.apiKeyEnv, 'DASHSCOPE_API_KEY');
+    assert.equal(judge.threshold, 0.7);
+  });
+});
+
 test('the scheduler is workers unless an instance picks legacy or the inbox, and is always pinned in the daemon env', () => {
   const manifest = validManifest();
   manifest.agents[1].scheduler = 'inbox';

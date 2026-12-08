@@ -4,6 +4,7 @@
 
 import { localSocketPath, supportsFileModes } from './platform/index.mjs';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +27,7 @@ const manifestDirEnv = (name, value) => (MANIFEST_DIR_ENV.includes(name) && Stri
   ? path.posix.resolve(value) : path.resolve(value));
 
 const sourceDir = path.dirname(fileURLToPath(import.meta.url));
+const { LISTEN_JUDGE_APIS } = createRequire(import.meta.url)('../../../deployment-config.cjs');
 
 // TraeX installs under any of these names; without a configured binary, use
 // the first one on PATH.
@@ -173,6 +175,25 @@ function externalConnectorsEnv() {
   }));
 }
 
+// agents[].listenJudge, as the manifest loader passes it with its defaults
+// applied: the backend the `smart` listen level asks, with its key read from
+// the process environment, where secrets.env puts it. null without one.
+function listenJudgeEnv() {
+  const raw = process.env.OV_SUPERAGENT_LISTEN_JUDGE_JSON;
+  if (raw === undefined || raw === '') return null;
+  let value = null;
+  try { value = JSON.parse(raw); } catch {}
+  const { api, model, baseUrl, threshold, apiKeyEnv, body } = value ?? {};
+  if (!Object.hasOwn(LISTEN_JUDGE_APIS, api ?? '') || typeof model !== 'string' || !model
+    || !/^https?:\/\//.test(baseUrl ?? '') || !(threshold > 0 && threshold <= 1) || !/^[A-Z][A-Z0-9_]*$/.test(apiKeyEnv ?? '')
+    || (body !== undefined && (!body || typeof body !== 'object' || Array.isArray(body)))) {
+    throw new Error('OV_SUPERAGENT_LISTEN_JUDGE_JSON is invalid');
+  }
+  const apiKey = (process.env[apiKeyEnv] ?? '').trim();
+  if (!apiKey) throw new Error(`listenJudge needs ${apiKeyEnv}: set it in secrets.env or the environment`);
+  return Object.freeze({ api, model, baseUrl, threshold, apiKey, ...(body ? { body } : {}) });
+}
+
 function assertLoopbackHost(host) {
   if (!['127.0.0.1', '::1', 'localhost'].includes(host)) {
     throw new Error('OV_SUPERAGENT_HOST must be a loopback address');
@@ -299,6 +320,9 @@ export function getConfig() {
     // into listen.json.
     // TODO(2027-03-01): Remove no later than this date, with the manifest field.
     groupAddressedOnly: boolEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', false),
+    // { api, model, baseUrl, threshold, apiKey } or null; listen.json may use
+    // `smart` only with one.
+    listenJudge: listenJudgeEnv(),
     openVikingConfigPath: (process.env.OPENVIKING_CLI_CONFIG_FILE || '').trim(),
     // Opt-in per instance (agents[].ovAutoRecall, config file only): besides
     // the preferences it always shows, the daemon runs one OV search per line

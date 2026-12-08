@@ -973,17 +973,23 @@ export class ActionService {
   // The owner hears once per run of bot messages: the key names the person's
   // message the run follows, so a later run is told again.
   tellOwnerOfFuse(fence, person, answered) {
+    const where = `${fence.connector_instance} 的会话 ${fence.chat_id}${fence.thread_id ? `（线程 ${fence.thread_id}）` : ''}`;
+    this.tellOwner('bot-fuse', [fence.scope_key, person],
+      `${where}里我已经回应了 ${answered} 条 bot 消息，期间一直没有人说话。我先停下，不再回应那里的 bot；有人在那里说一句话就会恢复。`);
+  }
+
+  // A notice from the daemon to the owner, sent once per purpose and key
+  // (a list of parts).
+  tellOwner(purpose, key, text) {
     const connector = this.config.channel;
     const owner = connector ? this.connectors.owner?.(connector) : null;
     if (!owner) return;
-    const where = `${fence.connector_instance} 的会话 ${fence.chat_id}${fence.thread_id ? `（线程 ${fence.thread_id}）` : ''}`;
-    const text = `${where}里我已经回应了 ${answered} 条 bot 消息，期间一直没有人说话。我先停下，不再回应那里的 bot；有人在那里说一句话就会恢复。`;
     this.deliver({
-      caller: { trace: { purpose: 'bot-fuse' } }, connector, action: 'message.send',
+      caller: { trace: { purpose } }, connector, action: 'message.send',
       input: { ...owner.target, content: { type: 'markdown', text } },
-      key: actionKey('daemon', 'bot-fuse', fence.scope_key, person), summary: text, scope: {},
+      key: actionKey('daemon', purpose, ...key), summary: text, scope: {},
     }).catch((error) => {
-      if (error.code !== 'in_progress') this.logger.warn('bot_fuse_notice_failed', { error: safeError(error) });
+      if (error.code !== 'in_progress') this.logger.warn('owner_notice_failed', { purpose, error: safeError(error) });
     });
   }
 

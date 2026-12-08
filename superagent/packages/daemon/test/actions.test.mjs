@@ -40,14 +40,14 @@ function setup(t, { ids = ['lark'], run = null, roster = null, liveness = null, 
   ovTools = null, openVikingConfigPath = undefined,
   owners = { lark: OWNER }, channel = 'lark', profile = undefined,
   larkMessageAccess = 'owner', onNoProgress = null, connectors: given = null, serverFence = false,
-  onStaleDecision = null, beforeFinalFreshnessCheck = null, scheduler = undefined, privacyConsent = undefined, listen = false, onDelivered = null } = {}) {
+  onStaleDecision = null, beforeFinalFreshnessCheck = null, scheduler = undefined, privacyConsent = undefined, listen = false, judge = false, onDelivered = null } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'actions-'));
   const workspace = path.join(directory, 'workspace');
   fs.mkdirSync(workspace);
   const store = new Store(path.join(directory, 'state.sqlite3'), logger);
   store.initializeCognition('codex', TOKEN);
   const connectors = given ?? fakeConnectors({ ids, run, owners });
-  const listenFile = listen ? new ListenFile({ file: path.join(directory, 'listen.json') }) : null;
+  const listenFile = listen ? new ListenFile({ file: path.join(directory, 'listen.json'), judge }) : null;
   const logs = [];
   const record = (level) => (message, fields = {}) => logs.push({ level, message, ...fields });
   let currentInput;
@@ -2736,7 +2736,7 @@ describe('listen_set', () => {
     await assert.rejects(call('listen_set', { ...asOwner, names: ['维'] }), { code: 'invalid_input', message: /chat_id "\*"/ });
     await assert.rejects(call('listen_set', { ...asOwner, chat_id: '*', focus: 'x' }), { code: 'invalid_input' });
     await assert.rejects(call('listen_set', asOwner), { code: 'invalid_input' });
-    await assert.rejects(call('listen_set', { ...asOwner, level: 'smart' }), { code: 'invalid_input', message: /level must be one of mention, all, default/ });
+    await assert.rejects(call('listen_set', { ...asOwner, level: 'smart' }), { code: 'invalid_listen', message: /needs a judge backend/ });
     await assert.rejects(call('listen_set', { ...asOwner, chat_id: 'oc_nowhere12345678', level: 'all' }), { code: 'unknown_chat' });
     await assert.rejects(call('listen_set', { ...asOwner, chat_id: 'oc_dm1234567890', level: 'all' }), { code: 'unknown_chat', message: /not a group chat/ });
     assert.equal(fs.readFileSync(file, 'utf8'), before);
@@ -2757,5 +2757,15 @@ describe('listen_set', () => {
     fs.writeFileSync(file, '{"chat": {}}');
     await assert.rejects(call('listen_set', { ...asOwner, level: 'mention' }), { code: 'invalid_listen', message: /key "chat" is unknown/ });
     assert.equal(fs.readFileSync(file, 'utf8'), '{"chat": {}}');
+  });
+
+  it('sets smart where a judge backend is configured', async (t) => {
+    const { call, inbound, directory, listenFile } = setup(t, { listen: true, judge: true });
+    inbound({ messageId: 'om_owner123456789', chatId: 'oc_team123456789', senderId: OWNER.id });
+    const set = await call('listen_set', { decision_id: 'message:om_owner123456789', level: 'smart', focus: '发版' });
+    assert.equal(set.text, 'chat_id=oc_team123456789 now wakes you at: smart. Keywords: none. Focus: "发版".');
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(directory, 'listen.json'), 'utf8')),
+      { chats: { oc_team123456789: { level: 'smart', focus: '发版' } } });
+    assert.equal(listenFile.level('oc_team123456789'), 'smart');
   });
 });

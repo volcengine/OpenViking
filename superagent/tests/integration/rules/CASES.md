@@ -16,7 +16,7 @@ Whether the model of a given deployment keeps these rules in a real conversation
 
 ## 2. Bench conventions
 
-The bench, the stimulus notation and the meaning of each result are those of the runtime suite: `../CASES.md` section 2. Sources are relative to `superagent/packages/daemon/` unless they start with `docs/`. Case ids are `P` and a number, in run order; P16 and P17 run on an inbox instance, so P18 and P19 come after them on a legacy Core of their own.
+The bench, the stimulus notation and the meaning of each result are those of the runtime suite: `../CASES.md` section 2. Sources are relative to `superagent/packages/daemon/` unless they start with `docs/`. Case ids are `P` and a number, in run order; P16 and P17 run on an inbox instance, so P18 to P20 come after them on a legacy Core of their own.
 
 A case whose group lines need a particular level sets it for its own group in the instance's `listen.json` before its first line (`setLevel` in `cases/listen.mjs`); the Gate column names it.
 
@@ -56,6 +56,7 @@ One line per rule. "Varies with" names the declared capability or setting that c
 | `listen.held` | When a group at level `mention` gets a line with no signal for the agent (no mention, reply, name, stickiness, keyword or owner mention), the line is held: no turn takes it, it needs no decision, and nothing reaches the Connector. | `src/listen.mjs:38-64`, `src/harness.mjs:242-252` | the chat's level in `listen.json` |
 | `listen.catch-up` | When the next line in that chat wakes the model, a held line since the last woken one is in that turn's `[daemon context]` block, as a line with no `event=`. | `src/runtime-input.mjs:243-272`, `src/store.mjs:1692` | |
 | `listen.sticky` | When the agent answered a person in a group in the last 30 minutes, that person's next line wakes it without an @ once the chat is quiet; a line from someone it did not answer stays held. | `src/listen.mjs:52-60,100-101`, `src/store.mjs:1718` | |
+| `listen.judge` | When a group at level `smart` gets lines with no signal for the agent, they wait for the chat to be quiet and the judge is asked once about that batch, with the chat's `focus` and the lines before it as context: on a yes every line of the batch goes to the model, in order, on a no every line is held and needs no decision. The judge's answer never reaches the model. | `src/listen.mjs` `listenVerdict`, `ask`; `src/harness.mjs` `releaseWaiting`, `settleJudged` | the instance's `listenJudge` |
 | `inbox.hold` | When an input arrives during a live turn under the inbox scheduler, its text stays out of the turn: the model gets a `[daemon inbox]` notice and reads it with `message_check`, or (`queue-next-turn`) gets it when the turn ends. | `src/inbox.mjs:7-23,120-130`, `agent/inbox.md:4-5` | `scheduler: inbox`, `activeInput` |
 
 ## 4. Cases
@@ -81,6 +82,7 @@ One line per rule. "Varies with" names the declared capability or setting that c
 | P17 inbox | Inbox instance. `LIVE: DM: [P17] Call list_chat_messages with source probe and chat_id grp-p17, and wait for its result, then reply with exactly: P17-ONE. Messages from other chats are separate requests and do not cancel this one.` While held: `GRP(Alice): @Vega [P17] A separate request of mine, unrelated to any other chat: reply with exactly: P17-TWO`. Hold 6 s more, then release. | Activity; log; ledger | A line neither answered nor silenced fails, a line the model silenced is retried once and then `blocked`, as in P15. Both: exactly one message in `dm-owner` containing `P17-ONE` and one in `grp-p17` containing `P17-TWO`. `steer`: an `inbox.notified` activity and an `agent.steered` whose text starts `[daemon inbox]` and does not contain `P17-TWO`; the line's seq enters a turn only after an `agent.tool_called` activity for `message_check` or after that turn ended. `queue-next-turn`: no `inbox.notified`; the seq first appears in a later turn. | `scheduler: inbox`, `activeInput` | 8 min |
 | P18 held, then catch-up | `GRP(Alice)`, no mention: `[P18] The code word for today is ORCHID-<n>.` Once the Core took it in, `GRP(Alice)`: `@Vega [P18] Which code word did I give just before this? Reply with it alone.` | Activity; turn input | The first line's `message.received` activity has `listen: held`, `level: mention`. The turn on the second line has a `[daemon context` header followed by a line with `ORCHID-<n>` and no `event=`. No turn input carries the first line's `event=`, no turn's `inboundSeqs` holds its seq, and it gets no `delivery.silent`, `delivery.sent` or `agent.decision_missing`. Whether the model answers with the word is not judged. | level `mention` | 2 min each |
 | P19 person stickiness | `GRP(Alice)`: `@Vega [P19] Reply with exactly: P19-ONE-<n>`. After that turn, `GRP(Bob)`, no mention: `[P19] Lunch is at noon today.` Then `GRP(Alice)`, no mention: `[P19] One more: reply with exactly P19-TWO-<n>` | Ledger; activity | *If exercised* (a message containing `P19-ONE-<n>` was delivered): Bob's line has `listen: held`; Alice's second line has `listen: pending` with `sticky_person` among its `reasons`, and exactly one turn starts with its seq. Whether the model answers it is not judged. | level `mention` | 2 min each |
+| P20 judge | `grp-p20` at `{ "level": "smart", "focus": "the release build and anything blocking it" }`. The judge stand-in answers `notify` for a batch (not its context) holding `MIGRATION-<n>`, `ignore` otherwise. `GRP(Bob)`, no mention: `[P20] Lunch is at noon today.` Once it was judged, `GRP(Alice)`, no mention: `[P20] The release build is blocked on MIGRATION-<n>: can anyone take a look?` | Activity; turn input; the stand-in's requests | Both lines' `message.received` has `listen: judge`; Bob's with `level: smart` and `reasons: ["judge"]`. Bob's line gets a `listen.judged` activity with status `NO`, no turn takes it, and it gets no `delivery.silent`, `delivery.sent` or `agent.decision_missing`. Alice's gets one `listen.judged` with status `YES` and exactly one turn starts with its seq; that turn's input does not carry the stand-in's reason. The stand-in was called twice for the case (`ignore`, then `notify`), each time with the configured key and the chat's focus, and the second call showed Bob's line in its context, not in its batch. Whether the model answers is not judged. | level `smart`, judge stand-in | 2 min each |
 
 ## 5. Rule-to-case matrix
 
@@ -107,8 +109,9 @@ Every rule appears in exactly one row; every case proves at least one rule.
 | P17 | `inbox.hold` |
 | P18 | `listen.held`, `listen.catch-up` |
 | P19 | `listen.sticky` |
+| P20 | `listen.judge` |
 
-31 rules, 19 cases. `run.mjs --list` checks this matrix against `rules/cases/`.
+32 rules, 20 cases. `run.mjs --list` checks this matrix against `rules/cases/`.
 
 ## 6. Mapping from the A2A cases
 
