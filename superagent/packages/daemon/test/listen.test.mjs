@@ -44,10 +44,11 @@ describe('listen verdict', () => {
       { listen: 'held', reasons: ['context_only'] });
   });
 
-  it('lets a recall or an edit share the fate of the line it acts on', () => {
+  it('lets a recall or an edit share the fate of the line it acts on, unless the edit now addresses the agent', () => {
     for (const inherited of [null, 'pending', 'held']) {
-      assert.deepEqual(verdict(line(), { inherited, mention: 'me' }), { listen: inherited, reasons: ['inherit'] });
+      assert.deepEqual(verdict(line(), { level: 'all', inherited }), { listen: inherited, reasons: ['inherit'] });
     }
+    assert.deepEqual(verdict(line(), { inherited: 'held', mention: 'me' }), { listen: null, reasons: ['mention'] });
   });
 
   it('wakes now for a line that is plainly for the agent, naming every reason', () => {
@@ -220,14 +221,16 @@ describe('listen gate in the harness', () => {
     assert.equal(listenOf('om_owner'), 'pending', 'an @mention of the owner is never cooled down');
   });
 
-  it('holds a recall or an edit with the line it acts on', async (t) => {
+  it('holds a recall or an edit with the line it acts on, until an edit addresses the agent', async (t) => {
     const { store, receive, listenOf, delivered } = setup(t, { listen: { '*': 'mention' } });
     await receive(group({ messageId: 'om_chat', content: '随便聊聊' }));
     await receive(group({ messageId: 'om_chat', eventId: 'recall:1', kind: 'message.recalled', messageType: 'recall', parentId: 'om_chat', content: '[recalled a message]' }));
     assert.equal(store.eventByMessageId('om_chat', 'lark').listen, 'held');
-    await receive(group({ messageId: 'om_chat', eventId: 'edit:1', kind: 'message.edited', content: 'Vika 在吗' }));
-    assert.equal(listenOf('om_chat'), 'held', 'an edit keeps its line\'s fate, even when it now names the agent');
+    await receive(group({ messageId: 'om_chat', eventId: 'edit:1', kind: 'message.edited', content: '随便聊聊吧' }));
+    assert.equal(listenOf('om_chat'), 'held');
     assert.equal(delivered.length, 0);
+    await receive(group({ messageId: 'om_chat', eventId: 'edit:2', kind: 'message.edited', content: 'Vika 在吗' }));
+    assert.equal(delivered.length, 1, 'an edit that now names the agent wakes it');
   });
 
   it('resumes the waiting lines a previous process left at start', async (t) => {

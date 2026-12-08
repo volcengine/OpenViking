@@ -32,7 +32,8 @@ function actedOn(event) {
 // The verdict for a gated line: `listen` is null (wake now), 'pending' (wake
 // when the chat is quiet) or 'held' (context only), with the reasons that
 // decided it. `inherited` is the listen value of the row a recall or edit
-// acts on, undefined when there is none. The sticky checks are functions
+// acts on, undefined when there is none; an edit that now addresses the agent
+// wakes it all the same. The sticky checks are functions
 // because they read the database and are needed only when nothing plainer
 // decides.
 export function listenVerdict(event, {
@@ -40,7 +41,6 @@ export function listenVerdict(event, {
   stickyPerson = () => false, stickyThread = () => false,
 }) {
   if (event.data?.context_only === true) return { listen: 'held', reasons: ['context_only'] };
-  if (inherited !== undefined) return { listen: inherited, reasons: ['inherit'] };
   const direct = [
     (mention === 'me' || mention === 'mixed') && 'mention',
     replyTo?.kind === 'me' && 'reply',
@@ -48,6 +48,8 @@ export function listenVerdict(event, {
     event.data?.addressed === true && 'addressed',
   ].filter(Boolean);
   if (direct.length) return { listen: null, reasons: direct };
+  // A recall or an edit otherwise goes where its message went.
+  if (inherited !== undefined) return { listen: inherited, reasons: ['inherit'] };
   // A line that calls someone else does not continue the agent's exchange.
   const elsewhere = mention === 'other' || replyTo?.kind === 'user';
   const signals = [
