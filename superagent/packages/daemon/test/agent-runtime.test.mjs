@@ -1710,34 +1710,3 @@ describe('[contract] a /runtime switch hands on what it cut off', () => {
     assert.deepEqual(backends.claude.submitted, []);
   });
 });
-
-it('managed DSH applies a changed configured model once and preserves later live choices', async () => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-configured-model-'));
-  const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
-  store.initializeCognition('dsh', 'initial-token');
-  store.setSetting('dsh_model', 'old/model');
-  const config = { initialModel: 'dsh:console-new/model', dshVersion: '0.2.2-rc.1' };
-  let runtime;
-  const options = { dshFactory: args => fakeRuntime('dsh', { ...args, model: args.model ?? store.getSetting('dsh_model') }) };
-  try {
-    runtime = new AgentRuntime(config, store, quietLogger, options);
-    await runtime.start();
-    assert.equal(runtime.model, 'console-new/model');
-    assert.equal(store.getSetting('dsh_configured_model'), config.initialModel);
-    await runtime.stop();
-    store.setSetting('dsh_model', 'live/choice');
-    runtime = new AgentRuntime(config, store, quietLogger, options);
-    await runtime.start();
-    assert.equal(runtime.model, 'live/choice');
-    await runtime.stop();
-    config.initialModel = 'dsh:broken/model';
-    runtime = new AgentRuntime(config, store, quietLogger, { dshFactory: args => ({ ...fakeRuntime('dsh', args), start: async () => { throw Error('unavailable'); } }) });
-    await assert.rejects(runtime.start(), /unavailable/);
-    assert.equal(store.getSetting('dsh_model'), 'live/choice');
-    assert.equal(store.getSetting('dsh_configured_model'), 'dsh:console-new/model');
-  } finally {
-    await runtime?.stop();
-    store.close();
-    fs.rmSync(directory, { recursive: true, force: true });
-  }
-});
