@@ -930,9 +930,7 @@ async def _write_bundle_archive(
                 if bundle_embedding is None:
                     bundle_embedding = part_embedding
                 elif bundle_embedding != part_embedding:
-                    raise InvalidArgumentError(
-                        "Inconsistent embedding metadata across OVPack parts"
-                    )
+                    raise InvalidArgumentError("Inconsistent embedding metadata across OVPack parts")
 
             part_record: dict[str, Any] = {
                 "part_index": index,
@@ -984,9 +982,7 @@ async def _write_bundle_archive(
                     and current_builder.file_count > 0
                     and current_builder.payload_bytes + hint_size > part_limit
                 ):
-                    await seal_part(
-                        part_index, current_temp_dir, current_builder, current_part_path
-                    )
+                    await seal_part(part_index, current_temp_dir, current_builder, current_part_path)
                     part_index += 1
                     current_temp_dir, current_builder, current_part_path = open_part(part_index)
 
@@ -1003,9 +999,7 @@ async def _write_bundle_archive(
                     current_builder.file_count > 0
                     and current_builder.payload_bytes + len(data) > part_limit
                 ):
-                    await seal_part(
-                        part_index, current_temp_dir, current_builder, current_part_path
-                    )
+                    await seal_part(part_index, current_temp_dir, current_builder, current_part_path)
                     part_index += 1
                     current_temp_dir, current_builder, current_part_path = open_part(part_index)
 
@@ -1521,7 +1515,9 @@ async def _validate_bundle_parts(
                             "actual": base_name,
                         },
                     )
-                part_manifest = read_manifest(zf, base_name, expected_kinds=(OVPACK_PART_KIND,))
+                part_manifest = read_manifest(
+                    zf, base_name, expected_kinds=(OVPACK_PART_KIND,)
+                )
                 validate_manifest_root_matches_zip(part_manifest, base_name)
                 validate_part_manifest_against_bundle(part_manifest, bundle_manifest, part_index)
                 validated_import_members(infolist, base_name, root_uri)
@@ -1627,7 +1623,9 @@ async def import_ovpack_bundle(
         async with part_resolver(part_index) as part_path:
             with zipfile.ZipFile(part_path, "r") as zf:
                 infolist = zf.infolist()
-                part_manifest = read_manifest(zf, base_name, expected_kinds=(OVPACK_PART_KIND,))
+                part_manifest = read_manifest(
+                    zf, base_name, expected_kinds=(OVPACK_PART_KIND,)
+                )
                 manifest_entries = manifest_entries_by_path(part_manifest)
                 members = validated_import_members(infolist, base_name, root_uri)
                 written_entries = await _write_import_members(
@@ -1742,7 +1740,9 @@ async def restore_ovpack_bundle(
         async with part_resolver(part_index) as part_path:
             with zipfile.ZipFile(part_path, "r") as zf:
                 infolist = zf.infolist()
-                part_manifest = read_manifest(zf, base_name, expected_kinds=(OVPACK_PART_KIND,))
+                part_manifest = read_manifest(
+                    zf, base_name, expected_kinds=(OVPACK_PART_KIND,)
+                )
                 manifest_entries = manifest_entries_by_path(part_manifest)
                 members = validated_import_members(infolist, base_name, root_uri)
                 restored_entries = await _write_restore_members(
