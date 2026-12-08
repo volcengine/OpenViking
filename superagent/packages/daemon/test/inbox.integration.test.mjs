@@ -44,6 +44,32 @@ describe('inbox scheduler end to end', () => {
     }
   });
 
+  it('ends a loop of empty checks so an input waiting in another chat gets its own turn', async (t) => {
+    const env = await startMockEnv({ codex: { behavior: 'inbox-loop' }, config: { scheduler: 'inbox' } });
+    t.after(() => env.stop());
+    const { actions, store } = env.daemon;
+    const caller = { authority: store.getCognitionState().authorityToken };
+    const busyChat = 'oc_busyChat12345';
+    env.receive(textMessage({ messageId: 'om-long', text: 'LONG task', chatId: busyChat }));
+    await env.waitForCodexInput(/msg=om-long/);
+    await actions.call('stay_silent', { decision_id: 'evt-om-long' }, caller);
+
+    env.receive(textMessage({ messageId: 'om-waiting', text: 'a quick question', chatId: 'oc-waiting' }));
+    await env.waitFor(() => store.db.prepare('SELECT COUNT(*) AS count FROM inbox_pending').get().count === 1);
+    for (let i = 0; i < 3; i++) {
+      const result = await actions.call('message_check', { chat_id: busyChat }, caller);
+      assert.deepEqual(result.data, { delivered: 0, waiting: 1 });
+    }
+
+    await env.waitForReply(/mock reply/);
+    const turns = env.codexInput().filter(({ method }) => method === 'turn/start');
+    assert.equal(turns.length, 2);
+    assert.match(turns[1].text, /daemon stopped your previous turn: it called message_check 3 times/);
+    assert.match(turns[1].text, /msg=om-waiting/);
+    assert.equal(env.activities('agent.loop_stopped').length, 1);
+    assert.equal(store.db.prepare('SELECT COUNT(*) AS count FROM inbox_pending').get().count, 0);
+  });
+
   it('legacy steers the same input into the running turn at once, and has no inbox', async () => {
     const env = await startMockEnv({ codex: { behavior: 'inbox' } });
     try {

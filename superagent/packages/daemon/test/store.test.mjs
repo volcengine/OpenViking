@@ -484,6 +484,30 @@ describe('Store', () => {
 });
 
 describe('decision ledger', () => {
+  it('upgrades an existing decisions table without losing its outcomes', (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-decision-upgrade-'));
+    t.after(() => removeTempDir(directory));
+    const file = path.join(directory, 'state.sqlite3');
+    const old = new Store(file, quietLogger);
+    const inbound = old.ingest(event('legacy-decision')).inbound;
+    old.db.exec(`DROP TABLE decisions;
+      CREATE TABLE decisions (
+        connector_instance TEXT NOT NULL, event_id TEXT NOT NULL, seq INTEGER NOT NULL,
+        scope_key TEXT NOT NULL, outcome TEXT NOT NULL, decided_at_ms INTEGER NOT NULL,
+        PRIMARY KEY (connector_instance, event_id)
+      )`);
+    const row = old.db.prepare('SELECT * FROM connector_events WHERE seq = ?').get(inbound.seq);
+    old.db.prepare('INSERT INTO decisions VALUES (?, ?, ?, ?, ?, ?)').run(
+      row.connector_instance, row.event_id, row.seq, row.scope_key, 'silent', 1000);
+    old.close();
+    const store = new Store(file, quietLogger);
+    t.after(() => store.close());
+    assert.equal(store.decisionOutcome(inbound.seq), 'silent');
+    assert.equal(store.decisionFor(row.connector_instance, row.event_id).covered_by, null);
+    store.recordDecision({ row, outcome: 'delivered', coveredBy: 'newer-event' });
+    assert.equal(store.decisionFor(row.connector_instance, row.event_id).covered_by, 'newer-event');
+  });
+
   it('adds the table to an existing database, applies decision outcome priority, and prunes old decisions', (t) => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-decisions-'));
     t.after(() => removeTempDir(directory));

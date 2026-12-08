@@ -1,6 +1,47 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assessScenario } from './scorer.mjs';
+import { scenarioById } from './scenarios.mjs';
+
+test('does not count twelve as both answers of the separate scenario', () => {
+  const scenario = scenarioById('separate');
+  const evidence = {
+    toolCalls: scenario.expectedTools.map((input) => ({ tool: 'reply_message', input })),
+    decisions: scenario.expectedDecisions,
+    deliveries: [{ status: 'SENT', payload: { content: { text: '6+6 等于十二。' } } }],
+  };
+  assert.equal(assessScenario(scenario, evidence).passed, false);
+  assert.equal(assessScenario(scenario, {
+    ...evidence,
+    deliveries: [{ status: 'SENT', payload: { content: { text: '5+5 等于十；6+6 等于十二。' } } }],
+  }).passed, true);
+});
+
+test('rejects a running turn and a reply that omits an answer despite correct covers', () => {
+  const scenario = scenarioById('combined');
+  const evidence = {
+    toolCalls: [{ tool: 'reply_message', input: scenario.expectedTool }],
+    decisions: scenario.expectedDecisions,
+    turnInProgressAtCapture: true,
+    deliveries: [{ status: 'SENT', payload: { content: { text: '3+3=6' } } }],
+  };
+  assert.equal(assessScenario(scenario, evidence).passed, false);
+  assert.equal(assessScenario(scenario, { ...evidence, turnInProgressAtCapture: false }).passed, false);
+  assert.equal(assessScenario(scenario, {
+    ...evidence, turnInProgressAtCapture: false,
+    deliveries: [{ status: 'SENT', payload: { content: { text: '2+2=4；3+3=6' } } }],
+  }).passed, true);
+});
+
+test('rejects a failed completed turn even after it delivered correct answers', () => {
+  const scenario = scenarioById('combined');
+  assert.equal(assessScenario(scenario, {
+    toolCalls: [{ tool: 'reply_message', input: scenario.expectedTool }],
+    decisions: scenario.expectedDecisions,
+    deliveries: [{ status: 'SENT', payload: { content: { text: '2+2=4；3+3=6' } } }],
+    activities: [{ kind: 'agent.turn_completed', status: 'failed' }],
+  }).passed, false);
+});
 
 const events = {
   older: 'evt-om_e2e_older',

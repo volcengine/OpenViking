@@ -294,7 +294,6 @@ export class PersonalAgentDaemon {
         onNoProgress: (info) => this.agentRuntime?.breakLoop(info),
         onStaleDecision: (info) => this.decisionPolicy?.onStaleDecision(info),
         onDelivered: ({ convKey }) => this.harness?.listen.sent(convKey),
-        beforeFinalFreshnessCheck: this.config.beforeFinalFreshnessCheck,
         logger: this.logger.child({ component: 'actions' }),
       });
       this.actionApi = await startActionApi({
@@ -367,6 +366,7 @@ export class PersonalAgentDaemon {
         logger: this.logger.child({ component: 'inbox' }),
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         maxAgeMs: this.config.maxEventAgeMs,
+        isObsolete: (entry) => entry.meta.undecided && Boolean(this.store.decisionOutcome(entry.item.seq)),
       }) : null;
       this.actions.attachInbox(this.inbox);
       // Preferences are always shown; the per-line search only with ovAutoRecall.

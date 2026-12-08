@@ -21,6 +21,8 @@ test('smoke run exports tool, outbox, ledger and assessment evidence', () => {
     assert.equal(summary.results.length, 1);
     const result = JSON.parse(fs.readFileSync(summary.results[0].resultPath, 'utf8'));
     assert.equal(result.assessment.passed, true);
+    assert.equal(result.turnInProgressAtCapture, false);
+    assert.ok(result.assessment.checks.some(({ name, passed }) => name === 'answer-content' && passed));
     assert.deepEqual(result.toolCalls.at(-1).input.covers,
       ['evt-om_e2e_combined_a', 'evt-om_e2e_combined_b']);
     assert.equal(result.deliveries.length, 1);
