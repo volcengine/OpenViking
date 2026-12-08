@@ -28,6 +28,7 @@ from openviking.service.external_task_service import (
     ExternalTaskSnapshot,
 )
 from openviking.service.task_domain import (
+    DeletedTask,
     TaskPatch,
     TaskRecord,
     TaskStatus,
@@ -1495,6 +1496,27 @@ async def test_user_snapshot_gc_keeps_other_config_baseline(setup):
     await setup.lifecycle.record_user_snapshot_gc("acme", "bob")
     bob_path = setup.lifecycle._snapshot_cleanup.snapshot_gc_path("acme", "bob")
     assert bob_path not in setup.files.files
+
+
+async def test_oneoff_snapshot_cleanup_reclaims_task_snapshots(setup):
+    other = new_record(PARAMS)
+    other["progress"] = {"source_commit": "b" * 40}
+    await setup.store.create("acme", "bob", other, compile_name="wiki")
+    task = DeletedTask(
+        "cmp_" + "1" * 32,
+        "acme",
+        "alice",
+        "compile",
+        start_snapshot="a" * 40,
+        finish_snapshot="b" * 40,
+    )
+    setup.fs.messages["a" * 40] = f"compile {task.task_id} start"
+    setup.fs.messages["b" * 40] = f"compile {task.task_id} finish"
+
+    await setup.lifecycle.delete_oneoff_snapshots((task,))
+
+    setup.fs.delete_snapshots.assert_awaited_once()
+    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["a" * 40]
 
 
 async def test_cleanup_keeps_progress_baseline(setup):

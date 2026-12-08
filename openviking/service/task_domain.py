@@ -116,12 +116,23 @@ class TaskRetentionPolicy:
         return status == "failed" and now - updated_at > self.failed_seconds
 
 
+def compile_task_snapshots(
+    auth: Optional[Dict[str, Any]],
+) -> tuple[Optional[str], Optional[str]]:
+    """Return the one-off Compile start and finish snapshots from a task checkpoint."""
+    checkpoint = (auth or {}).get("compile_execution") or {}
+    snapshots = checkpoint.get("snapshots") or {}
+    return snapshots.get("start_snapshot"), snapshots.get("finish_snapshot")
+
+
 @dataclass(frozen=True)
 class DeletedTask:
     task_id: str
     account_id: str
     user_id: str
     task_type: str = ""
+    start_snapshot: Optional[str] = None
+    finish_snapshot: Optional[str] = None
 
 
 @dataclass(frozen=True)

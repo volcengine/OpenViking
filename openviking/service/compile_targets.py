@@ -57,7 +57,13 @@ from openviking.service.compile_snapshot_cleanup import (
     CompileSnapshotCleanup,
 )
 from openviking.service.external_task_service import SUBMIT_EXHAUSTED, ExternalTaskSnapshot
-from openviking.service.task_domain import TaskPatch, TaskRecord, TaskStatus, sanitize_error
+from openviking.service.task_domain import (
+    DeletedTask,
+    TaskPatch,
+    TaskRecord,
+    TaskStatus,
+    sanitize_error,
+)
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.pathlock_recovery import (
@@ -1000,6 +1006,35 @@ class CompileLifecycle:
 
     async def record_user_snapshot_gc(self, account_id: str, user_id: str) -> None:
         await self._snapshot_cleanup.record_user_snapshot_gc(account_id, user_id)
+
+    async def delete_oneoff_snapshots(self, tasks: tuple[DeletedTask, ...]) -> None:
+        """Reclaim snapshots left by terminal one-off Compile tasks."""
+        by_account: dict[str, list[DeletedTask]] = {}
+        for task in tasks:
+            if task.task_type == "compile" and (
+                task.start_snapshot or task.finish_snapshot
+            ):
+                by_account.setdefault(task.account_id, []).append(task)
+        for account_id, items in by_account.items():
+            keep_oids = await self._snapshot_cleanup.account_keep(
+                account_id, fresh=True
+            )
+            for task in items:
+                run = {
+                    "task_id": task.task_id,
+                    "meta": {
+                        "start_snapshot": task.start_snapshot,
+                        "finish_snapshot": task.finish_snapshot,
+                    },
+                }
+                if not await self._snapshot_cleanup.delete_run_snapshots(
+                    account_id, task.user_id, run, keep_oids
+                ):
+                    logger.warning(
+                        "Compile one-off snapshot cleanup deferred account=%s task=%s",
+                        account_id,
+                        task.task_id,
+                    )
 
     async def delete_expired_if_due(self, now: float, limit: int) -> int:
         """Run Compile cleanup at most once per interval."""

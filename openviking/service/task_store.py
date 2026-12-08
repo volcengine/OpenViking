@@ -34,6 +34,7 @@ from openviking.service.task_domain import (
     WorkState,
     WorkSummary,
     append_task_events,
+    compile_task_snapshots,
     finalize_task,
     processing_seconds,
     sanitize_error,
@@ -1475,7 +1476,15 @@ class PersistentTaskStore(TaskWorkStore):
                     except BaseException:
                         self._cleanup_scan = None
                         raise
-                    deleted.append(DeletedTask(task_id, account_id, user_id, task.task_type))
+                    deleted.append(
+                        DeletedTask(
+                            task_id,
+                            account_id,
+                            user_id,
+                            task.task_type,
+                            *compile_task_snapshots(task.auth),
+                        )
+                    )
         return DeleteExpiredResult(tuple(deleted), scanned, scan_complete)
 
     def snapshot_task_stats(self) -> TaskStatsSnapshot:

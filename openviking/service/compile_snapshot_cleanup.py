@@ -265,10 +265,10 @@ class CompileSnapshotCleanup:
         self._config_keep_cache[key] = result
         return result
 
-    async def account_keep(self, account_id: str) -> set[str]:
+    async def account_keep(self, account_id: str, *, fresh: bool = False) -> set[str]:
         """Pin each configuration's incremental baseline without reading run history."""
         cached = self._account_keep_cache.get(account_id)
-        if cached is not None:
+        if cached is not None and not fresh:
             return cached
         oids: set[str] = set()
         async for _, _, record in self._store.list_configs(account_id=account_id):
