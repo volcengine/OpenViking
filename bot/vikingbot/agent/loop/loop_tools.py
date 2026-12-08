@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from loguru import logger
 
@@ -259,7 +260,9 @@ class LoopToolMixin:
             tool_execute_duration = (time.perf_counter() - tool_execute_start_time) * 1000
             return idx, tool_call, outcome, tool_execute_duration
 
-        for tool_call in response.tool_calls:
+        indexed_calls = list(enumerate(response.tool_calls))
+        stream_call_ids = [uuid4().hex for _ in indexed_calls] if publish_events else []
+        for index, tool_call in indexed_calls:
             args_str = json.dumps(tool_call.arguments, ensure_ascii=False)
             logger.info(
                 "[TOOL_CALL]: {}({}) session={} agent={} iteration={} call_id={}",
@@ -276,11 +279,10 @@ class LoopToolMixin:
                         session_key=session_key,
                         content=f"{tool_call.name}({args_str})",
                         event_type=OutboundEventType.TOOL_CALL,
-                        tool_call_id=tool_call.id,
+                        tool_call_id=stream_call_ids[index],
                     )
                 )
 
-        indexed_calls = list(enumerate(response.tool_calls))
         activation_calls = []
         regular_calls = []
         for indexed_call in indexed_calls:
@@ -339,7 +341,7 @@ class LoopToolMixin:
         turn_tools: list[dict[str, Any]] = []
         history_end = len(messages)
         request_media_bytes = _inline_media_bytes(messages)
-        for _idx, tool_call, outcome, tool_execute_duration in results:
+        for index, tool_call, outcome, tool_execute_duration in results:
             result = outcome.result
             result_text = str(result)
             model_result = result
@@ -357,7 +359,7 @@ class LoopToolMixin:
                         session_key=session_key,
                         content=str(model_result),
                         event_type=OutboundEventType.TOOL_RESULT,
-                        tool_call_id=tool_call.id,
+                        tool_call_id=stream_call_ids[index],
                     )
                 )
             if isinstance(result, MultimodalToolResult):

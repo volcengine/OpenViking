@@ -137,7 +137,7 @@ data: {"event":"response","data":{"content":"The knowledge base contains…","re
 
 `event` can be `reasoning`, `reasoning_delta`, `tool_call`, `tool_result`, `content_delta`, `iteration`, or `response`.
 
-When a tool call has an ID, its `tool_call` and `tool_result` events include the same top-level `tool_call_id`. Use it to match the result to its call. The `data` field stays a string. This also applies to `/bot/v1/chat/channel/stream`.
+Tool execution emits matching `tool_call` and `tool_result` events with the same top-level `tool_call_id`. VikingBot issues a distinct, opaque ID for each call. Use it to pair the events within the stream. Tool events that do not represent a model-requested call may omit it. The `data` field stays a string. This also applies to `/bot/v1/chat/channel/stream`.
 
 ### feedback()
 

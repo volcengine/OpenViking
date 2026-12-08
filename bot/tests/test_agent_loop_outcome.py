@@ -761,11 +761,16 @@ async def test_agent_loop_interrupt_marks_active_and_current_queued_messages(mak
 async def test_chat_sse_correlates_calls_and_results(make_loop, temp_dir, route, options):
     bus = MessageBus()
     config = Config(storage_workspace=str(temp_dir), channels=[BotChannelConfig(id="test-bot")])
-    tool_calls = [
-        ToolCallRequest(id=call_id, name="wait_for_steer", arguments={}, tokens=1)
-        for call_id in ("call-1", "call-2")
+    provider_ids = ("tool_call_0", "tool_call_1", "tool_call_0")
+    rounds = [
+        [
+            ToolCallRequest(id=call_id, name="wait_for_steer", arguments={}, tokens=1)
+            for call_id in ids
+        ]
+        for ids in (provider_ids[:2], provider_ids[2:])
     ]
-    loop = make_loop(bus=bus, provider=_MediaProvider([tool_calls]), config=config)
+    provider = _MediaProvider(rounds)
+    loop = make_loop(bus=bus, provider=provider, config=config)
     tools = _BlockingSteerRegistry()
     tools.release.set()
     loop.tools = tools
@@ -784,7 +789,7 @@ async def test_chat_sse_correlates_calls_and_results(make_loop, temp_dir, route,
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
             response = await asyncio.wait_for(
-                client.post(route, json={"message": "Run the tool twice", **options}), timeout=10
+                client.post(route, json={"message": "Run the tool", **options}), timeout=10
             )
     finally:
         for task in tasks:
@@ -798,16 +803,17 @@ async def test_chat_sse_correlates_calls_and_results(make_loop, temp_dir, route,
         for line in response.text.splitlines()
         if line.startswith("data: ")
     ]
+    calls = [frame for frame in frames if frame["event"] == "tool_call"]
+    results = [frame for frame in frames if frame["event"] == "tool_result"]
+    public_ids = [frame["tool_call_id"] for frame in calls]
+    assert len(public_ids) == len(set(public_ids)) == 3
+    assert set(public_ids).isdisjoint(provider_ids)
+    assert [frame["tool_call_id"] for frame in results] == public_ids
+    assert [frame["data"] for frame in calls] == ["wait_for_steer({})"] * 3
+    assert [frame["data"] for frame in results] == ["tool result"] * 3
     assert [
-        (frame["event"], frame["tool_call_id"], frame["data"])
-        for frame in frames
-        if frame["event"] in {"tool_call", "tool_result"}
-    ] == [
-        ("tool_call", "call-1", "wait_for_steer({})"),
-        ("tool_call", "call-2", "wait_for_steer({})"),
-        ("tool_result", "call-1", "tool result"),
-        ("tool_result", "call-2", "tool result"),
-    ]
+        message["tool_call_id"] for message in provider.calls[-1] if message["role"] == "tool"
+    ] == list(provider_ids)
     assert frames[-1]["event"] == "response"
     assert frames[-1]["data"]["content"] == "done"
     assert "tool_call_id" not in frames[-1]
