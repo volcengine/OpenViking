@@ -229,6 +229,8 @@ class RequestRecord:
         self.app, self.recorded = app, recorded
         # Set right before the first upstream request, a compaction summary included.
         self.attempted = self.streaming = False
+        # A status the gateway produced itself, which no upstream answered.
+        self.refused = False
         self.stats = getattr(getattr(app, "state", None), "stats", None) if recorded else None
         if self.stats:
             self.stats.inflight_requests += 1
@@ -306,6 +308,8 @@ class RequestRecord:
         headers = {"X-OpenViking-Request-Id": self.metrics["request_id"]}
         if degradations := self.metrics.get("degradations"):
             headers["X-OpenViking-Degraded"] = ",".join(degradations)
+        if not (error or self.refused) and (upstream := self.metrics.get("upstream_id")):
+            headers["X-OpenViking-Upstream-Id"] = upstream
         if error:
             reason = self.metrics["error_reason"]
             headers.update(
@@ -327,6 +331,7 @@ class RequestRecord:
     def error_response(self, error):
         status, reason, origin, detail, headers = classify(error)
         self.fail(status, reason, origin)
+        self.refused = True
         body = {"reason": reason, "detail": detail, "request_id": self.metrics["request_id"]}
         if reason == "openviking_version_mismatch":
             body["required_version"] = self.app.state.config.min_server_version

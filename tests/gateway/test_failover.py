@@ -156,6 +156,8 @@ async def test_each_failed_upstream_controls_the_next_hop(running_gateway, middl
     assert response.status_code == (502 if middle_enabled else 503)
     expected = ["a", "b", "c"] if middle_enabled else ["a", "b"]
     assert [name for name, _, _ in calls] == expected
+    # The upstream that answered, after failover.
+    assert response.headers["x-openviking-upstream-id"] == expected[-1]
     row = await log(app)
     assert row["upstream_id"] == expected[-1]
     assert [item["upstream_id"] for item in row["failover"]] == expected[:-1]

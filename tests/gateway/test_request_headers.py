@@ -115,6 +115,7 @@ async def test_gateway_errors_carry_reason_origin_and_attempted(
     assert response.headers["x-openviking-error-origin"] == origin
     assert response.headers["x-openviking-upstream-attempted"] == attempted
     assert "retry-after" not in response.headers
+    assert "x-openviking-upstream-id" not in response.headers
 
 
 async def test_relayed_upstream_error_has_no_error_headers(running_gateway):

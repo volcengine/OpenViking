@@ -396,6 +396,7 @@ Every response on a model route carries these headers back to the host:
 | `X-OpenViking-Error-Reason` | Only when the gateway produced the status and body itself | A reason from [Model route errors](../api/25-gateway.md#model-route-errors) |
 | `X-OpenViking-Error-Origin` | Same responses | `gateway`, `openviking` or `upstream` |
 | `X-OpenViking-Upstream-Attempted` | Same responses | `1` when the gateway had started a request to the provider, a compaction summary call included; else `0` |
+| `X-OpenViking-Upstream-Id` | Every response that came from an upstream: success, relayed provider error, stream | The ID of the upstream that answered; after [failover](../gateway/07-upstreams.md#failover), the one that answered last |
 | `X-OpenViking-Degraded` | When the request was degraded by the time the response headers were sent | The issue codes joined with `,`, for example `revocation_check_unavailable,recall_failed` |
 | `Retry-After` | `store_unavailable` and `gateway_overloaded` responses | `1` |
 

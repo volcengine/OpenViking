@@ -398,6 +398,7 @@ Redis 部署使用 `RollingUpdate`，配置 `maxUnavailable: 0`、`maxSurge: 1`�
 | `X-OpenViking-Error-Reason` | 仅当状态码和响应体由网关自己产生时 | [模型路由的错误](../api/25-gateway.md#model-route-errors)中的原因 |
 | `X-OpenViking-Error-Origin` | 同上 | `gateway`、`openviking` 或 `upstream` |
 | `X-OpenViking-Upstream-Attempted` | 同上 | 网关已开始向服务商发送请求（包括压缩摘要请求）时为 `1`，否则为 `0` |
+| `X-OpenViking-Upstream-Id` | 来自上游的每个响应：成功、转发的服务商错误、流式回复 | 作出响应的上游 ID；发生[故障转移](../gateway/07-upstreams.md#failover)时为最后作出响应的那个 |
 | `X-OpenViking-Degraded` | 发送响应头时请求已经降级 | 用 `,` 连接的异常代码，例如 `revocation_check_unavailable,recall_failed` |
 | `Retry-After` | `store_unavailable` 和 `gateway_overloaded` 响应 | `1` |
 
