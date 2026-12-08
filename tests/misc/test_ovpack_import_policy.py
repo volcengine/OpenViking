@@ -1226,6 +1226,7 @@ async def test_export_include_vectors_rejects_missing_index_records(
 
     # Directory marker repair waits for its own enqueued embedding work inside a nested parent task.
     import asyncio
+
     from openviking.service import core, task_tracker
     from openviking.service.reindex_executor import ReindexExecutor
     from openviking.service.task_store import PersistentTaskStore
@@ -1281,6 +1282,7 @@ async def test_export_include_vectors_rejects_missing_index_records(
     # HTTP router rejects fix without vectors before submission and forwards fix cleanly.
     import httpx
     from fastapi import FastAPI
+
     from openviking.server.auth import get_request_context
     from openviking.server.routers import pack as pack_router
 

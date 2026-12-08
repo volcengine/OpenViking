@@ -351,10 +351,13 @@ pub async fn handle_export(
     include_vectors: bool,
     fix: bool,
     max_part_size: Option<u64>,
+    max_download_mbps: f64,
     wait: bool,
     ctx: CliContext,
 ) -> Result<()> {
-    let client = ctx.get_client();
+    let client = ctx
+        .get_client()
+        .with_pack_download_mbps(max_download_mbps)?;
     commands::pack::export(
         &client,
         &uri,
@@ -374,10 +377,13 @@ pub async fn handle_backup(
     include_vectors: bool,
     fix: bool,
     max_part_size: Option<u64>,
+    max_download_mbps: f64,
     wait: bool,
     ctx: CliContext,
 ) -> Result<()> {
-    let client = ctx.get_client();
+    let client = ctx
+        .get_client()
+        .with_pack_download_mbps(max_download_mbps)?;
     commands::pack::backup(
         &client,
         to.as_deref(),
