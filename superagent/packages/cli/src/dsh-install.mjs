@@ -2,14 +2,21 @@
 // SPDX-License-Identifier: AGPL-3.0
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import { assertManagedDshNode, dshInstallRoot, installedDshBin, testedDshVersion } from '../../../managed-dsh.cjs';
 import { probeDsh } from './runtime-probe.mjs';
 
-const require = createRequire(import.meta.url);
 const exec = promisify(execFile);
+
+// Official Node archives put npm beside node.exe on Windows and under lib on Unix.
+export function npmForNode(execPath = process.execPath) {
+  const paths = /\\/.test(execPath) ? path.win32 : path;
+  const binDir = paths.dirname(execPath);
+  return paths.join(binDir, ...(paths.basename(execPath).toLowerCase().endsWith('.exe')
+    ? ['node_modules', 'npm', 'bin', 'npm-cli.js']
+    : ['..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js']));
+}
 
 // Only the selected, reviewed version is fetched. Stage next to the final
 // directory so publication is atomic; failed downloads cannot become runnable.
@@ -36,7 +43,7 @@ export async function installManagedDsh({ version, env = process.env, run = exec
     fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({
       private: true, dependencies: { '@deepseek-ai/dsh': version },
     }));
-    const npm = path.join(path.dirname(require.resolve('npm/package.json')), 'bin', 'npm-cli.js');
+    const npm = npmForNode();
     // Ignore operator npm configs. In particular, do not execute global prefix
     // changes or lifecycle scripts and never use a host DSH/DSH_HOME.
     const childEnv = Object.fromEntries(Object.entries(env).filter(([key]) =>

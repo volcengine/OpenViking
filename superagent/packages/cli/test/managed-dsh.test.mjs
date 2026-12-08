@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { assertManagedDshNode, versions, managedDshBin, dshInvocation, dshInstallRoot } from '../../../managed-dsh.cjs';
 import { dshBin } from '../src/dsh-model-store.mjs';
-import { installManagedDsh } from '../src/dsh-install.mjs';
+import { installManagedDsh, npmForNode } from '../src/dsh-install.mjs';
 import { applyDeploymentAgentEnv, loadDeploymentManifest } from '../../../deployment-config.cjs';
 
 const version = versions[0].version;
@@ -114,4 +114,10 @@ test('alpha follows its declared Node engine range before any download', () => {
 
 test('version menu pins one current RC and one current alpha', () => {
   assert.deepEqual(versions.map(row => row.version), ['0.2.2-rc.5', '0.2.3-alpha.4']);
+});
+
+test('npm comes from the executing Node distribution on Unix and Windows', () => {
+  assert.equal(npmForNode('/release/node/bin/node'), '/release/node/lib/node_modules/npm/bin/npm-cli.js');
+  assert.equal(npmForNode('C:/release/runtime/node.exe'), 'C:/release/runtime/node_modules/npm/bin/npm-cli.js');
+  assert.equal(npmForNode('C:\\release\\runtime\\node.exe'), 'C:\\release\\runtime\\node_modules\\npm\\bin\\npm-cli.js');
 });
