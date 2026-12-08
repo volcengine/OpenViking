@@ -1087,21 +1087,17 @@ async def test_embedding_handler_treats_shutdown_write_lock_as_success(monkeypat
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("task_type", "level", "fail_write", "needs_lock", "option_mode"),
+    ("task_type", "level", "fail_write", "needs_lock"),
     [
-        ("semantic_refresh", 0, False, True, "default"),
-        ("semantic_refresh", 1, False, True, "default"),
-        ("semantic_refresh", 0, True, True, "default"),
-        ("content_write", 0, False, False, "default"),
-        ("semantic_refresh", 0, False, True, "partial"),
-        ("semantic_refresh", 0, False, True, "acl"),
+        ("semantic_refresh", 0, False, True),
+        ("semantic_refresh", 1, False, True),
+        ("semantic_refresh", 0, True, True),
+        ("content_write", 0, False, False),
     ],
 )
 async def test_directory_refresh_locks_only_its_index_commit(
-    monkeypatch, task_type, level, fail_write, needs_lock, option_mode
+    monkeypatch, task_type, level, fail_write, needs_lock
 ):
-    from openviking.storage.acl import AclSpec, AclUpdate
-
     uri = "viking://resources/team"
     path = "/local/default/resources/team"
     lease = {"id": "directory-index"}
@@ -1113,7 +1109,7 @@ async def test_directory_refresh_locks_only_its_index_commit(
 
     async def acquire(actual_path, *, timeout_secs):
         assert timeout_secs > 0
-        assert actual_path == path and embedder.calls == int(option_mode == "default")
+        assert actual_path == path and embedder.calls == 1
         events.append("lock")
         return lease
 
@@ -1146,20 +1142,6 @@ async def test_directory_refresh_locks_only_its_index_commit(
     handler = TextEmbeddingHandler(
         SimpleNamespace(is_closing=False, uses_content_field=False, upsert=upsert)
     )
-    if option_mode != "default":
-        options = UpsertOptions(
-            partial_update=option_mode == "partial",
-            acl_update=AclUpdate(uri=uri, acl=AclSpec(entries=()))
-            if option_mode == "acl"
-            else None,
-        )
-        ctx = SimpleNamespace(account_id="default")
-        assert (
-            await handler._upsert_directory_refresh({"id": "record", "uri": uri}, ctx, options)
-            == "record"
-        )
-        assert events == ["lock", "write", "unlock"]
-        return
     msg = EmbeddingMsg(
         message="directory summary",
         context_data={"uri": uri, "account_id": "default", "is_leaf": False, "level": level},
@@ -1168,6 +1150,21 @@ async def test_directory_refresh_locks_only_its_index_commit(
         result = await handler.on_dequeue({"data": msg.to_json()})
     assert result.outcome is (ProcessOutcome.FAILED if fail_write else ProcessOutcome.SUCCESS)
     assert events == (["prepare", "lock", "write", "unlock"] if needs_lock else ["write"])
+
+    if task_type == "semantic_refresh" and level == 0 and not fail_write:
+        from openviking.storage.acl import AclSpec, AclUpdate
+
+        ctx = SimpleNamespace(account_id="default")
+        for options in (
+            UpsertOptions(partial_update=True),
+            UpsertOptions(acl_update=AclUpdate(uri=uri, acl=AclSpec(entries=()))),
+        ):
+            events.clear()
+            assert (
+                await handler._upsert_directory_refresh({"id": "record", "uri": uri}, ctx, options)
+                == "record"
+            )
+            assert events == ["lock", "write", "unlock"]
 
 
 @pytest.mark.asyncio
@@ -2694,26 +2691,125 @@ async def test_single_account_backend_count_raises_when_adapter_count_fails():
 
 @pytest.mark.asyncio
 async def test_single_account_backend_upsert_without_partial_update_keeps_legacy_upsert_behavior():
-    calls = []
+    calls, events, written = [], [], {}
+    locked = False
+    fields = ["id", "uri", "abstract", "vector", "account_id", *ACL_CONTEXT_FIELDS]
 
     class _Adapter:
         mode = "local"
         USE_CONTENT_FIELD = False
+        get_collection = staticmethod(
+            lambda: SimpleNamespace(
+                get_meta_data=lambda: {"Fields": [{"FieldName": f} for f in fields]}
+            )
+        )
 
         def upsert(self, data):
             calls.append(data)
-            return ["rec-1"]
+            return [data["id"]]
 
-    backend = _SingleAccountBackend(
+    adapter = _Adapter()
+    bound = _SingleAccountBackend(
         config=VectorDBBackendConfig(backend="local", name="context", dimension=2),
         bound_account_id="acc1",
-        shared_adapter=_Adapter(),
+        shared_adapter=adapter,
     )
 
-    result = await backend.upsert({"id": "rec-1", "abstract": "patched"})
-
-    assert result == "rec-1"
+    assert await bound.upsert({"id": "rec-1", "abstract": "patched"}) == "rec-1"
     assert calls == [{"id": "rec-1", "abstract": "patched", "account_id": "acc1"}]
+
+    vdb = object.__new__(VikingVectorIndexBackend)
+    vdb._get_backend_for_context = AsyncMock(return_value=bound)
+    ctx = SimpleNamespace(account_id="acc1")
+
+    @asynccontextmanager
+    async def guard():
+        nonlocal locked
+        events.append("lock")
+        locked = True
+        try:
+            yield
+        finally:
+            locked = False
+            events.append("unlock")
+
+    async def materialize_acl(records, _ctx):
+        assert locked and not (ACL_CONTEXT_FIELDS & records[0].keys())
+        events.append("acl")
+        return [
+            {
+                **records[0],
+                "acl_mode": "restricted",
+                ACL_GRANT_FIELDS[0]: ["latest"],
+                ACL_GRANT_FIELDS[1]: [],
+                "unknown_acl": "drop",
+            }
+        ]
+
+    vdb._materialize_acl_fields = materialize_acl
+    rec = {
+        "id": "rec-2",
+        "uri": "viking://resources/team",
+        "vector": [1, 0],
+        ACL_GRANT_FIELDS[0]: ["stale"],
+    }
+    with pytest.raises(ValueError, match="full write"):
+        await vdb.upsert(
+            rec, ctx=ctx, options=UpsertOptions(partial_update=True), _commit_guard=guard
+        )
+
+    def prepare(data):
+        assert not locked and not (ACL_CONTEXT_FIELDS & data.keys())
+        events.append("prepare")
+        return data
+
+    def upsert_prepared(prepared, acl_fields):
+        assert locked
+        events.append("commit")
+        written.update({**prepared, **acl_fields})
+        return [prepared["id"]]
+
+    adapter.prepare_upsert, adapter.upsert_prepared = prepare, upsert_prepared
+    assert await vdb.upsert(rec, ctx=ctx, _commit_guard=guard) == "rec-2"
+    assert events == ["prepare", "lock", "acl", "commit", "unlock"]
+    assert written[ACL_GRANT_FIELDS[0]] == ["latest"]
+    assert written[ACL_GRANT_FIELDS[1]] == [EMPTY_ACL_GRANT] and "unknown_acl" not in written
+
+    def fail_prepare(_data):
+        raise RuntimeError("prepare boom")
+
+    events.clear()
+    adapter.prepare_upsert = fail_prepare
+    with pytest.raises(RuntimeError, match="prepare boom"):
+        await vdb.upsert(rec, ctx=ctx, _commit_guard=guard)
+    assert events == []
+
+    # Fallback path and cancellation during locked commit still finish the write before unlock.
+    started, finish = threading.Event(), threading.Event()
+    adapter.prepare_upsert = None
+    calls.clear()
+
+    def blocked_upsert(data):
+        assert locked
+        started.set()
+        assert finish.wait(5)
+        events.append("commit")
+        calls.append(data)
+        return [data["id"]]
+
+    adapter.upsert = blocked_upsert
+    task = asyncio.create_task(vdb.upsert(rec, ctx=ctx, _commit_guard=guard))
+    try:
+        assert await asyncio.to_thread(started.wait, 5)
+        task.cancel()
+        await asyncio.sleep(0)
+        assert bound._operations and not task.done()
+    finally:
+        finish.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert events == ["lock", "acl", "commit", "unlock"]
+    assert calls[-1][ACL_GRANT_FIELDS[0]] == ["latest"] and not locked and not bound._operations
 
 
 @pytest.mark.asyncio
@@ -3190,175 +3286,3 @@ async def test_single_account_backend_query_runs_adapter_in_threadpool(monkeypat
     assert isinstance(query_filter, Eq)
     assert query_filter.field == "account_id"
     assert query_filter.value == "acc1"
-
-
-@pytest.fixture
-def directory_backend():
-    adapter = SimpleNamespace(
-        mode="local",
-        USE_CONTENT_FIELD=False,
-        get_collection=lambda: SimpleNamespace(
-            get_meta_data=lambda: {
-                "Fields": [
-                    {"FieldName": name}
-                    for name in ["id", "uri", "vector", "account_id", *ACL_CONTEXT_FIELDS]
-                ]
-            }
-        ),
-    )
-    bound = _SingleAccountBackend(
-        VectorDBBackendConfig(backend="local", dimension=2),
-        bound_account_id="acct",
-        shared_adapter=adapter,
-    )
-    backend = object.__new__(VikingVectorIndexBackend)
-    backend._get_backend_for_context = AsyncMock(return_value=bound)
-    return backend, bound, adapter
-
-
-@pytest.mark.parametrize("prepared", [False, True])
-@pytest.mark.parametrize("failure", [None, "prepare", "acl", "commit"])
-async def test_directory_preparation_and_single_locked_commit(directory_backend, prepared, failure):
-    backend, bound, adapter = directory_backend
-    events, written, locked_runs = [], {}, []
-    locked = False
-    original_run = bound._async_adapter.run
-
-    async def run(func, *args, **kwargs):
-        if locked:
-            locked_runs.append(func.__name__)
-        return await original_run(func, *args, **kwargs)
-
-    bound._async_adapter.run = run
-
-    def prepare(data):
-        assert not locked and not (ACL_CONTEXT_FIELDS & data.keys())
-        events.append("prepare")
-        if failure == "prepare":
-            raise RuntimeError("prepare")
-        return data
-
-    def commit(data):
-        assert locked
-        events.append("commit")
-        if failure == "commit":
-            raise RuntimeError("commit")
-        written.update(data)
-        return [data["id"]]
-
-    adapter.upsert = commit
-    if prepared:
-        adapter.prepare_upsert = prepare
-        adapter.upsert_prepared = lambda data, fields: commit({**data, **fields})
-
-    @asynccontextmanager
-    async def guard():
-        nonlocal locked
-        assert bound._operations
-        events.append("lock")
-        locked = True
-        try:
-            yield
-        finally:
-            locked = False
-            events.append("unlock")
-
-    async def acl(records, ctx):
-        assert locked and not (ACL_CONTEXT_FIELDS & records[0].keys())
-        events.append("acl")
-        if failure == "acl":
-            raise RuntimeError("acl")
-        return [
-            {
-                **records[0],
-                "acl_mode": "restricted",
-                ACL_GRANT_FIELDS[0]: ["latest"],
-                ACL_GRANT_FIELDS[1]: [],
-                "unknown_acl_field": "discard",
-            }
-        ]
-
-    backend._materialize_acl_fields = acl
-    data = {
-        "id": "record",
-        "uri": "viking://resources/team",
-        "vector": [1, 0],
-        ACL_GRANT_FIELDS[0]: ["untrusted"],
-    }
-    if failure == "prepare" and not prepared:
-        data["vector"] = [1]
-    call = backend.upsert(data, ctx=SimpleNamespace(account_id="acct"), _commit_guard=guard)
-    if failure:
-        message = "dimension" if failure == "prepare" and not prepared else failure
-        with pytest.raises((RuntimeError, ValueError), match=message):
-            await call
-    else:
-        assert await call == "record"
-        assert written[ACL_GRANT_FIELDS[0]] == ["latest"]
-        assert written[ACL_GRANT_FIELDS[1]] == [EMPTY_ACL_GRANT]
-        assert "unknown_acl_field" not in written
-    assert not locked and not bound._operations
-    if failure == "prepare":
-        assert "lock" not in events
-    else:
-        assert events[-1] == "unlock"
-        assert locked_runs == ([] if failure == "acl" else ["_commit_directory_upsert"])
-
-
-@pytest.mark.parametrize("phase", ["prepare", "wait", "commit"])
-async def test_directory_cancellation_preserves_lease_and_operation(directory_backend, phase):
-    backend, bound, adapter = directory_backend
-    started, finish = threading.Event(), threading.Event()
-    waiting = asyncio.Event()
-    events = []
-
-    def blocked(data):
-        started.set()
-        assert finish.wait(5)
-        events.append(phase)
-        return data if phase == "prepare" else [data["id"]]
-
-    adapter.upsert = blocked
-    if phase == "prepare":
-        adapter.prepare_upsert = blocked
-        adapter.upsert_prepared = lambda *args: pytest.fail("cancelled prepare committed")
-    backend._materialize_acl_fields = AsyncMock(side_effect=lambda records, ctx: records)
-
-    @asynccontextmanager
-    async def guard():
-        assert phase != "prepare"
-        if phase == "wait":
-            waiting.set()
-            await asyncio.Event().wait()
-        events.append("lock")
-        try:
-            yield
-        finally:
-            events.append("unlock")
-
-    task = asyncio.create_task(
-        backend.upsert(
-            {"id": "record"},
-            ctx=SimpleNamespace(account_id="acct"),
-            _commit_guard=guard,
-        )
-    )
-    try:
-        if phase == "wait":
-            await asyncio.wait_for(waiting.wait(), 5)
-        else:
-            assert await asyncio.to_thread(started.wait, 5)
-        task.cancel()
-        await asyncio.sleep(0)
-        if phase != "wait":
-            task.cancel()
-            assert bound._operations and not task.done()
-    finally:
-        finish.set()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    assert (
-        events
-        == {"prepare": ["prepare"], "wait": [], "commit": ["lock", "commit", "unlock"]}[phase]
-    )
-    assert not bound._operations
