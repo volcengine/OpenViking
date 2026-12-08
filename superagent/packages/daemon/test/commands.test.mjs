@@ -99,6 +99,7 @@ describe('parseCommand', () => {
     assert.deepEqual(parseCommand('/run claude'), { name: 'runtime', arg: 'claude' });
     assert.deepEqual(parseCommand(' /primary STATUS '), { name: 'primary', arg: 'STATUS' });
     assert.deepEqual(parseCommand('/p'), { name: 'primary', arg: '' });
+    assert.deepEqual(parseCommand('/pl'), { name: 'plugin', arg: '' });
     assert.deepEqual(parseCommand('/task t12'), { name: 'task', arg: 't12' });
     assert.deepEqual(parseCommand('/tasks'), { name: 'tasks', arg: '' });
   });

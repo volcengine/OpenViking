@@ -11,6 +11,7 @@ import { sanitizeDshEnv, dshProfilePatchHash, dshCommand } from '../dsh-runtime.
 import { agentCliCommands } from '../agent-clis.mjs';
 import { agentToolEnv } from '../actions/api.mjs';
 import { dshSkillDirectories, dshHostHome } from '../dsh-config.mjs';
+import { settingsFile } from './plugin-settings.mjs';
 import { DshBridgeFramer } from '../dsh-bridge/framer.mjs';
 
 const hosts = new Map();
@@ -26,6 +27,7 @@ export class DshHost {
     this.spawnHost = spawnHost;
     this.offers = new Map();
     this.clients = new Map();
+    this.controls = new Map();
     this.sockets = new Set();
     this.child = null;
     this.closed = false;
@@ -73,7 +75,7 @@ export class DshHost {
       ...['skill-filesystem', 'skill-office', 'creation-recommendations', 'plugin-recommendations'].map(id => ({ id, disabled: true })),
       { insert: [
         { id: 'ovsa-agent-presets', name: '@deepseek-ai/dsh-agent-preset-registry', config: { default: 'ovsa-router' } },
-        { id: 'ovsa-host', name: plugin, config: { routerConstraints: this.config.scheduler === 'workers', bindingDir: path.join(dir, 'sessions'), workerMcpFile: path.join(this.config.dataDir, 'dsh', 'worker-mcp.json') } },
+        { id: 'ovsa-host', name: plugin, config: { routerConstraints: this.config.scheduler === 'workers', bindingDir: path.join(dir, 'sessions'), workerMcpFile: path.join(this.config.dataDir, 'dsh', 'worker-mcp.json'), pluginSelectionFile: settingsFile(this.config.dataDir) } },
       ] },
     ]), { mode: 0o600 });
     this.profileReady = false;
@@ -89,6 +91,12 @@ export class DshHost {
     child.stderr.on('data', () => {}); // Never forward plugin diagnostics containing caller data.
     const framer = new DshBridgeFramer({ onFrame: ({ text }) => {
       let message; try { message = JSON.parse(text); } catch { return; }
+      if (message.controlId) {
+        const pending = this.controls.get(message.controlId);
+        if (pending) { this.controls.delete(message.controlId); clearTimeout(pending.timer);
+          message.error ? pending.reject(new Error('DSH plugin inventory unavailable')) : pending.resolve(message.result); }
+        return;
+      }
       const socket = this.clients.get(message.channel);
       if (message.frame?.method === 'host/bound' && !this.profileReady) {
         this.profileHash = dshProfilePatchHash(this.config); this.profileReady = true;
@@ -99,9 +107,29 @@ export class DshHost {
     child.once('error', error => this.failHost(error, child));
     child.once('exit', () => this.failHost(new Error('DSH host exited'), child));
   }
+  async pluginInventory() {
+    await this.ready;
+    this.startHost();
+    const controlId = randomUUID();
+    try {
+      return await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { this.controls.delete(controlId); reject(new Error('DSH plugin inventory timed out')); }, 30000);
+        this.controls.set(controlId, { resolve, reject, timer });
+        send(this.child.stdin, { controlId, method: 'plugin/inventory' });
+      });
+    } finally {
+      if (!this.clients.size) {
+        clearTimeout(this.idleTimer);
+        this.idleTimer = setTimeout(() => { if (!this.clients.size && !this.controls.size) this.failHost(new Error('idle')); }, 3000);
+        this.idleTimer.unref();
+      }
+    }
+  }
   failHost(error, child = this.child) {
     if (!child || this.child !== child) return;
     this.child = null;
+    for (const pending of this.controls.values()) { clearTimeout(pending.timer); pending.reject(new Error('DSH host stopped')); }
+    this.controls.clear();
     terminateProcessTree(child, 'SIGKILL');
     for (const socket of this.clients.values()) socket.destroy();
     this.clients.clear();
