@@ -6,11 +6,10 @@ import {
   WikiConflictBoardIcon,
 } from '../../icons/index.js';
 import type { FileBrowserDashboard } from './dashboard-model.js';
-import { Tooltip } from '../../shared/primitives/tooltip/tooltip.js';
+import { Tooltip } from '@arco-design/web-react';
 
 export function DashboardIndicator({
   dashboard,
-  locale,
   labels,
   onOpen,
 }: {
@@ -19,7 +18,9 @@ export function DashboardIndicator({
   labels?: FileBrowserDashboardLabels;
   onOpen: (uri: string) => void;
 }) {
-  const text = dashboardLabels(locale, labels);
+  if (dashboard.kind === 'wiki' && dashboard.pendingConflicts === false)
+    return null;
+  const text = dashboardLabels(labels);
   const label =
     dashboard.kind === 'experience'
       ? text.openExperience
@@ -41,7 +42,12 @@ export function DashboardIndicator({
           ? ' ov-file-browser__dashboard--unknown'
           : '';
   return (
-    <Tooltip content={label} placement="right">
+    <Tooltip
+      trigger={['hover', 'focus']}
+      escToClose
+      content={label}
+      position="right"
+    >
       <button
         type="button"
         className={`ov-file-browser__dashboard ov-file-browser__dashboard--${dashboard.kind}${statusClass}`}

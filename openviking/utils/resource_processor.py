@@ -11,7 +11,7 @@ import asyncio
 import inspect
 import os
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
@@ -30,6 +30,7 @@ from openviking.resource.processing_mode import (
     ProcessingMode,
     normalize_processing_mode,
 )
+from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.acl import AclAction, AclSpec, AclUpdate
@@ -919,7 +920,6 @@ class ResourceProcessor:
         tags: Optional[List[str]] = None,
         tag_mode: str = "replace",
         acl: AclSpec | Dict[str, Any] | None = None,
-        target_validator: Optional[Callable[[str, RequestContext], Awaitable[None]]] = None,
         target_was_reserved: bool = False,
         as_item: bool = False,
         item_attrs: Any = ITEM_ATTRS_OMITTED,
@@ -934,9 +934,6 @@ class ResourceProcessor:
         3. Source commit moves temp content to the final path
         4. (Optional) Build vector index
         5. (Optional) Summarize
-
-        target_validator rejects the resolved destination before reservation or
-        source commit; its errors propagate after temporary artifact cleanup.
         """
         strict = bool(kwargs.get("strict", False))
         parse_failures = []
@@ -1057,6 +1054,7 @@ class ResourceProcessor:
                             parse_result, output_store=output_store, viking_fs=viking_fs, ctx=ctx
                         )
                         result["status"] = "error"
+                        result["code"] = "UNAUTHENTICATED"
                         result["errors"].append(
                             "Source authentication failed; partial commit refused"
                         )
@@ -1074,11 +1072,18 @@ class ResourceProcessor:
                 if isinstance(error_meta, dict) and error_meta.get("response_id"):
                     error_message += f" (response_id={error_meta['response_id']})"
                 result["errors"].append(error_message)
+                mapped = map_upstream_model_error(e)
+                error_code = mapped.code if mapped is not None else "PROCESSING_ERROR"
+                if mapped is not None:
+                    result["code"] = mapped.code
+                    if isinstance(mapped.details, dict) and mapped.details:
+                        result["details"] = mapped.details
                 logger.error(
-                    "resource parsing failed error_code=PROCESSING_ERROR error_type=%s",
+                    "resource parsing failed error_code=%s error_type=%s",
+                    error_code,
                     type(e).__name__,
                 )
-                telemetry.set_error("resource_processor.parse_artifact", "PROCESSING_ERROR", str(e))
+                telemetry.set_error("resource_processor.parse_artifact", error_code, str(e))
                 return result
 
             # parse_result contains:
@@ -1178,14 +1183,11 @@ class ResourceProcessor:
                     if candidate_uri:
                         if resource_lock is not None:
                             root_uri = candidate_uri
-                            if target_validator is not None:
-                                await target_validator(root_uri, ctx)
                         else:
                             root_uri, resource_lock = await self.reserve_unique_candidate(
                                 candidate_uri=candidate_uri,
                                 ctx=ctx,
                                 root_is_file=root_is_file,
-                                target_validator=target_validator,
                             )
                             result["root_uri"] = root_uri
                             if root_uri != candidate_uri:
@@ -1193,8 +1195,6 @@ class ResourceProcessor:
                                     f"'{candidate_uri}' already exists. Creating '{root_uri}'. "
                                     f"Tip: Use --to <path> to specify exact target."
                                 )
-                    elif target_validator is not None:
-                        await target_validator(root_uri, ctx)
                     dst_path = viking_fs._uri_to_path(root_uri, ctx=ctx)
                     if resource_lock is None:
                         resource_lock = await self.acquire_resource_lock(
@@ -2001,7 +2001,6 @@ class ResourceProcessor:
         ctx: RequestContext,
         max_attempts: int = 100,
         root_is_file: bool = False,
-        target_validator: Optional[Callable[[str, RequestContext], Awaitable[None]]] = None,
     ) -> tuple[str, Dict[str, Any]]:
         """Validate the first free candidate before reserving it with a type-aware lock."""
         from openviking.storage.errors import ResourceBusyError
@@ -2014,9 +2013,6 @@ class ResourceProcessor:
             root_uri = candidate_uri if attempt == 0 else f"{candidate_uri}_{attempt}"
             if await viking_fs.exists(root_uri, ctx=ctx):
                 continue
-
-            if target_validator is not None:
-                await target_validator(root_uri, ctx)
 
             dst_path = viking_fs._uri_to_path(root_uri, ctx=ctx)
             try:

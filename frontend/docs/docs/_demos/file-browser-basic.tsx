@@ -1,5 +1,6 @@
+import { Button } from '@arco-design/web-react';
 import { DEMO_EXPERIENCE, DEMO_WIKI } from '#dashboard-demo-data';
-import { Button } from '#demo-controls';
+
 import { useLang } from '@rspress/core/runtime';
 import { useRef, useState } from 'react';
 import { OpenVikingProvider } from '@openviking/react/client';
@@ -67,7 +68,7 @@ export default function FileBrowserBasic() {
           uri={uri ?? ''}
           onUriChange={setUri}
           defaultExpandedUri={MEMORIES}
-          agentConnect={{ apiKey: 'demo-api-key', locale: componentLocale }}
+          agentConnect={{ apiKey: 'demo-api-key' }}
           onImportResources={() => setImported(true)}
           experienceDataSource={customExperience ? demoMetrics : undefined}
           experienceDashboardSlots={

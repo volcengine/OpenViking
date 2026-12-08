@@ -1,13 +1,18 @@
+import { installArcoDom } from './arco-dom.mjs';
 import { after } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { act, createElement as h } from 'react';
 const dom = new JSDOM('<!doctype html><body></body>', {
   pretendToBeVisual: true,
 });
+installArcoDom(dom.window);
 for (const key of [
   'document',
   'window',
   'HTMLElement',
+  'HTMLButtonElement',
+  'HTMLInputElement',
+  'HTMLTextAreaElement',
   'HTMLDialogElement',
   'HTMLImageElement',
   'HTMLVideoElement',

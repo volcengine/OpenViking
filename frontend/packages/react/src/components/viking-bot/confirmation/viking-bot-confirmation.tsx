@@ -1,11 +1,9 @@
-import { useId, type ReactNode } from 'react';
+import { getBuiltInLabels } from './built-in-labels.js';
+import { Button } from '@arco-design/web-react';
+import { useId } from 'react';
 import { useLocale } from '../../../shared/locale-context.js';
-import { resolveLocale, type Locale } from '../../../shared/locale.js';
-import { Button } from '../../../shared/primitives/button/button.js';
-import { MiddleEllipsisPath } from '../../../shared/middle-ellipsis-path.js';
+import { type Locale, mergeLabels } from '../../../shared/locale.js';
 import { VikingBotInteraction } from '../interaction/interaction-boundary.js';
-import enUS from './locales/en-US.js';
-import zhCN from './locales/zh-CN.js';
 import type {
   VikingBotInteractionProps,
   VikingBotInteractionRenderContext,
@@ -14,15 +12,7 @@ import type {
   VikingBotConfirmationLabels,
   VikingBotConfirmationProps,
 } from './types.js';
-
-/** A URI keeps its protocol, root and last level; a path that fits is shown whole. */
-function confirmationValue(value: ReactNode): ReactNode {
-  return typeof value === 'string' && /^viking:\/\//.test(value) ? (
-    <MiddleEllipsisPath value={value} />
-  ) : (
-    value
-  );
-}
+import { ConfirmationValue } from './confirmation-value.js';
 
 type ConfirmationFormProps = Pick<
   VikingBotConfirmationProps,
@@ -58,7 +48,9 @@ function ConfirmationForm({
         {rows.map((row, index) => (
           <div key={index}>
             <dt>{row.label}</dt>
-            <dd>{confirmationValue(row.value)}</dd>
+            <dd>
+              <ConfirmationValue value={row.value} />
+            </dd>
           </div>
         ))}
       </dl>
@@ -97,11 +89,7 @@ export function confirmationInteraction({
   onConfirm,
   ...props
 }: VikingBotConfirmationProps & { locale: Locale }): VikingBotInteractionProps {
-  const labels = resolveLocale(
-    { 'en-US': enUS, 'zh-CN': zhCN },
-    locale,
-    overrides,
-  );
+  const labels = mergeLabels(getBuiltInLabels(), overrides);
   return {
     ...props,
     locale,

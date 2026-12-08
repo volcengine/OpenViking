@@ -10,8 +10,14 @@ from copy import deepcopy
 from typing import Any, Dict, Optional
 
 from openviking.observability.log_safety import short_hash
+from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_domain import TaskPatch, TaskStatus
+from openviking.service.task_domain import (
+    TaskPatch,
+    TaskStatus,
+    collect_queue_work_errors,
+    resolve_queue_status_error_code,
+)
 from openviking.service.task_tracker import get_task_tracker
 from openviking.service.task_work_index import (
     bind_task_context_from_message,
@@ -109,16 +115,12 @@ class ContentWriteProcessor(DequeueHandlerBase):
         return True
 
     async def _release_orphaned_lock_handoff(self, msg: ContentWriteMsg) -> None:
+        """Abandon msg's local handoff; return None or propagate cleanup errors."""
         if msg.lock_handoff is None:
             return
 
         lock_guard = PathLockGuard(self._viking_fs._async_agfs)
-        try:
-            await lock_guard.adopt(msg.lock_handoff)
-        except Exception as exc:
-            logger.info("Failed to release orphaned lock handoff: %s", type(exc).__name__)
-        finally:
-            await lock_guard.close()
+        await lock_guard.abandon(msg.lock_handoff)
 
     async def on_cancelled(self, data: Optional[Dict[str, Any]]) -> ProcessResult:
         """Release a queued content-write lock before cancelled work is ACKed."""
@@ -130,7 +132,11 @@ class ContentWriteProcessor(DequeueHandlerBase):
         except (json.JSONDecodeError, TypeError, ValueError) as exc:
             return ProcessResult.failed(str(exc))
 
-        await self._release_orphaned_lock_handoff(msg)
+        try:
+            await self._release_orphaned_lock_handoff(msg)
+        except Exception as exc:
+            logger.warning("Cancelled content-write lock cleanup will retry: %s", exc)
+            return ProcessResult.retry()
         unregister_telemetry(msg.telemetry_id or "")
         return ProcessResult.cancelled()
 
@@ -289,9 +295,11 @@ class ContentWriteProcessor(DequeueHandlerBase):
                     )
                 expected = set(msg.refresh["indexed_levels"])
                 if (queue_status.get("Embedding") or {}).get("error_count", 0):
+                    work_errors = collect_queue_work_errors({"queue_status": queue_status})
                     raise OpenVikingError(
                         f"Directory index processing failed: {msg.resource_id}",
-                        code="PROCESSING_ERROR",
+                        code=resolve_queue_status_error_code(queue_status),
+                        details={"errors": work_errors} if work_errors else None,
                     )
                 await get_service().fs._wait_for_directory_index(msg.resource_id, ctx, expected)
                 result["indexed_levels"] = sorted(expected)
@@ -334,9 +342,7 @@ class ContentWriteProcessor(DequeueHandlerBase):
                 str(exc),
                 account_id=ctx.account_id,
                 user_id=ctx.user.user_id,
-                result={"code": exc.code, "details": exc.details}
-                if isinstance(exc, OpenVikingError)
-                else None,
+                result=mapped_error_result(exc),
             )
             if msg.lock_scope == "descendants" and lock_guard.lease is not None:
                 await tracker.wait_for_task_work(

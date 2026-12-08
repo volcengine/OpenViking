@@ -9,17 +9,29 @@ const { Console, OpenVikingProvider, createOvClient, presentCard } =
   await import(
     pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'console-overlays.js'))
   );
+const { initI18n } = await import(
+  pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'ui-i18n.js'))
+);
 
 test('removing all suggested sources survives mode switches without reapplying suggestions', async () => {
+  await initI18n('en');
   const uri = 'viking://resources/suggested';
   let statReads = 0;
   const fetch = async (input) => {
-    const path = new URL(input, 'https://ov.test').pathname;
+    const url = new URL(input, 'https://ov.test');
+    const path = url.pathname;
     if (path.endsWith('/fs/stat')) {
       statReads++;
       return ok({ uri, isDir: true });
     }
-    return ok([]);
+    const parent = url.searchParams.get('uri');
+    return ok(
+      parent === 'viking://'
+        ? [{ uri: 'viking://resources', isDir: true }]
+        : parent === 'viking://resources'
+          ? [{ uri, isDir: true }]
+          : [],
+    );
   };
   const client = createOvClient({ fetch });
   const interaction = {
@@ -58,7 +70,11 @@ test('removing all suggested sources survives mode switches without reapplying s
   try {
     await settle();
     assert.equal(statReads, 1);
-    assert.ok(host.container.querySelector(`[aria-label="Remove ${uri}"]`));
+    assert.equal(
+      host.container.querySelector('.ov-viking-bot__compile-source-tag')
+        .textContent,
+      uri,
+    );
     const trigger = host.container.querySelector('[aria-haspopup="dialog"]');
     await click(trigger);
     await settle();
@@ -67,7 +83,17 @@ test('removing all suggested sources survives mode switches without reapplying s
     ].find((button) => button.textContent === 'Cancel');
     await click(cancel);
     await settle();
-    await click(host.container.querySelector(`[aria-label="Remove ${uri}"]`));
+    await click(trigger);
+    await settle();
+    const picker = document.querySelector('.ov-context-picker');
+    const selected = picker.querySelector(
+      '[role=treeitem][aria-label=suggested] input',
+    );
+    assert.equal(selected.checked, true);
+    await click(selected);
+    await click(
+      picker.querySelector('.ov-context-picker__actions button:last-child'),
+    );
     assert.equal(
       host.container.querySelector('.ov-viking-bot__compile-source-tag'),
       null,

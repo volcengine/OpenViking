@@ -1,6 +1,6 @@
 import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
 import { useExposure } from '../../shared/analytics/use-exposure.js';
-import { useLocale } from '../../shared/locale-context.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
 import { forwardRef, useImperativeHandle, useMemo, useRef } from 'react';
 
 import { orderContextRoots } from '../../shared/context-tree-root-order.js';
@@ -71,7 +71,7 @@ const FileTreeView: FileTreeComponent = forwardRef<
   {
     rows,
     rootOrder = 'input',
-    locale: localeProp,
+    locale: _locale,
     operations,
     selectedId,
     selectedIds,
@@ -103,14 +103,14 @@ const FileTreeView: FileTreeComponent = forwardRef<
   },
   ref,
 ) {
-  const locale = useLocale(localeProp);
+  useI18nRevision();
   const exposure = useExposure('file_tree_show');
   const rootRef = useRef<HTMLDivElement>(null);
   const visibleRows = useMemo(
     () => (rootOrder === 'context' ? orderContextRoots(rows) : rows),
     [rootOrder, rows],
   );
-  const text = resolveFileTreeLabels(locale, labels);
+  const text = resolveFileTreeLabels(labels);
   const actions = useFileTreeActions({
     operations,
     onSelect,

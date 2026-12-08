@@ -62,19 +62,18 @@ try {
               'fs-search': './src/modules/file-browser/use-fs-search.ts',
               'browser-labels':
                 './src/modules/file-browser/file-browser-labels.ts',
-              button: './src/shared/primitives/button/button.tsx',
-              input: './src/shared/primitives/input/input.tsx',
-              'overlay-position':
-                './src/shared/primitives/overlay/use-overlay-position.ts',
-              modal: './src/shared/primitives/modal/modal.tsx',
-              'time-picker':
-                './src/shared/primitives/time-picker/time-picker.tsx',
-              notification: './src/shared/primitives/notification/index.ts',
-              toast: './src/shared/primitives/toast/index.ts',
-              select: './src/shared/primitives/select/index.ts',
-
-              dropdown: './src/shared/primitives/dropdown/index.ts',
-              tooltip: './src/shared/primitives/tooltip/index.ts',
+              'ui-i18n': './src/i18n/index.ts',
+              'agent-connect-instructions':
+                './src/components/agent-connect/agent-connect-instructions.ts',
+              'console-copy': './src/modules/console/labels.ts',
+              'console-record-time':
+                './src/components/command-console/command-console-record-time.tsx',
+              'console-record-labels':
+                './src/components/command-console/command-console-labels.ts',
+              'console-quick-inputs':
+                './src/modules/console/compile-quick-inputs.tsx',
+              'ui-locale-context': './src/shared/locale-context.tsx',
+              modal: './src/shared/feedback/scoped-modal.tsx',
               'breadcrumb-menu':
                 './src/components/file-preview/file-preview-breadcrumb-menu.tsx',
               'browser-entries':
@@ -97,6 +96,7 @@ try {
               'bot-client': './src/client/client.ts',
               'bot-service': './src/modules/console/chat/native-service.ts',
               'bot-submit': './src/components/viking-bot/composer-controls.tsx',
+              'native-controls': './test/fixtures/native-controls.ts',
               'bot-composer-tools':
                 './test/fixtures/viking-bot-composer-tools.ts',
               'bot-composer-events':

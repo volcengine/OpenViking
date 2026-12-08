@@ -8,6 +8,7 @@ import type { HitlCard } from './types.js';
 import { object } from './json.js';
 import { isSystemUri } from '../../../shared/resource-uri.js';
 import { parseCompileUri } from './uris.js';
+import { sourceDirectoryReferences } from '../chat/viking-bot-message.js';
 
 export async function statCompileLocation(
   client: OvClient,
@@ -87,16 +88,27 @@ export async function checkDestination(
   }
 }
 
-export function sourceSuggestions(card: HitlCard, user?: VikingBotMessage) {
+export function sourceSuggestions(
+  card: HitlCard,
+  user?: VikingBotMessage,
+  prompt?: string,
+) {
   if (card.cardType !== 'compile_source') return [];
 
   const references = [
     ...new Set(
-      user?.parts.flatMap((part) =>
-        part.type === 'context' && part.contextType === 'resource'
-          ? [parseCompileUri(part.uri)].filter((uri) => uri !== undefined)
-          : [],
-      ),
+      [
+        ...(user?.parts.flatMap((part) =>
+          part.type === 'context' && part.contextType === 'resource'
+            ? [part.uri]
+            : part.type === 'text'
+              ? sourceDirectoryReferences(part.text)
+              : [],
+        ) ?? []),
+        ...sourceDirectoryReferences(prompt ?? ''),
+      ]
+        .map(parseCompileUri)
+        .filter((uri) => uri !== undefined),
     ),
   ].filter((uri) => !isSystemUri(uri));
   const supplied = card.payload.suggested_values;

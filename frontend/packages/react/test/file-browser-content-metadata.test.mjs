@@ -161,11 +161,13 @@ for (const uri of [
       assert.equal(await f.tab.editing.loadContent(), text);
       const editorDocument = await f.tab.editing.loadDocument(f.tab.source);
       assert.equal(editorDocument.readOnlySuffix, undefined);
-      await f.tab.editing.save(text);
-      assert.equal(
-        'resolve_conflicts' in f.fetch.calls.find((call) => call.body).body,
-        false,
-      );
+      const edited = uri.endsWith('.json')
+        ? `${text}\n`
+        : `${text}\nReviewed.\n`;
+      await f.tab.editing.save(edited);
+      const write = f.fetch.calls.find((call) => call.body).body;
+      assert.equal(write.content, edited);
+      assert.equal('resolve_conflicts' in write, false);
     } finally {
       await f.view.unmount();
     }

@@ -1,11 +1,9 @@
-import { useLocale } from '../locale-context.js';
-import { resolveLocale, type Locale } from '../locale.js';
-import enUS from './locales/en-US.js';
-import zhCN from './locales/zh-CN.js';
+import { getBuiltInLabels } from './built-in-labels.js';
+import { useI18nRevision } from '../locale-context.js';
+import { mergeLabels } from '../locale.js';
 import type { AuthLabels, AuthMessages } from './types.js';
 
-const MESSAGES = { 'en-US': enUS, 'zh-CN': zhCN };
-
-export function useAuthLabels(locale?: Locale, labels?: Partial<AuthLabels>) {
-  return resolveLocale<AuthMessages>(MESSAGES, useLocale(locale), labels);
+export function useAuthLabels(labels?: Partial<AuthLabels>) {
+  useI18nRevision();
+  return mergeLabels<AuthMessages>(getBuiltInLabels(), labels);
 }

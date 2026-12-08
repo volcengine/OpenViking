@@ -2,7 +2,6 @@ from types import SimpleNamespace
 
 import pytest
 import requests
-from volcengine.base.Request import Request
 
 from openviking.storage.errors import ConnectionError
 from openviking.storage.vectordb.collection.collection import Collection
@@ -27,7 +26,8 @@ from openviking_cli.utils.config.vectordb_config import (
 )
 
 
-def test_console_client_prepare_request_includes_session_token():
+def test_console_client_carries_session_token_and_host():
+    """Construction keeps host resolution and the STS token for signing."""
     client = ClientForConsoleApi(
         "test-ak",
         "test-sk",
@@ -35,14 +35,8 @@ def test_console_client_prepare_request_includes_session_token():
         session_token="test-session-token",
     )
 
-    request = client.prepare_request(
-        "POST",
-        params={"Action": "ListVikingdbCollection", "Version": "2025-06-09"},
-        data={"PageNumber": 1, "PageSize": 10},
-    )
-
-    assert request.headers["X-Security-Token"] == "test-session-token"
-    assert "Authorization" in request.headers
+    assert client.host == "vikingdb.cn-beijing.volcengineapi.com"
+    assert client.session_token == "test-session-token"
 
 
 @pytest.mark.parametrize(
@@ -54,15 +48,13 @@ def test_adapter_routes_management_and_data_calls_to_separate_hosts(
     captured = []
 
     def console_request(client, method, req_params=None, req_body=None):
-        request = client.prepare_request(method, params=req_params, data=req_body)
-        captured.append(("console", request.host, request.headers["X-Security-Token"]))
+        captured.append(("console", client.host, client.session_token))
         return SimpleNamespace(
             status_code=200, json=lambda: {"Result": {"CollectionName": "context"}}
         )
 
     def data_request(client, method, path, req_params=None, req_body=None):
-        request = client.prepare_request(method, path, params=req_params, data=req_body)
-        captured.append(("data", request.host, request.headers["X-Security-Token"]))
+        captured.append(("data", client.host, client.session_token))
         return SimpleNamespace(status_code=200, json=lambda: {"result": {}})
 
     monkeypatch.setattr(ClientForConsoleApi, "do_req", console_request)
@@ -154,135 +146,61 @@ def test_collection_creation_keeps_both_custom_hosts(monkeypatch, custom_console
     ]
 
 
-def test_console_client_do_req_uses_signed_query_params(monkeypatch):
-    captured = {}
+def test_clients_keep_one_pooled_native_client_across_calls(monkeypatch):
+    """Each client owns one native HttpClient instance that serves every request."""
+    seen_clients = []
 
-    def fake_request(**kwargs):
-        captured.update(kwargs)
-        return object()
+    class _RecordingHttpClient:
+        def request(self, **kwargs):
+            seen_clients.append(self)
+            return SimpleNamespace(status_code=200, json=lambda: {"result": {}})
 
-    def fake_prepare_request(self, method, params=None, data=None):
-        request = Request()
-        request.method = method
-        request.path = "/"
-        request.body = '{"PageNumber": 1, "PageSize": 10}'
-        request.headers = {"Authorization": "signed-auth"}
-        request.query = {
-            "Action": "ListVikingdbCollection",
-            "Version": "2025-06-09",
-            "X-Date": "20260405T091640Z",
-            "X-Signature": "signed",
-        }
-        return request
-
-    monkeypatch.setattr(ClientForConsoleApi, "prepare_request", fake_prepare_request)
-
-    client = ClientForConsoleApi("test-ak", "test-sk", "cn-beijing")
-    monkeypatch.setattr(client._session, "request", fake_request)
-    client.do_req(
-        "POST",
-        req_params={"Action": "ListVikingdbCollection", "Version": "2025-06-09"},
-        req_body={"PageNumber": 1, "PageSize": 10},
+    monkeypatch.setattr(
+        "openviking.storage.vectordb.collection.volcengine_clients.HttpClient",
+        _RecordingHttpClient,
     )
-
-    assert captured["params"]["X-Date"] == "20260405T091640Z"
-    assert captured["params"]["X-Signature"] == "signed"
-
-
-def test_data_client_do_req_uses_signed_query_params(monkeypatch):
-    captured = {}
-
-    def fake_request(**kwargs):
-        captured.update(kwargs)
-        return object()
-
-    def fake_prepare_request(self, method, path, params=None, data=None):
-        request = Request()
-        request.method = method
-        request.path = path
-        request.body = '{"project": "default"}'
-        request.headers = {"Authorization": "signed-auth"}
-        request.query = {
-            "Action": "Search",
-            "Version": "2025-06-09",
-            "X-Date": "20260405T091640Z",
-            "X-Signature": "signed",
-        }
-        return request
-
-    monkeypatch.setattr(ClientForDataApi, "prepare_request", fake_prepare_request)
-
-    client = ClientForDataApi("test-ak", "test-sk", "cn-beijing")
-    monkeypatch.setattr(client._session, "request", fake_request)
-    client.do_req(
-        "POST",
-        "/api/vikingdb/data/search/vector",
-        req_params={"Action": "Search", "Version": "2025-06-09"},
-        req_body={"project": "default"},
-    )
-
-    assert captured["params"]["X-Date"] == "20260405T091640Z"
-    assert captured["params"]["X-Signature"] == "signed"
-
-
-def test_clients_keep_pooled_session_reused_across_calls(monkeypatch):
-    """Each client owns one keep-alive session that serves every request."""
-    from requests.adapters import HTTPAdapter
-
-    for client in (
-        ClientForConsoleApi("test-ak", "test-sk", "cn-beijing"),
-        ClientForDataApi("test-ak", "test-sk", "cn-beijing"),
-        ClientForDataApiWithApiKey(
-            api_key="vk-test-token",
-            host="api-vikingdb.vikingdb.cn-beijing.volces.com",
-        ),
-    ):
-        adapter = client._session.get_adapter("https://example.com")
-        assert isinstance(adapter, HTTPAdapter)
-        # HTTP and HTTPS share the same pooled adapter instance.
-        assert client._session.get_adapter("http://example.com") is adapter
-
-    seen_sessions = []
-
-    def fake_prepare_request(self, *args, **kwargs):
-        request = Request()
-        request.method = "POST"
-        request.path = "/api/vikingdb/data/search/vector"
-        request.body = "{}"
-        request.headers = {}
-        request.query = {}
-        return request
-
-    def fake_request(self, **kwargs):
-        seen_sessions.append(self)
-        return object()
-
-    monkeypatch.setattr(ClientForDataApi, "prepare_request", fake_prepare_request)
-    monkeypatch.setattr(requests.Session, "request", fake_request)
 
     client = ClientForDataApi("test-ak", "test-sk", "cn-beijing")
     client.do_req("POST", "/api/vikingdb/data/search/vector")
     client.do_req("POST", "/api/vikingdb/data/search/vector")
 
-    assert len(seen_sessions) == 2
-    assert seen_sessions[0] is seen_sessions[1] is client._session
+    assert len(seen_clients) == 2
+    assert seen_clients[0] is seen_clients[1] is client._client
 
 
-def test_data_api_key_client_prepare_request_sets_bearer_auth():
-    client = ClientForDataApiWithApiKey(
-        api_key="vk-test-token",
-        host="api-vikingdb.vikingdb.cn-beijing.volces.com",
+def test_data_client_prepare_request_signs_without_sending():
+    """The embedders' async path signs through the same native signer as do_req."""
+    client = ClientForDataApi(
+        "test-ak",
+        "test-sk",
+        "ap-southeast-1",
+        session_token="test-session-token",
     )
 
     request = client.prepare_request(
-        "POST",
-        "/api/vikingdb/data/search/vector",
-        data={"project": "default"},
+        "POST", "/api/vikingdb/embedding", data={"data": [{"text": "hello"}]}
     )
 
-    assert request.headers["Authorization"] == "Bearer vk-test-token"
-    assert request.headers["Host"] == "api-vikingdb.vikingdb.cn-beijing.volces.com"
-    assert request.path == "/api/vikingdb/data/search/vector"
+    assert (request.method, request.host, request.path) == (
+        "POST",
+        "api-vikingdb.vikingdb.ap-southeast-1.volces.com",
+        "/api/vikingdb/embedding",
+    )
+    assert request.body == '{"data": [{"text": "hello"}]}'
+    assert request.headers["X-Security-Token"] == "test-session-token"
+    assert request.headers["Authorization"].startswith("HMAC-SHA256 Credential=test-ak/")
+    assert "/ap-southeast-1/vikingdb/request, " in request.headers["Authorization"]
+    assert request.headers["User-Agent"] == client._user_agent
+
+
+def test_data_api_key_client_keeps_host_and_token():
+    client = ClientForDataApiWithApiKey(
+        api_key="vk-test-token",
+        host="api-vikingdb.vikingdb.cn-beijing.volces.com/",
+    )
+
+    assert client.api_key == "vk-test-token"
+    assert client.host == "api-vikingdb.vikingdb.cn-beijing.volces.com"
 
 
 def test_volcengine_adapter_preserves_session_token_from_config():

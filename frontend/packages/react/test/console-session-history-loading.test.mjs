@@ -1,10 +1,11 @@
+import { mount, settle } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { act, createElement as h } from 'react';
 import { VikingBot } from '@openviking/react/components/viking-bot';
-import { mount, settle } from './helpers/module-dom.mjs';
+import { waitForPopup } from './helpers/popup-dom.mjs';
 
 const { useConversation } = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'console-conversation.js'))
@@ -57,10 +58,13 @@ async function mountHistory(loadMessages) {
       await click(
         view.container.querySelector('[aria-label="Session history"]'),
       );
-      const option = [
-        ...document.querySelectorAll('[role="option"], [role="menuitem"]'),
-      ].find((item) => item.textContent === title);
-      assert.ok(option, title);
+      const option = await waitForPopup(
+        () =>
+          [...document.querySelectorAll('.ov-viking-bot__history-option')].find(
+            (item) => item.querySelector('span[title]')?.title === title,
+          ),
+        `Session history row: ${title}`,
+      );
       await click(option);
     },
     history: () =>
