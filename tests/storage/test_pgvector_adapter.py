@@ -400,10 +400,77 @@ def test_enhanced_capability_probe_fails_explicitly(row, version, error):
         adapter._discover_filtered_knn(cursor)
 
 
-def test_enhanced_dense_zero_limit_skips_budget_check(dense_pagination_collection):
+def test_enhanced_dense_zero_limit_skips_budget_check(dense_pagination_collection, monkeypatch):
     collection = dense_pagination_collection
     assert collection.search_by_vector("default", [1, 0, 0], limit=0, offset=100001).data == []
     collection._query_rows.assert_not_called()
+
+    # Stored nonzero preflight accepts only expression validation and cleans up via savepoint.
+    from types import SimpleNamespace
+
+    class _ProbeError(RuntimeError):
+        def __init__(self, code, message):
+            super().__init__(message)
+            self.pgcode = code
+            self.diag = SimpleNamespace(message_primary=message)
+
+    for error, accepted in (
+        (None, False),
+        (_ProbeError("22023", "ov_filtered_knn: invalid stored nonzero expression"), True),
+        (_ProbeError("42501", "permission denied"), False),
+        (_ProbeError("22023", "ov_filtered_knn: unsupported vector operator class"), False),
+    ):
+        cursor = Mock()
+
+        def execute(sql, params=None, err=error):
+            if "ov_filtered_knn(" in sql and err:
+                raise err
+
+        cursor.execute.side_effect = execute
+        if accepted:
+            pgvector_adapter._require_stored_nonzero_capability(cursor, "public")
+        else:
+            with pytest.raises(type(error) if error else FailedPreconditionError):
+                pgvector_adapter._require_stored_nonzero_capability(cursor, "public")
+        sqls = [call.args[0] for call in cursor.execute.call_args_list]
+        assert sqls[-2:] == [
+            "ROLLBACK TO SAVEPOINT ov_nonzero_capability",
+            "RELEASE SAVEPOINT ov_nonzero_capability",
+        ]
+        assert not any("ALTER TABLE" in sql for sql in sqls)
+
+    # Old envelope-v1 binaries are rejected before any business DDL or advisory lock.
+    collection._conn = Mock()
+    collection._conn.cursor.return_value = Mock()
+    monkeypatch.setattr(collection, "_execute", Mock())
+    monkeypatch.setattr(collection, "create_sparse_index", Mock())
+    monkeypatch.setattr(collection, "_persist_index_meta_and_scalar_indexes", Mock())
+    monkeypatch.setattr(
+        collection, "_normalized_index_meta", lambda *_: collection._indexes["default"]
+    )
+    for op in (lambda: collection.create_index("default", {}), collection._ensure_nonzero_column):
+        collection._conn.rollback.reset_mock()
+        collection._conn.cursor.return_value.execute.reset_mock()
+        with pytest.raises(FailedPreconditionError, match="upgrade the extension first"):
+            op()
+        cur_calls = collection._conn.cursor.return_value.execute.call_args_list
+        sqls = [call.args[0] for call in cur_calls]
+        assert not any("ALTER TABLE" in sql or "pg_advisory" in sql for sql in sqls)
+        collection._conn.rollback.assert_called_once()
+    collection._execute.assert_not_called()
+
+    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
+        pgvector_adapter.PgvectorCollectionAdapter
+    )
+    adapter._config = PgvectorConfig(search_implementation="enhanced")
+    adapter._filtered_knn_schema = "public"
+    adapter._index_type, adapter._distance_metric, adapter._conn = "hnsw", "cosine", Mock()
+    with pytest.raises(FailedPreconditionError, match="upgrade the extension first"):
+        adapter.create_collection(
+            "preflight", {"Fields": []}, distance="cosine", sparse_weight=0.5, index_name="default"
+        )
+    sqls = [call.args[0] for call in adapter._conn.cursor.return_value.execute.call_args_list]
+    assert not any("CREATE TABLE" in sql or "pg_advisory_lock(" in sql for sql in sqls)
 
 
 def test_missing_driver_dsn(monkeypatch):
@@ -717,18 +784,19 @@ def test_reads_observe_committed_snapshot_during_write(adapter, monkeypatch, rol
         )
         assert entered.wait(2)
 
-        def read_snapshot():
+        @pgvector_adapter.read_operation
+        def read_snapshot(collection):
             record = adapter.get(["a"])[0]
             assert record["account_id"] == "one"
             assert record["sparse_vector"] == {"hello": 2}
             assert adapter.count(Eq("account_id", "one")) == 2
-            _, rows = raw._query_rows(
+            _, rows = collection._query_rows(
                 f'SELECT id FROM "{raw._sparse_posting_table_name()}" WHERE term = %s',
                 ("hello",),
             )
             assert {row[0] for row in rows} == {"a", "b"}
 
-        executor.submit(read_snapshot).result(timeout=2)
+        executor.submit(read_snapshot, raw).result(timeout=2)
         assert not write.done()
     finally:
         blocker.execute("SELECT pg_advisory_unlock(%s)", (key,))
@@ -884,7 +952,9 @@ def test_dml_role_loads_and_reads_without_path_migration(adapter, monkeypatch, m
             raw._execute(f'DROP ROLE "{role}"')
 
 
-@pytest.mark.parametrize("adapter", ["flat"], indirect=True)
+@pytest.mark.parametrize(
+    "adapter", [("flat", 0), ("flat", 2)], ids=["flat-shared", "flat-split"], indirect=True
+)
 def test_normalized_path_scope_uses_index_with_acl_and_preserves_results(adapter):
     from openviking.storage.vectordb_adapters.opengauss.sql import _build_where_clause
 
