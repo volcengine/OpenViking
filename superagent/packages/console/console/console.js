@@ -934,27 +934,156 @@ function openAddChannel(button) {
 // The memory page: what the instance stored in OpenViking (the mirrored
 // conversation, mail, meeting notes), where its persona comes from, and the
 // memory the daemon attached to each of the latest lines.
-const SOURCE_LABEL = { lark: '飞书', weixin: '微信', telegram: 'Telegram', slack: 'Slack', qq: 'QQ', onebot: 'OneBot', dingtalk: '钉钉', email: '邮件' };
 const count = (value, unit) => (value == null ? '读取不到' : `${Number(value).toLocaleString('en-US')} ${unit}`);
+const RECALL_STATE = {
+  hits: ['有命中', 'ok'],
+  none: ['无命中', '', '已执行自动召回，未返回匹配结果。'],
+  off: ['未执行召回', '', '这条消息未执行自动召回。'],
+  timeout: ['召回超时', 'warn', '自动召回超时，未取得结果。'],
+  failed: ['召回失败', 'bad', '自动召回请求失败，未取得结果。'],
+};
+const MEMORY_CHAT = { p2p: '私聊', group: '群聊', doc_comment: '文档评论' };
 
-function attachedRows(row) {
-  const where = row.chatName ?? (row.chatType === 'p2p' ? '私聊' : row.chatType === 'group'
-    ? `${row.source && row.source !== 'lark' ? `${SOURCE_LABEL[row.source] ?? row.source} ` : ''}群聊`
-    : row.chatType === 'doc_comment' ? '文档评论' : SOURCE_LABEL[row.source] ?? '');
-  const preferences = [row.ownerFiles ? `主人 ${row.ownerFiles} 个文件` : null,
-    row.senderFiles ? `${row.from ?? '发送者'} ${row.senderFiles} 个` : null].filter(Boolean).join('，');
-  const span = Math.max(1, row.hits.length);
-  const lead = [
-    h('td', { rowspan: span, class: 'attached-line' }, h('span', { class: 'num' }, time(row.at)), ' ', row.from ?? '', ' ', h('span', { class: 'muted' }, where)),
-    h('td', { rowspan: span }, preferences || h('span', { class: 'muted' }, '—')),
-  ];
-  if (!row.hits.length) {
-    const text = { none: '没有命中', timeout: '搜索超时', failed: '搜索失败' }[row.search] ?? '—';
-    return [h('tr', {}, lead, h('td', { class: 'muted', colspan: '3' }, text))];
+function memoryChat(row) {
+  return row.chatName || MEMORY_CHAT[row.chatType] || CHANNEL_LABELS[row.source] || row.source || '未知会话';
+}
+
+function memoryRecallChip(row) {
+  const [label, tone] = RECALL_STATE[row.search] ?? RECALL_STATE.off;
+  const text = row.hits.length ? `命中 ${row.hits.length} 条` : label;
+  return h('span', { class: `chip ${tone}` }, text);
+}
+
+function memoryUri(uri) {
+  const code = h('code', { class: 'attached-uri' }, uri);
+  return h('div', { class: 'memory-uri' }, code, h('button', {
+    class: 'btn small', type: 'button', onclick: async (event) => {
+      const button = event.currentTarget;
+      try {
+        await navigator.clipboard.writeText(uri);
+        button.textContent = '已复制';
+      } catch {
+        if (!code.isConnected) return;
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        document.getSelection().removeAllRanges();
+        document.getSelection().addRange(range);
+        button.textContent = '已选中 URI';
+      }
+    },
+  }, '复制 URI'));
+}
+
+function openMemoryRecord(row, button) {
+  const hits = row.hits.map((hit) => h('div', { class: 'memory-hit' },
+    h('div', { class: 'memory-hit-meta' },
+      hit.category ? h('span', { class: 'chip' }, hit.category) : null,
+      h('span', { class: 'muted' }, `相关度 ${hit.score.toFixed(2)}`)),
+    memoryUri(hit.uri)));
+  openDrawer('消息记忆详情', h('div', {},
+    h('div', { class: 'drawer-title' }, h('h3', {}, row.from ? `${row.from} · ${memoryChat(row)}` : memoryChat(row)),
+      h('div', { class: 'muted' }, [time(row.at, { date: true }), CHANNEL_LABELS[row.source] || row.source].filter(Boolean).join(' · '))),
+    h('div', { class: 'section' }, h('h4', {}, '附上的偏好'),
+      kv('主人', count(row.ownerFiles, '个文件')), kv('发送者', count(row.senderFiles, '个文件'))),
+    h('div', { class: 'section' }, h('h4', {}, '自动召回'), memoryRecallChip(row),
+      hits.length ? hits : h('p', { class: 'muted' }, RECALL_STATE[row.search]?.[2] ?? '没有可显示的命中项。'))),
+  button, 'medium');
+}
+
+function memoryRecordTable(records) {
+  if (!records.length) return h('div', { class: 'empty' }, '暂时没有记忆附带记录。');
+  const input = h('input', { type: 'search', placeholder: '搜索发送人或会话', 'aria-label': '搜索发送人或会话' });
+  const select = (label, all, options) => h('select', { 'aria-label': label },
+    h('option', { value: '' }, all), options.map(([value, text]) => h('option', { value }, text)));
+  const chat = select('会话类型', '全部会话', Object.entries(MEMORY_CHAT));
+  const recall = select('召回状态', '全部召回状态', Object.entries(RECALL_STATE).map(([key, [label]]) => [key, label]));
+  const resultCount = h('span', { class: 'memory-result-count muted num', 'aria-live': 'polite' });
+  const tbody = h('tbody');
+  const table = h('div', { class: 'table-scroll' }, h('table', {},
+    h('thead', {}, h('tr', {}, ['消息', '附上的偏好', '自动召回', '操作'].map((title) => h('th', { scope: 'col' }, title)))), tbody));
+  const empty = h('div', { class: 'empty' }, '没有符合筛选条件的记录。');
+  const reset = h('button', { class: 'btn small', type: 'button', onclick: () => {
+    input.value = chat.value = recall.value = '';
+    refresh();
+    input.focus();
+  } }, '清除筛选');
+
+  function refresh() {
+    const query = input.value.trim().toLowerCase();
+    const filtered = records.filter((row) => (!chat.value || row.chatType === chat.value)
+      && (!recall.value || row.search === recall.value)
+      && `${row.from ?? ''} ${memoryChat(row)}`.toLowerCase().includes(query));
+    tbody.replaceChildren(...filtered.map((row) => h('tr', {},
+      h('td', { class: 'memory-record-source' },
+        h('strong', {}, row.from || '未知发送者'), ' ', h('span', { class: 'muted num' }, time(row.at)),
+        h('small', { class: 'muted' }, [...new Set([CHANNEL_LABELS[row.source] || row.source, MEMORY_CHAT[row.chatType], memoryChat(row)].filter(Boolean))].join(' · '))),
+      h('td', {}, `主人 ${row.ownerFiles} 个`, h('small', { class: 'muted' }, `发送者 ${row.senderFiles} 个`)),
+      h('td', {}, memoryRecallChip(row)),
+      h('td', {}, h('button', { class: 'memory-link', type: 'button', 'aria-haspopup': 'dialog',
+        'aria-label': `查看 ${row.from || memoryChat(row)} ${time(row.at)} 的记忆详情`,
+        onclick: (event) => openMemoryRecord(row, event.currentTarget) }, '查看详情 ›')))));
+    table.hidden = !filtered.length;
+    empty.hidden = Boolean(filtered.length);
+    reset.hidden = !(query || chat.value || recall.value);
+    resultCount.textContent = `${filtered.length} / ${records.length} 条`;
   }
-  return row.hits.map((hit, index) => h('tr', { class: index ? 'attached-more' : null }, index ? null : lead,
-    h('td', { class: 'attached-uri' }, hit.uri), h('td', { class: 'attached-uri' }, hit.category || '—'),
-    h('td', { class: 'num attached-score' }, hit.score ? hit.score.toFixed(2) : '—')));
+
+  input.addEventListener('input', refresh);
+  chat.addEventListener('change', refresh);
+  recall.addEventListener('change', refresh);
+  refresh();
+  return [h('div', { class: 'memory-filters' }, input, chat, recall, reset, resultCount), table, empty,
+    h('div', { class: 'panel-foot' }, '最多展示最近 50 条记忆附带记录。')];
+}
+
+function memoryPreview(data) {
+  if (data.state !== 'ok') return h('p', { class: 'muted' }, {
+    missing: '未找到可预览的内容。', not_configured: '这个实例未配置 OpenViking。', unavailable: '暂时无法读取内容，请稍后重试。',
+  }[data.state]);
+  return [
+    data.uri ? memoryUri(data.uri) : null,
+    data.text.trim() ? h('pre', { class: 'memory-preview' }, data.text) : h('p', { class: 'muted' }, '文件为空。'),
+    data.truncated ? h('p', { class: 'muted' }, '正文较长，此处只展示开头。') : null,
+  ];
+}
+
+async function loadMemoryDetails(target, read, render) {
+  target.replaceChildren(h('p', { class: 'muted', role: 'status' }, '正在读取…'));
+  try {
+    const data = await read();
+    if (target.isConnected) target.replaceChildren(...[render(data)].flat().filter(Boolean));
+    return data.state === 'ok';
+  } catch (error) {
+    if (target.isConnected) target.replaceChildren(h('p', { class: 'muted' }, errorText(error)));
+    return false;
+  }
+}
+
+function memoryArchiveItem(client, kind, entry) {
+  const content = h('div', { class: 'memory-archive-content' });
+  let loaded = false;
+  let pending = false;
+  const title = h('summary', {}, entry.title, h('span', { class: 'muted num' }, time(entry.at, { date: true })));
+  return h('details', {
+    class: 'memory-archive-item', ontoggle: async (event) => {
+      if (!event.currentTarget.open || loaded || pending) return;
+      pending = true;
+      loaded = await loadMemoryDetails(content, () => client.memoryArchive(kind, entry.id), memoryPreview);
+      pending = false;
+    },
+  }, title, content);
+}
+
+function openMemoryArchive(kind, title, button) {
+  const client = api();
+  const body = h('div', { class: 'section' });
+  openDrawer(title, body, button, 'medium');
+  void loadMemoryDetails(body, () => client.memoryArchive(kind), ({ state, entries }) => {
+    if (state === 'not_configured') return h('p', { class: 'muted' }, '这个实例未配置 OpenViking。');
+    if (state !== 'ok') return h('p', { class: 'muted' }, '暂时无法读取归档，请稍后重试。');
+    if (!entries.length) return h('p', { class: 'muted' }, `还没有归档${title}。`);
+    return [h('h4', {}, '最近归档（最多 10 项）'), ...entries.map((entry) => memoryArchiveItem(client, kind, entry))];
+  });
 }
 
 async function renderOpenViking(seq) {
@@ -967,34 +1096,46 @@ async function renderOpenViking(seq) {
   }[data.state] ?? ['未知', '', ''];
   const { sync, stored, soul } = data;
   const lastStored = stored ? Math.max(stored.mail?.lastAt ?? 0, stored.meetings?.lastAt ?? 0) : 0;
-  const name = state.instances.find((entry) => entry.id === state.instance)?.displayName ?? state.instance;
-  const panel = (title, ...rows) => h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, title)), rows);
+  const panel = (title, action, ...rows) => h('section', { class: 'panel' },
+    h('div', { class: 'panel-head' }, h('h2', {}, title), action), rows);
+  const link = (label, handler, attrs = {}) => h('button', {
+    class: 'memory-link', type: 'button', 'aria-haspopup': 'dialog', onclick: (event) => handler(event.currentTarget), ...attrs,
+  }, label);
+  const syncFields = () => sync ? [
+    kvRow('已同步', h('span', { class: 'num' }, count(sync.synced, '条消息'))),
+    kvRow('其中已归档', h('span', { class: 'num' }, count(sync.archived, '条'))),
+    kvRow('本地待同步', h('span', { class: 'num' }, count(sync.pending, '条'))),
+  ] : h('div', { class: 'panel-body muted' }, '还没有同步记录');
+  const showSync = (button) => openDrawer('会话同步', h('div', { class: 'section' }, syncFields(),
+    sync ? kvRow('上次归档', sync.archivedAt ? time(sync.archivedAt, { date: true }) : '暂无时间记录') : null), button);
+  const soulSource = () => soul.uri ? h('code', { class: 'attached-uri' }, soul.uri) : '默认位置';
+  const soulStatus = soul.kind === 'default' ? '未确认' : soul.readable === true ? '可读取' : soul.readable === false ? '读取不到' : '未确认';
+  const showSoul = (button) => {
+    const client = api();
+    const content = h('div', { class: 'section' });
+    openDrawer('人设', h('div', {}, h('div', { class: 'section' },
+      kv('来源', soulSource()), kv('修改生效', '新会话或重启后')), content), button, 'medium');
+    void loadMemoryDetails(content, client.memorySoul, memoryPreview);
+  };
+  const archiveRow = (kind, title, unit) => kvRow(title, link(`${count(stored?.[kind]?.count, unit)} ›`,
+    (button) => openMemoryArchive(kind, title, button), { 'aria-label': `浏览${title}，${count(stored?.[kind]?.count, unit)}` }));
+
   show(
-    pageHead('记忆', [`${name} 从 OpenViking 取了什么、存了什么`], h('span', { class: `chip ${conn[1]}` }, conn[0])),
+    pageHead('记忆', [`${instanceName()} 从 OpenViking 取了什么、存了什么`], h('span', { class: `chip ${conn[1]}` }, conn[0])),
     conn[2] ? h('div', { class: `banner ${conn[1] === 'bad' ? 'bad' : ''}` }, conn[2]) : null,
     h('div', { class: 'memory-cards' },
-      panel('会话同步', sync ? [
-        kvRow('已同步', h('span', { class: 'num' }, count(sync.synced, '条消息'))),
-        kvRow('其中已归档', h('span', { class: 'num' }, count(sync.archived, '条'))),
-        kvRow('上次归档', h('span', { class: 'num' }, time(sync.archivedAt))),
-        kvRow('本地待同步', h('span', { class: 'num' }, count(sync.pending, '条'))),
-      ] : h('div', { class: 'panel-body muted' }, '还没有同步记录')),
-      panel('已存进 OpenViking', stored ? [
-        kvRow('邮件', h('span', { class: 'num' }, count(stored.mail?.count, '封'))),
-        kvRow('会议纪要', h('span', { class: 'num' }, count(stored.meetings?.count, '篇'))),
-        kvRow('最近一次', h('span', { class: 'num' }, time(lastStored))),
+      panel('会话同步', link('查看状态 ›', showSync), syncFields()),
+      panel('已存进 OpenViking', null, stored ? [
+        archiveRow('meetings', '会议纪要', '篇'), archiveRow('mail', '邮件', '封'),
+        kvRow('最近归档', h('span', { class: 'num' }, time(lastStored))),
       ] : h('div', { class: 'panel-body muted' }, '没有可用的 OpenViking 配置')),
-      panel('人设',
-        kvRow('来源', soul.uri ? h('span', { class: 'attached-uri' }, soul.uri) : '内置默认'),
-        kvRow('状态', soul.readable === true ? '可读取' : soul.readable === false ? h('span', { class: 'chip bad' }, '读取不到') : '未确认'),
-        kvRow('修改生效', '新会话或重启后'))),
-    h('section', { class: 'memory-attached' },
-      h('div', { class: 'memory-attached-head' }, h('h2', {}, '附给模型的记忆'),
-        h('span', { class: 'muted' }, '每条消息附上主人和发送者的偏好；开了自动召回时，私聊或 @ 它的消息再按原文搜一次')),
-      data.attached.length ? h('div', { class: 'table-scroll' }, h('table', {},
-        h('thead', {}, h('tr', {}, h('th', {}, '消息'), h('th', {}, '附上的偏好'), h('th', {}, '搜到的'), h('th', {}, '类别'), h('th', { class: 'attached-score' }, '相关度'))),
-        h('tbody', {}, data.attached.map(attachedRows))))
-        : h('div', { class: 'empty' }, '还没有记录。升级到这个版本之后收到的消息会出现在这里。')));
+      panel('人设', link('查看人设 ›', showSoul), kvRow('来源', soulSource()),
+        kvRow('状态', h('span', { class: `chip ${soulStatus === '可读取' ? 'ok' : ''}` }, soulStatus)), kvRow('修改生效', '新会话或重启后'))),
+    h('section', { class: 'panel memory-attached', 'aria-labelledby': 'memory-attached-title' },
+      h('div', { class: 'memory-attached-head' },
+        h('h2', { id: 'memory-attached-title' }, '附给模型的记忆'),
+        h('p', { class: 'muted' }, '查看每条消息附带的偏好文件数和自动召回结果。')),
+      memoryRecordTable(data.attached)));
 }
 
 // ---------------------------------------------------------------- Timers

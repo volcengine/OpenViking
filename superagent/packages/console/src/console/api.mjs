@@ -18,7 +18,7 @@ import { InstanceUnavailable, listInstances, publicInstance } from './instance.m
 import { createLarkReader } from './lark.mjs';
 import { SERVICE_ACTIONS, ServiceError, createService } from './service.mjs';
 import { createSetupSessions } from './setup.mjs';
-import { readOpenViking } from './openviking.mjs';
+import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking } from './openviking.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
 import { readTask, readTaskSession, readTasks } from './tasks.mjs';
 import { readTimers } from './timers.mjs';
@@ -47,6 +47,7 @@ function int(query, name) {
 const PARAMS = {
   ':task': '(t\\d{1,6})',
   ':chat': '([A-Za-z0-9_:.@-]{1,160})',
+  ':archive': '(mail|meetings)',
 };
 
 // Paths are under /api/instances/:id. A handler gets
@@ -72,6 +73,12 @@ const ROUTES = [
   ['chats', ({ agent }) => readChats(agent)],
   ['chats/:chat', ({ agent, params, query }) => found(readChat(agent, params[0], { before: int(query, 'before') }), 'chat_not_found')],
   ['openviking', ({ agent, env, fetchImpl }) => readOpenViking(agent, { env, fetchImpl })],
+  ['openviking/soul', ({ agent, fetchImpl }) => readMemorySoul(agent, fetchImpl)],
+  ['openviking/archives/:archive', ({ agent, params, query, fetchImpl }) => {
+    const id = query.get('id');
+    if (id === null) return listMemoryArchive(agent, params[0], fetchImpl);
+    return readMemoryArchive(agent, params[0], id, fetchImpl).then((item) => found(item));
+  }],
   ['timers', ({ agent, fetchImpl }) => readTimers(agent, { fetchImpl })],
   // The instance as a process: pm2's state, versions, and the job that last touched it.
   ['service', ({ agent, service, writable }) => service.read(agent, { writable })],
