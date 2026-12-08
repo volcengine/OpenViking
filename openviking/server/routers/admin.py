@@ -54,6 +54,7 @@ from openviking.session.memory.account_templates import (
 from openviking.session.memory.memory_type_registry import get_default_registry
 from openviking.session.memory_policy import MemoryPolicy
 from openviking_cli.exceptions import (
+    AlreadyExistsError,
     FailedPreconditionError,
     InvalidArgumentError,
     NotFoundError,
@@ -511,6 +512,13 @@ async def create_account(
     except (ConfigPatchError, ValueError) as exc:
         raise InvalidArgumentError(str(exc)) from exc
     manager = _get_api_key_manager(request, for_write=True)
+    # Report an already-existing account before competing for the workspace
+    # Tree lock: ingestion holds the same lock, so waiting here can turn a
+    # harmless "ensure account exists" call into a 10 s stall and a misleading
+    # CONFLICT. The check inside the lock remains authoritative for concurrent
+    # creates.
+    if await manager.get_account(body.account_id) is not None:
+        raise AlreadyExistsError(body.account_id, "account")
     user_key = None
     account_created = False
     try:
