@@ -30,7 +30,7 @@ class IndexEngine {
 
   SearchResult search(const SearchRequest& req);
 
-  std::string search_items(const SearchRequest& req, const ItemCatalog& catalog,
+  std::string search_items(const SearchRequest& req,
                            const ItemSearchOptions& options);
 
   std::optional<SearchResult> search_with_filter_token(

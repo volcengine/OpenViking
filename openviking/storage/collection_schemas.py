@@ -33,7 +33,6 @@ from openviking.storage.acl import (
     AclMode,
     is_acl_uri,
 )
-from openviking.storage.catalog import upsert_restored_item_member
 from openviking.storage.errors import (
     CollectionNotFoundError,
     EmbeddingConfigurationError,
@@ -83,7 +82,7 @@ class CollectionSchemas:
 
     @staticmethod
     def context_collection(
-        name: str, vector_dim: int, description: Optional[str] = None
+        name: str, vector_dim: int, description: Optional[str] = None, *, local_items: bool = False
     ) -> Dict[str, Any]:
         """
         Get the schema for the unified context collection.
@@ -174,6 +173,10 @@ class CollectionSchemas:
                 *ACL_GRANT_FIELDS,
             ]
         )
+        if local_items:
+            for field in ("item_uuids", "item_attrs"):
+                fields.append({"FieldName": field, "FieldType": "list<string>", "DefaultValue": []})
+                scalar_index.append(field)
         return {
             "CollectionName": name,
             "Description": description or "Unified context collection",
@@ -330,6 +333,7 @@ async def init_context_collection(storage) -> bool:
         collection_name,
         vector_dim,
         description=_encode_collection_description("Unified context collection", embedding_meta),
+        local_items=vectordb_cfg.backend in {"local", "cuvs"},
     )
     created = await storage.create_collection(collection_name, schema)
     if created:
@@ -958,7 +962,6 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     # Reuse the actual vector-store ID when a semantic plan
                     # rebuilds an existing same-level record. Only genuinely new
                     # records derive an ID locally from (account, uri, level).
-                    restored_item = inserted_data.pop("_ovpack_item", None)
                     existing_record_id = inserted_data.pop("_upsert_record_id", None)
                     uri = inserted_data.get("uri")
                     if existing_record_id:
@@ -1028,21 +1031,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     )
                     # Standalone directory refreshes have no caller-owned write lease.
                     task = get_task_context()
-                    if restored_item:
-                        from openviking.storage.viking_fs import get_viking_fs
-
-                        result = await upsert_restored_item_member(
-                            get_viking_fs(),
-                            self._vikingdb,
-                            ctx,
-                            inserted_data,
-                            restored_item,
-                            options=upsert_options,
-                        )
-                        if result is None:
-                            self._merge_request_stats(queue_stats_id, processed=1)
-                            return ProcessResult.success({"vector_written": False})
-                    elif (
+                    if (
                         delivery is not None
                         and task is not None
                         and task.task_type == "semantic_refresh"

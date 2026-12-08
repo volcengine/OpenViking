@@ -11,7 +11,6 @@ from openviking_cli.session.user_id import UserIdentifier
 async def test_mv_preserves_canonical_user_uris_for_vector_update(monkeypatch):
     ctx = RequestContext(user=UserIdentifier("acc", "default"), role=Role.ROOT)
     fs = VikingFS.__new__(VikingFS)
-    fs.vector_store = None
     fs.acl_manager = None
     fs._async_agfs = AsyncMock()
 
@@ -44,9 +43,6 @@ async def test_mv_preserves_canonical_user_uris_for_vector_update(monkeypatch):
         "viking://user/default/memories/profile.md",
         recursive=False,
         ctx=ctx,
-        source_aliases=(),
-        target_aliases=(),
-        move=True,
     )
     fs._update_vector_store_uris.assert_awaited_once_with(
         fs._prepare_vector_store_uris.return_value,

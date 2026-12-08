@@ -45,7 +45,6 @@ class VectorIndexAdapter {
   virtual void visit_scores(const VectorRecallRequest& request,
                             const BruteforceSearch::ScoreVisitor& consume) const = 0;
 
-  virtual int get_row_by_offset(uint32_t offset) const = 0;
 };
 
 class BruteForceIndex : public VectorIndexAdapter {
@@ -115,10 +114,6 @@ class BruteForceIndex : public VectorIndexAdapter {
     index_->visit_scores(request.dense_vector, request.bitmap,
                         request.sparse_terms && request.sparse_values ? &sparse : nullptr,
                         consume);
-  }
-
-  int get_row_by_offset(uint32_t offset) const override {
-    return index_->get_row_by_offset(offset);
   }
 
  private:

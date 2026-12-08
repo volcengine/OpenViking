@@ -2,17 +2,6 @@
 
 OVPack API 用于导入、导出、备份和恢复 OpenViking 数据。
 
-文件和可选的向量快照可以随包恢复。使用本地索引时，含显式 Item 的包使用 v4，
-在对应目录项携带 `item_uuid` 和 `item_attrs`。复用向量和重新计算向量都能恢复这两个字段，
-也支持嵌套 Item 和空 Item。成员的搜索标签随索引记录恢复。没有 Item 的包继续使用 v3。即使不携带向量，读取索引标量出错也会终止导出，以免丢失成员标签。
-
-如果目标账号已在另一目录使用同一个 Item UUID，导入在写入前返回冲突。
-资源覆盖导入会拒绝替换已有 Item 的子树。通过 `ls` 返回的短名导入时，成员仍归入原有父 Item。
-账号恢复按实际目录识别长短名，接受相同的 UUID 和属性，
-保留其他仍存在的 Item。账号恢复会在写入前检查包内所有文件，拒绝会移除 Item 的目录到文件替换。
-如果写文件期间另一个请求声明了同一目录，提交时发现身份冲突会返回 409，保留并发写入的声明。此时包内文件可能已经写入。含 Item 的包在声明提交后开始回放索引。之后若目录被删除或替换，dense 回放检测到过期成员会返回 409，已经入队的重算任务在写索引时跳过过期成员。
-如果声明已提交、后续索引处理出错，文件和声明会保留，检索结果可能尚不完整。
-
 ## 异步执行
 
 四个接口默认在当前请求中返回文件或 URI。请求 JSON 显式传 `"wait": false` 时，返回
@@ -201,7 +190,7 @@ ov export viking://resources/my-project/ ./exports/my-project.ovpack --include-v
 - `on_conflict=overwrite` 会替换已有目标 root。`on_conflict=skip` 会保留已有目标 root，并直接返回该路径，不写入包内容。`skip` 是 root 级跳过，不是文件级补齐。
 - 默认拒绝没有 manifest 的包，因为这类包无法提供内容完整性校验。
 - 带 manifest entries 的包如果缺少内容文件或目录、混入额外文件或目录、文件大小不同、单文件 `sha256` 不同，或整体 `content_sha256` 缺失/不匹配，都会被拒绝导入。
-- 支持 manifest `format_version` 为 `3` 或 `4` 的包。恢复 v4 包里的 Item 身份需要本地索引。
+- manifest `format_version` 不是当前支持版本（`3`）的包会被拒绝。
 - `.abstract.md` 和 `.overview.md` 会作为语义侧边文件恢复；`.relations.json` 和 OVPack 内部文件会被排除。
 - manifest index 标量中的 `context_type` 如果存在，必须和最终导入路径语义一致。
 - `viking://resources` 和 `viking://agent` 等顶级目录包必须导入到 `viking://`。覆盖已存在的 `resources` 或 `agent` 根需要 ROOT 权限。

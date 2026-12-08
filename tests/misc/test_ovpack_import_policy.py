@@ -58,7 +58,7 @@ class FakeVikingFS:
             return []
         raise NotFoundError(uri, "file")
 
-    async def rm(self, uri: str, recursive: bool = False, ctx=None, *, preserve_items=False):
+    async def rm(self, uri: str, recursive: bool = False, ctx=None):
         assert recursive is True
         self.removed_roots.append(uri)
 
@@ -914,44 +914,6 @@ async def test_restore_ovpack_applies_backup_manifest_scalar_metadata(
     }
     assert readme["scalar_override"]["tags"] == ["portable"]
     assert readme["scalar_override"]["md5"] == "portable-md5"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "failure", [OSError("scalar read failed"), TypeError("invalid scalar result"), None]
-)
-async def test_plain_export_distinguishes_failed_and_empty_scalar_reads(
-    tmp_path, request_ctx, failure
-):
-    store = FakeVectorStore()
-    original = store.filter
-    attempts = 0
-
-    async def read(**kwargs):
-        nonlocal attempts
-        if kwargs["filter"].value.endswith("/notes.txt"):
-            attempts += 1
-            if failure and attempts == 1:
-                raise failure
-            return []
-        return await original(**kwargs)
-
-    store.filter = read
-    path = tmp_path / "test.ovpack"
-    export = export_ovpack(
-        FakeExportVikingFS(), "viking://resources/demo", str(path), request_ctx, vector_store=store
-    )
-    if failure:
-        with pytest.raises(type(failure), match=str(failure)):
-            await export
-        assert not path.exists()
-    else:
-        await export
-        with zipfile.ZipFile(path) as zf:
-            assert "demo/files/notes.txt" in zf.namelist()
-            records = zf.read("demo/_ovpack/index_records.jsonl").splitlines()
-            assert all(json.loads(line)["path"] != "notes.txt" for line in records)
-    assert attempts == 1
 
 
 @pytest.mark.asyncio

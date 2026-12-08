@@ -121,7 +121,6 @@ set(OV_INDEX_SOURCES
     index/detail/scalar/scalar_index.cpp
     index/detail/vector/sparse_retrieval/sparse_datapoint.cpp
     index/detail/vector/sparse_retrieval/sparse_row_index.cpp
-    index/item_catalog.cpp
     index/index_engine.cpp
 )
 

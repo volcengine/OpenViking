@@ -9,7 +9,6 @@ import re
 import threading
 import time
 import uuid
-from collections import defaultdict
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -23,10 +22,8 @@ from typing import (
     Dict,
     Iterable,
     List,
-    Literal,
     Mapping,
     Optional,
-    Protocol,
 )
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
@@ -67,9 +64,8 @@ from openviking.utils.tags import (
     preserve_memory_type_tag,
 )
 from openviking.utils.time_decay import parse_duration_ms
-from openviking.utils.time_utils import get_current_timestamp, parse_iso_datetime
+from openviking.utils.time_utils import get_current_timestamp
 from openviking_cli.exceptions import (
-    ConflictError,
     InvalidArgumentError,
     PermissionDeniedError,
     UnimplementedError,
@@ -155,22 +151,6 @@ INCREMENTAL_HYDRATION_OUTPUT_FIELDS = [
 
 VIKINGDB_CONTENT_MAX_SIZE = 1024 * 1024
 
-# The original record, its source scope and its destination URI.
-_VectorTransferRow = tuple[Dict[str, Any], str, str]
-
-
-class _TransferEntryView(Protocol):
-    """The URI and overwrite fields of a filesystem transfer entry."""
-
-    @property
-    def source_uri(self) -> str: ...
-
-    @property
-    def target_uri(self) -> str: ...
-
-    @property
-    def target_exists(self) -> bool: ...
-
 
 @dataclass(frozen=True)
 class UpsertOptions:
@@ -184,14 +164,13 @@ class _PreparedVectorTransfer:
     """Read-only transfer data used within one request's filesystem lease."""
 
     account_id: str
+    source_uri: str
     target_uri: str
     recursive: bool
     source_records: tuple[Dict[str, Any], ...]
     batches: int
     affected_target_ids: tuple[str, ...] = ()
     target_acl_fields: Dict[str, Dict[str, Any]] = field(default_factory=dict)
-    writes: tuple[_VectorTransferRow, ...] = ()
-    item_targets: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -774,18 +753,6 @@ class _SingleAccountBackend:
         if not data_list:
             return []
 
-        payloads = await self._prepare_bound_upserts(data_list)
-        ids = await self._async_adapter.call("upsert", payloads)
-        normalized_ids = [str(item) for item in (ids or []) if item is not None]
-        expected_ids = [str(payload["id"]) for payload in payloads]
-        if normalized_ids != expected_ids:
-            raise RuntimeError(
-                "bulk upsert adapter returned IDs that do not match the input count and order "
-                f"(expected {len(expected_ids)}, got {len(normalized_ids)})"
-            )
-        return normalized_ids
-
-    async def _prepare_bound_upserts(self, data_list: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         payloads: List[Dict[str, Any]] = []
         seen_ids: set[str] = set()
         for index, data in enumerate(data_list):
@@ -801,7 +768,16 @@ class _SingleAccountBackend:
             seen_ids.add(record_id)
             payloads.append(payload)
 
-        return await self._async_adapter.run(self._prepare_upsert_payloads, payloads)
+        payloads = await self._async_adapter.run(self._prepare_upsert_payloads, payloads)
+        ids = await self._async_adapter.call("upsert", payloads)
+        normalized_ids = [str(item) for item in (ids or []) if item is not None]
+        expected_ids = [str(payload["id"]) for payload in payloads]
+        if normalized_ids != expected_ids:
+            raise RuntimeError(
+                "bulk upsert adapter returned IDs that do not match the input count and order "
+                f"(expected {len(expected_ids)}, got {len(normalized_ids)})"
+            )
+        return normalized_ids
 
     async def begin_bulk_ingest(self) -> None:
         await self._async_adapter.call("begin_bulk_ingest")
@@ -1407,95 +1383,23 @@ class VikingVectorIndexBackend:
     async def _get_item_backend(self, ctx: RequestContext) -> _SingleAccountBackend:
         backend = await self._get_backend_for_context(ctx)
         if not backend._adapter.supports_item_search:
-            raise UnimplementedError(
-                "Item Search requires a native local or commercial VikingDB backend"
-            )
+            raise UnimplementedError("The configured backend does not support Item Search")
         return backend
 
     async def require_item_support(self, ctx: RequestContext) -> None:
         await self._get_item_backend(ctx)
 
-    async def uses_local_index(self, ctx: RequestContext) -> bool:
-        if getattr(self._shared_adapter, "mode", None) != "local":
-            return False
-        return (await self._get_backend_for_context(ctx))._mode == "local"
+    async def item_roots_require_acl_check(self, ctx: RequestContext) -> bool:
+        backend = await self._get_item_backend(ctx)
+        return backend._mode in {"local", "cuvs"} and await self._acl_enabled(ctx)
 
     async def catalog_execute(
         self, request: Dict[str, Any], *, ctx: RequestContext
     ) -> Dict[str, Any]:
         backend = await self._get_item_backend(ctx)
-        return await self._execute_catalog(backend, request, ctx.account_id)
-
-    async def maintain_item_catalog(
-        self, request: Dict[str, Any], *, ctx: RequestContext
-    ) -> Dict[str, Any]:
-        # The embedded collection is workspace-owned. Account overrides use remote backends.
-        if not getattr(self._shared_adapter, "manages_item_catalog", False):
-            return {}
-        backend = await self._get_backend_for_context(ctx)
-        if not getattr(getattr(backend, "_adapter", None), "manages_item_catalog", False):
-            return {}
-        return await self._execute_catalog(backend, request, ctx.account_id)
-
-    async def iter_local_uri_prefix(
-        self, prefix: str, *, ctx: RequestContext
-    ) -> AsyncIterator[tuple[str, Literal["move", "item", "vector"]]]:
-        """Look up local URI spellings and distinguish declarations from vector rows."""
-        if not await self.uses_local_index(ctx):
-            return
-        declarations = await self.maintain_item_catalog(
-            {"op": "list_uri_prefix", "prefix": prefix}, ctx=ctx
-        )
-        for uri in declarations.get("move_uris", ()):
-            yield "viking:/" + uri, "move"
-        for uri in declarations.get("uris", ()):
-            yield "viking:/" + uri, "item"
-
-        scope = And(
-            [
-                Eq("account_id", ctx.account_id),
-                Or(
-                    [
-                        RawDSL({"op": "prefix", "field": "uri", "prefix": prefix}),
-                        RawDSL({"op": "prefix", "field": "uri", "prefix": "/" + prefix}),
-                    ]
-                ),
-            ]
-        )
-        async for record in self._strict_scan(
-            ctx, scope, output_fields=["uri"], batch_size=100, what="Logical URI lookup"
-        ):
-            yield record["uri"], "vector"
-
-    async def list_local_item_moves(self) -> list[dict[str, Any]]:
-        """Read local move records for startup before accepting account requests."""
-        if not getattr(self._shared_adapter, "manages_item_catalog", False):
-            return []
-        result = await self._shared_async_adapter.call(
-            "catalog_execute", {"op": "list_moves", "scope": "recovery"}
-        )
-        return result["moves"]
-
-    async def has_local_move_source_records(
-        self, uri: str, recursive: bool, *, ctx: RequestContext
-    ) -> bool:
-        """Check for newly indexed source rows before cleaning up a committed move."""
-        backend = await self._get_backend_for_context(ctx)
-        return bool(
-            await backend.strict_query(
-                filter=self._uri_transfer_filter(ctx, uri, recursive=recursive),
-                limit=1,
-                output_fields=["id"],
-            )
-        )
-
-    @staticmethod
-    async def _execute_catalog(
-        backend: _SingleAccountBackend, request: Dict[str, Any], account_id: str
-    ) -> Dict[str, Any]:
         try:
             return await backend._async_adapter.call(
-                "catalog_execute", {**request, "scope": account_id}
+                "catalog_execute", {**request, "scope": ctx.account_id}
             )
         except NotImplementedError as exc:
             raise UnimplementedError(str(exc)) from exc
@@ -3027,12 +2931,7 @@ class VikingVectorIndexBackend:
         """删除指定 account 的所有数据（仅限，root 角色操作）"""
         self._check_root_role(ctx)
         root_backend = await self.get_account_backend(account_id)
-        deleted = await root_backend.delete_by_filter(Eq("account_id", account_id))
-        if getattr(getattr(root_backend, "_adapter", None), "manages_item_catalog", False):
-            await self._execute_catalog(
-                root_backend, {"op": "delete_subtree", "uri": "/"}, account_id
-            )
-        return deleted
+        return await root_backend.delete_by_filter(Eq("account_id", account_id))
 
     async def delete_user_data(
         self,
@@ -3072,7 +2971,7 @@ class VikingVectorIndexBackend:
             ]
             backend = await self._get_backend_for_context(ctx)
             options = {}
-            if uri == preserve_item_root and backend._mode in {"vikingdb", "volcengine"}:
+            if uri == preserve_item_root and backend._adapter.supports_item_search:
                 options["preserve_item_root_id"] = vector_record_id(ctx.account_id, uri, level=0)
             deleted_count += await backend.delete_by_filter(And(conds), **options)
         return deleted_count
@@ -3442,107 +3341,6 @@ class VikingVectorIndexBackend:
                 "source and target vector scopes must not be equal or contain one another"
             )
 
-    @staticmethod
-    def _local_move_destinations(
-        manifest: tuple[_TransferEntryView, ...],
-        source_records: list[Dict[str, Any]],
-        source_items: tuple[str, ...],
-        target_items: tuple[str, ...],
-        physical_uri: Callable[[str], str],
-    ) -> tuple[dict[str, str], dict[str, str]]:
-        """Assign one destination URI per physical entry, from parents to children."""
-        entries = {physical_uri(entry.source_uri): entry for entry in manifest}
-        target_paths = {physical_uri(entry.target_uri) for entry in manifest}
-        names: dict[str, str] = {}
-        for uri in (*source_items, *(row["uri"] for row in source_records)):
-            physical = physical_uri(uri)
-            while physical in entries:
-                uri, _, name = uri.rpartition("/")
-                if len(name.encode("utf-8")) > len(names.get(physical, "").encode("utf-8")):
-                    names[physical] = name
-                physical = physical.rpartition("/")[0]
-
-        # Keep the actual URI of an existing target Item and its ancestry.
-        target_roots = {physical_uri(uri) for uri in target_items}
-        anchors: dict[str, str] = {}
-        for uri in target_items:
-            physical = physical_uri(uri)
-            while physical in target_paths:
-                if anchors.setdefault(physical, uri) != uri:
-                    raise ConflictError("Conflicting spellings for destination Item", resource=uri)
-                physical = physical.rpartition("/")[0]
-                uri = uri.rpartition("/")[0]
-
-        destinations: dict[str, str] = {}
-        for physical, entry in entries.items():
-            parent, _, listed_name = physical.rpartition("/")
-            destination = entry.target_uri.rstrip("/")
-            if parent in destinations:
-                destination = f"{destinations[parent]}/{names.get(physical, listed_name)}"
-            destinations[physical] = anchors.get(physical_uri(entry.target_uri), destination)
-
-        declarations: dict[str, str] = {}
-        for uri in source_items:
-            destination = destinations.get(physical_uri(uri))
-            if destination is not None:
-                if physical_uri(destination) in target_roots:
-                    raise InvalidArgumentError("Item move target already has a declaration")
-                declarations[uri.removeprefix("viking:/")] = destination
-        return destinations, declarations
-
-    @staticmethod
-    async def _deduplicate_local_move_vectors(
-        writes: list[_VectorTransferRow],
-        physical_uri: Callable[[str], str],
-        current_content_md5: Callable[[str], Awaitable[str]],
-    ) -> list[_VectorTransferRow]:
-        """Choose a single vector version when multiple URIs name the same file."""
-        by_entry: dict[tuple[str, str], list[_VectorTransferRow]] = defaultdict(list)
-        for entry in writes:
-            row, _, _ = entry
-            by_entry[physical_uri(row["uri"]), str(row.get("level", 2))].append(entry)
-
-        def updated_at(entry: _VectorTransferRow) -> float:
-            value = entry[0].get("updated_at")
-            if isinstance(value, (int, float)):
-                return value / 1000
-            if value:
-                try:
-                    timestamp = parse_iso_datetime(value)
-                    return (
-                        timestamp if timestamp.tzinfo else timestamp.replace(tzinfo=timezone.utc)
-                    ).timestamp()
-                except (TypeError, ValueError):
-                    pass
-            return float("-inf")
-
-        selected: list[_VectorTransferRow] = []
-        for (path, level), entries in by_entry.items():
-            if len({row["uri"] for row, _, _ in entries}) < 2:
-                selected.extend(entries)
-                continue
-            candidates = entries
-            if level == "2" and len({row.get("md5") or "" for row, _, _ in entries}) > 1:
-                digest = await current_content_md5(path)
-                candidates = [
-                    entry for entry in entries if entry[0].get("md5") == digest
-                ] or entries
-            versions = [(updated_at(entry), entry) for entry in candidates]
-            latest, chosen = max(versions, key=lambda version: version[0])
-            row, _, _ = chosen
-            if any(
-                version == latest
-                and any(
-                    entry[0].get(field) != row.get(field) for field in ("vector", "sparse_vector")
-                )
-                for version, entry in versions
-            ):
-                raise ConflictError(
-                    "Cannot determine the latest vector for shortened URI", resource=path
-                )
-            selected.append(chosen)
-        return selected
-
     async def _prepare_uri_transfer(
         self,
         ctx: RequestContext,
@@ -3553,21 +3351,11 @@ class VikingVectorIndexBackend:
         source_uris: List[str] | None,
         target_entry_exists: Callable[[str], Awaitable[bool]] | None = None,
         source_expected_levels: Mapping[str, set[int]] | None = None,
-        physical_uri: Callable[[str], str] | None = None,
-        source_aliases: tuple[str, ...] = (),
-        target_aliases: tuple[str, ...] = (),
-        current_content_md5: Callable[[str], Awaitable[str]] | None = None,
-        manifest: tuple[_TransferEntryView, ...] = (),
-        source_items: tuple[str, ...] = (),
-        target_items: tuple[str, ...] = (),
-        shortened_uri_prefix: Callable[[str], str | None] | None = None,
     ) -> _PreparedVectorTransfer:
         """Read and validate a transfer without modifying files or vectors.
 
         ``source_uris`` selects entries; an explicit empty list is a no-op.
         Expected levels only guide inventory recovery for selected entries.
-        ``physical_uri`` matches indexed URIs to listed filesystem entries
-        and includes old rows indexed under a shortened name.
         """
         source_uri = resolve_uri(source_uri).uri
         target_uri = resolve_uri(target_uri).uri
@@ -3579,6 +3367,7 @@ class VikingVectorIndexBackend:
         if source_uris is not None and not selected_source_uris:
             return _PreparedVectorTransfer(
                 account_id=ctx.account_id,
+                source_uri=source_uri,
                 target_uri=target_uri,
                 recursive=recursive,
                 source_records=(),
@@ -3586,66 +3375,23 @@ class VikingVectorIndexBackend:
             )
         use_entry_queries = source_uris is not None or not recursive
         use_manifest_scan = recursive and source_uris is not None
-        physical_source_uri = physical_uri(source_uri) if physical_uri else source_uri
-        source_scopes = tuple(dict.fromkeys((source_uri, *source_aliases, physical_source_uri)))
-
-        def listed_entry(uri: str) -> str:
-            if uri in selected_source_uris or physical_uri is None:
-                return uri
-            return rewrite_transfer_uri(physical_uri(uri), physical_source_uri, source_uri)
-
-        def stored_source_scope(uri: str) -> str:
-            return next(
-                (
-                    scope
-                    for scope in source_scopes[1:]
-                    if uri_in_transfer_scope(uri, scope, recursive=recursive)
-                ),
-                source_uri,
-            )
-
-        def source_entry(record: Dict[str, Any]) -> str:
-            uri = record["uri"]
-            logical = rewrite_transfer_uri(uri, stored_source_scope(uri), source_uri)
-            return self._vector_entry_uri(logical, selected_source_uris)
-
-        entry_uris = list(
-            dict.fromkeys(
-                rewrite_transfer_uri(uri, source_uri, scope)
-                for scope in source_scopes
-                for uri in sorted(selected_source_uris)
-            )
-        )
-
         if source_expected_levels is not None:
             source_expected_levels = {
                 resolve_uri(uri).uri: levels for uri, levels in source_expected_levels.items()
             }
         if use_manifest_scan:
-            source_scope: FilterExpr = And(
+            source_scope = And(
                 [Eq("account_id", ctx.account_id), PathScope("uri", source_uri, depth=-1)]
             )
-            if len(source_scopes) > 1:
-                source_scope = Or(
-                    [
-                        source_scope,
-                        *(
-                            self._uri_transfer_filter(ctx, scope, recursive=True)
-                            for scope in source_scopes[1:]
-                        ),
-                    ]
-                )
             inventory = await self._read_transfer_inventory(
                 ctx,
                 source_scope,
                 what=f"Vector transfer scan under {source_uri}",
-                entry_uris=entry_uris,
+                entry_uris=list(selected_source_uris),
                 expected_levels=source_expected_levels,
             )
             selected_inventory = [
-                record
-                for record in inventory
-                if listed_entry(record["uri"]) in selected_source_uris
+                record for record in inventory if record["uri"] in selected_source_uris
             ]
             source_records = await self._fetch_transfer_records(ctx, selected_inventory)
             view_changed = self._inventory_view_changed(selected_inventory, source_records)
@@ -3655,7 +3401,7 @@ class VikingVectorIndexBackend:
                     ctx,
                     source_scope,
                     what=f"Vector transfer recovery under {source_uri}",
-                    entry_uris=entry_uris,
+                    entry_uris=list(selected_source_uris),
                     expected_levels=source_expected_levels,
                 )
                 initial_ids = {str(record["id"]) for record in selected_inventory}
@@ -3665,7 +3411,7 @@ class VikingVectorIndexBackend:
                         [
                             record
                             for record in refreshed
-                            if listed_entry(record["uri"]) in selected_source_uris
+                            if record["uri"] in selected_source_uris
                             and str(record["id"]) not in initial_ids
                         ],
                     )
@@ -3681,78 +3427,37 @@ class VikingVectorIndexBackend:
             # Filesystem transfers supply the actual entries under their locks.
             # Match legacy mv: do not discover independent #chunk_* records.
             source_records, batches = await self._read_uri_transfer_entries(
-                ctx, entry_uris, include_full_records=True
+                ctx, list(selected_source_uris), include_full_records=True
             )
-
-        destinations: dict[str, str] = {}
-        item_targets: dict[str, str] = {}
-        if manifest and physical_uri is not None:
-            destinations, item_targets = self._local_move_destinations(
-                manifest, source_records, source_items, target_items, physical_uri
-            )
-
-        def moved_uri(uri: str, scope: str) -> str:
-            if destinations and physical_uri is not None:
-                destination = destinations.get(physical_uri(uri))
-                if destination is not None:
-                    return destination
-            return rewrite_transfer_uri(uri, scope, target_uri)
 
         # Match legacy mv: unindexed source entries leave old target records intact.
         if not source_records:
             return _PreparedVectorTransfer(
                 account_id=ctx.account_id,
+                source_uri=source_uri,
                 target_uri=target_uri,
                 recursive=recursive,
                 source_records=(),
                 batches=batches,
-                item_targets=item_targets,
             )
-        replacement_source_uris = {source_entry(record) for record in source_records}
-        replacement_target_uris = {moved_uri(uri, source_uri) for uri in replacement_source_uris}
+        replacement_source_uris = {
+            self._vector_entry_uri(str(record["uri"]), selected_source_uris)
+            for record in source_records
+        }
+        replacement_target_uris = {
+            rewrite_transfer_uri(uri, source_uri, target_uri) for uri in replacement_source_uris
+        }
         if any(
-            not uri_in_transfer_scope(
-                physical_uri(uri) if destinations and physical_uri else uri,
-                physical_uri(target_uri) if destinations and physical_uri else target_uri,
-                recursive=recursive,
-            )
+            not uri_in_transfer_scope(uri, target_uri, recursive=recursive)
             for uri in replacement_target_uris
         ):
             raise InvalidArgumentError("replacement entry is outside the target vector scope")
-
-        indexed_spellings: dict[str, set[str]] = defaultdict(set)
-        if destinations and physical_uri is not None and shortened_uri_prefix is not None:
-            existing = {physical_uri(entry.target_uri) for entry in manifest if entry.target_exists}
-            overwritten = {physical_uri(uri) for uri in replacement_target_uris} & existing
-            prefixes = {
-                prefix for path in overwritten if (prefix := shortened_uri_prefix(path)) is not None
-            }
-            for prefix in sorted(prefixes):
-                async for uri, kind in self.iter_local_uri_prefix(prefix, ctx=ctx):
-                    path = physical_uri(uri)
-                    if kind != "move" and path in overwritten:
-                        indexed_spellings[path].add(uri)
-
-        def target_spellings(uri: str) -> set[str]:
-            spellings = {
-                uri,
-                *(rewrite_transfer_uri(uri, target_uri, alias) for alias in target_aliases),
-            }
-            if physical_uri:
-                path = physical_uri(uri)
-                spellings.add(path)
-                spellings.update(indexed_spellings.get(path, ()))
-            return spellings
-
-        target_lookup_uris = {
-            spelling for uri in replacement_target_uris for spelling in target_spellings(uri)
-        }
         # URI spelling alone cannot distinguish a chunk from a real file whose
         # name ends in #chunk_*. Ask the filesystem only for ambiguous candidates.
         independent_targets: Dict[str, bool] = {}
 
         async def is_independent_target(uri: str) -> bool:
-            if target_entry_exists is None or uri in target_lookup_uris:
+            if target_entry_exists is None or uri in replacement_target_uris:
                 return False
             if self._vector_entry_uri(uri, replacement_target_uris) == uri:
                 return False
@@ -3760,41 +3465,41 @@ class VikingVectorIndexBackend:
                 independent_targets[uri] = await target_entry_exists(uri)
             return independent_targets[uri]
 
-        writes: list[_VectorTransferRow] = []
         for record in source_records:
-            scope = stored_source_scope(record["uri"])
-            written_uri = moved_uri(record["uri"], scope)
+            written_uri = rewrite_transfer_uri(str(record["uri"]), source_uri, target_uri)
             if await is_independent_target(written_uri):
                 raise InvalidArgumentError(
                     f"vector chunk conflicts with an existing filesystem entry: {written_uri}"
                 )
-            writes.append((record, scope, written_uri))
         # A chunk cannot carry ACL for its base file URI. Keep the old main record
         # when copy has no main record to replace it, accepting its stale content.
         preserved_acl_uris: set[str] = set()
         if self.acl_manager is not None:
-            written_uris = {uri for _, _, uri in writes}
+            written_uris = {
+                rewrite_transfer_uri(str(record["uri"]), source_uri, target_uri)
+                for record in source_records
+            }
             preserved_acl_uris = {
                 uri for uri in replacement_target_uris - written_uris if is_acl_uri(uri)
             }
         # Query only overwritten entries, never destination-only subtrees.
         affected_target_ids: List[str] = []
         if use_manifest_scan:
-            target_entries = sorted(target_lookup_uris)
+            target_entries = sorted(replacement_target_uris)
             # Keep canonical L0/L1/L2 records below one page; overflow is then
             # visible even when the historical ID itself has not been read.
             target_batch_size = 100 // 3
             target_expected_levels: Dict[str, set[int]] = {}
             for record in source_records:
-                entry = source_entry(record)
+                entry = self._vector_entry_uri(str(record["uri"]), selected_source_uris)
                 try:
                     levels = {int(record.get("level"))}
                 except (TypeError, ValueError):
                     levels = set()
-                levels = (source_expected_levels or {}).get(listed_entry(entry), levels)
-                uri = moved_uri(entry, source_uri)
-                for spelling in target_spellings(uri):
-                    target_expected_levels.setdefault(spelling, set()).update(levels)
+                levels = (source_expected_levels or {}).get(entry, levels)
+                target_expected_levels.setdefault(
+                    rewrite_transfer_uri(entry, source_uri, target_uri), set()
+                ).update(levels)
 
             async def read_target(entries: List[str]) -> List[Dict[str, Any]]:
                 records = await self._read_transfer_inventory(
@@ -3819,7 +3524,7 @@ class VikingVectorIndexBackend:
             target_records = [record for page in target_pages for record in page]
         elif use_entry_queries:
             target_records, _ = await self._read_uri_transfer_entries(
-                ctx, list(target_lookup_uris), include_full_records=False
+                ctx, list(replacement_target_uris), include_full_records=False
             )
         else:
             target_records = []
@@ -3841,43 +3546,21 @@ class VikingVectorIndexBackend:
         target_acl_fields: Dict[str, Dict[str, Any]] = {}
         if self.acl_manager is not None and replacement_target_uris:
             acl_target_uris = {uri for uri in replacement_target_uris if is_acl_uri(uri)}
-            # Resolve previous permissions through the actual indexed target spelling.
-            acl_sources = {uri: uri for uri in acl_target_uris}
-            if physical_uri is not None:
-                for uri in acl_target_uris:
-                    stored = indexed_spellings.get(physical_uri(uri))
-                    if stored and uri not in stored:
-                        acl_sources[uri] = max(
-                            stored, key=lambda value: (len(value.encode("utf-8")), value)
-                        )
-            effective_acls = await self.acl_manager.resolve_many(acl_sources.values(), ctx)
             target_acl_fields = {
-                uri: effective_acls[lookup].context_fields() for uri, lookup in acl_sources.items()
+                uri: effective.context_fields()
+                for uri, effective in (
+                    await self.acl_manager.resolve_many(acl_target_uris, ctx)
+                ).items()
             }
-        if physical_uri is not None and current_content_md5 is not None:
-            writes = await self._deduplicate_local_move_vectors(
-                writes, physical_uri, current_content_md5
-            )
-        elif len(source_scopes) > 1:
-            # Copies retain the existing preference for the record at the logical URI.
-            logical_rows = {
-                (uri, row.get("level")) for row, scope, uri in writes if scope == source_uri
-            }
-            writes = [
-                (row, scope, uri)
-                for row, scope, uri in writes
-                if scope == source_uri or (uri, row.get("level")) not in logical_rows
-            ]
         return _PreparedVectorTransfer(
             account_id=ctx.account_id,
+            source_uri=source_uri,
             target_uri=target_uri,
             recursive=recursive,
             source_records=tuple(source_records),
             batches=batches,
             affected_target_ids=tuple(affected_target_ids),
             target_acl_fields=target_acl_fields,
-            writes=tuple(writes),
-            item_targets=item_targets,
         )
 
     async def copy_uri_mapping(
@@ -3908,7 +3591,7 @@ class VikingVectorIndexBackend:
     ) -> VectorTransferResult:
         if prepared.account_id != ctx.account_id:
             raise PermissionDeniedError("prepared vector transfer belongs to another account")
-        target_uri = prepared.target_uri
+        source_uri, target_uri = prepared.source_uri, prepared.target_uri
         source_records = prepared.source_records
         target_acl_fields = prepared.target_acl_fields
         result = VectorTransferResult(scanned=len(source_records), batches=prepared.batches)
@@ -3921,9 +3604,8 @@ class VikingVectorIndexBackend:
                 ctx=ctx,
                 mode="copy",
                 timestamp=timestamp,
-                target_record_uri=destination,
             )
-            for record, source_uri, destination in prepared.writes
+            for record in source_records
         ]
         if target_acl_fields:
             for payload in target_payloads:
@@ -4006,12 +3688,10 @@ class VikingVectorIndexBackend:
         prepared: _PreparedVectorTransfer,
         *,
         restore_acl: Dict[str, Dict[str, Any]] | None = None,
-        commit_item_move: Callable[[list[str], list[dict[str, Any]]], Awaitable[None]]
-        | None = None,
     ) -> VectorTransferResult:
         if prepared.account_id != ctx.account_id:
             raise PermissionDeniedError("prepared vector transfer belongs to another account")
-        target_uri = prepared.target_uri
+        source_uri, target_uri = prepared.source_uri, prepared.target_uri
         source_records = prepared.source_records
         target_acl_fields = dict(prepared.target_acl_fields)
         result = VectorTransferResult(
@@ -4027,20 +3707,19 @@ class VikingVectorIndexBackend:
         )
         if restore_acl is not None:
             target_acl_fields.update(restore_acl)
-        if not source_records and commit_item_move is None:
+        if not source_records:
             return result
 
         timestamp = get_current_timestamp()
         target_payloads: List[Dict[str, Any]] = []
-        for record, source_scope, destination in prepared.writes:
+        for record in source_records:
             payload = rewrite_vector_record(
                 record,
-                source_uri=source_scope,
+                source_uri=source_uri,
                 target_uri=target_uri,
                 ctx=ctx,
                 mode="move",
                 timestamp=timestamp,
-                target_record_uri=destination,
             )
             acl_fields = target_acl_fields.get(
                 self._vector_entry_uri(str(payload["uri"]), target_acl_fields)
@@ -4049,18 +3728,6 @@ class VikingVectorIndexBackend:
                 payload.update(acl_fields)
             target_payloads.append(payload)
         target_ids = [str(payload["id"]) for payload in target_payloads]
-        source_ids = [str(record["id"]) for record in source_records]
-        if commit_item_move is not None:
-            if not target_acl_fields:
-                target_payloads = await self._materialize_acl_fields(target_payloads, ctx)
-            backend = await self._get_backend_for_context(ctx)
-            targets = await backend._prepare_bound_upserts(target_payloads)
-            # A put already replaces the previous row and its scalar postings.
-            stale_targets = set(prepared.affected_target_ids).difference(target_ids)
-            await commit_item_move(source_ids + sorted(stale_targets), targets)
-            result.written = len(targets)
-            result.deleted = len(source_ids)
-            return result
         if prepared.affected_target_ids:
             await self._delete_vector_transfer_ids(
                 ctx,
@@ -4100,6 +3767,7 @@ class VikingVectorIndexBackend:
                 ) from transfer_error
             raise
 
+        source_ids = [str(record["id"]) for record in source_records]
         try:
             for offset in range(0, len(source_ids), 100):
                 source_batch = source_ids[offset : offset + 100]

@@ -7,17 +7,14 @@ from __future__ import annotations
 import json
 import zipfile
 from typing import Any
-from uuid import UUID
 
 from openviking.core.identifiers import validate_user_id
 from openviking.core.namespace import owner_fields_for_uri, uri_leaf_name
-from openviking.storage.catalog import encode_item_attrs, validate_item_attrs
 from openviking.storage.ovpack.format import (
     OVPACK_BUNDLE_KIND,
     OVPACK_DENSE_PATH,
     OVPACK_FORMAT_VERSION,
     OVPACK_INDEX_RECORDS_PATH,
-    OVPACK_ITEM_FORMAT_VERSION,
     OVPACK_KIND,
     OVPACK_MANIFEST_ZIP_LEAF,
     join_uri,
@@ -72,13 +69,13 @@ def _validate_manifest_header(
             field="format_version",
             value=version,
         )
-    if version_int not in (OVPACK_FORMAT_VERSION, OVPACK_ITEM_FORMAT_VERSION):
+    if version_int != OVPACK_FORMAT_VERSION:
         raise invalid_manifest(
             f"Unsupported ovpack format_version {version}; "
-            f"this OpenViking supports {OVPACK_FORMAT_VERSION} and {OVPACK_ITEM_FORMAT_VERSION}",
+            f"this OpenViking requires {OVPACK_FORMAT_VERSION}",
             manifest_path,
             format_version=version_int,
-            supported_format_version=OVPACK_ITEM_FORMAT_VERSION,
+            supported_format_version=OVPACK_FORMAT_VERSION,
         )
     actual_kind = manifest.get("kind")
     if actual_kind not in expected_kinds:
@@ -88,7 +85,6 @@ def _validate_manifest_header(
             expected=expected_kinds[0] if len(expected_kinds) == 1 else list(expected_kinds),
             actual=actual_kind,
         )
-    manifest["format_version"] = version_int
     return manifest
 
 
@@ -144,9 +140,7 @@ def parse_bundle_manifest(
         raise invalid_manifest("Missing ovpack manifest root", manifest_path, field="root")
     root_name = root.get("name")
     if not isinstance(root_name, str) or not root_name:
-        raise invalid_manifest(
-            "Missing ovpack manifest root name", manifest_path, field="root.name"
-        )
+        raise invalid_manifest("Missing ovpack manifest root name", manifest_path, field="root.name")
     validate_manifest_root_matches_zip(manifest, root_name)
 
     max_part_size = manifest.get("max_part_size")
@@ -340,11 +334,8 @@ def manifest_entry_target_uri(
     root_uri: str,
     rel_path: str,
     entry: dict[str, Any],
-    resolved_uris: dict[str, str] | None = None,
 ) -> str:
     """Map one validated manifest entry to its canonical restore target URI."""
-    if resolved_uris and rel_path in resolved_uris:
-        return resolved_uris[rel_path]
     parts = rel_path.split("/") if rel_path else []
     if root_uri != "viking://" or not parts or parts[0] != "user":
         return join_uri(root_uri, rel_path)
@@ -396,25 +387,6 @@ def manifest_entries_by_path(manifest: dict[str, Any]) -> dict[str, dict[str, An
                 "Duplicate ovpack manifest entry",
                 details={"path": rel_path},
             )
-        if "item_uuid" in entry or "item_attrs" in entry:
-            if (
-                manifest.get("format_version") != OVPACK_ITEM_FORMAT_VERSION
-                or kind != "directory"
-                or "item_uuid" not in entry
-                or "item_attrs" not in entry
-            ):
-                raise InvalidArgumentError(
-                    "OVPack Item identity requires both Item fields on a version 4 directory entry",
-                    details={"path": rel_path},
-                )
-            item_uuid = entry["item_uuid"]
-            try:
-                valid_uuid = isinstance(item_uuid, str) and str(UUID(item_uuid)) == item_uuid
-            except ValueError:
-                valid_uuid = False
-            if not valid_uuid:
-                raise InvalidArgumentError("Invalid OVPack Item UUID", details={"path": rel_path})
-            validate_item_attrs(entry["item_attrs"])
         expected_user_id = _entry_user_id(manifest, rel_path)
         declared_user_id = entry.get("user_id")
         if declared_user_id is not None and declared_user_id != expected_user_id:
@@ -433,20 +405,6 @@ def manifest_entries_by_path(manifest: dict[str, Any]) -> dict[str, dict[str, An
         by_path[rel_path] = entry
 
     return by_path
-
-
-def collect_item_roots(
-    entries: dict[str, dict[str, Any]], root_uri: str, resolved_uris: dict[str, str] | None = None
-) -> list[dict[str, Any]]:
-    return [
-        {
-            "uri": manifest_entry_target_uri(root_uri, rel_path, entry, resolved_uris),
-            "item_uuid": entry["item_uuid"],
-            "item_attrs": encode_item_attrs(entry["item_attrs"]),
-        }
-        for rel_path, entry in entries.items()
-        if "item_uuid" in entry
-    ]
 
 
 def manifest_index_records_info(manifest: dict[str, Any]) -> dict[str, Any]:

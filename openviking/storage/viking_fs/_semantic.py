@@ -170,12 +170,8 @@ class _SemanticMixin:
         if not storage:
             raise RuntimeError("Vector store not initialized. Call OpenViking.initialize() first.")
         await storage.require_item_support(ctx)
-        item_scopes = []
         for target_dir in target_directories:
-            logical, aliases = await self._indexed_uri_scope(target_dir, ctx, item_identity=True)
-            item_scopes.extend((logical, *aliases))
-        target_directories = list(dict.fromkeys(item_scopes))
-        await self._ensure_retrieval_scope(target_directories, ctx)
+            await self._ensure_retrieval_scope(target_dir, ctx)
 
         query_vector = None
         sparse_query_vector = None
@@ -215,9 +211,9 @@ class _SemanticMixin:
             return FindResult(memories=[], resources=[], skills=[])
 
         root_uris = [group["entity_uri"] for group in groups]
-        access = (
-            await self._can_access_many(root_uris, ctx) if ctx.data_access is not None else None
-        )
+        # A readable member does not imply that its Item root is readable.
+        check_roots = ctx.data_access is not None or await storage.item_roots_require_acl_check(ctx)
+        access = await self._can_access_many(root_uris, ctx) if check_roots else None
         buckets: dict[ContextType, list[MatchedContext]] = {
             ContextType.MEMORY: [],
             ContextType.RESOURCE: [],

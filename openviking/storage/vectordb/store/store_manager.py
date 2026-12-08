@@ -64,27 +64,54 @@ class StoreManager:
         Returns:
             List[DeltaRecord]: List of generated delta records.
         """
-        deltas, ops = self.prepare_add_cands_data(cands_list, ttl, need_delta)
-        self.storage.exec_sequence_batch_op(ops)
-        return deltas
-
-    def prepare_add_cands_data(
-        self, cands_list: List[CandidateData], ttl: int, need_delta: bool
-    ) -> tuple[List[DeltaRecord], List[BatchOp]]:
-        """Build candidate puts and replay deltas without publishing them."""
         delta_list = []
         batch_op_list = []
 
         if need_delta:
-            delta_list, delta_op = self.prepare_upsert_deltas(cands_list)
-            batch_op_list.append(delta_op)
+            bytes_list = self.storage.read(
+                [str(data.label) for data in cands_list],
+                StoreManager.CandsTable,
+            )
+            old_cands_fields_list = [
+                (
+                    CandidateData.bytes_row.deserialize_field(bytes_data, "fields")
+                    if bytes_data
+                    else ""
+                )
+                for bytes_data in bytes_list
+            ]
+            delta_list = [DeltaRecord(type=DeltaRecord.Type.UPSERT) for _ in range(len(cands_list))]
+            for i, old_fields in enumerate(old_cands_fields_list):
+                delta_list[i].label = cands_list[i].label
+                delta_list[i].vector = cands_list[i].vector
+                delta_list[i].sparse_raw_terms = cands_list[i].sparse_raw_terms
+                delta_list[i].sparse_values = cands_list[i].sparse_values
+                delta_list[i].fields = cands_list[i].fields
+                delta_list[i].old_fields = old_fields
+
+            base_ts = time.time_ns()
+            batch_op_list.append(
+                BatchOp(
+                    StoreManager.DeltaTable,
+                    [OpType.PUT] * len(delta_list),
+                    [str(base_ts + i) for i in range(len(delta_list))],
+                    DeltaRecord.serialize_list(delta_list),
+                )
+            )
 
         if ttl > 0:
             expire_ns = time.time_ns() + ttl * 1_000_000_000
             for data in cands_list:
                 data.expire_ns_ts = expire_ns
 
-        batch_op_list.append(self.prepare_candidate_puts(cands_list))
+        batch_op_list.append(
+            BatchOp(
+                StoreManager.CandsTable,
+                [OpType.PUT] * len(cands_list),
+                [str(data.label) for data in cands_list],
+                CandidateData.serialize_list(cands_list),
+            )
+        )
 
         if ttl > 0:
             batch_op_list.append(
@@ -96,53 +123,22 @@ class StoreManager:
                 )
             )
 
-        return delta_list, batch_op_list
+        self.storage.exec_sequence_batch_op(batch_op_list)
 
-    @staticmethod
-    def prepare_candidate_puts(cands_list: List[CandidateData]) -> BatchOp:
-        return BatchOp(
-            StoreManager.CandsTable,
-            [OpType.PUT] * len(cands_list),
-            [str(data.label) for data in cands_list],
-            CandidateData.serialize_list(cands_list),
-        )
-
-    def prepare_upsert_deltas(
-        self, cands_list: List[CandidateData]
-    ) -> tuple[List[DeltaRecord], BatchOp]:
-        old_fields = self.fetch_cands_fields([data.label for data in cands_list])
-        deltas = [
-            DeltaRecord(
-                type=DeltaRecord.Type.UPSERT,
-                label=data.label,
-                vector=data.vector,
-                sparse_raw_terms=data.sparse_raw_terms,
-                sparse_values=data.sparse_values,
-                fields=data.fields,
-                old_fields=previous or "",
-            )
-            for data, previous in zip(cands_list, old_fields, strict=True)
-        ]
-        base_ts = time.time_ns()
-        return deltas, BatchOp(
-            StoreManager.DeltaTable,
-            [OpType.PUT] * len(deltas),
-            [str(base_ts + i) for i in range(len(deltas))],
-            DeltaRecord.serialize_list(deltas),
-        )
+        return delta_list
 
     def delete_data(
         self, label_list: List[int], need_record_delta: bool = True
     ) -> List[DeltaRecord]:
-        """Delete the labels and return the deltas used to update the indexes."""
-        delta_list, batch_op_list = self.prepare_delete_data(label_list, need_record_delta)
-        self.storage.exec_sequence_batch_op(batch_op_list)
-        return delta_list
+        """Delete data by labels.
 
-    def prepare_delete_data(
-        self, label_list: List[int], need_record_delta: bool
-    ) -> tuple[List[DeltaRecord], List[BatchOp]]:
-        """Build candidate deletes and their replay deltas for one store batch."""
+        Args:
+            label_list (List[int]): List of labels to delete.
+            need_record_delta (bool): Whether to record delta changes.
+
+        Returns:
+            List[DeltaRecord]: List of generated delta records (for deletions).
+        """
         delta_list = []
         batch_op_list = []
         if need_record_delta:
@@ -180,7 +176,8 @@ class StoreManager:
                 [b"" for _ in range(len(label_list))],
             )
         )
-        return delta_list, batch_op_list
+        self.storage.exec_sequence_batch_op(batch_op_list)
+        return delta_list
 
     def fetch_cands_data(self, label_list: List[int]) -> List[Optional[CandidateData]]:
         """Fetch candidate data by labels.
@@ -255,7 +252,9 @@ class StoreManager:
     def get_delta_data_after_ts(self, ns_ts: int) -> Iterator[DeltaRecord]:
         """Lazily deserialize delta records so a large delta table can be replayed on
         memory-constrained hosts without materializing the whole list."""
-        for _, bytes_data in self.storage.iter_seek_to_end(str(ns_ts), StoreManager.DeltaTable):
+        for _, bytes_data in self.storage.iter_seek_to_end(
+            str(ns_ts), StoreManager.DeltaTable
+        ):
             yield DeltaRecord.from_bytes(data=bytes_data)
 
     def delete_delta_data_before_ts(self, ns_ts: int) -> int:

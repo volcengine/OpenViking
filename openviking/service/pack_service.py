@@ -135,7 +135,7 @@ class PackService:
         on_part_ready: Callable[[dict[str, Any], str], Awaitable[None]] | None = None,
         output_dir: str | None = None,
     ) -> dict[str, Any]:
-        """Export specified context path as a multi-part OVPack bundle."""
+        """Export specified context path as a multi-part OVPack v3 bundle."""
         viking_fs = self._ensure_initialized()
         return await local_export_ovpack_bundle(
             viking_fs,
@@ -177,7 +177,7 @@ class PackService:
         on_part_ready: Callable[[dict[str, Any], str], Awaitable[None]] | None = None,
         output_dir: str | None = None,
     ) -> dict[str, Any]:
-        """Back up the current account as a multi-part OVPack bundle."""
+        """Back up the current account as a multi-part OVPack v3 bundle."""
         viking_fs = self._ensure_initialized()
         maintenance_ctx = self._account_maintenance_ctx(ctx)
         return await local_backup_ovpack_bundle(
@@ -226,7 +226,7 @@ class PackService:
         vector_mode: Optional[str] = None,
         on_write: Callable[[str, bool], Awaitable[None]] | None = None,
     ) -> str:
-        """Import a multi-part OVPack bundle to specified parent path."""
+        """Import a multi-part OVPack v3 bundle to specified parent path."""
         viking_fs = self._ensure_initialized()
         return await local_import_ovpack_bundle(
             viking_fs,
@@ -275,7 +275,7 @@ class PackService:
         vector_mode: Optional[str] = None,
         on_write: Callable[[str, bool], Awaitable[None]] | None = None,
     ) -> str:
-        """Restore a multi-part backup OVPack bundle to its original public scope roots."""
+        """Restore a multi-part backup OVPack v3 bundle to its original public scope roots."""
         viking_fs = self._ensure_initialized()
         maintenance_ctx = self._account_maintenance_ctx(ctx)
         return await local_restore_ovpack_bundle(

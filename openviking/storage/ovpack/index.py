@@ -22,7 +22,10 @@ from openviking.storage.ovpack.format import (
     OVPACK_KIND,
 )
 from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.utils.logger import get_logger
 from openviking_cli.utils.uri import VikingURI
+
+logger = get_logger(__name__)
 
 PORTABLE_VECTOR_SCALAR_FIELDS = [
     "uri",
@@ -33,6 +36,8 @@ PORTABLE_VECTOR_SCALAR_FIELDS = [
     "description",
     "tags",
     "search_tags",
+    "item_uuids",
+    "item_attrs",
     "abstract",
     "md5",
 ]
@@ -43,7 +48,12 @@ def portable_scalars(record: dict[str, Any]) -> dict[str, Any]:
     return {
         field: record[field]
         for field in PORTABLE_VECTOR_SCALAR_FIELDS
-        if field != "uri" and record.get(field) is not None
+        if field != "uri"
+        and record.get(field) is not None
+        and (
+            field not in {"item_uuids", "item_attrs"}
+            or (record.get("level") == 0 and record.get("item_uuids"))
+        )
     }
 
 
@@ -115,13 +125,10 @@ async def index_records_for_uri(
     ctx: RequestContext,
     *,
     include_vectors: bool = False,
-    index_uri: str | None = None,
 ) -> list[dict[str, Any]]:
     if is_skill_history_uri(uri):
         return []
-    records = await call_vector_filter(
-        vector_store, index_uri or uri, ctx, include_vectors=include_vectors
-    )
+    records = await call_vector_filter(vector_store, uri, ctx, include_vectors=include_vectors)
     records_by_level = {record_level(record): record for record in records}
     texts = await directory_vector_texts(viking_fs, uri, ctx) if is_dir else {}
 

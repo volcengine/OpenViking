@@ -106,7 +106,6 @@ class CollectionAdapter(ABC):
     enable_path_glob: bool = False
     supports_partition_scope: bool = False
     supports_item_search: bool = False
-    manages_item_catalog: bool = False
     _URI_FIELD_NAMES = {"uri", "parent_uri"}
 
     # Only derived fields may be shortened silently. An oversized abstract is
@@ -503,10 +502,6 @@ class CollectionAdapter(ABC):
                 request[field] = self._encode_uri_field_value(request[field])
         if "uris" in request:
             request["uris"] = [self._encode_uri_field_value(uri) for uri in request["uris"]]
-        if "target_records" in request:
-            request["target_records"] = [
-                self._normalize_record_for_write(row) for row in request["target_records"]
-            ]
         return self._normalize_record_for_read(collection.catalog_execute(request))
 
     def search_item_groups(

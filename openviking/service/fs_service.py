@@ -73,7 +73,6 @@ from openviking.storage.acl import AclAction, AclMode, AclSpec
 from openviking.storage.catalog import (
     ITEM_ATTRS_OMITTED,
     declare_item,
-    rollback_item_creation,
     validate_item_declaration,
 )
 from openviking.storage.content_write import ContentWriteCoordinator
@@ -609,9 +608,6 @@ class FSService:
         viking_fs = self._ensure_initialized()
         self._reject_storage_internal_target(uri)
         directory_uri, abstract_uri = self._resolve_directory_uris(uri)
-        if as_item:
-            directory_uri = await viking_fs._resolve_item_uri(directory_uri, ctx)
-            directory_uri, abstract_uri = self._resolve_directory_uris(directory_uri)
         namespace_policy = namespace_policy_for_uri(directory_uri)
         # Authorize both namespace modes before the occupied-target shortcut.
         # VikingFS.mkdir rechecks permission after the Tree lock is acquired.
@@ -630,10 +626,7 @@ class FSService:
                 )
 
         if as_item:
-            storage = viking_fs._get_vector_store()
-            if storage is None:
-                raise NotInitializedError("Item storage")
-            await storage.require_item_support(ctx)
+            await viking_fs._get_vector_store().require_item_support(ctx)
 
         # Ordinary mkdir rejects occupied targets before the Tree lock can scan
         # their subtree. Item replay must validate its declaration under the lock.
@@ -728,8 +721,6 @@ class FSService:
         ) as lease:
             item_replay = False
             if as_item:
-                directory_uri = await viking_fs._resolve_item_uri(directory_uri, ctx)
-                directory_uri, abstract_uri = self._resolve_directory_uris(directory_uri)
                 try:
                     target = await viking_fs._async_agfs.stat(path, bypass_cache=True)
                 except AGFSNotFoundError:
@@ -752,7 +743,7 @@ class FSService:
             async def create_item():
                 try:
                     if not item_replay:
-                        await viking_fs.mkdir(directory_uri, ctx=ctx, lease_ref=lease)
+                        await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
                     declaration = await declare_item(
                         viking_fs,
                         directory_uri,
@@ -764,9 +755,7 @@ class FSService:
                     # A remote mkdir can create the directory before reporting an error.
                     if not item_replay and not isinstance(exc, AGFSAlreadyExistsError):
                         try:
-                            await rollback_item_creation(
-                                viking_fs, directory_uri, ctx, lease_ref=lease
-                            )
+                            await viking_fs.remove_files(directory_uri, ctx=ctx, lease_ref=lease)
                         except Exception as cleanup_error:
                             raise exc from cleanup_error
                     raise
@@ -844,7 +833,6 @@ class FSService:
     ) -> Optional[Dict[str, Any]]:
         """Remove content and refresh derived data without changing Compile metadata."""
         viking_fs = self._ensure_initialized()
-        uri = await viking_fs._resolve_indexed_uri(uri, ctx)
         await viking_fs._ensure_access(uri, ctx, action=AclAction.MANAGE)
         delete_ctx = replace(ctx, bypass_acl=True)
         namespace_policy = namespace_policy_for_uri(uri)
@@ -1102,8 +1090,6 @@ class FSService:
     ) -> None:
         """Move content and Watch state, migrate exact-target Compile settings, and refresh parents."""
         viking_fs = self._ensure_initialized()
-        from_uri = await viking_fs._resolve_indexed_uri(from_uri, ctx)
-        to_uri = await viking_fs._resolve_indexed_uri(to_uri, ctx)
         await viking_fs._ensure_access(from_uri, ctx, action=AclAction.MANAGE)
         await viking_fs._ensure_destination_access(to_uri, ctx)
         move_ctx = replace(ctx, bypass_acl=True)
@@ -1238,17 +1224,7 @@ class FSService:
         source_path = viking_fs._uri_to_path(from_uri, ctx=ctx)
         target_path = viking_fs._uri_to_path(to_uri, ctx=ctx)
         viking_fs._validate_transfer_paths(source_path, target_path)
-        try:
-            is_dir = (await viking_fs.stat(from_uri, ctx=ctx, skip_count=True)).get("isDir", False)
-        except Exception as exc:
-            receipt = (
-                await viking_fs._pending_item_move(from_uri, to_uri, ctx)
-                if move and is_not_found_error(exc)
-                else None
-            )
-            if receipt is None or receipt.get("phase", "committed") != "committed":
-                raise
-            is_dir = receipt.get("is_dir", True)
+        is_dir = (await viking_fs.stat(from_uri, ctx=ctx, skip_count=True)).get("isDir", False)
         operation = "mv" if move else "cp"
         if is_dir and not recursive:
             raise InvalidArgumentError(f"Cannot copy directory without --recursive: {from_uri}")

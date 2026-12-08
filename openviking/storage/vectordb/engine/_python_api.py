@@ -492,10 +492,10 @@ def build_abi3_exports(backend: Any) -> dict[str, Any]:
             return SearchResult.from_backend(self._backend._index_engine_search(self._handle, req))
 
         def search_items(
-            self, catalog, req: SearchRequest, scope: str, sum_scores: bool, threshold: float | None
+            self, req: SearchRequest, scope: str, sum_scores: bool, threshold: float | None
         ) -> str:
             return self._backend._index_engine_search_items(
-                self._handle, catalog._handle, req, scope, sum_scores, threshold
+                self._handle, req, scope, sum_scores, threshold
             )
 
         def search_with_filter_token(
@@ -643,15 +643,6 @@ def build_abi3_exports(backend: Any) -> dict[str, Any]:
         def __init__(self):
             super().__init__(backend._new_volatile_store())
 
-    class ItemCatalog:
-        def __init__(self, store: _StoreBase):
-            self._handle = backend._new_item_catalog(store._handle)
-
-        def execute(self, request: str, vector_ops: list[StorageOp] | None = None) -> str:
-            if vector_ops is None:
-                return backend._item_catalog_execute(self._handle, request)
-            return backend._item_catalog_execute(self._handle, request, vector_ops)
-
     def init_logging(log_level: str, log_output: str, log_format: str = DEFAULT_LOG_FORMAT):
         return backend._init_logging(log_level, log_output, log_format)
 
@@ -670,6 +661,5 @@ def build_abi3_exports(backend: Any) -> dict[str, Any]:
         "IndexEngine": IndexEngine,
         "PersistStore": PersistStore,
         "VolatileStore": VolatileStore,
-        **({"ItemCatalog": ItemCatalog} if hasattr(backend, "_new_item_catalog") else {}),
         "init_logging": init_logging,
     }

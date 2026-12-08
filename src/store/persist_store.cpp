@@ -70,28 +70,15 @@ std::vector<std::string> PersistStore::get_data(
   return values;
 }
 
-leveldb::Status PersistStore::write_batch(leveldb::WriteBatch& batch) {
-  if (reopen_required_.load()) {
-    return leveldb::Status::IOError("Reopen required after an uncertain Store write");
-  }
-  leveldb::WriteOptions options;
-  options.sync = true;
-  auto status = db_->Write(options, &batch);
-  if (!status.ok()) {
-    // A WAL write may be recovered even though no rows were installed in the
-    // live memtable. Do not allow later writes to pass this commit boundary.
-    reopen_required_.store(true);
-  }
-  return status;
-}
-
 int PersistStore::put_data(const std::vector<std::string>& keys,
                            const std::vector<std::string>& values) {
   leveldb::WriteBatch batch;
   for (size_t i = 0; i < keys.size(); ++i) {
     batch.Put(keys[i], values[i]);
   }
-  auto status = write_batch(batch);
+  leveldb::WriteOptions write_options;
+  write_options.sync = true;
+  auto status = db_->Write(write_options, &batch);
   if (!status.ok()) {
     SPDLOG_WARN("Failed to put data db: {}", status.ToString());
     return -1;
@@ -104,7 +91,9 @@ int PersistStore::delete_data(const std::vector<std::string>& keys) {
   for (const auto& key : keys) {
     batch.Delete(key);
   }
-  auto status = write_batch(batch);
+  leveldb::WriteOptions write_options;
+  write_options.sync = true;
+  auto status = db_->Write(write_options, &batch);
   if (!status.ok()) {
     SPDLOG_WARN("Failed to delete data db: {}", status.ToString());
     return -1;
@@ -118,7 +107,9 @@ int PersistStore::clear_data() {
   for (it->SeekToFirst(); it->Valid(); it->Next()) {
     batch.Delete(it->key().ToString());
   }
-  auto status = write_batch(batch);
+  leveldb::WriteOptions write_options;
+  write_options.sync = true;
+  auto status = db_->Write(write_options, &batch);
   if (!status.ok()) {
     SPDLOG_WARN("Failed to clear data db: {}", status.ToString());
     return -1;
@@ -191,7 +182,9 @@ int PersistStore::exec_op(const std::vector<StorageOp>& ops) {
       continue;
     }
   }
-  auto status = write_batch(batch);
+  leveldb::WriteOptions write_options;
+  write_options.sync = true;
+  auto status = db_->Write(write_options, &batch);
   if (!status.ok()) {
     SPDLOG_WARN("Failed to exec op data db: {}", status.ToString());
     throw std::runtime_error("PersistStore::exec_op failed: " +

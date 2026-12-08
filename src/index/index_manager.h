@@ -5,9 +5,16 @@
 #include <string>
 #include <vector>
 #include "index/common_structs.h"
-#include "index/item_catalog.h"
+#include <optional>
 
 namespace vectordb {
+struct ItemSearchOptions {
+  std::string scope;
+  uint32_t max_groups;
+  bool sum;
+  std::optional<double> score_threshold;
+};
+
 class IndexManager {
  public:
   IndexManager() = default;
@@ -46,7 +53,7 @@ class IndexManager {
 
   virtual int get_state(StateResult& state_result) = 0;
 
-  virtual std::string search_items(const SearchRequest& req, const ItemRoots& roots,
+  virtual std::string search_items(const SearchRequest& req,
                                    const ItemSearchOptions& options) = 0;
 };
 }  // namespace vectordb

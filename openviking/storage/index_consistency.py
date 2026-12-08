@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from itertools import chain
 from typing import Any
@@ -197,7 +196,6 @@ async def check_index_consistency(
     ctx: RequestContext,
     *,
     include_root: bool = True,
-    resolve_index_uri: Callable[[str], Awaitable[str]] | None = None,
 ) -> IndexConsistencyReport:
     """Check that filesystem content has the expected vector index records."""
     expectations = await build_index_expectations(
@@ -208,8 +206,7 @@ async def check_index_consistency(
     records_by_uri: dict[str, dict[int, dict[str, Any]]] = {}
     for expectation in expectations:
         if expectation.uri not in records_by_uri:
-            uri = await resolve_index_uri(expectation.uri) if resolve_index_uri else expectation.uri
-            records = await _fetch_index_records(vector_store, uri, ctx)
+            records = await _fetch_index_records(vector_store, expectation.uri, ctx)
             records_by_uri[expectation.uri] = {
                 level: record for record in records if (level := _record_level(record)) is not None
             }

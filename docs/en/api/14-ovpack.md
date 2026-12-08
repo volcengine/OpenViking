@@ -2,23 +2,6 @@
 
 The OVPack API imports, exports, backs up, and restores OpenViking data.
 
-OVPack restores files and optional vector snapshots. On the local index, packages
-with explicit Items use format v4 and include each Item's `item_uuid` and
-`item_attrs` on its directory entry. Both dense snapshot reuse and vector
-recomputation restore these fields, including for nested and empty Items.
-Member search tags travel with the portable index records. Packages without
-Items continue to use v3. A scalar read error aborts export even when vector snapshots are disabled.
-
-An Item UUID already assigned to another directory in the destination account
-causes a conflict before import writes. Resource overwrite rejects subtrees
-with existing Items. Import through a shortened name from `ls` preserves membership
-in the destination parent Item. Account restore accepts the same identity and attributes
-on the same physical directory and keeps other existing declarations. It checks all
-incoming files before writing and rejects any directory-to-file replacement
-that would remove an Item. If another request declares the same directory while
-files are being written, a conflicting identity at publication returns 409 and
-preserves that declaration. Package files may already have been written. Index replay for an Item-bearing package starts after its declarations commit. If an Item is subsequently replaced or removed, a stale dense write returns 409 and a queued recomputation skips the stale member at write time. An indexing failure after publication leaves the files and declarations in place with potentially incomplete search results.
-
 ## Asynchronous operations
 
 By default, the four endpoints return the file or URI in the original response. Set
@@ -209,7 +192,7 @@ Imports a `.ovpack` file to a specified location for restoring or migrating data
 - `on_conflict=overwrite` replaces the existing target root. `on_conflict=skip` keeps the existing target root and returns it without writing package contents. `skip` is root-level, not file-level.
 - Packages without a manifest are rejected by default because they cannot provide content integrity guarantees.
 - Packages with manifest entries are rejected if content files or directories are missing, extra files or directories are present, file sizes differ, per-file `sha256` differs, or `content_sha256` is missing or differs.
-- Supported manifest versions are `3` and `4`. Restoring Item identity from v4 requires a local index.
+- Packages whose manifest `format_version` is not the current supported version (`3`) are rejected.
 - `.abstract.md` and `.overview.md` are restored as semantic sidecars. `.relations.json` and OVPack internals are excluded.
 - Manifest `context_type`, when present in index scalar metadata, must match the final import path semantics.
 - Top-level packages such as `viking://resources` and `viking://agent` must be imported to `viking://`. Overwriting an existing `resources` or `agent` root requires the ROOT role.

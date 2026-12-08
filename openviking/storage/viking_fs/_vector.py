@@ -3,12 +3,11 @@
 """Vector store integration mixin for VikingFS."""
 
 from functools import partial
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, List, Mapping, Optional
+from typing import TYPE_CHECKING, Any, List, Mapping, Optional
 
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.identity import RequestContext
-from openviking.storage.viking_fs._base import _TransferEntry, logger
-from openviking.utils.content_hash import content_md5
+from openviking.storage.viking_fs._base import logger
 
 if TYPE_CHECKING:
     from openviking.storage.viking_vector_index_backend import (
@@ -54,57 +53,18 @@ class _VectorMixin:
         ctx: Optional[RequestContext] = None,
         source_uris: List[str] | None = None,
         source_expected_levels: Mapping[str, set[int]] | None = None,
-        source_aliases: tuple[str, ...] = (),
-        target_aliases: tuple[str, ...] = (),
-        move: bool = False,
-        manifest: tuple[_TransferEntry, ...] = (),
-        source_items: tuple[str, ...] = (),
-        target_items: tuple[str, ...] = (),
     ) -> Optional["_PreparedVectorTransfer"]:
         """Read all vector transfer dependencies before filesystem writes."""
         vector_store = self._get_vector_store()
         if not vector_store:
             return None
-        real_ctx = self._ctx_or_default(ctx)
-        options: dict[str, Any] = {}
-        uses_local_index = getattr(vector_store, "uses_local_index", None)
-        if uses_local_index is not None and await uses_local_index(real_ctx):
-
-            def physical_uri(uri: str) -> str:
-                path = self._try_uri_to_path(uri, ctx=real_ctx)  # type: ignore[attr-defined]
-                if path is None:
-                    return uri
-                return self._path_to_uri(path, ctx=real_ctx)  # type: ignore[attr-defined]
-
-            options["physical_uri"] = physical_uri
-            options["source_aliases"] = source_aliases
-            options["target_aliases"] = target_aliases
-            if move:
-
-                async def current_content_md5(uri: str) -> str:
-                    data = await self.read_file_bytes(uri, ctx=real_ctx)  # type: ignore[attr-defined]
-                    return content_md5(data)
-
-                options["current_content_md5"] = current_content_md5
-                if any(
-                    self._shortened_uri_prefix(entry.source_uri)
-                    or self._shortened_uri_prefix(entry.target_uri)
-                    for entry in manifest
-                ):
-                    options.update(
-                        manifest=manifest,
-                        source_items=source_items,
-                        target_items=target_items,
-                        shortened_uri_prefix=self._shortened_uri_prefix,
-                    )
         return await vector_store._prepare_uri_transfer(
-            real_ctx,
+            self._ctx_or_default(ctx),
             old_base,
             new_base,
             recursive=recursive,
             target_entry_exists=partial(self.exists, ctx=ctx),  # type: ignore[attr-defined]
             source_uris=source_uris,
-            **options,
             **(
                 {"source_expected_levels": source_expected_levels}
                 if source_expected_levels is not None
@@ -127,8 +87,6 @@ class _VectorMixin:
         *,
         ctx: Optional[RequestContext] = None,
         restore_acl: dict[str, dict[str, Any]] | None = None,
-        commit_item_move: Callable[[list[str], list[dict[str, Any]]], Awaitable[None]]
-        | None = None,
     ) -> Any:
         """Move a vector URI scope, overwriting matching target records.
 
@@ -141,7 +99,6 @@ class _VectorMixin:
             self._ctx_or_default(ctx),
             prepared,
             **({"restore_acl": restore_acl} if restore_acl is not None else {}),
-            **({"commit_item_move": commit_item_move} if commit_item_move is not None else {}),
         )
 
     def _get_vector_store(self) -> Optional["VikingVectorIndexBackend"]:

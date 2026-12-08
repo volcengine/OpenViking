@@ -44,7 +44,6 @@ from openviking.storage.acl import (
 )
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking_cli.exceptions import (
-    ConflictError,
     FailedPreconditionError,
     InvalidArgumentError,
     NotFoundError,
@@ -937,110 +936,6 @@ class _AccessMixin:
         while len(prefix.encode("utf-8")) > target and prefix:
             prefix = prefix[:-1]
         return f"{prefix}_{hash_suffix}"
-
-    async def _resolve_indexed_uri(self, uri: str, ctx: Optional[RequestContext] = None) -> str:
-        """Use the logical URI already stored for a filesystem entry."""
-        logical_uri, _ = await self._indexed_uri_scope(uri, ctx)
-        return logical_uri
-
-    async def _resolve_item_uri(self, uri: str, ctx: RequestContext) -> str:
-        """Resolve a local Item root or member using its stored declaration."""
-        logical_uri, _ = await self._indexed_uri_scope(uri, ctx, item_identity=True)
-        return logical_uri
-
-    def _shortened_uri_prefix(self, uri: str) -> str | None:
-        """Return the shared index prefix of the first shortened path component."""
-        limit = self._MAX_FILENAME_BYTES
-        if len(uri.encode("utf-8")) < limit - 3 or is_system_uri(uri):
-            return None
-        parts = self._safe_uri_parts(uri)
-        for index, part in enumerate(parts):
-            size = len(part.encode("utf-8"))
-            if size > limit or (size >= limit - 3 and re.search(r"_[0-9a-f]{8}$", part)):
-                retained = self._shorten_component(part, limit)[:-9]
-                return "viking://" + "/".join([*parts[:index], retained])
-        return None
-
-    async def _indexed_uri_scope(
-        self,
-        uri: str,
-        ctx: Optional[RequestContext] = None,
-        *,
-        item_identity: bool = False,
-    ) -> tuple[str, tuple[str, ...]]:
-        """Return the preferred URI and other stored spellings of the same physical path."""
-        prefix = self._shortened_uri_prefix(uri)
-        if prefix is None:
-            return uri, ()
-        parts = self._safe_uri_parts(uri)
-        store = self._get_vector_store()  # type: ignore[attr-defined]
-        candidates = getattr(store, "iter_local_uri_prefix", None)
-        if candidates is None:
-            return uri, ()
-
-        limit = self._MAX_FILENAME_BYTES
-        physical = [self._shorten_component(part, limit) for part in parts]
-        start = prefix.removeprefix("viking://").count("/")
-        spellings: dict[str, bool] = {}
-        expanded_names: dict[int, str] = {}
-        declared_prefix: list[str] = []
-        item_parent: list[str] = []
-        best_parent: list[str] = []
-        best_parent_rank = (0, 0)
-        async for candidate, kind in candidates(prefix, ctx=self._ctx_or_default(ctx)):
-            if item_identity and kind == "move":
-                continue
-            matched: list[str] = []
-            candidate_parts = self._safe_uri_parts(candidate.removeprefix("/"))
-            for index, (part, actual) in enumerate(zip(candidate_parts, physical, strict=False)):
-                if self._shorten_component(part, limit) != actual:
-                    break
-                if part != actual and expanded_names.setdefault(index, part) != part:
-                    raise ConflictError("Shortened path has multiple logical URIs", resource=uri)
-                matched.append(part)
-            if item_identity and kind == "item":
-                # Sibling Items must use the same stored spelling for their
-                # shared physical ancestors, even under an ordinary directory.
-                if len(matched) > len(item_parent):
-                    item_parent = matched
-                if len(matched) == len(candidate_parts):
-                    if len(matched) == len(declared_prefix) and matched != declared_prefix:
-                        raise ConflictError(
-                            "Shortened path has multiple Item declarations", resource=uri
-                        )
-                    if len(matched) > len(declared_prefix):
-                        declared_prefix = matched
-            if len(matched) == len(parts):
-                spelling = "viking://" + "/".join(matched)
-                exact_receipt = kind == "move" and len(candidate_parts) == len(parts)
-                spellings[spelling] = spellings.get(spelling, False) or exact_receipt
-            elif len(matched) > start:
-                rank = (len(matched), len("/".join(matched).encode("utf-8")))
-                if rank > best_parent_rank:
-                    best_parent, best_parent_rank = matched, rank
-        slash = "/" if uri.endswith("/") else ""
-        if item_identity:
-            anchor = declared_prefix or item_parent
-            if not anchor:
-                return uri, ()
-            # Keep an existing declaration's spelling, even when an older
-            # vector row uses a longer alias for the same directory.
-            logical = "viking://" + "/".join(
-                anchor
-                + [
-                    expanded_names.get(index, parts[index])
-                    for index in range(len(anchor), len(parts))
-                ]
-            )
-            return logical + slash, tuple(sorted(spellings.keys() - {logical}))
-        if spellings:
-            logical = max(
-                spellings, key=lambda value: (spellings[value], len(value.encode("utf-8")), value)
-            )
-            return logical + slash, tuple(sorted(spellings.keys() - {logical}))
-        if best_parent:
-            return "viking://" + "/".join([*best_parent, *parts[len(best_parent) :]]) + slash, ()
-        return uri, ()
 
     def _uri_to_path(self, uri: str, ctx: Optional[RequestContext] = None) -> str:
         """Map virtual URI to account-isolated AGFS path.

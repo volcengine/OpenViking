@@ -9,7 +9,6 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from openviking.storage.vectordb import engine
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.local_collection import get_or_create_local_collection
 
@@ -19,15 +18,9 @@ from .base import CollectionAdapter
 class LocalCollectionAdapter(CollectionAdapter):
     """Adapter for local embedded vectordb backend."""
 
+    supports_item_search = True
+
     DEFAULT_LOCAL_PROJECT_NAME = "vectordb"
-
-    @property
-    def supports_item_search(self) -> bool:
-        return hasattr(engine, "ItemCatalog")
-
-    @property
-    def manages_item_catalog(self) -> bool:
-        return self.supports_item_search
 
     def __init__(
         self,
