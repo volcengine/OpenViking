@@ -61,3 +61,37 @@ test('host capabilities are single use, role-bound, and release only their own c
   assert.equal(host.clients.size, 0);
   assert.equal(host.child, null);
 });
+
+test("starts a managed DSH entry with OVSA's Node on every platform", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-host-launch-'));
+  // A managed install is a JavaScript entry; executing it directly fails on
+  // Windows and needs the executable bit elsewhere, so the host must run it
+  // with the Node OVSA already ships.
+  const managed = path.join(dir, 'runtimes', 'dsh', '0.2.2-rc.5', 'lib', 'bin.js');
+  let launch;
+  let release;
+  const launched = new Promise((resolve) => { release = resolve; });
+  const host = new DshHost({ dataDir: dir, workspace: dir, connectors: [], dshSkillRoots: [], dshBin: managed }, {
+    spawnHost(bin, args) {
+      launch = { bin, args };
+      const child = new EventEmitter();
+      child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.stderr = new PassThrough();
+      child.kill = () => {};
+      release();
+      return child;
+    },
+  });
+  await host.prepare();
+  const socket = net.connect({ host: '127.0.0.1', port: host.server.address().port });
+  socket.on('error', () => {});
+  t.after(async () => { socket.destroy(); await host.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const launchFile = host.issue({ role: 'router', owner: 'router', policy: 'router-policy', authority: 'router-only', cwd: dir }, dir);
+  const { ticket } = JSON.parse(fs.readFileSync(launchFile.args[1], 'utf8'));
+  await once(socket, 'connect');
+  socket.write(`${JSON.stringify({ ticket })}\n`);
+  await launched;
+  assert.equal(launch.bin, process.execPath);
+  assert.equal(launch.args[0], managed);
+  assert.deepEqual(launch.args.slice(1), ['--profile', 'sdk', '--patch', path.join(dir, 'dsh', 'host', 'patch.json')]);
+});
+
