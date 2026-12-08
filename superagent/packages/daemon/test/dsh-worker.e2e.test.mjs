@@ -5,11 +5,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawn } from 'node:child_process';
 import test from 'node:test';
 import { WorkerExecutor } from '../src/worker-executor.mjs';
 import { startActionApi, stopActionApi } from '../src/actions/api.mjs';
-import { localSocketPath } from '../src/platform/index.mjs';
+import { localSocketPath, spawn } from '../src/platform/index.mjs';
 import { startFakeProvider } from './fake-provider.mjs';
 import { cleanupLiveDshRoot, hermeticDshEnv, prepareLiveDshRoot, realDshAvailability } from './real-dsh.mjs';
 
