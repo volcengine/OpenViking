@@ -4,6 +4,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+// The platform facade is synchronous and CJS-requireable, so this file asks it
+// where home is instead of reading the host OS itself.
+const { homeDir } = require('./packages/daemon/src/platform/index.mjs');
 const versions = Object.freeze(require('./dsh-versions.json').map(row => Object.freeze(row)));
 function testedDshVersion(version) {
   const row = versions.find(row => row.version === version);
@@ -20,8 +23,7 @@ function assertManagedDshNode(version, node = process.versions.node) {
 }
 function dshInstallRoot(version, env = process.env) {
   testedDshVersion(version);
-  const home = process.platform === 'win32' ? env.USERPROFILE || env.HOME : env.HOME;
-  return path.join(home || os.homedir(), '.ov-superagent', 'runtimes', 'dsh', version);
+  return path.join(homeDir(env) || os.homedir(), '.ov-superagent', 'runtimes', 'dsh', version);
 }
 function installedDshBin(root, version) {
   const pkgDir = path.join(root, 'node_modules', '@deepseek-ai', 'dsh');

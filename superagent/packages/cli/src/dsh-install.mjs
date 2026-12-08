@@ -9,16 +9,19 @@ import { probeDsh } from './runtime-probe.mjs';
 
 const exec = promisify(execFile);
 
-// Official Node archives put npm beside node.exe on Windows and under lib on Unix.
-// The separator decides how the path is read, not the host: a Windows test can
-// still exercise the Unix layout (and the reverse), and `C:/...` stays forward
-// slashed the way it was given.
+// Official Node archives put npm beside node.exe on Windows and under lib on
+// Unix. A Windows path is recognized by its drive or separators, not by the
+// host, so either layout can be checked from either platform.
 export function npmForNode(execPath = process.execPath) {
-  const paths = /\\/.test(execPath) ? path.win32 : path.posix;
-  const binDir = paths.dirname(execPath);
-  return paths.join(binDir, ...(paths.basename(execPath).toLowerCase().endsWith('.exe')
-    ? ['node_modules', 'npm', 'bin', 'npm-cli.js']
-    : ['..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js']));
+  const separator = execPath.includes('\\') ? '\\' : '/';
+  const cut = Math.max(execPath.lastIndexOf('/'), execPath.lastIndexOf('\\'));
+  const directory = execPath.slice(0, cut);
+  if (/\.exe$/i.test(execPath) || /^[A-Za-z]:/.test(execPath)) {
+    return [directory, 'node_modules', 'npm', 'bin', 'npm-cli.js'].join(separator);
+  }
+  // node/bin/node -> node/lib/node_modules/npm/bin/npm-cli.js
+  const root = directory.slice(0, Math.max(directory.lastIndexOf('/'), directory.lastIndexOf('\\')));
+  return [root, 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'].join(separator);
 }
 
 // Only the selected, reviewed version is fetched. Stage next to the final
