@@ -1322,3 +1322,106 @@ async def test_failed_tag_enqueue_releases_compile_target(service, monkeypatch):
         await service.fs.ensure_compile_target(TARGET, ctx)
     requests, _ = service.fs._compile_target_lock_scope(TARGET, ctx)
     assert not await service.viking_fs._async_agfs.pathlock_is_locked(requests[0]["path"])
+
+
+async def test_team_standard_change_triggers_incremental_compile(service, app, client, monkeypatch):
+    """Modifying a configured team_standards source file must prevent no_changes noop."""
+    ctx, runtime = await prepare(service, app, monkeypatch)
+    tracker = get_task_tracker()
+    owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
+    store = service.compile.lifecycle.store
+
+    standard_uri = "viking://resources/team-standards/release_spec.md"
+    await service.viking_fs.write_file(f"{SOURCE}/source.md", "source v1", ctx=ctx)
+    await service.viking_fs.write_file(standard_uri, "standard v1", ctx=ctx)
+
+    compile_name = "team-standards-incremental"
+    created = await client.post(
+        "/api/v1/compile/create",
+        json={
+            **SAVED_INPUTS,
+            "compile_name": compile_name,
+            "args": {"team_standards": [standard_uri]},
+        },
+    )
+    assert created.status_code == 200, created.text
+
+    async def execute(key: str):
+        response = await client.post(
+            "/api/v1/compile",
+            json={"compile_name": compile_name},
+            headers={"Idempotency-Key": key},
+        )
+        assert response.status_code == 202, response.text
+        task_id = response.json()["result"]["task_id"]
+        await service.compile._tasks.execute(task_id, **owner)
+        return await tracker.get(task_id, **owner)
+
+    first = await execute("team-standards-first-run")
+    assert first.status == "completed", first.error
+    assert len(runtime.calls) == 1
+
+    # No changes anywhere -> noop(no_changes)
+    noop = await execute("team-standards-noop-run-1")
+    assert noop.status == "completed", noop.error
+    assert len(runtime.calls) == 1
+    noop_run = await store.get_run(ctx.account_id, ctx.user.user_id, compile_name, noop.task_id)
+    assert noop_run["result"]["completion_status"] == "noop"
+    assert noop_run["meta"]["noop_reason"] == "no_changes"
+
+    # Only the team_standards source file changes (from directory unchanged) -> must run
+    await service.viking_fs.write_file(standard_uri, "standard v2", ctx=ctx)
+    after_std_edit = await execute("team-standards-changed-run")
+    assert after_std_edit.status == "completed", after_std_edit.error
+    assert len(runtime.calls) == 2
+    changed_run = await store.get_run(
+        ctx.account_id, ctx.user.user_id, compile_name, after_std_edit.task_id
+    )
+    assert changed_run["meta"]["mode"] == "incremental"
+    assert changed_run["meta"].get("noop_reason") is None
+
+    # Subsequent run with no further changes returns to noop(no_changes)
+    noop_again = await execute("team-standards-noop-run-2")
+    assert noop_again.status == "completed", noop_again.error
+    assert len(runtime.calls) == 2
+    noop_again_run = await store.get_run(
+        ctx.account_id, ctx.user.user_id, compile_name, noop_again.task_id
+    )
+    assert noop_again_run["result"]["completion_status"] == "noop"
+    assert noop_again_run["meta"]["noop_reason"] == "no_changes"
+
+
+async def test_team_standards_prevent_empty_sources_noop(service, app, client, monkeypatch):
+    """Configured team_standards must not be short-circuited by empty_sources noop."""
+    ctx, runtime = await prepare(service, app, monkeypatch)
+    tracker = get_task_tracker()
+    owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
+
+    empty_source = "viking://resources/empty-exp-source"
+    standard_uri = "viking://resources/team-standards/only_spec.md"
+    await service.viking_fs.mkdir(empty_source, exist_ok=True, ctx=ctx)
+    await service.viking_fs.write_file(standard_uri, "standard only", ctx=ctx)
+
+    compile_name = "team-standards-empty-from"
+    created = await client.post(
+        "/api/v1/compile/create",
+        json={
+            **SAVED_INPUTS,
+            "compile_name": compile_name,
+            "from": [empty_source],
+            "args": {"team_standards": [standard_uri]},
+        },
+    )
+    assert created.status_code == 200, created.text
+
+    response = await client.post(
+        "/api/v1/compile",
+        json={"compile_name": compile_name},
+        headers={"Idempotency-Key": "std-empty-from-run"},
+    )
+    assert response.status_code == 202, response.text
+    task_id = response.json()["result"]["task_id"]
+    await service.compile._tasks.execute(task_id, **owner)
+    task = await tracker.get(task_id, **owner)
+    assert task.status == "completed", task.error
+    assert len(runtime.calls) == 1

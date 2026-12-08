@@ -1257,9 +1257,27 @@ class CompileLifecycle:
         )
         return bool(entries)
 
+    @staticmethod
+    def _team_standards_uris(request: Mapping[str, Any]) -> list[str]:
+        """Extract normalized, deduplicated team_standards URIs from task request args."""
+        raw = (request.get("args") or {}).get("team_standards")
+        if not isinstance(raw, list):
+            return []
+        result: list[str] = []
+        for item in raw:
+            if not isinstance(item, str):
+                continue
+            uri = item.strip().rstrip("/")
+            if uri and uri not in result:
+                result.append(uri)
+        return result
+
     async def _sources_are_empty(self, task: Any) -> bool:
         """Return True only when every source directory has no indexed or stored files."""
-        from_dirs = task.meta["request"].get("from") or []
+        request = task.meta["request"]
+        if self._team_standards_uris(request):
+            return False
+        from_dirs = request.get("from") or []
         if not from_dirs:
             return False
 
@@ -1424,8 +1442,12 @@ class CompileLifecycle:
                 if not meta["skill_snapshot_id"]:
                     raise FailedPreconditionError("Compile Skill snapshot is unavailable")
             await self._save_run(task, run)
+        team_standards = self._team_standards_uris(request)
         if meta["start_snapshot"] is None:
-            paths = [request["to"], *request["from"]] if compile_name else [request["to"]]
+            if compile_name:
+                paths = list(dict.fromkeys([request["to"], *request["from"], *team_standards]))
+            else:
+                paths = [request["to"]]
             async with self._locked_output(request["to"], ctx) as lease:
                 meta["start_snapshot"] = await commit_snapshot(
                     self._fs,
@@ -1477,6 +1499,41 @@ class CompileLifecycle:
             if diff_dirs
             else []
         )
+        team_standards_changed = False
+        if (
+            incremental
+            and not full_dirs
+            and not changes
+            and team_standards
+            and plan["base"]
+            and plan["head"]
+        ):
+            watch_uris = list(
+                dict.fromkeys([*team_standards, f"{request['to'].rstrip('/')}/团队标准"])
+            )
+            watch_paths = [
+                self._fs._uri_to_tree_path(uri, ctx=ctx).strip("/") for uri in watch_uris
+            ]
+            # git_diff_paths only diffs tree (directory) entries; query both each path
+            # itself (if it is a directory) and its parent directory (if it is a file),
+            # then match changed paths strictly against watch_paths.
+            diff_query_paths: list[str] = []
+            for wp in watch_paths:
+                for candidate in (wp, wp.rsplit("/", 1)[0] if "/" in wp else ""):
+                    if candidate and candidate not in diff_query_paths:
+                        diff_query_paths.append(candidate)
+            diff_entries = await self._fs._async_agfs.run(
+                "git_diff_paths",
+                account=ctx.account_id,
+                base=plan["base"],
+                head=plan["head"],
+                paths=diff_query_paths,
+            )
+            team_standards_changed = any(
+                changed_path == wp or changed_path.startswith(wp + "/")
+                for changed_path, _ in (diff_entries or [])
+                for wp in watch_paths
+            )
         if self._checkpoint(task).get("recovering") and incremental and not full_dirs and changes:
             if all(change["change_type"] in {"added", "modified"} for change in changes):
                 plan["recovery_sources"] = source_set_digest(change["uri"] for change in changes)
@@ -1487,7 +1544,7 @@ class CompileLifecycle:
                 "phase": "running",
                 "plan": plan,
                 "baseline": None,
-                "noop": incremental and not full_dirs and not changes,
+                "noop": incremental and not full_dirs and not changes and not team_standards_changed,
             },
         )
 
