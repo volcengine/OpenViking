@@ -29,7 +29,7 @@ A case id says what the case is: a scenario letter, a number, and a trailing
 
 The product's delivery and decision rules are not part of this gate. They do
 not change with the runtime, so their cases are a suite of their own in
-`rules/` (ids `P1` to `P17`, `rules/CASES.md`). Run it with `--layer rules` on
+`rules/` (ids `P1` to `P19`, `rules/CASES.md`). Run it with `--layer rules` on
 one reference runtime when the policy text, the Core's delivery or decision
 code, or a tool changes.
 
@@ -80,7 +80,7 @@ has to be on that list.
 The shared Core runs with the legacy scheduler and takes the cases in id
 order. Then come the cases that need a Core of their own, each on one that
 boots once: W1 with the workers scheduler, the rules cases P16 and P17 with
-the inbox scheduler, U4C on a Core whose harness reads a config home the case
+the inbox scheduler (P18 and P19 follow them on a legacy Core of their own), U4C on a Core whose harness reads a config home the case
 planted, and F1C on one whose model endpoint is a gateway that fails.
 
 On a healthy runtime the core cases take about 15 minutes (two of them boot

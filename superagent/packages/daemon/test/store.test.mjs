@@ -67,18 +67,17 @@ describe('Store', () => {
     const asked = say({ messageId: 'om_ctx5', content: '没看懂' });
     const block = context(asked).split('\n');
     assert.equal(block[0], '[daemon context msg=om_ctx5: the last 4 lines before it in this chat, oldest first]');
-    assert.equal(block[1], '- 2026-11-19T09:01Z from=ou-qin: @qin-ptr 你来 review 下');
+    assert.equal(block[1], '- 2026-11-19T09:01Z from=ou-qin msg=om_ctx1: @qin-ptr 你来 review 下');
     assert.match(block[2], /^- \S+ from=me: 我先看下 ⏎ 稍等$/);
-    assert.match(block[3], /^- 2026-11-19T09:02Z from=ou-ptr sender=bot reply_to=ou-qin: (建议){100}…$/);
-    assert.equal(block[4], '- 2026-11-19T09:05Z from=ou-owner owner=1: 看看日志');
+    assert.match(block[3], /^- 2026-11-19T09:02Z from=ou-ptr sender=bot reply_to=ou-qin msg=om_ctx2: (建议){100}…$/);
+    assert.equal(block[4], '- 2026-11-19T09:05Z from=ou-owner owner=1 msg=om_ctx4: 看看日志');
     assert.equal(block.length, 5, 'no reaction, no other chat, not the line itself');
-    assert.equal(context(asked, { limit: 2 }).split('\n').length, 3, 'only the last ones');
 
     // A short thread opens with its root, then its own lines; the chat's are not in it.
     say({ messageId: 'om_tr1', threadId: 'omt_ctx', threadRootId: 'om_ctx4', parentId: 'om_ctx4', content: '日志在这' });
     const inThread = say({ messageId: 'om_tr2', threadId: 'omt_ctx', threadRootId: 'om_ctx4', parentId: 'om_ctx4', content: '还是不行' });
     assert.deepEqual(context(inThread).split('\n').slice(1), [
-      '- 2026-11-19T09:05Z from=ou-owner owner=1: 看看日志', '- 2026-11-19T09:07Z from=ou-qin: 日志在这']);
+      '- 2026-11-19T09:05Z from=ou-owner owner=1 msg=om_ctx4: 看看日志', '- 2026-11-19T09:07Z from=ou-qin msg=om_tr1: 日志在这']);
     assert.match(context(inThread), /in this thread/);
     // A direct chat is one exchange already.
     const direct = chatEvent({ chatType: 'p2p', chatId: 'oc_ctx', messageId: 'om_dm1' });
@@ -538,5 +537,163 @@ describe('decision ledger', () => {
     assert.equal(store.prune(1_000, 2_500).decisions, 0);
     assert.equal(store.prune(1_000, 3_500).decisions, 1);
     assert.equal(store.decisionFor('lark', 'evt-kept'), null);
+  });
+});
+
+describe('listen gate rows', () => {
+  let directory;
+  let store;
+  let at;
+  // A group line in oc_room, or in its thread when threadId is given.
+  const say = (id, fields = {}, listen = null) => store.ingest(chatEvent({
+    chatType: 'group', chatId: 'oc_room', messageId: `om_${id}`, content: `line ${id}`, createTimeMs: at += 1_000, ...fields,
+  }), null, at, { listen }).inbound;
+  const send = ({ action = 'message.send', inbound = null, payload = {}, status = 'SENT', now = at, chatId = 'oc_room',
+    threadId = null, messageId = null, caller = 'agent' } = {}) => {
+    const { id } = store.reserveOutbox({ connector: 'lark', action, idempotencyKey: `k${at += 1_000}`, payload, summary: 'answer',
+      caller, chatId, threadId, inboundSeq: inbound?.seq ?? null }, now);
+    store.settleOutbox(id, status, status === 'SENT' ? { result: { message_id: messageId } } : { error: 'timeout' }, now);
+    return id;
+  };
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-listen-'));
+    store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    at = Date.parse('2026-12-07T09:00:00Z');
+  });
+
+  afterEach(() => {
+    try { store.close(); } catch {}
+    removeTempDir(directory);
+  });
+
+  it('adds the listen column to a database from before it, leaving old rows routed', () => {
+    say('old');
+    store.db.exec('ALTER TABLE connector_events DROP COLUMN listen');
+    store.close();
+    store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    assert.equal(store.inboundBySeq(1).listen, null);
+    assert.equal(say('new', {}, 'held').listen, 'held');
+  });
+
+  it('stores the verdict, returns it on readers, and records it in the received activity', () => {
+    const held = store.ingest(chatEvent({ chatType: 'group', chatId: 'oc_room', messageId: 'om_h' }), null, at,
+      { listen: 'held', listenMeta: { level: 'mention', reasons: ['no_signal'] } }).inbound;
+    store.ingest(chatEvent({ chatType: 'group', chatId: 'oc_room', messageId: 'om_r' }), null, at,
+      { listenMeta: { level: 'mention', reasons: ['mention'] } });
+    assert.equal(held.listen, 'held');
+    assert.equal(store.getInboundByMessage.get('lark', 'om_h').listen, 'held');
+    assert.equal(store.resolveMessageAuthor('om_h').message.listen, 'held');
+    const metadata = store.listActivities({ limit: 10 }).activities.map(({ metadata: m }) => [m.listen, m.level, m.reasons]);
+    assert.deepEqual(metadata.sort(), [['held', 'mention', ['no_signal']], ['routed', 'mention', ['mention']]]);
+    say('plain');
+    assert.equal(store.listActivities({ limit: 1 }).activities[0].metadata.listen, undefined, 'ungated lines carry no verdict');
+  });
+
+  it('lists pending lines by scope in seq order and settles only pending ones', () => {
+    const a = say('a', {}, 'pending');
+    say('b', {}, 'held');
+    const c = say('c', {}, 'pending');
+    const t = say('t', { threadId: 'omt_1' }, 'pending');
+    assert.deepEqual(store.pendingListenScopes().sort(), [a.scopeKey, t.scopeKey].sort());
+    assert.equal(store.newestPendingListen(a.scopeKey), c.seq);
+    assert.deepEqual(store.pendingListen(a.scopeKey, a.seq).map((row) => row.messageId), ['om_a'], 'only up to the bound');
+    const pending = store.pendingListen(a.scopeKey, c.seq);
+    assert.deepEqual(pending.map((row) => [row.messageId, row.seq, row.listen]), [['om_a', a.seq, 'pending'], ['om_c', c.seq, 'pending']]);
+    assert.equal(pending[0].content, 'line a', 'the event itself, ready to route');
+    assert.throws(() => store.setListen([a.seq], 'pending'), /unknown listen value/);
+    assert.equal(store.setListen([a.seq, a.seq + 1, c.seq], null), 2, 'a held row is not released');
+    assert.equal(store.setListen([t.seq], 'held'), 1);
+    assert.deepEqual(store.pendingListenScopes(), []);
+    assert.equal(store.newestPendingListen(a.scopeKey), null);
+    assert.equal(store.inboundBySeq(a.seq + 1).listen, 'held');
+  });
+
+  it('fences a reply only with routed lines', () => {
+    const asked = say('asked');
+    say('waiting', {}, 'pending');
+    say('aside', {}, 'held');
+    assert.equal(store.newerAcceptedSeq(asked.scopeKey, asked.seq), null);
+    assert.deepEqual(store.newerAccepted(asked.scopeKey, asked.seq, 5), { total: 0, rows: [] });
+    const next = say('next');
+    assert.equal(store.newerAcceptedSeq(asked.scopeKey, asked.seq), next.seq);
+    assert.deepEqual(store.newerAccepted(asked.scopeKey, asked.seq, 5).rows.map((row) => row.messageId), ['om_next']);
+  });
+
+  it('knows whom the agent answered in a chat lately', () => {
+    const since = at;
+    const query = (senderId, extra = {}) => store.answeredSender({ connector: 'lark', chatId: 'oc_room', senderId, sinceMs: since, ...extra });
+    const qin = say('q', { senderId: 'ou-qin' });
+    const li = say('l', { senderId: 'ou-li' });
+    const bo = say('b', { senderId: 'ou-bo' });
+    send({ action: 'message.reply', inbound: qin });
+    send({ inbound: li, status: 'UNCERTAIN' });
+    send({ action: 'message.reaction', inbound: bo });
+    send({ inbound: bo, caller: 'daemon' });
+    assert.equal(query('ou-qin'), true);
+    assert.equal(query('ou-li'), true, 'an uncertain send may have reached them');
+    assert.equal(query('ou-bo'), false, 'a reaction or a daemon notice is not an answer');
+    assert.equal(query('ou-qin', { sinceMs: at + 1 }), false, 'too long ago');
+    assert.equal(query('ou-qin', { chatId: 'oc_other' }), false);
+  });
+
+  it('knows the threads the agent has a part in', () => {
+    const since = at;
+    const query = (fields) => store.spokeInThread({ connector: 'lark', chatId: 'oc_room', sinceMs: since, ...fields });
+    send({ messageId: 'om_mine' });
+    assert.equal(query({ threadId: 'omt_a', threadRootId: 'om_mine' }), true, 'the root is mine, however old');
+    assert.equal(query({ threadId: 'omt_b', threadRootId: 'om_theirs' }), false);
+    send({ threadId: 'omt_b' });
+    assert.equal(query({ threadId: 'omt_b', threadRootId: 'om_theirs' }), true, 'I spoke in it');
+    assert.equal(query({ threadId: 'omt_b', threadRootId: 'om_theirs', sinceMs: at + 1 }), false);
+    send({ action: 'message.reply', payload: { message_id: 'om_root_c' } });
+    assert.equal(query({ threadId: 'omt_c', threadRootId: 'om_root_c' }), true, 'I replied to its root');
+    assert.equal(query({ threadId: null, threadRootId: null }), false, 'the main chat is not a thread');
+  });
+
+  it('catches a wake up on the lines since the scope was last routed', () => {
+    say('seen');
+    send();
+    say('h1', {}, 'held');
+    say('r1', { messageType: 'reaction', kind: 'message.reaction.created', parentId: 'om_h1' }, 'held');
+    say('h2', {}, 'held');
+    say('t1', { threadId: 'omt_x' }, 'held');
+    const wake = say('wake');
+    const catchUp = (options) => store.catchUp({ scopeKey: wake.scopeKey, chatId: 'oc_room', inboundSeq: wake.seq, ...options });
+    const ids = ({ rows }) => rows.map((row) => row.messageId ?? row.kind);
+    assert.deepEqual(ids(catchUp({ limit: 20 })), ['outbound', 'om_h1', 'om_h2']);
+    assert.deepEqual(catchUp({ limit: 2 }).total, 3, 'the reaction says nothing and the thread is elsewhere');
+    assert.deepEqual(ids(catchUp({ limit: 2 })), ['om_h1', 'om_h2']);
+    const padded = catchUp({ limit: 20, min: 5 });
+    assert.deepEqual([ids(padded), padded.total], [['om_seen', 'outbound', 'om_h1', 'om_h2'], 3], 'earlier lines fill up to min');
+    const inThread = say('t2', { threadId: 'omt_x' });
+    assert.deepEqual(ids(store.catchUp({ scopeKey: inThread.scopeKey, chatId: 'oc_room', threadId: 'omt_x', inboundSeq: inThread.seq, limit: 20 })), ['om_t1']);
+  });
+
+  it('counts held lines since a time', () => {
+    say('old', {}, 'held');
+    const since = at + 1;
+    say('a', {}, 'held');
+    say('b', {}, 'held');
+    say('c', { chatId: 'oc_else' }, 'held');
+    say('d', {}, 'pending');
+    assert.equal(store.heldCount(since), 3);
+  });
+
+  it('serves stickiness, catch-up and held counts from indexes', () => {
+    const plans = [];
+    const prepare = store.db.prepare.bind(store.db);
+    store.db.prepare = (sql) => {
+      if (/^\s*SELECT/.test(sql)) plans.push(prepare(`EXPLAIN QUERY PLAN ${sql}`).all().map((row) => row.detail).join(' '));
+      return prepare(sql);
+    };
+    store.answeredSender({ connector: 'lark', chatId: 'oc_room', senderId: 'ou-qin', sinceMs: 0 });
+    store.spokeInThread({ connector: 'lark', chatId: 'oc_room', threadId: 'omt_a', threadRootId: 'om_root', sinceMs: 0 });
+    store.catchUp({ scopeKey: 'scope', chatId: 'oc_room', inboundSeq: 1, limit: 20 });
+    store.heldCount(0);
+    assert.equal(plans.filter((plan) => /USING INDEX outbox_chat_updated/.test(plan)).length, 2);
+    assert.equal(plans.filter((plan) => /USING INDEX cognition_journal_inbound/.test(plan)).length, 2);
+    assert.ok(plans.some((plan) => /USING INDEX connector_events_received_at/.test(plan)));
+    for (const plan of plans) assert.doesNotMatch(plan, /\bSCAN\b/);
   });
 });

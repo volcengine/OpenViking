@@ -5,8 +5,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseUniqueJson } from '../unique-json.mjs';
 
-const DEFAULT = Object.freeze({ channel: 'stream', strategy: 'mention' });
-const strategies = new Map([['stream', ['mention']], ['dws', ['ambient', 'reply-only']]]);
+const DEFAULT = Object.freeze({ channel: 'stream' });
+const CHANNELS = ['stream', 'dws', 'off'];
 const id = (value) => typeof value === 'string' && value.length > 0 && value === value.trim();
 
 export async function loadPolicy(dataDir, cliBin, configDir) {
@@ -33,16 +33,8 @@ export function parsePolicy(value, cliBin = 'dws', configDir) {
   const routes = new Map();
   for (const [group, route] of Object.entries(groups)) {
     if (!route || typeof route !== 'object' || Array.isArray(route)
-      || Object.keys(route).some(key => !['channel', 'strategy'].includes(key))) {
-      throw new Error('Invalid DingTalk group channel or strategy: unknown route field or invalid route');
-    }
-    if (route?.channel === 'dws' && route.strategy === 'mention') {
-      throw new Error('DingTalk DWS strategy "mention" was renamed to "reply-only"');
-    }
-    const valid = route?.channel === 'off' ? !Object.hasOwn(route, 'strategy')
-      : strategies.get(route?.channel)?.includes(route.strategy);
-    if (!id(group) || !valid) {
-      throw new Error('Invalid DingTalk group channel or strategy');
+      || Object.keys(route).some(key => key !== 'channel') || !CHANNELS.includes(route.channel) || !id(group)) {
+      throw new Error('Invalid DingTalk group route: expected { "channel": "stream" | "dws" | "off" }');
     }
     routes.set(group, route);
   }
@@ -58,7 +50,7 @@ export function parsePolicy(value, cliBin = 'dws', configDir) {
       !id(dws?.tenantId) || (dws.cliBin != null && !id(dws.cliBin)))) {
     throw new Error('DingTalk DWS requires a profile, tenantId and the sender open ID for sendAs');
   }
-  const fallback = allGroups ? { channel: 'dws', strategy: 'ambient' }
+  const fallback = allGroups ? { channel: 'dws' }
     : defaultChannel === 'off' ? { channel: 'off' } : DEFAULT;
   const stream = fallback.channel === 'stream' || [...routes.values()].some((route) => route.channel === 'stream');
   if (!stream && !enabled) throw new Error('DingTalk requires an enabled Stream or DWS receive channel');
@@ -69,9 +61,4 @@ export function parsePolicy(value, cliBin = 'dws', configDir) {
     dws: enabled ? { ...dws, allGroups, sendAs, selfOpenId, cliBin: dws.cliBin ?? cliBin,
       configDir: dws.configDir ?? configDir } : null,
   };
-}
-
-export function classifyDws(event, strategy, selfOpenId) {
-  if (event.data?.quoted_sender_id === selfOpenId) return 'direct';
-  return strategy === 'ambient' ? 'ambient' : 'context';
 }

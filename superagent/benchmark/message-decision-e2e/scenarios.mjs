@@ -61,7 +61,8 @@ export const scenarios = [
     injectAfterTurnStarted: true,
     messages: [
       { suffix: 'a', text: '请先思考后回答：日本首都是哪里？' },
-      { suffix: 'b', text: '补充输入：上一条仍然要回答；本条无需单独回复。' },
+      // Calls the agent by name, so it wakes at once instead of waiting out the turn.
+      { suffix: 'b', text: '机器人，补充输入：上一条仍然要回答；本条无需单独回复。' },
     ],
     expectedTools: [
       {

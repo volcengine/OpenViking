@@ -17,7 +17,7 @@ import { runtimeAvailability } from './runtime-availability.mjs';
 import { executeCommand, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
 import { settingsModels } from './settings-models.mjs';
-import { SETTINGS_CARD, applySettings, redrawn, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
+import { SETTINGS_CARD, applySettings, listenStatusText, redrawn, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
 import { executePrimaryCommand } from './primary-channel.mjs';
 import { executeTasksCommand, executeWorkerCommand, refreshesCard, taskStatusLine } from './task-commands.mjs';
 import { applyWorkerSetting } from './worker-settings-actions.mjs';
@@ -36,6 +36,9 @@ import { approvalNote } from './actions/approval.mjs';
 import { CARD_BUSY, CARD_TOO_OLD, editCard, resolveCardAction, settledChoiceCard } from './card-messages.mjs';
 import { LARK_MESSAGE_EVENT_KINDS, resolveLarkMessageEvent } from './lark-message-events.mjs';
 import { LarkMessageEdits } from './lark-message-edits.mjs';
+import { ListenFile, seedDefaultLevel } from './listen-config.mjs';
+import { migrateDingTalkPolicy, migrateOneBotPolicy } from './policy-migration.mjs';
+import { Listen } from './listen.mjs';
 import { OWNER_NOTICE_DIR, OwnerNoticeInbox } from './owner-notices.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
@@ -199,6 +202,28 @@ export class PersonalAgentDaemon {
         }
       }
       this.runMaintenance();
+      // The connector policies' old wake settings move into listen.json once,
+      // before the legacy switch below: an instance with that switch on spoke
+      // only when addressed in every group, so its groups follow the seeded
+      // default and none is raised above it.
+      // TODO(2027-03-01): Remove no later than this date: this and policy-migration.mjs.
+      if (this.connectorIds.includes('onebot')) {
+        const changed = migrateOneBotPolicy(this.config.dataDir, this.config.listenFile);
+        if (changed) this.logger.info('onebot_policy_migrated', changed);
+      }
+      if (this.connectorIds.includes('dingtalk')) {
+        const changed = migrateDingTalkPolicy(this.config.dataDir, this.config.listenFile);
+        if (changed) this.logger.info('dingtalk_policy_migrated', changed);
+      }
+      // The legacy manifest switch becomes listen.json's "*" once.
+      // TODO(2027-03-01): Remove no later than this date: this and seedDefaultLevel in
+      // listen-config.mjs.
+      if (this.config.groupAddressedOnly && seedDefaultLevel(this.config.listenFile)) {
+        this.logger.info('listen_default_migrated', { level: 'mention' });
+      }
+      // Read now so an invalid listen.json fails start with its message.
+      this.listenFile = new ListenFile({ file: this.config.listenFile });
+      this.listenFile.current();
 
       this.connectors = new ConnectorManager(
         this.config,
@@ -259,6 +284,7 @@ export class PersonalAgentDaemon {
         meetingEnabled: this.connectorIds.includes('lark'),
         ovClient,
         timers: this.timers,
+        listen: this.listenFile,
         hasTurnInput: (seq) => this.agentRuntime?.hasTurnInput(seq) === true,
         onTimersChanged: () => this.timerConnector?.wake(),
         // A stored or removed preference shows from the person's next line.
@@ -267,6 +293,7 @@ export class PersonalAgentDaemon {
         // inputs it holds go on (AgentRuntime.breakLoop).
         onNoProgress: (info) => this.agentRuntime?.breakLoop(info),
         onStaleDecision: (info) => this.decisionPolicy?.onStaleDecision(info),
+        onDelivered: ({ convKey }) => this.harness?.listen.sent(convKey),
         logger: this.logger.child({ component: 'actions' }),
       });
       this.actionApi = await startActionApi({
@@ -384,6 +411,15 @@ export class PersonalAgentDaemon {
         this.actions.attachTasks(this.tasks, { runtime: () => this.workerSettings.forNewWork(), supports: (id) => executor.supports(id) });
       }
       this.harness = new Harness({
+        listen: new Listen({
+          file: this.listenFile,
+          store: this.store,
+          agentName: this.config.agentName,
+          mentionsOwner: (event) => this.connectors.mentionsOwner(event),
+          release: (scope) => this.harness.release(scope),
+        }),
+        canListMessages: (event) => this.actions.supporting(event.threadId ? 'thread.messages' : 'chat.messages', 'queries')
+          .includes(event.connectorInstance),
         inbox: this.inbox,
         taskHint: this.tasks ? (event, options) => this.tasks.hintFor(event, options) : null,
         config: this.config,
@@ -453,6 +489,7 @@ export class PersonalAgentDaemon {
       // Inputs the previous daemon accepted but never handed to the model,
       // and tasks whose worker it was running.
       this.inbox?.restore();
+      this.harness.listen.resume();
       this.tasks?.restore();
       this.tasks?.startSweeps();
       this.timerConnector = new TimerConnector({
@@ -580,6 +617,7 @@ export class PersonalAgentDaemon {
       const changesRuntime = command.name === 'new'
         || (['runtime', 'model', 'effort'].includes(command.name) && Boolean(command.arg));
       const owner = event.senderType === 'user' && this.connectors.isOwner(event);
+      const listen = command.name === 'status' ? this.listenStatus(event, owner) : null;
       outcome = changesRuntime && !owner
         ? { ok: false, text: '只有已认证的 owner 可以重置会话或修改 Runtime、模型和推理档位。' }
         : await executeCommand(command, this.agentRuntime, {
@@ -589,12 +627,12 @@ export class PersonalAgentDaemon {
         }),
         tasks: (parsed) => executeTasksCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, publicView }),
         worker: (parsed) => executeWorkerCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, settings: this.workerSettings }),
-        statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks)].filter(Boolean).join('\n'),
+        statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks), listenStatusText(listen)].filter(Boolean).join('\n'),
         // The status card is shared by groups and direct chats; settings stay private.
         runtimeCard: publicView ? null : async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime, this.workerSettings?.preferred()], this.config), settings: this.connectors.isOwner(event) ? this.workerSettings ?? null : null,
           saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() }),
         statusCard: (snapshot) => statusCard({ ...statusHeadline(snapshot), snapshot, settings: this.workerSettings ?? null,
-          tasksLine: taskStatusLine(this.tasks), slots: this.tasks?.overview({ recent: 0 }).slots ?? null }),
+          tasksLine: taskStatusLine(this.tasks), slots: this.tasks?.overview({ recent: 0 }).slots ?? null, listen }),
         availability: this.runtimesAvailableHere(),
       });
     } catch (error) {
@@ -686,6 +724,28 @@ export class PersonalAgentDaemon {
   // again when switched back there (agent-runtime.mjs).
   routerSaved(runtime) {
     return { model: this.store.getSetting(`${runtime}_model`) || '', effort: this.store.getSetting(`${runtime}_effort`) || '' };
+  }
+
+  // The listen gate's part of /status: a group sees only its own level; the
+  // owner's direct chat sees every configured chat, what was held, a broken
+  // listen.json, and the instances whose @mentions the Core cannot see.
+  listenStatus(event, owner) {
+    const file = this.listenFile;
+    if (event.chatType === 'group') return { level: file.level(event.chatId) };
+    if (!owner) return null;
+    const { config, error } = file.current();
+    const level = file.defaultLevel();
+    return {
+      level,
+      chats: [...config.chats].map(([chatId, entry]) => ({
+        name: this.store.chatName(chatId) ?? chatId,
+        level: entry.level ?? level, own: Boolean(entry.level),
+      })),
+      held: this.store.heldCount(Date.now() - 24 * 60 * 60 * 1_000),
+      error,
+      blind: this.connectors.manifests().filter(([id, manifest]) => manifest.actions['message.send'] && !this.connectors.self(id))
+        .map(([id]) => id),
+    };
   }
 
   // Whether each runtime in the catalogue can start here

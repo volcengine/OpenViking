@@ -292,8 +292,12 @@ export function getConfig() {
     workspace,
     promptDir,
     soulUri: soulUriEnv(),
-    // agents[].groupAddressedOnly: in groups, speak only when addressed,
-    // whatever the Role says. Off, the policy is what it was without it.
+    // Which group lines wake the agent, per chat (listen-config.mjs).
+    listenFile: path.join(dataDir, 'listen.json'),
+    // agents[].groupAddressedOnly, legacy: when on, the daemon writes
+    // "*": "mention" into a listen.json without "*" at start. Setup moves it
+    // into listen.json.
+    // TODO(2027-03-01): Remove no later than this date, with the manifest field.
     groupAddressedOnly: boolEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', false),
     openVikingConfigPath: (process.env.OPENVIKING_CLI_CONFIG_FILE || '').trim(),
     // Opt-in per instance (agents[].ovAutoRecall, config file only): besides

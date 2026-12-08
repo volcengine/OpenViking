@@ -5,14 +5,12 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DWClient, TOPIC_ROBOT } from 'dingtalk-stream';
 import { safeError, opaqueRef } from '../logger.mjs';
-import { CONTEXT_AGE_MS } from '../release-gate.mjs';
 import { chatId, normalizeDwsMessage, messageId, normalizeMessage, parseChatId, parseMessageTarget } from './events.mjs';
 import { requestDingTalk, sendGroup } from './api.mjs';
 import { checkDws, downloadDwsMedia, DwsSubscription, queryDws, sendDws } from './dws.mjs';
 import { DWS_MEDIA_TIMEOUT_MS } from './limits.mjs';
 import { pruneDwsMedia } from './media.mjs';
-import { DingTalkGate } from './gate.mjs';
-import { classifyDws, loadPolicy } from './policy.mjs';
+import { loadPolicy } from './policy.mjs';
 import { DingTalkState } from './state.mjs';
 import { dwsChatPage, dwsHistoryPage, dwsMemberPage, dwsQueryGroup } from './queries.mjs';
 
@@ -24,6 +22,8 @@ const WATCH_MS = 5_000;
 const DWS_RETRY_MS = 60_000;
 const DWS_NOTICE_AFTER_FAILURES = 3;
 const DWS_QUERY_PAGE_LIMIT = 50;
+// How long a personal send is remembered, so its echo is not taken for speech.
+const DWS_SENT_RETENTION_MS = 6 * 60 * 60 * 1000;
 
 // The SDK reports through console, and stdout carries the Connector protocol.
 function quietConsole(logger) {
@@ -234,29 +234,15 @@ export class DingTalkClient {
     this.dwsFailures = 0;
     this.dwsDegraded = false;
     this.streamDown = !this.policy.stream;
-    const pendingGroups = new Set(this.state.pendingKinds().map(({ group_id: group }) => group));
-    for (const group of pendingGroups) this.state.reconcileGroup(group, this.policy.route(group));
     // Also expire downloads left by an earlier DWS configuration.
     this.pruneMedia();
     if (this.policy.dws) {
       if (this.policy.dws.allGroups && !this.allGroupsWarned) {
         this.allGroupsWarned = true;
         this.logger.warn('dingtalk_dws_all_groups_enabled', {
-          detail: 'Unlisted visible groups use ambient processing. Admitted messages may be stored in SQLite and synced to OpenViking memory.',
+          detail: 'Unlisted visible groups are received. Admitted messages may be stored in SQLite and synced to OpenViking memory.',
         });
       }
-      const state = this.state;
-      this.gate = new DingTalkGate(state, (group) => this.drainDws(group), (error) => {
-        this.logger.warn('dingtalk_dws_release_failed', { error: safeError(error) });
-        queueMicrotask(() => {
-          if (this.state === state) this.fail({ code: 1, stderr: 'DingTalk DWS release failed' });
-        });
-      });
-      // After the Core's start reply: a persisted backlog must not hold start
-      // past its deadline and get this worker killed mid-release.
-      setImmediate(() => {
-        if (this.state === state) this.gate.resume();
-      });
       this.startDws();
     }
     this.drain();
@@ -355,18 +341,15 @@ export class DingTalkClient {
     if (event) this.drain();
   }
 
-  // Staged messages to the Core, in order, each removed once written.
+  // Staged messages to the Core, in order, each removed once written. One
+  // whose group no longer takes the Stream is dropped.
   drain() {
-    this.drainBatch(() => this.state.pending(), envelope =>
-      this.policy.route(parseChatId(JSON.parse(envelope).conversation.id)).channel === 'stream');
-  }
-
-  drainBatch(nextRows, accept) {
-    for (let rows; (rows = nextRows()).length;) {
+    for (let rows; (rows = this.state.pending()).length;) {
       const done = [];
       try {
         for (const { seq, envelope } of rows) {
-          if (accept(envelope)) this.onLine(envelope);
+          const { channel } = this.policy.route(parseChatId(JSON.parse(envelope).conversation.id));
+          if (channel === 'stream') this.onLine(envelope);
           done.push(seq);
         }
       } finally {
@@ -386,11 +369,10 @@ export class DingTalkClient {
 
   receiveDws(raw, group) {
     if (!group) return;
-    const route = this.policy.route(group);
-    if (route.channel !== 'dws') return;
+    if (this.policy.route(group).channel !== 'dws') return;
     const state = this.state;
     const previous = this.dwsInbound.get(group);
-    const stage = () => this.stageDws(raw, group, route, state);
+    const stage = () => this.stageDws(raw, group, state);
     const next = (previous ? previous.then(stage) : stage()).catch((error) => {
       this.logger.warn('dingtalk_dws_stage_failed', { error: safeError(error) });
     });
@@ -400,20 +382,23 @@ export class DingTalkClient {
     });
   }
 
-  async stageDws(raw, group, route, state) {
+  // Every admitted line goes to the Core at once; the Core decides which wake
+  // the agent.
+  async stageDws(raw, group, state) {
     if (this.state !== state) return;
-    const event = normalizeDwsMessage(raw, { group, tenantId: this.policy.dws.tenantId,
+    const { selfOpenId, sendAs, tenantId } = this.policy.dws;
+    const event = normalizeDwsMessage(raw, { group, tenantId, selfOpenId,
       onSkippedContent: content => this.noteSkippedContent(group, contentKind(content)) });
     if (!event) return;
-    if (event.actor.id === this.policy.dws.selfOpenId) {
-      if (this.policy.dws.sendAs === 'robot') return;
+    if (event.actor.id === selfOpenId) {
+      if (sendAs === 'robot') return;
       // A personal send can echo before the CLI returns its message ID.
       await Promise.allSettled([...this.dwsSends].filter(([, chat]) => chat === group).map(([send]) => send));
-      if (this.state !== state || state.isDwsSent(event.message.id, Date.now() - CONTEXT_AGE_MS)) return;
-      this.gate.stage(event, group, 'context');
-      return;
+      if (this.state !== state || state.isDwsSent(event.message.id, Date.now() - DWS_SENT_RETENTION_MS)) return;
+      // The user's own speech from another client is never an input.
+      event.data.context_only = true;
     }
-    this.gate.stage(event, group, classifyDws(event, route.strategy, this.policy.dws.selfOpenId));
+    this.onLine(JSON.stringify(event));
   }
 
   noteSkippedContent(group, kind) {
@@ -423,11 +408,6 @@ export class DingTalkClient {
     this.logger.info('dingtalk_dws_content_skipped', { group: opaqueRef(group), content_type: kind });
   }
 
-  drainDws(group) {
-    this.drainBatch(() => this.state.pendingGroup(group),
-      () => this.policy.route(group).channel === 'dws');
-  }
-
   async #sendToGroup(chat, group, content, key, message) {
     const route = this.policy.route(group);
     if (route.channel === 'off') throw new Error('DingTalk group is disabled');
@@ -435,10 +415,6 @@ export class DingTalkClient {
     const file = content.type === 'file' ? content.path : null;
     if (file && !useDwsUser) throw new Error('DingTalk file delivery requires a DWS group with sendAs=user');
     if (this.config.dryRun) return { dry_run: true, chat_id: chat };
-    // The action's start identifies which release the reply answers.
-    const startedAt = performance.now();
-    const gate = this.gate;
-    let result;
     if (useDwsUser) {
       const state = this.state;
       const sending = sendDws(this.registry, this.policy.dws, {
@@ -448,7 +424,7 @@ export class DingTalkClient {
         const encoded = messageId(group, id);
         if (state && this.state === state) {
           try {
-            state.recordDwsSent(encoded, Date.now() - CONTEXT_AGE_MS);
+            state.recordDwsSent(encoded, Date.now() - DWS_SENT_RETENTION_MS);
           } catch (error) {
             this.logger.warn('dingtalk_dws_record_send_failed', { error: safeError(error) });
           }
@@ -457,23 +433,14 @@ export class DingTalkClient {
       });
       this.dwsSends.set(sending, group);
       try {
-        result = { chat_id: chat, message_id: await sending };
+        return { chat_id: chat, message_id: await sending };
       } finally {
         this.dwsSends.delete(sending);
       }
-    } else {
-      const processQueryKey = await sendGroup({ group, robotCode: this.#credentials.robotCode,
-        text: content.text, timeoutMs: this.timeoutMs, token: await this.#accessToken() });
-      result = { chat_id: chat, process_query_key: processQueryKey };
     }
-    if (route.channel === 'dws' && this.gate === gate) {
-      try {
-        gate?.sent(group, startedAt);
-      } catch (error) {
-        this.logger.warn('dingtalk_dws_gate_sent_failed', { error: safeError(error) });
-      }
-    }
-    return result;
+    const processQueryKey = await sendGroup({ group, robotCode: this.#credentials.robotCode,
+      text: content.text, timeoutMs: this.timeoutMs, token: await this.#accessToken() });
+    return { chat_id: chat, process_query_key: processQueryKey };
   }
 
   stop() {
@@ -483,14 +450,13 @@ export class DingTalkClient {
   async close() {
     clearTimeout(this.dwsRetry);
     clearInterval(this.watch);
-    const { stream, gate, state, dws } = this;
+    const { stream, state, dws } = this;
     this.stream = null;
     this.state = null;
-    this.gate = null;
     this.dws = null;
     this.dwsInbound.clear();
     const [subscription, ...cleanup] = await Promise.allSettled([
-      () => dws?.stop(), () => stream?.disconnect(), () => gate?.stop(), () => state?.close(),
+      () => dws?.stop(), () => stream?.disconnect(), () => state?.close(),
     ].map(async (stop) => stop()));
     for (const result of cleanup) {
       if (result.status === 'rejected') this.logger.warn('dingtalk_stop_failed', { error: safeError(result.reason) });

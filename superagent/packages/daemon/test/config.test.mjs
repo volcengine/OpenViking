@@ -464,7 +464,8 @@ describe('release-owned prompts and the instance role', () => {
     }
   });
 
-  it('replies in groups only when addressed only when the instance asks', () => {
+  it('reads listen.json from the data directory and the legacy group switch for its default', () => {
+    assert.equal(getConfig().listenFile, path.join(getConfig().dataDir, 'listen.json'));
     setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', undefined);
     assert.equal(getConfig().groupAddressedOnly, false);
     setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', 'true');

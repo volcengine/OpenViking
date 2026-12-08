@@ -722,6 +722,8 @@ test('real connector worker supports check/start/pause/reply/stop and releases i
   t.after(async () => { await worker.stop(); await registry.stopAll(1000); });
   assert.equal((await worker.preflight()).manifest.name, 'slack');
   assert.deepEqual(worker.owner, { id: 'U0OWNER', target: { chat_id: 'D0OWNER' } });
+  // The bot user id lets the Core tell a mention of the bot from one of someone else.
+  assert.deepEqual(worker.self, { id: 'U0BOT' });
   let receive;
   const event = new Promise((resolve) => { receive = resolve; });
   await worker.startSubscription(receive, () => assert.fail('unexpected worker exit'));

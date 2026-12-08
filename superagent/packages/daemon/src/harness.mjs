@@ -7,6 +7,7 @@ import { GroupBurstRouter } from './group-burst.mjs';
 import { BOT_SENDERS, formatInboundLine, resolveReplyTarget, eventDeliveryItem, scopeContext, senderLabel } from './runtime-input.mjs';
 import { opaqueRef, safeError } from './logger.mjs';
 import { parseProtocolLine } from './connectors/protocol.mjs';
+import { isGated } from './listen.mjs';
 
 // What recall (ov-recall.mjs) shows after a line. The owner's preferences go
 // with every line: they are the owner's standing instructions, and whether to
@@ -75,6 +76,8 @@ export class Harness {
     isStopping = () => false,
     inbox = null,
     taskHint = null,
+    listen = null,
+    canListMessages = () => false,
   }) {
     this.config = config;
     this.store = store;
@@ -97,6 +100,11 @@ export class Harness {
     this.inbox = inbox;
     // Workers scheduler: a line naming the tasks an input may belong to.
     this.taskHint = taskHint;
+    // The listen gate (listen.mjs): which group lines wake the model.
+    this.listen = listen;
+    // Whether the event's Connector can read the chat history the context
+    // block points at.
+    this.canListMessages = canListMessages;
     this.ingressBarrier = Promise.resolve();
     this.pendingIngress = 0;
     this.groupBurst = new GroupBurstRouter({
@@ -158,10 +166,19 @@ export class Harness {
     // carry out, like a slash command; it never reaches the model as such.
     const approval = commandText === null || command ? null : this.approvalReply(commandText, event);
     const handler = this.eventHandler(event);
+    const input = !command && !approval && !filterReason && !handler;
+    const owner = this.isOwner(event);
+    const replyTo = input ? resolveReplyTarget(this.store, event) : null;
+    // Decided before the line is stored, so the row carries its verdict from
+    // the start and nothing awaits in between.
+    const verdict = input && this.listen && isGated(event) ? this.listen.verdict(event, { mention, replyTo }) : null;
     let result;
     try {
       result = this.store.ingest(event, command ? 'slash_command' : approval ? 'approval_reply' : filterReason,
-        Date.now(), { journal: !handler });
+        Date.now(), {
+          journal: !handler,
+          ...(verdict ? { listen: verdict.listen, listenMeta: { level: verdict.level, reasons: verdict.reasons } } : {}),
+        });
     } catch (error) {
       this.logger.error('event_persist_failed', { error: safeError(error) });
       this.recordActivity('system.persist_failed', {
@@ -221,43 +238,92 @@ export class Harness {
     if (handler) {
       return this.enqueueIngress(() => handler(event));
     }
-    const owner = this.isOwner(event);
+    const facts = { owner, mention, replyTo };
+    if (verdict?.listen) {
+      this.logger.info('event_listen', {
+        seq: result.inbound.seq,
+        messageRef: opaqueRef(event.messageId),
+        chatRef: opaqueRef(event.chatId),
+        listen: verdict.listen,
+        level: verdict.level,
+        reasons: verdict.reasons,
+      });
+      if (verdict.listen === 'pending') this.listen.staged(event, verdict);
+      return;
+    }
     this.logger.info('event_delivered', {
       seq: result.inbound.seq,
       messageRef: opaqueRef(event.messageId),
       chatRef: opaqueRef(event.chatId),
       conversationRef: opaqueRef(event.conversationKey),
       chatType: event.chatType,
-      ...(event.chatId ? { addressed: addressing({ owner, mention, replyTo: resolveReplyTarget(this.store, event) }) } : {}),
+      ...(event.chatId ? { addressed: addressing(facts) } : {}),
+      ...(verdict ? { listen: 'routed', reasons: verdict.reasons } : {}),
     });
-    this.enqueueIngress(async () => {
-      const idleHint = event.chatId && event.replyRoute && this.liveness?.beforeInbound(event, result.inbound, {
-        modelBusy: this.runtime.snapshot().work.turnInProgress,
-      });
-      // Bounded roster warm-up so formatInboundLine can resolve from= to a
-      // display name. warm() never rejects and races an internal timeout, so a
-      // slow or failing lark-cli only degrades the label back to the id stub.
-      // A document has no members to list: its Connector names the commenter.
-      if (event.source === 'lark' && event.chatId && event.chatType !== 'doc_comment') await this.roster?.warm(event.chatId);
-      // Bounded like the warm-up above, and never rejects.
-      const recall = this.recall ? await this.recall.forEvent(event, {
-        owner, ...recallScope(event, mention), report: (attached) => this.recordAttachedMemory(event, result.inbound.seq, attached),
-      }) : '';
-      await this.runtime.prepareInputContext?.();
-      const line = formatInboundLine(event, null, {
-        ...(idleHint ?? {}),
-        owner,
-        mention,
-        replyTo: resolveReplyTarget(this.store, event),
-        // How long only bots have been talking here: the model's cue to stop.
-        ...(BOT_SENDERS.has(event.senderType)
-          ? { botsSinceHuman: this.store.botsSincePerson(event.scopeKey, result.inbound.seq) } : {}),
-      });
-      const hint = event.chatId ? this.taskHint?.(event, { owner }) ?? '' : '';
-      const context = scopeContext(this.store, event, result.inbound.seq, { isOwner: (message) => this.isOwner(message) });
-      this.route(eventDeliveryItem(event, result.inbound.seq, { text: [line, hint, context, recall].filter(Boolean).join('\n') }),
-        inputMeta(event, { owner, mention }));
+    if (verdict) {
+      this.listen.woke(event.scopeKey);
+      this.release(event.scopeKey, { event, inbound: result.inbound, facts });
+      return;
+    }
+    this.enqueueIngress(() => this.deliver(event, result.inbound, facts));
+  }
+
+  // Hands a scope's waiting lines to the model, oldest first, with the
+  // wake-now line that released them. The bound is fixed now, not when the
+  // task runs: a line that arrives in between has re-armed the gate and goes
+  // with a later release, so no batch overtakes a later trigger. Each row is
+  // marked routed just before it is delivered, so a stop leaves the rest
+  // pending for the next start. Only the first line carries the context block.
+  release(scope, trigger = null) {
+    const upto = trigger ? trigger.inbound.seq : this.store.newestPendingListen(scope);
+    return this.enqueueIngress(async () => {
+      const batch = this.store.pendingListen(scope, upto).map((row) => ({ event: row, inbound: row, facts: this.facts(row) }));
+      if (trigger) batch.push(trigger);
+      let released = 0;
+      for (const [index, { event, inbound, facts }] of batch.entries()) {
+        if (this.isStopping()) break;
+        released += this.store.setListen([inbound.seq], null);
+        await this.deliver(event, inbound, facts, { context: index === 0 });
+      }
+      if (released) this.logger.info('event_listen', { scopeRef: opaqueRef(scope), released });
     });
+  }
+
+  facts(event) {
+    return { owner: this.isOwner(event), mention: this.mentionTarget(event), replyTo: resolveReplyTarget(this.store, event) };
+  }
+
+  // Prepares an accepted line and routes it to the runtime. Runs on the
+  // ingress queue.
+  async deliver(event, inbound, { owner, mention, replyTo }, { context = true } = {}) {
+    const idleHint = event.chatId && event.replyRoute && this.liveness?.beforeInbound(event, inbound, {
+      modelBusy: this.runtime.snapshot().work.turnInProgress,
+    });
+    // Bounded roster warm-up so formatInboundLine can resolve from= to a
+    // display name. warm() never rejects and races an internal timeout, so a
+    // slow or failing lark-cli only degrades the label back to the id stub.
+    // A document has no members to list: its Connector names the commenter.
+    if (event.source === 'lark' && event.chatId && event.chatType !== 'doc_comment') await this.roster?.warm(event.chatId);
+    // Bounded like the warm-up above, and never rejects.
+    const recall = this.recall ? await this.recall.forEvent(event, {
+      owner, ...recallScope(event, mention), report: (attached) => this.recordAttachedMemory(event, inbound.seq, attached),
+    }) : '';
+    await this.runtime.prepareInputContext?.();
+    const line = formatInboundLine(event, null, {
+      ...(idleHint ?? {}),
+      owner,
+      mention,
+      replyTo,
+      // How long only bots have been talking here: the model's cue to stop.
+      ...(BOT_SENDERS.has(event.senderType)
+        ? { botsSinceHuman: this.store.botsSincePerson(event.scopeKey, inbound.seq) } : {}),
+    });
+    const hint = event.chatId ? this.taskHint?.(event, { owner }) ?? '' : '';
+    const block = context ? scopeContext(this.store, event, inbound.seq, {
+      isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event),
+    }) : '';
+    this.route(eventDeliveryItem(event, inbound.seq, { text: [line, hint, block, recall].filter(Boolean).join('\n') }),
+      inputMeta(event, { owner, mention }));
   }
 
   // What recall attached to a line, for the console's memory page. Nothing was
@@ -366,6 +432,7 @@ export class Harness {
   }
 
   stop() {
+    this.listen?.stop();
     this.groupBurst.stop();
     this.inbox?.stop();
   }
