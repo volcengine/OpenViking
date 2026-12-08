@@ -105,10 +105,11 @@ async function buildPlatform({ stage, platformId, version, commit, nodeVersion, 
   const unpacked = path.join(out, 'work', `.node-${platformId}`);
   fs.rmSync(unpacked, { recursive: true, force: true });
   fs.mkdirSync(unpacked, { recursive: true });
-  execFileSync('tar', ['-xzf', node.file, '-C', unpacked, `${node.name}/bin/node`, `${node.name}/LICENSE`]);
+  execFileSync('tar', ['-xzf', node.file, '-C', unpacked, `${node.name}/bin/node`, `${node.name}/LICENSE`, `${node.name}/lib/node_modules/npm`]);
   fs.mkdirSync(path.join(root, 'node', 'bin'), { recursive: true });
   fs.renameSync(path.join(unpacked, node.name, 'bin', 'node'), path.join(root, 'node', 'bin', 'node'));
   fs.renameSync(path.join(unpacked, node.name, 'LICENSE'), path.join(root, 'node', 'LICENSE'));
+  fs.renameSync(path.join(unpacked, node.name, 'lib'), path.join(root, 'node', 'lib'));
   fs.rmSync(unpacked, { recursive: true, force: true });
 
   say(`fetching lark-cli for ${platformId} ...`);

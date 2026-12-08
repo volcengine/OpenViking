@@ -4,6 +4,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const { versions: dshVersions, managedDshBin } = require('./managed-dsh.cjs');
 const { homeDir } = require('./packages/daemon/src/platform/index.mjs');
 const path = require('node:path');
 
@@ -137,6 +138,7 @@ const AGENT_FIELDS = Object.freeze([
   'primaryRuntime',
   'fallbackRuntime',
   'fallbackReturnAfterMs',
+  'dshVersion',
   'dshHomeMode',
   'dshSkillRoots',
   'dwsAuthMode',
@@ -493,10 +495,15 @@ function parseAgent(value, index, ignored) {
   if (!['isolated', 'shared'].includes(dwsAuthMode)) {
     throw new Error(`${label}.dwsAuthMode must be isolated or shared`);
   }
+  const dshVersion = value.dshVersion ?? null;
+  if (dshVersion !== null && !dshVersions.some(row => row.version === dshVersion)) {
+    throw new Error(`${label}.dshVersion is not a tested DSH version in this release`);
+  }
   const dshHomeMode = value.dshHomeMode ?? 'isolated';
   if (!['isolated', 'shared'].includes(dshHomeMode)) {
     throw new Error(`${label}.dshHomeMode must be isolated or shared`);
   }
+  if (dshVersion && dshHomeMode !== 'isolated') throw new Error(`${label}.dshVersion requires isolated DSH configuration`);
   const dshSkillRoots = value.dshSkillRoots ?? (dshHomeMode === 'shared'
     ? ['workspace-dsh', 'project-agents', 'host-agents', 'host-dsh']
     : ['workspace-dsh', 'project-agents', 'data-dsh', 'data-agents']);
@@ -535,6 +542,7 @@ function parseAgent(value, index, ignored) {
     primaryRuntime: value.primaryRuntime ?? null,
     fallbackRuntime: value.fallbackRuntime ?? null,
     fallbackReturnAfterMs: value.fallbackReturnAfterMs ?? null,
+    dshVersion,
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
     dwsAuthMode,
@@ -835,6 +843,10 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   // Set or removed, so another instance's consent never leaks in.
   if (agent.privacyConsent) env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON = JSON.stringify(agent.privacyConsent.capabilities);
   else delete env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON;
+  if (agent.dshVersion) {
+    env.DSH_BIN = managedDshBin(agent.dshVersion, env);
+    env.OV_SUPERAGENT_DSH_VERSION = agent.dshVersion;
+  } else delete env.OV_SUPERAGENT_DSH_VERSION;
   // Set or removed, so another instance's judge never leaks in. The key itself
   // comes from the process environment (applyDeploymentDaemonEnv).
   if (agent.listenJudge) env.OV_SUPERAGENT_LISTEN_JUDGE_JSON = JSON.stringify(agent.listenJudge);

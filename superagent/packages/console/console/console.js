@@ -927,10 +927,15 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
 
 async function renderSettings(seq) {
   // The page reads three views; one failing leaves its card saying so.
+  const client = api();
   const [settings, status, ov] = await Promise.allSettled([
-    api().runtime(), api().status(), api().openviking()]);
+    client.runtime(), client.status(), client.openviking()]);
   if (seq !== state.seq) return;
-  if (settings.status === 'rejected') throw settings.reason;
+  if (settings.status === 'rejected') {
+    show(pageHead('实例设置', [], h('a', { class: 'btn', href: '#/setup' }, '修改实例')),
+      h('div', { class: 'banner bad' }, errorText(settings.reason)));
+    return;
+  }
   const data = settings.value;
   const statusData = status.status === 'fulfilled' ? status.value : null;
   const initialRouter = statusData?.router ?? data.router;

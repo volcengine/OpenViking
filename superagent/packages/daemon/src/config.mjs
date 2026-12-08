@@ -393,6 +393,7 @@ export function getConfig() {
       ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
     ),
     dshBin: process.env.DSH_BIN || 'dsh',
+    dshVersion: process.env.OV_SUPERAGENT_DSH_VERSION || null,
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
     // Model routes are DSH's own settings document, not a daemon setting and not

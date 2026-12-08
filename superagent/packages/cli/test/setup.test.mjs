@@ -133,7 +133,7 @@ function harness(t, answers, { ov = { configPath: null, url: 'http://127.0.0.1:1
   const options = {
     prompter: new Prompter({ input, output }),
     // A Chinese locale settles the language; the English run and the question have tests of their own.
-    env: { HOME: home, PATH: '', LARK_CLI_BIN: '/opt/lark/bin/lark-cli', LANG: 'zh_CN.UTF-8' },
+    env: { HOME: home, OV_SUPERAGENT_TEMP_DIR: path.join(home, 'temp'), PATH: '', LARK_CLI_BIN: '/opt/lark/bin/lark-cli', LANG: 'zh_CN.UTF-8' },
     homeDir: home,
     detect: { runtimes: async () => runtimes, openViking: async () => ov },
     // Most tests focus on IM/navigation. The actual OV form is exercised below
@@ -691,6 +691,7 @@ test('saving an older instance pins its historical default soul URI', async (t) 
 
 test('setup saves the safe temporary directory for /root data without moving the data or workspace', async (t) => {
   const h = harness(t, ['2', '1', 'New name', '11']);
+  delete h.options.env.OV_SUPERAGENT_TEMP_DIR;
   const before = existing(h, { dataDir: '/root/.ov-superagent/data/asd' });
   assert.equal(await setupCommand(h.options), 0);
   assert.deepEqual(h.manifest().agents, [{ ...before, displayName: 'New name', tempDir: '/tmp/superagent-asd' }]);
@@ -700,6 +701,7 @@ test('setup saves the safe temporary directory for /root data without moving the
 test('setup keeps per-instance, manifest and shell temporary directory overrides', async (t) => {
   for (const source of ['instance', 'manifest', 'shell']) {
     const h = harness(t, ['2', '1', 'New name', '11']);
+    delete h.options.env.OV_SUPERAGENT_TEMP_DIR;
     const before = existing(h, { dataDir: '/root/.ov-superagent/data/asd',
       ...(source === 'instance' ? { tempDir: '/tmp/custom' } : {}) });
     if (source === 'shell') h.options.env.OV_SUPERAGENT_TEMP_DIR = '/tmp/custom';

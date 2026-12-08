@@ -179,7 +179,7 @@ describe('live dsh bridge v2 without a provider key', { skip: liveSkip }, () => 
     const official = entryOf(models, 'deepseek-official');
     const account = entryOf(models, 'deepseek-account');
     assert.ok(official && account, `expected both built-in routes: ${JSON.stringify(models)}`);
-    // The alpha catalogue renamed the display label; the stable route id is unchanged.
+    // alpha.4 renamed the built-in display label; route IDs stay stable.
     assert.match(official.name, /^DeepSeek(?: API)?$/);
     assert.equal(account.name, 'DeepSeek Account');
     // Without an API key the official route discovers nothing, and the account

@@ -28,7 +28,7 @@ function dshRuntime(overrides = {}) {
     id: 'dsh', label: 'DeepSeek Harness', model: 'dsh',
     bin: '/opt/dsh/bin/dsh', binEnv: 'DSH_BIN', installed: true, available: true,
     route: '', fallbackRoute: 'deepseek-official/deepseek-flash',
-    note: 'SDK bridge compatible (0.2.2-rc.1); the built-in route deepseek-official/deepseek-flash needs DEEPSEEK_API_KEY',
+    note: 'SDK bridge compatible (0.2.2-rc.5); the built-in route deepseek-official/deepseek-flash needs DEEPSEEK_API_KEY',
     ...overrides,
   };
 }
@@ -152,6 +152,7 @@ function dshAnswers({ add = true, pasteKey = 'sk-test-only', skills = null } = {
     { match: /Its role/, answer: 'colleague' },
     { match: /Workspace/, answer: '' },
     { match: /Agent runtime/, answer: (choices) => choices.find((choice) => choice.value?.id === 'dsh').value },
+    { match: /DSH source/, answer: 'managed' },
     { match: /Which skill directories/, answer: (choices) => skills ?? choices.map(choice => choice.value) },
     { match: /Add a model route now\?/, answer: add },
     // The route id is derived from this host (`api.deepseek.com` -> `deepseek`),

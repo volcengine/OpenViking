@@ -7,7 +7,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnDetached, terminateProcessTree } from '../platform/index.mjs';
-import { sanitizeDshEnv, dshProfilePatchHash } from '../dsh-runtime.mjs';
+import { sanitizeDshEnv, dshProfilePatchHash, dshCommand } from '../dsh-runtime.mjs';
 import { agentCliCommands } from '../agent-clis.mjs';
 import { agentToolEnv } from '../actions/api.mjs';
 import { dshSkillDirectories, dshHostHome } from '../dsh-config.mjs';
@@ -46,7 +46,7 @@ export class DshHost {
     for (const key of Object.keys(env)) if (/^PERSONAL_AGENT_/i.test(key)) delete env[key];
     return env;
   }
-  issue(spec, dir, worker = false) {
+  issue(spec, dir, worker = false, startupMs = this.config.dshStartTimeoutMs || 30000) {
     if (this.closed) throw new Error('DSH host is stopped');
     spec = { ...spec, skillDirs: dshSkillDirectories({ workspace: spec.cwd, dataDir: this.config.dataDir,
       mode: this.config.dshHomeMode, selected: this.config.dshSkillRoots, homeDir: dshHostHome() }) };
@@ -55,7 +55,7 @@ export class DshHost {
     const timer = setTimeout(() => { this.offers.delete(ticket); fs.rmSync(file, { force: true }); }, 60_000);
     timer.unref();
     this.offers.set(ticket, { spec, timer, file });
-    fs.writeFileSync(file, JSON.stringify({ port: this.server.address().port, ticket, worker, startupMs: this.config.dshStartTimeoutMs || 30000 }), { mode: 0o600 });
+    fs.writeFileSync(file, JSON.stringify({ port: this.server.address().port, ticket, worker, startupMs }), { mode: 0o600 });
     return { command: process.execPath, args: [channel, file], env: this.environment() };
   }
   startHost() {
@@ -78,7 +78,8 @@ export class DshHost {
     ]), { mode: 0o600 });
     this.profileReady = false;
     this.profileHash = dshProfilePatchHash(this.config);
-    const child = this.spawnHost(this.config.dshBin || 'dsh', ['--profile', 'sdk', '--patch', patch], {
+    const launch = dshCommand({ bin: this.config.dshBin || 'dsh', patchPath: patch });
+    const child = this.spawnHost(launch.command, launch.args, {
       cwd: this.config.workspace, env: this.environment(),
       shell: false, detached: spawnDetached, stdio: ['pipe', 'pipe', 'pipe'],
     });

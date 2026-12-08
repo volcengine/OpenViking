@@ -41,7 +41,8 @@ test('the OneBot policy moves its wake settings into listen.json once', (t) => {
   assert.equal(fs.readFileSync(file, 'utf8'), `${JSON.stringify({
     groups: { 1: 'on', 2: 'on', 3: 'on', 4: 'off', '*': 'on' }, private: 'friends', commandPrefixes: ['gs'],
   }, null, 2)}\n`);
-  assert.equal(fs.statSync(file).mode & 0o777, 0o640, 'the permissions are kept');
+  // Windows keeps no POSIX permission bits: a file written 0640 reads back 0666.
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o640, 'the permissions are kept');
   assert.equal(new PolicyFile(dataDir).current().otherGroups, 'on');
 
   // Nothing old is left: neither file is written again.
