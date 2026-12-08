@@ -92,7 +92,7 @@ def _service(
         del kwargs
         if uri not in bodies:
             raise FileNotFoundError(uri)
-        return ReadResult(bodies[uri], 1700000000123)
+        return ReadResult(bodies[uri], {"timestamp_version": 1700000000123})
 
     async def fake_abstract(uri, **kwargs):
         del kwargs
@@ -310,7 +310,7 @@ async def test_purpose_quotas_are_not_truncated_by_global_limit():
 
     async def fake_read(uri, **kwargs):
         del kwargs
-        return ReadResult(f"# Summary\n{uri}", 1700000000123)
+        return ReadResult(f"# Summary\n{uri}", {"timestamp_version": 1700000000123})
 
     async def fake_abstract(uri, **kwargs):
         del kwargs
@@ -513,7 +513,9 @@ async def test_only_candidates_that_can_deepen_are_read():
     async def fake_read(uri, **kwargs):
         del kwargs
         reads.append(uri)
-        return ReadResult("# Summary\ngist\n\n# ChatLog:\nnoise", 1700000000123)
+        return ReadResult(
+            "# Summary\ngist\n\n# ChatLog:\nnoise", {"timestamp_version": 1700000000123}
+        )
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
@@ -736,7 +738,7 @@ def _skill_service(hits, abstracts=None, *, finds=None, reads=None, bodies=None)
         del kwargs
         if bodies is None or uri not in bodies:
             raise AssertionError(f"a skill entry must not read a body: {uri}")
-        return ReadResult(bodies[uri], 1700000000123)
+        return ReadResult(bodies[uri], {"timestamp_version": 1700000000123})
 
     return SimpleNamespace(
         search=SimpleNamespace(find_skills=fake_find_skills),
@@ -1042,7 +1044,7 @@ async def test_flat_retrieval_collapses_skills_and_leaves_other_hits_alone():
 
     async def fake_read(uri, **kwargs):
         del kwargs
-        return ReadResult("September, in outline.", 1700000000123)
+        return ReadResult("September, in outline.", {"timestamp_version": 1700000000123})
 
     async def fake_abstract(uri, **kwargs):
         del kwargs
@@ -1086,7 +1088,7 @@ def _bucket_service(hits_by_target, finds=None):
 
     async def fake_read(uri, **kwargs):
         del kwargs
-        return ReadResult(f"# Summary\n{uri}", 1700000000123)
+        return ReadResult(f"# Summary\n{uri}", {"timestamp_version": 1700000000123})
 
     return SimpleNamespace(
         search=SimpleNamespace(find=fake_find, find_skills=fake_find_skills),
@@ -1114,7 +1116,7 @@ async def test_preset_scope_directories_are_not_served():
 
     async def fake_read(uri, **kwargs):
         del kwargs
-        return ReadResult(f"overview of {uri}", 1700000000123)
+        return ReadResult(f"overview of {uri}", {"timestamp_version": 1700000000123})
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),

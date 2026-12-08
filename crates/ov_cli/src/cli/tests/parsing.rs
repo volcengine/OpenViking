@@ -3,6 +3,48 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
+fn cli_parses_content_version_options() {
+    let cli =
+        Cli::try_parse_from(["ov", "read", "viking://resources/a.md", "--with-meta"]).unwrap();
+    assert!(matches!(
+        cli.command,
+        Commands::Read {
+            with_meta: true,
+            ..
+        }
+    ));
+    for version in ["0", "123"] {
+        let cli = Cli::try_parse_from([
+            "ov",
+            "write",
+            "viking://resources/a.md",
+            "--content",
+            "new",
+            "--expected-timestamp-version",
+            version,
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::Write { expected_timestamp_version: Some(value), .. }
+                if value == version.parse::<u64>().unwrap()
+        ));
+    }
+    assert!(
+        Cli::try_parse_from([
+            "ov",
+            "write",
+            "viking://resources/a.md",
+            "--content",
+            "new",
+            "--expected-timestamp-version",
+            "-1",
+        ])
+        .is_err()
+    );
+}
+
+#[test]
 fn cli_parses_global_identity_override_flags() {
     let cli = Cli::try_parse_from([
         "ov",

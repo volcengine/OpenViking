@@ -436,13 +436,33 @@ impl HttpClient {
 
     /// Read content and optional profiling data, propagating HTTP errors.
     /// `offset` is zero-based and nonnegative; `limit` is a line count or -1 for EOF.
-    pub async fn read_profiled(&self, uri: &str, offset: i64, limit: i64) -> Result<Value> {
-        let params = vec![
+    pub async fn read_profiled(
+        &self,
+        uri: &str,
+        offset: i64,
+        limit: i64,
+        with_meta: bool,
+    ) -> Result<Value> {
+        let mut params = vec![
             ("uri".to_string(), uri.to_string()),
             ("offset".to_string(), offset.to_string()),
             ("limit".to_string(), limit.to_string()),
         ];
-        self.get("/api/v1/content/read", &params).await
+        if with_meta {
+            params.push(("with_meta".to_string(), "true".to_string()));
+        }
+        let mut result: Value = self.get("/api/v1/content/read", &params).await?;
+        if with_meta {
+            if !result.is_object() {
+                result = json!({"result": result});
+            }
+            result
+                .as_object_mut()
+                .unwrap()
+                .entry("meta")
+                .or_insert_with(|| json!({"timestamp_version": null}));
+        }
+        Ok(result)
     }
 
     pub async fn abstract_content(&self, uri: &str) -> Result<String> {
@@ -477,6 +497,7 @@ impl HttpClient {
         tags: Vec<String>,
         tag_mode: &str,
         acl: Option<Value>,
+        expected_timestamp_version: Option<u64>,
     ) -> Result<serde_json::Value> {
         let mut body = Self::build_write_body(uri, content, mode, wait, processing_mode);
         if use_snapshot {
@@ -488,6 +509,9 @@ impl HttpClient {
         add_resource_tag_fields(&mut body, &tags, tag_mode);
         if let Some(acl) = acl {
             body["acl"] = acl;
+        }
+        if let Some(version) = expected_timestamp_version {
+            body["expected_timestamp_version"] = json!(version);
         }
         self.post("/api/v1/content/write", &body).await
     }
@@ -3063,11 +3087,51 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn read_meta_preserves_metadata_and_is_opt_in() {
+        for (with_meta, body, expected) in [
+            (
+                false,
+                r#"{"status":"ok","result":"","meta":null}"#,
+                json!(""),
+            ),
+            (
+                true,
+                r#"{"status":"ok","result":"","meta":{"timestamp_version":0}}"#,
+                json!({"result":"","meta":{"timestamp_version":0}}),
+            ),
+            (
+                true,
+                r#"{"status":"ok","result":"","meta":{"timestamp_version":null},"profile":["read"]}"#,
+                json!({"result":"","meta":{"timestamp_version":null},"profile":["read"]}),
+            ),
+        ] {
+            let (base_url, request_rx) = spawn_request_capture_response(body).await;
+            let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+            assert_eq!(
+                client
+                    .read_profiled("viking://resources/a.md", 2, 3, with_meta)
+                    .await
+                    .unwrap(),
+                expected
+            );
+            let request = request_rx.await.unwrap();
+            let target = request.split_whitespace().nth(1).unwrap();
+            let url = reqwest::Url::parse(&format!("http://localhost{target}")).unwrap();
+            let query: std::collections::HashMap<_, _> = url.query_pairs().collect();
+            assert_eq!(url.path(), "/api/v1/content/read");
+            assert_eq!(query.get("offset").map(|v| v.as_ref()), Some("2"));
+            assert_eq!(query.get("limit").map(|v| v.as_ref()), Some("3"));
+            assert_eq!(query.contains_key("with_meta"), with_meta);
+        }
+    }
+
+    #[tokio::test]
     async fn write_omits_legacy_defaults_and_preserves_non_default_processing_mode() {
         let uri = "viking://resources/demo.md";
-        for (processing_mode, expected_mode) in [
-            ("semantic_and_vectors", None),
-            ("vectors_only", Some(json!("vectors_only"))),
+        for (processing_mode, expected_mode, version) in [
+            ("semantic_and_vectors", None, None),
+            ("vectors_only", Some(json!("vectors_only")), Some(0)),
+            ("semantic_and_vectors", None, Some(123)),
         ] {
             let (base_url, request_rx) = spawn_request_capture_server().await;
             let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
@@ -3083,6 +3147,7 @@ mod tests {
                     Vec::new(),
                     "replace",
                     None,
+                    version,
                 )
                 .await
                 .unwrap();
@@ -3099,6 +3164,9 @@ mod tests {
             });
             if let Some(mode) = expected_mode {
                 expected["processing_mode"] = mode;
+            }
+            if let Some(version) = version {
+                expected["expected_timestamp_version"] = json!(version);
             }
             assert_eq!(body, expected);
         }
@@ -3272,6 +3340,12 @@ mod tests {
     }
 
     async fn spawn_request_capture_server() -> (String, oneshot::Receiver<String>) {
+        spawn_request_capture_response(r#"{"status":"ok","result":[]}"#).await
+    }
+
+    async fn spawn_request_capture_response(
+        body: &'static str,
+    ) -> (String, oneshot::Receiver<String>) {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("test server should bind");
@@ -3289,7 +3363,6 @@ mod tests {
             let request = String::from_utf8_lossy(&buffer[..read]).to_string();
             let _ = request_tx.send(request);
 
-            let body = r#"{"status":"ok","result":[]}"#;
             let response = format!(
                 "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
                 body.len(),

@@ -43,7 +43,7 @@ from openviking.storage.abstract_overview import (
 from openviking.storage.acl import AclAction, AclLevel, is_acl_uri
 from openviking.storage.expr import And, Eq, PathScope, RawDSL
 from openviking.storage.internal_names import is_storage_internal_name
-from openviking.storage.read_result import ReadResult
+from openviking.storage.read_result import ReadMeta, ReadResult
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
 from openviking.storage.viking_fs._base import (
     LS_ALL_NODES,
@@ -2238,15 +2238,15 @@ class _OpsMixin:
         limit: int = -1,
         ctx: Optional[RequestContext] = None,
         *,
-        with_version: bool = False,
+        with_meta: bool = False,
     ) -> ReadResult:
         """Read text, optionally sliced by lines, with opt-in fresh metadata.
 
         Metadata is read before the body without locking writers. Its precision
         follows the backend's modification time.
         """
-        version = None
-        if with_version:
+        meta = None
+        if with_meta:
             ctx = self._ctx_or_default(ctx)
             uri = await self.resolve_uri(uri, ctx)
             ctx = self.authorize_read(ctx, [uri])
@@ -2260,13 +2260,13 @@ class _OpsMixin:
                 if is_not_found_error(exc):
                     raise NotFoundError(uri, "file") from exc
                 raise
-            version = stat["timestamp_version"]
+            meta = ReadMeta(timestamp_version=stat["timestamp_version"])
         text = self._decode_bytes(await self.read_file_bytes(uri, ctx=ctx))
         if offset == 0 and limit == -1:
-            return ReadResult(text, version)
+            return ReadResult(text, meta)
         lines = text.splitlines(keepends=True)
         sliced = lines[offset:] if limit == -1 else lines[offset : offset + limit]
-        return ReadResult("".join(sliced), version)
+        return ReadResult("".join(sliced), meta)
 
     async def read_file_bytes(
         self,

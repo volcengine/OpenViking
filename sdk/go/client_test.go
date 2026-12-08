@@ -49,6 +49,57 @@ func writeOK(t *testing.T, w http.ResponseWriter, result any) {
 	}
 }
 
+func TestReadMetaAndConditionalWrite(t *testing.T) {
+	nonzero := int64(123)
+	for _, version := range []*int64{new(int64), &nonzero, nil} {
+		reads := 0
+		client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet {
+				reads++
+				query := r.URL.Query()
+				if reads == 1 && query.Has("with_meta") ||
+					reads == 2 && (query.Get("with_meta") != "true" || query.Get("offset") != "2" || query.Get("limit") != "3") {
+					t.Errorf("query = %v", query)
+				}
+				if r.URL.Path != "/api/v1/content/read" || query.Get("uri") != "viking://resources/a.md" {
+					t.Errorf("URL = %s", r.URL)
+				}
+				json.NewEncoder(w).Encode(map[string]any{
+					"status": "ok", "result": "", "meta": map[string]any{"timestamp_version": version},
+				})
+				return
+			}
+			body := readJSONBody(t, r)
+			if body["expected_timestamp_version"] != float64(*version) {
+				t.Errorf("body = %#v", body)
+			}
+			writeAPIError(t, w, 409, "CONFLICT", map[string]any{
+				"conflict_type":              "timestamp_version_mismatch",
+				"expected_timestamp_version": *version,
+				"actual_timestamp_version":   456,
+			})
+		}))
+		text, err := client.Read(context.Background(), "resources/a.md", 0, -1)
+		if err != nil || text != "" {
+			t.Fatalf("plain read = %q, %v", text, err)
+		}
+		result, err := client.ReadMeta(context.Background(), "resources/a.md", 2, 3)
+		if err != nil || result.Content != "" || !reflect.DeepEqual(result.Meta.TimestampVersion, version) {
+			t.Fatalf("versioned read = %#v, %v", result, err)
+		}
+		if version != nil {
+			_, err = client.Write(context.Background(), "resources/a.md", "new", &WriteOptions{
+				ExpectedTimestampVersion: result.Meta.TimestampVersion,
+			})
+			var apiErr *Error
+			if !errors.As(err, &apiErr) || apiErr.StatusCode != 409 || apiErr.Details["conflict_type"] != "timestamp_version_mismatch" {
+				t.Fatalf("write error = %v", err)
+			}
+		}
+		closeServer()
+	}
+}
+
 func writeAPIError(t *testing.T, w http.ResponseWriter, status int, code string, details map[string]any) {
 	t.Helper()
 	w.Header().Set("Content-Type", "application/json")

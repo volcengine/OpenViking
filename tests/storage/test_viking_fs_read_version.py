@@ -63,8 +63,8 @@ async def test_opt_in_stats_before_body_and_preserves_version_on_line_slice():
 
     agfs.stat.side_effect = stat
     agfs.read.side_effect = read
-    assert await fs.read_file(URI, ctx=ctx, offset=1, limit=1, with_version=True) == ReadResult(
-        "two\n", 1700000000123
+    assert await fs.read_file(URI, ctx=ctx, offset=1, limit=1, with_meta=True) == ReadResult(
+        "two\n", {"timestamp_version": 1700000000123}
     )
     assert events == ["stat", "read"]
     agfs.pathlock_acquire_exact.assert_not_awaited()
@@ -81,5 +81,5 @@ async def test_versioned_read_rejects_missing_metadata_before_body():
     fs, agfs, ctx = make_fs()
     agfs.stat.side_effect = FileNotFoundError(URI)
     with pytest.raises(NotFoundError):
-        await fs.read_file(URI, ctx=ctx, with_version=True)
+        await fs.read_file(URI, ctx=ctx, with_meta=True)
     agfs.read.assert_not_awaited()

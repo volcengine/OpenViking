@@ -104,8 +104,8 @@ async def test_write_processing_mode_and_deferred_snapshot(client, service, requ
 
 
 @pytest.mark.parametrize("raw", [False, True])
-@pytest.mark.parametrize("with_version", [False, True])
-async def test_read_content(client, service, monkeypatch, raw, with_version):
+@pytest.mark.parametrize("with_meta", [False, True])
+async def test_read_content(client, service, monkeypatch, raw, with_meta):
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
     legacy_uri = "viking://resources/业务 域/章节 一.md"
     encoded_uri = "viking://resources/业务%20域/章节%20一.md"
@@ -114,21 +114,21 @@ async def test_read_content(client, service, monkeypatch, raw, with_version):
         await service.viking_fs.write_file(uri, content, ctx=ctx)
         resp = await client.get(
             "/api/v1/content/read",
-            params={"uri": encoded_uri, "raw": raw, "with_version": with_version},
+            params={"uri": encoded_uri, "raw": raw, "with_meta": with_meta},
         )
         assert resp.status_code == 200
-        version = resp.json()["timestamp_version"]
-        if with_version:
-            assert isinstance(version, int) and version > 0
+        meta = resp.json()["meta"]
+        if with_meta:
+            assert isinstance(meta["timestamp_version"], int) and meta["timestamp_version"] > 0
         else:
-            assert version is None
+            assert meta is None
         assert resp.json() == {
             "status": "ok",
             "result": content,
             "error": None,
             "telemetry": None,
             "profile": None,
-            "timestamp_version": version,
+            "meta": meta,
         }
         assert resp.headers["content-type"] == "application/json"
         assert int(resp.headers["content-length"]) == len(resp.content)
@@ -169,33 +169,33 @@ async def test_read_memory_uses_visible_projection_and_raw_bypasses_it(
 
     visible = await client.get(
         "/api/v1/content/read",
-        params={"uri": uri, "offset": 1, "limit": 1, "with_version": True},
+        params={"uri": uri, "offset": 1, "limit": 1, "with_meta": True},
     )
     assert visible.status_code == 200
     assert visible.json()["result"] == "line two"
 
     raw = await client.get(
         "/api/v1/content/read",
-        params={"uri": uri, "offset": 4, "limit": 1, "raw": True, "with_version": True},
+        params={"uri": uri, "offset": 4, "limit": 1, "raw": True, "with_meta": True},
     )
     assert raw.status_code == 200
     assert raw.json()["result"] == metadata + "\n"
-    assert raw.json()["timestamp_version"] == visible.json()["timestamp_version"]
+    assert raw.json()["meta"] == visible.json()["meta"]
 
     full = await client.get(
-        "/api/v1/content/read", params={"uri": uri, "raw": True, "with_version": True}
+        "/api/v1/content/read", params={"uri": uri, "raw": True, "with_meta": True}
     )
     assert full.status_code == 200
     assert full.json()["result"] == raw_content
-    assert full.json()["timestamp_version"] == raw.json()["timestamp_version"]
+    assert full.json()["meta"] == raw.json()["meta"]
     assert (await service.fs.read(uri, ctx)).content == raw_content
     assert (await service.fs.read_visible(uri, ctx)).content == "line one\nline two"
     live_read.assert_not_awaited()
 
-    live = await client.get("/api/v1/content/read", params={"uri": uri, "with_version": True})
+    live = await client.get("/api/v1/content/read", params={"uri": uri, "with_meta": True})
     assert live.status_code == 200
     assert live.json()["result"] == "live context"
-    assert live.json()["timestamp_version"] is None
+    assert live.json()["meta"] == {"timestamp_version": None}
     live_read.assert_awaited_once()
 
 
@@ -212,6 +212,18 @@ async def test_sdk_read_keeps_string_result_with_timestamp_version(client, servi
     metadata = await sdk.stat(uri)
     assert isinstance(metadata["timestamp_version"], int)
     assert metadata["timestamp_version"] > 0
+    result = await sdk.read(uri, offset=1, limit=1, with_meta=True)
+    assert result.content == "second\n"
+    assert result.meta["timestamp_version"] == metadata["timestamp_version"]
+    await sdk.write(
+        uri,
+        "updated\n",
+        options={
+            "expected_timestamp_version": result.meta["timestamp_version"],
+            "defer_processing": True,
+        },
+    )
+    assert await sdk.read(uri) == "updated\n"
 
 
 async def test_read_directory_uri_returns_invalid_argument(client_with_resource):

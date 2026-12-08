@@ -225,7 +225,7 @@ async def test_attrs_returns_memory_fields_and_tags(monkeypatch):
         return {"isDir": False}
 
     async def fake_read(uri, ctx=None):
-        return ReadResult(raw_memory, 1700000000123)
+        return ReadResult(raw_memory, {"timestamp_version": 1700000000123})
 
     class FakeVectorManager:
         async def filter(self, **kwargs):

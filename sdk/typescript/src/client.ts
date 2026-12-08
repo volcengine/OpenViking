@@ -47,6 +47,8 @@ import type {
   MountMCPToolOptions,
   ObserverFormat,
   PreflightAssetOptions,
+  ReadOptions,
+  ReadResult,
   ReindexOptions,
   RequestOptions,
   ResolveAssetsOptions,
@@ -831,11 +833,50 @@ export class OpenVikingClient {
       body: { from_uri: normalizeURI(fromUri), to_uri: normalizeURI(toUri) },
     });
   }
-  /** Read text content. */
-  read(uri: string, offset = 0, limit = -1): Promise<string> {
-    return this.request("GET", "/api/v1/content/read", {
-      query: { uri: normalizeURI(uri), offset, limit },
-    });
+  /** Read text; withMeta: true also returns metadata including timestampVersion. */
+  read(
+    uri: string,
+    offset?: number,
+    limit?: number,
+    options?: ReadOptions & { withMeta?: false },
+  ): Promise<string>;
+  read(
+    uri: string,
+    offset: number | undefined,
+    limit: number | undefined,
+    options: ReadOptions & { withMeta: true },
+  ): Promise<ReadResult>;
+  read(
+    uri: string,
+    offset: number | undefined,
+    limit: number | undefined,
+    options: ReadOptions,
+  ): Promise<string | ReadResult>;
+  async read(
+    uri: string,
+    offset = 0,
+    limit = -1,
+    options: ReadOptions = {},
+  ): Promise<string | ReadResult> {
+    const query = {
+      uri: normalizeURI(uri),
+      offset,
+      limit,
+      ...(options.withMeta ? { with_meta: true } : {}),
+    };
+    if (!options.withMeta)
+      return this.request("GET", "/api/v1/content/read", { query });
+    const envelope = await this.transport.requestEnvelope<string>(
+      "GET",
+      "/api/v1/content/read",
+      {
+        query,
+      },
+    );
+    return {
+      content: envelope.result!,
+      meta: { timestampVersion: envelope.meta?.timestamp_version ?? null },
+    };
   }
   /** Download raw stored bytes. */
   downloadBytes(uri: string): Promise<Uint8Array> {

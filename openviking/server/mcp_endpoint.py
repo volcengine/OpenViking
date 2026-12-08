@@ -1856,7 +1856,7 @@ async def write(
       Markdown file in replace mode (including its create alias); defaults to false.
     - defer_processing: save content without semantic or vector processing. Run reindex
       for this URI before relying on search; defaults to false.
-    - expected_timestamp_version: require the version returned by read(with_version=true);
+    - expected_timestamp_version: require timestamp_version from stat() or HTTP read(with_meta=true);
       checked under the write lock. A mismatch fails without writing.
     - acl: optional shared-resource ACL with acl_mode (inherit/restricted) and entries
       (principal=user:<id>/group:<id>/user:*, level=read/write/manage). Explicit ACL

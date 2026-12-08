@@ -197,8 +197,9 @@ async def read(
     uri: str = Query(..., description="Viking URI"),
     offset: int = Query(0, description="Starting line number (0-indexed)"),
     limit: int = Query(-1, description="Number of lines to read, -1 means read to end"),
-    with_version: bool = Query(
-        False, description="Read fresh stored modification-time metadata before the content"
+    with_meta: bool = Query(
+        False,
+        description="Read fresh stored metadata, including timestamp_version, before the content",
     ),
     raw: bool = Query(
         False,
@@ -217,20 +218,21 @@ async def read(
     try:
         if raw:
             read_result = await service.fs.read(
-                resolved, ctx=_ctx, offset=offset, limit=limit, with_version=with_version
+                resolved, ctx=_ctx, offset=offset, limit=limit, with_meta=with_meta
             )
         else:
             read_result = await service.fs.read_visible(
-                resolved, ctx=_ctx, offset=offset, limit=limit, with_version=with_version
+                resolved, ctx=_ctx, offset=offset, limit=limit, with_meta=with_meta
             )
         result = read_result.content
-        timestamp_version: int | None = read_result.timestamp_version
+        meta = read_result.meta
         if not raw:
             if offset == 0 and limit == -1:
                 live_result = await service.mcps.read_live_context(result, _ctx)
                 if live_result is not None:
                     result = live_result
-                    timestamp_version = None
+                    if with_meta:
+                        meta = {"timestamp_version": None}
     except AGFSNotFoundError:
         raise NotFoundError(uri, "file")
     except AGFSClientError as e:
@@ -239,7 +241,7 @@ async def read(
             raise mapped from e
         raise
 
-    return ReadResponse(status="ok", result=result, timestamp_version=timestamp_version)
+    return ReadResponse(status="ok", result=result, meta=meta)
 
 
 @router.get("/abstract")

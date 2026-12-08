@@ -1514,9 +1514,24 @@ fn validating_target_config(language: Language) -> &'static str {
 }
 
 /// Read a URI with a zero-based offset and line count; -1 reads through EOF.
-pub async fn handle_read(uri: String, offset: i64, limit: i64, ctx: CliContext) -> Result<()> {
+pub async fn handle_read(
+    uri: String,
+    offset: i64,
+    limit: i64,
+    with_meta: bool,
+    ctx: CliContext,
+) -> Result<()> {
     let client = ctx.get_client();
-    commands::content::read(&client, &uri, offset, limit, ctx.output_format, ctx.compact).await
+    commands::content::read(
+        &client,
+        &uri,
+        offset,
+        limit,
+        with_meta,
+        ctx.output_format,
+        ctx.compact,
+    )
+    .await
 }
 
 pub async fn handle_abstract(uri: String, ctx: CliContext) -> Result<()> {
@@ -1541,6 +1556,7 @@ pub async fn handle_write(
     tags: Vec<String>,
     tag_mode: String,
     acl: Option<Value>,
+    expected_timestamp_version: Option<u64>,
     ctx: CliContext,
 ) -> Result<()> {
     let client = ctx.get_client();
@@ -1566,6 +1582,7 @@ pub async fn handle_write(
         tags,
         &tag_mode,
         acl,
+        expected_timestamp_version,
         ctx.output_format,
         ctx.compact,
     )

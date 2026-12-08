@@ -120,9 +120,10 @@ async def test_recall_endpoint_assembles_context_and_signals_deprecation(
         del kwargs
         if uri.endswith("/launch.md"):
             return ReadResult(
-                "# Summary\nShip stdio MCP proxy.\n\n# ChatLog:\n" + "x" * 2000, 1700000000123
+                "# Summary\nShip stdio MCP proxy.\n\n# ChatLog:\n" + "x" * 2000,
+                {"timestamp_version": 1700000000123},
             )
-        return ReadResult("OpenViking is the target project.", 1700000000123)
+        return ReadResult("OpenViking is the target project.", {"timestamp_version": 1700000000123})
 
     monkeypatch.setattr(service.search, "find", fake_find)
     monkeypatch.setattr(service.fs, "read_visible", fake_read)
@@ -164,7 +165,8 @@ async def test_recall_excludes_profile_and_duplicate_hits(
     async def fake_read(uri, **kwargs):
         del kwargs
         return ReadResult(
-            "profile" if uri.endswith("profile.md") else "duplicate content", 1700000000123
+            "profile" if uri.endswith("profile.md") else "duplicate content",
+            {"timestamp_version": 1700000000123},
         )
 
     monkeypatch.setattr(service.search, "find", fake_find)

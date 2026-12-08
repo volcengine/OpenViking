@@ -15,8 +15,8 @@ async def test_write_timestamp_cas_from_read(client, service):
     ctx = RequestContext(user=service.user, role=Role.ROOT)
     await service.viking_fs.write_file(uri, "old", ctx=ctx)
     version = (
-        await client.get("/api/v1/content/read", params={"uri": uri, "with_version": True})
-    ).json()["timestamp_version"]
+        await client.get("/api/v1/content/read", params={"uri": uri, "with_meta": True})
+    ).json()["meta"]["timestamp_version"]
     assert type(version) is int
     operation = {"uri": uri, "content": "new", "expected_timestamp_version": version + 1}
     stale = await client.post(
@@ -102,9 +102,9 @@ async def test_write_allows_existing_semantic_sidecar_but_rejects_relations(
 
     version = (
         await client.get(
-            "/api/v1/content/read", params={"uri": f"{uri}/.overview.md", "with_version": True}
+            "/api/v1/content/read", params={"uri": f"{uri}/.overview.md", "with_meta": True}
         )
-    ).json()["timestamp_version"]
+    ).json()["meta"]["timestamp_version"]
     overview_resp = await client.post(
         "/api/v1/content/write",
         json={

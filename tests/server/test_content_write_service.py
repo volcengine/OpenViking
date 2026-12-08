@@ -123,8 +123,8 @@ async def test_write_updates_memory_file_and_parent_overview(
             mode="replace",
             wait=True,
             expected_timestamp_version=(
-                await service.viking_fs.read_file(memory_uri, ctx=ctx, with_version=True)
-            ).timestamp_version,
+                await service.viking_fs.read_file(memory_uri, ctx=ctx, with_meta=True)
+            ).meta["timestamp_version"],
         )
     finally:
         bus.unregister("content-write-reporting")

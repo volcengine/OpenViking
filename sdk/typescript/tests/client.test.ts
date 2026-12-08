@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import {
   mkdir,
   mkdtemp,
@@ -18,6 +18,7 @@ import {
   OpenVikingError,
   normalizeURI,
   type AddResourceOptions,
+  type ReadResult,
 } from "../src/index.js";
 
 const ok = (result: unknown) =>
@@ -27,6 +28,83 @@ const ok = (result: unknown) =>
   });
 
 describe("OpenVikingClient", () => {
+  it.each([0, 123, null, undefined])(
+    "opts into read metadata with version %s without changing plain reads",
+    async (version) => {
+      const details = {
+        conflict_type: "timestamp_version_mismatch",
+        expected_timestamp_version: version,
+        actual_timestamp_version: 456,
+      };
+      const fetcher = vi.fn<typeof fetch>().mockImplementation(
+        async (_url, init) =>
+          new Response(
+            JSON.stringify(
+              init?.method === "POST"
+                ? {
+                    status: "error",
+                    error: {
+                      code: "CONFLICT",
+                      message: "version changed",
+                      details,
+                    },
+                  }
+                : {
+                    status: "ok",
+                    result: "",
+                    meta: { timestamp_version: version },
+                  },
+            ),
+            { status: init?.method === "POST" ? 409 : 200 },
+          ),
+      );
+      const client = new OpenVikingClient({
+        baseUrl: "https://example.com",
+        fetch: fetcher,
+      });
+      const plain = client.read("resources/a.md");
+      expectTypeOf(plain).toEqualTypeOf<Promise<string>>();
+      expect(await plain).toBe("");
+      const explicitFalse = client.read("resources/a.md", 0, -1, {
+        withMeta: false,
+      });
+      expectTypeOf(explicitFalse).toEqualTypeOf<Promise<string>>();
+      expect(await explicitFalse).toBe("");
+      for (const [url] of fetcher.mock.calls)
+        expect(new URL(String(url)).searchParams.has("with_meta")).toBe(false);
+      const versioned = client.read("resources/a.md", 2, 3, {
+        withMeta: true,
+      });
+      expectTypeOf(versioned).toEqualTypeOf<Promise<ReadResult>>();
+      const result = await versioned;
+      expect(result).toEqual({
+        content: "",
+        meta: { timestampVersion: version ?? null },
+      });
+      expect(
+        Object.fromEntries(
+          new URL(String(fetcher.mock.calls[2]![0])).searchParams,
+        ),
+      ).toEqual({
+        uri: "viking://resources/a.md",
+        offset: "2",
+        limit: "3",
+        with_meta: "true",
+      });
+      if (result.meta.timestampVersion !== null) {
+        await expect(
+          client.write("resources/a.md", "new", {
+            expectedTimestampVersion: result.meta.timestampVersion,
+          }),
+        ).rejects.toMatchObject({ code: "CONFLICT", details });
+        expect(
+          JSON.parse(String(fetcher.mock.calls[3]![1]?.body))
+            .expected_timestamp_version,
+        ).toBe(version);
+      }
+    },
+  );
+
   it("addMCP preserves the native connection payload", async () => {
     const fetcher = vi
       .fn<typeof fetch>()

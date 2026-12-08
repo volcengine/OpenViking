@@ -1177,7 +1177,7 @@ async def test_read_image_returns_native_mcp_content(monkeypatch, uri, image_byt
 
 async def test_read_mixed_batch_preserves_source_order(monkeypatch):
     image_bytes = b"\xff\xd8\xffimage"
-    read_visible = AsyncMock(return_value=ReadResult("notes", 1700000000123))
+    read_visible = AsyncMock(return_value=ReadResult("notes", {"timestamp_version": 1700000000123}))
     read_file_bytes = AsyncMock(return_value=image_bytes)
     stat = AsyncMock(return_value={"size": len(image_bytes), "isDir": False})
     monkeypatch.setattr(
@@ -1392,7 +1392,9 @@ async def test_read_rejects_media_batch_over_aggregate_limit_before_read(monkeyp
 
 
 async def test_read_svg_remains_text(monkeypatch):
-    read_visible = AsyncMock(return_value=ReadResult("<svg></svg>", 1700000000123))
+    read_visible = AsyncMock(
+        return_value=ReadResult("<svg></svg>", {"timestamp_version": 1700000000123})
+    )
     read_file_bytes = AsyncMock()
     monkeypatch.setattr(
         mcp_endpoint,

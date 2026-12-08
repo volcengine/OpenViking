@@ -144,7 +144,7 @@ Read the complete text of an L0, L1, or L2 file.
 | uri | str | Yes | - | Viking URI (e.g. `viking://resources/docs/api.md`) or a 32-character hex vector record `id` (returned by `stat()`) |
 | offset | int | No | 0 | Starting line number (0-indexed) |
 | limit | int | No | -1 | Number of lines to read, `-1` means read to end |
-| with_version | bool | No | false | HTTP only: fetch fresh stored modification-time metadata before reading content |
+| with_meta | bool | No | false | Read stored metadata including `timestamp_version`; Python uses `with_meta`, TypeScript uses `withMeta`, Go uses `ReadMeta()`, CLI uses `--with-meta` |
 | raw | bool | No | false | Skip default sanitization and MEMORY_FIELDS cleanup, and restore Skill/Session placeholders according to Privacy settings. Live Context nodes return only their stored definition without tool execution. In Python, use `client.read_raw(uri)`. |
 
 **Notes**
@@ -160,6 +160,13 @@ Read the complete text of an L0, L1, or L2 file.
 ```python
 content = client.read(uri="viking://resources/docs/api.md")
 print(f"Content:\n{content}")
+
+result = client.read("viking://resources/docs/api.md", with_meta=True)
+if result.meta["timestamp_version"] is not None:
+    client.write(
+        "viking://resources/docs/api.md", result.content + "\nUpdated.",
+        options={"expected_timestamp_version": result.meta["timestamp_version"]},
+    )
 ```
 
 **TypeScript SDK**
@@ -167,6 +174,15 @@ print(f"Content:\n{content}")
 ```typescript
 const content = await client.read("viking://resources/docs/api.md", 0, -1);
 console.log(content);
+
+const result = await client.read("viking://resources/docs/api.md", 0, -1, {
+  withMeta: true,
+});
+if (result.meta.timestampVersion !== null) {
+  await client.write("viking://resources/docs/api.md", result.content + "\nUpdated.", {
+    expectedTimestampVersion: result.meta.timestampVersion,
+  });
+}
 ```
 
 **Go SDK**
@@ -177,16 +193,29 @@ if err != nil {
     return err
 }
 fmt.Println(content)
+
+result, err := client.ReadMeta(ctx, "viking://resources/docs/api.md", 0, -1)
+if err != nil {
+    return err
+}
+if result.Meta.TimestampVersion != nil {
+    _, err = client.Write(ctx, "viking://resources/docs/api.md", result.Content+"\nUpdated.", &openviking.WriteOptions{
+        ExpectedTimestampVersion: result.Meta.TimestampVersion,
+    })
+    if err != nil {
+        return err
+    }
+}
 ```
 
 **HTTP API**
 
 ```
-GET /api/v1/content/read?uri={uri}&with_version=true
+GET /api/v1/content/read?uri={uri}&with_meta=true
 ```
 
 ```bash
-curl -X GET "http://localhost:1933/api/v1/content/read?uri=viking://resources/docs/api.md&with_version=true" \
+curl -X GET "http://localhost:1933/api/v1/content/read?uri=viking://resources/docs/api.md&with_meta=true" \
   -H "X-API-Key: your-key"
 ```
 
@@ -194,6 +223,9 @@ curl -X GET "http://localhost:1933/api/v1/content/read?uri=viking://resources/do
 
 ```bash
 ov read viking://resources/docs/api.md
+ov read viking://resources/docs/api.md --with-meta -o json
+# Use meta.timestamp_version from that response for a conditional write.
+ov write viking://resources/docs/api.md --content "Updated." --expected-timestamp-version 1796601600123
 ```
 
 
@@ -203,18 +235,27 @@ ov read viking://resources/docs/api.md
 {
   "status": "ok",
   "result": "# API Documentation\n\nFull content of the file...",
-  "timestamp_version": 1796601600123
+  "meta": {
+    "timestamp_version": 1796601600123
+  }
 }
 ```
 
-`timestamp_version` is the stored file's modification time as an integer number
-of milliseconds since the Unix epoch. It is `null` by default. Setting
-`with_version=true` reads fresh metadata before the content, bypassing metadata caches.
+`meta.timestamp_version` is the stored file's modification time as an integer number
+of milliseconds since the Unix epoch. `meta` is `null` by default. Setting
+`with_meta=true` reads fresh metadata before the content, bypassing metadata caches.
 Ordinary reads add no stat for version metadata. Line slices, Privacy restoration and
 visible-content projections retain the stored file's version. When live MCP
 output replaces the content, the version is `null`.
 
-Existing SDK `read()` methods still return a string. File metadata also includes
+Python and TypeScript `read()` return a string by default. Setting `with_meta=True`
+or `withMeta: true` returns a `ReadResult` containing `content` and `meta`,
+currently `meta["timestamp_version"]` (`meta.timestampVersion` in TypeScript).
+Go retains `Read()` returning a string and provides `ReadMeta()` returning `ReadResult`.
+Unavailable versions are `None` / `null` / `nil`; do not use an unavailable version
+as a write guard. Omitting `expected_timestamp_version` performs an unconditional
+write. A stale guard raises `CONFLICT` (HTTP 409), preserving the conflict details.
+File metadata also includes
 `timestamp_version`; the existing `modTime` representation is unchanged. Local
 files retain millisecond precision. S3 versions use the backend's existing
 whole-second modification time multiplied by 1000, so changes within the same
@@ -241,7 +282,7 @@ Write a file and automatically refresh related semantics and vectors.
 | tags | string[] | No | Unset | Explicit retrieval tags for the written file, for example `["team=search", "env=prod"]` |
 | tag_mode | string | No | `replace` | Tag update mode: `replace` overwrites tags, `append` merges by key, and `clear` removes existing tags without requiring `tags` |
 | resolve_conflicts | bool | No | false | Resolve conflicts |
-| expected_timestamp_version | integer | No | None | Require the `timestamp_version` returned by `read(with_version=true)` to match before writing |
+| expected_timestamp_version | integer | No | None | Require the observed timestamp version from a versioned read to match before writing |
 
 **Notes**
 

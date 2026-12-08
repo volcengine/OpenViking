@@ -180,7 +180,9 @@ async def test_load_rule_accepts_missing_applies_when():
     markdown = f"---\n{yaml.safe_dump(metadata, sort_keys=False)}---\n"
     service = RuleService()
     service.set_dependencies(
-        fs=SimpleNamespace(read=AsyncMock(return_value=ReadResult(markdown, 1700000000123))),
+        fs=SimpleNamespace(
+            read=AsyncMock(return_value=ReadResult(markdown, {"timestamp_version": 1700000000123}))
+        ),
         resources=SimpleNamespace(),
         search=SimpleNamespace(),
         vlm_resolver=SimpleNamespace(),
@@ -226,7 +228,7 @@ class _FS:
     async def read(self, uri, ctx):
         if uri not in self.documents:
             raise NotFoundError(uri, "file")
-        return ReadResult(self.documents[uri], 1700000000123)
+        return ReadResult(self.documents[uri], {"timestamp_version": 1700000000123})
 
     async def batch_write(self, **kwargs):
         self.batch = kwargs
@@ -249,7 +251,7 @@ class _CleanupFS:
     async def read(self, uri, ctx):
         if uri not in self.documents:
             raise NotFoundError(uri, "file")
-        return ReadResult(self.documents[uri], 1700000000123)
+        return ReadResult(self.documents[uri], {"timestamp_version": 1700000000123})
 
     async def batch_write(self, **kwargs):
         for operation in kwargs["operations"]:
@@ -2496,7 +2498,9 @@ async def test_recall_reports_corrupt_scenario_instead_of_silently_omitting_it()
     fs = SimpleNamespace(
         stat=AsyncMock(return_value={}),
         glob=AsyncMock(return_value={"matches": [uri]}),
-        read=AsyncMock(return_value=ReadResult("invalid metadata", 1700000000123)),
+        read=AsyncMock(
+            return_value=ReadResult("invalid metadata", {"timestamp_version": 1700000000123})
+        ),
     )
     service = RuleService()
     service.set_dependencies(

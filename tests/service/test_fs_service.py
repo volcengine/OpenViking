@@ -515,11 +515,11 @@ def request_context():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("with_version", [False, True])
+@pytest.mark.parametrize("with_meta", [False, True])
 @pytest.mark.parametrize("authorized", [False, True])
 @pytest.mark.parametrize("max_bytes", [None, 64])
 async def test_read_content_preserves_legacy_fallback(
-    request_context, with_version, authorized, max_bytes
+    request_context, with_meta, authorized, max_bytes
 ):
     uri = "viking://resources/legacy%20file.md"
     legacy_uri = uri.replace("%20", " ")
@@ -542,19 +542,23 @@ async def test_read_content_preserves_legacy_fallback(
         stat=AsyncMock(side_effect=stat), read=AsyncMock(side_effect=read)
     )
     result = await FSService(viking_fs=viking_fs)._read_content(
-        uri, request_context, max_bytes=max_bytes, authorized=authorized, with_version=with_version
+        uri, request_context, max_bytes=max_bytes, authorized=authorized, with_meta=with_meta
     )
-    assert result == (legacy_uri, body.decode(), 1700000000123 if with_version else None)
+    assert result == (
+        legacy_uri,
+        body.decode(),
+        {"timestamp_version": 1700000000123} if with_meta else None,
+    )
     legacy_stats = [
         call for call in viking_fs._async_agfs.stat.await_args_list if call.args[0] == legacy_uri
     ]
-    assert len(legacy_stats) == (1 if with_version or max_bytes is not None else 0)
+    assert len(legacy_stats) == (1 if with_meta or max_bytes is not None else 0)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method", ["read", "read_visible"])
-@pytest.mark.parametrize("with_version", [False, True])
-async def test_read_stats_only_when_version_requested(request_context, method, with_version):
+@pytest.mark.parametrize("with_meta", [False, True])
+async def test_read_stats_only_when_meta_requested(request_context, method, with_meta):
     viking_fs = VikingFS(agfs=SimpleNamespace())
     viking_fs._ensure_access = AsyncMock()
     viking_fs._uri_to_path = lambda *args, **kwargs: "/local/default/user/ryoma/file.md"
@@ -566,13 +570,13 @@ async def test_read_stats_only_when_version_requested(request_context, method, w
     result = await getattr(service, method)(
         "viking://user/ryoma/file.md",
         ctx=request_context,
-        with_version=with_version,
+        with_meta=with_meta,
         offset=1,
         limit=1,
     )
     assert result.content == "second\n"
-    assert result.timestamp_version == (1700000000123 if with_version else None)
-    if with_version:
+    assert result.meta == ({"timestamp_version": 1700000000123} if with_meta else None)
+    if with_meta:
         viking_fs._async_agfs.stat.assert_awaited_once()
     else:
         viking_fs._async_agfs.stat.assert_not_awaited()
@@ -582,18 +586,16 @@ async def test_read_stats_only_when_version_requested(request_context, method, w
 async def test_read_visible_strips_memory_metadata_before_slicing(request_context):
     raw = 'line one\nline two\n\n<!-- MEMORY_FIELDS\n{"secret":"hidden"}\n-->'
     viking_fs = SimpleNamespace(
-        read_file=AsyncMock(return_value=ReadResult(raw, 1700000000123)),
+        read_file=AsyncMock(return_value=ReadResult(raw, {"timestamp_version": 1700000000123})),
         authorize_read=lambda ctx, targets: ctx,
     )
     service = FSService(viking_fs=viking_fs)
     uri = "viking://user/ryoma/memories/notes/private.md"
 
-    result = await service.read_visible(
-        uri, ctx=request_context, offset=3, limit=1, with_version=True
-    )
+    result = await service.read_visible(uri, ctx=request_context, offset=3, limit=1, with_meta=True)
     assert result.content == ""
-    assert result.timestamp_version == 1700000000123
-    viking_fs.read_file.assert_awaited_once_with(uri, ctx=request_context, with_version=True)
+    assert result.meta["timestamp_version"] == 1700000000123
+    viking_fs.read_file.assert_awaited_once_with(uri, ctx=request_context, with_meta=True)
 
 
 @pytest.mark.parametrize(
@@ -621,11 +623,9 @@ async def test_read_visible_strips_supported_memory_metadata_trailers(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("with_version", [False, True])
+@pytest.mark.parametrize("with_meta", [False, True])
 @pytest.mark.parametrize("acl_checked", [False, True])
-async def test_read_visible_preserves_non_memory_content(
-    request_context, with_version, acl_checked
-):
+async def test_read_visible_preserves_non_memory_content(request_context, with_meta, acl_checked):
     raw = 'visible\n<!-- MEMORY_FIELDS {"example":true} -->'
     viking_fs = VikingFS(agfs=SimpleNamespace())
     viking_fs._async_agfs = SimpleNamespace(
@@ -653,7 +653,7 @@ async def test_read_visible_preserves_non_memory_content(
             ctx=request_context,
             offset=1,
             limit=1,
-            with_version=with_version,
+            with_meta=with_meta,
             acl_checked=acl_checked,
         )
     ).content == '<!-- MEMORY_FIELDS {"example":true} -->'
@@ -665,7 +665,7 @@ async def test_read_visible_preserves_non_memory_content(
         await service.read_visible(
             "viking://resources/example.md",
             ctx=request_context,
-            with_version=with_version,
+            with_meta=with_meta,
             acl_checked=acl_checked,
         )
     assert exc.value.details["reason"] == "privacy_visible_read_limit_exceeded"

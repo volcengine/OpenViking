@@ -144,7 +144,7 @@ ov overview viking://resources/docs/
 | uri | str | 是 | - | Viking URI（如 `viking://resources/docs/api.md`）或 32 字符十六进制向量记录 `id`（由 `stat()` 返回） |
 | offset | int | 否 | 0 | 起始行号（0 开始） |
 | limit | int | 否 | -1 | 读取的行数，`-1` 表示读到结尾 |
-| with_version | bool | 否 | false | 仅 HTTP：读取正文前获取新鲜的底层修改时间元数据 |
+| with_meta | bool | 否 | false | 读取包含 `timestamp_version` 的存储元信息；Python 用 `with_meta`，TypeScript 用 `withMeta`，Go 用 `ReadMeta()`，CLI 用 `--with-meta` |
 | raw | bool | 否 | false | 跳过默认脱敏和 MEMORY_FIELDS 过滤，并按 Privacy 配置还原 Skill、Session 占位符；实时上下文节点只返回已存储的定义，不执行工具。Python 中使用 `client.read_raw(uri)`。 |
 
 **说明**
@@ -160,6 +160,13 @@ ov overview viking://resources/docs/
 ```python
 content = client.read(uri="viking://resources/docs/api.md")
 print(f"Content:\n{content}")
+
+result = client.read("viking://resources/docs/api.md", with_meta=True)
+if result.meta["timestamp_version"] is not None:
+    client.write(
+        "viking://resources/docs/api.md", result.content + "\nUpdated.",
+        options={"expected_timestamp_version": result.meta["timestamp_version"]},
+    )
 ```
 
 **TypeScript SDK**
@@ -167,6 +174,15 @@ print(f"Content:\n{content}")
 ```typescript
 const content = await client.read("viking://resources/docs/api.md", 0, -1);
 console.log(content);
+
+const result = await client.read("viking://resources/docs/api.md", 0, -1, {
+  withMeta: true,
+});
+if (result.meta.timestampVersion !== null) {
+  await client.write("viking://resources/docs/api.md", result.content + "\nUpdated.", {
+    expectedTimestampVersion: result.meta.timestampVersion,
+  });
+}
 ```
 
 **Go SDK**
@@ -177,16 +193,29 @@ if err != nil {
     return err
 }
 fmt.Println(content)
+
+result, err := client.ReadMeta(ctx, "viking://resources/docs/api.md", 0, -1)
+if err != nil {
+    return err
+}
+if result.Meta.TimestampVersion != nil {
+    _, err = client.Write(ctx, "viking://resources/docs/api.md", result.Content+"\nUpdated.", &openviking.WriteOptions{
+        ExpectedTimestampVersion: result.Meta.TimestampVersion,
+    })
+    if err != nil {
+        return err
+    }
+}
 ```
 
 **HTTP API**
 
 ```
-GET /api/v1/content/read?uri={uri}&with_version=true
+GET /api/v1/content/read?uri={uri}&with_meta=true
 ```
 
 ```bash
-curl -X GET "http://localhost:1933/api/v1/content/read?uri=viking://resources/docs/api.md&with_version=true" \
+curl -X GET "http://localhost:1933/api/v1/content/read?uri=viking://resources/docs/api.md&with_meta=true" \
   -H "X-API-Key: your-key"
 ```
 
@@ -194,6 +223,9 @@ curl -X GET "http://localhost:1933/api/v1/content/read?uri=viking://resources/do
 
 ```bash
 ov read viking://resources/docs/api.md
+ov read viking://resources/docs/api.md --with-meta -o json
+# 用上一步返回的 meta.timestamp_version 做条件写入。
+ov write viking://resources/docs/api.md --content "Updated." --expected-timestamp-version 1796601600123
 ```
 
 
@@ -203,16 +235,24 @@ ov read viking://resources/docs/api.md
 {
   "status": "ok",
   "result": "# API Documentation\n\nFull content of the file...",
-  "timestamp_version": 1796601600123
+  "meta": {
+    "timestamp_version": 1796601600123
+  }
 }
 ```
 
-`timestamp_version` 是底层文件修改时间对应的 Unix 毫秒时间戳整数。
-默认返回 `null`；设置 `with_version=true` 后，先绕过缓存读取新鲜元数据，再读取正文。
+`meta.timestamp_version` 是底层文件修改时间对应的 Unix 毫秒时间戳整数。
+默认 `meta` 为 `null`；设置 `with_meta=true` 后，先绕过缓存读取新鲜元数据，再读取正文。
 普通读取不会为版本信息增加 stat。按行截取、Privacy
 还原和可见内容投影仍返回底层文件的版本；实时 MCP 输出替换内容时，版本为 `null`。
 
-现有 SDK 的 `read()` 方法仍返回字符串。文件元数据也包含
+Python 和 TypeScript 的 `read()` 默认返回字符串；设置 `with_meta=True` 或
+`withMeta: true` 后返回 `ReadResult`，包含 `content` 和 `meta`，当前为
+`meta["timestamp_version"]`（TypeScript 为 `meta.timestampVersion`）。
+Go 保留返回字符串的 `Read()`，使用 `ReadMeta()` 返回 `ReadResult`。
+版本不可用时为 `None` / `null` / `nil`，
+不能用于版本校验；省略 `expected_timestamp_version` 就是不带版本条件的写入。
+版本过期时返回 `CONFLICT`（HTTP 409），SDK 保留冲突详情。文件元数据也包含
 `timestamp_version`，原有 `modTime` 格式保持不变。本地文件保留毫秒精度；
 S3 使用后端现有的秒级修改时间乘以 1000，同一秒内的多次修改可能得到相同版本。
 它不是唯一修订标识。读取不锁定写入，因此元数据和正文不保证来自同一个原子快照。
@@ -237,7 +277,7 @@ S3 使用后端现有的秒级修改时间乘以 1000，同一秒内的多次修
 | tags | string[] | 否 | 未设置 | 写入文件的显式检索标签，例如 `["team=search", "env=prod"]` |
 | tag_mode | string | 否 | `replace` | 标签更新方式：`replace` 覆盖、`append` 按 key 合并、`clear` 清空已有标签且不要求传 `tags` |
 | resolve_conflicts | bool | 否 | false | 解决冲突 |
-| expected_timestamp_version | integer | 否 | None | 写入前要求版本匹配 `read(with_version=true)` 返回的 `timestamp_version` |
+| expected_timestamp_version | integer | 否 | None | 写入前要求版本匹配带版本读取返回的时间戳版本 |
 
 **说明**
 

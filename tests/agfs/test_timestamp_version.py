@@ -28,16 +28,16 @@ async def test_local_binding_exposes_milliseconds_and_opt_in_read(tmp_path, ragf
 
         fs = VikingFS(agfs=client)
         ctx = RequestContext(user=UserIdentifier("account", "alice"), role=Role.ROOT)
-        result = await fs.read_file("viking://resources/file.md", ctx=ctx, with_version=True)
+        result = await fs.read_file("viking://resources/file.md", ctx=ctx, with_meta=True)
         assert result.content == "first\nsecond\n"
-        assert result.timestamp_version == expected_version
+        assert result.meta["timestamp_version"] == expected_version
 
         await AsyncAGFSClient(client).write(path, b"updated")
         updated_ns = timestamp_ns + 2_000_000
         os.utime(disk_path, ns=(updated_ns, updated_ns))
-        result = await fs.read_file("viking://resources/file.md", ctx=ctx, with_version=True)
+        result = await fs.read_file("viking://resources/file.md", ctx=ctx, with_meta=True)
         assert result.content == "updated"
-        assert result.timestamp_version == disk_path.stat().st_mtime_ns // 1_000_000
-        assert result.timestamp_version > expected_version
+        assert result.meta["timestamp_version"] == disk_path.stat().st_mtime_ns // 1_000_000
+        assert result.meta["timestamp_version"] > expected_version
     finally:
         client.close()

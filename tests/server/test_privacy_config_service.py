@@ -324,18 +324,18 @@ async def test_skill_default_read_preserves_references_and_raw_restores_credenti
     await service.viking_fs.mkdir(root, exist_ok=True, ctx=ctx)
     uri = root + "/SKILL.md"
     await service.viking_fs.write_file(uri, content, ctx=ctx)
-    visible = await client.get("/api/v1/content/read", params={"uri": uri, "with_version": True})
+    visible = await client.get("/api/v1/content/read", params={"uri": uri, "with_meta": True})
     assert visible.status_code == 200, visible.text
     assert visible.json()["result"] == content
     read = AsyncMock(wraps=service.privacy_configs.get_current)
     monkeypatch.setattr(service.privacy_configs, "get_current", read)
     raw = await client.get(
-        "/api/v1/content/read", params={"uri": uri, "raw": True, "with_version": True}
+        "/api/v1/content/read", params={"uri": uri, "raw": True, "with_meta": True}
     )
     assert raw.status_code == 200, raw.text
     assert raw.json()["result"] == 'token=pin\nlocal=pin\nmanaged=quote"secret\n'
-    assert raw.json()["timestamp_version"] == visible.json()["timestamp_version"]
-    assert isinstance(raw.json()["timestamp_version"], int)
+    assert raw.json()["meta"] == visible.json()["meta"]
+    assert isinstance(raw.json()["meta"]["timestamp_version"], int)
     assert read.await_count == 2
 
 

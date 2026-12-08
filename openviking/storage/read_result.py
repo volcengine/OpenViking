@@ -3,9 +3,14 @@
 """Text content and optional stored modification-time metadata."""
 
 from dataclasses import dataclass
+from typing import TypedDict
+
+
+class ReadMeta(TypedDict):
+    timestamp_version: int | None
 
 
 @dataclass(frozen=True)
 class ReadResult:
     content: str
-    timestamp_version: int | None = None
+    meta: ReadMeta | None = None
