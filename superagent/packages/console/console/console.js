@@ -518,8 +518,8 @@ async function renderTasks(seq) {
   const columns = BOARD.map(([key, label, statuses, tone]) => {
     const tasks = data.tasks.filter((task) => statuses.includes(task.status) || (key === 'running' && !TASK_STATUS[task.status]));
     if (key === 'other' && !tasks.length) return null;
-    return h('section', { class: 'column', 'aria-label': label },
-      h('div', { class: 'column-head' }, h('span', { class: `dot ${tone}` }), label, h('span', { class: 'count num' }, tasks.length)),
+    return h('section', { class: `column ${tone}`, 'aria-label': label },
+      h('div', { class: 'column-head' }, h('span', { class: 'dot' }), label, h('span', { class: `count num ${tasks.length ? '' : 'zero'}`.trim() }, tasks.length)),
       columnCards(tasks, statuses.includes('done') || key === 'other' ? 8 : Infinity));
   }).filter(Boolean);
   const board = h('div', { class: 'board', style: `--cols:${columns.length}` }, columns);
