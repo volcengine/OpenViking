@@ -1537,8 +1537,9 @@ class OpenGaussCollection(OpenGaussFulltextMixin, OpenGaussRetrievalMixin, IColl
         used by this snapshot. Destructive external DDL fails at commit and rolls
         back through the usual upsert error path.
         """
-        all_columns = frozenset(self._get_all_columns())
         column_types = self._get_column_types()
+        # The type query includes every physical column; avoid a second catalog round trip.
+        all_columns = frozenset(column_types)
         return _PreparedUpsert(
             self,
             all_columns,

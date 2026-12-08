@@ -101,17 +101,25 @@ def test_prepared_directory_write_with_current_acl_and_additive_schema_change(ad
             *[{"FieldName": field, "FieldType": "list<string>"} for field in ACL_GRANT_FIELDS],
         ]
     )
-    prepared = adapter.prepare_upsert(
-        {
-            "id": "directory",
-            "uri": "viking://resources/team",
-            "account_id": "one",
-            "vector": [1, 0, 0],
-            "sparse_vector": {"summary": 2},
-            "search_tags": ["directory"],
-            "content": "",
-        }
-    )
+    raw = collection._Collection__collection
+    with monkeypatch.context() as patch:
+        types = Mock(wraps=raw._get_column_types)
+        patch.setattr(raw, "_get_column_types", types)
+        patch.setattr(
+            raw, "_get_all_columns", Mock(side_effect=AssertionError("redundant catalog"))
+        )
+        prepared = adapter.prepare_upsert(
+            {
+                "id": "directory",
+                "uri": "viking://resources/team",
+                "account_id": "one",
+                "vector": [1, 0, 0],
+                "sparse_vector": {"summary": 2},
+                "search_tags": ["directory"],
+                "content": "",
+            }
+        )
+        types.assert_called_once()
     assert adapter.get(["directory"]) == []
     # Another supported schema update may finish while this write awaits its lease.
     collection.update(fields=[{"FieldName": "extra", "FieldType": "string"}])

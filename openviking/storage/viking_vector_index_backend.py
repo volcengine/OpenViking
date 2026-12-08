@@ -516,6 +516,23 @@ class _SingleAccountBackend:
         """Prepare a batch in one worker-thread handoff."""
         return [self._prepare_upsert_payload(data) for data in data_list]
 
+    def _commit_directory_upsert(
+        self,
+        payload: Dict[str, Any],
+        prepared: Any,
+        acl_data: Dict[str, Any],
+    ) -> List[str]:
+        """Filter current grants and commit in one cancellation-safe worker call."""
+        acl_fields = self._filter_known_fields(
+            {key: value for key, value in acl_data.items() if key in ACL_CONTEXT_FIELDS}
+        )
+        for field_name in ACL_GRANT_FIELDS:
+            if acl_fields.get(field_name) == []:
+                acl_fields[field_name] = [EMPTY_ACL_GRANT]
+        if prepared is not None:
+            return self._adapter.upsert_prepared(prepared, acl_fields)
+        return self._adapter.upsert({**payload, **acl_fields})
+
     def _prepare_update_payload(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """Prepare a strict partial update without inventing omitted fields."""
         self._validate_vector_dimension(data.get("vector"))
@@ -751,19 +768,10 @@ class _SingleAccountBackend:
             )
             async with _commit_guard():
                 acl_data = await _materialize_acl()
-                # ACL fields are deliberately prepared only after acquiring the
-                # directory lease. Never reuse grants from the embedding payload.
-                acl_fields = await self._async_adapter.run(
-                    self._filter_known_fields,
-                    {key: value for key, value in acl_data.items() if key in ACL_CONTEXT_FIELDS},
+                # Only grants resolved under the lease can enter this commit.
+                ids = await self._async_adapter.run(
+                    self._commit_directory_upsert, payload, prepared, acl_data
                 )
-                for field_name in ACL_GRANT_FIELDS:
-                    if acl_fields.get(field_name) == []:
-                        acl_fields[field_name] = [EMPTY_ACL_GRANT]
-                if prepare is not None:
-                    ids = await self._async_adapter.call("upsert_prepared", prepared, acl_fields)
-                else:
-                    ids = await self._async_adapter.call("upsert", {**payload, **acl_fields})
             return ids[0] if ids else ""
         ids = await self._async_adapter.call("upsert", payload)
         return ids[0] if ids else ""
