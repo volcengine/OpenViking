@@ -12,7 +12,11 @@ from openviking.core.identifiers import validate_identifier_part, validate_user_
 from openviking.core.namespace import uri_parts
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.expr import And, Eq, FilterExpr, In, Or, PathScope, RawDSL
+from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.utils import get_logger
+
+logger = get_logger(__name__)
 
 if TYPE_CHECKING:
     from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
@@ -416,7 +420,51 @@ class AclManager:
         for offset in range(0, len(unique), 100):
             conditions = [PathScope("uri", uri, depth=0) for uri in unique[offset : offset + 100]]
             records.extend(await self._scroll_all(Or(conditions), _ACL_OUTPUT_FIELDS, ctx))
+        records.extend(await self._backfill_missing_records_by_id(unique, records, ctx))
         return records
+
+    async def _backfill_missing_records_by_id(
+        self,
+        uris: Sequence[str],
+        records: Sequence[Mapping[str, Any]],
+        ctx: RequestContext,
+    ) -> list[dict[str, Any]]:
+        """Read committed directory ACLs missing from the asynchronously updated index."""
+        if not ctx.account_id:
+            return []
+        found = {record.get("uri") for record in records}
+        # L0/L1 主键与目录写入共用同一生成规则；只补读索引完全未命中的 URI。
+        id_to_uri = {
+            vector_record_id(ctx.account_id, uri, level): uri
+            for uri in uris
+            if uri not in found
+            for level in (0, 1)
+        }
+        recovered: list[dict[str, Any]] = []
+        ids = list(id_to_uri)
+        read_ctx = replace(ctx, bypass_acl=True, data_access=None)
+        for offset in range(0, len(ids), 500):
+            try:
+                rows = await self._context_store.get_strict(
+                    ids[offset : offset + 500], ctx=read_ctx
+                )
+            except Exception as exc:
+                # 补读不可用时保留原祖先解析行为，记录降级而不输出异常正文。
+                logger.info(
+                    "acl primary-key lookup unavailable; using indexed ancestors",
+                    extra={"error_type": type(exc).__name__, "degraded": True},
+                )
+                continue
+            recovered.extend(
+                dict(row)
+                for row in rows or []
+                if row.get("id") in id_to_uri and row.get("uri") == id_to_uri[row["id"]]
+            )
+        if recovered:
+            logger.debug(
+                "acl primary-key lookup recovered records", extra={"total": len(recovered)}
+            )
+        return recovered
 
     async def _scroll_all(
         self,
