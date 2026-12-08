@@ -9,6 +9,7 @@ import shutil
 import struct
 import tempfile
 import zipfile
+from collections.abc import Callable
 from contextlib import suppress
 from typing import Any
 
@@ -23,11 +24,14 @@ from openviking.server.skill_history import is_skill_history_uri
 from openviking.storage.ovpack.format import (
     OVPACK_DENSE_PATH,
     OVPACK_IO_CHUNK_SIZE,
+    get_ovpack_zip_path,
     internal_zip_path,
 )
 from openviking.storage.ovpack.manifest import manifest_dense_info, manifest_entry_target_uri
 from openviking.storage.ovpack.validation import iter_index_records, record_dense_ref
 from openviking.storage.vector_ids import vector_record_id
+from openviking.storage.viking_vector_index_backend import VIKINGDB_CONTENT_MAX_SIZE
+from openviking.utils.embedding_utils import materialize_record_content
 from openviking.utils.time_utils import get_current_timestamp
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.utils.logger import get_logger
@@ -202,8 +206,20 @@ async def choose_vector_restore_action(
     return "restore"
 
 
-def _vector_record_id(target_uri: str, level: int, ctx: RequestContext) -> str:
-    return vector_record_id(ctx.account_id, target_uri, level)
+def _read_snapshot_file_bytes(zf: zipfile.ZipFile, base_name: str, rel_path: str) -> bytes:
+    info = zf.getinfo(get_ovpack_zip_path(base_name, rel_path))
+    max_bytes = VIKINGDB_CONTENT_MAX_SIZE * 4
+    with zf.open(info, "r") as stream:
+        raw = stream.read(max_bytes)
+    if info.file_size > max_bytes and raw:
+        idx = len(raw) - 1
+        while idx >= max(0, len(raw) - 4) and (raw[idx] & 0xC0) == 0x80:
+            idx -= 1
+        if idx >= 0 and raw[idx] >= 0xC0:
+            expected = 2 if raw[idx] < 0xE0 else 3 if raw[idx] < 0xF0 else 4
+            if len(raw) - idx < expected:
+                return raw[:idx]
+    return raw
 
 
 async def _upsert_vector_snapshot_record(
@@ -212,16 +228,21 @@ async def _upsert_vector_snapshot_record(
     record: dict[str, Any],
     dense_vector: list[float],
     ctx: RequestContext,
+    *,
+    is_leaf: bool = False,
+    use_content_field: bool = False,
+    read_raw: Callable[[], bytes] | None = None,
 ) -> None:
     level = int(record.get("level", 2))
     scalars = dict(record.get("scalars") or {})
     owner_fields = owner_fields_for_uri(target_uri)
+    canonical_uri = owner_fields["uri"]
     timestamp = get_current_timestamp()
     payload = {
         **scalars,
-        "id": _vector_record_id(target_uri, level, ctx),
-        "uri": target_uri,
-        "context_type": context_type_for_uri(target_uri),
+        "id": vector_record_id(ctx.account_id, canonical_uri, level),
+        "uri": canonical_uri,
+        "context_type": context_type_for_uri(canonical_uri),
         "level": level,
         "created_at": timestamp,
         "updated_at": timestamp,
@@ -232,8 +253,15 @@ async def _upsert_vector_snapshot_record(
     }
     if not payload.get("abstract"):
         payload["abstract"] = str(record.get("text") or "")
-    if "content" not in payload:
-        payload["content"] = str(record.get("text") or "")
+    if use_content_field:
+        payload["content"] = await materialize_record_content(
+            uri=canonical_uri,
+            context_type=payload["context_type"],
+            is_leaf=is_leaf,
+            fallback=str(record.get("text") or payload["abstract"]),
+            preloaded=payload.get("content"),
+            read_raw=read_raw,
+        )
 
     try:
         await vector_store.upsert(payload, ctx=ctx)
@@ -257,6 +285,7 @@ async def restore_vector_snapshot_from_zip(
     dense_zip_path = internal_zip_path(base_name, OVPACK_DENSE_PATH)
     fd, dense_temp_path = tempfile.mkstemp(prefix="ovpack_dense_", suffix=".f32")
     os.close(fd)
+    uses_content_by_account: dict[str, bool] = {}
     try:
         with zf.open(dense_zip_path, "r") as src, open(dense_temp_path, "wb") as dst:
             shutil.copyfileobj(src, dst, length=OVPACK_IO_CHUNK_SIZE)
@@ -284,12 +313,22 @@ async def restore_vector_snapshot_from_zip(
                 raw = dense_fp.read(dimensions * 4)
                 dense_vector = [float(value) for value in struct.unpack(f"<{dimensions}f", raw)]
                 owner_ctx = content_owner_context_for_uri(target_uri, ctx)
+                use_content_field = uses_content_by_account.get(owner_ctx.account_id)
+                if use_content_field is None:
+                    use_content_field = await vector_store.account_uses_content_field(
+                        owner_ctx.account_id
+                    )
+                    uses_content_by_account[owner_ctx.account_id] = use_content_field
                 await _upsert_vector_snapshot_record(
                     vector_store,
                     target_uri,
                     record,
                     dense_vector,
                     owner_ctx,
+                    is_leaf=int(record.get("level", 2)) == 2
+                    and manifest_entry.get("kind") == "file",
+                    use_content_field=use_content_field,
+                    read_raw=lambda _p=rel_path: _read_snapshot_file_bytes(zf, base_name, _p),
                 )
     finally:
         with suppress(FileNotFoundError):

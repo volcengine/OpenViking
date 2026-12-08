@@ -626,6 +626,7 @@ async def _enqueue_direct_vectorization(
                 ctx=ctx,
                 include_overview=bool(overview),
                 scalar_overrides=scalar_overrides,
+                viking_fs=viking_fs,
             )
 
     async def index_file(file_uri: str, parent_uri: str, name: str, rel_path: str) -> None:
@@ -640,6 +641,7 @@ async def _enqueue_direct_vectorization(
                 context_type=context_type_for_uri(file_uri),
                 ctx=ctx,
                 scalar_override=scalar_override,
+                viking_fs=viking_fs,
             )
 
     if dir_uris:
