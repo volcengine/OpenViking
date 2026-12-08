@@ -1,49 +1,15 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import fs from 'node:fs';
-import path from 'node:path';
-import { agentToolEnv, agentToolServer } from './actions/api.mjs';
-import { agentCliCommands } from './agent-clis.mjs';
-import { dshHostHome, dshSkillDirectories } from './dsh-config.mjs';
-import { buildDshPatch, dshProfilePatchPath, parseDshModel, sanitizeDshEnv } from './dsh-runtime.mjs';
+import { dshHost } from './dsh-host/manager.mjs';
 import { turnFailure } from './runtime-input.mjs';
 
-// The native one-shot CLI already owns run completion, JSON output, persistence
-// and resume. WorkerExecutor owns process lifetime and stop, like its other CLIs.
-export function dshWorkerCommand({ config, task, prompt, authority, model, effort, policy, scratch }) {
-  const homeDir = dshHostHome(process.env);
-  const home = { dataDir: config.dataDir, dshHomeMode: config.dshHomeMode, homeDir };
-  const env = sanitizeDshEnv(process.env, {
-    ...home, actions: agentToolEnv(config, authority),
-    profile: config.connectors?.includes('lark') ? config.profile : '',
-    cliBins: agentCliCommands(config).map(({ bin }) => bin),
-  });
-  // Use the shipped headless profile and read model routes from the SDK's
-  // settings document. Only ovsa dsh model writes that document. The same
-  // instance home supplies credentials and session storage to both profiles.
-  const patch = buildDshPatch({
-    policy, role: 'worker', surface: 'headless', bridgePath: null,
-    mcp: agentToolServer(config, authority), includeDefaultSkillRoots: false,
-    skillDirs: dshSkillDirectories({ workspace: task.workdir, dataDir: config.dataDir,
-      mode: config.dshHomeMode, homeDir, selected: config.dshSkillRoots }),
-  });
-  patch.push({ id: 'agent-default-model', config: {
-    ...parseDshModel(model), ...(effort ? { reasoningEffort: effort } : {}),
-  } });
-  // The stock headless bundle disables interactive credential lookup. Reuse
-  // the instance's credential service without copying keys into the patch.
-  for (const id of ['credentials', 'authorization', 'deepseek-account']) patch.push({ id, disabled: false });
-  const patchPath = path.join(scratch, 'patch.yml');
-  fs.writeFileSync(patchPath, `${JSON.stringify(patch, null, 2)}\n`, { mode: 0o600 });
-  const routes = dshProfilePatchPath(home);
-  return {
-    command: config.dshBin || 'dsh',
-    args: ['--profile', 'headless', ...(fs.existsSync(routes) ? ['--patch', routes] : []),
-      '--patch', patchPath, '--json', '--permission-mode', 'danger-full-access', '--approval-policy', 'never',
-      ...(task.native_session ? ['--session-id', task.native_session] : []), prompt],
-    env,
-  };
+// WorkerExecutor owns a logical channel; the instance owns the DSH host.
+export async function dshWorkerCommand({ config, task, prompt, authority, model, effort, policy, scratch }) {
+  const host = await dshHost(config).prepare();
+  return host.issue({ role: 'worker', owner: `task:${task.id}`, policy, cwd: task.workdir,
+    socketPath: config.actionSocketPath, authority }, scratch,
+  { prompt, model, effort, sessionId: task.native_session || null });
 }
 
 export function dshWorkerReader() {

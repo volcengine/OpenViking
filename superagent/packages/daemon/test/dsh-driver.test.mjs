@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { dshHost, closeDshHost } from '../src/dsh-host/manager.mjs';
 import { createDshDriver } from '../src/runtime/drivers/dsh.mjs';
 import { DSH_BRIDGE_DAEMON_METHODS, dshProfilePatchPath } from '../src/dsh-runtime.mjs';
 
@@ -19,7 +20,7 @@ async function fixture(t, options = {}) {
   const host = Object.fromEntries(['modelWorking', 'note', 'thinking', 'toolCalled', 'toolEnded',
     'usage', 'interactionDeclined', 'settingsChanged', 'fatal'].map(name => [name, value => seen.push([name, value])]));
   const driver = createDshDriver({ config, logger: quiet, host,
-    timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100 }, probe: async () => ({ stdout: '0.2.2-rc.1' }) });
+    timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100 }, probe: async () => ({ stdout: '0.2.2-rc.5' }) });
   const feed = frame => driver.receive(`${JSON.stringify(frame)}\n`);
   const reply = (frame, result) => feed({ id: frame.id, result });
   const failure = (frame, message, code = -32603) => feed({ id: frame.id, error: { code, message } });
@@ -35,8 +36,9 @@ async function fixture(t, options = {}) {
       if (frame.method === 'superagent/llm/model/info') reply(frame, { reasoning: { efforts: [{ id: 'low' }, { id: 'high' }] } });
     });
   } });
-  t.after(() => { driver.detach(new Error('test complete')); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { driver.detach(new Error('test complete')); await closeDshHost(config); fs.rmSync(dir, { recursive: true, force: true }); });
   const params = { dir, model: 'test/model', effort: 'high', systemPrompt: 'POLICY', authorityToken: 'task-token' };
+  await driver.preflight();
   const launch = driver.launch(params);
   const connected = driver.connect();
   if (options.noConnect) return { driver, connected, writes, seen };
@@ -56,19 +58,22 @@ async function fixture(t, options = {}) {
   return { driver, config, params, launch, session, writes, seen, feed, reply, failure, calls, event, turn, acknowledge, idle };
 }
 
-test('SDK launch uses independent home, six selected roots and role composition', async t => {
+test('channel carries no authority and binds the selected role and skills inside the daemon', async t => {
   const f = await fixture(t, { config: { dshSkillRoots: [] } });
   assert.match(f.launch.env.DSH_HOME, /dsh[/\\]home$/);
-  const patch = JSON.parse(fs.readFileSync(f.launch.args.at(-1)));
-  assert.equal(patch.find(row => row.id === 'system-prompt').config.personaPrefix, 'POLICY');
-  assert.deepEqual(patch.find(row => row.id === 'skill-filesystem').config, { includeDefaultRoots: false, customSkillDirs: [] });
-  assert.equal(patch.find(row => row.id === 'tool-fs').config.write, false);
+  const descriptor = JSON.parse(fs.readFileSync(f.launch.args.at(-1)));
+  assert.equal(descriptor.authority, undefined);
+  assert.equal(f.launch.env.PERSONAL_AGENT_AUTHORITY, undefined);
+  const { spec } = dshHost(f.config).offers.get(descriptor.ticket);
+  assert.equal(spec.role, 'router');
+  assert.equal(spec.policy, 'POLICY');
+  assert.deepEqual(spec.skillDirs, []);
 });
 
-test('legacy main sessions keep execution tools', async t => {
+test('legacy main session requests the worker composition', async t => {
   const f = await fixture(t, { config: { scheduler: 'legacy' } });
-  const patch = JSON.parse(fs.readFileSync(f.launch.args.at(-1)));
-  assert.equal(patch.find(row => row.id === 'tool-fs').config.write, true);
+  const descriptor = JSON.parse(fs.readFileSync(f.launch.args.at(-1)));
+  assert.equal(dshHost(f.config).offers.get(descriptor.ticket).spec.role, 'worker');
 });
 
 test('consumption before ACK is recognized; turn/end alone does not finish', async t => {

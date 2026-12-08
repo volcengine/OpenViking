@@ -18,7 +18,7 @@
 //
 // Environment:
 //   DSH_HOME                 required (or derivable from `--patch <dataDir>/dsh/run/…`)
-//   FAKE_DSH_VERSION         `--version` output (default 0.2.2-rc.1)
+//   FAKE_DSH_VERSION         `--version` output (default 0.2.2-rc.5)
 //   FAKE_DSH_LOG             append JSONL of spawn/request/response events here
 //   FAKE_DSH_COLD_REFUSALS   answer this many service calls with -32002 first
 //   FAKE_DSH_DEBUG           print diagnostics to stderr
@@ -29,7 +29,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const VERSION = process.env.FAKE_DSH_VERSION || '0.2.2-rc.1';
+const VERSION = process.env.FAKE_DSH_VERSION || '0.2.2-rc.5';
 const CREDENTIAL_REF = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const NOT_READY_CODE = -32002;
 const METHODS = Object.freeze([

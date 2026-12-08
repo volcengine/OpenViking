@@ -86,7 +86,7 @@ irm https://ovrelease.tos-cn-beijing.volces.com/superagent/install.ps1 | iex
 Releases are published to the TOS bucket in Beijing and to [GitHub Releases](https://github.com/volcengine/OpenViking/releases); the installers download from whichever answers first and fall back to the other. The package bundles Node, PM2, chat CLIs, and Pi. On first installation, `ovsa setup` connects OpenViking, selects a runtime and workspace, and authorizes your chat channels. You do not need to install `lark-cli` globally.
 
 - For **Codex** or **Claude Code**, install and sign in to that CLI first.
-- For **DeepSeek Harness**, install `dsh` **0.2.x** (`0.2.2-rc.1` or later) on Node 24.9+, then manage its model routes with `ovsa dsh model`.
+- For **DeepSeek Harness**, install `dsh` **0.2.2-rc.5** or **0.2.3-alpha.4** using Node 24.22.3, then manage its model routes with `ovsa dsh model`.
 - For **Qoder**, install and sign in to the `qoderclicn` CLI (`qodercli` for Qoder Global); nothing else is needed.
 
 Once configured, send the bot a task in a direct chat:
