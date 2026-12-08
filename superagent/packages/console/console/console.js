@@ -644,6 +644,74 @@ const ROUTER_SETTING_ERRORS = {
   busy: '有实例操作正在运行，请稍后重试。',
 };
 
+// Short lists use the setup wizard's radio cards. Longer catalogues share the
+// console picker's trigger and menu styling and keep the selection in the form.
+function routerChoiceField(label, options, initial, onChange) {
+  const dropdown = options.length > 4;
+  const field = h('fieldset', { class: 'router-choice-field' }, h('legend', {}, label));
+  if (!options.length) {
+    field.append(h('p', { class: 'muted' }, '当前 Runtime 未提供可选模型。'));
+    return field;
+  }
+  const group = h('div', { class: dropdown ? 'instance-menu router-choice-menu' : 'setup-options',
+    role: dropdown ? 'listbox' : 'radiogroup', 'aria-label': label, id: 'router-choice-group', hidden: dropdown });
+  const selected = options.find(([id]) => id === initial);
+  const caption = h('span', { class: 'instance-name' }, selected?.[1] || initial || '请选择');
+  const trigger = h('button', { class: 'instance-trigger', type: 'button', 'aria-expanded': 'false',
+    'aria-haspopup': 'listbox', 'aria-label': label, 'aria-controls': group.id, onclick: () => setOpen(group.hidden) }, caption, h('span', { class: 'router-choice-caret', 'aria-hidden': 'true' }));
+  let cursor = Math.max(0, options.indexOf(selected));
+  const selection = dropdown ? 'aria-selected' : 'aria-checked';
+  const buttons = options.map(([id, name, hint], index) => h('button', {
+    type: 'button', class: 'setup-option', role: dropdown ? 'option' : 'radio', [selection]: String(id === initial),
+    tabindex: index === cursor ? '0' : '-1', onclick: () => choose(index),
+  }, h('span', { class: 'setup-mark' }), h('span', { class: 'setup-option-text' },
+    h('b', {}, name), hint && h('small', {}, hint))));
+  group.append(...buttons);
+  function focusOption(index) {
+    buttons[cursor].tabIndex = -1;
+    cursor = index;
+    buttons[index].tabIndex = 0;
+    buttons[index].focus();
+  }
+  function setOpen(open) {
+    group.hidden = !open;
+    trigger.setAttribute('aria-expanded', String(open));
+    if (open) focusOption(Math.max(0, buttons.findIndex((b) => b.getAttribute(selection) === 'true')));
+  }
+  function choose(index) {
+    focusOption(index);
+    buttons.forEach((button, i) => button.setAttribute(selection, String(i === index)));
+    caption.textContent = options[index][1];
+    onChange(options[index][0]);
+    if (dropdown) { setOpen(false); trigger.focus(); }
+  }
+  group.addEventListener('keydown', (event) => {
+    if (dropdown && event.key === 'Escape') {
+      event.stopPropagation();
+      setOpen(false);
+      trigger.focus();
+      return;
+    }
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+    if (!step && event.key !== 'Home' && event.key !== 'End') return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+      : (cursor + step + buttons.length) % buttons.length;
+    if (dropdown) focusOption(next); else choose(next);
+  });
+  if (dropdown) {
+    trigger.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setOpen(true); }
+    });
+    field.addEventListener('focusout', (event) => {
+      if (!field.contains(event.relatedTarget)) setOpen(false);
+    });
+    field.append(trigger);
+  }
+  field.append(group);
+  return field;
+}
+
 function routerSettingsPanel(data, client, onChange) {
   const fallback = { writable: false, restartAvailable: false, configuredScheduler: data.scheduler, live: null };
   let current = fallback;
@@ -695,56 +763,48 @@ function routerSettingsPanel(data, client, onChange) {
 
   function edit(key, title) {
     let live = current.live;
-    const select = (options) => h('select', { id: 'router-setting-choice', required: true },
-      options.map(([id, label]) => h('option', { value: id }, label)));
-    let input;
-    let choices = null;
-    let initial;
-    let hint;
+    let options, initial, hint, label;
     if (key === 'runtime') {
-      input = select(live.runtimes.map((id) => [id, runtimeLabel(id)]));
+      label = '目标 Runtime';
+      options = live.runtimes.map((id) => [id, runtimeLabel(id)]);
       initial = live.runtime;
       hint = '切换会开启该 Runtime 的会话，并尝试从 OpenViking 接续历史。正在处理的消息会按现有切换规则接续。';
     } else if (key === 'model') {
-      input = h('input', { id: 'router-setting-choice', list: 'router-model-options', required: true,
-        spellcheck: 'false', autocomplete: 'off', placeholder: '输入或选择模型 ID' });
-      choices = h('datalist', { id: 'router-model-options' }, live.models.map((id) => h('option', { value: id })));
+      label = '目标模型';
+      options = live.models.map((id) => [id, id]);
       initial = live.model || '';
       hint = `适用于 ${runtimeLabel(live.runtime)}。新模型从下一轮生效，保留会话上下文。`;
     } else if (key === 'effort') {
-      input = select([...(live.efforts.includes(live.effort) ? [] : [[live.effort || '', '当前设置']]),
-        ...live.efforts.map((value) => [value, value])]);
+      label = '目标推理档位';
+      options = live.efforts.map((value) => [value, value]);
       initial = live.effort || '';
       hint = '档位选项来自当前模型。保存后从下一轮生效。';
     } else {
-      input = select(Object.entries(SCHEDULER_TEXT).map(([id, [label]]) => [id, label]));
+      label = '目标调度模式';
+      options = Object.entries(SCHEDULER_TEXT).map(([id, [name, description]]) => [id, name, description]);
       initial = current.configuredScheduler;
       hint = '切换模式会重启当前实例。离开 Workers 后，后台任务会暂停调度。';
     }
-    input.value = initial;
     const expected = current.configuredScheduler;
     const feedback = h('p', { class: 'router-change-feedback', role: 'status' });
-    const help = h('p', { class: 'muted' });
+    let value = options.some(([id]) => id === initial) ? initial : '';
+    const choice = routerChoiceField(label, options, initial, (id) => { value = id; describe(); });
     const submit = h('button', { class: 'btn primary', type: 'submit' }, key === 'scheduler' ? '保存并重启' : '应用');
     const form = h('form', { class: 'section router-change', onsubmit: apply },
-      h('label', { for: input.id }, key === 'runtime' ? '目标 Runtime' : key === 'model' ? '目标模型' : key === 'effort' ? '目标推理档位' : '目标调度模式'),
-      input, choices, help, h('p', { class: 'muted router-change-hint' }, hint),
+      choice, h('p', { class: 'muted router-change-hint' }, hint),
       h('div', { class: 'router-change-actions' }, submit, h('button', { class: 'btn', type: 'button', onclick: closeDrawer }, '关闭')), feedback);
     const pendingRestart = live && live.scheduler !== initial;
     const canRetryRestart = key === 'scheduler' && pendingRestart;
     function describe() {
-      if (key === 'scheduler') help.textContent = SCHEDULER_TEXT[input.value]?.[1] ?? '';
-      submit.disabled = !input.value.trim() || (input.value.trim() === initial && !canRetryRestart);
+      submit.disabled = !value || (value === initial && !canRetryRestart);
     }
-    input.addEventListener(key === 'model' ? 'input' : 'change', describe);
     describe();
     openDrawer(title, form, actions[key], 'medium');
 
     async function apply(event) {
       event.preventDefault();
-      const value = input.value.trim();
       if (submit.disabled || !value) return;
-      submit.disabled = input.disabled = true;
+      submit.disabled = choice.disabled = true;
       feedback.className = 'router-change-feedback';
       feedback.textContent = key === 'scheduler' ? '正在保存配置并启动重启…' : '正在应用…';
       try {
@@ -762,7 +822,7 @@ function routerSettingsPanel(data, client, onChange) {
           feedback.textContent = result.message;
           if (!result.ok) {
             live = result.settings;
-            input.disabled = false;
+            choice.disabled = false;
             describe();
           }
         }
