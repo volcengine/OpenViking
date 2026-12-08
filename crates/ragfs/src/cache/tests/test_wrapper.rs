@@ -15,7 +15,7 @@ async fn stat_refresh_and_bypass_skip_stale_query_cache() {
     use crate::core::context::{FsContextInner, FS_CTX};
     use crate::plugins::localfs::LocalFileSystem;
 
-    for refresh_metadata in [false, true] {
+    for refresh in [false, true] {
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("file");
         std::fs::write(&path, b"old").unwrap();
@@ -25,8 +25,8 @@ async fn stat_refresh_and_bypass_skip_stale_query_cache() {
         assert_eq!(cached.stat("/file").await.unwrap().size, 3);
         std::fs::write(&path, b"new content").unwrap();
         assert_eq!(cached.stat("/file").await.unwrap().size, 3);
-        let context = if refresh_metadata {
-            FsContextInner::new("tenant").with_refresh_metadata(true)
+        let context = if refresh {
+            FsContextInner::new("tenant").with_refresh(true)
         } else {
             FsContextInner::new("tenant").with_bypass_cache(true)
         };

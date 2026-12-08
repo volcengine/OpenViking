@@ -998,22 +998,17 @@ impl FileSystem for LocalFileSystem {
         let local_path = self.resolve_path(path)?;
         let path = path.to_string();
         // Task-local context is not inherited by spawn_blocking.
-        let refresh_metadata = FsContextView::current().refresh_metadata();
+        let refresh = FsContextView::current().refresh();
 
         Self::run_blocking_fs(move || {
             // Get file metadata
-            let metadata = if refresh_metadata {
+            let metadata = if refresh {
                 // Inspect the read-only handle; it closes automatically on drop.
                 fs::File::open(&local_path).and_then(|file| file.metadata())
             } else {
                 fs::metadata(&local_path)
             }
-            .map_err(|error| match error.kind() {
-                _ if !refresh_metadata => Error::NotFound(path.clone()),
-                ErrorKind::NotFound => Error::NotFound(path.clone()),
-                ErrorKind::PermissionDenied => Error::PermissionDenied(path.clone()),
-                _ => Error::Io(error),
-            })?;
+            .map_err(|_| Error::NotFound(path.clone()))?;
 
             let name = Path::new(&path)
                 .file_name()
@@ -1283,7 +1278,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn test_stat_refresh_reports_read_permission_failure() {
+    async fn test_stat_refresh_open_failure_preserves_stat_error_mapping() {
         use crate::core::context::{FsContextInner, FS_CTX};
         use std::os::unix::fs::PermissionsExt;
         use std::sync::Arc;
@@ -1301,10 +1296,10 @@ mod tests {
             FS_CTX.scope(bypass, fs.stat("/file")).await.unwrap().size,
             7
         );
-        let refresh = Arc::new(FsContextInner::new("tenant").with_refresh_metadata(true));
+        let refresh = Arc::new(FsContextInner::new("tenant").with_refresh(true));
         assert!(matches!(
             FS_CTX.scope(refresh, fs.stat("/file")).await,
-            Err(Error::PermissionDenied(_))
+            Err(Error::NotFound(_))
         ));
     }
 

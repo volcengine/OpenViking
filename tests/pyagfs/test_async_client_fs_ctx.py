@@ -50,8 +50,8 @@ class _RecordingClient:
         ({}, {}),
         ({"bypass_cache": True}, {"bypass_cache": "true"}),
         (
-            {"refresh_metadata": True},
-            {"bypass_cache": "true", "refresh_metadata": "true"},
+            {"refresh": True},
+            {"bypass_cache": "true", "refresh": "true"},
         ),
     ],
 )
