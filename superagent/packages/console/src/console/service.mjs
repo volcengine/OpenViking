@@ -11,6 +11,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { createRequire } from 'node:module';
+import { updateManifest } from '../../../daemon/src/deployment-manifest.mjs';
 import * as platform from '../../../daemon/src/platform/index.mjs';
 import { redactSensitive } from '../../../daemon/src/logger.mjs';
 import { cleanPm2ControlEnv, pm2Processes, releaseOfProcess } from '../pm2.mjs';
@@ -18,6 +20,8 @@ import { currentRelease, readReleaseMetadata } from '../publisher.mjs';
 import { defaultReleaseLink } from '../targets.mjs';
 
 const execFile = promisify(platform.execFile);
+const require = createRequire(import.meta.url);
+const { resolveDeploymentManifestPath, SCHEDULERS } = require('../../../../deployment-config.cjs');
 
 // What one read of a log returns at most: the end of the file, whole lines.
 const LOG_BYTES = 128 * 1024;
@@ -188,6 +192,27 @@ export function createService({
     act(agent, action, { all = false } = {}) {
       if (!jobs) throw new ServiceError(503, 'control_unavailable');
       const started = jobs.start(action, all && action === 'upgrade' ? 'all' : agent.id);
+      if (started.refused) throw new ServiceError(started.refused === 'busy' ? 409 : 503, started.refused === 'busy' ? 'busy' : 'console_restarting');
+      return { job: jobView(started.job, appOf(agent)) };
+    },
+
+    changeScheduler(agent, { scheduler, expected }) {
+      if (!SCHEDULERS.includes(scheduler) || !SCHEDULERS.includes(expected)) throw new ServiceError(400, 'invalid_body');
+      if (!jobs) throw new ServiceError(503, 'control_unavailable');
+      const started = jobs.start('restart', agent.id, {
+        beforeStart: () => {
+          try {
+            updateManifest(resolveDeploymentManifestPath(env), (value, deployment) => {
+              const index = deployment.agents.findIndex(({ id }) => id === agent.id);
+              if (deployment.agents[index]?.scheduler !== expected) throw new ServiceError(409, 'router_settings_changed');
+              value.agents[index].scheduler = scheduler;
+            });
+          } catch (error) {
+            if (error instanceof ServiceError) throw error;
+            throw new ServiceError(409, 'router_config_not_saved');
+          }
+        },
+      });
       if (started.refused) throw new ServiceError(started.refused === 'busy' ? 409 : 503, started.refused === 'busy' ? 'busy' : 'console_restarting');
       return { job: jobView(started.job, appOf(agent)) };
     },
