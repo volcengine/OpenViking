@@ -30,6 +30,7 @@ from openviking.storage.ovpack.operations import (
     import_ovpack,
     import_ovpack_bundle,
     restore_ovpack,
+    restore_ovpack_bundle,
 )
 from openviking.system_assets import SYSTEM_ASSETS_DIR
 from openviking_cli.exceptions import (
@@ -410,6 +411,24 @@ class FakeVectorStore:
 class IncompleteVectorStore(FakeVectorStore):
     async def filter(self, **kwargs):
         return []
+
+
+class BackupVectorStore(FakeVectorStore):
+    async def filter(self, **kwargs):
+        uri = kwargs["filter"].value
+        if uri in {
+            "viking://resources/README.md",
+            "viking://agent/skills/shared/SKILL.md",
+        }:
+            return [
+                {
+                    "uri": uri,
+                    "level": 2,
+                    "tags": ["snapshot"],
+                    "vector": [0.1, 0.2, 0.3],
+                }
+            ]
+        return await super().filter(**kwargs)
 
 
 class OverviewOnlyVectorStore(FakeVectorStore):
@@ -996,6 +1015,193 @@ async def test_export_include_vectors_rejects_missing_index_records(
     assert await action(*args, **options)
     for mutation in [*mutations, vector_store.upsert]:
         mutation.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["export", "backup"])
+@pytest.mark.parametrize("multipart", [False, True])
+@pytest.mark.parametrize("dense", [None, [], [True], ["bad"], [float("nan")]])
+async def test_export_rejects_records_without_actual_dense_vectors(
+    tmp_path, request_ctx, operation, multipart, dense
+):
+    class BrokenDenseStore(BackupVectorStore):
+        async def filter(self, **kwargs):
+            records = await super().filter(**kwargs)
+            for record in records:
+                if record["uri"] in {
+                    "viking://resources/demo/notes.txt",
+                    "viking://resources/README.md",
+                }:
+                    record["vector"] = dense
+            return records
+
+    fs = FakeExportVikingFS() if operation == "export" else FakeBackupVikingFS()
+    store = BrokenDenseStore()
+    options = {"ctx": request_ctx, "vector_store": store, "vector_config_resolver": store}
+    args = [fs, "viking://resources/demo"] if operation == "export" else [fs]
+    if multipart:
+        options["output_dir"] = str(tmp_path / "bundle")
+        action = export_ovpack_bundle if operation == "export" else backup_ovpack_bundle
+    else:
+        args.append(str(tmp_path / "snapshot.ovpack"))
+        action = export_ovpack if operation == "export" else backup_ovpack
+    with pytest.raises(InvalidArgumentError, match="run reindex") as error:
+        await action(*args, include_vectors=True, **options)
+    assert error.value.details["missing_record_count"] == 1
+    assert error.value.details["missing_index_records"][0]["level"] == 2
+    assert error.value.details["checked_scope"] == ("part" if multipart else "subtree")
+    assert error.value.details["reindex_requests"]
+    assert store.upserts == []
+    # Content-only packaging still works with missing/invalid vectors.
+    assert await action(*args, include_vectors=False, **options)
+
+
+def _remove_snapshot_vector(archive: Path) -> dict:
+    """Create a checksum-valid partial snapshot by removing its last dense reference."""
+    with zipfile.ZipFile(archive) as zf:
+        payloads = {info.filename: zf.read(info) for info in zf.infolist()}
+    manifest_path = next(p for p in payloads if p.endswith("/_ovpack/manifest.json"))
+    base = manifest_path.split("/")[0]
+    manifest = json.loads(payloads[manifest_path])
+    records_path = f"{base}/_ovpack/index_records.jsonl"
+    records = [json.loads(line) for line in payloads[records_path].splitlines()]
+    record = next(r for r in reversed(records) if "vector" in r)
+    dense_ref = record.pop("vector")["dense"]
+    dense_path = f"{base}/_ovpack/dense.f32"
+    payloads[dense_path] = payloads[dense_path][: dense_ref["offset"] * 4]
+    dense = manifest["index"]["dense"]
+    dense["count"] -= 1
+    if dense["count"]:
+        dense["sha256"] = hashlib.sha256(payloads[dense_path]).hexdigest()
+    else:
+        del manifest["index"]["dense"]
+        del payloads[dense_path]
+    payloads[records_path] = b"".join((json.dumps(r) + "\n").encode() for r in records)
+    manifest["index"]["records"]["sha256"] = hashlib.sha256(payloads[records_path]).hexdigest()
+    payloads[manifest_path] = json.dumps(manifest).encode()
+    with zipfile.ZipFile(archive, "w") as zf:
+        for path, data in payloads.items():
+            zf.writestr(path, data)
+    return manifest
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["import", "restore"])
+@pytest.mark.parametrize("multipart,max_part_size", [(False, 10), (True, 10), (True, 100_000)])
+async def test_partial_dense_snapshot_requires_completeness_before_writes(
+    tmp_path, request_ctx, monkeypatch, operation, multipart, max_part_size
+):
+    if operation == "restore":
+        request_ctx = RequestContext(user=request_ctx.user, role=Role.ROOT)
+    source = FakeExportVikingFS() if operation == "import" else FakeBackupVikingFS()
+    store = BackupVectorStore()
+    pack = PackService(source, vector_store=store, vector_config_resolver=store)
+    package = tmp_path / ("bundle" if multipart else "snapshot.ovpack")
+    export_name = "export" if operation == "import" else "backup"
+    export_args = ["viking://resources/demo"] if operation == "import" else []
+    if multipart:
+        bundle = await getattr(pack, export_name + "_ovpack_bundle")(
+            *export_args,
+            ctx=request_ctx,
+            include_vectors=True,
+            max_part_size=max_part_size,
+            output_dir=str(package),
+        )
+        # Break a later part, leaving earlier parts with healthy dense vectors.
+        part = next(p for p in reversed(bundle["parts"]) if p["has_dense"])
+        archive = package / part["filename"]
+        manifest = _remove_snapshot_vector(archive)
+        part["dense_count"] -= 1
+        part["has_dense"] = "dense" in manifest["index"]
+        part["sha256"] = hashlib.sha256(archive.read_bytes()).hexdigest()
+        part["size"] = archive.stat().st_size
+        bundle["total_dense_count"] -= 1
+        (package / "manifest.json").write_text(json.dumps(bundle))
+    else:
+        await getattr(pack, export_name + "_ovpack")(
+            *export_args, str(package), ctx=request_ctx, include_vectors=True
+        )
+        _remove_snapshot_vector(package)
+    target = FakeRestoreVectorVikingFS() if operation == "restore" else FakeVikingFS()
+
+    async def restored_tree(uri, **kwargs):
+        return [
+            {
+                "uri": path,
+                "rel_path": path[len(uri.rstrip("/")) + 1 :],
+                "name": path.rsplit("/", 1)[-1],
+                "isDir": False,
+            }
+            for path in target.written_files
+            if path.startswith(uri.rstrip("/") + "/")
+        ]
+
+    target.tree = restored_tree
+    actions = {
+        ("import", False): import_ovpack,
+        ("import", True): import_ovpack_bundle,
+        ("restore", False): restore_ovpack,
+        ("restore", True): restore_ovpack_bundle,
+    }
+    args = [target, str(package)]
+    if operation == "import":
+        args.append("viking://resources/imported")
+    options = {"ctx": request_ctx, "vector_store": store, "vector_config_resolver": store}
+    with pytest.raises(InvalidArgumentError, match="snapshot is incomplete") as error:
+        await actions[operation, multipart](*args, vector_mode="require", **options)
+    assert error.value.details["missing_dense_count"] == 1
+    assert target.written_files == target.created_dirs == target.removed_roots == []
+    assert store.upserts == []
+
+    vectorize = AsyncMock()
+    monkeypatch.setattr("openviking.storage.ovpack.operations.vectorize_file", vectorize)
+    monkeypatch.setattr(
+        "openviking.storage.ovpack.operations.vectorize_directory_meta", AsyncMock()
+    )
+    await actions[operation, multipart](*args, vector_mode="auto", **options)
+    expected_files = (
+        {"viking://resources/imported/demo/notes.txt"}
+        if operation == "import"
+        else {"viking://resources/README.md", "viking://agent/skills/shared/SKILL.md"}
+    )
+    assert {c.kwargs["file_path"] for c in vectorize.await_args_list} == expected_files
+    assert all(
+        c.kwargs["scalar_override"]["tags"] == ["snapshot"] for c in vectorize.await_args_list
+    )
+    assert store.upserts == []
+    if operation == "restore":
+        assert "viking://user/resources/sessions/sess_1/.meta.json" in target.written_files
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("multipart", [False, True])
+async def test_complete_backup_restores_dense_vectors_with_unindexed_session_files(
+    tmp_path, request_ctx, monkeypatch, multipart
+):
+    ctx = RequestContext(user=request_ctx.user, role=Role.ROOT)
+    store = BackupVectorStore()
+    source = PackService(FakeBackupVikingFS(), vector_store=store, vector_config_resolver=store)
+    package = tmp_path / ("bundle" if multipart else "snapshot.ovpack")
+    if multipart:
+        await source.backup_ovpack_bundle(
+            ctx=ctx, include_vectors=True, max_part_size=10, output_dir=str(package)
+        )
+    else:
+        await source.backup_ovpack(str(package), ctx=ctx, include_vectors=True)
+    target_fs = FakeRestoreVectorVikingFS()
+    target = PackService(target_fs, vector_store=store, vector_config_resolver=store)
+    recompute = AsyncMock()
+    monkeypatch.setattr(
+        "openviking.storage.ovpack.operations._enqueue_direct_vectorization", recompute
+    )
+    action = target.restore_ovpack_bundle if multipart else target.restore_ovpack
+    await action(str(package), ctx=ctx, vector_mode="require")
+    assert {record["uri"] for record in store.upserts} == {
+        "viking://resources/README.md",
+        "viking://agent/skills/shared/SKILL.md",
+    }
+    assert "viking://user/resources/sessions/sess_1/.meta.json" in target_fs.written_files
+    recompute.assert_not_awaited()
 
 
 def test_export_index_diagnostics_bounds_backup_repair_targets():
