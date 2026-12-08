@@ -90,11 +90,11 @@ describe('listen verdict', () => {
       { listen: 'pending', reasons: ['sticky_person', 'keyword'] });
   });
 
-  it('makes a line with no signal a judge candidate at smart, held while the cooldown runs', () => {
+  it('makes a line with no signal a judge candidate at smart, and a keyword-only line during its cooldown', () => {
     assert.deepEqual(verdict(line(), { level: 'smart' }), { listen: 'judge', reasons: ['judge'] });
-    assert.deepEqual(verdict(line(), { level: 'smart', cooled: true }), { listen: 'held', reasons: ['judge_cooldown'] });
+    assert.deepEqual(verdict(line(), { level: 'smart', cooled: true }), { listen: 'judge', reasons: ['judge'] });
     assert.deepEqual(verdict(line({ content: 'OpenViking 发版了' }), { level: 'smart', cooled: true }),
-      { listen: 'held', reasons: ['keyword_cooldown', 'judge_cooldown'] });
+      { listen: 'judge', reasons: ['keyword_cooldown', 'judge'] });
     assert.deepEqual(verdict(line({ content: 'OpenViking 发版了' }), { level: 'smart' }), { listen: 'pending', reasons: ['keyword'] });
     assert.deepEqual(verdict(line(), { level: 'smart', mention: 'me' }), { listen: null, reasons: ['mention'] });
   });
@@ -335,9 +335,9 @@ const settled = async (harness) => {
 describe('listen gate with the judge', () => {
   const smart = { '*': 'smart', keywords: ['发版'] };
 
-  it('wakes on the newest candidate when the judge says yes; the rest stay context and the cooldown starts', async (t) => {
+  it('wakes on the newest candidate when the judge says yes; the rest stay context and the next quiet batch is asked again', async (t) => {
     const judge = scriptedJudge();
-    const { delivered, receive, listenOf, time, harness, activities } = setup(t, { listen: smart, judge, owner: OWNER });
+    const { delivered, receive, listenOf, time, harness, activities, gate } = setup(t, { listen: smart, judge, owner: OWNER });
     await receive(group({ messageId: 'om_1', content: '这个 bug 谁看下' }));
     await receive(group({ messageId: 'om_2', content: '复现步骤在文档里', senderId: OWNER }));
     assert.equal(listenOf('om_1'), 'judge');
@@ -346,6 +346,7 @@ describe('listen gate with the judge', () => {
     assert.equal(judge.calls.length, 1);
     const { question } = judge.calls[0];
     assert.deepEqual(question.profile, { name: 'Vika', chat: 'oc_group' });
+    assert.deepEqual(question.context, []);
     assert.deepEqual(question.messages.map((m) => m.text), ['这个 bug 谁看下', '复现步骤在文档里']);
     assert.ok(question.messages.every((m) => Number.isFinite(m.atMs) && m.sender));
     assert.deepEqual(question.messages.map((m) => m.owner ?? false), [false, true], 'the owner\'s lines are marked');
@@ -360,12 +361,30 @@ describe('listen gate with the judge', () => {
     assert.deepEqual(activities.map(({ kind, status, metadata }) => [kind, status, metadata.p, metadata.threshold, metadata.reason, metadata.count]),
       [['listen.judged', 'YES', 0.8, 0.5, 'a bug in its work', 2]]);
     await receive(group({ messageId: 'om_3', content: '还有一个' }));
-    assert.equal(listenOf('om_3'), 'held', 'the cooldown holds the next candidate');
-    await receive(group({ messageId: 'om_4', content: '今天发版' }));
-    assert.equal(listenOf('om_4'), 'held', 'and a keyword-only line');
-    time.advance(10 * 60_000);
-    await receive(group({ messageId: 'om_5', content: '又一个' }));
-    assert.equal(listenOf('om_5'), 'judge', 'until it runs out');
+    assert.equal(listenOf('om_3'), 'judge', 'a judge wake starts no cooldown');
+    gate.sent(group().scopeKey);
+    time.advance(SETTLE_MS);
+    await harness.ingressBarrier;
+    assert.equal(judge.calls.length, 2, 'the next quiet batch is asked about');
+    assert.deepEqual(judge.calls[1].question.context.map((m) => m.text), ['这个 bug 谁看下', '复现步骤在文档里']);
+  });
+
+  it('shows the judge the last ten lines before the batch in its chat or thread, the agent\'s own marked', async (t) => {
+    let question;
+    const judge = { ask: async (asked) => { question = asked; return { p: 0, reason: null }; } };
+    const { store, gate } = setup(t, { listen: smart, judge, owner: OWNER });
+    const say = (messageId, fields = {}, listen = 'held') => store.ingest(group({ messageId, ...fields }), null, Date.now(), { listen }).inbound;
+    for (let i = 0; i < 10; i += 1) say(`om_old${i}`, { content: `旧${i}` });
+    say('om_routed', { content: '谁来看', senderId: OWNER }, null);
+    store.reserveOutbox({ connector: 'lark', action: 'message.send', idempotencyKey: 'k1', payload: {}, summary: '我来看', caller: 'agent', chatId: 'oc_group' });
+    say('om_thread', { content: '线程里', threadId: 'omt_x' });
+    const ask = async (row) => { await gate.ask(row.scopeKey, [row]); return question.context; };
+    const context = await ask(say('om_ask', { content: '那这个呢' }, 'judge'));
+    assert.deepEqual(context.map((m) => m.text), ['旧2', '旧3', '旧4', '旧5', '旧6', '旧7', '旧8', '旧9', '谁来看', '我来看']);
+    const [routed, mine] = context.slice(-2);
+    assert.deepEqual([routed.owner, routed.agent], [true, undefined], 'the owner\'s line is marked');
+    assert.deepEqual([mine.sender, mine.agent, mine.owner], ['Vika', true, undefined], 'and the agent\'s own');
+    assert.deepEqual((await ask(say('om_ask2', { content: '这呢', threadId: 'omt_x' }, 'judge'))).map((m) => m.text), ['线程里']);
   });
 
   it('holds every candidate when the judge says no or fails, and wakes nothing', async (t) => {
@@ -401,7 +420,7 @@ describe('listen gate with the judge', () => {
     assert.equal(judge.calls.length, 2, 'the next quiet batch is asked about without waiting out the grace');
   });
 
-  it('holds a yes that lands while another judgement\'s cooldown runs', async (t) => {
+  it('wakes on each yes, also one that lands right after another judge wake', async (t) => {
     const judge = scriptedJudge();
     const { delivered, receive, listenOf, time, harness, gate } = setup(t, { listen: smart, judge });
     await receive(group({ messageId: 'om_1', content: '一' }));
@@ -416,8 +435,8 @@ describe('listen gate with the judge', () => {
     await settled(harness);
     judge.calls[1].resolve({ p: 0.9, reason: null });
     await settled(harness);
-    assert.deepEqual(msgs(delivered), ['om_1']);
-    assert.equal(listenOf('om_2'), 'held');
+    assert.deepEqual(msgs(delivered), ['om_1', 'om_2']);
+    assert.equal(listenOf('om_2'), null);
   });
 
   it('keeps a failed settle from becoming an unhandled rejection', async (t) => {

@@ -806,11 +806,13 @@ describe('listen gate rows', () => {
     };
     store.answeredSender({ connector: 'lark', chatId: 'oc_room', senderId: 'ou-qin', sinceMs: 0 });
     store.spokeInThread({ connector: 'lark', chatId: 'oc_room', threadId: 'omt_a', threadRootId: 'om_root', sinceMs: 0 });
-    store.catchUp({ scopeKey: 'scope', chatId: 'oc_room', inboundSeq: 1, limit: 20 });
+    // The judge's lines before a batch are catch-up's, with a floor as high as the limit.
+    store.catchUp({ scopeKey: 'scope', chatId: 'oc_room', inboundSeq: 1, limit: 10, min: 10 });
     store.heldCount(0);
     assert.equal(plans.filter((plan) => /USING INDEX outbox_chat_updated/.test(plan)).length, 2);
     assert.equal(plans.filter((plan) => /USING INDEX cognition_journal_inbound/.test(plan)).length, 2);
     assert.ok(plans.some((plan) => /USING INDEX connector_events_received_at/.test(plan)));
+    assert.ok(plans.some((plan) => /USING INDEX cognition_journal_chat_thread/.test(plan)));
     for (const plan of plans) assert.doesNotMatch(plan, /\bSCAN\b/);
   });
 });

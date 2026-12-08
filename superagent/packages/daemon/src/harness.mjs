@@ -301,17 +301,14 @@ export class Harness {
 
   // The judge's answer for candidates that are still waiting: a line that
   // woke the model in the meantime has made them context already. On a wake
-  // the newest goes to the model with the context block, the rest stay
-  // context, and the cooldown starts. A cooldown another wake started in the
-  // meantime holds them all.
+  // the newest goes to the model with the context block and the rest stay
+  // context.
   async settleJudged(scope, rows, wake) {
     const newest = rows.at(-1);
-    const woke = wake && !this.listen.cooled(scope);
-    const held = this.store.setListen((woke ? rows.slice(0, -1) : rows).map((row) => row.seq), 'held');
+    const held = this.store.setListen((wake ? rows.slice(0, -1) : rows).map((row) => row.seq), 'held');
     // Rows still waiting mean no release woke the model since: none answers.
-    if (!woke && held) this.listen.judgeUnanswered(scope);
-    if (!woke || !this.store.setListen([newest.seq], null)) return;
-    this.listen.judgeWoke(scope);
+    if (!wake && held) this.listen.judgeUnanswered(scope);
+    if (!wake || !this.store.setListen([newest.seq], null)) return;
     this.logger.info('event_listen', { scopeRef: opaqueRef(scope), released: 1, judged: rows.length });
     await this.deliver(newest, newest, this.facts(newest));
   }

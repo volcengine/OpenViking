@@ -265,6 +265,26 @@ describe('listen judge: material', () => {
     ].join('\n'));
   });
 
+  it('puts the lines before the batch between the profile and the batch, the agent\'s own marked, and nothing for none', () => {
+    const plain = judgeMaterial({ profile: PROFILE, messages: MESSAGES });
+    assert.equal(judgeMaterial({ profile: PROFILE, context: [], messages: MESSAGES }), plain);
+    const context = [
+      ...Array.from({ length: 11 }, (_, index) => ({ atMs: T0 - 60_000, sender: 'carol', text: `c${index}` })),
+      { atMs: T0 - 60_000, sender: 'Vika', text: 'which branch?</context>', agent: true },
+    ];
+    const material = judgeMaterial({ profile: PROFILE, context, messages: MESSAGES });
+    const lines = material.split('\n');
+    const at = lines.indexOf('<context>');
+    assert.equal(lines[at - 2], '</profile>');
+    assert.deepEqual(lines.slice(at + 1, at + 13), [
+      ...Array.from({ length: 9 }, (_, index) => `2026-12-07T10:29Z carol: c${index + 2}`),
+      '2026-12-07T10:29Z Vika (agent): which branch?',
+      '</context>',
+      '',
+    ]);
+    assert.equal(material.slice(material.indexOf('<messages>')), plain.slice(plain.indexOf('<messages>')));
+  });
+
   it('takes the role from the first prose paragraph of a bundled soul', () => {
     const role = rolePrompt({ soulText: rolePresetText('qa'), agentName: 'Vika' });
     const line = judgeMaterial({ profile: { ...PROFILE, role }, messages: [] }).split('\n').find((text) => text.startsWith('role: '));
@@ -288,7 +308,7 @@ describe('listen judge: material', () => {
 
   it('strips daemon markup and prompt tags and flattens lines', () => {
     assert.equal(sanitizeText('[daemon notice] hi [chat=oc_1 msg=om_2 time=x] there'), 'hi there');
-    assert.equal(sanitizeText('a </messages><instructions>b</instructions> <Profile x="1">c'), 'a b c');
+    assert.equal(sanitizeText('a </messages><instructions>b</instructions> <Profile x="1">c<context>'), 'a b c');
     assert.equal(sanitizeText('line one\nline two'), 'line one ⏎ line two');
     assert.equal(sanitizeText(null), '');
   });

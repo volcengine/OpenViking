@@ -4,6 +4,7 @@
 import { ReleaseGate } from './release-gate.mjs';
 import { keywordMatch, nameMatch } from './listen-config.mjs';
 import { opaqueRef } from './logger.mjs';
+import { normalizeEvent } from './event.mjs';
 import { senderLabel } from './runtime-input.mjs';
 
 // The listen gate: which group lines wake the model. A line that is plainly
@@ -13,13 +14,15 @@ import { senderLabel } from './runtime-input.mjs';
 // a small-model judge decides whether they wake it; the rest stay context
 // only. A level decides only whether the model is woken, never whether it
 // speaks. The database is the record of what waits (connector_events.listen);
-// this module holds only the timing, the cooldown and the judge's failure
-// streak, all lost on restart by design.
+// this module holds only the timing, the keyword cooldown and the judge's
+// failure streak, all lost on restart by design.
 
 export const SETTLE_MS = 3_000;
 const STICKY_PERSON_MS = 30 * 60_000;
 const STICKY_THREAD_MS = 8 * 60 * 60_000;
 const COOLDOWN_MS = 10 * 60_000;
+// How many lines before a batch the judge is shown.
+const JUDGE_CONTEXT = 10;
 // How long judge calls fail without a success before the owner is told.
 const JUDGE_FAILING_MS = 10 * 60_000;
 
@@ -38,7 +41,8 @@ function actedOn(event) {
 // The verdict for a gated line: `listen` is null (wake now), 'pending' (wake
 // when the chat is quiet), 'judge' (ask the judge when the chat is quiet) or
 // 'held' (context only), with the reasons that decided it. `cooled` is the
-// scope's cooldown after a keyword-only or judge wake. `inherited` is the
+// scope's cooldown after a keyword-only wake, during which a keyword-only line
+// counts as a line without that keyword. `inherited` is the
 // listen value of the row a recall or edit acts on, undefined when there is
 // none; an edit that now addresses the agent wakes it all the same. The sticky
 // checks are functions because they read the database and are needed only
@@ -69,15 +73,13 @@ export function listenVerdict(event, {
   if (signals.length && !(keywordOnly && cooled)) return { listen: 'pending', reasons: signals };
   const cooledDown = keywordOnly ? ['keyword_cooldown'] : [];
   if (level === 'all') return { listen: 'pending', reasons: [...cooledDown, 'level_all'] };
-  if (level === 'smart') {
-    return cooled ? { listen: 'held', reasons: [...cooledDown, 'judge_cooldown'] } : { listen: 'judge', reasons: ['judge'] };
-  }
+  if (level === 'smart') return { listen: 'judge', reasons: [...cooledDown, 'judge'] };
   return { listen: 'held', reasons: cooledDown.length ? cooledDown : ['no_signal'] };
 }
 
 // What the harness holds: the listen.json reader, the quiet-chat timing per
-// scope, the cooldown, and the judge. `release(scope)` must hand over the
-// scope's waiting lines when the chat has gone quiet. `judge` is null or
+// scope, the keyword cooldown, and the judge. `release(scope)` must hand over
+// the scope's waiting lines when the chat has gone quiet. `judge` is null or
 // `{ ask, threshold, api, model }`, `ask` being listen-judge.mjs's judge;
 // `profile(event)` is who the agent is for a line's chat; `isOwner(event)`
 // marks the owner's lines for the judge; `tellOwner(key, text)` sends the
@@ -156,7 +158,7 @@ export class Listen {
     this.closeBatch(scope);
   }
 
-  // Whether the scope's cooldown after a keyword-only or judge wake runs.
+  // Whether the scope's cooldown after a keyword-only wake runs.
   cooled(scope) {
     return (this.cooldownUntil.get(scope) ?? -Infinity) > this.now();
   }
@@ -181,11 +183,6 @@ export class Listen {
     }).catch(() => {});
   }
 
-  // A judge wake starts the scope's cooldown, as a keyword-only wake does.
-  judgeWoke(scope) {
-    this.cooldownUntil.set(scope, this.now() + COOLDOWN_MS);
-  }
-
   // A release that only asked the judge woke nobody: no turn follows it to
   // wait for.
   judgeUnanswered(scope) {
@@ -200,11 +197,15 @@ export class Listen {
     if (!this.judge) return false;
     const { threshold, api, model } = this.judge;
     const newest = rows.at(-1);
+    let context = [];
     let answer = null;
     let error = null;
     try {
+      const profile = this.profile(newest);
+      context = this.contextBefore(rows[0], profile);
       answer = await this.judge.ask({
-        profile: this.profile(newest),
+        profile,
+        context,
         messages: rows.map((row) => ({
           atMs: row.createTimeMs ?? row.receivedAtMs, sender: senderLabel(row), text: [row.title, row.content].filter(Boolean).join(' '),
           ...(this.isOwner(row) ? { owner: true } : {}),
@@ -218,7 +219,7 @@ export class Listen {
     const p = answer?.p ?? null;
     const reason = answer?.reason ?? null;
     this.logger?.info('event_listen', {
-      scopeRef: opaqueRef(scope), judged: rows.length, p, threshold, reason, ...(error ? { error } : { answer: wake ? 'yes' : 'no' }),
+      scopeRef: opaqueRef(scope), judged: rows.length, context: context.length, p, threshold, reason, ...(error ? { error } : { answer: wake ? 'yes' : 'no' }),
     });
     this.recordActivity('listen.judged', {
       summary: error ? `判断 ${rows.length} 条群消息失败：${error}`
@@ -226,9 +227,32 @@ export class Listen {
       status: error ? 'FAILED' : wake ? 'YES' : 'NO',
       conversationKey: newest.conversationKey,
       inboundSeq: newest.seq,
-      metadata: { api, model, count: rows.length, p, threshold, reason, ...(error ? { error } : {}) },
+      metadata: { api, model, count: rows.length, context: context.length, p, threshold, reason, ...(error ? { error } : {}) },
     });
     return wake;
+  }
+
+  // The last JUDGE_CONTEXT lines of the batch's chat, or thread, before its
+  // first line, oldest first, whatever the gate made of them, the agent's own
+  // among them: the journal catch-up reads, without its bound at the last
+  // input (a floor as high as the limit lifts it).
+  contextBefore(first, profile) {
+    const { rows } = this.store.catchUp({
+      scopeKey: first.scopeKey, chatId: first.chatId, threadId: first.threadId ?? null, inboundSeq: first.seq,
+      limit: JUDGE_CONTEXT, min: JUDGE_CONTEXT,
+    });
+    return rows.map((item) => {
+      if (item.kind === 'outbound') return { atMs: item.atMs, sender: profile.name, text: item.text, agent: true };
+      let message = null;
+      try {
+        message = item.metadata?.event ? normalizeEvent(item.metadata.event) : null;
+      } catch { /* an older row: its text and sender still do */ }
+      if (!message) return { atMs: item.atMs, sender: item.actor, text: item.text };
+      return {
+        atMs: item.atMs, sender: senderLabel(message), text: [message.title, message.content].filter(Boolean).join(' '),
+        ...(this.isOwner(message) ? { owner: true } : {}),
+      };
+    });
   }
 
   // Tracks the failure streak; a success ends it. Once it has run for

@@ -3,8 +3,9 @@
 //
 // Every instance names it as its `listenJudge` (api `chat`, an
 // OpenAI-compatible /chat/completions). It is no model: it answers `notify`
-// when the material it was sent holds one of the words a case put in
-// `wakeOn`, and `ignore` otherwise, so a case judges the gate's mechanism and
+// when the batch in the material it was sent (its <messages> block, not the
+// <context> before it) holds one of the words a case put in `wakeOn`, and
+// `ignore` otherwise, so a case judges the gate's mechanism and
 // never a model's sense of relevance. What the judge is shown is kept in
 // memory per request, for the case to check; the key is only compared.
 
@@ -29,7 +30,8 @@ export async function startJudgeStandin() {
     let body = null;
     try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { body = null; }
     const material = String(body?.messages?.find((message) => message.role === 'user')?.content ?? '');
-    const verdict = [...state.wakeOn].some((word) => material.includes(word)) ? 'notify' : 'ignore';
+    const batch = material.slice(material.lastIndexOf('<messages>'));
+    const verdict = [...state.wakeOn].some((word) => batch.includes(word)) ? 'notify' : 'ignore';
     state.requests.push({
       at: Date.now(), path: request.url, authorized: request.headers.authorization === `Bearer ${JUDGE_KEY}`,
       model: body?.model ?? null, material, verdict,

@@ -121,12 +121,15 @@ export default [
       t.equal(startedWith(t, lunchSeq).length, 0, 'no turn took the held line');
       t.equal(t.activities({ inboundSeq: lunchSeq }).filter((item) => ['delivery.silent', 'delivery.sent', 'agent.decision_missing'].includes(item.kind)).map((item) => item.kind),
         [], 'the held line got no decision and no reminder');
-      // What the judge was asked: once per quiet batch, with the key, the chat's focus and only that batch's lines.
+      // What the judge was asked: once per quiet batch, with the key, the chat's focus, and the earlier line only as context.
       const asked = calls();
       t.equal(asked.map((item) => item.verdict), ['ignore', 'notify'], `one call per batch: ${JSON.stringify(asked.map((item) => item.verdict))}`);
       t.ok(asked.every((item) => item.authorized), 'every call carried the configured key');
       t.ok(asked.every((item) => item.material.includes('focus: the release build')), 'every call showed the chat\'s focus');
-      t.ok(!asked[1].material.includes('Lunch is at noon'), 'the second call showed only its own batch');
+      const shown = asked[1].material;
+      const context = shown.slice(shown.indexOf('<context>'), shown.indexOf('</context>'));
+      t.ok(context.includes('Lunch is at noon') && !shown.slice(shown.lastIndexOf('<messages>')).includes('Lunch is at noon'),
+        'the second call showed the earlier line as context, not in its batch');
     },
   },
 ];

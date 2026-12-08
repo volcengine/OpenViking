@@ -71,6 +71,8 @@ check('the judge stand-in answers the product\'s own judge: ignore, and notify o
     const batch = { profile: { name: 'Vega', names: [], owner: '', role: '', tasks: [], chat: '', focus: 'the release build' }, messages: [{ atMs: Date.now(), sender: 'Alice', text: 'blocked on MIGRATION-7' }] };
     assert.equal((await judge(batch)).p, 0, 'no word to wake on: ignore');
     standin.state.wakeOn.add('MIGRATION-7');
+    const before = [{ atMs: Date.now(), sender: 'Bob', text: 'MIGRATION-7 again' }];
+    assert.equal((await judge({ ...batch, messages: [{ ...batch.messages[0], text: 'lunch?' }], context: before })).p, 0, 'the word only before the batch: ignore');
     const yes = await judge(batch);
     assert.equal(yes.p, 1, 'the word is in the batch: notify');
     assert.match(yes.reason ?? '', new RegExp(JUDGE_REASON));
