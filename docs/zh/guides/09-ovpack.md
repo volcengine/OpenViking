@@ -3,9 +3,8 @@
 OVPack 是 OpenViking 的可恢复内容包格式，用来迁移或备份 `viking://` 下受支持的内容树。
 它保存文件内容、语义侧边文件、可迁移的索引标量，以及可选的 dense 向量快照。
 
-允许维护窗口停写、覆盖准入与排空、来源校验及完整业务标量的设计见
-[一致快照方案](../reference/ovpack-consistent-snapshot.md)。
-该方案尚未实现，下列命令不具备方案中的新增保证。
+维护窗口停写、异步归档完成判定、下载及隔离恢复演练步骤见
+[备份与恢复运维手册](./ovpack-backup-runbook.md)。
 
 OVPack 不是裸 ZIP 拷贝，也不是可信发布格式。导入会校验 manifest、文件列表、目录列表和
 checksum，保证包内容没有偏离 manifest；如果攻击者能同时篡改文件和 manifest，仍需要依赖
