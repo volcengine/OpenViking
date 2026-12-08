@@ -124,9 +124,7 @@ class PackTasks(DequeueHandlerBase):
             upload_leases: list[tuple[str, dict | None]] | None = None,
         ) -> dict[str, str]:
             resource_id = (
-                ",".join(uri for uri, _ in upload_leases)
-                if upload_leases
-                else args.get("uri")
+                ",".join(uri for uri, _ in upload_leases) if upload_leases else args.get("uri")
             )
             task = await tracker.create(
                 f"pack_{operation}",
@@ -218,23 +216,30 @@ class PackTasks(DequeueHandlerBase):
         result = dict(task.result or {})
 
         async def record_write(uri: str, files_written: bool) -> None:
-            result["uri"] = uri
-            if files_written:
-                result.pop("target_may_be_partial", None)
-                result["files_written"] = True
+            next_result = dict(result)
+            next_result["uri"] = uri
+            if files_written is True:
+                next_result["files_written"] = True
+                stage = "files_written"
             else:
-                result["target_may_be_partial"] = True
+                next_result["target_may_be_partial"] = True
+                next_result.pop("files_written", None)
+                stage = "writing"
             updated = await tracker.patch_task(
                 task_id,
-                TaskPatch(stage="files_written" if files_written else "writing", result=result),
+                TaskPatch(stage=stage, result=next_result),
                 **owner,
             )
             if not updated.is_applied:
                 raise FailedPreconditionError("Could not record OVPack write state.")
+            result.clear()
+            result.update(next_result)
 
         try:
             if task.stage in {"writing", "files_written"}:
-                raise FailedPreconditionError("OVPack write was interrupted; check the target URI.")
+                raise FailedPreconditionError(
+                    "OVPack write was interrupted; submit a fresh overwrite task to retry."
+                )
             if ctx.role != Role.ROOT and self.resolve_role is not None:
                 current_role = await self.resolve_role(ctx.account_id, ctx.user.user_id)
                 if current_role is None or not current_role.allows_token_role(ctx.role):
@@ -243,6 +248,7 @@ class PackTasks(DequeueHandlerBase):
                 ctx.group_ids = tuple(await self.resolve_groups(ctx.account_id, ctx.user.user_id))
             operation = payload["operation"]
             args = dict(payload["args"])
+            write_callbacks = {"on_write": record_write}
             if operation in _UPLOAD_OPERATIONS:
                 store = self.upload_store
                 if store is None:
@@ -269,7 +275,7 @@ class PackTasks(DequeueHandlerBase):
                                 ctx=ctx,
                                 resolve_part=part_resolver,
                                 expected_part_count=len(part_ids),
-                                on_write=record_write,
+                                **write_callbacks,
                                 **args,
                             )
                             result["uri"] = uri
@@ -284,7 +290,7 @@ class PackTasks(DequeueHandlerBase):
                                 else self._pack.restore_ovpack
                             )
                             uri = await apply_pack(
-                                source.local_path, ctx=ctx, on_write=record_write, **args
+                                source.local_path, ctx=ctx, **write_callbacks, **args
                             )
                             result["uri"] = uri
                         finally:
@@ -385,9 +391,7 @@ class PackTasks(DequeueHandlerBase):
         manifest_bytes = json.dumps(
             bundle_manifest, ensure_ascii=False, sort_keys=True, indent=2
         ).encode("utf-8")
-        await vfs.write_file_bytes(
-            f"{root}/{OVPACK_MANIFEST_FILENAME}", manifest_bytes, ctx=ctx
-        )
+        await vfs.write_file_bytes(f"{root}/{OVPACK_MANIFEST_FILENAME}", manifest_bytes, ctx=ctx)
         total_size = sum(part["size"] for part in bundle_manifest["parts"]) + len(manifest_bytes)
         return {
             "kind": OVPACK_BUNDLE_KIND,
@@ -453,9 +457,7 @@ class PackTasks(DequeueHandlerBase):
         stream = await self._stream_vfs_chunks(root, size, ctx)
         return task.result["filename"], size, stream
 
-    async def download_manifest(
-        self, task_id: str, ctx: RequestContext
-    ) -> tuple[str, int, bytes]:
+    async def download_manifest(self, task_id: str, ctx: RequestContext) -> tuple[str, int, bytes]:
         task = await self._load_completed_archive_task(task_id, ctx)
         if task.result.get("kind") != OVPACK_BUNDLE_KIND:
             raise NotFoundError(f"{task_id}/manifest", "OVPack bundle manifest")

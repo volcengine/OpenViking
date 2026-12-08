@@ -542,6 +542,11 @@ def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
             task.error = "Task operation interrupted before its result was persisted"
             task.status = TaskStatus.FAILED
     if isinstance(task.result, dict):
+        if (
+            task.task_type in {"pack_import", "pack_restore"}
+            and task.status == TaskStatus.COMPLETED
+        ):
+            task.result.pop("target_may_be_partial", None)
         summary = summarize_works(works)
         projected = {
             queue_name: queue_result(summary.queues.get(queue_name))
