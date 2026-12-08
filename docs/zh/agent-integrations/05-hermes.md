@@ -83,6 +83,7 @@ hermes memory setup openviking
 - 将提示词和 skill 中的 `viking_*` 工具名改为 `mcp__openviking__*`，具体名称和参数以服务端工具列表为准。现在提供服务端完整工具列表，包括定时任务和子代理中的写入能力。
 - 自动采集现在包含插件自己的工具调用和结果；提交阈值由服务端执行，不再由客户端轮询。
 - `recall_full_read_limit`、`recall_resources`、`recall_request_timeout_seconds`、`recall_max_injected_chars` 及旧的叶子命中加分已退役。
+- 自动召回与其他 OpenViking 插件发送相同的请求，范围是 events、entities、preferences、experiences、resources 和 skills。case 和 trajectory 记忆（仅在服务端开启 agent evolution 时产生）不再自动注入，`search` 工具仍可检索到。
 - 未设置 `recall_scope` 现在等同于 `shared`，召回不带 actor peer；此前使用 agent actor，但不显式指定范围。
 - 插件保留一个迁移版本来恢复旧的待提交标记，按连接筛选后提交并删除已恢复的标记。
 

@@ -86,6 +86,7 @@ hermes memory setup openviking
 - Replace `viking_*` names in prompts and skills with `mcp__openviking__*`; browse the server's tool list for exact names and arguments. The server now exposes its full catalog, including writes in cron and subagent contexts.
 - Automatic capture now includes the plugin's own tool calls and results. Submission thresholds are enforced by the server instead of client polling.
 - `recall_full_read_limit`, `recall_resources`, `recall_request_timeout_seconds`, and `recall_max_injected_chars`, plus the old leaf-result score boost, are retired.
+- Automatic recall sends the same request as the other OpenViking plugins. It draws on events, entities, preferences, experiences, resources, and skills. Case and trajectory memories, which a server writes only with agent evolution enabled, are no longer injected automatically; the `search` tool still finds them.
 - An unset `recall_scope` now means `shared`, with no actor peer on recall; it previously used the agent actor without an explicit scope.
 - The plugin recovers old pending-commit markers for one migration version, filtered by connection, then removes the recovered markers.
 
