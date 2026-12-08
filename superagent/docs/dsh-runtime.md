@@ -6,7 +6,7 @@ DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工
 
 ## 装什么、怎么选中它
 
-- 在 `ovsa setup` 选择 DSH，再选择下载已验证版本或使用本地 DSH。下载方式从已验证列表选版本；本地方式先检查版本与 SDK，不下载。然后配置 URL、协议、模型 ID、Key 和六个技能目录。控制台的“实例设置 → DSH 安装与配置”也提供相同配置入口。托管下载不把 DSH 放进 OVSA 安装包，也不调用本机或 Desktop 的 DSH。本地方式使用 `DSH_BIN`/PATH，保存的 `DSH_BIN` 是部署级配置，会影响其他未固定 `dshVersion` 的实例。
+- 在 `ovsa setup` 选择 DSH，再选择下载已验证版本或使用本地 DSH。下载方式从已验证列表选版本；本地方式先检查版本与 SDK，不下载。然后配置 URL、协议、模型 ID、Key 和六个技能目录。控制台统一从“实例设置 → 修改实例”进入同一配置流程，选择实例后在运行时设置中配置 DSH，不再单独显示 DSH 配置表单。托管下载不把 DSH 放进 OVSA 安装包，也不调用本机或 Desktop 的 DSH。本地方式使用 `DSH_BIN`/PATH，保存的 `DSH_BIN` 是部署级配置，会影响其他未固定 `dshVersion` 的实例。
 - 可选版本由 `dsh-versions.json` 管理，目前为 `0.2.2-rc.5`（RC）和 `0.2.3-alpha.4`（alpha）。只固定 DSH 本身的版本，不随包维护其传递依赖锁文件；用户选择后，由 OVSA 自带 Node 运行 npm 解析依赖并安装，再检查版本和 SDK。传递依赖可能随安装时间变化；不使用 `latest` 或运行时查询到的任意 DSH 版本。新增条目前要跑下载、SDK、Router 和 Worker 回归；不要把未测版本放进列表。Linux 已验证，Windows/macOS 的原生安装仍需对应平台验收。
 - 下载使用随 OVSA 提供的 npm 和 Node，禁用安装脚本，写到 `~/.ov-superagent/runtimes/dsh/<version>`，不同版本可并存。先装临时目录，通过版本和 SDK 握手检查后才原子发布。失败不会保存实例配置；中断留下的 `<version>.lock` 需确认没有其他安装进程后移除再重试。已下载版本复用，取消 setup 不删除缓存。Windows 的 `HOME` 与 `USERPROFILE` 不同时，如果新目录尚不存在，会继续使用旧 `USERPROFILE` 目录下的安装，不移动已有文件。
 - 实例通过 `agents[].dshVersion` 选择版本，优先于 shell/manifest 的 `DSH_BIN`；不修改全局 PATH、不全局 npm 安装、不修改 Desktop。版本文件共享，SDK profile、凭据、会话仍在各自 `<dataDir>/dsh/home`。运行 DSH 脚本始终使用当前 OVSA 的 Node；安装包自带的 Node 也会放在子进程 PATH 最前面，不受 pm2 PATH 中其他 Node 影响。本发行包升级为 Node 24.22.3，以满足 alpha.4 声明的 `^24.22.3 || >=26.13.1`；源码运行若不满足该条件，会在下载前提示升级。

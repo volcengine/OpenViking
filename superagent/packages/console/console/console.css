@@ -505,11 +505,6 @@ a.trace-chat:hover { text-decoration: underline; }
 .exec-meta .trace-link { margin-left: 0; }
 .more:empty { display: none; }
 
-.dsh-form { padding: 20px; display: grid; gap: 12px; max-width: 760px; }
-.dsh-form label { display: grid; gap: 6px; }
-.dsh-form input:not([type="checkbox"]), .dsh-form select { width: 100%; padding: 8px; background: var(--bg); color: inherit; border: 1px solid var(--line); border-radius: 6px; }
-.dsh-form fieldset { display: grid; gap: 8px; border: 1px solid var(--line); }
-.dsh-form .dsh-skill { display: flex; align-items: center; gap: 8px; }
 /* ---- setup: the wizard's record, its open question, a code to scan */
 main[data-page="setup"] { max-width: 860px; }
 .setup-intro { padding: 22px 24px; }
