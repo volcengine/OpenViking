@@ -267,13 +267,6 @@ td.num { white-space: nowrap; }
 tr.clickable:hover .row-link { color: var(--text); }
 
 /* OpenViking */
-.search { display: flex; gap: 8px; padding: 14px 17px; border-bottom: 1px solid var(--line); }
-.search input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line-2); background: #18181b; color: var(--text); font: inherit; outline: none; }
-.search input:focus { border-color: #5a5a63; }
-.hit { padding: 12px 17px; border-top: 1px solid var(--line); }
-.hit:first-child { border-top: 0; }
-.hit-uri { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.hit-abs { margin-top: 5px; font-size: 13px; color: #cfcfd6; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 6.5em; overflow: hidden; }
 
 .banner { margin-bottom: 14px; padding: 10px 14px; border-radius: 9px; border: 1px solid #4a3a26; background: var(--amber-bg); color: var(--amber); font-size: 13px; }
 .banner.bad { border-color: #4a2e2e; background: var(--red-bg); color: var(--red); }
@@ -616,3 +609,19 @@ main[data-page="setup"] { max-width: 860px; }
   .log-bar .mini-search { padding: 0 17px 8px; }
   .log-list { height: calc(100vh - 330px); }
 }
+
+/* Memory page */
+.memory-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.memory-cards .list-row span:last-child { text-align: right; overflow-wrap: anywhere; }
+.memory-attached { margin-top: 30px; }
+.memory-attached-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding: 0 2px 12px; }
+.memory-attached-head h2 { margin: 0; font-size: 16px; }
+.memory-attached-head .muted { font-size: 13px; }
+.memory-attached .table-scroll { overflow-x: auto; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.memory-attached th { background: none; padding-left: 2px; }
+.memory-attached td { padding-left: 2px; }
+.memory-attached th:last-child, .memory-attached td:last-child { padding-right: 2px; }
+.attached-line { white-space: nowrap; }
+.attached-uri { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+.attached-score { text-align: right; white-space: nowrap; }
+@media (max-width: 1000px) { .memory-cards { grid-template-columns: 1fr; } }

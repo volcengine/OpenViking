@@ -27,7 +27,7 @@ function seedDatabase(file) {
     CREATE TABLE decisions (connector_instance TEXT NOT NULL, event_id TEXT NOT NULL, seq INTEGER NOT NULL, scope_key TEXT NOT NULL,
       outcome TEXT NOT NULL, decided_at_ms INTEGER NOT NULL, covered_by TEXT, PRIMARY KEY (connector_instance, event_id));
     CREATE TABLE cognition_journal (seq INTEGER PRIMARY KEY AUTOINCREMENT, epoch INTEGER NOT NULL, kind TEXT NOT NULL,
-      at_ms INTEGER NOT NULL, inbound_seq INTEGER, text TEXT NOT NULL DEFAULT '');
+      at_ms INTEGER NOT NULL, inbound_seq INTEGER, text TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'COMMITTED');
     CREATE TABLE outbox (id INTEGER PRIMARY KEY, action TEXT NOT NULL, payload_json TEXT NOT NULL, status TEXT NOT NULL,
       connector TEXT, chat_id TEXT, remote_message_id TEXT, created_at_ms INTEGER, sent_at_ms INTEGER);
     CREATE TABLE activities (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL,
@@ -246,8 +246,9 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     assert.equal(timers.storage, 'sqlite');
     assert.deepEqual(timers.timers.map((timer) => [timer.title, timer.schedule.type, timer.delivery.mode]), [['汇总当天进展', 'daily', 'owner']]);
 
+    // No OpenViking config: the local record still shows, without a sync table yet.
     const { body: ov } = await get('/api/instances/alpha/openviking');
-    assert.equal(ov.state, 'not_configured');
+    assert.deepEqual(ov, { state: 'not_configured', sync: null, attached: [], stored: null, soul: { kind: 'default', uri: null, readable: true } });
 
     assert.equal(fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs, before, 'the console never writes');
   });
@@ -447,11 +448,9 @@ test('the client reads every route, and the frontend directory can be replaced',
     assert.equal((await alpha.chats()).chats.length, 1);
     assert.equal((await alpha.chat('oc_1', { before: NOW - 45_000 })).messages.length, 3);
     assert.equal((await alpha.openviking()).state, 'not_configured');
-    assert.equal((await alpha.searchOpenViking('接入')).state, 'not_configured');
     assert.equal((await alpha.timers()).timers.length, 1);
     await assert.rejects(alpha.task('t9'), { status: 404, code: 'task_not_found' });
     await assert.rejects(alpha.chat('oc_missing'), { status: 404, code: 'chat_not_found' });
-    await assert.rejects(alpha.searchOpenViking(' '), { status: 400, code: 'invalid_query' });
     await assert.rejects(client.instance('beta').status(), { status: 404, code: 'instance_not_found' });
 
     // The page's own files, and index.html for a path that is one of its pages.
@@ -864,4 +863,52 @@ test('a machine without a manifest has no instances, and the console says so ins
     fs.rmSync(manifest);
     assert.deepEqual(await get('/api/instances').then(({ status, body }) => [status, body]), [200, { instances: [] }]);
   });
+});
+
+test('the memory page: mirrored and archived lines, the archives in OpenViking, the soul, and what each line got attached', async () => {
+  const asked = [];
+  const fetchImpl = async (url) => {
+    const { pathname, searchParams } = new URL(url);
+    asked.push(`${pathname}${searchParams.get('uri') ? ` ${searchParams.get('uri')}` : ''}`);
+    const json = (status, result) => new Response(JSON.stringify({ status: status === 200 ? 'ok' : 'error', result }), { status });
+    if (pathname === '/api/v1/fs/ls') {
+      return searchParams.get('uri') === 'viking://~/resources/emails'
+        ? json(200, [{ uri: 'a', isDir: true, modTime: '2026-12-01T00:00:00.000Z' }, { uri: 'b', isDir: true, modTime: '2026-12-02T00:00:00.000Z' },
+          { uri: '.abstract.md', isDir: false, modTime: '2026-12-03T00:00:00.000Z' }])
+        : json(404, null);
+    }
+    return json(200, {});
+  };
+  await withConsole(async ({ get, dataDir }) => {
+    fs.writeFileSync(path.join(path.dirname(dataDir), 'ov.json'), JSON.stringify({ url: 'http://ov.test', api_key: 'k' }));
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    // Epoch 2 (seq 1) was archived whole by an older daemon; epoch 3 (seqs 2-6, and a control row that is never synced)
+    // is synced through 4 and archived through 3.
+    db.exec(`CREATE TABLE ov_session_sync (epoch INTEGER PRIMARY KEY, session_id TEXT NOT NULL, uri TEXT, synced_seq INTEGER NOT NULL DEFAULT 0,
+      pending_seq INTEGER, finalized_seq INTEGER NOT NULL DEFAULT -1, archived_seq INTEGER NOT NULL DEFAULT 0, archived_at_ms INTEGER)`);
+    db.prepare('INSERT INTO ov_session_sync(epoch, session_id, synced_seq, finalized_seq, archived_seq, archived_at_ms) VALUES (?, ?, ?, ?, ?, ?)').run(2, 's1', 1, 1, 0, null);
+    db.prepare('INSERT INTO ov_session_sync(epoch, session_id, synced_seq, finalized_seq, archived_seq, archived_at_ms) VALUES (?, ?, ?, ?, ?, ?)').run(3, 's2', 4, -1, 3, NOW - 1000);
+    db.prepare("INSERT INTO cognition_journal(epoch, kind, at_ms) VALUES (3, 'control', ?)").run(NOW);
+    const activity = db.prepare("INSERT INTO activities(kind, title, inbound_seq, detail_json, occurred_at_ms) VALUES ('memory.attached', '附上记忆', ?, ?, ?)");
+    activity.run(7, JSON.stringify({ from: 'Ada', ownerFiles: 3, senderFiles: 1, search: 'hits',
+      hits: [{ uri: 'viking://user/a/memories/experiences/ci.md', category: 'experiences', score: 0.82 }] }), NOW - 5000);
+    activity.run(8, JSON.stringify({ from: 'Ada', ownerFiles: 3, senderFiles: 0, search: 'timeout', hits: [] }), NOW - 2500);
+    db.exec("UPDATE connector_events SET chat_id = 'oc_1', chat_type = 'group' WHERE seq IN (7, 8)");
+    const rows = db.prepare('SELECT epoch, COUNT(*) AS n FROM cognition_journal GROUP BY epoch').all();
+    db.close();
+    assert.deepEqual(rows.map((row) => [row.epoch, row.n]), [[2, 1], [3, 6]], 'the seed this test counts on');
+
+    const { body: ov } = await get('/api/instances/alpha/openviking');
+    assert.equal(ov.state, 'ok');
+    assert.deepEqual(ov.sync, { synced: 4, archived: 3, archivedAt: NOW - 1000, pending: 2 });
+    assert.deepEqual(ov.stored, { mail: { count: 2, lastAt: Date.parse('2026-12-02T00:00:00.000Z') }, meetings: { count: 0, lastAt: null } });
+    assert.deepEqual(ov.soul, { kind: 'default', uri: null, readable: true });
+    // Newest first, with the chat each line came from.
+    assert.deepEqual(ov.attached.map(({ id, at, ...row }) => row), [
+      { seq: 8, from: 'Ada', source: 'lark', chatType: 'group', chatName: '产品讨论', ownerFiles: 3, senderFiles: 0, search: 'timeout', hits: [] },
+      { seq: 7, from: 'Ada', source: 'lark', chatType: 'group', chatName: '产品讨论', ownerFiles: 3, senderFiles: 1, search: 'hits',
+        hits: [{ uri: 'viking://user/a/memories/experiences/ci.md', category: 'experiences', score: 0.82 }] },
+    ]);
+    assert.ok(asked.includes('/api/v1/fs/ls viking://~/resources/meetings'));
+  }, { fetchImpl });
 });

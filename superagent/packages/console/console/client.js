@@ -174,10 +174,15 @@ export class ConsoleError extends Error {
  * @typedef {{ id: string, source: string | null, type: string | null, name: string | null, peer: string | null, received: number,
  *   botName: string, messages: ChatMessage[], nextBefore: number | null }} Chat
  *
+ * @typedef {{ count: number, lastAt: number | null }} Archive  entries in one of the daemon's archives in OpenViking
+ * @typedef {{ id: number, seq: number | null, at: number, from: string | null, source: string | null, chatType: string | null,
+ *   chatName: string | null, ownerFiles: number, senderFiles: number, search: 'off' | 'hits' | 'none' | 'timeout' | 'failed',
+ *   hits: { uri: string, category: string, score: number }[] }} AttachedMemory  what the daemon attached to one line
  * @typedef {{ state: 'ok' | 'not_configured' | 'unreachable' | 'unauthorized' | 'error',
- *   sync: { epoch: number, uri: string | null, syncedSeq: number, pendingSeq: number | null, latestSeq: number, behind: number } | null }} OpenViking
- * @typedef {{ state: 'ok' | 'not_configured' | 'error',
- *   hits: { type: 'memory' | 'resource' | 'skill', uri: string, score: number, abstract: string }[] }} OpenVikingSearch
+ *   sync: { synced: number, archived: number, archivedAt: number | null, pending: number } | null,
+ *   stored: { mail: Archive | null, meetings: Archive | null } | null,
+ *   soul: { kind: 'default' | 'file' | 'openviking', uri: string | null, readable: boolean | null },
+ *   attached: AttachedMemory[] }} OpenViking
  *
  * @typedef {{ id: string, title: string, text: string, timezone: string, nextRunAt: number, schedule: object, maxRuns: number | null,
  *   runCount: number, lastRunAt: number | null, createdAt: number,
@@ -309,8 +314,6 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
         chat: (chatId, { before } = {}) => get(`${base}/chats/${encodeURIComponent(chatId)}`, { before }),
         /** @returns {Promise<OpenViking>} */
         openviking: () => get(`${base}/openviking`),
-        /** @returns {Promise<OpenVikingSearch>} */
-        searchOpenViking: (q) => get(`${base}/openviking/search`, { q }),
         /** @returns {Promise<Timers>} */
         timers: () => get(`${base}/timers`),
         /**
