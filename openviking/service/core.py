@@ -212,6 +212,7 @@ class OpenVikingService:
             max_concurrent_reindex=config.queue_workers.reindex.max_concurrent,
             max_concurrent_session_commit=config.queue_workers.session_commit.max_concurrent,
             max_concurrent_external_task=config.queue_workers.external_task.max_concurrent,
+            idle_poll_interval_ms=config.queue_workers.idle_poll_interval_ms,
             binding_config=binding_config,
             git_config=config.git,
             service_name=config.service_name,
@@ -227,6 +228,7 @@ class OpenVikingService:
         max_concurrent_reindex: int = 4,
         max_concurrent_session_commit: int = 8,
         max_concurrent_external_task: int = 10,
+        idle_poll_interval_ms: int = 200,
         binding_config: Any = None,
         *,
         git_config: Optional[GitConfig] = None,
@@ -253,6 +255,7 @@ class OpenVikingService:
                 max_concurrent_reindex=max_concurrent_reindex,
                 max_concurrent_session_commit=max_concurrent_session_commit,
                 max_concurrent_external_task=max_concurrent_external_task,
+                idle_poll_interval=idle_poll_interval_ms / 1000.0,
             )
         else:
             logger.info("RAGFS client not initialized; skipping queue manager")
