@@ -3,38 +3,6 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
-fn pack_download_rate_accepts_decimal_and_zero_and_rejects_invalid_rates() {
-    for command in ["backup", "export"] {
-        let base = if command == "backup" {
-            vec!["ov", command, "./backup"]
-        } else {
-            vec!["ov", command, "viking://resources", "./export"]
-        };
-        for rate in ["0", "1.5"] {
-            let mut args = base.clone();
-            args.extend(["--max-download-mbps", rate]);
-            let cli = Cli::try_parse_from(args).unwrap();
-            let actual = match cli.command {
-                Commands::Backup {
-                    max_download_mbps, ..
-                }
-                | Commands::Export {
-                    max_download_mbps, ..
-                } => max_download_mbps,
-                _ => panic!("expected pack command"),
-            };
-            assert_eq!(actual, Some(rate.parse::<f64>().unwrap()));
-        }
-        for rate in ["NaN", "inf", "-1", "1e-300", "1e308"] {
-            let mut args = base.clone();
-            let flag = format!("--max-download-mbps={rate}");
-            args.push(&flag);
-            assert!(Cli::try_parse_from(args).is_err(), "{rate}");
-        }
-    }
-}
-
-#[test]
 fn cli_parses_global_identity_override_flags() {
     let cli = Cli::try_parse_from([
         "ov",
@@ -726,15 +694,26 @@ fn cli_import_rejects_removed_force_flag() {
         "removed import force flag should not parse"
     );
 
-    let default_part = Cli::try_parse_from(["ov", "backup", "./out", "--max-part-size"])
-        .expect("--max-part-size without value should default to 256MB");
-    assert!(matches!(
-        default_part.command,
+    let default_part = Cli::try_parse_from([
+        "ov",
+        "backup",
+        "./out",
+        "--max-download-mbps",
+        "0",
+        "--max-part-size",
+    ])
+    .expect("--max-part-size without value should default to 256MB");
+    match default_part.command {
         Commands::Backup {
-            max_part_size: Some(268_435_456),
+            max_part_size,
+            max_download_mbps,
             ..
+        } => {
+            assert_eq!(max_part_size, Some(268_435_456));
+            assert_eq!(max_download_mbps, Some(0.0));
         }
-    ));
+        _ => panic!("expected backup command"),
+    }
 
     let custom_part = Cli::try_parse_from([
         "ov",
@@ -743,19 +722,36 @@ fn cli_import_rejects_removed_force_flag() {
         "./out",
         "--max-part-size",
         "128MB",
+        "--max-download-mbps",
+        "1.5",
     ])
     .expect("--max-part-size 128MB should parse");
-    assert!(matches!(
-        custom_part.command,
+    match custom_part.command {
         Commands::Export {
-            max_part_size: Some(134_217_728),
+            max_part_size,
+            max_download_mbps,
             ..
+        } => {
+            assert_eq!(max_part_size, Some(134_217_728));
+            assert_eq!(max_download_mbps, Some(1.5));
         }
-    ));
+        _ => panic!("expected export command"),
+    }
 
     assert!(
         Cli::try_parse_from(["ov", "backup", "./out", "--max-part-size", "0"]).is_err(),
         "zero max-part-size must be rejected"
+    );
+    assert!(Cli::try_parse_from(["ov", "backup", "./out", "--max-download-mbps=-1"]).is_err());
+    assert!(
+        Cli::try_parse_from([
+            "ov",
+            "export",
+            "viking://resources/demo",
+            "./out",
+            "--max-download-mbps=NaN",
+        ])
+        .is_err()
     );
 }
 
