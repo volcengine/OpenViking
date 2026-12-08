@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { versions, managedDshBin, dshInstallRoot } from '../../../managed-dsh.cjs';
-import { installManagedDsh } from '../src/dsh-install.mjs';
+import { installManagedDsh } from '../src/downloader/dsh.mjs';
 
 const version = versions[0].version;
 function fixture(t) {

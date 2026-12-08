@@ -152,7 +152,6 @@ function dshAnswers({ add = true, pasteKey = 'sk-test-only', skills = null } = {
     { match: /Its role/, answer: 'colleague' },
     { match: /Workspace/, answer: '' },
     { match: /Agent runtime/, answer: (choices) => choices.find((choice) => choice.value?.id === 'dsh').value },
-    { match: /DSH source/, answer: 'managed' },
     { match: /Which skill directories/, answer: (choices) => skills ?? choices.map(choice => choice.value) },
     { match: /Add a model route now\?/, answer: add },
     // The route id is derived from this host (`api.deepseek.com` -> `deepseek`),

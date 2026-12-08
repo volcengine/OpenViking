@@ -26,8 +26,8 @@ import {
 import { t } from './i18n.mjs';
 import { probeAcp, probeAgyAcp, probeAppServer, probeCopilotHeadless, probeDroidJsonRpc, probeDsh } from './runtime-probe.mjs';
 
-// Most external runtimes are detected in place. DSH is an opt-in managed
-// download; Pi ships with OVSA and reuses the user's ~/.pi/agent.
+// Setup only checks the agent runtimes; installing and logging in to them is
+// the user's business. Pi ships with OpenViking SuperAgent and reuses the user's ~/.pi/agent.
 
 const execFile = promisify(execFileCallback);
 const require = createRequire(import.meta.url);
@@ -246,12 +246,7 @@ export async function detectRuntimes({
   if (opencode) runtimes.push(opencode);
   runtimes.push(await detectAgy({ env, execFileImpl, probe: agyProbe }));
   runtimes.push(await detectQoder({ env: spawnEnv, execFileImpl }));
-  const dsh = {
-    id: 'dsh', label: 'DeepSeek Harness', model: 'dsh', managed: true, binEnv: null,
-    available: true, route: '', needsModel: true,
-    note: t('可选下载 OVSA 已验证版本，或使用本机 dsh；使用独立配置', 'Downloads the OVSA-tested version, or use the local dsh; independent configuration'),
-  };
-  runtimes.push(dsh);
+  runtimes.push(await detectDsh({ env, execFileImpl, probe: dshProbe }));
   runtimes.push(await detectCopilot({ env, execFileImpl, probe: copilotProbe }));
   runtimes.push(await detectDroid({ env, execFileImpl, probe: droidProbe }));
   return runtimes;
@@ -336,7 +331,8 @@ export async function detectDsh({
     result.note = explicit
       ? t(`找不到可执行文件：${explicit}（既不是绝对路径，也不在 PATH 里）`,
         `Cannot find the executable ${explicit}: it is neither an absolute path nor on PATH`)
-      : t('未安装：需要 dsh 0.2.x 和 Node 24.9+', 'Not installed: requires dsh 0.2.x and Node 24.9+');
+      : t('未安装：请先自行安装 dsh 0.2.2-rc.5（npm i -g @deepseek-ai/dsh@0.2.2-rc.5，Node 24.22.3）',
+        'Not installed: install dsh 0.2.2-rc.5 yourself first (npm i -g @deepseek-ai/dsh@0.2.2-rc.5, Node 24.22.3)');
     return result;
   }
   const invocation = dshInvocation(bin, ['--version']);

@@ -6,7 +6,7 @@ import { assertManagedDshNode, versions, managedDshBin, testedDshVersion } from 
 import { resolveDeploymentManifestPath } from '../../../../deployment-config.cjs';
 import { writeManifest } from '../../../daemon/src/deployment-manifest.mjs';
 import { dshSkillRootChoices, defaultDshSkillRoots } from '../../../daemon/src/dsh-config.mjs';
-import { installManagedDsh } from '../../../cli/src/dsh-install.mjs';
+import { installManagedDsh } from '../downloader/dsh.mjs';
 import { validateDshModelDraft, writeDshModelDraft } from '../../../cli/src/dsh-model-wizard.mjs';
 import { probeDsh } from '../../../cli/src/runtime-probe.mjs';
 
