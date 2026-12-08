@@ -499,6 +499,7 @@ function openDrawer(title, body, returnFocus, size = '') {
     h('div', { class: 'drawer-head' }, h('span', { id: 'drawer-title' }, title),
       h('button', { class: 'icon-btn', 'aria-label': '关闭', onclick: closeDrawer }, '✕')),
     body);
+  document.querySelector('.app').inert = true;
   drawer.hidden = false;
   backdrop.hidden = false;
   drawer.querySelector('.icon-btn').focus();
@@ -506,6 +507,7 @@ function openDrawer(title, body, returnFocus, size = '') {
 
 function closeDrawer() {
   if (drawer.hidden) return;
+  document.querySelector('.app').inert = false;
   drawer.hidden = true;
   backdrop.hidden = true;
   drawer.replaceChildren();

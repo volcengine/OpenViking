@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SuperAgent 管理台</title>
   <link rel="icon" type="image/svg+xml" href="/brand/superagent.svg">
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/console.css">
 </head>
 <body>
@@ -30,7 +31,16 @@
         <a href="#/logs" data-page="logs"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7 9 3 3-3 3M13 15h4"/></svg><span>运行日志</span></a>
         <a href="#/settings" data-page="settings"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>实例设置</span></a>
       </nav>
-      <div class="sidebar-foot"><span>管理台</span><span id="access"></span></div>
+      <div class="sidebar-foot">
+        <label class="theme-control">外观
+          <select id="theme">
+            <option value="system">跟随系统</option>
+            <option value="light">浅色</option>
+            <option value="dark">深色</option>
+          </select>
+        </label>
+        <span id="access"></span>
+      </div>
     </aside>
     <main class="main" id="main" tabindex="-1"></main>
   </div>
