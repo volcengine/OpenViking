@@ -33,10 +33,9 @@ const NO_ACTION = 'No action was taken.';
 // Replies to bot messages in one chat/thread with no person writing there,
 // after which the safety fuse holds further ones (OV_SUPERAGENT_BOT_REPLY_FUSE).
 const BOT_REPLY_FUSE = 20;
-// Calls in one turn that change nothing for the same input (a duplicate
-// stay_silent, send or timer) before the daemon ends that turn. One repeat is
-// a harmless retry; this many is a model that cannot stop.
+// Allow a retry, but end a turn that repeats the same call without progress.
 const LOOP_BREAK_AFTER = 3;
+const LOOP_END_NOTICE = 'The daemon is ending this turn now: do nothing more in it.';
 // A refusal quotes the last inputs there, each clipped: enough to reconsider
 // on, and all of it within the 2,000 characters the action API returns.
 const QUOTE_INPUTS = 5;
@@ -101,6 +100,8 @@ function blocked(code, message, detail = null) {
 // nothing.
 const STATE_TOOLS = new Set(['stay_silent', 'create_timer', 'cancel_timer', 'listen_set']);
 function changesState(tool, result) {
+  if (tool?.name === 'message_check') return result?.data?.delivered > 0;
+  if (tool?.name === 'task_create') return Boolean(result?.data?.task_id);
   if (tool?.name === 'finish_timer_occurrence') return result?.data?.completed === true;
   if (tool?.openviking) return Boolean(result?.data?.task_id || result?.data?.root_uri || result?.data?.stored || result?.data?.removed);
   return Boolean(tool?.action) || STATE_TOOLS.has(tool?.name);
@@ -169,17 +170,16 @@ export class ActionService {
     onNoProgress = null,
     onStaleDecision = null,
     onDelivered = null,
-    beforeFinalFreshnessCheck = null,
     loopBreakAfter = LOOP_BREAK_AFTER,
     logger,
   }) {
     Object.assign(this, {
       config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, listen, clock, hasTurnInput, onTimersChanged, onPreferencesChanged,
-      onNoProgress, onStaleDecision, onDelivered, beforeFinalFreshnessCheck, loopBreakAfter, logger,
+      onNoProgress, onStaleDecision, onDelivered, loopBreakAfter, logger,
     });
-    // Loop guard: duplicate outcomes per input in the current turn, cleared
+    // Loop guard: no-progress outcomes in the current turn, cleared
     // by resetLoopGuard() at every turn end.
-    this.duplicateCounts = new Map();
+    this.noProgressCounts = new Map();
     this.loopBroken = false;
     this.routerToolBudget = new RouterToolBudget();
     this.routerBudgetAuthority = null;
@@ -252,7 +252,9 @@ export class ActionService {
         throw blocked('task_exists', `Not created: event=${row.event_id} is already part of ${holder}, which is still working on it. Leave it there, or task_route other lines to it. ${NO_ACTION}`);
       }
     }
-    if (input.follows && !tasks.get(input.follows)) throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION}`);
+    if (input.follows && !tasks.get(input.follows)) {
+      throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION} Use a task ID from task_list or omit follows for independent work.`);
+    }
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
     const task = tasks.create({ rows, title: input.title, note: input.note ?? '', leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null });
     this.routedDecisions(rows);
@@ -476,6 +478,7 @@ export class ActionService {
         }
       }
       const taskIds = Array.isArray(input.task_ids) ? [...new Set(input.task_ids)] : [];
+      caller.taskIds = taskIds;
       if (taskIds.length && this.tasks && name !== 'stay_silent') {
         const working = this.tasks.working(taskIds);
         if (working.length) {
@@ -483,9 +486,10 @@ export class ActionService {
         }
       }
       let result = await this[HANDLERS[name]](input, caller);
-      if (this.tasks && SETTLING.has(name) && !trace.interim && !result.data?.dry_run) {
-        const settled = this.tasks.settleReports({ taskIds, seqs: caller.covers?.map((row) => row.seq) ?? [],
-          by: name, outboxId: name === 'stay_silent' ? null : trace.outboxId ?? result.outbox_id ?? null });
+      // A delivery settles reports as it enters the outbox (settleDecision).
+      if (this.tasks && silence) {
+        const settled = this.tasks.settleReports({ taskIds, seqs: caller.covers.map((row) => row.seq),
+          by: name, outboxId: null });
         if (settled) trace.settledReports = settled;
       }
       // Only a call that changed nothing says STOP: a success after a refused
@@ -494,15 +498,21 @@ export class ActionService {
         result = { ...result, text: `STOP: this stay_silent call changed nothing for this input. Do not call it again for it; decide any other input you still have, otherwise finish your turn. ${result.text}` };
       }
       trace.outcome = result.data?.dry_run ? 'dry_run' : result.data?.duplicate ? 'duplicate' : 'ok';
-      if (trace.outcome === 'duplicate') result = this.noteDuplicate(name, trace, result);
-      // Progress: a call that changed something clears every count. Reads
-      // neither count nor clear.
-      else if (changesState(tool, result)) this.duplicateCounts.clear();
+      const noProgressKey = trace.outcome === 'duplicate' ? trace.decisionSeq ?? `tool:${name}`
+        : name === 'message_check' && result.data?.delivered === 0
+          ? JSON.stringify([name, input.chat_id, input.thread_id, input.source]) : null;
+      if (noProgressKey !== null) {
+        if (this.noteNoProgress(name, trace, noProgressKey)) result = { ...result, text: `${result.text} ${LOOP_END_NOTICE}` };
+      } else if (changesState(tool, result)) this.noProgressCounts.clear();
       this.logger.info('agent_tool', { ...trace, durationMs: Date.now() - startedAt });
       return result;
     } catch (error) {
       trace.outcome = trace.invoked ? 'failed' : 'blocked';
       trace.code = error.code ?? (trace.invoked ? 'connector_failed' : 'error');
+      if (name === 'task_create' && error.code === 'unknown_task' && input.follows
+        && this.noteNoProgress(name, trace, `task_create:follows:${input.follows}`)) {
+        error.message += ` ${LOOP_END_NOTICE}`;
+      }
       this.logger.warn('agent_tool', { ...trace, durationMs: Date.now() - startedAt, error: safeError(error) });
       if (trace.outcome === 'blocked' && (tool?.action || silence)) {
         this.store.recordActivity({
@@ -516,21 +526,14 @@ export class ActionService {
     }
   }
 
-  // A call that changed nothing, because what it asks for is already done for
-  // that input. Repeating it is how a model that cannot finish its turn shows
-  // itself: the daemon's STOP text alone did not stop one (a model calling
-  // stay_silent for one decided input every few seconds, each time with new
-  // reason wording, while the turn held every later input). Counted per input
-  // (decision seq), whatever the arguments or tool, since the last call that
-  // changed anything: a retry after each real step (an interim message sent,
-  // then resent) never adds up. At the limit onNoProgress asks for the turn to
-  // end, once per turn.
-  noteDuplicate(name, trace, result) {
-    const key = trace.decisionSeq ?? `tool:${name}`;
-    const count = (this.duplicateCounts.get(key) ?? 0) + 1;
-    this.duplicateCounts.set(key, count);
-    trace.duplicates = count;
-    if (count < this.loopBreakAfter || this.loopBroken || !this.onNoProgress) return result;
+  // Count by decision, inbox scope, or missing parent since the last progress.
+  // At the limit onNoProgress asks for the turn to end once per turn.
+  noteNoProgress(name, trace, key) {
+    const count = (this.noProgressCounts.get(key) ?? 0) + 1;
+    this.noProgressCounts.set(key, count);
+    if (trace.outcome === 'duplicate') trace.duplicates = count;
+    else trace.noProgress = count;
+    if (count < this.loopBreakAfter || this.loopBroken || !this.onNoProgress) return false;
     let outcome = null;
     try {
       outcome = this.onNoProgress({ tool: name, decisionSeq: trace.decisionSeq ?? null, count, runtime: trace.runtime ?? null });
@@ -539,15 +542,15 @@ export class ActionService {
     }
     // A stop that cannot start right now (a /model or /runtime transition in
     // progress) is asked for again on the next repeat.
-    if (outcome?.action === 'skipped' && outcome.reason !== 'stop-in-flight') return result;
+    if (outcome?.action === 'skipped' && outcome.reason !== 'stop-in-flight') return false;
     this.loopBroken = true;
     trace.loopBreak = true;
-    return { ...result, text: `${result.text} The daemon is ending this turn now: do nothing more in it.` };
+    return true;
   }
 
   // Turn end: the next turn starts with no repeats counted.
   resetLoopGuard() {
-    this.duplicateCounts.clear();
+    this.noProgressCounts.clear();
     this.loopBroken = false;
     this.routerToolBudget.reset();
   }
@@ -733,9 +736,9 @@ export class ActionService {
   // subject of a non-chat event).
   fence(input, caller) {
     const row = this.resolveDecision(input, caller);
-    if (!this.isTimerReminder(row)) this.assertFresh(row, caller);
     // Left out, covers is the input the delivery answers: attribution() sets it.
     caller.covers = input.covers === undefined ? null : this.resolveCovers(input, row);
+    if (!this.isTimerReminder(row)) this.assertFresh(row, caller);
     return row;
   }
 
@@ -836,6 +839,13 @@ export class ActionService {
         if (created && previous === 'silent') caller.trace.overrode = 'silent';
       }
       if (covers.length !== 1 || covers[0].seq !== fence.seq) caller.trace.covers = covers.length;
+      if (this.tasks && SETTLING.has(caller.trace.tool) && caller.trace.outboxId != null) {
+        const settled = this.tasks.settleReports({
+          taskIds: caller.taskIds, seqs: covers.map((row) => row.seq),
+          by: caller.trace.tool, outboxId: caller.trace.outboxId,
+        });
+        if (settled) caller.trace.settledReports = settled;
+      }
     } catch (error) {
       // Bookkeeping only: it must never stop the delivery itself.
       this.logger.warn('decision_record_failed', { error: safeError(error) });
@@ -901,7 +911,9 @@ export class ActionService {
     if (newerSeq !== null) {
       caller.trace.newerSeq = newerSeq;
       const next = this.saidThere(decision.scope_key, decision.seq, caller);
-      this.staleDecision(decision);
+      for (const row of new Map([decision, ...(caller.covers ?? [])].map((row) => [row.seq, row])).values()) {
+        this.staleDecision(row);
+      }
       throw blocked('stale_decision', `Delivery blocked: a newer authenticated input arrived in the same chat/thread, or about the same subject; reconsider it and list this input in covers if the new decision settles it too. ${next.text}`, next.quote);
     }
   }
@@ -1154,7 +1166,6 @@ export class ActionService {
     // message or a runtime switch could have landed meanwhile. Re-check right
     // before the reservation, with no await in between.
     if (caller.authority) {
-      await this.beforeFinalFreshnessCheck?.({ action, decision: fence });
       this.assertAuthority(caller.authority);
       if (fence) {
         if (!this.isTimerReminder(fence)) this.assertFresh(fence, caller);
@@ -1582,7 +1593,7 @@ export class ActionService {
     const connector = this.route(caller, 'message.retract', 'actions', input.source, { messageId: input.message_id });
     // With decision_id the retraction is fenced and recorded like any other
     // final delivery.
-    if (input.decision_id === undefined && input.covers?.length) {
+    if (input.decision_id === undefined && input.covers !== undefined) {
       throw blocked('invalid_input', `Delivery blocked: covers needs decision_id. ${NO_ACTION}`);
     }
     const fence = input.decision_id === undefined ? null : this.fence(input, caller);
