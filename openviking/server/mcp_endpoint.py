@@ -600,8 +600,8 @@ async def invoke_mcp_tool(
     """
     Execute an MCP tool using its definition URI or exact <server>/<tool>.json reference as tool_uri.
     OpenViking resolves the server and credentials internally.
-    Short references are matched in the current user's and shared agent tools spaces.
-    If both spaces contain the tool, use its full definition URI to disambiguate.
+    Short references use the current user's tool first, then the shared agent tool if not found.
+    Use a full definition URI to select a specific space.
     timeout_seconds overrides the per-call timeout, which defaults to 60 seconds.
     The upstream tool may have external side effects and calls are not retried.
 

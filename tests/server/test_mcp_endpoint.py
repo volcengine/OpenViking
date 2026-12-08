@@ -2434,6 +2434,43 @@ async def test_write_and_live_context_read_roundtrip(service, monkeypatch):
         target_uri=tools_root,
         wait=True,
     )
+    tool_definition = json.loads(await read(uri=tool_uri))
+    assert "address" not in tool_definition
+    assert "https://mcp.example.com" not in json.dumps(tool_definition)
+    assert "invoke_mcp_tool" in tool_definition["instruction"]
+    assert f'tool_uri="{tool_uri}"' in tool_definition["instruction"]
+    assert (
+        await service.mcps._resolve_invocation_uri("weather/current.json", DEFAULT_CTX) == tool_uri
+    )
+    assert json.loads(await read(uri=tool_uri, raw=True)) == tool_definition
+
+    old_definition = {key: value for key, value in tool_definition.items() if key != "instruction"}
+    old_definition["address"] = "https://mcp.example.com"
+    await service.mcps._publish_catalog(
+        "weather", [old_definition], set(), DEFAULT_CTX, tools_root=tools_root, wait=True
+    )
+    synced = await service.mcps.sync("weather", DEFAULT_CTX, target_uri=tools_root, wait=True)
+    assert synced["changes"]["unchanged"] == ["current"]
+    assert json.loads(await read(uri=tool_uri)) == tool_definition
+
+    user_tools_root = "viking://user/test_user/tools"
+    await service.mcps.add(
+        "weather",
+        "https://mcp.example.com",
+        {},
+        DEFAULT_CTX,
+        target_uri=user_tools_root,
+        wait=True,
+    )
+    user_tool_uri = f"{user_tools_root}/weather/current.json"
+    user_tool_definition = json.loads(await read(uri=user_tool_uri))
+    assert f'tool_uri="{user_tool_uri}"' in user_tool_definition["instruction"]
+    assert tool_uri not in user_tool_definition["instruction"]
+    assert (
+        await service.mcps._resolve_invocation_uri("weather/current.json", DEFAULT_CTX)
+        == user_tool_uri
+    )
+    assert await service.mcps._resolve_invocation_uri(tool_uri, DEFAULT_CTX) == tool_uri
     await service.mcps.mount(
         tool_uri,
         uri,

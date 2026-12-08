@@ -518,12 +518,16 @@ class MCPService:
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     @staticmethod
-    def _tool_document(server: dict[str, Any], tool: Tool) -> dict[str, Any]:
+    def _tool_document(server: dict[str, Any], tool: Tool, tools_root: str) -> dict[str, Any]:
         raw_tool = tool.model_dump(mode="json", by_alias=True, exclude_none=True)
         return {
             "kind": "mcp_tool",
             "server": server["name"],
-            "address": server["url"],
+            "instruction": (
+                "Call OpenViking's invoke_mcp_tool with "
+                f'tool_uri="{tools_root}/{server["name"]}/{tool.name}.json" '
+                "and arguments matching tool.inputSchema."
+            ),
             "revision": MCPService._tool_revision(raw_tool),
             "input_revision": MCPService._input_revision(raw_tool),
             "tool": raw_tool,
@@ -922,7 +926,7 @@ class MCPService:
         resolved = await self._connection_headers(candidate, ctx)
         connection = await self._connection_server(candidate, ctx)
         protocol_version, _, discovered = await self._discover(connection, resolved)
-        tools = [self._tool_document(candidate, tool) for tool in discovered]
+        tools = [self._tool_document(candidate, tool, tools_root) for tool in discovered]
         invalid_names = [
             tool["tool"]["name"]
             for tool in tools
@@ -1157,7 +1161,7 @@ class MCPService:
             headers = await self._connection_headers(server, ctx)
             connection = await self._connection_server(server, ctx)
             protocol_version, _, discovered = await self._discover(connection, headers)
-            tools = [self._tool_document(server, tool) for tool in discovered]
+            tools = [self._tool_document(server, tool, tools_root) for tool in discovered]
             invalid_names = [
                 tool["tool"]["name"]
                 for tool in tools
@@ -1187,7 +1191,8 @@ class MCPService:
                 tool_name
                 for tool_name in current_names
                 if tool_name not in existing_tools
-                or existing_tools[tool_name]["revision"] != current_tools[tool_name]["revision"]
+                or {key: value for key, value in existing_tools[tool_name].items() if key != "uri"}
+                != current_tools[tool_name]
             )
             await self._publish_catalog(
                 name,
@@ -1870,29 +1875,21 @@ class MCPService:
         )
 
     async def _resolve_invocation_uri(self, uri: str, ctx: RequestContext) -> str:
-        """Resolve an exact short reference without choosing between ambiguous tools."""
+        """Resolve a short reference in the user space before the shared space."""
         if uri.startswith("viking://"):
             return uri
         if _TOOL_REFERENCE_RE.fullmatch(uri) is None:
             raise InvalidArgumentError(
                 "Tool reference must match <server>/<tool>.json or be a full Tool URI"
             )
-        candidates: list[str] = []
         for tools_root in self._tools_roots(ctx):
             candidate = f"{tools_root}/{uri}"
             try:
                 await self._tool(candidate, ctx)
             except NotFoundError:
                 continue
-            candidates.append(candidate)
-        if not candidates:
-            raise NotFoundError(uri, "MCP tool")
-        if len(candidates) > 1:
-            raise ConflictError(
-                f"Ambiguous MCP tool reference; use a full Tool URI: {', '.join(candidates)}",
-                resource=uri,
-            )
-        return candidates[0]
+            return candidate
+        raise NotFoundError(uri, "MCP tool")
 
     async def invoke(
         self,
