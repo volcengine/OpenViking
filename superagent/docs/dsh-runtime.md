@@ -211,7 +211,7 @@ patch 的分层顺序是 bundle → profile（`<DSH_HOME>/profiles/sdk/cordis.pa
 - home patch 也能把某一行整行 `disabled: true`；`disabled` 与 `config` 是不同键，两个都会留下。把 `llm-pi-ai` 整行禁用后模型插件不激活，需要删掉这一行才能继续用 `ovsa dsh model`。
 - 引用不存在的 id 会在 stderr 报 `patch: entry "…" not found`，其余层照常应用。
 
-角色组合参考 [dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/cordis.patch.yml)，实际使用原生 `ovsa-router` / `ovsa-worker` Session preset。Router 保留读文件、shell、job、skill 和其 Core 工具；worker 另有文件编辑、搜索、Web、todo、spawn 子 agent。两者都有短前台等待和 compaction，shell/job 等待上限 5 秒，未完成命令可转后台 job。未暴露原生交互提问、定时、插件管理、goal、workflow 或 fork。
+角色组合参考 [dsh-superagent-prototype](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/cordis.patch.yml)，实际使用原生 `ovsa-router` / `ovsa-worker` Session preset。Router 保留读文件、shell、job、skill 和其 Core 工具；worker 另有文件编辑、搜索、Web、todo、spawn 子 agent。Worker 根会话在创建与恢复时开启 Agent Teams，子代理继承该根会话的 Team 模式，提供 `team_task_create/list/get/update` 共享任务板工具和 `wait_agent` 等协作工具。Router 关闭 Team 模式，也不开放任务板工具。每个 OVSA Worker 任务及其子代理是一棵独立 Team 树，任务板随该根会话保存，不跨任务共享；这套内部任务板不替代 OVSA 的任务编排和汇报。两者都有短前台等待和 compaction，shell/job 等待上限 5 秒，未完成命令可转后台 job。未暴露原生交互提问、定时、插件管理、goal、workflow 或 fork。
 
 权限模式仍为 `danger-full-access`，不是 OS 沙箱。角色白名单阻止误用工具，但共用操作系统账号、文件系统和模型凭据；shell 能访问的文件与外部 CLI 权限需要部署方单独限制。AGENTS.md 与时间上下文由角色 preset 加载。
 

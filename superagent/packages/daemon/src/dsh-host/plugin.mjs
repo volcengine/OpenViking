@@ -19,7 +19,7 @@ const { scopeParentOf } = await import(pathToFileURL(requireSdk.resolve('@deepse
 const { createMcpToolDefinition } = await import(pathToFileURL(requireSdk.resolve('@deepseek-ai/dsh-mcp-client')));
 const skillPlugin = await import(pathToFileURL(requireSdk.resolve('@deepseek-ai/dsh-skill-filesystem')));
 export const name = 'ovsa-shared-host';
-export const inject = ['agents', 'agentPresets', 'llm', 'loader', 'skills'];
+export const inject = ['agents', 'agentPresets', 'llm', 'loader', 'skills', 'agentTeams'];
 
 // This private stdio connection belongs to OVSA's host manager. Role, policy,
 // working directory and authority are never accepted from a model tool call.
@@ -109,6 +109,9 @@ export function apply(ctx, config) {
       };
       rec.handle = await (resume ? ctx.agents.resume({ resumeSessionId: id, agentOptions: rec.selection, setup })
         : ctx.agents.create({ sessionId: id, meta: { cwd: rec.spec.cwd, agentPreset: `ovsa-${rec.spec.role}` }, agentOptions: rec.selection, setup }));
+      // Team selection belongs to this root Session, never the shared host.
+      // Reapply on resume so existing workers acquire the same capability.
+      await ctx.agentTeams.setEnabled(rec.handle.agent, rec.spec.role === 'worker', rec.abort.signal);
       if (!resume) fs.writeFileSync(file, JSON.stringify(expected), { flag: 'wx', mode: 0o600 });
       assertLive(rec);
       return rec.handle.agent;

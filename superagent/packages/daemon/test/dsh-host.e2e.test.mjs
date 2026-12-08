@@ -31,6 +31,12 @@ test('one real DSH host serves native router/worker presets with separate author
   fs.mkdirSync(skillDir, { recursive: true });
   fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '---\nname: host-test\ndescription: DISABLED_SKILL_MARKER\n---\nTest only');
   const provider = await startFakeProvider({ reply: 'shared answer', hold: body => JSON.stringify(body.messages).includes('held worker'), toolCall(body) {
+    const latest = JSON.stringify(body.messages.at(-1));
+    if (!latest.includes('tool_result')) {
+      if (latest.includes('team-create-probe')) return { name: 'team_task_create', input: { subject: 'OVSA_TEAM_PROBE', description: 'shared task board test' } };
+      if (latest.includes('team-list-probe')) return { name: 'team_task_list', input: {} };
+      if (latest.includes('team-child-probe')) return { name: 'subagent', input: { description: 'team reader', prompt: 'team-list-probe' } };
+    }
     if (JSON.stringify(body.messages).includes('tool_result') || JSON.stringify(body.messages).includes('held worker')) return null;
     if (JSON.stringify(body.messages).includes('try-delivery')) return { name: 'mcp__personal_agent__send_message' };
     if (JSON.stringify(body.messages).includes('spawn-held')) return { name: 'subagent', input: { description: 'held child', prompt: 'held worker child' } };
@@ -93,11 +99,42 @@ test('one real DSH host serves native router/worker presets with separate author
     const names=req.body.tools.map(x=>x.name??x.function?.name);
     const isWorker=JSON.stringify(req.body.messages.filter(x => x.role === 'user')).includes('worker t');
     assert.equal(names.includes('write'),isWorker,JSON.stringify(names));
+    for (const tool of ['team_task_create', 'team_task_list', 'team_task_get', 'team_task_update', 'wait_agent'])
+      assert.equal(names.includes(tool),isWorker,JSON.stringify(names));
     assert.equal(names.includes('mcp__personal_agent__send_message'),!isWorker);
     assert.equal(names.includes('mcp__personal_agent__task_report'),isWorker);
   }
   assert.deepEqual(calls.map(x => `${x.authority}:${x.tool}`).sort(),
     ['router-only:send_message', 'worker-t1:task_report', 'worker-t2:task_report']);
+  const toolResultsSince = start => provider.requests.slice(start).flatMap(req =>
+    (req.body?.messages?.at(-1)?.content ?? []).filter(block => block.type === 'tool_result'));
+  let start = provider.requests.length;
+  const team = await run('team', null, 'team-create-probe');
+  assert.equal(team.error, null, diagnostic + '\n' + team.error);
+  let results = toolResultsSince(start);
+  assert.ok(results.length);
+  assert.ok(results.every(result => !result.is_error), JSON.stringify(results));
+  assert.match(JSON.stringify(results), /OVSA_TEAM_PROBE/);
+  start = provider.requests.length;
+  const teamResume = await run('team', team.nativeSession, 'team-list-probe');
+  assert.equal(teamResume.error, null, diagnostic + '\n' + teamResume.error);
+  results = toolResultsSince(start);
+  assert.ok(results.length);
+  assert.ok(results.every(result => !result.is_error), JSON.stringify(results));
+  assert.match(JSON.stringify(results), /OVSA_TEAM_PROBE/);
+  start = provider.requests.length;
+  const childTeam = await run('team', team.nativeSession, 'team-child-probe');
+  assert.equal(childTeam.error, null, diagnostic + '\n' + childTeam.error);
+  results = toolResultsSince(start);
+  assert.ok(results.every(result => !result.is_error), JSON.stringify(results));
+  assert.match(JSON.stringify(results), /OVSA_TEAM_PROBE/, 'descendant reads the same board');
+  start = provider.requests.length;
+  const unrelated = await run('other-team', null, 'team-list-probe');
+  assert.equal(unrelated.error, null, diagnostic + '\n' + unrelated.error);
+  results = toolResultsSince(start);
+  assert.ok(results.length);
+  assert.ok(results.every(result => !result.is_error), JSON.stringify(results));
+  assert.doesNotMatch(JSON.stringify(results), /OVSA_TEAM_PROBE/);
   // Completion acknowledges disposal; immediate resume must not race release.
   const resumed=await run('t1',a.nativeSession);
   assert.equal(resumed.error,null,diagnostic+'\n'+resumed.error);
