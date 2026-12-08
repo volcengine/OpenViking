@@ -615,6 +615,8 @@ setup(
         "openviking": [
             "lib/ragfs_python*.so",
             "lib/ragfs_python*.pyd",
+            "lib/ov_svr_python*.so",
+            "lib/ov_svr_python*.pyd",
             "bin/ov",
             "bin/ov.exe",
             "server/account_stores/sql/*.sql",

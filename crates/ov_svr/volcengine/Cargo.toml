@@ -7,6 +7,7 @@ authors = ["OpenViking Contributors"]
 description = "Volcengine authentication and Signature V4 primitives for OpenViking server-side Rust components"
 license = "AGPL-3.0"
 repository = "https://github.com/OpenViking/openviking"
+publish = false
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
