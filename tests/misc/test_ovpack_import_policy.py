@@ -1235,8 +1235,6 @@ async def test_export_include_vectors_rejects_missing_index_records(
     assert "private-" not in caplog.text
 
     # Directory marker repair waits for its own enqueued embedding work inside a nested parent task.
-    import asyncio
-
     from openviking.service import core, task_tracker
     from openviking.service.reindex_executor import ReindexExecutor
     from openviking.service.task_store import PersistentTaskStore
