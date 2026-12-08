@@ -186,7 +186,8 @@ async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fe
   }
 }
 
-test('the overview reads the usage snapshot from the selected daemon', async () => {
+test('the overview reads usage alongside Router settings and prefers the live Router model', async () => {
+  let liveRouter = null;
   const agentInformation = {
     runtime: 'codex', model: 'live-model',
     usage: [{
@@ -195,14 +196,32 @@ test('the overview reads the usage snapshot from the selected daemon', async () 
       worker: { requests: 1, input: 12, cachedInput: 8, output: 3 },
     }],
   };
-  await withConsole(async ({ get }) => {
-    const { status, body } = await get('/api/instances/alpha/status');
+  await withConsole(async ({ get, dataDir }) => {
+    const url = '/api/instances/alpha/status';
+    const { status, body } = await get(url);
     assert.equal(status, 200);
     assert.deepEqual(body.agentInformation, agentInformation);
+    assert.equal(body.router.model, 'gpt-5.6-sol');
+    assert.equal(body.router.resolvedModel, null);
+
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    db.prepare('DELETE FROM meta WHERE key = ?').run('setting:codex_model');
+    db.close();
+    const { body: fallback } = await get(url);
+    assert.equal(fallback.router.model, null);
+    assert.equal(fallback.router.resolvedModel, 'live-model');
+
+    liveRouter = { runtime: 'codex', resolvedModel: 'current-model', defaultEffort: 'high' };
+    const { body: live } = await get(url);
+    assert.equal(live.router.resolvedModel, 'current-model');
+    assert.equal(live.router.defaultEffort, 'high');
+    assert.equal(live.worker.resolvedModel, 'current-model');
+    assert.equal(live.worker.defaultEffort, 'high');
+    assert.deepEqual(live.agentInformation, agentInformation);
   }, { onHealth(request, response) {
-    if (request.url !== '/api/usage') return HEALTHY(request, response);
+    if (request.url !== '/api/usage' && !liveRouter) return HEALTHY(request, response);
     response.writeHead(200, { 'content-type': 'application/json' });
-    response.end(JSON.stringify(agentInformation));
+    response.end(JSON.stringify(request.url === '/api/usage' ? agentInformation : { status: 'ready', router: liveRouter }));
   } });
 });
 
@@ -1124,4 +1143,121 @@ test('scheduler edits reserve the restart job and compare the latest manifest se
     assert.equal((await post(route, { ...change, scheduler: 'legacy' })).body.error, 'router_settings_changed');
     assert.equal(read().agents[0].scheduler, 'inbox');
   }, { jobs, apiKey: 'console-test-key' });
+});
+
+test('console surfaces resolved default models, default efforts, and worker inheritance from router', async () => {
+  const apiKey = 'console-test-key';
+  const health = () => ({
+    status: 'ready',
+    uptimeSeconds: 12,
+    activeTurns: 0,
+    connectors: { lark: { running: true } },
+    router: {
+      runtime: 'codex',
+      model: null,
+      resolvedModel: 'gpt-6.2-astra',
+      effort: null,
+      defaultEffort: 'medium',
+    },
+  });
+  await withConsole(async ({ get, dataDir, manifest }) => {
+    const dbFile = path.join(dataDir, 'superagent.sqlite3');
+    const setMeta = (entries) => {
+      const db = new DatabaseSync(dbFile);
+      try {
+        const del = db.prepare('DELETE FROM meta WHERE key = ?');
+        const put = db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)');
+        for (const [key, value] of entries) {
+          if (value === null) del.run(key);
+          else put.run(key, value);
+        }
+      } finally {
+        db.close();
+      }
+    };
+    setMeta([['setting:codex_model', null], ['setting:codex_effort', null]]);
+
+    const headers = { authorization: `Bearer ${apiKey}` };
+    const { body: status } = await get('/api/instances/alpha/status', headers);
+    assert.equal(status.router.model, null);
+    assert.equal(status.router.resolvedModel, 'gpt-6.2-astra');
+    assert.equal(status.router.defaultEffort, 'medium');
+    assert.equal(status.worker.followsRouter, true);
+    assert.equal(status.worker.model, null);
+    assert.equal(status.worker.modelSource, 'default');
+    assert.equal(status.worker.resolvedModel, 'gpt-6.2-astra');
+    assert.equal(status.worker.effort, null);
+    assert.equal(status.worker.effortSource, 'default');
+    assert.equal(status.worker.defaultEffort, 'medium');
+
+    // When router has an explicit model/effort and worker follows on the same runtime, worker inherits them.
+    setMeta([['setting:codex_model', 'gpt-6.2-sol'], ['setting:codex_effort', 'high']]);
+    const { body: runtimeView } = await get('/api/instances/alpha/runtime', headers);
+    assert.equal(runtimeView.worker.model, 'gpt-6.2-sol');
+    assert.equal(runtimeView.worker.modelSource, 'router');
+    assert.equal(runtimeView.worker.effort, 'high');
+    assert.equal(runtimeView.worker.effortSource, 'router');
+
+    // Explicit worker override on a different model takes precedence and does not inherit the router model's default effort.
+    setMeta([['setting:worker_model:codex', 'gpt-6.1-sol'], ['setting:worker_model:claude', 'opus'], ['setting:worker_effort:claude', 'high']]);
+    const { body: withOverride } = await get('/api/instances/alpha/status', headers);
+    assert.equal(withOverride.worker.model, 'gpt-6.1-sol');
+    assert.equal(withOverride.worker.modelSource, 'set');
+    assert.equal(withOverride.worker.resolvedModel, null);
+    assert.equal(withOverride.worker.effort, null);
+    assert.equal(withOverride.worker.defaultEffort, null);
+
+    // Runtime settings expose per-runtime saved worker overrides so switching Router runtime updates Worker display live.
+    const { body: runtimeWithWorkerOverrides } = await get('/api/instances/alpha/runtime', headers);
+    const claudeEntry = runtimeWithWorkerOverrides.runtimes.find((item) => item.id === 'claude');
+    assert.equal(claudeEntry.workerModel, 'opus');
+    assert.equal(claudeEntry.workerEffort, 'high');
+
+    setMeta([['setting:worker_runtime', 'claude'], ['setting:worker_model:claude', null], ['setting:worker_effort:claude', null]]);
+    const { body: otherRuntime } = await get('/api/instances/alpha/status', headers);
+    assert.equal(otherRuntime.worker.runtime, 'claude');
+    assert.equal(otherRuntime.worker.followsRouter, false);
+    assert.equal(otherRuntime.worker.model, null);
+    assert.equal(otherRuntime.worker.modelSource, 'default');
+    assert.equal(otherRuntime.worker.resolvedModel, null);
+
+    // Console router control endpoint also exposes resolvedModel and defaultEffort and normalizes canonical defaults.
+    const logger = { warn() {}, error() {} };
+    const runtime = {
+      async snapshot() {
+        return {
+          runtime: 'pi',
+          model: 'pi',
+          resolvedModel: 'anthropic/claude-sonnet-4-6',
+          effort: '',
+          revision: 1,
+          models: [{ id: 'anthropic/claude-sonnet-4-6', defaultEffort: 'medium', efforts: ['off', 'medium', 'high'] }],
+        };
+      },
+    };
+    const config = { dataDir, host: '127.0.0.1', port: 0, scheduler: 'workers' };
+    const daemon = await startHttpApi({
+      config, logger, store: {}, consoleRouter: createConsoleRouter({
+        config, runtime, logger, ready: () => true, available: () => ({ pi: { available: true } }),
+        record() {},
+      }),
+    });
+    try {
+      const { port } = daemon.address();
+      const manifestValue = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+      manifestValue.agents[0].port = port;
+      fs.writeFileSync(manifest, JSON.stringify(manifestValue));
+      const { body: { live } } = await get('/api/instances/alpha/router', headers);
+      assert.equal(live.model, '');
+      assert.equal(live.resolvedModel, 'anthropic/claude-sonnet-4-6');
+      assert.equal(live.defaultEffort, 'medium');
+    } finally {
+      await new Promise((resolve) => daemon.close(resolve));
+    }
+  }, {
+    apiKey,
+    fetchImpl: async (url, init) => (String(url).endsWith('/health')
+      ? new Response(JSON.stringify(health()), { status: 200 })
+      : globalThis.fetch(url, init)),
+  });
 });

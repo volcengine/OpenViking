@@ -6,7 +6,7 @@ import path from 'node:path';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { executeCommand } from './commands.mjs';
 import { redactSensitive, safeError } from './logger.mjs';
-import { getRuntimeDefinition, modelIdPattern, RUNTIME_IDS, supportedModelEfforts } from './runtime-catalog.mjs';
+import { getRuntimeDefinition, modelIdPattern, resolveRouterModel, RUNTIME_IDS, supportedModelEfforts } from './runtime-catalog.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
 
 export const CONSOLE_ROUTER_PATH = '/api/console/router';
@@ -39,11 +39,12 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
   }
 
   function settings(snapshot) {
-    const { runtime: id, model, effort, revision } = snapshot;
+    const { runtime: id, effort, revision } = snapshot;
+    const { model, resolvedModel, defaultEffort } = resolveRouterModel(snapshot);
     const pattern = modelIdPattern(id);
     const local = available();
     return {
-      runtime: id, model, effort, revision, generation, scheduler: config.scheduler,
+      runtime: id, model, resolvedModel, effort, defaultEffort, revision, generation, scheduler: config.scheduler,
       runtimes: RUNTIME_IDS.filter((key) => key === id || local[key]?.available),
       models: [...new Set(snapshot.models.flatMap((entry) => [entry.id, entry.resolvedModel]).filter((item) => item && pattern.test(item)))],
       efforts: supportedModelEfforts(snapshot),

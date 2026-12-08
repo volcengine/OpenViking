@@ -33,6 +33,7 @@ import { FailurePolicy } from './notices.mjs';
 import { DecisionPolicy } from './decisions.mjs';
 import { startHttpApi } from './http-api.mjs';
 import { createConsoleRouter } from './console-router.mjs';
+import { resolveRouterModel } from './runtime-catalog.mjs';
 import { InstanceLock } from './lock.mjs';
 import { pruneLarkMedia } from './lark-media.mjs';
 import { safeChatLookupError, safeError } from './logger.mjs';
@@ -887,13 +888,24 @@ export class PersonalAgentDaemon {
     const allRunning = Boolean(this.connectors?.subscriptionRunning);
     const healthy = !this.shuttingDown && anyRunning;
     const ready = healthy && this.ready;
+    const runtime = this.agentRuntime?.snapshot();
+    const resolved = runtime ? resolveRouterModel(runtime) : null;
     const body = {
       status: ready ? (allRunning ? 'ready' : 'degraded') : (healthy ? 'starting' : 'unhealthy'),
       subscriber: allRunning ? 'running' : (anyRunning ? 'degraded' : 'stopped'),
       connectors: this.connectors?.snapshot() ?? {},
       uptimeSeconds: Math.floor((Date.now() - this.startedAt) / 1000),
-      activeTurns: this.agentRuntime?.snapshot().work.turnInProgress ? 1 : 0,
+      activeTurns: runtime?.work.turnInProgress ? 1 : 0,
       scheduledConversations: 0,
+      ...(runtime ? {
+        router: {
+          runtime: runtime.runtime || null,
+          model: resolved.model || null,
+          resolvedModel: resolved.resolvedModel || null,
+          effort: runtime.effort || null,
+          defaultEffort: resolved.defaultEffort || null,
+        },
+      } : {}),
     };
     if (includeState) body.state = this.store?.stats() ?? {};
     return { healthy, ready, body };
