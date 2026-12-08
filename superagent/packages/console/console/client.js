@@ -21,7 +21,9 @@
 //   invalid_query (400)   a query parameter is not what the route takes
 //   unauthorized (401)    the console has an API key and the request's is missing or wrong
 //   forbidden (403)       the console has no API key and the request did not come from this machine
-//   instance_not_found, task_not_found, chat_not_found, not_found (404)
+//   api_key_required (403)  setup on a console that has no API key
+//   instance_not_found, task_not_found, chat_not_found, setup_not_found, not_found (404)
+//   not_open (409)        an answer to a setup question that is no longer the open one
 //   database_missing, database_unreadable (503)   the instance has no readable database
 //   internal_error (500)
 //
@@ -56,6 +58,22 @@ export class ConsoleError extends Error {
  * @property {{ running: number, waiting: number, ended: number,
  *   slots: { used: number, of: number, reserved: number, reservedOf: number } } | null} tasks
  * @property {number} queued  Inputs waiting for the router.
+ *
+ * @typedef {object} SetupSession
+ * @property {string} id
+ * @property {'running' | 'cancelling' | 'done' | 'stopped' | 'cancelled' | 'failed'} state
+ *   done: saved and running. stopped: ended without that (declined, or the start failed; the entries say which).
+ * @property {string} [error]  With 'failed'.
+ * @property {number} version  Changes with anything below.
+ * @property {{ kind: 'section' | 'text' | 'info' | 'warn' | 'success' | 'fail' | 'spin' | 'answer', text: string,
+ *   step?: number, total?: number, label?: string }[]} entries
+ *   What a terminal would show, in order: 'spin' is work in progress, 'answer' a question already answered (label).
+ * @property {{ id: string, type: 'text' | 'secret' | 'confirm' | 'select' | 'multiselect', label: string, back: boolean,
+ *   initial?: string | boolean | number[], choices?: { label: string, hint?: string, disabled?: boolean }[], min?: number,
+ *   footer?: string, error?: string } | null} question  The open question.
+ * @property {{ title: string, url: string, where: string, status: string, notes: string[], matrix: string[] } | null} scan
+ *   A code to scan: `matrix` is its rows of '0' and '1' (quiet zone included), `url` what it encodes.
+ * @property {{ keys: { key: string, label: string }[], back: boolean } | null} keys  Buttons while setup waits.
  *
  * @typedef {object} Runtime
  * @property {{ id: string, displayName: string, workspace: string | null, defaultWorkspace: boolean,
@@ -173,17 +191,21 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
     return `${baseUrl}${path}${params.size ? `?${params}` : ''}`;
   }
 
-  async function request(path, query) {
+  // `body`, when given, is sent as JSON with POST.
+  async function request(path, query, body) {
     const key = typeof apiKey === 'function' ? apiKey() : apiKey;
     try {
-      return await fetch(url(path, query), { headers: key ? { authorization: `Bearer ${key}` } : {} });
+      return await fetch(url(path, query), {
+        headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
+      });
     } catch {
       throw new ConsoleError(0, 'network');
     }
   }
 
-  async function get(path, query) {
-    const response = await request(path, query);
+  async function get(path, query, sent) {
+    const response = await request(path, query, sent);
     const body = await response.json().catch(() => null);
     if (!response.ok) throw new ConsoleError(response.status, body?.error ?? 'error');
     if (!body || typeof body !== 'object') throw new ConsoleError(response.status, 'malformed');
@@ -193,6 +215,31 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
   return {
     /** @returns {Promise<{ instances: Instance[] }>} */
     instances: () => get('/api/instances'),
+
+    /**
+     * `ovsa setup` from the page: add, change or remove instances. One setup runs at a time, on the server; the
+     * page shows its SetupSession and answers it. Needs a console with an API key (`writable`).
+     */
+    setup: {
+      /** @returns {Promise<{ writable: boolean, session: SetupSession | null }>} The running setup, or the last one. */
+      state: () => get('/api/setup'),
+      /** Starts a setup, or returns the one that runs. @returns {Promise<SetupSession>} */
+      start: () => get('/api/setup/sessions', undefined, {}),
+      /**
+       * With `version` (the one the page has), `{ id, state, version, unchanged: true }` while nothing changed.
+       * @returns {Promise<SetupSession | { id: string, state: string, version: number, unchanged: true }>}
+       */
+      read: (id, { version } = {}) => get(`/api/setup/sessions/${id}`, { version: version || undefined }),
+      /**
+       * Answers the open question: `{ question, value }` (text and secret: a string; confirm: a boolean; select: the
+       * choice's index; multiselect: indexes) or `{ question, back: true }`. Presses a button of `keys`: `{ key }` or
+       * `{ back: true }`. An answer the question does not take comes back with `question.error`.
+       * @returns {Promise<SetupSession>}
+       */
+      answer: (id, answer) => get(`/api/setup/sessions/${id}/answer`, undefined, answer),
+      /** @returns {Promise<SetupSession>} */
+      cancel: (id) => get(`/api/setup/sessions/${id}/cancel`, undefined, {}),
+    },
 
     /** The routes of one instance. */
     instance(id) {

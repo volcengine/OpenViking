@@ -1,7 +1,8 @@
-// SuperAgent console: read-only views over one instance at a time.
+// SuperAgent console: views over one instance at a time, and the setup that adds and changes them.
 // Everything is built with DOM calls; no server text is ever parsed as HTML.
 
 import { ConsoleError, createConsoleClient } from './client.js';
+import { createSetupPage } from './setup.js';
 
 const RUNTIME_BRAND = new Set(['codex', 'claude', 'opencode', 'traex', 'pi']);
 const RUNTIME_LABELS = { codex: 'Codex', claude: 'Claude Code', opencode: 'OpenCode', traex: 'TraeX', pi: 'Pi', durable: 'Durable', agy: 'Antigravity', dsh: 'DSH', volc: 'Ark' };
@@ -636,7 +637,7 @@ async function renderSettings(seq) {
     h('div', { class: 'panel-head' }, h('h2', {}, title), link), rows);
   const others = data.runtimes;
   show(
-    pageHead('实例设置', [basics.displayName, h('span', { class: 'num' }, basics.id)], h('span', { class: 'chip' }, '只读')),
+    pageHead('实例设置', [basics.displayName, h('span', { class: 'num' }, basics.id)], h('a', { class: 'btn', href: '#/setup' }, '修改实例')),
     h('div', { class: 'settings-grid' },
       card('基本信息', null,
         kvRow('显示名称', basics.displayName),
@@ -660,7 +661,7 @@ async function renderSettings(seq) {
         runtime.current ? h('span', { class: 'chip ok' }, '当前 Router')
           : h('span', { class: `chip ${runtime.available ? 'info' : ''}` }, runtime.available ? '可启动' : '不可启动')))),
       h('div', { class: 'panel-foot' }, '“可启动”只说明本机找得到程序或配置，不代表已登录。')),
-    h('div', { class: 'muted', style: 'margin-top:14px;font-size:13px' }, '在终端运行 ', h('span', { class: 'mono' }, 'ovsa setup'), ' 修改实例配置。'));
+    h('div', { class: 'muted', style: 'margin-top:14px;font-size:13px' }, '点“修改实例”或在终端运行 ', h('span', { class: 'mono' }, 'ovsa setup'), ' 修改实例配置。'));
 }
 
 // ---------------------------------------------------------------- Channels
@@ -904,14 +905,15 @@ function messageView(message, botName, source) {
 function openAddChannel(button) {
 
   openDrawer('添加渠道', h('div', {},
-    h('div', { class: 'section' }, h('h4', {}, '在终端接入'),
+    h('div', { class: 'section' }, h('h4', {}, '在实例管理里接入'),
       h('ol', { class: 'steps-list' },
-        h('li', {}, '运行 ', h('code', {}, 'ovsa setup'), '，选择编辑这个实例。'),
-        h('li', {}, '在“消息渠道”里勾选要加的渠道（飞书、微信、Slack、钉钉等）。'),
-        h('li', {}, '按提示完成授权：飞书扫码创建或绑定应用，微信扫码登录，其他渠道粘贴 token。'),
-        h('li', {}, '保存后 setup 会重启实例，新渠道连上后会出现在这一页。'))),
+        h('li', {}, '打开实例管理，选择修改这个实例。'),
+        h('li', {}, '在“接入的 IM”里勾选要加的渠道（飞书、微信、Slack、钉钉等）。'),
+        h('li', {}, '保存后按提示完成授权：飞书扫码创建或绑定应用，微信扫码登录，其他渠道粘贴 token。'),
+        h('li', {}, '向导会重启实例，新渠道连上后会出现在这一页。')),
+      h('a', { class: 'btn primary', href: '#/setup', style: 'margin-top:12px' }, '打开实例管理')),
     h('div', { class: 'section' }, h('h4', {}, '说明'),
-      h('p', { class: 'muted' }, '管理台目前只读。网页接入渠道要先确认各平台的授权方式、是否需要重新加载，之后再做。'))), button, 'medium');
+      h('p', { class: 'muted' }, '实例管理运行的就是 ', h('code', {}, 'ovsa setup'), '，在终端里运行它效果相同。'))), button, 'medium');
 }
 
 // ---------------------------------------------------------------- OpenViking
@@ -1341,15 +1343,30 @@ const PAGES = {
   timers: ['定时任务', renderTimers],
   openviking: ['OpenViking', renderOpenViking],
   settings: ['实例设置', renderSettings],
+  setup: ['实例管理', () => setupPage.render()],
 };
+
+// After a setup ended: the instances as they are now, on the one it added if it added one.
+async function reloadInstances() {
+  const before = new Set(state.instances.map((item) => item.id));
+  try { state.instances = (await client.instances()).instances; } catch { return; }
+  const added = state.instances.find((item) => !before.has(item.id));
+  if (added || !state.instances.some((item) => item.id === state.instance)) {
+    state.instance = (added ?? state.instances.find((item) => item.isDefault) ?? state.instances[0])?.id ?? null;
+    if (state.instance) localStorage.setItem('superagent-console-instance', state.instance);
+  }
+  renderPicker();
+}
+const setupPage = createSetupPage({ h, client, show, pageHead, errorText, onInstancesChanged: reloadInstances });
 
 async function render() {
   const [title, renderer] = PAGES[state.page] ?? PAGES.status;
   const seq = ++state.seq;
   for (const link of document.querySelectorAll('#nav a')) link.classList.toggle('active', link.dataset.page === state.page);
   document.title = `${title} · SuperAgent 管理台`;
-  if (!state.instance) {
-    show(pageHead(title), h('div', { class: 'note-box' }, '还没有配置任何实例。在终端运行 ovsa setup。'));
+  if (!state.instance && state.page !== 'setup') {
+    show(pageHead(title), h('div', { class: 'note-box' }, '还没有配置任何实例。',
+      h('a', { class: 'link', href: '#/setup' }, '新建一个 ›'), ' 或在终端运行 ovsa setup。'));
     return;
   }
   const view = [state.page, ...state.path].join('/');
@@ -1370,6 +1387,7 @@ function route() {
   state.page = PAGES[page] ? page : 'status';
   state.path = state.page === page ? rest.map((part) => { try { return decodeURIComponent(part); } catch { return ''; } }).filter(Boolean) : [];
   closeDrawer();
+  setupPage.leave();
   main.dataset.page = '';
   window.scrollTo(0, 0);
   render();
@@ -1429,11 +1447,14 @@ function pickInstance(id) {
 function renderPicker() {
   const current = state.instances.find((item) => item.id === state.instance);
   document.getElementById('instance-name').textContent = current ? `${current.displayName} · ${current.id}` : '没有实例';
-  picker.disabled = state.instances.length < 2;
   pickerMenu.replaceChildren(...state.instances.map((item, index) => h('li', {
     class: 'instance-option', role: 'option', id: `instance-option-${index}`, 'aria-selected': String(item.id === state.instance),
     onclick: () => pickInstance(item.id), onpointermove: () => { if (activeOption() !== index) setActiveOption(index); },
-  }, h('b', {}, item.displayName), h('small', {}, item.id), checkMark())));
+  }, h('b', {}, item.displayName), h('small', {}, item.id), checkMark())),
+  h('li', { class: 'instance-option instance-manage', role: 'option', id: 'instance-option-manage', 'aria-selected': 'false',
+    onclick: () => { closePicker({ focus: true }); location.hash = '#/setup'; },
+    onpointermove: () => { if (activeOption() !== state.instances.length) setActiveOption(state.instances.length); },
+  }, h('b', {}, '新建或管理实例…')));
 }
 
 picker.addEventListener('click', () => (pickerMenu.hidden ? openPicker() : closePicker()));
@@ -1445,7 +1466,7 @@ picker.addEventListener('keydown', (event) => {
 pickerMenu.addEventListener('keydown', (event) => {
   const keys = { ArrowDown: () => setActiveOption(activeOption() + 1), ArrowUp: () => setActiveOption(activeOption() - 1),
     Home: () => setActiveOption(0), End: () => setActiveOption(-1),
-    Enter: () => pickInstance(state.instances[activeOption()].id), ' ': () => pickInstance(state.instances[activeOption()].id),
+    Enter: () => pickerOptions()[activeOption()]?.click(), ' ': () => pickerOptions()[activeOption()]?.click(),
     Escape: () => closePicker({ focus: true }), Tab: () => closePicker() };
   const act = keys[event.key];
   if (!act) return;
