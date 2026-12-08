@@ -44,13 +44,9 @@ export class OneBotState {
         seq INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT NOT NULL, envelope_json TEXT NOT NULL
       );
     `);
-    // The connector used to classify and batch lines here; the Core does that
-    // now. A line it kept as context stays context only.
+    // A table with the class and at columns drops them; its rows are delivered as they are.
     const columns = this.db.prepare('PRAGMA table_info(pending)').all().map((column) => column.name);
-    if (columns.includes('class')) {
-      this.db.exec(`UPDATE pending SET envelope_json = json_set(envelope_json, '$.data.context_only', json('true'))
-        WHERE class = 'context'; ALTER TABLE pending DROP COLUMN class; ALTER TABLE pending DROP COLUMN at;`);
-    }
+    if (columns.includes('class')) this.db.exec('ALTER TABLE pending DROP COLUMN class; ALTER TABLE pending DROP COLUMN at;');
   }
 
   transaction(fn) {

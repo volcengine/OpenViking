@@ -304,7 +304,7 @@ Levels live in `<dataDir>/listen.json`:
 }
 ```
 
-`"*"` is the default level. Keys of `chats` are the Core's chat ids, as in `chat=`: Lark `oc_…`, Slack `C…`, OneBot `group:<number>`, DingTalk `dtc_…`. A chat is a level, or an object with an optional `level` (absent: the default), its own `keywords`, and `focus` (text kept for the future `smart` judge). `keywords` at the top apply to every group. Unknown and repeated keys are errors. Without the file, or without `"*"`, the default is `all`, today's behavior (`mention` for an instance that still has the legacy `groupAddressedOnly` switch on).
+`"*"` is the default level. Keys of `chats` are the Core's chat ids, as in `chat=`: Lark `oc_…`, Slack `C…`, OneBot `group:<number>`, DingTalk `dtc_…`. A chat is a level, or an object with an optional `level` (absent: the default), its own `keywords`, and `focus` (text kept for the future `smart` judge). `keywords` at the top apply to every group. Unknown and repeated keys are errors. Without the file, or without `"*"`, the default is `all`. An instance whose manifest still has `groupAddressedOnly: true` gets `"*": "mention"` written to `listen.json` when the daemon starts and the file has no `"*"`; to have `all` on such an instance, write `"*": "all"`.
 
 #### Choosing names and keywords
 
@@ -324,9 +324,9 @@ In the owner's direct chat, `/status` shows the default level (群里叫醒它),
 
 ### Upgrading
 
-- `agents[].groupAddressedOnly` no longer changes the prompt. It survives only as the default when `listen.json` has no `"*"`: on is `mention`, off or absent is `all`. Saving the instance in setup writes that default into `listen.json` and removes the field. An instance that had it on is no longer woken by group lines that do not address it.
+- `agents[].groupAddressedOnly` no longer changes the prompt. When it is on and `listen.json` has no `"*"`, the daemon writes `"*": "mention"` there at start. Saving the instance in setup writes `"*"` into `listen.json` and removes the field. An instance that had it on is no longer woken by group lines that do not address it.
 - Every instance starts one new session after the upgrade, because the prompt changed; history comes back from OpenViking.
-- The OneBot and DingTalk policy keys that set how closely the agent listened (OneBot `"ambient"`, `"mention"`, `names`, `settleMs`; DingTalk `strategy`) now stop the Connector with an error that names the replacement, until the file is fixed: OneBot groups are `"on"` or `"off"`, a DingTalk route is only its `channel`, and the listening moves to `listen.json` (`ambient` → `all`, `mention` and `reply-only` → `mention`). Setup replaces an untouched OneBot starter file by itself.
+- The OneBot and DingTalk policy keys that set how closely the agent listened (OneBot `"ambient"`, `"mention"`, `names`, `settleMs`; DingTalk `strategy`) now stop the Connector with an error that names the replacement, until the file is fixed: OneBot groups are `"on"` or `"off"`, a DingTalk route is only its `channel`, and the listening moves to `listen.json` (`ambient` → `all`, `mention` and `reply-only` → `mention`).
 
 ## Feishu prerequisites
 

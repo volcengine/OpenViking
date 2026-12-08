@@ -1677,7 +1677,6 @@ export class Store {
   // how many there are; when fewer than `min`, earlier lines fill up to `min`.
   // Reactions, recalls and card clicks say nothing and are not counted.
   catchUp({ scopeKey, chatId, threadId = null, inboundSeq, limit, min = 0 }) {
-    if (!chatId) return { rows: [], total: 0 };
     const at = this.db.prepare("SELECT seq FROM cognition_journal WHERE kind = 'inbound' AND inbound_seq = ? ORDER BY seq LIMIT 1")
       .get(inboundSeq);
     const before = at ? number(at.seq) : Number.MAX_SAFE_INTEGER;
@@ -1697,7 +1696,7 @@ export class Store {
     const rows = this.db.prepare(`SELECT * FROM cognition_journal WHERE ${where} ORDER BY seq DESC LIMIT ?`)
       .all(chatId, threadId, short ? 0 : after, before, short ? min : limit)
       .reverse().map(rowToCognitionJournal);
-    return { rows, total: Math.max(total, rows.length) };
+    return { rows, total };
   }
 
   // Whether the agent answered an input from `senderId` in this chat with a
@@ -1722,7 +1721,7 @@ export class Store {
       SELECT 1 FROM cognition_journal
       WHERE chat_id = ? AND thread_id = ? AND kind = 'outbound' AND actor = 'me' AND at_ms >= ?
         AND status IN ('COMMITTED', 'UNCERTAIN')
-        AND COALESCE(json_extract(detail_json, '$.action'), 'message.send') IN ('message.send', 'message.reply')
+        AND json_extract(detail_json, '$.action') IN ('message.send', 'message.reply')
       LIMIT 1
     `).get(chatId, threadId, sinceMs)) return true;
     return Boolean(threadRootId && this.db.prepare(`
@@ -1761,12 +1760,10 @@ export class Store {
     return this.transaction(() => seqs.reduce((changed, seq) => changed + number(update.run(value, seq).changes), 0));
   }
 
-  // How many lines the gate held per chat since `sinceMs`, for /status. Unary +
-  // keeps the read on the received_at index rather than a full scan in group order.
-  heldCounts(sinceMs) {
-    return this.db.prepare(`SELECT connector_instance, chat_id, COUNT(*) AS count FROM connector_events
-      WHERE received_at_ms >= ? AND listen = 'held' GROUP BY +connector_instance, chat_id`)
-      .all(sinceMs).map((row) => ({ connector: row.connector_instance, chatId: row.chat_id, count: number(row.count) }));
+  // How many lines the gate held since `sinceMs`, for /status.
+  heldCount(sinceMs) {
+    return number(this.db.prepare("SELECT COUNT(*) AS n FROM connector_events WHERE received_at_ms >= ? AND listen = 'held'")
+      .get(sinceMs).n);
   }
 
   // The journal line of one message in a chat, the agent's or someone else's.

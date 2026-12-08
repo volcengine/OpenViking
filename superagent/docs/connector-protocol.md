@@ -708,8 +708,7 @@ email approvals go to the primary IM.
 
 Stream commits each event to `<dataDir>/dingtalk/state.sqlite3` before
 acknowledging its callback and removes it after writing it to Core's pipe.
-DWS stages pending messages by configured profile and discards them when the
-profile changes. Transport recovery follows the existing Connector lifecycle.
+DWS writes each admitted line to Core's pipe as it arrives. Transport recovery follows the existing Connector lifecycle.
 DWS reconnection provides no missed-event replay guarantee.
 
 With DWS CLI 1.0.70, the Connector also exposes `chat.list`,

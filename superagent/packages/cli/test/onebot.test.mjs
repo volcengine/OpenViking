@@ -142,7 +142,7 @@ test('the owner\'s policy file is kept, and without a group list the owner is to
 for (const [content, said] of [
   ['{"groups": {"*": "off"}}\n', 'is kept as it is: groups it does not name are "off", and a group it names follows its own entry.'],
   ['{"groups": {"123456789": "loud"}}\n', 'is kept as it is; it could not be read as a valid policy.'],
-  // Edited from the old starter: the owner's, and the daemon's error names where its parts went.
+  // An old-shape file is the owner's, and the daemon's error names where its parts went.
   ['{\n  "groups": {\n    "*": "ambient",\n    "123456789": "off"\n  }\n}\n', 'is kept as it is; it could not be read as a valid policy.'],
 ]) test(`an existing policy file is described as it is: ${content.trim()}`, async (t) => {
   setLanguage('en');
@@ -157,18 +157,6 @@ for (const [content, said] of [
   assert.ok(text.indexOf(line) >= 0 && text.indexOf(line) < text.search(/\nsuperagent-[a-z2-9]{8}\n/), 'before the code');
   assert.ok(text.lastIndexOf(line) > text.indexOf('is connected'), 'and after binding');
   assert.doesNotMatch(text, /followed by default|follows every group/);
-});
-
-test('an untouched old starter file becomes the new one, so the daemon can read it', async (t) => {
-  setLanguage('en');
-  t.after(() => setLanguage('zh'));
-  const f = fixture(t, [URL_, TOKEN]);
-  const policy = path.join(f.dataDir, 'onebot', 'config.json');
-  fs.writeFileSync(policy, '{\n  "groups": {\n    "*": "ambient"\n  }\n}\n', { mode: 0o600 });
-  await connectOneBot({ ...f.options, WebSocketImpl: server(f.text).Socket });
-  assert.deepEqual(JSON.parse(fs.readFileSync(policy, 'utf8')), { groups: { '*': 'on' } });
-  assert.match(f.text(), /Every group the account is in is connected by default/);
-  assert.doesNotMatch(f.text(), /is kept as it is/);
 });
 
 for (const canGoBack of [true, false]) test(`a refused token keeps the old account and writes no policy file (back=${canGoBack})`, async (t) => {

@@ -242,7 +242,7 @@ const CONTEXT_CHARS = 200;
 const NOT_SAID = new Set(['reaction', 'recall', 'card_action']);
 
 export function scopeContext(store, event, inboundSeq, options = {}) {
-  if (event.chatType !== 'group' || !event.chatId || NOT_SAID.has(event.messageType) || !store?.catchUp) return '';
+  if (event.chatType !== 'group' || !event.chatId || NOT_SAID.has(event.messageType)) return '';
   // Context only helps: a failure to read it never holds up the line.
   try {
     return contextBlock(store, event, inboundSeq, options);

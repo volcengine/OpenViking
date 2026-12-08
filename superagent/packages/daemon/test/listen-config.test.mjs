@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
-  keywordMatch, LISTEN_LEVELS, ListenFile, nameMatch, parseListenConfig, updateListenFile,
+  keywordMatch, LISTEN_LEVELS, ListenFile, nameMatch, parseListenConfig, seedDefaultLevel, updateListenFile,
 } from '../src/listen-config.mjs';
 
 function tempDir(t) {
@@ -69,7 +69,7 @@ test('listen file resolves levels, keywords, names and focus per chat', (t) => {
     chats: { oc_a: 'mention', oc_b: { keywords: ['发版', 'openviking'], focus: 'releases' } },
   }));
   const listen = new ListenFile({ file });
-  assert.equal(listen.defaultLevel(), 'all', 'no "*" and no legacy switch is today\'s behaviour');
+  assert.equal(listen.defaultLevel(), 'all', 'no "*" is all');
   assert.equal(listen.level('oc_a'), 'mention');
   assert.equal(listen.level('oc_b'), 'all', 'an object without level takes the default');
   assert.equal(listen.level('oc_other'), 'all');
@@ -80,15 +80,9 @@ test('listen file resolves levels, keywords, names and focus per chat', (t) => {
   assert.equal(listen.focus('oc_a'), null);
   assert.equal(listen.level('constructor'), 'all', 'chat ids are not looked up on a prototype');
 
-  const legacy = new ListenFile({ file, legacyAddressedOnly: true });
-  assert.equal(legacy.level('oc_other'), 'mention', 'the legacy switch is only the default for "*"');
-  assert.equal(legacy.level('oc_b'), 'mention');
-  fs.writeFileSync(file, '{"*": "all"}');
-  assert.equal(legacy.level('oc_other'), 'all', '"*" in the file wins over the legacy switch');
-
-  const missing = new ListenFile({ file: path.join(path.dirname(file), 'absent.json'), legacyAddressedOnly: true });
+  const missing = new ListenFile({ file: path.join(path.dirname(file), 'absent.json') });
   assert.deepEqual(missing.current(), { config: parseListenConfig('{}'), error: null });
-  assert.equal(missing.level('oc_a'), 'mention');
+  assert.equal(missing.level('oc_a'), 'all');
   assert.throws(() => new ListenFile({ file: 'listen.json' }), /absolute/);
 });
 
@@ -156,6 +150,20 @@ test('updateListenFile edits under the lock, keeps the hand-written shape and va
   fs.writeFileSync(file, '{"*": "all", "*": "mention"}');
   assert.throws(() => updateListenFile(file, () => {}), /duplicate JSON key/, 'an invalid file is not edited');
   assert.deepEqual(fs.readdirSync(path.dirname(file)).sort(), ['listen.json'], 'no temp or lock file is left behind');
+});
+
+test('seedDefaultLevel writes "*": "mention" only when the file has no "*"', (t) => {
+  const file = path.join(tempDir(t), 'listen.json');
+  assert.equal(seedDefaultLevel(file), true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { '*': 'mention' }, 'a missing file is created');
+  fs.writeFileSync(file, '{"chats": {"oc_a": "all"}}');
+  assert.equal(seedDefaultLevel(file), true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { chats: { oc_a: 'all' }, '*': 'mention' });
+  fs.writeFileSync(file, '{"*": "all"}');
+  assert.equal(seedDefaultLevel(file), false);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{"*": "all"}', 'an existing "*" is left alone');
+  fs.writeFileSync(file, '{"chat": {}}');
+  assert.throws(() => seedDefaultLevel(file), /key "chat" is unknown: /);
 });
 
 test('nameMatch finds names outside mention tags, with boundaries for non-CJK names', () => {

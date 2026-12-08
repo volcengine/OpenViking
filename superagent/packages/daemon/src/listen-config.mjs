@@ -39,8 +39,7 @@ function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-// Normalized form: `default` is the `"*"` level or null when unset (the reader
-// supplies the legacy default), `chats` maps a Core chat id to
+// Normalized form: `default` is the `"*"` level or null when unset, `chats` maps a Core chat id to
 // `{ level, keywords, focus }` with `level` and `focus` null when unset.
 export function parseListenConfig(text, { judge = false } = {}) {
   let value;
@@ -81,12 +80,9 @@ export function parseListenConfig(text, { judge = false } = {}) {
 // every chat; the error is kept for /status. With no good config yet it
 // throws, so an invalid file fails daemon start. Missing is `{}`.
 export class ListenFile {
-  constructor({ file, legacyAddressedOnly = false, judge = false }) {
+  constructor({ file, judge = false }) {
     if (!path.isAbsolute(file)) throw new Error('listen.json path must be absolute');
     this.path = file;
-    // TODO(2027-03-01): drop with OV_SUPERAGENT_GROUP_ADDRESSED_ONLY; setup
-    // has written `"*"` into listen.json by then.
-    this.legacyDefault = legacyAddressedOnly ? 'mention' : 'all';
     this.judge = judge;
     this.stamp = null;
     this.config = null;
@@ -118,7 +114,7 @@ export class ListenFile {
   }
 
   defaultLevel() {
-    return this.current().config.default ?? this.legacyDefault;
+    return this.current().config.default ?? 'all';
   }
 
   level(chatId) {
@@ -169,6 +165,21 @@ export function updateListenFile(file, mutate, { judge = false } = {}) {
   } finally {
     lock.release();
   }
+}
+
+// Writes `"*": "mention"` into the file, creating it, when it has no `"*"`;
+// returns whether it wrote. A file with `"*"` is not touched; an invalid one
+// throws its own error. For an instance whose manifest still has the legacy
+// groupAddressedOnly switch on.
+export function seedDefaultLevel(file, { judge = false } = {}) {
+  if (new ListenFile({ file, judge }).current().config.default !== null) return false;
+  let wrote = false;
+  updateListenFile(file, (value) => {
+    if (value['*'] !== undefined) return;
+    value['*'] = 'mention';
+    wrote = true;
+  }, { judge });
+  return wrote;
 }
 
 // A name or a keyword is found the same way. One with CJK characters matches

@@ -19,23 +19,8 @@ import { GoBack, PromptAborted } from './prompt.mjs';
 // the agent is the Core's listen.json.
 
 const STARTER_POLICY = '{\n  "groups": {\n    "*": "on"\n  }\n}\n';
-// The starter file setup wrote while the connector still chose which group
-// lines woke the agent. The daemon refuses it now.
-const OLD_STARTER_POLICY = '{\n  "groups": {\n    "*": "ambient"\n  }\n}\n';
 
 export const policyPath = (dataDir) => new PolicyFile(dataDir).path;
-
-// An old starter file nobody has edited becomes the new one; anything else
-// in the file is the owner's and is left for the daemon's error to explain.
-export function migrateStarterPolicy(dataDir) {
-  const file = policyPath(dataDir);
-  let content;
-  try { content = fs.readFileSync(file, 'utf8'); } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  if (content === OLD_STARTER_POLICY) fs.writeFileSync(file, STARTER_POLICY);
-}
 
 // What the policy file puts in force for the groups it does not name, read
 // as the daemon reads it: null when there is no file or it is the starter
@@ -91,7 +76,6 @@ export async function connectOneBot({ plan, prompter, WebSocketImpl = globalThis
     '2. Add that account as a friend from your own QQ: binding the owner takes a code in a private friend message.'));
   prompter.info(t('这个号可以同时接着别的 OneBot 程序；token 不能省，因为能连上这个服务器的程序就能操作这个 QQ 号。',
     'Other OneBot programs may use the same account. The token is required: any program that reaches the server can act as the account.'));
-  migrateStarterPolicy(plan.dataDir);
   const file = policyPath(plan.dataDir);
   const kept = groupDefault(plan.dataDir);
   prompter.info(kept === null ? t(`绑定后，这个号会跟进它所在的每个群；不想让它进群，先在 ${file} 里写上 {"groups": {"*": "off"}}。`,

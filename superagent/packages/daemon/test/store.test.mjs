@@ -781,21 +781,19 @@ describe('listen gate rows', () => {
     assert.deepEqual(catchUp({ limit: 2 }).total, 3, 'the reaction says nothing and the thread is elsewhere');
     assert.deepEqual(ids(catchUp({ limit: 2 })), ['om_h1', 'om_h2']);
     const padded = catchUp({ limit: 20, min: 5 });
-    assert.deepEqual([ids(padded), padded.total], [['om_seen', 'outbound', 'om_h1', 'om_h2'], 4], 'earlier lines fill up to min');
+    assert.deepEqual([ids(padded), padded.total], [['om_seen', 'outbound', 'om_h1', 'om_h2'], 3], 'earlier lines fill up to min');
     const inThread = say('t2', { threadId: 'omt_x' });
     assert.deepEqual(ids(store.catchUp({ scopeKey: inThread.scopeKey, chatId: 'oc_room', threadId: 'omt_x', inboundSeq: inThread.seq, limit: 20 })), ['om_t1']);
-    assert.deepEqual(store.catchUp({ scopeKey: wake.scopeKey, chatId: null, inboundSeq: wake.seq, limit: 20 }), { rows: [], total: 0 });
   });
 
-  it('counts held lines per chat since a time', () => {
+  it('counts held lines since a time', () => {
     say('old', {}, 'held');
     const since = at + 1;
     say('a', {}, 'held');
     say('b', {}, 'held');
     say('c', { chatId: 'oc_else' }, 'held');
     say('d', {}, 'pending');
-    assert.deepEqual(store.heldCounts(since).sort((x, y) => x.chatId.localeCompare(y.chatId)), [
-      { connector: 'lark', chatId: 'oc_else', count: 1 }, { connector: 'lark', chatId: 'oc_room', count: 2 }]);
+    assert.equal(store.heldCount(since), 3);
   });
 
   it('serves stickiness, catch-up and held counts from indexes', () => {
@@ -808,7 +806,7 @@ describe('listen gate rows', () => {
     store.answeredSender({ connector: 'lark', chatId: 'oc_room', senderId: 'ou-qin', sinceMs: 0 });
     store.spokeInThread({ connector: 'lark', chatId: 'oc_room', threadId: 'omt_a', threadRootId: 'om_root', sinceMs: 0 });
     store.catchUp({ scopeKey: 'scope', chatId: 'oc_room', inboundSeq: 1, limit: 20 });
-    store.heldCounts(0);
+    store.heldCount(0);
     assert.equal(plans.filter((plan) => /USING INDEX outbox_chat_updated/.test(plan)).length, 2);
     assert.equal(plans.filter((plan) => /USING INDEX cognition_journal_inbound/.test(plan)).length, 2);
     assert.ok(plans.some((plan) => /USING INDEX connector_events_received_at/.test(plan)));

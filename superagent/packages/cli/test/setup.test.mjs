@@ -861,17 +861,6 @@ test('saving an instance moves its legacy group switch into listen.json and keep
   assert.equal(fs.existsSync(path.join(bare.dataDir, 'listen.json')), false);
 });
 
-test('saving an OneBot instance moves an untouched old starter policy to the on/off shape', async (t) => {
-  //                    change  name  save
-  const h = harness(t, ['2',    '1',  'New name', '11']);
-  const before = existing(h, { connectors: ['onebot'], channel: 'onebot', profile: undefined });
-  const policy = path.join(before.dataDir, 'onebot', 'config.json');
-  fs.mkdirSync(path.dirname(policy), { recursive: true });
-  fs.writeFileSync(policy, '{\n  "groups": {\n    "*": "ambient"\n  }\n}\n');
-  assert.equal(await setupCommand(h.options), 0);
-  assert.equal(fs.readFileSync(policy, 'utf8'), '{\n  "groups": {\n    "*": "on"\n  }\n}\n');
-});
-
 test('an invalid listen.json is named and nothing is saved', async (t) => {
   const h = harness(t, ['2', '1', 'New name', '11']);
   const before = existing(h, {});

@@ -342,14 +342,14 @@ export class DingTalkClient {
   }
 
   // Staged messages to the Core, in order, each removed once written. One
-  // whose group no longer takes the channel it came by is dropped.
+  // whose group no longer takes the Stream is dropped.
   drain() {
     for (let rows; (rows = this.state.pending()).length;) {
       const done = [];
       try {
-        for (const { seq, envelope, kind } of rows) {
+        for (const { seq, envelope } of rows) {
           const { channel } = this.policy.route(parseChatId(JSON.parse(envelope).conversation.id));
-          if (channel === (kind === 'stream' ? 'stream' : 'dws')) this.onLine(envelope);
+          if (channel === 'stream') this.onLine(envelope);
           done.push(seq);
         }
       } finally {
@@ -398,8 +398,7 @@ export class DingTalkClient {
       // The user's own speech from another client is never an input.
       event.data.context_only = true;
     }
-    state.stage(event, 'dws');
-    this.drain();
+    this.onLine(JSON.stringify(event));
   }
 
   noteSkippedContent(group, kind) {

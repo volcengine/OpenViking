@@ -628,10 +628,10 @@ describe('/status and listen', () => {
         self: (id) => (id === 'lark' ? { id: 'ou_bot' } : null),
       },
       store: {
-        heldCounts: (sinceMs) => { since.push(sinceMs); return [{ connector: 'lark', chatId: 'oc_a', count: 3 }, { connector: 'lark', chatId: 'oc_b', count: 2 }]; },
+        heldCount: (sinceMs) => { since.push(sinceMs); return 5; },
         chatName: (chatId) => (chatId === 'oc_release' ? '发版群' : null),
       },
-      listenFile: new ListenFile({ file, legacyAddressedOnly: true }),
+      listenFile: new ListenFile({ file }),
       listenStatus: PersonalAgentDaemon.prototype.listenStatus,
       tasks: null, workerSettings: null, runtimesAvailableHere: () => null, recordSystemActivity() {},
     };
@@ -641,7 +641,7 @@ describe('/status and listen', () => {
   }
 
   it('shows the owner every configured chat, what was held, a broken file and the instances blind to @mentions', async (t) => {
-    const { run, file, since } = daemonWith(t, { chats: { oc_release: 'all', oc_quiet: { keywords: ['x'] } } });
+    const { run, file, since } = daemonWith(t, { '*': 'mention', chats: { oc_release: 'all', oc_quiet: { keywords: ['x'] } } });
     const before = Date.now();
     const owner = await run({ chatType: 'p2p', chatId: 'oc_dm', senderId: 'ou_owner' });
     assert.ok(since[0] >= before - 24 * 60 * 60 * 1_000 && since[0] <= Date.now() - 24 * 60 * 60 * 1_000 + 1_000);

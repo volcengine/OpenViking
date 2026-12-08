@@ -36,7 +36,7 @@ import { approvalNote } from './actions/approval.mjs';
 import { CARD_BUSY, CARD_TOO_OLD, editCard, resolveCardAction, settledChoiceCard } from './card-messages.mjs';
 import { LARK_MESSAGE_EVENT_KINDS, resolveLarkMessageEvent } from './lark-message-events.mjs';
 import { LarkMessageEdits } from './lark-message-edits.mjs';
-import { ListenFile } from './listen-config.mjs';
+import { ListenFile, seedDefaultLevel } from './listen-config.mjs';
 import { Listen } from './listen.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
@@ -200,8 +200,13 @@ export class PersonalAgentDaemon {
         }
       }
       this.runMaintenance();
+      // The legacy manifest switch becomes listen.json's "*" once.
+      // TODO(2027-03-01): delete this and seedDefaultLevel in listen-config.mjs.
+      if (this.config.groupAddressedOnly && seedDefaultLevel(this.config.listenFile)) {
+        this.logger.info('listen_default_migrated', { level: 'mention' });
+      }
       // Read now so an invalid listen.json fails start with its message.
-      this.listenFile = new ListenFile({ file: this.config.listenFile, legacyAddressedOnly: this.config.groupAddressedOnly });
+      this.listenFile = new ListenFile({ file: this.config.listenFile });
       this.listenFile.current();
 
       this.connectors = new ConnectorManager(
@@ -707,7 +712,7 @@ export class PersonalAgentDaemon {
         name: this.store.chatName(chatId) ?? chatId,
         level: entry.level ?? level, own: Boolean(entry.level),
       })),
-      held: this.store.heldCounts(Date.now() - 24 * 60 * 60 * 1_000).reduce((sum, row) => sum + row.count, 0),
+      held: this.store.heldCount(Date.now() - 24 * 60 * 60 * 1_000),
       error,
       blind: this.connectors.manifests().filter(([id, manifest]) => manifest.actions['message.send'] && !this.connectors.self(id))
         .map(([id]) => id),

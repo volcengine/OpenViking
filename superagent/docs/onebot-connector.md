@@ -100,8 +100,7 @@ temporary sessions and group messages do not count. The sender of the exact code
 before the login started, other text and other chats do not bind anyone. Setup then lists the account's groups with
 their numbers, which the [policy file](#the-policy-file) uses to change a group, and writes a starter policy file
 (`{"groups": {"*": "on"}}`) if there is none. A file that is already there is kept, and setup says, before and
-after binding, whether it connects the groups it does not name. The starter file of earlier versions
-(`{"groups": {"*": "ambient"}}`), left as setup wrote it, is replaced with the new one. The login gives up after
+after binding, whether it connects the groups it does not name. The login gives up after
 five minutes. Nothing is saved until the owner is bound; a failed or cancelled login keeps the previous account.
 
 The address, token, account, owner and the time of the first binding live in `<dataDir>/onebot/state.sqlite3`

@@ -470,7 +470,7 @@ test('state keeps the lines a database from before the Core classified them stil
   t.after(() => reopened.close());
   assert.deepEqual(reopened.db.prepare('PRAGMA table_info(pending)').all().map((column) => column.name), ['seq', 'chat', 'envelope_json']);
   assert.deepEqual(reopened.pending(), [{ seq: 1, chat: 'group:1', envelope: { n: 1 } },
-    { seq: 2, chat: 'group:1', envelope: { n: 2, data: { context_only: true } } }], 'an old context line stays context only');
+    { seq: 2, chat: 'group:1', envelope: { n: 2, data: {} } }]);
   assert.equal(reopened.enqueue({ chat: 'group:1', envelope: { n: 3 } }), 3);
 });
 

@@ -285,6 +285,16 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     }
   });
 
+  it('writes "*": "mention" into listen.json at start only when the legacy group switch is on', async () => {
+    for (const groupAddressedOnly of [true, false]) {
+      const env = await startMockEnv({ config: { groupAddressedOnly } });
+      try {
+        assert.equal(env.daemon.listenFile.defaultLevel(), groupAddressedOnly ? 'mention' : 'all');
+        assert.equal(fs.existsSync(env.config.listenFile), groupAddressedOnly);
+      } finally { await env.stop(); }
+    }
+  });
+
   it('the Lark Connector of the instance that stores meeting notes scans for them as the owner, and nothing reaches the agent', async () => {
     const env = await startMockEnv({
       config: { meetingNotes: true },

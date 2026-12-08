@@ -49,7 +49,7 @@ import { IM_LABELS, connectorsOf, ignoredFieldsNotice, imLabel, imList, imNames,
 import { connectTelegram } from './telegram.mjs';
 import { connectQQ } from './qq.mjs';
 import { connectSlack } from './slack.mjs';
-import { connectOneBot, groupDefault, migrateStarterPolicy, policyPath } from './onebot.mjs';
+import { connectOneBot, groupDefault, policyPath } from './onebot.mjs';
 import { connectDingTalk } from './dingtalk.mjs';
 import { askPrivacyConsent, consentOutdated, consentShown } from './privacy-consent.mjs';
 
@@ -714,12 +714,11 @@ const listenPath = (dataDir) => path.join(dataDir, 'listen.json');
 // An AI colleague is woken in groups when addressed; a Q&A assistant answers
 // questions nobody @mentions it for, so every line wakes it.
 const newListenLevel = (role) => (role === 'qa' ? 'all' : 'mention');
-// What a saved instance's groups default to now: listen.json's "*", else the
-// legacy manifest switch, as the daemon reads them.
-// TODO(2027-03-01): drop the legacy switch with agents[].groupAddressedOnly.
-const savedListenLevel = (agent) => new ListenFile({
-  file: listenPath(agent.dataDir), legacyAddressedOnly: agent.groupAddressedOnly ?? false,
-}).defaultLevel();
+// What a saved instance's groups default to: listen.json's "*", else what the
+// daemon writes there at its next start.
+// TODO(2027-03-01): drop the groupAddressedOnly fallback with the manifest field.
+const savedListenLevel = (agent) => new ListenFile({ file: listenPath(agent.dataDir) }).current().config.default
+  ?? (agent.groupAddressedOnly ? 'mention' : 'all');
 
 // Whether the instance's Feishu/Lark bot has no user access: a new app as
 // chosen for it, the app kept as it is.
@@ -2334,8 +2333,7 @@ async function setupFlow({
   }
   // A new or changed default listen level goes into listen.json, keeping
   // whatever else the owner or the agent wrote there, and so does the legacy
-  // switch the manifest drops. A policy file OneBot setup once started from
-  // moves to the shape the daemon now reads.
+  // switch the manifest drops.
   if (state.listen !== state.listenWas || current?.groupAddressedOnly !== undefined) {
     try {
       updateListenFile(listenPath(state.dataDir), (value) => { value['*'] = state.listen; });
@@ -2343,7 +2341,6 @@ async function setupFlow({
       throw new Error(`${error.message}: ${listenPath(state.dataDir)}`);
     }
   }
-  if (current && state.connectors.includes('onebot')) migrateStarterPolicy(state.dataDir);
   writeManifest(configPath, manifestWith(agent), { expected: manifest });
   pendingOV.delete(agent.ovConfig);
   registrations?.keep(agent.ovConfig);

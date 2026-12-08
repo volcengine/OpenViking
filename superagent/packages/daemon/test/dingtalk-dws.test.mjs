@@ -12,6 +12,7 @@ import { chatId, messageId, normalizeDwsMessage, normalizeMessage, parseMessageT
 import { loadPolicy, parsePolicy } from '../src/dingtalk/policy.mjs';
 import { DingTalkClient } from '../src/dingtalk/client.mjs';
 import { DingTalkState } from '../src/dingtalk/state.mjs';
+import { DatabaseSync } from 'node:sqlite';
 import { pruneDwsMedia } from '../src/dingtalk/media.mjs';
 import { ProcessRegistry } from '../src/process-utils.mjs';
 import { spawn } from '../src/platform/index.mjs';
@@ -236,24 +237,22 @@ test('DWS group events preserve replies and match Stream IDs when platform IDs m
   assert.deepEqual(other.data, {});
 });
 
-test('DWS pending messages survive a same-Profile restart and are discarded on Profile change', async (t) => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-profile-'));
+test('DWS rows an earlier version left pending are dropped at open; Stream rows stay', async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-old-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const original = new DingTalkState(directory, config.profile);
-  original.stage({ id: 'stream' });
-  original.stage({ id: 'dws' }, 'dws');
-  original.stage({ id: 'dws' }, 'dws');
-  original.close();
-
-  const restarted = new DingTalkState(directory, config.profile);
-  assert.deepEqual(restarted.pending().map(({ kind }) => kind), ['stream', 'dws']);
-  restarted.close();
-
-  const rotated = new DingTalkState(directory, 'corp:new-user');
+  await mkdir(path.join(directory, 'dingtalk'));
+  const old = new DatabaseSync(path.join(directory, 'dingtalk', 'state.sqlite3'));
+  old.exec(`CREATE TABLE pending (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE,
+    envelope TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'stream');
+    INSERT INTO pending (event_id, envelope, kind) VALUES ('a', '{"id":"a"}', 'stream'), ('b', '{"id":"b"}', 'context'),
+      ('c', '{"id":"c"}', 'dws');`);
+  old.close();
+  const state = new DingTalkState(directory, config.profile);
   try {
-    assert.deepEqual(rotated.pending().map(({ kind }) => kind), ['stream']);
+    state.stage({ id: 'd' });
+    assert.deepEqual(state.pending().map(({ envelope }) => JSON.parse(envelope).id), ['a', 'd']);
   } finally {
-    rotated.close();
+    state.close();
   }
 });
 
@@ -480,29 +479,6 @@ test('DWS reports unconfirmed teardown when a descendant holds consumer output o
   assert.equal(teardownFailed, true);
   assert.match(exit.stderr, /did not close before the stop deadline/);
   await assert.rejects(dws.stop(), /did not close before the stop deadline/);
-});
-
-test('DWS keeps a line the Core pipe refused and hands it over at the next start', async (t) => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-recover-'));
-  await writeFile(path.join(directory, 'dingtalk-policy.json'), JSON.stringify({
-    defaultChannel: 'off', groups: { [group]: { channel: 'dws' } }, dws: { ...config, sendAs: 'user', userOpenId: 'personal-open-id' },
-  }));
-  const registry = { run: async () => ({ code: 0, stdout: '{"authenticated":true}' }) };
-  t.mock.method(DwsSubscription.prototype, 'start', () => {});
-  const warnings = [];
-  const client = new DingTalkClient({ dataDir: directory }, registry, { warn: (event) => warnings.push(event) });
-  t.after(async () => { await client.stop(); await rm(directory, { recursive: true, force: true }); });
-  await client.preflight();
-  client.startSubscription(() => { throw new Error('fixture pipe closed'); }, () => assert.fail('unexpected exit'));
-  await client.receiveDws(fixture, group);
-  assert.deepEqual(warnings, ['dingtalk_dws_stage_failed']);
-  assert.equal(client.state.pending().length, 1);
-  await client.stop();
-
-  const received = [];
-  client.startSubscription((line) => received.push(JSON.parse(line).id), () => assert.fail('unexpected exit'));
-  assert.deepEqual(received, [`message:${messageId(group, fixture.message_id)}`]);
-  assert.equal(client.state.pending().length, 0);
 });
 
 test('DWS mixed-mode failures log one degradation and recovery', () => {

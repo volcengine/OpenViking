@@ -328,9 +328,8 @@ opens one targeted group subscription. Change that group's route to
 it back. `{"channel":"off"}` blocks both inbound processing and robot sends for
 that group. The route is checked again before forwarding persisted messages.
 Before switching an existing group from Stream to DWS, let the Stream
-backlog drain under its old route. Legacy pending rows are classified as
-Stream; changing the route discards pending rows for that transport rather
-than replaying them under the new receiver.
+backlog drain under its old route. A pending Stream row whose group no longer
+routes to Stream is discarded rather than replayed under the new receiver.
 
 DWS hands every ordinary group text to the Core, and the group's
 [level in `listen.json`](usage-reference.md#what-wakes-the-agent-in-groups)
@@ -366,9 +365,7 @@ authorized for processing and storage. The DWS events contain no reliable
 external-group marker, so operators enforce this boundary through account
 membership. Admitted messages may be stored in local SQLite and synced to
 the instance's configured OpenViking memory. Leave `allGroups` disabled to
-limit DWS to explicitly configured DWS groups. Pending DWS messages belong to
-the configured profile
-and are discarded when the profile changes. A personal-only configuration
+limit DWS to explicitly configured DWS groups. A personal-only configuration
 with zero Stream routes uses the DWS profile and requires no robot credentials
 at runtime. The installation UI still provisions DingTalk as a secondary
 connector. The Core's reply, task and authorization policies continue to apply

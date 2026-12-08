@@ -301,9 +301,9 @@ export function getConfig() {
     soulUri: soulUriEnv(),
     // Which group lines wake the agent, per chat (listen-config.mjs).
     listenFile: path.join(dataDir, 'listen.json'),
-    // agents[].groupAddressedOnly, legacy: only the default level for
-    // listen.json's "*" when the file does not set it (on = mention, off =
-    // all). Setup moves it into listen.json.
+    // agents[].groupAddressedOnly, legacy: when on, the daemon writes
+    // "*": "mention" into a listen.json without "*" at start. Setup moves it
+    // into listen.json.
     // TODO(2027-03-01): delete with the manifest field.
     groupAddressedOnly: boolEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', false),
     openVikingConfigPath: (process.env.OPENVIKING_CLI_CONFIG_FILE || '').trim(),
