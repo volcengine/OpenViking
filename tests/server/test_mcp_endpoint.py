@@ -1586,6 +1586,7 @@ async def test_list_forwards_and_renders_tags(service):
     assert matches["count"] == 2
     assert {entry["uri"] for entry in matches["matches"]} == expected
 
+    await service.resources.wait_processed()
     await service.fs.set_tags(
         nested, ["team=search"], mode="replace", recursive=False, ctx=DEFAULT_CTX
     )

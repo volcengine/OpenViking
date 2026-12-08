@@ -455,19 +455,24 @@ class AclManager:
         while True:
             records, cursor = await self._context_store.scroll(
                 filter=scope,
-                limit=1,
+                limit=100,
                 cursor=cursor,
                 output_fields=["uri"],
                 ctx=replace(ctx, bypass_acl=True, data_access=None),
             )
+            batch_candidates: list[str] = []
             for record in records:
                 candidate = record["uri"]
                 if candidate in checked:
                     continue
                 checked.add(candidate)
+                batch_candidates.append(candidate)
+            if batch_candidates:
                 # Index levels can carry older snapshots for the same path.
-                if not acl_allows(await self.resolve(candidate, ctx), ctx, action):
-                    yield candidate
+                resolved = await self.resolve_many(batch_candidates, ctx)
+                for candidate in batch_candidates:
+                    if not acl_allows(resolved[candidate], ctx, action):
+                        yield candidate
             if cursor is None:
                 return
 

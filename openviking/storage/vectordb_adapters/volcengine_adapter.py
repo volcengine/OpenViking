@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.volcengine_api_key_collection import (
@@ -205,28 +205,3 @@ class VolcengineCollectionAdapter(CollectionAdapter):
 
     def _normalize_record_for_read(self, record: Dict[str, Any]) -> Dict[str, Any]:
         return super()._normalize_record_for_read(record)
-
-    def update_data(self, data_list: List[Dict[str, Any]], *, partition_by: str | None = None):
-        data_list = [self._normalize_record_for_write(item) for item in data_list]
-        collection = self.get_collection()
-        result = collection.update_data(
-            data_list, **({"partition_by": partition_by} if partition_by is not None else {})
-        )
-        if isinstance(result, dict):
-            updated = result.get("updated")
-            primary_keys = result.get("primary_keys")
-            if isinstance(primary_keys, list):
-                return list(primary_keys)
-            ids = result.get("ids")
-            if isinstance(ids, list):
-                return list(ids)
-            if updated == 0:
-                return []
-            if isinstance(updated, int) and updated > 0:
-                fallback_ids = [item.get("id") for item in data_list if item.get("id") is not None]
-                return [str(item) for item in fallback_ids]
-            return []
-        if isinstance(result, list):
-            return [str(item) for item in result if item is not None]
-        fallback_ids = [item.get("id") for item in data_list if item.get("id") is not None]
-        return [str(item) for item in fallback_ids]

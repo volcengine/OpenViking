@@ -3,12 +3,14 @@
 """Core filesystem operations mixin for VikingFS."""
 
 import asyncio
+import fnmatch
 import inspect
 import math
 import time
 import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from functools import lru_cache
 from typing import Any, Dict, List, Literal, Optional, Sequence, Union
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
@@ -16,6 +18,7 @@ from openviking.core.context import ContextLevel
 from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
     may_include_hidden_actor_peers,
+    uri_leaf_name,
     uri_parts,
 )
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log, short_hash
@@ -41,7 +44,7 @@ from openviking.storage.abstract_overview import (
     rewrite_abstract_overview_for_transfer,
 )
 from openviking.storage.acl import AclAction, AclLevel, is_acl_uri
-from openviking.storage.expr import And, Eq, PathScope, RawDSL
+from openviking.storage.expr import And, Eq, In, PathScope, RawDSL
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
 from openviking.storage.viking_fs._base import (
@@ -50,6 +53,7 @@ from openviking.storage.viking_fs._base import (
     _is_directory_not_empty_error,
     logger,
 )
+from openviking.utils.tags import normalize_search_tags
 from openviking.utils.time_utils import format_iso8601, parse_iso_datetime
 from openviking_cli.exceptions import (
     InvalidArgumentError,
@@ -146,6 +150,49 @@ def _rel_path_sort_key(uri: str, root_uri: str) -> List[str]:
     return [part for part in rel_path.split("/") if part and part != "."]
 
 
+def _extract_required_tags(tag_filter: Optional[Dict[str, Any]]) -> List[str]:
+    if not isinstance(tag_filter, dict):
+        return []
+    op = tag_filter.get("op")
+    if op == "must" and tag_filter.get("field") == "search_tags":
+        return [str(v) for v in tag_filter.get("conds") or [] if isinstance(v, str)]
+    if op == "and":
+        return [t for cond in tag_filter.get("conds") or [] for t in _extract_required_tags(cond)]
+    return []
+
+
+def _glob_segments_match(path_parts: Sequence[str], pat_parts: Sequence[str]) -> bool:
+    @lru_cache(maxsize=None)
+    def _match(pi: int, qi: int) -> bool:
+        if qi == len(pat_parts):
+            return pi == len(path_parts)
+        if pat_parts[qi] == "**":
+            return _match(pi, qi + 1) or (pi < len(path_parts) and _match(pi + 1, qi))
+        if pi == len(path_parts):
+            return False
+        return fnmatch.fnmatchcase(path_parts[pi], pat_parts[qi]) and _match(pi + 1, qi + 1)
+
+    return _match(0, 0)
+
+
+def extract_entry_tags(
+    records: Sequence[Dict[str, Any]], *, is_dir: bool
+) -> tuple[List[str], Optional[str]]:
+    """Merge normalized search_tags for a node and capture its L2 abstract if projected."""
+    levels = {0, 1} if is_dir else {2}
+    found_tags: List[str] = []
+    file_abstract: Optional[str] = None
+    for record in sorted(records, key=lambda item: item.get("level", 99)):
+        if record.get("level") not in levels:
+            continue
+        for tag in normalize_search_tags(record.get("search_tags"), discard_invalid=True):
+            if tag not in found_tags:
+                found_tags.append(tag)
+        if not is_dir and file_abstract is None and "abstract" in record:
+            file_abstract = str(record.get("abstract") or "").strip()
+    return found_tags, file_abstract
+
+
 @dataclass(frozen=True)
 class _TransferEntry:
     source_uri: str
@@ -153,6 +200,7 @@ class _TransferEntry:
     source_path: str
     target_path: str
     is_dir: bool
+    target_exists: bool = False
 
 
 class _OpsMixin:
@@ -481,9 +529,10 @@ class _OpsMixin:
                 f"cp destination for a file must include the target file name: {new_uri}"
             )
 
-        await self._ensure_transfer_parent_directory(new_path, new_uri, operation="cp")
         await self._ensure_file_changes_allowed([new_uri], ctx, recursive=is_dir)
-        await self._ensure_transfer_target_type(new_path, new_uri, is_dir=is_dir)
+        if lease_ref is None:
+            await self._ensure_transfer_parent_directory(new_path, new_uri, operation="cp")
+            await self._ensure_transfer_target_type(new_path, new_uri, is_dir=is_dir)
         lock_requests = (
             self._directory_transfer_lock_requests(old_path, new_path)
             if is_dir
@@ -511,17 +560,7 @@ class _OpsMixin:
                     new_uri,
                     recursive=is_dir,
                     ctx=copy_ctx,
-                    **(
-                        {
-                            "source_uris": [entry.source_uri for entry in manifest],
-                            "source_expected_levels": {
-                                entry.source_uri: {0, 1} if entry.is_dir else {2}
-                                for entry in manifest
-                            },
-                        }
-                        if is_dir
-                        else {}
-                    ),
+                    **self._dir_vector_transfer_kwargs(manifest, is_dir),
                 )
             files_created = await self._copy_agfs_entry(
                 old_path,
@@ -583,13 +622,16 @@ class _OpsMixin:
         finally:
             await self._async_agfs.pathlock_release(lease)
 
-    async def _ensure_transfer_target_type(self, path: str, uri: str, *, is_dir: bool) -> None:
-        """Allow overwrite/merge, but never replace a file with a directory or vice versa."""
+    async def _ensure_transfer_target_type(self, path: str, uri: str, *, is_dir: bool) -> bool:
+        """Allow overwrite/merge, but never replace a file with a directory or vice versa.
+
+        Returns True when the target path already exists, False when absent.
+        """
         try:
             stat = await self._async_agfs.stat(path)
         except Exception as exc:
             if is_not_found_error(exc):
-                return
+                return False
             mapped = map_exception(exc, resource=uri)
             if mapped is not None:
                 raise mapped from exc
@@ -597,6 +639,26 @@ class _OpsMixin:
         if bool(stat.get("isDir", False)) != is_dir:
             raise InvalidArgumentError(f"transfer source and target types differ: {uri}")
         record_existing_copy_target(uri)
+        return True
+
+    @staticmethod
+    def _dir_vector_transfer_kwargs(
+        manifest: tuple[_TransferEntry, ...], is_dir: bool
+    ) -> Dict[str, Any]:
+        if not is_dir:
+            return {}
+        vector_entries = [
+            e
+            for e in manifest
+            if e.is_dir or e.source_path.rsplit("/", 1)[-1] not in ABSTRACT_OVERVIEW_FILENAMES
+        ]
+        return {
+            "source_uris": [e.source_uri for e in vector_entries],
+            "source_expected_levels": {
+                e.source_uri: {0, 1} if e.is_dir else {2} for e in vector_entries
+            },
+            "target_exists": manifest[0].target_exists if manifest else True,
+        }
 
     async def _prepare_transfer_entries(
         self,
@@ -609,24 +671,68 @@ class _OpsMixin:
     ) -> tuple[_TransferEntry, ...]:
         """Validate all affected entries under the lease before the first content write."""
         entries: List[_TransferEntry] = []
-        # Copy ACLs were checked under the lease; retain per-path namespace guards.
-        guard_ctx = ctx if move else replace(self._ctx_or_default(ctx), bypass_acl=True)
+        real_ctx = self._ctx_or_default(ctx)
+        # Keep per-path namespace checks inline (no I/O) and batch any move ACL lookups once.
+        namespace_ctx = replace(real_ctx, bypass_acl=True)
+        acl_uris: Dict[AclAction, List[str]] = (
+            {AclAction.MANAGE: [], AclAction.READ: [], AclAction.WRITE: []}
+            if move and not real_ctx.bypass_acl
+            else {}
+        )
 
-        async def visit(source: str, target: str, directory: bool) -> None:
+        async def visit(
+            source: str,
+            target: str,
+            directory: bool,
+            *,
+            is_root: bool,
+            target_known_type: Optional[bool],
+        ) -> None:
             source_path = self._uri_to_path(source, ctx=ctx)
-            stat = await self._async_agfs.stat(source_path)
-            if bool(stat.get("isDir", False)) != directory:
-                raise InvalidArgumentError(f"transfer source type changed: {source}")
-            if move:
-                if directory or source != old_uri:
-                    await self._ensure_access(source, ctx, action=AclAction.MANAGE)
+            if is_root:
+                stat = await self._async_agfs.stat(source_path)
+                if bool(stat.get("isDir", False)) != directory:
+                    raise InvalidArgumentError(f"transfer source type changed: {source}")
+            if move and (directory or source != old_uri):
+                await self._ensure_access(source, namespace_ctx, action=AclAction.MANAGE)
+                if acl_uris:
+                    acl_uris[AclAction.MANAGE].append(source)
             if not move or source != old_uri:
-                await self._ensure_copy_source_access(source, recursive=directory, ctx=guard_ctx)
-            await self._ensure_access(target, guard_ctx, action=AclAction.WRITE)
+                await self._ensure_copy_source_access(
+                    source, recursive=directory, ctx=namespace_ctx
+                )
+                if acl_uris:
+                    acl_uris[AclAction.READ].append(source)
+            await self._ensure_access(target, namespace_ctx, action=AclAction.WRITE)
+            if acl_uris:
+                acl_uris[AclAction.WRITE].append(target)
             target_path = self._uri_to_path(target, ctx=ctx)
-            await self._ensure_transfer_target_type(target_path, target, is_dir=directory)
-            entries.append(_TransferEntry(source, target, source_path, target_path, directory))
+            if is_root:
+                target_exists = await self._ensure_transfer_target_type(
+                    target_path, target, is_dir=directory
+                )
+            elif target_known_type is None:
+                target_exists = False
+            else:
+                if target_known_type != directory:
+                    raise InvalidArgumentError(f"transfer source and target types differ: {target}")
+                record_existing_copy_target(target)
+                target_exists = True
+            entries.append(
+                _TransferEntry(source, target, source_path, target_path, directory, target_exists)
+            )
             if directory:
+                existing_target_children: Dict[str, bool] = {}
+                if target_exists:
+                    try:
+                        existing_target_children = {
+                            name: bool(c.get("isDir", False))
+                            for c in await self._async_agfs.ls(target_path)
+                            if (name := c.get("name", "")) and name not in (".", "..")
+                        }
+                    except Exception as exc:
+                        if not is_not_found_error(exc):
+                            raise
                 # Match the copy traversal exactly; user content can use names
                 # that the namespace listing API hides, such as tasks/_system.
                 for entry in await self._async_agfs.ls(source_path):
@@ -637,9 +743,14 @@ class _OpsMixin:
                         f"{source.rstrip('/')}/{name}",
                         f"{target.rstrip('/')}/{name}",
                         bool(entry.get("isDir", False)),
+                        is_root=False,
+                        target_known_type=existing_target_children.get(name),
                     )
 
-        await visit(old_uri, new_uri, is_dir)
+        await visit(old_uri, new_uri, is_dir, is_root=True, target_known_type=None)
+        for action, uris in acl_uris.items():
+            if uris:
+                await self._ensure_access_many(uris, real_ctx, action=action)
         return tuple(entries)
 
     async def _ensure_copy_source_access(
@@ -822,29 +933,14 @@ class _OpsMixin:
         if is_dir:
             await self._ensure_access(old_uri, ctx, action=AclAction.MANAGE)
         await self._ensure_file_changes_allowed([old_uri, new_uri], ctx, recursive=is_dir)
-        await self._ensure_transfer_parent_directory(new_path, new_uri, operation="mv")
-        await self._ensure_transfer_target_type(new_path, new_uri, is_dir=is_dir)
-
-        if not is_dir:
-            if new_uri.rstrip("/") != new_uri:
-                raise InvalidArgumentError(
-                    f"mv destination for a file must include the target file name: {new_uri}",
-                    details={"from_uri": old_uri, "to_uri": new_uri},
-                )
-            try:
-                destination_stat = await self._async_agfs.stat(new_path)
-            except Exception as exc:
-                if not is_not_found_error(exc):
-                    mapped = map_exception(exc, resource=new_uri)
-                    if mapped is not None:
-                        raise mapped from exc
-                    raise
-            else:
-                if isinstance(destination_stat, dict) and destination_stat.get("isDir", False):
-                    raise InvalidArgumentError(
-                        f"mv destination for a file must include the target file name: {new_uri}",
-                        details={"from_uri": old_uri, "to_uri": new_uri},
-                    )
+        if not is_dir and new_uri.rstrip("/") != new_uri:
+            raise InvalidArgumentError(
+                f"mv destination for a file must include the target file name: {new_uri}",
+                details={"from_uri": old_uri, "to_uri": new_uri},
+            )
+        if lease_ref is None:
+            await self._ensure_transfer_parent_directory(new_path, new_uri, operation="mv")
+            await self._ensure_transfer_target_type(new_path, new_uri, is_dir=is_dir)
 
         if is_dir:
             lease = await self._async_agfs.pathlock_acquire_batch(
@@ -873,17 +969,7 @@ class _OpsMixin:
                     new_uri,
                     recursive=is_dir,
                     ctx=ctx,
-                    **(
-                        {
-                            "source_uris": uris_to_move,
-                            "source_expected_levels": {
-                                entry.source_uri: {0, 1} if entry.is_dir else {2}
-                                for entry in manifest
-                            },
-                        }
-                        if is_dir
-                        else {}
-                    ),
+                    **self._dir_vector_transfer_kwargs(manifest, is_dir),
                 )
 
             # Check if it's temp directory (files already encrypted)
@@ -934,7 +1020,11 @@ class _OpsMixin:
                             **({"restore_acl": restore_acl} if restore_acl is not None else {}),
                         )
                 elif vector_mode == "delete_source":
-                    await self._delete_from_vector_store(uris_to_move, ctx=ctx)
+                    await self._delete_from_vector_store(
+                        [old_uri] if is_dir else uris_to_move,
+                        ctx=ctx,
+                        recursive=is_dir,
+                    )
                 elif vector_mode != "none":
                     raise ValueError(f"unsupported move vector mode: {vector_mode}")
             except Exception:
@@ -1057,18 +1147,13 @@ class _OpsMixin:
                 if copy_semantic_sidecars or name not in ABSTRACT_OVERVIEW_FILENAMES:
                     file_jobs.append(entry)
                 continue
-            # Tree acquisition may already have created the target to hold its lock.
-            try:
-                stat = await self._async_agfs.stat(entry.target_path)
-            except Exception as exc:
-                if not is_not_found_error(exc):
-                    raise
-                await self._async_agfs.mkdir(entry.target_path, fs_ctx=fs_ctx)
-            else:
-                if not stat.get("isDir", False):
-                    raise InvalidArgumentError(
-                        f"transfer target is not a directory: {entry.target_uri}"
-                    )
+            if not entry.target_exists:
+                try:
+                    await self._async_agfs.mkdir(entry.target_path, fs_ctx=fs_ctx)
+                except Exception as exc:
+                    message = str(exc).lower()
+                    if "exist" not in message and "already" not in message:
+                        raise
             copied_directories += 1
 
         async def copy_file(entry: _TransferEntry) -> int:
@@ -1312,6 +1397,222 @@ class _OpsMixin:
                 raise NotFoundError(u, "directory")
         return (ctx, paths[0]) if single else (ctx, dict(zip(uris, paths, strict=True)))
 
+    async def _list_tagged_entries(
+        self,
+        uri: str,
+        normalized_tags: List[str],
+        *,
+        ctx: RequestContext,
+        include_tags: bool = True,
+        recursive: bool = False,
+        directories_only: bool = False,
+        show_all_hidden: bool = False,
+        level_limit: Optional[int] = None,
+        offset: int = 0,
+        node_limit: Optional[int] = 1000,
+        sort_by: Optional[str] = None,
+        sort_order: str = "asc",
+        pattern: Optional[str] = None,
+        collect_file_abstracts: Optional[Dict[str, str]] = None,
+        vector_store: Any = None,
+    ) -> tuple[List[Dict[str, Any]], bool]:
+        """Resolve tag-filtered ls/tree/glob entries by querying the vector index first."""
+        if offset < 0:
+            raise ValueError("offset must be non-negative")
+        if sort_by not in {None, "name", "mtime"}:
+            raise ValueError("sort_by must be 'name' or 'mtime'")
+        if sort_order not in {"asc", "desc"}:
+            raise ValueError("sort_order must be 'asc' or 'desc'")
+
+        auth_ctx = self.authorize_read(self._ctx_or_default(ctx), [uri])
+        await self._ensure_traversable(uri, auth_ctx)
+        try:
+            root_stat = await self._async_agfs.stat(self._uri_to_path(uri, ctx=auth_ctx))
+        except Exception as exc:
+            if is_not_found_error(exc):
+                raise NotFoundError(uri, "directory") from exc
+            raise
+        root_is_dir = bool(root_stat.get("isDir", False)) if isinstance(root_stat, dict) else False
+        if (
+            not root_is_dir
+            and auth_ctx.data_access is not None
+            and self._access_decision(uri, auth_ctx) is AccessDecision.CONTAINER
+        ):
+            raise PermissionDeniedError(
+                "GLOBAL_ACCESS_DENIED: only directories are traversable", resource=uri
+            )
+        store = vector_store if vector_store is not None else self._get_vector_store()
+        if store is None or (not root_is_dir and (offset > 0 or directories_only or pattern)):
+            return [], False
+
+        normalized_root = _normalize_uri_for_glob(uri)
+        root_prefix = "viking://" if normalized_root == "viking://" else f"{normalized_root}/"
+        scope: Any = (
+            self._remote_glob_filter(uri, pattern)
+            if pattern is not None
+            else PathScope("uri", normalized_root, depth=-1 if recursive else 1)
+            if root_is_dir
+            else Eq("uri", normalized_root)
+        )
+        output_fields = ["uri", "level", "search_tags"] + (
+            ["abstract"] if collect_file_abstracts is not None else []
+        )
+        records_by_uri: Dict[str, List[Dict[str, Any]]] = {}
+        abstract_projected = collect_file_abstracts is not None
+        cursor: Optional[str] = None
+        while True:
+            page, cursor = await store.scroll(
+                filter=And(
+                    [
+                        scope,
+                        In("search_tags", normalized_tags),
+                        In("level", [0, 1] if directories_only else [0, 1, 2]),
+                    ]
+                ),
+                limit=500,
+                cursor=cursor,
+                output_fields=output_fields,
+                ctx=auth_ctx,
+            )
+            for record in page:
+                if record.get("level") == 2 and "abstract" not in record:
+                    abstract_projected = False
+                if isinstance(record_uri := record.get("uri"), str) and record_uri:
+                    records_by_uri.setdefault(record_uri.rstrip("/") or "viking://", []).append(
+                        record
+                    )
+            if cursor is None:
+                break
+
+        required_tags = set(normalized_tags)
+        pat_parts = _normalize_glob_path(pattern).split("/") if pattern is not None else None
+        candidates: List[tuple[str, str, List[str], List[str], Optional[str]]] = []
+        for candidate_uri, uri_records in records_by_uri.items():
+            if root_is_dir:
+                if candidate_uri == normalized_root or not candidate_uri.startswith(root_prefix):
+                    continue
+                rel_path = candidate_uri[len(root_prefix) :]
+                segments = rel_path.split("/")
+                if (
+                    not rel_path
+                    or (not recursive and len(segments) != 1)
+                    or (recursive and level_limit is not None and len(segments) > level_limit)
+                    or any(is_storage_internal_name(part) for part in segments)
+                    or (pat_parts is not None and not _glob_segments_match(segments, pat_parts))
+                    or (
+                        pattern is not None
+                        and not show_all_hidden
+                        and any(part.startswith(".") for part in segments)
+                    )
+                ):
+                    continue
+                name = segments[-1]
+            else:
+                if candidate_uri != normalized_root or any(
+                    is_storage_internal_name(part) for part in uri_parts(candidate_uri)
+                ):
+                    continue
+                name = rel_path = uri_leaf_name(candidate_uri)
+            if not self._is_accessible(candidate_uri, auth_ctx):
+                continue
+            dir_tags, _ = extract_entry_tags(uri_records, is_dir=True)
+            file_tags, file_abs = (
+                ([], None) if directories_only else extract_entry_tags(uri_records, is_dir=False)
+            )
+            dir_match = required_tags.issubset(dir_tags)
+            file_match = (not directories_only) and required_tags.issubset(file_tags)
+            if (not dir_match and not file_match) or (
+                not dir_match and not show_all_hidden and name.startswith(".")
+            ):
+                continue
+            candidates.append((candidate_uri, rel_path, dir_tags, file_tags, file_abs))
+
+        if not candidates:
+            return [], False
+        permissions = await self._permissions_many([c[0] for c in candidates], auth_ctx)
+        permitted = [c for c in candidates if permissions.get(c[0]) is not None]
+        if not permitted:
+            return [], False
+
+        async def _hydrate(
+            item: tuple[str, str, List[str], List[str], Optional[str]],
+        ) -> Optional[Dict[str, Any]]:
+            candidate_uri, rel_path, dir_tags, file_tags, file_abs = item
+            if not root_is_dir and candidate_uri == normalized_root:
+                raw_stat = root_stat
+            else:
+                try:
+                    raw_stat = await self._async_agfs.stat(
+                        self._uri_to_path(candidate_uri, ctx=auth_ctx)
+                    )
+                except Exception as exc:
+                    if is_not_found_error(exc):
+                        return None
+                    raise
+            stat_data = dict(raw_stat) if isinstance(raw_stat, dict) else {}
+            is_dir = bool(stat_data.get("isDir", False))
+            name = str(stat_data.get("name") or uri_leaf_name(candidate_uri))
+            entry_tags = dir_tags if is_dir else file_tags
+            if (
+                (directories_only and not is_dir)
+                or (not is_dir and name.startswith(".") and not show_all_hidden)
+                or not required_tags.issubset(entry_tags)
+            ):
+                return None
+            entry = self._normalize_ls_entry(stat_data)
+            permission = permissions[candidate_uri]
+            entry.update(
+                name=name,
+                uri=candidate_uri,
+                access=permission.value if permission is not None else "read",
+            )
+            if recursive and pattern is None:
+                entry["rel_path"] = rel_path
+            if include_tags:
+                entry["tags"] = entry_tags
+            if abstract_projected and not is_dir and collect_file_abstracts is not None:
+                collect_file_abstracts[candidate_uri] = file_abs or ""
+            return entry
+
+        entries = [
+            e
+            for e in await bounded_map(permitted, _hydrate, concurrency=FILE_TASK_CONCURRENCY)
+            if e is not None
+        ]
+        if pattern is not None:
+            entries.sort(key=lambda e: _rel_path_sort_key(str(e["uri"]), uri))
+        else:
+            field = "rel_path" if recursive else "name"
+            desc = sort_order == "desc"
+
+            def _name_key(e: Dict[str, Any]) -> tuple[str, str]:
+                v = str(e.get(field) or e.get("uri") or "")
+                return (v.lower(), v)
+
+            if sort_by in {"name", "mtime"}:
+                ordered: List[Dict[str, Any]] = []
+                for is_dir in (True, False):
+                    grp = [e for e in entries if bool(e.get("isDir", False)) is is_dir]
+                    if sort_by == "mtime":
+                        grp.sort(key=lambda e: _name_key(e)[0])
+                        grp.sort(
+                            key=lambda e: str(e.get("modTime") or e.get("mtime") or ""),
+                            reverse=desc,
+                        )
+                    else:
+                        grp.sort(key=_name_key, reverse=desc)
+                    ordered.extend(grp)
+                entries = ordered
+            else:
+                entries.sort(
+                    key=_name_key
+                    if recursive
+                    else lambda e: (not bool(e.get("isDir", False)), *_name_key(e))
+                )
+        if node_limit is None or node_limit <= 0:
+            return entries[offset:], False
+        return entries[offset : offset + node_limit], len(entries) > offset + node_limit
+
     async def glob(
         self,
         pattern: str,
@@ -1323,6 +1624,7 @@ class _OpsMixin:
         force_fs: bool = False,
         *,
         validated_path: Optional[str] = None,
+        include_tags: bool = False,
     ) -> Dict:
         """File pattern matching, supports **/*.md recursive.
 
@@ -1339,6 +1641,7 @@ class _OpsMixin:
             ctx, path = await self._validate_glob_scope(uri, ctx)
         return_entries = extra_fields is not None
         aug_fields = list(extra_fields) if extra_fields else []
+        project_tags = include_tags or bool(tag_filter)
 
         if not force_fs:
             remote_result = await self._try_glob_vikingdb(
@@ -1348,10 +1651,44 @@ class _OpsMixin:
                 return_entries=return_entries,
                 extra_fields=aug_fields,
                 tag_filter=tag_filter,
+                include_tags=project_tags,
                 ctx=ctx,
             )
             if remote_result is not None:
                 return remote_result
+
+            required_tags = _extract_required_tags(tag_filter)
+            vector_store = self._get_vector_store()
+            if (
+                required_tags
+                and "{" not in pattern
+                and vector_store is not None
+                and hasattr(vector_store, "scroll")
+            ):
+                try:
+                    entries, _ = await self._list_tagged_entries(
+                        uri,
+                        required_tags,
+                        ctx=ctx,
+                        include_tags=project_tags,
+                        recursive=True,
+                        node_limit=node_limit,
+                        pattern=pattern,
+                        vector_store=vector_store,
+                    )
+                except Exception as exc:
+                    logger.info(
+                        "glob tagged index lookup failed, falling back to fs: %s",
+                        type(exc).__name__,
+                    )
+                else:
+                    if return_entries:
+                        await self._augment_entries_extra_fields(entries, aug_fields, ctx=ctx)
+                        return {"matches": entries, "count": len(entries)}
+                    return {
+                        "matches": [_glob_match_uri(e["uri"], e.get("isDir")) for e in entries],
+                        "count": len(entries),
+                    }
 
         # Tag filtering happens in FSService on the local fallback path. Fetch
         # all matches so an early filesystem limit cannot discard later tagged
@@ -1451,6 +1788,7 @@ class _OpsMixin:
         return_entries: bool,
         extra_fields: List[str],
         tag_filter: Optional[Dict[str, Any]],
+        include_tags: bool = False,
         ctx: RequestContext,
     ) -> Optional[Dict[str, Any]]:
         if not await self._should_use_vikingdb_glob(
@@ -1492,6 +1830,7 @@ class _OpsMixin:
                 output_fields=self._remote_glob_output_fields(
                     extra_fields,
                     return_entries=return_entries,
+                    include_tags=include_tags,
                 ),
                 advance=advance,
                 ctx=ctx,
@@ -1504,6 +1843,7 @@ class _OpsMixin:
             records,
             root_uri=uri,
             ctx=ctx,
+            include_tags=include_tags,
         )
         entries.sort(key=lambda entry: _rel_path_sort_key(str(entry.get("uri", "")), uri))
         # search_by_random already enforced _tenant_filter (including acl_filter);
@@ -1604,12 +1944,15 @@ class _OpsMixin:
         extra_fields: List[str],
         *,
         return_entries: bool,
+        include_tags: bool = False,
     ) -> List[str]:
         fields = list(_REMOTE_GLOB_OUTPUT_FIELDS)
         if return_entries:
             for field in _REMOTE_GLOB_ENTRY_FIELDS:
                 if field not in fields:
                     fields.append(field)
+        if include_tags and "search_tags" not in fields:
+            fields.append("search_tags")
         local_only = _REMOTE_GLOB_LOCAL_STAT_FIELDS | _REMOTE_GLOB_LOCAL_COMPUTED_FIELDS
         for field in extra_fields:
             if field in local_only or field in fields:
@@ -1632,6 +1975,7 @@ class _OpsMixin:
         *,
         root_uri: str,
         ctx: RequestContext,
+        include_tags: bool = False,
     ) -> List[Dict[str, Any]]:
         seen: set[str] = set()
         entries: List[Dict[str, Any]] = []
@@ -1664,6 +2008,10 @@ class _OpsMixin:
             entry["uri"] = entry_uri
             entry["name"] = entry.get("name") or name
             entry["isDir"] = bool(is_dir)
+            if include_tags and "search_tags" in record:
+                entry["tags"] = normalize_search_tags(
+                    record.get("search_tags"), discard_invalid=True
+                )
             entries.append(entry)
         return entries
 
@@ -1742,6 +2090,7 @@ class _OpsMixin:
         entries: List[Dict[str, Any]],
         abs_limit: int,
         ctx: Optional[RequestContext] = None,
+        prefetched_file_abstracts: Optional[Dict[str, str]] = None,
     ) -> None:
         """Load directory summaries and indexed L2 abstracts for visible files."""
         await self._batch_fetch_directory_summaries(
@@ -1761,17 +2110,24 @@ class _OpsMixin:
         ]
         if not file_entries:
             return
-        vector_store = self._get_vector_store()
-        if vector_store is None:
-            return
-        try:
-            abstracts = await vector_store.get_l2_abstracts_by_uris(
-                list(dict.fromkeys(entry["uri"] for entry in file_entries)),
-                ctx=real_ctx,
-            )
-        except Exception as exc:
-            logger.warning("Failed to load listing file abstracts: %s", exc)
-            return
+        abstracts: Dict[str, str] = dict(prefetched_file_abstracts or {})
+        missing_uris = list(
+            dict.fromkeys(entry["uri"] for entry in file_entries if entry["uri"] not in abstracts)
+        )
+        if missing_uris:
+            vector_store = self._get_vector_store()
+            if vector_store is None:
+                return
+            try:
+                abstracts.update(
+                    await vector_store.get_l2_abstracts_by_uris(
+                        missing_uris,
+                        ctx=real_ctx,
+                    )
+                )
+            except Exception as exc:
+                logger.warning("Failed to load listing file abstracts: %s", exc)
+                return
         for entry in file_entries:
             abstract = abstracts.get(entry["uri"], "")
             if len(abstract) > abs_limit:
@@ -1861,6 +2217,7 @@ class _OpsMixin:
         include_abstract: Optional[bool] = None,
         include_overview: bool = False,
         overview_limit: int = 4000,
+        prefetched_file_abstracts: Optional[Dict[str, str]] = None,
     ) -> List[Dict[str, Any]]:
         """Format and enrich entries after visible-page selection.
 
@@ -1881,7 +2238,12 @@ class _OpsMixin:
                 await self._augment_entries_extra_fields(entries, extra_fields, ctx=ctx)
             summary_entries = [entry for entry in entries if entry.get("access") != "denied"]
             if load_abstract:
-                await self._batch_fetch_abstracts(summary_entries, abs_limit, ctx=ctx)
+                await self._batch_fetch_abstracts(
+                    summary_entries,
+                    abs_limit,
+                    ctx=ctx,
+                    prefetched_file_abstracts=prefetched_file_abstracts,
+                )
             if include_overview:
                 await self._batch_fetch_overviews(summary_entries, overview_limit, ctx=ctx)
             return entries
@@ -1929,7 +2291,12 @@ class _OpsMixin:
 
         visible_entries = [entry for entry in result if entry.get("access") != "denied"]
         if load_abstract:
-            await self._batch_fetch_abstracts(visible_entries, abs_limit, ctx=ctx)
+            await self._batch_fetch_abstracts(
+                visible_entries,
+                abs_limit,
+                ctx=ctx,
+                prefetched_file_abstracts=prefetched_file_abstracts,
+            )
         if include_overview:
             await self._batch_fetch_overviews(visible_entries, overview_limit, ctx=ctx)
         return result
@@ -2588,6 +2955,7 @@ class _OpsMixin:
         need_count = "count" in extra_fields
         vector_store = self._get_vector_store() if need_count else None
 
+        count_targets: List[tuple[int, str]] = []
         lock_paths: List[tuple[int, str]] = []
         for i, entry in enumerate(entries):
             # ACL directory enumeration may expose only a name/type placeholder.
@@ -2602,31 +2970,45 @@ class _OpsMixin:
                     lock_paths.append((i, path))
             if need_id and not is_dir:
                 entry["id"] = vector_record_id(real_ctx.account_id, entry_uri, level=2)
-            if need_count and is_dir and vector_store and entry_uri:
-                try:
-                    if not may_include_hidden_actor_peers(entry_uri, real_ctx):
-                        entry["count"] = await vector_store.count(
-                            filter=And(
-                                [
-                                    PathScope("uri", entry_uri, depth=-1),
-                                    Eq("level", 2),
-                                ]
-                            ),
-                            ctx=real_ctx,
-                        )
-                except Exception as e:
-                    logger.debug(
-                        "Failed to count nodes for %s: %s",
-                        safe_uri_for_log(str(entry_uri)),
-                        type(e).__name__,
-                    )
+            if (
+                need_count
+                and is_dir
+                and vector_store
+                and entry_uri
+                and not may_include_hidden_actor_peers(entry_uri, real_ctx)
+            ):
+                count_targets.append((i, entry_uri))
 
-        if need_locked and lock_paths:
-            for i, path in lock_paths:
-                try:
-                    entries[i]["isLocked"] = await self._is_path_locked_async(path)
-                except Exception:
-                    entries[i]["isLocked"] = False
+        async def _fetch_count(item: tuple[int, str]) -> None:
+            idx, target_uri = item
+            try:
+                entries[idx]["count"] = await vector_store.count(
+                    filter=And([PathScope("uri", target_uri, depth=-1), Eq("level", 2)]),
+                    ctx=real_ctx,
+                )
+            except Exception as e:
+                logger.debug(
+                    "Failed to count nodes for %s: %s",
+                    safe_uri_for_log(str(target_uri)),
+                    type(e).__name__,
+                )
+
+        async def _fetch_lock(item: tuple[int, str]) -> None:
+            idx, target_path = item
+            try:
+                entries[idx]["isLocked"] = await self._is_path_locked_async(target_path)
+            except Exception:
+                entries[idx]["isLocked"] = False
+
+        tasks = []
+        if count_targets and vector_store is not None:
+            tasks.append(
+                bounded_map(count_targets, _fetch_count, concurrency=FILE_TASK_CONCURRENCY)
+            )
+        if lock_paths:
+            tasks.append(bounded_map(lock_paths, _fetch_lock, concurrency=FILE_TASK_CONCURRENCY))
+        if tasks:
+            await asyncio.gather(*tasks)
 
     def _try_uri_to_path(self, uri: str, ctx: Optional[RequestContext] = None) -> Optional[str]:
         """Best-effort URI to path conversion; returns None on failure."""
