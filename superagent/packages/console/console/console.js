@@ -948,14 +948,16 @@ async function renderSettings(seq) {
     const runtime = workerBase.followsRouter ? routerState.runtime : workerBase.runtime;
     const sameAsBase = runtime === workerBase.runtime;
     const sameAsRouter = Boolean(runtime && routerState.runtime === runtime);
-    const ownModel = sameAsBase && workerBase.modelSource === 'set' ? workerBase.model : null;
-    const ownEffort = sameAsBase && workerBase.effortSource === 'set' ? workerBase.effort : null;
+    const saved = data.runtimes.find((item) => item.id === runtime);
+    const ownModel = saved?.workerModel || (sameAsBase && workerBase.modelSource === 'set' ? workerBase.model : null);
+    const ownEffort = saved?.workerEffort || (sameAsBase && workerBase.effortSource === 'set' ? workerBase.effort : null);
     const routerModel = sameAsRouter && routerState.model && routerState.model !== runtime ? routerState.model : null;
     const routerEffort = sameAsRouter ? (routerState.effort || null) : null;
     const model = ownModel || routerModel || null;
     const effort = ownEffort || routerEffort || null;
     const modelSource = ownModel ? 'set' : routerModel ? 'router' : 'default';
     const effortSource = ownEffort ? 'set' : routerEffort ? 'router' : 'default';
+    const sameModel = sameAsRouter && (modelSource !== 'set' || model === routerState.model || model === routerState.resolvedModel);
     return {
       ...workerBase,
       runtime,
@@ -963,7 +965,7 @@ async function renderSettings(seq) {
       resolvedModel: sameAsRouter && modelSource !== 'set' ? (routerState.resolvedModel || null) : null,
       modelSource,
       effort,
-      defaultEffort: sameAsRouter && effortSource !== 'set' ? (routerState.defaultEffort || null) : null,
+      defaultEffort: sameModel && effortSource !== 'set' ? (routerState.defaultEffort || null) : null,
       effortSource,
     };
   }

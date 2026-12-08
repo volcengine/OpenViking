@@ -1151,14 +1151,22 @@ test('console surfaces resolved default models, default efforts, and worker inhe
     assert.equal(runtimeView.worker.effort, 'high');
     assert.equal(runtimeView.worker.effortSource, 'router');
 
-    // Explicit worker override takes precedence; switching worker to another runtime stops inheriting codex's model.
-    setMeta([['setting:worker_model:codex', 'gpt-6.1-sol']]);
+    // Explicit worker override on a different model takes precedence and does not inherit the router model's default effort.
+    setMeta([['setting:worker_model:codex', 'gpt-6.1-sol'], ['setting:worker_model:claude', 'opus'], ['setting:worker_effort:claude', 'high']]);
     const { body: withOverride } = await get('/api/instances/alpha/status', headers);
     assert.equal(withOverride.worker.model, 'gpt-6.1-sol');
     assert.equal(withOverride.worker.modelSource, 'set');
     assert.equal(withOverride.worker.resolvedModel, null);
+    assert.equal(withOverride.worker.effort, null);
+    assert.equal(withOverride.worker.defaultEffort, null);
 
-    setMeta([['setting:worker_runtime', 'claude']]);
+    // Runtime settings expose per-runtime saved worker overrides so switching Router runtime updates Worker display live.
+    const { body: runtimeWithWorkerOverrides } = await get('/api/instances/alpha/runtime', headers);
+    const claudeEntry = runtimeWithWorkerOverrides.runtimes.find((item) => item.id === 'claude');
+    assert.equal(claudeEntry.workerModel, 'opus');
+    assert.equal(claudeEntry.workerEffort, 'high');
+
+    setMeta([['setting:worker_runtime', 'claude'], ['setting:worker_model:claude', null], ['setting:worker_effort:claude', null]]);
     const { body: otherRuntime } = await get('/api/instances/alpha/status', headers);
     assert.equal(otherRuntime.worker.runtime, 'claude');
     assert.equal(otherRuntime.worker.followsRouter, false);

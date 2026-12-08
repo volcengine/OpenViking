@@ -44,6 +44,7 @@ function workerSettings(reader, router) {
   const effort = ownEffort || routerEffort || null;
   const modelSource = ownModel ? 'set' : routerModel ? 'router' : 'default';
   const effortSource = ownEffort ? 'set' : routerEffort ? 'router' : 'default';
+  const sameModel = sameRuntime && (modelSource !== 'set' || model === router.model || model === router.resolvedModel);
   const unavailable = runtime ? parseJson(reader.setting(`worker_unavailable:${runtime}`) ?? '', null) : null;
   const int = (value, fallback) => {
     const parsed = Number.parseInt(value ?? '', 10);
@@ -56,7 +57,7 @@ function workerSettings(reader, router) {
     resolvedModel: sameRuntime && modelSource !== 'set' ? (router.resolvedModel || null) : null,
     modelSource,
     effort,
-    defaultEffort: sameRuntime && effortSource !== 'set' ? (router.defaultEffort || null) : null,
+    defaultEffort: sameModel && effortSource !== 'set' ? (router.defaultEffort || null) : null,
     effortSource,
     slots: int(reader.setting('worker_slots'), WORKER_SLOTS),
     reservedSlots: int(reader.setting('worker_reserved_slots'), RESERVED_SLOTS),
@@ -151,6 +152,8 @@ export function readRuntime(agent, { env = process.env, availability = runtimeAv
       available: Boolean(availability[id]?.available),
       model: reader.setting(`${id}_model`),
       effort: reader.setting(`${id}_effort`),
+      workerModel: reader.setting(`worker_model:${id}`),
+      workerEffort: reader.setting(`worker_effort:${id}`),
     }));
     return {
       basics: basics(agent, env),
