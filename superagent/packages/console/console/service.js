@@ -265,6 +265,8 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
       } });
     const matches = (row) => !query || row.textContent.toLowerCase().includes(query);
     let logMissing = false;
+    let loaded = false;
+    let gen = 0;
 
     function applyFilter() {
       let visible = 0;
@@ -273,11 +275,18 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
         row.hidden = !showRow;
         if (showRow) visible += 1;
       }
-      empty.hidden = visible > 0;
-      if (visible === 0) {
-        empty.textContent = list.children.length > 0 && query
-          ? '没有匹配的日志。'
-          : logMissing ? '还没有这个日志文件：实例可能从未启动过。' : '这个日志现在是空的。';
+      if (visible > 0) {
+        empty.hidden = true;
+        return;
+      }
+      if (list.children.length > 0 && query) {
+        empty.hidden = false;
+        empty.textContent = '没有匹配的日志。';
+      } else if (loaded && !problem) {
+        empty.hidden = false;
+        empty.textContent = logMissing ? '还没有这个日志文件：实例可能从未启动过。' : '这个日志现在是空的。';
+      } else {
+        empty.hidden = true;
       }
     }
 
@@ -287,7 +296,11 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
         onclick: () => {
           if (stream === key) return;
           stream = key;
+          gen += 1;
           next = null;
+          loaded = false;
+          problem = null;
+          empty.hidden = true;
           list.replaceChildren();
           drawChrome();
           load();
@@ -301,10 +314,12 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
       if (reading) return;
       reading = true;
       const asked = stream;
+      const reqGen = gen;
       try {
         const page = await client.instance(instance).logs({ stream: asked, after: next });
-        if (!alive(seq) || asked !== stream) return;
+        if (!alive(seq) || reqGen !== gen) return;
         problem = null;
+        loaded = true;
         // The reader follows the end only while it is at the end.
         const pinned = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
         if (!page.continues) {
@@ -325,12 +340,14 @@ export function createServiceControl({ h, client, show, pageHead, errorText, tim
       } catch (error) {
         if (!alive(seq)) return;
         if (error?.status === 401) { onUnauthorized(); return; }
+        if (reqGen !== gen) return;
         problem = error?.code === 'log_unreadable' ? '读不到日志文件。' : `读取失败：${errorText(error)}`;
+        applyFilter();
       } finally {
         reading = false;
         if (alive(seq)) drawChrome();
         // A tab picked while this read was on its way.
-        if (alive(seq) && asked !== stream) load();
+        if (alive(seq) && reqGen !== gen) load();
       }
     }
 

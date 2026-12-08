@@ -2050,8 +2050,44 @@ document.addEventListener('pointerdown', (event) => {
   if (!event.target.closest?.('#instance-picker')) closePicker();
   closeOpenSelects(event.target.closest?.('.ui-select'));
 });
+const DRAWER_FOCUSABLE = 'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+function drawerFocusables() {
+  return [...drawer.querySelectorAll(DRAWER_FOCUSABLE)].filter((el) => {
+    if (el.closest('[hidden], [inert]')) return false;
+    const closed = el.closest('details:not([open])');
+    if (closed && el.closest('summary')?.parentElement !== closed) return false;
+    return getComputedStyle(el).visibility !== 'hidden' && el.getClientRects().length > 0;
+  });
+}
+
+function trapDrawerFocus(event) {
+  if (drawer.hidden || event.key !== 'Tab') return;
+  const focusables = drawerFocusables();
+  if (!focusables.length) {
+    event.preventDefault();
+    return;
+  }
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  const active = document.activeElement;
+  if (!drawer.contains(active)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  } else if (event.shiftKey && active === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && active === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
 backdrop.addEventListener('click', closeDrawer);
-document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeDrawer(); });
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') closeDrawer();
+  else trapDrawerFocus(event);
+});
 window.addEventListener('hashchange', route);
 
 // The key form, in place of the page. A key that was saved and is refused has
