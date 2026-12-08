@@ -1,0 +1,6 @@
+# Downloaded SpreadsheetBench dataset (see setup_env.sh)
+.generated/
+
+# Python caches
+__pycache__/
+*.pyc
