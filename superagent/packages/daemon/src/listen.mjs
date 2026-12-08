@@ -101,11 +101,9 @@ export class Listen {
     this.recordActivity = recordActivity;
     // Seqs out with a question, so a later release does not ask again.
     this.judging = new Set();
-    // The judge's failure streak: since when it fails, the last error, and
-    // whether the owner was told of this streak.
+    // The judge's failure streak: since when it fails, and the last error.
     this.failingSince = null;
     this.lastError = null;
-    this.toldOwner = false;
     this.gate = new ReleaseGate({
       settleMs: SETTLE_MS,
       release: (scope) => {
@@ -233,19 +231,18 @@ export class Listen {
     return wake;
   }
 
-  // Tracks the failure streak; the owner hears once when it has run for
-  // JUDGE_FAILING_MS, and a success ends it.
+  // Tracks the failure streak; a success ends it. Once it has run for
+  // JUDGE_FAILING_MS each failure tells the owner, keyed by the streak's
+  // start, and tellOwner sends one notice per key.
   judged(error) {
     this.lastError = error;
     if (!error) {
       this.failingSince = null;
-      this.toldOwner = false;
       return;
     }
     const now = this.now();
     this.failingSince ??= now;
-    if (this.toldOwner || now - this.failingSince < JUDGE_FAILING_MS) return;
-    this.toldOwner = true;
+    if (now - this.failingSince < JUDGE_FAILING_MS) return;
     const { api, model } = this.judge;
     this.tellOwner(String(this.failingSince),
       `群消息的判定后端（${api} · ${model}）已经连续约 10 分钟调用失败，最近一次：${error}。这期间判断相关时的群消息只作上下文，不会叫醒我；恢复后自动继续。`);

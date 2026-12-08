@@ -578,6 +578,16 @@ function parseAgent(value, index, ignored) {
   });
 }
 
+// What is wrong with a judge baseUrl for `api`: 'url' when it is not an
+// http(s) URL without query or fragment, 'path' when it already ends in the
+// api's path (trailing slashes aside), or null. Setup asks the same.
+function listenJudgeUrlProblem(value, api) {
+  let url = null;
+  try { url = new URL(value); } catch {}
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.search || url.hash) return 'url';
+  return value.replace(/\/+$/, '').endsWith(LISTEN_JUDGE_APIS[api].path) ? 'path' : null;
+}
+
 // With each api's defaults applied, which is what the daemon receives.
 function manifestListenJudge(value, label, ignored) {
   if (value === undefined || value === null) return null;
@@ -590,12 +600,9 @@ function manifestListenJudge(value, label, ignored) {
   const model = manifestString(value.model, `${label}.model`);
   const baseUrl = value.baseUrl == null ? api.baseUrl
     : manifestString(value.baseUrl, `${label}.baseUrl`, { maxLength: 2048 }).replace(/\/+$/, '');
-  let url = null;
-  try { url = new URL(baseUrl); } catch {}
-  if (!url || !['http:', 'https:'].includes(url.protocol) || url.search || url.hash) {
-    throw new Error(`${label}.baseUrl must be an http(s) URL`);
-  }
-  if (baseUrl.endsWith(api.path)) throw new Error(`${label}.baseUrl must not end in ${api.path}, which is added to it`);
+  const problem = listenJudgeUrlProblem(baseUrl, value.api);
+  if (problem === 'url') throw new Error(`${label}.baseUrl must be an http(s) URL`);
+  if (problem === 'path') throw new Error(`${label}.baseUrl must not end in ${api.path}, which is added to it`);
   // chat answers notify or ignore (1 or 0), not a probability to set a bar for.
   if (value.threshold != null && value.api === 'chat') throw new Error(`${label}.threshold is not used by api chat`);
   if (value.threshold != null && (typeof value.threshold !== 'number' || !(value.threshold > 0 && value.threshold <= 1))) {
@@ -949,6 +956,7 @@ module.exports = {
   applyDeploymentDaemonEnv,
   deploymentDaemonEnvOverrides,
   loadDeploymentManifest,
+  listenJudgeUrlProblem,
   loadSecretsFile,
   openVikingAgentEnv,
   resolveDeploymentManifestPath,

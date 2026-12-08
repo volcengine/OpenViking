@@ -63,7 +63,7 @@ import { askPrivacyConsent, consentOutdated, consentShown } from './privacy-cons
 // It is also the one place that connects an IM; `ovsa login` only renews.
 
 const PERMISSIONS = new URL('../../../permission.json', import.meta.url);
-const { LISTEN_JUDGE_APIS, LISTEN_JUDGE_KEY_ENV, loadSecretsFile } = createRequire(import.meta.url)('../../../deployment-config.cjs');
+const { LISTEN_JUDGE_APIS, LISTEN_JUDGE_KEY_ENV, listenJudgeUrlProblem, loadSecretsFile } = createRequire(import.meta.url)('../../../deployment-config.cjs');
 
 // A home directory may contain spaces; a command shown for copy/paste must
 // quote its path. superagentCommand returns the bare name when bin is on PATH.
@@ -756,14 +756,6 @@ function smartLeft(dataDir, listen) {
   }
 }
 
-function judgeUrlProblem(value, api) {
-  let url = null;
-  try { url = new URL(value); } catch {}
-  if (!url || !['http:', 'https:'].includes(url.protocol) || url.search || url.hash) return t('要一个 http(s) 地址', 'An http(s) URL');
-  const { path: suffix } = LISTEN_JUDGE_APIS[api];
-  return value.replace(/\/+$/, '').endsWith(suffix) ? t(`不要带结尾的 ${suffix}，它会自动加上`, `Leave out the ${suffix} at the end; it is added`) : null;
-}
-
 // The judge backend of the `smart` level: which API, its model, address and
 // key. The key goes to secrets.env with the instance, the way runtime
 // provider keys are kept. Returns why nothing changed, or null.
@@ -792,7 +784,10 @@ async function askJudge({ prompter, env }, state) {
   })).trim();
   const baseUrl = (await prompter.text(t(`接口地址（不含结尾的 ${defaults.path}）`, `API base URL (without the ${defaults.path} at the end)`), {
     label: t('接口地址', 'Base URL'), initial: same?.baseUrl ?? defaults.baseUrl,
-    validate: (value) => judgeUrlProblem(value.trim(), api),
+    validate: (value) => ({
+      url: t('要一个 http(s) 地址', 'An http(s) URL'),
+      path: t(`不要带结尾的 ${defaults.path}，它会自动加上`, `Leave out the ${defaults.path} at the end; it is added`),
+    })[listenJudgeUrlProblem(value.trim(), api)] ?? null,
   })).trim().replace(/\/+$/, '');
   const keyEnv = await prompter.select(t('API key 放在哪个变量里', 'Which variable holds the API key'),
     LISTEN_JUDGE_KEY_ENV.map((name) => ({ label: name, value: name })), {

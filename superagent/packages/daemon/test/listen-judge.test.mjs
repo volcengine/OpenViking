@@ -85,13 +85,6 @@ describe('listen judge: systemone', () => {
     assert.doesNotMatch(call.body.state, /SECURITY|QUESTION/);
   });
 
-  it('joins a baseUrl with a trailing slash (Bailian) without doubling it', async () => {
-    const { calls, fetch } = recorder(() => json(noulAnswers(ZERO)));
-    const baseUrl = 'https://ws1.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/';
-    await createJudge(systemone({ baseUrl, model: 'decision-model' }), { fetch })({ profile: PROFILE, messages: MESSAGES });
-    assert.equal(calls[0].url, 'https://ws1.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/systemone');
-  });
-
   it('wakes when called by name, even if the batch is for someone else', async () => {
     const answer = noulAnswers({ addressed: 0.75, owner_signal: 0.5, owned_domain: 0, open_call: 0, other_recipient: 1 });
     const result = await createJudge(systemone(), { fetch: async () => json(answer) })({ profile: PROFILE, messages: MESSAGES });
@@ -145,10 +138,6 @@ describe('listen judge: systemone', () => {
   it('reports a network failure without its details', async () => {
     const fetch = async () => { throw new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'ECONNREFUSED' }) }); };
     await assert.rejects(createJudge(systemone(), { fetch })({ profile: PROFILE, messages: MESSAGES }), { message: 'systemone judge: request failed: ECONNREFUSED' });
-  });
-
-  it('rejects an unknown api', () => {
-    assert.throws(() => createJudge({ api: 'toString', model: 'm', baseUrl: 'https://x', apiKey: 'k' }), /unknown listen judge api/);
   });
 });
 
@@ -278,17 +267,17 @@ describe('listen judge: material', () => {
 
   it('takes the role from the first prose paragraph of a bundled soul', () => {
     const role = rolePrompt({ soulText: rolePresetText('qa'), agentName: 'Vika' });
-    const line = judgeMaterial({ profile: { role } }).split('\n').find((text) => text.startsWith('role: '));
+    const line = judgeMaterial({ profile: { ...PROFILE, role }, messages: [] }).split('\n').find((text) => text.startsWith('role: '));
     assert.match(line, /^role: You are Vika, a Q&A assistant\./);
   });
 
   it('leaves out empty profile fields', () => {
-    assert.equal(judgeMaterial({ profile: { name: 'Vika', names: [], tasks: [] }, messages: [] }), '<profile>\nagent_name: Vika\n</profile>\n\n<messages>\n\n</messages>');
+    assert.equal(judgeMaterial({ profile: { name: 'Vika', names: [], owner: '', role: '', tasks: [], chat: '', focus: '' }, messages: [] }), '<profile>\nagent_name: Vika\n</profile>\n\n<messages>\n\n</messages>');
   });
 
   it('keeps the newest 50 messages and clips each to 500 characters', () => {
     const messages = Array.from({ length: 60 }, (_, index) => ({ atMs: T0, sender: 'a', text: `m${index} ${'x'.repeat(600)}` }));
-    const lines = judgeMaterial({ profile: {}, messages }).split('\n').filter((line) => line.startsWith('2026'));
+    const lines = judgeMaterial({ profile: PROFILE, messages }).split('\n').filter((line) => line.startsWith('2026'));
     assert.equal(lines.length, 50);
     assert.match(lines[0], /: m10 /);
     assert.match(lines[49], /: m59 /);

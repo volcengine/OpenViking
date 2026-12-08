@@ -68,7 +68,7 @@ check('the judge stand-in answers the product\'s own judge: ignore, and notify o
   const standin = await startJudgeStandin();
   try {
     const judge = createJudge({ ...standin.listenJudge, threshold: 0.5, apiKey: JUDGE_KEY });
-    const batch = { profile: { name: 'Vega', focus: 'the release build' }, messages: [{ atMs: Date.now(), sender: 'Alice', text: 'blocked on MIGRATION-7' }] };
+    const batch = { profile: { name: 'Vega', names: [], owner: '', role: '', tasks: [], chat: '', focus: 'the release build' }, messages: [{ atMs: Date.now(), sender: 'Alice', text: 'blocked on MIGRATION-7' }] };
     assert.equal((await judge(batch)).p, 0, 'no word to wake on: ignore');
     standin.state.wakeOn.add('MIGRATION-7');
     const yes = await judge(batch);

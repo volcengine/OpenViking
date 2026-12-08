@@ -99,7 +99,7 @@ function clip(text, maxChars) {
 }
 
 function strings(values, count) {
-  return (Array.isArray(values) ? values : [])
+  return values
     .map((value) => sanitizeText(value))
     .filter(Boolean)
     .slice(0, count);
@@ -115,7 +115,7 @@ function firstParagraph(text) {
 
 // The material: who the agent is, then the batch. Agent-wide lines come
 // first and the chat's own last, so the stable part leads.
-export function judgeMaterial({ profile = {}, messages = [] } = {}) {
+export function judgeMaterial({ profile, messages }) {
   const name = sanitizeText(profile.name);
   const aliases = strings(profile.names, NAME_COUNT).filter((alias) => alias !== name);
   const owner = sanitizeText(profile.owner);
@@ -132,14 +132,15 @@ export function judgeMaterial({ profile = {}, messages = [] } = {}) {
     chat && `chat: ${chat}`,
     focus && `focus: ${focus}`,
   ].filter(Boolean);
-  const lines = (Array.isArray(messages) ? messages : []).slice(-MESSAGE_COUNT).map(messageLine);
+  const lines = messages.slice(-MESSAGE_COUNT).map(messageLine);
   return `<profile>\n${profileLines.join('\n')}\n</profile>\n\n<messages>\n${lines.join('\n')}\n</messages>`;
 }
 
 // The owner's lines are marked: on some connectors the owner's label is a
-// shortened id that the profile cannot name.
-function messageLine({ atMs, sender, text, owner = false } = {}) {
-  const time = Number.isFinite(atMs) ? isoMinute(atMs) : '?';
+// shortened id that the profile cannot name. A sender label made only of
+// what sanitizing removes reads as unknown.
+function messageLine({ atMs, sender, text, owner = false }) {
+  const time = isoMinute(atMs);
   const from = sanitizeText(sender, 64).replace(/:/g, ' ').trim() || 'unknown';
   return `${time} ${from}${owner ? ' (owner)' : ''}: ${sanitizeText(text, MESSAGE_CHARS)}`;
 }
@@ -196,7 +197,7 @@ const adapters = {
         throw new Error('malformed answer');
       }
       if (verdict?.verdict !== 'notify' && verdict?.verdict !== 'ignore') throw new Error('malformed answer');
-      const reason = typeof verdict.reason === 'string' && verdict.reason.trim() ? clip(oneLine(verdict.reason).trim(), ERROR_CHARS) : null;
+      const reason = typeof verdict.reason === 'string' && verdict.reason.trim() ? clip(oneLine(verdict.reason).trim(), FIELD_CHARS) : null;
       return { p: verdict.verdict === 'notify' ? 1 : 0, reason };
     },
   },
@@ -220,9 +221,8 @@ function httpError(status, raw) {
 }
 
 export function createJudge(config, { fetch = globalThis.fetch, timeoutMs = 10_000 } = {}) {
-  if (!Object.hasOwn(adapters, config?.api ?? '')) throw new Error(`unknown listen judge api: ${config?.api}`);
   const adapter = adapters[config.api];
-  const url = `${String(config.baseUrl).replace(/\/+$/, '')}${LISTEN_JUDGE_APIS[config.api].path}`;
+  const url = `${config.baseUrl}${LISTEN_JUDGE_APIS[config.api].path}`;
   const label = `${config.api} judge`;
 
   return async function judge({ profile, messages }) {
