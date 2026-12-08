@@ -1578,7 +1578,7 @@ class FSService:
                 stat = await viking_fs._async_agfs.stat(
                     viking_fs._uri_to_path(resolved_uri, ctx=ctx),
                     fs_ctx={"account_id": ctx.account_id},
-                    bypass_cache=True,
+                    refresh=True,
                 )
             if authorized or (with_meta and max_bytes is not None):
                 raw = await viking_fs._read_bytes(

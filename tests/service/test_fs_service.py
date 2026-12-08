@@ -553,6 +553,7 @@ async def test_read_content_preserves_legacy_fallback(
         call for call in viking_fs._async_agfs.stat.await_args_list if call.args[0] == legacy_uri
     ]
     assert len(legacy_stats) == (1 if with_meta or max_bytes is not None else 0)
+    assert all(call.kwargs.get("refresh", False) is with_meta for call in legacy_stats)
 
 
 @pytest.mark.asyncio
@@ -577,7 +578,11 @@ async def test_read_stats_only_when_meta_requested(request_context, method, with
     assert result.content == "second\n"
     assert result.meta == ({"timestamp_version": 1700000000123} if with_meta else None)
     if with_meta:
-        viking_fs._async_agfs.stat.assert_awaited_once()
+        viking_fs._async_agfs.stat.assert_awaited_once_with(
+            "/local/default/user/ryoma/file.md",
+            fs_ctx={"account_id": request_context.account_id},
+            refresh=True,
+        )
     else:
         viking_fs._async_agfs.stat.assert_not_awaited()
 
@@ -616,7 +621,11 @@ async def test_read_content_preserves_body_when_version_unavailable(
         uri, request_context, authorized=authorized, max_bytes=max_bytes, with_meta=True
     )
     assert result == (uri, "stored content", {"timestamp_version": None})
-    viking_fs._async_agfs.stat.assert_awaited_once()
+    viking_fs._async_agfs.stat.assert_awaited_once_with(
+        "/local/default/user/ryoma/file.md",
+        fs_ctx={"account_id": request_context.account_id},
+        refresh=True,
+    )
 
 
 @pytest.mark.parametrize(
@@ -679,6 +688,7 @@ async def test_read_visible_preserves_non_memory_content(request_context, with_m
         )
     ).content == '<!-- MEMORY_FIELDS {"example":true} -->'
     viking_fs._async_agfs.stat.assert_awaited_once()
+    assert viking_fs._async_agfs.stat.await_args.kwargs.get("refresh", False) is with_meta
 
     # A file that grows after stat must still be rejected by the bounded read.
     viking_fs._async_agfs.read.return_value = raw.encode() + b"extra"

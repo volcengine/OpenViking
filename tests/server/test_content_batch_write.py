@@ -151,8 +151,8 @@ def timestamp_write():
             "lease_ref": lease["lease_ref"],
         }
 
-        async def stat(path, *, fs_ctx, bypass_cache):
-            assert vfs._async_agfs.held and bypass_cache is True
+        async def stat(path, *, fs_ctx, refresh):
+            assert vfs._async_agfs.held and refresh is True
             assert fs_ctx == {"account_id": ctx.account_id, "lease_ref": "lock-1"}
             if not any(vfs._uri_to_path(uri) == path for uri in vfs.files):
                 raise NotFoundError(path, "file")

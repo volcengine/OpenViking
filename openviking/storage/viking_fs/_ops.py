@@ -2261,7 +2261,7 @@ class _OpsMixin:
             path = self._uri_to_path(uri, ctx=ctx)
             try:
                 stat = await self._async_agfs.stat(
-                    path, fs_ctx={"account_id": ctx.account_id}, bypass_cache=True
+                    path, fs_ctx={"account_id": ctx.account_id}, refresh=True
                 )
             except Exception as exc:
                 if is_not_found_error(exc):

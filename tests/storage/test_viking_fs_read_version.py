@@ -52,7 +52,7 @@ async def test_opt_in_stats_before_body_and_preserves_version_on_line_slice():
         events.append("stat")
         assert kwargs == {
             "fs_ctx": {"account_id": "account"},
-            "bypass_cache": True,
+            "refresh": True,
         }
         return {"timestamp_version": 1700000000123, "size": 8, "isDir": False}
 
@@ -75,6 +75,7 @@ async def test_bounded_binary_read_keeps_existing_size_check():
     assert await fs.read_file_bytes(URI, ctx=ctx, max_bytes=8) == b"one\ntwo\n"
     agfs.stat.assert_awaited_once()
     assert agfs.read.await_args.kwargs["size"] == 9
+    assert not agfs.stat.await_args.kwargs.get("refresh", False)
 
 
 @pytest.mark.parametrize("metadata", [{"timestamp_version": None}, {}])

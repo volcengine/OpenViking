@@ -818,7 +818,7 @@ class ContentWriteCoordinator:
                     uri,
                     ctx=ctx,
                     allow_not_found=True,
-                    bypass_cache=operation["expected_timestamp_version"] is not None,
+                    refresh=operation["expected_timestamp_version"] is not None,
                     lease_ref=lease,
                 )
                 exists = not stat.get("not_found")
@@ -2421,15 +2421,15 @@ class ContentWriteCoordinator:
         *,
         ctx: RequestContext,
         allow_not_found: bool = False,
-        bypass_cache: bool = False,
+        refresh: bool = False,
         lease_ref: Any = None,
     ) -> Dict[str, Any]:
         try:
-            if bypass_cache:
+            if refresh:
                 return await self._viking_fs._async_agfs.stat(
                     self._viking_fs._uri_to_path(uri, ctx=ctx),
                     fs_ctx=self._viking_fs._pathlock_fs_ctx(ctx, lease_ref),
-                    bypass_cache=True,
+                    refresh=True,
                 )
             return await self._viking_fs.stat(uri, ctx=ctx, skip_count=True)
         except Exception as exc:
@@ -2439,7 +2439,7 @@ class ContentWriteCoordinator:
                 if isinstance(exc, NotFoundError):
                     raise
                 raise NotFoundError(uri, "file") from exc
-            if bypass_cache:
+            if refresh:
                 raise
             raise NotFoundError(uri, "file") from exc
 
@@ -2481,7 +2481,7 @@ class ContentWriteCoordinator:
             uri,
             ctx=ctx,
             allow_not_found=True,
-            bypass_cache=expected_timestamp_version is not None,
+            refresh=expected_timestamp_version is not None,
             lease_ref=lease_ref,
         )
         self._check_timestamp_version(uri, expected_timestamp_version, stat)
