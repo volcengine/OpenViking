@@ -191,7 +191,7 @@ Compile 保留最近 30 天内、或该 compile-name 最近 50 次完整成功�
 
 清理只按 compile-name 计算保留集，不扫描其他 compile-name 的运行历史。没有文件变化时，Compile 不会新建快照，而是直接使用账号当前最新的快照；如果这个快照由另一个 compile-name 的过期 run 创建并被回收，读取该 run 的历史产出或版本会失败。Compile 执行不受影响。
 
-运行记录删除后，详情和产出接口会读取失败。删除用户时，先记录待回收快照，再删除配置和运行记录。Skill 快照和 skills 命名空间下的配置不参与自动清理。
+运行记录删除后，详情和产出接口会读取失败。删除用户时，先记录待回收快照，再删除配置和运行记录。Skill 快照不会被删除。`to` 或 `from` 位于 skills 命名空间的 run 会原样保留：通用快照删除接口拒绝 Skill 路径，因此 run 记录和快照会进行保留。
 
 配置更新必填 `compile_name`、`from`、`skill` 和顶层 `auto_update`。可选的 `instruction` 和 `args` 替换已保存的值。省略 `to` 或传 null 时沿用已保存的目标目录；传入不同的目录会把配置切换到该目录。旧目录保留已生成的产物和 `compile_target=true` 标签，新目录不能是旧目录的祖先或后代。
 

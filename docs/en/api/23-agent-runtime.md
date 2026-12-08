@@ -192,7 +192,7 @@ Compile keeps runs from the last 30 days or the latest 50 full-success runs for 
 
 Cleanup is scoped per compile-name and does not scan other compile-name histories. When a run has no file changes, Compile does not create a new snapshot and instead uses the account's current snapshot. If that snapshot was created by an expired run under another compile-name and is reclaimed, reading the reused run's historical outputs or version fails. Compile execution is unaffected.
 
-After a run record is removed, reading it from the detail and output endpoints fails. When a user is deleted, Compile records the snapshots to reclaim before removing configurations and runs. Skill snapshots and configurations whose `to` or `from` is in the skills namespace are excluded from automatic cleanup.
+After a run record is removed, reading it from the detail and output endpoints fails. When a user is deleted, Compile records the snapshots to reclaim before removing configurations and runs. Skill snapshots are never removed. Runs whose `to` or `from` is in the skills namespace are kept as-is: generic snapshot deletion rejects Skill paths, so the run record and its snapshots are retained.
 
 Configuration updates require `compile_name`, `from`, `skill`, and top-level `auto_update`. Optional `instruction` and `args` replace their saved values. Omit `to` or pass null to keep the saved output directory; providing a different directory switches the configuration to it. The old directory keeps its generated outputs and `compile_target=true` tag, and the new directory must not be an ancestor or descendant of the old one.
 
