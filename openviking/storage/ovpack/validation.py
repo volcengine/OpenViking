@@ -40,6 +40,10 @@ class ValidatedIndexSummary:
     dense_count: int
     dense_dimensions: int | None
 
+    @property
+    def missing_dense_count(self) -> int:
+        return self.record_count - self.dense_count
+
 
 def _hash_zip_member(
     zf: zipfile.ZipFile,

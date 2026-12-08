@@ -98,7 +98,7 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 
 | Value | Behavior |
 | --- | --- |
-| `auto` | Default. Restore a dense snapshot when present and embedding metadata is compatible; otherwise recompute vectors. |
+| `auto` | Default. Restore a complete dense snapshot with compatible embedding metadata; otherwise recompute vectors for the whole package. |
 | `recompute` | Ignore package dense snapshots and always recompute vectors. |
 | `require` | Require a compatible dense snapshot. Missing, incomplete, model-mismatched, or dimension-mismatched snapshots fail import. |
 
@@ -111,8 +111,13 @@ importing into a hybrid-index environment, `auto` recomputes vectors and
 
 Before exporting a dense vector snapshot, OpenViking runs a data consistency
 check. It verifies that content expected to be in the vector index already has
-matching index records. Missing records fail the export so the package does not
+matching index records with nonempty, valid dense vectors. Missing records or dense vectors fail the export so the package does not
 carry an incomplete index snapshot.
+
+Import and restore check that every packaged index record has a dense vector
+reference. A partial snapshot fails `require` before target changes; `auto`
+recomputes the whole package, including healthy parts of a multipart bundle.
+Files and directories without index records do not require vector references.
 
 You can call the consistency check directly when debugging data state:
 

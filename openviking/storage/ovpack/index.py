@@ -15,6 +15,7 @@ from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.identity import RequestContext
 from openviking.server.skill_history import is_skill_history_uri
 from openviking.storage.expr import Eq
+from openviking.storage.index_consistency import coerce_dense_vector
 from openviking.storage.ovpack.format import (
     OVPACK_DENSE_PATH,
     OVPACK_FORMAT_VERSION,
@@ -54,17 +55,6 @@ def record_level(record: dict[str, Any], default: int = 2) -> int:
         return int(record.get("level", default))
     except (TypeError, ValueError):
         return default
-
-
-def coerce_dense_vector(value: Any) -> list[float]:
-    if not isinstance(value, list) or not value:
-        return []
-    dense: list[float] = []
-    for item in value:
-        if isinstance(item, bool) or not isinstance(item, (int, float)):
-            return []
-        dense.append(float(item))
-    return dense
 
 
 async def call_vector_filter(
@@ -131,6 +121,24 @@ async def index_records_for_uri(
         return []
     records = await call_vector_filter(vector_store, uri, ctx, include_vectors=include_vectors)
     records_by_level = {record_level(record): record for record in records}
+    dense_by_level = {}
+    if include_vectors:
+        dense_by_level = {
+            level: coerce_dense_vector(record.get("vector"))
+            for level, record in records_by_level.items()
+        }
+        missing_levels = sorted(level for level, dense in dense_by_level.items() if not dense)
+        if missing_levels:
+            raise InvalidArgumentError(
+                "Cannot export incomplete OpenViking vector index snapshot; "
+                "run reindex on the affected source URIs, wait for completion, and retry",
+                details={
+                    "reason": "incomplete_vector_index",
+                    "missing_index_records": [
+                        {"uri": uri, "level": level} for level in missing_levels
+                    ],
+                },
+            )
     texts = await directory_vector_texts(viking_fs, uri, ctx) if is_dir else {}
 
     index_records: list[dict[str, Any]] = []
@@ -144,12 +152,12 @@ async def index_records_for_uri(
         if text:
             item["text"] = text
         if include_vectors:
-            dense = coerce_dense_vector(source_record.get("vector"))
-            if dense:
-                item["_dense_vector"] = dense
+            item["_dense_vector"] = dense_by_level[level]
         index_records.append(item)
 
-    if is_dir:
+    # Text-only summaries can exist without indexed records (e.g. memory directories).
+    # Keep them for recomputation packages, but do not invent records in dense snapshots.
+    if is_dir and not include_vectors:
         abstract = texts.get(0, "")
         for level, text in texts.items():
             if text and level not in records_by_level:

@@ -88,7 +88,7 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 
 | 值 | 行为 |
 | --- | --- |
-| `auto` | 默认值。若包内有 dense 快照且 embedding 元数据兼容，则直接恢复；否则重新向量化。 |
+| `auto` | 默认值。若包内 dense 快照完整且 embedding 元数据兼容，则直接恢复；否则对整个包重新向量化。 |
 | `recompute` | 忽略包内 dense 快照，始终重新向量化。 |
 | `require` | 必须恢复兼容 dense 快照；没有快照、快照不完整、模型或维度不兼容都会报错。 |
 
@@ -96,8 +96,12 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 当前 OVPack 向量快照只支持纯 dense 索引；如果底层向量索引的 `VectorIndex.IndexType` 是 hybrid，`--include-vectors` 会直接拒绝导出。导入到 hybrid index 环境时，`auto` 会重新向量化，`require` 会报错。
 
 导出 dense 向量快照前，OpenViking 会先做数据一致性检查。也就是检查导出范围内按系统规则
-应该进入向量索引的内容，是否已经有对应索引记录。缺失时会拒绝导出，避免生成不完整的
+应该进入向量索引的内容，是否已经有对应索引记录及非空、有效的 dense 向量。记录或向量缺失时会拒绝导出，避免生成不完整的
 迁移包。
+
+导入和恢复会逐条检查包内索引记录是否带有 dense 向量引用。部分缺失时，`require`
+在修改目标前报错；`auto` 对整个包重算，包括多分片包中向量完整的其他分片。
+没有索引记录的文件和目录不要求向量引用。
 
 可以单独调用一致性检查来调试当前数据状态：
 
