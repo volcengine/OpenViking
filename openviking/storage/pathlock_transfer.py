@@ -104,11 +104,7 @@ class PathLockGuard:
 
             async def reclaim() -> None:
                 adopt = getattr(self._agfs, "pathlock_adopt", None)
-                try:
-                    self._lease = await adopt(handoff) if callable(adopt) else lease
-                except BaseException:
-                    await self.abandon(handoff)
-                    raise
+                self._lease = await adopt(handoff) if callable(adopt) else lease
 
             try:
                 result = await dispatch()
