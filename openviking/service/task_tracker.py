@@ -44,8 +44,10 @@ from openviking.service.task_domain import (
     WorkRecoveryMode,
     WorkState,
     WorkSummary,
+    project_work_error,
     sanitize_error,
     sanitize_task_result,
+    task_failure_to_error,
 )
 from openviking.service.task_events import PROCESS_EVENT_KINDS
 from openviking.service.task_store import (
@@ -226,13 +228,17 @@ async def run_tracked_operation(
                 result.setdefault("task_id", task.task_id)
             return result
         except BaseException as exc:
+            from openviking.server.error_mapping import mapped_error_result
+
             failure_message = str(exc) or type(exc).__name__
+            failure_result = mapped_error_result(exc) if isinstance(exc, Exception) else None
             await run_to_completion(
                 lambda: tracker.fail(
                     task.task_id,
                     failure_message,
                     account_id=account_id,
                     user_id=user_id,
+                    result=failure_result,
                 )
             )
             raise
@@ -259,11 +265,7 @@ async def run_tracked_operation(
                 if terminal.status == TaskStatus.FAILED and not (
                     accept_failed_result is not None and accept_failed_result(result)
                 ):
-                    raise OpenVikingError(
-                        terminal.error or "Task processing failed",
-                        code="PROCESSING_ERROR",
-                        details={"task_id": task.task_id},
-                    )
+                    raise task_failure_to_error(terminal)
                 if terminal.status == TaskStatus.CANCELLED:
                     raise OpenVikingError(
                         "Task processing was cancelled",
@@ -978,7 +980,7 @@ class TaskTracker:
         work_id: str,
         error: Optional[str] = None,
         *,
-        errors: Optional[Collection[str]] = None,
+        errors: Optional[Collection[Any]] = None,
         account_id: str,
         user_id: str,
     ) -> None:
@@ -1017,7 +1019,7 @@ class TaskTracker:
         state: WorkState,
         *,
         error: Optional[str],
-        errors: Optional[Collection[str]],
+        errors: Optional[Collection[Any]],
         context_count_delta: int,
         account_id: str,
         user_id: str,
@@ -1181,8 +1183,7 @@ class TaskTracker:
                 "requeue_count": queue.requeue_count,
                 "error_count": queue.error_count,
                 "errors": [
-                    {"message": sanitize_error(str(error))}
-                    for error in queue.errors[:MAX_QUEUE_ERROR_DETAILS]
+                    project_work_error(error) for error in queue.errors[:MAX_QUEUE_ERROR_DETAILS]
                 ],
             }
         return result

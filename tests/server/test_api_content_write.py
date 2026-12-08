@@ -94,7 +94,10 @@ async def test_write_allows_existing_semantic_sidecar_but_rejects_relations(clie
     assert body["error"]["code"] == "INVALID_ARGUMENT"
 
 
-async def test_write_replaces_existing_resource_file(client_with_resource):
+async def test_write_replaces_existing_resource_file(client_with_resource, monkeypatch):
+    from openviking.models.model_error import ModelError, ModelErrorKind
+    from openviking.storage import collection_schemas
+
     client, uri = client_with_resource
     file_uri = await _first_file_uri(client, uri)
 
@@ -116,6 +119,32 @@ async def test_write_replaces_existing_resource_file(client_with_resource):
     read_resp = await client.get("/api/v1/content/read", params={"uri": file_uri})
     assert read_resp.status_code == 200
     assert read_resp.json()["result"] == "# Updated\n\nFresh content."
+
+    async def fail_embed_auth(*args, **kwargs):
+        raise ModelError(
+            ModelErrorKind.AUTHENTICATION_ERROR,
+            "Volcengine embedding failed: Error code: 401 - {'error': {'code': 'AuthenticationError', "
+            "'message': \"The API key doesn't exist.\"}}",
+            provider="volcengine",
+            status_code=401,
+            code="AuthenticationError",
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr(collection_schemas, "embed_compat", fail_embed_auth)
+        auth_resp = await client.post(
+            "/api/v1/content/write",
+            json={
+                "uri": file_uri,
+                "content": "# Auth Failure Check\n\nShould surface 401.",
+                "mode": "replace",
+                "wait": True,
+            },
+        )
+    assert auth_resp.status_code == 401, auth_resp.text
+    auth_error = auth_resp.json()["error"]
+    assert auth_error["code"] == "UNAUTHENTICATED"
+    assert auth_error["details"]["errors"][0]["code"] == "UNAUTHENTICATED"
 
 
 async def test_write_appends_existing_resource_file(client_with_resource):

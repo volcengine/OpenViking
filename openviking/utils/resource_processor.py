@@ -27,6 +27,7 @@ from openviking.resource.processing_mode import (
     ProcessingMode,
     normalize_processing_mode,
 )
+from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext
 from openviking.storage.acl import AclAction, AclSpec, AclUpdate
 from openviking.storage.errors import LockAcquisitionError
@@ -921,8 +922,14 @@ class ResourceProcessor:
                 if isinstance(error_meta, dict) and error_meta.get("response_id"):
                     error_message += f" (response_id={error_meta['response_id']})"
                 result["errors"].append(error_message)
+                mapped = map_upstream_model_error(e)
+                error_code = mapped.code if mapped is not None else "PROCESSING_ERROR"
+                if mapped is not None:
+                    result["code"] = mapped.code
+                    if isinstance(mapped.details, dict) and mapped.details:
+                        result["details"] = mapped.details
                 logger.error(f"[ResourceProcessor] Parse error: {e}")
-                telemetry.set_error("resource_processor.parse_artifact", "PROCESSING_ERROR", str(e))
+                telemetry.set_error("resource_processor.parse_artifact", error_code, str(e))
                 import traceback
 
                 traceback.print_exc()

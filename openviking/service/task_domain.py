@@ -14,6 +14,7 @@ from enum import Enum
 from typing import Any, Dict, Iterable, Optional
 
 from openviking.service.task_events import append_task_event
+from openviking_cli.exceptions import OpenVikingError, ProcessingError
 
 
 class TaskStatus(str, Enum):
@@ -137,7 +138,7 @@ class QueueWorkSummary:
     processed: int = 0
     requeue_count: int = 0
     error_count: int = 0
-    errors: list[str] = field(default_factory=list)
+    errors: list[Any] = field(default_factory=list)
     queue_wait_ms: float = 0.0
     execute_ms: float = 0.0
 
@@ -161,6 +162,49 @@ def sanitize_error(error: str) -> str:
     if len(sanitized) > _MAX_ERROR_LEN:
         sanitized = sanitized[:_MAX_ERROR_LEN] + "...[truncated]"
     return sanitized
+
+
+def make_work_error(
+    message: str,
+    *,
+    code: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Build one per-work error dict (the persisted/public shape).
+
+    Optional fields are omitted when empty so legacy ``{message}`` records stay
+    byte-stable.
+    """
+    entry: Dict[str, Any] = {"message": message}
+    if code:
+        entry["code"] = code
+    return entry
+
+
+def project_work_error(raw: Any) -> Dict[str, Any]:
+    """Project one work error (legacy string or shaped dict) into
+    ``{message, code?}``, keeping known fields only.
+    """
+    if isinstance(raw, str):
+        return {"message": raw}
+    if isinstance(raw, dict):
+        entry: Dict[str, Any] = {"message": str(raw.get("message") or "")}
+        if isinstance(raw.get("code"), str) and raw["code"]:
+            entry["code"] = raw["code"]
+        return entry
+    return {"message": ""}
+
+
+def serialize_work_errors(values: Optional[Iterable[Any]]) -> list[Dict[str, Any]]:
+    """Project handler work errors into stored dicts, masking only ``message``."""
+    details: list[Dict[str, Any]] = []
+    for value in values or ():
+        entry = project_work_error(value)
+        message = sanitize_error(str(entry.get("message") or ""))
+        if not message:
+            continue
+        entry["message"] = message
+        details.append(entry)
+    return details
 
 
 def sanitize_task_result(result: Any) -> Any:
@@ -236,7 +280,7 @@ class WorkRecord:
     state: WorkState = WorkState.PENDING
     requeue_count: int = 0
     error: Optional[str] = None
-    errors: list[str] = field(default_factory=list)
+    errors: list[Any] = field(default_factory=list)
     context_count: int = 0
     enqueued_at: float = field(default_factory=time.time)
     started_at: Optional[float] = None
@@ -349,8 +393,93 @@ def queue_result(summary: Optional[QueueWorkSummary]) -> Dict[str, Any]:
         "processed": summary.processed,
         "requeue_count": summary.requeue_count,
         "error_count": summary.error_count,
-        "errors": [{"message": error} for error in summary.errors[:MAX_QUEUE_ERROR_DETAILS]],
+        "errors": [project_work_error(error) for error in summary.errors[:MAX_QUEUE_ERROR_DETAILS]],
     }
+
+
+def collect_queue_work_errors(result: Optional[Dict[str, Any]]) -> list[Dict[str, Any]]:
+    """Collect projected per-work errors from a terminal task result."""
+    if not isinstance(result, dict):
+        return []
+    queue_status = result.get("queue_status")
+    if not isinstance(queue_status, dict):
+        return []
+    collected: list[Dict[str, Any]] = []
+    for stage_name in ("Semantic", "Embedding"):
+        stage = queue_status.get(stage_name)
+        if isinstance(stage, dict) and isinstance(stage.get("errors"), (list, tuple)):
+            collected.extend(project_work_error(item) for item in stage["errors"])
+    return collected[:MAX_QUEUE_ERROR_DETAILS]
+
+
+def resolve_work_errors_code(
+    errors: Optional[Iterable[Any]],
+    *,
+    default: str = "PROCESSING_ERROR",
+) -> str:
+    """Return the shared error code when all entries agree, else *default*."""
+    codes = {
+        item["code"]
+        if isinstance(item, dict) and isinstance(item.get("code"), str) and item["code"]
+        else default
+        for item in (errors or ())
+    }
+    return next(iter(codes)) if len(codes) == 1 else default
+
+
+def resolve_queue_status_error_code(
+    queue_status: Optional[Dict[str, Any]],
+    *,
+    default: str = "PROCESSING_ERROR",
+) -> str:
+    """Return the shared error code across failed stages in *queue_status*."""
+    if not isinstance(queue_status, dict):
+        return default
+    collected: list[Any] = []
+    for stage in queue_status.values():
+        if not isinstance(stage, dict):
+            continue
+        stage_errors = stage.get("errors")
+        if isinstance(stage_errors, (list, tuple)) and stage_errors:
+            collected.extend(stage_errors)
+        elif int(stage.get("error_count", 0) or 0) > 0:
+            return default
+    return resolve_work_errors_code(collected, default=default) if collected else default
+
+
+def task_failure_to_error(
+    task: TaskRecord,
+    *,
+    result: Optional[Dict[str, Any]] = None,
+    default_code: str = "PROCESSING_ERROR",
+    fallback_message: str = "Task processing failed",
+) -> OpenVikingError:
+    """Build the canonical public OpenVikingError for a failed Task."""
+    effective_result = (
+        result
+        if isinstance(result, dict)
+        else (task.result if isinstance(task.result, dict) else {})
+    )
+    raw_code = effective_result.get("code")
+    code = (
+        raw_code
+        if isinstance(raw_code, str) and raw_code
+        else resolve_queue_status_error_code(
+            effective_result.get("queue_status"), default=default_code
+        )
+    )
+    details: Dict[str, Any] = {"task_id": task.task_id}
+    if isinstance(effective_result.get("details"), dict):
+        details.update(effective_result["details"])
+    work_errors = collect_queue_work_errors(effective_result)
+    if work_errors:
+        details["errors"] = work_errors
+    message = task.error or fallback_message
+    if code == "PROCESSING_ERROR":
+        err = ProcessingError(message)
+        err.details = details
+        return err
+    return OpenVikingError(message, code=code, details=details)
 
 
 def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
@@ -389,6 +518,20 @@ def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
                     if projected.get(queue_name, {}).get("error_count", 0)
                     else "complete"
                 )
+        if task.status == TaskStatus.FAILED and not (
+            isinstance(task.result.get("code"), str) and task.result["code"]
+        ):
+            failed_entries = [
+                entry
+                for work in works
+                if work.state == WorkState.FAILED
+                for entry in (work.errors or ([work.error] if work.error else [""]))
+            ]
+            derived_code = (
+                resolve_work_errors_code(failed_entries, default="") if failed_entries else ""
+            )
+            if derived_code:
+                task.result["code"] = derived_code
     task.stage = task.status.value
     task.auth = {}
     task.processing_seconds = processing_seconds(works)

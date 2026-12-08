@@ -17,6 +17,7 @@ from typing import Any, Optional
 from openviking.core.namespace import classify_uri, uri_parts
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
+from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext
 from openviking.service.fs_service import FSService
 from openviking.service.task_domain import TaskPatch
@@ -263,6 +264,7 @@ class MemoryCompileRunner:
                 f"MEMORY_CONSOLIDATION_FAILED: {exc}",
                 account_id=ctx.account_id,
                 user_id=ctx.user.user_id,
+                result=mapped_error_result(exc),
             )
         finally:
             if root_token is not None and reset_root_observability_context is not None:

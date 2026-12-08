@@ -67,7 +67,11 @@ from openviking.server.user_config import (
     effective_resource_add_target,
     effective_skill_add_target,
 )
-from openviking.service.task_domain import TaskPatch
+from openviking.service.task_domain import (
+    TaskPatch,
+    collect_queue_work_errors,
+    resolve_queue_status_error_code,
+)
 from openviking.storage.acl import AclAction, AclSpec
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs import QueueManager, get_queue_manager
@@ -2146,12 +2150,20 @@ class ResourceService:
             "errors": [task.error],
         }
         if isinstance(task.result, dict):
-            code = task.result.get("code")
-            if isinstance(code, str) and code:
+            raw_code = task.result.get("code")
+            code = (
+                raw_code
+                if isinstance(raw_code, str) and raw_code
+                else resolve_queue_status_error_code(task.result.get("queue_status"), default="")
+            )
+            if code:
                 failure["code"] = code
             details = task.result.get("details")
             if isinstance(details, dict):
-                failure["details"] = details
+                failure["details"] = dict(details)
+            work_errors = collect_queue_work_errors(task.result)
+            if work_errors:
+                failure.setdefault("details", {})["errors"] = work_errors
         return failure
 
     async def _execute_resource_ingestion(
@@ -2387,7 +2399,15 @@ class ResourceService:
             and (int(group.get("error_count", 0) or 0) > 0 or bool(group.get("errors")))
         }
         if failed:
-            raise InternalError(f"queue processing failed: {failed}")
+            code = resolve_queue_status_error_code(failed, default="INTERNAL")
+            if code == "INTERNAL":
+                raise InternalError(f"queue processing failed: {failed}")
+            work_errors = collect_queue_work_errors({"queue_status": failed})
+            raise OpenVikingError(
+                f"queue processing failed: {failed}",
+                code=code,
+                details={"errors": work_errors} if work_errors else None,
+            )
 
     # ── Connector routing ──
 
