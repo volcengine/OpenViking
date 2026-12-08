@@ -577,7 +577,8 @@ describe('listen gate rows', () => {
     const waiting = store.waitingListen(a.scopeKey, c.seq);
     assert.deepEqual(waiting.map((row) => [row.messageId, row.seq, row.listen]), [['om_a', a.seq, 'pending'], ['om_c', c.seq, 'judge']]);
     assert.equal(waiting[0].content, 'line a', 'the event itself, ready to route');
-    assert.throws(() => store.setListen([a.seq], 'pending'), /unknown listen value/);
+    assert.throws(() => store.setListen([a.seq], 'judge'), /unknown listen value/);
+    assert.equal(store.setListen([c.seq, a.seq + 1], 'pending'), 1, 'a judge candidate waits as pending; a held row stays');
     assert.equal(store.setListen([a.seq, a.seq + 1, c.seq], null), 2, 'a held row is not released');
     assert.equal(store.setListen([t.seq], 'held'), 1);
     assert.deepEqual(store.waitingListenScopes(), []);
@@ -657,7 +658,16 @@ describe('listen gate rows', () => {
     assert.equal(store.heldCount(since), 3);
   });
 
-  it('serves stickiness, catch-up and held counts from indexes', () => {
+  it('names a sender on an instance by the newest line that carries a name', () => {
+    say('a', { senderId: 'wx_owner', senderName: '王一' });
+    say('b', { senderId: 'wx_owner', senderName: '老王' });
+    say('c', { senderId: 'wx_owner' });
+    say('d', { senderId: 'wx_owner', senderName: '别处', connectorInstance: 'weixin-2' });
+    assert.equal(store.latestSenderName('lark', 'wx_owner'), '老王');
+    assert.equal(store.latestSenderName('lark', 'wx_else'), null);
+  });
+
+  it('serves stickiness, catch-up, held counts and sender names from indexes', () => {
     const plans = [];
     const prepare = store.db.prepare.bind(store.db);
     store.db.prepare = (sql) => {
@@ -669,6 +679,8 @@ describe('listen gate rows', () => {
     // The judge's lines before a batch are catch-up's, with a floor as high as the limit.
     store.catchUp({ scopeKey: 'scope', chatId: 'oc_room', inboundSeq: 1, limit: 10, min: 10 });
     store.heldCount(0);
+    store.latestSenderName('lark', 'ou-qin');
+    assert.ok(plans.some((plan) => /USING INDEX connector_events_sender/.test(plan)));
     assert.equal(plans.filter((plan) => /USING INDEX outbox_chat_updated/.test(plan)).length, 2);
     assert.equal(plans.filter((plan) => /USING INDEX cognition_journal_inbound/.test(plan)).length, 2);
     assert.ok(plans.some((plan) => /USING INDEX connector_events_received_at/.test(plan)));

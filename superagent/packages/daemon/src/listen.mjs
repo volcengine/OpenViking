@@ -81,7 +81,8 @@ export function listenVerdict(event, {
 // scope, the keyword cooldown, and the judge. `release(scope)` must hand over
 // the scope's waiting lines when the chat has gone quiet. `judge` is null or
 // `{ ask, threshold, api, model }`, `ask` being listen-judge.mjs's judge;
-// `profile(event)` is who the agent is for a line's chat; `isOwner(event)`
+// `profile(event)` is who the agent is for a line's chat, maybe a promise,
+// awaited before the batch and its context are named; `isOwner(event)`
 // marks the owner's lines for the judge; `tellOwner(key, text)` sends the
 // owner a notice once per key.
 export class Listen {
@@ -191,8 +192,8 @@ export class Listen {
 
   // Whether the batch should wake the model; false when the judge fails.
   // The judge's answer (probability, threshold, reason) goes to the log and
-  // one activity row, never to anything the model reads; whether the line
-  // was then routed is the harness's to log.
+  // one activity row (on the batch's newest line), never to anything the
+  // model reads; which lines were then routed is the harness's to log.
   async ask(scope, rows) {
     if (!this.judge) return false;
     const { threshold, api, model } = this.judge;
@@ -201,7 +202,7 @@ export class Listen {
     let answer = null;
     let error = null;
     try {
-      const profile = this.profile(newest);
+      const profile = await this.profile(newest);
       context = this.contextBefore(rows[0], profile);
       answer = await this.judge.ask({
         profile,

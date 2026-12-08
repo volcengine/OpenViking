@@ -261,6 +261,8 @@ export class Store {
         ON connector_events(connector_instance, subject_type, subject_id, seq);
       CREATE INDEX IF NOT EXISTS connector_events_message_seq
         ON connector_events(message_id, seq);
+      CREATE INDEX IF NOT EXISTS connector_events_sender
+        ON connector_events(connector_instance, sender_id, seq);
 
       -- Every external side effect, from any runtime or the daemon itself, is
       -- reserved here before its Connector is invoked. The journal row with
@@ -1529,6 +1531,16 @@ export class Store {
     return { rows, total };
   }
 
+  // The name the newest of a sender's lines on a connector instance carries,
+  // null when none named it: the owner's name on a connector whose owner
+  // record holds only an id.
+  latestSenderName(connectorInstance, senderId) {
+    const row = this.db.prepare(`SELECT json_extract(event_json, '$.actor.name') AS name FROM connector_events
+      WHERE connector_instance = ? AND sender_id = ? AND COALESCE(json_extract(event_json, '$.actor.name'), '') <> ''
+      ORDER BY seq DESC LIMIT 1`).get(connectorInstance, senderId);
+    return row?.name ?? null;
+  }
+
   // Whether the agent answered an input from `senderId` in this chat with a
   // message or reply since `sinceMs` (person stickiness).
   answeredSender({ connector, chatId, senderId, sinceMs }) {
@@ -1583,10 +1595,11 @@ export class Store {
       .all().map((row) => row.scope_key);
   }
 
-  // Settles waiting lines: null routes them, 'held' keeps them as context.
+  // Settles waiting lines: null routes them, 'held' keeps them as context,
+  // 'pending' makes judge candidates the judge woke wait like any other line.
   // Only waiting rows change; returns how many did.
   setListen(seqs, value) {
-    if (value !== null && value !== 'held') throw new Error(`unknown listen value: ${value}`);
+    if (value !== null && value !== 'held' && value !== 'pending') throw new Error(`unknown listen value: ${value}`);
     const update = this.db.prepare("UPDATE connector_events SET listen = ? WHERE seq = ? AND listen IN ('pending', 'judge')");
     return this.transaction(() => seqs.reduce((changed, seq) => changed + number(update.run(value, seq).changes), 0));
   }

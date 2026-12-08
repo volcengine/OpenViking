@@ -18,6 +18,7 @@ import { RUNTIME_IDS } from '../src/runtime-catalog.mjs';
 import { PersonalAgentDaemon } from '../src/daemon.mjs';
 import { getConnectorManifest } from '../src/connectors/catalog.mjs';
 import { ListenFile } from '../src/listen-config.mjs';
+import { registerNameResolver } from '../src/roster.mjs';
 
 function fakeCodex(overrides = {}) {
   const calls = [];
@@ -677,25 +678,35 @@ describe('/status and listen', () => {
 });
 
 describe('the listen judge profile', () => {
-  it('names the agent, its owner, the soul, open tasks, the chat and its focus', (t) => {
+  it('names the agent, its owner, the soul, open tasks, the chat and its focus', async (t) => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'judge-profile-'));
     t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
     const file = path.join(directory, 'listen.json');
     fs.writeFileSync(file, JSON.stringify({ names: ['小维'], chats: { oc_team: { level: 'smart', focus: '发版' } } }));
     const tasks = [{ title: '修登录', status: 'running' }, { title: '旧的', status: 'done' }];
+    // The roster names a Lark member only once warmed for that chat.
+    const warmed = new Set();
+    registerNameResolver((chatId, id) => (warmed.has(chatId) && id === 'ou_owner' ? '王总' : null));
+    t.after(() => registerNameResolver(null));
+    const owners = { lark: 'ou_owner', weixin: 'wx_owner' };
     const daemon = {
       config: { agentName: 'Vika', soulText: '我是 Vika。\n\n第二段' },
-      connectors: { owner: (id) => (id === 'weixin' ? { id: 'wx_owner', target: {} } : null) },
-      store: { chatName: (chatId) => (chatId === 'oc_team' ? '发版群' : null) },
+      connectors: { owner: (id) => (owners[id] ? { id: owners[id], target: {} } : null) },
+      store: {
+        chatName: (chatId) => (chatId === 'oc_team' ? '发版群' : null),
+        latestSenderName: (instance, id) => (instance === 'weixin' && id === 'wx_owner' ? '老王' : null),
+      },
+      roster: { warm: async (chatId) => { warmed.add(chatId); return true; } },
       listenFile: new ListenFile({ file, judge: true }),
       tasks: { workingSet: () => tasks, isLive: (task) => task.status !== 'done' },
     };
     const profile = (event) => PersonalAgentDaemon.prototype.judgeProfile.call(daemon, event);
-    assert.deepEqual(profile({ connectorInstance: 'lark', source: 'lark', chatId: 'oc_team' }), {
-      name: 'Vika', names: ['小维'], owner: '', role: '我是 Vika。\n\n第二段', tasks: ['修登录'], chat: '发版群', focus: '发版',
+    assert.deepEqual(await profile({ connectorInstance: 'lark', source: 'lark', chatId: 'oc_team', chatType: 'group' }), {
+      name: 'Vika', names: ['小维'], owner: '王总', role: '我是 Vika。\n\n第二段', tasks: ['修登录'], chat: '发版群', focus: '发版',
     });
-    const other = profile({ connectorInstance: 'weixin', source: 'weixin', chatId: 'oc_x' });
-    assert.ok(other.owner, 'the owner is named where the connector reports one');
+    const other = await profile({ connectorInstance: 'weixin', source: 'weixin', chatId: 'oc_x', chatType: 'group' });
+    assert.equal(other.owner, '老王', 'the name the owner\'s own lines carry');
+    assert.deepEqual([...warmed], ['oc_team'], 'only a Lark chat has a roster to warm');
     assert.equal(other.chat, '');
     assert.equal(other.focus, '');
   });

@@ -740,13 +740,19 @@ export class PersonalAgentDaemon {
 
   // Who the agent is, for the judge asked about a line's chat: names, owner,
   // the soul's opening, open tasks, the chat and its focus. The judge
-  // sanitizes and clips every string.
-  judgeProfile(event) {
-    const owner = this.connectors.owner(event.connectorInstance ?? event.source);
+  // sanitizes and clips every string. A Lark chat's roster is warmed first,
+  // as before a delivery, so the profile, the batch and its context name
+  // their senders; elsewhere the owner is named as their own lines name them.
+  async judgeProfile(event) {
+    if (event.source === 'lark' && event.chatId && event.chatType !== 'doc_comment') await this.roster?.warm(event.chatId);
+    const instance = event.connectorInstance ?? event.source;
+    const owner = this.connectors.owner(instance);
     return {
       name: this.config.agentName,
       names: this.listenFile.names(),
-      owner: owner ? senderLabel({ chatId: event.chatId, senderId: owner.id, source: event.source }) : '',
+      owner: owner ? senderLabel({
+        chatId: event.chatId, senderId: owner.id, source: event.source, senderName: this.store.latestSenderName(instance, owner.id),
+      }) : '',
       role: rolePrompt(this.config),
       tasks: this.tasks ? this.tasks.workingSet().filter((task) => this.tasks.isLive(task)).map((task) => task.title) : [],
       chat: this.store.chatName(event.chatId) ?? '',

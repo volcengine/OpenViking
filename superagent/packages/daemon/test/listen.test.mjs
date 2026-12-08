@@ -335,38 +335,40 @@ const settled = async (harness) => {
 describe('listen gate with the judge', () => {
   const smart = { '*': 'smart', keywords: ['发版'] };
 
-  it('wakes on the newest candidate when the judge says yes; the rest stay context and the next quiet batch is asked again', async (t) => {
+  it('delivers the whole batch when the judge says yes, in order, the first line carrying the context; the next quiet batch is asked again', async (t) => {
     const judge = scriptedJudge();
-    const { delivered, receive, listenOf, time, harness, activities, gate } = setup(t, { listen: smart, judge, owner: OWNER });
+    const { delivered, receive, listenOf, time, harness, activities, gate, store } = setup(t, { listen: smart, judge, owner: OWNER });
+    store.ingest(group({ messageId: 'om_0', content: '早' }), null, Date.now(), { listen: 'held' });
     await receive(group({ messageId: 'om_1', content: '这个 bug 谁看下' }));
     await receive(group({ messageId: 'om_2', content: '复现步骤在文档里', senderId: OWNER }));
+    await receive(group({ messageId: 'om_3', content: '有人看下吗' }));
     assert.equal(listenOf('om_1'), 'judge');
     time.advance(SETTLE_MS);
     await harness.ingressBarrier;
     assert.equal(judge.calls.length, 1);
     const { question } = judge.calls[0];
     assert.deepEqual(question.profile, { name: 'Vika', chat: 'oc_group' });
-    assert.deepEqual(question.context, []);
-    assert.deepEqual(question.messages.map((m) => m.text), ['这个 bug 谁看下', '复现步骤在文档里']);
+    assert.deepEqual(question.context.map((m) => m.text), ['早']);
+    assert.deepEqual(question.messages.map((m) => m.text), ['这个 bug 谁看下', '复现步骤在文档里', '有人看下吗']);
     assert.ok(question.messages.every((m) => Number.isFinite(m.atMs) && m.sender));
-    assert.deepEqual(question.messages.map((m) => m.owner ?? false), [false, true], 'the owner\'s lines are marked');
+    assert.deepEqual(question.messages.map((m) => m.owner ?? false), [false, true, false], 'the owner\'s lines are marked');
     assert.equal(delivered.length, 0, 'nothing reaches the model before the answer');
     judge.calls[0].resolve({ p: 0.8, reason: 'a bug in its work' });
     await settled(harness);
-    assert.deepEqual(msgs(delivered), ['om_2']);
-    assert.match(delivered[0].text, /\[daemon context msg=om_2[^\n]*\n- [^\n]* 这个 bug 谁看下/);
-    assert.doesNotMatch(delivered[0].text, /0\.8|a bug in its work/, 'the verdict is never shown to the model');
-    assert.equal(listenOf('om_1'), 'held');
-    assert.equal(listenOf('om_2'), null);
+    assert.deepEqual(msgs(delivered), ['om_1', 'om_2', 'om_3']);
+    assert.match(delivered[0].text, /\[daemon context msg=om_1[^\n]*\n- [^\n]* 早/);
+    assert.equal(contextBlocks(delivered), 1);
+    assert.doesNotMatch(delivered.map((item) => item.text).join('\n'), /0\.8|a bug in its work/, 'the verdict is never shown to the model');
+    assert.deepEqual(['om_1', 'om_2', 'om_3'].map(listenOf), [null, null, null]);
     assert.deepEqual(activities.map(({ kind, status, metadata }) => [kind, status, metadata.p, metadata.threshold, metadata.reason, metadata.count]),
-      [['listen.judged', 'YES', 0.8, 0.5, 'a bug in its work', 2]]);
-    await receive(group({ messageId: 'om_3', content: '还有一个' }));
-    assert.equal(listenOf('om_3'), 'judge', 'a judge wake starts no cooldown');
+      [['listen.judged', 'YES', 0.8, 0.5, 'a bug in its work', 3]]);
+    await receive(group({ messageId: 'om_4', content: '还有一个' }));
+    assert.equal(listenOf('om_4'), 'judge', 'a judge wake starts no cooldown');
     gate.sent(group().scopeKey);
     time.advance(SETTLE_MS);
     await harness.ingressBarrier;
     assert.equal(judge.calls.length, 2, 'the next quiet batch is asked about');
-    assert.deepEqual(judge.calls[1].question.context.map((m) => m.text), ['这个 bug 谁看下', '复现步骤在文档里']);
+    assert.deepEqual(judge.calls[1].question.context.map((m) => m.text), ['早', '这个 bug 谁看下', '复现步骤在文档里', '有人看下吗']);
   });
 
   it('shows the judge the last ten lines before the batch in its chat or thread, the agent\'s own marked', async (t) => {
