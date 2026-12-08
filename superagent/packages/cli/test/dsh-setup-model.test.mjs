@@ -152,6 +152,7 @@ function dshAnswers({ add = true, pasteKey = 'sk-test-only', skills = null } = {
     { match: /Its role/, answer: 'colleague' },
     { match: /Workspace/, answer: '' },
     { match: /Agent runtime/, answer: (choices) => choices.find((choice) => choice.value?.id === 'dsh').value },
+    { match: /DSH source/, answer: 'managed' },
     { match: /Which skill directories/, answer: (choices) => skills ?? choices.map(choice => choice.value) },
     { match: /Add a model route now\?/, answer: add },
     // The route id is derived from this host (`api.deepseek.com` -> `deepseek`),
@@ -604,7 +605,8 @@ test('managed DSH setup downloads a tested version before URL/key and six skill 
   assert.equal(manifest.agents[0].dshHomeMode, 'isolated');
   assert.equal(manifest.agents[0].dshSkillRoots.length, 6);
   const questions = h.prompter.questions;
-  assert.equal(questions.some(q => /DSH version|DSH source/.test(q)), false);
+  assert.equal(questions.some(q => /DSH version/.test(q)), false);
+  assert.ok(questions.includes('DSH source'), 'the operator picks the source before anything is downloaded');
   const url = questions.findIndex(q => /Gateway base URL/.test(q));
   const key = questions.findIndex(q => /Key value/.test(q));
   const skills = questions.findIndex(q => /Which skill directories/.test(q));
@@ -625,4 +627,32 @@ test('fixed managed setup aborts before saving when download fails', async t => 
   await assert.rejects(setupCommand(h.options), /fixture download failure/);
   assert.equal(fs.existsSync(path.join(h.home, '.ov-superagent', 'config.json')), false);
   assert.equal(h.calls.some(call => call[0] === 'start'), false);
+});
+
+
+test('setup can choose the local DSH without downloading or saving a managed version', async t => {
+  const h = harness(t, {
+    runtimes: [dshRuntime({ managed: true })],
+    detectDsh: () => dshRuntime(),
+    script: [{ match: /DSH source/, answer: 'local' }, ...dshAnswers()],
+  });
+  h.options.dshInstall = async () => { throw Error('local selection must not download'); };
+  assert.equal(await setupCommand(h.options), 0);
+  const manifest = h.manifest();
+  assert.equal(manifest.agents[0].dshVersion, undefined);
+  assert.equal(manifest.env.DSH_BIN, '/opt/dsh/bin/dsh');
+  assert.equal(manifest.agents[0].dshSkillRoots.length, 6);
+  assert.equal(h.prompter.questions.some(q => /DSH version/.test(q)), false);
+});
+
+
+test('an incompatible local DSH cannot be saved or silently replaced by a download', async t => {
+  const h = harness(t, {
+    runtimes: [dshRuntime({ managed: true })],
+    detectDsh: () => dshRuntime({ available: false, note: 'unsupported DSH version' }),
+    script: [{ match: /DSH source/, answer: 'local' }, ...dshAnswers()],
+  });
+  h.options.dshInstall = async () => { throw Error('must not download'); };
+  await assert.rejects(setupCommand(h.options), /unsupported DSH version/);
+  assert.equal(fs.existsSync(path.join(h.home, '.ov-superagent', 'config.json')), false);
 });

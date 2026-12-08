@@ -6,12 +6,12 @@ DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工
 
 ## 装什么、怎么选中它
 
-- 在 `ovsa setup` 选择 DSH 后，自动准备固定版本 `0.2.2-rc.5`，不再选择来源或版本。然后配置 URL、协议、模型 ID、Key 和六个技能目录。控制台统一从“实例设置 → 修改实例”进入同一配置流程。
-- `dsh-versions.json` 固定 DSH 包版本，只允许 `0.2.2-rc.5`。首次选择时用 OVSA 自带 Node/npm 下载，禁用安装脚本；不把 DSH 塞进发行包，不调用 Desktop 的 DSH，不使用 `latest`。传递依赖仍由 npm 解析，不随发行包维护单独的依赖锁文件。
+- 在 `ovsa setup` 选择 DSH 后先选**来源**：一是下载固定版本 `0.2.2-rc.5`（OVSA 已验证）到实例自己的运行目录；二是使用本机已装的 dsh（PATH 或 `DSH_BIN`），不额外安装，但会先检查版本与 SDK 握手，不通过就报错，不会静默退回下载。版本不提供选择，固定 `0.2.2-rc.5`。选定来源后配置 URL、协议、模型 ID、Key 和六个技能目录。控制台统一从“实例设置 → 修改实例”进入同一配置流程。
+- `dsh-versions.json` 固定 DSH 包版本，只允许 `0.2.2-rc.5`。首次选择托管来源时用 OVSA 自带 Node/npm 下载，禁用安装脚本；不把 DSH 塞进发行包，不调用 Desktop 的 DSH，不使用 `latest`。传递依赖仍由 npm 解析，不随发行包维护单独的依赖锁文件。
 - 安装位置固定为 `~/.ov-superagent/runtimes/dsh`，不再创建版本号子目录。先在同级临时目录下载，通过版本与 SDK 检查后发布依赖目录。已安装时直接复用。失败不保存实例配置；中断遗留的 `runtimes/dsh.lock` 需确认没有安装进程后再移除重试。
 - 旧 `dsh/0.2.2-rc.5` 安装在重新 setup 前仍可读取；setup 会准备固定目录，保留旧文件，避免破坏运行中的宿主。Windows 的 `HOME` 与 `USERPROFILE` 不同时，继续兼容原安装位置。不会自动删除旧目录。
 - 实例保留 `agents[].dshVersion: "0.2.2-rc.5"` 作为托管标记，优先于 `DSH_BIN`。程序文件共享，SDK profile、凭据、会话仍在各自 `<dataDir>/dsh/home`。DSH 脚本使用 OVSA 自带 Node 24.22.3，不修改全局 PATH 或 Desktop。
-- 没有 `dshVersion` 的老实例暂时保留 `DSH_BIN`/PATH 读取方式，但同样只接受 rc.5。重新选择 DSH 时进入固定版本的托管流程；共享 profile 迁移仍须确认，不复制旧凭据。
+- 没有 `dshVersion` 的实例走 `DSH_BIN`/PATH 读取方式（setup 里选“使用本机 dsh”就是这个状态），同样只接受 rc.5。`DSH_BIN` 是部署级配置，会影响其他未固定 `dshVersion` 的实例，所以 setup 把选中的可执行文件写进 manifest 的 `env`。重新选择 DSH 时来源可以改；共享 profile 迁移仍须确认，不复制旧凭据。
 - 控制台修改实例沿用 setup 的保存与启动流程；直接调用保留的 DSH 配置 API 保存后，需重启实例生效。API 不返回密钥，模型验证只检查 SDK 配置与凭据是否可识别，不代表网关已接受 Key 或已成功推理。
 - **DSH 的模型设置不写在 manifest 里。** `OV_SUPERAGENT_DSH_EFFORT` 只从启动 OpenViking SuperAgent 的进程环境读取；模型和路由只属于 DSH 自己的设置文档，密钥值只属于 DSH 的 credential 库（见下节）。写进 `config.json` 的这类字段会被当作未知项忽略并告警。
 - 一次启动（从 spawn 到握手结束）默认最多 30 秒。DSH 从源码树跑时是两次 `node --import tsx`（版本探测一次、进程一次），机器空闲时各约 0.4 秒，机器忙时可能是几十秒；超时会让 daemon 启动失败。机器负载高或同时起多个实例时用 `OV_SUPERAGENT_DSH_START_TIMEOUT_MS` 放宽（同样只从进程环境读取）。

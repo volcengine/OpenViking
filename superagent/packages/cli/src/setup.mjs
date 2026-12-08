@@ -489,6 +489,30 @@ async function askDshConfig(ctx, state) {
     prompter.info(t('DSH 配置改为实例独立目录；请配置该目录的 model route，原共享配置保留。',
       'DSH now uses this instance’s independent directory; configure its model route. The old shared configuration is kept.'));
   }
+  // Two ways to run DSH: let setup prepare the pinned, OVSA-tested version in
+  // the instance's own runtime directory, or use the DSH already installed on
+  // this machine (PATH or DSH_BIN) without installing anything else. The local
+  // one is verified before it is accepted, so an incompatible dsh can never be
+  // saved silently and is never replaced by a download behind the operator.
+  if (state.runtime.managed || state.runtime.dshSourceChoice) {
+    const tested = dshVersions[0].version;
+    const source = await prompter.select(t('DSH 来源', 'DSH source'), [
+      { label: t(`下载 OVSA 已验证版本 ${tested}（装到实例自己的目录）`, `Download the OVSA-tested version ${tested} (installed into this instance’s directory)`), value: 'managed' },
+      { label: t('使用本机 dsh（不额外安装，检查版本与 SDK）', 'Use the local dsh (no extra download; checks version and SDK)'), value: 'local' },
+    ], { initial: state.runtime.managed ? 0 : 1 });
+    if (source === 'local') {
+      const local = await ctx.detect.dsh({ env: ctx.probeEnv, dataDir: state.dataDir, dshHomeMode: mode, homeDir });
+      if (!local?.available || !local.bin) throw new Error(t(
+        `本地 DSH 不可用：${local?.note || '未找到'}。未保存配置；请安装兼容版本，或重新选择托管下载。`,
+        `Local DSH is unavailable: ${local?.note || 'not found'}. Nothing was saved; install a compatible version or choose the managed download.`));
+      state.dshVersion = null;
+      state.dshModel = null; state.dshHomeRoute = null; state.dshProbedHome = null;
+      state.runtime = { ...local, managed: false, dshSourceChoice: true, model: 'dsh', kept: false };
+      prompter.info(t(`使用本机 dsh：${state.runtime.bin}`, `Using the local dsh: ${state.runtime.bin}`));
+    } else {
+      state.runtime = { ...state.runtime, managed: true, dshSourceChoice: true };
+    }
+  }
   if (state.runtime.managed) {
     const version = dshVersions[0].version;
     prompter.info(t(`DSH 固定使用 ${version}，首次使用时下载。`, `DSH is pinned to ${version}; downloaded on first use.`));

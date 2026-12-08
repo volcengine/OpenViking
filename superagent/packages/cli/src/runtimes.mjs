@@ -249,7 +249,7 @@ export async function detectRuntimes({
   const dsh = {
     id: 'dsh', label: 'DeepSeek Harness', model: 'dsh', managed: true, binEnv: null,
     available: true, route: '', needsModel: true,
-    note: t('选择后下载 OVSA 已验证版本，使用独立配置', 'Downloads an OVSA-tested version after selection; independent configuration'),
+    note: t('可选下载 OVSA 已验证版本，或使用本机 dsh；使用独立配置', 'Downloads the OVSA-tested version, or use the local dsh; independent configuration'),
   };
   runtimes.push(dsh);
   runtimes.push(await detectCopilot({ env, execFileImpl, probe: copilotProbe }));
