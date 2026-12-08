@@ -4,11 +4,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
 import tempfile
 import zipfile
+from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -27,10 +29,8 @@ from openviking.storage.ovpack.operations import (
     import_ovpack_bundle,
     restore_ovpack,
 )
-from openviking.storage.ovpack.overwrite import OverwriteChanges
 from openviking.system_assets import SYSTEM_ASSETS_DIR
 from openviking_cli.exceptions import (
-    InternalError,
     InvalidArgumentError,
     NotFoundError,
     PermissionDeniedError,
@@ -330,6 +330,9 @@ class MissingSidecarBackupVikingFS(FakeBackupVikingFS):
 
 
 class FakeRestoreVectorVikingFS(FakeVikingFS):
+    async def stat(self, uri, ctx=None, skip_count=False):
+        raise FileNotFoundError(uri)
+
     async def tree(self, uri: str, node_limit=None, level_limit=None, ctx=None):
         self.tree_calls.append(uri)
         if uri == "viking://resources":
@@ -350,10 +353,11 @@ class FakeVectorStore:
 
     async def resolve(self, account_id):
         from openviking_cli.utils.config.embedding_config import EmbeddingConfig
+
         return SimpleNamespace(
-            embedding=EmbeddingConfig(dense={
-                "provider": "openai", "model": "test", "dimension": 3, "api_key": "test"
-            }),
+            embedding=EmbeddingConfig(
+                dense={"provider": "openai", "model": "test", "dimension": 3, "api_key": "test"}
+            ),
             vectordb=SimpleNamespace(sparse_weight=0),
         )
 
@@ -978,7 +982,9 @@ async def test_ovpack_roundtrips_dot_and_escaped_looking_user_paths(
 ):
     vectorize_file = AsyncMock()
     monkeypatch.setattr("openviking.storage.ovpack.operations.vectorize_file", vectorize_file)
-    monkeypatch.setattr("openviking.storage.ovpack.operations.vectorize_directory_meta", AsyncMock())
+    monkeypatch.setattr(
+        "openviking.storage.ovpack.operations.vectorize_directory_meta", AsyncMock()
+    )
 
     await export_ovpack(
         ReservedPathExportVikingFS(),
@@ -1447,7 +1453,6 @@ async def test_account_restore_overwrites_original_beneath_existing_restricted_r
         ctx=admin,
     )
     scan_kw = {"recursive": True, "include_full_records": True}
-    records, _ = await backend._scan_uri_transfer_scope(admin, root, **scan_kw)
     pkg = tmp_path / "repo.ovpack"
     _write_ovpack_with_manifest(pkg, "repo", {"nested/guide.md": "new", "z_extra.md": "extra"})
     enqueue.reset_mock()
@@ -1459,22 +1464,296 @@ async def test_account_restore_overwrites_original_beneath_existing_restricted_r
         return await write(uri, data, **kwargs)
 
     monkeypatch.setattr(fs, "write_file_bytes", fail_write)
-    on_state = AsyncMock(side_effect=[None, OSError("state write failed")])
-    kw = dict(on_conflict="overwrite", vector_store=backend, vector_mode="recompute")
+    on_write = AsyncMock()
+    kw = {"on_conflict": "overwrite", "vector_store": backend, "vector_mode": "recompute"}
     with pytest.raises(OSError, match="disk full"):
-        await import_ovpack(fs, str(pkg), "viking://resources", admin, on_state=on_state, **kw)
-    assert await fs.read_file_bytes(original, ctx=admin) == b"# Current operating guide\n"
+        await import_ovpack(fs, str(pkg), "viking://resources", admin, on_write=on_write, **kw)
+    assert await fs.read_file_bytes(original, ctx=admin) == b"new"
     assert not await fs.exists(root + "/z_extra.md", ctx=admin)
     restored, _ = await backend._scan_uri_transfer_scope(admin, root, **scan_kw)
-    assert sorted(restored, key=lambda r: r["id"]) == sorted(records, key=lambda r: r["id"])
+    assert original not in {record["id"] for record in restored}
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file_bytes(original, ctx=outsider)
     assert not enqueue.called
-    assert [c.args for c in on_state.await_args_list] == [
-        (root, "preparing"),
-        (root, "rolled_back"),
-    ]
-    boom = AsyncMock(side_effect=OSError("rollback boom"))
-    monkeypatch.setattr(OverwriteChanges, "rollback", boom)
-    with pytest.raises(InternalError, match="Recovery data retained at") as exc:
-        await import_ovpack(fs, str(pkg), "viking://resources", admin, **kw)
-    recovery_file = exc.value.details["recovery_uri"] + "/files/nested/guide.md"
-    assert await fs.read_file_bytes(recovery_file, ctx=admin) == b"# Current operating guide\n"
+    assert [c.args for c in on_write.await_args_list] == [(root, False)]
+    monkeypatch.setattr(fs, "write_file_bytes", write)
+    await import_ovpack(fs, str(pkg), "viking://resources", admin, on_write=on_write, **kw)
+    assert await fs.read_file_bytes(original, ctx=admin) == b"new"
+    assert await fs.read_file_bytes(root + "/z_extra.md", ctx=admin) == b"extra"
+    assert on_write.await_args.args == (root, True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["import", "restore"])
+@pytest.mark.parametrize("multipart", [False, True])
+@pytest.mark.parametrize(
+    "fault",
+    ["partial_file", "stale_delete", "deleted_stale", "vector_delete", "vector_upsert", "cancel"],
+)
+async def test_overwrite_retry_converges_with_native_files_and_vectors(
+    indexed_fs, tmp_path, monkeypatch, operation, multipart, fault
+):
+    fs, backend = indexed_fs
+    root = "viking://resources/demo"
+    source = RequestContext(user=UserIdentifier("source", "admin"), role=Role.ROOT)
+    clean = RequestContext(user=UserIdentifier("clean", "admin"), role=Role.ROOT)
+    target = RequestContext(user=UserIdentifier("target", "admin"), role=Role.ROOT)
+    metadata = {"provider": "test", "model": "demo", "input": "text", "dimensions": 4}
+    monkeypatch.setattr(
+        "openviking.storage.ovpack.vectors.embedding_snapshot_metadata",
+        lambda dimensions, cfg: metadata,
+    )
+    monkeypatch.setattr(
+        "openviking.storage.ovpack.vectors.current_embedding_metadata", lambda cfg: metadata
+    )
+    resolver = FakeVectorStore()
+    pack = PackService(fs, vector_store=backend, vector_config_resolver=resolver)
+    files = {
+        ".abstract.md": b"root abstract",
+        ".overview.md": b"root overview",
+        "notes.txt": b"complete restored notes",
+    }
+    for rel, content in files.items():
+        await fs.write_file_bytes(root + "/" + rel, content, ctx=source)
+    for uri, level in [(root, 0), (root, 1), (root + "/notes.txt", 2)]:
+        await backend.upsert(
+            {
+                "id": f"source-{level}",
+                "uri": uri,
+                "level": level,
+                "account_id": source.account_id,
+                "vector": [0.1, 0.2, 0.3, 0.4],
+                "abstract": f"restored-{level}",
+            },
+            ctx=source,
+        )
+    package = tmp_path / ("bundle" if multipart else "demo.ovpack")
+    if operation == "restore":
+        if multipart:
+            await pack.backup_ovpack_bundle(
+                ctx=source, include_vectors=True, max_part_size=20, output_dir=str(package)
+            )
+        else:
+            await pack.backup_ovpack(str(package), ctx=source, include_vectors=True)
+    elif multipart:
+        await pack.export_ovpack_bundle(
+            root, ctx=source, include_vectors=True, max_part_size=20, output_dir=str(package)
+        )
+    else:
+        await pack.export_ovpack(root, str(package), ctx=source, include_vectors=True)
+
+    async def apply(ctx, on_write=None):
+        method = getattr(pack, operation + "_ovpack" + ("_bundle" if multipart else ""))
+        kwargs = {"parent": "viking://resources"} if operation == "import" else {}
+        return await method(
+            str(package),
+            ctx=ctx,
+            on_conflict="overwrite",
+            vector_mode="require",
+            on_write=on_write,
+            **kwargs,
+        )
+
+    await apply(clean)
+    await fs.write_file_bytes(root + "/notes.txt", b"old", ctx=target)
+    await fs.write_file_bytes(root + "/stale.txt", b"stale", ctx=target)
+    for i in range(3):
+        await backend.upsert(
+            {
+                "id": f"old-{i}",
+                "uri": root + "/stale.txt",
+                "level": i,
+                "account_id": target.account_id,
+                "vector": [0.9] * 4,
+                "abstract": "old",
+            },
+            ctx=target,
+        )
+    # Account-level restore must preserve non-package runtime content.
+    await fs.write_file_bytes("viking://temp/retained.txt", b"runtime", ctx=target)
+    write, remove = fs.write_file_bytes, fs.rm
+    delete_vectors, upsert = backend._delete_vector_transfer_ids, backend.upsert
+    triggered = False
+    reads = []
+    read = fs.read_file_bytes
+
+    async def observed_read(uri, **kwargs):
+        if kwargs.get("ctx").account_id == target.account_id:
+            reads.append(uri)
+        return await read(uri, **kwargs)
+
+    async def fail_write(uri, data, **kwargs):
+        nonlocal triggered
+        if not triggered and uri == root + "/notes.txt":
+            triggered = True
+            await write(uri, data[:5], **kwargs)
+            if fault == "cancel":
+                raise asyncio.CancelledError()
+            raise OSError("injected partial file")
+        return await write(uri, data, **kwargs)
+
+    async def fail_remove(uri, **kwargs):
+        nonlocal triggered
+        if not triggered and uri == root + "/stale.txt":
+            triggered = True
+            if fault == "deleted_stale":
+                await remove(uri, **kwargs)
+            raise OSError("injected stale deletion")
+        return await remove(uri, **kwargs)
+
+    async def fail_delete(ctx, ids):
+        nonlocal triggered
+        if not triggered and ids:
+            triggered = True
+            await delete_vectors(ctx, ids[:1])
+            raise OSError("injected vector deletion")
+        return await delete_vectors(ctx, ids)
+
+    async def fail_upsert(data, **kwargs):
+        nonlocal triggered
+        result = await upsert(data, **kwargs)
+        if not triggered:
+            triggered = True
+            raise OSError("injected vector upsert")
+        return result
+
+    with monkeypatch.context() as injection:
+        injection.setattr(fs, "read_file_bytes", observed_read)
+        injection.setattr(
+            fs._async_agfs, "cp", AsyncMock(side_effect=AssertionError("old file copy"))
+        )
+        if fault in {"partial_file", "cancel"}:
+            injection.setattr(fs, "write_file_bytes", fail_write)
+        elif fault in {"stale_delete", "deleted_stale"}:
+            injection.setattr(fs, "rm", fail_remove)
+        elif fault == "vector_delete":
+            injection.setattr(backend, "_delete_vector_transfer_ids", fail_delete)
+        else:
+            injection.setattr(backend, "upsert", fail_upsert)
+        on_write = AsyncMock()
+        error = asyncio.CancelledError if fault == "cancel" else OSError
+        with pytest.raises(error):
+            await apply(target, on_write)
+        assert triggered
+        assert on_write.await_args.args[1] is False
+        assert root + "/notes.txt" not in reads  # Size mismatch avoids reading old plaintext.
+
+    await apply(target)
+    # A second successful overwrite also converges and skips identical file writes.
+    with monkeypatch.context() as verify:
+        writes = AsyncMock(wraps=write)
+        verify.setattr(fs, "write_file_bytes", writes)
+        await apply(target)
+        assert not any(call.args[0].startswith(root + "/") for call in writes.await_args_list)
+    for ctx in (target, clean):
+        for rel, content in files.items():
+            assert await fs.read_file_bytes(root + "/" + rel, ctx=ctx) == content
+        assert not await fs.exists(root + "/stale.txt", ctx=ctx)
+    assert await fs.read_file_bytes("viking://temp/retained.txt", ctx=target) == b"runtime"
+    snapshots = []
+    for ctx in (clean, target):
+        records, _ = await backend._scan_uri_transfer_scope(
+            ctx, root, recursive=True, include_full_records=True
+        )
+        snapshots.append(
+            sorted(
+                [(r["uri"], r["level"], r["abstract"], r["vector"]) for r in records],
+                key=lambda r: (r[0], r[1]),
+            )
+        )
+    assert snapshots[0] == snapshots[1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["import", "restore"])
+@pytest.mark.parametrize(
+    "invalid", ["late_checksum", "late_manifest", "duplicate_file", "totals", "vectors"]
+)
+async def test_bundle_prevalidates_all_parts_before_first_mutation(
+    tmp_path, request_ctx, monkeypatch, operation, invalid
+):
+    source = FakeExportVikingFS() if operation == "import" else FakeBackupVikingFS()
+    pack = PackService(source)
+    bundle = tmp_path / "bundle"
+    if operation == "import":
+        manifest = await pack.export_ovpack_bundle(
+            "viking://resources/demo", ctx=request_ctx, max_part_size=5, output_dir=str(bundle)
+        )
+    else:
+        request_ctx = RequestContext(user=request_ctx.user, role=Role.ADMIN)
+        manifest = await pack.backup_ovpack_bundle(
+            ctx=request_ctx, max_part_size=5, output_dir=str(bundle)
+        )
+    assert manifest["total_parts"] > 1
+    base = manifest["root"]["name"]
+    last = manifest["parts"][-1]
+    last_path = bundle / last["filename"]
+    if invalid == "late_checksum":
+        last_path.write_bytes(last_path.read_bytes() + b"corruption")
+    elif invalid == "late_manifest":
+        _rewrite_ovpack_manifest(last_path, base, lambda m: m["part"].update(index=1))
+    elif invalid == "duplicate_file":
+        first = manifest["parts"][0]
+        last_path.write_bytes((bundle / first["filename"]).read_bytes())
+        _rewrite_ovpack_manifest(
+            last_path, base, lambda m: m["part"].update(index=last["part_index"])
+        )
+        for key in ("content_sha256", "content_bytes", "file_count", "has_dense", "dense_count"):
+            last[key] = first[key]
+    elif invalid == "totals":
+        manifest["total_files"] += 1
+    if invalid in {"late_manifest", "duplicate_file"}:
+        last["size"] = last_path.stat().st_size
+        last["sha256"] = hashlib.sha256(last_path.read_bytes()).hexdigest()
+    (bundle / "manifest.json").write_text(json.dumps(manifest))
+    fs = FakeVikingFS()
+    on_write = AsyncMock()
+    monkeypatch.setattr(
+        "openviking.storage.ovpack.operations._enqueue_direct_vectorization", AsyncMock()
+    )
+    kwargs = {"parent": "viking://resources"} if operation == "import" else {}
+    method = getattr(PackService(fs), operation + "_ovpack_bundle")
+    with pytest.raises(InvalidArgumentError):
+        await method(
+            str(bundle),
+            ctx=request_ctx,
+            on_conflict="overwrite",
+            on_write=on_write,
+            vector_mode="require" if invalid == "vectors" else "recompute",
+            **kwargs,
+        )
+    on_write.assert_not_awaited()
+    assert fs.written_files == fs.created_dirs == fs.removed_roots == []
+
+
+@pytest.mark.asyncio
+async def test_restore_bundle_consumes_only_prevalidated_part_sources(
+    tmp_path, request_ctx, monkeypatch
+):
+    ctx = RequestContext(user=request_ctx.user, role=Role.ADMIN)
+    bundle = tmp_path / "bundle"
+    manifest = await PackService(FakeBackupVikingFS()).backup_ovpack_bundle(
+        ctx=ctx, max_part_size=5, output_dir=str(bundle)
+    )
+    resolved = set()
+
+    @asynccontextmanager
+    async def resolver(index):
+        assert index not in resolved, "validated uploads must not be resolved again"
+        resolved.add(index)
+        yield str(bundle / manifest["parts"][index - 1]["filename"])
+
+    fs = FakeVikingFS()
+    fs.stat = AsyncMock(side_effect=FileNotFoundError())
+    monkeypatch.setattr(
+        "openviking.storage.ovpack.operations._enqueue_direct_vectorization", AsyncMock()
+    )
+    await PackService(fs).restore_ovpack_bundle(
+        str(bundle),
+        ctx=ctx,
+        on_conflict="overwrite",
+        vector_mode="recompute",
+        resolve_part=resolver,
+    )
+    assert resolved == set(range(1, manifest["total_parts"] + 1))
+    assert fs.written_files

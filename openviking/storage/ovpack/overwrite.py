@@ -1,38 +1,28 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""A prepared file change list for synchronous overwrite exception recovery."""
+"""Prepare in-place replacement without copying the previous target."""
 
 from __future__ import annotations
 
-import json
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator
 
+from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error
 from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.storage.acl import AclMode, is_acl_uri
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.ovpack.format import join_uri, sha256_hex
+from openviking.storage.ovpack.policy import is_excluded_rel_path
 from openviking.storage.pathlock_transfer import PathLockGuard
-from openviking_cli.exceptions import InternalError, InvalidArgumentError
-from openviking_cli.utils.logger import get_logger
-
-logger = get_logger(__name__)
-
-
-def _covered_path(rel, roots):
-    if rel in roots or "" in roots:
-        return True
-    while "/" in rel:
-        rel = rel.rsplit("/", 1)[0]
-        if rel in roots:
-            return True
-    return False
+from openviking.storage.vector_ids import vector_record_id
+from openviking_cli.exceptions import InvalidArgumentError
 
 
 class OverwriteChanges:
-    def __init__(self, fs, root, ctx, lease, recovery, incoming):
+    def __init__(self, fs, root, ctx, lease, incoming, scopes=None):
         self.fs, self.root, self.ctx, self.lease = fs, root, ctx, lease
-        self.recovery = recovery
+        self.scopes = scopes
         self.incoming = dict(incoming)
         # Archives may omit explicit directory members.
         for rel in list(incoming):
@@ -42,10 +32,10 @@ class OverwriteChanges:
                 self.incoming.setdefault(parent, {"isDir": True})
         self.old: dict[str, dict[str, Any]] = {}
         self.keep: set[str] = set()
-        self.touched: set[str] = set()
-        self.vector_pages: list[str] = []
+        self.protected: set[str] = set()
         self.vector_ids: list[str] = []
-        self.vectors_started = False
+        self.acl_records: list[dict[str, Any]] = []
+        self.finished = False
 
     def path(self, rel):
         return self.fs._uri_to_path(join_uri(self.root, rel), ctx=self.ctx)
@@ -54,33 +44,44 @@ class OverwriteChanges:
     def fs_ctx(self):
         return self.fs._pathlock_fs_ctx(self.ctx, self.lease)
 
+    def excluded(self, rel):
+        return is_excluded_rel_path(rel) or is_watch_task_control_uri(join_uri(self.root, rel))
+
     async def prepare(self, store):
         agfs = self.fs._async_agfs
-        root_stat = await agfs.stat(self.path(""), fs_ctx=self.fs_ctx)
-        if root_stat["isDir"]:
-            stack = [""]
-        else:
-            # An existing file at the package root is also a type conflict.
-            self.old[""] = {"isDir": False}
-            self.incoming[""] = {"isDir": True}
-            stack = []
+        stack = []
+        for rel in self.scopes if self.scopes is not None else [""]:
+            try:
+                stat = await agfs.stat(self.path(rel), fs_ctx=self.fs_ctx)
+            except Exception as exc:
+                if is_not_found_error(exc):
+                    continue
+                raise
+            self.old[rel] = dict(stat)
+            if stat["isDir"]:
+                stack.append(rel)
+            elif not rel:
+                self.incoming[""] = {"isDir": True}
         while stack:
             parent = stack.pop()
             offset = 0
             while True:
                 page = await agfs.ls(
-                    self.path(parent),
-                    offset=offset,
-                    limit=100,
-                    sort_by="name",
-                    fs_ctx=self.fs_ctx,
+                    self.path(parent), offset=offset, limit=100, sort_by="name", fs_ctx=self.fs_ctx
                 )
                 for entry in page:
                     name = entry["name"]
                     if name in {".", ".."} or "/" in name or not name:
                         raise RuntimeError("Invalid entry in OVPack overwrite inventory")
                     rel = parent + "/" + name if parent else name
-                    self.old[rel] = {"isDir": bool(entry["isDir"])}
+                    if self.excluded(rel):
+                        # Preserve excluded control files and their containing directories.
+                        ancestor = rel
+                        while ancestor:
+                            self.protected.add(ancestor)
+                            ancestor = ancestor.rsplit("/", 1)[0] if "/" in ancestor else ""
+                        continue
+                    self.old[rel] = dict(entry)
                     if entry["isDir"]:
                         stack.append(rel)
                 if len(page) < 100:
@@ -94,101 +95,96 @@ class OverwriteChanges:
                     self.keep.add(rel)
                 continue
             if new and not new["isDir"] and new.get("sha256"):
-                # Compare actual plaintext, not vector MD5 or a storage ETag.
-                data = await self.fs.read_file_bytes(join_uri(self.root, rel), ctx=self.ctx)
-                identical = sha256_hex(data) == new["sha256"]
-                del data
-                if identical:
-                    self.keep.add(rel)
+                # Avoid object reads when sizes already prove the contents differ.
+                old_size = old.get("size")
+                if old_size is None:
+                    old_size = (await agfs.stat(self.path(rel), fs_ctx=self.fs_ctx)).get("size")
+                if old_size is not None and new.get("size") != old_size:
                     continue
-            backup_rel = "files/" + rel if rel else "root-file"
-            backup = self.fs._uri_to_path(self.recovery + "/" + backup_rel, ctx=self.ctx)
-            await agfs.ensure_parent_dirs(backup, fs_ctx=self.fs_ctx)
-            await agfs.cp(
-                self.path(rel),
-                backup,
-                recursive=False,
-                fs_ctx=self.fs_ctx,
-                allow_same_mount_fast_path=True,
-            )
-            old["backup"] = backup_rel
+                data = await self.fs.read_file_bytes(join_uri(self.root, rel), ctx=self.ctx)
+                if sha256_hex(data) == new["sha256"]:
+                    self.keep.add(rel)
+                del data
+
+        for rel in self.protected:
+            old, new = self.old.get(rel), self.incoming.get(rel)
+            if old and new and old["isDir"] != new["isDir"]:
+                raise InvalidArgumentError("OVPack type conflict contains excluded control files")
 
         if store is not None:
-            async for page in store._iter_uri_transfer_scope(
-                self.ctx, self.root, recursive=True, include_full_records=True
-            ):
-                uri = f"{self.recovery}/vectors/{len(self.vector_pages):08d}.json"
-                await self.fs.write_file_bytes(
-                    uri, json.dumps(page).encode(), ctx=self.ctx, lease_ref=self.lease
-                )
-                self.vector_pages.append(uri)
-                self.vector_ids.extend(str(record["id"]) for record in page)
-
-        plan = {
-            "root": self.root,
-            "scope": "synchronous_exception_recovery",
-            "changes": [
-                {
-                    "path": rel,
-                    "action": (
-                        "keep"
-                        if rel in self.keep
-                        else "delete"
-                        if rel not in self.incoming
-                        else "replace"
-                        if rel in self.old
-                        else "add"
-                    ),
-                    "old": self.old.get(rel),
-                    "new": self.incoming.get(rel),
+            # Inventory all IDs before deleting; deletion changes pagination/cursors.
+            for rel in self.scopes if self.scopes is not None else [""]:
+                async for page in store._iter_uri_transfer_scope(
+                    self.ctx, join_uri(self.root, rel), recursive=True, include_full_records=False
+                ):
+                    self.vector_ids.extend(
+                        str(record["id"])
+                        for record in page
+                        if not is_excluded_rel_path(record["uri"])
+                        and not is_watch_task_control_uri(record["uri"])
+                    )
+            acl = getattr(store, "acl_manager", None)
+            if acl is not None and await acl.is_enabled(self.ctx.account_id):
+                retained = {
+                    join_uri(self.root, rel): old
+                    for rel, old in self.old.items()
+                    if (rel in self.incoming or rel in self.protected or not rel)
+                    and is_acl_uri(join_uri(self.root, rel))
                 }
-                for rel in sorted(self.old.keys() | self.incoming.keys())
-            ],
-            "vector_pages": self.vector_pages,
-        }
-        # One immutable manifest, rather than rewriting a growing journal per file.
-        await self.fs.write_file_bytes(
-            self.recovery + "/changes.json",
-            json.dumps(plan).encode(),
-            ctx=self.ctx,
-            lease_ref=self.lease,
-        )
+                effective = await acl.resolve_many(retained, self.ctx)
+                backend = await store.get_account_backend(self.ctx.account_id)
+                zero_vector = [0.0] * backend.vector_dim
+                for uri, permissions in effective.items():
+                    if permissions.mode != AclMode.RESTRICTED and permissions.direct.empty:
+                        continue
+                    rel = uri[len(self.root) :].lstrip("/")
+                    is_dir = self.incoming.get(rel, retained[uri])["isDir"]
+                    level = 0 if is_dir else 2
+                    # ACL lives in index scalars. Preserve its authority before clearing
+                    # vectors so interrupted replacement cannot broaden permissions.
+                    self.acl_records.append(
+                        {
+                            "id": vector_record_id(self.ctx.account_id, uri, level),
+                            "uri": uri,
+                            "account_id": self.ctx.account_id,
+                            "level": level,
+                            "context_type": "resource",
+                            "vector": zero_vector,
+                            **permissions.context_fields(),
+                        }
+                    )
+                acl_ids = {record["id"] for record in self.acl_records}
+                self.vector_ids = [
+                    record_id for record_id in self.vector_ids if record_id not in acl_ids
+                ]
 
-    async def remove(self, rel, *, recovering=False):
-        # Include uncertain writes/deletes that mutate and then raise.
-        self.touched.add(rel)
+    async def remove(self, rel):
         try:
             stat = await self.fs._async_agfs.stat(self.path(rel), fs_ctx=self.fs_ctx)
-            if recovering:
-                await self.fs._async_agfs.rm(
-                    self.path(rel), recursive=bool(stat["isDir"]), fs_ctx=self.fs_ctx
-                )
-            else:
-                # The old index was cleared before applying the file plan.
-                # Old-only paths have no incoming records, even after vector restore.
-                await self.fs.rm(
-                    join_uri(self.root, rel),
-                    recursive=bool(stat["isDir"]),
-                    ctx=self.ctx,
-                    lease_ref=self.lease,
-                    no_vector=True,
-                )
+            await self.fs.rm(
+                join_uri(self.root, rel),
+                recursive=bool(stat["isDir"]),
+                ctx=self.ctx,
+                lease_ref=self.lease,
+                no_vector=True,
+            )
         except Exception as exc:
             if not is_not_found_error(exc):
                 raise
 
     async def begin(self, store):
         if store is not None:
-            self.vectors_started = True
+            for offset in range(0, len(self.acl_records), 100):
+                await store._upsert_many_raw(self.acl_records[offset : offset + 100], ctx=self.ctx)
             await store._delete_vector_transfer_ids(self.ctx, self.vector_ids)
-        # Remove type conflicts before creating parents or writing new files.
         for rel in sorted(self.incoming, key=lambda p: (p.count("/"), p)):
             old = self.old.get(rel)
             if old and old["isDir"] != self.incoming[rel]["isDir"]:
                 await self.remove(rel)
         for rel in sorted(self.incoming, key=lambda p: (p.count("/"), p)):
             if self.incoming[rel]["isDir"] and rel not in self.keep:
-                self.touched.add(rel)
+                if self.root == "viking://" and rel == "user":
+                    continue
                 await self.fs.mkdir(
                     join_uri(self.root, rel), exist_ok=True, ctx=self.ctx, lease_ref=self.lease
                 )
@@ -199,70 +195,32 @@ class OverwriteChanges:
         expected = self.incoming[rel].get("sha256")
         if expected is not None and sha256_hex(data) != expected:
             raise InvalidArgumentError("OVPack source changed after validation")
-        self.touched.add(rel)
         await self.fs.write_file_bytes(
             join_uri(self.root, rel), data, ctx=self.ctx, lease_ref=self.lease
         )
 
     async def finish(self):
-        # Ordinary old-only deletions happen after all parts and vectors are written.
+        if self.finished:
+            return
         for rel in sorted(self.old, key=lambda p: (-p.count("/"), p)):
-            if rel not in self.incoming:
-                # A directory replaced by a file already removed these descendants.
-                parent = rel
-                under_file = False
-                while "/" in parent:
-                    parent = parent.rsplit("/", 1)[0]
-                    if parent in self.incoming and not self.incoming[parent]["isDir"]:
-                        under_file = True
-                        break
-                if not under_file:
-                    await self.remove(rel)
-
-    async def rollback(self, store):
-        # Restore only touched paths and their old descendants. The root remains in place.
-        roots = set()
-        for rel in sorted(self.touched, key=lambda p: (p.count("/"), p)):
-            if not _covered_path(rel, roots):
-                roots.add(rel)
-        for rel in sorted(roots):
-            await self.remove(rel, recovering=True)
-        restore = [rel for rel in self.old if _covered_path(rel, roots)]
-        for rel in sorted(restore, key=lambda p: (p.count("/"), p)):
-            old = self.old[rel]
-            if old["isDir"]:
-                await self.fs.mkdir(
-                    join_uri(self.root, rel), exist_ok=True, ctx=self.ctx, lease_ref=self.lease
-                )
+            if not rel or rel in self.incoming or rel in self.protected:
+                continue
+            # A directory replaced by a file already removed its descendants.
+            parent = rel
+            while "/" in parent:
+                parent = parent.rsplit("/", 1)[0]
+                if parent in self.incoming and not self.incoming[parent]["isDir"]:
+                    break
             else:
-                backup = self.fs._uri_to_path(self.recovery + "/" + old["backup"], ctx=self.ctx)
-                await self.fs._async_agfs.ensure_parent_dirs(self.path(rel), fs_ctx=self.fs_ctx)
-                await self.fs._async_agfs.cp(
-                    backup,
-                    self.path(rel),
-                    recursive=False,
-                    fs_ctx=self.fs_ctx,
-                    allow_same_mount_fast_path=True,
-                )
-        if store is not None and self.vectors_started:
-            current_ids = []
-            async for page in store._iter_uri_transfer_scope(
-                self.ctx, self.root, recursive=True, include_full_records=False
-            ):
-                current_ids.extend(str(record["id"]) for record in page)
-            await store._delete_vector_transfer_ids(self.ctx, current_ids)
-            for uri in self.vector_pages:
-                records = json.loads(await self.fs.read_file_bytes(uri, ctx=self.ctx))
-                restored = await store._upsert_many_raw(records, ctx=self.ctx)
-                if set(restored) != {str(record["id"]) for record in records}:
-                    raise RuntimeError("Incomplete OVPack vector rollback")
+                await self.remove(rel)
+        self.finished = True
 
 
 @asynccontextmanager
 async def overwrite_changes(
-    fs, root, ctx, *, overwrite, incoming, vector_store, on_write, on_state
+    fs, root, ctx, *, overwrite, incoming, vector_store, on_write, scopes=None
 ) -> AsyncIterator[OverwriteChanges | None]:
-    """Recover synchronous failures; leave artifacts for manual recovery if rollback fails."""
+    """Validate the replacement plan, then mutate; failures require a fresh overwrite run."""
     if not overwrite:
         if on_write is not None:
             await on_write(root, False)
@@ -271,90 +229,31 @@ async def overwrite_changes(
             await on_write(root, True)
         return
 
-    if on_state is not None:
-        await on_state(root, "preparing")
-    recovery = fs.create_temp_uri(ctx=ctx)
     agfs = fs._async_agfs
     guard = PathLockGuard(agfs)
-
-    async def acquire():
-        return await agfs.pathlock_acquire_batch(
-            [
-                {"path": fs._uri_to_path(root, ctx=ctx), "kind": "tree"},
-                {"path": fs._uri_to_path(recovery, ctx=ctx), "kind": "tree"},
-            ]
-        )
-
+    roots = [join_uri(root, scope) for scope in scopes] if scopes is not None else [root]
     try:
-        await guard.acquire(acquire)
+        await guard.acquire(
+            lambda: agfs.pathlock_acquire_batch(
+                [{"path": fs._uri_to_path(uri, ctx=ctx), "kind": "tree"} for uri in roots]
+            )
+        )
     except LockAcquisitionError as exc:
+        await guard.close()
         raise ResourceBusyError(f"Resource is being processed: {root}", uri=root) from exc
     except BaseException:
         await guard.close()
         raise
-    lease = guard.lease
-    changes = OverwriteChanges(fs, root, ctx, lease, recovery, incoming)
-    store = getattr(fs, "vector_store", None) or vector_store
-    preserve = False
-    rollback_complete = False
-
-    async def cleanup():
-        await fs.delete_temp(recovery, ctx=ctx, lease_ref=lease)
-
-    async def release():
-        await guard.close()
-
-    async def rollback():
-        nonlocal rollback_complete
-        await changes.rollback(store)
-        rollback_complete = True
-
-    async def report_rollback():
-        if on_state is not None:
-            try:
-                await on_state(root, "rolled_back")
-            except Exception as exc:
-                logger.warning(
-                    "OVPack data rollback completed but task state recording failed: %s",
-                    type(exc).__name__,
-                )
-
     try:
+        changes = OverwriteChanges(fs, root, ctx, guard.lease, incoming, scopes)
+        store = getattr(fs, "vector_store", None) or vector_store
         await changes.prepare(store)
-        # State-recording failure here cannot have damaged files or vectors.
         if on_write is not None:
             await on_write(root, False)
-        try:
-            await changes.begin(store)
-            yield changes
-            await changes.finish()
-            if on_write is not None:
-                await on_write(root, True)
-        except BaseException as import_error:
-            preserve = True
-            try:
-                await run_to_completion(rollback)
-            except BaseException as rollback_error:
-                if rollback_complete:
-                    raise
-                if on_state is not None:
-                    with suppress(Exception):
-                        await on_state(root, "recovery_required")
-                error = InternalError(
-                    f"OVPack overwrite failed ({type(import_error).__name__}); "
-                    f"rollback failed ({type(rollback_error).__name__}). "
-                    f"Recovery data retained at {recovery}"
-                )
-                error.details["recovery_uri"] = recovery
-                raise error from rollback_error
-            finally:
-                if rollback_complete:
-                    preserve = False
-                    await run_to_completion(report_rollback)
-            raise
+        await changes.begin(store)
+        yield changes
+        await changes.finish()
+        if on_write is not None:
+            await on_write(root, True)
     finally:
-        try:
-            if not preserve:
-                await run_to_completion(cleanup)
-        finally:
-            await run_to_completion(release)
+        await run_to_completion(guard.close)

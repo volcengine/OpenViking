@@ -199,7 +199,6 @@ class PackService:
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
         on_write: Callable[[str, bool], Awaitable[None]] | None = None,
-        on_state: Callable[[str, str], Awaitable[None]] | None = None,
     ) -> str:
         """Import local single .ovpack file to specified parent path."""
         viking_fs = self._ensure_initialized()
@@ -213,7 +212,6 @@ class PackService:
             vector_config_resolver=self._vector_config_resolver,
             ctx=ctx,
             on_write=on_write,
-            on_state=on_state,
         )
 
     async def import_ovpack_bundle(
@@ -227,7 +225,6 @@ class PackService:
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
         on_write: Callable[[str, bool], Awaitable[None]] | None = None,
-        on_state: Callable[[str, str], Awaitable[None]] | None = None,
     ) -> str:
         """Import a multi-part OVPack v3 bundle to specified parent path."""
         viking_fs = self._ensure_initialized()
@@ -243,7 +240,6 @@ class PackService:
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
             on_write=on_write,
-            on_state=on_state,
         )
 
     async def restore_ovpack(

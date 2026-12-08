@@ -198,7 +198,7 @@ OPENVIKING_CLI_CONFIG_FILE=./restore.ovcli.conf \
   ov restore ./backups/openviking.ovpack --on-conflict overwrite
 ```
 
-For an existing target account, use its admin key instead of creating it again. If it contains business data, do not run this command unchanged: pause writes, back up the target, and review the package paths against target content before deciding what may be overwritten, or use a separate clean target. `overwrite` replaces matching paths; a file/directory type conflict can remove the existing subtree. `fail` checks for existing scope roots, not individual file conflicts, and `skip` skips the whole restore when a scope exists. Each backup/restore is account-scoped; repeat with the appropriate identity for other accounts.
+For an existing target account, use its admin key instead of creating it again. If it contains business data, do not run this command unchanged: pause writes, back up the target, and review the package paths against target content before deciding what may be overwritten or deleted, or use a separate clean target. `overwrite` replaces matching paths and deletes target-only paths in the backup's declared scopes; a file/directory type conflict can remove the existing subtree. `fail` checks for existing scope roots, not individual file conflicts, and `skip` skips the whole restore when a scope exists. Each backup/restore is account-scoped; repeat with the appropriate identity for other accounts.
 
 After restoring content, register the remaining users with the same `user_id` values found in the package. Existing user directories do not mean that user accounts exist. The target generates new API keys; source keys are not restored. Verify reads with each target user's key before switching clients.
 
@@ -354,52 +354,40 @@ curl -f -X POST http://localhost:1933/api/v1/pack/backup \
 | Value | Behavior |
 | --- | --- |
 | `fail` | Default. Return `409 CONFLICT` when the target root exists. |
-| `overwrite` | Replace the existing root with package content and rebuild index state; restore the original files and index records if synchronous replacement fails. |
+| `overwrite` | Replace the existing root with package content and rebuild index state; retry with overwrite if interrupted. |
 | `skip` | Return the existing root URI without writing package content. |
 
-For an existing target, single-file and multi-part imports prepare an add/replace/delete/keep
-list under the target path lock. They compare existing plaintext with validated package
-checksums, skip identical file writes, and back up only files being replaced or deleted,
-including hidden files and descendants of type conflicts. The existing directory root
-remains in place; target-only paths are deleted after all package writes and synchronous
-vector restores finish. Preparation failures leave the target unchanged.
+Single-file and multi-part import/restore validate package integrity and vector compatibility
+before changing the target. Multi-part validation also checks every part, cross-part paths,
+and bundle counts. All validated local parts remain available until application finishes;
+this requires temporary disk space for the uploaded bundle. Only one ZIP reader is open at a time.
 
-Complete original vector records, including root metadata and orphan records, are saved
-in pages of at most 100 records before index replacement. Dense vectors are retained only
-for the current page; path metadata and vector IDs still require memory proportional to
-the target size. Storage costs include changed/deleted original files and the full vector
-snapshot. Comparing matching files requires reading their existing plaintext. Multi-part
-imports retain all validated local part files until synchronous completion, requiring
-local disk space for the complete uploaded bundle.
-Only one part's ZIP reader is open at a time. Files without a package checksum
-are backed up without first reading their existing plaintext for comparison.
+Overwrite prepares file metadata and vector IDs without copying old files or exporting old
+vectors. It checks sizes before reading matching files to compare plaintext checksums, and
+skips identical file writes. Files without checksums are written directly. Metadata and vector
+IDs still consume memory proportional to the target size. Old vectors are cleared before
+replacement; target-only files are removed after all package files and synchronous vectors
+are applied. Type conflicts remove the conflicting path and its descendants first.
+Preparation failures leave target content unchanged.
+Explicit target ACL rules are retained in index metadata while semantic vectors are replaced.
+Their placeholder embeddings are rebuilt during index restoration or recomputation.
 
-File writes, deletions, synchronous vector restores, final write-state recording failures,
-and request cancellation trigger rollback of original file bytes, directories, and vector
-records. A fully rolled-back task reports `rolled_back: true`, clears
-`target_may_be_partial`, and does not report `files_written: true`. If rollback fails, the
-error includes `details.recovery_uri`, identifying user-scoped temporary storage containing
-`changes.json`, changed/deleted original files in `files/`, and vector pages in `vectors/`
-(an original file at the import root is saved as `root-file`). Retain these artifacts for
-manual recovery; `changes.json` describes the complete prepared inverse, not a crash journal.
-Failure to record the initial writing state aborts before data modification.
-Once data rollback completes, failure to record its phase is logged separately:
-it does not require manual data recovery or retain the backup directory. The task
-failure result still records the recovered-data outcome.
+There is no automatic rollback or rollback option. Before replacing valuable data, run
+`ov backup` yourself or restore into a clean target. A failure, cancellation, or crash after
+writing starts may leave partial content or indexes. Submit a fresh `ov import` or
+`ov restore` with `--on-conflict overwrite` and the same package to complete replacement.
+Tasks retain `target_may_be_partial: true` until successful terminal completion, including
+background indexing; `files_written: true` alone does not establish index completion.
+Failure to record the initial writing state aborts before content mutation.
 
-Multi-part imports queue recomputation only after synchronous completion. This recovery
-boundary applies to overwriting existing targets; new-target imports, full-account restore,
-process crashes, and background indexing failures do not gain this rollback guarantee.
-
-`skip` is a root-level skip, not a file-level merge.
-
-The table above describes regular `import`. For full `restore`, `overwrite`
-performs a merge-upsert: missing target paths are created, matching paths are
-overwritten, and target-only paths absent from the backup are normally preserved. If a package file replaces an existing directory (or vice versa), restore removes the conflicting target first; existing descendants of that directory are also removed. Restore
-does not delete the full `viking://resources`, `viking://user`, or `viking://agent` tree, and it
-does not create or write the aggregate `viking://user` container itself.
-Vectors are restored or recomputed only for package content that is added or
-overwritten; vectors for target-only content remain unchanged.
+For full restore, replacement is limited to the scopes declared by the backup. Target-only
+paths in those scopes are deleted; other scopes and excluded runtime/control files remain.
+Restore does not write the aggregate `viking://user` container itself.
+`skip` skips the whole existing root or restore, rather than merging individual files.
+Multi-part recomputation is submitted only after every part's files have been applied.
+Pack task locks serialize import/restore tasks; they do not provide a maintenance mode
+that blocks ordinary business reads/writes or task cancellation. Pause business writes
+externally for the restore window and verify task completion and index consistency.
 
 Every conflict policy first validates the complete manifest, files, checksums,
 and vector metadata. A corrupt package fails even with `skip`; it cannot return

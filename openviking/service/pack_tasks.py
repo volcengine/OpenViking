@@ -124,9 +124,7 @@ class PackTasks(DequeueHandlerBase):
             upload_leases: list[tuple[str, dict | None]] | None = None,
         ) -> dict[str, str]:
             resource_id = (
-                ",".join(uri for uri, _ in upload_leases)
-                if upload_leases
-                else args.get("uri")
+                ",".join(uri for uri, _ in upload_leases) if upload_leases else args.get("uri")
             )
             task = await tracker.create(
                 f"pack_{operation}",
@@ -217,30 +215,16 @@ class PackTasks(DequeueHandlerBase):
             return ProcessResult.failed("OVPack task is missing")
         result = dict(task.result or {})
 
-        async def record_write(uri: str, files_written: bool | str) -> None:
+        async def record_write(uri: str, files_written: bool) -> None:
             next_result = dict(result)
             next_result["uri"] = uri
             if files_written is True:
-                next_result.pop("target_may_be_partial", None)
                 next_result["files_written"] = True
                 stage = "files_written"
-            elif files_written is False:
+            else:
                 next_result["target_may_be_partial"] = True
                 next_result.pop("files_written", None)
-                next_result.pop("rolled_back", None)
                 stage = "writing"
-            else:
-                stage = files_written
-                next_result.pop("files_written", None)
-                if stage == "rolled_back":
-                    next_result.pop("target_may_be_partial", None)
-                    next_result["rolled_back"] = True
-                elif stage == "recovery_required":
-                    next_result["target_may_be_partial"] = True
-            # These phases describe settled data, even if recording that fact fails.
-            if stage in {"rolled_back", "recovery_required"}:
-                result.clear()
-                result.update(next_result)
             updated = await tracker.patch_task(
                 task_id,
                 TaskPatch(stage=stage, result=next_result),
@@ -252,8 +236,10 @@ class PackTasks(DequeueHandlerBase):
             result.update(next_result)
 
         try:
-            if task.stage in {"writing", "files_written", "recovery_required"}:
-                raise FailedPreconditionError("OVPack write was interrupted; check the target URI.")
+            if task.stage in {"writing", "files_written"}:
+                raise FailedPreconditionError(
+                    "OVPack write was interrupted; submit a fresh overwrite task to retry."
+                )
             if ctx.role != Role.ROOT and self.resolve_role is not None:
                 current_role = await self.resolve_role(ctx.account_id, ctx.user.user_id)
                 if current_role is None or not current_role.allows_token_role(ctx.role):
@@ -263,8 +249,6 @@ class PackTasks(DequeueHandlerBase):
             operation = payload["operation"]
             args = dict(payload["args"])
             write_callbacks = {"on_write": record_write}
-            if operation == "import":
-                write_callbacks["on_state"] = record_write
             if operation in _UPLOAD_OPERATIONS:
                 store = self.upload_store
                 if store is None:
@@ -407,9 +391,7 @@ class PackTasks(DequeueHandlerBase):
         manifest_bytes = json.dumps(
             bundle_manifest, ensure_ascii=False, sort_keys=True, indent=2
         ).encode("utf-8")
-        await vfs.write_file_bytes(
-            f"{root}/{OVPACK_MANIFEST_FILENAME}", manifest_bytes, ctx=ctx
-        )
+        await vfs.write_file_bytes(f"{root}/{OVPACK_MANIFEST_FILENAME}", manifest_bytes, ctx=ctx)
         total_size = sum(part["size"] for part in bundle_manifest["parts"]) + len(manifest_bytes)
         return {
             "kind": OVPACK_BUNDLE_KIND,
@@ -475,9 +457,7 @@ class PackTasks(DequeueHandlerBase):
         stream = await self._stream_vfs_chunks(root, size, ctx)
         return task.result["filename"], size, stream
 
-    async def download_manifest(
-        self, task_id: str, ctx: RequestContext
-    ) -> tuple[str, int, bytes]:
+    async def download_manifest(self, task_id: str, ctx: RequestContext) -> tuple[str, int, bytes]:
         task = await self._load_completed_archive_task(task_id, ctx)
         if task.result.get("kind") != OVPACK_BUNDLE_KIND:
             raise NotFoundError(f"{task_id}/manifest", "OVPack bundle manifest")
