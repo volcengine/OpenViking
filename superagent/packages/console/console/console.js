@@ -1,4 +1,6 @@
-import { language, setLanguage, t } from './i18n.js';
+import { routerFeedback } from './router-feedback.js';
+import { storage } from './storage.js';
+import { localized, language, setLanguage, t } from './i18n.js';
 
 // SuperAgent console: views over one instance at a time, and the setup that adds and changes them.
 // Everything is built with DOM calls; no server text is ever parsed as HTML.
@@ -20,17 +22,17 @@ const RUNTIME_BRANDS = new Map([
   ['droid', 'droid.svg'],
 ]);
 const RUNTIME_LABELS = { codex: 'Codex', claude: 'Claude Code', opencode: 'OpenCode', traex: 'TraeX', pi: 'Pi', durable: 'Durable', agy: 'Antigravity', dsh: 'DSH', qoder: 'Qoder', copilot: 'GitHub Copilot', droid: 'Factory Droid', volc: 'Ark' };
-const CHANNEL_LABELS = { lark: t("飞书"), weixin: t("微信"), telegram: 'Telegram', slack: 'Slack', qq: 'QQ', onebot: 'OneBot', dingtalk: t("钉钉"), email: t("邮件") };
-const SCHEDULER_TEXT = {
+const CHANNEL_LABELS = localized(() => ({ lark: t("飞书"), weixin: t("微信"), telegram: 'Telegram', slack: 'Slack', qq: 'QQ', onebot: 'OneBot', dingtalk: t("钉钉"), email: t("邮件") }));
+const SCHEDULER_TEXT = localized(() => ({
   workers: ['Workers', t("Router 受理，独立 Worker 执行")],
   inbox: ['Inbox', t("模型工作时新消息排队，在检查点读取")],
   legacy: ['Legacy', t("消息直接进入正在运行的回合")],
-};
-const TASK_STATUS = {
+}));
+const TASK_STATUS = localized(() => ({
   running: [t("进行中"), 'info'], waiting: [t("等待回复"), 'warn'], queued: [t("排队中"), ''],
   done: [t("已完成"), 'ok'], blocked: [t("受阻"), 'warn'], failed: [t("失败"), 'bad'], dropped: [t("无需处理"), ''], stopped: [t("已停止"), ''],
-};
-const DELIVERY_TEXT = { sent: t("✓ 已送达"), queued: t("排队发送中"), uncertain: t("发送结果不确定"), blocked: t("已拦截"), failed: t("发送失败"), silent: t("选择不回复") };
+}));
+const DELIVERY_TEXT = localized(() => ({ sent: t("✓ 已送达"), queued: t("排队发送中"), uncertain: t("发送结果不确定"), blocked: t("已拦截"), failed: t("发送失败"), silent: t("选择不回复") }));
 
 const state = { instances: [], instance: null, page: 'status', path: [], drawerReturn: null, timer: null, seq: 0 };
 const main = document.getElementById('main');
@@ -160,7 +162,7 @@ function channelInline(id, text = CHANNEL_LABELS[id] ?? id) {
 
 // A console opened to other machines asks for its API key once and keeps it here.
 const KEY_STORE = 'superagent-console-key';
-const client = createConsoleClient({ apiKey: () => localStorage.getItem(KEY_STORE) });
+const client = createConsoleClient({ apiKey: () => storage.getItem(KEY_STORE) });
 // The API of the instance the picker is on.
 const api = () => client.instance(state.instance);
 
@@ -200,14 +202,14 @@ function instanceName() {
 
 // ---------------------------------------------------------------- Status
 
-const ROUTER_STATE = {
+const ROUTER_STATE = localized(() => ({
   idle: ['✓', t("空闲"), t("当前没有正在处理的消息"), ''],
   working: ['◔', t("模型工作中"), t("正在处理消息"), 'working'],
   starting: ['◔', t("启动中"), t("实例正在启动"), 'working'],
   offline: ['!', t("Runtime 未连接"), t("实例进程没有响应 /health"), 'offline'],
   unknown: ['?', t("状态未知"), t("实例的 /health 没有给出可读的状态"), 'offline'],
-};
-const HEALTH_FAILURE = { network: t("无法连接实例的 /health"), unauthorized: t("实例的 /health 拒绝了读取"), malformed: t("实例的 /health 响应缺少字段") };
+}));
+const HEALTH_FAILURE = localized(() => ({ network: t("无法连接实例的 /health"), unauthorized: t("实例的 /health 拒绝了读取"), malformed: t("实例的 /health 响应缺少字段") }));
 // The last status each instance answered with, so a failed refresh keeps the
 // page and says since when it is stale.
 const lastStatus = new Map();
@@ -216,7 +218,7 @@ function validStatus(data) {
   return data && typeof data === 'object' && data.service && typeof data.service === 'object'
     && Array.isArray(data.connectors) && typeof data.routerState === 'string' && data.router && typeof data.router === 'object';
 }
-const SERVICE_STATE = { ready: [t("就绪"), 'ok'], degraded: [t("部分渠道异常"), 'warn'], starting: [t("启动中"), 'info'], unhealthy: [t("不可用"), 'bad'] };
+const SERVICE_STATE = localized(() => ({ ready: [t("就绪"), 'ok'], degraded: [t("部分渠道异常"), 'warn'], starting: [t("启动中"), 'info'], unhealthy: [t("不可用"), 'bad'] }));
 
 async function renderStatus(seq) {
   const instance = state.instance;
@@ -400,7 +402,7 @@ function chatTitle(round) {
   return [channel || round.sourceType || t("消息"), ''];
 }
 
-const DECISION = {
+const DECISION = localized(() => ({
   reply: ['✓', t("直接回复"), 'ok'],
   task: ['↗', t("创建后台任务"), 'info'],
   silent: ['○', t("选择不回复"), ''],
@@ -410,7 +412,7 @@ const DECISION = {
   covered: ['↳', t("与后面的消息一起处理"), ''],
   missing: ['!', t("本轮未表态"), 'warn'],
   unrecorded: ['?', t("缺少记录"), 'warn'],
-};
+}));
 
 function roundView(round, { joinsPrev = false, joinsNext = false } = {}) {
   const [icon, label, tone] = DECISION[round.decision] ?? DECISION.unrecorded;
@@ -499,12 +501,12 @@ function ring(percent) {
 
 // ---------------------------------------------------------------- Tasks
 
-const BOARD = [
+const BOARD = localized(() => ([
   ['running', t("进行中"), ['running', 'queued'], 'info'],
   ['waiting', t("等待回复"), ['waiting'], 'warn'],
   ['done', t("已完成"), ['done'], 'ok'],
   ['other', t("其他已结束"), ['blocked', 'failed', 'dropped', 'stopped'], 'bad'],
-];
+]));
 
 async function renderTasks(seq) {
   const data = await api().tasks();
@@ -633,7 +635,7 @@ function requestSection(task) {
       h('summary', {}, h('span', { class: 'muted' }, t("全部请求（{0} 条）", asked.length))), h('div', {}, asked.map(line))) : null);
 }
 
-const TIMELINE_TEXT = {
+const TIMELINE_TEXT = localized(() => ({
   'task.created': t("创建任务"),
   'task.turn_started': t("Worker 开始执行"),
   'task.turn_completed': t("Worker 完成一轮"),
@@ -643,7 +645,7 @@ const TIMELINE_TEXT = {
   'task.runtime_switched': t("切换 Worker Runtime"),
   'task.delivered': t("结果已送达"),
   'task.unrelayed': t("Router 未转发结果"),
-};
+}));
 
 function taskOverview(task) {
   const result = task.finalReport?.draft || task.draft || task.summary;
@@ -686,13 +688,13 @@ async function loadSession(task, pane) {
 
 // ---------------------------------------------------------------- Instance settings
 
-const OV_CONNECTION = {
+const OV_CONNECTION = localized(() => ({
   ok: [t("检查通过"), 'ok', t("服务可达，身份校验通过")], unauthorized: [t("未授权"), 'bad', t("服务可达，但身份校验没有通过")],
   unreachable: [t("连接失败"), 'bad', t("无法连接 OpenViking 服务")], error: [t("连接异常"), 'warn', t("服务可达，但状态检查失败")],
   not_configured: [t("未配置"), '', t("这个实例没有可用的 OpenViking 配置")],
-};
+}));
 
-const ROUTER_SETTING_ERRORS = {
+const ROUTER_SETTING_ERRORS = localized(() => ({
   api_key_required: t("配置管理台 API Key 后才能修改。"),
   router_settings_changed: t("设置已在别处变更。请关闭抽屉后按最新值重试。"),
   router_unavailable: t("当前实例尚未提供 Router 控制。请确认实例已启动并已升级。"),
@@ -701,7 +703,7 @@ const ROUTER_SETTING_ERRORS = {
   runtime_unavailable: t("这个 Runtime 当前无法启动。"),
   control_unavailable: t("当前管理台无法启动实例重启任务。"),
   busy: t("有实例操作正在运行，请稍后重试。"),
-};
+}));
 
 // Short lists use the setup wizard's radio cards. Longer catalogues share the
 // console picker's trigger and menu styling and keep the selection in the form.
@@ -884,7 +886,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
           current = { ...current, live: result.settings };
           draw();
           feedback.classList.add(result.ok ? 'ok' : 'bad');
-          feedback.textContent = result.message;
+          feedback.textContent = routerFeedback(key, value, result);
           if (!result.ok) {
             if (result.settings.generation !== live.generation || result.settings.revision !== live.revision) {
               feedback.textContent = ROUTER_SETTING_ERRORS.router_settings_changed;
@@ -1027,7 +1029,7 @@ async function renderChannels(seq) {
   return renderChannelList(seq);
 }
 
-const CONNECTOR_STATE = { connected: [t("已连接"), 'ok'], offline: [t("实例未运行"), 'bad'], unknown: [t("未知"), ''], stopped: [t("未连接"), 'warn'], reconnecting: [t("重连中"), 'warn'] };
+const CONNECTOR_STATE = localized(() => ({ connected: [t("已连接"), 'ok'], offline: [t("实例未运行"), 'bad'], unknown: [t("未知"), ''], stopped: [t("未连接"), 'warn'], reconnecting: [t("重连中"), 'warn'] }));
 function stateChip(item) {
   const [text, tone] = CONNECTOR_STATE[item?.state] ?? [t("未连接（{0}）", item?.state ?? t("未知")), 'warn'];
   return h('span', { class: `chip ${tone}` }, text);
@@ -1069,8 +1071,8 @@ async function renderChannelList(seq) {
     h('div', { class: 'muted foot-note' }, t("会话和消息数来自实例本地记录，只含机器人收到和发出的消息。")));
 }
 
-const CHAT_TYPES = { group: t("群聊"), p2p: t("私聊"), doc_comment: t("文档评论") };
-const CHAT_FILTERS = [['all', t("全部")], ['group', t("群聊")], ['p2p', t("私聊")], ['doc_comment', t("文档评论")]];
+const CHAT_TYPES = localized(() => ({ group: t("群聊"), p2p: t("私聊"), doc_comment: t("文档评论") }));
+const CHAT_FILTERS = localized(() => ([['all', t("全部")], ['group', t("群聊")], ['p2p', t("私聊")], ['doc_comment', t("文档评论")]]));
 
 function chatName(chat) {
   if (chat.name) return chat.name;
@@ -1177,11 +1179,11 @@ async function renderChannel(seq, source) {
   draw();
 }
 
-const LARK_READ = {
+const LARK_READ = localized(() => ({
   forbidden: t("机器人没有读取群列表的权限，请在飞书开放平台给应用开通 im:chat:readonly 并发布。"),
   failed: t("查询飞书失败，稍后刷新重试。"),
   unknown: t("这个实例没有配置 lark-cli profile，读不到机器人资料。"),
-};
+}));
 
 // The Lark bot's avatar, or a group's. Each is fetched once per page load.
 const avatars = new Map();
@@ -1275,14 +1277,14 @@ function openAddChannel(button) {
 // conversation, mail, meeting notes), where its persona comes from, and the
 // memory the daemon attached to each of the latest lines.
 const count = (value, unit) => (value == null ? t("读取不到") : `${Number(value).toLocaleString(language)} ${unit}`);
-const RECALL_STATE = {
+const RECALL_STATE = localized(() => ({
   hits: [t("有命中"), 'ok'],
   none: [t("无命中"), '', t("已执行自动召回，未返回匹配结果。")],
   off: [t("未执行召回"), '', t("这条消息未执行自动召回。")],
   timeout: [t("召回超时"), 'warn', t("自动召回超时，未取得结果。")],
   failed: [t("召回失败"), 'bad', t("自动召回请求失败，未取得结果。")],
-};
-const MEMORY_CHAT = { p2p: t("私聊"), group: t("群聊"), doc_comment: t("文档评论") };
+}));
+const MEMORY_CHAT = localized(() => ({ p2p: t("私聊"), group: t("群聊"), doc_comment: t("文档评论") }));
 
 function memoryChat(row) {
   return row.chatName || MEMORY_CHAT[row.chatType] || CHANNEL_LABELS[row.source] || row.source || t("未知会话");
@@ -1561,10 +1563,10 @@ function openTimer(timer, row) {
 // agent.turn_started and agent.turn_completed.
 const ACTIVITY_POLL_MS = 2_000;
 const ACTIVITY_MAX_ROWS = 4_000;
-const ACTIVITY_FILTERS = [['all', t("全部")], ['turns', t("只看回合")], ['issues', t("只看异常")]];
-const DELIVERY_MODE = { 'message.send': t("发送"), 'message.reply': t("回复"), 'message.react': t("表情"), 'message.retract': t("撤回"), 'message.reaction.delete': t("移除表情") };
-const EVENT_TITLE = { 'task.created': t("创建后台任务"), 'task.reopened': t("任务进入新一轮"), 'task.handed_back': t("任务交回 Router"), 'task.ended': t("任务结束"), 'task.runtime_switched': t("任务切换 runtime") };
-const LOOSE_TAG = { message: [t("收到"), 'info'], task: [t("任务"), ''], timer: [t("定时"), ''], system: [t("系统"), ''], delivery: [t("投递"), ''], inbox: [t("收件"), ''], command: [t("命令"), ''], connector: [t("渠道"), ''] };
+const ACTIVITY_FILTERS = localized(() => ([['all', t("全部")], ['turns', t("只看回合")], ['issues', t("只看异常")]]));
+const DELIVERY_MODE = localized(() => ({ 'message.send': t("发送"), 'message.reply': t("回复"), 'message.react': t("表情"), 'message.retract': t("撤回"), 'message.reaction.delete': t("移除表情") }));
+const EVENT_TITLE = localized(() => ({ 'task.created': t("创建后台任务"), 'task.reopened': t("任务进入新一轮"), 'task.handed_back': t("任务交回 Router"), 'task.ended': t("任务结束"), 'task.runtime_switched': t("任务切换 runtime") }));
+const LOOSE_TAG = localized(() => ({ message: [t("收到"), 'info'], task: [t("任务"), ''], timer: [t("定时"), ''], system: [t("系统"), ''], delivery: [t("投递"), ''], inbox: [t("收件"), ''], command: [t("命令"), ''], connector: [t("渠道"), ''] }));
 
 const shortTool = (name) => String(name || t("工具")).replace(/^mcp__.+?__/, '');
 function oneLine(text, limit = 140) {
@@ -1874,7 +1876,7 @@ function preferenceChoices(name, label, options, current, onChange) {
       h('span', {}, text))));
 }
 
-function languagePicker(onChange = setLanguage) {
+function languagePicker(onChange) {
   return preferenceChoices('language', t("界面语言"), [['zh', '简体中文'], ['en', 'English']], language, onChange);
 }
 
@@ -1882,19 +1884,34 @@ const settingsDialog = document.getElementById('system-dialog');
 const settingsTrigger = document.querySelector('.system-link');
 function openSystemSettings() {
   if (settingsDialog.open || document.querySelector('.app').classList.contains('locked')) return;
+  renderSystemSettings();
+  settingsDialog.showModal();
+}
+
+function renderSystemSettings() {
   const changeLanguage = (next) => {
-    history.replaceState({ ...history.state, reopenSettings: true }, '');
     setLanguage(next);
+    labelShell();
+    renderPicker();
+    if (state.page === 'setup' && setupPage.relabel()) {
+      document.title = t("{0} · SuperAgent 管理台", PAGES.setup[0]);
+    } else {
+      clearInterval(state.timer);
+      render();
+      if (state.page === 'status') startStatusRefresh();
+    }
+    renderSystemSettings();
+    settingsDialog.querySelector('input[name="language"]:checked').focus();
   };
   const themeLabel = t("外观");
   const themes = preferenceChoices('theme', themeLabel,
     [['system', t("跟随系统")], ['light', t("浅色")], ['dark', t("深色")]], document.documentElement.dataset.theme,
     (value) => {
       document.documentElement.dataset.theme = value;
-      try { localStorage.setItem('superagent-console-theme', value); } catch { /* Keep this tab’s choice. */ }
+      storage.setItem('superagent-console-theme', value);
     });
-  const signOut = localStorage.getItem(KEY_STORE) ? h('button', { type: 'button', class: 'btn', onclick: () => {
-    localStorage.removeItem(KEY_STORE);
+  const signOut = storage.getItem(KEY_STORE) ? h('button', { type: 'button', class: 'btn', onclick: () => {
+    storage.removeItem(KEY_STORE);
     location.reload();
   } }, t("退出登录")) : null;
   settingsDialog.replaceChildren(
@@ -1904,10 +1921,8 @@ function openSystemSettings() {
     h('div', { class: 'preferences' },
       kvRow(t("界面语言"), languagePicker(changeLanguage)), kvRow(themeLabel, themes)),
     ...(signOut ? [h('footer', { class: 'settings-dialog-foot' }, signOut)] : []));
-  settingsDialog.showModal();
 }
 
-settingsTrigger.querySelector('span').textContent = t("系统设置");
 settingsTrigger.addEventListener('click', openSystemSettings);
 settingsDialog.addEventListener('click', (event) => {
   if (event.target !== settingsDialog) return;
@@ -1918,7 +1933,7 @@ settingsDialog.addEventListener('close', () => {
   if (!document.querySelector('.app').classList.contains('locked')) settingsTrigger.focus({ preventScroll: true });
 });
 
-const PAGES = {
+const PAGES = localized(() => ({
   status: [t("概览"), renderStatus],
   conversation: [t("Router 会话"), renderConversation],
   activity: [t("活动轨迹"), renderActivity],
@@ -1929,7 +1944,7 @@ const PAGES = {
   logs: [t("实例日志"), (seq) => serviceControl.renderLogs(seq, state.instance)],
   settings: [t("实例设置"), renderSettings],
   setup: [t("实例管理"), () => setupPage.render()],
-};
+}));
 
 // After a setup ended: the instances as they are now, on the one it added if it added one.
 async function reloadInstances() {
@@ -1938,7 +1953,7 @@ async function reloadInstances() {
   const added = state.instances.find((item) => !before.has(item.id));
   if (added || !state.instances.some((item) => item.id === state.instance)) {
     state.instance = (added ?? state.instances.find((item) => item.isDefault) ?? state.instances[0])?.id ?? null;
-    if (state.instance) localStorage.setItem('superagent-console-instance', state.instance);
+    if (state.instance) storage.setItem('superagent-console-instance', state.instance);
   }
   renderPicker();
 }
@@ -1992,7 +2007,11 @@ function route() {
   window.scrollTo(0, 0);
   render();
   clearInterval(state.timer);
-  if (state.page === 'status') state.timer = setInterval(() => { if (!document.hidden && drawer.hidden) render(); }, 15_000);
+  if (state.page === 'status') startStatusRefresh();
+}
+
+function startStatusRefresh() {
+  state.timer = setInterval(() => { if (!document.hidden && drawer.hidden) render(); }, 15_000);
 }
 
 // ---------------------------------------------------------------- instance picker
@@ -2153,7 +2172,7 @@ function pickInstance(id) {
   closePicker({ focus: true });
   if (id === state.instance) return;
   state.instance = id;
-  localStorage.setItem('superagent-console-instance', id);
+  storage.setItem('superagent-console-instance', id);
   renderPicker();
   updateDot('');
   closeDrawer();
@@ -2236,7 +2255,7 @@ window.addEventListener('hashchange', route);
 
 // The key form, in place of the page. A key that was saved and is refused has
 // been replaced on the server.
-function showLogin(refused = Boolean(localStorage.getItem(KEY_STORE))) {
+function showLogin(refused = Boolean(storage.getItem(KEY_STORE)), draftKey = '') {
   if (settingsDialog.open) settingsDialog.close();
   state.seq += 1;
   clearInterval(state.timer);
@@ -2244,17 +2263,23 @@ function showLogin(refused = Boolean(localStorage.getItem(KEY_STORE))) {
   document.querySelector('.app').classList.add('locked');
   main.dataset.page = '';
   const input = h('input', { type: 'password', name: 'key', autocomplete: 'current-password', required: true, 'aria-label': 'API key', placeholder: 'API key' });
+  input.value = draftKey;
   const button = h('button', { class: 'btn primary', type: 'submit' }, t("进入"));
   const note = h('div', { class: 'login-note', role: 'alert' }, refused ? t("这个 key 不对，或已经在服务器上换过。") : '');
   show(h('form', { class: 'login panel', onsubmit: async (event) => {
     event.preventDefault();
     button.disabled = true;
-    localStorage.setItem(KEY_STORE, input.value.trim());
+    storage.setItem(KEY_STORE, input.value.trim());
     await start();
   } },
   h('h1', {}, t("SuperAgent 管理台")),
   h('p', { class: 'muted' }, t("这个管理台开启了远程访问，需要 API key。在运行 SuperAgent 的机器上执行 "), h('span', { class: 'mono' }, 'ovsa console auth --show'), t(" 查看。")),
-  h('div', { class: 'login-row' }, input, button), note, languagePicker()));
+  h('div', { class: 'login-row' }, input, button), note, languagePicker((next) => {
+    const draftKey = input.value;
+    setLanguage(next);
+    labelShell();
+    showLogin(refused, draftKey);
+  })));
   input.focus();
 }
 
@@ -2267,25 +2292,24 @@ async function start() {
     return;
   }
   document.querySelector('.app').classList.remove('locked');
-  const saved = localStorage.getItem('superagent-console-instance');
+  const saved = storage.getItem('superagent-console-instance');
   state.instance = state.instances.find((item) => item.id === saved)?.id
     ?? state.instances.find((item) => item.isDefault)?.id ?? state.instances[0]?.id ?? null;
   renderPicker();
   route();
-  if (history.state?.reopenSettings) {
-    const { reopenSettings, ...rest } = history.state;
-    history.replaceState(rest, '');
-    openSystemSettings();
-  }
 }
 
-document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
-document.title = t("SuperAgent 管理台");
-document.querySelector('.brand').setAttribute('aria-label', document.title);
-for (const link of document.querySelectorAll('.sidebar a[data-page]')) {
-  link.querySelector('span').textContent = PAGES[link.dataset.page][0];
+function labelShell() {
+  settingsTrigger.querySelector('span').textContent = t("系统设置");
+  document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
+  document.title = t("SuperAgent 管理台");
+  document.querySelector('.brand').setAttribute('aria-label', document.title);
+  for (const link of document.querySelectorAll('.sidebar a[data-page]')) {
+    link.querySelector('span').textContent = PAGES[link.dataset.page][0];
+  }
+  for (const node of [picker, pickerMenu]) node.setAttribute('aria-label', t("实例"));
 }
-for (const node of [picker, pickerMenu]) node.setAttribute('aria-label', t("实例"));
+labelShell();
 window.addEventListener('console-theme-change', () => {
   if (settingsDialog.open) {
     for (const option of settingsDialog.querySelectorAll('input[name="theme"]')) {

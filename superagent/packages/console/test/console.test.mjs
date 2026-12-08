@@ -1070,9 +1070,13 @@ test('console router controls use the instance daemon, reject stale edits, and g
       const change = { command: 'model', value: 'example-v2', ...edit };
       const applied = (await post(base, change)).body;
       assert.equal(applied.ok, true);
+      assert.equal(applied.code, 'applied');
       assert.equal(applied.settings.model, 'example-v2');
       assert.equal((await post(base, change)).status, 409);
-      assert.deepEqual(recorded, [['model', true]]);
+      const refused = (await post(base, { ...change, value: 'not-in-catalog', revision: applied.settings.revision })).body;
+      assert.equal(refused.ok, false);
+      assert.equal(refused.code, 'model_unknown');
+      assert.deepEqual(recorded, [['model', true], ['model', false]]);
     } finally {
       await new Promise((resolve) => daemon.close(resolve));
     }

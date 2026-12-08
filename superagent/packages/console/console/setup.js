@@ -1,4 +1,4 @@
-import { language, t } from './i18n.js';
+import { localized, language, t } from './i18n.js';
 
 // The setup page: `ovsa setup` as the server runs it (src/console/setup.mjs),
 // shown and answered here. The server owns the flow; this page draws what it
@@ -6,12 +6,12 @@ import { language, t } from './i18n.js';
 
 const POLL_MS = 1000;
 const ENTRY_ICON = { info: '·', warn: '!', success: '✓', fail: '✕' };
-const ENDED = {
+const ENDED = localized(() => ({
   done: ['ok', t("向导已完成。")],
   stopped: ['warn', t("向导已结束，没有全部完成，原因见上面的记录。")],
   cancelled: ['', t("已取消，没有保存任何改动。")],
   failed: ['bad', t("向导出错中止")],
-};
+}));
 const SVG = 'http://www.w3.org/2000/svg';
 
 // A code from its rows of '0' and '1', one path, on white so any scanner reads it.
@@ -190,6 +190,16 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
       insecure ? h('div', { class: 'setup-foot warn' }, t("这个页面不是 HTTPS，填写的密钥会明文经过网络。不放心的话改用 ssh 隧道或终端里的 ovsa setup。")) : null,
       error,
       h('div', { class: 'setup-actions' }, back, h('span', { class: 'grow' }), question.type === 'confirm' ? buttons : ok));
+    form.relabel = () => {
+      ok.textContent = t("确定");
+      if (back) back.textContent = t("← 上一步");
+      if (question.type === 'confirm') {
+        buttons[0].textContent = t("是");
+        buttons[1].textContent = t("否");
+      }
+      const warning = form.querySelector('.setup-foot.warn');
+      if (warning) warning.textContent = t("这个页面不是 HTTPS，填写的密钥会明文经过网络。不放心的话改用 ssh 隧道或终端里的 ovsa setup。");
+    };
     form.setError = (text) => {
       error.textContent = text ?? '';
       for (const button of buttons) button.disabled = false;
@@ -242,7 +252,7 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
         h('div', { class: 'setup-actions' }, begin)));
   }
 
-  function draw() {
+  function draw({ relabel = false } = {}) {
     if (!alive) return;
     if (!session) { intro(); return; }
     const running = session.state === 'running';
@@ -255,7 +265,8 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
       // The same question again: keep its form and what is typed in it.
       const kept = formFor === session.question.id ? document.querySelector('.setup-ask') : null;
       if (kept?.setError) {
-        kept.setError(session.question.error);
+        if (relabel) kept.relabel();
+        else kept.setError(session.question.error);
         active = kept;
       } else {
         active = questionForm(session.question);
@@ -314,6 +325,11 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
       ended = null;
       draw();
       schedule();
+    },
+    relabel() {
+      if (!alive || !session) return false;
+      draw({ relabel: true });
+      return true;
     },
     leave: stop,
   };

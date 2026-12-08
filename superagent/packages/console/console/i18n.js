@@ -1,3 +1,4 @@
+import { storage } from './storage.js';
 import english from './en.js';
 
 const languageKey = 'superagent-console-language';
@@ -10,14 +11,22 @@ export function resolveLanguage(saved, browserLanguages) {
   return 'zh';
 }
 
-const saved = globalThis.localStorage?.getItem(languageKey);
-export const language = resolveLanguage(saved, globalThis.navigator?.languages ?? []);
+const saved = storage.getItem(languageKey);
+export let language = resolveLanguage(saved, globalThis.navigator?.languages ?? []);
+
+// Static view definitions keep their identity across a language change.
+const refreshLabels = [];
+export function localized(build) {
+  const labels = build();
+  refreshLabels.push(() => Object.assign(labels, build()));
+  return labels;
+}
 
 export function setLanguage(next) {
-  if (next !== language && (next === 'zh' || next === 'en')) {
-    localStorage.setItem(languageKey, next);
-    location.reload();
-  }
+  if (next === language || (next !== 'zh' && next !== 'en')) return;
+  storage.setItem(languageKey, next);
+  language = next;
+  for (const refresh of refreshLabels) refresh();
 }
 
 export function t(source, ...values) {

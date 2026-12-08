@@ -1,4 +1,4 @@
-import { t } from './i18n.js';
+import { localized, t } from './i18n.js';
 
 // An instance as a process: start, stop, restart, upgrade and its log. The
 // server runs each action as a job (src/console/service.mjs); this page asks
@@ -10,14 +10,14 @@ const CONSOLE_MOVE_MS = 120_000;
 const LOG_POLL_MS = 2000;
 const LOG_MAX_ROWS = 2000;
 
-const PROCESS = {
+const PROCESS = localized(() => ({
   online: [t("运行中"), 'ok'], stopped: [t("已停止"), ''], stopping: [t("停止中"), 'warn'], launching: [t("启动中"), 'info'],
   'one-launch-status': [t("启动中"), 'info'], 'waiting restart': [t("等待重启"), 'warn'], errored: [t("反复退出，已不再自动重启"), 'bad'],
   absent: [t("未启动"), ''], unknown: [t("读不到进程列表"), 'warn'],
-};
+}));
 
 // What each action is called, what it costs (said before it is confirmed), and how its job reads.
-const ACTIONS = {
+const ACTIONS = localized(() => ({
   start: { label: t("启动"), running: t("正在启动…"), failed: t("启动没有成功") },
   stop: {
     label: t("停止"), confirm: t("确认停止"), tone: 'danger', running: t("正在停止…"), failed: t("停止没有成功"),
@@ -31,16 +31,16 @@ const ACTIONS = {
     label: t("升级"), confirm: t("确认升级"), running: t("正在升级…"), failed: t("升级没有完成"),
     cost: t("下载最新版本并重启到新版本，已是最新时什么都不动。换了版本后管理台自己也会重启，页面会断开几秒。"),
   },
-};
+}));
 
-const REFUSED = {
+const REFUSED = localized(() => ({
   api_key_required: t("这个管理台没有设置 API key，只能查看。在这台机器上运行 ovsa console auth 设置后再操作。"),
   busy: t("管理台正在执行另一个启停或升级，等它结束再试。"),
   console_restarting: t("管理台正在重启，稍后再试。"),
   control_unavailable: t("这个管理台不能启停实例。"),
   instance_not_found: t("实例不存在或已被移除。"),
   network: t("连不上管理台服务。"),
-};
+}));
 
 export function createServiceControl({ h, client, show, pageHead, errorText, time, clock, kvRow, instanceName, instances, alive, onSettled, onUnauthorized }) {
   // One block per instance, kept across the overview's refreshes so that a
