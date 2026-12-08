@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
-import { createJudge, judgeMaterial, sanitizeText, JUDGE_QUESTIONS } from '../src/listen-judge.mjs';
+import { createJudge, judgeMaterial, sanitizeText, JUDGE_QUESTIONS, USER_AGENT } from '../src/listen-judge.mjs';
 import { rolePresetText, rolePrompt } from '../src/conversation-policy.mjs';
 import { startFakeProvider } from './fake-provider.mjs';
 
@@ -71,8 +71,9 @@ describe('listen judge: systemone', () => {
     assert.equal(call.url, 'https://ark.cn-beijing.volces.com/api/v1/systemone');
     assert.equal(call.method, 'POST');
     assert.deepEqual(call.headers, {
-      authorization: 'Bearer sk-secret', 'content-type': 'application/json', 'ark-beta-systemone-api': 'true',
+      authorization: 'Bearer sk-secret', 'content-type': 'application/json', 'user-agent': USER_AGENT, 'ark-beta-systemone-api': 'true',
     });
+    assert.match(USER_AGENT, /^openviking-superagent\/\d+\.\d+\.\d+/);
     assert.deepEqual(Object.keys(call.body).sort(), ['model', 'questions', 'state']);
     assert.equal(call.body.model, 'doubao-seed-2-1-lite-260915');
     assert.equal(call.body.state, judgeMaterial({ profile: PROFILE, messages: MESSAGES }));
@@ -148,7 +149,7 @@ describe('listen judge: decisions', () => {
     assert.deepEqual(result, { p: 0.21, reason: 'addressed=0.00 owner_signal=0.00 owned_domain=0.00 open_call=0.42 other_recipient=0.50' });
     const [call] = calls;
     assert.equal(call.url, 'https://api.openai.com/v1/decisions');
-    assert.deepEqual(call.headers, { authorization: 'Bearer sk-secret', 'content-type': 'application/json' });
+    assert.deepEqual(call.headers, { authorization: 'Bearer sk-secret', 'content-type': 'application/json', 'user-agent': USER_AGENT });
     assert.deepEqual(Object.keys(call.body).sort(), ['input', 'model', 'questions']);
     assert.equal(call.body.model, 'gpt-6-luna');
     assert.equal(call.body.input, judgeMaterial({ profile: PROFILE, messages: MESSAGES }));

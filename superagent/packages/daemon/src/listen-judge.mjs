@@ -7,6 +7,8 @@ import { isoMinute, oneLine } from './runtime-input.mjs';
 // Each api's path, default endpoint and key live in one table, which the
 // manifest parser applies; config.listenJudge arrives with them resolved.
 const { LISTEN_JUDGE_APIS } = createRequire(import.meta.url)('../../../deployment-config.cjs');
+// What the judge backend sees calling it: `name/semver`, one token.
+export const USER_AGENT = `openviking-superagent/${createRequire(import.meta.url)('../package.json').version}`;
 
 // The judge behind the `smart` listen level: a small model is shown who the
 // agent is, the lines just before, and a quiet batch of group lines nothing
@@ -245,6 +247,7 @@ export function createJudge(config, { fetch = globalThis.fetch, timeoutMs = 10_0
           headers: {
             authorization: `Bearer ${config.apiKey}`,
             'content-type': 'application/json',
+            'user-agent': USER_AGENT,
             ...adapter.headers,
           },
           body: JSON.stringify(adapter.body(config.model, judgeMaterial({ profile, context, messages }), config.body)),
