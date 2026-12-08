@@ -17,6 +17,8 @@
 //!   [`crate::signer`] canonicalization that was signed, so the bytes on the
 //!   wire are exactly the bytes that were signed (the Python stack encoded
 //!   queries differently for signing vs. sending);
+//! - response bodies are gzip-negotiated and decoded transparently, and read
+//!   without a size cap, like the Python clients' `response.content`;
 //! - network-level failures are [`HttpError::Connection`] and map to the
 //!   Python-side `openviking.storage.errors.ConnectionError` with
 //!   `error_type="connection_error"`, `retryable=True`.
@@ -134,9 +136,9 @@ impl HttpClient {
             .timeout_recv_body(Some(timeout))
             // 4xx/5xx must come back as responses, not errors (requests semantics).
             .http_status_as_error(false)
-            // Do not advertise gzip/brotli: responses must arrive decoded
-            // (the transport features no decompression and reads raw bytes).
-            .accept_encoding("")
+            // gzip is advertised and decoded transparently (ureq's default),
+            // like the Python clients' `requests`/httpx stacks; without it,
+            // large vector result sets travel uncompressed.
             .max_idle_connections_per_host(POOL_MAX_IDLE_PER_HOST)
             // Keep idle connections longer than ureq's 15s default: the
             // previous requests pool had no idle cap and servers typically
@@ -220,8 +222,14 @@ impl HttpClient {
                     message: format_transport_error(&err, spec.path),
                 })?;
         let status_code = response.status().as_u16();
-        let mut response_body = response.into_body();
-        let body = response_body
+        // `Body::read_to_vec()` caps bodies at ureq's 10 MiB default and the
+        // cap surfaces as a retryable error, so a deterministic large result
+        // fails identically on every retry. Read uncapped, like the Python
+        // clients' `response.content`.
+        let body = response
+            .into_body()
+            .into_with_config()
+            .limit(u64::MAX)
             .read_to_vec()
             .map_err(|err| HttpError::Connection {
                 message: format_transport_error(&err, spec.path),

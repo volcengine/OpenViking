@@ -16,4 +16,7 @@ sha2 = "0.10"
 # ureq (not reqwest::blocking): a runtime-free synchronous client that runs
 # on the calling thread. reqwest::blocking needs a background tokio runtime
 # thread, which stalls inside the pyo3-embedded Python process.
-ureq = { version = "3", features = ["rustls"] }
+ureq = { version = "3", features = ["rustls", "gzip"] }
+
+[dev-dependencies]
+flate2 = "1"

@@ -285,3 +285,45 @@ def test_find_native_extension_prefers_exact_windows_cpython_suffix(
     (tmp_path / "ov_svr_python.cp310-win_amd64.pyd").touch()
 
     assert _find_native_extension("ov_svr_python") == str(exact)
+
+
+# ── Loader caching tests (no native extension required) ──
+
+
+def test_load_native_resolves_each_module_once(monkeypatch):
+    from openviking import pysvr
+
+    sentinel = object()
+    resolved = []
+
+    def fake_load(module_name):
+        resolved.append(module_name)
+        return sentinel
+
+    monkeypatch.setattr(pysvr, "_load_native", fake_load)
+    monkeypatch.setattr(pysvr, "_NATIVE_CACHE", {})
+
+    assert pysvr.load_native() is sentinel
+    assert pysvr.load_native() is sentinel
+    assert resolved == ["ov_svr_python"]
+
+
+def test_load_native_does_not_cache_failures(monkeypatch):
+    from openviking import pysvr
+
+    attempts = []
+
+    def built_after_first_attempt(module_name):
+        attempts.append(module_name)
+        if len(attempts) == 1:
+            raise ImportError("native extension not built yet")
+        return "module"
+
+    monkeypatch.setattr(pysvr, "_load_native", built_after_first_attempt)
+    monkeypatch.setattr(pysvr, "_NATIVE_CACHE", {})
+
+    with pytest.raises(ImportError):
+        pysvr.load_native()
+
+    assert pysvr.load_native() == "module"
+    assert len(attempts) == 2

@@ -297,6 +297,20 @@ def test_vikingdb_client_class_against_mock(mock):
     assert response.json()["result"]["ok"] is True
 
 
+def test_vikingdb_client_keeps_host_path_prefix(mock):
+    """A reverse-proxy path prefix in the host stays on the request path while
+    the Host header remains the bare host:port."""
+    client = VikingDBClient(f"{mock.url}/vikingdb")
+    response = client.do_req(
+        "POST", "/api/vikingdb/data/upsert", req_body={"ProjectName": "default"}
+    )
+
+    record = mock.records[-1]
+    assert record["path"] == "/vikingdb/api/vikingdb/data/upsert"
+    assert record["headers"]["host"] == mock.host
+    assert response.json()["result"]["echo_path"] == "/vikingdb/api/vikingdb/data/upsert"
+
+
 def test_transport_error_maps_to_storage_connection_error():
     """A real refused connection surfaces as the storage ConnectionError the
     collection layers already handle (retryable=True, action=path)."""

@@ -9,7 +9,8 @@ The default license for this repository is **[AGPL-3.0](./LICENSE)**, which cove
 The following directories and their subdirectories are licensed under **Apache-2.0** (unless a narrower exception is listed under MIT below):
 
 - `sdk/` — Official client SDKs (`sdk/python/`, `sdk/typescript/`, `sdk/go/`), see [sdk/python/LICENSE](./sdk/python/LICENSE), [sdk/typescript/LICENSE](./sdk/typescript/LICENSE), and [sdk/go/LICENSE](./sdk/go/LICENSE)
-- `crates/ov_cli/` and `npm/cli/` — Rust CLI (`ov`) and npm CLI distribution packages (`@openviking/cli`, `@openviking/cli-*`), see [crates/LICENSE](./crates/LICENSE) and [npm/cli/LICENSE](./npm/cli/LICENSE)
+- `crates/ov_cli/` and `npm/cli/` — Rust CLI (`ov`) and npm CLI distribution packages (`@openviking/cli`, `@openviking/cli-*`), see [crates/ov_cli/LICENSE](./crates/ov_cli/LICENSE) and [npm/cli/LICENSE](./npm/cli/LICENSE)
+- `crates/ragfs/` and `crates/ragfs-python/` — Rust RAGFS filesystem and its Python bindings (`ragfs_python`), see [crates/ragfs/LICENSE](./crates/ragfs/LICENSE) and [crates/ragfs-python/LICENSE](./crates/ragfs-python/LICENSE)
 - `agent-plugins/` — Agent Plugins 1.0 portable package, see [agent-plugins/LICENSE](./agent-plugins/LICENSE)
 - `examples/` — Agent plugins, extensions, bridges, and runnable examples (excluding `examples/hermes-plugin/`), see [examples/LICENSE](./examples/LICENSE) and each package's `LICENSE`
 - `integrations/frameworks/langchain/` — LangChain/LangGraph adapter (`langchain-openviking`) and its runnable examples, see [integrations/frameworks/langchain/LICENSE](./integrations/frameworks/langchain/LICENSE)

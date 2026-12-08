@@ -57,7 +57,9 @@ class VikingDBClient:
         Initialize VikingDB client.
 
         Args:
-            host: VikingDB service host (e.g., "http://localhost:8080")
+            host: VikingDB service host (e.g., "http://localhost:8080"); a
+                path prefix (reverse proxy, e.g. "http://proxy.internal/vikingdb")
+                is kept ahead of every request path
             headers: Custom headers for requests
         """
         self.host = host.rstrip("/")
@@ -97,14 +99,21 @@ class VikingDBClient:
             path = "/" + path
 
         split = urlsplit(self.host)
+        if not split.netloc:
+            # Scheme-less "host:port/prefix": urlsplit would read the host as
+            # a scheme, so re-parse with a protocol-relative prefix.
+            split = urlsplit("//" + self.host)
         scheme = split.scheme or "https"
         netloc = split.netloc or self.host
+        # A reverse-proxy path prefix on the host (e.g.
+        # "http://proxy.internal/vikingdb") stays ahead of the API path.
+        path_prefix = split.path.rstrip("/")
         try:
             return self._client.request(
                 method=method,
                 scheme=scheme,
                 host=netloc,
-                path=path,
+                path=path_prefix + path,
                 query=req_params,
                 headers=self.headers,
                 user_agent=f"openviking/{openviking.__version__}",

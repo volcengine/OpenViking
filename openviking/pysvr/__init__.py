@@ -36,6 +36,7 @@ import importlib.util
 import sys
 import sysconfig
 from pathlib import Path
+from types import ModuleType
 
 #: The single native module name for the whole ov_svr family.
 NATIVE_MODULE = "ov_svr_python"
@@ -43,6 +44,11 @@ NATIVE_MODULE = "ov_svr_python"
 # Directory that ships pre-built native libraries (Rust .so/.pyd/.dylib),
 # same convention as the ragfs_python vendored extension.
 _LIB_DIR = Path(__file__).resolve().parent.parent / "lib"
+
+#: Native modules already resolved by :func:`load_native`, keyed by module
+#: name. Only successful loads are stored, so a missing extension keeps
+#: raising ImportError on every call instead of being remembered.
+_NATIVE_CACHE: dict[str, ModuleType] = {}
 
 
 def _is_compatible_native_extension(path: str, module_name: str, ext_suffix: str) -> bool:
@@ -98,13 +104,8 @@ def _find_native_extension(module_name: str):
     return None
 
 
-def load_native(module_name: str = NATIVE_MODULE):
-    """Load the ``ov_svr_python`` native extension (by default) or another module.
-
-    Prefers a pip-installed module (``maturin develop``), then falls back to
-    the vendored extension in ``openviking/lib/``. Raises ``ImportError`` when
-    neither is available.
-    """
+def _load_native(module_name: str) -> ModuleType:
+    """Resolve ``module_name`` on every call; :func:`load_native` caches the result."""
     try:
         return importlib.import_module(module_name)
     except ImportError:
@@ -119,3 +120,23 @@ def load_native(module_name: str = NATIVE_MODULE):
             return module
 
     raise ImportError(f"{module_name} native library is not available")
+
+
+def load_native(module_name: str = NATIVE_MODULE) -> ModuleType:
+    """Load the ``ov_svr_python`` native extension (by default) or another module.
+
+    Prefers a pip-installed module (``maturin develop``), then falls back to
+    the vendored extension in ``openviking/lib/``. Raises ``ImportError`` when
+    neither is available.
+
+    The resolved module is cached per module name, so the extension is loaded
+    at most once per process however often callers invoke this (``sign_request``
+    and ``HttpClient`` call it on every use). Failures are not cached.
+    """
+    module = _NATIVE_CACHE.get(module_name)
+    if module is None:
+        module = _load_native(module_name)
+        # No lock needed: if two threads race on the first load, both get a
+        # valid module and one cache entry simply wins.
+        _NATIVE_CACHE[module_name] = module
+    return module
