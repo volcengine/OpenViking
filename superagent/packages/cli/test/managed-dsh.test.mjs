@@ -112,7 +112,7 @@ test('npm comes from the executing Node distribution on Unix and Windows', () =>
   assert.equal(npmForNode('C:\\release\\runtime\\node.exe'), 'C:\\release\\runtime\\node_modules\\npm\\bin\\npm-cli.js');
 });
 
-test('Windows keeps an existing USERPROFILE install when HOME differs', async t => {
+test('Windows ignores a USERPROFILE install when HOME differs', async t => {
   const { createRequire } = await import('node:module');
   const { runInNewContext } = await import('node:vm');
   const windows = await import('../../daemon/src/platform/win32.mjs');
@@ -124,13 +124,13 @@ test('Windows keeps an existing USERPROFILE install when HOME differs', async t 
   const { root } = fixture(t);
   const env = { HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'profile') };
   const suffix = ['.ov-superagent', 'runtimes', 'dsh'];
-  const current = path.join(env.HOME, ...suffix), previous = path.join(env.USERPROFILE, ...suffix);
+  const current = path.join(env.HOME, ...suffix), profile = path.join(env.USERPROFILE, ...suffix);
+  packageAt(profile);
   assert.equal(module.exports.dshInstallRoot(version, env), current);
-  packageAt(previous);
-  assert.equal(module.exports.dshInstallRoot(version, env), previous);
-  assert.equal(module.exports.managedDshBin(version, env), path.join(previous, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js'));
+  assert.throws(() => module.exports.managedDshBin(version, env), /not installed/);
   packageAt(current);
   assert.equal(module.exports.dshInstallRoot(version, env), current);
+  assert.equal(module.exports.managedDshBin(version, env), path.join(current, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js'));
 });
 
 test('fixed directory replaces version selection and preserves a legacy install during preparation', async t => {

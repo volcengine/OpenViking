@@ -243,6 +243,3 @@ export const directoryLinkType = 'junction';
 
 // Native command tool used by the managed Pi runtime.
 export const codingShell = 'powershell';
-
-// Preserve discovery of managed runtimes installed before HOME took precedence.
-export function legacyRuntimeHomeDir(env = process.env) { return env.USERPROFILE || env.HOME; }
