@@ -1547,17 +1547,18 @@ async function ensureRuntime({ prompter, env, detect, connect, live }, runtimes)
     prompter.warn(t('没有可用的 agent 运行时：', 'No agent runtime can run yet:'));
     const labelWidth = Math.max(...detected.map((runtime) => width(runtime.label)));
     for (const runtime of detected) prompter.write(`      ${padEnd(runtime.label, labelWidth)}  ${runtime.note}\n`);
-    const later = t(`登录好其中一个后，重新运行 ${displayCommand(env)} setup。`, `Log in to one of them, then run ${displayCommand(env)} setup again.`);
+    const later = t(`安装并配置好任一运行时后，重新运行 ${displayCommand(env)} setup。`, `Install and configure a runtime, then run ${displayCommand(env)} setup again.`);
     if (!prompter.tty || !connect.pi) {
       prompter.info(later);
       return { stopped: 'unavailable' };
     }
+    prompter.info(t('支持的运行时见上方检测列表；完成安装和模型配置后可继续设置。', 'Supported runtimes are listed above; complete installation and model setup to continue.'));
     const choices = [];
     if (connect.pi) {
       choices.push({ label: t('用内置的 Pi，现在登录一个模型', 'Use the built-in Pi and log in to a model now'), value: 'pi',
         hint: t('在 Pi 里输入 /login，登录后 /quit 回到这里', 'type /login in Pi, then /quit to come back') });
     }
-    choices.push({ label: t('先退出，我去登录 Codex 或 Claude Code', 'Quit; I will log in to Codex or Claude Code'), value: 'quit' });
+    choices.push({ label: t('先退出，安装或配置其他运行时（如 DSH）', 'Quit to install or configure another runtime (such as DSH)'), value: 'quit' });
     const next = await prompter.select(t('现在怎么办', 'What now'), choices, { back: false });
     if (next === 'quit') {
       prompter.info(later);
