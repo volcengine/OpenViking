@@ -4,6 +4,18 @@ OpenViking 通过 `@openviking/openclaw-plugin` 插件为 OpenClaw 提供长期�
 
 这份文档同时面向用户和自动化 agent：用户可以按步骤执行，agent 可以按命令和 JSON 结果判断下一步。
 
+## 收束版本升级
+
+自动召回需要 `plugins.entries.openviking.hooks.allowConversationAccess=true`。setup 会补授权，但保留显式拒绝；`assemble` 不再补召回。配置仍来自 OpenClaw 配置及插件环境变量，不读取共享 `ovcli.conf` 或工作区覆盖。
+
+`peer_role` 默认改为 `sender`，主人消息也按发送人归属；显式 `none` 保留。不同渠道的发送人 ID 不自动合并。`assistant` 模式的召回、采集继续使用 agent peer，但 MCP 工具不带 agent peer。
+
+工具由服务端提供，名称为 `openviking__*`，属于宿主工具策略 `bundle-mcp` / `group:plugins`，还受沙箱限制。没有 requester 的运行和 CLI 后端没有此组工具。插件会接管已有的 `mcp.servers.openviking`，独立连接应先改名。本地文件打包上传不再支持。
+
+托管上下文、trace、运行时查询覆盖和旧手写工具已经删除，旧配置键仍接受并提示。普通提交由服务端会话策略控制；空闲提交需开启 `memory.session_auto_commit.enabled`，结束和压缩仍主动提交。`openviking__remember` 提交后台抽取，不代表已生成记忆。采集为至少一次，确认丢失时可能重复消息。
+
+退役字段与接口见[迁移参考](./docs/openviking-plugin-reference.md#upgrade-from-the-legacy-plugin)。排查可为 Gateway 进程设置 `OPENVIKING_DEBUG=1`。
+
 ## 不要把插件和 Skill 装混
 
 `@openviking/openclaw-plugin` 是 OpenClaw 插件。
@@ -26,14 +38,14 @@ openclaw plugins install clawhub:@openviking/openclaw-plugin
 
 | 组件 | 要求 |
 | --- | --- |
-| Node.js | >= 22 |
-| OpenClaw | >= 2026.5.27 |
+| Node.js | Compatible with your OpenClaw release; 22.22.3+ for 2026.8.1 |
+| OpenClaw | >= 2026.8.1 |
 
 插件以远程模式连接到已有的 OpenViking 服务。它不会帮你启动 OpenViking server。需要先启动 OpenViking，并保持服务运行，再把插件的 `baseUrl` 指向这个 HTTP 服务。默认本地地址是 `http://127.0.0.1:1933`。
 
 OpenClaw 插件包版本边界：
 
-- `2026.5.27` 是当前插件支持的最低 OpenClaw 版本。这个版本下限包含 2026 年 7 月 2 日 OpenClaw 安全公告批次的修复，包括 GHSA-8wg3-5mcm-fjq8 和 GHSA-83w9-h5wv-j9xm。
+- `2026.8.1` 是当前插件支持的最低 OpenClaw 版本。按请求者连接 MCP 需要此版本。
 - `2026.5.3` 开始，OpenClaw 在安装包时会校验 TypeScript 插件入口是否有编译后的 JavaScript 产物。
 - `2026.5.4` 及之后，已安装/全局插件如果缺少编译后的 JavaScript，运行时不再回退加载 `.ts` 源码，插件可能被跳过。
 - 推荐的 `openclaw plugins install clawhub:@openviking/openclaw-plugin` 会安装已经发布并包含 `dist/*.js` 的插件包，普通用户不需要本地编译。
@@ -201,11 +213,11 @@ openclaw openviking setup --base-url <OPENVIKING_URL> --api-key <API_KEY> --forc
 
 | 值 | 存储示例 | 适用场景 |
 | --- | --- | --- |
-| `none`（默认） | `viking://user/alice/memories/...` | 该 OpenViking 用户下的所有对话共享 user-level 记忆，不使用具体 peer 的记忆子树。 |
+| `none`（显式设置） | `viking://user/alice/memories/...` | 该 OpenViking 用户下的所有对话共享 user-level 记忆，不使用具体 peer 的记忆子树。 |
 | `assistant` | `viking://user/alice/peers/main/memories/...` | OpenViking user 代表人，并希望把 assistant 归因的 peer 记忆按不同 OpenClaw 助手分开。 |
-| `sender` | `viking://user/support-agent/peers/customer-42/memories/...` | OpenViking user 代表 agent，并希望把 sender 归因的 peer 记忆按不同发送者分开。 |
+| `sender`（默认） | `viking://user/support-agent/peers/customer-42/memories/...` | OpenViking user 代表 agent，并希望把 sender 归因的 peer 记忆按不同发送者分开。 |
 
-安装和 setup 只接受 `sender`；已有配置里的 `person` 仍按 `sender` 生效。
+发送人模式在安装和 setup 中使用 `sender`，不使用旧别名 `person`；`none` 和 `assistant` 仍可选。已有配置里的 `person` 仍按 `sender` 生效。
 
 例如，让每个助手使用独立的 peer 记忆，并可选给 assistant id 加前缀：
 
@@ -231,6 +243,7 @@ OpenViking 会为每个用户初始化受管的 `peers/` 容器。`none` 表示�
     "entries": {
       "openviking": {
         "enabled": true,
+        "hooks": { "allowConversationAccess": true },
         "config": {
           "mode": "remote",
           "baseUrl": "http://openviking:1933",
@@ -318,7 +331,7 @@ plugins.entries.openviking.config
 | `mode` | `remote` | 兼容旧配置的字段。当前只支持 remote。 |
 | `baseUrl` | `http://127.0.0.1:1933` | OpenViking HTTP 地址 |
 | `apiKey` | 空 | OpenViking API key |
-| `peer_role` | `none` | 记忆归属：`none`（共享 `viking://user/<user_id>/memories`）、`assistant`（`.../peers/<assistant_id>/memories`）或 `sender`（`.../peers/<sender_id>/memories`）。旧值 `person` 作为 `sender` 的别名兼容。Session message 使用 body `peer_id`；数据面 recall/search 使用 `X-OpenViking-Actor-Peer`。 |
+| `peer_role` | `sender`（默认） | 记忆归属：`none`（共享 `viking://user/<user_id>/memories`）、`assistant`（`.../peers/<assistant_id>/memories`）或 `sender`（`.../peers/<sender_id>/memories`）。旧值 `person` 作为 `sender` 的别名兼容。采集和召回使用所选 peer；MCP 工具仅在 sender 模式带 actor peer，assistant 模式工具不带 agent peer。 |
 | `peer_prefix` | 空 | `peer_role=assistant` 时 assistant `peer_id` / actor peer 值的可选前缀。 |
 | `accountId` | 空 | 使用 root API key 时需要 |
 | `userId` | 空 | 使用 root API key 时需要 |
@@ -343,7 +356,7 @@ openclaw config get plugins.entries.openviking.config
 | --- | --- | --- |
 | `baseUrl` | `http://127.0.0.1:1933` | 远端 OpenViking 服务地址 |
 | `apiKey` | 空 | 远端 OpenViking API Key；服务端未开启认证时可不填 |
-| `peer_role` | `none` | 记忆归属：`none`、`assistant` 或 `sender`；旧值 `person` 作为 `sender` 的别名兼容。Session message 使用 body `peer_id`，数据面 recall/search 使用 `X-OpenViking-Actor-Peer` |
+| `peer_role` | `sender`（默认） | 记忆归属：`none`、`assistant` 或 `sender`；旧值 `person` 作为 `sender` 的别名兼容。采集、召回使用所选 peer；MCP 工具仅在 sender 模式带 actor peer |
 | `peer_prefix` | 空 | `peer_role=assistant` 时 assistant `peer_id` / actor peer 值的可选前缀 |
 
 常见设置：
@@ -401,7 +414,7 @@ ov-install
 | 参数 | 含义 |
 | --- | --- |
 | `--workdir PATH` | 指定 OpenClaw state 目录 |
-| `--plugin-version=REF` | 指定插件版本：npm 版本、npm dist-tag 或 Git ref |
+| `--plugin-version=REF` | 指定插件版本：npm 版本、npm dist-tag 或 Git ref（插件版本 2026.12.4 及之后的 Git ref 需要 `openclaw-openviking-setup-helper` 2026.12.4 或更高版本） |
 | `--current-version` | 查看 helper 记录的当前版本 |
 | `--base-url URL` | OpenViking 服务器地址（启用非交互模式） |
 | `--api-key KEY` | OpenViking API key |
@@ -460,3 +473,5 @@ bash examples/openclaw-plugin/upgrade_scripts/cleanup-memory-openviking.sh
 ```
 
 另见：[INSTALL.md](./INSTALL.md)、[INSTALL-AGENT.md](./INSTALL-AGENT.md) 和 [docs/openviking-tos-install-guide.md](./docs/openviking-tos-install-guide.md)。
+
+开启 debug 后，共享 flow 的诊断日志位于 `$OPENCLAW_STATE_DIR/openviking/debug.log`（默认 `~/.openclaw/openviking/debug.log`）；同时检查 Gateway 日志中的插件提示。

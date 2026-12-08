@@ -47,6 +47,10 @@ from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error, map_exception
 from openviking.server.identity import RequestContext, Role
 from openviking.server.user_config import ResolvedPrivacyConfig
+from openviking.service.task_domain import (
+    collect_queue_work_errors,
+    resolve_queue_status_error_code,
+)
 from openviking.service.task_tracker import (
     get_task_tracker,
     run_tracked_operation,
@@ -2395,8 +2399,11 @@ class FSService:
                     if missing and wait:
                         queue_status = await self._wait_for_refresh()
                         if (queue_status.get("Embedding") or {}).get("error_count", 0):
+                            work_errors = collect_queue_work_errors({"queue_status": queue_status})
                             raise OpenVikingError(
-                                f"Directory index processing failed: {uri}", code="PROCESSING_ERROR"
+                                f"Directory index processing failed: {uri}",
+                                code=resolve_queue_status_error_code(queue_status),
+                                details={"errors": work_errors} if work_errors else None,
                             )
                         indexed = await self._wait_for_directory_index(uri, ctx, required)
                     result = {

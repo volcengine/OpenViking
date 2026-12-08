@@ -15,10 +15,7 @@ rules:
 
 ## 读取范围
 
-只读取以下目录，其他目录一律不读取；privacy、sessions 目录在任何情况下都不读取。
-
-- memories/experiences/
-- peers/{peer_id}/memories/preferences/：每个 peer 下的 preferences 目录
+读取范围以本文件开头的 YAML 授权规则为准。任何情况下都不得读取 privacy/ 和 sessions/ 目录及其内容。
 
 ## 使用要求
 

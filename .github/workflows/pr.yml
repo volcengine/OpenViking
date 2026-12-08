@@ -183,6 +183,20 @@ jobs:
     with:
       os_json: ${{ needs.check-deps.outputs.wheel_os }}
 
+  rust-svr-tests:
+    needs: check-deps
+    if: ${{ needs.check-deps.outputs.deps_changed == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+      - uses: ./.github/actions/compiler-cache
+      - name: Run unit and integration tests
+        run: cargo test --locked -p ov-svr-volcengine
+
   sdk-python-tests:
     needs: check-deps
     if: ${{ needs.check-deps.outputs.sdk_python_changed == 'true' }}

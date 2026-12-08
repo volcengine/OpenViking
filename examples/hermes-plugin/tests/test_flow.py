@@ -1,0 +1,290 @@
+"""The Python boundary: profile isolation, lifecycle translation and a killed child."""
+import json
+import os
+import shutil
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+
+def wired(external_provider):
+    home, provider, module, _ = external_provider("flow")
+    provider._hermes_home = str(home)
+    provider._hermes_home_bound = True
+    provider._endpoint = "http://127.0.0.1:1934"
+    provider._api_key = "profile-key"
+    provider._agent = "assistant"
+    provider._session_id = "native-session"
+    provider._ensure_client = lambda: object()
+    bridge = sys.modules[type(provider._flow).__module__]
+    # Mark the declared bridge installed; the tests stand in a fake node for running it.
+    shutil.rmtree(bridge.BRIDGE_DIR, ignore_errors=True)
+    bridge.BRIDGE_DIR.mkdir(parents=True)
+    (bridge.BRIDGE_DIR / "package.json").write_text(json.dumps({"version": bridge.bridge_version()}))
+    return home, provider, bridge
+
+
+def executable(home, body):
+    script = home / "fake-node"
+    script.write_text(f"#!{sys.executable}\n" + body)
+    script.chmod(0o700)
+    return str(script)
+
+
+def test_process_contract_and_profile_environment(external_provider, monkeypatch):
+    home, provider, bridge = wired(external_provider)
+    monkeypatch.setenv("OPENVIKING_API_KEY", "other-profile")
+    monkeypatch.setenv("OPENVIKING_PEER_ID", "other-peer")
+    monkeypatch.setenv("OPENVIKING_RECALL_TIMEOUT_MS", "500000")
+    monkeypatch.setenv("OV_HOOK_WORKER", "1")
+    monkeypatch.setattr(bridge, "find_node", lambda: executable(home, """
+import json, os, sys
+print(json.dumps({'event': sys.argv[2], 'payload': json.load(sys.stdin), 'cwd': os.getcwd(), 'env': dict(os.environ),
+                  'own_group': os.name == 'nt' or os.getpgid(0) == os.getpid()}))
+"""))
+    result = json.loads(provider._flow.run("prompt", {"query": "tea"}))
+    assert result["event"] == "prompt"
+    assert result["own_group"]  # a signal sent to Hermes's process group must not stop a write
+    assert result["payload"] == {"query": "tea"}
+    assert result["cwd"] == str(home)
+    env = result["env"]
+    assert env["OPENVIKING_INTEGRATION_VERSION"] == "3.0.0"
+    assert env["OPENVIKING_API_KEY"] == "profile-key"
+    assert "OPENVIKING_PEER_ID" not in env and "OV_HOOK_WORKER" not in env
+    assert env["OPENVIKING_RECALL_TIMEOUT_MS"] == "4000"
+    assert env["OPENVIKING_RECALL_LIMIT"] == "6"
+    assert env["OPENVIKING_SCORE_THRESHOLD"] == "0.15"
+    assert env["OPENVIKING_PROFILE_TOKEN_BUDGET"] == "6000"
+    assert env["OPENVIKING_WRITE_PATH_ASYNC"] == "0"
+    for key in ("HOOK_STATE_DIR", "PENDING_DIR", "STATE_DIR", "CONFIG_FILE", "CLI_CONFIG_FILE"):
+        assert Path(env["OPENVIKING_" + key]).is_relative_to(home / "openviking")
+    assert not Path(env["OPENVIKING_CONFIG_FILE"]).exists()
+    assert not Path(env["OPENVIKING_CLI_CONFIG_FILE"]).exists()
+
+
+@pytest.mark.parametrize("installed", ["no node", None, "2.9.0"])
+def test_missing_runtime_warns_once_and_leaves_mcp_tools(external_provider, monkeypatch, caplog, installed):
+    home, provider, bridge = wired(external_provider)
+    (home / "config.yaml").write_text("mcp_servers:\n  openviking:\n    url: http://server/mcp\n")
+    monkeypatch.setattr(bridge, "find_node", lambda: None if installed == "no node" else sys.executable)
+    if installed is None:
+        shutil.rmtree(bridge.BRIDGE_DIR)
+    elif installed != "no node":
+        (bridge.BRIDGE_DIR / "package.json").write_text(json.dumps({"version": installed}))
+    monkeypatch.setattr(bridge.subprocess, "run", lambda *_, **__: pytest.fail("no bridge to spawn"))
+    for event in ("start", "prompt", "turnEnd"):
+        assert provider._flow.run(event, {}) == ""
+    assert sum("hermes memory setup openviking" in record.message for record in caplog.records) == 1
+    assert "mcp__openviking__search" in provider.system_prompt_block()
+    assert "not connected" not in provider.system_prompt_block()
+    assert provider.get_tool_schemas() == []
+
+
+def test_timeout_kills_child_before_manager_deadline(external_provider, monkeypatch):
+    home, provider, bridge = wired(external_provider)
+    pid_file = home / "child.pid"
+    monkeypatch.setattr(bridge, "DEADLINE_SECONDS", 0.25)
+    monkeypatch.setattr(bridge, "find_node", lambda: executable(home, f"""
+import os, time
+from pathlib import Path
+Path({str(pid_file)!r}).write_text(str(os.getpid()))
+time.sleep(20)
+"""))
+    start = time.monotonic()
+    assert provider._flow.run("prompt", {}) == ""
+    assert time.monotonic() - start < 2
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid_file.read_text()), 0)
+
+
+def test_empty_endpoint_never_spawns(external_provider, monkeypatch):
+    _, provider, bridge = wired(external_provider)
+    provider._endpoint = ""
+    monkeypatch.setattr(bridge, "find_node", lambda: pytest.fail("no node lookup without endpoint"))
+    assert provider._flow.run("turnEnd", {}) == ""
+
+
+def test_callbacks_preserve_turn_author_and_session_boundaries(external_provider, monkeypatch):
+    _, provider, _ = wired(external_provider)
+    provider._gateway_platform = "telegram"
+    calls = []
+    monkeypatch.setattr(provider._flow, "run", lambda event, payload, **_: calls.append((event, payload)) or "context")
+    provider.on_turn_start(1, "hello", author_id="alice")
+    assert provider.prefetch("hello") == "context"
+    messages = [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "hi"}]
+    provider.sync_turn("hello", "hi", messages=messages, turn_author={"id": "bob"})
+    assert calls[-1][1]["sender"] == "telegram.bob"
+    assert calls[-1][1]["message_start"] == 0
+    assert calls[-1][1]["agent"] == "assistant"
+    provider.on_pre_compress(messages)
+    assert "messages" not in calls[-1][1]
+    provider.on_session_switch("compressed", reason="compression")
+    assert calls[-1] == ("start", {**calls[-1][1], "session_id": "compressed", "resumed": "compact"})
+    provider.on_session_switch("new-session", reset=True)
+    assert [event for event, _ in calls] == ["prompt", "turnEnd", "compactSoon", "start", "end", "start"]
+    assert calls[-2][1]["session_id"] == "compressed"
+    provider.on_session_end([])
+    assert calls[-1][0] == "end"
+
+
+def test_capture_takes_user_words_without_skill_body(external_provider, monkeypatch):
+    _, provider, _ = wired(external_provider)
+    calls = []
+    monkeypatch.setattr(provider._flow, "run", lambda event, payload, **_: calls.append(payload))
+    messages = [{"role": "user", "content": "[skill body]\n\nsummarize this"}, {"role": "assistant", "content": "done"}]
+    provider.sync_turn("summarize this", "done", messages=messages)
+    assert calls[-1]["messages"][0]["content"] == "summarize this"
+    assert messages[0]["content"].startswith("[skill body]")  # Hermes's transcript is not rewritten
+    provider.sync_turn("", "done", messages=messages)
+    assert len(calls) == 1
+
+
+def test_unavailable_local_server_still_queues_writes(external_provider, monkeypatch):
+    _, provider, _ = wired(external_provider)
+    calls = []
+    provider._ensure_client = lambda: None
+    monkeypatch.setattr(provider._flow, "run", lambda event, payload, **_: calls.append(event))
+    assert provider.prefetch("hello") == ""
+    provider.sync_turn("hello", "hi")
+    provider.on_session_end([])
+    assert calls == ["turnEnd", "end"]
+
+
+def test_legacy_markers_commit_directly_only_for_matching_connection(external_provider):
+    home, provider, _ = wired(external_provider)
+    calls = []
+    provider._client = type("Client", (), {"post": lambda _, path, body: calls.append(path)})()
+    scope = provider._capture_commit_scope()
+    directory = home / "openviking" / "pending_sessions"
+    directory.mkdir(parents=True)
+    matching, foreign = directory / "old.json", directory / "foreign.json"
+    matching.write_text(json.dumps({"session_id": "old", "connection_key": scope.connection_key}))
+    foreign.write_text(json.dumps({"session_id": "foreign", "connection_key": "another-connection"}))
+    provider._recover_pending_sessions()
+    assert provider._drain_finalizers(3)
+    assert calls == ["/api/v1/sessions/old/commit"]
+    assert not matching.exists() and foreign.exists()
+
+
+def test_keyed_trusted_server_keeps_identity_headers(external_provider):
+    _, provider, bridge = wired(external_provider)
+    provider._account, provider._user = "tenant", "alice"
+    env = bridge.child_env(provider)
+    assert env["OPENVIKING_AUTH_MODE"] == "trusted"
+    assert env["OPENVIKING_ACCOUNT"] == "tenant"
+    assert env["OPENVIKING_USER"] == "alice"
+
+
+def test_transcript_hashes_survive_retry_and_change_after_compression(external_provider):
+    _, provider, _ = wired(external_provider)
+    first = [{"role": "user", "content": "same"}, {"role": "assistant", "content": "answer"}]
+    assert provider._message_ids(first) == provider._message_ids(first)
+    repeated = first + first
+    assert provider._message_ids(first)[0] != provider._message_ids(repeated)[2]
+    compacted = [{"role": "system", "content": "conversation summary"}] + first
+    assert provider._message_ids(first)[0] != provider._message_ids(compacted)[1]
+
+
+def test_managed_port_drift_notices_once_without_rewriting_mcp(external_provider, caplog):
+    home, provider, _ = wired(external_provider)
+    config = home / "config.yaml"
+    config.write_text("memory:\n  openviking:\n    deployment: quick_local\nmcp_servers:\n  openviking:\n    url: http://127.0.0.1:1933/mcp\n")
+    before = config.read_bytes()
+    provider._publish_client(object(), provider._endpoint)
+    provider._publish_client(object(), provider._endpoint)
+    assert sum("changed ports" in record.message for record in caplog.records) == 1
+    assert config.read_bytes() == before
+
+
+def test_prefetch_returns_while_managed_server_start_is_blocked(external_provider, monkeypatch):
+    home, provider, _ = wired(external_provider)
+    module = sys.modules[type(provider).__module__]
+    import importlib
+    local = importlib.import_module(module.__name__ + ".local_server")
+    started, release = threading.Event(), threading.Event()
+
+    def blocked_start(_):
+        started.set()
+        release.wait(3)
+        raise RuntimeError("test stopped before server launch")
+
+    monkeypatch.setattr(local.LocalServer, "start", blocked_start)
+    monkeypatch.setattr(provider, "_profile_config_and_env", lambda: ({"deployment": "quick_local"}, {}))
+    provider._env_refresh_enabled = True
+    monkeypatch.setattr(provider, "_ensure_client", type(provider)._ensure_client.__get__(provider))
+    monkeypatch.setattr(provider, "_ensure_client_locked", lambda **_: provider._handle_runtime_openviking_unreachable())
+    begin = time.monotonic()
+    try:
+        assert provider.prefetch("hello") == ""
+        assert time.monotonic() - begin < 0.5
+        assert started.wait(1)
+    finally:
+        release.set()
+        provider._runtime_launch_thread.join(3)
+
+
+def test_prefetch_does_not_wait_for_local_startup_lock(external_provider, monkeypatch):
+    _, provider, _ = wired(external_provider)
+    module = sys.modules[type(provider).__module__]
+    provider._client = None
+    settings = dict(zip(module._CONNECTION_KEYS, provider._settings_tuple(), strict=True))
+    monkeypatch.setattr(provider, "_resolve_bound_connection_settings", lambda *_: settings)
+    token = module._PREFETCH_DEADLINE.set(time.monotonic() + 7)
+    provider._runtime_start_lock.acquire()
+    begin = time.monotonic()
+    try:
+        assert provider._ensure_client_locked() is None
+        assert time.monotonic() - begin < 0.5
+    finally:
+        provider._runtime_start_lock.release()
+        module._PREFETCH_DEADLINE.reset(token)
+
+
+def test_prefetch_waits_for_readiness_before_reading_changed_credentials(external_provider, monkeypatch):
+    _, provider, bridge = wired(external_provider)
+    provider._env_refresh_enabled = True
+    provider._client = object()
+    provider._account, provider._user = "old-tenant", "old-user"
+    started, release = threading.Event(), threading.Event()
+    captured = []
+    checks = []
+
+    def refresh(**_):
+        checks.append(True)
+        # Simulate a connection switch paused between field assignments.
+        provider._endpoint = "https://new.example"
+        started.set()
+        release.wait(3)
+        provider._api_key = "new-key"
+        provider._account, provider._user = "new-tenant", "new-user"
+        provider._client = object()
+        return provider._client
+
+    def run(*_args, **_kwargs):
+        captured.append(bridge.child_env(provider))
+        return "refreshed context"
+
+    monkeypatch.setattr(provider, "_ensure_client", type(provider)._ensure_client.__get__(provider))
+    monkeypatch.setattr(provider, "_ensure_client_locked", refresh)
+    monkeypatch.setattr(provider._flow, "run", run)
+    begin = time.monotonic()
+    try:
+        assert provider.prefetch("hello") == ""
+        assert started.wait(1)
+        assert provider.prefetch("retry while checking") == ""
+        assert time.monotonic() - begin < 0.5
+        assert captured == []
+    finally:
+        release.set()
+        provider._runtime_launch_thread.join(3)
+
+    assert provider.prefetch("retry after checking") == "refreshed context"
+    assert len(checks) == 1  # consume the completed check instead of starving on another one
+    assert len(captured) == 1
+    assert {key: captured[0]["OPENVIKING_" + key] for key in ("BASE_URL", "API_KEY", "ACCOUNT", "USER")} == {
+        "BASE_URL": "https://new.example", "API_KEY": "new-key",
+        "ACCOUNT": "new-tenant", "USER": "new-user",
+    }

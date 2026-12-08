@@ -635,6 +635,19 @@ class AsyncAGFSClient:
             owned_lease_ref,
         )
 
+    async def pathlock_abandon(
+        self,
+        handoff_ref: Dict[str, Any],
+        *,
+        fs_ctx: Dict[str, str] | None = None,
+    ) -> None:
+        """Abandon local handoff_ref in fs_ctx; return None after native cleanup."""
+        await self.run(
+            "pathlock_abandon",
+            _fs_ctx_or_default("/", fs_ctx),
+            handoff_ref,
+        )
+
     async def pathlock_adopt(
         self,
         handoff_ref: Dict[str, Any],
