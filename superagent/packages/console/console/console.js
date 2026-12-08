@@ -1314,6 +1314,10 @@ function memoryUri(uri) {
   }, t("复制 URI")));
 }
 
+function preferenceFileCount(files) {
+  return files === 1 ? t("1 份") : t("{0} 份", files.toLocaleString(language));
+}
+
 function openMemoryRecord(row, button) {
   const hits = row.hits.map((hit) => h('div', { class: 'memory-hit' },
     h('div', { class: 'memory-hit-meta' },
@@ -1323,8 +1327,8 @@ function openMemoryRecord(row, button) {
   openDrawer(t("消息记忆详情"), h('div', {},
     h('div', { class: 'drawer-title' }, h('h3', {}, row.from ? `${row.from} · ${memoryChat(row)}` : memoryChat(row)),
       h('div', { class: 'muted' }, [time(row.at, { date: true }), CHANNEL_LABELS[row.source] || row.source].filter(Boolean).join(' · '))),
-    h('div', { class: 'section' }, h('h4', {}, t("附上的偏好")),
-      kv(t("主人"), count(row.ownerFiles, t("个文件"))), kv(t("发送者"), count(row.senderFiles, t("个文件")))),
+    h('div', { class: 'section' }, h('h4', {}, t("本条消息附带的偏好文件")),
+      kv(t("实例所有者的偏好"), preferenceFileCount(row.ownerFiles)), kv(t("消息发送者的偏好"), preferenceFileCount(row.senderFiles))),
     h('div', { class: 'section' }, h('h4', {}, t("自动召回")), memoryRecallChip(row),
       hits.length ? hits : h('p', { class: 'muted' }, RECALL_STATE[row.search]?.[2] ?? t("没有可显示的命中项。")))),
   button, 'medium');
@@ -1343,7 +1347,7 @@ function memoryRecordTable(records) {
   const resultCount = h('span', { class: 'memory-result-count muted num', 'aria-live': 'polite' });
   const tbody = h('tbody');
   const table = h('div', { class: 'table-scroll' }, h('table', {},
-    h('thead', {}, h('tr', {}, [t("消息"), t("附上的偏好"), t("自动召回"), t("操作")].map((title) => h('th', { scope: 'col' }, title)))), tbody));
+    h('thead', {}, h('tr', {}, [t("消息"), t("本条消息附带的偏好文件"), t("自动召回"), t("操作")].map((title) => h('th', { scope: 'col' }, title)))), tbody));
   const empty = h('div', { class: 'empty' }, t("没有符合筛选条件的记录。"));
   const reset = h('button', { class: 'btn small', type: 'button', onclick: () => {
     input.value = '';
@@ -1362,7 +1366,7 @@ function memoryRecordTable(records) {
       h('td', { class: 'memory-record-source' },
         h('strong', {}, row.from || t("未知发送者")), ' ', h('span', { class: 'muted num' }, time(row.at)),
         h('small', { class: 'muted' }, [...new Set([CHANNEL_LABELS[row.source] || row.source, MEMORY_CHAT[row.chatType], memoryChat(row)].filter(Boolean))].join(' · '))),
-      h('td', {}, t("主人 {0} 个", row.ownerFiles), h('small', { class: 'muted' }, t("发送者 {0} 个", row.senderFiles))),
+      h('td', {}, t("实例所有者的偏好 · {0}", preferenceFileCount(row.ownerFiles)), h('small', { class: 'muted' }, t("消息发送者的偏好 · {0}", preferenceFileCount(row.senderFiles)))),
       h('td', {}, memoryRecallChip(row)),
       h('td', {}, h('button', { class: 'memory-link', type: 'button', 'aria-haspopup': 'dialog',
         'aria-label': t("查看 {0} {1} 的记忆详情", row.from || memoryChat(row), time(row.at)),
