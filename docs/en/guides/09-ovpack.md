@@ -354,8 +354,18 @@ curl -f -X POST http://localhost:1933/api/v1/pack/backup \
 | Value | Behavior |
 | --- | --- |
 | `fail` | Default. Return `409 CONFLICT` when the target root exists. |
-| `overwrite` | Delete the existing root, then write package content and rebuild index state. |
+| `overwrite` | Replace the existing root with package content and rebuild index state; restore the original files and index records if synchronous replacement fails. |
 | `skip` | Return the existing root URI without writing package content. |
+
+For an existing target, single-file and multi-part imports save the original file tree
+and complete vector records before deleting anything. A failed backup leaves the target
+unchanged. File writes, synchronous vector restore failures, and request cancellation
+trigger rollback. Multi-part imports queue recomputation only after every part is written.
+This requires temporary storage for the original tree and vector records, and memory
+for the original vector records. If rollback also fails, the error identifies the
+user-scoped temporary URI containing `files/` and `vectors.json`; retain it for recovery.
+Process crashes and failures in background index recomputation are outside this rollback
+boundary.
 
 `skip` is a root-level skip, not a file-level merge.
 

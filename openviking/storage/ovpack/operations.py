@@ -25,7 +25,10 @@ from openviking.core.namespace import (
 )
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
 from openviking.resource.watch_storage import is_watch_task_control_uri
+from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext
+from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.index_consistency import check_index_consistency, is_index_source_uri
 from openviking.storage.ovpack.format import (
     OVPACK_BACKUP_NAME,
@@ -194,16 +197,134 @@ async def _ensure_parent_exists(viking_fs, parent: str, ctx: RequestContext) -> 
         await viking_fs.mkdir(parent, ctx=ctx)
 
 
-async def _remove_existing_root(viking_fs, root_uri: str, ctx: RequestContext) -> None:
+async def _remove_existing_root(
+    viking_fs, root_uri: str, ctx: RequestContext, lease_ref: dict[str, Any] | None = None
+) -> None:
     if not hasattr(viking_fs, "rm"):
         logger.info(
             "Cannot remove existing resource without rm(): %s", safe_uri_for_log(str(root_uri))
         )
         return
     try:
-        await viking_fs.rm(root_uri, recursive=True, ctx=ctx)
+        await viking_fs.rm(
+            root_uri, recursive=True, ctx=ctx, **({"lease_ref": lease_ref} if lease_ref else {})
+        )
     except (NotFoundError, FileNotFoundError):
         return
+
+
+@asynccontextmanager
+async def _import_overwrite_guard(
+    viking_fs, root_uri: str, ctx: RequestContext, *, overwrite: bool, vector_store
+) -> AsyncIterator[dict[str, Any] | None]:
+    """Keep a recoverable copy until synchronous file and vector writes commit.
+
+    This is exception recovery, not crash recovery or a transaction for background
+    vectorization. Raw AGFS copies preserve hidden metadata and encrypted bytes.
+    """
+    if not overwrite:
+        yield None
+        return
+
+    agfs = viking_fs._async_agfs
+    root_path = viking_fs._uri_to_path(root_uri, ctx=ctx)
+    recovery_uri = viking_fs.create_temp_uri(ctx=ctx)
+    recovery_path = viking_fs._uri_to_path(recovery_uri, ctx=ctx)
+    files_path = recovery_path + "/files"
+    try:
+        lease = await agfs.pathlock_acquire_batch(
+            [
+                {"path": root_path, "kind": "tree"},
+                {"path": recovery_path, "kind": "tree"},
+            ]
+        )
+    except LockAcquisitionError as exc:
+        raise ResourceBusyError(f"Resource is being processed: {root_uri}", uri=root_uri) from exc
+    fs_ctx = viking_fs._pathlock_fs_ctx(ctx, lease)
+    # rm() uses the filesystem's store even if no explicit import store was supplied.
+    store = getattr(viking_fs, "vector_store", None) or vector_store
+    records = []
+    preserve_recovery = False
+    rollback_complete = False
+
+    async def cleanup():
+        await viking_fs.delete_temp(recovery_uri, ctx=ctx, lease_ref=lease)
+
+    async def rollback():
+        nonlocal rollback_complete
+        # Restore the files even if the index backend is unavailable.
+        try:
+            await agfs.rm(root_path, recursive=True, fs_ctx=fs_ctx)
+        except Exception as exc:
+            if not is_not_found_error(exc):
+                raise
+        await agfs.cp(
+            files_path,
+            root_path,
+            recursive=True,
+            fs_ctx=fs_ctx,
+            allow_same_mount_fast_path=True,
+        )
+        if store is not None:
+            current, _ = await store._scan_uri_transfer_scope(
+                ctx, root_uri, recursive=True, include_full_records=False
+            )
+            await store._delete_vector_transfer_ids(ctx, [str(r["id"]) for r in current])
+            for offset in range(0, len(records), 100):
+                batch = records[offset : offset + 100]
+                restored = await store._upsert_many_raw(batch, ctx=ctx)
+                if set(restored) != {str(r["id"]) for r in batch}:
+                    raise RuntimeError("Incomplete OVPack vector rollback")
+        rollback_complete = True
+
+    try:
+        if store is not None:
+            records, _ = await store._scan_uri_transfer_scope(
+                ctx, root_uri, recursive=True, include_full_records=True
+            )
+        await agfs.ensure_parent_dirs(files_path, fs_ctx=fs_ctx)
+        await agfs.cp(
+            root_path,
+            files_path,
+            recursive=True,
+            fs_ctx=fs_ctx,
+            allow_same_mount_fast_path=True,
+        )
+        # Retain full records for manual recovery if automatic rollback fails.
+        await viking_fs.write_file_bytes(
+            recovery_uri + "/vectors.json",
+            json.dumps(records).encode("utf-8"),
+            ctx=ctx,
+            lease_ref=lease,
+        )
+        try:
+            yield lease
+        except BaseException as import_error:
+            preserve_recovery = True
+            try:
+                await run_to_completion(rollback)
+            except asyncio.CancelledError:
+                if rollback_complete:
+                    preserve_recovery = False
+                    raise
+                raise RuntimeError(
+                    f"OVPack overwrite rollback was cancelled. "
+                    f"Recovery data retained at {recovery_uri}"
+                ) from import_error
+            except BaseException as rollback_error:
+                raise RuntimeError(
+                    f"OVPack overwrite failed ({type(import_error).__name__}); "
+                    f"rollback failed ({type(rollback_error).__name__}). "
+                    f"Recovery data retained at {recovery_uri}"
+                ) from rollback_error
+            preserve_recovery = False
+            raise
+    finally:
+        try:
+            if not preserve_recovery:
+                await run_to_completion(cleanup)
+        finally:
+            await run_to_completion(lambda: agfs.pathlock_release(lease))
 
 
 def _is_optional_abstract_overview(entry: dict[str, Any]) -> bool:
@@ -1133,14 +1254,16 @@ async def _write_import_members(
     root_uri: str,
     members: list[tuple[zipfile.ZipInfo, str, str, str]],
     import_ctx: RequestContext,
+    lease_ref: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     written_entries: list[dict[str, Any]] = []
+    lock_options = {"lease_ref": lease_ref} if lease_ref else {}
     for _, safe_zip_path, kind, rel_path in members:
         if kind in {"manifest", "internal"}:
             continue
         if kind == "directory":
             target_dir_uri = join_uri(root_uri, rel_path)
-            await viking_fs.mkdir(target_dir_uri, exist_ok=True, ctx=import_ctx)
+            await viking_fs.mkdir(target_dir_uri, exist_ok=True, ctx=import_ctx, **lock_options)
             if rel_path:
                 written_entries.append(
                     {
@@ -1154,7 +1277,7 @@ async def _write_import_members(
 
         target_file_uri = join_uri(root_uri, rel_path)
         data = _read_zip_member(zf, safe_zip_path)
-        await viking_fs.write_file_bytes(target_file_uri, data, ctx=import_ctx)
+        await viking_fs.write_file_bytes(target_file_uri, data, ctx=import_ctx, **lock_options)
         del data
         written_entries.append(
             {
@@ -1310,13 +1433,16 @@ async def import_ovpack(
         if parent != "viking://" and not target_exists:
             await _ensure_parent_exists(viking_fs, parent, ctx)
 
-        for existing_root in existing_roots:
-            logger.debug(
-                "Overwriting existing resource at %s", safe_path_for_log(str(existing_root))
-            )
-            await _remove_existing_root(viking_fs, existing_root, import_ctx)
-
-        await _write_import_members(zf, viking_fs, root_uri, members, import_ctx)
+        async with _import_overwrite_guard(
+            viking_fs, root_uri, import_ctx, overwrite=target_exists, vector_store=vector_store
+        ) as lease:
+            for existing_root in existing_roots:
+                await _remove_existing_root(viking_fs, existing_root, import_ctx, lease)
+            await _write_import_members(zf, viking_fs, root_uri, members, import_ctx, lease)
+            if not is_session_uri(root_uri) and vector_action == "restore":
+                await restore_vector_snapshot_from_zip(
+                    zf, base_name, vector_store, root_uri, manifest, manifest_entries, import_ctx
+                )
 
         if on_write is not None:
             await on_write(root_uri, True)
@@ -1327,18 +1453,7 @@ async def import_ovpack(
         )
 
         if not is_session_uri(root_uri):
-            if vector_action == "restore":
-                await restore_vector_snapshot_from_zip(
-                    zf,
-                    base_name,
-                    vector_store,
-                    root_uri,
-                    manifest,
-                    manifest_entries,
-                    import_ctx,
-                )
-                logger.debug("Restored vector snapshot for: %s", safe_uri_for_log(str(root_uri)))
-            else:
+            if vector_action != "restore":
                 index_map = _index_records_map_from_zip(zf, base_name, manifest_entries)
                 await _enqueue_direct_vectorization(
                     viking_fs,
@@ -1606,46 +1721,51 @@ async def import_ovpack_bundle(
         await on_write(root_uri, False)
     if parent != "viking://" and not target_exists:
         await _ensure_parent_exists(viking_fs, parent, ctx)
-    for existing_root in existing_roots:
-        await _remove_existing_root(viking_fs, existing_root, import_ctx)
+    pending_vectorization = []
+    async with _import_overwrite_guard(
+        viking_fs, root_uri, import_ctx, overwrite=target_exists, vector_store=vector_store
+    ) as lease:
+        for existing_root in existing_roots:
+            await _remove_existing_root(viking_fs, existing_root, import_ctx, lease)
 
-    for part_info in bundle_manifest["parts"]:
-        part_index = part_info["part_index"]
-        async with part_resolver(part_index) as part_path:
-            with zipfile.ZipFile(part_path, "r") as zf:
-                infolist = zf.infolist()
-                part_manifest = read_manifest(
-                    zf, base_name, expected_kinds=(OVPACK_PART_KIND,)
-                )
-                manifest_entries = manifest_entries_by_path(part_manifest)
-                members = validated_import_members(infolist, base_name, root_uri)
-                written_entries = await _write_import_members(
-                    zf, viking_fs, root_uri, members, import_ctx
-                )
-                if not is_session_uri(root_uri):
-                    if vector_action == "restore":
-                        await restore_vector_snapshot_from_zip(
-                            zf,
-                            base_name,
-                            vector_store,
-                            root_uri,
-                            part_manifest,
-                            manifest_entries,
-                            import_ctx,
-                        )
-                    else:
-                        index_map = _index_records_map_from_zip(zf, base_name, manifest_entries)
-                        await _enqueue_direct_vectorization(
-                            viking_fs,
-                            root_uri,
-                            ctx=import_ctx,
-                            index_records=index_map,
-                            entries=written_entries,
-                            include_root=(part_index == 1),
-                        )
+        for part_info in bundle_manifest["parts"]:
+            part_index = part_info["part_index"]
+            async with part_resolver(part_index) as part_path:
+                with zipfile.ZipFile(part_path, "r") as zf:
+                    infolist = zf.infolist()
+                    part_manifest = read_manifest(zf, base_name, expected_kinds=(OVPACK_PART_KIND,))
+                    manifest_entries = manifest_entries_by_path(part_manifest)
+                    members = validated_import_members(infolist, base_name, root_uri)
+                    written_entries = await _write_import_members(
+                        zf, viking_fs, root_uri, members, import_ctx, lease
+                    )
+                    if not is_session_uri(root_uri):
+                        if vector_action == "restore":
+                            await restore_vector_snapshot_from_zip(
+                                zf,
+                                base_name,
+                                vector_store,
+                                root_uri,
+                                part_manifest,
+                                manifest_entries,
+                                import_ctx,
+                            )
+                        else:
+                            index_map = _index_records_map_from_zip(zf, base_name, manifest_entries)
+                            pending_vectorization.append((part_index, index_map, written_entries))
 
     if on_write is not None:
         await on_write(root_uri, True)
+    # No worker may observe a partial bundle or race with rollback.
+    for part_index, index_map, written_entries in pending_vectorization:
+        await _enqueue_direct_vectorization(
+            viking_fs,
+            root_uri,
+            ctx=import_ctx,
+            index_records=index_map,
+            entries=written_entries,
+            include_root=(part_index == 1),
+        )
     logger.debug("Successfully imported OVPack bundle to %s", safe_uri_for_log(str(root_uri)))
     return root_uri
 
