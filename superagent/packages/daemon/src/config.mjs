@@ -312,6 +312,10 @@ export function getConfig() {
     externalConnectors,
     connectorWorkerPath: path.join(sourceDir, 'connectors', 'worker.mjs'),
     actionSocketPath: localSocketPath(dataDir),
+    // The console's control socket (control-api.mjs); OV_SUPERAGENT_CONTROL=off leaves it closed.
+    controlEnabled: process.env.OV_SUPERAGENT_CONTROL !== 'off',
+    controlSocketPath: localSocketPath(dataDir, 'control', { shared: true }),
+    controlTokenPath: path.join(dataDir, 'control.token'),
     actionMcpPath: path.join(sourceDir, 'actions', 'mcp.mjs'),
     larkCliBin: cliBin(process.env.LARK_CLI_BIN || bundledLarkCli()),
     // Only advertise a bundled or explicitly configured DWS binary.

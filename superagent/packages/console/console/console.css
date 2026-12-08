@@ -569,3 +569,42 @@ main[data-page="setup"] { max-width: 860px; }
 @media (max-width: 760px) { .setup-scan { grid-template-columns: 1fr; } .setup-qr { max-width: 232px; } }
 @media (prefers-reduced-motion: reduce) { .setup-ask { animation: none; } }
 .setup-record .link, .setup-ask .link, .note-box .link { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+
+/* Pending: mail drafts to approve, tasks to answer */
+.nav-count { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--amber-bg); color: var(--amber); font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; }
+.pending-strip { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; padding: 12px 17px; border-radius: var(--radius); border: 1px solid #4a3a26; background: var(--amber-bg); color: var(--text); font-size: 14px; transition: border-color 120ms ease; }
+.pending-strip:hover { border-color: var(--amber); }
+.pending-strip b { margin-right: 10px; }
+.pending-strip-go { margin-left: auto; color: var(--amber); white-space: nowrap; }
+.pending-section { display: flex; align-items: center; gap: 8px; margin: 22px 0 4px; font-size: 16px; font-weight: 700; }
+.pending-section:first-of-type { margin-top: 0; }
+.pending-section .count { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; background: #2c2c31; color: #c9c9d0; font-size: 12px; font-weight: 600; line-height: 22px; text-align: center; }
+.pending-hint { margin: 0 0 12px; font-size: 13px; max-width: 860px; }
+.pending-list { display: grid; gap: 12px; }
+.pending-list .empty { border: 1px dashed var(--line-2); border-radius: var(--radius); }
+.pending-item { padding: 16px 17px; display: grid; gap: 12px; max-width: 860px; }
+.pending-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pending-head h3 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.pending-meta { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; white-space: nowrap; }
+.pending-title { color: var(--text); font: inherit; text-align: left; }
+.pending-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+.pending-fields { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; font-size: 13px; }
+.pending-fields dt { color: var(--muted); }
+.pending-fields dd { margin: 0; overflow-wrap: anywhere; }
+.pending-text { margin: 0; padding: 10px 12px; border-radius: 9px; background: #18181b; border: 1px solid var(--line); color: #cfcfd6; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; }
+textarea.input { width: 100%; min-height: 76px; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--line-2); background: #18181b; color: var(--text); font: inherit; font-size: 13.5px; line-height: 1.55; resize: vertical; outline: none; }
+textarea.input:focus { border-color: #7a7a85; }
+textarea.input:disabled, textarea.input:read-only { color: var(--muted); }
+.pending-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pending-controls .link-button { margin-left: auto; color: var(--muted); font-size: 13px; }
+.btn.danger { color: var(--red); }
+.btn.armed { border-color: var(--amber); background: var(--amber-bg); color: var(--amber); font-weight: 600; }
+.btn.danger.armed { border-color: var(--red); background: var(--red-bg); color: var(--red); }
+.pending-note { padding: 9px 12px; border-radius: 9px; border: 1px solid #4a2e2e; background: var(--red-bg); color: var(--red); font-size: 13px; }
+.pending-result { padding: 9px 12px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--muted); font-size: 13px; }
+.pending-result.ok { border-color: #2c4a3a; background: var(--green-bg); color: var(--green); }
+.pending-result.warn { border-color: #4a3a26; background: var(--amber-bg); color: var(--amber); }
+.pending-result.bad { border-color: #4a2e2e; background: var(--red-bg); color: var(--red); }
+.task-actions { display: grid; gap: 10px; }
+.task-actions h4 { margin-bottom: 0; }
+@media (prefers-reduced-motion: reduce) { .pending-strip, .btn { transition: none; } }

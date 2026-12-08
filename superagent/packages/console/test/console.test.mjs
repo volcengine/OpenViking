@@ -12,6 +12,7 @@ import { DEFAULT_CONSOLE_PORT, consoleAccess, createConsoleServer } from '../src
 import { createLarkReader } from '../src/console/lark.mjs';
 import { createSetupSessions } from '../src/console/setup.mjs';
 import { WebPrompter } from '../../cli/src/web-prompter.mjs';
+import { ControlError, startControlApi, stopControlApi, controlSocketPath, controlTokenPath } from '../../daemon/src/control-api.mjs';
 
 const NOW = Date.now();
 
@@ -638,6 +639,123 @@ test('a setup whose page went away is cancelled', async () => {
 test('a machine without a manifest has no instances, and the console says so instead of failing', async () => {
   await withConsole(async ({ get, manifest }) => {
     fs.rmSync(manifest);
-    assert.deepEqual(await get('/api/instances').then(({ status, body }) => [status, body]), [200, { instances: [] }]);
+    assert.deepEqual(await get('/api/instances').then(({ status, body }) => [status, body]), [200, { writable: false, instances: [] }]);
   });
+});
+
+// What waits for a person in an instance: a draft on a card, a numbered draft, a task with a question; and what no longer does.
+function seedPending(dataDir) {
+  const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+  db.exec(`
+    CREATE TABLE lark_cards (message_id TEXT PRIMARY KEY, profile TEXT NOT NULL, scope_json TEXT NOT NULL, question_json TEXT,
+      expires_at_ms INTEGER, answer_event_id TEXT, answer_json TEXT);
+    CREATE TABLE approvals (id INTEGER PRIMARY KEY AUTOINCREMENT, request_key TEXT NOT NULL UNIQUE, im TEXT NOT NULL, owner_id TEXT NOT NULL,
+      draft_json TEXT NOT NULL, edited INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'pending', superseded_by INTEGER,
+      created_at_ms INTEGER NOT NULL, expires_at_ms INTEGER NOT NULL, settled_at_ms INTEGER);
+  `);
+  const draft = (text, subject = 'Re: 周四开会？') => ({ connector: 'email', action: 'message.reply', message_id: 'mail:1:7', text,
+    to: [{ name: 'Alice', address: 'alice@example.com' }], subject, from: 'me@qq.com' });
+  const question = (text) => JSON.stringify({ kind: 'approval', prompt: 'Send this reply', options: [{ key: 'send', label: '发送' }, { key: 'cancel', label: '不发了' }],
+    answerer_id: 'ou_owner12345678', timeout_seconds: 259_200, draft: draft(text) });
+  const card = db.prepare('INSERT INTO lark_cards(message_id, profile, scope_json, question_json, expires_at_ms, answer_event_id) VALUES (?, ?, ?, ?, ?, ?)');
+  card.run('om_card12345678', 'cli_alpha', '{}', question('周四可以'), NOW + 259_200_000 - 60_000, null);
+  card.run('om_answered12345', 'cli_alpha', '{}', question('已经答过'), NOW + 100_000, 'card-click-1');
+  card.run('om_expired123456', 'cli_alpha', '{}', question('过期了'), NOW - 1, null);
+  card.run('om_choice1234567', 'cli_alpha', '{}', JSON.stringify({ kind: 'choice', prompt: '选一个', options: [], timeout_seconds: 60 }), NOW + 60_000, null);
+  card.run('om_plain12345678', 'cli_alpha', '{}', null, null, null);
+  const numbered = db.prepare('INSERT INTO approvals(request_key, im, owner_id, draft_json, edited, state, created_at_ms, expires_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  numbered.run('k1', 'weixin', 'wx-owner', JSON.stringify(draft('好的，周五见', 'Re: 合同')), 1, 'pending', NOW - 30_000, NOW + 259_170_000);
+  numbered.run('k2', 'weixin', 'wx-owner', JSON.stringify(draft('发过了')), 0, 'sent', NOW - 40_000, NOW + 259_160_000);
+  numbered.run('k3', 'weixin', 'wx-owner', JSON.stringify(draft('过期了')), 0, 'pending', NOW - 300_000_000, NOW - 1);
+  db.prepare(`INSERT INTO tasks(id, title, status, requester_name, runtime, session_id, workdir, question, turns, created_at_ms, updated_at_ms)
+    VALUES ('t3', '发版前检查', 'waiting', 'Bob', 'codex', 's3', '/tmp/t3', '看哪个环境？', 1, ?, ?)`).run(NOW - 5000, NOW - 500);
+  db.close();
+}
+
+test('console lists what waits for a person, and counts it on the overview', async () => {
+  await withConsole(async ({ get, dataDir }) => {
+    // An instance that never drafted a mail has neither table.
+    assert.deepEqual((await get('/api/instances/alpha/pending')).body.approvals, []);
+    assert.deepEqual((await get('/api/instances/alpha/status')).body.pending, { approvals: 0, tasks: 0 });
+    seedPending(dataDir);
+    const { status, body } = await get('/api/instances/alpha/pending');
+    assert.equal(status, 200);
+    // Newest first; nothing answered, expired or sent, and no card that is not a draft.
+    assert.deepEqual(body.approvals.map((item) => [item.id, item.via, item.number, item.subject, item.text, item.edited]), [
+      ['1', 'message', 1, 'Re: 合同', '好的，周五见', true],
+      ['om_card12345678', 'card', null, 'Re: 周四开会？', '周四可以', false],
+    ]);
+    assert.deepEqual(body.approvals[1].to, [{ name: 'Alice', address: 'alice@example.com' }]);
+    assert.equal(body.approvals[1].from, 'me@qq.com');
+    assert.equal(body.approvals[1].createdAt, NOW - 60_000);
+    assert.equal(body.approvals[1].expiresAt, NOW + 259_200_000 - 60_000);
+    assert.deepEqual(body.tasks, [{ id: 't3', title: '发版前检查', question: '看哪个环境？', requester: 'Bob', since: NOW - 500 }]);
+    assert.deepEqual((await get('/api/instances/alpha/status')).body.pending, { approvals: 2, tasks: 1 });
+    assert.equal((await get('/api/instances')).body.writable, false);
+  });
+});
+
+test('the console asks a running instance to stop or answer a task and to send or drop a draft: with an API key, and as far as the instance agrees', async () => {
+  const key = 'k'.repeat(24);
+  // Without a key nothing is asked, whatever runs.
+  await withConsole(async ({ post }) => {
+    assert.deepEqual(await post('/api/instances/alpha/tasks/t2/stop'), { status: 403, body: { error: 'api_key_required' } });
+    assert.deepEqual(await post('/api/instances/alpha/approvals/1/send'), { status: 403, body: { error: 'api_key_required' } });
+  });
+  await withConsole(async ({ get, post, server, dataDir }) => {
+    assert.equal((await get('/api/instances', { authorization: `Bearer ${key}` })).body.writable, true);
+    assert.equal((await post('/api/instances/alpha/tasks/t2/stop', {}, { 'content-type': 'application/json' })).status, 401);
+    // The instance does not run (or is a release without the control socket).
+    assert.deepEqual(await post('/api/instances/alpha/tasks/t2/stop'), { status: 503, body: { error: 'control_unavailable' } });
+    assert.deepEqual(await post('/api/instances/beta/tasks/t2/stop'), { status: 404, body: { error: 'instance_not_found' } });
+
+    const asked = [];
+    const control = {
+      stopTask: (body) => { asked.push(['stop', body]); if (body.task_id === 't1') throw new ControlError(409, 'task_ended'); return { id: body.task_id, status: 'stopped' }; },
+      answerTask: (body) => { asked.push(['answer', body]); return { id: body.task_id, status: 'queued' }; },
+      settleApproval: async (body) => {
+        asked.push(['settle', body]);
+        if (body.id === '9') throw new Error('smtp exploded');
+        return { state: body.verb === 'send' ? 'sent' : 'cancelled', note: null };
+      },
+    };
+    const logger = { info() {}, warn() {}, error() {} };
+    const running = await startControlApi({ socketPath: controlSocketPath(dataDir), tokenPath: controlTokenPath(dataDir), control, logger });
+    try {
+      assert.deepEqual(await post('/api/instances/alpha/tasks/t2/stop'), { status: 200, body: { id: 't2', status: 'stopped' } });
+      assert.deepEqual(await post('/api/instances/alpha/tasks/t1/stop'), { status: 409, body: { error: 'task_ended' } });
+      assert.deepEqual(await post('/api/instances/alpha/tasks/t3/answer', { text: '生产环境' }), { status: 200, body: { id: 't3', status: 'queued' } });
+      assert.equal((await post('/api/instances/alpha/tasks/t3/answer', { text: ' ' })).status, 400);
+      assert.equal((await post('/api/instances/alpha/tasks/t3/answer', '[]')).status, 400);
+      assert.deepEqual(await post('/api/instances/alpha/approvals/om_card12345678/send', { text: '周五可以' }), { status: 200, body: { state: 'sent', note: null } });
+      assert.deepEqual(await post('/api/instances/alpha/approvals/1/send'), { status: 200, body: { state: 'sent', note: null } });
+      assert.deepEqual(await post('/api/instances/alpha/approvals/1/cancel'), { status: 200, body: { state: 'cancelled', note: null } });
+      assert.equal((await post('/api/instances/alpha/approvals/1/send', { text: 7 })).status, 400);
+      assert.equal((await post('/api/instances/alpha/approvals/..%2f1/send')).status, 404);
+      assert.equal((await post('/api/instances/alpha/approvals/1/edit')).status, 404);
+      // What breaks inside the instance stays there.
+      assert.deepEqual(await post('/api/instances/alpha/approvals/9/send'), { status: 502, body: { error: 'control_failed' } });
+      assert.deepEqual(asked, [
+        ['stop', { task_id: 't2' }], ['stop', { task_id: 't1' }], ['answer', { task_id: 't3', text: '生产环境' }],
+        ['settle', { id: 'om_card12345678', verb: 'send', text: '周五可以' }], ['settle', { id: '1', verb: 'send' }],
+        ['settle', { id: '1', verb: 'cancel' }], ['settle', { id: '9', verb: 'send' }],
+      ]);
+
+      // The client, by name and by error code. A draft as long as a mail may be fits in one request.
+      const { createConsoleClient } = await import('../console/client.js');
+      const alpha = createConsoleClient({ baseUrl: server.url.replace(/\/$/, ''), apiKey: key }).instance('alpha');
+      assert.deepEqual(await alpha.pending().then((body) => [body.approvals, body.tasks]), [[], []]);
+      assert.deepEqual(await alpha.stopTask('t2'), { id: 't2', status: 'stopped' });
+      await assert.rejects(alpha.stopTask('t1'), { status: 409, code: 'task_ended' });
+      assert.deepEqual(await alpha.answerTask('t3', '好'), { id: 't3', status: 'queued' });
+      assert.deepEqual(await alpha.sendApproval('1', { text: '字'.repeat(30_000) }), { state: 'sent', note: null });
+      assert.equal(asked.at(-1)[1].text.length, 30_000);
+      assert.deepEqual(await alpha.sendApproval('om_card12345678'), { state: 'sent', note: null });
+      assert.deepEqual(await alpha.cancelApproval('1'), { state: 'cancelled', note: null });
+    } finally {
+      await stopControlApi(running);
+    }
+    // Stopped: its token is gone with it.
+    assert.deepEqual(await post('/api/instances/alpha/tasks/t2/stop'), { status: 503, body: { error: 'control_unavailable' } });
+  }, { apiKey: key });
 });

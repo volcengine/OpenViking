@@ -58,6 +58,7 @@ export class ConsoleError extends Error {
  * @property {{ running: number, waiting: number, ended: number,
  *   slots: { used: number, of: number, reserved: number, reservedOf: number } } | null} tasks
  * @property {number} queued  Inputs waiting for the router.
+ * @property {{ approvals: number, tasks: number }} pending  Mail drafts to approve and tasks to answer.
  *
  * @typedef {object} SetupSession
  * @property {string} id
@@ -183,6 +184,21 @@ export class ConsoleError extends Error {
  *   runCount: number, lastRunAt: number | null, createdAt: number,
  *   delivery: { mode: 'owner' } | { mode: 'chat', source: string | null, chatId: string | null, chatName?: string | null, chatType?: string | null } }} Timer
  * @typedef {{ storage: 'sqlite' | 'ov', state: 'ok' | 'not_configured' | 'error', timers: Timer[] }} Timers
+ *
+ * @typedef {object} Approval  A mail reply the agent drafted; it goes out only when a person sends it.
+ * @property {string} id  The draft, for sendApproval and cancelApproval.
+ * @property {'card' | 'message'} via  How the owner was shown it in chat: on a card, or as numbered message `number`.
+ * @property {number | null} number
+ * @property {string} subject
+ * @property {{ name: string | null, address: string }[]} to
+ * @property {string | null} from  The mailbox it goes out from, where there are several.
+ * @property {string} text
+ * @property {boolean} edited  The owner changed the text in chat.
+ * @property {number} createdAt
+ * @property {number} expiresAt  After this the draft can no longer be sent.
+ *
+ * @typedef {{ generatedAt: number, approvals: Approval[],
+ *   tasks: { id: string, title: string, question: string, requester: string | null, since: number }[] }} Pending
  */
 
 export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globalThis.fetch } = {}) {
@@ -213,7 +229,7 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
   }
 
   return {
-    /** @returns {Promise<{ instances: Instance[] }>} */
+    /** `writable`: whether this console may change anything (it has an API key). @returns {Promise<{ writable: boolean, instances: Instance[] }>} */
     instances: () => get('/api/instances'),
 
     /**
@@ -287,6 +303,25 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
         searchOpenViking: (q) => get(`${base}/openviking/search`, { q }),
         /** @returns {Promise<Timers>} */
         timers: () => get(`${base}/timers`),
+        /** What waits for a person: mail drafts to approve and tasks to answer. @returns {Promise<Pending>} */
+        pending: () => get(`${base}/pending`),
+        /**
+         * What the console asks the running instance to do. Each needs a `writable` console (403 `api_key_required`)
+         * and a running instance (503 `control_unavailable`); the instance refuses what no longer applies with 409:
+         * `task_ended`, `not_waiting`, `not_pending`.
+         */
+        /** Stops a live task, as `/tasks stop` does. @returns {Promise<{ id: string, status: string }>} */
+        stopTask: (taskId) => get(`${base}/tasks/${encodeURIComponent(taskId)}/stop`, undefined, {}),
+        /** Answers the question a waiting task asked; its worker goes on with it. @returns {Promise<{ id: string, status: string }>} */
+        answerTask: (taskId, text) => get(`${base}/tasks/${encodeURIComponent(taskId)}/answer`, undefined, { text }),
+        /**
+         * Sends a mail draft, with `text` in place of the draft's when given. `state` is `sent`, `failed` (nothing
+         * went out; `note` says why) or `uncertain` (the mail server did not confirm).
+         * @returns {Promise<{ state: string, note: string | null }>}
+         */
+        sendApproval: (id, { text } = {}) => get(`${base}/approvals/${encodeURIComponent(id)}/send`, undefined, text === undefined ? {} : { text }),
+        /** Drops a mail draft: nothing is sent. @returns {Promise<{ state: 'cancelled', note: null }>} */
+        cancelApproval: (id) => get(`${base}/approvals/${encodeURIComponent(id)}/cancel`, undefined, {}),
       };
     },
   };

@@ -98,7 +98,7 @@ export function readTask(agent, taskId) {
 }
 
 const TIMELINE_KINDS = ['task.created', 'task.turn_started', 'task.turn_completed', 'task.reported', 'task.reopened',
-  'task.ended', 'task.runtime_switched'];
+  'task.answered', 'task.ended', 'task.runtime_switched'];
 
 // A task's worker session, as far as its runtime's session file still holds it.
 export function readTaskSession(agent, taskId, { env = agent.sessionEnv ?? process.env } = {}) {

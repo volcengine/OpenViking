@@ -2,18 +2,23 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // The console's HTTP API: every route, in one table. What it reads is GET and
-// read-only; the one thing it changes is through /api/setup (setup.mjs), which
-// needs the console to have an API key. A route answers JSON; an error is
-// `{ error: <code> }` with 400 (a bad query or body), 403 (setup without an
-// API key), 404 (no such route, instance, task, chat or setup), 409 (an answer
-// to a question that is no longer open) or 503 (the instance's database is not
-// there). console/client.js is the client for it.
+// read-only. What it changes is POST and needs the console to have an API
+// key: /api/setup (setup.mjs), and the few things it asks a running instance
+// to do through that instance's control socket (control.mjs). A route answers
+// JSON; an error is `{ error: <code> }` with 400 (a bad query or body), 403 (a
+// change without an API key), 404 (no such route, instance, task, chat, draft
+// or setup), 409 (an answer to a question that is no longer open, a task that
+// has ended or no longer waits, a draft that is no longer pending) or 503 (the
+// instance's database is not there, or the instance cannot be asked: it does
+// not run). console/client.js is the client for it.
 
 import { readActivity } from './activity.mjs';
 import { readChat, readChats } from './chats.mjs';
 import { readConversation } from './conversation.mjs';
 import { InstanceUnavailable, listInstances, publicInstance } from './instance.mjs';
+import { ControlUnavailable, answerTask, settleApproval, stopTask } from './control.mjs';
 import { createLarkReader } from './lark.mjs';
+import { readPending } from './pending.mjs';
 import { createSetupSessions } from './setup.mjs';
 import { readOpenViking, searchOpenViking } from './openviking.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
@@ -44,6 +49,8 @@ function int(query, name) {
 const PARAMS = {
   ':task': '(t\\d{1,6})',
   ':chat': '([A-Za-z0-9_:.@-]{1,160})',
+  // A mail draft: the message id of its card, or its number.
+  ':approval': '(om_[A-Za-z0-9_-]{8,80}|[1-9]\\d{0,8})',
 };
 
 // Paths are under /api/instances/:id. A handler gets
@@ -75,10 +82,46 @@ const ROUTES = [
     return searchOpenViking(agent, text, { fetchImpl });
   }],
   ['timers', ({ agent, fetchImpl }) => readTimers(agent, { fetchImpl })],
-].map(([route, handler]) => [
-  new RegExp(`^/api/instances/([a-z][a-z0-9-]{0,31})/${route.replace(/:[a-z]+/g, (param) => PARAMS[param])}$`),
-  handler,
-]);
+  // What waits for a person: mail drafts to approve, tasks to answer.
+  ['pending', ({ agent }) => readPending(agent)],
+].map(compile);
+
+function compile([route, handler]) {
+  return [
+    new RegExp(`^/api/instances/([a-z][a-z0-9-]{0,31})/${route.replace(/:[a-z]+/g, (param) => PARAMS[param])}$`),
+    handler,
+  ];
+}
+
+function text(body) {
+  if (typeof body?.text !== 'string' || !body.text.trim()) throw new ApiError(400, 'invalid_body');
+  return body.text;
+}
+
+// What the console asks the running instance to do (POST, with an API key).
+// The instance carries each out as it does the owner's own command or answer
+// in chat, and refuses what no longer applies (409).
+const ACTIONS = [
+  ['tasks/:task/stop', ({ agent, params, control }) => stopTask(agent, params[0], control)],
+  ['tasks/:task/answer', ({ agent, params, body, control }) => answerTask(agent, params[0], text(body), control)],
+  // Sends the draft; with `text`, that text in its place.
+  ['approvals/:approval/send', ({ agent, params, body, control }) => {
+    if (body.text !== undefined && (typeof body.text !== 'string' || !body.text.trim())) throw new ApiError(400, 'invalid_body');
+    return settleApproval(agent, params[0], 'send', body.text, control);
+  }],
+  ['approvals/:approval/cancel', ({ agent, params, control }) => settleApproval(agent, params[0], 'cancel', undefined, control)],
+].map(compile);
+
+async function act(handler, context) {
+  try {
+    return await handler(context);
+  } catch (error) {
+    if (error instanceof ControlUnavailable) throw new ApiError(503, 'control_unavailable');
+    if ([400, 404, 409].includes(error?.status) && typeof error.code === 'string') throw new ApiError(error.status, error.code);
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(502, 'control_failed');
+  }
+}
 
 // handle(url) answers { status, body } for JSON and { status, type, body } for
 // an image. It needs no HTTP server: a frontend rendered on the server can
@@ -110,12 +153,23 @@ async function setupRoute(url, { method, body, setup, writable }) {
 // API key only (server.mjs).
 export function createConsoleApi({
   env = process.env, fetchImpl = globalThis.fetch, lark = createLarkReader({ env }),
-  writable = false, setup = createSetupSessions({ env }),
+  writable = false, setup = createSetupSessions({ env }), control = undefined,
 } = {}) {
   async function route(url, { method, body }) {
     if (url.pathname === '/api/setup' || url.pathname.startsWith('/api/setup/')) return setupRoute(url, { method, body, setup, writable });
+    if (method === 'POST') {
+      for (const [pattern, handler] of ACTIONS) {
+        const match = pattern.exec(url.pathname);
+        if (!match) continue;
+        if (!writable) throw new ApiError(403, 'api_key_required');
+        if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'invalid_body');
+        const agent = found(listInstances(env).find((item) => item.id === match[1]), 'instance_not_found');
+        return act(handler, { agent, params: match.slice(2), body, control });
+      }
+    }
     if (method !== 'GET') throw new ApiError(404, 'not_found');
-    if (url.pathname === '/api/instances') return { instances: listInstances(env).map(publicInstance) };
+    // `writable`: whether this console may change anything (it has an API key).
+    if (url.pathname === '/api/instances') return { writable, instances: listInstances(env).map(publicInstance) };
     for (const [pattern, handler] of ROUTES) {
       const match = pattern.exec(url.pathname);
       if (!match) continue;

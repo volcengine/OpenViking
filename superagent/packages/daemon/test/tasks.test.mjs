@@ -897,6 +897,34 @@ describe('TaskManager', () => {
     assert.equal(executor.turns.at(-1).task.id, 't3');
   });
 
+  it('a waiting task takes an answer that is no message (the console\'s) and goes on; a task that does not wait takes none', async (t) => {
+    const { tasks, ingest, executor, relayed, activities, db } = setup(t);
+    const origin = row({ content: '发版前检查' });
+    ingest(origin);
+    tasks.create({ rows: [origin], title: '发版前检查', requester: 'Alice', runtime: 'pi' });
+    assert.throws(() => tasks.answer('t1', '[source=console] 生产'), (error) => error.code === 'not_waiting', 'a running task asked nothing');
+    assert.throws(() => tasks.answer('t9', 'x'), /no task t9/);
+    tasks.report('t1', { state: 'needs_user', question: '看哪个环境？' });
+    executor.turns[0].finish({ text: '' });
+    await settle();
+    assert.equal(tasks.get('t1').status, 'waiting');
+
+    const line = '[source=console time=2026-12-08T03:10Z from=console] 生产环境';
+    assert.equal(tasks.answer('t1', line).status, 'running');
+    assert.equal(executor.turns.length, 2, 'its worker takes another turn');
+    assert.ok(executor.turns[1].prompt.includes(line), 'and reads the answer as written');
+    assert.deepEqual({ ...db.prepare('SELECT seq, role, text FROM task_inputs ORDER BY id DESC LIMIT 1').get() }, { seq: null, role: 'owner', text: line });
+    assert.ok(activities.some((entry) => entry.kind === 'task.answered' && entry.metadata.task === 't1'));
+    assert.throws(() => tasks.answer('t1', line), (error) => error.code === 'not_waiting', 'answered once');
+
+    // Stopped before the worker read it: there is no message to hand back to the router.
+    const before = relayed.length;
+    tasks.stop('t1', 'console');
+    assert.equal(tasks.get('t1').status, 'stopped');
+    assert.equal(relayed.length, before);
+    assert.throws(() => tasks.answer('t1', line), (error) => error.code === 'not_waiting');
+  });
+
   it('lists the tasks near an input with what each is doing, and lets only the owner point across chats', async (t) => {
     const { tasks, ingest, executor } = setup(t);
     const origin = row({ thread_id: 'omt_9', sender_id: 'ou_alice', content: '排查飞书名字泄露' });

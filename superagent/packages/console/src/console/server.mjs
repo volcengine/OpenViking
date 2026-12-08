@@ -66,7 +66,8 @@ export function consoleAccess(env = process.env) {
 
 const digest = (text) => createHash('sha256').update(text).digest();
 
-const BODY_LIMIT = 64 * 1024;
+// Room for a mail reply at its longest (30 000 characters).
+const BODY_LIMIT = 256 * 1024;
 
 // The JSON body of a POST; undefined when it is not one.
 async function readBody(request) {
@@ -112,8 +113,9 @@ export async function createConsoleServer({
   logger = null,
   larkReader = undefined,
   setup = undefined,
+  control = undefined,
 } = {}) {
-  const api = createConsoleApi({ env, fetchImpl, lark: larkReader, writable: Boolean(apiKey), ...(setup ? { setup } : {}) });
+  const api = createConsoleApi({ env, fetchImpl, lark: larkReader, writable: Boolean(apiKey), ...(setup ? { setup } : {}), control });
   const frontendDir = path.join(path.resolve(publicDir), path.sep);
   if (!apiKey && !LOOPBACK.includes(host === '::1' ? '[::1]' : host)) {
     throw new Error(`the console listens beyond this machine (${host}) only with ${API_KEY_ENV} set`);
@@ -127,7 +129,7 @@ export async function createConsoleServer({
   async function respond(request) {
     if (!apiKey && !isLocalRequest(request, server.address().port)) return { status: 403, body: { error: 'forbidden' } };
     const url = new URL(request.url, 'http://localhost');
-    const post = request.method === 'POST' && url.pathname.startsWith('/api/setup/');
+    const post = request.method === 'POST' && (url.pathname.startsWith('/api/setup/') || url.pathname.startsWith('/api/instances/'));
     if (request.method !== 'GET' && request.method !== 'HEAD' && !post) return { status: 405, body: { error: 'method_not_allowed' } };
     if (url.pathname === '/ready') return { status: 200, body: { status: 'ready' } };
     if (url.pathname.startsWith('/api/')) {

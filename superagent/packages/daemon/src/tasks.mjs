@@ -808,6 +808,25 @@ export class TaskManager {
     return this.get(taskId);
   }
 
+  // The answer to a waiting task's question when it was not written in a chat
+  // (the console's control socket): an owner input with no inbound behind it.
+  // `line` is the input line as the worker reads it. The task goes on with it
+  // as it does with an answer the router routed; nothing is handed back for
+  // it, as there is no message the router could decide on.
+  answer(taskId, line) {
+    const task = this.get(taskId);
+    if (!task) throw new Error(`no task ${taskId}`);
+    if (task.status !== 'waiting') throw Object.assign(new Error(`${taskId} is not waiting for an answer`), { code: 'not_waiting' });
+    this.transaction(() => {
+      this.db.prepare('INSERT INTO task_inputs(task_id, seq, role, text, created_at_ms, round) VALUES (?, NULL, ?, ?, ?, ?)')
+        .run(taskId, 'owner', line, this.now(), task.round ?? 1);
+      this.setStatus(taskId, 'queued');
+    });
+    this.recordActivity('task.answered', { summary: `${taskId} answered in the console`, metadata: { task: taskId } });
+    this.request(taskId);
+    return this.get(taskId);
+  }
+
   // A task that ended takes a new request: the next round, asked by origin.
   // Its directory is made whole again (the sweep may have pruned or removed
   // it; a live task's is never touched after this), and its session is

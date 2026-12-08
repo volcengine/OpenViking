@@ -10,6 +10,7 @@ import { RUNTIME_IDS } from '../../../daemon/src/runtime-catalog.mjs';
 import { runtimeAvailability } from '../../../daemon/src/runtime-availability.mjs';
 import { readOVConfig } from '../../../daemon/src/ov-connection.mjs';
 import { clip, fetchHealth, parseJson, publicInstance, withDatabase } from './instance.mjs';
+import { countPending } from './pending.mjs';
 
 const WORKER_SLOTS = 3;
 const RESERVED_SLOTS = 1;
@@ -98,6 +99,8 @@ export async function readStatus(agent, { fetchImpl = globalThis.fetch } = {}) {
         } : null,
       } : null,
       queued: reader.has('inbox_pending') ? reader.get('SELECT COUNT(*) AS n FROM inbox_pending').n : 0,
+      // Mail drafts to approve and tasks to answer (pending.mjs).
+      pending: countPending(reader),
     };
   });
   return {

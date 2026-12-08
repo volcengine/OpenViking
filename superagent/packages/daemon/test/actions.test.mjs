@@ -17,6 +17,7 @@ import { resolveCardAction } from '../src/card-messages.mjs';
 import { formatCognitionJournalLine } from '../src/cognition.mjs';
 import { eventMessage } from '../src/connectors/protocol.mjs';
 import { normalizeEvent } from '../src/event.mjs';
+import { ControlError, createControl } from '../src/control-api.mjs';
 import { Harness } from '../src/harness.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
 import { TaskManager } from '../src/tasks.mjs';
@@ -1594,6 +1595,92 @@ describe('owner notices and owner-only actions', () => {
     assert.equal(input[0].text.replace(/ time=\S+/, ''), '[chat=oc_p2p12345678 source=lark chat_type=p2p msg=ca_card-click-1 event=card-click-1 '
       + `card=${CARD} from=${OWNER.id.slice(0, 11)} reply_to=me] [mail reply sent] `
       + '{"subject":"Re: 周四开会？","to":["alice@example.com"],"text":"周五下午三点可以，回头见","edited_by_owner":true}');
+  });
+
+  // The console's control socket settles a draft as the owner's answer in chat does.
+  const controlFor = ({ store, service, connectors }, harness = null) => createControl({
+    store, actions: service, harness: () => harness, config: { maxReplyChars: 1_000 }, logger });
+  const refused = (status, code) => (error) => error instanceof ControlError && error.status === status && error.code === code;
+
+  it('the console sends a draft on a card once, edited or not, and the card and the model say so', async (t) => {
+    const fixture = mailSetup(t);
+    const { store, call, connectors } = fixture;
+    store.ingest(chatEvent({ messageId: 'om_hello12345678', eventId: 'evt-hello', chatId: 'oc_p2p12345678', senderId: OWNER.id }));
+    store.ingest(mailEvent({ uid: 7 }));
+    await call('reply_message', { message_id: 'mail:1:7', markdown: '周四可以', decision_id: 'imap:1:7' });
+    // The real harness: the note reaches the model as a line about the mail.
+    const input = [];
+    const harness = new Harness({ config: {}, store, logger, recordActivity() {},
+      runtime: { snapshot: () => ({ session: { connected: true }, work: { turnInProgress: false } }),
+        submit: (items) => { input.push(...items); return { accepted: true }; } } });
+    const control = controlFor(fixture, harness);
+
+    await assert.rejects(control.settleApproval({ id: CARD, verb: 'edit' }), refused(400, 'invalid_verb'));
+    await assert.rejects(control.settleApproval({ id: 'om_other12345678', verb: 'send' }), refused(404, 'approval_not_found'));
+    // A text too long to send is refused before the draft is taken.
+    await assert.rejects(control.settleApproval({ id: CARD, verb: 'send', text: 'x'.repeat(1_001) }), refused(400, 'text_too_long'));
+    assert.deepEqual(await control.settleApproval({ id: CARD, verb: 'send', text: '周五下午三点可以' }), { state: 'sent', note: null });
+    assert.deepEqual(connectors.calls.filter(({ connector }) => connector === 'email')
+      .map(({ action, input }) => [action, input.message_id, input.content.text, input.to]),
+    [['message.reply', 'mail:1:7', '周五下午三点可以', ['alice@example.com']]]);
+    assert.deepEqual(connectors.updates.map(({ messageId, card }) => [messageId, card.header.title.content]), [[CARD, '已发送']]);
+    for (let waited = 0; input.length === 0 && waited < 50; waited += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(input.length, 1);
+    assert.equal(input[0].seq, null, 'a note, not an input that asks for a decision');
+    assert.match(input[0].text, /^\[source=email kind=email\.received msg=mail:1:7 event=imap:1:7 [^\]]*\] .*\[mail reply sent\] .*"text":"周五下午三点可以".*"edited_by_owner":true\} \(answered in the console\)$/);
+
+    // Answered once: neither the console nor the card's button settles it again.
+    await assert.rejects(control.settleApproval({ id: CARD, verb: 'cancel' }), refused(409, 'not_pending'));
+    assert.equal(store.ingest(click(store)).filterReason, 'card_already_answered_or_expired');
+    assert.equal(connectors.calls.filter(({ connector }) => connector === 'email').length, 1);
+  });
+
+  it('the console drops a draft on a card, and a card the owner answered first is no longer its to settle', async (t) => {
+    const fixture = mailSetup(t);
+    const { store, call, connectors } = fixture;
+    store.ingest(chatEvent({ messageId: 'om_hello12345678', eventId: 'evt-hello', chatId: 'oc_p2p12345678', senderId: OWNER.id }));
+    store.ingest(mailEvent({ uid: 7 }));
+    await call('reply_message', { message_id: 'mail:1:7', markdown: '周四可以', decision_id: 'imap:1:7' });
+    // No harness yet (a daemon still starting): the draft is settled all the same.
+    const control = controlFor(fixture);
+    assert.deepEqual(await control.settleApproval({ id: CARD, verb: 'cancel' }), { state: 'cancelled', note: null });
+    assert.deepEqual(connectors.updates.map(({ card }) => card.header.title.content), ['已取消，没有发送']);
+    assert.equal(connectors.calls.filter(({ connector }) => connector === 'email').length, 0);
+
+    const other = mailSetup(t);
+    other.store.ingest(chatEvent({ messageId: 'om_hello12345678', eventId: 'evt-hello', chatId: 'oc_p2p12345678', senderId: OWNER.id }));
+    other.store.ingest(mailEvent({ uid: 7 }));
+    await other.call('reply_message', { message_id: 'mail:1:7', markdown: '周四可以', decision_id: 'imap:1:7' });
+    assert.equal(other.store.ingest(click(other.store, { choice: 'cancel' })).inbound.status, 'DONE');
+    await assert.rejects(controlFor(other).settleApproval({ id: CARD, verb: 'send' }), refused(409, 'not_pending'));
+    assert.equal(other.connectors.calls.filter(({ connector }) => connector === 'email').length, 0);
+  });
+
+  it('the console sends or drops a numbered draft, with its own text when given, and writes nothing in chat', async (t) => {
+    const fixture = weixinSetup(t);
+    const { store, call, connectors, service } = fixture;
+    store.ingest(qqMail());
+    await call('reply_message', { message_id: 'mail:1:7', markdown: '周四可以', decision_id: 'imap:1:7' });
+    const notes = [];
+    const control = controlFor(fixture, { deliverNote: async (event, content) => { notes.push(content); } });
+    await assert.rejects(control.settleApproval({ id: '9', verb: 'send' }), refused(404, 'approval_not_found'));
+    await assert.rejects(control.settleApproval({ id: 'x', verb: 'send' }), refused(400, 'invalid_approval'));
+    assert.deepEqual(await control.settleApproval({ id: '1', verb: 'send', text: '周五下午可以' }), { state: 'sent', note: null });
+    assert.deepEqual(mails(connectors), [['email-qq', 'mail:1:7', '周五下午可以', ['alice@example.com']]]);
+    assert.deepEqual(told(connectors), [], 'the owner is not written to for an answer given in the console');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.match(notes[0], /^\[mail reply sent\] .*"text":"周五下午可以".*\(answered in the console\)$/);
+    await assert.rejects(control.settleApproval({ id: '1', verb: 'send' }), refused(409, 'not_pending'));
+    // The owner's own 发送 afterwards only hears that it went out.
+    assert.equal(await answer(service, store, '发送 1'), null);
+    assert.equal(mails(connectors).length, 1);
+
+    store.ingest(qqMail(8));
+    await call('reply_message', { message_id: 'mail:1:8', markdown: '好的', decision_id: 'imap:1:8' });
+    assert.deepEqual(await control.settleApproval({ id: '2', verb: 'cancel' }), { state: 'cancelled', note: null });
+    assert.match(notes.at(-1), /^\[mail reply cancelled\]/);
+    await assert.rejects(control.settleApproval({ id: '2', verb: 'send' }), refused(409, 'not_pending'));
+    assert.equal(mails(connectors).length, 1);
   });
 
   it('shows a draft too long for a card input read-only, and an empty edit falls back to the draft', () => {

@@ -11,7 +11,8 @@
 // Lark inputs hold at most 1000 characters; a longer draft is shown read-only.
 export const EDITABLE_CHARS = 1_000;
 export const APPROVAL_SECONDS = 3 * 24 * 60 * 60;
-const BODY_FIELD = 'reply_body';
+// The card input that holds the reply; the console's control socket fills the same field.
+export const BODY_FIELD = 'reply_body';
 
 function text(content) {
   return { tag: 'plain_text', content };

@@ -29,6 +29,7 @@ import { ChatNameTracker } from './chat-names.mjs';
 import { FailurePolicy } from './notices.mjs';
 import { DecisionPolicy } from './decisions.mjs';
 import { startHttpApi } from './http-api.mjs';
+import { createControl, startControlApi, stopControlApi } from './control-api.mjs';
 import { InstanceLock } from './lock.mjs';
 import { pruneLarkMedia } from './lark-media.mjs';
 import { safeChatLookupError, safeError } from './logger.mjs';
@@ -88,6 +89,7 @@ export class PersonalAgentDaemon {
     this.failurePolicy = null;
     this.decisionPolicy = null;
     this.httpServer = null;
+    this.controlApi = null;
     this.startedAt = Date.now();
     this.ready = false;
     this.shuttingDown = false;
@@ -477,6 +479,22 @@ export class PersonalAgentDaemon {
           serviceSnapshot: (options) => this.serviceSnapshot(options),
         });
       }
+      // The console's control socket. It stands beside the daemon: one that
+      // cannot open costs the console its buttons and nothing else.
+      if (this.config.controlEnabled) {
+        try {
+          const logger = this.logger.child({ component: 'control-api' });
+          this.controlApi = await startControlApi({
+            socketPath: this.config.controlSocketPath,
+            tokenPath: this.config.controlTokenPath,
+            control: createControl({ store: this.store, tasks: this.tasks, actions: this.actions, harness: () => this.harness,
+              config: this.config, logger }),
+            logger,
+          });
+        } catch (error) {
+          this.logger.warn('control_api_start_failed', { error: safeError(error) });
+        }
+      }
       await this.connectors.startSubscription(
         (event) => this.harness.handleConnectorEvent(event),
         (status) => this.handleConnectorStatus(status),
@@ -847,6 +865,10 @@ export class PersonalAgentDaemon {
         this.logger.warn('action_api_stop_failed', { error });
       }
       this.actionApi = null;
+      try { await stopControlApi(this.controlApi); } catch (error) {
+        this.logger.warn('control_api_stop_failed', { error: safeError(error) });
+      }
+      this.controlApi = null;
       try { await this.actions?.close(); } catch (error) { this.logger.warn('actions_close_failed', { error }); }
       try { await this.connectors?.stop(); } catch (error) { this.logger.warn('connector_stop_failed', { error }); }
       try { await this.registry.stopAll(Math.min(3_000, this.config.shutdownTimeoutMs)); } catch {}

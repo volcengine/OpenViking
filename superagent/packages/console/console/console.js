@@ -18,7 +18,7 @@ const TASK_STATUS = {
 };
 const DELIVERY_TEXT = { sent: '✓ 已送达', queued: '排队发送中', uncertain: '发送结果不确定', blocked: '已拦截', failed: '发送失败', silent: '选择不回复' };
 
-const state = { instances: [], instance: null, page: 'status', path: [], drawerReturn: null, timer: null, seq: 0 };
+const state = { instances: [], instance: null, writable: false, page: 'status', path: [], drawerReturn: null, timer: null, seq: 0 };
 const main = document.getElementById('main');
 const picker = document.getElementById('instance');
 const drawer = document.getElementById('drawer');
@@ -174,6 +174,13 @@ async function renderStatus(seq) {
     : data.service.failure ? ['无法读取', 'warn']
       : SERVICE_STATE[data.service.status] ?? [data.service.status ?? '未知', ''];
   updateDot(stale ? 'warn' : service[1]);
+  const pending = data.pending ?? { approvals: 0, tasks: 0 };
+  if (!stale) setPendingCount(pending.approvals + pending.tasks);
+  const pendingStrip = pending.approvals + pending.tasks > 0 ? h('a', { class: 'pending-strip', href: '#/pending' },
+    h('span', { class: 'dot warn' }),
+    h('span', {}, h('b', { class: 'num' }, `${pending.approvals + pending.tasks} 项待处理`),
+      h('span', { class: 'muted' }, [pending.approvals ? `${pending.approvals} 封邮件草稿等确认` : null, pending.tasks ? `${pending.tasks} 个任务在等回复` : null].filter(Boolean).join('，'))),
+    h('span', { class: 'pending-strip-go' }, '去处理 ›')) : null;
 
   const tasks = data.tasks;
   const taskPanel = tasks ? h('section', { class: 'panel' },
@@ -203,6 +210,7 @@ async function renderStatus(seq) {
     pageHead('概览', [instanceName(), stale ? `最近一次成功更新 ${clock(data.generatedAt)}` : `${clock(data.generatedAt)} 更新`],
       h('button', { class: 'btn', onclick: () => render() }, '↻ 刷新')),
     stale ? h('div', { class: 'banner warn' }, `刷新失败：${errorText(stale)} 下面是 ${clock(data.generatedAt)} 的数据。`) : null,
+    pendingStrip,
     h('section', { class: `hero ${tone}` },
       h('div', { class: 'hero-icon' }, icon),
       h('div', {}, h('div', { class: 'hero-label' }, 'Router 状态'), h('div', { class: 'hero-title' }, title), h('div', { class: 'hero-text' }, heroText)),
@@ -567,6 +575,7 @@ const TIMELINE_TEXT = {
   'task.turn_completed': 'Worker 完成一轮',
   'task.reported': 'Worker 提交结果',
   'task.reopened': '任务重新打开',
+  'task.answered': '在管理台回答了问题',
   'task.ended': '任务结束',
   'task.runtime_switched': '切换 Worker Runtime',
   'task.delivered': '结果已送达',
@@ -578,6 +587,9 @@ function taskOverview(task) {
   return h('div', {},
     requestSection(task),
     task.question && task.status === 'waiting' ? h('div', { class: 'section' }, h('h4', {}, '等待回复'), h('p', {}, task.question)) : null,
+    state.writable && ['running', 'queued', 'waiting'].includes(task.status) ? h('div', { class: 'section task-actions' },
+      h('h4', {}, task.status === 'waiting' ? '回答' : '操作'),
+      taskControls(task, () => { const from = state.drawerReturn; openTask(task.id, from); render(); })) : null,
     h('div', { class: 'section' }, h('h4', {}, '执行时间线'),
       task.timeline.length ? h('ul', { class: 'timeline' }, task.timeline.map((step) => h('li', {},
         h('span', {}, TIMELINE_TEXT[step.kind] ?? step.kind, step.detail ? h('span', { class: 'muted' }, ` · ${step.detail}`) : null), h('span', { class: 'when num' }, time(step.at)))))
@@ -610,6 +622,254 @@ async function loadSession(task, pane) {
     data.entries.map((entry) => h('div', { class: `msg ${entry.role === 'tool' ? 'tool' : ''}` },
       h('div', { class: 'msg-head' }, role[entry.role] ?? entry.role),
       h('div', { class: 'msg-body' }, entry.role === 'input' ? stripMeta(entry.text) : entry.text)))));
+}
+
+// ---------------------------------------------------------------- Pending
+// What waits for a person: mail drafts to approve and tasks to answer. The page
+// refreshes itself, so an item keeps its node (and what was typed into it) for
+// as long as the page is open; a refresh only adds and removes items.
+
+const ACTION_ERROR = {
+  api_key_required: '这个管理台没有设置 API key，只能查看。在运行 SuperAgent 的机器上执行 ovsa console auth 后再操作。',
+  control_unavailable: '实例没有在运行，或它的版本还不支持在管理台操作。启动或升级实例后再试。',
+  control_failed: '实例没有完成这个操作，详情在实例日志里。',
+  task_not_found: '任务不存在，或不属于当前实例。',
+  task_ended: '任务已经结束，不用再停止。',
+  not_waiting: '任务已经不在等待回复了，可能已经有人在聊天里回答。',
+  tasks_disabled: '这个实例没有启用后台任务。',
+  approval_not_found: '没有找到这份草稿。',
+  not_pending: '这份草稿已经处理过，或已过期。',
+  text_too_long: '内容太长，缩短后再试。',
+  invalid_text: '内容不能为空。',
+  invalid_body: '内容不能为空。',
+};
+function actionErrorText(error) {
+  if (error?.code === 'network') return '无法连接管理台服务，没有执行。';
+  if (error?.status === 401) return 'API key 已失效，刷新页面重新输入。';
+  return ACTION_ERROR[error?.code] ?? `没有执行（${error?.status || ''} ${error?.code || ''}）`;
+}
+
+const pendingView = { instance: null, root: null, nodes: new Map() };
+function leavePending() {
+  pendingView.root = null;
+  pendingView.nodes.clear();
+}
+
+// The count beside 待处理 in the sidebar.
+function setPendingCount(count) {
+  const badge = document.getElementById('nav-pending-count');
+  if (!badge) return;
+  badge.textContent = count > 99 ? '99+' : String(count);
+  badge.hidden = !(count > 0);
+  badge.setAttribute('aria-label', `${count} 项待处理`);
+}
+
+function remaining(ms) {
+  const left = ms - Date.now();
+  if (left <= 0) return '已过期';
+  if (left < 3_600_000) return `还剩 ${Math.max(1, Math.round(left / 60_000))} 分钟`;
+  if (left < 86_400_000) return `还剩 ${Math.round(left / 3_600_000)} 小时`;
+  return `还剩 ${Math.round(left / 86_400_000)} 天`;
+}
+
+// A button for something that cannot be taken back: the first press arms it
+// (it then says what it is about to do), the second one within a few seconds
+// does it.
+function confirmButton(label, confirmLabel, act, { tone = '' } = {}) {
+  let armed = null;
+  const button = h('button', { class: `btn ${tone}`, type: 'button', onclick: () => {
+    if (armed) { disarm(); act(); return; }
+    button.textContent = confirmLabel;
+    button.classList.add('armed');
+    armed = setTimeout(disarm, 5_000);
+  }, onblur: () => disarm() }, label);
+  function disarm() {
+    if (!armed) return;
+    clearTimeout(armed);
+    armed = null;
+    button.textContent = label;
+    button.classList.remove('armed');
+  }
+  return button;
+}
+
+// Runs one action of an item: its controls are off while it runs, a refusal is
+// said under them and leaves them usable, and `done` gets the result.
+async function runAction(controls, note, action, done) {
+  const fields = [...controls.querySelectorAll('button, textarea')];
+  for (const field of fields) field.disabled = true;
+  note.hidden = true;
+  try {
+    done(await action());
+  } catch (error) {
+    if (error?.status === 401) { showLogin(); return; }
+    for (const field of fields) field.disabled = false;
+    note.textContent = actionErrorText(error);
+    note.hidden = false;
+  }
+}
+
+function settled(node, tone, text) {
+  node.dataset.settled = '1';
+  node.querySelector('.pending-controls')?.replaceWith(h('div', { class: `pending-result ${tone}`, role: 'status' }, text));
+  for (const field of node.querySelectorAll('textarea')) field.readOnly = true;
+}
+
+const draftKey = (id) => `superagent-console-draft:${state.instance}:${id}`;
+
+function approvalItem(item) {
+  const instance = state.instance;
+  const saved = sessionStorage.getItem(draftKey(item.id));
+  const body = h('textarea', { class: 'input', rows: Math.min(14, Math.max(4, item.text.split('\n').length + 1)), 'aria-label': '回信正文', spellcheck: 'false' });
+  body.value = saved ?? item.text;
+  const restore = h('button', { class: 'link-button', type: 'button', hidden: body.value === item.text, onclick: () => {
+    body.value = item.text;
+    sessionStorage.removeItem(draftKey(item.id));
+    restore.hidden = true;
+  } }, '恢复原稿');
+  body.addEventListener('input', () => {
+    restore.hidden = body.value === item.text;
+    if (restore.hidden) sessionStorage.removeItem(draftKey(item.id));
+    else sessionStorage.setItem(draftKey(item.id), body.value);
+  });
+  const note = h('div', { class: 'pending-note', role: 'alert', hidden: true });
+  const people = item.to.map((person) => (person.name ? `${person.name} <${person.address}>` : person.address)).join('，') || '（无收件人）';
+  const done = (result) => {
+    sessionStorage.removeItem(draftKey(item.id));
+    const [tone, text] = {
+      sent: ['ok', '已发送'],
+      cancelled: ['', '已取消，没有发送'],
+      failed: ['bad', `没有发出${result.note ? `：${result.note}` : '。'}`],
+      uncertain: ['warn', '邮件服务器没有确认收到，可能已经发出，不会自动重发。'],
+    }[result.state] ?? ['', result.state];
+    settled(node, tone, text);
+    refreshPendingCount(instance);
+  };
+  const controls = h('div', { class: 'pending-controls' },
+    confirmButton('发送', '确认发送', () => runAction(controls, note,
+      () => client.instance(instance).sendApproval(item.id, body.value.trim() === item.text.trim() ? {} : { text: body.value }), done), { tone: 'primary' }),
+    confirmButton('不发了', '确认作废', () => runAction(controls, note, () => client.instance(instance).cancelApproval(item.id), done)),
+    restore);
+  const node = h('article', { class: 'panel pending-item', 'data-key': `approval:${item.id}` },
+    h('div', { class: 'pending-head' },
+      h('h3', {}, item.subject || '（无主题）'),
+      h('span', { class: 'pending-meta num' },
+        item.via === 'message' ? h('span', { class: 'chip', title: '聊天里的草稿编号' }, `#${item.number}`) : null,
+        item.edited ? h('span', { class: 'chip' }, '主人改过') : null,
+        h('span', { class: 'muted', title: `${time(item.expiresAt, { date: true })} 过期` }, remaining(item.expiresAt)))),
+    h('dl', { class: 'pending-fields' },
+      h('dt', {}, '收件人'), h('dd', {}, people),
+      item.from ? [h('dt', {}, '发件邮箱'), h('dd', {}, item.from)] : null,
+      h('dt', {}, '起草于'), h('dd', { class: 'num' }, time(item.createdAt, { date: true }))),
+    state.writable ? body : h('p', { class: 'pending-text' }, item.text),
+    state.writable ? [controls, note] : null);
+  return node;
+}
+
+// The answer box of a waiting task and the button that stops a live one; the
+// pending page and the task drawer both show them. `done(kind)` runs after
+// either went through.
+function taskControls(task, done) {
+  const instance = state.instance;
+  const note = h('div', { class: 'pending-note', role: 'alert', hidden: true });
+  const waiting = task.status === 'waiting';
+  const key = draftKey(`task:${task.id}`);
+  const answer = waiting ? h('textarea', { class: 'input', rows: 3, 'aria-label': `回答 ${task.id} 的问题`, placeholder: '写下回答，Worker 会带着它继续' }) : null;
+  const send = waiting ? h('button', { class: 'btn primary', type: 'button', disabled: true, onclick: () => runAction(controls, note,
+    () => client.instance(instance).answerTask(task.id, answer.value), () => { sessionStorage.removeItem(key); done('answered'); }) }, '发送回答') : null;
+  if (answer) {
+    answer.value = sessionStorage.getItem(key) ?? '';
+    send.disabled = !answer.value.trim();
+    answer.addEventListener('input', () => {
+      send.disabled = !answer.value.trim();
+      if (answer.value) sessionStorage.setItem(key, answer.value); else sessionStorage.removeItem(key);
+    });
+    // Ctrl/⌘ + Enter sends, as in a chat box that takes several lines.
+    answer.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !send.disabled) send.click();
+    });
+  }
+  const controls = h('div', { class: 'pending-controls' }, send,
+    confirmButton('停止任务', '确认停止', () => runAction(controls, note,
+      () => client.instance(instance).stopTask(task.id), () => { sessionStorage.removeItem(key); done('stopped'); }), { tone: 'danger' }));
+  return [answer, controls, note];
+}
+
+function waitingTaskItem(task) {
+  const instance = state.instance;
+  const node = h('article', { class: 'panel pending-item', 'data-key': `task:${task.id}` },
+    h('div', { class: 'pending-head' },
+      h('h3', {}, h('button', { class: 'link-button pending-title', type: 'button', onclick: (event) => openTask(task.id, event.currentTarget) }, task.title)),
+      h('span', { class: 'pending-meta num' }, h('span', { class: 'muted' }, task.id),
+        task.requester ? h('span', { class: 'chip' }, task.requester) : null,
+        h('span', { class: 'muted' }, `${time(task.since, { date: true })} 起等待`))),
+    h('p', { class: 'pending-text' }, task.question || '（Worker 没有写明问题，点标题看任务详情）'),
+    state.writable ? taskControls({ id: task.id, status: 'waiting' }, (kind) => {
+      settled(node, kind === 'stopped' ? '' : 'ok', kind === 'stopped' ? '已停止。请求人不会自动收到通知。' : '回答已交给 Worker，任务继续执行。');
+      refreshPendingCount(instance);
+    }) : null);
+  return node;
+}
+
+// After an action: the sidebar count as it is now.
+async function refreshPendingCount(instance) {
+  try {
+    const data = await client.instance(instance).pending();
+    if (instance === state.instance) setPendingCount(data.approvals.length + data.tasks.length);
+  } catch { /* the next refresh says */ }
+}
+
+// The items of one list as they are now: nodes that are still wanted stay
+// where they are, new ones come in at their place, the rest go. An item that
+// was just dealt with here stays until the page is left, saying what happened.
+function reconcile(container, items, keyOf, build, emptyText) {
+  const wanted = items.map((item) => {
+    const key = keyOf(item);
+    if (!pendingView.nodes.has(key)) pendingView.nodes.set(key, build(item));
+    return pendingView.nodes.get(key);
+  });
+  const kept = new Set(wanted);
+  for (const child of [...container.children]) {
+    if (child.classList.contains('empty') || (!kept.has(child) && !child.dataset.settled)) {
+      pendingView.nodes.delete(child.dataset.key);
+      child.remove();
+    }
+  }
+  let at = 0;
+  for (const node of wanted) {
+    while (container.children[at] && container.children[at] !== node && container.children[at].dataset.settled) at += 1;
+    if (container.children[at] !== node && !node.isConnected) container.insertBefore(node, container.children[at] ?? null);
+    at += 1;
+  }
+  if (!container.children.length) container.append(h('div', { class: 'empty' }, emptyText));
+}
+
+async function renderPending(seq) {
+  const instance = state.instance;
+  const data = await api().pending();
+  if (seq !== state.seq) return;
+  setPendingCount(data.approvals.length + data.tasks.length);
+  if (pendingView.instance !== instance || !pendingView.root?.isConnected) {
+    leavePending();
+    pendingView.instance = instance;
+    const root = h('div', { class: 'pending' },
+      state.writable ? null : h('div', { class: 'note-box', style: 'margin-bottom:14px' }, ACTION_ERROR.api_key_required),
+      h('h2', { class: 'pending-section' }, '邮件回复草稿', h('span', { class: 'count num', 'data-count': 'approvals' })),
+      h('p', { class: 'muted pending-hint' }, '助手起草的邮件回复不会自己发出。在这里发送或作废，和在聊天里确认是同一件事，先处理的一方生效。'),
+      h('div', { class: 'pending-list', 'data-list': 'approvals' }),
+      h('h2', { class: 'pending-section' }, '等待回复的任务', h('span', { class: 'count num', 'data-count': 'tasks' })),
+      h('p', { class: 'muted pending-hint' }, 'Worker 做到一半需要有人回答才能继续。问题也已经发到提出任务的聊天里，在哪边回答都可以。'),
+      h('div', { class: 'pending-list', 'data-list': 'tasks' }));
+    pendingView.root = root;
+    show(pageHead('待处理', [instanceName(), h('span', { id: 'pending-updated' })], h('button', { class: 'btn', onclick: () => render() }, '↻ 刷新')), root);
+  }
+  const { root } = pendingView;
+  const updated = document.getElementById('pending-updated');
+  if (updated) updated.textContent = `${clock(data.generatedAt)} 更新`;
+  root.querySelector('[data-count="approvals"]').textContent = data.approvals.length;
+  root.querySelector('[data-count="tasks"]').textContent = data.tasks.length;
+  reconcile(root.querySelector('[data-list="approvals"]'), data.approvals, (item) => `approval:${item.id}`, approvalItem, '没有等待确认的邮件草稿。');
+  reconcile(root.querySelector('[data-list="tasks"]'), data.tasks, (item) => `task:${item.id}`, waitingTaskItem, '没有任务在等回复。');
 }
 
 // ---------------------------------------------------------------- Instance settings
@@ -1336,6 +1596,7 @@ async function renderActivity(seq) {
 
 const PAGES = {
   status: ['概览', renderStatus],
+  pending: ['待处理', renderPending],
   conversation: ['Router 会话', renderConversation],
   activity: ['活动轨迹', renderActivity],
   tasks: ['后台任务', renderTasks],
@@ -1349,7 +1610,7 @@ const PAGES = {
 // After a setup ended: the instances as they are now, on the one it added if it added one.
 async function reloadInstances() {
   const before = new Set(state.instances.map((item) => item.id));
-  try { state.instances = (await client.instances()).instances; } catch { return; }
+  try { ({ instances: state.instances, writable: state.writable = false } = await client.instances()); } catch { return; }
   const added = state.instances.find((item) => !before.has(item.id));
   if (added || !state.instances.some((item) => item.id === state.instance)) {
     state.instance = (added ?? state.instances.find((item) => item.isDefault) ?? state.instances[0])?.id ?? null;
@@ -1388,11 +1649,12 @@ function route() {
   state.path = state.page === page ? rest.map((part) => { try { return decodeURIComponent(part); } catch { return ''; } }).filter(Boolean) : [];
   closeDrawer();
   setupPage.leave();
+  leavePending();
   main.dataset.page = '';
   window.scrollTo(0, 0);
   render();
   clearInterval(state.timer);
-  if (state.page === 'status') state.timer = setInterval(() => { if (!document.hidden && drawer.hidden) render(); }, 15_000);
+  if (state.page === 'status' || state.page === 'pending') state.timer = setInterval(() => { if (!document.hidden && drawer.hidden) render(); }, 15_000);
 }
 
 // ---------------------------------------------------------------- instance picker
@@ -1440,6 +1702,7 @@ function pickInstance(id) {
   localStorage.setItem('superagent-console-instance', id);
   renderPicker();
   updateDot('');
+  setPendingCount(0);
   closeDrawer();
   main.dataset.page = '';
   render();
@@ -1506,7 +1769,7 @@ function showLogin(refused = Boolean(localStorage.getItem(KEY_STORE))) {
 
 async function start() {
   try {
-    state.instances = (await client.instances()).instances;
+    ({ instances: state.instances, writable: state.writable = false } = await client.instances());
   } catch (error) {
     if (error?.status === 401) showLogin();
     else show(pageHead('SuperAgent 管理台'), h('div', { class: 'banner bad' }, errorText(error)));
