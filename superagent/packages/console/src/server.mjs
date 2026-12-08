@@ -30,7 +30,9 @@ import { publishWithInstaller, republishPrevious } from './windows-installer.mjs
 import {
   cleanPm2ControlEnv,
   isInside,
+  pagePm2Env,
   pm2Processes,
+  releaseOfProcess,
   requestPm2Env,
   resolveRelease,
   startApp,
@@ -184,20 +186,6 @@ async function upgradeApp(spec, {
 function describeFailure(error) {
   return String(error?.message || error);
 }
-
-// The release an app is actually running from. pm2 keeps the script path it was
-// given; only a path under releases/<version>/ names the code the live process
-// loaded, because a path through `current` resolves to whatever the link names
-// now.
-function releaseOfProcess(baseDir, processInfo) {
-  const execPath = processInfo?.pm2_env?.pm_exec_path;
-  if (typeof execPath !== 'string' || execPath === '') return null;
-  const relative = path.relative(path.join(baseDir, 'releases'), path.resolve(execPath));
-  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return null;
-  return relative.split(path.sep)[0];
-}
-
-
 
 // After an upgrade the console still runs the old release. It cannot
 // replace itself from inside its own pm2 process (pm2 kills the process tree
@@ -507,7 +495,8 @@ export function restartSpecs(target, targets = loadTargets()) {
 // Restarts apps from the installed release: pm2 delete, start, wait for
 // /ready. Every app is tried; the error names each one that did not come back,
 // and carries, app by app, which came back (`restarted`) and why the others
-// did not (`failed`), for each owner's notice.
+// did not (`failed`), for each owner's notice. With `keepOnline` it is a
+// start: an app pm2 has online is left alone and named in `skipped`.
 export async function restartApps(target, {
   releaseLink = process.env.OV_SUPERAGENT_CONSOLE_RELEASE_LINK || defaultReleaseLink(),
   pm2Bin = process.env.PM2_BIN || 'pm2',
@@ -515,6 +504,7 @@ export async function restartApps(target, {
   fetchImpl = globalThis.fetch,
   readyOptions,
   pm2Env = cleanPm2ControlEnv(),
+  keepOnline = false,
 } = {}) {
   const specs = restartSpecs(target);
   const release = await resolveRelease(releaseLink);
@@ -522,11 +512,16 @@ export async function restartApps(target, {
   if (!isInside(release, configPath)) throw new Error('ecosystem config resolves outside the release');
   const version = (await readReleaseMetadata(release).catch(() => null))?.version || path.basename(release);
   const restarted = [];
+  const skipped = [];
   const failed = {};
   for (const spec of specs) {
     try {
       const processes = await pm2Processes({ pm2Bin, execFileImpl, pm2Env });
       const previous = processes.find((processInfo) => processInfo?.name === spec.app);
+      if (keepOnline && previous?.pm2_env?.status === 'online') {
+        skipped.push(spec.app);
+        continue;
+      }
       // pm2 waits up to the app's kill_timeout for a graceful exit.
       const killTimeout = Number(previous?.pm2_env?.kill_timeout) || 30_000;
       if (previous) await execFileImpl(pm2Bin, ['delete', spec.app], { timeout: killTimeout + 30_000, env: pm2Env });
@@ -545,7 +540,29 @@ export async function restartApps(target, {
     const message = Object.entries(failed).map(([app, reason]) => `${app}: ${reason}`).join('; ');
     throw Object.assign(new Error(message), { restarted, failed, version });
   }
-  return { apps: specs.map((spec) => spec.app), release, version, status: 'ready' };
+  return { apps: specs.map((spec) => spec.app), ...(keepOnline ? { skipped } : {}), release, version, status: 'ready' };
+}
+
+// Stops apps and saves the list, so they stay stopped when pm2 comes back
+// after a reboot: what `ovsa stop` does. pm2 keeps the entry; a start replaces it.
+export async function stopApps(target, {
+  pm2Bin = process.env.PM2_BIN || 'pm2',
+  execFileImpl = execFile,
+  pm2Env = cleanPm2ControlEnv(),
+} = {}) {
+  const specs = restartSpecs(target);
+  const processes = await pm2Processes({ pm2Bin, execFileImpl, pm2Env });
+  const stopped = [];
+  for (const spec of specs) {
+    const previous = processes.find((processInfo) => processInfo?.name === spec.app);
+    if (!previous) continue;
+    // pm2 waits up to the app's kill_timeout for a graceful exit.
+    const killTimeout = Number(previous.pm2_env?.kill_timeout) || 30_000;
+    await execFileImpl(pm2Bin, ['stop', spec.app], { timeout: killTimeout + 30_000, env: pm2Env });
+    stopped.push(spec.app);
+  }
+  await execFileImpl(pm2Bin, ['save'], { timeout: 30_000, env: pm2Env });
+  return { apps: specs.map((spec) => spec.app), stopped, status: 'stopped' };
 }
 
 async function removeStaleSocket(socketPath) {
@@ -642,7 +659,10 @@ export async function createUpgradeServer({
   socketPath = process.env.OV_SUPERAGENT_CONSOLE_SOCKET || defaultConsoleEndpoint(),
   upgrade = (target, { pm2Env }) => upgradeInstalled(target, { pm2Env }),
   restart = (target, { pm2Env }) => restartApps(target, { pm2Env }),
+  start = (target, { pm2Env }) => restartApps(target, { pm2Env, keepOnline: true }),
+  stop = (target, { pm2Env }) => stopApps(target, { pm2Env }),
   updateSelf = defaultUpdateSelf,
+  pageEnv = pagePm2Env,
   restartSelf = ({ release, pm2Env }) => scheduleConsoleRestart({ release, pm2Bin: process.env.PM2_BIN || 'pm2', pm2Env }),
   notifyOwners = notifyJobOwners,
   selfRelease = SELF_RELEASE,
@@ -684,10 +704,14 @@ export async function createUpgradeServer({
     }
   }
 
+  // Start and stop leave no notice: only upgrade and restart have one
+  // (owner-notices.mjs), and a stopped instance has nobody to send it.
+  const actions = { restart, upgrade, start, stop };
+
   async function runJob(action, jobId, target, options) {
     let result;
     try {
-      result = await (action === 'restart' ? restart : upgrade)(target, options);
+      result = await actions[action](target, options);
     } catch (error) {
       await tellOwners(action, jobId, target, { error });
       throw error;
@@ -696,12 +720,33 @@ export async function createUpgradeServer({
     return notified.length > 0 ? { ...result, notified } : result;
   }
 
-  function startJob(action, target, options) {
+  // A whole upgrade in one piece, for a caller that cannot come back after the
+  // console restarts (a page, or an `ovsa` from before jobs): publish, roll the
+  // apps, and say which release this console has to move onto afterwards.
+  // `keepNewer`: a published preview older than what is installed rolls nothing.
+  async function publishAndUpgrade(jobId, target, { pm2Env, keepNewer = false, onRolling = null }) {
+    const state = await updateSelf({ upgrade: true });
+    if (keepNewer && state.skippedOlder) {
+      return { result: { target, apps: [], skipped: [], upgraded: [], version: state.version, skippedOlder: true, staleVersion: state.staleVersion }, moveSelf: null };
+    }
+    onRolling?.();
+    const result = await runJob('upgrade', jobId, target, { pm2Env });
+    const realRelease = await realpath(state.release).catch(() => state.release);
+    return {
+      result: { ...result, published: state.published === true || result?.published === true },
+      moveSelf: realRelease !== realSelfRelease ? state.release : null,
+    };
+  }
+
+  // `publish` (an upgrade a page asked for): the job publishes first, and the
+  // console moves onto the release once the job has ended.
+  function startJob(action, target, { publish = false, ...options }) {
     const job = {
       id: newJobId(),
       action,
       target,
       status: 'running',
+      ...(publish ? { phase: 'publishing' } : {}),
       error: null,
       result: null,
       createdAt: new Date().toISOString(),
@@ -712,10 +757,18 @@ export async function createUpgradeServer({
       if (old.status !== 'running') jobs.delete(id);
     }
     jobs.set(job.id, job);
+    let moveSelf = null;
+    const run = publish
+      ? () => publishAndUpgrade(job.id, target, { ...options, keepNewer: true, onRolling: () => { job.phase = 'rolling'; } })
+        .then((outcome) => {
+          moveSelf = outcome.moveSelf;
+          return { ...outcome.result, restartsConsole: Boolean(moveSelf) };
+        })
+      : () => runJob(action, job.id, target, options);
     // Jobs live in memory only, so finishing one cannot fail: no write that
     // could throw and take the console down with an unhandled rejection.
     const done = Promise.resolve()
-      .then(() => runJob(action, job.id, target, options))
+      .then(run)
       .then(
         (result) => Object.assign(job, { status: 'succeeded', result: result ?? null }),
         (error) => Object.assign(job, { status: 'failed', error: describeFailure(error) }),
@@ -723,10 +776,31 @@ export async function createUpgradeServer({
       .finally(() => {
         job.finishedAt = new Date().toISOString();
         active = null;
+        if (moveSelf) {
+          try { scheduleSelfRestart(moveSelf, options.pm2Env); } catch {}
+        }
       });
     active = { kind: 'job', id: job.id, done };
     return job;
   }
+
+  // What the console's own pages ask for (console/service.mjs), without the
+  // socket: the same jobs, under the same one-at-a-time rule. No caller sends
+  // an environment here, so pm2 runs in the console's own (pagePm2Env).
+  const pageJobs = {
+    // { job }, or { refused: 'restarting' | 'busy' } when the console takes no work.
+    start(action, target) {
+      if (restarting) return { refused: 'restarting' };
+      if (active) return { refused: 'busy' };
+      if (!Object.hasOwn(actions, action)) throw new Error('action must be start, stop, restart or upgrade');
+      if (action === 'upgrade') assertUpgradeTarget(target);
+      else restartSpecs(target);
+      return { job: startJob(action, target, { pm2Env: pageEnv(), publish: action === 'upgrade' }) };
+    },
+    list: () => [...jobs.values()],
+    // What keeps a new job from starting: a job's id, `updating`, `restarting`, or null.
+    busy: () => (restarting ? 'restarting' : active?.kind === 'job' ? active.id : active ? 'updating' : null),
+  };
 
   const server = http.createServer(async (request, response) => {
     request.setTimeout(requestBodyTimeoutMs, () => request.destroy(new Error('request body timed out')));
@@ -804,11 +878,9 @@ export async function createUpgradeServer({
       active = { kind: 'legacy' };
       let moveSelf = null;
       try {
-        const state = await updateSelf({ upgrade: true });
-        const result = await runJob('upgrade', newJobId(), body.target, { pm2Env });
-        const realRelease = await realpath(state.release).catch(() => state.release);
-        if (realRelease !== realSelfRelease) moveSelf = state.release;
-        writeJson(response, 200, { ...result, published: state.published === true || result?.published === true });
+        const outcome = await publishAndUpgrade(newJobId(), body.target, { pm2Env });
+        moveSelf = outcome.moveSelf;
+        writeJson(response, 200, outcome.result);
       } catch (error) {
         writeJson(response, 502, { error: describeFailure(error) });
       } finally {
@@ -859,6 +931,7 @@ export async function createUpgradeServer({
   return {
     server,
     socketPath: resolvedSocketPath,
+    jobs: pageJobs,
     // Resolves when no job is running.
     async idle() {
       await active?.done;

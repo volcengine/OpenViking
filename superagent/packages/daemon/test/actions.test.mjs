@@ -2581,9 +2581,7 @@ describe('workers scheduler', () => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     attachTasks(service, store, workspace, 'opencode');
     store.ingest(chatEvent({ messageId: 'om_opencodeTask123', chatType: 'group' }));
-    await assert.rejects(call('task_create', { trigger_ids: ['message:om_opencodeTask123'], title: 'x' }), {
-      code: 'unsupported',
-      message: /^Workers run on [^;]*\bdsh\b[^;]*; this runtime is opencode\./,
-    });
+    await assert.rejects(call('task_create', { trigger_ids: ['message:om_opencodeTask123'], title: 'x' }),
+      (error) => error.code === 'unsupported' && /Workers run on codex, traex, claude, pi, dsh, qoder, agy; this runtime is opencode/.test(error.message));
   });
 });

@@ -10,6 +10,9 @@ import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_CONSOLE_PORT, consoleAccess, createConsoleServer } from '../src/console/server.mjs';
 import { createLarkReader } from '../src/console/lark.mjs';
+import { createService } from '../src/console/service.mjs';
+import { createSetupSessions } from '../src/console/setup.mjs';
+import { WebPrompter } from '../../cli/src/web-prompter.mjs';
 
 const NOW = Date.now();
 
@@ -24,7 +27,7 @@ function seedDatabase(file) {
     CREATE TABLE decisions (connector_instance TEXT NOT NULL, event_id TEXT NOT NULL, seq INTEGER NOT NULL, scope_key TEXT NOT NULL,
       outcome TEXT NOT NULL, decided_at_ms INTEGER NOT NULL, covered_by TEXT, PRIMARY KEY (connector_instance, event_id));
     CREATE TABLE cognition_journal (seq INTEGER PRIMARY KEY AUTOINCREMENT, epoch INTEGER NOT NULL, kind TEXT NOT NULL,
-      at_ms INTEGER NOT NULL, inbound_seq INTEGER, text TEXT NOT NULL DEFAULT '');
+      at_ms INTEGER NOT NULL, inbound_seq INTEGER, text TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'COMMITTED');
     CREATE TABLE outbox (id INTEGER PRIMARY KEY, action TEXT NOT NULL, payload_json TEXT NOT NULL, status TEXT NOT NULL,
       connector TEXT, chat_id TEXT, remote_message_id TEXT, created_at_ms INTEGER, sent_at_ms INTEGER);
     CREATE TABLE activities (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL,
@@ -138,7 +141,8 @@ const HEALTHY = (request, response) => {
     connectors: { lark: { state: 'running', running: true }, weixin: { state: 'reconnecting', running: false, retryAt: NOW + 5000 } } }));
 };
 
-async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fetchImpl = undefined, apiKey = undefined } = {}) {
+// `service`: given the console's env and its temporary root, the service the API uses.
+async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fetchImpl = undefined, apiKey = undefined, setup = undefined, service = undefined } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-console-'));
   const dataDir = path.join(root, 'data');
   fs.mkdirSync(dataDir);
@@ -159,14 +163,19 @@ async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fe
   const before = fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs;
   const env = { OV_SUPERAGENT_CONFIG: manifest, HOME: root };
   const server = await createConsoleServer({ port: 0, env, host: '127.0.0.1', ...(apiKey ? { apiKey } : {}),
-    ...(fetchImpl ? { fetchImpl } : {}),
+    ...(fetchImpl ? { fetchImpl } : {}), ...(setup ? { setup } : {}), ...(service ? { service: service(env, root) } : {}),
     larkReader: createLarkReader({ env, runner: larkRunner ?? (async () => ({ code: 1, stdout: '' })) }) });
   const get = async (route, headers = {}) => {
     const response = await fetch(`${server.url.replace(/\/$/, '')}${route}`, { headers });
     return { status: response.status, body: await response.json().catch(() => null), headers: response.headers };
   };
+  // A POST as the client sends it: a JSON body, with the key when there is one.
+  const post = async (route, body = {}, headers = { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) }) => {
+    const response = await fetch(`${server.url.replace(/\/$/, '')}${route}`, { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
+    return { status: response.status, body: await response.json().catch(() => null) };
+  };
   try {
-    await callback({ get, server, dataDir, before });
+    await callback({ get, post, server, dataDir, before, manifest, root });
   } finally {
     await server.close();
     await new Promise((resolve) => health.close(resolve));
@@ -237,8 +246,9 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     assert.equal(timers.storage, 'sqlite');
     assert.deepEqual(timers.timers.map((timer) => [timer.title, timer.schedule.type, timer.delivery.mode]), [['汇总当天进展', 'daily', 'owner']]);
 
+    // No OpenViking config: the local record still shows, without a sync table yet.
     const { body: ov } = await get('/api/instances/alpha/openviking');
-    assert.equal(ov.state, 'not_configured');
+    assert.deepEqual(ov, { state: 'not_configured', sync: null, attached: [], stored: null, soul: { kind: 'default', uri: null, readable: true } });
 
     assert.equal(fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs, before, 'the console never writes');
   });
@@ -438,11 +448,9 @@ test('the client reads every route, and the frontend directory can be replaced',
     assert.equal((await alpha.chats()).chats.length, 1);
     assert.equal((await alpha.chat('oc_1', { before: NOW - 45_000 })).messages.length, 3);
     assert.equal((await alpha.openviking()).state, 'not_configured');
-    assert.equal((await alpha.searchOpenViking('接入')).state, 'not_configured');
     assert.equal((await alpha.timers()).timers.length, 1);
     await assert.rejects(alpha.task('t9'), { status: 404, code: 'task_not_found' });
     await assert.rejects(alpha.chat('oc_missing'), { status: 404, code: 'chat_not_found' });
-    await assert.rejects(alpha.searchOpenViking(' '), { status: 400, code: 'invalid_query' });
     await assert.rejects(client.instance('beta').status(), { status: 404, code: 'instance_not_found' });
 
     // The page's own files, and index.html for a path that is one of its pages.
@@ -528,4 +536,379 @@ test('the key and the listen address come from the environment or secrets.env', 
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+// A setup of two questions, in place of the CLI's: what the routes carry is the same.
+function fakeSetup({ idleMs = 60_000 } = {}) {
+  return createSetupSessions({
+    idleMs,
+    run: async () => {
+      const prompter = new WebPrompter();
+      const done = (async () => {
+        try {
+          const name = await prompter.text('机器人名字', { validate: (value) => (value ? null : '名字不能为空') });
+          if (!await prompter.confirm('保存并启动？')) return { state: 'stopped' };
+          prompter.success(`${name} 已就绪`);
+          return { state: 'done' };
+        } catch (error) {
+          return error.name === 'PromptAborted' ? { state: 'cancelled' } : { state: 'failed', error: error.message };
+        }
+      })();
+      return { prompter, done };
+    },
+  });
+}
+
+test('setup is closed on a console without an API key, and the read-only routes take no POST', async () => {
+  await withConsole(async ({ get, post }) => {
+    assert.deepEqual((await get('/api/setup')).body, { writable: false, session: null });
+    assert.deepEqual(await post('/api/setup/sessions'), { status: 403, body: { error: 'api_key_required' } });
+    assert.equal((await post('/api/instances')).status, 405);
+  }, { setup: fakeSetup() });
+});
+
+test('a setup runs from the page: started once, polled by version, answered, and its end stays readable', async () => {
+  const key = 'k'.repeat(24);
+  const auth = { authorization: `Bearer ${key}` };
+  await withConsole(async ({ get, post }) => {
+    assert.deepEqual((await get('/api/setup', auth)).body, { writable: true, session: null });
+    assert.equal((await post('/api/setup/sessions', {}, { 'content-type': 'application/json' })).status, 401, 'a POST needs the key too');
+    assert.deepEqual(await post('/api/setup/sessions', 'name=x', { ...auth, 'content-type': 'application/x-www-form-urlencoded' }),
+      { status: 400, body: { error: 'invalid_body' } });
+
+    const started = (await post('/api/setup/sessions')).body;
+    assert.equal(started.state, 'running');
+    assert.equal(started.question.label, '机器人名字');
+    assert.equal((await post('/api/setup/sessions')).body.id, started.id, 'one setup at a time: the second start joins it');
+    const at = `/api/setup/sessions/${started.id}`;
+    assert.deepEqual((await get(`${at}?version=${started.version}`, auth)).body, { id: started.id, state: 'running', version: started.version, unchanged: true });
+
+    // Refused by the question: it stays open and says why.
+    const refused = (await post(`${at}/answer`, { question: started.question.id, value: '' })).body;
+    assert.equal(refused.question.error, '名字不能为空');
+    assert.ok(refused.version > started.version);
+    const next = (await post(`${at}/answer`, { question: started.question.id, value: '小维' })).body;
+    assert.deepEqual([next.question.type, next.question.label], ['confirm', '保存并启动？']);
+    assert.deepEqual(await post(`${at}/answer`, { question: started.question.id, value: '又一次' }), { status: 409, body: { error: 'not_open' } });
+    assert.deepEqual(await post(`${at}/answer`, ['x']), { status: 400, body: { error: 'invalid_body' } });
+    await post(`${at}/answer`, { question: next.question.id, value: true });
+
+    const ended = (await get(at, auth)).body;
+    assert.equal(ended.state, 'done');
+    assert.deepEqual(ended.entries.map((entry) => [entry.kind, entry.text]), [['answer', '小维'], ['answer', '是'], ['success', '小维 已就绪']]);
+    assert.equal((await get('/api/setup', auth)).body.session.state, 'done');
+    assert.deepEqual(await post(`${at}/answer`, { question: 'q9', value: 'x' }), { status: 404, body: { error: 'setup_not_found' } });
+    assert.equal((await get('/api/setup/sessions/0000000000000000', auth)).status, 404);
+
+    // The next start is a new setup; cancelling it ends it.
+    const again = (await post('/api/setup/sessions')).body;
+    assert.notEqual(again.id, started.id);
+    await post(`/api/setup/sessions/${again.id}/cancel`);
+    assert.equal((await get(`/api/setup/sessions/${again.id}`, auth)).body.state, 'cancelled');
+  }, { apiKey: key, setup: fakeSetup() });
+});
+
+test('the client runs a setup: state, start, read by version, answer, cancel, and the errors by code', async () => {
+  const { createConsoleClient } = await import('../console/client.js');
+  const apiKey = 'k'.repeat(24);
+  await withConsole(async ({ server }) => {
+    const client = createConsoleClient({ baseUrl: server.url.replace(/\/$/, ''), apiKey });
+    assert.deepEqual(await client.setup.state(), { writable: true, session: null });
+    const session = await client.setup.start();
+    assert.equal((await client.setup.read(session.id, { version: session.version })).unchanged, true);
+    const next = await client.setup.answer(session.id, { question: session.question.id, value: '小维' });
+    assert.equal(next.question.type, 'confirm');
+    await assert.rejects(client.setup.answer(session.id, { question: session.question.id, value: 'x' }), { status: 409, code: 'not_open' });
+    await client.setup.cancel(session.id);
+    assert.equal((await client.setup.read(session.id)).state, 'cancelled');
+    await assert.rejects(client.setup.read('0000000000000000'), { status: 404, code: 'setup_not_found' });
+  }, { apiKey, setup: fakeSetup() });
+  await withConsole(async ({ server }) => {
+    await assert.rejects(createConsoleClient({ baseUrl: server.url.replace(/\/$/, '') }).setup.start(), { status: 403, code: 'api_key_required' });
+  }, { setup: fakeSetup() });
+});
+
+test('a setup whose page went away is cancelled', async () => {
+  const sessions = fakeSetup({ idleMs: 20 });
+  const { id } = await sessions.start();
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(sessions.latest().state, 'cancelled');
+  assert.equal(sessions.answer(id, { question: 'q1', value: 'x' }), null);
+});
+
+// An install directory with two releases, `current` on the newer, and a pm2
+// whose list is `apps`; `jobs` stands in for the console's job runner.
+function fakeService({ apps, jobs = null }) {
+  return (env, root) => {
+    const base = path.join(root, '.ov-superagent');
+    for (const version of ['0.5.6', '0.5.7']) {
+      fs.mkdirSync(path.join(base, 'releases', version, 'packages', 'daemon', 'src'), { recursive: true });
+      fs.writeFileSync(path.join(base, 'releases', version, 'release.json'), JSON.stringify({ version: `${version}-preview` }));
+    }
+    fs.symlinkSync(path.join(base, 'releases', '0.5.7'), path.join(base, 'current'), process.platform === 'win32' ? 'junction' : 'dir');
+    fs.mkdirSync(path.join(base, 'pm2', 'logs'), { recursive: true });
+    return createService({
+      env: { ...env, PM2_HOME: path.join(base, 'pm2') }, jobs, releaseLink: path.join(base, 'current'), listMs: 0,
+      execFileImpl: async (_command, args) => {
+        assert.deepEqual(args, ['jlist']);
+        const list = apps(base);
+        if (list === null) throw new Error('pm2 is not answering');
+        return { stdout: JSON.stringify(list) };
+      },
+    });
+  };
+}
+
+function fakeJobs() {
+  const records = [];
+  const jobs = {
+    asked: [],
+    refuse: null,
+    hold: null,
+    records,
+    start(action, target) {
+      if (jobs.refuse) return { refused: jobs.refuse };
+      jobs.asked.push([action, target]);
+      const job = { id: `job-${records.length + 1}`, action, target, status: 'running', ...(action === 'upgrade' ? { phase: 'publishing' } : {}),
+        error: null, result: null, createdAt: new Date(NOW).toISOString(), finishedAt: null };
+      records.push(job);
+      return { job };
+    },
+    list: () => records,
+    busy: () => jobs.hold ?? records.find((job) => job.status === 'running')?.id ?? null,
+  };
+  return jobs;
+}
+
+test('the release an instance runs is found when the install directory is reached through a link', { skip: process.platform === 'win32' }, async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-console-')));
+  try {
+    fs.mkdirSync(path.join(root, 'real'));
+    fs.symlinkSync(path.join(root, 'real'), path.join(root, 'home'), 'dir');
+    // pm2 reports the real path of the script; the console knows its install directory through the link.
+    const service = fakeService({ apps: () => [{ name: 'superagent-alpha', pm2_env: { status: 'online', pm_uptime: NOW,
+      pm_exec_path: path.join(root, 'real', '.ov-superagent', 'releases', '0.5.6', 'packages', 'daemon', 'src', 'main.mjs') } }] })({}, path.join(root, 'home'));
+    const { process: running, installed } = await service.read({ id: 'alpha' });
+    assert.deepEqual([running.version, installed.version], ['0.5.6-preview', '0.5.7-preview']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('console shows an instance as a process: pm2\'s state, the release it runs next to the one installed, and its last job', async () => {
+  const jobs = fakeJobs();
+  let list = (base) => [{ name: 'superagent-alpha', pm2_env: { status: 'online', pm_uptime: NOW - 60_000, restart_time: 3,
+    pm_exec_path: path.join(base, 'releases', '0.5.6', 'packages', 'daemon', 'src', 'main.mjs') } },
+  { name: 'superagent-other', pm2_env: { status: 'stopped' } }];
+  await withConsole(async ({ get }) => {
+    assert.deepEqual((await get('/api/instances/alpha/service')).body, {
+      writable: false, controllable: true,
+      process: { state: 'online', since: NOW - 60_000, restarts: 3, version: '0.5.6-preview' },
+      installed: { version: '0.5.7-preview' }, job: null, busy: null,
+    });
+
+    // Its own running job, then how it ended; a job for another instance only keeps this one from acting.
+    jobs.records.push({ id: 'job-1', action: 'upgrade', target: 'all', status: 'running', phase: 'rolling', error: null, result: null,
+      createdAt: new Date(NOW).toISOString(), finishedAt: null });
+    let { body } = await get('/api/instances/alpha/service');
+    assert.deepEqual(body.job, { id: 'job-1', action: 'upgrade', all: true, status: 'running', phase: 'rolling', createdAt: NOW, finishedAt: null, error: null, result: null });
+    assert.equal(body.busy, null);
+    Object.assign(jobs.records[0], { status: 'succeeded', finishedAt: new Date(NOW + 5000).toISOString(),
+      result: { apps: ['superagent-alpha', 'superagent-beta'], skipped: ['superagent-alpha'], upgraded: ['superagent-beta'], version: '0.5.7-preview',
+        release: '/home/someone/.ov-superagent/releases/0.5.7', published: true, restartsConsole: true, notified: ['beta'] } });
+    ({ body } = await get('/api/instances/alpha/service'));
+    assert.deepEqual(body.job.result, { version: '0.5.7-preview', unchanged: true, published: true, skippedOlder: false, staleVersion: null, restartsConsole: true });
+    assert.equal(body.job.phase, null);
+    jobs.records.push({ id: 'job-2', action: 'restart', target: 'beta', status: 'running', error: null, result: null, createdAt: new Date(NOW).toISOString(), finishedAt: null });
+    ({ body } = await get('/api/instances/alpha/service'));
+    assert.equal(body.job.id, 'job-1');
+    assert.equal(body.busy, 'job');
+    jobs.records.pop();
+    jobs.hold = 'restarting';
+    assert.equal((await get('/api/instances/alpha/service')).body.busy, 'restarting');
+    jobs.hold = null;
+
+    // A failed job says why, without a secret a tool may have printed.
+    jobs.records.push({ id: 'job-3', action: 'restart', target: 'alpha', status: 'failed', result: null, createdAt: new Date(NOW).toISOString(),
+      finishedAt: new Date(NOW).toISOString(), error: `superagent-alpha is not online (status=errored, error_log=/home/someone/.ov-superagent/pm2/logs/superagent-alpha-error.log) ARK_API_KEY=sk-abcdefghijklmnop ${'x'.repeat(900)}` });
+    ({ body } = await get('/api/instances/alpha/service'));
+    assert.equal(body.job.status, 'failed');
+    assert.match(body.job.error, /^superagent-alpha is not online \(status=errored\) ARK_API_KEY=\[REDACTED\]/);
+    assert.equal(body.job.error.length, 600);
+
+    // Known only through `current`, not in pm2's list, and a pm2 that does not answer.
+    list = (base) => [{ name: 'superagent-alpha', pm2_env: { status: 'errored', restart_time: 15, pm_exec_path: path.join(base, 'current', 'packages', 'daemon', 'src', 'main.mjs') } }];
+    assert.deepEqual((await get('/api/instances/alpha/service')).body.process, { state: 'errored', since: null, restarts: 15, version: null });
+    list = () => [];
+    assert.deepEqual((await get('/api/instances/alpha/service')).body.process, { state: 'absent', since: null, restarts: 0, version: null });
+    list = () => null;
+    assert.equal((await get('/api/instances/alpha/service')).body.process.state, 'unknown');
+    assert.equal((await get('/api/instances/beta/service')).status, 404);
+  }, { service: fakeService({ apps: (base) => list(base), jobs }) });
+});
+
+test('start, stop, restart and upgrade need an API key and a console that runs jobs, and one runs at a time', async () => {
+  const key = 'k'.repeat(24);
+  const jobs = fakeJobs();
+  const service = fakeService({ apps: () => [], jobs });
+  await withConsole(async ({ get, post }) => {
+    assert.equal((await get('/api/instances/alpha/service')).status, 401);
+    assert.equal((await get('/api/instances/alpha/service', { authorization: `Bearer ${key}` })).body.writable, true);
+    const started = await post('/api/instances/alpha/service/restart');
+    assert.equal(started.status, 200);
+    assert.deepEqual(started.body.job, { id: 'job-1', action: 'restart', all: false, status: 'running', phase: null, createdAt: NOW, finishedAt: null, error: null, result: null });
+    jobs.records[0].status = 'succeeded';
+    await post('/api/instances/alpha/service/stop');
+    jobs.records[1].status = 'succeeded';
+    await post('/api/instances/alpha/service/start');
+    jobs.records[2].status = 'succeeded';
+    assert.equal((await post('/api/instances/alpha/service/upgrade')).body.job.phase, 'publishing');
+    jobs.records[3].status = 'succeeded';
+    assert.equal((await post('/api/instances/alpha/service/upgrade', { all: true })).body.job.all, true);
+    // `all` is an upgrade's: a restart or stop is for the instance in the path alone.
+    jobs.records[4].status = 'succeeded';
+    await post('/api/instances/alpha/service/stop', { all: true });
+    assert.deepEqual(jobs.asked, [['restart', 'alpha'], ['stop', 'alpha'], ['start', 'alpha'], ['upgrade', 'alpha'], ['upgrade', 'all'], ['stop', 'alpha']]);
+
+    jobs.refuse = 'busy';
+    assert.deepEqual(await post('/api/instances/alpha/service/restart'), { status: 409, body: { error: 'busy' } });
+    jobs.refuse = 'restarting';
+    assert.deepEqual(await post('/api/instances/alpha/service/restart'), { status: 503, body: { error: 'console_restarting' } });
+    jobs.refuse = null;
+    assert.deepEqual(await post('/api/instances/beta/service/restart'), { status: 404, body: { error: 'instance_not_found' } });
+    assert.equal((await post('/api/instances/alpha/service/delete')).status, 404);
+    assert.equal((await post('/api/instances/alpha/service/restart', '[]')).status, 400);
+    assert.equal((await post('/api/instances/alpha/service/restart', {}, { 'content-type': 'application/json' })).status, 401);
+    assert.equal(jobs.asked.length, 6);
+  }, { apiKey: key, service });
+
+  // Without a key the page reads the process and its log, and changes nothing.
+  const closed = fakeJobs();
+  await withConsole(async ({ get, post }) => {
+    const { body } = await get('/api/instances/alpha/service');
+    assert.equal(body.writable, false);
+    assert.equal(body.controllable, true);
+    assert.deepEqual(await post('/api/instances/alpha/service/stop'), { status: 403, body: { error: 'api_key_required' } });
+    assert.deepEqual(closed.asked, []);
+  }, { service: fakeService({ apps: () => [], jobs: closed }) });
+
+  // A console that was started without the job runner.
+  await withConsole(async ({ get, post }) => {
+    assert.equal((await get('/api/instances/alpha/service', { authorization: `Bearer ${key}` })).body.controllable, false);
+    assert.deepEqual(await post('/api/instances/alpha/service/restart'), { status: 503, body: { error: 'control_unavailable' } });
+  }, { apiKey: key, service: fakeService({ apps: () => [] }) });
+});
+
+test('console reads the end of an instance\'s log, then only what was written since', async () => {
+  const { createConsoleClient } = await import('../console/client.js');
+  let outLog;
+  const service = fakeService({ apps: (base) => {
+    outLog = path.join(base, 'somewhere', 'alpha-out.log');
+    return [{ name: 'superagent-alpha', pm2_env: { status: 'online', pm_out_log_path: outLog, pm_err_log_path: path.join(base, 'somewhere', 'alpha-error.log') } }];
+  } });
+  await withConsole(async ({ get, server }) => {
+    // No file yet: the instance never wrote one.
+    assert.deepEqual((await get('/api/instances/alpha/logs')).body, { stream: 'out', missing: true, continues: false, earlier: false, next: 0, lines: [] });
+    fs.mkdirSync(path.dirname(outLog), { recursive: true });
+    const record = (message, fields = {}) => `${JSON.stringify({ time: new Date(NOW).toISOString(), level: 'info', message, ...fields })}\n`;
+    fs.writeFileSync(outLog, `${record('daemon_ready', { port: 3738 })}\u001b[31mplain text from a tool\u001b[0m ARK_API_KEY=sk-abcdefghijklmnop\n\n${record('half').slice(0, 20)}`);
+    const first = (await get('/api/instances/alpha/logs?stream=out')).body;
+    assert.deepEqual(first.lines, [
+      { at: NOW, level: 'info', text: 'daemon_ready', detail: '{"port":3738}' },
+      { at: null, level: null, text: 'plain text from a tool ARK_API_KEY=[REDACTED]', detail: '' },
+    ]);
+    assert.equal(first.earlier, false);
+    assert.equal(first.continues, false);
+    // The line still being written comes whole with the read after it.
+    assert.equal(first.next, fs.statSync(outLog).size - 20);
+    fs.appendFileSync(outLog, `${record('half').slice(20)}${record('turn_started', { runtime: 'codex' })}`);
+    const second = (await get(`/api/instances/alpha/logs?after=${first.next}`)).body;
+    assert.equal(second.continues, true);
+    assert.deepEqual(second.lines.map((line) => line.text), ['half', 'turn_started']);
+    assert.deepEqual((await get(`/api/instances/alpha/logs?after=${second.next}`)).body.lines, []);
+
+    // A long file: its end only, from a whole line on, at most 400 lines.
+    fs.writeFileSync(outLog, Array.from({ length: 6000 }, (_, index) => record(`line ${index}`)).join(''));
+    const tail = (await get('/api/instances/alpha/logs')).body;
+    assert.equal(tail.lines.length, 400);
+    assert.equal(tail.lines.at(-1).text, 'line 5999');
+    assert.equal(tail.earlier, true);
+    // Rotated or emptied since: the page gets the end again, and is told so.
+    fs.writeFileSync(outLog, record('after rotation'));
+    const rotated = (await get(`/api/instances/alpha/logs?after=${tail.next}`)).body;
+    assert.equal(rotated.continues, false);
+    assert.deepEqual(rotated.lines.map((line) => line.text), ['after rotation']);
+
+    assert.equal((await get('/api/instances/alpha/logs?stream=err')).body.missing, true);
+    assert.equal((await get('/api/instances/alpha/logs?stream=all')).status, 400);
+    assert.equal((await get('/api/instances/alpha/logs?after=-1')).status, 400);
+
+    const alpha = createConsoleClient({ baseUrl: server.url.replace(/\/$/, '') }).instance('alpha');
+    assert.equal((await alpha.logs()).lines[0].text, 'after rotation');
+    assert.equal((await alpha.logs({ stream: 'err' })).stream, 'err');
+    assert.equal((await alpha.service.read()).process.state, 'online');
+    await assert.rejects(alpha.service.restart(), { status: 403, code: 'api_key_required' });
+    await assert.rejects(alpha.service.upgrade({ all: true }), { status: 403, code: 'api_key_required' });
+  }, { service });
+
+  // An app pm2 no longer lists still has the files it last wrote, under pm2's own names.
+  await withConsole(async ({ get, root }) => {
+    fs.writeFileSync(path.join(root, '.ov-superagent', 'pm2', 'logs', 'superagent-alpha-error.log'), 'Error: boom\n    at main (main.mjs:1:1)\n');
+    assert.deepEqual((await get('/api/instances/alpha/logs?stream=err')).body.lines.map((line) => line.text), ['Error: boom', '    at main (main.mjs:1:1)']);
+  }, { service: fakeService({ apps: () => [] }) });
+});
+
+test('a machine without a manifest has no instances, and the console says so instead of failing', async () => {
+  await withConsole(async ({ get, manifest }) => {
+    fs.rmSync(manifest);
+    assert.deepEqual(await get('/api/instances').then(({ status, body }) => [status, body]), [200, { instances: [] }]);
+  });
+});
+
+test('the memory page: mirrored and archived lines, the archives in OpenViking, the soul, and what each line got attached', async () => {
+  const asked = [];
+  const fetchImpl = async (url) => {
+    const { pathname, searchParams } = new URL(url);
+    asked.push(`${pathname}${searchParams.get('uri') ? ` ${searchParams.get('uri')}` : ''}`);
+    const json = (status, result) => new Response(JSON.stringify({ status: status === 200 ? 'ok' : 'error', result }), { status });
+    if (pathname === '/api/v1/fs/ls') {
+      return searchParams.get('uri') === 'viking://~/resources/emails'
+        ? json(200, [{ uri: 'a', isDir: true, modTime: '2026-12-01T00:00:00.000Z' }, { uri: 'b', isDir: true, modTime: '2026-12-02T00:00:00.000Z' },
+          { uri: '.abstract.md', isDir: false, modTime: '2026-12-03T00:00:00.000Z' }])
+        : json(404, null);
+    }
+    return json(200, {});
+  };
+  await withConsole(async ({ get, dataDir }) => {
+    fs.writeFileSync(path.join(path.dirname(dataDir), 'ov.json'), JSON.stringify({ url: 'http://ov.test', api_key: 'k' }));
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    // Epoch 2 (seq 1) was archived whole by an older daemon; epoch 3 (seqs 2-6, and a control row that is never synced)
+    // is synced through 4 and archived through 3.
+    db.exec(`CREATE TABLE ov_session_sync (epoch INTEGER PRIMARY KEY, session_id TEXT NOT NULL, uri TEXT, synced_seq INTEGER NOT NULL DEFAULT 0,
+      pending_seq INTEGER, finalized_seq INTEGER NOT NULL DEFAULT -1, archived_seq INTEGER NOT NULL DEFAULT 0, archived_at_ms INTEGER)`);
+    db.prepare('INSERT INTO ov_session_sync(epoch, session_id, synced_seq, finalized_seq, archived_seq, archived_at_ms) VALUES (?, ?, ?, ?, ?, ?)').run(2, 's1', 1, 1, 0, null);
+    db.prepare('INSERT INTO ov_session_sync(epoch, session_id, synced_seq, finalized_seq, archived_seq, archived_at_ms) VALUES (?, ?, ?, ?, ?, ?)').run(3, 's2', 4, -1, 3, NOW - 1000);
+    db.prepare("INSERT INTO cognition_journal(epoch, kind, at_ms) VALUES (3, 'control', ?)").run(NOW);
+    const activity = db.prepare("INSERT INTO activities(kind, title, inbound_seq, detail_json, occurred_at_ms) VALUES ('memory.attached', '附上记忆', ?, ?, ?)");
+    activity.run(7, JSON.stringify({ from: 'Ada', ownerFiles: 3, senderFiles: 1, search: 'hits',
+      hits: [{ uri: 'viking://user/a/memories/experiences/ci.md', category: 'experiences', score: 0.82 }] }), NOW - 5000);
+    activity.run(8, JSON.stringify({ from: 'Ada', ownerFiles: 3, senderFiles: 0, search: 'timeout', hits: [] }), NOW - 2500);
+    db.exec("UPDATE connector_events SET chat_id = 'oc_1', chat_type = 'group' WHERE seq IN (7, 8)");
+    const rows = db.prepare('SELECT epoch, COUNT(*) AS n FROM cognition_journal GROUP BY epoch').all();
+    db.close();
+    assert.deepEqual(rows.map((row) => [row.epoch, row.n]), [[2, 1], [3, 6]], 'the seed this test counts on');
+
+    const { body: ov } = await get('/api/instances/alpha/openviking');
+    assert.equal(ov.state, 'ok');
+    assert.deepEqual(ov.sync, { synced: 4, archived: 3, archivedAt: NOW - 1000, pending: 2 });
+    assert.deepEqual(ov.stored, { mail: { count: 2, lastAt: Date.parse('2026-12-02T00:00:00.000Z') }, meetings: { count: 0, lastAt: null } });
+    assert.deepEqual(ov.soul, { kind: 'default', uri: null, readable: true });
+    // Newest first, with the chat each line came from.
+    assert.deepEqual(ov.attached.map(({ id, at, ...row }) => row), [
+      { seq: 8, from: 'Ada', source: 'lark', chatType: 'group', chatName: '产品讨论', ownerFiles: 3, senderFiles: 0, search: 'timeout', hits: [] },
+      { seq: 7, from: 'Ada', source: 'lark', chatType: 'group', chatName: '产品讨论', ownerFiles: 3, senderFiles: 1, search: 'hits',
+        hits: [{ uri: 'viking://user/a/memories/experiences/ci.md', category: 'experiences', score: 0.82 }] },
+    ]);
+    assert.ok(asked.includes('/api/v1/fs/ls viking://~/resources/meetings'));
+  }, { fetchImpl });
 });

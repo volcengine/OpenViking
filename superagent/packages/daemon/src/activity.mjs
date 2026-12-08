@@ -25,6 +25,7 @@ const DEFINITIONS = Object.freeze({
   'agent.interaction_declined': { category: 'agent', severity: 'warn', priority: 72, title: '已拒绝交互请求' },
   'agent.decision_missing': { category: 'agent', severity: 'warn', priority: 78, title: '本轮未表态' },
   'agent.loop_stopped': { category: 'agent', severity: 'warn', priority: 82, title: '已中止原地打转的一轮' },
+  'memory.attached': { category: 'agent', severity: 'info', priority: 30, title: '附上记忆' },
   'inbox.notified': { category: 'agent', severity: 'info', priority: 40, title: '提醒有输入等待' },
   'inbox.delivered': { category: 'agent', severity: 'info', priority: 44, title: '等待的输入交给模型' },
   'task.created': { category: 'agent', severity: 'info', priority: 56, title: '交给 worker 的任务' },

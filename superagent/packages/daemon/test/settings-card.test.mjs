@@ -292,9 +292,11 @@ describe('runtime settings card', () => {
     const card = settingsCard({ snapshot: snapshotFor(), settings: settingsOn({ runtime: 'pi', model: 'pi', effort: 'max' }),
       availability: ONE_MACHINE });
 
-    // The machine can start Pi and DSH.
+    // The catalogue has eleven runtimes; this machine runs three, and the dropdown
+    // says so instead of offering eight that would fail to start.
     assert.deepEqual(runtimeOptions(card).options.map((option) => option.value), ['pi', 'dsh']);
-    // The worker can follow the Pi router or select DSH explicitly.
+    // The workers run on a subset of the same catalogue; Pi is the router's runtime
+    // here, so the worker list offers following it, and DSH, which workers also run on.
     assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['router', 'dsh']);
     // What was left out is not listed under the row either.
     assert.doesNotMatch(JSON.stringify(card.body), /codex|volc/);

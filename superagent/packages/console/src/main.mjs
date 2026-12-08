@@ -32,12 +32,12 @@ await ensureShortLauncher(path.dirname(path.resolve(process.env.OV_SUPERAGENT_CO
 
 const upgradeServer = await createUpgradeServer();
 
-// The console is a read-only view next to the upgrade socket. It must never
-// keep upgrades from working: while its port is in use (the superagent-web of
+// The console's pages are served next to the upgrade socket. They must never
+// keep upgrades from working: while the port is in use (the superagent-web of
 // an older release, until an upgrade removes it) the console waits for it.
 let consoleServer = null;
 async function startConsole(retry = false) {
-  consoleServer = await createConsoleServer().catch((error) => {
+  consoleServer = await createConsoleServer({ jobs: upgradeServer.jobs }).catch((error) => {
     if (!retry) process.stderr.write(`${JSON.stringify({ time: new Date().toISOString(), level: 'warn', message: 'console_unavailable', error: String(error?.message ?? error) })}\n`);
     setTimeout(startConsole, 30_000, true).unref();
     return null;

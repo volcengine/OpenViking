@@ -21,7 +21,9 @@
 //   invalid_query (400)   a query parameter is not what the route takes
 //   unauthorized (401)    the console has an API key and the request's is missing or wrong
 //   forbidden (403)       the console has no API key and the request did not come from this machine
-//   instance_not_found, task_not_found, chat_not_found, not_found (404)
+//   api_key_required (403)  setup on a console that has no API key
+//   instance_not_found, task_not_found, chat_not_found, setup_not_found, not_found (404)
+//   not_open (409)        an answer to a setup question that is no longer the open one
 //   database_missing, database_unreadable (503)   the instance has no readable database
 //   internal_error (500)
 //
@@ -56,6 +58,22 @@ export class ConsoleError extends Error {
  * @property {{ running: number, waiting: number, ended: number,
  *   slots: { used: number, of: number, reserved: number, reservedOf: number } } | null} tasks
  * @property {number} queued  Inputs waiting for the router.
+ *
+ * @typedef {object} SetupSession
+ * @property {string} id
+ * @property {'running' | 'cancelling' | 'done' | 'stopped' | 'cancelled' | 'failed'} state
+ *   done: saved and running. stopped: ended without that (declined, or the start failed; the entries say which).
+ * @property {string} [error]  With 'failed'.
+ * @property {number} version  Changes with anything below.
+ * @property {{ kind: 'section' | 'text' | 'info' | 'warn' | 'success' | 'fail' | 'spin' | 'answer', text: string,
+ *   step?: number, total?: number, label?: string }[]} entries
+ *   What a terminal would show, in order: 'spin' is work in progress, 'answer' a question already answered (label).
+ * @property {{ id: string, type: 'text' | 'secret' | 'confirm' | 'select' | 'multiselect', label: string, back: boolean,
+ *   initial?: string | boolean | number[], choices?: { label: string, hint?: string, disabled?: boolean }[], min?: number,
+ *   footer?: string, error?: string } | null} question  The open question.
+ * @property {{ title: string, url: string, where: string, status: string, notes: string[], matrix: string[] } | null} scan
+ *   A code to scan: `matrix` is its rows of '0' and '1' (quiet zone included), `url` what it encodes.
+ * @property {{ keys: { key: string, label: string }[], back: boolean } | null} keys  Buttons while setup waits.
  *
  * @typedef {object} Runtime
  * @property {{ id: string, displayName: string, workspace: string | null, defaultWorkspace: boolean,
@@ -156,15 +174,46 @@ export class ConsoleError extends Error {
  * @typedef {{ id: string, source: string | null, type: string | null, name: string | null, peer: string | null, received: number,
  *   botName: string, messages: ChatMessage[], nextBefore: number | null }} Chat
  *
+ * @typedef {{ count: number, lastAt: number | null }} Archive  entries in one of the daemon's archives in OpenViking
+ * @typedef {{ id: number, seq: number | null, at: number, from: string | null, source: string | null, chatType: string | null,
+ *   chatName: string | null, ownerFiles: number, senderFiles: number, search: 'off' | 'hits' | 'none' | 'timeout' | 'failed',
+ *   hits: { uri: string, category: string, score: number }[] }} AttachedMemory  what the daemon attached to one line
  * @typedef {{ state: 'ok' | 'not_configured' | 'unreachable' | 'unauthorized' | 'error',
- *   sync: { epoch: number, uri: string | null, syncedSeq: number, pendingSeq: number | null, latestSeq: number, behind: number } | null }} OpenViking
- * @typedef {{ state: 'ok' | 'not_configured' | 'error',
- *   hits: { type: 'memory' | 'resource' | 'skill', uri: string, score: number, abstract: string }[] }} OpenVikingSearch
+ *   sync: { synced: number, archived: number, archivedAt: number | null, pending: number } | null,
+ *   stored: { mail: Archive | null, meetings: Archive | null } | null,
+ *   soul: { kind: 'default' | 'file' | 'openviking', uri: string | null, readable: boolean | null },
+ *   attached: AttachedMemory[] }} OpenViking
  *
  * @typedef {{ id: string, title: string, text: string, timezone: string, nextRunAt: number, schedule: object, maxRuns: number | null,
  *   runCount: number, lastRunAt: number | null, createdAt: number,
  *   delivery: { mode: 'owner' } | { mode: 'chat', source: string | null, chatId: string | null, chatName?: string | null, chatType?: string | null } }} Timer
  * @typedef {{ storage: 'sqlite' | 'ov', state: 'ok' | 'not_configured' | 'error', timers: Timer[] }} Timers
+ *
+ * @typedef {object} ServiceJob  A start, stop, restart or upgrade the console ran or is running.
+ * @property {string} id
+ * @property {'start' | 'stop' | 'restart' | 'upgrade'} action
+ * @property {boolean} all  It is for every instance, not this one alone.
+ * @property {'running' | 'succeeded' | 'failed'} status
+ * @property {'publishing' | 'rolling' | null} phase  Of a running upgrade: fetching the release, then restarting onto it.
+ * @property {number} createdAt
+ * @property {number | null} finishedAt
+ * @property {string | null} error
+ * @property {{ version: string | null, unchanged: boolean, published: boolean, skippedOlder: boolean,
+ *   staleVersion: string | null, restartsConsole: boolean } | null} result  `unchanged`: already running or already
+ *   on the release, left alone. `restartsConsole`: the console moves to the new release and will not answer for a moment.
+ *
+ * @typedef {object} Service
+ * @property {boolean} writable  This console has an API key, so it may change things.
+ * @property {boolean} controllable  This console can run jobs at all.
+ * @property {{ state: 'online' | 'stopped' | 'stopping' | 'launching' | 'errored' | 'one-launch-status' | 'waiting restart' | 'absent' | 'unknown',
+ *   since: number | null, restarts: number, version: string | null }} process  What pm2 says. `absent`: not in its
+ *   list; `unknown`: pm2 could not be asked.
+ * @property {{ version: string | null }} installed  The release a start or restart uses.
+ * @property {ServiceJob | null} job  The running job that covers this instance, else the last one.
+ * @property {'job' | 'updating' | 'restarting' | null} busy  What else keeps an action from starting now.
+ *
+ * @typedef {{ stream: 'out' | 'err', missing: boolean, continues: boolean, earlier: boolean, next: number,
+ *   lines: { at: number | null, level: string | null, text: string, detail: string }[] }} Logs
  */
 
 export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globalThis.fetch } = {}) {
@@ -173,17 +222,21 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
     return `${baseUrl}${path}${params.size ? `?${params}` : ''}`;
   }
 
-  async function request(path, query) {
+  // `body`, when given, is sent as JSON with POST.
+  async function request(path, query, body) {
     const key = typeof apiKey === 'function' ? apiKey() : apiKey;
     try {
-      return await fetch(url(path, query), { headers: key ? { authorization: `Bearer ${key}` } : {} });
+      return await fetch(url(path, query), {
+        headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
+      });
     } catch {
       throw new ConsoleError(0, 'network');
     }
   }
 
-  async function get(path, query) {
-    const response = await request(path, query);
+  async function get(path, query, sent) {
+    const response = await request(path, query, sent);
     const body = await response.json().catch(() => null);
     if (!response.ok) throw new ConsoleError(response.status, body?.error ?? 'error');
     if (!body || typeof body !== 'object') throw new ConsoleError(response.status, 'malformed');
@@ -193,6 +246,31 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
   return {
     /** @returns {Promise<{ instances: Instance[] }>} */
     instances: () => get('/api/instances'),
+
+    /**
+     * `ovsa setup` from the page: add, change or remove instances. One setup runs at a time, on the server; the
+     * page shows its SetupSession and answers it. Needs a console with an API key (`writable`).
+     */
+    setup: {
+      /** @returns {Promise<{ writable: boolean, session: SetupSession | null }>} The running setup, or the last one. */
+      state: () => get('/api/setup'),
+      /** Starts a setup, or returns the one that runs. @returns {Promise<SetupSession>} */
+      start: () => get('/api/setup/sessions', undefined, {}),
+      /**
+       * With `version` (the one the page has), `{ id, state, version, unchanged: true }` while nothing changed.
+       * @returns {Promise<SetupSession | { id: string, state: string, version: number, unchanged: true }>}
+       */
+      read: (id, { version } = {}) => get(`/api/setup/sessions/${id}`, { version: version || undefined }),
+      /**
+       * Answers the open question: `{ question, value }` (text and secret: a string; confirm: a boolean; select: the
+       * choice's index; multiselect: indexes) or `{ question, back: true }`. Presses a button of `keys`: `{ key }` or
+       * `{ back: true }`. An answer the question does not take comes back with `question.error`.
+       * @returns {Promise<SetupSession>}
+       */
+      answer: (id, answer) => get(`/api/setup/sessions/${id}/answer`, undefined, answer),
+      /** @returns {Promise<SetupSession>} */
+      cancel: (id) => get(`/api/setup/sessions/${id}/cancel`, undefined, {}),
+    },
 
     /** The routes of one instance. */
     instance(id) {
@@ -236,10 +314,37 @@ export function createConsoleClient({ baseUrl = '', apiKey = null, fetch = globa
         chat: (chatId, { before } = {}) => get(`${base}/chats/${encodeURIComponent(chatId)}`, { before }),
         /** @returns {Promise<OpenViking>} */
         openviking: () => get(`${base}/openviking`),
-        /** @returns {Promise<OpenVikingSearch>} */
-        searchOpenViking: (q) => get(`${base}/openviking/search`, { q }),
         /** @returns {Promise<Timers>} */
         timers: () => get(`${base}/timers`),
+        /**
+         * The instance as a process. The four actions start a job on the server and answer `{ job }` at once; `read`
+         * follows it. They need a `writable` console (403 `api_key_required`) that runs jobs (503
+         * `control_unavailable`), and one job runs at a time (409 `busy`; 503 `console_restarting` while the console
+         * moves to another release).
+         */
+        service: {
+          /** @returns {Promise<Service>} */
+          read: () => get(`${base}/service`),
+          /** Starts it from the installed release; one already running is left alone. @returns {Promise<{ job: ServiceJob }>} */
+          start: () => get(`${base}/service/start`, undefined, {}),
+          /** Stops it, and keeps it stopped until it is started. @returns {Promise<{ job: ServiceJob }>} */
+          stop: () => get(`${base}/service/stop`, undefined, {}),
+          /** @returns {Promise<{ job: ServiceJob }>} */
+          restart: () => get(`${base}/service/restart`, undefined, {}),
+          /**
+           * Publishes the latest release and restarts the instance onto it; with `all`, every instance. Nothing
+           * restarts when it is already on it. A console left behind by the release restarts itself afterwards.
+           * @returns {Promise<{ job: ServiceJob }>}
+           */
+          upgrade: ({ all = false } = {}) => get(`${base}/service/upgrade`, undefined, all ? { all: true } : {}),
+        },
+        /**
+         * The end of one of the instance's log files, at most a few hundred lines. `after` is the `next` of the read
+         * before: the answer is then what was written since (`continues`), or the end again when the file was
+         * rotated or grew past one read.
+         * @returns {Promise<Logs>}
+         */
+        logs: ({ stream = 'out', after } = {}) => get(`${base}/logs`, { stream, after: after || undefined }),
       };
     },
   };
