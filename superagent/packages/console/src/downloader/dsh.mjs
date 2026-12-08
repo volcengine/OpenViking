@@ -1,11 +1,14 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
+
+// The console's downloader for the pinned DSH. `ovsa setup` never downloads a
+// runtime; it only uses the dsh already on this machine.
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
-import { assertManagedDshNode, dshInstallRoot, installedDshBin, testedDshVersion } from '../../../managed-dsh.cjs';
-import { probeDsh } from './runtime-probe.mjs';
+import { assertManagedDshNode, dshInstallRoot, installedDshBin, testedDshVersion } from '../../../../managed-dsh.cjs';
+import { probeDsh } from '../../../cli/src/runtime-probe.mjs';
 
 const exec = promisify(execFile);
 
