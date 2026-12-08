@@ -644,24 +644,13 @@ def _inherit_otel_service_names(server_data: Dict[str, Any], service_name: str) 
         exporters["otel"]["service_name"] = service_name
 
 
-def _load_event_reporting(data: dict, reporting: Any) -> EventReportingConfig:
-    reporting = reporting if isinstance(reporting, dict) else {}
-    enabled = reporting.get("enabled")
-    file_log = reporting.get("file_log", {})
-    if "enabled" not in reporting:
-        # Existing deployments may still have the former top-level ov.conf layout.
-        tracking = data.get("metric_tracking_logs")
-        enabled = isinstance(tracking, dict) and tracking.get("enabled") is True
-        store = data.get("openviking_store")
-        if enabled and isinstance(file_log, dict):
-            path = store.get("file_log_path") if isinstance(store, dict) else None
-            file_log = {**file_log, "path": path}
-    if enabled is not True:
+def _load_event_reporting(reporting: Any) -> EventReportingConfig:
+    if not isinstance(reporting, dict) or reporting.get("enabled") is not True:
         return EventReportingConfig()
     try:
         return EventReportingConfig(
             enabled=True,
-            file_log=file_log,
+            file_log=reporting.get("file_log", {}),
             telemetry=reporting.get("telemetry", {}),
         )
     except ValidationError:
@@ -765,7 +754,7 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
             "encryption_enabled": encryption_enabled,
             "api_key_hashing_enabled": api_key_hashing_enabled,
             "observability": config.observability.model_copy(
-                update={"reporting": _load_event_reporting(data, reporting)}
+                update={"reporting": _load_event_reporting(reporting)}
             ),
         }
     )

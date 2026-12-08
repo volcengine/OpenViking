@@ -15,7 +15,10 @@ from openviking.config.config_file import preview_config_file
 from openviking.observability.events import ObservabilityEvent, try_publish_event
 from openviking.observability.reporting import runtime
 from openviking.server.config import load_server_config
-from openviking_cli.utils.config.open_viking_config import OpenVikingConfigSingleton
+from openviking_cli.utils.config.open_viking_config import (
+    OpenVikingConfig,
+    OpenVikingConfigSingleton,
+)
 
 
 @pytest.fixture
@@ -215,10 +218,6 @@ async def test_invalid_or_disabled_reporting_config_stays_local(
                 },
             },
         },
-        "metric_tracking_logs": {"enabled": True},
-        "openviking_store": {
-            "file_log_path": str(tmp_path / "legacy.log"),
-        },
     }
     path = tmp_path / "ov.conf"
     path.write_text(json.dumps(data), encoding="utf-8")
@@ -228,23 +227,25 @@ async def test_invalid_or_disabled_reporting_config_stays_local(
     create_reporter.assert_not_called()
 
 
-def test_existing_kernel_config_can_still_report(tmp_path):
+def test_top_level_reporting_fields_are_ignored(tmp_path, monkeypatch):
     path = tmp_path / "ov.conf"
-    log_path = str(tmp_path / "legacy.jsonl")
-    path.write_text(
-        json.dumps(
-            {
-                "metric_tracking_logs": {"enabled": True},
-                "openviking_store": {"file_log_path": log_path},
-                "server": {"observability": {"reporting": {"telemetry": {"queue_capacity": 32}}}},
-            }
-        ),
-        encoding="utf-8",
-    )
+    data = {
+        "storage": {"workspace": str(tmp_path / "data")},
+        "metric_tracking_logs": {"enabled": True},
+        "openviking_store": {"file_log_path": str(tmp_path / "legacy.jsonl")},
+    }
+    path.write_text(json.dumps(data), encoding="utf-8")
+
     settings = load_server_config(str(path)).observability.reporting
-    assert settings.enabled
-    assert settings.file_log["path"] == log_path
-    assert settings.telemetry["queue_capacity"] == 32
+    assert not settings.enabled
+    assert settings.file_log == {}
+
+    config_logger = Mock()
+    monkeypatch.setattr(f"{OpenVikingConfig.__module__}._get_config_logger", lambda: config_logger)
+    OpenVikingConfig.from_dict(data)
+    config_logger.info.assert_called_once_with(
+        "unknown configuration fields ignored skipped=%d", 2, extra={"degraded": True}
+    )
 
 
 @pytest.mark.parametrize("event_name", ["vlm.call", "embedding.call"])
