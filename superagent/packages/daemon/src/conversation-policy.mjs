@@ -56,6 +56,17 @@ export function isLocalSoul(uri) {
   return path.isAbsolute(String(uri ?? ''));
 }
 
+// Older manifests may name the former bundled copy. A file at the
+// configured location still wins, and only the packaged roles directory
+// participates in this migration.
+export function resolveLocalSoulPath(uri) {
+  if (path.basename(uri) === 'colleague.md' && !fs.existsSync(uri)
+    && fs.realpathSync(path.dirname(uri)) === path.join(DEFAULT_PROMPT_DIR, 'roles')) {
+    return path.join(DEFAULT_PROMPT_DIR, 'SOUL.md');
+  }
+  return uri;
+}
+
 // The text of a preset shipped with the release, which setup seeds an empty
 // soul with.
 export function rolePresetText(name, dir = DEFAULT_PROMPT_DIR) {
@@ -275,21 +286,14 @@ function roleSection(config) {
 // that fails is tried `attempts` times; a soul that is missing, empty or still
 // unreadable leaves no Role text, only the pointer. There is no local copy.
 export async function loadSoul(config, client, {
-  logger = null, attempts = 3, delayMs = 500, keepLastOnError = false,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  logger = null, attempts = 3, delayMs, keepLastOnError = false, sleep,
 } = {}) {
   const uri = config.soulUri || OV_SOUL_URI;
-  let text = '';
-  let missing = false;
   if (isLocalSoul(uri)) {
+    let text = '';
+    let missing = false;
     try {
-      // Older manifests may point directly to the former bundled colleague copy.
-      // A user-provided file at that path still wins.
-      let file = uri;
-      if (path.basename(uri) === 'colleague.md' && !fs.existsSync(uri)
-        && fs.realpathSync(path.dirname(uri)) === path.join(DEFAULT_PROMPT_DIR, 'roles')) {
-        file = path.join(DEFAULT_PROMPT_DIR, 'SOUL.md');
-      }
+      const file = resolveLocalSoulPath(uri);
       text = fs.readFileSync(file, 'utf8');
       if (file !== uri) config.soulUri = file;
       missing = text.trim() === '';
@@ -304,12 +308,33 @@ export async function loadSoul(config, client, {
     config.soulMissing = missing;
     return text.trim() !== '';
   }
+  const read = typeof client?.read === 'function' ? (candidate) => client.read(candidate, 0, -1) : null;
+  const result = await readOpenVikingSoul(uri, read, { logger, attempts, delayMs, sleep });
+  if (result.unavailable && keepLastOnError) return false;
+  const loaded = result.text.trim() !== '';
+  if (loaded) config.soulUri = result.uri;
+  config.soulText = result.text;
+  config.soulMissing = result.missing;
+  return loaded;
+}
+
+// Resolve the same source for runtime loading and the read-only preview.
+// An empty or missing default may use the historical file. A service error
+// stops resolution, and an explicitly configured custom URI has no fallback.
+export async function readOpenVikingSoul(uri, read, {
+  logger = null, attempts = 1, delayMs = 500,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+} = {}) {
   const candidates = uri === OV_SOUL_URI ? [OV_SOUL_URI, LEGACY_OV_SOUL_URI] : [uri];
+  let text = '';
+  let readUri = null;
+  let missing = false;
+  let unavailable = false;
   for (const candidate of candidates) {
-    let unavailable = false;
-    for (let attempt = 1; typeof client?.read === 'function'; attempt += 1) {
+    for (let attempt = 1; typeof read === 'function'; attempt += 1) {
       try {
-        text = String(await client.read(candidate, 0, -1) ?? '');
+        text = String(await read(candidate) ?? '');
+        readUri = candidate;
         missing = text.trim() === '';
         break;
       } catch (error) {
@@ -327,15 +352,9 @@ export async function loadSoul(config, client, {
         await sleep(delayMs * attempt);
       }
     }
-    if (unavailable && keepLastOnError) return false;
-    if (unavailable || !missing) {
-      if (text.trim()) config.soulUri = candidate;
-      break;
-    }
+    if (unavailable || !missing) break;
   }
-  config.soulText = text;
-  config.soulMissing = missing;
-  return text.trim() !== '';
+  return { uri: readUri, text, missing, unavailable };
 }
 
 // Every input gets a decision. This protocol defines how silence is recorded;

@@ -1022,6 +1022,33 @@ describe('TaskManager', () => {
     assert.equal(tasks.hintFor({ ...inThread, chatId: 'oc_b' }, {}), '', 'the same thread id in another chat is another thread');
   });
 
+  it('counts a task asked by a chat message as the thread later opened on that message', async (t) => {
+    let now = Date.parse('2026-11-01T00:00:00Z');
+    const { tasks, ingest, executor } = setup(t, { now: () => now });
+    // Two threads, each opened on a chat message that asked a Tesla run: the roots arrived without a thread id.
+    const rootA = row({ message_id: 'om_root_a', content: '跑一下 Tesla console 集成测试' });
+    const rootB = row({ message_id: 'om_root_b', content: '跑一下 Tesla server 集成测试' });
+    ingest(rootA);
+    ingest(rootB);
+    tasks.create({ rows: [rootA], title: 'Tesla console 集成测试', runtime: 'pi' });
+    tasks.create({ rows: [rootB], title: 'Tesla server 集成测试', runtime: 'pi' });
+    const inA = { chatId: 'oc_a', threadId: 'omt_a', threadRootId: 'om_root_a', parentId: 'om_root_a', senderId: 'ou_bob',
+      scopeKey: 'lark:oc_a:omt_a', content: '跑完了吗' };
+    assert.match(tasks.hintFor(inA, {}), /^\[daemon tasks\] near this input: t1 \[.*\(same thread\)$/);
+    assert.doesNotMatch(tasks.hintFor(inA, {}), /t2/);
+    assert.match(tasks.hintFor({ ...inA, threadId: 'omt_b', threadRootId: 'om_root_b', parentId: 'om_root_b' }, {}), /^\[daemon tasks\] near this input: t2 .*\(same thread\)$/);
+    // Past the working set too.
+    for (let index = 0; index < 40; index += 1) {
+      now += 60_000;
+      const id = tasks.create({ rows: [row({ thread_id: `omt_${index}` })], title: `other ${index}`, runtime: 'pi' }).id;
+      tasks.report(id, { state: 'done', draft: 'ok' });
+      executor.turns.at(-1).finish({ text: '' });
+      await settle();
+    }
+    assert.match(tasks.hintFor(inA, {}), /t1 .*\(same thread\)$/);
+    assert.equal(tasks.hintFor({ ...inA, chatId: 'oc_b' }, {}), '', 'a root id in another chat is another thread');
+  });
+
   it('settles a report when the router answers for its task, and offers one it was shown and left again', async (t) => {
     const { tasks, executor, relayed, db, activities } = setup(t);
     const origin = row({ content: '查 X' });

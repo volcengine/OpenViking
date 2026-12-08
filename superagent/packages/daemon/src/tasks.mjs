@@ -451,9 +451,15 @@ export class TaskManager {
   }
 
   // Tasks asked in a thread, any round, the latest first: the exact signal
-  // reaches past the working set.
-  threadTasks(chatId, threadId) {
+  // reaches past the working set. A thread opened on a chat message: the root
+  // arrived without a thread id, so a round it asked records only the
+  // message; a reply there that names the root joins the round to the thread.
+  threadTasks(chatId, threadId, threadRootId = null) {
     if (!chatId || !threadId) return [];
+    if (threadRootId) {
+      this.db.prepare('UPDATE task_rounds SET origin_thread = ? WHERE origin_chat = ? AND origin_thread IS NULL AND origin_message = ?')
+        .run(threadId, chatId, threadRootId);
+    }
     return this.db.prepare(`SELECT task_id, MAX(opened_at_ms) AS at FROM task_rounds WHERE origin_chat = ? AND origin_thread = ?
       GROUP BY task_id ORDER BY at DESC LIMIT ?`).all(chatId, threadId, THREAD_TASKS).map((row) => row.task_id);
   }
@@ -658,7 +664,7 @@ export class TaskManager {
     // this line replies to and those asked in its thread, however long ago.
     const pool = this.workingSet();
     const known = new Set(pool.map((task) => task.id));
-    for (const id of [replyTask, ...this.threadTasks(event.chatId, event.threadId)]) {
+    for (const id of [replyTask, ...this.threadTasks(event.chatId, event.threadId, event.threadRootId)]) {
       if (!id || known.has(id)) continue;
       const task = this.get(id);
       if (task) { pool.push(task); known.add(id); }
