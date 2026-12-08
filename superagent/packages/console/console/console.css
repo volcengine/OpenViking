@@ -116,11 +116,18 @@ button { font: inherit; color: inherit; }
 :is(.nav a, .system-link):focus-visible span { text-decoration: underline 2px; text-underline-offset: 4px; }
 .sidebar-foot { margin-top: auto; flex: none; display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--type-meta); }
 
-.preferences { max-width: 32rem; overflow: visible; }
+.system-link { background: transparent; border: 0; cursor: pointer; }
+#system-dialog { width: min(440px, calc(100% - 28px)); max-height: calc(100dvh - 28px); overflow: visible; padding: 0; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-lg); }
+#system-dialog::backdrop { background: var(--scrim); }
+.settings-dialog-head, .settings-dialog-foot { padding: 16px 18px; display: flex; align-items: center; }
+.settings-dialog-head { justify-content: space-between; }
+.settings-dialog-head h2 { margin: 0; font-size: var(--type-section); }
+.settings-dialog-foot { border-top: 1px solid var(--line); }
+@media (max-height: 420px) { #system-dialog { overflow: auto; } }
 .login .ui-select { width: 150px; margin-top: 12px; }
 .preferences .list-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 48%); padding: 12px 18px; }
 .preferences .list-row:first-child { border-top: 0; }
-.preferences :is(.ui-select, .btn) { width: 100%; }
+.preferences .ui-select { width: 100%; }
 
 
 .main { padding: 28px 32px 52px; min-width: 0; width: 100%; outline: none; }

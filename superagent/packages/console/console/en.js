@@ -503,8 +503,7 @@ export default {
   "SuperAgent 管理台": "SuperAgent Console",
   "这个管理台开启了远程访问，需要 API key。在运行 SuperAgent 的机器上执行 ": "Remote access requires an API key. On the machine running SuperAgent, run ",
   " 查看。": " to view it.",
-  "当前登录": "Current session",
-  "退出": "Sign out",
+  "退出登录": "Sign out",
   "停止中": "Stopping",
   "等待重启": "Waiting to restart",
   "反复退出，已不再自动重启": "Exited repeatedly. Automatic restart disabled.",
@@ -614,5 +613,4 @@ export default {
   "跟随系统": "System default",
   "浅色": "Light",
   "深色": "Dark",
-  "此浏览器的偏好设置适用于所有实例。": "These preferences apply to all instances in this browser."
 };

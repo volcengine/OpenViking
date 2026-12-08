@@ -1867,14 +1867,22 @@ async function renderActivity(seq) {
 
 // ---------------------------------------------------------------- Shell
 
-function languagePicker() {
+function languagePicker(onChange = setLanguage) {
   return createSelect({ label: t("界面语言"), value: language,
-    options: [['zh', '简体中文'], ['en', 'English']], onChange: setLanguage }).el;
+    options: [['zh', '简体中文'], ['en', 'English']], onChange }).el;
 }
 
-function renderSystemSettings() {
+const settingsDialog = document.getElementById('system-dialog');
+const settingsTrigger = document.querySelector('.system-link');
+let themeSelect;
+function openSystemSettings() {
+  if (settingsDialog.open || document.querySelector('.app').classList.contains('locked')) return;
+  const changeLanguage = (next) => {
+    history.replaceState({ ...history.state, reopenSettings: true }, '');
+    setLanguage(next);
+  };
   const themeLabel = t("外观");
-  const themes = createSelect({ label: themeLabel, value: document.documentElement.dataset.theme,
+  themeSelect = createSelect({ label: themeLabel, value: document.documentElement.dataset.theme,
     options: [['system', t("跟随系统")], ['light', t("浅色")], ['dark', t("深色")]],
     onChange(value) {
       document.documentElement.dataset.theme = value;
@@ -1883,15 +1891,29 @@ function renderSystemSettings() {
   const signOut = localStorage.getItem(KEY_STORE) ? h('button', { type: 'button', class: 'btn', onclick: () => {
     localStorage.removeItem(KEY_STORE);
     location.reload();
-  } }, t("退出")) : null;
-  show(pageHead(t("系统设置"), [t("此浏览器的偏好设置适用于所有实例。")]),
-    h('section', { class: 'panel preferences' },
-      kvRow(t("界面语言"), languagePicker()), kvRow(themeLabel, themes.el),
-      signOut && kvRow(t("当前登录"), signOut)));
+  } }, t("退出登录")) : null;
+  settingsDialog.replaceChildren(
+    h('header', { class: 'settings-dialog-head' },
+      h('h2', { id: 'system-title' }, t("系统设置")),
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': t("关闭"), onclick: () => settingsDialog.close() }, '×')),
+    h('div', { class: 'preferences' },
+      kvRow(t("界面语言"), languagePicker(changeLanguage)), kvRow(themeLabel, themeSelect.el)),
+    ...(signOut ? [h('footer', { class: 'settings-dialog-foot' }, signOut)] : []));
+  settingsDialog.showModal();
 }
 
+settingsTrigger.querySelector('span').textContent = t("系统设置");
+settingsTrigger.addEventListener('click', openSystemSettings);
+settingsDialog.addEventListener('click', (event) => {
+  if (event.target !== settingsDialog) return;
+  const rect = settingsDialog.getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) settingsDialog.close();
+});
+settingsDialog.addEventListener('close', () => {
+  if (!document.querySelector('.app').classList.contains('locked')) settingsTrigger.focus({ preventScroll: true });
+});
+
 const PAGES = {
-  system: [t("系统设置"), renderSystemSettings],
   status: [t("概览"), renderStatus],
   conversation: [t("Router 会话"), renderConversation],
   activity: [t("活动轨迹"), renderActivity],
@@ -1930,7 +1952,7 @@ async function render() {
     if (current) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
   }
   document.title = t("{0} · SuperAgent 管理台", title);
-  if (!state.instance && state.page !== 'setup' && state.page !== 'system') {
+  if (!state.instance && state.page !== 'setup') {
     show(pageHead(title), h('div', { class: 'note-box' }, t("还没有配置任何实例。"),
       h('a', { class: 'link', href: '#/setup' }, t("新建一个 ›")), t(" 或在终端运行 ovsa setup。")));
     return;
@@ -1949,6 +1971,13 @@ async function render() {
 
 function route() {
   const [page = 'status', ...rest] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
+  if (page === 'system') {
+    history.replaceState(history.state, '', '#/status');
+    route();
+    openSystemSettings();
+    return;
+  }
+  if (settingsDialog.open) settingsDialog.close();
   if (page === 'runtime') { location.replace('#/settings'); return; }
   state.page = PAGES[page] ? page : 'status';
   state.path = state.page === page ? rest.map((part) => { try { return decodeURIComponent(part); } catch { return ''; } }).filter(Boolean) : [];
@@ -2203,6 +2232,7 @@ window.addEventListener('hashchange', route);
 // The key form, in place of the page. A key that was saved and is refused has
 // been replaced on the server.
 function showLogin(refused = Boolean(localStorage.getItem(KEY_STORE))) {
+  if (settingsDialog.open) settingsDialog.close();
   state.seq += 1;
   clearInterval(state.timer);
   closeDrawer();
@@ -2237,6 +2267,11 @@ async function start() {
     ?? state.instances.find((item) => item.isDefault)?.id ?? state.instances[0]?.id ?? null;
   renderPicker();
   route();
+  if (history.state?.reopenSettings) {
+    const { reopenSettings, ...rest } = history.state;
+    history.replaceState(rest, '');
+    openSystemSettings();
+  }
 }
 
 document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
@@ -2247,7 +2282,7 @@ for (const link of document.querySelectorAll('.sidebar a[data-page]')) {
 }
 for (const node of [picker, pickerMenu]) node.setAttribute('aria-label', t("实例"));
 window.addEventListener('console-theme-change', () => {
-  if (state.page === 'system' && !document.querySelector('.app').classList.contains('locked')) renderSystemSettings();
+  if (settingsDialog.open) themeSelect.setValue(document.documentElement.dataset.theme);
 });
 
 start();
