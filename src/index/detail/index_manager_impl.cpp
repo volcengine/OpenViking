@@ -9,6 +9,7 @@
 #include <chrono>
 #include <limits>
 #include <thread>
+#include <unordered_map>
 #include "spdlog/spdlog.h"
 #include "common/ann_utils.h"
 #include "index/detail/scalar/filter/op_base.h"
@@ -786,11 +787,15 @@ int IndexManagerImpl::get_state(StateResult& state_result) {
 
 namespace {
 
+constexpr size_t kNoItemGroup = std::numeric_limits<size_t>::max();
+
 struct ItemDeclaration {
   std::string uuid;
   uint32_t offset;
+  size_t group = kNoItemGroup;
 };
-using ItemRoots = std::map<std::string, ItemDeclaration, std::less<>>;
+// Keys refer to URI postings protected by the index read lock.
+using ItemRoots = std::unordered_map<std::string_view, ItemDeclaration>;
 using GroupPredicate = std::function<bool(const ItemDeclaration&, uint32_t)>;
 
 struct ItemFilter {
@@ -1112,7 +1117,6 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
     });
   }
   if (roots.empty()) return render(groups, options, req.query.empty());
-  std::unordered_map<std::string_view, size_t> grouped;
   VectorRecallRequest request{
       .dense_vector = req.query.empty() ? nullptr : req.query.data(),
       .topk = 0,
@@ -1127,9 +1131,12 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
     while (!path.empty()) {
       auto root = roots.find(path);
       if (root != roots.end() && (!matches || matches(root->second, offset))) {
-        auto [pos, inserted] = grouped.emplace(root->first, groups.size());
-        if (inserted) groups.push_back({&*root, 0, 0, {}});
-        groups[pos->second].add({score, label, uri}, options.sum);
+        auto& group = root->second.group;
+        if (group == kNoItemGroup) {
+          group = groups.size();
+          groups.push_back({&*root, 0, 0, {}});
+        }
+        groups[group].add({score, label, uri}, options.sum);
       }
       const auto slash = path.rfind('/');
       if (slash == std::string_view::npos) break;
