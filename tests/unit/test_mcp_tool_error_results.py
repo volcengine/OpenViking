@@ -4,12 +4,11 @@
 """MCP wire-result tests for tool execution failures."""
 
 from contextlib import asynccontextmanager
-from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from mcp.types import CallToolRequest, CallToolRequestParams, CallToolResult
+from mcp.types import CallToolResult
 
 import openviking.server.mcp_endpoint as mcp_endpoint
 from openviking.server.identity import RequestContext, Role
@@ -30,11 +29,8 @@ def _set_mcp_identity():
 
 
 async def _call_tool(name: str, arguments: dict) -> dict:
-    handler = mcp_endpoint.mcp._mcp_server.request_handlers[CallToolRequest]
-    request = CallToolRequest(
-        params=CallToolRequestParams(name=name, arguments=arguments),
-    )
-    return (await handler(request)).root.model_dump(by_alias=True, exclude_none=True)
+    result = await mcp_endpoint.mcp.call_tool(name, arguments)
+    return result.model_dump(by_alias=True, exclude_none=True)
 
 
 async def test_whole_call_failure_sets_error_result(monkeypatch):
@@ -92,7 +88,7 @@ async def test_remote_resource_business_failure_sets_error_result(monkeypatch):
             "arguments": {"city": "Atlantis"},
         },
     )
-    assert result == upstream_error
+    assert result == {**upstream_error, "resultType": "complete"}
 
 
 @pytest.mark.parametrize("timeout_seconds", [None, 65.5])
@@ -111,7 +107,7 @@ async def test_invoke_timeout_is_exposed_and_forwarded(monkeypatch, timeout_seco
         lambda: SimpleNamespace(mcps=SimpleNamespace(invoke=invoke)),
     )
     tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
-    schema = tools["invoke_mcp_tool"].inputSchema
+    schema = tools["invoke_mcp_tool"].input_schema
     assert "timeout_seconds" in schema["properties"]
     assert "timeout_seconds" not in schema.get("required", [])
     request = {"tool_uri": uri, "arguments": arguments}
@@ -120,7 +116,7 @@ async def test_invoke_timeout_is_exposed_and_forwarded(monkeypatch, timeout_seco
 
     result = await _call_tool("invoke_mcp_tool", request)
 
-    assert result == native_result
+    assert result == {**native_result, "resultType": "complete"}
     invoke.assert_awaited_once_with(
         uri, arguments, mcp_endpoint._get_ctx(), timeout_seconds=timeout_seconds
     )
@@ -166,7 +162,7 @@ async def test_service_invoke_default_timeout(monkeypatch, options, expected_tim
     upstream.call_tool.assert_awaited_once_with(
         "current",
         arguments=arguments,
-        read_timeout_seconds=timedelta(seconds=expected_timeout),
+        read_timeout_seconds=expected_timeout,
     )
 
 
