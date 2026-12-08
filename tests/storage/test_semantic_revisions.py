@@ -73,7 +73,8 @@ async def test_out_of_order_persistence_cannot_regress_publication(queue, monkey
     write = queue._async_agfs.write
 
     async def delayed_write(path, payload):
-        if json.loads(payload)["coalesce_version"] == 1:
+        header_len = int.from_bytes(payload[8:12], "big")
+        if json.loads(payload[header_len:])["coalesce_version"] == 1:
             entered.set()
             await finish.wait()
         return await write(path, payload)

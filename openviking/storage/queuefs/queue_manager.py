@@ -127,6 +127,12 @@ class QueueManager:
         self._agfs = agfs
         self.timeout = timeout
         self.mount_point = mount_point
+        from openviking.utils.model_aimd import ModelAimd
+
+        self._model_windows = {
+            self.EMBEDDING: ModelAimd(max_concurrent_embedding),
+            self.SEMANTIC: ModelAimd(max_concurrent_semantic),
+        }
         self._max_concurrent_embedding = max_concurrent_embedding
         self._max_concurrent_semantic = max_concurrent_semantic
         self._max_concurrent_external_parse = max_concurrent_external_parse
@@ -246,7 +252,9 @@ class QueueManager:
         from openviking.storage.queuefs import SemanticProcessor
 
         # Embedding Queue
-        embedding_handler = TextEmbeddingHandler(vector_store, embedding_provider)
+        embedding_handler = TextEmbeddingHandler(
+            vector_store, embedding_provider, model_window=self._model_windows[self.EMBEDDING]
+        )
         self.get_queue(
             self.EMBEDDING,
             dequeue_handler=embedding_handler,
@@ -261,6 +269,7 @@ class QueueManager:
             embedding_worker_stopped=self._embedding_worker_stopped.is_set,
             vlm_resolver=self._vlm_resolver,
             runtime_config_manager=self._runtime_config_manager,
+            model_window=self._model_windows[self.SEMANTIC],
         )
         self.get_queue(
             self.SEMANTIC,
@@ -335,13 +344,17 @@ class QueueManager:
         When max_concurrent > 1, items are fetched and processed in parallel
         (up to max_concurrent at a time). Otherwise items are processed one by one.
         """
+        from openviking.storage.queuefs.model_requeue import queue_retry_stopped
+
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
+        retry_stop_token = queue_retry_stopped.set(stop_event.is_set)
         poll_interval = (
             self._REQUEUE_POLL_INTERVAL
             if queue.name in {self.SESSION_COMMIT, self.EXTERNAL_TASK}
             else self._poll_interval
         )
+        model_window = self._model_windows.get(queue.name)
         try:
             if max_concurrent > 1:
                 loop.run_until_complete(
@@ -349,6 +362,9 @@ class QueueManager:
                 )
             else:
                 while not stop_event.is_set():
+                    if model_window is not None and model_window.cooling_down:
+                        stop_event.wait(poll_interval)
+                        continue
                     try:
                         queue_size = loop.run_until_complete(queue.size())
                         if queue.has_dequeue_handler() and queue_size > 0:
@@ -389,6 +405,7 @@ class QueueManager:
                     type(_log_error).__name__,
                 )
             loop.close()
+            queue_retry_stopped.reset(retry_stop_token)
             if queue.name == self.EMBEDDING:
                 # No more deliveries can start and active handlers have exited,
                 # including protected writes. Pending messages remain durable.
@@ -406,6 +423,7 @@ class QueueManager:
             if queue.name in {self.SESSION_COMMIT, self.EXTERNAL_TASK}
             else self._poll_interval
         )
+        model_window = self._model_windows.get(queue.name)
         sem = asyncio.Semaphore(max_concurrent)
         active_tasks: Set[asyncio.Task] = set()
 
@@ -428,7 +446,9 @@ class QueueManager:
 
             # While capacity remains, keep draining the queue
             while len(active_tasks) < max_concurrent:
-                if not queue.has_dequeue_handler():
+                if not queue.has_dequeue_handler() or (
+                    model_window is not None and model_window.cooling_down
+                ):
                     break
                 data = await queue.dequeue_raw()
                 if data is None:

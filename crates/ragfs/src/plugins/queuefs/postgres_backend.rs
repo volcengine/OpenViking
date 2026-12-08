@@ -341,12 +341,20 @@ impl PostgresQueueStorage {
         let payload = serde_json::to_string(&StoredMessage::from_message(&message))
             .map_err(|_| Error::config("PostgreSQL QueueFS message serialization failed"))?;
         self.queue(name, false, move |tx, i, n| {
-            tx.execute(
+            let rows = tx.execute(
                 "INSERT INTO public.ov_queuefs_messages(namespace,queue_name,message_id,payload,group_key,serial_key)
-                 VALUES($1,$2,$3,$4,$5,$6)",
-                &[&i.namespace, &n, &message.id, &payload, &message.group_key, &message.serial_key],
+                 VALUES($1,$2,$3,COALESCE((
+                     SELECT jsonb_set($4::text::jsonb, '{serial_order}',
+                         to_jsonb(COALESCE((payload::jsonb ->> 'serial_order')::bigint, sequence)))::text
+                     FROM public.ov_queuefs_messages WHERE namespace=$1 AND queue_name=$2
+                         AND message_id=$7 AND serial_key=$6 AND owner IS NOT NULL
+                 ), $4),$5,$6) ON CONFLICT (namespace,queue_name,message_id) DO NOTHING",
+                &[&i.namespace, &n, &message.id, &payload, &message.group_key, &message.serial_key, &message.retry_of],
             )
             .map_err(db_error)?;
+            if rows == 0 {
+                return Err(Error::AlreadyExists(format!("message '{}' already exists", message.id)));
+            }
             Ok(())
         })
         .await
@@ -399,7 +407,10 @@ impl PostgresQueueStorage {
                           WHERE earlier.namespace=$1 AND earlier.queue_name=$2
                             AND md5(earlier.serial_key)=md5(candidate.serial_key)
                             AND earlier.serial_key=candidate.serial_key
-                            AND (earlier.sequence<candidate.sequence OR earlier.owner IS NOT NULL)))
+                            AND earlier.sequence<>candidate.sequence
+                            AND (earlier.owner IS NOT NULL OR
+                                 (COALESCE((earlier.payload::jsonb ->> 'serial_order')::bigint,earlier.sequence),earlier.sequence)
+                                 < (COALESCE((candidate.payload::jsonb ->> 'serial_order')::bigint,candidate.sequence),candidate.sequence))))
                       AND (candidate.group_key IS NULL OR NOT EXISTS (
                           SELECT 1 FROM public.ov_queuefs_messages active
                           WHERE active.namespace=$1 AND active.queue_name=$2
@@ -446,6 +457,22 @@ impl PostgresQueueStorage {
         Ok(self.status(name).await?.pending)
     }
     /// Read all pending and processing messages in sequence order.
+    /// Whether this delivery is still pending or processing.
+    pub async fn has_delivery(&self, name: &str, id: &str) -> Result<bool> {
+        let id = id.to_owned();
+        self.queue(name, false, move |tx, i, n| {
+            tx.query_one(
+                "SELECT EXISTS(SELECT 1 FROM public.ov_queuefs_messages
+                 WHERE namespace=$1 AND queue_name=$2 AND message_id=$3)",
+                &[&i.namespace, &n, &id],
+            )
+            .map(|row| row.get(0))
+            .map_err(db_error)
+        })
+        .await
+    }
+
+    /// List pending and processing messages in scheduling order.
     pub async fn list_unacked(&self, name: &str) -> Result<Vec<Message>> {
         self.queue(name, false, |tx, i, n| {
             tx.query(

@@ -94,6 +94,7 @@ class NamedQueue:
         self._dequeue_handler = dequeue_handler
         self._middlewares = tuple(middlewares)
         self._initialized = False
+        self._supports_delivery_receipts = None
 
         # Status tracking
         self._lock = threading.Lock()
@@ -212,11 +213,20 @@ class NamedQueue:
         *,
         group_key: Optional[str] = None,
         serial_key: Optional[str] = None,
+        message_id=None,
+        retry_of=None,
     ) -> EnqueueReceipt:
         """Send message to queue (enqueue)."""
         validate_message_keys(group_key, serial_key)
         await self._ensure_initialized()
-        ctx = EnqueueContext(self.name, data, group_key=group_key, serial_key=serial_key)
+        ctx = EnqueueContext(
+            self.name,
+            data,
+            group_key=group_key,
+            serial_key=serial_key,
+            message_id=message_id,
+            retry_of=retry_of,
+        )
         message_id = await self._run_middleware("enqueue", ctx, self._enqueue)
         return EnqueueReceipt(message_id, ctx.work_id)
 
@@ -225,9 +235,31 @@ class NamedQueue:
         payload = data.encode("utf-8")
 
         async def write_and_commit() -> str:
-            if ctx.group_key is not None or ctx.serial_key is not None:
-                msg_id, frame = encode_enqueue(payload, ctx.group_key, ctx.serial_key)
-                await self._async_agfs.write(f"{self.path}/enqueue_ext", frame)
+            if (
+                ctx.message_id is not None
+                or ctx.group_key is not None
+                or ctx.serial_key is not None
+            ):
+                msg_id, frame = encode_enqueue(
+                    payload, ctx.group_key, ctx.serial_key, ctx.message_id, ctx.retry_of
+                )
+
+                async def write_frame():
+                    try:
+                        await self._async_agfs.write(f"{self.path}/enqueue_ext", frame)
+                    except (AGFSAlreadyExistsError, FileExistsError):
+                        if ctx.message_id is None:
+                            raise
+                    return True
+
+                if ctx.message_id is not None:
+                    from .model_requeue import retry_queue_io
+
+                    # A fresh Work is registered outside this transport call.
+                    # Keep it open across uncertain writes of an idempotent frame.
+                    await retry_queue_io(write_frame)
+                else:
+                    await write_frame()
             else:
                 msg_id = await self._async_agfs.write(f"{self.path}/enqueue", payload)
             ctx.committed = True
@@ -236,7 +268,9 @@ class NamedQueue:
         # Publish the write result to middleware before propagating cancellation.
         return await run_to_completion(write_and_commit)
 
-    async def ack(self, msg_id: str, message: Optional[Dict[str, Any]] = None) -> None:
+    async def ack(
+        self, msg_id: str, message: Optional[Dict[str, Any]] = None, *, retry_on_error=False
+    ) -> None:
         """Acknowledge successful processing of a message (deletes it from persistent storage).
 
         Must be called after the dequeue handler finishes processing a message.
@@ -246,8 +280,18 @@ class NamedQueue:
         """
         if not msg_id:
             return
-        try:
+
+        async def acknowledge():
             await self._run_middleware("ack", AckContext(self.name, msg_id, message), self._ack)
+            return True
+
+        if retry_on_error:
+            from .model_requeue import retry_queue_io
+
+            await retry_queue_io(acknowledge)
+            return
+        try:
+            await acknowledge()
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -270,7 +314,18 @@ class NamedQueue:
     async def settle_dequeued(self, message: Dict[str, Any], result: ProcessResult) -> None:
         msg_id = message.get("id", "")
         if result.outcome is ProcessOutcome.RETRY:
-            await self.retry(msg_id)
+            if result.retry_settlement:
+                from .model_requeue import retry_queue_io
+
+                async def retry_delivery():
+                    await self.retry(msg_id)
+                    return True
+
+                await retry_queue_io(retry_delivery)
+            else:
+                await self.retry(msg_id)
+        elif result.retry_settlement:
+            await self.ack(msg_id, message, retry_on_error=True)
         else:
             await self.ack(msg_id, message)
 
@@ -468,6 +523,26 @@ class NamedQueue:
             "pending": int(status["pending"]),
             "processing": int(status["processing"]),
         }
+
+    async def has_delivery(self, message_id: str) -> bool | None:
+        """Check one committed QueueFS delivery without touching its state."""
+        from openviking.pyagfs.exceptions import AGFSInvalidOperationError
+
+        if self._supports_delivery_receipts is False:
+            return None
+        try:
+            receipt = await self._async_agfs.read(f"{self.path}/receipt.{message_id}")
+        except (AGFSInvalidOperationError, AGFSNotFoundError, FileNotFoundError):
+            if self._supports_delivery_receipts is True:
+                raise
+            self._supports_delivery_receipts = False
+            return None
+        self._supports_delivery_receipts = True
+        if hasattr(receipt, "content"):
+            receipt = receipt.content
+        if receipt not in (b"1", b"0", "1", "0"):
+            raise RuntimeError("QueueFS returned an invalid delivery receipt")
+        return receipt in (b"1", "1")
 
     async def snapshot(self) -> List[Dict[str, Any]]:
         """Return all unacknowledged messages without changing queue state."""

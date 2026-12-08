@@ -251,6 +251,9 @@ class AccountEmbeddingProvider:
             with self._lock:
                 self._retired.discard(resource)
 
+    async def max_retries(self, account_id: str) -> int:
+        return (await self._resolver.resolve(account_id)).embedding.max_retries
+
     async def _execute(self, resource, content, is_query):
         from openviking.telemetry import bind_telemetry_stage
 
@@ -270,7 +273,10 @@ class AccountEmbeddingProvider:
                         f"got {len(result.dense_vector)}"
                     )
         except Exception as exc:
-            resource.breaker.record_failure(exc)
+            from openviking.utils.model_aimd import all_routes_rate_limited, skip_rate_limit_backoff
+
+            if not (skip_rate_limit_backoff.get() and all_routes_rate_limited(exc)):
+                resource.breaker.record_failure(exc)
             raise
         resource.breaker.record_success()
         return result

@@ -68,6 +68,11 @@ from openviking.storage.errors import (
 from openviking.storage.index_action import FieldPatch
 from openviking.storage.pathlock_recovery import prepare_handoff_retry
 from openviking.storage.pathlock_transfer import PathLockGuard
+from openviking.storage.queuefs.model_requeue import (
+    has_model_replacement,
+    model_delivery_id,
+    retry_queue_io,
+)
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase
 from openviking.storage.queuefs.process_result import ProcessResult
 from openviking.storage.queuefs.semantic_executor import SemanticTreeExecutor, SemanticTreeStats
@@ -75,6 +80,11 @@ from openviking.storage.queuefs.semantic_lock import SemanticLockScope
 from openviking.storage.queuefs.semantic_msg import SemanticMsg
 from openviking.storage.queuefs.semantic_ops.directory_refresh import (
     enqueue_directory_refresh,
+)
+from openviking.storage.queuefs.semantic_progress import (
+    load_semantic_progress,
+    semantic_vlm,
+    verify_plan_inputs,
 )
 from openviking.storage.queuefs.semantic_queue import is_semantic_msg_stale
 from openviking.storage.queuefs.semantic_work import SemanticMessageWork, SkillSemanticMessageWork
@@ -86,6 +96,7 @@ from openviking.telemetry import (
 from openviking.telemetry.span_models import create_root_span_attributes
 from openviking.utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpen
 from openviking.utils.ingest_options import IngestOptions
+from openviking.utils.model_aimd import ModelAimd, ModelRateLimited
 from openviking_cli.exceptions import OpenVikingError, UnavailableError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import VikingURI
@@ -162,6 +173,7 @@ class SemanticProcessor(DequeueHandlerBase):
         embedding_worker_stopped: Optional[Callable[[], bool]] = None,
         vlm_resolver: Optional["VLMResolver"] = None,
         runtime_config_manager: Any = None,
+        model_window: ModelAimd | None = None,
         write_embedding: EmbeddingWriter | None = None,
     ):
         """
@@ -178,6 +190,7 @@ class SemanticProcessor(DequeueHandlerBase):
         self._vlm_resolver = vlm_resolver
         self._write_embedding = write_embedding
         self._runtime_config_manager = runtime_config_manager
+        self._model_window = model_window
 
     def set_vlm_resolver(self, resolver: VLMResolver) -> None:
         self._vlm_resolver = resolver
@@ -244,7 +257,7 @@ class SemanticProcessor(DequeueHandlerBase):
     async def _get_vlm_config(self, ctx: RequestContext) -> "VLMHandle":
         if self._vlm_resolver is None:
             raise RuntimeError("SemanticProcessor requires a VLM resolver for account-owned work")
-        return await self._vlm_resolver.get_vlm(ctx.account_id)
+        return semantic_vlm(await self._vlm_resolver.get_vlm(ctx.account_id))
 
     @classmethod
     def _cache_tree_stats(cls, telemetry_id: str, uri: str, stats: SemanticTreeStats) -> None:
@@ -388,8 +401,8 @@ class SemanticProcessor(DequeueHandlerBase):
             )
 
     async def _enqueue_semantic_retry(
-        self, queue, msg: SemanticMsg, scope: SemanticLockScope
-    ) -> None:
+        self, queue, msg: SemanticMsg, scope: SemanticLockScope, *, delivery_id=None
+    ) -> str:
         """Transfer the live semantic lease to a retry before releasing this worker.
 
         Reusing the consumed handoff would require acquiring an unrelated lock,
@@ -400,19 +413,49 @@ class SemanticProcessor(DequeueHandlerBase):
         handoff = await lock_guard.to_handoff()
         msg.lock_handoff = handoff
 
-        def accept(_: str) -> bool:
+        def accept(receipt: str) -> bool:
+            if not receipt:
+                return False
             scope.lock = None
             scope._owned = False
             return True
 
+        async def dispatch():
+            if delivery_id is not None:
+                # The same handoff must stay in the payload if the first write
+                # committed but the response was lost.
+                return await retry_queue_io(
+                    lambda: queue.enqueue(msg, deduplicate_memory=False, delivery_id=delivery_id)
+                )
+            return await queue.enqueue(msg)
+
         try:
-            await lock_guard.handoff_and_dispatch(
-                handoff, lambda: queue.enqueue(msg), accepted=accept
-            )
+            return await lock_guard.handoff_and_dispatch(handoff, dispatch, accepted=accept)
         finally:
             if lock_guard.lease is not None:
                 scope.lock = lock_guard.lease
                 scope._owned = True
+
+    async def _enqueue_model_retry(self, msg: SemanticMsg, scope: SemanticLockScope) -> None:
+        from openviking.storage.queuefs import get_queue_manager
+
+        manager = get_queue_manager()
+        queue = manager.get_queue(manager.SEMANTIC)
+        delivery_id = model_delivery_id(queue.name, msg.id, msg.failure_requeue_count)
+        context = get_task_context()
+        if context is not None:
+            msg.task_id = context.task_id
+            if context.work_id and not context.work_id.startswith("inline:"):
+                msg._task_work_id = context.work_id
+
+        async def dispatch():
+            if scope.lock is not None and scope._owned:
+                return await self._enqueue_semantic_retry(
+                    queue, msg, scope, delivery_id=delivery_id
+                )
+            return await queue.enqueue(msg, deduplicate_memory=False, delivery_id=delivery_id)
+
+        await retry_queue_io(dispatch)
 
     async def _enqueue_skill_retry(self, queue, msg: SemanticMsg, scope: SemanticLockScope) -> None:
         """Compatibility wrapper for existing skill retry callers."""
@@ -448,32 +491,32 @@ class SemanticProcessor(DequeueHandlerBase):
 
     async def _enqueue_parent_refresh(
         self, msg: SemanticMsg, uri: str, *, l0_body_changed: bool
-    ) -> None:
+    ) -> bool:
         if msg.generation_trigger == "content_copy" or not l0_body_changed:
-            return
+            return True
         if msg.context_type not in {"resource", "skill", "memory"}:
-            return
+            return True
         if not msg.propagate_to_parent:
-            return
+            return True
         parent = VikingURI(uri).parent
         if parent is None:
-            return
+            return True
         parent_uri = parent.uri
         if parent_uri in {"viking://", "viking://user", "viking://agent"}:
-            return
+            return True
         classification = classify_uri(parent_uri)
         if msg.context_type == "memory" and (
             not classification.is_memory or classification.is_memory_root
         ):
-            return
+            return True
         if msg.context_type == "skill":
             if (
                 not classification.is_skill
                 or classification.is_skill_namespace
                 or classification.is_skill_root
             ):
-                return
-        await enqueue_directory_refresh(
+                return True
+        _, error = await enqueue_directory_refresh(
             parent_uri,
             1,
             ctx=self._ctx_from_semantic_msg(msg),
@@ -483,6 +526,7 @@ class SemanticProcessor(DequeueHandlerBase):
             or "",
             required=msg.generation_trigger in _REQUIRED_DIRECTORY_REFRESH_TRIGGERS,
         )
+        return error is None
 
     def _message_work(
         self, msg: SemanticMsg, lock: Optional[Dict[str, Any]] = None
@@ -508,20 +552,37 @@ class SemanticProcessor(DequeueHandlerBase):
             if "data" in data and isinstance(data["data"], str):
                 data = json.loads(data["data"])
             msg = SemanticMsg.from_dict(data)
+            context = get_task_context()
+            adaptive = (
+                data.get("_model_retry_serial") is True
+                and self._model_window is not None
+                and lock is None
+                and (msg.context_type != "memory" or msg.generation_trigger != "directory_refresh")
+                and (msg.plan is not None or msg.target_uri in ("", msg.uri))
+                and (context is not None or (msg.plan is None and msg.context_type != "skill"))
+            )
         except Exception as exc:
             logger.error("Invalid semantic message: %s", type(exc).__name__)
             return ProcessResult.failed(str(exc))
 
-        if msg.context_type != "skill" or get_task_context() is not None:
-            return await self._process_message(msg, lock)
+        if adaptive:
+            from openviking.storage.queuefs import get_queue_manager
 
-        # Parent refreshes and recovered taskless Skill messages need their own
-        # child-work collector so package ownership lasts through vector writes.
+            manager = get_queue_manager()
+            replacement = await has_model_replacement(manager.get_queue(manager.SEMANTIC), msg)
+            if replacement:
+                return ProcessResult.requeued(retry_settlement=True, replacement_exists=True)
+            adaptive = replacement is not None
+        if msg.context_type != "skill" or context is not None:
+            return await self._process_message(msg, lock, adaptive=adaptive)
+
+        # Parent refreshes and recovered taskless Skill messages retain their
+        # child-work collector until package vectorization settles.
         result: Optional[ProcessResult] = None
 
         async def process() -> Dict[str, Any]:
             nonlocal result
-            result = await self._process_message(msg, lock)
+            result = await self._process_message(msg, lock, adaptive=adaptive)
             if result.error is not None:
                 context = get_task_context()
                 assert context is not None
@@ -548,6 +609,8 @@ class SemanticProcessor(DequeueHandlerBase):
         self,
         msg: SemanticMsg,
         lock: Optional[Dict[str, Any]],
+        *,
+        adaptive: bool = False,
     ) -> ProcessResult:
         collector = None
         work: Optional[SemanticMessageWork] = None
@@ -558,6 +621,8 @@ class SemanticProcessor(DequeueHandlerBase):
         syncing_source = False
         directory_refresh = msg.generation_trigger == "directory_refresh"
         uses_model = msg.context_type != "memory" or not directory_refresh
+        progress = None
+        task_context = get_task_context()
         try:
             if uses_model:
                 breaker = self._account_breaker(msg.account_id)
@@ -667,13 +732,66 @@ class SemanticProcessor(DequeueHandlerBase):
                         raise RuntimeError(
                             "SemanticProcessor requires a VLM resolver for account-owned work"
                         )
+                    if adaptive and msg.plan is not None and task_context is not None:
+                        progress = await load_semantic_progress(msg, task_context)
+                        if progress.requeues > msg.failure_requeue_count:
+                            from openviking.storage.queuefs import get_queue_manager
+
+                            manager = get_queue_manager()
+                            queue = manager.get_queue(manager.SEMANTIC)
+                            if await has_model_replacement(
+                                queue, msg, generation=progress.requeues
+                            ):
+                                return ProcessResult.requeued(
+                                    retry_settlement=True, replacement_exists=True
+                                )
+                            msg.failure_requeue_count = progress.requeues
                     if not await work.acquire_lock(current_ctx):
                         return ProcessResult.success()
                     semantic_lock = work.scope
                     assert semantic_lock is not None
                     dag_stats = None
                     processing_succeeded = False
+                    model_requeued = False
+                    attempt = (
+                        self._model_window.attempt(msg.failure_requeue_count) if adaptive else None
+                    )
                     try:
+                        if progress is not None and progress.has_checkpoint:
+                            from openviking.storage.queuefs import get_queue_manager
+
+                            manager = get_queue_manager()
+                            await progress.restore_embedding_work(
+                                get_task_tracker(),
+                                task_context,
+                                manager.get_queue(manager.EMBEDDING),
+                            )
+                            if progress.done:
+                                processing_succeeded = True
+                                return ProcessResult.success()
+                            if progress.resumed:
+                                if semantic_lock.lock is None:
+                                    await semantic_lock.acquire_replay_root(
+                                        msg.plan.root_uri,
+                                        current_ctx,
+                                        root_is_file=any(
+                                            not entry.relative_path and entry.kind == "file"
+                                            for entry in msg.plan.tree.entries
+                                        ),
+                                    )
+                                if semantic_lock.reacquired or not msg.lock_handoff:
+
+                                    async def verify():
+                                        await verify_plan_inputs(
+                                            msg.plan,
+                                            get_viking_fs(),
+                                            current_ctx,
+                                            progress.input_version,
+                                            completed=progress.completed_directories(),
+                                        )
+                                        return True
+
+                                    await retry_queue_io(verify)
                         if msg.plan is not None:
                             if msg.uri.rstrip("/") != msg.plan.root_uri:
                                 raise ValueError("semantic message URI must match plan root_uri")
@@ -692,12 +810,16 @@ class SemanticProcessor(DequeueHandlerBase):
                                     semantic_plan=msg.plan,
                                     telemetry_id=msg.telemetry_id,
                                     generation_trigger=msg.generation_trigger,
+                                    model_attempt=attempt,
+                                    progress=progress,
                                 )
                                 await executor.run(run_uri)
                                 self._cache_tree_stats(
                                     msg.telemetry_id, run_uri, executor.get_stats()
                                 )
-                                if not executor.stale:
+                                if not executor.stale and (
+                                    progress is None or not progress.parent_refreshed(run_uri)
+                                ):
                                     write_result = getattr(
                                         executor,
                                         "root_write_result",
@@ -705,11 +827,13 @@ class SemanticProcessor(DequeueHandlerBase):
                                             wrote=True, abstract_body_changed=True
                                         ),
                                     )
-                                    await self._enqueue_parent_refresh(
+                                    refreshed = await self._enqueue_parent_refresh(
                                         msg,
                                         run_uri,
                                         l0_body_changed=write_result.abstract_body_changed,
                                     )
+                                    if progress is not None and refreshed:
+                                        progress.record_parent_refresh(run_uri)
                             from collections import Counter
 
                             entries = msg.plan.tree.entries
@@ -826,6 +950,7 @@ class SemanticProcessor(DequeueHandlerBase):
                                 file_vector_actions=msg.file_vector_actions,
                                 file_ingest_options=msg.file_ingest_options,
                                 telemetry_id=msg.telemetry_id,
+                                model_attempt=attempt,
                             )
                             await executor.run(run_uri)
                             dag_stats = executor.get_stats()
@@ -869,9 +994,28 @@ class SemanticProcessor(DequeueHandlerBase):
                                     target_uri or msg.uri,
                                     l0_body_changed=write_result.abstract_body_changed,
                                 )
+                        if progress is not None:
+                            if progress.has_checkpoint:
+                                await progress.save(msg, task_context, done=True)
+                            else:
+                                progress.clear_results()
                         processing_succeeded = True
+                    except ModelRateLimited:
+                        config = await self._vlm_resolver.effective_vlm_config(msg.account_id)
+                        if msg.failure_requeue_count >= config.max_retries:
+                            raise
+                        msg.failure_requeue_count += 1
+                        if progress is not None:
+                            await progress.checkpoint_inputs(msg.plan, get_viking_fs(), current_ctx)
+                            await progress.save(msg, task_context)
+                        await self._enqueue_model_retry(msg, semantic_lock)
+                        model_requeued = True
+                        execute_status = "requeued"
+                        self._merge_request_stats(msg.telemetry_id, requeue_count=1)
+                        return ProcessResult.requeued(retry_settlement=True)
                     finally:
-                        await work.finish_processing(processing_succeeded)
+                        if not model_requeued:
+                            await work.finish_processing(processing_succeeded)
                     failure = work.failure_result(dag_stats)
                     if failure is not None:
                         return failure
@@ -928,6 +1072,7 @@ class SemanticProcessor(DequeueHandlerBase):
                 breaker is not None
                 and kind is not None
                 and kind is not ModelErrorKind.INPUT_TOO_LARGE
+                and not isinstance(e, ModelRateLimited)
             ):
                 breaker.record_failure(e)
             if msg is not None:

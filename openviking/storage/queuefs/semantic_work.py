@@ -84,7 +84,10 @@ class SemanticMessageWork:
                 await self.processor._enqueue_semantic_retry(queue, msg, self.scope)
             else:
                 # A retry needs a replacement delivery even inside the memory deduplication window.
-                await queue.enqueue(msg, deduplicate_memory=False)
+                if msg.context_type == "memory":
+                    await queue.enqueue(msg, deduplicate_memory=False)
+                else:
+                    await queue.enqueue(msg)
 
         await self.processor._reenqueue_semantic_msg(self.msg, enqueue=enqueue)
 

@@ -1823,6 +1823,7 @@ class SQLTaskWorkStore(TaskWorkStore):
         delta: int,
         account_id: str,
         user_id: str,
+        only_if_running: bool = False,
     ) -> StoreOperationResult:
         Work = self._models.Work
         Task = self._models.Task
@@ -1846,6 +1847,8 @@ class SQLTaskWorkStore(TaskWorkStore):
                     f"Work {work_id} is unavailable",
                 )
             cancelling = task_status == TaskStatus.CANCELLING.value
+            if only_if_running and not cancelling and work.state == WorkState.PENDING.value:
+                return StoreOperationResult.noop()
             now = time.time()
             await session.execute(
                 update(Work)

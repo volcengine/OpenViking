@@ -199,7 +199,19 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
                         **owner,
                     )
                     raise
-            await self._persist_result(metadata, result)
+            if result.retry_settlement or (
+                ctx.queue == "Embedding"
+                and result.outcome not in (ProcessOutcome.REQUEUED, ProcessOutcome.RETRY)
+            ):
+                from openviking.storage.queuefs.model_requeue import retry_queue_io
+
+                async def persist():
+                    await self._persist_result(metadata, result)
+                    return True
+
+                await retry_queue_io(persist)
+            else:
+                await self._persist_result(metadata, result)
             return result
         except BaseException:
             # Unhandled handler exceptions keep Work open with its diagnostic error.
@@ -233,9 +245,10 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
             await self._tracker.mark_work_requeued(
                 metadata.task_id,
                 metadata.work_id,
-                delta=1,
+                delta=0 if result.replacement_exists else 1,
                 account_id=metadata.account_id,
                 user_id=metadata.user_id,
+                **({"only_if_running": True} if result.retry_settlement else {}),
             )
         elif isinstance(result.value, dict) and result.value.get("skipped"):
             await self._tracker.discard_work(

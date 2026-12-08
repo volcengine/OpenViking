@@ -4,6 +4,7 @@
 
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Union
+from uuid import UUID
 
 from .process_result import ProcessResult
 
@@ -19,6 +20,8 @@ class EnqueueContext:
     work_id: Optional[str] = None
     group_key: Optional[str] = None
     serial_key: Optional[str] = None
+    message_id: UUID | None = None
+    retry_of: UUID | None = None
 
 
 class EnqueueReceipt(str):

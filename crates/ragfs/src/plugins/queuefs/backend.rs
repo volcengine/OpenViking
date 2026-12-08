@@ -31,6 +31,9 @@ pub struct Message {
     /// At most one unacknowledged delivery for this key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub serial_key: Option<String>,
+    /// A replacement takes the predecessor's place within its serial key.
+    #[serde(skip)]
+    pub retry_of: Option<String>,
 }
 
 impl Message {
@@ -43,11 +46,13 @@ impl Message {
             timestamp_valid: true,
             group_key: None,
             serial_key: None,
+            retry_of: None,
         }
     }
 
     pub(super) fn validate_keys(&self) -> Result<()> {
         if (self.group_key.is_some() && self.serial_key.is_some())
+            || (self.retry_of.is_some() && self.serial_key.is_none())
             || self
                 .group_key
                 .iter()
@@ -108,6 +113,7 @@ impl StoredMessage {
             timestamp_valid,
             group_key: self.group_key,
             serial_key: self.serial_key,
+            retry_of: None,
         }
     }
 }
@@ -214,6 +220,9 @@ pub trait QueueBackend: Send + Sync {
 
     /// Get pending and processing message counts from one backend snapshot
     fn status(&self, queue_name: &str) -> Result<QueueState>;
+
+    /// Check one delivery without loading other queue payloads.
+    fn has_delivery(&self, queue_name: &str, id: &str) -> Result<bool>;
 
     /// List every unacknowledged message without changing queue state
     fn list_unacked(&self, queue_name: &str) -> Result<Vec<Message>>;
@@ -332,6 +341,22 @@ impl QueueBackend for MemoryBackend {
             )));
         }
         queue.last_enqueue_time = SystemTime::now();
+        let replaces_active = msg.retry_of.as_ref().is_some_and(|id| {
+            queue
+                .processing
+                .iter()
+                .any(|other| other.id == *id && other.serial_key == msg.serial_key)
+        });
+        if replaces_active {
+            let position = queue
+                .messages
+                .iter()
+                .position(|other| other.serial_key == msg.serial_key);
+            if let Some(position) = position {
+                queue.messages.insert(position, msg);
+                return Ok(());
+            }
+        }
         queue.messages.push_back(msg);
         Ok(())
     }
@@ -390,6 +415,13 @@ impl QueueBackend for MemoryBackend {
             pending: queue.messages.len(),
             processing: queue.processing.len(),
         })
+    }
+
+    fn has_delivery(&self, queue_name: &str, id: &str) -> Result<bool> {
+        Ok(self
+            .queues
+            .get(queue_name)
+            .is_some_and(|queue| queue.unacked_ids.contains(id)))
     }
 
     fn list_unacked(&self, queue_name: &str) -> Result<Vec<Message>> {
@@ -774,12 +806,17 @@ impl QueueBackend for SQLiteQueueBackend {
         let changed = conn
             .execute(
                 "INSERT INTO queue_messages (queue_name, message_id, data, timestamp, serial_key, schedule_seq, status)
-             SELECT ?1, ?2, ?3, ?4, ?5, ?6, 'pending'
+             SELECT ?1, ?2, COALESCE((
+                 SELECT json_set(?3, '$.serial_order',
+                     COALESCE(json_extract(CAST(data AS TEXT), '$.serial_order'), id))
+                 FROM queue_messages WHERE queue_name=?1 AND message_id=?7
+                     AND serial_key=?5 AND status='processing'
+             ), ?3), ?4, ?5, ?6, 'pending'
              WHERE NOT EXISTS (
                  SELECT 1 FROM queue_messages WHERE queue_name = ?1 AND message_id = ?2
              )",
                 params![queue_name, msg.id, stored, unix_secs(msg.timestamp), msg.serial_key,
-                    self.next_schedule_seq.fetch_add(1, Ordering::Relaxed)],
+                    self.next_schedule_seq.fetch_add(1, Ordering::Relaxed), msg.retry_of],
             )
             .map_err(|e| Error::internal(format!("sqlite enqueue error: {}", e)))?;
         if changed == 0 {
@@ -810,7 +847,10 @@ impl QueueBackend for SQLiteQueueBackend {
                    SELECT 1 FROM queue_messages AS earlier
                    WHERE earlier.queue_name = candidate.queue_name
                      AND earlier.serial_key = candidate.serial_key
-                     AND earlier.id < candidate.id
+                     AND earlier.id != candidate.id
+                     AND (earlier.status='processing' OR
+                          (COALESCE(json_extract(CAST(earlier.data AS TEXT), '$.serial_order'), earlier.id), earlier.id)
+                          < (COALESCE(json_extract(CAST(candidate.data AS TEXT), '$.serial_order'), candidate.id), candidate.id))
                ))
              ORDER BY candidate.schedule_seq LIMIT 1",
             params![queue_name],
@@ -909,6 +949,19 @@ impl QueueBackend for SQLiteQueueBackend {
             pending: pending as usize,
             processing: processing as usize,
         })
+    }
+
+    fn has_delivery(&self, queue_name: &str, id: &str) -> Result<bool> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| Error::internal(format!("sqlite mutex poisoned: {}", e)))?;
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM queue_messages WHERE queue_name = ?1 AND message_id = ?2)",
+            params![queue_name, id],
+            |row| row.get(0),
+        )
+        .map_err(|e| Error::internal(format!("sqlite delivery receipt query error: {}", e)))
     }
 
     fn list_unacked(&self, queue_name: &str) -> Result<Vec<Message>> {
@@ -1484,6 +1537,7 @@ mod tests {
             timestamp_valid: true,
             group_key: None,
             serial_key: None,
+            retry_of: None,
         })
         .into_message();
         assert!(precise.timestamp_valid);
@@ -1506,6 +1560,7 @@ mod tests {
                     timestamp_valid: true,
                     group_key: None,
                     serial_key: None,
+                    retry_of: None,
                 },
             )
             .unwrap();

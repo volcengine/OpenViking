@@ -221,6 +221,16 @@ impl QueueStorage {
         }
     }
 
+    async fn has_delivery(&self, queue_name: &str, id: &str) -> Result<bool> {
+        match self {
+            Self::Local(backend) => backend.lock().await.has_delivery(queue_name, id),
+            #[cfg(feature = "postgres")]
+            Self::Postgres(storage) => storage.has_delivery(queue_name, id).await,
+            #[cfg(feature = "cache")]
+            Self::Cache(storage) => storage.has_delivery(queue_name, id).await,
+        }
+    }
+
     async fn peek(&self, queue_name: &str) -> Result<Option<Message>> {
         match self {
             Self::Local(backend) => backend.lock().await.peek(queue_name),
@@ -341,7 +351,15 @@ impl QueueFileSystem {
         CONTROL_FILES.iter().any(|spec| spec.name == name)
     }
 
+    fn receipt_id(name: &str) -> Option<&str> {
+        name.strip_prefix("receipt.")
+            .filter(|id| uuid::Uuid::parse_str(id).is_ok())
+    }
+
     fn control_file_mode(name: &str) -> Option<u32> {
+        if Self::receipt_id(name).is_some() {
+            return Some(0o444);
+        }
         CONTROL_FILES
             .iter()
             .find(|spec| spec.name == name)
@@ -391,7 +409,7 @@ impl QueueFileSystem {
         let last = parts[parts.len() - 1];
 
         // Check if last part is a control operation
-        if Self::is_control_operation(last) {
+        if Self::is_control_operation(last) || Self::receipt_id(last).is_some() {
             if parts.len() == 1 {
                 return Err(Error::InvalidOperation(
                     "operation without queue name".to_string(),
@@ -504,6 +522,17 @@ impl FileSystem for QueueFileSystem {
                     })
                     .collect::<Vec<_>>();
                 Ok(serde_json::to_vec(&messages)?)
+            }
+            receipt if Self::receipt_id(receipt).is_some() => {
+                let present = self
+                    .storage
+                    .has_delivery(&queue_name, Self::receipt_id(receipt).unwrap())
+                    .await?;
+                Ok(if present {
+                    b"1".to_vec()
+                } else {
+                    b"0".to_vec()
+                })
             }
             _ => Err(Error::InvalidOperation(format!(
                 "Cannot read from '{}'. Use dequeue, peek, size, status, or messages",
@@ -1387,6 +1416,78 @@ mod tests {
         }
         assert!(maybe_dequeue(&fs, "node").await.is_some());
         assert!(maybe_dequeue(&fs, "node").await.is_some());
+    }
+
+    #[tokio::test]
+    async fn receipt_tracks_one_delivery_until_ack_on_local_backends() {
+        use uuid::Uuid;
+        let temp = tempfile::tempdir().unwrap();
+        let backends = [
+            QueueFileSystem::new(),
+            QueueFileSystem::with_backend(Box::new(
+                SQLiteQueueBackend::open(
+                    temp.path().join("queue.db").to_str().unwrap(),
+                    SQLiteQueueOptions::default(),
+                )
+                .unwrap(),
+            )),
+        ];
+        for fs in backends {
+            fs.mkdir("/test", 0).await.unwrap();
+            fs.mkdir("/other", 0).await.unwrap();
+            let id = Uuid::new_v4();
+            let receipt = format!("/test/receipt.{id}");
+            assert_eq!(fs.read(&receipt, 0, 0).await.unwrap(), b"0");
+            let frame = enqueue_key_frame(id, Some((3, "A")), b"data");
+            fs.write("/test/enqueue_ext", &frame, 0, WriteFlag::None)
+                .await
+                .unwrap();
+            assert_eq!(fs.read(&receipt, 0, 0).await.unwrap(), b"1");
+            let other = format!("/other/receipt.{id}");
+            assert_eq!(fs.read(&other, 0, 0).await.unwrap(), b"0");
+            let msg = dequeue_msg(&fs, "test").await;
+            assert_eq!(msg.id, id.to_string());
+            assert_eq!(fs.read(&receipt, 0, 0).await.unwrap(), b"1");
+            ack_message(&fs, "test", &msg.id).await;
+            assert_eq!(fs.read(&receipt, 0, 0).await.unwrap(), b"0");
+        }
+    }
+
+    #[tokio::test]
+    async fn replacement_stays_ahead_of_later_content_in_the_same_serial_key() {
+        use uuid::Uuid;
+        let temp = tempfile::tempdir().unwrap();
+        let backends = [
+            QueueFileSystem::new(),
+            QueueFileSystem::with_backend(Box::new(
+                SQLiteQueueBackend::open(
+                    temp.path().join("queue.db").to_str().unwrap(),
+                    SQLiteQueueOptions::default(),
+                )
+                .unwrap(),
+            )),
+        ];
+        for fs in backends {
+            fs.mkdir("/test", 0).await.unwrap();
+            let original = enqueue_serial(&fs, "test", "slot", b"old").await;
+            assert_eq!(dequeue_msg(&fs, "test").await.id, original);
+            let later = enqueue_serial(&fs, "test", "slot", b"new").await;
+            let replacement = Uuid::new_v4();
+            let mut frame = enqueue_key_frame(replacement, Some((3, "slot")), b"");
+            frame.extend_from_slice(&[0, 4, 0, 1, 0, 0, 0, 16]);
+            frame.extend_from_slice(Uuid::parse_str(&original).unwrap().as_bytes());
+            let header_len = frame.len() as u32;
+            frame[8..12].copy_from_slice(&header_len.to_be_bytes());
+            frame.extend_from_slice(b"old retry");
+            fs.write("/test/enqueue_ext", &frame, 0, WriteFlag::None)
+                .await
+                .unwrap();
+            assert_eq!(fs.read("/test/dequeue", 0, 0).await.unwrap(), b"{}");
+            ack_message(&fs, "test", &original).await;
+            assert_eq!(dequeue_msg(&fs, "test").await.id, replacement.to_string());
+            ack_message(&fs, "test", &replacement.to_string()).await;
+            assert_eq!(dequeue_msg(&fs, "test").await.id, later);
+        }
     }
 
     #[tokio::test]

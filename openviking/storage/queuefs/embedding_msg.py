@@ -104,6 +104,7 @@ class EmbeddingMsg:
     _task_work_id: str = ""
     queue_enqueued_at: float = 0.0
     failure_requeue_count: int = 0
+    _model_retry_serial_key: str = ""
     source_type: str = ""
     dashboard_source_type: str = ""
 
@@ -132,6 +133,7 @@ class EmbeddingMsg:
         self._task_work_id = _task_work_id
         self.queue_enqueued_at = max(float(queue_enqueued_at or 0.0), 0.0)
         self.failure_requeue_count = max(int(failure_requeue_count or 0), 0)
+        self._model_retry_serial_key = ""
         self.source_type = str(source_type or "")
         self.dashboard_source_type = str(dashboard_source_type or "")
         self.action = IndexAction(action)
@@ -437,6 +439,8 @@ class EmbeddingMsg:
                 source_type=str(data.get("source_type") or ""),
             )
         obj.id = str(data.get("id") or obj.id)
+        key = data.get("_model_retry_serial")
+        obj._model_retry_serial_key = key if isinstance(key, str) else ""
         obj.dashboard_source_type = str(data.get("dashboard_source_type") or "")
         return obj
 

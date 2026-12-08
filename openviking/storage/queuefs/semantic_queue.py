@@ -57,7 +57,9 @@ class SemanticQueue(NamedQueue):
     def _memory_parent_semantic_key(msg: SemanticMsg) -> str:
         return f"{msg.account_id}|{msg.user_id}|{msg.peer_id}|{msg.uri}"
 
-    async def enqueue(self, msg: SemanticMsg, *, deduplicate_memory: bool = True) -> str:
+    async def enqueue(
+        self, msg: SemanticMsg, *, deduplicate_memory: bool = True, delivery_id=None
+    ) -> str:
         """Serialize SemanticMsg object and store in queue."""
         if deduplicate_memory and msg.context_type == "memory" and not msg.coalesce_key:
             key = self._memory_parent_semantic_key(msg)
@@ -86,7 +88,9 @@ class SemanticQueue(NamedQueue):
 
         msg.queue_enqueued_at = time.time()
 
-        return await super().enqueue(msg.to_dict())
+        payload = msg.to_dict()
+        payload["_model_retry_serial"] = True
+        return await super().enqueue(payload, serial_key=msg.id, message_id=delivery_id)
 
     async def _enqueue(self, ctx: EnqueueContext) -> str:
         # Settle persistence and publication together on cancellation; middleware

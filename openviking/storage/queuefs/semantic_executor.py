@@ -5,7 +5,7 @@
 import asyncio
 import threading
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from time import perf_counter
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, Set
 from weakref import WeakKeyDictionary
@@ -39,12 +39,14 @@ from openviking.storage.abstract_overview import (
 from openviking.storage.context_update_plan import FileVectorSource, SemanticAction
 from openviking.storage.errors import LockAcquisitionError
 from openviking.storage.index_action import FieldPatch
+from openviking.storage.queuefs.semantic_progress import SemanticProgress, bind_semantic_model
 from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.viking_fs import LS_ALL_NODES, get_viking_fs
 from openviking.telemetry import bind_ingestion_source_type, bind_telemetry, get_current_telemetry
 from openviking.utils.content_hash import content_md5
 from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.log_correlation import log_correlation
+from openviking.utils.model_aimd import ModelAttempt, ModelRateLimited
 from openviking_cli.exceptions import OpenVikingError
 from openviking_cli.utils import VikingURI
 from openviking_cli.utils.config import get_openviking_config
@@ -227,6 +229,8 @@ class SemanticTreeExecutor:
         source_raw_contents: Optional[Mapping[tuple[str, int], str | bytes]] = None,
         materialize_content: bool = False,
         write_embedding: Optional["EmbeddingWriter"] = None,
+        model_attempt: ModelAttempt | None = None,
+        progress: SemanticProgress | None = None,
     ):
         self._processor = processor
         self._context_type = context_type
@@ -274,6 +278,17 @@ class SemanticTreeExecutor:
         self._aggregate_directory = aggregate_directory
         self._copy_source_uri = copy_source_uri
         self._write_embedding = write_embedding
+        self._model_attempt = model_attempt
+        self._progress = progress
+        self._embedding_dispatch = write_embedding
+        if progress is not None and not self._skip_vectorization:
+            from functools import partial
+
+            from openviking.storage.queuefs import get_queue_manager
+
+            manager = get_queue_manager()
+            queue = manager.get_queue(manager.EMBEDDING)
+            self._embedding_dispatch = partial(progress.enqueue_embedding, queue)
         self._task_context = None if write_embedding is not None else get_task_context()
         self._telemetry = get_current_telemetry()
         self._telemetry_id = telemetry_id
@@ -385,7 +400,11 @@ class SemanticTreeExecutor:
         }
 
     def _handle_node_failure(self, uri: str, error: Exception) -> None:
-        if self._write_embedding is not None:
+        if (
+            self._write_embedding is not None
+            or self._progress is not None
+            or isinstance(error, ModelRateLimited)
+        ):
             raise error
         if self._context_type == "skill":
             message = f"{uri}: {error}"
@@ -418,6 +437,15 @@ class SemanticTreeExecutor:
     async def run(self, root_uri: str) -> None:
         """Run DAG execution starting from root_uri."""
         self._root_uri = root_uri
+        if (
+            self._progress is not None
+            and (entry := self._progress.completion(root_uri)) is not None
+        ):
+            self._root_write_result = AbstractOverviewWriteResult(
+                wrote=True, abstract_body_changed=entry.get("body_changed", False)
+            )
+            self._stats.total_nodes = self._stats.done_nodes = 1
+            return
         if self._is_parent_aggregation():
             # Include waiting for the shared DAG scheduler's initial directory work.
             self._parent_aggregation_stats[root_uri] = _ParentAggregationStats(
@@ -471,7 +499,7 @@ class SemanticTreeExecutor:
                     "cancelled" if isinstance(exc, asyncio.CancelledError) else "failed"
                 )
             self._closed = True
-            if self._context_type == "skill":
+            if self._context_type == "skill" and not isinstance(exc, ModelRateLimited):
                 for task in self._skill_node_tasks:
                     task.cancel()
                 await run_to_completion(
@@ -691,6 +719,16 @@ class SemanticTreeExecutor:
     async def _dispatch_dir(self, dir_uri: str, parent_uri: Optional[str]) -> bool:
         """Lazy-dispatch tasks for a directory when it is triggered."""
         if dir_uri in self._nodes:
+            return True
+        if (
+            self._progress is not None
+            and (summary := self._progress.completed(dir_uri)) is not None
+        ):
+            if parent_uri is not None:
+                self._dir_change_status[dir_uri] = self._progress.completion(dir_uri).get(
+                    "children_changed", True
+                )
+                await self._on_child_done(parent_uri, dir_uri, summary)
             return True
 
         self._parent[dir_uri] = parent_uri
@@ -1251,6 +1289,16 @@ class SemanticTreeExecutor:
         """Generate file summary and notify parent completion."""
 
         file_name = file_path.split("/")[-1]
+        if (
+            self._progress is not None
+            and (entry := self._progress.completion(file_path)) is not None
+        ):
+            self._file_change_status[file_path] = entry.get("content_changed", True)
+            await self._on_file_done(
+                parent_uri, file_path, {"name": file_name, "summary": entry["abstract"]}
+            )
+            self._mark_node_done()
+            return
         need_vectorize = True
         semantic_succeeded = True
         file_content = None
@@ -1283,9 +1331,12 @@ class SemanticTreeExecutor:
                 if file_content is not None:
                     summary_kwargs["file_content"] = file_content
                 self._record_summary_source(parent_uri, file_path, "generated")
-                summary_dict = await self._processor._generate_single_file_summary(
-                    file_path, **summary_kwargs
-                )
+                with bind_semantic_model(
+                    self._model_attempt, self._progress, file_path, file_content=file_content
+                ):
+                    summary_dict = await self._processor._generate_single_file_summary(
+                        file_path, **summary_kwargs
+                    )
         except (AbstractOverviewFormatError, FileNotFoundError, ValueError):
             self._record_summary_failure(parent_uri, file_path)
             # A generated sidecar that opted into OKF must never be treated as
@@ -1325,8 +1376,8 @@ class SemanticTreeExecutor:
             use_summary = self._is_code_repo and bool(summary_dict.get("summary"))
             try:
                 vectorize_kwargs: Dict[str, Any] = {}
-                if self._write_embedding is not None:
-                    vectorize_kwargs["write_embedding"] = self._write_embedding
+                if self._embedding_dispatch is not None:
+                    vectorize_kwargs["write_embedding"] = self._embedding_dispatch
                 if file_content is not None:
                     vectorize_kwargs["file_content"] = file_content
                 if self._telemetry_id is not None:
@@ -1359,6 +1410,8 @@ class SemanticTreeExecutor:
                     file_md5=file_md5,
                     **vectorize_kwargs,
                 )
+                if not enqueued and self._progress is not None:
+                    raise RuntimeError("Planned file vectorization was not dispatched")
                 if enqueued and slot is not None:
                     self._scheduled_vector_record_ids.add(slot.record_id)
                     self._stats.indexed_records += 1
@@ -1368,9 +1421,16 @@ class SemanticTreeExecutor:
                     safe_path_for_log(str(file_path)),
                     type(e).__name__,
                 )
-                if self._context_type != "skill":
+                if self._context_type != "skill" or self._progress is not None:
                     raise
                 self._handle_node_failure(file_path, e)
+                semantic_succeeded = False
+        if semantic_succeeded and self._progress is not None:
+            self._progress.complete(
+                file_path,
+                str(summary_dict.get("summary") or ""),
+                content_changed=self._file_change_status.get(file_path, True),
+            )
         await self._on_file_done(
             parent_uri,
             file_path,
@@ -1563,8 +1623,17 @@ class SemanticTreeExecutor:
         sampled_entries = 0
         preset_abstract = False
         directory_refresh = self._generation_trigger == "directory_refresh"
+        sidecars = self._progress.sidecars(dir_uri) if self._progress is not None else None
+        completed = False
         try:
-            if self._context_type == "skill" and classify_uri(dir_uri).is_skill_root:
+            if sidecars is not None:
+                overview, abstract = sidecars["overview"], sidecars["abstract"]
+                should_write = False
+                children_changed = sidecars["children_changed"]
+                write_result = AbstractOverviewWriteResult(**sidecars["write_result"])
+                if dir_uri == self._root_uri:
+                    self._root_write_result = write_result
+            elif self._context_type == "skill" and classify_uri(dir_uri).is_skill_root:
                 overview, abstract = await self._processor._skill_root_semantics(
                     dir_uri,
                     ctx=self._ctx,
@@ -1603,14 +1672,15 @@ class SemanticTreeExecutor:
                 async with node.lock:
                     file_summaries = self._finalize_file_summaries(node)
                     children_abstracts = await self._finalize_children_abstracts(node)
-                async with self._llm_sem:
-                    generated = await self._processor._generate_directory_semantics(
-                        dir_uri,
-                        file_summaries,
-                        children_abstracts,
-                        ctx=self._ctx,
-                        total_entries=total_entries,
-                    )
+                with bind_semantic_model(self._model_attempt, self._progress, dir_uri):
+                    async with self._llm_sem:
+                        generated = await self._processor._generate_directory_semantics(
+                            dir_uri,
+                            file_summaries,
+                            children_abstracts,
+                            ctx=self._ctx,
+                            total_entries=total_entries,
+                        )
                 overview, abstract = generated.overview, generated.abstract
                 preset_abstract = generated.preset_abstract
                 sampled_entries = len(file_summaries) + len(children_abstracts)
@@ -1636,6 +1706,14 @@ class SemanticTreeExecutor:
                         self._root_write_result = write_result
                     if not write_result.wrote:
                         need_vectorize = False
+                    elif self._progress is not None:
+                        self._progress.record_sidecars(
+                            dir_uri,
+                            overview=overview,
+                            abstract=abstract,
+                            children_changed=children_changed,
+                            write_result=asdict(write_result),
+                        )
                 except AbstractOverviewFormatError:
                     raise
                 except Exception as exc:
@@ -1648,7 +1726,7 @@ class SemanticTreeExecutor:
         except AbstractOverviewFormatError:
             raise
         except Exception as e:
-            if directory_refresh:
+            if directory_refresh or isinstance(e, ModelRateLimited):
                 raise
             logger.debug(
                 "Failed to generate overview for %s: %s",
@@ -1668,8 +1746,6 @@ class SemanticTreeExecutor:
             if need_vectorize and not self._skip_vectorization:
                 try:
                     directory_vector_kwargs: Dict[str, Any] = {}
-                    if self._write_embedding is not None:
-                        directory_vector_kwargs["write_embedding"] = self._write_embedding
                     include_abstract = abstract is not None
                     include_overview = overview is not None
                     if not include_overview:
@@ -1723,6 +1799,8 @@ class SemanticTreeExecutor:
                                 1: content_md5((overview or "").encode("utf-8")),
                             },
                         }
+                    if self._embedding_dispatch is not None:
+                        directory_vector_kwargs["write_embedding"] = self._embedding_dispatch
                     if self._telemetry_id is not None:
                         directory_vector_kwargs["telemetry_id"] = self._telemetry_id
                     if include_abstract or include_overview:
@@ -1748,15 +1826,20 @@ class SemanticTreeExecutor:
                             ),
                             **directory_vector_kwargs,
                         )
-                    else:
-                        enqueued_levels = set()
+                    expected_levels = {
+                        level
+                        for level, include in ((0, include_abstract), (1, include_overview))
+                        if include
+                    }
+                    if self._progress is not None and not expected_levels.issubset(enqueued_levels):
+                        raise RuntimeError("Planned directory vectorization was not dispatched")
                 except Exception as e:
                     logger.debug(
                         "Failed to schedule vectorization for %s: %s",
                         safe_uri_for_log(str(dir_uri)),
                         type(e).__name__,
                     )
-                    if self._context_type != "skill":
+                    if self._context_type != "skill" or self._progress is not None:
                         raise
                     self._handle_node_failure(dir_uri, e)
 
@@ -1780,8 +1863,8 @@ class SemanticTreeExecutor:
                         }
                     ),
                     **(
-                        {"write_embedding": self._write_embedding}
-                        if self._write_embedding is not None
+                        {"write_embedding": self._embedding_dispatch}
+                        if self._embedding_dispatch is not None
                         else {}
                     ),
                     ctx=self._ctx,
@@ -1793,7 +1876,10 @@ class SemanticTreeExecutor:
                 )
                 if enqueued:
                     enqueued_levels.add(level)
+                elif self._progress is not None:
+                    raise RuntimeError("Planned directory field update was not dispatched")
 
+            completed = True
             if self._semantic_plan is not None:
                 self._scheduled_vector_record_ids.update(
                     slot.record_id for slot in slots.values() if slot.level in enqueued_levels
@@ -1804,6 +1890,14 @@ class SemanticTreeExecutor:
             self._stats.in_progress_nodes = max(0, self._stats.in_progress_nodes - 1)
 
         self._dir_change_status[dir_uri] = children_changed
+        if completed and not self._stale and self._progress is not None:
+            self._progress.complete(
+                dir_uri,
+                abstract or "",
+                directory=True,
+                children_changed=children_changed,
+                body_changed=write_result.abstract_body_changed,
+            )
 
         parent_uri = self._parent.get(dir_uri)
         if parent_uri is None:

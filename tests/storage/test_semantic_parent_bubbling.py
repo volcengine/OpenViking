@@ -8,6 +8,7 @@ import pytest
 
 from openviking.server.identity import Role
 from openviking.storage.queuefs.semantic_msg import SemanticMsg
+from openviking.storage.queuefs.semantic_ops.freshness_policy import FreshnessAction
 from openviking.storage.queuefs.semantic_processor import SemanticProcessor
 
 
@@ -107,7 +108,7 @@ async def test_parent_refresh_stops_at_nonsemantic_namespace_root(monkeypatch, u
 async def test_parent_refresh_preserves_semantic_roots(
     monkeypatch, uri, context_type, expected_parent
 ):
-    submit = AsyncMock()
+    submit = AsyncMock(return_value=(FreshnessAction.REFRESH_NOW, None))
     monkeypatch.setattr(
         "openviking.storage.queuefs.semantic_processor.enqueue_directory_refresh", submit
     )

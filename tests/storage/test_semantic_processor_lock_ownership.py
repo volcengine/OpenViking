@@ -419,7 +419,7 @@ async def test_shared_scheduler_drains_each_messages_embeddings_before_unlock(
         await asyncio.wait_for(entered_embedding_drain.wait(), 1)
         assert not worker.done()
         assert released == []
-        directory_path = "/queue/Semantic/enqueue"
+        directory_path = "/queue/Semantic/enqueue_ext"
         assert directory_path not in agfs.files
         payload = json.loads(agfs.files["/queue/Embedding/enqueue"])
         metadata = extract_task_metadata(payload)
@@ -439,7 +439,8 @@ async def test_shared_scheduler_drains_each_messages_embeddings_before_unlock(
         )
         assert released == ["message-lock"]
         if context_type == "resource":
-            directory = json.loads(agfs.files[directory_path])
+            frame = agfs.files[directory_path]
+            directory = json.loads(frame[int.from_bytes(frame[8:12], "big") :])
             assert directory["uri"] == root
             assert directory["coalesce_key"]
             assert directory["lock_handoff"] is None

@@ -716,9 +716,16 @@ class CompositeHybridEmbedder(HybridEmbedderBase):
         from openviking.service.task_tracker_concurrency import run_to_completion
 
         results = await run_to_completion(lambda: calls)
-        for result in results:
-            if isinstance(result, BaseException):
-                raise result
+        errors = [result for result in results if isinstance(result, BaseException)]
+        if errors:
+            from openviking.utils.model_aimd import all_routes_rate_limited, skip_rate_limit_backoff
+
+            if skip_rate_limit_backoff.get():
+                # A 429 from one required component must not mask a different failure.
+                for error in errors:
+                    if not all_routes_rate_limited(error):
+                        raise error
+            raise errors[0]
         dense_res = results[0]
         sparse_res = results[1] if sparse_input is not None else None
         return EmbedResult(
