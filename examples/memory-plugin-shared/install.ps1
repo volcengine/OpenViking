@@ -346,11 +346,17 @@ $OpenVikingInstallResult = @(& {
     Write-Host ((T '  2. To install Node.js for your user in {0}, run  $env:OPENVIKING_INSTALL_NODE = ''1''  and then this command again (when you pass options, add --install-node instead).' '  2. \u5982\u9700\u4e3a\u5f53\u524d\u7528\u6237\u628a Node.js \u5b89\u88c5\u5230 {0}\uff0c\u5148\u8fd0\u884c  $env:OPENVIKING_INSTALL_NODE = ''1''  \u518d\u91cd\u65b0\u8fd0\u884c\u672c\u547d\u4ee4\uff08\u5e26\u9009\u9879\u8fd0\u884c\u65f6\uff0c\u6539\u4e3a\u52a0\u4e0a --install-node\uff09\u3002') -f (Get-PrivateNodeDir))
   }
 
+  # Both PowerShells take -NonInteractive as -noni... or /noni..., pwsh also as --noni....
+  function Test-NonInteractiveArg {
+    param([string]$Arg)
+    return $Arg -match '^(--?|/)noni'
+  }
+
   # A prompt needs a console on stdin, and Read-Host fails under -NonInteractive.
   function Test-InteractiveConsole {
     if (-not [Environment]::UserInteractive) { return $false }
     foreach ($arg in [Environment]::GetCommandLineArgs()) {
-      if ($arg -match '^-noni') { return $false }
+      if (Test-NonInteractiveArg $arg) { return $false }
     }
     try { return -not [Console]::IsInputRedirected } catch { return $false }
   }
@@ -374,7 +380,13 @@ $OpenVikingInstallResult = @(& {
     }
     $install = $Options.InstallNode
     if ((-not $install) -and (-not $Options.Yes) -and (Test-InteractiveConsole)) {
-      $answer = Read-Host (T 'Install Node.js LTS now? [Y/n]' '\u73b0\u5728\u5b89\u88c5 Node.js LTS \u5417\uff1f[Y/n]')
+      # A prompt that cannot be shown after all (a host the check above missed) is no answer.
+      try {
+        $answer = Read-Host (T 'Install Node.js LTS now? [Y/n]' '\u73b0\u5728\u5b89\u88c5 Node.js LTS \u5417\uff1f[Y/n]')
+      } catch {
+        Write-NodeHelp
+        return $null
+      }
       $install = -not ($answer -match '^\s*(n|no)\s*$')
     }
     if (-not $install) {

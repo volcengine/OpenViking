@@ -353,6 +353,30 @@ ConvertTo-Json -Compress -InputObject @{ none = (ConvertTo-NoProxy ''); list = (
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  // Every spelling of -NonInteractive either PowerShell takes: a missed one would reach Read-Host, which throws.
+  test(`${shell.name}: every spelling of -NonInteractive means no prompt`, { skip }, async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "ov-ps-noni-"));
+    try {
+      const script = path.join(dir, "noni.ps1");
+      writeFileSync(script, `param([string]$Launcher)
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($Launcher, [ref]$null, [ref]$null)
+$fn = $ast.Find({ param($a) ($a -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($a.Name -eq 'Test-NonInteractiveArg') }, $true)
+. ([scriptblock]::Create($fn.Extent.Text))
+$out = [ordered]@{}
+foreach ($arg in @('-NonInteractive', '-noni', '/NonInteractive', '/noni', '--NonInteractive', '-NoProfile', '-NoLogo', '-Command', 'irm x | iex')) { $out[$arg] = [bool](Test-NonInteractiveArg $arg) }
+ConvertTo-Json -Compress -InputObject $out
+`);
+      const result = await run(shell.file, fileArgs([LAUNCHER], script));
+      assert.equal(result.code, 0, result.stdout + result.stderr);
+      assert.deepEqual(JSON.parse(result.stdout.trim().split(/\r?\n/u).pop()), {
+        "-NonInteractive": true, "-noni": true, "/NonInteractive": true, "/noni": true, "--NonInteractive": true,
+        "-NoProfile": false, "-NoLogo": false, "-Command": false, "irm x | iex": false,
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 }
 
 /**
