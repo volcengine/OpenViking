@@ -2591,6 +2591,12 @@ describe('listen_set', () => {
     await assert.rejects(call('listen_set', { ...asOwner, level: 'smart' }), { code: 'invalid_listen', message: /needs a judge backend/ });
     await assert.rejects(call('listen_set', { ...asOwner, chat_id: 'oc_nowhere12345678', level: 'all' }), { code: 'unknown_chat' });
     await assert.rejects(call('listen_set', { ...asOwner, chat_id: 'oc_dm1234567890', level: 'all' }), { code: 'unknown_chat', message: /not a group chat/ });
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    // A group list_chats found, with no line from it yet, can be set.
+    service.rememberQueryTarget('lark', 'chat', 'oc_joined12345678');
+    await call('listen_set', { ...asOwner, chat_id: 'oc_joined12345678', level: 'all' });
+    assert.equal(saved().chats.oc_joined12345678, 'all');
+    await call('listen_set', { ...asOwner, chat_id: 'oc_joined12345678', level: 'default' });
     await assert.rejects(call('listen_set', { ...asOwner, keywords: ['  '] }), { code: 'invalid_listen', message: /non-empty strings/ });
     assert.equal(fs.readFileSync(file, 'utf8'), before);
     // A hand edit that broke the file is not overwritten; its error goes back.
