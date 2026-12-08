@@ -9,38 +9,6 @@ pub const DEFAULT_CUSTOM_PORT: &str = "1933";
 pub const DEFAULT_CUSTOM_URL: &str = "http://127.0.0.1:1933";
 pub const GATEWAY_TOKEN_HEADER: &str = "X-Gateway-Token";
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct PackConfig {
-    /// Download cap in decimal MB/s. Zero means unlimited.
-    #[serde(default)]
-    pub max_download_mbps: f64,
-}
-
-impl PackConfig {
-    fn is_default(&self) -> bool {
-        self.max_download_mbps == 0.0
-    }
-}
-
-pub(crate) fn validate_download_mbps(value: f64) -> std::result::Result<(), String> {
-    if !value.is_finite()
-        || value < 0.0
-        || (value > 0.0
-            && (!(value * 1_000_000.0).is_finite()
-                || std::time::Duration::try_from_secs_f64(65_536.0 / (value * 1_000_000.0))
-                    .is_err()))
-    {
-        return Err("max_download_mbps must be a finite, non-negative MB/s rate within the supported range (0 = unlimited)".into());
-    }
-    Ok(())
-}
-
-pub(crate) fn parse_download_mbps(value: &str) -> std::result::Result<f64, String> {
-    let rate = value.parse::<f64>().map_err(|e| e.to_string())?;
-    validate_download_mbps(rate)?;
-    Ok(rate)
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UploadConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -112,8 +80,6 @@ pub struct Config {
     pub profile: bool,
     #[serde(default, skip_serializing_if = "UploadConfig::is_default")]
     pub upload: UploadConfig,
-    #[serde(default, skip_serializing_if = "PackConfig::is_default")]
-    pub pack: PackConfig,
     #[serde(
         default,
         alias = "extra_header",
@@ -157,7 +123,6 @@ pub(crate) const KNOWN_CONFIG_KEYS: &[&str] = &[
     "verbose",
     "profile",
     "upload",
-    "pack",
     "extra_headers",
     "extra_header",
     "gateway_token",
@@ -247,7 +212,6 @@ impl Default for Config {
             verbose: false,
             profile: false,
             upload: UploadConfig::default(),
-            pack: PackConfig::default(),
             extra_headers: None,
             gateway_token: None,
             auth_mode: None,
@@ -318,7 +282,6 @@ impl Config {
         let config: Config = serde_json::from_str(&content)
             .map_err(|e| Error::Config(format!("Failed to parse config file: {}", e)))?;
         config.validate_identity_mode()?;
-        validate_download_mbps(config.pack.max_download_mbps).map_err(Error::Config)?;
         Ok(config)
     }
 
@@ -501,9 +464,6 @@ mod tests {
                 include: Some("i".into()),
                 exclude: Some("e".into()),
             },
-            pack: super::PackConfig {
-                max_download_mbps: 20.0,
-            },
             extra_headers: Some(std::collections::HashMap::new()),
             gateway_token: Some("t".into()),
             auth_mode: Some("m".into()),
@@ -513,8 +473,6 @@ mod tests {
         };
 
         let value = serde_json::to_value(&config).expect("config should serialize");
-        let roundtrip: Config = serde_json::from_value(value.clone()).unwrap();
-        assert_eq!(roundtrip.pack.max_download_mbps, 20.0);
         let serialized: Vec<&str> = value
             .as_object()
             .expect("config serializes to an object")
@@ -552,7 +510,6 @@ mod tests {
         assert_eq!(defaults.url, "http://127.0.0.1:1933");
         assert!(defaults.extra_headers.is_none());
         assert!(defaults.upload.is_default());
-        assert_eq!(defaults.pack.max_download_mbps, 0.0);
     }
 
     #[test]
@@ -567,28 +524,6 @@ mod tests {
 
         let error = Config::load_required_from_path(&path).unwrap_err();
         assert!(error.to_string().contains("actor_peer_id cannot be used"));
-
-        std::fs::write(&path, r#"{"pack":{"max_download_mbps":1.5}}"#).unwrap();
-        assert_eq!(
-            Config::from_file(path.to_str().unwrap())
-                .unwrap()
-                .pack
-                .max_download_mbps,
-            1.5
-        );
-        for invalid in [
-            r#"{"pack":{"max_download_mbps":-1}}"#,
-            r#"{"pack":{"max_download_mbps":1e-300}}"#,
-            r#"{"pack":{"max_download_mbps":1e308}}"#,
-        ] {
-            std::fs::write(&path, invalid).unwrap();
-            assert!(
-                Config::from_file(path.to_str().unwrap()).is_err(),
-                "{invalid}"
-            );
-        }
-        assert!(super::validate_download_mbps(f64::NAN).is_err());
-        assert!(super::validate_download_mbps(f64::INFINITY).is_err());
     }
 
     #[test]

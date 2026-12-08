@@ -160,8 +160,8 @@ ov backup ./backups/openviking --max-part-size 256MB --max-download-mbps 20
 ov export viking://resources/my-project ./exports/my-project.ovpack --max-download-mbps 10
 ```
 
-也可在客户端 `ovcli.conf` 中配置 `"pack": {"max_download_mbps": 20}`。
-命令行参数覆盖配置；默认 `0` 表示不限速，也可用 `--max-download-mbps 0` 临时取消配置中的限制。
+导出和备份下载默认限速 **20 MB/s**；用 `--max-download-mbps` 覆盖速度，
+或用 `--max-download-mbps 0` 取消限速。此选项仅通过 CLI 设置，不支持 `ovcli.conf` 配置。
 单位为 MB/s（1 MB = 1,000,000 字节），支持小数。每次操作的所有分片、重试和 manifest 共用限速预算，
 按下载包的响应内容字节计量；多个客户端或并发操作分别限速。
 客户端通过分块读取和等待施加背压，网络缓冲仍可能出现短时突发。

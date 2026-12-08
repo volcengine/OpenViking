@@ -1136,9 +1136,9 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         max_part_size: Option<u64>,
-        /// Maximum download MB/s (1 MB = 1,000,000 bytes; 0 = unlimited)
-        #[arg(long, value_parser = crate::config::parse_download_mbps, value_name = "MB/s", help_heading = "Common options")]
-        max_download_mbps: Option<f64>,
+        /// Maximum download MB/s (default: 20; 1 MB = 1,000,000 bytes; 0 = unlimited)
+        #[arg(long, default_value_t = 20.0, value_parser = crate::client::parse_download_mbps, value_name = "MB/s", help_heading = "Common options")]
+        max_download_mbps: f64,
         /// Wait for OVPack processing to complete
         #[arg(
             long,
@@ -1167,9 +1167,9 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         max_part_size: Option<u64>,
-        /// Maximum download MB/s (1 MB = 1,000,000 bytes; 0 = unlimited)
-        #[arg(long, value_parser = crate::config::parse_download_mbps, value_name = "MB/s", help_heading = "Common options")]
-        max_download_mbps: Option<f64>,
+        /// Maximum download MB/s (default: 20; 1 MB = 1,000,000 bytes; 0 = unlimited)
+        #[arg(long, default_value_t = 20.0, value_parser = crate::client::parse_download_mbps, value_name = "MB/s", help_heading = "Common options")]
+        max_download_mbps: f64,
         /// Wait for OVPack processing to complete
         #[arg(
             long,

@@ -176,9 +176,9 @@ ov backup ./backups/openviking --max-part-size 256MB --max-download-mbps 20
 ov export viking://resources/my-project ./exports/my-project.ovpack --max-download-mbps 10
 ```
 
-Alternatively, set `"pack": {"max_download_mbps": 20}` in the client `ovcli.conf`.
-The CLI flag overrides configuration; the default `0` means unlimited, and
-`--max-download-mbps 0` disables a configured cap for one operation.
+Backup/export downloads default to **20 MB/s**. Use `--max-download-mbps` to
+override the rate, or `--max-download-mbps 0` for unlimited downloads.
+The rate is a CLI option only; there is no `ovcli.conf` setting.
 Rates accept decimals and use MB/s (1 MB = 1,000,000 bytes). All parts, retries,
 and the manifest share one budget per operation, measured in downloaded response
 content bytes. Separate clients or concurrent operations have separate budgets.

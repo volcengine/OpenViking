@@ -710,7 +710,7 @@ fn cli_import_rejects_removed_force_flag() {
             ..
         } => {
             assert_eq!(max_part_size, Some(268_435_456));
-            assert_eq!(max_download_mbps, Some(0.0));
+            assert_eq!(max_download_mbps, 0.0);
         }
         _ => panic!("expected backup command"),
     }
@@ -733,7 +733,7 @@ fn cli_import_rejects_removed_force_flag() {
             ..
         } => {
             assert_eq!(max_part_size, Some(134_217_728));
-            assert_eq!(max_download_mbps, Some(1.5));
+            assert_eq!(max_download_mbps, 1.5);
         }
         _ => panic!("expected export command"),
     }
@@ -742,17 +742,26 @@ fn cli_import_rejects_removed_force_flag() {
         Cli::try_parse_from(["ov", "backup", "./out", "--max-part-size", "0"]).is_err(),
         "zero max-part-size must be rejected"
     );
-    assert!(Cli::try_parse_from(["ov", "backup", "./out", "--max-download-mbps=-1"]).is_err());
-    assert!(
-        Cli::try_parse_from([
-            "ov",
-            "export",
-            "viking://resources/demo",
-            "./out",
-            "--max-download-mbps=NaN",
-        ])
-        .is_err()
-    );
+    for command in [
+        vec!["ov", "backup", "./out"],
+        vec!["ov", "export", "viking://resources/demo", "./out"],
+    ] {
+        match Cli::try_parse_from(command.iter().copied()).unwrap().command {
+            Commands::Backup {
+                max_download_mbps, ..
+            }
+            | Commands::Export {
+                max_download_mbps, ..
+            } => assert_eq!(max_download_mbps, 20.0),
+            _ => panic!("expected pack command"),
+        }
+        for invalid in ["-1", "NaN", "inf", "1e-300", "1e308"] {
+            let mut args = command.clone();
+            let flag = format!("--max-download-mbps={invalid}");
+            args.push(&flag);
+            assert!(Cli::try_parse_from(args).is_err(), "{invalid}");
+        }
+    }
 }
 
 #[test]

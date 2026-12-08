@@ -14,7 +14,8 @@ use crate::base_client::ProgressGuard;
 use crate::error::{Error, Result};
 
 mod pack_download;
-use pack_download::DownloadLimiter;
+use pack_download::{DownloadLimiter, validate_download_mbps};
+pub(crate) use pack_download::parse_download_mbps;
 
 /// Drop null-valued keys (and an empty `args` object) from a request body before
 /// sending it. Older, stricter servers use `extra="forbid"` and reject any field
@@ -222,7 +223,7 @@ impl HttpClient {
 
     /// Cap backup/export downloads in decimal MB/s; zero restores unlimited downloads.
     pub fn with_pack_download_mbps(mut self, rate: f64) -> Result<Self> {
-        crate::config::validate_download_mbps(rate).map_err(Error::Config)?;
+        validate_download_mbps(rate).map_err(Error::Client)?;
         self.pack_download_bytes_per_second = (rate > 0.0).then_some(rate * 1_000_000.0);
         self.pack_download_http = if rate > 0.0 {
             Some(
