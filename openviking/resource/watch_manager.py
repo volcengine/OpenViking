@@ -809,7 +809,7 @@ class WatchManager:
         if status == "completed" and result.get("import_complete") is False:
             status = "partial"
         states = result.get("connector_states")
-        has_states = connector and status == "completed" and "connector_states" in result
+        has_states = connector and "connector_states" in result
         if has_states and not isinstance(states, dict):
             status, error, has_states = "failed", "connector_states must be an object", False
         if status in {"failed", "error"} and not error:

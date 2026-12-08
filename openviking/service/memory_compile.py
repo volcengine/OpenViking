@@ -17,10 +17,15 @@ from typing import Any, Optional
 from openviking.core.namespace import classify_uri, uri_parts
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
+from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext
 from openviking.service.compile_targets import commit_snapshot
 from openviking.service.fs_service import FSService
-from openviking.service.task_domain import TaskPatch
+from openviking.service.task_domain import (
+    TaskPatch,
+    collect_queue_work_errors,
+    resolve_queue_status_error_code,
+)
 from openviking.service.task_tracker import TaskRecord, get_task_tracker
 from openviking.service.task_work_index import bind_task_context
 from openviking.session.memory.consolidation_context_provider import (
@@ -306,8 +311,11 @@ class MemoryCompileRunner:
                     task_id, account_id=ctx.account_id, user_id=ctx.user.user_id
                 )
                 if (queue_status.get("Embedding") or {}).get("error_count", 0):
+                    work_errors = collect_queue_work_errors({"queue_status": queue_status})
                     raise OpenVikingError(
-                        "Memory compile embedding failed", code="PROCESSING_ERROR"
+                        "Memory compile embedding failed",
+                        code=resolve_queue_status_error_code(queue_status),
+                        details={"errors": work_errors} if work_errors else None,
                     )
                 with bind_task_context(
                     task_id,
@@ -331,6 +339,7 @@ class MemoryCompileRunner:
                 f"MEMORY_CONSOLIDATION_FAILED: {exc}",
                 account_id=ctx.account_id,
                 user_id=ctx.user.user_id,
+                result=mapped_error_result(exc),
             )
         finally:
             if root_token is not None and reset_root_observability_context is not None:

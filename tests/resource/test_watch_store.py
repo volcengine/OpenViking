@@ -466,13 +466,14 @@ async def test_deactivate_idle_skips_occupied_and_moved_watches(store):
 
 
 @pytest.mark.asyncio
-async def test_only_the_owning_run_can_settle_and_advance_its_cursor(store):
+@pytest.mark.parametrize("status", ["completed", "failed"])
+async def test_only_the_owning_run_can_settle_and_advance_its_cursor(store, status):
     task = await create(
         store, initial_run_id="run-1", auth_state=CONNECTOR_AUTH, connector_states={"cursor": 1}
     )
 
     result = WatchRunResult(
-        status="completed",
+        status=status,
         execution_task_id="run-1",
         connector_states={"cursor": 2},
         has_connector_states=True,
@@ -488,7 +489,7 @@ async def test_only_the_owning_run_can_settle_and_advance_its_cursor(store):
 
     state = await store.get_state(task.task_id)
     assert state.current_run_id is None
-    assert state.task.last_status == "completed"
+    assert state.task.last_status == status
     assert state.task.last_task_id == "run-1"
     assert state.task.connector_states == {"cursor": 2}
     expected = state.task.last_execution_time.timestamp() + 60
@@ -510,7 +511,7 @@ async def test_only_the_owning_run_can_settle_and_advance_its_cursor(store):
 
     state = await store.get_state(task.task_id)
     assert state.current_run_id == "run-2"
-    assert state.task.last_status == "completed"
+    assert state.task.last_status == status
 
 
 @pytest.mark.asyncio

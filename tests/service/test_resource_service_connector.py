@@ -95,6 +95,9 @@ def connector_config(monkeypatch):
         ),
     )
     monkeypatch.setattr(
+        connector_delegate_module, "get_openviking_config", config_module.get_openviking_config
+    )
+    monkeypatch.setattr(
         "openviking.connector.routing.is_git_repo_url",
         lambda path: (
             isinstance(path, str) and path.startswith((_GIT_REPO_PREFIX, "https://github.com/"))
@@ -1004,12 +1007,14 @@ async def _connector_watch(service, *, auth_state, connector_states=None):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", ["succeeded", "failed"])
+@pytest.mark.parametrize("has_checkpoint", [True, False])
 async def test_connector_watch_runtime_restores_request_credentials(
     monkeypatch,
     connector_config,
     ctx,
     admission_watch_service,
     status,
+    has_checkpoint,
 ):
     service = admission_watch_service.service
     await service._viking_fs.mkdir("viking://resources/x", ctx=ctx, exist_ok=True)
@@ -1029,7 +1034,12 @@ async def test_connector_watch_runtime_restores_request_credentials(
     old_states, new_states = {"cursor": 1}, {"cursor": 2}
     client = SimpleNamespace(
         submit_doc_add=AsyncMock(side_effect=remote_submit),
-        get_task_info=AsyncMock(return_value={"Status": status, "StreamStates": new_states}),
+        get_task_info=AsyncMock(
+            return_value={
+                "Status": status,
+                **({"StreamStates": new_states} if has_checkpoint else {}),
+            }
+        ),
     )
     _install_connector_dependencies(
         monkeypatch, admission_watch_service.tracker, client, discard_monitor=False
@@ -1052,7 +1062,7 @@ async def test_connector_watch_runtime_restores_request_credentials(
     assert submitted["stream_states"] == old_states
     updated = await service._get_watch_manager().get_task(task.task_id)
     assert updated.last_status == ("completed" if status == "succeeded" else "failed")
-    assert updated.connector_states == (new_states if status == "succeeded" else old_states)
+    assert updated.connector_states == (new_states if has_checkpoint else old_states)
     record = await admission_watch_service.tracker.get(
         updated.last_task_id, account_id="acct", user_id="alice"
     )
@@ -2256,6 +2266,7 @@ async def test_connector_finalization_links_reason_memory_on_success(monkeypatch
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("checkpoint_field", ["StreamStates", "stream_states"])
 @pytest.mark.parametrize(
     ("task_info", "expected_stage", "expected_status", "expected_error"),
     [
@@ -2283,10 +2294,11 @@ async def test_connector_provider_maps_terminal_status(
     expected_status,
     expected_error,
     caplog,
+    checkpoint_field,
 ):
     states = {"documents": {"cursor": {"sync_checkpoint": "2026-09-02T00:00:00+00:00"}}}
-    if expected_status == "completed":
-        task_info = {**task_info, "StreamStates": states}
+    if expected_status in {"completed", "failed"}:
+        task_info = {**task_info, checkpoint_field: states}
     client = SimpleNamespace(get_task_info=AsyncMock(return_value=task_info))
     monkeypatch.setattr(connector_delegate_module, "ConnectorClient", lambda **_kwargs: client)
 
@@ -2301,7 +2313,7 @@ async def test_connector_provider_maps_terminal_status(
     assert outcome.stage == expected_stage
     assert outcome.status == expected_status
     assert outcome.error_message == expected_error
-    if expected_status == "completed":
+    if expected_status in {"completed", "failed"}:
         assert outcome.result["connector_states"] == states
     assert "secret-value" not in caplog.text
 

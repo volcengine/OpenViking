@@ -21,6 +21,7 @@ from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.models.vlm.llm import parse_json_from_response
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.parse.parsers.media.constants import MEDIA_EXTENSIONS
+from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext
 from openviking.server.resource_ingest import (
     AddResourceRequest,
@@ -34,7 +35,7 @@ from openviking.service.rule_jev import (
     ScenarioJevClient,
 )
 from openviking.service.search_service import SearchService
-from openviking.service.task_domain import TaskPatch
+from openviking.service.task_domain import TaskPatch, task_failure_to_error
 from openviking.service.task_tracker import TaskRecord, TaskStatus, get_task_tracker
 from openviking.service.task_work_index import bind_task_context, detach_task_context
 from openviking.session.memory.utils.memory_fields import strip_memory_fields_trailer
@@ -43,6 +44,7 @@ from openviking.utils.token_estimation import estimate_text_tokens
 from openviking_cli.exceptions import (
     InvalidArgumentError,
     NotFoundError,
+    OpenVikingError,
     ProcessingError,
     UnavailableError,
     VLMFailedError,
@@ -654,6 +656,7 @@ class RuleService:
                 f"RULE_COMPILE_FAILED: {exc}",
                 account_id=ctx.account_id,
                 user_id=ctx.user.user_id,
+                result=mapped_error_result(exc),
             )
         finally:
             await tracker.unregister_running_task(task_id)
@@ -1214,6 +1217,26 @@ class RuleService:
                     internal_task=True,
                 )
                 terminal: TaskRecord | None = None
+                if result.get("status") == "error":
+                    errors = result.get("errors")
+                    first = errors[0] if isinstance(errors, list) and errors else None
+                    message = (
+                        str(first.get("message") if isinstance(first, dict) else first)
+                        if first
+                        else "unknown error"
+                    )
+                    code = (
+                        result.get("code")
+                        if isinstance(result.get("code"), str) and result.get("code")
+                        else "PROCESSING_ERROR"
+                    )
+                    raise OpenVikingError(
+                        f"Rule source ingestion failed: {message}",
+                        code=code,
+                        details=result.get("details")
+                        if isinstance(result.get("details"), dict)
+                        else None,
+                    )
                 if result.get("status") == "accepted":
                     task_id = str(result.get("task_id") or "")
                     if not task_id:
@@ -1227,8 +1250,9 @@ class RuleService:
                         timeout=None,
                     )
                     if terminal.status == TaskStatus.FAILED:
-                        raise ProcessingError(
-                            f"Rule source ingestion failed: {terminal.error or 'unknown error'}"
+                        raise task_failure_to_error(
+                            terminal,
+                            fallback_message="Rule source ingestion failed",
                         )
                     if terminal.status == TaskStatus.CANCELLED:
                         raise ProcessingError("Rule source ingestion was cancelled")

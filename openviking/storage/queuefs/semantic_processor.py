@@ -16,7 +16,7 @@ import yaml
 
 from openviking.core.context import ContextLevel
 from openviking.core.namespace import classify_uri, context_type_for_uri
-from openviking.models.model_error import ModelErrorKind, model_error_kind
+from openviking.models.model_error import ModelErrorKind, brief_for, model_error_kind
 from openviking.observability.context import (
     bind_root_observability_context,
     reset_root_observability_context,
@@ -45,8 +45,9 @@ from openviking.parse.parsers.media.utils import (
     get_media_type,
 )
 from openviking.prompts import render_prompt
-from openviking.pyagfs.exceptions import AGFSNotADirectoryError
+from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext, Role
+from openviking.service.task_domain import make_work_error
 from openviking.service.task_tracker import (
     get_task_tracker,
     run_tracked_operation,
@@ -62,7 +63,6 @@ from openviking.storage.abstract_overview import (
 )
 from openviking.storage.errors import (
     HandoffRecoveryBlocked,
-    InvalidPathLockRequestError,
     LockAcquisitionError,
 )
 from openviking.storage.index_action import FieldPatch
@@ -86,7 +86,7 @@ from openviking.telemetry import (
 from openviking.telemetry.span_models import create_root_span_attributes
 from openviking.utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpen
 from openviking.utils.ingest_options import IngestOptions
-from openviking_cli.exceptions import UnavailableError
+from openviking_cli.exceptions import OpenVikingError, UnavailableError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import VikingURI
 from openviking_cli.utils.config import get_openviking_config
@@ -100,19 +100,6 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 _REQUIRED_DIRECTORY_REFRESH_TRIGGERS = {"resource_ingest", "reindex"}
-
-_PERMANENT_STORAGE_ERRORS = (
-    FileNotFoundError,
-    PermissionError,
-    IsADirectoryError,
-    NotADirectoryError,
-    AGFSNotADirectoryError,
-    InvalidPathLockRequestError,
-)
-
-
-def _is_permanent_storage_error(error: BaseException) -> bool:
-    return any(isinstance(item, _PERMANENT_STORAGE_ERRORS) for item in (error, error.__cause__))
 
 
 def _executor_lock(msg: SemanticMsg, lock: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -235,6 +222,9 @@ class SemanticProcessor(DequeueHandlerBase):
         try:
             breaker.check()
         except CircuitBreakerOpen as exc:
+            mapped = map_upstream_model_error(exc)
+            if mapped is not None:
+                raise mapped from exc
             raise UnavailableError("semantic model", "circuit breaker is open") from exc
         try:
             await executor.run_file(parent, uri)
@@ -268,6 +258,7 @@ class SemanticProcessor(DequeueHandlerBase):
                         in_progress_nodes=previous.in_progress_nodes + stats.in_progress_nodes,
                         done_nodes=previous.done_nodes + stats.done_nodes,
                         failures=[*previous.failures, *stats.failures],
+                        failure_errors=[*previous.failure_errors, *stats.failure_errors],
                         indexed_records=previous.indexed_records + stats.indexed_records,
                     )
                 cls._tree_stats_by_telemetry_id[telemetry_id] = stats
@@ -913,49 +904,30 @@ class SemanticProcessor(DequeueHandlerBase):
                 return ProcessResult.failed(str(e))
 
             kind = model_error_kind(e)
-            if kind is ModelErrorKind.INPUT_TOO_LARGE:
-                execute_status = "error"
-                logger.info(
-                    "Semantic input too large; dropping work error_type=%s", type(e).__name__
-                )
-                if msg is not None:
-                    self._merge_request_stats(msg.telemetry_id, error_count=1)
-                if msg is not None:
-                    await self._cleanup_local_artifact(msg)
-                return ProcessResult.failed(str(e))
-            elif _is_permanent_storage_error(e) or kind in {
-                ModelErrorKind.MODEL_NOT_FOUND,
-                ModelErrorKind.UNSUPPORTED,
+            execute_status = "error"
+            if kind in {
+                ModelErrorKind.INPUT_TOO_LARGE,
                 ModelErrorKind.INVALID_REQUEST,
                 ModelErrorKind.CONTENT_SAFETY,
             }:
-                execute_status = "error"
-                (
-                    logger.info
-                    if kind in {ModelErrorKind.INVALID_REQUEST, ModelErrorKind.CONTENT_SAFETY}
-                    else logger.error
-                )(
+                logger.info(
                     "Semantic work permanently failed; dropping work error_type=%s",
                     type(e).__name__,
                 )
-                if breaker is not None and kind is not None:
-                    breaker.record_failure(e)
-                if msg is not None:
-                    self._merge_request_stats(msg.telemetry_id, error_count=1)
-                if msg is not None:
-                    await self._cleanup_local_artifact(msg)
-                return ProcessResult.failed(str(e))
             else:
-                execute_status = "error"
-                if breaker is not None and kind is not None:
-                    breaker.record_failure(e)
                 logger.error(
                     "Error processing semantic message, not re-enqueueing: %s", type(e).__name__
                 )
-                if msg is not None:
-                    self._merge_request_stats(msg.telemetry_id, error_count=1)
-                    await self._cleanup_local_artifact(msg)
-                return ProcessResult.failed(str(e))
+            if (
+                breaker is not None
+                and kind is not None
+                and kind is not ModelErrorKind.INPUT_TOO_LARGE
+            ):
+                breaker.record_failure(e)
+            if msg is not None:
+                self._merge_request_stats(msg.telemetry_id, error_count=1)
+                await self._cleanup_local_artifact(msg)
+            return self._semantic_failed(msg, e, kind=kind)
         finally:
             if msg is not None and execute_started_at is not None:
                 from openviking.metrics.datasources.resource import ResourceIngestionEventDataSource
@@ -974,6 +946,30 @@ class SemanticProcessor(DequeueHandlerBase):
                 )
             if work is not None:
                 await work.close()
+
+    @staticmethod
+    def _semantic_failed(
+        msg: Optional[SemanticMsg],
+        error: Exception,
+        *,
+        kind: Optional[ModelErrorKind] = None,
+    ) -> ProcessResult:
+        message = str(error) or type(error).__name__
+        mapped = map_upstream_model_error(error)
+        code = mapped.code if mapped is not None else None
+        if code is None and isinstance(error, OpenVikingError):
+            code = error.code
+        if code is None and isinstance(error, CircuitBreakerOpen):
+            code = "UNAVAILABLE"
+        err_brief = brief_for(kind.value) if kind is not None else None
+        uri = msg.uri if msg is not None and isinstance(msg.uri, str) and msg.uri else None
+        detail = make_work_error(
+            message=message,
+            uri=uri,
+            err_brief=err_brief,
+            code=code,
+        )
+        return ProcessResult.failed(message, errors=(detail,))
 
     async def on_cancelled(self, data: Optional[Dict[str, Any]]) -> ProcessResult:
         """Release a queued semantic lock before cancelled work is ACKed."""

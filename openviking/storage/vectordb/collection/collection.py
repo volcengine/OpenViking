@@ -175,6 +175,14 @@ class ICollection(ABC):
     def upsert_data(self, data_list: List[Dict[str, Any]], ttl=0):
         raise NotImplementedError
 
+    def prepare_upsert_data(self, data_list: List[Dict[str, Any]]) -> Any:
+        """Optional preparation hook for collections with deferred SQL writes."""
+        raise NotImplementedError("Collection does not support prepared upserts")
+
+    def upsert_prepared_data(self, prepared: Any, fields: Optional[Dict[str, Any]] = None) -> Any:
+        """Optional commit hook paired with prepare_upsert_data."""
+        raise NotImplementedError("Collection does not support prepared upserts")
+
     @abstractmethod
     def update_data(self, data_list: List[Dict[str, Any]]):
         raise NotImplementedError
@@ -649,6 +657,18 @@ class Collection:
         if self.__collection is None:
             raise RuntimeError("Collection is closed")
         return self.__collection.drop_index(index_name)
+
+    def prepare_upsert_data(self, data_list: List[Dict[str, Any]]) -> Any:
+        """Prepare a write on collections supporting deferred SQL commits."""
+        if self.__collection is None:
+            raise RuntimeError("Collection is closed")
+        return self.__collection.prepare_upsert_data(data_list)
+
+    def upsert_prepared_data(self, prepared: Any, fields: Dict[str, Any]) -> Any:
+        """Commit a prepared SQL write with freshly resolved ACL fields."""
+        if self.__collection is None:
+            raise RuntimeError("Collection is closed")
+        return self.__collection.upsert_prepared_data(prepared, fields)
 
     def upsert_data(self, data_list: List[Dict[str, Any]], ttl: Optional[int] = 0) -> Any:
         """

@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from functools import wraps
 from typing import (
     Any,
+    AsyncContextManager,
     AsyncIterator,
     Awaitable,
     Callable,
@@ -515,6 +516,23 @@ class _SingleAccountBackend:
         """Prepare a batch in one worker-thread handoff."""
         return [self._prepare_upsert_payload(data) for data in data_list]
 
+    def _commit_directory_upsert(
+        self,
+        payload: Dict[str, Any],
+        prepared: Any,
+        acl_data: Dict[str, Any],
+    ) -> List[str]:
+        """Filter current grants and commit in one cancellation-safe worker call."""
+        acl_fields = self._filter_known_fields(
+            {key: value for key, value in acl_data.items() if key in ACL_CONTEXT_FIELDS}
+        )
+        for field_name in ACL_GRANT_FIELDS:
+            if acl_fields.get(field_name) == []:
+                acl_fields[field_name] = [EMPTY_ACL_GRANT]
+        if prepared is not None:
+            return self._adapter.upsert_prepared(prepared, acl_fields)
+        return self._adapter.upsert({**payload, **acl_fields})
+
     def _prepare_update_payload(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """Prepare a strict partial update without inventing omitted fields."""
         self._validate_vector_dimension(data.get("vector"))
@@ -701,6 +719,9 @@ class _SingleAccountBackend:
         self,
         data: Dict[str, Any],
         options: UpsertOptions | Mapping[str, Any] | None = None,
+        *,
+        _commit_guard: Callable[[], AsyncContextManager[None]] | None = None,
+        _materialize_acl: Callable[[], Awaitable[Dict[str, Any]]] | None = None,
     ) -> str:
         options = normalize_upsert_options(options)
         try:
@@ -738,6 +759,20 @@ class _SingleAccountBackend:
                 payload = existing
 
         payload = await self._async_adapter.run(self._prepare_upsert_payload, payload)
+        if _commit_guard is not None:
+            if _materialize_acl is None:
+                raise ValueError("Guarded upsert requires a current ACL lookup")
+            prepare = getattr(self._adapter, "prepare_upsert", None)
+            prepared = (
+                await self._async_adapter.run(prepare, payload) if prepare is not None else None
+            )
+            async with _commit_guard():
+                acl_data = await _materialize_acl()
+                # Only grants resolved under the lease can enter this commit.
+                ids = await self._async_adapter.run(
+                    self._commit_directory_upsert, payload, prepared, acl_data
+                )
+            return ids[0] if ids else ""
         ids = await self._async_adapter.call("upsert", payload)
         return ids[0] if ids else ""
 
@@ -1524,6 +1559,7 @@ class VikingVectorIndexBackend:
         *,
         ctx: RequestContext,
         options: UpsertOptions | Mapping[str, Any] | None = None,
+        _commit_guard: Callable[[], AsyncContextManager[None]] | None = None,
     ) -> str:
         """Main write entrypoint.
 
@@ -1540,6 +1576,22 @@ class VikingVectorIndexBackend:
             type(options.search_tag_mode).__name__,
         )
         data = {key: value for key, value in data.items() if key not in ACL_CONTEXT_FIELDS}
+        if _commit_guard is not None:
+            if options.partial_update or options.acl_update is not None:
+                raise ValueError(
+                    "Guarded directory refresh requires a full write without ACL update"
+                )
+            backend = await self._get_backend_for_context(ctx)
+
+            async def materialize_acl():
+                return (await self._materialize_acl_fields([data], ctx))[0]
+
+            return await backend.upsert(
+                data,
+                options=options,
+                _commit_guard=_commit_guard,
+                _materialize_acl=materialize_acl,
+            )
         data = (
             await self._materialize_acl_fields(
                 [data],
