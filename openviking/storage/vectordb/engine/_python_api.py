@@ -492,10 +492,17 @@ def build_abi3_exports(backend: Any) -> dict[str, Any]:
             return SearchResult.from_backend(self._backend._index_engine_search(self._handle, req))
 
         def search_items(
-            self, req: SearchRequest, scope: str, sum_scores: bool, threshold: float | None
+            self,
+            req: SearchRequest,
+            scope: str,
+            sum_scores: bool,
+            threshold: float | None,
+            store: _StoreBase,
+            row_codec: BytesRow,
+            table: str,
         ) -> str:
             return self._backend._index_engine_search_items(
-                self._handle, req, scope, sum_scores, threshold
+                self._handle, req, scope, sum_scores, threshold, store._handle, row_codec._handle, table
             )
 
         def search_with_filter_token(

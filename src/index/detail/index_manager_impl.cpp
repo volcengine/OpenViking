@@ -1027,37 +1027,89 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
   const auto ids = fields->find_field_group("item_uuids");
   const auto uris = fields->find_field_group("uri");
   if (!ids || !uris || !l0) return render(groups, options, req.query.empty());
-  std::unordered_map<uint32_t, std::string> declared;
-  std::vector<uint32_t> offsets;
-  ids->visit_postings([&](const std::string& uuid, const Bitmap& posting) {
-    if (uuid.empty()) return;
-    offsets.clear();
-    posting.get_set_list(offsets);
-    for (auto n : offsets) if (account->Isset(n) && l0->Isset(n)) declared.emplace(n, uuid);
-  });
-  if (declared.empty()) return render(groups, options, req.query.empty());
   ItemRoots roots;
   std::unordered_map<uint32_t, const std::string*> member_paths;
-  const auto collect_path = [&](const std::string& uri, const Bitmap& posting) {
-    offsets.clear();
-    posting.get_set_list(offsets);
-    for (auto n : offsets) {
-      auto root = declared.find(n);
-      if (root != declared.end()) roots.emplace(uri, ItemDeclaration{root->second, n});
-      if (candidates->Isset(n)) member_paths.emplace(n, &uri);
+  std::vector<uint32_t> offsets;
+  const auto path_scope = required_item_path(predicate);
+  const auto visit_paths = [&](const auto& visit) {
+    if (path_scope.empty()) {
+      uris->visit_postings(visit);
+      return true;
     }
+    if (!uris->visit_postings_with_prefix(path_scope + '/', visit)) return false;
+    // The prefix omits the scope itself and its ancestors.
+    for (auto path = path_scope; !path.empty(); path.resize(path.rfind('/'))) {
+      bool keep_going = true;
+      uris->visit_posting(path, [&](const std::string& uri, const Bitmap& posting) {
+        keep_going = visit(uri, posting);
+      });
+      if (!keep_going) return false;
+    }
+    return true;
   };
-  auto path_scope = required_item_path(predicate);
-  if (path_scope.empty()) {
-    uris->visit_postings(collect_path);
-  } else {
-    uris->visit_postings_with_prefix(path_scope + '/', collect_path);
-    // The prefix omits the scope itself and its ancestors. Look up those
-    // exact paths because any of them can be an explicitly declared Item.
-    do {
-      uris->visit_posting(path_scope, collect_path);
-      path_scope.resize(path_scope.rfind('/'));
-    } while (!path_scope.empty());
+
+  // Resolve small scopes from existing L0 rows instead of scanning every UUID.
+  // Large scopes keep the in-memory join rather than reading many Store rows.
+  constexpr size_t kScopeProbeLimit = 128;
+  std::vector<std::pair<const std::string*, uint32_t>> root_rows;
+  bool point_read = false;
+  if (!path_scope.empty() && candidates->nbit() <= kScopeProbeLimit && options.fetch_root_fields) {
+    size_t remaining = kScopeProbeLimit;
+    point_read = visit_paths([&](const std::string& uri, const Bitmap& posting) {
+      const auto cost = std::max<uint32_t>(1, posting.nbit());
+      if (cost > remaining) return false;
+      remaining -= cost;
+      offsets.clear();
+      posting.get_set_list(offsets);
+      for (auto n : offsets) {
+        if (candidates->Isset(n)) member_paths.emplace(n, &uri);
+        if (account->Isset(n) && l0->Isset(n)) root_rows.emplace_back(&uri, n);
+      }
+      return true;
+    });
+  }
+  if (point_read && !root_rows.empty()) {
+    std::vector<uint64_t> labels;
+    labels.reserve(root_rows.size());
+    for (const auto& row : root_rows) labels.push_back(vector_index_->get_label_by_offset(row.second));
+    const auto payloads = options.fetch_root_fields(labels);
+    for (size_t i = 0; i < root_rows.size(); ++i) {
+      if (payloads[i].empty()) continue;
+      const auto& [uri, offset] = root_rows[i];
+      JsonDoc row;
+      row.Parse(payloads[i].data(), payloads[i].size());
+      if (row.HasParseError() || member_text(row, "account_id") != options.scope ||
+          member_text(row, "uri") != *uri || !row.HasMember("level") ||
+          !row["level"].IsInt() || row["level"].GetInt() != 0 ||
+          !row.HasMember("item_uuids")) continue;
+      const auto& values = row["item_uuids"];
+      if (!values.IsArray() || values.Size() != 1 || !values[0].IsString()) continue;
+      std::string uuid(values[0].GetString(), values[0].GetStringLength());
+      // The Store can be ahead of the index during an ordinary write.
+      const auto* posting = ids->get_bitmap(uuid);
+      if (!uuid.empty() && posting && posting->Isset(offset)) {
+        roots.emplace(*uri, ItemDeclaration{std::move(uuid), offset});
+      }
+    }
+  } else if (!point_read) {
+    std::unordered_map<uint32_t, std::string> declared;
+    ids->visit_postings([&](const std::string& uuid, const Bitmap& posting) {
+      if (uuid.empty()) return;
+      offsets.clear();
+      posting.get_set_list(offsets);
+      for (auto n : offsets) if (account->Isset(n) && l0->Isset(n)) declared.emplace(n, uuid);
+    });
+    if (declared.empty()) return render(groups, options, req.query.empty());
+    visit_paths([&](const std::string& uri, const Bitmap& posting) {
+      offsets.clear();
+      posting.get_set_list(offsets);
+      for (auto n : offsets) {
+        const auto root = declared.find(n);
+        if (root != declared.end()) roots.emplace(uri, ItemDeclaration{root->second, n});
+        if (candidates->Isset(n)) member_paths.emplace(n, &uri);
+      }
+      return true;
+    });
   }
   if (roots.empty()) return render(groups, options, req.query.empty());
   std::unordered_map<std::string_view, size_t> grouped;

@@ -404,7 +404,12 @@ class LocalCollection(ICollection):
             raise NotImplementedError("Item Search requires the native local index")
         if index.field_type_converter:
             predicate = index.field_type_converter.convert_filter_for_index(predicate)
+        if self.store_mgr is None:
+            raise RuntimeError("Store manager is not initialized")
         result = index.engine_proxy.search_items(
+            store=self.store_mgr.storage.storage_engine,
+            row_codec=CandidateData.bytes_row,
+            table=StoreManager.CandsTable,
             scope=scope,
             query_vector=[] if filter_only else (dense_vector or []),
             sparse_vector={} if filter_only else (sparse_vector or {}),

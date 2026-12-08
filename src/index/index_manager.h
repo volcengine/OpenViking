@@ -13,6 +13,7 @@ struct ItemSearchOptions {
   uint32_t max_groups;
   bool sum;
   std::optional<double> score_threshold;
+  std::function<std::vector<std::string>(const std::vector<uint64_t>&)> fetch_root_fields;
 };
 
 class IndexManager {

@@ -101,11 +101,12 @@ class BitmapGroupBase {
   }
 
   template <typename Visitor>
-  void visit_postings_with_prefix(const std::string& prefix, Visitor&& visit) const {
+  bool visit_postings_with_prefix(const std::string& prefix, Visitor&& visit) const {
     for (auto it = bitmap_group_.lower_bound(prefix);
          it != bitmap_group_.end() && it->first.compare(0, prefix.size(), prefix) == 0; ++it) {
-      visit(it->first, *it->second);
+      if (!visit(it->first, *it->second)) return false;
     }
+    return true;
   }
 
   template <typename Visitor>

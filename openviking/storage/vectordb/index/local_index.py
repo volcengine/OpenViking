@@ -186,6 +186,9 @@ class IndexEngineProxy:
         max_groups: int,
         sum_scores: bool,
         score_threshold: Optional[float],
+        store,
+        row_codec,
+        table: str,
     ) -> Dict[str, Any]:
         native = self.index_engine
         if native is None:
@@ -200,7 +203,9 @@ class IndexEngineProxy:
         req.dsl = json.dumps(filters)
         req.sparse_raw_terms = list(sparse_vector)
         req.sparse_values = list(sparse_vector.values())
-        return json.loads(native.search_items(req, scope, sum_scores, score_threshold))
+        return json.loads(
+            native.search_items(req, scope, sum_scores, score_threshold, store, row_codec, table)
+        )
 
     def search_with_filter_token(
         self,
