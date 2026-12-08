@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { createTraexDriver } from '../src/runtime/drivers/traex.mjs';
+import { parseTraexQuotaRouting } from '../src/traex-quota-config.mjs';
 import { FakeAppServer, deliver, flush, handshake, makeStore, newAgent as newAppServerAgent, waitFor } from './helpers/app-server-runtime.mjs';
 
 // The TraeX runtime as the factory builds it: the engine over the app-server
@@ -103,6 +106,39 @@ describe('TraeX runtime on the app-server driver', () => {
     assert.equal(turn.params.model, 'gpt-saved');
     assert.equal(turn.params.effort, 'medium');
     await env.agent.stop();
+  });
+
+  it('routes an opted-in turn to the backup without replacing the thread or changing the requested model', async (t) => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'ovsa-traex-routing-'));
+    t.after(() => rm(dataDir, { recursive: true, force: true }));
+    const observedAt = Date.now();
+    const resetsAt = observedAt + 60_000;
+    await writeFile(path.join(dataDir, 'traex-quota.json'), JSON.stringify({
+      version: 1, observedAt,
+      daily: { primary: { usedPercent: 85, resetsAt }, backup: { usedPercent: 10, resetsAt } },
+    }));
+    const env = newAgent(undefined, {
+      model: 'gpt-primary',
+      child: () => new FakeAppServer({ answers: { 'model/list': () => ({ data: [
+        { id: 'gpt-primary', supportedReasoningEfforts: [{ reasoningEffort: 'medium' }] },
+        { id: 'GPT-Backup', supportedReasoningEfforts: [{ reasoningEffort: 'low' }] },
+      ] }) } }),
+    }, {
+      dataDir,
+      traexQuotaRouting: parseTraexQuotaRouting({ enabled: true, models: [
+        { model: 'gpt-primary', quotaKey: 'primary' }, { model: 'gpt-backup', quotaKey: 'backup' },
+      ] }),
+    });
+    t.after(() => env.agent.stop());
+    const child = await handshake(env);
+    await waitFor(() => env.agent.driver.selectTurnSettings()?.model === 'GPT-Backup');
+    await deliver(env.agent, 'use available quota');
+    const turn = child.ofMethod('turn/start').at(-1);
+    assert.deepEqual([turn.params.model, turn.params.effort], ['GPT-Backup', 'low']);
+    assert.equal(turn.params.threadId, 'th-1');
+    assert.equal(child.ofMethod('thread/start').length, 1);
+    assert.equal(env.agent.model, 'gpt-primary');
+    child.complete();
   });
 
   it('exposes app-server reasoning efforts as TraeX effort controls', async () => {

@@ -122,7 +122,7 @@ function toolOutput(item) {
 // The conversation policy goes in as developer instructions, the Core's MCP
 // server and the switches that keep OpenViking's own plugin out as `-c`
 // overrides of the launch.
-export function createAppServerDriver(dialect, { config, logger, host, timeouts }) {
+export function createAppServerDriver(dialect, { config, logger, host, timeouts }, turnPolicy) {
   // What lives and dies with one process: its peer, the thread it serves,
   // what the next turn/start asks for, and the turn (see `prompt` below).
   let link = null;
@@ -154,11 +154,13 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
   function adopt(attached, threadId, result, { model, effort }) {
     attached.threadId = threadId;
     attached.settings = { model, effort };
-    return {
+    const session = {
       sessionId: threadId,
       model: model || (typeof result?.model === 'string' ? result.model : ''),
       effort: effort || (typeof result?.reasoningEffort === 'string' ? result.reasoningEffort : ''),
     };
+    attached.initialModel = session.model;
+    return session;
   }
 
   // ---- the turn --------------------------------------------------------------
@@ -351,6 +353,7 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
     detach(error) {
       const { peer, turn } = link;
       link = null;
+      turnPolicy?.stop();
       peer.close(error);
       for (const { reject } of turn?.cancels ?? []) reject(error);
     },
@@ -362,6 +365,10 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
         capabilities: { experimentalApi: true },
       }, timeouts.startTimeoutMs);
       attached.peer.notify('initialized', {});
+      if (link === attached) turnPolicy?.start(async () => {
+        const result = await request(attached, 'model/list', {});
+        return parseAppServerModels(result?.data);
+      });
       return { version: String(initialized?.userAgent ?? '') };
     },
 
@@ -398,7 +405,9 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
       }
     },
 
-    prompt(body, handle) {
+    ...(turnPolicy ? { selectTurnSettings: () => turnPolicy.choose(link.settings, link.initialModel) } : {}),
+
+    prompt(body, handle, selection) {
       const attached = link;
       const turn = {
         handle,
@@ -415,7 +424,7 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
         cancels: [],
       };
       attached.turn = turn;
-      const { model, effort } = attached.settings;
+      const { model, effort } = selection ?? attached.settings;
       // Never timed out: an answer that is late is still the turn's.
       request(attached, 'turn/start', {
         threadId: attached.threadId,

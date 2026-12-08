@@ -15,6 +15,7 @@ import { OV_SOUL_URI } from './conversation-policy.mjs';
 import { defaultDshSkillRoots, dshSkillRootChoices } from './dsh-config.mjs';
 import { qoderConfigDirEnv, qoderDefaultCli } from './qoder-runtime.mjs';
 import { RUNTIME_IDS } from './runtime-catalog.mjs';
+import { parseTraexQuotaRouting, TRAEX_QUOTA_ENV } from './traex-quota-config.mjs';
 
 // A deployment manifest may name its storage directories with POSIX paths even
 // when setup reads it on Windows. Only those manifest settings keep POSIX
@@ -355,6 +356,7 @@ export function getConfig() {
     }),
     codexBin: process.env.CODEX_BIN || 'codex',
     traexBin: process.env.TRAEX_BIN || process.env.TRAECLI_BIN || traexCommand(),
+    traexQuotaRouting: parseTraexQuotaRouting(JSON.parse(process.env[TRAEX_QUOTA_ENV] || '{}')),
     claudeBin: process.env.CLAUDE_BIN || 'claude',
     piBin: process.env.PI_BIN || managedPiBin(),
     opencodeBin: process.env.OPENCODE_BIN || 'opencode',

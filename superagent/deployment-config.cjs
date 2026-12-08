@@ -5,6 +5,7 @@
 
 const fs = require('node:fs');
 const { homeDir } = require('./packages/daemon/src/platform/index.mjs');
+const { parseTraexQuotaRouting, TRAEX_QUOTA_ENV } = require('./packages/daemon/src/traex-quota-config.mjs');
 const path = require('node:path');
 
 const INSTANCE_ID = /^[a-z][a-z0-9-]{0,31}$/;
@@ -137,6 +138,7 @@ const AGENT_FIELDS = Object.freeze([
   'primaryRuntime',
   'fallbackRuntime',
   'fallbackReturnAfterMs',
+  'traexQuotaRouting',
   'dshHomeMode',
   'dshSkillRoots',
   'dwsAuthMode',
@@ -535,6 +537,8 @@ function parseAgent(value, index, ignored) {
     primaryRuntime: value.primaryRuntime ?? null,
     fallbackRuntime: value.fallbackRuntime ?? null,
     fallbackReturnAfterMs: value.fallbackReturnAfterMs ?? null,
+    traexQuotaRouting: value.traexQuotaRouting === undefined ? null
+      : parseTraexQuotaRouting(value.traexQuotaRouting, `${label}.traexQuotaRouting`),
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
     dwsAuthMode,
@@ -805,6 +809,8 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
     else delete env[key];
   }
   if (agent.tempDir) env.OV_SUPERAGENT_TEMP_DIR = agent.tempDir;
+  if (agent.traexQuotaRouting) env[TRAEX_QUOTA_ENV] = JSON.stringify(agent.traexQuotaRouting);
+  else delete env[TRAEX_QUOTA_ENV];
   if (agent.profile) {
     env.OV_SUPERAGENT_LARK_PROFILE = agent.profile;
     env.LARKSUITE_CLI_PROFILE = agent.profile;

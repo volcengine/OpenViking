@@ -539,6 +539,61 @@ of arbitrary shell/external tools. Verify uncertain actions before retrying work
 
 The daemon and slash commands control models only through `AgentRuntime.start`, `submit`, `snapshot`, `transition`, and `stop`. `runtime-catalog` centralizes aliases, efforts, and capabilities (mid-turn input, in-place cancel, usage reporting, worker mode); `runtime-input` creates authenticated envelopes. Every runtime object implements one contract (`runtime/contract.mjs`), which holds only what a CLI can do: `start`, `stop`, `activate`, `submit`, `cancelTurn`, `interruptTurn`, `listModels` and `applySettings`. What the daemon decides for itself stays in `AgentRuntime`: a new session is a second instance of the runtime, started beside the first and activated after the SQLite commit; an interrupt makes a runtime report every input it holds (the interrupted turn's, and the ones no turn had started), and `AgentRuntime` hands them on; a daemon notice is sent as the first input of the next batch; idle is derived from the runtime's state; and the history a fresh session is owed is fetched ahead of its first input. Codex, TraeX, Claude, Pi, OpenCode, Antigravity, Copilot, Droid, Qoder and DSH run on the shared engine (`runtime/engine.mjs`), which owns the queue, turns, steering, session resume, settings and reconnects, over a protocol driver each (`runtime/drivers/`). Qoder uses the CLI's own `--sdk` daemon protocol. DSH uses the SDK’s LF-framed JSON-RPC through the same engine; its workers use native `headless --json`. `submit` with `accepted: false` leaves the batch with the caller; ownership transfers only on true.
 
+### TraeX daily model quota routing
+
+This opt-in policy picks the model for the next turn in the same TraeX session;
+it never interrupts, replays, or changes the model of a running turn. Add the
+following fields to an existing `agents[]` entry in `config.json` and restart:
+
+```json
+{
+  "model": "traex:gpt-primary",
+  "traexQuotaRouting": {
+    "enabled": true,
+    "switchAbovePercent": 80,
+    "pollMs": 60000,
+    "models": [
+      { "model": "gpt-primary", "quotaKey": "primary" },
+      { "model": "gpt-backup", "quotaKey": "backup" }
+    ]
+  }
+}
+```
+
+Use the actual model IDs from `/model`. The first entry is the preferred model;
+later entries are backups in priority order. The policy applies only while the
+first model is selected. It switches when the preferred model's daily usage is
+strictly above the threshold and a listed backup is at or below it. It clears
+the switch only after a fresh observation from a new quota window confirms
+recovery. Missing, old, or invalid data cannot initiate a switch or prove a
+reset. An already selected backup can keep serving during a feed outage if it
+is still offered by TraeX; if no usable backup is known, normal selection applies.
+The setting defaults to disabled, the threshold to 80, and the polling interval
+to 60,000 ms (range 1,000–300,000). Turns do not wait for polling.
+
+The operator supplies `traex-quota.json` inside that instance's `dataDir`.
+SuperAgent never contacts a quota provider. Use the same account as the running
+instance and publish only per-model daily figures, not shared weekly totals.
+Write a temporary file in the same directory and atomically rename it into
+place. Use epoch milliseconds for the time of the actual observation and each
+quota reset; do not re-stamp an old observation. Snapshots older than two polling
+intervals, dated in the future, or larger than 16 KiB are not used. Example shape
+(replace the illustrative values and timestamps with live observations):
+
+```json
+{
+  "version": 1,
+  "observedAt": 1800000000000,
+  "daily": {
+    "primary": { "usedPercent": 85, "resetsAt": 1800030000000 },
+    "backup": { "usedPercent": 10, "resetsAt": 1800030000000 }
+  }
+}
+```
+
+Keep this file in the instance's private state directory, not the workspace.
+No credentials, account identifiers, or provider endpoints are needed.
+
 ### Runtime tools
 
 `packages/daemon/src/agent-clis.mjs` registers bundled lark-cli, official Slack CLI (`slack`) and ripgrep (`rg`). Codex/TraeX/Claude/Pi/DSH/OpenCode/Antigravity/Copilot/Droid/Qoder children prepend their directories to PATH, and prompts list actual command paths. Releases and source `npm run setup` need no global installation or manual PATH changes. `LARK_CLI_BIN` / `SLACK_CLI_BIN` / `RIPGREP_BIN` affect both discovery and prompt paths; renamed/spaced paths are shell-escaped and relative paths resolve from the OpenViking SuperAgent package root. Messaging, profile, and credential boundaries remain unchanged; the Slack Connector retains its token.

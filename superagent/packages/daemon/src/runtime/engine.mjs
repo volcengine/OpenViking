@@ -96,7 +96,9 @@ function outcomeOf(items, error = null) {
  * @property {() => boolean} [needsReload] profile changed; applySettings returns null to relaunch
  * @property {() => Promise<object[]|null>} listModels  contract.mjs ModelEntry; null: nothing
  *   newer than the session's `models`
- * @property {(body: string, turn: TurnHandle) => void} prompt  starts a turn. Never throws: a
+ * @property {() => {model: string, effort: string}|undefined} [selectTurnSettings]
+ *   cache-only override for the next turn, without changing the session's settings
+ * @property {(body: string, turn: TurnHandle, selection?: {model: string, effort: string}) => void} prompt  starts a turn. Never throws: a
  *   prompt that cannot be written is `turn.ended({ error, refused: true })`
  * @property {() => boolean} canSteer  whether the protocol can take a steer right now
  * @property {(body: string, steer: SteerHandle) => void} steer  writes into the live turn
@@ -585,12 +587,13 @@ export class SessionRuntime {
     // (TraeX lists `gpt-6-luna` as `GPT-6-Luna`); with none asked for, what the
     // CLI runs by itself. The effort is what the CLI said it runs once the gate
     // applied it.
-    this.telemetry.turnStarted(prompt, this.model || this.resolvedModel, this.sessionEffort);
+    const selection = this.driver.selectTurnSettings?.();
+    this.telemetry.turnStarted(prompt, selection?.model ?? (this.model || this.resolvedModel), selection?.effort ?? this.sessionEffort);
     // A handle outlives its turn in the driver; a call on a dead one is ignored.
     this.driver.prompt(prompt.body, {
       acknowledged: () => { if (this.turn === turn) this._acknowledged(turn); },
       ended: (outcome = {}) => { if (this.turn === turn) this._endTurn(turn, outcome); },
-    });
+    }, selection);
   }
 
   // The CLI has the turn: its session has a transcript now, and what waited
