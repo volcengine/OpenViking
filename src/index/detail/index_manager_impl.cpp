@@ -1059,16 +1059,25 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
   std::vector<std::pair<const std::string*, uint32_t>> root_rows;
   bool point_read = false;
   if (!path_scope.empty() && candidates->nbit() <= kScopeProbeLimit && options.fetch_root_fields) {
-    size_t remaining = kScopeProbeLimit;
+    size_t remaining_paths = kScopeProbeLimit;
     point_read = visit_paths([&](const std::string& uri, const Bitmap& posting) {
-      const auto cost = std::max<uint32_t>(1, posting.nbit());
-      if (cost > remaining) return false;
-      remaining -= cost;
+      if (remaining_paths == 0) return false;
+      --remaining_paths;
       offsets.clear();
-      posting.get_set_list(offsets);
+      // Common single-row postings do not need a temporary bitmap.
+      if (posting.nbit() <= 1) {
+        posting.get_set_list(offsets);
+      } else {
+        Bitmap scoped(posting);
+        scoped.Intersect(*account);
+        scoped.get_set_list(offsets);
+      }
       for (auto n : offsets) {
         if (candidates->Isset(n)) member_paths.emplace(n, &uri);
-        if (account->Isset(n) && l0->Isset(n)) root_rows.emplace_back(&uri, n);
+        if (account->Isset(n) && l0->Isset(n)) {
+          if (root_rows.size() == kScopeProbeLimit) return false;
+          root_rows.emplace_back(&uri, n);
+        }
       }
       return true;
     });
