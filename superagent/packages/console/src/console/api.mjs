@@ -2,20 +2,24 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // The console's HTTP API: every route, in one table. What it reads is GET and
-// read-only; the one thing it changes is through /api/setup (setup.mjs), which
-// needs the console to have an API key. A route answers JSON; an error is
-// `{ error: <code> }` with 400 (a bad query or body), 403 (setup without an
+// read-only. What it changes is POST and needs the console to have an API
+// key: /api/setup (setup.mjs), and starting, stopping, restarting and
+// upgrading an instance (service.mjs). A route answers JSON; an error is
+// `{ error: <code> }` with 400 (a bad query or body), 403 (a change without an
 // API key), 404 (no such route, instance, task, chat or setup), 409 (an answer
-// to a question that is no longer open) or 503 (the instance's database is not
-// there). console/client.js is the client for it.
+// to a question that is no longer open, or a job while another runs) or 503
+// (the instance's database is not there, or the console cannot run jobs now).
+// console/client.js is the client for it.
 
 import { readActivity } from './activity.mjs';
 import { readChat, readChats } from './chats.mjs';
 import { readConversation } from './conversation.mjs';
 import { InstanceUnavailable, listInstances, publicInstance } from './instance.mjs';
 import { createLarkReader } from './lark.mjs';
+import { SERVICE_ACTIONS, ServiceError, createService } from './service.mjs';
 import { createSetupSessions } from './setup.mjs';
-import { readOpenViking, searchOpenViking } from './openviking.mjs';
+import { listMemoryArchive, readMemoryArchive, readMemorySoul, readOpenViking } from './openviking.mjs';
+import { callRouter } from './router.mjs';
 import { readChannels, readRuntime, readStatus } from './status.mjs';
 import { readTask, readTaskSession, readTasks } from './tasks.mjs';
 import { readTimers } from './timers.mjs';
@@ -44,6 +48,7 @@ function int(query, name) {
 const PARAMS = {
   ':task': '(t\\d{1,6})',
   ':chat': '([A-Za-z0-9_:.@-]{1,160})',
+  ':archive': '(mail|meetings)',
 };
 
 // Paths are under /api/instances/:id. A handler gets
@@ -68,17 +73,31 @@ const ROUTES = [
   ['channels/lark/avatar', async ({ agent, query, lark, fetchImpl }) => found(await lark.avatar(agent, query.get('chat'), fetchImpl))],
   ['chats', ({ agent }) => readChats(agent)],
   ['chats/:chat', ({ agent, params, query }) => found(readChat(agent, params[0], { before: int(query, 'before') }), 'chat_not_found')],
-  ['openviking', ({ agent, fetchImpl }) => readOpenViking(agent, { fetchImpl })],
-  ['openviking/search', ({ agent, query, fetchImpl }) => {
-    const text = query.get('q')?.trim();
-    if (!text || text.length > 500) throw new ApiError(400, 'invalid_query');
-    return searchOpenViking(agent, text, { fetchImpl });
+  ['openviking', ({ agent, env, fetchImpl }) => readOpenViking(agent, { env, fetchImpl })],
+  ['openviking/soul', ({ agent, fetchImpl }) => readMemorySoul(agent, fetchImpl)],
+  ['openviking/archives/:archive', ({ agent, params, query, fetchImpl }) => {
+    const id = query.get('id');
+    if (id === null) return listMemoryArchive(agent, params[0], fetchImpl);
+    return readMemoryArchive(agent, params[0], id, fetchImpl).then((item) => found(item));
   }],
   ['timers', ({ agent, fetchImpl }) => readTimers(agent, { fetchImpl })],
+  // The instance as a process: pm2's state, versions, and the job that last touched it.
+  ['service', ({ agent, service, writable }) => service.read(agent, { writable })],
+  // One of its two log files: ?stream=out|err, and ?after=<next> for what was written since.
+  ['logs', ({ agent, query, service }) => {
+    const stream = query.get('stream') ?? 'out';
+    if (stream !== 'out' && stream !== 'err') throw new ApiError(400, 'invalid_query');
+    return service.logs(agent, { stream, after: int(query, 'after') });
+  }],
 ].map(([route, handler]) => [
   new RegExp(`^/api/instances/([a-z][a-z0-9-]{0,31})/${route.replace(/:[a-z]+/g, (param) => PARAMS[param])}$`),
   handler,
 ]);
+
+// POST /api/instances/:id/service/start|stop|restart|upgrade starts the job and
+// answers { job }; upgrade with { all: true } upgrades every instance.
+const ROUTER = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/router(?:\/(scheduler))?$/;
+const SERVICE_ACTION = new RegExp(`^/api/instances/([a-z][a-z0-9-]{0,31})/service/(${SERVICE_ACTIONS.join('|')})$`);
 
 // handle(url) answers { status, body } for JSON and { status, type, body } for
 // an image. It needs no HTTP server: a frontend rendered on the server can
@@ -94,7 +113,11 @@ const SETUP_SESSION = /^\/api\/setup\/sessions\/([0-9a-f]{16})(\/answer|\/cancel
 async function setupRoute(url, { method, body, setup, writable }) {
   if (url.pathname === '/api/setup' && method === 'GET') return { writable, session: writable ? setup.latest() : null };
   if (!writable) throw new ApiError(403, 'api_key_required');
-  if (url.pathname === '/api/setup/sessions' && method === 'POST') return setup.start();
+  if (url.pathname === '/api/setup/sessions' && method === 'POST') {
+    const language = body?.language;
+    if (language !== undefined && language !== 'en' && language !== 'zh') throw new ApiError(400, 'invalid_language');
+    return setup.start(language);
+  }
   const [, id, action] = SETUP_SESSION.exec(url.pathname) ?? [];
   if (!id || (method === 'POST') !== Boolean(action)) throw new ApiError(404, 'not_found');
   if (!action) return found(setup.read(id, int(url.searchParams, 'version')), 'setup_not_found');
@@ -110,17 +133,38 @@ async function setupRoute(url, { method, body, setup, writable }) {
 // API key only (server.mjs).
 export function createConsoleApi({
   env = process.env, fetchImpl = globalThis.fetch, lark = createLarkReader({ env }),
-  writable = false, setup = createSetupSessions({ env }),
+  writable = false, setup = createSetupSessions({ env }), jobs = null, service = createService({ env, jobs }),
 } = {}) {
   async function route(url, { method, body }) {
     if (url.pathname === '/api/setup' || url.pathname.startsWith('/api/setup/')) return setupRoute(url, { method, body, setup, writable });
+    const [, routerId, scheduler] = ROUTER.exec(url.pathname) ?? [];
+    if (routerId) {
+      const agent = found(listInstances(env).find((item) => item.id === routerId), 'instance_not_found');
+      if (method === 'GET' && !scheduler) {
+        const live = writable ? await callRouter(agent, fetchImpl).catch(() => null) : null;
+        return { writable, restartAvailable: Boolean(jobs), configuredScheduler: agent.scheduler, live };
+      }
+      if (method !== 'POST') throw new ApiError(404, 'not_found');
+      if (!writable) throw new ApiError(403, 'api_key_required');
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'invalid_body');
+      if (scheduler) return service.changeScheduler(agent, body);
+      if (jobs?.busy?.()) throw new ApiError(409, 'busy');
+      return callRouter(agent, fetchImpl, body);
+    }
+    const [, target, action] = (method === 'POST' && SERVICE_ACTION.exec(url.pathname)) || [];
+    if (action) {
+      if (!writable) throw new ApiError(403, 'api_key_required');
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400, 'invalid_body');
+      const agent = found(listInstances(env).find((item) => item.id === target), 'instance_not_found');
+      return service.act(agent, action, { all: body.all === true });
+    }
     if (method !== 'GET') throw new ApiError(404, 'not_found');
     if (url.pathname === '/api/instances') return { instances: listInstances(env).map(publicInstance) };
     for (const [pattern, handler] of ROUTES) {
       const match = pattern.exec(url.pathname);
       if (!match) continue;
       const agent = found(listInstances(env).find((item) => item.id === match[1]), 'instance_not_found');
-      return handler({ agent, params: match.slice(2), query: url.searchParams, env, fetchImpl, lark });
+      return handler({ agent, params: match.slice(2), query: url.searchParams, env, fetchImpl, lark, service, writable });
     }
     throw new ApiError(404, 'not_found');
   }
@@ -131,7 +175,7 @@ export function createConsoleApi({
         const body = await route(url, { method, body: sent });
         return Buffer.isBuffer(body.body) ? { status: 200, ...body } : { status: 200, body };
       } catch (error) {
-        if (error instanceof ApiError) return { status: error.status, body: { error: error.code } };
+        if (error instanceof ApiError || error instanceof ServiceError) return { status: error.status, body: { error: error.code } };
         if (error instanceof InstanceUnavailable) return { status: 503, body: { error: error.code } };
         throw error;
       }

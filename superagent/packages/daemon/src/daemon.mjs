@@ -13,12 +13,12 @@ import { MessageInbox } from './inbox.mjs';
 import { TaskManager } from './tasks.mjs';
 import { WorkerExecutor } from './worker-executor.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
-import { formatInboundLine, resolveReplyTarget } from './runtime-input.mjs';
+import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
 import { executeCommand, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
 import { settingsModels } from './settings-models.mjs';
-import { SETTINGS_CARD, applySettings, redrawn, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
+import { SETTINGS_CARD, applySettings, listenStatusText, redrawn, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
 import { executePrimaryCommand } from './primary-channel.mjs';
 import { executeTasksCommand, executeWorkerCommand, refreshesCard, taskStatusLine } from './task-commands.mjs';
 import { applyWorkerSetting } from './worker-settings-actions.mjs';
@@ -30,6 +30,8 @@ import { ChatNameTracker } from './chat-names.mjs';
 import { FailurePolicy } from './notices.mjs';
 import { DecisionPolicy } from './decisions.mjs';
 import { startHttpApi } from './http-api.mjs';
+import { createConsoleRouter } from './console-router.mjs';
+import { resolveRouterModel } from './runtime-catalog.mjs';
 import { InstanceLock } from './lock.mjs';
 import { pruneLarkMedia } from './lark-media.mjs';
 import { safeChatLookupError, safeError } from './logger.mjs';
@@ -37,12 +39,16 @@ import { approvalNote } from './actions/approval.mjs';
 import { CARD_BUSY, CARD_TOO_OLD, editCard, resolveCardAction, settledChoiceCard } from './card-messages.mjs';
 import { LARK_MESSAGE_EVENT_KINDS, resolveLarkMessageEvent } from './lark-message-events.mjs';
 import { LarkMessageEdits } from './lark-message-edits.mjs';
+import { ListenFile, seedDefaultLevel } from './listen-config.mjs';
+import { migrateDingTalkPolicy, migrateOneBotPolicy } from './policy-migration.mjs';
+import { Listen } from './listen.mjs';
+import { createJudge } from './listen-judge.mjs';
 import { OWNER_NOTICE_DIR, OwnerNoticeInbox } from './owner-notices.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
 import { OVUnavailableError } from './ov-connection.mjs';
 import { OVRecall } from './ov-recall.mjs';
-import { loadSoul } from './conversation-policy.mjs';
+import { loadSoul, rolePrompt } from './conversation-policy.mjs';
 import { TimerConnector, TimerRepository } from './timers.mjs';
 import { OVTimerRepository } from './ov-timers.mjs';
 import { updateRuntimePreference } from './runtime-preference.mjs';
@@ -200,6 +206,28 @@ export class PersonalAgentDaemon {
         }
       }
       this.runMaintenance();
+      // The connector policies' old wake settings move into listen.json once,
+      // before the legacy switch below: an instance with that switch on spoke
+      // only when addressed in every group, so its groups follow the seeded
+      // default and none is raised above it.
+      // TODO(2027-03-01): Remove no later than this date: this and policy-migration.mjs.
+      if (this.connectorIds.includes('onebot')) {
+        const changed = migrateOneBotPolicy(this.config.dataDir, this.config.listenFile);
+        if (changed) this.logger.info('onebot_policy_migrated', changed);
+      }
+      if (this.connectorIds.includes('dingtalk')) {
+        const changed = migrateDingTalkPolicy(this.config.dataDir, this.config.listenFile);
+        if (changed) this.logger.info('dingtalk_policy_migrated', changed);
+      }
+      // The legacy manifest switch becomes listen.json's "*" once.
+      // TODO(2027-03-01): Remove no later than this date: this and seedDefaultLevel in
+      // listen-config.mjs.
+      if (this.config.groupAddressedOnly && seedDefaultLevel(this.config.listenFile, { judge: Boolean(this.config.listenJudge) })) {
+        this.logger.info('listen_default_migrated', { level: 'mention' });
+      }
+      // Read now so an invalid listen.json fails start with its message.
+      this.listenFile = new ListenFile({ file: this.config.listenFile, judge: Boolean(this.config.listenJudge) });
+      this.listenFile.current();
 
       this.connectors = new ConnectorManager(
         this.config,
@@ -260,6 +288,7 @@ export class PersonalAgentDaemon {
         meetingEnabled: this.connectorIds.includes('lark'),
         ovClient,
         timers: this.timers,
+        listen: this.listenFile,
         hasTurnInput: (seq) => this.agentRuntime?.hasTurnInput(seq) === true,
         onTimersChanged: () => this.timerConnector?.wake(),
         // A stored or removed preference shows from the person's next line.
@@ -268,7 +297,7 @@ export class PersonalAgentDaemon {
         // inputs it holds go on (AgentRuntime.breakLoop).
         onNoProgress: (info) => this.agentRuntime?.breakLoop(info),
         onStaleDecision: (info) => this.decisionPolicy?.onStaleDecision(info),
-        beforeFinalFreshnessCheck: this.config.beforeFinalFreshnessCheck,
+        onDelivered: ({ convKey }) => this.harness?.listen.sent(convKey),
         logger: this.logger.child({ component: 'actions' }),
       });
       this.actionApi = await startActionApi({
@@ -341,6 +370,7 @@ export class PersonalAgentDaemon {
         logger: this.logger.child({ component: 'inbox' }),
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         maxAgeMs: this.config.maxEventAgeMs,
+        isObsolete: (entry) => entry.meta.undecided && Boolean(this.store.decisionOutcome(entry.item.seq)),
       }) : null;
       this.actions.attachInbox(this.inbox);
       // Preferences are always shown; the per-line search only with ovAutoRecall.
@@ -385,6 +415,26 @@ export class PersonalAgentDaemon {
         this.actions.attachTasks(this.tasks, { runtime: () => this.workerSettings.forNewWork(), supports: (id) => executor.supports(id) });
       }
       this.harness = new Harness({
+        listen: new Listen({
+          file: this.listenFile,
+          store: this.store,
+          agentName: this.config.agentName,
+          mentionsOwner: (event) => this.connectors.mentionsOwner(event),
+          release: (scope) => this.harness.release(scope),
+          judge: this.config.listenJudge ? {
+            ask: createJudge(this.config.listenJudge),
+            threshold: this.config.listenJudge.threshold,
+            api: this.config.listenJudge.api,
+            model: this.config.listenJudge.model,
+          } : null,
+          profile: (event) => this.judgeProfile(event),
+          isOwner: (event) => this.connectors.isOwner(event),
+          tellOwner: (key, text) => this.actions.tellOwner('listen-judge', [key], text),
+          logger: this.logger.child({ component: 'listen' }),
+          recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
+        }),
+        canListMessages: (event) => this.actions.supporting(event.threadId ? 'thread.messages' : 'chat.messages', 'queries')
+          .includes(event.connectorInstance),
         inbox: this.inbox,
         taskHint: this.tasks ? (event, options) => this.tasks.hintFor(event, options) : null,
         config: this.config,
@@ -454,6 +504,7 @@ export class PersonalAgentDaemon {
       // Inputs the previous daemon accepted but never handed to the model,
       // and tasks whose worker it was running.
       this.inbox?.restore();
+      this.harness.listen.resume();
       this.tasks?.restore();
       this.tasks?.startSweeps();
       this.timerConnector = new TimerConnector({
@@ -471,11 +522,27 @@ export class PersonalAgentDaemon {
       }, 'codex-connected');
 
       if (this.config.httpEnabled) {
+        let consoleRouter;
+        try {
+          consoleRouter = createConsoleRouter({
+            config: this.config,
+            runtime: this.agentRuntime,
+            available: () => this.runtimesAvailableHere(),
+            ready: () => this.ready && !this.shuttingDown,
+            record: (command, ok) => this.recordSystemActivity('command.executed', {
+              summary: `控制台 /${command}`, status: ok ? 'OK' : 'FAILED',
+            }),
+            logger: this.logger,
+          });
+        } catch (error) {
+          this.logger.warn('console_router_control_unavailable', { error: safeError(error) });
+        }
         this.httpServer = await startHttpApi({
           config: this.config,
           store: this.store,
           logger: this.logger,
           serviceSnapshot: (options) => this.serviceSnapshot(options),
+          consoleRouter,
         });
       }
       await this.connectors.startSubscription(
@@ -581,6 +648,7 @@ export class PersonalAgentDaemon {
       const changesRuntime = command.name === 'new'
         || (['runtime', 'model', 'effort'].includes(command.name) && Boolean(command.arg));
       const owner = event.senderType === 'user' && this.connectors.isOwner(event);
+      const listen = command.name === 'status' ? this.listenStatus(event, owner) : null;
       outcome = changesRuntime && !owner
         ? { ok: false, text: '只有已认证的 owner 可以重置会话或修改 Runtime、模型和推理档位。' }
         : await executeCommand(command, this.agentRuntime, {
@@ -590,12 +658,12 @@ export class PersonalAgentDaemon {
         }),
         tasks: (parsed) => executeTasksCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, publicView }),
         worker: (parsed) => executeWorkerCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, settings: this.workerSettings }),
-        statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks)].filter(Boolean).join('\n'),
+        statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks), listenStatusText(listen)].filter(Boolean).join('\n'),
         // The status card is shared by groups and direct chats; settings stay private.
         runtimeCard: publicView ? null : async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime, this.workerSettings?.preferred()], this.config), settings: this.connectors.isOwner(event) ? this.workerSettings ?? null : null,
           saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() }),
         statusCard: (snapshot) => statusCard({ ...statusHeadline(snapshot), snapshot, settings: this.workerSettings ?? null,
-          tasksLine: taskStatusLine(this.tasks), slots: this.tasks?.overview({ recent: 0 }).slots ?? null }),
+          tasksLine: taskStatusLine(this.tasks), slots: this.tasks?.overview({ recent: 0 }).slots ?? null, listen }),
         availability: this.runtimesAvailableHere(),
       });
     } catch (error) {
@@ -689,6 +757,52 @@ export class PersonalAgentDaemon {
     return { model: this.store.getSetting(`${runtime}_model`) || '', effort: this.store.getSetting(`${runtime}_effort`) || '' };
   }
 
+  // Who the agent is, for the judge asked about a line's chat: names, owner,
+  // the soul's opening, open tasks, the chat and its focus. The judge
+  // sanitizes and clips every string. A Lark chat's roster is warmed first,
+  // as before a delivery, so the profile, the batch and its context name
+  // their senders; elsewhere the owner is named as their own lines name them.
+  async judgeProfile(event) {
+    if (event.source === 'lark' && event.chatId && event.chatType !== 'doc_comment') await this.roster?.warm(event.chatId);
+    const instance = event.connectorInstance ?? event.source;
+    const owner = this.connectors.owner(instance);
+    return {
+      name: this.config.agentName,
+      names: this.listenFile.names(),
+      owner: owner ? senderLabel({
+        chatId: event.chatId, senderId: owner.id, source: event.source, senderName: this.store.latestSenderName(instance, owner.id),
+      }) : '',
+      role: rolePrompt(this.config),
+      tasks: this.tasks ? this.tasks.workingSet().filter((task) => this.tasks.isLive(task)).map((task) => task.title) : [],
+      chat: this.store.chatName(event.chatId) ?? '',
+      focus: this.listenFile.focus(event.chatId) ?? '',
+    };
+  }
+
+  // The listen gate's part of /status: a group sees only its own level; the
+  // owner's direct chat sees every configured chat, what was held, a broken
+  // listen.json, the instances whose @mentions the Core cannot see, and the
+  // judge backend with its last error.
+  listenStatus(event, owner) {
+    const file = this.listenFile;
+    if (event.chatType === 'group') return { level: file.level(event.chatId) };
+    if (!owner) return null;
+    const { config, error } = file.current();
+    const level = file.defaultLevel();
+    return {
+      level,
+      chats: [...config.chats].map(([chatId, entry]) => ({
+        name: this.store.chatName(chatId) ?? chatId,
+        level: entry.level ?? level, own: Boolean(entry.level),
+      })),
+      held: this.store.heldCount(Date.now() - 24 * 60 * 60 * 1_000),
+      error,
+      blind: this.connectors.manifests().filter(([id, manifest]) => manifest.actions['message.send'] && !this.connectors.self(id))
+        .map(([id]) => id),
+      judge: this.harness?.listen.judgeStatus() ?? null,
+    };
+  }
+
   // Whether each runtime in the catalogue can start here
   // (runtime-availability.mjs), asked by /runtime and by the settings card. Kept
   // for a moment like the model catalogues: a drop-down that re-probes every
@@ -761,13 +875,24 @@ export class PersonalAgentDaemon {
     const allRunning = Boolean(this.connectors?.subscriptionRunning);
     const healthy = !this.shuttingDown && anyRunning;
     const ready = healthy && this.ready;
+    const runtime = this.agentRuntime?.snapshot();
+    const resolved = runtime ? resolveRouterModel(runtime) : null;
     const body = {
       status: ready ? (allRunning ? 'ready' : 'degraded') : (healthy ? 'starting' : 'unhealthy'),
       subscriber: allRunning ? 'running' : (anyRunning ? 'degraded' : 'stopped'),
       connectors: this.connectors?.snapshot() ?? {},
       uptimeSeconds: Math.floor((Date.now() - this.startedAt) / 1000),
-      activeTurns: this.agentRuntime?.snapshot().work.turnInProgress ? 1 : 0,
+      activeTurns: runtime?.work.turnInProgress ? 1 : 0,
       scheduledConversations: 0,
+      ...(runtime ? {
+        router: {
+          runtime: runtime.runtime || null,
+          model: resolved.model || null,
+          resolvedModel: resolved.resolvedModel || null,
+          effort: runtime.effort || null,
+          defaultEffort: resolved.defaultEffort || null,
+        },
+      } : {}),
     };
     if (includeState) body.state = this.store?.stats() ?? {};
     return { healthy, ready, body };

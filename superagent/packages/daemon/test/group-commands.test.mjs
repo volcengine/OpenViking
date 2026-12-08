@@ -14,6 +14,7 @@ const daemon = {
   tasks: null, workerSettings: null,
   runtimesAvailableHere: () => null,
   recordSystemActivity() {},
+  listenStatus: () => null,
 };
 const run = (line, chatType) => PersonalAgentDaemon.prototype.runCommand.call(daemon,
   parseCommand(line), { chatType, chatId: 'oc_group', senderType: 'user' }, null, line);

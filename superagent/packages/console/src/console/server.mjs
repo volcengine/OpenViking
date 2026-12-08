@@ -5,15 +5,16 @@
 // process: /api/* is the JSON API (api.mjs), /ready the probe, and every other
 // path a file of the frontend directory. The frontend is only files: point
 // OV_SUPERAGENT_CONSOLE_PUBLIC_DIR at another build to replace it. GET, and
-// POST with a JSON body for /api/setup/*.
+// POST with a JSON body for what the API changes.
 //
 // Without an API key the console listens on loopback and answers this machine
 // only. With OV_SUPERAGENT_CONSOLE_API_KEY it listens on every interface
 // (OV_SUPERAGENT_CONSOLE_HOST picks another address) and /api/* needs
 // `Authorization: Bearer <key>`; the frontend's files and /ready stay open, so
 // the page can load and ask for the key. Only a console with a key changes
-// anything (setup): reading on loopback is what every user of the machine
-// could do anyway, creating instances and typing their secrets is not.
+// anything (setup, stopping or upgrading an instance): reading on loopback is
+// what every user of the machine could do anyway, creating instances, typing
+// their secrets and taking one down is not.
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
@@ -112,8 +113,13 @@ export async function createConsoleServer({
   logger = null,
   larkReader = undefined,
   setup = undefined,
+  // The console's job runner (createUpgradeServer().jobs); without it the
+  // pages show an instance's process and logs but cannot start or stop it.
+  jobs = null,
+  service = undefined,
 } = {}) {
-  const api = createConsoleApi({ env, fetchImpl, lark: larkReader, writable: Boolean(apiKey), ...(setup ? { setup } : {}) });
+  const api = createConsoleApi({ env, fetchImpl, lark: larkReader, writable: Boolean(apiKey), jobs,
+    ...(setup ? { setup } : {}), ...(service ? { service } : {}) });
   const frontendDir = path.join(path.resolve(publicDir), path.sep);
   if (!apiKey && !LOOPBACK.includes(host === '::1' ? '[::1]' : host)) {
     throw new Error(`the console listens beyond this machine (${host}) only with ${API_KEY_ENV} set`);
@@ -127,7 +133,7 @@ export async function createConsoleServer({
   async function respond(request) {
     if (!apiKey && !isLocalRequest(request, server.address().port)) return { status: 403, body: { error: 'forbidden' } };
     const url = new URL(request.url, 'http://localhost');
-    const post = request.method === 'POST' && url.pathname.startsWith('/api/setup/');
+    const post = request.method === 'POST' && (url.pathname.startsWith('/api/setup/') || url.pathname.startsWith('/api/instances/'));
     if (request.method !== 'GET' && request.method !== 'HEAD' && !post) return { status: 405, body: { error: 'method_not_allowed' } };
     if (url.pathname === '/ready') return { status: 200, body: { status: 'ready' } };
     if (url.pathname.startsWith('/api/')) {

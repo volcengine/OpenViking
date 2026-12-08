@@ -49,9 +49,11 @@ const {
   publishLatest,
   restartApps,
   scheduleConsoleRestart,
+  stopApps,
   upgradeInstalled,
   upgradeTarget,
 } = await import('../src/server.mjs');
+const { pagePm2Env } = await import('../src/pm2.mjs');
 const { PUBLICATION_RECORD, readPublication, recordPublication } = await import('../src/publication-record.mjs');
 const { configuredAgents, notifyJobOwners, restartNotices, upgradeNotices } = await import('../src/owner-notices.mjs');
 
@@ -981,6 +983,183 @@ test('a restart job replaces every app it names and reports each one that failed
   assert.deepEqual(await restartApps('beta', options), {
     apps: ['superagent-beta'], release: fixture.release, version: '0.4.0', status: 'ready',
   });
+});
+
+test('a start leaves a running app alone and starts a stopped one; a stop stops it and saves the list', async () => {
+  const fixture = await fixtureRelease();
+  const events = [];
+  const entry = path.join(fixture.release, 'packages', 'daemon', 'src', 'main.mjs');
+  await mkdir(path.dirname(entry), { recursive: true });
+  await writeFile(entry, '');
+  const running = new Map([
+    ['superagent-alpha', { status: 'online', pm_exec_path: entry }],
+    ['superagent-beta', { status: 'stopped', pm_exec_path: entry, kill_timeout: 5000 }],
+  ]);
+  const options = {
+    releaseLink: fixture.releaseLink,
+    execFileImpl: async (_command, args, settings) => {
+      if (args[0] !== 'jlist') events.push([args.slice(0, 2).join(' '), settings.timeout]);
+      if (args[0] === 'jlist') return { stdout: JSON.stringify([...running].map(([name, pm2_env]) => ({ name, pm2_env }))) };
+      if (args[0] === 'delete') running.delete(args[1]);
+      if (args[0] === 'stop') running.get(args[1]).status = 'stopped';
+      if (args[0] === 'start') running.set(args[3], { status: 'online', pm_exec_path: entry });
+      return { stdout: '' };
+    },
+    fetchImpl: async () => ({ ok: true }),
+    readyOptions: { attempts: 1, intervalMs: 0 },
+  };
+  assert.deepEqual(await restartApps('all', { ...options, keepOnline: true }), {
+    apps: ['superagent-alpha', 'superagent-beta'], skipped: ['superagent-alpha'], release: fixture.release, version: '0.4.0-test', status: 'ready',
+  });
+  // The stopped entry is replaced, as a restart replaces it; the running app is never touched.
+  assert.deepEqual(events.map(([event]) => event), ['delete superagent-beta', `start ${path.join(fixture.release, 'ecosystem.config.cjs')}`, 'save']);
+
+  events.length = 0;
+  running.get('superagent-beta').kill_timeout = 5000;
+  assert.deepEqual(await stopApps('beta', options), { apps: ['superagent-beta'], stopped: ['superagent-beta'], status: 'stopped' });
+  // pm2 is given the app's kill_timeout and a margin to stop it gracefully.
+  assert.deepEqual(events, [['stop superagent-beta', 35_000], ['save', 30_000]]);
+  assert.equal(running.get('superagent-beta').status, 'stopped');
+  assert.equal(running.get('superagent-alpha').status, 'online');
+
+  // An app pm2 does not list has nothing to stop.
+  running.delete('superagent-beta');
+  assert.deepEqual((await stopApps('beta', options)).stopped, []);
+  await assert.rejects(stopApps('console', options), /target must be one of/);
+});
+
+test('the console\'s pages start the same jobs without the socket, one at a time', { skip: process.platform === 'win32' }, async (t) => {
+  const calls = [];
+  let finish;
+  const gate = new Promise((resolve) => { finish = resolve; });
+  const told = [];
+  const upgradeServer = await jobServer(t, {
+    restart: async (target, { pm2Env }) => { calls.push(['restart', target, pm2Env]); await gate; return { apps: ['superagent-beta'], release: '/r' }; },
+    start: async (target) => { calls.push(['start', target]); return { apps: ['superagent-beta'], skipped: [], status: 'ready' }; },
+    stop: async (target) => { calls.push(['stop', target]); return { apps: ['superagent-beta'], stopped: ['superagent-beta'], status: 'stopped' }; },
+    pageEnv: () => ({ PATH: '/page/bin' }),
+    notifyOwners: async (notice) => { told.push(notice.action); return []; },
+  });
+  const { jobs } = upgradeServer;
+  assert.equal(jobs.busy(), null);
+  const { job } = jobs.start('restart', 'beta');
+  assert.equal(job.status, 'running');
+  assert.equal(jobs.busy(), job.id);
+  // The socket and the pages share the one slot, and the socket shows the page's job.
+  assert.deepEqual(jobs.start('stop', 'alpha'), { refused: 'busy' });
+  assert.equal((await post(upgradeServer.socketPath, { action: 'restart', target: 'alpha' })).status, 409);
+  assert.equal((await get(upgradeServer.socketPath, `/v1/jobs/${job.id}`)).body.status, 'running');
+  finish();
+  await upgradeServer.idle();
+  assert.equal(job.status, 'succeeded');
+  assert.deepEqual(calls, [['restart', 'beta', { PATH: '/page/bin' }]]);
+
+  jobs.start('stop', 'beta');
+  await upgradeServer.idle();
+  jobs.start('start', 'beta');
+  await upgradeServer.idle();
+  assert.deepEqual(calls.slice(1), [['stop', 'beta'], ['start', 'beta']]);
+  assert.deepEqual(jobs.list().map((item) => [item.action, item.target, item.status]),
+    [['restart', 'beta', 'succeeded'], ['stop', 'beta', 'succeeded'], ['start', 'beta', 'succeeded']]);
+  // Every job is offered to the owners' notices; only restart and upgrade have one (owner-notices.mjs).
+  assert.deepEqual(told, ['restart', 'stop', 'start']);
+  assert.deepEqual(await notifyJobOwners({ action: 'stop', jobId: 'x', target: 'beta', result: {}, agents: new Map([['beta', { dataDir: '/nowhere', name: 'Beta' }]]) }), []);
+
+  // Nothing starts for a target that is not an instance, or an action that is not one.
+  assert.throws(() => jobs.start('restart', 'console'), /target must be one of/);
+  assert.throws(() => jobs.start('stop', 'all-of-them'), /target must be one of/);
+  assert.throws(() => jobs.start('delete', 'beta'), /action must be/);
+  assert.equal(jobs.busy(), null);
+});
+
+test('an upgrade from a page publishes, rolls the apps, and moves the console only after the job has ended', { skip: process.platform === 'win32' }, async (t) => {
+  const order = [];
+  let rolling;
+  const reached = new Promise((resolve) => { rolling = resolve; });
+  let finish;
+  const gate = new Promise((resolve) => { finish = resolve; });
+  const upgradeServer = await jobServer(t, {
+    updateSelf: async (options) => { order.push(['publish', options]); return { release: '/elsewhere', version: '0.6.0', published: true }; },
+    upgrade: async (target) => {
+      order.push(['upgrade', target]);
+      rolling();
+      await gate;
+      return { status: 'ready', apps: ['superagent-beta'], skipped: [], upgraded: ['superagent-beta'], version: '0.6.0', release: '/r/0.6.0' };
+    },
+    restartSelf: ({ release }) => order.push(['restartSelf', release]),
+    notifyOwners: async () => ['beta'],
+    pageEnv: () => ({}),
+  });
+  const { job } = upgradeServer.jobs.start('upgrade', 'beta');
+  assert.equal(job.phase, 'publishing');
+  await reached;
+  assert.equal(job.phase, 'rolling');
+  assert.deepEqual(order, [['publish', { upgrade: true }], ['upgrade', 'beta']]);
+  finish();
+  await upgradeServer.idle();
+  assert.equal(job.status, 'succeeded');
+  assert.equal(job.result.published, true);
+  assert.equal(job.result.restartsConsole, true);
+  assert.deepEqual(job.result.notified, ['beta']);
+  assert.deepEqual(order.at(-1), ['restartSelf', '/elsewhere']);
+  // About to go away: it takes no more work, from a page or the socket.
+  assert.equal(upgradeServer.jobs.busy(), 'restarting');
+  assert.deepEqual(upgradeServer.jobs.start('restart', 'beta'), { refused: 'restarting' });
+  assert.equal((await post(upgradeServer.socketPath, { action: 'restart', target: 'beta' })).status, 503);
+});
+
+test('an upgrade from a page rolls nothing onto an older preview, keeps the console when it is on the release, and reports a failed download', { skip: process.platform === 'win32' }, async (t) => {
+  let state;
+  let upgrades = 0;
+  const told = [];
+  const root = await fixtureTempRoot('lud-');
+  const upgradeServer = await createUpgradeServer({
+    socketPath: path.join(root, 'u.sock'),
+    selfRelease: root,
+    updateSelf: async () => { if (state instanceof Error) throw state; return state; },
+    upgrade: async () => { upgrades += 1; return { apps: ['superagent-alpha'], skipped: ['superagent-alpha'], upgraded: [], version: '0.5.0' }; },
+    restartSelf: () => assert.fail('the console is already on the release'),
+    notifyOwners: async (notice) => { told.push(notice); return []; },
+    pageEnv: () => ({}),
+  });
+  t.after(() => upgradeServer.close());
+
+  state = { release: root, version: '0.5.0', published: false, skippedOlder: true, staleVersion: '0.4.9' };
+  const older = upgradeServer.jobs.start('upgrade', 'all').job;
+  await upgradeServer.idle();
+  assert.equal(older.status, 'succeeded');
+  assert.equal(older.result.skippedOlder, true);
+  assert.equal(older.result.staleVersion, '0.4.9');
+  assert.equal(upgrades, 0);
+
+  state = { release: root, version: '0.5.0', published: false };
+  const same = upgradeServer.jobs.start('upgrade', 'alpha').job;
+  await upgradeServer.idle();
+  assert.equal(same.result.restartsConsole, false);
+  assert.deepEqual(same.result.skipped, ['superagent-alpha']);
+  assert.equal(upgrades, 1);
+
+  // Nothing was touched, so no owner is told; the console keeps serving.
+  state = new Error('release download failed: 503');
+  const failed = upgradeServer.jobs.start('upgrade', 'alpha').job;
+  await upgradeServer.idle();
+  assert.equal(failed.status, 'failed');
+  assert.match(failed.error, /download failed/);
+  assert.equal(told.filter((notice) => notice.error).length, 0);
+  assert.equal(upgradeServer.jobs.busy(), null);
+});
+
+test('a job from a page runs pm2 with what secrets.env says now, not what the console started with', async () => {
+  const root = await fixtureTempRoot('superagent-page-env-');
+  const secrets = path.join(root, 'secrets.env');
+  await writeFile(secrets, 'ARK_API_KEY=sk-saved-since\nNOT_A_DAEMON_FIELD=x\n');
+  const own = { HOME: root, PATH: '/bin', OV_SUPERAGENT_SECRETS_FILE: secrets, ARK_API_KEY: 'sk-when-the-console-started', OPENAI_API_KEY: 'sk-only-in-the-environment', UNRELATED: 'dropped' };
+  const env = pagePm2Env(own);
+  assert.equal(env.ARK_API_KEY, 'sk-saved-since');
+  assert.equal(env.OPENAI_API_KEY, 'sk-only-in-the-environment');
+  assert.equal(env.PATH, '/bin');
+  assert.equal(env.UNRELATED, undefined);
+  assert.equal(env.NOT_A_DAEMON_FIELD, undefined);
 });
 
 test('a second console cannot unlink the live console socket', { skip: process.platform === 'win32' }, async (t) => {

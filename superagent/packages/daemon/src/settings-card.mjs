@@ -315,14 +315,43 @@ export function settledCard({ stale = false, cancelled = false, steps = [], snap
   return { schema: '2.0', config: { update_multi: true }, header: { template, title: plain(title) }, body: { elements } };
 }
 
-// /status as a card: what the agent is doing, what it runs on, its tasks.
-export function statusCard({ headline, snapshot, settings = null, queued = 0, tasksLine = '', slots = null }) {
+// The listen gate in /status, as label/value rows: `{ level }` for a group;
+// for the owner's direct chat also `chats` ({ name, level, own }), `held` (lines
+// held in the last 24 hours), `error` (a broken listen.json) and `blind` (the
+// instances that report no bot identity, so an @mention of it is not seen),
+// and `judge` ({ api, model, error }: the judge backend and its last error) or null.
+const LISTEN_LABELS = { mention: '被找时', smart: '判断相关时', all: '每条消息' };
+const listenLabel = (level) => LISTEN_LABELS[level] ?? level;
+
+export function listenStatusRows(listen) {
+  if (!listen) return [];
+  if (!listen.chats) return [['本群叫醒它', listenLabel(listen.level)]];
+  return [
+    ['群里叫醒它', `${listenLabel(listen.level)}（默认）`],
+    ...(listen.chats.length ? [['单独设置的群', listen.chats
+      .map((chat) => `${chat.name} ${listenLabel(chat.level)}${chat.own ? '' : '（默认）'}`).join(' · ')]] : []),
+    ['近 24 小时压下', `${listen.held} 条（只作上下文）`],
+    ...(listen.error ? [['listen.json', `有错误，仍用上一份：${listen.error}`]] : []),
+    ...(listen.judge ? [['判定后端', `${listen.judge.api} · ${listen.judge.model}`]] : []),
+    ...(listen.judge?.error ? [['判定上次失败', listen.judge.error]] : []),
+    ...(listen.blind.length ? [['看不到 @ 的实例', listen.blind.join('、')]] : []),
+  ];
+}
+
+export function listenStatusText(listen) {
+  return listenStatusRows(listen).map(([key, value]) => `${key}：${value}`).join('\n');
+}
+
+// /status as a card: what the agent is doing, what it runs on, its tasks, and
+// what wakes it in groups.
+export function statusCard({ headline, snapshot, settings = null, queued = 0, tasksLine = '', slots = null, listen = null }) {
   const working = /工作中|切换/.test(headline);
   const facts = queued > 0 ? [['排队消息', String(queued)]] : [];
   if (settings) {
     facts.push(['后台任务', tasksLine.replace(/^后台任务：/, '').replace(/（\/tasks 查看）$/, '') || '无'],
       ...(slots ? [['worker 槽位', `${slots.used}/${slots.of}（跟进预留 ${slots.reserved}/${slots.reservedOf}）`]] : []));
   }
+  facts.push(...listenStatusRows(listen));
   return {
     schema: '2.0', config: { update_multi: true },
     header: { template: /未连接/.test(headline) ? TONE.failed : working ? TONE.neutral : TONE.done, title: plain(headline) },

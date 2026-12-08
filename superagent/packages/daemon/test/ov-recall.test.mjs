@@ -106,7 +106,11 @@ test('a line from someone else shows the owner\'s standing preferences and the s
   names(t);
   const ov = fakeOV({ entries: entries(), files: withAlias(files()) });
   const recall = new OVRecall({ configPath: configFile(t), fetchImpl: ov.fetchImpl, logger, store: sessionStore(), autoRecall: true });
-  const block = await recall.forEvent(zhiheng);
+  const reports = [];
+  const block = await recall.forEvent(zhiheng, { report: (attached) => reports.push(attached) });
+  // What it attached, as the console shows it: files per person, and the search's hits.
+  assert.deepEqual({ ...reports[0], hits: reports[0].hits.length }, { ownerFiles: 1, senderFiles: 2, search: 'hits', hits: 4 });
+  assert.deepEqual(reports[0].hits[2], { uri: entries()[2].uri, category: 'entities', score: 0 });
   const search = ov.calls.find(({ url }) => url.endsWith('/api/v1/search/search'));
   assert.equal(search.headers['X-OpenViking-User'], 'owner.asd');
   for (const call of ov.calls) assert.equal(call.headers['X-OpenViking-Actor-Peer'], undefined, 'no peer, ever');
@@ -250,8 +254,11 @@ test('recall never holds a line up for long or fails it, a broken config include
   assert.equal(await recall.forEvent(chatEvent({ content: '在吗' })), '');
   assert.ok(Date.now() - started < 1_000);
   const broken = new OVRecall({ configPath: configFile(t), fetchImpl: fakeOV({ fail: true }).fetchImpl, logger, autoRecall: true });
-  assert.equal(await broken.forEvent(chatEvent({ content: '在吗' })), '');
-  assert.equal(await broken.forEvent(chatEvent({ content: ' ' })), '', 'nothing to search for');
+  const reports = [];
+  const report = (attached) => reports.push(attached.search);
+  assert.equal(await broken.forEvent(chatEvent({ content: '在吗' }), { report }), '');
+  assert.equal(await broken.forEvent(chatEvent({ content: ' ' }), { report }), '', 'nothing to search for');
+  assert.deepEqual(reports, ['failed', 'off']);
   const unconfigured = new OVRecall({ configPath: path.join(os.tmpdir(), 'no-such-ov.json'), logger, autoRecall: true });
   assert.equal(await unconfigured.forEvent(chatEvent({ content: '在吗' })), '');
 });
@@ -281,12 +288,20 @@ test('the harness shows preferences after every line and searches only where the
   store.initializeCognition('codex', 'owner');
   const delivered = [];
   const asked = [];
+  const recorded = [];
   const harness = new Harness({
-    config: { maxEventBytes: 100_000, maxEventAgeMs: 60_000, ignoredSenderIds: new Set() }, store, logger, recordActivity() {},
+    config: { maxEventBytes: 100_000, maxEventAgeMs: 60_000, ignoredSenderIds: new Set() }, store, logger,
+    recordActivity: (kind, fields) => recorded.push([kind, fields.inboundSeq != null, fields.summary, fields.metadata]),
     runtime: { snapshot: () => ({ session: { connected: true }, work: { turnInProgress: false } }),
       submit: (items) => { delivered.push(...items); return { accepted: true }; } },
     roster: { warm: async () => {} },
-    recall: { forEvent: async (event, scope) => { asked.push([event.messageId, scope]); return `[daemon preferences msg=${event.messageId}: …]`; } },
+    recall: { forEvent: async (event, { report, ...scope }) => {
+      asked.push([event.messageId, scope]);
+      report(event.messageId === 'om-bot' ? { ownerFiles: 0, senderFiles: 0, search: 'off', hits: [] }
+        : { ownerFiles: 3, senderFiles: scope.owner ? 0 : 1, search: scope.search ? 'hits' : 'off',
+          hits: scope.search ? [{ uri: 'viking://user/a/memories/events/x.md', category: 'events', score: 0.8 }] : [] });
+      return `[daemon preferences msg=${event.messageId}: …]`;
+    } },
     isOwner: (event) => event.senderId === 'ou_owner',
     mentionTarget: (event) => (event.content.includes('@SuperAgent') ? 'me' : null),
   });
@@ -310,4 +325,12 @@ test('the harness shows preferences after every line and searches only where the
   const dm = delivered.find((item) => item.text.includes('msg=om-dm'));
   assert.match(dm.text, /msg=om-dm[^\n]*\] hello\n\[daemon preferences msg=om-dm: …\]$/);
   assert.ok(delivered.some((item) => item.text.includes('午饭吃啥') && item.text.includes('[daemon preferences msg=om-chatter')));
+  // What was attached is recorded for the console, line by line; a line that got nothing is not.
+  const attached = recorded.filter(([kind]) => kind === 'memory.attached');
+  assert.deepEqual(attached.map(([, hasSeq, summary]) => [hasSeq, summary]), [
+    [true, '主人偏好 3 个文件，搜到 1 条'],
+    [true, '主人偏好 3 个文件，发送者偏好 1 个文件，搜到 1 条'],
+    [true, '主人偏好 3 个文件，发送者偏好 1 个文件'],
+  ]);
+  assert.deepEqual(attached[0][3].hits, [{ uri: 'viking://user/a/memories/events/x.md', category: 'events', score: 0.8 }]);
 });
