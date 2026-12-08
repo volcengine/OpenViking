@@ -98,30 +98,42 @@ function tomlHeader(table) {
   return `[${table.map((key) => (/^[A-Za-z0-9_-]+$/u.test(key) ? key : JSON.stringify(key))).join(".")}]`;
 }
 
+/**
+ * `key = value` in `table`: the existing line rewritten, else a line after the table's last non-blank line, else a
+ * new table at the end. Each line keeps its own ending; what is added ends in the file's dominant one (CRLF in a
+ * mostly-CRLF file), so no line is left with a lone CR or a mixed ending.
+ */
 function ensureSectionLine(src, table, key, value) {
-  // Lines added to a CRLF file end in CRLF too, so Windows editors see one line ending.
   const eol = dominantEol(src);
-  const cr = eol === "\r\n" ? "\r" : "";
-  const finish = (text) => `${text.replace(/(?:\r?\n)+$/u, "")}${eol}`;
-  const lines = src.split("\n");
-  const start = lines.findIndex((line) => {
-    const path = headerPath(line);
+  const setting = `${key} = ${value}`;
+  // [text, ending] per line; the last line may have no ending.
+  const lines = (src.match(/[^\n]*\n|[^\n]+$/gu) || []).map((line) => {
+    const ending = /\r?\n$/u.exec(line)?.[0] || "";
+    return [line.slice(0, line.length - ending.length), ending];
+  });
+  const text = () => lines.map(([body, ending]) => body + ending).join("");
+  const start = lines.findIndex(([body]) => {
+    const path = headerPath(body);
     return path && path.length === table.length && startsWith(path, table);
   });
   if (start === -1) {
     const prefix = src.trimEnd();
-    return `${prefix}${prefix ? eol + eol : ""}${tomlHeader(table)}${eol}${key} = ${value}${eol}`;
+    return `${prefix}${prefix ? eol + eol : ""}${tomlHeader(table)}${eol}${setting}${eol}`;
   }
   let end = lines.length;
-  for (let i = start + 1; i < lines.length; i += 1) if (/^\s*\[/u.test(lines[i])) { end = i; break; }
+  for (let i = start + 1; i < lines.length; i += 1) if (/^\s*\[/u.test(lines[i][0])) { end = i; break; }
   for (let i = start + 1; i < end; i += 1) {
-    if (new RegExp(`^\\s*${key}\\s*=`, "u").test(lines[i])) {
-      lines[i] = `${key} = ${value}${lines[i].endsWith("\r") ? "\r" : ""}`;
-      return finish(lines.join("\n"));
+    if (new RegExp(`^\\s*${key}\\s*=`, "u").test(lines[i][0])) {
+      lines[i][0] = setting;
+      return text();
     }
   }
-  lines.splice(end, 0, `${key} = ${value}${cr}`);
-  return finish(lines.join("\n"));
+  let at = end;
+  while (at > start + 1 && !lines[at - 1][0].trim()) at -= 1;
+  // A last line without an ending gets one before the new line follows it.
+  if (!lines[at - 1][1]) lines[at - 1][1] = eol;
+  lines.splice(at, 0, [setting, eol]);
+  return text();
 }
 
 const CODEX_SETTINGS = (id) => [{ table: ["plugins", id], key: "enabled" }, { table: ["features"], key: "plugin_hooks" }];

@@ -12,17 +12,46 @@ const CODEX_HOME = `${WIN_HOME}\\.codex`;
 // The bash installer appended a second header when the existing one carried a comment.
 test("config.toml: a table header with a trailing comment is reused, not duplicated", () => {
   const existing = `[features] # mine\nfoo = true\n\n[plugins."${ID}"] # mine\nenabled = false\n`;
-  assert.equal(ensureCodexConfigText(existing, ID), `[features] # mine\nfoo = true\n\nplugin_hooks = true\n[plugins."${ID}"] # mine\nenabled = true\n`);
+  assert.equal(ensureCodexConfigText(existing, ID), `[features] # mine\nfoo = true\nplugin_hooks = true\n\n[plugins."${ID}"] # mine\nenabled = true\n`);
 });
 
-// Codex on Windows may keep config.toml in CRLF; the added lines ended in LF.
-test("config.toml: lines added to a CRLF file end in CRLF; an LF file keeps LF", () => {
-  const crlf = '[marketplaces.x]\r\nsource_type = "local"\r\n\r\n[features]\r\nfoo = true\r\n';
-  const edited = ensureCodexConfigText(crlf, ID);
-  assert.equal(edited, `[marketplaces.x]\r\nsource_type = "local"\r\n\r\n[features]\r\nfoo = true\r\n\r\nplugin_hooks = true\r\n[plugins."${ID}"]\r\nenabled = true\r\n`);
-  assert.doesNotMatch(edited, /[^\r]\n/u);
-  assert.equal(ensureCodexConfigText(edited, ID), edited, "a re-run changes nothing");
-  assert.doesNotMatch(ensureCodexConfigText(crlf.replaceAll("\r\n", "\n"), ID), /\r/u);
+/** Every line ends the same way: in a CRLF result no CR without LF and no LF without CR; in an LF result no CR. */
+function assertOneLineEnding(text, eol) {
+  if (eol === "\r\n") {
+    assert.doesNotMatch(text, /\r(?!\n)/u, JSON.stringify(text));
+    assert.doesNotMatch(text, /(?<!\r)\n/u, JSON.stringify(text));
+  } else {
+    assert.doesNotMatch(text, /\r/u, JSON.stringify(text));
+  }
+}
+
+// Codex on Windows may keep config.toml in CRLF. The added lines ended in LF; then a table that was last in the file
+// came out with a lone CR, which TOML parsers reject.
+test("config.toml: added lines follow the file's line ending, after the table's last line, and a re-run changes nothing", () => {
+  const P = `[plugins."${ID}"]`;
+  const cases = [
+    ["CRLF, [features] last", `${P}\r\nenabled = true\r\n\r\n[features]\r\nfoo = 1\r\n`,
+      `${P}\r\nenabled = true\r\n\r\n[features]\r\nfoo = 1\r\nplugin_hooks = true\r\n`, "\r\n"],
+    ["CRLF, [features] in the middle", `[features]\r\nfoo = 1\r\n\r\n${P}\r\nenabled = false\r\n`,
+      `[features]\r\nfoo = 1\r\nplugin_hooks = true\r\n\r\n${P}\r\nenabled = true\r\n`, "\r\n"],
+    ["CRLF, no final newline", `${P}\r\nenabled = true\r\n\r\n[features]\r\nfoo = 1`,
+      `${P}\r\nenabled = true\r\n\r\n[features]\r\nfoo = 1\r\nplugin_hooks = true\r\n`, "\r\n"],
+    ["CRLF, neither table", '[marketplaces.x]\r\nsource_type = "local"\r\n',
+      `[marketplaces.x]\r\nsource_type = "local"\r\n\r\n${P}\r\nenabled = true\r\n\r\n[features]\r\nplugin_hooks = true\r\n`, "\r\n"],
+    ["LF, [features] last", `${P}\nenabled = true\n\n[features]\nfoo = 1\n`,
+      `${P}\nenabled = true\n\n[features]\nfoo = 1\nplugin_hooks = true\n`, "\n"],
+    ["LF, [features] in the middle", `[features]\nfoo = 1\n\n${P}\nenabled = false\n`,
+      `[features]\nfoo = 1\nplugin_hooks = true\n\n${P}\nenabled = true\n`, "\n"],
+    ["LF, no final newline", `${P}\nenabled = true\n\n[features]\nfoo = 1`,
+      `${P}\nenabled = true\n\n[features]\nfoo = 1\nplugin_hooks = true\n`, "\n"],
+    ["empty", "", `${P}\nenabled = true\n\n[features]\nplugin_hooks = true\n`, "\n"],
+  ];
+  for (const [name, input, output, eol] of cases) {
+    const edited = ensureCodexConfigText(input, ID);
+    assert.equal(edited, output, name);
+    assertOneLineEnding(edited, eol);
+    assert.equal(ensureCodexConfigText(edited, ID), edited, `${name}: a re-run changes nothing`);
+  }
 });
 
 /** Every [table] header once, however it is spelled: TOML refuses a table defined twice. A test helper, not a parser. */
@@ -36,7 +65,7 @@ function assertNoTableTwice(text) {
 test("config.toml: a spaced or single-quoted header is the same table; dotted keys and inline tables are left to the user", () => {
   const spaced = `[ features ]\nfoo = true\n\n[plugins.'${ID}']\nenabled = false\n`;
   const edited = ensureCodexConfigText(spaced, ID);
-  assert.equal(edited, `[ features ]\nfoo = true\n\nplugin_hooks = true\n[plugins.'${ID}']\nenabled = true\n`);
+  assert.equal(edited, `[ features ]\nfoo = true\nplugin_hooks = true\n\n[plugins.'${ID}']\nenabled = true\n`);
   assertNoTableTwice(edited);
 
   for (const text of [
