@@ -1614,12 +1614,12 @@ async def import_ovpack_bundle(
         incoming = {}
         for part_info in bundle_manifest["parts"]:
             part_index = part_info["part_index"]
-            zf = sources.enter_context(zipfile.ZipFile(paths[part_index], "r"))
-            part_manifest = read_manifest(zf, base_name, expected_kinds=(OVPACK_PART_KIND,))
-            manifest_entries = manifest_entries_by_path(part_manifest)
-            members = validated_import_members(zf.infolist(), base_name, root_uri)
+            with zipfile.ZipFile(paths[part_index], "r") as zf:
+                part_manifest = read_manifest(zf, base_name, expected_kinds=(OVPACK_PART_KIND,))
+                manifest_entries = manifest_entries_by_path(part_manifest)
+                members = validated_import_members(zf.infolist(), base_name, root_uri)
             incoming.update(_overwrite_incoming(manifest_entries, part_index=part_index))
-            archives.append((part_index, zf, part_manifest, manifest_entries, members))
+            archives.append((part_index, part_manifest, manifest_entries, members))
 
         target_exists = await viking_fs._ensure_destination_access(root_uri, ctx)
         import_ctx = replace(ctx, bypass_acl=True)
@@ -1658,24 +1658,25 @@ async def import_ovpack_bundle(
             on_write=on_write,
             on_state=on_state,
         ) as changes:
-            for part_index, zf, part_manifest, manifest_entries, members in archives:
-                written_entries = await _write_import_members(
-                    zf, viking_fs, root_uri, members, import_ctx, changes=changes
-                )
-                if not is_session_uri(root_uri):
-                    if vector_action == "restore":
-                        await restore_vector_snapshot_from_zip(
-                            zf,
-                            base_name,
-                            vector_store,
-                            root_uri,
-                            part_manifest,
-                            manifest_entries,
-                            import_ctx,
-                        )
-                    else:
-                        index_map = _index_records_map_from_zip(zf, base_name, manifest_entries)
-                        pending_vectorization.append((part_index, index_map, written_entries))
+            for part_index, part_manifest, manifest_entries, members in archives:
+                with zipfile.ZipFile(paths[part_index], "r") as zf:
+                    written_entries = await _write_import_members(
+                        zf, viking_fs, root_uri, members, import_ctx, changes=changes
+                    )
+                    if not is_session_uri(root_uri):
+                        if vector_action == "restore":
+                            await restore_vector_snapshot_from_zip(
+                                zf,
+                                base_name,
+                                vector_store,
+                                root_uri,
+                                part_manifest,
+                                manifest_entries,
+                                import_ctx,
+                            )
+                        else:
+                            index_map = _index_records_map_from_zip(zf, base_name, manifest_entries)
+                            pending_vectorization.append((part_index, index_map, written_entries))
 
     # No worker may observe a partial bundle or race with rollback.
     for part_index, index_map, written_entries in pending_vectorization:

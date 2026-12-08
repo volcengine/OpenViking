@@ -371,6 +371,8 @@ the target size. Storage costs include changed/deleted original files and the fu
 snapshot. Comparing matching files requires reading their existing plaintext. Multi-part
 imports retain all validated local part files until synchronous completion, requiring
 local disk space for the complete uploaded bundle.
+Only one part's ZIP reader is open at a time. Files without a package checksum
+are backed up without first reading their existing plaintext for comparison.
 
 File writes, deletions, synchronous vector restores, final write-state recording failures,
 and request cancellation trigger rollback of original file bytes, directories, and vector
@@ -380,6 +382,10 @@ error includes `details.recovery_uri`, identifying user-scoped temporary storage
 `changes.json`, changed/deleted original files in `files/`, and vector pages in `vectors/`
 (an original file at the import root is saved as `root-file`). Retain these artifacts for
 manual recovery; `changes.json` describes the complete prepared inverse, not a crash journal.
+Failure to record the initial writing state aborts before data modification.
+Once data rollback completes, failure to record its phase is logged separately:
+it does not require manual data recovery or retain the backup directory. The task
+failure result still records the recovered-data outcome.
 
 Multi-part imports queue recomputation only after synchronous completion. This recovery
 boundary applies to overwriting existing targets; new-target imports, full-account restore,

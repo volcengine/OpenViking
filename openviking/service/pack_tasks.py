@@ -218,31 +218,38 @@ class PackTasks(DequeueHandlerBase):
         result = dict(task.result or {})
 
         async def record_write(uri: str, files_written: bool | str) -> None:
-            result["uri"] = uri
+            next_result = dict(result)
+            next_result["uri"] = uri
             if files_written is True:
-                result.pop("target_may_be_partial", None)
-                result["files_written"] = True
+                next_result.pop("target_may_be_partial", None)
+                next_result["files_written"] = True
                 stage = "files_written"
             elif files_written is False:
-                result["target_may_be_partial"] = True
-                result.pop("files_written", None)
-                result.pop("rolled_back", None)
+                next_result["target_may_be_partial"] = True
+                next_result.pop("files_written", None)
+                next_result.pop("rolled_back", None)
                 stage = "writing"
             else:
                 stage = files_written
-                result.pop("files_written", None)
+                next_result.pop("files_written", None)
                 if stage == "rolled_back":
-                    result.pop("target_may_be_partial", None)
-                    result["rolled_back"] = True
+                    next_result.pop("target_may_be_partial", None)
+                    next_result["rolled_back"] = True
                 elif stage == "recovery_required":
-                    result["target_may_be_partial"] = True
+                    next_result["target_may_be_partial"] = True
+            # These phases describe settled data, even if recording that fact fails.
+            if stage in {"rolled_back", "recovery_required"}:
+                result.clear()
+                result.update(next_result)
             updated = await tracker.patch_task(
                 task_id,
-                TaskPatch(stage=stage, result=result),
+                TaskPatch(stage=stage, result=next_result),
                 **owner,
             )
             if not updated.is_applied:
                 raise FailedPreconditionError("Could not record OVPack write state.")
+            result.clear()
+            result.update(next_result)
 
         try:
             if task.stage in {"writing", "files_written", "recovery_required"}:

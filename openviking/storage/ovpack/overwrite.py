@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from contextlib import asynccontextmanager, suppress
 from typing import Any, AsyncIterator
@@ -15,6 +14,9 @@ from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.ovpack.format import join_uri, sha256_hex
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking_cli.exceptions import InternalError, InvalidArgumentError
+from openviking_cli.utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 
 def _covered_path(rel, roots):
@@ -91,7 +93,7 @@ class OverwriteChanges:
                 if new and new["isDir"]:
                     self.keep.add(rel)
                 continue
-            if new and not new["isDir"]:
+            if new and not new["isDir"] and new.get("sha256"):
                 # Compare actual plaintext, not vector MD5 or a storage ETag.
                 data = await self.fs.read_file_bytes(join_uri(self.root, rel), ctx=self.ctx)
                 identical = sha256_hex(data) == new["sha256"]
@@ -305,15 +307,24 @@ async def overwrite_changes(
     async def rollback():
         nonlocal rollback_complete
         await changes.rollback(store)
-        if on_state is not None:
-            await on_state(root, "rolled_back")
         rollback_complete = True
+
+    async def report_rollback():
+        if on_state is not None:
+            try:
+                await on_state(root, "rolled_back")
+            except Exception as exc:
+                logger.warning(
+                    "OVPack data rollback completed but task state recording failed: %s",
+                    type(exc).__name__,
+                )
 
     try:
         await changes.prepare(store)
+        # State-recording failure here cannot have damaged files or vectors.
+        if on_write is not None:
+            await on_write(root, False)
         try:
-            if on_write is not None:
-                await on_write(root, False)
             await changes.begin(store)
             yield changes
             await changes.finish()
@@ -324,8 +335,7 @@ async def overwrite_changes(
             try:
                 await run_to_completion(rollback)
             except BaseException as rollback_error:
-                if isinstance(rollback_error, asyncio.CancelledError) and rollback_complete:
-                    preserve = False
+                if rollback_complete:
                     raise
                 if on_state is not None:
                     with suppress(Exception):
@@ -337,7 +347,10 @@ async def overwrite_changes(
                 )
                 error.details["recovery_uri"] = recovery
                 raise error from rollback_error
-            preserve = False
+            finally:
+                if rollback_complete:
+                    preserve = False
+                    await run_to_completion(report_rollback)
             raise
     finally:
         try:

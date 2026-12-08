@@ -8,18 +8,29 @@ import os
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock, create_autospec
+from unittest.mock import AsyncMock, Mock, create_autospec
 from uuid import uuid4
 
 import pytest
 
+from openviking.service.pack_service import PackService
+from openviking.service.pack_tasks import PackTasks
 from openviking.service.task_domain import TaskPatch, TaskRetentionPolicy, TaskStatus, WorkState
 from openviking.service.task_store import PersistentTaskStore, WorkRegistration
 from openviking.service.task_tracker import TaskTracker
+from openviking.service.task_work_index import bind_task_context, prepare_task_payload
+from openviking.storage.ovpack import operations
+from openviking.storage.ovpack.overwrite import OverwriteChanges
+from openviking.storage.queuefs.process_result import ProcessOutcome
 from openviking_cli.exceptions import FailedPreconditionError
 from openviking_cli.utils.config.storage_config import StorageConfig
+from tests.misc.test_ovpack_import_policy import _write_ovpack_with_manifest
+from tests.storage import test_transfer_merge_binding as transfer_binding
 from tests.test_task_tracker import _FakeAgfs
+
+binding_fs = transfer_binding.binding_fs
 
 OWNER: dict[str, Any] = {"account_id": "account", "user_id": "user"}
 
@@ -1214,3 +1225,124 @@ async def test_deleting_task_releases_retained_work_status(monkeypatch):
     assert (await tracker.build_queue_status("first", **OWNER))["Semantic"]["processed"] == 0
     assert await tracker.get("second", **OWNER) is None
     assert await tracker.get("foreign", **foreign) is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure",
+    ["prepare", "write", "cancel", "rollback", "commit_state", "begin_state", "rollback_state"],
+)
+async def test_pack_overwrite_failure_state(binding_fs, tmp_path, monkeypatch, failure):
+    fs = binding_fs
+    ctx = transfer_binding.root_ctx()
+    root = "viking://resources/demo"
+    await fs.write_file_bytes(root + "/a.md", b"original", ctx=ctx)
+    path = tmp_path / "demo.ovpack"
+    _write_ovpack_with_manifest(path, "demo", {"a.md": "replacement"})
+    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
+    await tracker.create("pack_import", task_id="task", **owner)
+    await tracker.start("task", **owner)
+    monkeypatch.setattr("openviking.service.pack_tasks.get_task_tracker", lambda: tracker)
+    cleanup = AsyncMock()
+    tasks = PackTasks(PackService(viking_fs=fs))
+    tasks.upload_store = SimpleNamespace(
+        resolve_for_consume=AsyncMock(
+            return_value=SimpleNamespace(local_path=str(path), cleanup=cleanup)
+        )
+    )
+    write, copy, patch = fs.write_file_bytes, fs._async_agfs.cp, tracker.patch_task
+    stages, recoveries, rollbacks = [], [], []
+    create_temp = fs.create_temp_uri
+    rollback = OverwriteChanges.rollback
+
+    async def track_rollback(changes, store):
+        rollbacks.append(True)
+        await rollback(changes, store)
+
+    def capture_temp(**kwargs):
+        uri = create_temp(**kwargs)
+        recoveries.append(uri)
+        return uri
+
+    async def failing_write(uri, data, **kwargs):
+        if uri == root + "/a.md" and failure in {"write", "cancel", "rollback", "rollback_state"}:
+            await write(uri, data, **kwargs)
+            if failure == "cancel":
+                raise asyncio.CancelledError()
+            raise OSError("write failed after mutation")
+        await write(uri, data, **kwargs)
+
+    async def failing_copy(src, dst, **kwargs):
+        if failure == "prepare" or (
+            failure == "rollback" and dst == fs._uri_to_path(root + "/a.md", ctx=ctx)
+        ):
+            raise OSError("copy failed")
+        return await copy(src, dst, **kwargs)
+
+    async def failing_state(task_id, task_patch, **kwargs):
+        failed_stage = {
+            "commit_state": "files_written",
+            "begin_state": "writing",
+            "rollback_state": "rolled_back",
+        }.get(failure)
+        if task_patch.stage == failed_stage:
+            raise OSError("state write failed")
+        updated = await patch(task_id, task_patch, **kwargs)
+        if updated.is_applied:
+            stages.append(task_patch.stage)
+        return updated
+
+    monkeypatch.setattr(fs, "create_temp_uri", capture_temp)
+    monkeypatch.setattr(OverwriteChanges, "rollback", track_rollback)
+    monkeypatch.setattr(fs, "write_file_bytes", failing_write)
+    monkeypatch.setattr(fs._async_agfs, "cp", failing_copy)
+    monkeypatch.setattr(tracker, "patch_task", failing_state)
+    enqueue = AsyncMock()
+    monkeypatch.setattr(operations, "_enqueue_direct_vectorization", enqueue)
+    with bind_task_context("task", **owner):
+        payload, _ = prepare_task_payload(
+            {
+                "operation": "import",
+                "role": str(ctx.role),
+                "group_ids": [],
+                "actor_peer_id": None,
+                "from_oauth": False,
+                "args": {
+                    "temp_file_id": "uploaded",
+                    "parent": "viking://resources",
+                    "on_conflict": "overwrite",
+                    "vector_mode": "recompute",
+                },
+            }
+        )
+    if failure == "cancel":
+        with pytest.raises(asyncio.CancelledError):
+            await tasks.on_dequeue(payload)
+    else:
+        delivery = await tasks.on_dequeue(payload)
+        assert delivery.outcome is ProcessOutcome.FAILED
+        assert "rollback failed" not in delivery.error or failure == "rollback"
+    task = await tracker.get("task", **owner)
+    assert not task.result.get("files_written")
+    assert task.stage == ("rolled_back" if failure == "cancel" else "failed")
+    if failure in {"prepare", "begin_state"}:
+        assert not rollbacks
+        assert stages == ["preparing"]
+        assert not task.result.get("target_may_be_partial")
+        assert not task.result.get("rolled_back")
+    elif failure == "rollback":
+        assert stages[-1] == "recovery_required"
+        assert task.result["target_may_be_partial"] is True
+        assert task.result["details"]["recovery_uri"] in recoveries
+    else:
+        assert rollbacks == [True]
+        assert "recovery_required" not in stages
+        assert task.result["rolled_back"] is True
+        assert not task.result.get("target_may_be_partial")
+    for uri in recoveries:
+        assert await fs.exists(uri, ctx=ctx) == (failure == "rollback")
+    if failure != "rollback":
+        assert await fs.read_file_bytes(root + "/a.md", ctx=ctx) == b"original"
+    cleanup.assert_awaited_once()
+    enqueue.assert_not_awaited()

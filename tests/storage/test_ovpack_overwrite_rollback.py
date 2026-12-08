@@ -4,6 +4,7 @@
 
 import asyncio
 import json
+import zipfile
 from unittest.mock import AsyncMock
 
 import pytest
@@ -199,6 +200,21 @@ async def test_success_commits_replacement_before_vectorization(
         return uri
 
     monkeypatch.setattr(fs, "create_temp_uri", capture_temp)
+    opened = set()
+    zip_type = zipfile.ZipFile
+
+    class TrackedZipFile(zip_type):
+        def __init__(self, *args, **kwargs):
+            assert not opened, "Only one bundle archive handle may remain open"
+            super().__init__(*args, **kwargs)
+            opened.add(id(self))
+
+        def close(self):
+            super().close()
+            opened.discard(id(self))
+
+    if bundle:
+        monkeypatch.setattr(zipfile, "ZipFile", TrackedZipFile)
 
     async def enqueue(*args, **kwargs):
         assert await fs.read_file_bytes(ROOT + "/a.md", ctx=root_ctx()) == b"new body"
@@ -222,6 +238,7 @@ async def test_success_commits_replacement_before_vectorization(
     assert not await fs.exists(ROOT + "/.hidden/control.json", ctx=root_ctx())
     assert len(recoveries) == 1
     assert not await fs.exists(recoveries[0], ctx=root_ctx())
+    assert not opened
 
 
 @pytest.mark.asyncio
@@ -618,32 +635,6 @@ async def test_repeated_task_cancellation_waits_for_rollback(indexed_fs, tmp_pat
 
 
 @pytest.mark.asyncio
-async def test_overwrite_without_index_store_recovers_files(binding_fs, tmp_path, monkeypatch):
-    fs = binding_fs
-    path, import_fn = await make_package(fs, tmp_path, False)
-    await fs.write_file_bytes(ROOT + "/old-only.txt", b"original", ctx=root_ctx())
-    write = fs.write_file_bytes
-
-    async def fail_write(uri, data, **kwargs):
-        if uri == ROOT + "/a.md":
-            raise OSError("write failed")
-        return await write(uri, data, **kwargs)
-
-    monkeypatch.setattr(fs, "write_file_bytes", fail_write)
-    with pytest.raises(OSError):
-        await import_fn(
-            fs,
-            path,
-            "viking://resources",
-            root_ctx(),
-            on_conflict="overwrite",
-            vector_mode="recompute",
-        )
-    assert await fs.read_file_bytes(ROOT + "/old-only.txt", ctx=root_ctx()) == b"original"
-    assert not await fs.exists(ROOT + "/.abstract.md", ctx=root_ctx())
-
-
-@pytest.mark.asyncio
 async def test_busy_target_fails_before_mutation(indexed_fs, tmp_path, monkeypatch):
     fs, backend = indexed_fs
     path, import_fn = await make_package(fs, tmp_path, False)
@@ -666,3 +657,31 @@ async def test_busy_target_fails_before_mutation(indexed_fs, tmp_path, monkeypat
         await fs._async_agfs.pathlock_release(lease)
     remove.assert_not_awaited()
     await assert_original(fs, backend, records)
+
+
+@pytest.mark.asyncio
+async def test_missing_checksum_does_not_read_old_plaintext(binding_fs, tmp_path, monkeypatch):
+    fs = binding_fs
+    path, import_fn = await make_package(fs, tmp_path, False)
+    await fs.write_file_bytes(ROOT + "/a.md", b"original", ctx=root_ctx())
+    incoming = operations._overwrite_incoming
+
+    def without_checksums(*args, **kwargs):
+        entries = incoming(*args, **kwargs)
+        for entry in entries.values():
+            entry["sha256"] = None
+        return entries
+
+    read = AsyncMock(wraps=fs.read_file_bytes)
+    monkeypatch.setattr(operations, "_overwrite_incoming", without_checksums)
+    monkeypatch.setattr(fs, "read_file_bytes", read)
+    monkeypatch.setattr(operations, "_enqueue_direct_vectorization", AsyncMock())
+    await import_fn(
+        fs,
+        path,
+        "viking://resources",
+        root_ctx(),
+        on_conflict="overwrite",
+        vector_mode="recompute",
+    )
+    read.assert_not_awaited()
