@@ -27,8 +27,14 @@ from openviking.storage.ovpack.operations import (
     import_ovpack_bundle,
     restore_ovpack,
 )
+from openviking.storage.ovpack.overwrite import OverwriteChanges
 from openviking.system_assets import SYSTEM_ASSETS_DIR
-from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, PermissionDeniedError
+from openviking_cli.exceptions import (
+    InternalError,
+    InvalidArgumentError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 from openviking_cli.session.user_id import UserIdentifier
 from tests.storage.test_transfer_merge_binding import binding_fs as binding_fs
 from tests.storage.test_transfer_merge_binding import indexed_fs as indexed_fs
@@ -1434,3 +1440,41 @@ async def test_account_restore_overwrites_original_beneath_existing_restricted_r
         "viking://resources",
         "viking://agent",
     }
+    _, backend = indexed_fs
+    root = "viking://resources/repo"
+    await backend.upsert(
+        {"id": original, "uri": original, "account_id": "acct", "level": 2, "vector": [0.1] * 4},
+        ctx=admin,
+    )
+    scan_kw = {"recursive": True, "include_full_records": True}
+    records, _ = await backend._scan_uri_transfer_scope(admin, root, **scan_kw)
+    pkg = tmp_path / "repo.ovpack"
+    _write_ovpack_with_manifest(pkg, "repo", {"nested/guide.md": "new", "z_extra.md": "extra"})
+    enqueue.reset_mock()
+    write = fs.write_file_bytes
+
+    async def fail_write(uri, data, **kwargs):
+        if uri == root + "/z_extra.md":
+            raise OSError("disk full")
+        return await write(uri, data, **kwargs)
+
+    monkeypatch.setattr(fs, "write_file_bytes", fail_write)
+    on_state = AsyncMock(side_effect=[None, OSError("state write failed")])
+    kw = dict(on_conflict="overwrite", vector_store=backend, vector_mode="recompute")
+    with pytest.raises(OSError, match="disk full"):
+        await import_ovpack(fs, str(pkg), "viking://resources", admin, on_state=on_state, **kw)
+    assert await fs.read_file_bytes(original, ctx=admin) == b"# Current operating guide\n"
+    assert not await fs.exists(root + "/z_extra.md", ctx=admin)
+    restored, _ = await backend._scan_uri_transfer_scope(admin, root, **scan_kw)
+    assert sorted(restored, key=lambda r: r["id"]) == sorted(records, key=lambda r: r["id"])
+    assert not enqueue.called
+    assert [c.args for c in on_state.await_args_list] == [
+        (root, "preparing"),
+        (root, "rolled_back"),
+    ]
+    boom = AsyncMock(side_effect=OSError("rollback boom"))
+    monkeypatch.setattr(OverwriteChanges, "rollback", boom)
+    with pytest.raises(InternalError, match="Recovery data retained at") as exc:
+        await import_ovpack(fs, str(pkg), "viking://resources", admin, **kw)
+    recovery_file = exc.value.details["recovery_uri"] + "/files/nested/guide.md"
+    assert await fs.read_file_bytes(recovery_file, ctx=admin) == b"# Current operating guide\n"
