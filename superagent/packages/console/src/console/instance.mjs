@@ -46,6 +46,8 @@ export function listInstances(env = process.env) {
     profile: agent.profile ?? null,
     workspace: agent.workspace,
     soulUri: agent.soulUri ?? null,
+    emailAccounts: agent.emailAccounts ?? [],
+    privacyConsent: agent.privacyConsent ?? null,
     isDefault: agent.id === deployment.defaultInstance,
     timerStorage: env.OV_SUPERAGENT_TIMER_STORAGE ?? deployment.env.OV_SUPERAGENT_TIMER_STORAGE ?? 'ov',
     // Where the runtimes keep worker sessions, as the daemon sees it.

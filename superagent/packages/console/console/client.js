@@ -31,10 +31,14 @@
 // response's nextBefore as `before` for the older page; null means no more.
 
 export class ConsoleError extends Error {
-  constructor(status, code) {
+  constructor(status, code, details = null) {
     super(code);
     this.status = status;
     this.code = code;
+    if (details) {
+      if (details.fieldErrors) this.fieldErrors = details.fieldErrors;
+      if (details.message) this.detailMessage = details.message;
+    }
   }
 }
 
@@ -240,7 +244,7 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
   async function get(path, query, sent) {
     const response = await request(path, query, sent);
     const body = await response.json().catch(() => null);
-    if (!response.ok) throw new ConsoleError(response.status, body?.error ?? 'error');
+    if (!response.ok) throw new ConsoleError(response.status, body?.error ?? 'error', body);
     if (!body || typeof body !== 'object') throw new ConsoleError(response.status, 'malformed');
     return body;
   }
@@ -277,6 +281,17 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
       cancel: (id) => get(`/api/setup/sessions/${id}/cancel`, undefined, {}),
     },
 
+    /** Standalone form-based instance creation (#/instances/new). */
+    newInstance: {
+      preflight: ({ refresh = false } = {}) => get('/api/setup/new-instance/preflight', refresh ? { refresh: '1' } : {}),
+      checkOv: (body) => get('/api/setup/new-instance/check-ov', undefined, body),
+      checkDsh: (body) => get('/api/setup/new-instance/check-dsh', undefined, body),
+      startFlow: (body) => get('/api/setup/new-instance/flows', undefined, body),
+      readFlow: (id, { version } = {}) => get(`/api/setup/new-instance/flows/${id}`, { version: version || undefined }),
+      submitFlowInput: (id, value) => get(`/api/setup/new-instance/flows/${id}/input`, undefined, { value }),
+      cancelFlow: (id) => get(`/api/setup/new-instance/flows/${id}/cancel`, undefined, {}),
+    },
+
     /** The routes of one instance. */
     instance(id) {
       const base = `/api/instances/${encodeURIComponent(id)}`;
@@ -308,6 +323,12 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
         reviewCase: (options) => get(`${base}/review-case`, options),
         /** @returns {Promise<Channels>} */
         channels: () => get(`${base}/channels`),
+        channelCatalog: () => get(`${base}/channels/catalog`),
+        addChannel: (body) => get(`${base}/channels`, undefined, body),
+        startChannelFlow: (body) => get(`${base}/channels/flows`, undefined, body),
+        readChannelFlow: (flowId, { version } = {}) => get(`${base}/channels/flows/${flowId}`, { version: version || undefined }),
+        submitChannelFlowInput: (flowId, value) => get(`${base}/channels/flows/${flowId}/input`, undefined, { value }),
+        cancelChannelFlow: (flowId) => get(`${base}/channels/flows/${flowId}/cancel`, undefined, {}),
         /** @returns {Promise<LarkProfile>} */
         lark: () => get(`${base}/channels/lark`),
         /**

@@ -12,6 +12,8 @@
 // instance's database is not there, or the console cannot run jobs now).
 // console/client.js is the client for it.
 
+import { createChannelFlows, FlowError } from './channel-flow.mjs';
+import { createInstanceCreator } from './instance-create.mjs';
 import { readDshSettings, saveDshSettings } from './dsh.mjs';
 import { readActivity } from './activity.mjs';
 import { readChat, readChats } from './chats.mjs';
@@ -147,6 +149,8 @@ const ROUTES = [
 const ROUTER = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/router(?:\/(scheduler))?$/;
 const TASK_STOP = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/tasks\/(t\d{1,6})\/stop$/;
 const SERVICE_ACTION = new RegExp(`^/api/instances/([a-z][a-z0-9-]{0,31})/service/(${SERVICE_ACTIONS.join('|')})$`);
+const CHANNEL_WRITE = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/channels(?:\/(catalog|flows)(?:\/([0-9a-f]{16})(?:\/(input|cancel))?)?)?$/;
+const NEW_INSTANCE = /^\/api\/setup\/new-instance\/(preflight|check-ov|check-dsh|flows)(?:\/([0-9a-f]{16})(?:\/(input|cancel))?)?$/;
 
 // handle(url) answers { status, body } for JSON and { status, type, body } for
 // an image. It needs no HTTP server: a frontend rendered on the server can
@@ -159,10 +163,40 @@ const SERVICE_ACTION = new RegExp(`^/api/instances/([a-z][a-z0-9-]{0,31})/servic
 // POST /api/setup/sessions/:id/cancel
 const SETUP_SESSION = /^\/api\/setup\/sessions\/([0-9a-f]{16})(\/answer|\/cancel)?$/;
 
-async function setupRoute(url, { method, body, setup, writable }) {
+async function newInstanceRoute(url, { method, body, instanceCreator, writable }) {
+  const match = NEW_INSTANCE.exec(url.pathname);
+  if (!match) throw new ApiError(404, 'not_found');
+  const [, section, flowId, action] = match;
+  if (section === 'preflight' && !flowId && method === 'GET') {
+    if (!writable) return { writable: false };
+    return instanceCreator.preflight({ writable, refresh: url.searchParams.get('refresh') === '1' });
+  }
+  if (!writable) throw new ApiError(403, 'api_key_required');
+  if (section === 'check-ov' && !flowId && method === 'POST') return instanceCreator.checkOv(body);
+  if (section === 'check-dsh' && !flowId && method === 'POST') return instanceCreator.checkDsh(body);
+  if (section === 'flows') {
+    if (!flowId && method === 'POST') return instanceCreator.startCreateFlow(body);
+    if (flowId && !action && method === 'GET') {
+      return found(instanceCreator.readFlow(flowId, { version: int(url.searchParams, 'version') }), 'flow_not_found');
+    }
+    if (flowId && action === 'input' && method === 'POST') {
+      return found(instanceCreator.submitFlowInput(flowId, body), 'flow_not_found');
+    }
+    if (flowId && action === 'cancel' && method === 'POST') {
+      return found(instanceCreator.cancelFlow(flowId), 'flow_not_found');
+    }
+  }
+  throw new ApiError(404, 'not_found');
+}
+
+async function setupRoute(url, { method, body, setup, writable, channelFlows, instanceCreator }) {
+  if (url.pathname.startsWith('/api/setup/new-instance/')) {
+    return newInstanceRoute(url, { method, body, instanceCreator, writable });
+  }
   if (url.pathname === '/api/setup' && method === 'GET') return { writable, session: writable ? setup.latest() : null };
   if (!writable) throw new ApiError(403, 'api_key_required');
   if (url.pathname === '/api/setup/sessions' && method === 'POST') {
+    if (channelFlows?.isBusy?.()) throw new ApiError(409, 'busy');
     const language = body?.language;
     if (language !== undefined && language !== 'en' && language !== 'zh') throw new ApiError(400, 'invalid_language');
     return setup.start(language);
@@ -183,9 +217,36 @@ async function setupRoute(url, { method, body, setup, writable }) {
 export function createConsoleApi({
   env = process.env, fetchImpl = globalThis.fetch, lark = createLarkReader({ env }),
   writable = false, setup = createSetupSessions({ env }), jobs = null, service = createService({ env, jobs }),
+  channelFlows = createChannelFlows({ env, fetchImpl, jobs, setup }),
+  instanceCreator = createInstanceCreator({ env, fetchImpl, jobs, channelFlows }),
 } = {}) {
   async function route(url, { method, body }) {
-    if (url.pathname === '/api/setup' || url.pathname.startsWith('/api/setup/')) return setupRoute(url, { method, body, setup, writable });
+    if (url.pathname === '/api/setup' || url.pathname.startsWith('/api/setup/')) {
+      return setupRoute(url, { method, body, setup, writable, channelFlows, instanceCreator });
+    }
+    const chMatch = CHANNEL_WRITE.exec(url.pathname);
+    if (chMatch && (chMatch[2] || method === 'POST')) {
+      const [, instanceId, section, flowId, action] = chMatch;
+      const agent = found(listInstances(env).find((item) => item.id === instanceId), 'instance_not_found');
+      if (section === 'catalog' && !flowId && method === 'GET') {
+        return channelFlows.readCatalog(agent, { writable });
+      }
+      if (!writable) throw new ApiError(403, 'api_key_required');
+      if (!section && method === 'POST') return channelFlows.addSyncChannel(agent, body);
+      if (section === 'flows') {
+        if (!flowId && method === 'POST') return channelFlows.startAddChannelFlow(agent, body);
+        if (flowId && !action && method === 'GET') {
+          return found(channelFlows.readFlow(flowId, { mode: 'add-channel', instanceId, version: int(url.searchParams, 'version') }), 'flow_not_found');
+        }
+        if (flowId && action === 'input' && method === 'POST') {
+          return found(channelFlows.submitFlowInput(flowId, body, { mode: 'add-channel', instanceId }), 'flow_not_found');
+        }
+        if (flowId && action === 'cancel' && method === 'POST') {
+          return found(channelFlows.cancelFlow(flowId, { mode: 'add-channel', instanceId }), 'flow_not_found');
+        }
+      }
+      throw new ApiError(404, 'not_found');
+    }
     const [, routerId, scheduler] = ROUTER.exec(url.pathname) ?? [];
     if (routerId) {
       const agent = found(listInstances(env).find((item) => item.id === routerId), 'instance_not_found');
@@ -233,6 +294,9 @@ export function createConsoleApi({
         const body = await route(url, { method, body: sent });
         return Buffer.isBuffer(body.body) ? { status: 200, ...body } : { status: 200, body };
       } catch (error) {
+        if (error instanceof FlowError) {
+          return { status: error.status, body: { error: error.code, ...(error.details ?? {}) } };
+        }
         if (error instanceof ApiError || error instanceof ServiceError) return { status: error.status, body: { error: error.code } };
         if (error instanceof InstanceUnavailable) return { status: 503, body: { error: error.code } };
         // The DSH settings writer throws plain errors that carry the same pair.

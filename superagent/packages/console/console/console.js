@@ -13,6 +13,8 @@ import { localized, language, setLanguage, t } from './i18n.js';
 import { ConsoleError, createConsoleClient } from './client.js';
 import { createServiceControl } from './service.js';
 import { createSetupPage } from './setup.js';
+import { createChannelAddPage } from './channel-add.js';
+import { createInstanceNewPage } from './instance-new.js';
 
 const RUNTIME_BRANDS = new Map([
   ['codex', 'codex.png'],
@@ -110,7 +112,7 @@ function logo(runtime, size = '') {
     : runtimeLabel(runtime).slice(0, 1));
 }
 
-const CHANNEL_BRAND = new Set(['lark', 'weixin']);
+const CHANNEL_BRAND = new Set(['lark', 'weixin', 'email', 'telegram', 'slack', 'qq', 'onebot', 'dingtalk']);
 // A mailbox Connector is `email-<name>`; the rest are named after their IM.
 const channelType = (id) => (/^email-/.test(id) ? 'email' : id);
 function channelLabel(id) {
@@ -1667,6 +1669,7 @@ async function renderSettings(seq) {
 
 async function renderChannels(seq) {
   const [source, chat] = state.path;
+  if (source === 'new' && !chat) return channelAddPage.render();
   if (chat) return renderChat(seq, source, chat);
   if (source) return renderChannel(seq, source);
   return renderChannelList(seq);
@@ -1693,7 +1696,7 @@ async function renderChannelList(seq) {
   const heads = new Map();
   show(
     pageHead(t("消息渠道"), [instanceName(), t("{0} 个渠道", data.connectors.length), t("{0} 个已连接", connected)],
-      h('button', { class: 'btn', type: 'button', onclick: (event) => openAddChannel(event.currentTarget) }, svgIcon(ICON_PLUS, 'btn-icon'), t("添加渠道"))),
+      h('a', { class: 'btn primary', href: '#/channels/new' }, svgIcon(ICON_PLUS, 'btn-icon'), t("添加渠道"))),
     data.reachable && !data.failure ? null : h('div', { class: 'banner bad' }, t("实例的 /health 读不到，下面的连接状态无法确认。")),
     chats.status === 'rejected' ? h('div', { class: 'banner warn' }, t("会话统计读取失败：{0}", errorText(chats.reason))) : null,
     h('div', { class: 'channel-grid' }, data.connectors.map((item) => {
@@ -1935,20 +1938,6 @@ function messageView(message, botName, source) {
         h('span', { class: 'num' }, time(message.at)), message.thread ? h('span', { class: 'chip' }, t("话题")) : null),
       h('div', { class: 'msg-bubble' }, longText(message.text || '—', 600, 10)),
       message.reactions.length ? h('div', { class: 'bubble-reactions' }, message.reactions.map((emoji) => h('span', { class: 'chip' }, t("{0} 回应 {1}", botName, emoji)))) : null));
-}
-
-function openAddChannel(button) {
-
-  openDrawer(t("添加渠道"), h('div', {},
-    h('div', { class: 'section' }, h('h4', {}, t("在实例管理里接入")),
-      h('ol', { class: 'steps-list' },
-        h('li', {}, t("打开实例管理，选择修改这个实例。")),
-        h('li', {}, t("在“接入的 IM”里勾选要加的渠道（飞书、微信、Slack、钉钉等）。")),
-        h('li', {}, t("保存后按提示完成授权：飞书扫码创建或绑定应用，微信扫码登录，其他渠道粘贴 token。")),
-        h('li', {}, t("向导会重启实例，新渠道连上后会出现在这一页。"))),
-      h('a', { class: 'btn primary', href: '#/setup', style: 'margin-top:12px' }, t("打开实例管理"))),
-    h('div', { class: 'section' }, h('h4', {}, t("说明")),
-      h('p', { class: 'muted' }, t("实例管理运行的就是 "), h('code', {}, 'ovsa setup'), t("，在终端里运行它效果相同。")))), button, 'medium');
 }
 
 // ---------------------------------------------------------------- OpenViking
@@ -2859,6 +2848,10 @@ function renderSystemSettings() {
     renderPicker();
     if (state.page === 'setup' && setupPage.relabel()) {
       document.title = t("{0} · SuperAgent 管理台", PAGES.setup[0]);
+    } else if (state.page === 'channels' && state.path[0] === 'new' && channelAddPage.relabel()) {
+      document.title = t("{0} · SuperAgent 管理台", t("添加渠道"));
+    } else if (state.page === 'instances' && instanceNewPage.relabel()) {
+      document.title = t("{0} · SuperAgent 管理台", PAGES.instances[0]);
     } else {
       clearInterval(state.timer);
       render();
@@ -2908,11 +2901,12 @@ const PAGES = localized(() => ({
   openviking: [t("记忆"), renderOpenViking],
   logs: [t("实例日志"), (seq) => serviceControl.renderLogs(seq, state.instance, api().logs)],
   settings: [t("实例设置"), renderSettings],
+  instances: [t("新建实例"), () => instanceNewPage.render()],
   setup: [t("实例管理"), () => setupPage.render()],
 }));
 
 // After a setup ended: the instances as they are now, on the one it added if it added one.
-async function reloadInstances() {
+async function reloadInstances(preferredId = null) {
   if (sourceState.id) return;
   const request = sourceState.request;
   const before = new Set(state.instances.map((item) => item.id));
@@ -2921,7 +2915,8 @@ async function reloadInstances() {
     if (request !== sourceState.request) return;
     state.instances = instances;
   } catch { return; }
-  const added = state.instances.find((item) => !before.has(item.id));
+  const preferred = preferredId ? state.instances.find((item) => item.id === preferredId) : null;
+  const added = preferred ?? state.instances.find((item) => !before.has(item.id));
   if (added || !state.instances.some((item) => item.id === state.instance)) {
     state.instance = (added ?? state.instances.find((item) => item.isDefault) ?? state.instances[0])?.id ?? null;
     if (state.instance) storage.setItem('superagent-console-instance', state.instance);
@@ -2929,6 +2924,12 @@ async function reloadInstances() {
   renderPicker();
 }
 const setupPage = createSetupPage({ h, client, show, pageHead, errorText, onInstancesChanged: reloadInstances });
+const channelAddPage = createChannelAddPage({
+  h, api, show, pageHead, errorText, instanceName, createSelect, channelLogo, onInstancesChanged: reloadInstances,
+});
+const instanceNewPage = createInstanceNewPage({
+  h, client, show, pageHead, errorText, createSelect, channelLogo, runtimeIcon, onInstancesChanged: reloadInstances,
+});
 // Start, stop, restart, upgrade and the log of an instance. When a job it followed has ended, the overview reads again.
 const serviceControl = createServiceControl({ h, client, show, pageHead, refreshButton, errorText, time, clock, kvRow, instanceName,
   instances: () => state.instances, alive: (seq) => seq === state.seq,
@@ -2959,9 +2960,9 @@ async function render() {
     show(pageHead(title), h('div', { class: 'note-box' }, t("当前来源没有可读的实例。")));
     return;
   }
-  if (!state.instance && state.page !== 'setup') {
+  if (!state.instance && state.page !== 'setup' && state.page !== 'instances') {
     show(pageHead(title), h('div', { class: 'note-box' }, t("还没有配置任何实例。"),
-      h('a', { class: 'link', href: '#/setup' }, t("新建一个 ›")), t(" 或在终端运行 ovsa setup。")));
+      h('a', { class: 'link', href: '#/instances/new' }, t("新建一个 ›")), t(" 或在终端运行 ovsa setup。")));
     return;
   }
   const view = [state.page, ...state.path].join('/');
@@ -2995,6 +2996,8 @@ function route() {
   }
   closeDrawer();
   setupPage.leave();
+  channelAddPage.leave();
+  instanceNewPage.leave();
   main.dataset.page = '';
   window.scrollTo(0, 0);
   render();
@@ -3074,9 +3077,14 @@ function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange,
   let items = [];
 
   const activeIndex = () => items.findIndex((item) => item.classList.contains('active'));
-  function setActive(index) {
+  const isDisabled = (index) => Boolean(options[index]?.[2]?.disabled);
+  function setActive(index, step = 1) {
     if (!items.length) return;
-    const at = (index + items.length) % items.length;
+    let at = ((index % items.length) + items.length) % items.length;
+    for (let tried = 0; tried < items.length && isDisabled(at); tried += 1) {
+      at = ((at + step) % items.length + items.length) % items.length;
+    }
+    if (isDisabled(at)) return;
     items.forEach((item, i) => item.classList.toggle('active', i === at));
     menu.setAttribute('aria-activedescendant', items[at].id);
     items[at].scrollIntoView({ block: 'nearest' });
@@ -3120,15 +3128,27 @@ function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange,
     const active = options[activeIndex()]?.[0];
     options = next;
     current = nextValue;
-    items = options.map(([optValue, text], index) => h('li', {
-      class: 'select-option', role: 'option', id: `${id}-opt-${index}`, title: text,
-      onclick: () => choose(optValue),
-      onpointermove: () => { if (activeIndex() !== index) setActive(index); },
-    }, h('b', {}, iconFor?.(optValue), text), checkMark()));
+    items = options.map(([optValue, text, meta], index) => {
+      const disabled = Boolean(meta?.disabled);
+      const hint = meta?.hint || '';
+      return h('li', {
+        class: `select-option ${disabled ? 'disabled' : ''}`.trim(),
+        role: 'option',
+        id: `${id}-opt-${index}`,
+        title: hint ? `${text} · ${hint}` : text,
+        ...(disabled ? { 'aria-disabled': 'true' } : {}),
+        onclick: () => { if (!disabled) choose(optValue); },
+        onpointermove: () => { if (!disabled && activeIndex() !== index) setActive(index); },
+      },
+      h('div', { class: 'select-option-body' },
+        h('b', {}, iconFor?.(optValue), text),
+        hint ? h('small', { class: 'select-option-hint' }, hint) : null),
+      checkMark());
+    });
     menu.replaceChildren(...items);
     sync();
     if (menu.hidden) return;
-    if (items.length) setActive(Math.max(0, options.findIndex(([v]) => v === (active ?? current))));
+    if (items.length) setActive(Math.max(0, options.findIndex(([v, , meta]) => v === (active ?? current) && !meta?.disabled)));
     else close({ focus: true });
   }
   function setDisabled(value) {
@@ -3146,10 +3166,10 @@ function createSelect({ label, options, value = options[0]?.[0] ?? '', onChange,
   });
   menu.addEventListener('keydown', (event) => {
     const keys = {
-      ArrowDown: () => setActive(activeIndex() + 1),
-      ArrowUp: () => setActive(activeIndex() - 1),
-      Home: () => setActive(0),
-      End: () => setActive(-1),
+      ArrowDown: () => setActive(activeIndex() + 1, 1),
+      ArrowUp: () => setActive(activeIndex() - 1, -1),
+      Home: () => setActive(0, 1),
+      End: () => setActive(items.length - 1, -1),
       Enter: () => items[activeIndex()]?.click(),
       ' ': () => items[activeIndex()]?.click(),
       Escape: () => close({ focus: true }),
@@ -3215,10 +3235,16 @@ function renderPicker() {
     class: 'instance-option', role: 'option', id: `instance-option-${index}`, 'aria-selected': String(item.id === state.instance),
     onclick: () => pickInstance(item.id), onpointermove: () => { if (activeOption() !== index) setActiveOption(index); },
   }, h('b', {}, item.displayName), h('small', {}, item.id), checkMark())),
-  ...(!sourceState.id ? [h('li', { class: 'instance-option instance-manage', role: 'option', id: 'instance-option-manage', 'aria-selected': 'false',
-    onclick: () => { closePicker({ focus: true }); location.hash = '#/setup'; },
-    onpointermove: () => { if (activeOption() !== state.instances.length) setActiveOption(state.instances.length); },
-  }, h('b', {}, t("新建或管理实例…")))] : []));
+  ...(!sourceState.id ? [
+    h('li', { class: 'instance-option instance-manage', role: 'option', id: 'instance-option-new', 'aria-selected': 'false',
+      onclick: () => { closePicker({ focus: true }); location.hash = '#/instances/new'; },
+      onpointermove: () => { if (activeOption() !== state.instances.length) setActiveOption(state.instances.length); },
+    }, h('b', {}, t("+ 新建实例"))),
+    h('li', { class: 'instance-option instance-manage-sub', role: 'option', id: 'instance-option-manage', 'aria-selected': 'false',
+      onclick: () => { closePicker({ focus: true }); location.hash = '#/setup'; },
+      onpointermove: () => { if (activeOption() !== state.instances.length + 1) setActiveOption(state.instances.length + 1); },
+    }, h('b', {}, t("管理或删除实例…"))),
+  ] : []));
 }
 
 picker.addEventListener('click', () => (pickerMenu.hidden ? openPicker() : closePicker()));
