@@ -26,8 +26,9 @@ from openviking.core.namespace import (
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.identity import RequestContext
+from openviking.storage.acl import is_acl_uri
 from openviking.storage.index_consistency import check_index_consistency, is_index_source_uri
-from openviking.storage.ovpack.acl import normalize_acl_mode, prepare_acl_restore, snapshot_acl
+from openviking.storage.ovpack.acl import BackupAclSnapshot, normalize_acl_mode, prepare_acl_restore
 from openviking.storage.ovpack.format import (
     OVPACK_BACKUP_NAME,
     OVPACK_BACKUP_TYPE,
@@ -110,6 +111,39 @@ logger = get_logger(__name__)
 
 OPTIONAL_ABSTRACT_OVERVIEW_FILES = frozenset({".abstract.md", ".overview.md"})
 _VECTORIZE_CONCURRENCY = 32
+
+
+async def _entry_index_records(
+    viking_fs,
+    vector_store,
+    root_uri: str,
+    entry: dict[str, Any],
+    ctx: RequestContext,
+    *,
+    include_vectors: bool,
+    acl_snapshot: BackupAclSnapshot | None,
+) -> list[dict[str, Any]]:
+    uri = entry.get("uri") or join_uri(root_uri, entry["rel_path"])
+    if is_session_uri(uri):
+        return []
+
+    async def capture(records: list[dict[str, Any]]) -> None:
+        entry["uri"] = uri
+        await acl_snapshot.capture(entry, records)
+
+    return await index_records_for_uri(
+        viking_fs,
+        vector_store,
+        uri,
+        is_dir=bool(entry.get("isDir")),
+        ctx=ctx,
+        include_vectors=include_vectors,
+        on_records=(
+            capture
+            if acl_snapshot is not None and acl_snapshot.enabled and is_acl_uri(uri)
+            else None
+        ),
+    )
 
 
 def _raise_single_file_limit_exceeded(observed_bytes: int, max_single_file_bytes: int) -> None:
@@ -398,6 +432,7 @@ class _PartArchiveBuilder:
         )
         self.manifest_entries: list[dict[str, Any]] = self.manifest["entries"]
         self.manifest_file_entries: dict[str, dict[str, Any]] = {}
+        self.manifest_directory_entries: dict[str, dict[str, Any]] = {}
         self.seen_paths: set[str] = {""}
         self.scopes_seen: set[str] = set()
         self.file_count = 0
@@ -437,6 +472,7 @@ class _PartArchiveBuilder:
             if entry_user_id:
                 manifest_entry["user_id"] = entry_user_id
             self.manifest_entries.append(manifest_entry)
+            self.manifest_directory_entries[prefix] = manifest_entry
             self.seen_paths.add(prefix)
             self._record_scope(prefix)
             zip_path = get_ovpack_zip_path(self.base_name, prefix)
@@ -469,10 +505,13 @@ class _PartArchiveBuilder:
             if entry_user_id:
                 manifest_entry["user_id"] = entry_user_id
             self.manifest_entries.append(manifest_entry)
+            self.manifest_directory_entries[rel_path] = manifest_entry
             self.seen_paths.add(rel_path)
             self._record_scope(rel_path)
             zip_path = get_ovpack_zip_path(self.base_name, rel_path)
             self._zf.writestr(zip_path.rstrip("/") + "/", "")
+        if "acl" in entry:
+            self.manifest_directory_entries[rel_path]["acl"] = entry["acl"]
         self.consistency_entries.append(entry)
         if records:
             self.payload_bytes += self._index_writer.append(
@@ -501,6 +540,8 @@ class _PartArchiveBuilder:
         }
         if entry_user_id:
             manifest_entry["user_id"] = entry_user_id
+        if "acl" in entry:
+            manifest_entry["acl"] = entry["acl"]
         self.manifest_entries.append(manifest_entry)
         self.manifest_file_entries[rel_path] = manifest_entry
         self.seen_paths.add(rel_path)
@@ -671,6 +712,10 @@ async def _write_single_archive(
     include_vectors: bool = False,
     max_single_file_bytes: Optional[int] = OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
 ) -> str:
+    acl_snapshot = None
+    if package_type == OVPACK_BACKUP_TYPE:
+        vector_store = getattr(viking_fs, "vector_store", None) or vector_store
+        acl_snapshot = await BackupAclSnapshot.create(vector_store, ctx)
     with tempfile.TemporaryDirectory(prefix="ovpack-idx-") as work_dir:
         builder = _PartArchiveBuilder(
             to,
@@ -700,17 +745,14 @@ async def _write_single_archive(
                     continue
                 is_dir = bool(entry.get("isDir"))
                 entry_uri = entry.get("uri") or join_uri(root_uri, rel_path)
-                records = (
-                    []
-                    if is_session_uri(entry_uri)
-                    else await index_records_for_uri(
-                        viking_fs,
-                        vector_store,
-                        entry_uri,
-                        is_dir=is_dir,
-                        ctx=ctx,
-                        include_vectors=include_vectors,
-                    )
+                records = await _entry_index_records(
+                    viking_fs,
+                    vector_store,
+                    root_uri,
+                    entry,
+                    ctx,
+                    include_vectors=include_vectors,
+                    acl_snapshot=acl_snapshot,
                 )
                 if is_dir:
                     builder.add_directory(entry, records)
@@ -730,10 +772,8 @@ async def _write_single_archive(
                     builder.add_file(entry, data, records)
                     del data
 
-            if package_type == OVPACK_BACKUP_TYPE:
-                await snapshot_acl(
-                    builder.manifest, getattr(viking_fs, "vector_store", None) or vector_store, ctx
-                )
+            if acl_snapshot is not None:
+                await acl_snapshot.attach(builder.manifest)
             await builder.finalize(vector_config_resolver, ctx)
             return to
         except BaseException:
@@ -865,6 +905,10 @@ async def _write_bundle_archive(
     on_part_ready: Callable[[dict[str, Any], str], Awaitable[None]] | None = None,
     output_dir: str | None = None,
 ) -> dict[str, Any]:
+    acl_snapshot = None
+    if package_type == OVPACK_BACKUP_TYPE:
+        vector_store = getattr(viking_fs, "vector_store", None) or vector_store
+        acl_snapshot = await BackupAclSnapshot.create(vector_store, ctx)
     part_limit = normalize_max_part_size(max_part_size) or OVPACK_DEFAULT_PART_SIZE_BYTES
     if output_dir is None and on_part_ready is None:
         raise ValueError("Either output_dir or on_part_ready must be provided")
@@ -922,10 +966,8 @@ async def _write_bundle_archive(
                         "Cannot export incomplete OpenViking vector index snapshot",
                         details=report.details(),
                     )
-            if package_type == OVPACK_BACKUP_TYPE:
-                await snapshot_acl(
-                    builder.manifest, getattr(viking_fs, "vector_store", None) or vector_store, ctx
-                )
+            if acl_snapshot is not None:
+                await acl_snapshot.attach(builder.manifest)
             manifest = await builder.finalize(
                 vector_config_resolver,
                 ctx,
@@ -1019,32 +1061,26 @@ async def _write_bundle_archive(
                     part_index += 1
                     current_temp_dir, current_builder, current_part_path = open_part(part_index)
 
-                records = (
-                    []
-                    if is_session_uri(entry_uri)
-                    else await index_records_for_uri(
-                        viking_fs,
-                        vector_store,
-                        entry_uri,
-                        is_dir=False,
-                        ctx=ctx,
-                        include_vectors=include_vectors,
-                    )
+                records = await _entry_index_records(
+                    viking_fs,
+                    vector_store,
+                    root_uri,
+                    entry,
+                    ctx,
+                    include_vectors=include_vectors,
+                    acl_snapshot=acl_snapshot,
                 )
                 current_builder.add_file(entry, data, records)
                 del data
             else:
-                records = (
-                    []
-                    if is_session_uri(entry_uri)
-                    else await index_records_for_uri(
-                        viking_fs,
-                        vector_store,
-                        entry_uri,
-                        is_dir=True,
-                        ctx=ctx,
-                        include_vectors=include_vectors,
-                    )
+                records = await _entry_index_records(
+                    viking_fs,
+                    vector_store,
+                    root_uri,
+                    entry,
+                    ctx,
+                    include_vectors=include_vectors,
+                    acl_snapshot=acl_snapshot,
                 )
                 current_builder.add_directory(entry, records)
 

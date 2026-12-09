@@ -40,6 +40,10 @@ ov restore ./backups/openviking.ovpack --on-conflict overwrite --acl-mode restor
 Python SDK 使用 `acl_mode="restore"`，Go SDK 使用 `ACLMode: "restore"`，
 TypeScript SDK 使用 `aclMode: "restore"`。
 
+备份将 ACL 字段合并到原有的逐 URI 索引读取中，正常遍历不增加 ACL 查询。
+未建索引的节点使用父目录权限；目录 ACL 缓存跨分片共享，最多保留 4096 个目录，
+仅在父目录缺失或被淘汰时补查。ACL 读取失败会中止备份。
+
 Session 通过 user 命名空间一起迁移，路径为
 `viking://user/{user_id}/sessions/{session_id}`。`viking://session/...`
 别名不属于 OVPack v3 的导入/导出 scope。

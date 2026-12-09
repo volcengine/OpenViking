@@ -20,8 +20,10 @@ import pytest
 
 from openviking.server.identity import RequestContext, Role
 from openviking.service.pack_service import PackService
-from openviking.storage.acl import AclManager, AclMode, DirectAcl
+from openviking.storage.acl import ACL_CONTEXT_FIELDS, AclManager, AclMode, DirectAcl, EffectiveAcl
 from openviking.storage.index_consistency import IndexConsistencyReport, IndexExpectation
+from openviking.storage.ovpack.acl import BackupAclSnapshot
+from openviking.storage.ovpack.index import call_vector_filter
 from openviking.storage.ovpack.operations import (
     backup_ovpack,
     export_ovpack,
@@ -1569,12 +1571,104 @@ async def test_backup_fails_if_acl_snapshot_cannot_be_read(indexed_fs, tmp_path,
     fs, admin, _, _, _ = await _restricted_pack_source(indexed_fs)
     _, backend = indexed_fs
     archive = tmp_path / "backup.ovpack"
-    monkeypatch.setattr(
-        backend.acl_manager, "resolve_many", AsyncMock(side_effect=RuntimeError("ACL unavailable"))
-    )
+    monkeypatch.setattr(backend, "filter", AsyncMock(side_effect=RuntimeError("ACL unavailable")))
     with pytest.raises(RuntimeError, match="ACL unavailable"):
         await PackService(fs, vector_store=backend).backup_ovpack(str(archive), ctx=admin)
     assert not archive.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("multipart", [False, True])
+async def test_backup_acl_reuses_index_reads_for_unindexed_children(
+    indexed_fs, tmp_path, monkeypatch, multipart
+):
+    fs, admin, _, _, original = await _restricted_pack_source(indexed_fs)
+    _, backend = indexed_fs
+    # A filesystem write without vector upserts leaves this child unindexed.
+    unindexed = "viking://resources/repo/nested/unindexed.md"
+    await fs.write_file_bytes(unindexed, b"unindexed", ctx=admin)
+    assert await call_vector_filter(backend, unindexed, admin) == []
+    queries = AsyncMock(wraps=backend.filter)
+    monkeypatch.setattr(backend, "filter", queries)
+    acl_queries = AsyncMock(side_effect=AssertionError("Unexpected extra ACL query"))
+    monkeypatch.setattr(backend.acl_manager, "_records_for_uris", acl_queries)
+    archive = tmp_path / ("bundle" if multipart else "backup.ovpack")
+    # Exercise inference of the store from VikingFS as well as explicit stores.
+    pack = PackService(fs)
+    if multipart:
+        await pack.backup_ovpack_bundle(ctx=admin, output_dir=str(archive), max_part_size=1)
+        parts = list(archive.glob("*.ovpack"))
+        assert len(parts) >= 2
+    else:
+        await pack.backup_ovpack(str(archive), ctx=admin)
+        parts = [archive]
+    acl_queries.assert_not_awaited()
+    saved = {}
+    for part in parts:
+        with zipfile.ZipFile(part) as zf:
+            manifest = json.loads(zf.read("openviking-backup/_ovpack/manifest.json"))
+            saved.update({entry["path"]: entry for entry in manifest["entries"]})
+            indexes = [
+                json.loads(line)
+                for line in zf.read("openviking-backup/_ovpack/index_records.jsonl").splitlines()
+            ]
+            assert all(
+                not ACL_CONTEXT_FIELDS.intersection(record.get("scalars", {})) for record in indexes
+            )
+    assert saved[unindexed.removeprefix("viking://")]["acl"] == {
+        "mode": "inherit",
+        "entries": [],
+    }
+    assert saved[original.removeprefix("viking://")]["acl"]["mode"] == "inherit"
+    resource_queries = [
+        call.kwargs
+        for call in queries.await_args_list
+        if ACL_CONTEXT_FIELDS.issubset(call.kwargs["output_fields"])
+    ]
+    resource_paths = [entry for entry in saved if entry.startswith("resources")]
+    assert len(resource_queries) == len(resource_paths)
+    assert all("ctx" in query and query["limit"] == 10 for query in resource_queries)
+
+
+@pytest.mark.asyncio
+async def test_backup_acl_cache_is_bounded_and_resolves_missing_parents(request_ctx):
+    root = EffectiveAcl(
+        AclMode.INHERIT,
+        DirectAcl.from_entries([{"principal": "user:*", "level": "manage"}]),
+        DirectAcl(),
+    )
+    restricted = EffectiveAcl(AclMode.RESTRICTED, DirectAcl(), DirectAcl())
+    manager = SimpleNamespace(
+        resolve=AsyncMock(return_value=root),
+        _effective_from_records=AclManager._effective_from_records,
+    )
+    snapshot = BackupAclSnapshot(manager, request_ctx, True, cache_limit=2)
+    for name in ["a", "b", "c"]:
+        await snapshot.capture(
+            {"uri": f"viking://resources/{name}", "isDir": True},
+            [restricted.context_fields()],
+        )
+    assert len(snapshot._directories) == 2
+    assert "viking://resources/a" not in snapshot._directories
+    manager.resolve.return_value = restricted
+    entry = {"uri": "viking://resources/a/unindexed.md", "isDir": False}
+    await snapshot.capture(entry, [])
+    manager.resolve.assert_awaited_once_with("viking://resources/a", request_ctx)
+    assert entry["acl"] == {"mode": "inherit", "entries": []}
+    assert len(snapshot._directories) == 2
+    manifest = {"entries": [{"path": "resources/a", "kind": "directory"}]}
+    await snapshot.attach(manifest)
+    assert manifest["entries"][0]["acl"] == {"mode": "restricted", "entries": []}
+    assert manager.resolve.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_backup_acl_index_query_never_retries_without_context(request_ctx):
+    store = SimpleNamespace(filter=AsyncMock(side_effect=TypeError("index failure")))
+    with pytest.raises(TypeError, match="index failure"):
+        await call_vector_filter(store, "viking://resources/repo", request_ctx, include_acl=True)
+    assert store.filter.await_count == 1
+    assert store.filter.await_args.kwargs["ctx"] is request_ctx
 
 
 @pytest.mark.asyncio

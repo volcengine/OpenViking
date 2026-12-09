@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from typing import Any
 
 from openviking.storage.acl import AclMode, DirectAcl, EffectiveAcl, acl_ancestors, is_acl_uri
@@ -20,26 +21,80 @@ def normalize_acl_mode(value: str | None) -> str:
     return value
 
 
-async def snapshot_acl(manifest: dict[str, Any], store, ctx) -> None:
-    manager = getattr(store, "acl_manager", None)
-    enabled = manager is not None and await manager.is_enabled(ctx.account_id)
-    manifest["acl"] = {"version": 1, "enabled": enabled}
-    if not enabled:
-        return
-    entries = [
-        entry for entry in manifest["entries"] if is_acl_uri(join_uri("viking://", entry["path"]))
-    ]
-    for offset in range(0, len(entries), 100):
-        batch = entries[offset : offset + 100]
-        effective = await manager.resolve_many(
-            [join_uri("viking://", entry["path"]) for entry in batch], ctx
-        )
-        for entry in batch:
-            acl = effective[join_uri("viking://", entry["path"])]
-            entry["acl"] = {
-                "mode": acl.mode.value,
-                "entries": [grant.to_dict() for grant in acl.direct.entries],
-            }
+class BackupAclSnapshot:
+    """Reuse index reads and keep a bounded directory cache across backup parts."""
+
+    def __init__(self, manager, ctx, enabled: bool, *, cache_limit: int = 4096) -> None:
+        if cache_limit < 1:
+            raise ValueError("ACL directory cache must have a positive limit")
+        self.manager = manager
+        self.ctx = ctx
+        self.enabled = enabled
+        self.cache_limit = cache_limit
+        self._directories: OrderedDict[str, EffectiveAcl] = OrderedDict()
+
+    @classmethod
+    async def create(cls, store, ctx) -> BackupAclSnapshot:
+        manager = getattr(store, "acl_manager", None)
+        enabled = manager is not None and await manager.is_enabled(ctx.account_id)
+        return cls(manager, ctx, enabled)
+
+    @staticmethod
+    def _snapshot(acl: EffectiveAcl) -> dict[str, Any]:
+        return {
+            "mode": acl.mode.value,
+            "entries": [grant.to_dict() for grant in acl.direct.entries],
+        }
+
+    def _remember(self, uri: str, acl: EffectiveAcl) -> None:
+        self._directories[uri] = acl
+        self._directories.move_to_end(uri)
+        while len(self._directories) > self.cache_limit:
+            self._directories.popitem(last=False)
+
+    async def _directory(self, uri: str) -> EffectiveAcl:
+        cached = self._directories.get(uri)
+        if cached is not None:
+            self._directories.move_to_end(uri)
+            return cached
+        # Root resolution is fixed and performs no backend query. Only missing
+        # or evicted ancestors need the existing batched ACL resolver.
+        acl = await self.manager.resolve(uri, self.ctx)
+        self._remember(uri, acl)
+        return acl
+
+    async def capture(self, entry: dict[str, Any], records: list[dict[str, Any]]) -> None:
+        uri = entry["uri"]
+        if uri == "viking://resources":
+            acl = await self._directory(uri)
+        else:
+            stored = self.manager._effective_from_records(records)
+            parent_uri = acl_ancestors(uri)[-2]
+            if stored.enabled:
+                acl = stored
+                if parent_uri in self._directories:
+                    self._directories.move_to_end(parent_uri)
+            else:
+                parent = await self._directory(parent_uri)
+                acl = EffectiveAcl.from_permissions(
+                    stored.direct, parent.permissions, mode=stored.mode, parent_mode=parent.mode
+                )
+            if entry.get("isDir"):
+                self._remember(uri, acl)
+        entry["acl"] = self._snapshot(acl)
+
+    async def attach(self, manifest: dict[str, Any]) -> None:
+        manifest["acl"] = {"version": 1, "enabled": self.enabled}
+        if not self.enabled:
+            return
+        for entry in manifest["entries"]:
+            uri = join_uri("viking://", entry["path"])
+            if not is_acl_uri(uri) or "acl" in entry:
+                continue
+            if entry["kind"] != "directory":
+                raise RuntimeError(f"Missing backup ACL for {uri}")
+            # Multipart archives synthesize parents without reading their index.
+            entry["acl"] = self._snapshot(await self._directory(uri))
 
 
 async def prepare_acl_restore(manifests, store, ctx) -> list[dict[str, Any]]:

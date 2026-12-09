@@ -49,6 +49,11 @@ Old packages and backups without enabled ACL do not support this option.
 Python SDK uses `acl_mode="restore"`, Go uses `ACLMode: "restore"`, and
 TypeScript uses `aclMode: "restore"`.
 
+Backups include ACL fields in existing per-URI index reads, without additional ACL
+queries during normal traversal. Unindexed nodes use parent permissions. A shared
+cache retains up to 4096 directory ACLs across parts; only missing or evicted parents
+require fallback queries. ACL read failures abort the backup.
+
 Sessions are included through the user namespace at
 `viking://user/{user_id}/sessions/{session_id}`. The
 `viking://session/...` alias is not an OVPack v3 import/export scope.
