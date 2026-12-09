@@ -1248,7 +1248,9 @@ OpenAI-compatible APIs, LiteLLM, and Jev.
 
 **Supported providers:**
 - `vikingdb`: Volcengine VikingDB Rerank API (uses AK/SK)
-- `cohere`: Cohere Rerank API
+- `cohere`: Cohere Rerank API. `api_base` is the base URL (default
+  `https://api.cohere.com`), with `/v2/rerank` appended. `timeout` controls the
+  HTTP request timeout in seconds (default `30.0`).
 - `openai`: OpenAI-compatible Rerank API
 - `litellm`: LiteLLM Rerank API
 - `jev`: Jev (TypeSafe System One) structured-decision API (see [Server Configuration](../configuration/01-server.md#rerank) for endpoint and mode details)
