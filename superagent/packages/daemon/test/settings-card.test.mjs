@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { applySettings, currentSettings, listenStatusText, redrawn, settingsCard, settledCard, statusCard } from '../src/settings-card.mjs';
+import { applySettings, currentSettings, listenStatusText, nextDraft, redrawn, settingsCard, settledCard, statusCard } from '../src/settings-card.mjs';
 import { settingsModels } from '../src/settings-models.mjs';
 import { WorkerSettings } from '../src/worker-settings.mjs';
 
@@ -277,6 +277,30 @@ describe('runtime settings card', () => {
 
     assert.deepEqual(result.steps.map(({ ok }) => ok), [false, true]);
     assert.equal(settings.own('traex').effort, 'medium');
+  });
+
+  it('applies the runtime chosen last when the form is submitted before its redraw, without the old form values', async () => {
+    const snapshot = snapshotFor({ runtime: 'codex', model: '', effort: 'medium',
+      catalogs: { codex: [{ id: 'gpt-6.2-astra', efforts: ['low', 'medium'] }] } });
+    const settings = settingsOn(snapshot);
+    // The card was drawn for codex; agy was then chosen above the form.
+    const drawn = settingsCard({ snapshot, settings });
+    const choice = JSON.parse(JSON.stringify(drawn)).body.elements[1].columns[0].elements[1].behaviors[0].value;
+    const latest = nextDraft({ value: choice, option: 'agy' }, settings);
+    assert.deepEqual(latest, { router: 'agy', worker: 'router' });
+    const runs = [];
+    const result = await applySettings({
+      snapshot, settings, latest,
+      interaction: { value: { ...choice, superagent_settings: 'apply' },
+        form: { router_model: 'default', router_effort: 'medium', worker_model: 'default', worker_effort: 'default' } },
+      run: (name, value) => { runs.push([name, value]); return { ok: true, text: `ok ${value}` }; },
+      runWorkers: () => assert.fail('a following worker needs no change'),
+    });
+
+    assert.deepEqual(runs, [['runtime', 'agy']], 'the codex effort from the old form is not applied to agy');
+    assert.deepEqual(result.steps.map(({ label, ok }) => [label, ok]), [['router Runtime', true]]);
+    // A second choice builds on the first, whether or not its redraw arrived.
+    assert.deepEqual(nextDraft({ value: { ...choice, side: 'worker' }, option: 'codex' }, settings, latest), { router: 'agy', worker: 'codex' });
   });
 
   it('skips worker model and effort when its runtime change fails', async () => {

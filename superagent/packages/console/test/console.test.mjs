@@ -141,7 +141,7 @@ function seedDatabase(file) {
 const HEALTHY = (request, response) => {
   response.writeHead(200, { 'content-type': 'application/json' });
   response.end(JSON.stringify({ status: 'degraded', activeTurns: 1, uptimeSeconds: 90,
-    connectors: { lark: { state: 'running', running: true }, weixin: { state: 'reconnecting', running: false, retryAt: NOW + 5000 } } }));
+    connectors: { lark: { state: 'running', running: true, account: 'ou_alpha_bot' }, weixin: { state: 'reconnecting', running: false, retryAt: NOW + 5000 } } }));
 };
 
 // `service`: given the console's env and its temporary root, the service the API uses.
@@ -243,7 +243,7 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
 
     const { body: channels } = await get('/api/instances/alpha/channels');
     assert.equal(channels.chats, undefined, 'groups come from Lark, not from the database');
-    assert.deepEqual(channels.connectors.map((item) => item.id), ['lark', 'weixin']);
+    assert.deepEqual(channels.connectors.map((item) => [item.id, item.account]), [['lark', 'ou_alpha_bot'], ['weixin', null]]);
 
     const { body: timers } = await get('/api/instances/alpha/timers');
     assert.equal(timers.storage, 'sqlite');
@@ -1034,11 +1034,15 @@ test('console router controls use the instance daemon, reject stale edits, and g
     const runtime = {
       async snapshot() {
         return { runtime: 'codex', model, effort: '', revision,
-          models: [{ id: 'example-v1', efforts: [] }, { id: 'example-v2', efforts: [] }] };
+          models: [{ id: 'example-v1', efforts: [] }, { id: 'example-v2', efforts: [] }, { id: 'example-broken', efforts: [] }] };
       },
       async transition(request) {
         assert.equal(request.kind, 'select-model');
         assert.equal(request.expectedRevision, revision);
+        if (request.selector === 'example-broken') {
+          revision += 2;
+          throw new Error('example-broken exited before switch commit');
+        }
         model = request.selector;
         revision++;
         return { ok: true, model };
@@ -1063,7 +1067,7 @@ test('console router controls use the instance daemon, reject stale edits, and g
       const headers = { authorization: `Bearer ${apiKey}` };
       const { body: { live } } = await get(base, headers);
       assert.deepEqual(live.runtimes, ['codex']);
-      assert.deepEqual(live.models, ['example-v1', 'example-v2']);
+      assert.deepEqual(live.models, ['example-v1', 'example-v2', 'example-broken']);
       const edit = { revision: live.revision, generation: live.generation };
       assert.equal((await post(base, { command: 'new', value: 'x', ...edit })).status, 400);
       assert.equal((await post(base, { command: 'runtime', value: 'claude', ...edit })).status, 400);
@@ -1076,7 +1080,12 @@ test('console router controls use the instance daemon, reject stale edits, and g
       const refused = (await post(base, { ...change, value: 'not-in-catalog', revision: applied.settings.revision })).body;
       assert.equal(refused.ok, false);
       assert.equal(refused.code, 'model_unknown');
-      assert.deepEqual(recorded, [['model', true], ['model', false]]);
+      // A failed change moves the revision too; it says why, and is not `stale`.
+      const broken = (await post(base, { ...change, value: 'example-broken', revision: refused.settings.revision })).body;
+      assert.equal(broken.ok, false);
+      assert.equal(broken.code, 'apply_failed');
+      assert.equal(broken.details.reason, 'example-broken exited before switch commit');
+      assert.deepEqual(recorded, [['model', true], ['model', false], ['model', false]]);
     } finally {
       await new Promise((resolve) => daemon.close(resolve));
     }

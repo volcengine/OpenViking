@@ -248,13 +248,23 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
   };
 }
 
-// A runtime chosen above the form: the card again, with that choice.
-export function redrawn({ interaction, snapshot, settings, saved, availability = null }) {
-  const { draft, seen, side } = interaction.value ?? {};
+// The runtimes a runtime choice above the form asks for, on top of `base`: the
+// latest the daemon recorded for this card, else what the card was drawn with.
+// Null for a choice the card never offered.
+export function nextDraft(interaction, settings, base = null) {
+  const { draft, side } = interaction.value ?? {};
   const option = interaction.option;
   const valid = side === 'router' ? RUNTIME_IDS.includes(option) : side === 'worker' && settings ? [FOLLOW, ...WORKER_RUNTIMES].includes(option) : false;
-  if (!valid || !draft) return null;
-  return settingsCard({ snapshot, settings, saved, seen, availability, draft: { ...draft, [side]: option } });
+  const from = base ?? draft;
+  if (!valid || !from) return null;
+  return { ...from, [side]: option };
+}
+
+// A runtime chosen above the form: the card again, with that choice.
+export function redrawn({ interaction, snapshot, settings, saved, availability = null, base = null }) {
+  const draft = nextDraft(interaction, settings, base);
+  if (!draft) return null;
+  return settingsCard({ snapshot, settings, saved, seen: interaction.value.seen, availability, draft });
 }
 
 function firstLine(text) {
@@ -263,8 +273,19 @@ function firstLine(text) {
 
 // A submission, applied as the commands it stands for. `run(name, arg)` runs a
 // router command, `runWorkers(name, value)` applies a worker setting.
-export async function applySettings({ interaction, snapshot, settings, run, runWorkers }) {
-  const { draft, seen } = interaction.value ?? {};
+//
+// `latest` is the runtimes the user last chose above the form, as the daemon
+// recorded them when the choice came in. The card is redrawn for a choice
+// only after its models are read, and Lark shows a chosen option at once, so
+// a form may be submitted while the card still has the runtimes it was drawn
+// with. The runtimes chosen are applied; a model or effort from a form drawn
+// for another runtime is not (the runtime's own default stands instead).
+export async function applySettings({ interaction, snapshot, settings, run, runWorkers, latest = null }) {
+  const { draft: drawn, seen } = interaction.value ?? {};
+  const draft = latest ?? drawn;
+  const workerRuntimeOf = (value) => (value?.worker === FOLLOW ? value?.router : value?.worker);
+  const routerForm = drawn?.router === draft?.router;
+  const workerForm = workerRuntimeOf(drawn) === workerRuntimeOf(draft);
   const form = interaction.form ?? {};
   if (!draft || seen !== JSON.stringify(currentSettings(snapshot, settings))) return { stale: true, steps: [] };
   const steps = [];
@@ -276,7 +297,7 @@ export async function applySettings({ interaction, snapshot, settings, run, runW
 
   const stays = draft.router === snapshot.runtime;
   const routerReady = stays || (RUNTIME_IDS.includes(draft.router) && step('router Runtime', await run('runtime', draft.router)));
-  if (routerReady) {
+  if (routerReady && routerForm) {
     const routerModel = typeof form.router_model === 'string' ? form.router_model : DEFAULT;
     if (routerModel !== DEFAULT && !(stays && routerModel === snapshot.model)) step('router 模型', await run('model', routerModel));
     const routerEffort = typeof form.router_effort === 'string' ? form.router_effort : DEFAULT;
@@ -289,7 +310,7 @@ export async function applySettings({ interaction, snapshot, settings, run, runW
     const workerReady = draft.worker === (settings.configuredRuntime() ?? FOLLOW)
       || step('worker Runtime', await runWorkers('runtime', draft.worker));
     const runtime = followsRouter ? draft.router : draft.worker;
-    if (workerReady && settings.preferred() === runtime && isWorkerRuntime(runtime)) {
+    if (workerReady && workerForm && settings.preferred() === runtime && isWorkerRuntime(runtime)) {
       const own = settings.own(runtime);
       const model = typeof form.worker_model === 'string' ? form.worker_model : null;
       if (model && model !== (own.model || DEFAULT)) step('worker 模型', await runWorkers('model', model));

@@ -18,7 +18,7 @@ import { runtimeAvailability } from './runtime-availability.mjs';
 import { executeCommand, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
 import { settingsModels } from './settings-models.mjs';
-import { SETTINGS_CARD, applySettings, listenStatusText, redrawn, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
+import { SETTINGS_CARD, applySettings, listenStatusText, nextDraft, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
 import { executePrimaryCommand } from './primary-channel.mjs';
 import { executeTasksCommand, executeWorkerCommand, refreshesCard, taskStatusLine } from './task-commands.mjs';
 import { applyWorkerSetting } from './worker-settings-actions.mjs';
@@ -825,20 +825,42 @@ export class PersonalAgentDaemon {
     const interaction = event.data.interaction;
     const action = interaction.value[SETTINGS_CARD];
     const settings = this.connectors.isOwner(event) ? this.workerSettings ?? null : null;
-    let snapshot = await this.agentRuntime.snapshot({ catalog: 'refresh' }).catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
-    let card = null;
-    if (action === 'cancel') card = settledCard({ cancelled: true, snapshot, settings });
-    else if (action === 'runtime') {
-      const draft = { ...interaction.value.draft, [interaction.value.side]: interaction.option };
-      snapshot = await settingsModels(snapshot, [draft.router, draft.worker === 'router' ? draft.router : draft.worker], this.config);
-      card = redrawn({ interaction, snapshot, settings, saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() });
+    // Per card: the runtimes last chosen above its form, recorded as each choice
+    // comes in (a redraw lands only after the models are read), and a sequence
+    // so only the newest redraw is drawn, and none after the card is settled.
+    const cards = this.settingsCards ??= new Map();
+    let entry = cards.get(event.parentId);
+    if (!entry) {
+      entry = { draft: null, seq: 0, settled: false };
+      cards.set(event.parentId, entry);
+      if (cards.size > 200) cards.delete(cards.keys().next().value);
     }
-    else if (action === 'apply') {
+    if (entry.settled) return;
+    const seq = ++entry.seq;
+    const superseded = () => entry.settled || entry.seq !== seq;
+    let card = null;
+    if (action === 'runtime') {
+      const draft = nextDraft(interaction, settings, entry.draft);
+      if (!draft) return;
+      entry.draft = draft;
+      let snapshot = await this.agentRuntime.snapshot({ catalog: 'refresh' }).catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
+      snapshot = await settingsModels(snapshot, [draft.router, draft.worker === 'router' ? draft.router : draft.worker], this.config);
+      if (superseded()) return;
+      card = settingsCard({ snapshot, settings, seen: interaction.value.seen, draft,
+        saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() });
+      await editCard(this.connectors, event.parentId, card, { superseded, waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
+      return;
+    }
+    if (action !== 'cancel' && action !== 'apply') return;
+    entry.settled = true;
+    let snapshot = await this.agentRuntime.snapshot({ catalog: 'refresh' }).catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
+    if (action === 'cancel') card = settledCard({ cancelled: true, snapshot, settings });
+    else {
       const run = (name, arg) => executeCommand({ name, arg }, this.agentRuntime).catch((error) => ({ ok: false, text: safeError(error) }));
       const runWorkers = (name, value) => applyWorkerSetting(name, value, {
         settings, tasks: this.tasks, router: this.agentRuntime,
       });
-      const result = await applySettings({ interaction, snapshot, settings, run, runWorkers });
+      const result = await applySettings({ interaction, snapshot, settings, run, runWorkers, latest: entry.draft });
       snapshot = await this.agentRuntime.snapshot({ catalog: 'cached' });
       card = settledCard({ ...result, snapshot, settings });
       this.recordSystemActivity('command.executed', {
@@ -846,7 +868,7 @@ export class PersonalAgentDaemon {
         status: result.stale || result.steps.some((step) => !step.ok) ? 'FAILED' : 'OK', conversationKey: event.conversationKey,
       });
     }
-    if (card) await editCard(this.connectors, event.parentId, card, { waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
+    await editCard(this.connectors, event.parentId, card, { waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
   }
 
   runMaintenance() {

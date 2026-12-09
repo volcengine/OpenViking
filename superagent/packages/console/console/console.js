@@ -102,10 +102,18 @@ function logo(runtime, size = '') {
 }
 
 const CHANNEL_BRAND = new Set(['lark', 'weixin']);
+// A mailbox Connector is `email-<name>`; the rest are named after their IM.
+const channelType = (id) => (/^email-/.test(id) ? 'email' : id);
+function channelLabel(id) {
+  const type = channelType(id);
+  const label = CHANNEL_LABELS[type] ?? id;
+  return type === 'email' && id !== type ? `${label} · ${id.slice('email-'.length)}` : label;
+}
 function channelLogo(id, size = 'sm') {
-  return h('span', { class: `logo ${size} ${CHANNEL_BRAND.has(id) ? 'brand-tile channel-tile' : ''}` }, CHANNEL_BRAND.has(id)
-    ? h('img', { src: `/brand/${id}.svg`, alt: '' })
-    : (CHANNEL_LABELS[id] ?? id).slice(0, 1));
+  const type = channelType(id);
+  return h('span', { class: `logo ${size} ${CHANNEL_BRAND.has(type) ? 'brand-tile channel-tile' : ''}` }, CHANNEL_BRAND.has(type)
+    ? h('img', { src: `/brand/${type}.svg`, alt: '' })
+    : channelLabel(id).slice(0, 1));
 }
 
 function runtimeIcon(runtime) {
@@ -882,16 +890,16 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
           feedback.textContent = t("配置已保存，正在重启实例…");
           await followRestart(job.id, form, feedback);
         } else {
+          const live = current.live;
           const result = await client.updateRouter({ command: key, value, generation: live.generation, revision: live.revision });
           current = { ...current, live: result.settings };
           draw();
           feedback.classList.add(result.ok ? 'ok' : 'bad');
           feedback.textContent = routerFeedback(key, value, result);
+          // A failed switch moves the revision too, so only `stale` means
+          // someone else changed the settings; any other failure keeps its own
+          // reason, and a retry goes out on the settings just returned.
           if (!result.ok) {
-            if (result.settings.generation !== live.generation || result.settings.revision !== live.revision) {
-              feedback.textContent = ROUTER_SETTING_ERRORS.router_settings_changed;
-              return;
-            }
             choice.disabled = false;
             describe();
           }
@@ -1052,6 +1060,7 @@ async function renderChannelList(seq) {
   const sources = chats.status === 'fulfilled' ? chats.value.sources ?? {} : null;
   const connected = data.connectors.filter((item) => item.state === 'connected').length;
   const stat = (label, value) => h('div', { class: 'ch-stat' }, h('span', { class: 'num' }, value ?? '—'), h('small', {}, label));
+  const heads = new Map();
   show(
     pageHead(t("消息渠道"), [instanceName(), t("{0} 个渠道", data.connectors.length), t("{0} 个已连接", connected)],
       h('button', { class: 'btn', onclick: (event) => openAddChannel(event.currentTarget) }, t("＋ 添加渠道"))),
@@ -1059,11 +1068,10 @@ async function renderChannelList(seq) {
     chats.status === 'rejected' ? h('div', { class: 'banner warn' }, t("会话统计读取失败：{0}", errorText(chats.reason))) : null,
     h('div', { class: 'channel-grid' }, data.connectors.map((item) => {
       const stats = sources?.[item.id];
+      const head = h('div', { class: 'channel-card-head' });
+      heads.set(item.id, head);
       return h('a', { class: `channel-card ${item.primary ? 'primary' : ''}`, href: `#/channels/${encodeURIComponent(item.id)}` },
-        h('div', { class: 'channel-card-head' }, channelLogo(item.id, 'md'),
-          h('div', { class: 'grow' }, h('b', {}, CHANNEL_LABELS[item.id] ?? item.id),
-            h('div', { class: 'muted' }, item.primary ? t("主渠道 · owner 私聊走这里") : t("附加渠道"))),
-          stateChip(item)),
+        head,
         item.retryAt ? h('div', { class: 'muted small-line' }, t("下次重试 {0}", time(item.retryAt))) : null,
         h('div', { class: 'ch-stats' },
           stat(t("群聊"), sources ? stats?.groups ?? 0 : null), stat(t("私聊"), sources ? stats?.direct ?? 0 : null),
@@ -1074,6 +1082,36 @@ async function renderChannelList(seq) {
           h('span', { class: 'link' }, t("查看会话 ›"))));
     })),
     h('div', { class: 'muted foot-note' }, t("会话和消息数来自实例本地记录，只含机器人收到和发出的消息。")));
+  const drawHeads = (lark) => {
+    for (const item of data.connectors) {
+      heads.get(item.id).replaceChildren(...channelCardHead(item, data.displayName, channelType(item.id) === 'lark' ? lark : null));
+    }
+  };
+  drawHeads(null);
+  if (!data.connectors.some((item) => item.id === 'lark')) return;
+  let lark = null;
+  try { lark = await api().lark(); } catch { return; }
+  if (seq !== state.seq) return;
+  drawHeads(lark);
+}
+
+// Which bot a channel card stands for: its avatar and name on the platform where
+// the platform tells us (Lark), the instance's name elsewhere, with the channel as
+// a badge and the account the Connector reported at check.
+function channelCardHead(item, displayName, lark) {
+  const bot = lark?.bot ?? null;
+  const name = bot?.name || displayName || channelLabel(item.id);
+  const initial = name.slice(0, 1);
+  const avatar = bot?.avatar ? avatarImg(null, h('span', {}, initial)) : h('span', {}, initial);
+  const role = item.primary ? t("主渠道") : t("附加渠道");
+  return [
+    h('span', { class: 'bot-avatar' }, avatar, h('span', { class: 'bot-badge', title: channelLabel(item.id) }, channelLogo(item.id, 'xs'))),
+    h('div', { class: 'grow' },
+      h('b', { title: name }, name),
+      h('div', { class: 'muted', title: item.primary ? t("owner 私聊走这里") : '' }, `${channelLabel(item.id)} · ${role}`),
+      item.account && !bot?.name ? h('div', { class: 'muted mono-line', title: item.account }, item.account) : null),
+    stateChip(item),
+  ];
 }
 
 const CHAT_TYPES = localized(() => ({ group: t("群聊"), p2p: t("私聊"), doc_comment: t("文档评论") }));
