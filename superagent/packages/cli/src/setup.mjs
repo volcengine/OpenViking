@@ -1940,7 +1940,7 @@ function connectionSteps(prompter, connectors, { saving = false, larkSource = 's
 // is said in it. Chinese unless chosen; on a terminal whose locale is not
 // Chinese it is asked (see i18n.mjs), and kept for later commands when the
 // owner chose it here.
-async function chooseLanguage({ prompter, env, flag }) {
+async function chooseLanguage({ prompter, env, flag, persist = true }) {
   const choice = languageChoice({ env, flag });
   setLanguage(choice.language);
   if (choice.settled ? !choice.explicit : !prompter.tty) return;
@@ -1948,14 +1948,14 @@ async function chooseLanguage({ prompter, env, flag }) {
   const chosen = choice.settled ? choice.language : await prompter.select('Language / 语言',
     codes.map((code) => ({ label: LANGUAGES[code], value: code })), { initial: codes.indexOf(choice.language), back: false });
   setLanguage(chosen);
-  saveLanguage(chosen, env);
+  if (persist) saveLanguage(chosen, env);
 }
 
 // The boat sails above the whole setup on a colour terminal; whatever ends
 // the setup, the terminal gets its whole screen back.
 export async function setupCommand(options = {}) {
   const { prompter, env = process.env, banner = openingBanner, lang = null } = options;
-  await chooseLanguage({ prompter, env, flag: lang });
+  await chooseLanguage({ prompter, env, flag: lang, persist: options.persistLanguage });
   const live = prompter.fancy ? await banner({ output: prompter.output, input: prompter.input, env, version: releaseInfo().version }) : null;
   // What the first pass learned (the detected agents), kept when ← goes all
   // the way back to 要做什么 and setup starts over.
@@ -2154,6 +2154,9 @@ async function setupFlow({
     // TODO(2027-03-31): Remove this implicit legacy pin no later than this date;
     // explicit soulUri values remain untouched as user configuration.
     agent.soulUri = current?.soulUri ?? (current ? LEGACY_OV_SOUL_URI : OV_SOUL_URI);
+    // Setup only runs the dsh found on this machine (PATH or DSH_BIN). A
+    // console-pinned managed copy is dropped once setup saves the instance.
+    delete agent.dshVersion;
     if (state.runtime?.id === 'dsh') {
       agent.dshHomeMode = state.dshHomeMode;
       agent.dshSkillRoots = [...state.dshSkillRoots];
@@ -2646,6 +2649,7 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
       ? `${t('model：', 'Model: ')}${before.model} → ${after.model}`
       : `${t('运行时：', 'Runtime: ')}${before.model} → ${after.model}`);
   }
+  if (before.dshVersion && !after.dshVersion) changes.push(t(`DSH：托管 ${before.dshVersion} → 本机 dsh`, `DSH: managed ${before.dshVersion} → local dsh`));
   const beforeDshMode = before.dshHomeMode ?? 'isolated';
   const afterDshMode = after.dshHomeMode ?? 'isolated';
   if (beforeDshMode !== afterDshMode) {

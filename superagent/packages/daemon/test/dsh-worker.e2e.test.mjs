@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { dshHost, closeDshHost } from '../src/dsh-host/manager.mjs';
 import { WorkerExecutor } from '../src/worker-executor.mjs';
 import { startActionApi, stopActionApi } from '../src/actions/api.mjs';
 import { localSocketPath, spawn } from '../src/platform/index.mjs';
@@ -15,7 +16,7 @@ import { cleanupLiveDshRoot, hermeticDshEnv, prepareLiveDshRoot, realDshAvailabi
 const availability = await realDshAvailability();
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
 
-test('real headless worker uses SDK routes and stored credentials, resumes and isolates tasks', {
+test('real preset worker uses SDK routes and stored credentials, resumes and isolates tasks', {
   skip: availability.ok ? false : availability.reason, timeout: 120_000,
 }, async t => {
   const root = prepareLiveDshRoot({ prefix: 'superagent-dsh-worker-' });
@@ -49,11 +50,12 @@ test('real headless worker uses SDK routes and stored credentials, resumes and i
   t.after(async () => {
     for (const handle of handles) handle.stop();
     await Promise.allSettled(handles.map(handle => handle.done));
+    await closeDshHost(config);
     await stopActionApi(server);
     await provider.close();
     cleanupLiveDshRoot(root.root);
   });
-  const executor = new WorkerExecutor({ config, logger, spawn: (bin, args, options) => {
+  dshHost(config, { spawnHost: (bin, args, options) => {
     const env = hermeticDshEnv({ root, env: options.env, apiKey: 'test-only', baseURL: provider.baseURL });
     for (const key of ['DSH_HOME', 'DSH_AGENTS_HOME', 'DSH_PERMISSION_MODE', 'DSH_TELEMETRY_DISABLED']) env[key] = options.env[key];
     launches.push({ args, env });
@@ -62,6 +64,7 @@ test('real headless worker uses SDK routes and stored credentials, resumes and i
     child.once('exit', (code, signal) => { stderr += `exit ${code} ${signal}\n`; });
     return child;
   } });
+  const executor = new WorkerExecutor({ config, logger });
   const task = (id, nativeSession = null) => ({
     id, runtime: 'dsh', workdir: path.join(root.workspace, id), native_session: nativeSession,
     model: 'local/fake-model', effort: 'high',
@@ -100,12 +103,8 @@ test('real headless worker uses SDK routes and stored credentials, resumes and i
   for (const name of ['read', 'write', 'edit']) assert.ok(toolNames.includes(name), name);
   assert.ok(toolNames.some(name => name.includes('task_check')));
   for (const name of ['ask_user_question', 'schedule', 'plugin_manager']) assert.ok(!toolNames.includes(name), name);
-  for (const id of ['t1', 't2']) {
-    const patch = JSON.parse(fs.readFileSync(path.join(root.dataDir, 'workers', id, 'patch.yml')));
-    assert.deepEqual(patch.find(row => row.id === 'skill-filesystem').config.customSkillDirs, []);
-    assert.equal(patch.find(row => row.id === 'tool-fs').config.write, true);
-    assert.ok(!JSON.stringify(patch).includes('stored-test-only'));
-  }
+  assert.equal(launches.length, 1, 'workers share one host');
+  assert.ok(!JSON.stringify(launches[0].env).includes('token-t1'));
   assert.ok(launches.filter(launch => launch.args.includes('--patch')).every(launch =>
     launch.env.DSH_HOME === path.join(root.dataDir, 'dsh', 'home')));
   const missing = await run(task('t1', '00000000-0000-4000-8000-000000000000'), 'missing session');

@@ -236,7 +236,7 @@ export async function probeDsh(bin, {
       ? writeDshPatch({ dataDir: directory, policy: 'OpenViking SuperAgent setup bridge probe', mcp: null })
       : writeControlPatch({ dataDir: directory, policy: 'OpenViking SuperAgent setup bridge probe', dshHomeMode, homeDir });
     const command = dshCommand({ bin, patchPath });
-    const result = await probeInitialize(bin, {
+    const result = await probeInitialize(command.command, {
       args: command.args, label: 'DSH',
       request: {
         jsonrpc: '2.0',

@@ -107,7 +107,7 @@ test('a Windows release runs its daemon on the Node it ships in runtime/', t => 
   fs.mkdirSync(path.join(release, 'runtime'));
   fs.writeFileSync(path.join(release, 'runtime', 'node.exe'), '');
   fs.symlinkSync(path.join(source, 'packages'), path.join(release, 'packages'), 'junction');
-  for (const file of ['ecosystem.config.cjs', 'deployment-config.cjs']) {
+  for (const file of ['ecosystem.config.cjs', 'deployment-config.cjs', 'managed-dsh.cjs', 'dsh-versions.json']) {
     fs.copyFileSync(path.join(source, file), path.join(release, file));
   }
   const config = path.join(home, 'config.json');

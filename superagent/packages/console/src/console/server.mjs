@@ -5,7 +5,8 @@
 // process: /api/* is the JSON API (api.mjs), /ready the probe, and every other
 // path a file of the frontend directory. The frontend is only files: point
 // OV_SUPERAGENT_CONSOLE_PUBLIC_DIR at another build to replace it. GET, and
-// POST with a JSON body for what the API changes.
+// POST with a JSON body for what the API changes: setup, the instance's
+// service actions, and its DSH configuration.
 //
 // Without an API key the console listens on loopback and answers this machine
 // only. With OV_SUPERAGENT_CONSOLE_API_KEY it listens on every interface
@@ -132,15 +133,31 @@ export async function createConsoleServer({
 
   async function respond(request) {
     if (!apiKey && !isLocalRequest(request, server.address().port)) return { status: 403, body: { error: 'forbidden' } };
+    if (!['GET', 'HEAD', 'POST'].includes(request.method)) return { status: 405, body: { error: 'method_not_allowed' } };
     const url = new URL(request.url, 'http://localhost');
     const post = request.method === 'POST' && (url.pathname.startsWith('/api/setup/') || url.pathname.startsWith('/api/instances/'));
     if (request.method !== 'GET' && request.method !== 'HEAD' && !post) return { status: 405, body: { error: 'method_not_allowed' } };
     if (url.pathname === '/ready') return { status: 200, body: { status: 'ready' } };
     if (url.pathname.startsWith('/api/')) {
       if (apiKey && !hasKey(request)) return { status: 401, headers: { 'www-authenticate': 'Bearer' }, body: { error: 'unauthorized' } };
-      if (!post) return api.handle(url);
-      const body = await readBody(request);
-      return body === undefined ? { status: 400, body: { error: 'invalid_body' } } : api.handle(url, { method: 'POST', body });
+      if (request.method === 'POST' && url.pathname.startsWith('/api/setup/')) {
+        const body = await readBody(request);
+        return body === undefined ? { status: 400, body: { error: 'invalid_body' } } : api.handle(url, { method: 'POST', body });
+      }
+      if (request.method === 'POST') {
+        if (!/^application\/json(?:;|$)/i.test(request.headers['content-type'] || '')) return { status: 415, body: { error: 'json_required' } };
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of request) {
+          chunks.push(chunk);
+          size += chunk.length;
+          if (size > 65536) return { status: 413, body: { error: 'body_too_large' } };
+        }
+        let body;
+        try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return { status: 400, body: { error: 'invalid_json' } }; }
+        return api.handle(url, { method: 'POST', body });
+      }
+      return api.handle(url);
     }
     const file = await readFrontend(frontendDir, url.pathname);
     return file ? { status: 200, ...file } : { status: 404, body: { error: 'not_found' } };

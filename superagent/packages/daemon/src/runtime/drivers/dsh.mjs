@@ -1,15 +1,17 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { dshInvocation } from '../../../../../managed-dsh.cjs';
+import { dshHost } from '../../dsh-host/manager.mjs';
 import { randomUUID } from 'node:crypto';
-import { agentToolEnv, agentToolServer } from '../../actions/api.mjs';
+import { agentToolEnv } from '../../actions/api.mjs';
 import { agentCliCommands } from '../../agent-clis.mjs';
-import { dshHostHome, dshSkillDirectories } from '../../dsh-config.mjs';
+import { dshHostHome } from '../../dsh-config.mjs';
 import {
   assertDshNodeVersion, assertSupportedDshVersion, bridgeHelloSupports,
   DSH_BRIDGE_DAEMON_METHODS, DSH_DEFAULT_MODEL, DSH_EFFORTS,
-  dshCommand, dshProfilePatchHash, dshVersionText, parseDshModel,
-  retryDshNotReady, sanitizeDshEnv, writeDshPatch,
+  dshProfilePatchHash, dshVersionText, parseDshModel,
+  retryDshNotReady, sanitizeDshEnv,
 } from '../../dsh-runtime.mjs';
 import { compatibleModelEffort } from '../../runtime-catalog.mjs';
 import { turnFailure } from '../../runtime-input.mjs';
@@ -19,8 +21,8 @@ const number = value => Number.isFinite(value) ? value : 0;
 const live = (link, current) => link === current && !current.peer.closed;
 const selection = (model, effort) => ({ ...parseDshModel(model), ...(effort ? { reasoningEffort: effort } : {}) });
 
-// SDK is the persistent CLI surface. Headless --json is one-shot and cannot
-// steer a live router. This driver owns only SDK frames and their meaning;
+// The host plugin exposes the session protocol over a logical channel.
+// This driver owns only protocol frames and their meaning;
 // Engine owns input queues, receipts, policy, session ledger and reconnect.
 export function createDshDriver({ config, logger, host, timeouts, probe }) {
   let link;
@@ -149,12 +151,12 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     });
   }
 
-  async function select(attached, model, effort) {
+  async function select(attached, model, effort, timeout = timeouts.controlTimeoutMs) {
     let result;
     try {
       result = await request(attached, 'superagent/session/model/select', {
         sessionId: attached.sessionId, ...selection(model || attached.model, effort),
-      });
+      }, timeout);
     } catch (error) {
       // A lost select reply leaves the native route unknown. Never run input
       // under the old bookkeeping; reconnect must confirm it first.
@@ -174,25 +176,23 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
 
   const dirty = () => Boolean(link && link.profileHash !== dshProfilePatchHash(home));
   return {
-    id: 'dsh', policyVersion: 'dsh-sdk-v1', clearsEffort: true, needsReload: dirty,
+    id: 'dsh', policyVersion: 'dsh-shared-host-v1', clearsEffort: true, needsReload: dirty,
     async preflight() {
       assertDshNodeVersion();
-      const answer = await probe(config.dshBin || 'dsh', ['--version'], environment());
+      const invocation = dshInvocation(config.dshBin || 'dsh', ['--version']);
+      const answer = await probe(invocation.command, invocation.args, environment());
       version = dshVersionText(answer.stdout, answer.stderr);
       if (version) assertSupportedDshVersion(version);
+      await dshHost(config).prepare();
     },
     launch({ dir, systemPrompt, authorityToken, model, effort }) {
       link.requested = { model: model || DSH_DEFAULT_MODEL, effort };
       link.profileHash = dshProfilePatchHash(home);
-      const patchPath = writeDshPatch({
-        ...home, runDir: dir, policy: systemPrompt,
-        role: config.scheduler === 'legacy' ? 'worker' : 'router',
-        mcp: { ...agentToolServer(config, authorityToken), toolCallTimeoutMs: Math.max(10_000, (config.sendTimeoutMs || 0) + 5000) },
-        skillDirs: dshSkillDirectories({ workspace: config.workspace, dataDir: config.dataDir,
-          mode: config.dshHomeMode, selected: config.dshSkillRoots, homeDir }),
-        includeDefaultSkillRoots: false,
-      });
-      return { ...dshCommand({ bin: config.dshBin || 'dsh', patchPath }), env: environment(authorityToken) };
+      return dshHost(config).issue({
+        role: config.scheduler === 'legacy' ? 'worker' : 'router', owner: 'router',
+        policy: systemPrompt, cwd: config.workspace,
+        socketPath: config.actionSocketPath, authority: authorityToken,
+      }, dir, false, timeouts.startTimeoutMs);
     },
     attach(io) {
       const attached = { sessionId: null, turn: null, model: '', effort: '' };
@@ -207,10 +207,13 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       const attached = link;
       const { model } = attached.requested;
       let { effort } = attached.requested;
-      const hello = await request(attached, 'superagent/hello', {});
+      // The first frames wait for the host to start, so they get the startup
+      // budget rather than the shorter control timeout: a cold DSH host on a
+      // busy machine takes far longer than an established session would.
+      const hello = await request(attached, 'superagent/hello', {}, timeouts.startTimeoutMs);
       if (!bridgeHelloSupports(hello, DSH_BRIDGE_DAEMON_METHODS)) throw new Error('incompatible DSH SDK bridge');
       try {
-        const info = await request(attached, 'superagent/llm/model/info', parseDshModel(model));
+        const info = await request(attached, 'superagent/llm/model/info', parseDshModel(model), timeouts.startTimeoutMs);
         const entry = { id: model, isDefault: true, effortsKnown: true,
           efforts: (info?.reasoning?.efforts ?? []).map(item => item.id).filter(id => DSH_EFFORTS.includes(id)) };
         attached.models = [entry];
@@ -231,14 +234,14 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     async open() {
       const attached = link;
       attached.sessionId = randomUUID();
-      await request(attached, 'session/working-directory/get', { sessionId: attached.sessionId });
+      await request(attached, 'session/working-directory/get', { sessionId: attached.sessionId }, timeouts.startTimeoutMs);
       return { sessionId: attached.sessionId, model: attached.model, effort: attached.effort, models: attached.models };
     },
     async resume(sessionId, params) {
       const attached = link;
-      await request(attached, 'session/resume', { sessionId });
+      await request(attached, 'session/resume', { sessionId }, timeouts.startTimeoutMs);
       attached.sessionId = sessionId;
-      const selected = await select(attached, params.model || attached.model, attached.effort);
+      const selected = await select(attached, params.model || attached.model, attached.effort, timeouts.startTimeoutMs);
       return { sessionId, ...selected, models: attached.models, empty: false };
     },
     async applySettings({ model, effort }) {

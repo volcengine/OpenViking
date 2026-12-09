@@ -7,6 +7,7 @@ import path from 'node:path';
 import {
   DSH_BRIDGE_PATH, assertDshNodeVersion, assertSupportedDshVersion, dshCommand, sanitizeDshEnv, writeDshPatch,
 } from '../src/dsh-runtime.mjs';
+import { dshInvocation } from '../../../managed-dsh.cjs';
 import { DshBridgeFramer } from '../src/dsh-bridge/protocol.mjs';
 // The detach policy belongs to the platform adapter, exactly as in the product
 // code: `terminateProcessTree` signals the group on POSIX and the child on
@@ -49,7 +50,10 @@ function versionProbe(bin, timeoutMs) {
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn(bin, ['--version'], { stdio: ['ignore', 'pipe', 'pipe'] });
+      // A managed install is a JavaScript entry, so the version probe runs it
+      // with OVSA's Node exactly as the product does.
+      const invocation = dshInvocation(bin, ['--version']);
+      child = spawn(invocation.command, invocation.args, { stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (error) {
       resolve({ error });
       return;

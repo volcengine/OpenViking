@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { managedDshBin, dshInvocation } from '../../../managed-dsh.cjs';
+
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -29,7 +31,7 @@ const profilePatch = path.join(dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordi
 const credentialsFile = path.join(dataDir, 'dsh', 'home', '.credentials.yaml');
 const CREDENTIAL_REF = 'CHECK_ROUTE_KEY';
 const CREDENTIAL_VALUE = 'check-route-secret';
-const bin = process.env.DSH_BIN || 'dsh';
+const bin = process.env.DSH_BIN || managedDshBin();
 let child;
 let stderr = '';
 let server;
@@ -105,7 +107,8 @@ const routeProfile = {
 try {
   assertDshNodeVersion();
   const version = await new Promise((resolve, reject) => {
-    const probe = spawn(bin, ['--version'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const invocation = dshInvocation(bin, ['--version']);
+    const probe = spawn(invocation.command, invocation.args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     probe.stdout.on('data', chunk => { output += chunk; });
     probe.once('error', reject);

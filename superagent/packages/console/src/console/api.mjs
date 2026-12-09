@@ -3,14 +3,16 @@
 
 // The console's HTTP API: every route, in one table. What it reads is GET and
 // read-only. What it changes is POST and needs the console to have an API
-// key: /api/setup (setup.mjs), and starting, stopping, restarting and
-// upgrading an instance (service.mjs). A route answers JSON; an error is
-// `{ error: <code> }` with 400 (a bad query or body), 403 (a change without an
-// API key), 404 (no such route, instance, task, chat or setup), 409 (an answer
-// to a question that is no longer open, or a job while another runs) or 503
-// (the instance's database is not there, or the console cannot run jobs now).
+// key: /api/setup (setup.mjs), starting, stopping, restarting and upgrading an
+// instance (service.mjs), and an instance's DSH configuration (dsh.mjs). A
+// route answers JSON; an error is `{ error: <code> }` with 400 (a bad query or
+// body), 403 (a change without an API key), 404 (no such route, instance, task,
+// chat or setup), 409 (an answer to a question that is no longer open, a job
+// while another runs, or a manifest that changed meanwhile) or 503 (the
+// instance's database is not there, or the console cannot run jobs now).
 // console/client.js is the client for it.
 
+import { readDshSettings, saveDshSettings } from './dsh.mjs';
 import { readActivity } from './activity.mjs';
 import { readChat, readChats } from './chats.mjs';
 import { readConversation } from './conversation.mjs';
@@ -113,7 +115,11 @@ const SETUP_SESSION = /^\/api\/setup\/sessions\/([0-9a-f]{16})(\/answer|\/cancel
 async function setupRoute(url, { method, body, setup, writable }) {
   if (url.pathname === '/api/setup' && method === 'GET') return { writable, session: writable ? setup.latest() : null };
   if (!writable) throw new ApiError(403, 'api_key_required');
-  if (url.pathname === '/api/setup/sessions' && method === 'POST') return setup.start();
+  if (url.pathname === '/api/setup/sessions' && method === 'POST') {
+    const language = body?.language;
+    if (language !== undefined && language !== 'en' && language !== 'zh') throw new ApiError(400, 'invalid_language');
+    return setup.start(language);
+  }
   const [, id, action] = SETUP_SESSION.exec(url.pathname) ?? [];
   if (!id || (method === 'POST') !== Boolean(action)) throw new ApiError(404, 'not_found');
   if (!action) return found(setup.read(id, int(url.searchParams, 'version')), 'setup_not_found');
@@ -125,8 +131,8 @@ async function setupRoute(url, { method, body, setup, writable }) {
   return setup.read(id);
 }
 
-// `writable`: whether this console may change anything, which it may with an
-// API key only (server.mjs).
+// `writable`: whether the web setup wizard may run; it requires an API key.
+// DSH settings retain the server's local-origin/Bearer protection.
 export function createConsoleApi({
   env = process.env, fetchImpl = globalThis.fetch, lark = createLarkReader({ env }),
   writable = false, setup = createSetupSessions({ env }), jobs = null, service = createService({ env, jobs }),
@@ -154,6 +160,8 @@ export function createConsoleApi({
       const agent = found(listInstances(env).find((item) => item.id === target), 'instance_not_found');
       return service.act(agent, action, { all: body.all === true });
     }
+    const dsh = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/dsh$/.exec(url.pathname);
+    if (dsh) return method === 'POST' ? saveDshSettings(dsh[1], body, { env }) : readDshSettings(dsh[1], env);
     if (method !== 'GET') throw new ApiError(404, 'not_found');
     if (url.pathname === '/api/instances') return { instances: listInstances(env).map(publicInstance) };
     for (const [pattern, handler] of ROUTES) {
@@ -173,6 +181,8 @@ export function createConsoleApi({
       } catch (error) {
         if (error instanceof ApiError || error instanceof ServiceError) return { status: error.status, body: { error: error.code } };
         if (error instanceof InstanceUnavailable) return { status: 503, body: { error: error.code } };
+        // The DSH settings writer throws plain errors that carry the same pair.
+        if (error.status && error.code) return { status: error.status, body: { error: error.code } };
         throw error;
       }
     },
