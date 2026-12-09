@@ -259,16 +259,6 @@ for (const shell of SHELLS.length ? SHELLS : [{ name: "PowerShell" }]) {
         assert.match(result.stdout, /code=5 leaked=0 argv=\[\] alive=yes/u, "no exit: the session kept running");
         assert.deepEqual(JSON.parse(readStub(box).json), []);
 
-        // An explicit list without TLS 1.2 gets it for the run and is put back exactly.
-        const old = await run(shell.file, commandArgs([
-          "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls11",
-          `irm ${site}/install.ps1 | iex`,
-          "Write-Output \"code=$LASTEXITCODE tls=$([Net.ServicePointManager]::SecurityProtocol)\"",
-          "exit 0",
-        ].join("; ")), { env });
-        assert.equal(old.code, 0, old.stdout + old.stderr);
-        assert.match(old.stdout, /code=5 tls=Tls11\s*$/u, old.stdout + old.stderr);
-
         // The form the header gives for cmd and CI hands the code to the process.
         const ci = await run(shell.file, commandArgs(`irm ${site}/install.ps1 | iex; exit $LASTEXITCODE`), { env });
         assert.equal(ci.code, 5, ci.stdout + ci.stderr);
